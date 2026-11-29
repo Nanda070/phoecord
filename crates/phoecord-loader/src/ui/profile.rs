@@ -7,17 +7,27 @@
 //! plugins of the same names, GPL-3.0-or-later, by Vendicated and contributors).
 //! PermissionsViewer is not here: nothing computes its permission list yet.
 //!
-//! # Seam: the hook (task 2.3.10)
+//! # The hook, and what is still missing
 //!
-//! Nothing calls [`sections`] yet. The profile's render function is located
-//! ([`crate::found::View::Profile`], signature `profile_render`), and there is deliberately no
-//! detour for it here: it goes through the generic view-render wrap of task 2.3.10. The wrapped
-//! render still has to (1) learn whose profile the view shows, (2) collect that user's [`Facts`]
-//! ([`Facts::from_profile`] for the client's own `GET /users/{id}/profile` answer; voice,
-//! platforms, group DMs and reviews live in the plugins' private state, which the Plugin API does
-//! not expose) and (3) append [`sections`] to the element the original render returns. The
-//! profile popout (`ShellUserPopout`) has no located render function.
+//! [`ProfileHook`] runs on the view-render wrap of task 2.3.10 (`View::Profile`, signature
+//! `profile_render`): after the client's render it asks a [`ProfileClient`] for the viewed user's
+//! [`Facts`] and hands it the [`sections`] to append. **Nothing implements [`ProfileClient`] for
+//! Phoenix yet, so [`register`] is not called and nothing is shown.** An implementation needs:
+//!
+//! 1. **Whose profile it is:** where `ProfileView`'s state ([`RenderCall::state`]) keeps the
+//!    viewed user's id. Not recorded.
+//! 2. **The append:** what `ProfileView`'s render writes into [`RenderCall::out`], and how to add
+//!    a child to it. The recon notes have the append of the settings page (a `Div` written into
+//!    the page's root content, 2.3.3); nothing says this view's output is of that shape, and
+//!    whether that call appends or replaces is not settled either, so it is not used here.
+//! 3. **The facts:** [`Facts::from_profile`] reads the client's own `GET /users/{id}/profile`
+//!    answer. Voice, platforms, group DMs and reviews live in the plugins' private state, which
+//!    the Plugin API does not expose.
+//!
+//! The profile popout (`ShellUserPopout`) has no located render function.
 
+use crate::found::View;
+use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use phoecord_core::Val;
 
 /// One linked account, from `connected_accounts` of the profile answer.
@@ -203,6 +213,43 @@ fn picture_url(folder: &str, user: u64, body: &Val, field: &str) -> Option<Strin
     ))
 }
 
+/// What the profile hook needs from its surroundings. [`ProfileClient::facts`] and
+/// [`ProfileClient::append`] depend on layouts of `ProfileView` that nothing records yet; the
+/// rules of [`ViewHook`] apply to every method (UI thread, quick, never blocking).
+pub trait ProfileClient: Send + Sync + 'static {
+    /// What is known about the user the view shows, `None` when that is not known.
+    fn facts(&self, call: &RenderCall) -> Option<Facts>;
+    /// A string of PhoeCord's bundle, as [`Ui`].
+    fn text(&self, key: &str, args: &[(&str, &str)]) -> String;
+    /// Whether the plugin of this id is on.
+    fn enabled(&self, plugin: &str) -> bool;
+    /// Adds `sections` to the element the client's render wrote into [`RenderCall::out`].
+    fn append(&self, call: &RenderCall, sections: &[Section]);
+}
+
+/// The profile surface on [`View::Profile`]: after the client's render, appends [`sections`].
+pub struct ProfileHook<C>(pub C);
+
+impl<C: ProfileClient> ViewHook for ProfileHook<C> {
+    fn after(&self, call: &RenderCall) {
+        let client = &self.0;
+        let Some(facts) = client.facts(call) else {
+            return;
+        };
+        let added = sections(&facts, &|key, args| client.text(key, args), &|plugin| {
+            client.enabled(plugin)
+        });
+        if !added.is_empty() {
+            client.append(call, &added);
+        }
+    }
+}
+
+/// Puts the profile surface into the view-render wrap.
+pub fn register(hooks: &mut ViewHooks, client: impl ProfileClient) {
+    hooks.add(View::Profile, ProfileHook(client));
+}
+
 /// The sections for `facts`, in the order they are shown, for the plugins `enabled` names.
 pub fn sections(facts: &Facts, ui: Ui<'_>, enabled: &dyn Fn(&str) -> bool) -> Vec<Section> {
     let reviews = facts.reviews.as_ref().map(|r| review_rows(r, ui));
@@ -348,6 +395,7 @@ fn picture_rows(facts: &Facts, ui: Ui<'_>) -> Vec<Row> {
 mod tests {
     use super::*;
     use phoecord_i18n::{Args, Localizer};
+    use std::sync::{Arc, Mutex};
 
     fn val(json: &str) -> Val {
         Val::from_json(serde_json::from_str(json).unwrap())
@@ -542,6 +590,82 @@ mod tests {
         assert_eq!(out[0].rows, [row("me", Some("newthing"), None)]);
         assert_eq!(out[1].rows.len(), 2);
         assert_eq!(out[1].rows[1].action, Some(Action::OpenUrl("b".into())));
+    }
+
+    /// A stand-in for Phoenix: `facts` is what it knows about the view's user.
+    #[derive(Default)]
+    struct Client {
+        facts: Option<Facts>,
+        off: bool,
+        appended: Arc<Mutex<Vec<(usize, Vec<&'static str>)>>>,
+    }
+
+    impl ProfileClient for Client {
+        fn facts(&self, _call: &RenderCall) -> Option<Facts> {
+            self.facts.clone()
+        }
+        fn text(&self, key: &str, args: &[(&str, &str)]) -> String {
+            keys(key, args)
+        }
+        fn enabled(&self, _plugin: &str) -> bool {
+            !self.off
+        }
+        fn append(&self, call: &RenderCall, sections: &[Section]) {
+            let plugins = sections.iter().map(|s| s.plugin).collect();
+            self.appended.lock().unwrap().push((call.out, plugins));
+        }
+    }
+
+    const CALL: RenderCall = RenderCall {
+        view: View::Profile,
+        out: 0x10,
+        window: 0x20,
+        state: 0x30,
+        cx: 0x40,
+    };
+
+    #[test]
+    fn the_surface_registers_on_the_profile_view_only() {
+        let mut hooks = ViewHooks::new();
+        register(&mut hooks, Client::default());
+        assert_eq!(hooks.views(), [View::Profile]);
+    }
+
+    #[test]
+    fn the_sections_are_appended_after_the_clients_render() {
+        let client = Client {
+            facts: Some(Facts {
+                reviews: Some(Vec::new()),
+                ..Facts::default()
+            }),
+            ..Client::default()
+        };
+        let appended = client.appended.clone();
+        let hook = ProfileHook(client);
+        hook.before(&CALL);
+        assert!(appended.lock().unwrap().is_empty(), "nothing before render");
+        hook.after(&CALL);
+        assert_eq!(*appended.lock().unwrap(), [(0x10, vec!["review_db"])]);
+    }
+
+    #[test]
+    fn nothing_is_appended_without_a_known_user_or_a_section() {
+        for client in [
+            Client::default(),
+            Client {
+                facts: Some(Facts::default()),
+                ..Client::default()
+            },
+            Client {
+                facts: Some(everything()),
+                off: true,
+                ..Client::default()
+            },
+        ] {
+            let appended = client.appended.clone();
+            ProfileHook(client).after(&CALL);
+            assert!(appended.lock().unwrap().is_empty());
+        }
     }
 
     #[test]
