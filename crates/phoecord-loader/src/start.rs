@@ -23,7 +23,7 @@ use phoecord_plugin_runtime::{Chain, package::PackageSet, wasm::WasmRuntime};
 use phoecord_transport::{
     Engine,
     config::{Config, Paths},
-    host::Shared,
+    host::{Shared, desktop_notify},
 };
 use std::sync::Arc;
 
@@ -45,7 +45,10 @@ pub fn engine_from(
         ));
         Config::default()
     };
-    let mut shared = Shared::with_network(paths.data.join("plugins"), net);
+    // `Host::notify` also becomes a toast of the overlay (2.3.21).
+    let notify = crate::hooks::overlay::notifier(crate::hooks::overlay::shared(), desktop_notify);
+    let mut shared =
+        Shared::with_network_and_notifier(paths.data.join("plugins"), net, Box::new(notify));
     shared.config_path = paths.config.clone();
     let engine = Arc::new(Engine::new(
         Chain::new(phoecord_plugins::builtin()),

@@ -4,8 +4,7 @@
 //! `message_logger` (2.3.4) is what a message row shows for a logged message; its hook is
 //! `hooks::message_row`.
 //! `overlay` (2.3.21) is the content of PhoeCord's overlay over the whole client (toasts and
-//! notices); its hook (`hooks::overlay`) is registered and wraps the root element, but its own
-//! element is still an empty `div`.
+//! notices); its hook (`hooks::overlay`) writes the cards' text after the root view's element.
 //! `settings` (2.3.3) is the PhoeCord settings tab as plain data: the page, its controls and the
 //! edits written to `config.toml`; the native page that draws it waits on its hook.
 //! `packages` (2.3.3) installs and removes local WASM packages from that tab: the confirm and

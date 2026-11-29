@@ -1,33 +1,59 @@
 //! The overlay's hook (task 2.3.21): after `DiscordApp`'s render, show what [`Overlay`] holds,
 //! through the view-render wrap of 2.3.10.
 //!
-//! The loader registers the hook with [`WrapClient`] ([`register`]): when there is something to
-//! show, it puts the root view's element and PhoeCord's under one new `div`
-//! ([`Builders::append_empty_div`], the wrap the surfaces share).
+//! The loader registers the hook with [`WrapClient`] over the process's one overlay ([`shared`]):
+//! when there is something to show, the root view's element goes under a new `div` with the
+//! cards' text after it ([`Builders::append`], the wrap the surfaces share).
 //!
-//! **Nothing shows yet.** PhoeCord's element is an empty `div` (**TODO(2.3.21)**: no text element
-//! is located), and nothing gives the overlay anything: until the cards can be drawn,
-//! `Host::notify` stays with desktop notifications, and the root view is left as the client made
-//! it. Also open: a dismiss button that calls [`Overlay::dismiss`], where the child is laid out,
-//! and how to ask for another render. Not run on Phoenix (2.5.1).
+//! **What feeds it:** `Host::notify` of a plugin, in an in-process launch only
+//! ([`notifier`], put in front of the desktop notification, which stays). Through the proxy,
+//! plugins run outside the client, so nothing reaches the overlay.
+//!
+//! **TODO(2.3.21):** the "features off" notice has no source: [`Overlay::set_features_off`] has no
+//! caller, because the degradation plan reports every UI feature as off. Also open: styles and
+//! placing (the text is laid out however the client lays out unstyled children), a dismiss button
+//! that calls [`Overlay::dismiss`] (so its label is not written), and how to ask for another
+//! render: a toast shows at the root view's next render and leaves at the first one after its
+//! time. Not run on Phoenix (2.5.1).
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
-use crate::hooks::element::Builders;
+use crate::hooks::element::{Builders, Child, intern};
 use crate::hooks::guard::LogFn;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::overlay::{Overlay, OverlayView};
 use phoecord_i18n::Localizer;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 /// What the hook asks of the running client, on its UI thread during the root view's render.
 pub trait OverlayClient: Send + Sync + 'static {
-    /// Draws `view` on top of the element the client's render wrote into [`RenderCall::out`].
+    /// Draws `view` with the element the client's render wrote into [`RenderCall::out`].
     fn draw(&self, call: &RenderCall, view: &OverlayView);
     /// Asks the client to render the root view again at `at`, when a toast leaves.
     fn render_at(&self, call: &RenderCall, at: Instant);
+}
+
+/// The one overlay of the process: the hook shows it, [`notifier`] feeds it.
+pub fn shared() -> Arc<Mutex<Overlay>> {
+    static SHARED: OnceLock<Arc<Mutex<Overlay>>> = OnceLock::new();
+    SHARED.get_or_init(Arc::default).clone()
+}
+
+/// A `Host::notify` handler: adds the notification to `overlay` as a toast, then passes it to
+/// `then` (the desktop notification, which does not wait for a render).
+pub fn notifier(
+    overlay: Arc<Mutex<Overlay>>,
+    then: impl Fn(&str, &str) + Send + Sync + 'static,
+) -> impl Fn(&str, &str) + Send + Sync + 'static {
+    move |title, body| {
+        overlay
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .toast(title, body);
+        then(title, body);
+    }
 }
 
 /// The [`ViewHook`] of [`View::App`].
@@ -87,11 +113,9 @@ impl<M: Memory + Send + Sync + 'static> WrapClient<M> {
 }
 
 impl<M: Memory + Send + Sync + 'static> OverlayClient for WrapClient<M> {
-    fn draw(&self, call: &RenderCall, _: &OverlayView) {
-        // TODO(2.3.21): build the cards of the view. Until a text element is located, PhoeCord's
-        // element is the empty `div` that the wrap adds.
+    fn draw(&self, call: &RenderCall, view: &OverlayView) {
         // SAFETY: the contract of `new`: `call` is the root view's render that just returned.
-        let wrapped = unsafe { self.builders.append_empty_div(&self.memory, call.out) };
+        let wrapped = unsafe { self.builders.append(&self.memory, call.out, &lines(view)) };
         if let Err(e) = wrapped
             && !self.refused.swap(true, Ordering::Relaxed)
         {
@@ -104,14 +128,17 @@ impl<M: Memory + Send + Sync + 'static> OverlayClient for WrapClient<M> {
     }
 }
 
-/// The loader's registration (`view_surfaces` in `entry.rs`): an empty overlay in the language
-/// `lang`, over `client`.
-pub fn register<M: Memory + Send + Sync + 'static>(
-    hooks: &mut ViewHooks,
-    lang: &str,
-    client: WrapClient<M>,
-) {
-    add(hooks, Arc::default(), Localizer::new(lang), client);
+/// The overlay's text, one element a line: each card's title and body, then the line about the
+/// waiting ones. Empty parts are left out, and so is a string [`intern`] has no more room for.
+fn lines(view: &OverlayView) -> Vec<Child> {
+    view.cards
+        .iter()
+        .flat_map(|card| [card.title.as_str(), card.body.as_str()])
+        .chain(view.more.as_deref())
+        .filter(|line| !line.is_empty())
+        .filter_map(intern)
+        .map(Child::Text)
+        .collect()
 }
 
 /// Registers the hook for every render of the root view.
@@ -127,8 +154,9 @@ pub fn add<C: OverlayClient>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hooks::element::stand_in::{BUILDERS, assert_wrapped, take};
-    use crate::ui::overlay::TOAST_LIFETIME;
+    use crate::hooks::element::CHILDREN;
+    use crate::hooks::element::stand_in::{BUILDERS, Call, take, text_element};
+    use crate::ui::overlay::{TOAST_LIFETIME, VISIBLE_TOASTS};
 
     /// A stand-in client that writes down what it was asked to do.
     #[derive(Clone, Default)]
@@ -236,17 +264,30 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_loaders_registration_is_on_the_root_view() {
-        let mut hooks = ViewHooks::new();
-        // SAFETY: nothing is rendered; the builders are stand-ins.
-        let client = unsafe { WrapClient::new(BUILDERS, Direct, journal().1) };
-        register(&mut hooks, "ru", client);
-        assert_eq!(hooks.views(), [View::App]);
+    /// The texts made, in order.
+    fn texts(calls: &[Call]) -> Vec<&str> {
+        calls
+            .iter()
+            .filter_map(|c| match c {
+                Call::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The children pushed, in order.
+    fn pushed(calls: &[Call]) -> Vec<[u64; 4]> {
+        calls
+            .iter()
+            .filter_map(|c| match c {
+                Call::Push { child, .. } => Some(*child),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
-    fn with_something_to_show_the_root_element_is_wrapped() {
+    fn a_toast_is_written_under_the_clients_element() {
         let w = wrapping();
         let original = [0x10, 0x20, 0x30, 0];
         let mut out = original;
@@ -255,10 +296,67 @@ mod tests {
         w.hook.after(&call);
         assert!(take().is_empty(), "an empty overlay changes nothing");
 
-        w.overlay.lock().unwrap().toast("Quest done", "");
+        w.overlay
+            .lock()
+            .unwrap()
+            .toast("Quest done", "Claim it in the quest tab");
         w.hook.after(&call);
-        assert_wrapped(&take(), call.out, original);
+        let calls = take();
+        assert_eq!(texts(&calls), ["Quest done", "Claim it in the quest tab"]);
+        let [first, title, body] = pushed(&calls)[..] else {
+            panic!("{calls:?}");
+        };
+        assert_eq!(first, original, "the client's element comes first");
+        assert_eq!(title, text_element(intern("Quest done").unwrap()));
+        assert_eq!(
+            body,
+            text_element(intern("Claim it in the quest tab").unwrap())
+        );
+        // The new root is written back into `out`.
+        let Some(Call::IntoAny { out: last, .. }) = calls.last() else {
+            panic!("{calls:?}");
+        };
+        assert_eq!(*last, call.out);
+        assert!(
+            calls.iter().any(
+                |c| matches!(c, Call::Div { out, .. } if pushes_into(&calls, *out + CHILDREN))
+            )
+        );
         assert!(w.lines.lock().unwrap().is_empty());
+    }
+
+    fn pushes_into(calls: &[Call], list: usize) -> bool {
+        calls
+            .iter()
+            .any(|c| matches!(c, Call::Push { children, .. } if *children == list))
+    }
+
+    #[test]
+    fn empty_parts_are_left_out_and_waiting_toasts_are_counted() {
+        let w = wrapping();
+        for i in 0..VISIBLE_TOASTS + 2 {
+            w.overlay.lock().unwrap().toast(&format!("t{i}"), "");
+        }
+        let mut out = [0x10, 0x20, 0x30, 0];
+        take();
+        w.hook.after(&call_on(&mut out));
+        assert_eq!(texts(&take()), ["t0", "t1", "t2", "2 more notifications"]);
+    }
+
+    #[test]
+    fn the_notice_is_written_in_the_hooks_language_without_a_button_label() {
+        let overlay = Arc::new(Mutex::new(Overlay::default()));
+        overlay.lock().unwrap().set_features_off(1);
+        // SAFETY: the builders are stand-ins and `out` is a live buffer.
+        let client = unsafe { WrapClient::new(BUILDERS, Direct, journal().1) };
+        let hook = OverlayHook::new(overlay, Localizer::new("ru"), client);
+        let mut out = [0x10, 0x20, 0x30, 0];
+        take();
+        hook.after(&call_on(&mut out));
+        assert_eq!(
+            texts(&take()),
+            ["PhoeCord", "На этой сборке Discord отключена 1 функция."]
+        );
     }
 
     #[test]
@@ -273,6 +371,30 @@ mod tests {
         assert_eq!(out, [0; 4]);
         assert!(take().is_empty(), "no client function is called");
         assert_eq!(w.lines.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_plugins_notification_becomes_a_toast_and_still_goes_on() {
+        let overlay = Arc::new(Mutex::new(Overlay::default()));
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let into = sent.clone();
+        let notify = notifier(overlay.clone(), move |title: &str, body: &str| {
+            into.lock().unwrap().push(format!("{title}|{body}"));
+        });
+        notify("BetterSessions", "A new session");
+        assert_eq!(*sent.lock().unwrap(), ["BetterSessions|A new session"]);
+        let view = overlay
+            .lock()
+            .unwrap()
+            .view(Instant::now(), &Localizer::new("en"));
+        assert_eq!(view.cards.len(), 1);
+        assert_eq!(view.cards[0].title, "BetterSessions");
+        assert_eq!(view.cards[0].body, "A new session");
+    }
+
+    #[test]
+    fn the_process_has_one_overlay() {
+        assert!(Arc::ptr_eq(&shared(), &shared()));
     }
 
     #[test]

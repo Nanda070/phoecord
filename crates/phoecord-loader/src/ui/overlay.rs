@@ -6,8 +6,8 @@
 //! the rest wait. A **notice** is PhoeCord's own and stays until the user closes it: so far only
 //! "some features are off on this build".
 //!
-//! Nothing draws this yet, and `Host::notify` still raises desktop notifications only: the hook
-//! on the root view's render is `hooks::overlay`, which cannot make a text element yet.
+//! `hooks::overlay` writes it on the root view's render and, in an in-process launch, adds each
+//! `Host::notify` as a toast; the desktop notification stays.
 //!
 //! [`Host::notify`]: phoecord_core::Host::notify
 

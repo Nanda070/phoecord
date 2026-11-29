@@ -809,6 +809,14 @@ fn overlay_surface(
             return;
         }
     };
+    // The cards are text: without the text element there is nothing to draw.
+    let text = match scan.element_text() {
+        Ok(text) => text,
+        Err(e) => {
+            log.log(&format!("overlay: off ({e})"));
+            return;
+        }
+    };
     // SAFETY: each address is the unique match of that function's locator in this image.
     let builders = unsafe {
         crate::hooks::element::Builders::at(
@@ -816,15 +824,22 @@ fn overlay_surface(
             base + found.target.push_child_rva as usize,
             base + found.target.into_any_rva as usize,
         )
+        .with_text(base + text.rva as usize)
     };
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let lang = crate::ui::settings::language(&config);
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
     // SAFETY: the builders are the client's own, and the client is only given to the
     // view-render wrap, on the root view's render.
     let client =
         unsafe { overlay::WrapClient::new(builders, crate::hooks::detour::ProcessMemory, out) };
-    overlay::register(hooks, &crate::ui::settings::language(&config), client);
+    overlay::add(
+        hooks,
+        overlay::shared(),
+        phoecord_i18n::Localizer::new(&lang),
+        client,
+    );
 }
 
 /// MessageLogger's message rows (2.3.4): registered only when the plugin is on at start and the
