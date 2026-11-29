@@ -8,6 +8,10 @@
 //! this only lasts until the client reloads the channel. With `write_log` every deletion and edit is
 //! also appended to `data/plugins/message_logger/messages.jsonl` (read it with `phoecord log`).
 //! What it showed is also kept as [`Marks`], which the loader's hook on Phoenix's message row reads.
+//! While that hook is on in the same process ([`Marks::show_in_rows`], an in-process launch), the
+//! rows say it instead and the text is left as it was: a deletion becomes an update with the
+//! message's own text, and an edit passes unchanged. Through the proxy the hook cannot see the
+//! marks, so the text is marked.
 //!
 //! Settings (`[plugins.message_logger]`): `cache_size` (5000), `ignore_self` (true), `ignore_bots`
 //! (false), `show_edits` (true), `write_log` (true).
@@ -15,6 +19,7 @@
 use phoecord_core::route::message_route_channel;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// File name inside the plugin's data folder.
@@ -111,11 +116,25 @@ struct MarkMap {
 /// The deleted and edited messages by id, for a UI that marks their rows. Unlike the cache it
 /// keeps a message after its deletion.
 #[derive(Default)]
-pub struct Marks(Mutex<MarkMap>);
+pub struct Marks {
+    map: Mutex<MarkMap>,
+    /// A UI in this process shows the marks, so the messages' text need not.
+    in_rows: AtomicBool,
+}
 
 impl Marks {
     fn lock(&self) -> std::sync::MutexGuard<'_, MarkMap> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.map.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Says that a UI in this process now shows these marks. From then on the plugin keeping
+    /// them no longer writes them into the messages' text.
+    pub fn show_in_rows(&self) {
+        self.in_rows.store(true, Ordering::Release);
+    }
+
+    fn in_rows(&self) -> bool {
+        self.in_rows.load(Ordering::Acquire)
     }
 
     pub fn get(&self, id: u64) -> Option<Mark> {
@@ -340,6 +359,9 @@ impl MessageLogger {
             history: history.clone(),
         };
         self.marks.set(id, mark, s.cache_size);
+        if self.marks.in_rows() {
+            return Some(msg);
+        }
         let text = content_of(&msg).unwrap_or_default();
         let body = if text.is_empty() {
             DELETED.to_string()
@@ -389,6 +411,9 @@ impl MessageLogger {
             history: history.clone(),
         };
         self.marks.set(id, mark, s.cache_size);
+        if self.marks.in_rows() {
+            return Verdict::Pass;
+        }
         let shown = annotate(&new, &history);
         let Some(data) = payload.get_mut("d") else {
             return Verdict::Pass;
@@ -935,6 +960,29 @@ hej"
             history: vec!["v1".into()],
         };
         assert_eq!(marks.get(95), Some(deleted));
+    }
+
+    #[test]
+    fn with_the_rows_marked_the_messages_text_is_left_alone() {
+        let marks = Arc::new(Marks::default());
+        marks.show_in_rows();
+        let p = MessageLogger::with_marks(marks.clone());
+        let mut h = host();
+        dispatch(&p, &mut h, CREATE);
+        let (verdict, payload, _) = dispatch(&p, &mut h, EDIT);
+        assert_eq!((verdict, payload), (Verdict::Pass, j(EDIT)));
+        // The deletion still becomes an update, so the message stays on screen, as it was.
+        let (verdict, payload, _) = dispatch(&p, &mut h, DELETE);
+        assert_eq!(verdict, Verdict::Changed);
+        assert_eq!(payload.str_at(&["t"]), Some("MESSAGE_UPDATE"));
+        assert_eq!(payload.at(&["d"]), j(EDIT).at(&["d"]));
+        assert_eq!(
+            marks.get(95),
+            Some(Mark {
+                deleted: true,
+                history: vec!["v1".into()],
+            })
+        );
     }
 
     #[test]

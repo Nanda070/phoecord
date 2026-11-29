@@ -1043,6 +1043,7 @@ fn install_view_wraps(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
+        use crate::found::View;
         use crate::hooks::view_wrap;
         let scan = crate::hooks::found::Scan {
             sigs,
@@ -1086,6 +1087,11 @@ fn install_view_wraps(
         match set.install_all() {
             Ok(()) => {
                 log.log(&format!("view wrap: on ({})", on.join(", ")));
+                // The rows now say what was deleted or edited, so the plugin running in this
+                // process stops writing it into the messages' text.
+                if on.contains(&View::MessageRow.signature()) {
+                    phoecord_plugins::message_logger::shared_marks().show_in_rows();
+                }
                 true
             }
             Err(e) => {
