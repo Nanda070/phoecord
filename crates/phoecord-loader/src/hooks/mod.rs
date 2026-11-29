@@ -32,6 +32,7 @@ pub mod gateway_recv;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod gateway_send;
 pub mod gateway_send_text;
+pub mod view_wrap;
 pub use crate::found;
 pub mod gateway;
 pub mod guard;
