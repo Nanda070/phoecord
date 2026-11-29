@@ -756,6 +756,14 @@ fn profile_surface(
             return;
         }
     };
+    // The profile's lines are text: without the text element there is nothing to draw.
+    let text = match scan.element_text() {
+        Ok(text) => text,
+        Err(e) => {
+            log.log(&format!("profile surface: off ({e})"));
+            return;
+        }
+    };
     // SAFETY: each address is the unique match of that function's locator in this image.
     let builders = unsafe {
         crate::hooks::element::Builders::at(
@@ -763,6 +771,7 @@ fn profile_surface(
             base + found.target.push_child_rva as usize,
             base + found.target.into_any_rva as usize,
         )
+        .with_text(base + text.rva as usize)
     };
     let lang = crate::ui::settings::language(&config);
     let out: crate::hooks::guard::LogFn =

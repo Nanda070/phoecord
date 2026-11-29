@@ -12,10 +12,11 @@
 //! [`ProfileHook`] runs on the view-render wrap of task 2.3.10 (`View::Profile`, signature
 //! `profile_render`): after the client's render it asks a [`ProfileClient`] for the viewed user's
 //! [`Facts`] and hands it the [`sections`] to append. On Phoenix the client is
-//! [`crate::hooks::profile::PhoenixProfile`]. Still missing:
+//! [`crate::hooks::profile::PhoenixProfile`], which writes them as text ([`lines`]). Still
+//! missing:
 //!
-//! 1. **Text:** no text element or style setter is located, so what is appended is an empty
-//!    `div()`: **nothing is visible yet.**
+//! 1. **Style and clicks:** no colour, size or layout setter and no click handler is read, so the
+//!    lines are unstyled and nothing can be clicked.
 //! 2. **Most facts:** [`Seen`] keeps what the client's own profile answers say (linked accounts,
 //!    picture links). Voice, platforms, group DMs and reviews live in the plugins' private state,
 //!    which the Plugin API does not expose.
@@ -355,6 +356,29 @@ pub fn sections(facts: &Facts, ui: Ui<'_>, enabled: &dyn Fn(&str) -> bool) -> Ve
     .collect()
 }
 
+/// `sections` as lines of plain text, in order: each section's title, then a line for each row,
+/// its detail after a `·`. Text elements cannot be clicked yet, so a row that is only a button
+/// for a link ([`Action::OpenUrl`]) is left out, and with it a section of nothing else.
+pub fn lines(sections: &[Section]) -> Vec<String> {
+    let mut out = Vec::new();
+    for section in sections {
+        let mut rows = section
+            .rows
+            .iter()
+            .filter(|row| !matches!(row.action, Some(Action::OpenUrl(_))))
+            .map(|row| match &row.detail {
+                Some(detail) => format!("{} · {detail}", row.text),
+                None => row.text.clone(),
+            })
+            .peekable();
+        if rows.peek().is_some() {
+            out.push(section.title.clone());
+            out.extend(rows);
+        }
+    }
+    out
+}
+
 fn plain_row(text: String, detail: Option<String>) -> Row {
     Row {
         text,
@@ -669,6 +693,32 @@ mod tests {
                     ))
                 )],
             ]
+        );
+    }
+
+    #[test]
+    fn the_sections_read_as_a_title_and_a_line_for_each_row() {
+        let section = |title: &str, rows: Vec<Row>| Section {
+            plugin: "p",
+            title: title.into(),
+            rows,
+        };
+        let link = || Some(Action::OpenUrl("https://x".into()));
+        let out = lines(&[
+            section("Connections", vec![row("octocat", Some("GitHub"), None)]),
+            // A button that nothing could click is not written.
+            section("Pictures", vec![row("View avatar", None, link())]),
+            section(
+                "Voice",
+                vec![
+                    row("In #talk", None, Some(Action::OpenChannel(5))),
+                    row("View", None, link()),
+                ],
+            ),
+        ]);
+        assert_eq!(
+            out,
+            ["Connections", "octocat · GitHub", "Voice", "In #talk"]
         );
     }
 

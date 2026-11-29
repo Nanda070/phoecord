@@ -7,16 +7,16 @@
 //!   popout and the full-profile modal were not checked.
 //! * **The facts:** what [`Seen`] kept of the client's own profile answers, so only an in-process
 //!   launch has any, and only linked accounts and picture links.
-//! * **Drawing:** [`Builders::append_empty_div`]. No text element is located, so the sections are
-//!   built and counted but their text is not drawn.
+//! * **Drawing:** a text element for each of the sections' [`lines`], through the shared
+//!   [`Builders::append`]; strings are kept by [`intern`]. Unstyled, and nothing is clickable.
 //!
 //! **Not run on Phoenix** (2.5.1).
 
 use crate::hooks::abi::Memory;
-use crate::hooks::element::{Builders, ElementError};
+use crate::hooks::element::{Builders, Child, ElementError, intern};
 use crate::hooks::guard::LogFn;
 use crate::hooks::view_wrap::RenderCall;
-use crate::ui::profile::{Facts, ProfileClient, Section, Seen};
+use crate::ui::profile::{Facts, ProfileClient, Section, Seen, lines};
 use phoecord_i18n::{Args, Localizer};
 use phoecord_transport::config::Config;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -137,12 +137,16 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
         self.config.is_enabled(plugin)
     }
 
-    fn append(&self, call: &RenderCall, _sections: &[Section]) {
-        // TODO(2.3.14, text): draw `_sections`; until a text element is located the child is an
-        // empty `div()`.
+    fn append(&self, call: &RenderCall, sections: &[Section]) {
+        // A line the full store has no room for is left out.
+        let children: Vec<Child> = lines(sections)
+            .iter()
+            .filter_map(|line| intern(line))
+            .map(Child::Text)
+            .collect();
         // SAFETY: `new`'s contract: the builders are the client's own, and this runs from the
         // wrap of `ProfileView`'s render, right after it, on the UI thread.
-        if let Err(e) = unsafe { self.builders.append_empty_div(&self.memory, call.out) } {
+        if let Err(e) = unsafe { self.builders.append(&self.memory, call.out, &children) } {
             self.turn_off(match e {
                 ElementError::Unreadable => "the render's output cannot be read",
                 ElementError::NotAnElement => "the render's output is not an element",
@@ -158,7 +162,7 @@ mod tests {
     use crate::found::View;
     use crate::hooks::element::stand_in;
     use crate::hooks::view_wrap::ViewHook;
-    use crate::ui::profile::ProfileHook;
+    use crate::ui::profile::{ProfileHook, Row};
 
     const NOW: u64 = 1_800_000_000_000;
     const USER: u64 = 715_548_813_896_581_222;
@@ -241,13 +245,34 @@ mod tests {
     }
 
     #[test]
-    fn the_viewed_users_element_is_wrapped() {
+    fn the_viewed_users_sections_are_written_after_the_clients_element() {
+        use stand_in::Call;
         let mut out = [0x11u64, 0x22, 0x33, 0];
         let at = (&raw mut out) as usize;
         let log = Arc::default();
         stand_in::take();
         ProfileHook(surface(Some(USER), at, &log)).after(&call(at));
-        stand_in::assert_wrapped(&stand_in::take(), at, [0x11, 0x22, 0x33, 0]);
+        let calls = stand_in::take();
+        let written: Vec<&str> = calls
+            .iter()
+            .filter_map(|c| match c {
+                Call::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(written, ["Интеграции", "me · GitHub"]);
+        // The client's element first, then the two lines, under one new root.
+        let pushed: Vec<[u64; 4]> = calls
+            .iter()
+            .filter_map(|c| match c {
+                Call::Push { child, .. } => Some(*child),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pushed.len(), 3);
+        assert_eq!(pushed[0], [0x11, 0x22, 0x33, 0]);
+        assert!(pushed[1..].iter().all(|child| child[0] == 0x7E));
+        assert!(matches!(calls.last(), Some(Call::IntoAny { out, .. }) if *out == at));
         assert!(log.lock().unwrap().is_empty());
     }
 
@@ -281,13 +306,25 @@ mod tests {
         }
     }
 
+    fn one_section() -> Vec<Section> {
+        vec![Section {
+            plugin: "show_connections",
+            title: "t".into(),
+            rows: vec![Row {
+                text: "r".into(),
+                detail: None,
+                action: None,
+            }],
+        }]
+    }
+
     #[test]
     fn an_output_that_is_no_element_turns_the_surface_off() {
         let log = Arc::default();
         let client = surface(Some(USER), 0x9000, &log);
         stand_in::take();
         // `out` is not where the memory has the element: it cannot be read.
-        client.append(&call(0xdead_0000), &[]);
+        client.append(&call(0xdead_0000), &one_section());
         assert_eq!(client.facts(&call(0xdead_0000)), None);
         assert!(stand_in::take().is_empty());
         assert_eq!(log.lock().unwrap().len(), 1);
