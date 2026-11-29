@@ -49,6 +49,7 @@ pub const KNOWN: &[&str] = &[
     "valid_user",
     "vc_narrator",
     "voice_chat_utilities",
+    "volume_booster",
 ];
 
 /// The specs of built-in plugin `id`, in the order the settings tab shows them.
@@ -635,6 +636,13 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-hide-with-spotify",
             ),
         ],
+        // The loader's key (2.3.16): the plugin itself caps what is synced.
+        "volume_booster" => vec![SettingSpec::new(
+            "multiplier",
+            SettingKind::Number,
+            Val::Int(2),
+            "setting-multiplier",
+        )],
         "new_guild_settings" => vec![
             SettingSpec::new("guild", SettingKind::Bool, Val::Bool(true), "setting-guild"),
             SettingSpec::new(

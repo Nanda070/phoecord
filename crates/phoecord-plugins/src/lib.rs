@@ -73,6 +73,7 @@ pub mod vc_narrator;
 pub mod view_raw;
 pub mod voice_chat_utilities;
 pub mod voice_messages;
+pub mod volume_booster;
 pub mod who_reacted;
 
 #[cfg(test)]
@@ -243,6 +244,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "voice_chat_utilities",
         "ru",
         include_str!("../i18n/ru/voice_chat_utilities.ftl"),
+    ),
+    (
+        "volume_booster",
+        "en",
+        include_str!("../i18n/en/volume_booster.ftl"),
+    ),
+    (
+        "volume_booster",
+        "ru",
+        include_str!("../i18n/ru/volume_booster.ftl"),
     ),
     (
         "voice_messages",
@@ -662,6 +673,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(silent_delete),
         Box::new(quest_master),
         Box::new(voice_messages),
+        Box::new(volume_booster::VolumeBooster::new()),
         Box::new(review_db),
         Box::new(translate),
         Box::new(friend_invites),
