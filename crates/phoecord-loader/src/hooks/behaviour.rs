@@ -187,12 +187,15 @@ mod install {
 mod tests {
     use super::*;
     use crate::signatures::SignatureSet;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn config(text: &str) -> Config {
+        // Tests run in parallel: each call needs its own directory.
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "phoecord-behaviour-{}-{}",
             std::process::id(),
-            text.len()
+            NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("config.toml");
