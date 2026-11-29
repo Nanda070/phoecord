@@ -25,7 +25,7 @@
 //! | `user_menu_after_anchor`, `channel_menu_after_anchor`, `server_menu_after_anchor` | the instruction after the call that appends the menu's anchor entry ("Block", "Copy Link", "Mark As Read") | context menus |
 //! | `link_website_trusted`, `link_protocol_trusted` | entry of the link classifier's "is this website / app protocol trusted" check (inline hook) | AlwaysTrust (2.3.20) |
 //! | `link_suspicious_download` | entry of the suspicious-download detector the classifier calls (inline hook) | AlwaysTrust |
-//! | `<view>_render` ([`View`]) | entry of a view's `Render::render` (no hook yet) | UI surfaces 2.3.15, 2.3.17–2.3.19, 2.3.23 |
+//! | `<view>_render` ([`View`]) | entry of a view's `Render::render` (no hook yet) | UI surfaces 2.3.14, 2.3.15, 2.3.17–2.3.19, 2.3.23 |
 //! | `volume_*` ([`VolumeSite`]) | the instructions that use the 200 % volume ceiling: clamps and sliders, [`VolumeSite::offset`] bytes into the match (operand patch) | VolumeBooster (2.3.16) |
 //! | `picture_url_*`, `picture_size_*` ([`PictureUrl`]) | entry of a media library function that builds or sizes a picture URL (no hook yet) | CDN pictures (2.3.8, 2.3.9) |
 //! | `message_menu_build_call` | the `call` (E8 rel32) of the menu build function in its live caller; its target is the build function | message menu |
@@ -295,10 +295,12 @@ pub enum View {
     MemberRow,
     /// `workspace::ChromeView` (2.3.23).
     WindowChrome,
+    /// `discord_desktop_profile::nav::profile::ProfileView` (2.3.14).
+    Profile,
 }
 
 impl View {
-    pub const ALL: [View; 15] = [
+    pub const ALL: [View; 16] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -314,6 +316,7 @@ impl View {
         View::GuildHeader,
         View::MemberRow,
         View::WindowChrome,
+        View::Profile,
     ];
 
     /// The name of the signature that finds this view's render function.
@@ -334,6 +337,7 @@ impl View {
             View::GuildHeader => "guild_header_render",
             View::MemberRow => "member_row_render",
             View::WindowChrome => "window_chrome_render",
+            View::Profile => "profile_render",
         }
     }
 }
