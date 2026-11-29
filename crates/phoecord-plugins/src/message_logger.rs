@@ -7,14 +7,15 @@
 //! instead, with a "deleted" line on top; edits get their earlier versions underneath. Like Vencord,
 //! this only lasts until the client reloads the channel. With `write_log` every deletion and edit is
 //! also appended to `data/plugins/message_logger/messages.jsonl` (read it with `phoecord log`).
+//! What it showed is also kept as [`Marks`], which the loader's hook on Phoenix's message row reads.
 //!
 //! Settings (`[plugins.message_logger]`): `cache_size` (5000), `ignore_self` (true), `ignore_bots`
 //! (false), `show_edits` (true), `write_log` (true).
 
 use phoecord_core::route::message_route_channel;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::collections::{BTreeMap, HashMap};
-use std::sync::Mutex;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// File name inside the plugin's data folder.
 pub const LOG_FILE: &str = "messages.jsonl";
@@ -92,13 +93,70 @@ impl Lru {
     }
 }
 
+/// A message the plugin shows as deleted or edited.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub deleted: bool,
+    /// Earlier versions, oldest first.
+    pub history: Vec<String>,
+}
+
+#[derive(Default)]
+struct MarkMap {
+    items: HashMap<u64, Mark>,
+    /// The ids in `items`, the one set longest ago first.
+    order: VecDeque<u64>,
+}
+
+/// The deleted and edited messages by id, for a UI that marks their rows. Unlike the cache it
+/// keeps a message after its deletion.
+#[derive(Default)]
+pub struct Marks(Mutex<MarkMap>);
+
+impl Marks {
+    fn lock(&self) -> std::sync::MutexGuard<'_, MarkMap> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn get(&self, id: u64) -> Option<Mark> {
+        self.lock().items.get(&id).cloned()
+    }
+
+    /// Replace the mark of `id`, keeping at most `cap` marks.
+    fn set(&self, id: u64, mark: Mark, cap: usize) {
+        let mut map = self.lock();
+        if map.items.insert(id, mark).is_some() {
+            map.order.retain(|&known| known != id);
+        }
+        map.order.push_back(id);
+        while map.items.len() > cap {
+            let Some(oldest) = map.order.pop_front() else {
+                break;
+            };
+            map.items.remove(&oldest);
+        }
+    }
+}
+
+/// The marks of the built-in plugin, which a UI hook in the same process reads.
+pub fn shared_marks() -> Arc<Marks> {
+    static SHARED: OnceLock<Arc<Marks>> = OnceLock::new();
+    SHARED.get_or_init(Arc::default).clone()
+}
+
 pub struct MessageLogger {
     manifest: Manifest,
     cache: Mutex<Lru>,
+    marks: Arc<Marks>,
 }
 
 impl MessageLogger {
     pub fn new() -> MessageLogger {
+        MessageLogger::with_marks(Arc::default())
+    }
+
+    /// The plugin, recording what it shows in `marks`.
+    pub fn with_marks(marks: Arc<Marks>) -> MessageLogger {
         MessageLogger {
             manifest: {
                 let mut m = Manifest::new(
@@ -112,6 +170,7 @@ impl MessageLogger {
                 m
             },
             cache: Mutex::new(Lru::default()),
+            marks,
         }
     }
 }
@@ -276,6 +335,11 @@ impl MessageLogger {
             return None;
         }
         self.write(host, s, "deleted", &msg, None);
+        let mark = Mark {
+            deleted: true,
+            history: history.clone(),
+        };
+        self.marks.set(id, mark, s.cache_size);
         let text = content_of(&msg).unwrap_or_default();
         let body = if text.is_empty() {
             DELETED.to_string()
@@ -320,6 +384,11 @@ impl MessageLogger {
         if !s.show_edits {
             return Verdict::Pass;
         }
+        let mark = Mark {
+            deleted: false,
+            history: history.clone(),
+        };
+        self.marks.set(id, mark, s.cache_size);
         let shown = annotate(&new, &history);
         let Some(data) = payload.get_mut("d") else {
             return Verdict::Pass;
@@ -840,6 +909,61 @@ hej"
         let out = chain.dispatch(&mut h, "MESSAGE_DELETE", &mut del, &mut extra);
         assert_eq!(out, Outcome::Changed);
         assert_eq!(del.str_at(&["d", "content"]), Some("-# 🗑 deleted\nhi"));
+    }
+
+    const CREATE: &str = r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"95","channel_id":"9","content":"v1","author":{"id":"2"}}}"#;
+    const EDIT: &str = r#"{"op":0,"t":"MESSAGE_UPDATE","d":{"id":"95","channel_id":"9","content":"v2","author":{"id":"2"}}}"#;
+    const DELETE: &str = r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"95","channel_id":"9"}}"#;
+
+    #[test]
+    fn edits_and_deletions_are_marked_for_the_ui() {
+        let marks = Arc::new(Marks::default());
+        let p = MessageLogger::with_marks(marks.clone());
+        let mut h = host();
+        dispatch(&p, &mut h, CREATE);
+        assert_eq!(marks.get(95), None, "nothing happened to it yet");
+        dispatch(&p, &mut h, EDIT);
+        let edited = Mark {
+            deleted: false,
+            history: vec!["v1".into()],
+        };
+        assert_eq!(marks.get(95), Some(edited));
+        // The mark outlives the cache entry, which a deletion removes.
+        dispatch(&p, &mut h, DELETE);
+        let deleted = Mark {
+            deleted: true,
+            history: vec!["v1".into()],
+        };
+        assert_eq!(marks.get(95), Some(deleted));
+    }
+
+    #[test]
+    fn what_the_plugin_does_not_show_is_not_marked() {
+        let marks = Arc::new(Marks::default());
+        let p = MessageLogger::with_marks(marks.clone());
+        let mut h = host();
+        h.settings.insert("show_edits".into(), Val::Bool(false));
+        dispatch(&p, &mut h, CREATE);
+        dispatch(&p, &mut h, EDIT);
+        assert_eq!(marks.get(95), None, "edits are not shown");
+        h.me = Some(2);
+        dispatch(&p, &mut h, DELETE);
+        assert_eq!(marks.get(95), None, "your own deletion with ignore_self");
+    }
+
+    #[test]
+    fn marks_forget_the_message_they_have_not_heard_of_for_longest() {
+        let marks = Marks::default();
+        let gone = || Mark {
+            deleted: true,
+            history: Vec::new(),
+        };
+        marks.set(1, gone(), 2);
+        marks.set(2, gone(), 2);
+        marks.set(1, gone(), 2);
+        marks.set(3, gone(), 2);
+        assert_eq!(marks.get(2), None);
+        assert!(marks.get(1).is_some() && marks.get(3).is_some());
     }
 
     #[test]

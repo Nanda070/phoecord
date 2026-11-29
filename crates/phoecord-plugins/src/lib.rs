@@ -620,7 +620,9 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(game_activity_toggle::GameActivityToggle::new()),
         Box::new(relationship_notifier::RelationshipNotifier::new()),
         Box::new(fake_nitro::FakeNitro::new()),
-        Box::new(message_logger::MessageLogger::new()),
+        Box::new(message_logger::MessageLogger::with_marks(
+            message_logger::shared_marks(),
+        )),
         Box::new(i_love_spam::ILoveSpam::new()),
         Box::new(no_blocked_messages::NoBlockedMessages::new()),
         Box::new(fake_profile_themes::FakeProfileThemes::new()),
