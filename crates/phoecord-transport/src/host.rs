@@ -338,6 +338,15 @@ impl Shared {
         Shared::with_parts(plugins_dir, Box::new(desktop_notify), net)
     }
 
+    /// [`Shared::with_network`] with a notifier of the caller's own behind `Host::notify`.
+    pub fn with_network_and_notifier(
+        plugins_dir: PathBuf,
+        net: Arc<dyn Network>,
+        notifier: Notifier,
+    ) -> Shared {
+        Shared::with_parts(plugins_dir, notifier, net)
+    }
+
     fn with_parts(plugins_dir: PathBuf, notifier: Notifier, net: Arc<dyn Network>) -> Shared {
         Shared {
             account: Mutex::new(Account::default()),
@@ -906,6 +915,22 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         h.begin_plugin("q");
         h.notify("t", "b");
         assert_eq!(*seen.lock().unwrap(), 6);
+    }
+
+    #[test]
+    fn a_host_can_bring_its_own_network_and_notifier() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let into = seen.clone();
+        let shared = Shared::with_network_and_notifier(
+            temp("net-notify"),
+            Arc::new(NoNetwork),
+            Box::new(move |title, body| into.lock().unwrap().push(format!("{title}: {body}"))),
+        );
+        let cfg = Config::default();
+        let mut h = ProxyHost::new(&shared, &cfg);
+        h.begin_plugin("p");
+        h.notify("t", "b");
+        assert_eq!(*seen.lock().unwrap(), ["t: b"]);
     }
 
     #[test]
