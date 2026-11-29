@@ -110,6 +110,43 @@ An installed copy updates itself (2.4.5): it checks GitHub once a day, downloads
 | Updates should not happen | Turn off "Install updates automatically" in Settings, or set `[update] auto = false` in `config.toml`. A downloaded update then waits; `phoecord upgrade` still checks when asked |
 | Updating by hand | Install the new file over the old one: run the new setup (it keeps your settings), drag the new app into Applications, or install the new `.deb` / `.rpm`. Settings, the CA and plugins are in the data folder and stay |
 
+## 3g. Phoenix builds in CI (`phoecord-recon`)
+
+CI runs `phoecord check` on real Phoenix builds from `.github/workflows/phoecord-check.yml` (2.2.6) in the private repository `Nanda070/phoecord-recon`, not from this one. The builds are Discord's binaries: they never go into this repository, into a git tree or into a workflow artifact. Each one is a release of `phoecord-recon`: tag `phoenix-<version>`, one asset `Discord.zip` with `Discord.exe` at its root. A release asset holds the whole exe (a git file is limited to 100 MB); a `.text` dump alone would not do, as the locators also read `.rdata` and `.pdata` and the table is picked by the exe's version resource.
+
+The workflow runs weekly, when a release is published there, and by hand. It checks out this public repository without a token (`main`, or the `ref` input of a manual run), builds `phoecord`, and runs `phoecord check --no-addresses` with that checkout's `signatures/` on every `phoenix-*` release; all must pass. It needs no secret: the built-in `GITHUB_TOKEN` reads that repository's own releases. A push here does not start it. As the repository is private, its runs use the owner account's billed Actions minutes.
+
+**It does not run yet** (ruling, 2026-11-29: 2.2.6 closed without it). The workflow in `phoecord-recon` runs once billing allows; until then `phoecord check --no-addresses` by hand, which is part of 2.5.1, on each build:
+
+```powershell
+phoecord check "$env:LOCALAPPDATA\DiscordPhoenix\app\Discord.exe" --signatures signatures --no-addresses
+```
+
+So a new Phoenix build is not checked automatically.
+
+Adding a build (here the installed 0.1.0.2208, which is already uploaded):
+
+```powershell
+Compress-Archive -Path "$env:LOCALAPPDATA\DiscordPhoenix\app\Discord.exe" -DestinationPath "$env:TEMP\Discord.zip" -Force
+```
+
+```powershell
+gh release create phoenix-0.1.0.2208 "$env:TEMP\Discord.zip" --repo Nanda070/phoecord-recon --title "Phoenix 0.1.0.2208" --notes "For phoecord check"
+```
+
+Running it by hand:
+
+```powershell
+gh workflow run phoecord-check.yml --repo Nanda070/phoecord-recon
+```
+
+- **The job fails in seconds with no steps and no log**, and its annotation says the job was not started because of payments or the spending limit: fix it under the account's Billing & plans.
+- **"no phoenix-<version> release"**: nothing is uploaded.
+- **`unexpected argument '--no-addresses'`**: the checked-out `ref` is older than the flag.
+- **`<tag>: the signature check did not pass`**: the log names each signature and locator with its status. For the addresses and the reasons, run `phoecord check` on that exe on your own computer. A new build fails until its table is in `signatures/` (the 48-hour rule); delete the release of a build that is no longer supported.
+
+Add no step that prints, caches or uploads anything read from the exe.
+
 ## 4. Removing everything
 
 ```bash

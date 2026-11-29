@@ -636,7 +636,7 @@ Was task 1.4.10. On a real Mac (Apple Silicon, macOS 13+), with the `.dmg` of th
 Ruling, 2026-11-29: every check is done after v1.0, by everyone together. Tasks whose code was done and only checks were left are closed; their checks are here.
 
 - **Plugins:** every plugin on Phoenix (in-process and through the proxy) and on today's clients; MessageLogger's bulk delete (2.4.1); VolumeBooster in a call (2.3.16); AlwaysTrust (2.3.20); the live runs of the 2.3 UI hooks (2.3.15, 2.3.17–2.3.19, 2.3.23 and the others as they land).
-- **Builds:** `phoecord check` on each new Phoenix build, misses fixed within 48 hours (was 2.2.9; ken fixes his signatures, buslan reviews); the typed locators on other builds (2.2.5); the re-run that confirms `gateway_registry` is unique (2.2.6).
+- **Builds:** `phoecord check` on each new Phoenix build, misses fixed within 48 hours (was 2.2.9; ken fixes his signatures, buslan reviews); the typed locators on other builds (2.2.5); the re-run that confirms `gateway_registry` is unique (2.2.6); `phoecord check --no-addresses` by hand until the workflow in `phoecord-recon` runs (2.2.6).
 - **Platforms:** real Windows, macOS and Linux machines: Desktop Phoenix on Linux and macOS (2.1.3, 2.1.4); the installers (.deb, .rpm, .dmg; 2.4.5); the 0.5.1 macOS fixes (2.4.8).
 
 **Done when:** every item above is written in the ledger with the build, the platform and who checked it.
