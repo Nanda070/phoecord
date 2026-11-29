@@ -31,6 +31,7 @@
 //! | `picture_url_*`, `picture_size_*` ([`PictureUrl`]) | entry of a media library function that builds or sizes a picture URL (no hook yet) | CDN pictures (2.3.8, 2.3.9) |
 //! | `element_div`, `element_push_child`, `element_into_any` (through `rip`: one call of it) | GPUI's `div()`, the push of a child onto a `Div` and `Div`'s `into_any_element` ([`ElementBuilders`], all or none) | adding to a view's element (2.3.14) |
 //! | `element_text` | entry of `<SharedString as IntoElement>::into_any_element` ([`ElementText`]; the function behind its thunk) | text in a view's element |
+//! | `element_style`, `element_group` (through `rip`: its call), `element_style_default` (through `rip`: one call of it) | a `Div`'s base style, its interactivity (read from its `.group()` setter) and `StyleRefinement::default`; with the allocator shims ([`ElementStyling`], all or none) | strike-through and show-on-hover (2.3.4) |
 //! | `message_menu_build_call` | the `call` (E8 rel32) of the menu build function in its live caller; its target is the build function | message menu |
 
 use crate::signatures::{ResolveError, Signature};
@@ -66,6 +67,9 @@ pub const ELEMENT_DIV: &str = "element_div";
 pub const ELEMENT_PUSH_CHILD: &str = "element_push_child";
 pub const ELEMENT_INTO_ANY: &str = "element_into_any";
 pub const ELEMENT_TEXT: &str = "element_text";
+pub const ELEMENT_STYLE: &str = "element_style";
+pub const ELEMENT_GROUP: &str = "element_group";
+pub const ELEMENT_STYLE_DEFAULT: &str = "element_style_default";
 
 /// Why a locator found nothing usable.
 #[derive(Debug, PartialEq, Eq)]
@@ -389,6 +393,18 @@ pub struct ElementBuilders {
     pub into_any_rva: u32,
 }
 
+/// What `crate::hooks::element::Styling` needs: `Styled::style` of a `Div` (the `Found` RVA)
+/// and the three other functions.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ElementStyling {
+    /// A `Div`'s interactivity.
+    pub interactivity_rva: u32,
+    /// `StyleRefinement::default()`.
+    pub default_style_rva: u32,
+    /// `__rust_alloc`.
+    pub alloc_rva: u32,
+}
+
 /// GPUI's text element: `into_any_element` of a `SharedString`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ElementText;
@@ -575,6 +591,19 @@ impl Scan<'_> {
         Ok(Found {
             rva: self.rva(ELEMENT_TEXT)?,
             target: ElementText,
+        })
+    }
+
+    /// The style functions with the allocator, or none: a boxed style from the wrong allocator,
+    /// or without its default, would corrupt the client's element.
+    pub fn element_styling(&self) -> Result<Found<ElementStyling>, LocatorError> {
+        Ok(Found {
+            rva: self.rva(ELEMENT_STYLE)?,
+            target: ElementStyling {
+                interactivity_rva: self.rva(ELEMENT_GROUP)?,
+                default_style_rva: self.rva(ELEMENT_STYLE_DEFAULT)?,
+                alloc_rva: self.allocator()?.rva,
+            },
         })
     }
 
@@ -865,10 +894,65 @@ mod element_tests {
     }
 
     #[test]
+    fn the_styling_comes_whole_with_the_allocator_or_not_at_all() {
+        // Made-up code: tagged places, and two `call`s whose targets are at +0x80 and +0x90.
+        let mut text = vec![0xCCu8; 0x100];
+        text[0x10..0x12].copy_from_slice(&[0xAA, 0x11]);
+        text[0x20..0x27].copy_from_slice(&[0xE8, 0x5B, 0, 0, 0, 0xAA, 0x12]);
+        text[0x30..0x37].copy_from_slice(&[0xE8, 0x5B, 0, 0, 0, 0xAA, 0x13]);
+        text[0x40..0x42].copy_from_slice(&[0xAA, 0x14]);
+        text[0x50..0x52].copy_from_slice(&[0xAA, 0x15]);
+        let table = "[build.\"1\"]\n\
+            element_style = { aob = \"AA 11\" }\n\
+            element_group = { aob = \"E8 ?? ?? ?? ?? AA 12\", rip = 1 }\n\
+            element_style_default = { aob = \"E8 ?? ?? ?? ?? AA 13\", rip = 1 }\n\
+            rust_alloc = { aob = \"AA 14\" }\n\
+            rust_dealloc = { aob = \"AA 15\" }\n";
+        let set = SignatureSet::parse(table).unwrap();
+        let (_, sigs) = set.select(&version("1")).unwrap();
+        fn find(sigs: &[Signature], text: &[u8]) -> Result<Found<ElementStyling>, LocatorError> {
+            Scan {
+                sigs,
+                text,
+                text_rva: 0x1000,
+                image_len: 0x2000,
+            }
+            .element_styling()
+        }
+        assert_eq!(
+            find(sigs, &text),
+            Ok(Found {
+                rva: 0x1010,
+                target: ElementStyling {
+                    interactivity_rva: 0x1080,
+                    default_style_rva: 0x1090,
+                    alloc_rva: 0x1040,
+                },
+            })
+        );
+        for (name, without) in [
+            (ELEMENT_STYLE, ELEMENT_STYLE),
+            (ELEMENT_GROUP, ELEMENT_GROUP),
+            (ELEMENT_STYLE_DEFAULT, ELEMENT_STYLE_DEFAULT),
+            (RUST_ALLOC, RUST_ALLOC),
+        ] {
+            let fewer: Vec<_> = sigs.iter().filter(|s| s.name != without).cloned().collect();
+            assert_eq!(find(&fewer, &text), Err(LocatorError::Missing(name)));
+        }
+    }
+
+    #[test]
     fn the_built_in_phoenix_table_names_the_element_builders() {
         let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
         let (_, sigs) = set.select(&version("0.1.0.2208")).unwrap();
-        for name in [ELEMENT_DIV, ELEMENT_PUSH_CHILD, ELEMENT_INTO_ANY] {
+        for name in [
+            ELEMENT_DIV,
+            ELEMENT_PUSH_CHILD,
+            ELEMENT_INTO_ANY,
+            ELEMENT_STYLE,
+            ELEMENT_GROUP,
+            ELEMENT_STYLE_DEFAULT,
+        ] {
             assert!(sigs.iter().any(|s| s.name == name), "{name}");
         }
     }

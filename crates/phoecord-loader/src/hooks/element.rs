@@ -20,8 +20,20 @@
 //! text), and in a hook's `after` call [`Builders::append`] with the children. Text made at run
 //! time goes through [`intern`] first.
 //!
-//! Nothing here is styled: no note has read GPUI's colour, size or layout setters, so how the
-//! children lay out next to the client's element is not known. **Not run on Phoenix** (2.5.1).
+//! # Marking
+//!
+//! [`Builders::mark`] also strikes the client's element through and dims it, and keeps lines
+//! invisible until the pointer is over the whole thing. With [`Builders::with_styling`] it writes
+//! a few fields of the fresh `Div`s it makes, as the private recon note
+//! `re-2-3-4-style-and-hover-2026-11-30.md` (static, 0.1.0.2208) gives them: the base style's
+//! strike-through and opacity, a group name on the outer `Div`, and on the hidden one a
+//! `group_hover` style in a box from the client's allocator, which the client frees with the
+//! element. A hover can change how a `Div` is painted, not the room it takes: the hidden lines
+//! keep theirs. A `Div` whose fields do not look fresh is not written into; its lines are then
+//! shown unstyled. Without styling everything is shown and nothing is struck through.
+//!
+//! No colour, size or layout setter is used. **Not run on Phoenix** (2.5.1): whether the client's
+//! message text takes the inherited strike-through is not known.
 
 use crate::hooks::abi::Memory;
 use std::collections::HashSet;
@@ -29,6 +41,29 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// Where a `Div` keeps its children: the first argument of the push.
 pub const CHILDREN: usize = 0x40;
+
+/// Size of a `StyleRefinement`; its alignment is 8.
+const STYLE_SIZE: usize = 0x280;
+/// In a `StyleRefinement`: the strike-through's tag (`u32`; 0 is on with the text's colour, 2 is
+/// unset).
+const STYLE_STRIKE: usize = 0x40;
+/// The strike-through's thickness (`f32`).
+const STYLE_STRIKE_THICKNESS: usize = 0x54;
+/// The opacity's tag (`u32`; 0 is unset, 1 set); the `f32` is four bytes after it.
+const STYLE_OPACITY: usize = 0x100;
+/// In a `Div`'s interactivity: its group's name, a `SharedString` whose first byte `0xff` is
+/// unset.
+const GROUP: usize = 0x3b8;
+/// The group hover style: the group's name, unset as [`GROUP`], then at [`GROUP_HOVER_STYLE`]
+/// a boxed `StyleRefinement`.
+const GROUP_HOVER: usize = 0x3d0;
+const GROUP_HOVER_STYLE: usize = GROUP_HOVER + 24;
+
+/// The group of a marked element and of the lines it reveals. The client keeps a stack for each
+/// name, so every marked element may use the same one.
+pub const HOVER_GROUP: &str = "phoecord-marked";
+/// How opaque a struck element stays.
+pub const STRUCK_OPACITY: f32 = 0.6;
 
 /// A function of two pointers, which all three builders are on Windows x64.
 pub type Two = unsafe extern "C-unwind" fn(usize, usize);
@@ -44,6 +79,146 @@ pub struct Builders {
     pub into_any: Two,
     /// `into_any_element(out, shared_string)` of a `SharedString`; `None` when not located.
     pub text: Option<Two>,
+    /// What [`Builders::mark`] styles with; `None` when not located.
+    pub styling: Option<Styling>,
+}
+
+/// A function of a pointer to a `Div` that returns a pointer into it.
+pub type Accessor = unsafe extern "C-unwind" fn(usize) -> usize;
+
+/// The client's functions a `Div` is styled with.
+#[derive(Clone, Copy)]
+pub struct Styling {
+    /// The base style of a `Div`: `Styled::style`.
+    pub style: Accessor,
+    /// A `Div`'s interactivity.
+    pub interactivity: Accessor,
+    /// `StyleRefinement::default()` into [`STYLE_SIZE`] bytes.
+    pub default_style: unsafe extern "C-unwind" fn(usize),
+    /// The client's `__rust_alloc(size, align)`; null on failure.
+    pub alloc: unsafe extern "C-unwind" fn(usize, usize) -> usize,
+}
+
+impl Styling {
+    /// The functions at these addresses.
+    ///
+    /// # Safety
+    /// Each address must be the entry of that client function in this process.
+    #[cfg(target_pointer_width = "64")]
+    pub unsafe fn at(
+        style: usize,
+        interactivity: usize,
+        default_style: usize,
+        alloc: usize,
+    ) -> Styling {
+        // SAFETY: forwarded from the caller's contract; a function pointer is one address.
+        unsafe {
+            Styling {
+                style: std::mem::transmute::<usize, Accessor>(style),
+                interactivity: std::mem::transmute::<usize, Accessor>(interactivity),
+                default_style: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(usize)>(
+                    default_style,
+                ),
+                alloc: std::mem::transmute::<
+                    usize,
+                    unsafe extern "C-unwind" fn(usize, usize) -> usize,
+                >(alloc),
+            }
+        }
+    }
+
+    /// Strikes the `Div`'s text through, with all it holds, and dims it. Does nothing when its
+    /// style does not look fresh.
+    ///
+    /// # Safety
+    /// `div` is a `Div` `div()` has just made.
+    unsafe fn strike(&self, div: usize) {
+        // SAFETY: the caller's contract; the pointer is the `Div`'s own style, `STYLE_SIZE`
+        // bytes and aligned to 8, and every write is inside it.
+        unsafe {
+            let style = (self.style)(div) as *mut u8;
+            if style.add(STYLE_STRIKE).cast::<u32>().read() != 2
+                || style.add(STYLE_OPACITY).cast::<u32>().read() != 0
+            {
+                return;
+            }
+            style.add(STYLE_STRIKE).cast::<u32>().write(0);
+            style.add(STYLE_STRIKE_THICKNESS).cast::<f32>().write(1.0);
+            set_opacity(style, STRUCK_OPACITY);
+        }
+    }
+
+    /// Names the `Div`'s group [`HOVER_GROUP`]; `false` when its group is not unset.
+    ///
+    /// # Safety
+    /// `div` is a `Div` `div()` has just made.
+    unsafe fn name_group(&self, div: usize) -> bool {
+        // SAFETY: the caller's contract; the field is 24 bytes inside the interactivity,
+        // aligned to 8. An unset name owns nothing, and the static form nothing either.
+        unsafe {
+            let group = ((self.interactivity)(div) as *mut u8).add(GROUP);
+            if group.read() != 0xff {
+                return false;
+            }
+            group
+                .cast::<SharedString>()
+                .write(SharedString::of(HOVER_GROUP));
+        }
+        true
+    }
+
+    /// Makes the `Div` invisible until [`HOVER_GROUP`] is hovered. Does nothing, leaving it
+    /// visible, when it does not look fresh or the client has no memory for the hover style.
+    ///
+    /// # Safety
+    /// `div` is a `Div` `div()` has just made, and a `Div` of [`HOVER_GROUP`] will hold it.
+    unsafe fn reveal_on_hover(&self, div: usize) {
+        // SAFETY: the caller's contract. The fields written are inside the style and the
+        // interactivity and own nothing before; the box is the client's own allocation of a
+        // `StyleRefinement`, filled by its `default()`, which the client frees with the `Div`.
+        unsafe {
+            let style = (self.style)(div) as *mut u8;
+            let hover = ((self.interactivity)(div) as *mut u8).add(GROUP_HOVER);
+            if style.add(STYLE_OPACITY).cast::<u32>().read() != 0 || hover.read() != 0xff {
+                return;
+            }
+            let shown = (self.alloc)(STYLE_SIZE, 8) as *mut u8;
+            if shown.is_null() {
+                return;
+            }
+            (self.default_style)(shown as usize);
+            set_opacity(shown, 1.0);
+            hover
+                .cast::<SharedString>()
+                .write(SharedString::of(HOVER_GROUP));
+            hover
+                .add(GROUP_HOVER_STYLE - GROUP_HOVER)
+                .cast::<*mut u8>()
+                .write(shown);
+            set_opacity(style, 0.0);
+        }
+    }
+}
+
+/// # Safety
+/// `style` is a `StyleRefinement` whose opacity is unset.
+unsafe fn set_opacity(style: *mut u8, opacity: f32) {
+    // SAFETY: both fields are inside the style and aligned.
+    unsafe {
+        style.add(STYLE_OPACITY).cast::<u32>().write(1);
+        style.add(STYLE_OPACITY + 4).cast::<f32>().write(opacity);
+    }
+}
+
+/// What [`Builders::mark`] does to a view's element.
+#[derive(Clone, Copy, Debug)]
+pub struct Marking<'a> {
+    /// Strike the client's element through and dim it.
+    pub struck: bool,
+    /// Lines after it, always shown.
+    pub lines: &'a [Child],
+    /// Lines after those, shown while the pointer is over the element or any line.
+    pub on_hover: &'a [Child],
 }
 
 /// The `core::panic::Location` PhoeCord gives `div()`: a file string, a line and a column.
@@ -110,7 +285,7 @@ pub enum Child {
     /// A text element. For a string made at run time see [`intern`].
     Text(&'static str),
     /// An `AnyElement` already built in this draw (a switch row, 2.3.3). It is moved: use the
-    /// value in one call of [`Builders::append`] only.
+    /// value in one call of [`Builders::append`] or [`Builders::mark`] only.
     Ready([usize; ANY_ELEMENT_WORDS]),
 }
 
@@ -207,6 +382,15 @@ impl Builders {
             push_child: function(push_child),
             into_any: function(into_any),
             text: None,
+            styling: None,
+        }
+    }
+
+    /// These builders, also able to strike through and to show on hover.
+    pub fn with_styling(self, styling: Styling) -> Builders {
+        Builders {
+            styling: Some(styling),
+            ..self
         }
     }
 
@@ -236,7 +420,31 @@ impl Builders {
         out: usize,
         children: &[Child],
     ) -> Result<(), ElementError> {
-        if children.is_empty() {
+        let marking = Marking {
+            struck: false,
+            lines: children,
+            on_hover: &[],
+        };
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { self.mark(mem, out, &marking) }
+    }
+
+    /// [`Builders::append`] of the lines, with the client's element struck through and the hover
+    /// lines hidden as [`Marking`] says. With nothing to add or to strike nothing happens. On an
+    /// error no client function has been called.
+    ///
+    /// # Safety
+    /// As [`Builders::append`]; with [`Builders::styling`] its functions must be the client's
+    /// own too.
+    pub unsafe fn mark(
+        &self,
+        mem: &dyn Memory,
+        out: usize,
+        marking: &Marking<'_>,
+    ) -> Result<(), ElementError> {
+        let struck = self.styling.filter(|_| marking.struck);
+        let all = || marking.lines.iter().chain(marking.on_hover);
+        if struck.is_none() && all().next().is_none() {
             return Ok(());
         }
         let mut original = AnySlot([0; 4]);
@@ -247,44 +455,70 @@ impl Builders {
         if arena == 0 || data == 0 || vtable == 0 || zero != 0 {
             return Err(ElementError::NotAnElement);
         }
-        let wants_text = children.iter().any(|c| matches!(c, Child::Text(_)));
-        if wants_text && self.text.is_none() {
+        if self.text.is_none() && all().any(|c| matches!(c, Child::Text(_))) {
             return Err(ElementError::NoText);
         }
+        // Without styling the hover lines are shown with the others.
+        let hidden = match self.styling {
+            Some(styling) if !marking.on_hover.is_empty() => Some(styling),
+            _ => None,
+        };
+        let shown = match hidden {
+            Some(_) => &[][..],
+            None => marking.on_hover,
+        };
         let location = (&raw const LOCATION) as usize;
-        let mut made = Vec::with_capacity(children.len());
-        for child in children {
+        let mut made = Vec::with_capacity(marking.lines.len() + shown.len() + 1);
+        for child in marking.lines.iter().chain(shown) {
+            // SAFETY: forwarded from the caller's contract.
+            made.push(unsafe { self.make(*child)? });
+        }
+        let mut hover_lines = Vec::new();
+        if hidden.is_some() {
+            for child in marking.on_hover {
+                // SAFETY: forwarded from the caller's contract.
+                hover_lines.push(unsafe { self.make(*child)? });
+            }
+        }
+        if let Some(styling) = struck {
+            let mut wrapper = DivSlot([0; 0x90]);
             let mut element = AnySlot([0; 4]);
-            match *child {
-                Child::EmptyDiv => {
-                    let mut div = DivSlot([0; 0x90]);
-                    // SAFETY: forwarded from the caller's contract. Both slots are as large as
-                    // what is written and aligned as the client aligns them; the `Div` is
-                    // consumed once.
-                    unsafe {
-                        (self.div)(address(&mut div), location);
-                        (self.into_any)(address(&mut element), address(&mut div));
-                    }
+            // SAFETY: forwarded from the caller's contract. `original` is moved into the
+            // wrapper, and the wrapper's element takes its place.
+            unsafe {
+                (self.div)(address(&mut wrapper), location);
+                styling.strike(address(&mut wrapper));
+                (self.push_child)(address(&mut wrapper) + CHILDREN, address(&mut original));
+                (self.into_any)(address(&mut element), address(&mut wrapper));
+            }
+            original = element;
+        }
+        let mut root = DivSlot([0; 0x90]);
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { (self.div)(address(&mut root), location) };
+        if let Some(styling) = hidden {
+            // SAFETY: forwarded from the caller's contract; the root has just been made.
+            let grouped = unsafe { styling.name_group(address(&mut root)) };
+            let mut holder = DivSlot([0; 0x90]);
+            let mut element = AnySlot([0; 4]);
+            // SAFETY: as above. The holder is hidden only when the root, which will hold it,
+            // has the group that shows it again.
+            unsafe {
+                (self.div)(address(&mut holder), location);
+                if grouped {
+                    styling.reveal_on_hover(address(&mut holder));
                 }
-                Child::Ready(words) => element.0 = words,
-                Child::Text(text) => {
-                    let Some(convert) = self.text else {
-                        return Err(ElementError::NoText);
-                    };
-                    let mut string = SharedString::of(text);
-                    // SAFETY: forwarded from the caller's contract. The converter moves the 24
-                    // bytes, which point at a string that is never freed and own nothing.
-                    unsafe { convert(address(&mut element), address(&mut string)) };
+                for line in &mut hover_lines {
+                    (self.push_child)(address(&mut holder) + CHILDREN, address(line));
                 }
+                (self.into_any)(address(&mut element), address(&mut holder));
             }
             made.push(element);
         }
-        let mut root = DivSlot([0; 0x90]);
         // SAFETY: forwarded from the caller's contract. The slot holds a `Div` handle, and each
         // value is used once, as a move: a push consumes an `AnyElement`, `into_any` the `Div`.
         // `original` is moved into `root` before `out` is written over.
         unsafe {
-            (self.div)(address(&mut root), location);
             let list = address(&mut root) + CHILDREN;
             (self.push_child)(list, address(&mut original));
             for element in &mut made {
@@ -293,6 +527,36 @@ impl Builders {
             (self.into_any)(out, address(&mut root));
         }
         Ok(())
+    }
+
+    /// One child as an `AnyElement`.
+    ///
+    /// # Safety
+    /// As [`Builders::append`].
+    unsafe fn make(&self, child: Child) -> Result<AnySlot, ElementError> {
+        let mut element = AnySlot([0; 4]);
+        match child {
+            Child::EmptyDiv => {
+                let mut div = DivSlot([0; 0x90]);
+                // SAFETY: forwarded from the caller's contract. Both slots are as large as what
+                // is written and aligned as the client aligns them; the `Div` is consumed once.
+                unsafe {
+                    (self.div)(address(&mut div), (&raw const LOCATION) as usize);
+                    (self.into_any)(address(&mut element), address(&mut div));
+                }
+            }
+            Child::Ready(words) => element.0 = words,
+            Child::Text(text) => {
+                let Some(convert) = self.text else {
+                    return Err(ElementError::NoText);
+                };
+                let mut string = SharedString::of(text);
+                // SAFETY: forwarded from the caller's contract. The converter moves the 24
+                // bytes, which point at a string that is never freed and own nothing.
+                unsafe { convert(address(&mut element), address(&mut string)) };
+            }
+        }
+        Ok(element)
     }
 
     /// [`Builders::append`] of one empty `div`: PhoeCord's mark on a view while a surface has
@@ -314,8 +578,8 @@ impl Builders {
 pub(crate) mod stand_in {
     //! Functions with the builders' calling convention that write down what they are given.
 
-    use super::{Builders, CHILDREN};
-    use std::cell::RefCell;
+    use super::*;
+    use std::cell::{Cell, RefCell};
 
     #[derive(Debug, PartialEq)]
     pub enum Call {
@@ -334,9 +598,122 @@ pub(crate) mod stand_in {
         [0x7E, text.as_ptr() as u64, text.len() as u64, 0]
     }
 
+    /// What a `Div` looked like when it was turned into an element.
+    #[derive(Debug, Default, PartialEq)]
+    pub struct Look {
+        pub div: usize,
+        pub struck: bool,
+        pub opacity: Option<f32>,
+        pub group: Option<String>,
+        /// The group watched, and the opacity the element takes while it is hovered.
+        pub group_hover: Option<(String, Option<f32>)>,
+    }
+
+    /// The memory behind a `Div` handle, as far as PhoeCord touches it.
+    #[repr(C, align(16))]
+    struct Arena {
+        interactivity: [u8; 0x4e8],
+        style: [u8; STYLE_SIZE],
+    }
+
     thread_local! {
         pub static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
+        static LOOKS: RefCell<Vec<Look>> = const { RefCell::new(Vec::new()) };
+        /// Makes the stand-in allocator fail.
+        pub static NO_MEMORY: Cell<bool> = const { Cell::new(false) };
+        /// Makes `div()` hand out a layout PhoeCord does not know.
+        pub static OTHER_LAYOUT: Cell<bool> = const { Cell::new(false) };
     }
+
+    pub fn take_looks() -> Vec<Look> {
+        LOOKS.with(|l| std::mem::take(&mut *l.borrow_mut()))
+    }
+
+    /// `StyleRefinement::default()`, as far as PhoeCord reads it.
+    unsafe fn fresh_style(at: *mut u8) {
+        // SAFETY: the caller passes `STYLE_SIZE` writable bytes.
+        unsafe {
+            at.write_bytes(0, STYLE_SIZE);
+            at.add(STYLE_STRIKE).cast::<u32>().write(2);
+        }
+    }
+
+    unsafe fn read_opacity(style: *const u8) -> Option<f32> {
+        // SAFETY: inside a stand-in style, and aligned.
+        unsafe {
+            (style.add(STYLE_OPACITY).cast::<u32>().read() == 1)
+                .then(|| style.add(STYLE_OPACITY + 4).cast::<f32>().read())
+        }
+    }
+
+    unsafe fn read_shared(at: *const u8) -> Option<String> {
+        // SAFETY: a `None` (first byte `0xff`) or a `SharedString` in the static form.
+        unsafe {
+            if *at == 0xff || (OTHER_LAYOUT.get() && *at == 0) {
+                return None;
+            }
+            assert_eq!(*at, 0x18, "only the static form is written");
+            let text = at.add(8).cast::<*const u8>().read();
+            let len = at.add(16).cast::<usize>().read();
+            Some(String::from_utf8_lossy(std::slice::from_raw_parts(text, len)).into_owned())
+        }
+    }
+
+    unsafe fn look(div: usize) -> Look {
+        // SAFETY: `div` is a handle the stand-in `div` filled.
+        unsafe {
+            let arena = *((div + 8) as *const *const Arena);
+            let style = (*arena).style.as_ptr();
+            let inter = (*arena).interactivity.as_ptr();
+            let struck = style.add(STYLE_STRIKE).cast::<u32>().read() == 0
+                && style.add(STYLE_STRIKE_THICKNESS).cast::<f32>().read() == 1.0;
+            let group_hover = read_shared(inter.add(GROUP_HOVER)).map(|name| {
+                let boxed = inter.add(GROUP_HOVER_STYLE).cast::<*const u8>().read();
+                (name, read_opacity(boxed))
+            });
+            Look {
+                div,
+                struck,
+                opacity: read_opacity(style),
+                group: read_shared(inter.add(GROUP)),
+                group_hover,
+            }
+        }
+    }
+
+    unsafe extern "C-unwind" fn style(div: usize) -> usize {
+        // SAFETY: a handle the stand-in `div` filled.
+        unsafe {
+            let arena = *((div + 8) as *const *mut Arena);
+            (&raw mut (*arena).style) as usize
+        }
+    }
+
+    unsafe extern "C-unwind" fn interactivity(div: usize) -> usize {
+        // SAFETY: a handle the stand-in `div` filled.
+        unsafe { *((div + 8) as *const usize) }
+    }
+
+    unsafe extern "C-unwind" fn default_style(out: usize) {
+        // SAFETY: the code under test passes a box of `STYLE_SIZE` bytes from `alloc`.
+        unsafe { fresh_style(out as *mut u8) }
+    }
+
+    unsafe extern "C-unwind" fn alloc(size: usize, align: usize) -> usize {
+        assert_eq!((size, align), (STYLE_SIZE, 8));
+        if NO_MEMORY.get() {
+            return 0;
+        }
+        // Never freed: the client would free it with its element.
+        Box::leak(Box::new([0u64; STYLE_SIZE / 8])).as_mut_ptr() as usize
+    }
+
+    pub const STYLING: Styling = Styling {
+        style,
+        interactivity,
+        default_style,
+        alloc,
+    };
 
     fn note(call: Call) {
         CALLS.with(|c| c.borrow_mut().push(call));
@@ -352,6 +729,19 @@ pub(crate) mod stand_in {
         unsafe {
             let line = *((location + 16) as *const u32);
             (out as *mut u64).write(0xD1);
+            let mut arena = Box::new(Arena {
+                interactivity: [0; 0x4e8],
+                style: [0; STYLE_SIZE],
+            });
+            fresh_style(arena.style.as_mut_ptr());
+            arena.interactivity[GROUP] = 0xff;
+            arena.interactivity[GROUP_HOVER] = 0xff;
+            if OTHER_LAYOUT.get() {
+                arena.interactivity.fill(0);
+                arena.style.fill(7);
+            }
+            // Never freed, as the client's arena outlives the call.
+            ((out + 8) as *mut *mut Arena).write(Box::leak(arena));
             note(Call::Div { out, line });
         }
     }
@@ -366,6 +756,8 @@ pub(crate) mod stand_in {
         // SAFETY: the code under test passes a slot of four words and a `Div` slot it filled.
         unsafe {
             let tag = *(div as *const u64);
+            let looked = look(div);
+            LOOKS.with(|l| l.borrow_mut().push(looked));
             (out as *mut [u64; 4]).write([0xA0, tag, 0xA2, 0]);
         }
         note(Call::IntoAny { out, div });
@@ -392,6 +784,7 @@ pub(crate) mod stand_in {
         push_child,
         into_any,
         text: Some(text),
+        styling: Some(STYLING),
     };
 
     /// The calls of one append onto the element `original`, checked; panics when they differ.
@@ -616,6 +1009,207 @@ mod tests {
         }
         assert_eq!(interner.intern(&long(fit)), None);
         assert!(interner.bytes <= INTERNED_BYTES);
+    }
+
+    use stand_in::Look;
+
+    /// Marks `ORIGINAL` and returns the result, the calls and what each `Div` looked like.
+    fn mark(
+        builders: Builders,
+        marking: &Marking<'_>,
+    ) -> (Result<(), ElementError>, Vec<stand_in::Call>, Vec<Look>) {
+        let mut out = ORIGINAL;
+        let at = (&raw mut out) as usize;
+        let mem = Words {
+            at,
+            words: ORIGINAL,
+        };
+        stand_in::take();
+        stand_in::take_looks();
+        // SAFETY: the builders are the stand-ins and `out` is four writable words.
+        let result = unsafe { builders.mark(&mem, at, marking) };
+        (result, stand_in::take(), stand_in::take_looks())
+    }
+
+    /// The children pushed onto the `Div` at `div` since it was last made, in order.
+    fn children_of(calls: &[stand_in::Call], div: usize) -> Vec<[u64; 4]> {
+        calls
+            .iter()
+            .filter_map(|call| match call {
+                stand_in::Call::Push { children, child } if *children == div + CHILDREN => {
+                    Some(*child)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    const A_DIV: [u64; 4] = [0xA0, 0xD1, 0xA2, 0];
+
+    /// The `Div` pushes go to, one entry for each run of pushes to the same one, in call order.
+    /// Stack slots may be reused between `Div`s, so the tests go by order, not by address.
+    fn push_runs(calls: &[stand_in::Call]) -> Vec<Vec<[u64; 4]>> {
+        let mut runs: Vec<Vec<[u64; 4]>> = Vec::new();
+        let mut open = false;
+        for call in calls {
+            match call {
+                stand_in::Call::Push { child, .. } => {
+                    if !open {
+                        runs.push(Vec::new());
+                        open = true;
+                    }
+                    if let Some(run) = runs.last_mut() {
+                        run.push(*child);
+                    }
+                }
+                _ => open = false,
+            }
+        }
+        runs
+    }
+
+    #[test]
+    fn a_struck_element_is_wrapped_struck_through_and_dimmed_and_the_line_is_not() {
+        let label = "Deleted";
+        let marking = Marking {
+            struck: true,
+            lines: &[Child::Text(label)],
+            on_hover: &[],
+        };
+        let (result, calls, looks) = mark(stand_in::BUILDERS, &marking);
+        assert_eq!(result, Ok(()));
+        let [inner, root] = &looks[..] else {
+            panic!("two divs: {looks:?}");
+        };
+        assert_eq!((inner.struck, inner.opacity), (true, Some(STRUCK_OPACITY)));
+        assert_eq!(
+            (root.struck, root.opacity, &root.group, &root.group_hover),
+            (false, None, &None, &None)
+        );
+        assert_eq!(
+            push_runs(&calls),
+            [vec![ORIGINAL], vec![A_DIV, stand_in::text_element(label)]]
+        );
+    }
+
+    #[test]
+    fn hover_lines_are_invisible_until_the_whole_element_is_hovered() {
+        let (label, was) = ("Edited", "Was: before");
+        let marking = Marking {
+            struck: false,
+            lines: &[Child::Text(label)],
+            on_hover: &[Child::Text(was)],
+        };
+        let (result, calls, looks) = mark(stand_in::BUILDERS, &marking);
+        assert_eq!(result, Ok(()));
+        let [hover, root] = &looks[..] else {
+            panic!("two divs: {looks:?}");
+        };
+        assert_eq!(hover.opacity, Some(0.0));
+        assert_eq!(
+            hover.group_hover,
+            Some((HOVER_GROUP.to_string(), Some(1.0)))
+        );
+        assert_eq!(root.group.as_deref(), Some(HOVER_GROUP));
+        assert_eq!((root.struck, root.opacity), (false, None));
+        assert_eq!(
+            push_runs(&calls),
+            [
+                vec![stand_in::text_element(was)],
+                vec![ORIGINAL, stand_in::text_element(label), A_DIV]
+            ]
+        );
+    }
+
+    #[test]
+    fn without_the_style_functions_every_line_is_shown_and_nothing_is_styled() {
+        let plain = Builders {
+            styling: None,
+            ..stand_in::BUILDERS
+        };
+        let (label, was) = ("Edited", "Was: before");
+        let marking = Marking {
+            struck: true,
+            lines: &[Child::Text(label)],
+            on_hover: &[Child::Text(was)],
+        };
+        let (result, calls, looks) = mark(plain, &marking);
+        assert_eq!(result, Ok(()));
+        let [root] = &looks[..] else {
+            panic!("one div: {looks:?}");
+        };
+        assert_eq!(
+            *root,
+            Look {
+                div: root.div,
+                ..Look::default()
+            }
+        );
+        assert_eq!(
+            children_of(&calls, root.div),
+            [
+                ORIGINAL,
+                stand_in::text_element(label),
+                stand_in::text_element(was)
+            ]
+        );
+    }
+
+    #[test]
+    fn with_no_memory_for_the_hover_style_the_lines_stay_visible() {
+        stand_in::NO_MEMORY.set(true);
+        let marking = Marking {
+            struck: false,
+            lines: &[],
+            on_hover: &[Child::Text("Was: before")],
+        };
+        let (result, _, looks) = mark(stand_in::BUILDERS, &marking);
+        stand_in::NO_MEMORY.set(false);
+        assert_eq!(result, Ok(()));
+        let hover = &looks[0];
+        assert_eq!((hover.opacity, &hover.group_hover), (None, &None));
+    }
+
+    #[test]
+    fn a_div_laid_out_differently_is_not_written_into() {
+        stand_in::OTHER_LAYOUT.set(true);
+        let marking = Marking {
+            struck: true,
+            lines: &[Child::EmptyDiv],
+            on_hover: &[Child::EmptyDiv],
+        };
+        // The stand-in `look` would assert on a half-written `SharedString`.
+        let (result, _, looks) = mark(stand_in::BUILDERS, &marking);
+        stand_in::OTHER_LAYOUT.set(false);
+        assert_eq!(result, Ok(()));
+        for look in looks {
+            assert!(!look.struck, "{look:?}");
+        }
+    }
+
+    #[test]
+    fn marking_nothing_leaves_the_element_alone() {
+        let nothing = Marking {
+            struck: false,
+            lines: &[],
+            on_hover: &[],
+        };
+        let (result, calls, _) = mark(stand_in::BUILDERS, &nothing);
+        assert_eq!((result, calls.len()), (Ok(()), 0));
+        let struck = Marking {
+            struck: true,
+            ..nothing
+        };
+        let (result, calls, looks) = mark(stand_in::BUILDERS, &struck);
+        assert_eq!(result, Ok(()));
+        assert_eq!(looks.len(), 2, "struck alone still wraps: {calls:?}");
+        // Without the style functions there is nothing to add.
+        let plain = Builders {
+            styling: None,
+            ..stand_in::BUILDERS
+        };
+        let (result, calls, _) = mark(plain, &struck);
+        assert_eq!((result, calls.len()), (Ok(()), 0));
     }
 
     #[test]
