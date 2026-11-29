@@ -67,7 +67,7 @@ Source: `docs/phase-1/ai/ledger.md`, decisions: 56.
 
 ## Phase 2. Phoenix Canary release
 
-Source: `docs/phase-2/ai/ledger.md`, decisions: 75.
+Source: `docs/phase-2/ai/ledger.md`, decisions: 76.
 
 - Ruling: task 2.2.1 (Ghidra / IDA project) is reassigned from matvee to Nanda (owner Nanda, 2026-11-25, "move 2.2.1 to Nanda" (translated)) — why: the project feeds the hook targets of 2.1.5–2.1.6 and 2.2.2, which Nanda owns — risk: Nanda's RE load grows; 2.2.5 (matvee) depends on the project
 - Ruling: the local Phase 2 work and the open pull requests go straight into main without a new PR, and other local branches and worktrees are deleted (owner Nanda, 2026-11-26, "Влей в main и запушь все на гитхаб (сразу в main, без PR) после проверь все открытые PR и тоже влей их в мейн" (translated: "merge into main and push everything to GitHub (straight into main, no PR), then check all open PRs and merge them into main too")) — why: the owner wants one up-to-date main — risk: the local work gets no PR review and CI runs only after the push
@@ -144,3 +144,4 @@ Source: `docs/phase-2/ai/ledger.md`, decisions: 75.
 - Ruling: buslan07 reads the calling convention and result layout of the 2.3.8 picture URL functions themselves, an exception to the 2026-11-27 RE ruling (owner Nanda, 2026-11-29, "ты делаешь" (you do it), relayed by buslan07) — why: the task's owner can finish it without waiting — risk: as for ken's own RE; nothing from the binary enters the repository
 - Ruling: buslan07 decides how Decor's data reaches the 2.3.8 picture hook (owner Nanda, 2026-11-29, "решай сам" (translated: "decide yourself"), relayed by buslan07, the answer to the question in #248) — why: the task's owner has read the builder and knows what it receives — risk: the choice is untried on a client
 - Ruling: VolumeBooster on Phoenix sends the account at most 200 %, and follows Vencord fully there (owner Nanda, 2026-11-29, "фулл как vencord" (all the way, as Vencord), relayed by buslan07) — why: the plugin mirrors Vencord, which caps the synced value and keeps the higher local one — risk: a lower volume set on another device does not replace a higher one set here
+- Ruling: buslan07 finds the functions of NoUnblockToJump and ShowAllMessageButtons (2.3.20) themselves, an exception to the 2026-11-27 RE ruling (owner Nanda, 2026-11-29, "ты ищешь" (you look for them), relayed by buslan07) — why: the task's owner can finish it without waiting — risk: as for ken's own RE: two people's notes on the same functions can disagree; nothing from the binary enters the repository

@@ -10,7 +10,8 @@
 use retour::RawDetour;
 use std::{
     fmt,
-    sync::{Arc, Mutex, OnceLock},
+    mem::ManuallyDrop,
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
 };
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE},
@@ -56,10 +57,28 @@ impl From<retour::Error> for HookError {
 /// sequence is at most 14 bytes; 16 leaves some slack.
 const PATCH_SPAN: usize = 16;
 
+/// Held around every call into `retour` and around every suspended window. `retour` takes a lock
+/// of its own both to create and to patch a detour, so a thread suspended while creating or
+/// dropping one would block the patching thread for ever; and two threads suspending "all other
+/// threads" at once would suspend each other.
+fn serial() -> MutexGuard<'static, ()> {
+    static SERIAL: Mutex<()> = Mutex::new(());
+    // The lock guards no data, so a panic while it was held leaves nothing broken.
+    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// One prepared detour.
 pub struct Hook {
-    raw: RawDetour,
+    raw: ManuallyDrop<RawDetour>,
     target: usize,
+}
+
+impl Drop for Hook {
+    fn drop(&mut self) {
+        let _serial = serial();
+        // SAFETY: `raw` is dropped here only, and not used afterwards.
+        unsafe { ManuallyDrop::drop(&mut self.raw) };
+    }
 }
 
 impl Hook {
@@ -191,6 +210,8 @@ pub(crate) fn while_suspended<R>(
     sites: &[usize],
     patch: impl FnOnce() -> R,
 ) -> Result<R, HookError> {
+    // Taken before the first thread is suspended, released after the last one is resumed.
+    let _serial = serial();
     for _ in 0..20 {
         let guard = Suspended::all_other_threads()?;
         if guard.any_inside(sites) {
@@ -230,10 +251,13 @@ impl HookSet {
         target: *const (),
         detour: *const (),
     ) -> Result<Arc<Hook>, HookError> {
-        // SAFETY: forwarded from the caller's contract.
-        let raw = unsafe { RawDetour::new(target, detour) }?;
+        let raw = {
+            let _serial = serial();
+            // SAFETY: forwarded from the caller's contract.
+            unsafe { RawDetour::new(target, detour) }?
+        };
         let hook = Arc::new(Hook {
-            raw,
+            raw: ManuallyDrop::new(raw),
             target: target as usize,
         });
         self.hooks.push(hook.clone());
