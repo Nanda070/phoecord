@@ -91,6 +91,17 @@ pub fn locate_all(exe: &[u8]) -> Vec<LocatorEntry> {
                 how: f.how,
             })
         }),
+        run("settings_page", &|img| {
+            locators::settings_page::find(img).map(|f| Located {
+                rvas: vec![
+                    ("render", f.value.render_rva),
+                    ("switch_row", f.value.switch_row_rva),
+                    ("switch_label", f.value.switch_label_rva),
+                    ("switch_into_any", f.value.switch_into_any_rva),
+                ],
+                how: f.how,
+            })
+        }),
         run("gateway_registry", &|img| {
             locators::gateway::find(img).map(|f| Located {
                 rvas: vec![("registry", f.value.rva)],
@@ -379,7 +390,15 @@ only = { aob = \"55 8B EC\" }",
         let dir = Dir::new("loc", &[]);
         let r = check(&exe(), &dir.0).unwrap();
         let names: Vec<&str> = r.locators.iter().map(|l| l.name).collect();
-        assert_eq!(names, ["http_send", "allocator", "gateway_registry"]);
+        assert_eq!(
+            names,
+            [
+                "http_send",
+                "allocator",
+                "settings_page",
+                "gateway_registry"
+            ]
+        );
         assert!(!r.locators_passed(), "made-up code has none of the targets");
         assert!(locate_all(b"not a pe").iter().all(|l| l.result.is_err()));
     }

@@ -1,93 +1,81 @@
-//! PhoeCord's own element on Phoenix's native settings page (task 2.3.3): an inline detour on
-//! the user settings section render. After the original has drawn the developer page
-//! (`page = 16`, `byte [self+0x61f]`, `ken-static-2.3.3-2026-11-28.md`), the hook wraps the
-//! page's output element in a new `div` with PhoeCord's element as a second child, using the
-//! client's own GPUI calls (`re-2-3-10-render-abi-2026-11-29.md`, §3):
-//!
-//! 1. the 32-byte `AnyElement` the original left at `sret` is read;
-//! 2. `div()` builds a new root; `Div::child::<AnyElement>` pushes the original onto it (moved,
-//!    so the page keeps its own layout), then PhoeCord's element;
-//! 3. `into_any_element` writes the new root back over `sret`.
+//! PhoeCord's page on Phoenix's native settings (task 2.3.3): an inline detour on the user
+//! settings section render. After the original has drawn the developer page (`page = 16`,
+//! `byte [self+0x61f]`, `ken-static-2.3.3-2026-11-28.md`), the hook appends PhoeCord's page to
+//! its output through the shared [`Builders::append`]: a new unstyled `div` holding the page's
+//! own element, then a heading, the "install a package" switch and, for every plugin, its switch
+//! and its texts ([`crate::ui::settings_view`]). The switches are the client's own switch row with
+//! PhoeCord's click ([`crate::hooks::switch`]); what is behind them is
+//! [`crate::hooks::settings_host`].
 //!
 //! It runs on every render of the page (each frame builds a new tree), synchronously right after
 //! the original, so everything lives in the same per-frame arena.
 //!
-//! **Not done yet:** PhoeCord's element is an empty `div()`. The client's own switch row
-//! (`0x8b8d766`) returns a `0x244`-byte component, not an element: the page turns it into one
-//! through a label from the i18n catalog (`0x89b0190`, `DEVELOPER_MODE`), a label setter
-//! (`0x852f9f0`) and further steps not read yet. A text element is not located either. Not run
-//! on Phoenix: the live check is task 2.5.1, after the release (ruling 2026-11-29).
+//! **TODO(2.3.3), all for the live run (2.5.1):** nothing here is styled or laid out (no note has
+//! read GPUI's setters), so whether a long plugin list scrolls is not known; that a click redraws
+//! the page rests on GPUI's own `window.refresh()` on mouse up. **Not run on Phoenix.**
 
 use super::abi::Memory;
 use super::detour::ProcessMemory;
+use super::element::{Builders, holds_element};
 use super::guard::{Breaker, LogFn};
+use super::settings_host::Host;
+use super::switch::Switches;
 use crate::hook::{HookError, HookSet};
-use std::sync::OnceLock;
+use crate::ui::settings_view;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 /// `page = 16` is the developer page (`ken-static-2.3.3-2026-11-28.md`).
 const DEVELOPER_PAGE: u8 = 16;
 /// The word holding the page byte (`+0x61f`) as its top byte.
 const PAGE_WORD_OFFSET: usize = 0x618;
-/// An `AnyElement`: arena, data, vtable, a zero word.
-const ANY_ELEMENT_LEN: usize = 32;
-
-/// `gpui::div(out, &'static Location)`; `out` takes the `0x88`-byte `Div`.
-type DivFn = unsafe extern "C" fn(*mut u8, usize);
-/// `Div::child::<AnyElement>(out, parent, child) -> out`: moves `parent` into `out` with `child`
-/// (moved) pushed onto its children.
-type ChildFn = unsafe extern "C" fn(*mut u8, *mut u8, *mut u8) -> *mut u8;
-/// `<Div as IntoElement>::into_any_element(out, div) -> out`: consumes `div`.
-type IntoAnyFn = unsafe extern "C" fn(*mut u8, *mut u8) -> *mut u8;
-
-/// Room for one `Div` (`0x88` bytes), aligned like a stack temporary of the client's.
-#[repr(C, align(16))]
-struct DivSlot([u8; 0x90]);
-#[repr(C, align(16))]
-struct AnySlot([u8; ANY_ELEMENT_LEN]);
 
 struct State {
     log: LogFn,
     breaker: Breaker,
-    div: DivFn,
-    location: usize,
-    child: ChildFn,
-    into_any: IntoAnyFn,
+    builders: Builders,
+    switches: Switches,
+    host: Arc<Host>,
 }
 
 static STATE: OnceLock<State> = OnceLock::new();
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static LOGGED: AtomicBool = AtomicBool::new(false);
 
+/// What the hook draws with and for.
+pub struct Page {
+    pub builders: Builders,
+    pub switches: Switches,
+    pub host: Arc<Host>,
+}
+
 /// # Safety
-/// `found` must be [`crate::locators::settings_page::find`]'s result on this running client.
+/// `render` must be the user settings section render of this running client
+/// ([`crate::locators::settings_page::find`]), and `page`'s functions the client's own, with
+/// text ([`Builders::with_text`]).
 pub unsafe fn prepare(
     set: &mut HookSet,
-    base: usize,
-    found: crate::locators::settings_page::SettingsPage,
+    render: usize,
+    page: Page,
     log: LogFn,
 ) -> Result<(), HookError> {
-    // SAFETY: forwarded from the caller's contract: the three RVAs are the targets of the
-    // render's own calls to these functions, so they have these signatures.
-    let state = unsafe {
-        State {
-            log,
-            breaker: Breaker::new("settings_page"),
-            div: std::mem::transmute::<usize, DivFn>(base + found.div_rva as usize),
-            location: base + found.div_location_rva as usize,
-            child: std::mem::transmute::<usize, ChildFn>(base + found.child_rva as usize),
-            into_any: std::mem::transmute::<usize, IntoAnyFn>(base + found.into_any_rva as usize),
-        }
+    let clicks = page.host.clone();
+    let state = State {
+        log,
+        breaker: Breaker::new("settings_page"),
+        builders: page.builders,
+        switches: page.switches,
+        host: page.host,
     };
     if STATE.set(state).is_err() {
         return Err(HookError::Detour(
             "the settings page hook is already prepared".into(),
         ));
     }
-    let target = base + found.render_rva as usize;
+    crate::hooks::switch::set_handler(move |key, on| clicks.click(key, on));
     // SAFETY: forwarded from the caller's contract; `entry` calls the original with every
     // argument register and the one stack argument re-homed, then runs the hook.
-    let hook = unsafe { set.add(target as *const (), entry as *const ()) }?;
+    let hook = unsafe { set.add(render as *const (), entry as *const ()) }?;
     ORIGINAL.store(hook.original() as usize, Ordering::Release);
     Ok(())
 }
@@ -138,39 +126,23 @@ fn after_render(state: &State, sret: usize, this: usize) {
     if ((page_word >> 56) & 0xff) as u8 != DEVELOPER_PAGE {
         return;
     }
-    let mut original = AnySlot([0; ANY_ELEMENT_LEN]);
-    if !mem.read(sret, &mut original.0) || original.0[..8] == [0; 8] {
+    // Checked before anything is built: an element made for nothing would never be dropped.
+    if !holds_element(&mem, sret) {
         return;
     }
-    let mut root = DivSlot([0; 0x90]);
-    let mut with_page = DivSlot([0; 0x90]);
-    let mut ours = DivSlot([0; 0x90]);
-    let mut ours_any = AnySlot([0; ANY_ELEMENT_LEN]);
-    let mut full = DivSlot([0; 0x90]);
-    // SAFETY: each call is one the client itself makes on this page, with buffers at least as
-    // large and aligned as its own stack temporaries; every `Div` and `AnyElement` is moved
-    // exactly once (into `child` or `into_any`), and the page's own element is moved into the
-    // new root before `sret` is overwritten, so nothing is dropped twice or leaked. It runs inside
-    // the render, where the frame's arena is open.
-    unsafe {
-        (state.div)(root.0.as_mut_ptr(), state.location);
-        (state.child)(
-            with_page.0.as_mut_ptr(),
-            root.0.as_mut_ptr(),
-            original.0.as_mut_ptr(),
-        );
-        // TODO(2.3.3): PhoeCord's switch row or page instead of an empty `div` (see the module
-        // docs: the switch component's label and its conversion to an element are not read yet).
-        (state.div)(ours.0.as_mut_ptr(), state.location);
-        (state.into_any)(ours_any.0.as_mut_ptr(), ours.0.as_mut_ptr());
-        (state.child)(
-            full.0.as_mut_ptr(),
-            with_page.0.as_mut_ptr(),
-            ours_any.0.as_mut_ptr(),
-        );
-        (state.into_any)(sret as *mut u8, full.0.as_mut_ptr());
-    }
-    if !LOGGED.swap(true, Ordering::Relaxed) {
-        (state.log)("settings page: the developer page's output wrapped with PhoeCord's element");
+    let items = state.host.items();
+    // SAFETY: forwarded from `prepare`'s contract. This is the client's UI thread, inside the
+    // render that has just returned, so the frame's arena is open; the children are appended
+    // once, right here.
+    let appended = unsafe {
+        let children = settings_view::children(&items, &state.switches, &mut state.host.actions());
+        state.builders.append(&mem, sret, &children)
+    };
+    match appended {
+        Ok(()) if !LOGGED.swap(true, Ordering::Relaxed) => {
+            (state.log)("settings page: PhoeCord's page drawn after the developer page");
+        }
+        Ok(()) => {}
+        Err(e) => (state.log)(&format!("settings page: nothing added ({e:?})")),
     }
 }

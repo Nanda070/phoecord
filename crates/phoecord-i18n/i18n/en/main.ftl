@@ -717,6 +717,11 @@ phoenix-settings-err-number = Enter a number.
 phoenix-settings-err-choice = Pick one of the options.
 phoenix-settings-err-kind = This value does not fit the setting.
 phoenix-settings-err-unknown = This plugin or setting no longer exists.
+phoenix-settings-install = Install a plugin package…
+phoenix-settings-install-pick = Pick a plugin package: a .zip, or plugin.toml in its folder
+phoenix-settings-install-done = { $name } is installed.
+phoenix-settings-install-failed = The package was not installed
+phoenix-settings-save-failed = The setting was not saved
 
 # Phoenix: what plugins add to a profile (task 2.3.14)
 phoenix-profile-connections = Connections

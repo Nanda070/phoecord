@@ -1,116 +1,63 @@
-//! Locator for the user settings section render and the GPUI calls PhoeCord's native page
-//! (task 2.3.3) needs, all checked against Phoenix `0.1.0.2208` only.
+//! Locator for what PhoeCord's native settings page (task 2.3.3) hooks and calls, apart from the
+//! element builders of the signature table, all checked against Phoenix `0.1.0.2208` only.
 //!
-//! The render's own entry (`RENDER_AOB`, from the 2.3.3 settings probe, `phoecord-recon`
-//! issue #3) is unique on its own: a 48-byte prologue, no masking needed. The three GPUI
-//! functions the hook calls are too generic to match by their own bytes (ICF-folded thunks shared
-//! thousands of times), so each is found by a **fixed-offset instruction inside the render**, an
-//! address already proven unique (`ken-static-2.3.3-mana-abi-2026-11-29.md`,
-//! `re-2-3-10-render-abi-2026-11-29.md`):
-//!
-//! - `div()` and the `&'static Location` the developer page passes it: the `lea rdx` at `+0x7f2`
-//!   and the `call` at `+0x800`;
-//! - `Div::child::<AnyElement>` (`(out, parent, child) -> out`: pushes a 32-byte element onto the
-//!   parent's children, then moves the `0x88`-byte parent into `out`; ken's notes called it
-//!   `with_description`): the `call` at `+0x293b`;
-//! - `<Div as IntoElement>::into_any_element` (`(out, div) -> out`, writes the 32-byte element;
-//!   ken's notes called it `append`, but it is a `jmp` to GPUI's `into_any_element`): the `call`
-//!   at `+0x294f`.
+//! * the user settings section **render**: its own 48-byte prologue (`RENDER_AOB`, from the 2.3.3
+//!   settings probe, `phoecord-recon` issue #3), unique on its own;
+//! * the client's **switch row** and its **label setter** (a plain `SharedString`), and the
+//!   switch row's **`into_any_element`** (private recon note
+//!   `ken-static-2.3.3-switch-row-2026-11-30.md`): each a masked AOB of the function's own
+//!   start. Stack sizes, stack offsets and `rel32`s are masked. What the hook relies on is not:
+//!   the row's size, where the id and the state go, the label's offset, and the length of the
+//!   component's type name.
 
 use super::{Found, Image, LocatorError, exactly_one};
 use crate::aob::Pattern;
 
-/// The render's entry and the GPUI calls the hook makes, as RVAs.
+/// The render and the switch row's functions, as RVAs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SettingsPage {
     pub render_rva: u32,
-    /// `gpui::div(out, &'static Location)`.
-    pub div_rva: u32,
-    /// The `Location` the developer page passes to `div()`.
-    pub div_location_rva: u32,
-    /// `Div::child::<AnyElement>(out, parent, child)`.
-    pub child_rva: u32,
-    /// `<Div as IntoElement>::into_any_element(out, div)`.
-    pub into_any_rva: u32,
+    /// `(out, id_ptr, id_len, checked)`.
+    pub switch_row_rva: u32,
+    /// `(out, row, shared_string)`.
+    pub switch_label_rva: u32,
+    /// `into_any_element(out, row)`.
+    pub switch_into_any_rva: u32,
 }
 
-/// The render's own 48-byte prologue (`phoecord-recon` issue #3, the 2.3.3 settings probe):
-/// unique on its own, no masking needed.
 const RENDER_AOB: &str = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC F8 08 00 00 48 8D AC 24 80 00 00 00 48 C7 85 70 08 00 00 FE FF FF FF 4C 89 8D 90 07 00 00 4C 89 85";
 
-/// Offset of the `lea rdx, [rip+rel32]` that loads `div()`'s `Location` (`0.1.0.2208`).
-const DIV_LOCATION_LEA_OFFSET: u32 = 0x7f2;
-/// Offset of the `call rel32` to `div()` (`0.1.0.2208`).
-const DIV_CALL_OFFSET: u32 = 0x800;
-/// Offset of the `call rel32` to `Div::child::<AnyElement>` (`0.1.0.2208`).
-const CHILD_CALL_OFFSET: u32 = 0x293b;
-/// Offset of the `call rel32` to `into_any_element` (`0.1.0.2208`).
-const INTO_ANY_CALL_OFFSET: u32 = 0x294f;
+/// The `ElementId` (`2`) of a static string (`0x18`) from `rdx`, `r8`; the state from `r9b`.
+const SWITCH_ROW_AOB: &str = "55 56 57 53 48 81 EC ?? ?? 00 00 48 8D AC 24 80 00 00 00 48 C7 85 ?? ?? 00 00 FE FF FF FF 44 88 CE 48 89 CB C6 85 ?? ?? 00 00 18 48 89 95 ?? ?? 00 00 4C 89 85 ?? ?? 00 00 C6 85 ?? ?? 00 00 02";
 
-fn bad(site: u32, why: &str) -> LocatorError {
-    LocatorError::Bad {
-        what: format!("instruction at {site:#x}"),
-        why: why.into(),
-    }
-}
+/// Drops the old `SharedString` label at row `+0x98` before it takes the new one from `r8`.
+const SWITCH_LABEL_AOB: &str = "55 56 48 83 EC ?? 48 8D 6C 24 ?? 48 C7 45 00 FE FF FF FF 4C 89 45 F8 48 89 CE 48 8D 82 98 00 00 00 48 89 45 E8 48 89 55 F0 0F B6 82 98 00 00 00 3C FF 74 ?? 3C 19 72";
 
-/// Reads the `call rel32` at `site` (an RVA within `image.text`) and resolves its target.
-fn call_target(image: &Image<'_>, site: u32) -> Result<u32, LocatorError> {
-    let bytes = image
-        .text
-        .at(site)
-        .ok_or_else(|| bad(site, "outside .text"))?;
-    let five = bytes.get(..5).ok_or_else(|| bad(site, "truncated"))?;
-    if five[0] != 0xE8 {
-        return Err(bad(site, "not a call rel32 (another build moved it)"));
-    }
-    let rel = i32::from_le_bytes([five[1], five[2], five[3], five[4]]);
-    let target = (site as i64) + 5 + i64::from(rel);
-    u32::try_from(target).map_err(|_| bad(site, "target out of RVA range"))
-}
+/// Copies the `0x248`-byte row and names the component (a `0x19`-byte type name).
+const SWITCH_INTO_ANY_AOB: &str = "56 48 81 EC ?? ?? 00 00 48 89 CE 48 8D 4C 24 30 41 B8 48 02 00 00 E8 ?? ?? ?? ?? C7 84 24 ?? ?? 00 00 00 00 00 00 48 C7 84 24 ?? ?? 00 00 02 00 00 00 48 C7 84 24 ?? ?? 00 00 00 00 00 00 48 C7 44 24 20 00 00 00 00 C6 84 24 ?? ?? 00 00 00 48 8D 05 ?? ?? ?? ?? 48 89 84 24 ?? ?? 00 00 48 C7 84 24 ?? ?? 00 00 19 00 00 00";
 
-/// Reads the `lea rdx, [rip+rel32]` (`48 8D 15`) at `site` and resolves what it loads.
-fn lea_rdx_target(image: &Image<'_>, site: u32) -> Result<u32, LocatorError> {
-    let bytes = image
-        .text
-        .at(site)
-        .ok_or_else(|| bad(site, "outside .text"))?;
-    let seven = bytes.get(..7).ok_or_else(|| bad(site, "truncated"))?;
-    if seven[..3] != [0x48, 0x8D, 0x15] {
-        return Err(bad(
-            site,
-            "not a lea rdx, [rip+rel32] (another build moved it)",
-        ));
-    }
-    let rel = i32::from_le_bytes([seven[3], seven[4], seven[5], seven[6]]);
-    let target = (site as i64) + 7 + i64::from(rel);
-    u32::try_from(target).map_err(|_| bad(site, "target out of RVA range"))
-}
-
-/// Locates the render and resolves the GPUI calls from fixed offsets inside it.
-pub fn find(image: &Image<'_>) -> Located<SettingsPage> {
-    let render_pattern = Pattern::parse(RENDER_AOB).expect("locator AOB is a fixed, valid pattern");
-    let render_rva = exactly_one(
-        "user settings section render",
-        render_pattern
+/// The one place in `.text` that `aob` matches.
+fn unique(image: &Image<'_>, what: &str, aob: &str) -> Result<u32, LocatorError> {
+    let pattern = Pattern::parse(aob).expect("locator AOB is a fixed, valid pattern");
+    exactly_one(
+        what,
+        pattern
             .find_all(image.text.bytes)
             .map(|off| image.text.rva + off as u32),
-    )?;
-    let div_location_rva = lea_rdx_target(image, render_rva + DIV_LOCATION_LEA_OFFSET)?;
-    let div_rva = call_target(image, render_rva + DIV_CALL_OFFSET)?;
-    let child_rva = call_target(image, render_rva + CHILD_CALL_OFFSET)?;
-    let into_any_rva = call_target(image, render_rva + INTO_ANY_CALL_OFFSET)?;
+    )
+}
+
+/// All four, or none: a page without its switches is not drawn half.
+pub fn find(image: &Image<'_>) -> Located<SettingsPage> {
     Ok(Found::new(
         SettingsPage {
-            render_rva,
-            div_rva,
-            div_location_rva,
-            child_rva,
-            into_any_rva,
+            render_rva: unique(image, "user settings section render", RENDER_AOB)?,
+            switch_row_rva: unique(image, "switch row", SWITCH_ROW_AOB)?,
+            switch_label_rva: unique(image, "switch row label setter", SWITCH_LABEL_AOB)?,
+            switch_into_any_rva: unique(image, "switch row into_any_element", SWITCH_INTO_ANY_AOB)?,
         },
-        "render: its own 48-byte prologue, unique alone; div, its Location, Div::child and \
-         into_any_element: fixed-offset instructions inside the render (phoecord-recon, \
-         2026-11-29)",
+        "the render and the switch row, its label setter and its into_any_element: each a \
+         masked AOB of the function's start (phoecord-recon, 2026-11-30)",
     ))
 }
 
@@ -121,6 +68,7 @@ mod tests {
     use super::*;
     use crate::locators::Region;
 
+    /// The pattern with `0x90` in its masked places.
     fn pattern_bytes(pattern: &str) -> Vec<u8> {
         pattern
             .split_whitespace()
@@ -134,30 +82,31 @@ mod tests {
             .collect()
     }
 
-    /// An image with the render at `0x1020` and the four instructions at their real offsets.
-    fn image_with_calls(break_into_any: bool) -> Image<'static> {
-        let render = pattern_bytes(RENDER_AOB);
-        let mut text = vec![0xCCu8; 0x4000];
-        text[0x20..0x20 + render.len()].copy_from_slice(&render);
-        let text_rva = 0x1000u32;
-        let mut put = |offset: u32, opcode: &[u8], to_rva: u32| {
-            let at = 0x20 + offset as usize;
-            let len = opcode.len() + 4;
-            let site_rva = text_rva + 0x20 + offset;
-            let rel = to_rva as i64 - (site_rva as i64 + len as i64);
-            text[at..at + opcode.len()].copy_from_slice(opcode);
-            text[at + opcode.len()..at + len].copy_from_slice(&(rel as i32).to_le_bytes());
+    const PLACED: [(usize, &str); 4] = [
+        (0x20, RENDER_AOB),
+        (0x200, SWITCH_ROW_AOB),
+        (0x400, SWITCH_LABEL_AOB),
+        (0x600, SWITCH_INTO_ANY_AOB),
+    ];
+
+    /// An image with each of `PLACED` except `without`, and the `again` one a second time.
+    fn image(without: Option<usize>, again: Option<usize>) -> Image<'static> {
+        let mut text = vec![0xCCu8; 0x1000];
+        let mut put = |at: usize, aob: &str| {
+            let bytes = pattern_bytes(aob);
+            text[at..at + bytes.len()].copy_from_slice(&bytes);
         };
-        put(DIV_LOCATION_LEA_OFFSET, &[0x48, 0x8D, 0x15], 0x7000);
-        put(DIV_CALL_OFFSET, &[0xE8], 0x8000);
-        put(CHILD_CALL_OFFSET, &[0xE8], 0x9000);
-        put(INTO_ANY_CALL_OFFSET, &[0xE8], 0xa000);
-        if break_into_any {
-            text[0x20 + INTO_ANY_CALL_OFFSET as usize] = 0x90;
+        for (i, (at, aob)) in PLACED.iter().enumerate() {
+            if without != Some(i) {
+                put(*at, aob);
+            }
+        }
+        if let Some(i) = again {
+            put(0x800, PLACED[i].1);
         }
         Image {
             text: Region {
-                rva: text_rva,
+                rva: 0x1000,
                 bytes: Box::leak(text.into_boxed_slice()),
             },
             rdata: Region { rva: 0, bytes: &[] },
@@ -167,42 +116,35 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_render_and_resolves_every_instruction() {
-        let found = find(&image_with_calls(false)).unwrap();
+    fn finds_all_four() {
         assert_eq!(
-            found.value,
+            find(&image(None, None)).unwrap().value,
             SettingsPage {
                 render_rva: 0x1020,
-                div_rva: 0x8000,
-                div_location_rva: 0x7000,
-                child_rva: 0x9000,
-                into_any_rva: 0xa000,
+                switch_row_rva: 0x1200,
+                switch_label_rva: 0x1400,
+                switch_into_any_rva: 0x1600,
             }
         );
     }
 
     #[test]
-    fn a_moved_call_is_bad_not_guessed() {
-        assert!(matches!(
-            find(&image_with_calls(true)),
-            Err(LocatorError::Bad { .. })
-        ));
-    }
-
-    #[test]
-    fn missing_render_is_not_guessed() {
-        let img = Image {
-            text: Region {
-                rva: 0x1000,
-                bytes: &[0xCC; 0x100],
-            },
-            rdata: Region { rva: 0, bytes: &[] },
-            functions: vec![],
-            image_base: 0,
-        };
-        assert!(matches!(
-            find(&img),
-            Err(LocatorError::Missing { what }) if what == "user settings section render"
-        ));
+    fn one_missing_or_doubled_is_not_guessed() {
+        for i in 0..PLACED.len() {
+            assert!(
+                matches!(
+                    find(&image(Some(i), None)),
+                    Err(LocatorError::Missing { .. })
+                ),
+                "{i}"
+            );
+            assert!(
+                matches!(
+                    find(&image(None, Some(i))),
+                    Err(LocatorError::Ambiguous { count: 2, .. })
+                ),
+                "{i}"
+            );
+        }
     }
 }

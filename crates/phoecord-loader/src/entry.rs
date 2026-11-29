@@ -303,7 +303,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         patched |= install_no_unblock_to_jump(log, sigs, text, &v);
         patched |= install_volume_booster(log, sigs, text, &v);
         patched |= install_view_wraps(log, sigs, text, &v);
-        patched |= install_settings_page(log, text, &v);
+        patched |= install_settings_page(log, sigs, text, &v);
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
@@ -486,14 +486,19 @@ fn install_context_menus(
     }
 }
 
-/// PhoeCord's own row on the native settings page (2.3.3): appends after the developer page's
-/// Developer Mode switch. Written but not yet live-tested (task 2.5.1, after the release, ruling
-/// 2026-11-29); see `crate::hooks::settings_page` for the call chain and what is still open.
-fn install_settings_page(log: &Logger, text: &[u8], v: &version::ClientVersion) -> bool {
+/// PhoeCord's page on the native settings page (2.3.3), after the developer page's Developer Mode
+/// switch. Not yet run on Phoenix (2.5.1); see `crate::hooks::settings_page`.
+fn install_settings_page(
+    log: &Logger,
+    sigs: &[signatures::Signature],
+    text: &[u8],
+    v: &version::ClientVersion,
+) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
-        use crate::hooks::settings_page;
+        use crate::hooks::{element, settings_host, settings_page, switch};
         use crate::locators::{Image, Region};
+        use phoecord_transport::config::Paths;
         let image = Image {
             text: Region {
                 rva: v.text_rva,
@@ -510,16 +515,67 @@ fn install_settings_page(log: &Logger, text: &[u8], v: &version::ClientVersion) 
                 return false;
             }
         };
+        let scan = crate::hooks::found::Scan {
+            sigs,
+            text,
+            text_rva: v.text_rva,
+            image_len: image_len(),
+        };
+        // The page is text and switches: without the text element there is nothing to draw.
+        let (builders, string) = match scan
+            .element_builders()
+            .and_then(|b| Ok((b, scan.element_text()?)))
+        {
+            Ok(both) => both,
+            Err(e) => {
+                log.log(&format!("settings page: off ({e})"));
+                return false;
+            }
+        };
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let abs = |rva: u32| base + rva as usize;
+        // SAFETY: each address is the unique match of that function's locator in this image.
+        let (builders, switches) = unsafe {
+            (
+                element::Builders::at(
+                    abs(builders.rva),
+                    abs(builders.target.push_child_rva),
+                    abs(builders.target.into_any_rva),
+                )
+                .with_text(abs(string.rva)),
+                switch::Switches::at(
+                    abs(found.switch_row_rva),
+                    abs(found.switch_label_rva),
+                    abs(found.switch_into_any_rva),
+                ),
+            )
+        };
         let hook_log: crate::hooks::guard::LogFn =
             std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+        let plugins = match crate::start::running() {
+            Some(t) => settings_host::Plugins::Engine(t.engine().clone()),
+            None => match pipe::current_pipe_name() {
+                Ok(name) => settings_host::Plugins::Proxy(name),
+                Err(e) => {
+                    log.log(&format!("settings page: off (cannot name the pipe: {e})"));
+                    return false;
+                }
+            },
+        };
+        let page = settings_page::Page {
+            builders,
+            switches,
+            host: settings_host::Host::new(plugins, Paths::resolve(), hook_log.clone()),
+        };
         let installed = match crate::hook::global().lock() {
-            // SAFETY: `found` is the unique match of the render's own entry, with the switch-row
-            // and append RVAs resolved from it (`locators::settings_page::find`'s own contract).
-            Ok(mut set) => unsafe { settings_page::prepare(&mut set, base, found, hook_log) }
-                .and_then(|()| set.install_all()),
+            // SAFETY: the render and every function are unique matches of their locators in this
+            // image.
+            Ok(mut set) => {
+                unsafe { settings_page::prepare(&mut set, abs(found.render_rva), page, hook_log) }
+                    .and_then(|()| set.install_all())
+            }
             Err(_) => {
                 log.log("settings page: off (hook set poisoned)");
                 return false;
@@ -538,8 +594,7 @@ fn install_settings_page(log: &Logger, text: &[u8], v: &version::ClientVersion) 
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
-        let _ = (text, v);
-        log.log("settings page: not on this architecture");
+        let _ = (log, sigs, text, v);
         false
     }
 }

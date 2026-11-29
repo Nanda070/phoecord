@@ -71,14 +71,14 @@ static LOCATION: Location = Location {
 /// A `SharedString` in its `&'static str` form: the tag byte `0x18`, then the pointer at 8 and
 /// the length at 16.
 #[repr(C)]
-struct SharedString {
+pub(crate) struct SharedString {
     form: [u8; 8],
     text: *const u8,
     len: usize,
 }
 
 impl SharedString {
-    fn of(text: &'static str) -> SharedString {
+    pub(crate) fn of(text: &'static str) -> SharedString {
         SharedString {
             form: [0x18, 0, 0, 0, 0, 0, 0, 0],
             text: text.as_ptr(),
@@ -99,6 +99,9 @@ fn address<T>(slot: &mut T) -> usize {
     (&raw mut *slot) as usize
 }
 
+/// The words of an `AnyElement`.
+pub const ANY_ELEMENT_WORDS: usize = 4;
+
 /// A child PhoeCord adds to an element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Child {
@@ -106,6 +109,9 @@ pub enum Child {
     EmptyDiv,
     /// A text element. For a string made at run time see [`intern`].
     Text(&'static str),
+    /// An `AnyElement` already built in this draw (a switch row, 2.3.3). It is moved: use the
+    /// value in one call of [`Builders::append`] only.
+    Ready([usize; ANY_ELEMENT_WORDS]),
 }
 
 /// The most strings [`intern`] keeps.
@@ -171,6 +177,20 @@ pub enum ElementError {
     NotAnElement,
     /// Text was asked for and the client's text element was not found.
     NoText,
+}
+
+/// Whether `out` holds an `AnyElement`: three non-zero words and a zero one. For a hook that must
+/// know before it builds children for [`Builders::append`].
+pub fn holds_element(mem: &dyn Memory, out: usize) -> bool {
+    let mut words = [0; ANY_ELEMENT_WORDS];
+    for (i, word) in words.iter_mut().enumerate() {
+        let Some(read) = mem.word(out + 8 * i) else {
+            return false;
+        };
+        *word = read;
+    }
+    let [arena, data, vtable, zero] = words;
+    arena != 0 && data != 0 && vtable != 0 && zero == 0
 }
 
 impl Builders {
@@ -246,6 +266,7 @@ impl Builders {
                         (self.into_any)(address(&mut element), address(&mut div));
                     }
                 }
+                Child::Ready(words) => element.0 = words,
                 Child::Text(text) => {
                     let Some(convert) = self.text else {
                         return Err(ElementError::NoText);

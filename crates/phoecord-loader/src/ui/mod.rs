@@ -6,7 +6,9 @@
 //! `overlay` (2.3.21) is the content of PhoeCord's overlay over the whole client (toasts and
 //! notices); its hook (`hooks::overlay`) writes the cards' text after the root view's element.
 //! `settings` (2.3.3) is the PhoeCord settings tab as plain data: the page, its controls and the
-//! edits written to `config.toml`; the native page that draws it waits on its hook.
+//! edits written to `config.toml`. `settings_view` flattens it into the lines of text and the
+//! switch rows that `hooks::settings_page` draws inside Phoenix (`hooks::switch`,
+//! `hooks::settings_host`).
 //! `packages` (2.3.3) installs and removes local WASM packages from that tab: the confirm and
 //! remove dialogs as plain data, the store calls, and loading the result into the engine.
 //! `profile` (2.3.14) is what plugins add to a profile, as data, with its view-render hook
@@ -22,5 +24,7 @@ pub mod packages;
 pub mod profile;
 #[cfg(feature = "dll")]
 pub mod settings;
+#[cfg(feature = "dll")]
+pub mod settings_view;
 #[cfg(feature = "dll")]
 pub mod voice;

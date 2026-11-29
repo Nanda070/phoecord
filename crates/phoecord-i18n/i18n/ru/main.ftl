@@ -722,6 +722,11 @@ phoenix-settings-err-number = Введите число.
 phoenix-settings-err-choice = Выберите один из вариантов.
 phoenix-settings-err-kind = Это значение не подходит для настройки.
 phoenix-settings-err-unknown = Этого плагина или настройки больше нет.
+phoenix-settings-install = Установить пакет плагина…
+phoenix-settings-install-pick = Выберите пакет плагина: .zip или plugin.toml в его папке
+phoenix-settings-install-done = Пакет { $name } установлен.
+phoenix-settings-install-failed = Пакет не установлен
+phoenix-settings-save-failed = Настройка не сохранена
 
 # Phoenix: что плагины добавляют в профиль (задача 2.3.14)
 phoenix-profile-connections = Интеграции

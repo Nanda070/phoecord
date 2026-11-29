@@ -289,6 +289,11 @@ impl InProcessTransport {
         Ok(())
     }
 
+    /// The engine this transport drives (the settings page reads and changes it, 2.3.3).
+    pub fn engine(&self) -> &Arc<Engine> {
+        &self.delivery.engine
+    }
+
     pub fn delivery(&self) -> &Arc<Delivery> {
         &self.delivery
     }

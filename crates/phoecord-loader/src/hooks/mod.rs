@@ -43,7 +43,10 @@ pub mod message_row;
 pub mod overlay;
 pub mod profile;
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub mod settings_host;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub mod settings_page;
+pub mod switch;
 pub mod view_wrap;
 #[cfg(windows)]
 pub mod volume;
