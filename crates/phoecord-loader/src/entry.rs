@@ -818,6 +818,48 @@ fn overlay_surface(
     overlay::register(hooks, &crate::ui::settings::language(&config), client);
 }
 
+/// MessageLogger's message rows (2.3.4): registered only when the plugin is on at start and the
+/// functions it builds with are found.
+#[cfg(target_arch = "x86_64")]
+fn message_row_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::message_row;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("message_logger") {
+        return;
+    }
+    let found = match scan.element_builders() {
+        Ok(found) => found,
+        Err(e) => {
+            log.log(&format!("message rows: off ({e})"));
+            return;
+        }
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+    };
+    // SAFETY: the builders are the client's own, and `add` puts the hook on `RowView`'s render
+    // only.
+    unsafe {
+        message_row::add(
+            hooks,
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            message_row::logged,
+        );
+    }
+}
+
 /// The view-render wrap: one detour for each view a surface hooks, each located on its own.
 /// Returns whether at least one is on.
 fn install_view_wraps(
@@ -841,6 +883,7 @@ fn install_view_wraps(
         let mut hooks = view_surfaces();
         profile_surface(&mut hooks, &scan, base, log);
         overlay_surface(&mut hooks, &scan, base, log);
+        message_row_surface(&mut hooks, &scan, base, log);
         if hooks.is_empty() {
             return false;
         }

@@ -38,6 +38,7 @@ pub use crate::found;
 pub mod gateway;
 pub mod guard;
 pub mod http;
+pub mod message_row;
 /// The overlay over the whole client, on the view-render wrap (task 2.3.21).
 pub mod overlay;
 pub mod profile;

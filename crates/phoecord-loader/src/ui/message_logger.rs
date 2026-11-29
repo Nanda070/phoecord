@@ -1,14 +1,10 @@
-//! What a `MessageRow::render` wrap would show for a logged message (task 2.3.4).
+//! What a message row shows for a logged message (task 2.3.4).
 //!
-//! Pure data in, accessory out; not called from any hook yet. `MessageRow::render`'s address is
-//! not in the private `phoecord-recon` notes — only the app-level render chain
-//! (`docs/re/gpui-lifecycle.md`) is mapped, not the message list inside it — and the task says
-//! not to find out by rewriting message content the way `phoecord_plugins::message_logger` does
-//! today for the proxy path ("do not rewrite message content; use element wrapping only"). Once
-//! the real render function is found, a detour would read a message's [`MessageState`] (from
-//! that plugin's cache — nothing wires the two together yet, since
-//! `crates/phoecord-core/src/plugin.rs` is owner-only and no task has asked for that API) and
-//! call [`Accessory::for_message`] to decide what to add.
+//! Pure data in, accessory out. The row is `chat::row_view::RowView`; its render function is
+//! located by [`crate::found::View::MessageRow`]. The hook on it is `hooks::message_row`, on the
+//! view-render wrap of task 2.3.10; it wraps the element the client drew and does not rewrite the
+//! message's content. What is logged about a message comes from the `message_logger` plugin's
+//! `Marks`.
 
 /// What accessory, if any, a message row should show.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,9 +15,7 @@ pub enum Accessory {
     Edited { history: Vec<String> },
 }
 
-/// A message's logged state, as a future hook would read it out of
-/// `phoecord_plugins::message_logger`'s cache (shape mirrored here, not shared code: that
-/// plugin's cache is private and runs in a different process today).
+/// A message's logged state (a `Mark` of the `message_logger` plugin).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MessageState {
     pub deleted: bool,

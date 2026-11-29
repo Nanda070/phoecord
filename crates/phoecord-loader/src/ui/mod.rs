@@ -1,8 +1,8 @@
 //! UI hooks inside Phoenix (Phase 2, stage 2.3): the pure parts, tested on plain data.
 //!
 //! `context_menu` (2.3.5, 2.3.11) is wired into a live hook (`hooks::context_menu`).
-//! `message_logger` (2.3.4) still waits on the address of `MessageRow::render`, which the private
-//! recon notes do not have yet.
+//! `message_logger` (2.3.4) is what a message row shows for a logged message; its hook is
+//! `hooks::message_row`.
 //! `overlay` (2.3.21) is the content of PhoeCord's overlay over the whole client (toasts and
 //! notices); its hook (`hooks::overlay`) is registered and wraps the root element, but its own
 //! element is still an empty `div`.
