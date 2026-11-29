@@ -29,6 +29,7 @@
 //! | `volume_*` ([`VolumeSite`]) | the instructions that use the 200 % volume ceiling: clamps and sliders, [`VolumeSite::offset`] bytes into the match (operand patch) | VolumeBooster (2.3.16) |
 //! | `picture_url_*`, `picture_size_*` ([`PictureUrl`]) | entry of a media library function that builds or sizes a picture URL (no hook yet) | CDN pictures (2.3.8, 2.3.9) |
 //! | `element_div`, `element_push_child`, `element_into_any` (through `rip`: one call of it) | GPUI's `div()`, the push of a child onto a `Div` and `Div`'s `into_any_element` ([`ElementBuilders`], all or none) | adding to a view's element (2.3.14) |
+//! | `element_text` | entry of `<SharedString as IntoElement>::into_any_element` ([`ElementText`]; the function behind its thunk) | text in a view's element |
 //! | `message_menu_build_call` | the `call` (E8 rel32) of the menu build function in its live caller; its target is the build function | message menu |
 
 use crate::signatures::{ResolveError, Signature};
@@ -62,6 +63,7 @@ pub const LINK_SUSPICIOUS_DOWNLOAD: &str = "link_suspicious_download";
 pub const ELEMENT_DIV: &str = "element_div";
 pub const ELEMENT_PUSH_CHILD: &str = "element_push_child";
 pub const ELEMENT_INTO_ANY: &str = "element_into_any";
+pub const ELEMENT_TEXT: &str = "element_text";
 
 /// Why a locator found nothing usable.
 #[derive(Debug, PartialEq, Eq)]
@@ -370,6 +372,10 @@ pub struct ElementBuilders {
     pub into_any_rva: u32,
 }
 
+/// GPUI's text element: `into_any_element` of a `SharedString`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ElementText;
+
 /// Another context menu's entry-append helper (the `Found` RVA) and its anchor.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ContextMenu {
@@ -526,6 +532,15 @@ impl Scan<'_> {
                 push_child_rva: self.rva(ELEMENT_PUSH_CHILD)?,
                 into_any_rva: self.rva(ELEMENT_INTO_ANY)?,
             },
+        })
+    }
+
+    /// The text element, apart from [`Scan::element_builders`]: without it a surface can still
+    /// wrap an element, only not write in it.
+    pub fn element_text(&self) -> Result<Found<ElementText>, LocatorError> {
+        Ok(Found {
+            rva: self.rva(ELEMENT_TEXT)?,
+            target: ElementText,
         })
     }
 
@@ -780,6 +795,33 @@ mod element_tests {
             find(&without_the_last),
             Err(LocatorError::Missing(ELEMENT_INTO_ANY))
         );
+    }
+
+    #[test]
+    fn the_text_converter_is_located_on_its_own() {
+        let set = SignatureSet::parse("[build.\"1\"]\nelement_text = { aob = \"AA 07\" }").unwrap();
+        let (_, sigs) = set.select(&version("1")).unwrap();
+        let scan = Scan {
+            sigs,
+            text: &[0xCC, 0xAA, 0x07],
+            text_rva: 0x1000,
+            image_len: 0x2000,
+        };
+        assert_eq!(
+            scan.element_text(),
+            Ok(Found {
+                rva: 0x1001,
+                target: ElementText,
+            })
+        );
+        // The other element functions do not depend on it.
+        assert_eq!(
+            scan.element_builders(),
+            Err(LocatorError::Missing(ELEMENT_DIV))
+        );
+        let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
+        let (_, sigs) = set.select(&version("0.1.0.2208")).unwrap();
+        assert!(sigs.iter().any(|s| s.name == ELEMENT_TEXT));
     }
 
     #[test]
