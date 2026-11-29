@@ -27,8 +27,10 @@
 //! signature misses, or whose prologue the detour refuses, stays off on its own. A view with no
 //! callback is not touched.
 //!
-//! Every view's render takes the same four arguments (private recon notes, UI pass of
-//! 2026-11-27): the output, the window, the view and the app context; [`RenderCall`] has them.
+//! Every view's render takes the same four arguments in Rust's own order, read statically on
+//! 0.1.0.2208 (`RowView` and `ProfileView`): the output, the view (`&mut self`), the window and the
+//! app context; [`RenderCall`] has them. An older pass of the recon notes had the window and the
+//! view the other way round.
 //!
 //! **Appending a child** is the callback's job, in [`ViewHook::after`]: what a render writes into
 //! `out` can differ per view type, and the wrap neither reads nor changes it. The notes do not
@@ -46,10 +48,10 @@ pub struct RenderCall {
     pub view: View,
     /// Where render returns its element. Not yet written in [`ViewHook::before`].
     pub out: usize,
-    /// `&mut Window`.
-    pub window: usize,
-    /// The view itself: render's `&mut self`.
+    /// The view itself: render's `&mut self`, its second argument.
     pub state: usize,
+    /// `&mut Window`, the third.
+    pub window: usize,
     /// `&mut App`.
     pub cx: usize,
 }
@@ -112,7 +114,7 @@ mod install {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, OnceLock};
 
-    /// Windows x64: a view's `render(out, window, self, cx)`, which returns what the client's
+    /// Windows x64: a view's `render(out, self, window, cx)`, which returns what the client's
     /// function leaves in `rax` (its `out`).
     pub type Render = unsafe extern "C-unwind" fn(usize, usize, usize, usize) -> usize;
 
@@ -172,8 +174,8 @@ mod install {
     /// Called only as the replacement of the render [`prepare`] put in that slot.
     unsafe extern "C-unwind" fn entry<const SLOT: usize>(
         out: usize,
-        window: usize,
         state: usize,
+        window: usize,
         cx: usize,
     ) -> usize {
         let slot = &SLOTS[SLOT];
@@ -185,15 +187,15 @@ mod install {
         let call = wrap.map(|wrap| RenderCall {
             view: wrap.view,
             out,
-            window,
             state,
+            window,
             cx,
         });
         if let (Some(wrap), Some(call)) = (wrap, &call) {
             wrap.run(call, |hook, call| hook.before(call));
         }
         // SAFETY: the client's own call, with the arguments it made it with.
-        let ret = unsafe { original(out, window, state, cx) };
+        let ret = unsafe { original(out, state, window, cx) };
         if let (Some(wrap), Some(call)) = (wrap, &call) {
             wrap.run(call, |hook, call| hook.after(call));
         }
@@ -344,8 +346,8 @@ mod detour_tests {
             note(
                 &self.journal,
                 format!(
-                    "{} after out={out} args={},{},{}",
-                    self.name, call.window, call.state, call.cx
+                    "{} after out={out} state={} window={} cx={}",
+                    self.name, call.state, call.window, call.cx
                 ),
             );
         }
@@ -357,12 +359,12 @@ mod detour_tests {
             #[inline(never)]
             unsafe extern "C-unwind" fn $name(
                 out: usize,
-                window: usize,
                 state: usize,
+                window: usize,
                 cx: usize,
             ) -> usize {
                 // SAFETY: the test passes a valid buffer.
-                unsafe { (out as *mut usize).write(black_box($base + window + state + cx)) };
+                unsafe { (out as *mut usize).write(black_box($base + state + window + cx)) };
                 out
             }
         };
@@ -376,6 +378,7 @@ mod detour_tests {
     fn render(render: Render) -> usize {
         let mut out = 0usize;
         let at = &raw mut out as usize;
+        // The second argument is the view, the third the window.
         // SAFETY: `out` is a valid buffer for every stand-in.
         let back = unsafe { black_box(render)(at, 1, 2, 3) };
         assert_eq!(back, at);
@@ -406,8 +409,8 @@ mod detour_tests {
             [
                 "a before Composer",
                 "b before Composer",
-                "a after out=1006 args=1,2,3",
-                "b after out=1006 args=1,2,3",
+                "a after out=1006 state=1 window=2 cx=3",
+                "b after out=1006 state=1 window=2 cx=3",
             ]
         );
         set.uninstall_all().unwrap();
