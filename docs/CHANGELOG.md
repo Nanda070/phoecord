@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- 2.3.3: PhoeCord's page inside Phoenix's settings, under Developer: a switch for every plugin with its description, version and rights, switches for yes/no settings, and "Install a plugin package…", which shows what the package reads, may do and connects to before installing it (English and Russian). Changes apply at once. The text is not styled; removing a package and the other setting types are not on the page yet. Not run on Phoenix: the live check is task 2.5.1, after the release.
 - 2.3.16 (third part): VolumeBooster now does the rest of what Vencord does: the volumes synced to your account are capped at 200 %, and what the account sends back does not undo a higher volume set on this computer. Not run against Discord.
 - 2.3.20: NoUnblockToJump on Phoenix (`[plugins.no_unblock_to_jump]`, off by default): jumping to a message of a blocked, ignored or likely spamming author is no longer refused. Not run on Phoenix.
 - 2.3.21 (second part): the overlay writes its cards' text on Phoenix's root view, and in an in-process launch every plugin notification also becomes a toast there; the desktop notification stays. The text is unstyled, there is no dismiss button, and a toast appears and leaves only when Discord redraws that view. Not run on Phoenix.

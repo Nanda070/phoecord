@@ -4,9 +4,9 @@
 //! no `SettingsRender` event, nothing in a plugin fills the tab). This module turns the plugins'
 //! manifests, their [`SettingSpec`]s and the live [`Config`] into a [`Page`] of plain data, and
 //! turns what the user does on that page into an [`Edit`] that [`commit`] writes to `config.toml`
-//! and applies to the running engine. The native page (a hook on the user settings section render
-//! and the Mana builders it uses, located in the private recon notes) only draws a [`Page`] and
-//! reports [`Edit`]s, so everything a user can change is tested here on plain data.
+//! and applies to the running engine. The native page (`hooks::settings_page`, which draws what
+//! [`super::settings_view`] makes of a [`Page`]) only draws and reports [`Edit`]s, so everything a
+//! user can change is tested here on plain data.
 //!
 //! Two ways in: [`engine_page`] / [`engine_commit`] in an in-process launch, where the loader runs
 //! its own engine, and [`ipc_page`] / [`file_commit`] on the proxy transport, where the proxy has
