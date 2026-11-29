@@ -782,6 +782,42 @@ fn profile_surface(
     profile::register(hooks, client);
 }
 
+/// The overlay (2.3.21): registered when the functions it wraps with are found. Its language is
+/// read once; a missing or unreadable config leaves the system's, else English.
+#[cfg(target_arch = "x86_64")]
+fn overlay_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::overlay;
+    use phoecord_transport::config::{Config, Paths};
+    let found = match scan.element_builders() {
+        Ok(found) => found,
+        Err(e) => {
+            log.log(&format!("overlay: off ({e})"));
+            return;
+        }
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+    };
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    // SAFETY: the builders are the client's own, and the client is only given to the
+    // view-render wrap, on the root view's render.
+    let client =
+        unsafe { overlay::WrapClient::new(builders, crate::hooks::detour::ProcessMemory, out) };
+    overlay::register(hooks, &crate::ui::settings::language(&config), client);
+}
+
 /// The view-render wrap: one detour for each view a surface hooks, each located on its own.
 /// Returns whether at least one is on.
 fn install_view_wraps(
@@ -804,6 +840,7 @@ fn install_view_wraps(
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let mut hooks = view_surfaces();
         profile_surface(&mut hooks, &scan, base, log);
+        overlay_surface(&mut hooks, &scan, base, log);
         if hooks.is_empty() {
             return false;
         }

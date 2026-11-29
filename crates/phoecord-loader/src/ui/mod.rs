@@ -4,7 +4,8 @@
 //! `message_logger` (2.3.4) still waits on the address of `MessageRow::render`, which the private
 //! recon notes do not have yet.
 //! `overlay` (2.3.21) is the content of PhoeCord's overlay over the whole client (toasts and
-//! notices); the hook that draws it waits on the generic view-render wrap (2.3.10).
+//! notices); its hook (`hooks::overlay`) is registered and wraps the root element, but its own
+//! element is still an empty `div`.
 //! `settings` (2.3.3) is the PhoeCord settings tab as plain data: the page, its controls and the
 //! edits written to `config.toml`; the native page that draws it waits on its hook.
 //! `packages` (2.3.3) installs and removes local WASM packages from that tab: the confirm and

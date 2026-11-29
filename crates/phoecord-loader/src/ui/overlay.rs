@@ -6,17 +6,10 @@
 //! the rest wait. A **notice** is PhoeCord's own and stays until the user closes it: so far only
 //! "some features are off on this build".
 //!
-//! **Seam for the hook (waits on 2.3.10).** Nothing draws this yet, and `Host::notify` still
-//! raises desktop notifications only. The hook goes through the generic view-render wrap on
-//! [`View::App`] (`app_render`), not through a render detour of its own, and on each render:
-//! calls [`Overlay::view`]; if the view is not empty, wraps the element `DiscordApp::render`
-//! returned so that the cards are drawn on top of it; asks for another render at
-//! [`Overlay::next_change`] and after [`Overlay::toast`]; calls [`Overlay::dismiss`] from a
-//! card's button. Building the elements needs facts the recon notes do not have yet (the
-//! argument layout of `Div::child`, how to make an element, how to request a render).
+//! Nothing draws this yet, and `Host::notify` still raises desktop notifications only: the hook
+//! on the root view's render is `hooks::overlay`, which cannot make a text element yet.
 //!
 //! [`Host::notify`]: phoecord_core::Host::notify
-//! [`View::App`]: crate::found::View::App
 
 use phoecord_i18n::{Args, Localizer};
 use std::collections::VecDeque;
