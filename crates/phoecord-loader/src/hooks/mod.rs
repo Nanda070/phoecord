@@ -26,6 +26,7 @@ pub mod context_menu;
 pub mod detour;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod early;
+pub mod element;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod gateway_frame;
 #[cfg(all(windows, target_arch = "x86_64"))]
