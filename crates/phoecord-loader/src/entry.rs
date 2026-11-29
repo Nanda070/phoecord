@@ -1000,6 +1000,25 @@ fn message_row_surface(
         )
         .with_text(base + text.rva as usize)
     };
+    // Strike-through and history on hover, apart: without them every line is shown unstyled.
+    let builders = match scan.element_styling() {
+        Ok(found) => {
+            // SAFETY: each address is the unique match of that function's locator in this image.
+            let styling = unsafe {
+                crate::hooks::element::Styling::at(
+                    base + found.rva as usize,
+                    base + found.target.interactivity_rva as usize,
+                    base + found.target.default_style_rva as usize,
+                    base + found.target.alloc_rva as usize,
+                )
+            };
+            builders.with_styling(styling)
+        }
+        Err(e) => {
+            log.log(&format!("message rows: unstyled ({e})"));
+            builders
+        }
+    };
     let lang = crate::ui::settings::language(&config);
     // SAFETY: the builders are the client's own, and `add` puts the hook on `RowView`'s render
     // only.

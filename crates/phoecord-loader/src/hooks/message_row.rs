@@ -1,13 +1,13 @@
 //! MessageLogger's hook on the message row (task 2.3.4), on the view-render wrap of 2.3.10: after
-//! `RowView`'s render, the row of a deleted or edited message gets its element wrapped with
-//! PhoeCord's lines after it, through the shared [`Builders`]. The hook does not touch the
-//! message's text.
+//! `RowView`'s render, the row of a deleted or edited message is marked through the shared
+//! [`Builders::mark`]. The hook does not touch the message's text.
 //!
-//! The children are text elements: "Deleted", or "Edited" and what the message said before
-//! ([`Accessory::lines`], in the user's language). Nothing is styled and nothing waits for a
-//! hover: no style setter or hover handler is read, so how the lines lay out next to the
-//! client's element is not known. The `message_logger` plugin still marks deletions and edits
-//! in the message's text as well.
+//! A deleted message's element is struck through and dimmed, with "Deleted" after it. An edited
+//! one gets "Edited". What the message said before ([`Accessory::earlier`], in the user's
+//! language) is invisible until the pointer is over the row; it keeps its room meanwhile, as a
+//! hover cannot change layout. Without the style functions ([`Builders::styling`]) nothing is
+//! struck through and every line is always shown. While the hook is on, the `message_logger`
+//! plugin leaves the message's text alone (`Marks::show_in_rows`).
 //!
 //! The id's offset is from the private recon note `re-2-3-10-render-abi-2026-11-29.md`, "Live
 //! read" (build 0.1.0.2208). A row whose id does not look like a snowflake, or whose element
@@ -16,7 +16,7 @@
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
-use crate::hooks::element::{Builders, Child, intern};
+use crate::hooks::element::{Builders, Child, Marking, intern};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::context_menu::plausible_snowflake;
 use crate::ui::message_logger::{Accessory, MessageState};
@@ -83,21 +83,22 @@ where
         else {
             return;
         };
-        // A line the bounded string store has no room for is left out; with none left,
-        // `append` does nothing.
-        let children: Vec<Child> = accessory
-            .lines(&self.strings)
+        // A line the bounded string store has no room for is left out.
+        let text = |line: &str| intern(line).map(Child::Text);
+        let label: Vec<Child> = text(&accessory.label(&self.strings)).into_iter().collect();
+        let earlier: Vec<Child> = accessory
+            .earlier(&self.strings)
             .iter()
-            .filter_map(|line| intern(line))
-            .map(Child::Text)
+            .filter_map(|line| text(line))
             .collect();
-        // TODO(2.3.4, style): strike a deleted message's text through and set the lines apart
-        // from it. GPUI's style setters are not read.
-        // TODO(2.3.4, hover): show the earlier versions on hover only. No hover handler is read,
-        // so they are always shown.
+        let marking = Marking {
+            struck: matches!(accessory, Accessory::Deleted { .. }),
+            lines: &label,
+            on_hover: &earlier,
+        };
         // SAFETY: what `new` requires of the builders and of when this runs. A refusal (no
         // element at `out`, no text element) leaves the row as the client drew it.
-        let _ = unsafe { self.builders.append(&self.memory, call.out, &children) };
+        let _ = unsafe { self.builders.mark(&self.memory, call.out, &marking) };
     }
 }
 
@@ -123,7 +124,7 @@ pub unsafe fn add<M, S>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hooks::element::{CHILDREN, stand_in};
+    use crate::hooks::element::{HOVER_GROUP, stand_in};
     use std::collections::HashMap;
 
     const STATE: usize = 0x5000;
@@ -217,45 +218,42 @@ mod tests {
         assert_eq!(row_message(&Words::default(), STATE), None);
     }
 
+    /// The text of each `Call::Text`, in the order made.
+    fn written(calls: &[stand_in::Call]) -> Vec<String> {
+        calls
+            .iter()
+            .filter_map(|call| match call {
+                stand_in::Call::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
-    fn a_marked_messages_row_gets_its_lines_as_text_after_the_clients_element() {
-        use stand_in::Call;
-        type States = fn(u64) -> Option<MessageState>;
-        let cases: [(States, &[&str]); 2] = [
-            (deleted, &["Deleted"]),
-            (edited, &["Edited", "Was: before"]),
-        ];
-        for (states, lines) in cases {
-            let (at, out) = run(|at| row(ID, at), states);
-            let calls = stand_in::take();
-            let (texts, rest) = calls.split_at(lines.len());
-            let written: Vec<&str> = texts
-                .iter()
-                .map(|call| match call {
-                    Call::Text { text, .. } => text.as_str(),
-                    other => panic!("not a text: {other:?}"),
-                })
-                .collect();
-            assert_eq!(written, lines);
-            let [
-                Call::Div { out: root, .. },
-                pushes @ ..,
-                Call::IntoAny { out: put, div },
-            ] = rest
-            else {
-                panic!("unexpected calls: {rest:?}");
-            };
-            assert_eq!((put, div), (&at, root));
-            assert_eq!(pushes.len(), 1 + lines.len());
-            assert_eq!(
-                pushes[0],
-                Call::Push {
-                    children: root + CHILDREN,
-                    child: ORIGINAL
-                }
-            );
-            assert_ne!(out, ORIGINAL);
-        }
+    fn a_deleted_messages_row_is_struck_through_and_labelled() {
+        stand_in::take_looks();
+        let (_, out) = run(|at| row(ID, at), deleted);
+        assert_ne!(out, ORIGINAL);
+        assert_eq!(written(&stand_in::take()), ["Deleted"]);
+        let looks = stand_in::take_looks();
+        assert_eq!(looks.iter().filter(|look| look.struck).count(), 1);
+        assert!(looks.iter().all(|look| look.group_hover.is_none()));
+    }
+
+    #[test]
+    fn an_edited_messages_row_shows_its_history_on_hover_only() {
+        stand_in::take_looks();
+        let (_, out) = run(|at| row(ID, at), edited);
+        assert_ne!(out, ORIGINAL);
+        assert_eq!(written(&stand_in::take()), ["Edited", "Was: before"]);
+        let looks = stand_in::take_looks();
+        assert!(looks.iter().all(|look| !look.struck));
+        let [hidden, root] = &looks[..] else {
+            panic!("two divs: {looks:?}");
+        };
+        assert_eq!(hidden.opacity, Some(0.0));
+        assert!(hidden.group_hover.is_some());
+        assert_eq!(root.group.as_deref(), Some(HOVER_GROUP));
     }
 
     #[test]
