@@ -49,6 +49,11 @@ member_row_render         = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 E
 window_chrome_render      = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC 58 02 00 00 48 8D AC 24 80 00 00 00 48 C7 85 D0 01 00 00 FE FF FF FF 4D 89 CC 4D 89 C6 49 89 D7 48 89 CB 48 81" }
 # The profile view's render function (2.3.14), checked with `phoecord check` on 0.1.0.2208.
 profile_render            = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 80 00 00 00 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CF 4D 89 C4 49 89 D6 48 89 CB C6 82 ?? ?? ?? ?? 00 80 BA ?? ?? ?? ?? 00 0F 85 ?? ?? ?? ?? 4C 89 F1 4C 89 FA E8 ?? ?? ?? ?? 3C 02" }
+# GPUI's div(), the push of a child onto a Div and Div's into_any_element (2.3.14), checked with
+# `phoecord check` on 0.1.0.2208. The last one has a twin, so it is read from one call of it.
+element_div               = { aob = "55 56 57 48 81 EC ?? ?? ?? ?? 48 8D AC 24 80 00 00 00 48 C7 85 ?? ?? ?? ?? FE FF FF FF 48 89 CE 31 C9" }
+element_push_child        = { aob = "55 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 80 00 00 00 48 C7 45 ?? FE FF FF FF 48 89 D7 48 89 CE 0F 10 02 0F 10 4A ?? 0F 29 45 ?? 0F 29 4D ?? 48 8B 5D ??" }
+element_into_any          = { aob = "E8 ?? ?? ?? ?? 90 4C 8B 15 ?? ?? ?? ?? C6 45 ?? 00 4C 8D 4D ?? 48 89 D9 4C 89 FA 4D 89 F0 4C 89 E0 41 FF D2", rip = 1 }
 # VolumeBooster's two clamps (2.3.16), checked with `phoecord check` on 0.1.0.2208. The ceiling is
 # loaded 36 bytes into each match.
 volume_user_ceiling       = { aob = "48 89 43 18 48 8B 0B 48 FF C1 EB 02 31 C9 48 89 0B 45 84 FF 0F 85 ?? ?? ?? ?? 0F 57 C9 0F 57 C0 F3 0F 5F C6 F3 0F 10 35 ?? ?? ?? ?? F3 0F 5D F0" }

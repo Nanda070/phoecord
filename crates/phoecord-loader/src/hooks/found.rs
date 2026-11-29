@@ -28,6 +28,7 @@
 //! | `<view>_render` ([`View`]) | entry of a view's `Render::render` (no hook yet) | UI surfaces 2.3.14, 2.3.15, 2.3.17–2.3.19, 2.3.23 |
 //! | `volume_*` ([`VolumeSite`]) | the instructions that use the 200 % volume ceiling: clamps and sliders, [`VolumeSite::offset`] bytes into the match (operand patch) | VolumeBooster (2.3.16) |
 //! | `picture_url_*`, `picture_size_*` ([`PictureUrl`]) | entry of a media library function that builds or sizes a picture URL (no hook yet) | CDN pictures (2.3.8, 2.3.9) |
+//! | `element_div`, `element_push_child`, `element_into_any` (through `rip`: one call of it) | GPUI's `div()`, the push of a child onto a `Div` and `Div`'s `into_any_element` ([`ElementBuilders`], all or none) | adding to a view's element (2.3.14) |
 //! | `message_menu_build_call` | the `call` (E8 rel32) of the menu build function in its live caller; its target is the build function | message menu |
 
 use crate::signatures::{ResolveError, Signature};
@@ -58,6 +59,9 @@ pub const SERVER_AFTER: &str = "server_menu_after_anchor";
 pub const LINK_WEBSITE_TRUSTED: &str = "link_website_trusted";
 pub const LINK_PROTOCOL_TRUSTED: &str = "link_protocol_trusted";
 pub const LINK_SUSPICIOUS_DOWNLOAD: &str = "link_suspicious_download";
+pub const ELEMENT_DIV: &str = "element_div";
+pub const ELEMENT_PUSH_CHILD: &str = "element_push_child";
+pub const ELEMENT_INTO_ANY: &str = "element_into_any";
 
 /// Why a locator found nothing usable.
 #[derive(Debug, PartialEq, Eq)]
@@ -348,6 +352,16 @@ pub struct ViewRender {
     pub view: View,
 }
 
+/// GPUI's `div()` (the `Found` RVA) with the two functions needed to give it children and hand
+/// it back as an element (`crate::hooks::element`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct ElementBuilders {
+    /// Pushes an `AnyElement` onto a `Div`'s children.
+    pub push_child_rva: u32,
+    /// Turns a `Div` into an `AnyElement`.
+    pub into_any_rva: u32,
+}
+
 /// Another context menu's entry-append helper (the `Found` RVA) and its anchor.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ContextMenu {
@@ -493,6 +507,17 @@ impl Scan<'_> {
         Ok(Found {
             rva: self.rva(view.signature())?,
             target: ViewRender { view },
+        })
+    }
+
+    /// All three element functions, or none: a half of them cannot leave a valid element.
+    pub fn element_builders(&self) -> Result<Found<ElementBuilders>, LocatorError> {
+        Ok(Found {
+            rva: self.rva(ELEMENT_DIV)?,
+            target: ElementBuilders {
+                push_child_rva: self.rva(ELEMENT_PUSH_CHILD)?,
+                into_any_rva: self.rva(ELEMENT_INTO_ANY)?,
+            },
         })
     }
 
@@ -689,6 +714,73 @@ mod tests {
             })
         );
         assert_eq!(scan(&all[..2]), Err(LocatorError::Missing(MENU_BUILD_CALL)));
+    }
+}
+
+#[cfg(test)]
+mod element_tests {
+    use super::*;
+    use crate::signatures::SignatureSet;
+
+    fn version(file: &str) -> crate::version::ClientVersion {
+        crate::version::ClientVersion {
+            file_version: Some(file.into()),
+            text_hash: "00".into(),
+            text_rva: 0x1000,
+            text_len: 0,
+        }
+    }
+
+    #[test]
+    fn the_element_builders_come_all_three_or_not_at_all() {
+        // Made-up code: two one-byte-tagged places and a `call` whose target is at +0x40.
+        let mut text = vec![0xCCu8; 0x100];
+        text[0x10..0x12].copy_from_slice(&[0xAA, 0x01]);
+        text[0x20..0x22].copy_from_slice(&[0xAA, 0x02]);
+        text[0x30..0x37].copy_from_slice(&[0xE8, 0x0B, 0, 0, 0, 0xAA, 0x03]);
+        let table = "[build.\"1\"]\n\
+            element_div = { aob = \"AA 01\" }\n\
+            element_push_child = { aob = \"AA 02\" }\n\
+            element_into_any = { aob = \"E8 ?? ?? ?? ?? AA 03\", rip = 1 }\n";
+        let set = SignatureSet::parse(table).unwrap();
+        let (_, sigs) = set.select(&version("1")).unwrap();
+        let find = |sigs| {
+            Scan {
+                sigs,
+                text: &text,
+                text_rva: 0x1000,
+                image_len: 0x2000,
+            }
+            .element_builders()
+        };
+        assert_eq!(
+            find(sigs),
+            Ok(Found {
+                rva: 0x1010,
+                target: ElementBuilders {
+                    push_child_rva: 0x1020,
+                    into_any_rva: 0x1040,
+                },
+            })
+        );
+        let without_the_last: Vec<_> = sigs
+            .iter()
+            .filter(|s| s.name != ELEMENT_INTO_ANY)
+            .cloned()
+            .collect();
+        assert_eq!(
+            find(&without_the_last),
+            Err(LocatorError::Missing(ELEMENT_INTO_ANY))
+        );
+    }
+
+    #[test]
+    fn the_built_in_phoenix_table_names_the_element_builders() {
+        let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
+        let (_, sigs) = set.select(&version("0.1.0.2208")).unwrap();
+        for name in [ELEMENT_DIV, ELEMENT_PUSH_CHILD, ELEMENT_INTO_ANY] {
+            assert!(sigs.iter().any(|s| s.name == name), "{name}");
+        }
     }
 }
 
