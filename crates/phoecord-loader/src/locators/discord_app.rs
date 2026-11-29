@@ -20,11 +20,11 @@
 use super::{Found, Image, LocatorError, exactly_one};
 use crate::aob::Pattern;
 
-/// Prologue of `DiscordApp::render`, RVA `0x4a44984` in the checked build. Matches exactly once
-/// in `.text` — no cross-reference needed.
-const RENDER_AOB: &str = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC B8 0A 00 00 \
-     48 8D AC 24 80 00 00 00 48 C7 85 30 0A 00 00 FE FF FF FF \
-     4D 89 CE 4C 89 C7 49 89 D5 48 89 CB 49 8B 31 48 89 F1";
+/// Prologue of `DiscordApp::render`. Stack frame size and frame offsets are masked. Matches
+/// exactly once in `.text` — no cross-reference needed. The same pattern is `app_render` in
+/// `signatures/phoenix.toml` ([`crate::found::View::App`]).
+const RENDER_AOB: &str = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? \
+     48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CE 4C 89 C7 49 89 D5";
 
 /// `DiscordApp::render`'s entry, the whole app tree's root render function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +84,31 @@ mod tests {
         text[0x20..0x20 + bytes.len()].copy_from_slice(&bytes);
         let found = find(&image(text)).unwrap();
         assert_eq!(found.value.rva, 0x1020);
+    }
+
+    #[test]
+    fn the_built_in_table_finds_the_same_function() {
+        // `View::App` is what the hook asks for; it and this locator must not drift apart.
+        let set = crate::signatures::SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
+        let version = crate::version::ClientVersion {
+            file_version: Some("0.1.0.2208".into()),
+            text_hash: "00".into(),
+            text_rva: 0x1000,
+            text_len: 0,
+        };
+        let (_, sigs) = set.select(&version).unwrap();
+        let name = crate::found::View::App.signature();
+        let sig = sigs.iter().find(|s| s.name == name).expect(name);
+        assert_eq!(sig.pattern, Pattern::parse(RENDER_AOB).unwrap());
+    }
+
+    #[test]
+    fn build_specific_bytes_do_not_matter() {
+        // Another stack frame size and another frame slot: still the same function.
+        let mut bytes = pattern_bytes();
+        bytes[15..19].copy_from_slice(&[0x11, 0x22, 0x00, 0x00]);
+        bytes[30..34].copy_from_slice(&[0x33, 0x44, 0x00, 0x00]);
+        assert_eq!(find(&image(bytes)).unwrap().value.rva, 0x1000);
     }
 
     #[test]
