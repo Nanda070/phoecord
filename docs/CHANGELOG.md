@@ -33,6 +33,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- 2.3.16: VolumeBooster's signatures no longer hold bytes that change with every Phoenix build; the menu slider is found through the call of its function.
 - 2.3.3: `phoecord-catalog` (plugin packages and the catalog) no longer depends on the proxy crate, only on `phoecord-transport` for `config.toml`; it used nothing else from it. This is a step towards installing and removing packages from PhoeCord's settings tab inside Phoenix. Nothing changes for users.
 
 ### Removed

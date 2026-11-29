@@ -26,7 +26,7 @@
 //! | `link_website_trusted`, `link_protocol_trusted` | entry of the link classifier's "is this website / app protocol trusted" check (inline hook) | AlwaysTrust (2.3.20) |
 //! | `link_suspicious_download` | entry of the suspicious-download detector the classifier calls (inline hook) | AlwaysTrust |
 //! | `<view>_render` ([`View`]) | entry of a view's `Render::render` (no hook yet) | UI surfaces 2.3.4, 2.3.14, 2.3.15, 2.3.17–2.3.19, 2.3.21, 2.3.23 |
-//! | `volume_*` ([`VolumeSite`]) | the instructions that use the 200 % volume ceiling: clamps and sliders, [`VolumeSite::offset`] bytes into the match (operand patch) | VolumeBooster (2.3.16) |
+//! | `volume_*` ([`VolumeSite`]) | the instructions that use the 200 % volume ceiling: clamps and sliders, [`VolumeSite::offset`] bytes into the match, the menu slider's [`VolumeSite::in_callee`] bytes into the function called there (operand patch) | VolumeBooster (2.3.16) |
 //! | `picture_url_*`, `picture_size_*` ([`PictureUrl`]) | entry of a media library function that builds or sizes a picture URL (no hook yet) | CDN pictures (2.3.8, 2.3.9) |
 //! | `element_div`, `element_push_child`, `element_into_any` (through `rip`: one call of it) | GPUI's `div()`, the push of a child onto a `Div` and `Div`'s `into_any_element` ([`ElementBuilders`], all or none) | adding to a view's element (2.3.14) |
 //! | `element_text` | entry of `<SharedString as IntoElement>::into_any_element` ([`ElementText`]; the function behind its thunk) | text in a view's element |
@@ -74,6 +74,8 @@ pub enum LocatorError {
     Unresolved(&'static str, ResolveError),
     /// It resolved to an address outside the module image.
     OutOfImage(&'static str, u32),
+    /// A `call` was expected at the address and something else is there.
+    NotACall(&'static str, u32),
 }
 
 impl fmt::Display for LocatorError {
@@ -82,6 +84,7 @@ impl fmt::Display for LocatorError {
             LocatorError::Missing(n) => write!(f, "{n}: no signature for this build"),
             LocatorError::Unresolved(n, e) => write!(f, "{n}: {e}"),
             LocatorError::OutOfImage(n, rva) => write!(f, "{n}: rva {rva:#x} is outside the image"),
+            LocatorError::NotACall(n, rva) => write!(f, "{n}: no call at rva {rva:#x}"),
         }
     }
 }
@@ -228,21 +231,30 @@ impl VolumeSite {
             VolumeSite::UserClamp => "volume_user_ceiling",
             VolumeSite::StreamClamp => "volume_stream_ceiling",
             VolumeSite::EngineClamp => "volume_engine_ceiling",
-            VolumeSite::MenuSliderMax => "volume_menu_slider_max",
+            VolumeSite::MenuSliderMax => "volume_menu_slider_call",
             VolumeSite::StreamDrag => "volume_stream_slider_drag",
             VolumeSite::StreamFill => "volume_stream_slider_fill",
             VolumeSite::StreamKeys => "volume_stream_slider_keys",
         }
     }
 
-    /// How far into the signature's match the instruction starts.
+    /// How far into the signature's match the instruction starts; for a site with
+    /// [`VolumeSite::in_callee`], how far in the `call` to its function starts.
     pub fn offset(self) -> u32 {
         match self {
-            VolumeSite::UserClamp | VolumeSite::StreamClamp => 36,
-            VolumeSite::EngineClamp => 17,
-            VolumeSite::StreamKeys => 16,
-            VolumeSite::StreamDrag => 3,
-            VolumeSite::MenuSliderMax | VolumeSite::StreamFill => 0,
+            VolumeSite::UserClamp | VolumeSite::StreamClamp => 22,
+            VolumeSite::MenuSliderMax => 19,
+            VolumeSite::EngineClamp | VolumeSite::StreamDrag => 17,
+            VolumeSite::StreamFill | VolumeSite::StreamKeys => 16,
+        }
+    }
+
+    /// For a site whose function cannot be told from its twins by its own code: how far into the
+    /// function called at [`VolumeSite::offset`] the instruction starts.
+    pub fn in_callee(self) -> Option<u32> {
+        match self {
+            VolumeSite::MenuSliderMax => Some(0xDD),
+            _ => None,
         }
     }
 
@@ -417,6 +429,16 @@ impl Scan<'_> {
         Ok(rva)
     }
 
+    /// Where the `call rel32` at `rva` goes; `None` if there is none there.
+    fn call_target(&self, rva: u32) -> Option<u32> {
+        let at = rva.checked_sub(self.text_rva)? as usize;
+        let [0xE8, a, b, c, d] = *self.text.get(at..at.checked_add(5)?)? else {
+            return None;
+        };
+        rva.checked_add(5)?
+            .checked_add_signed(i32::from_le_bytes([a, b, c, d]))
+    }
+
     pub fn http_send(&self) -> Result<Found<HttpSend>, LocatorError> {
         Ok(Found {
             rva: self.rva(HTTP_SEND)?,
@@ -547,7 +569,13 @@ impl Scan<'_> {
     /// One instruction that uses the 200 % volume ceiling. The signature may start before it.
     pub fn volume_load(&self, site: VolumeSite) -> Result<Found<VolumeLoad>, LocatorError> {
         let name = site.signature();
-        let rva = self.rva(name)?.saturating_add(site.offset());
+        let mut rva = self.rva(name)?.saturating_add(site.offset());
+        if let Some(inside) = site.in_callee() {
+            rva = self
+                .call_target(rva)
+                .ok_or(LocatorError::NotACall(name, rva))?
+                .saturating_add(inside);
+        }
         if rva >= self.image_len {
             return Err(LocatorError::OutOfImage(name, rva));
         }
@@ -929,6 +957,41 @@ mod volume_tests {
             scan(0x1010).volume_load(VolumeSite::EngineClamp),
             Err(LocatorError::OutOfImage("volume_engine_ceiling", 0x1011))
         );
+    }
+
+    #[test]
+    fn the_menu_slider_is_found_through_its_call() {
+        let set =
+            SignatureSet::parse("[build.\"1\"]\nvolume_menu_slider_call = { aob = \"11 22\" }")
+                .unwrap();
+        let version = crate::version::ClientVersion {
+            file_version: Some("1".into()),
+            text_hash: "00".into(),
+            text_rva: 0x1000,
+            text_len: 0,
+        };
+        let (_, sigs) = set.select(&version).unwrap();
+        // The match at 0x1000 and, 19 bytes in, a call 0x100 bytes forward.
+        let mut text = [0u8; 24];
+        text[..2].copy_from_slice(&[0x11, 0x22]);
+        text[19] = 0xE8;
+        text[20..].copy_from_slice(&0x100u32.to_le_bytes());
+        let locate = |text: &[u8]| {
+            Scan {
+                sigs,
+                text,
+                text_rva: 0x1000,
+                image_len: 0x2000,
+            }
+            .volume_load(VolumeSite::MenuSliderMax)
+            .map(|found| found.rva)
+        };
+        assert_eq!(locate(&text), Ok(0x1000 + 19 + 5 + 0x100 + 0xDD));
+        // Cut short, or with another instruction there, nothing is located.
+        let refused = Err(LocatorError::NotACall("volume_menu_slider_call", 0x1013));
+        assert_eq!(locate(&text[..23]), refused);
+        text[19] = 0xE9;
+        assert_eq!(locate(&text), refused);
     }
 }
 
