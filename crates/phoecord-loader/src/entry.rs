@@ -301,6 +301,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         menu = install_context_menus(log, sigs, text, &v);
         patched = install_behaviour_patches(log, sigs, text, &v);
         patched |= install_volume_booster(log, sigs, text, &v);
+        patched |= install_view_wraps(log, sigs, text, &v);
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
@@ -659,6 +660,78 @@ fn install_volume_booster(
             on.join(", ")
         ));
         true
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = (log, sigs, text, v);
+        false
+    }
+}
+
+/// The callbacks of the UI surfaces around Phoenix's views (2.3.10). Each surface adds its own
+/// here; a view nobody hooks is not touched.
+#[cfg(target_arch = "x86_64")]
+fn view_surfaces() -> crate::hooks::view_wrap::ViewHooks {
+    crate::hooks::view_wrap::ViewHooks::new()
+}
+
+/// The view-render wrap: one detour for each view a surface hooks, each located on its own.
+/// Returns whether at least one is on.
+fn install_view_wraps(
+    log: &Logger,
+    sigs: &[signatures::Signature],
+    text: &[u8],
+    v: &version::ClientVersion,
+) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use crate::hooks::view_wrap;
+        let hooks = view_surfaces();
+        if hooks.is_empty() {
+            return false;
+        }
+        let scan = crate::hooks::found::Scan {
+            sigs,
+            text,
+            text_rva: v.text_rva,
+            image_len: image_len(),
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let Ok(mut set) = crate::hook::global().lock() else {
+            log.log("view wrap: off (hook set poisoned)");
+            return false;
+        };
+        let locate = |view| {
+            scan.view_render(view)
+                .map(|found| base + found.rva as usize)
+                .map_err(|e| e.to_string())
+        };
+        let hook_log: crate::hooks::guard::LogFn =
+            std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+        // SAFETY: each address is the unique match of that view's render locator in this image.
+        let results = unsafe { view_wrap::prepare(&mut set, hooks, locate, &hook_log) };
+        let mut on = Vec::new();
+        for (view, result) in results {
+            match result {
+                Ok(()) => on.push(view.signature()),
+                Err(e) => log.log(&format!("view wrap: {} off ({e})", view.signature())),
+            }
+        }
+        if on.is_empty() {
+            return false;
+        }
+        match set.install_all() {
+            Ok(()) => {
+                log.log(&format!("view wrap: on ({})", on.join(", ")));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("view wrap: not installed ({e})"));
+                false
+            }
+        }
     }
     #[cfg(not(target_arch = "x86_64"))]
     {

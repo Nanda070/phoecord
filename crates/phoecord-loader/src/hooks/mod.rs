@@ -4,6 +4,7 @@
 //! * [`found`]: typed locators (`Found<T>`) over the `signatures/*.toml` entries; each one that
 //!   fails turns off only its own hook.
 //! * [`guard`]: the panic guard every hook entry runs under.
+//! * [`view_wrap`]: PhoeCord code around a Phoenix view's render, keyed by view (2.3.10).
 //! * [`http`], [`gateway`]: client data in, `Engine` call, verdict out.
 //! * [`HookRuntime`]: the three entry points a detour calls ([`HookRuntime::request`],
 //!   [`HookRuntime::response`], [`HookRuntime::dispatch`]). Each is guarded and gated by its
@@ -32,11 +33,11 @@ pub mod gateway_recv;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod gateway_send;
 pub mod gateway_send_text;
-pub mod view_wrap;
 pub use crate::found;
 pub mod gateway;
 pub mod guard;
 pub mod http;
+pub mod view_wrap;
 #[cfg(windows)]
 pub mod volume;
 
