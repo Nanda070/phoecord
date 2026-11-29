@@ -234,7 +234,7 @@ mod tests {
     fn a_snowflake_is_neither_a_pointer_nor_from_the_future() {
         assert!(is_snowflake(USER, NOW));
         assert!(is_snowflake(581_491_940_152_049_676, NOW));
-        for not in [0, 1, 0x2737_c79c_390, 0x7fff_ffff_ffff, u64::MAX] {
+        for not in [0, 1, 0x0273_7c79_c390, 0x7fff_ffff_ffff, u64::MAX] {
             assert!(!is_snowflake(not, NOW), "{not:#x}");
         }
     }
@@ -266,7 +266,7 @@ mod tests {
     fn a_failed_read_or_a_value_that_is_no_snowflake_turns_the_surface_off() {
         for (id, why) in [
             (None, "cannot be read"),
-            (Some(0x2737_c79c_390), "no user id"),
+            (Some(0x0273_7c79_c390), "no user id"),
         ] {
             let log = Arc::default();
             let mut client = surface(id, 0, &log);

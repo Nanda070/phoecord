@@ -718,12 +718,15 @@ mod tests {
         assert_eq!(out[1].rows[1].action, Some(Action::OpenUrl("b".into())));
     }
 
+    /// Each append: the output it went to and the plugins of its sections.
+    type Appended = Arc<Mutex<Vec<(usize, Vec<&'static str>)>>>;
+
     /// A stand-in for Phoenix: `facts` is what it knows about the view's user.
     #[derive(Default)]
     struct Client {
         facts: Option<Facts>,
         off: bool,
-        appended: Arc<Mutex<Vec<(usize, Vec<&'static str>)>>>,
+        appended: Appended,
     }
 
     impl ProfileClient for Client {
