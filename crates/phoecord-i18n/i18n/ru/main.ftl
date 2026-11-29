@@ -741,3 +741,19 @@ phoenix-profile-reviews-none = Отзывов пока нет.
 phoenix-profile-pictures = Изображения
 phoenix-profile-view-avatar = Открыть аватар
 phoenix-profile-view-banner = Открыть баннер
+
+# Phoenix: the overlay over the client (task 2.3.21)
+overlay-dismiss = Закрыть
+overlay-more =
+    { $count ->
+        [one] Ещё { $count } уведомление
+        [few] Ещё { $count } уведомления
+       *[many] Ещё { $count } уведомлений
+    }
+overlay-notice-title = PhoeCord
+overlay-notice-features-off =
+    { $count ->
+        [one] На этой сборке Discord отключена { $count } функция.
+        [few] На этой сборке Discord отключены { $count } функции.
+       *[many] На этой сборке Discord отключено { $count } функций.
+    }

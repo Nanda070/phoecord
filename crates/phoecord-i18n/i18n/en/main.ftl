@@ -736,3 +736,17 @@ phoenix-profile-reviews-none = No reviews yet.
 phoenix-profile-pictures = Pictures
 phoenix-profile-view-avatar = View avatar
 phoenix-profile-view-banner = View banner
+
+# Phoenix: the overlay over the client (task 2.3.21)
+overlay-dismiss = Dismiss
+overlay-more =
+    { $count ->
+        [one] { $count } more notification
+       *[other] { $count } more notifications
+    }
+overlay-notice-title = PhoeCord
+overlay-notice-features-off =
+    { $count ->
+        [one] { $count } feature is off on this Discord build.
+       *[other] { $count } features are off on this Discord build.
+    }
