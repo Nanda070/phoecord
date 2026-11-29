@@ -611,6 +611,7 @@ gui-pkg-err-not-in-catalog = Этого плагина больше нет в к
 cmd-check = Проверить, какие сигнатуры сборки клиента находятся в его exe (только чтение)
 cli-arg-check-exe = Исполняемый файл клиента для проверки (например Discord.exe)
 cli-arg-check-signatures = Папка с таблицами сигнатур, *.toml (по умолчанию signatures)
+cli-arg-check-no-addresses = Выводить только имена и статусы, без адресов (для открытых логов)
 cli-check-err-read = не удаётся прочитать { $path }
 cli-check-err = не удаётся проверить { $exe } по сигнатурам из { $signatures }
 cli-check-build = Сборка клиента: версия { $version }, sha256 секции .text { $hash }

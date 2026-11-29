@@ -606,6 +606,7 @@ gui-pkg-err-not-in-catalog = That plugin is no longer in the catalog.
 cmd-check = Check which signatures of a client build are found in its exe (read-only)
 cli-arg-check-exe = The client executable to check (for example Discord.exe)
 cli-arg-check-signatures = Folder with the signature tables, *.toml (default: signatures)
+cli-arg-check-no-addresses = Print names and statuses only, no addresses (for public logs)
 cli-check-err-read = cannot read { $path }
 cli-check-err = cannot check { $exe } against { $signatures }
 cli-check-build = Client build: version { $version }, .text sha256 { $hash }

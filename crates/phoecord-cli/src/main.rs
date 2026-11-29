@@ -165,6 +165,8 @@ enum Cmd {
         exe: std::path::PathBuf,
         #[arg(long, value_name = "DIR", default_value = "signatures")]
         signatures: std::path::PathBuf,
+        #[arg(long)]
+        no_addresses: bool,
     },
     Paths,
     Signatures {
@@ -326,7 +328,11 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
         Cmd::Signatures { cmd } => signatures::run(cmd, l10n),
         Cmd::Theme { cmd } => theme::run(cmd, l10n),
         Cmd::Selftest => runtime()?.block_on(selftest::run(paths, l10n)),
-        Cmd::Check { exe, signatures } => check::run(&exe, &signatures, l10n),
+        Cmd::Check {
+            exe,
+            signatures,
+            no_addresses,
+        } => check::run(&exe, &signatures, !no_addresses, l10n),
         Cmd::Paths => {
             for (key, p) in [
                 ("cli-paths-config", paths.config.clone()),

@@ -1,7 +1,8 @@
-//! `phoecord check <exe> [--signatures <dir>]` (task 2.2.6): which signatures of a client build
-//! resolve in an exe on disk, and which typed locators of the hook targets find theirs (2.2.6
+//! `phoecord check <exe> [--signatures <dir>] [--no-addresses]` (task 2.2.6): which signatures of
+//! a client build resolve in an exe on disk, and which typed locators of the hook targets find theirs (2.2.6
 //! part 2). Read-only; fails (exit code 1) unless every signature resolves and, for a Phoenix exe
-//! (`DiscordPhoenix` in its path), every locator finds its target.
+//! (`DiscordPhoenix` in its path), every locator finds its target. `--no-addresses` prints names
+//! and statuses only, for logs that anyone can read (`.github/workflows/signatures.yml`).
 
 use crate::tf;
 use anyhow::{Context, Result};
@@ -11,7 +12,7 @@ use phoecord_loader::signatures::ResolveError;
 use phoecord_loader::version::ClientKind;
 use std::path::Path;
 
-pub fn run(exe: &Path, signatures: &Path, l10n: &Localizer) -> Result<()> {
+pub fn run(exe: &Path, signatures: &Path, addresses: bool, l10n: &Localizer) -> Result<()> {
     let bytes = std::fs::read(exe).with_context(|| {
         tf(
             l10n,
@@ -29,7 +30,7 @@ pub fn run(exe: &Path, signatures: &Path, l10n: &Localizer) -> Result<()> {
             ],
         )
     })?;
-    for line in lines(&report, l10n) {
+    for line in lines(&report, addresses, l10n) {
         println!("{line}");
     }
     let phoenix = ClientKind::of(&exe.to_string_lossy(), None) == ClientKind::Phoenix;
@@ -39,8 +40,9 @@ pub fn run(exe: &Path, signatures: &Path, l10n: &Localizer) -> Result<()> {
     Ok(())
 }
 
-/// The report as printed: the build, skipped files, then the table of signatures.
-fn lines(report: &Report, l10n: &Localizer) -> Vec<String> {
+/// The report as printed: the build, skipped files, then the table of signatures. Without
+/// `addresses` there is no RVA column and a locator row is its name and status alone.
+fn lines(report: &Report, addresses: bool, l10n: &Localizer) -> Vec<String> {
     let unknown = l10n.t("cli-check-no-version");
     let mut out = vec![tf(
         l10n,
@@ -62,7 +64,7 @@ fn lines(report: &Report, l10n: &Localizer) -> Vec<String> {
     }
     let Some(table) = &report.table else {
         out.push(l10n.t("cli-check-no-table"));
-        out.extend(locator_lines(report, l10n));
+        out.extend(locator_lines(report, addresses, l10n));
         return out;
     };
     out.push(tf(l10n, "cli-check-table", &[("key", table)]));
@@ -82,7 +84,11 @@ fn lines(report: &Report, l10n: &Localizer) -> Vec<String> {
     let width = |i: usize| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0);
     let (name, status) = (width(0), width(1));
     for r in &rows {
-        out.push(format!("  {:<name$}  {:<status$}  {}", r[0], r[1], r[2]));
+        out.push(if addresses {
+            format!("  {:<name$}  {:<status$}  {}", r[0], r[1], r[2])
+        } else {
+            format!("  {:<name$}  {}", r[0], r[1])
+        });
     }
     out.push(tf(
         l10n,
@@ -92,12 +98,12 @@ fn lines(report: &Report, l10n: &Localizer) -> Vec<String> {
             ("total", &report.entries.len().to_string()),
         ],
     ));
-    out.extend(locator_lines(report, l10n));
+    out.extend(locator_lines(report, addresses, l10n));
     out
 }
 
 /// The typed locators: one row each with what they found (`role 0x…`) or why they missed.
-fn locator_lines(report: &Report, l10n: &Localizer) -> Vec<String> {
+fn locator_lines(report: &Report, addresses: bool, l10n: &Localizer) -> Vec<String> {
     if report.locators.is_empty() {
         return Vec::new();
     }
@@ -110,6 +116,9 @@ fn locator_lines(report: &Report, l10n: &Localizer) -> Vec<String> {
         .unwrap_or(0);
     for l in &report.locators {
         let detail = match &l.result {
+            Ok(_) if !addresses => l10n.t("cli-check-found"),
+            // The reason can name what was read out of the binary.
+            Err(_) if !addresses => l10n.t("cli-check-missed"),
             Ok(found) => {
                 let rvas: Vec<String> = found
                     .rvas
@@ -181,7 +190,7 @@ mod tests {
                 entry("palette", Err(ResolveError::Ambiguous(3))),
             ],
         );
-        let text = lines(&r, &Localizer::new("en")).join("\n");
+        let text = lines(&r, true, &Localizer::new("en")).join("\n");
         for part in ["1.0.0.1", "ab12", "send", "0x00001020", "palette", "1"] {
             assert!(text.contains(part), "{part} not in {text}");
         }
@@ -190,7 +199,7 @@ mod tests {
     #[test]
     fn a_missing_table_is_said_and_no_rows_follow() {
         let l10n = Localizer::new("en");
-        let out = lines(&report(None, Vec::new()), &l10n);
+        let out = lines(&report(None, Vec::new()), true, &l10n);
         assert_eq!(out.last(), Some(&l10n.t("cli-check-no-table")));
         assert_eq!(out.len(), 2);
     }
@@ -216,7 +225,7 @@ mod tests {
             },
         ];
         let l10n = Localizer::new("en");
-        let text = lines(&r, &l10n).join(
+        let text = lines(&r, true, &l10n).join(
             "
 ",
         );
@@ -227,6 +236,50 @@ mod tests {
             "Found 1 of 2".into(),
         ] {
             assert!(text.contains(&part), "{part} not in {text}");
+        }
+    }
+
+    /// CI logs of a public repository: names and statuses, no address anywhere.
+    #[test]
+    fn without_addresses_no_rva_is_printed() {
+        use phoecord_loader::check::{Located, LocatorEntry};
+        use phoecord_loader::locators::LocatorError;
+        let mut r = report(
+            Some("1.0.0.1"),
+            vec![Entry {
+                name: "send".into(),
+                result: Ok(0x1020),
+            }],
+        );
+        r.locators = vec![
+            LocatorEntry {
+                name: "http_send",
+                result: Ok(Located {
+                    rvas: vec![("send", 0x2000)],
+                    how: "masked AOB".into(),
+                }),
+            },
+            LocatorEntry {
+                name: "allocator",
+                result: Err(LocatorError::Bad {
+                    what: "__rust_alloc".into(),
+                    why: "call at 0x3000".into(),
+                }),
+            },
+        ];
+        let l10n = Localizer::new("en");
+        let text = lines(&r, false, &l10n).join("\n");
+        for part in [
+            "send".to_string(),
+            "http_send".into(),
+            "allocator".into(),
+            l10n.t("cli-check-found"),
+            l10n.t("cli-check-missed"),
+        ] {
+            assert!(text.contains(&part), "{part} not in {text}");
+        }
+        for hidden in ["0x", "masked AOB", &l10n.t("cli-check-head-address")] {
+            assert!(!text.contains(hidden), "{hidden} in {text}");
         }
     }
 }
