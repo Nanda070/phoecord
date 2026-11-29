@@ -146,6 +146,7 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
             self.turn_off(match e {
                 ElementError::Unreadable => "the render's output cannot be read",
                 ElementError::NotAnElement => "the render's output is not an element",
+                ElementError::NoText => "the client's text element is not found",
             });
         }
     }
