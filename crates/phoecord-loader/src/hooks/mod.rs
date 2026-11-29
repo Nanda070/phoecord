@@ -38,6 +38,7 @@ pub use crate::found;
 pub mod gateway;
 pub mod guard;
 pub mod http;
+pub mod profile;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod settings_page;
 pub mod view_wrap;
@@ -107,6 +108,12 @@ impl HookRuntime {
         if !self.plan.responses() {
             return pass_http();
         }
+        // The profile surface's facts come from the client's own answers (2.3.14).
+        self.http_response.guard(
+            &self.log,
+            || (),
+            || profile::observe_response(method, url, status, body),
+        );
         self.http_response.guard_result(&self.log, pass_http, || {
             http::response(
                 &self.engine,

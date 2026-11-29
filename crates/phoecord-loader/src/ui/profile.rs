@@ -11,24 +11,21 @@
 //!
 //! [`ProfileHook`] runs on the view-render wrap of task 2.3.10 (`View::Profile`, signature
 //! `profile_render`): after the client's render it asks a [`ProfileClient`] for the viewed user's
-//! [`Facts`] and hands it the [`sections`] to append. **Nothing implements [`ProfileClient`] for
-//! Phoenix yet, so [`register`] is not called and nothing is shown.** An implementation needs:
+//! [`Facts`] and hands it the [`sections`] to append. On Phoenix the client is
+//! [`crate::hooks::profile::PhoenixProfile`]. Still missing:
 //!
-//! 1. **Whose profile it is:** where `ProfileView`'s state ([`RenderCall::state`]) keeps the
-//!    viewed user's id. Not recorded.
-//! 2. **The append:** what `ProfileView`'s render writes into [`RenderCall::out`], and how to add
-//!    a child to it. The recon notes have the append of the settings page (a `Div` written into
-//!    the page's root content, 2.3.3); nothing says this view's output is of that shape, and
-//!    whether that call appends or replaces is not settled either, so it is not used here.
-//! 3. **The facts:** [`Facts::from_profile`] reads the client's own `GET /users/{id}/profile`
-//!    answer. Voice, platforms, group DMs and reviews live in the plugins' private state, which
-//!    the Plugin API does not expose.
-//!
-//! The profile popout (`ShellUserPopout`) has no located render function.
+//! 1. **Text:** no text element or style setter is located, so what is appended is an empty
+//!    `div()`: **nothing is visible yet.**
+//! 2. **Most facts:** [`Seen`] keeps what the client's own profile answers say (linked accounts,
+//!    picture links). Voice, platforms, group DMs and reviews live in the plugins' private state,
+//!    which the Plugin API does not expose.
+//! 3. **The popout and the full-profile modal:** whether they are the same view with the same
+//!    layout is not checked; the popout has no located render function of its own.
 
 use crate::found::View;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use phoecord_core::Val;
+use std::collections::{HashMap, VecDeque};
 
 /// One linked account, from `connected_accounts` of the profile answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,6 +140,16 @@ const SERVICES: &[(&str, &str)] = &[
     ("youtube", "YouTube"),
 ];
 
+/// The plugins with a section on the profile, as their ids in `config.toml`.
+pub const PLUGINS: &[&str] = &[
+    "show_connections",
+    "user_voice_show",
+    "platform_indicators",
+    "mutual_group_dms",
+    "review_db",
+    "view_icons",
+];
+
 /// The side of a full-size picture, the largest the CDN serves.
 const PICTURE_SIZE: u32 = 4096;
 
@@ -198,6 +205,60 @@ impl Facts {
     }
 }
 
+/// The most users [`Seen`] keeps; the one seen longest ago goes first.
+pub const SEEN_USERS: usize = 256;
+
+/// The facts of the client's own profile answers, by user.
+#[derive(Default)]
+pub struct Seen {
+    facts: HashMap<u64, Facts>,
+    order: VecDeque<u64>,
+}
+
+impl Seen {
+    /// Keeps the facts of a successful `GET /users/{id}/profile` answer; every other answer is
+    /// ignored without being parsed.
+    pub fn observe(&mut self, method: &str, url: &str, status: u16, body: &[u8]) {
+        if method != "GET" || !(200..300).contains(&status) {
+            return;
+        }
+        let Some(user) = profile_user(url) else {
+            return;
+        };
+        let Ok(body) = serde_json::from_slice(body) else {
+            return;
+        };
+        let body = Val::from_json(body);
+        if body.id_at(&["user", "id"]) != Some(user) {
+            return;
+        }
+        if self
+            .facts
+            .insert(user, Facts::from_profile(&body))
+            .is_none()
+        {
+            self.order.push_back(user);
+        }
+        if self.order.len() > SEEN_USERS
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.facts.remove(&oldest);
+        }
+    }
+
+    pub fn facts(&self, user: u64) -> Option<Facts> {
+        self.facts.get(&user).cloned()
+    }
+}
+
+/// The user of `https://discord.com/api/v<n>/users/<id>/profile`, with or without a query.
+fn profile_user(url: &str) -> Option<u64> {
+    let path = url.strip_prefix("https://discord.com/api/v")?;
+    let path = path.split('?').next()?;
+    let (_version, path) = path.split_once("/users/")?;
+    path.strip_suffix("/profile")?.parse().ok()
+}
+
 /// The CDN link of the picture `user.<field>` names. The hash comes from the server and goes into
 /// a link the user may open, so anything but letters, digits and `_` is refused.
 fn picture_url(folder: &str, user: u64, body: &Val, field: &str) -> Option<String> {
@@ -213,9 +274,8 @@ fn picture_url(folder: &str, user: u64, body: &Val, field: &str) -> Option<Strin
     ))
 }
 
-/// What the profile hook needs from its surroundings. [`ProfileClient::facts`] and
-/// [`ProfileClient::append`] depend on layouts of `ProfileView` that nothing records yet; the
-/// rules of [`ViewHook`] apply to every method (UI thread, quick, never blocking).
+/// What the profile hook needs from its surroundings. The rules of [`ViewHook`] apply to every
+/// method (UI thread, quick, never blocking).
 pub trait ProfileClient: Send + Sync + 'static {
     /// What is known about the user the view shows, `None` when that is not known.
     fn facts(&self, call: &RenderCall) -> Option<Facts>;
@@ -477,6 +537,72 @@ mod tests {
         );
         assert_eq!(facts.voice, None);
         assert_eq!(facts.reviews, None);
+    }
+
+    fn answer(user: u64, name: &str) -> Vec<u8> {
+        format!(
+            r#"{{"user":{{"id":"{user}"}},"connected_accounts":[{{"type":"steam","name":"{name}"}}]}}"#
+        )
+        .into_bytes()
+    }
+
+    fn profile_url(user: u64) -> String {
+        format!("https://discord.com/api/v9/users/{user}/profile?with_mutual_guilds=true")
+    }
+
+    #[test]
+    fn the_clients_profile_answers_are_kept_by_user() {
+        let mut seen = Seen::default();
+        seen.observe("GET", &profile_url(7), 200, &answer(7, "old"));
+        seen.observe("GET", &profile_url(7), 200, &answer(7, "new"));
+        assert_eq!(seen.facts(7).unwrap().connections[0].name, "new");
+        assert_eq!(seen.facts(8), None);
+    }
+
+    #[test]
+    fn other_answers_are_ignored() {
+        let mut seen = Seen::default();
+        for (method, url, status, body) in [
+            ("PATCH", profile_url(7), 200, answer(7, "x")),
+            ("GET", profile_url(7), 403, answer(7, "x")),
+            (
+                "GET",
+                "https://discord.com/api/v9/users/7".into(),
+                200,
+                answer(7, "x"),
+            ),
+            (
+                "GET",
+                "https://example.com/api/v9/users/7/profile".into(),
+                200,
+                answer(7, "x"),
+            ),
+            (
+                "GET",
+                "https://discord.com/api/v9/users/@me/profile".into(),
+                200,
+                answer(7, "x"),
+            ),
+            // The answer must be about the user asked for.
+            ("GET", profile_url(7), 200, answer(8, "x")),
+            ("GET", profile_url(7), 200, b"not json".to_vec()),
+        ] {
+            seen.observe(method, &url, status, &body);
+            assert_eq!(seen.facts(7), None, "{method} {url} {status}");
+            assert_eq!(seen.facts(8), None);
+        }
+    }
+
+    #[test]
+    fn only_so_many_users_are_kept() {
+        let mut seen = Seen::default();
+        let last = SEEN_USERS as u64 + 10;
+        for user in 1..=last {
+            seen.observe("GET", &profile_url(user), 200, &answer(user, "n"));
+        }
+        assert_eq!(seen.facts.len(), SEEN_USERS);
+        assert_eq!(seen.facts(10), None);
+        assert!(seen.facts(11).is_some() && seen.facts(last).is_some());
     }
 
     #[test]

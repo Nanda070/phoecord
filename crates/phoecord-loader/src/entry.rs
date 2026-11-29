@@ -734,6 +734,54 @@ fn view_surfaces() -> crate::hooks::view_wrap::ViewHooks {
     crate::hooks::view_wrap::ViewHooks::new()
 }
 
+/// The profile surface (2.3.14): registered only when one of its plugins is on at start and the
+/// functions it builds with are found. Its switches and language are read once.
+#[cfg(target_arch = "x86_64")]
+fn profile_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::ui::profile;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !profile::PLUGINS.iter().any(|id| config.is_enabled(id)) {
+        return;
+    }
+    let found = match scan.element_builders() {
+        Ok(found) => found,
+        Err(e) => {
+            log.log(&format!("profile surface: off ({e})"));
+            return;
+        }
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+    };
+    let lang = crate::ui::settings::language(&config);
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    // SAFETY: the builders are the client's own, and `register` puts the surface on
+    // `ProfileView`'s render only.
+    let client = unsafe {
+        crate::hooks::profile::PhoenixProfile::new(
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            crate::hooks::profile::seen(),
+            config,
+            &lang,
+            out,
+        )
+    };
+    profile::register(hooks, client);
+}
+
 /// The view-render wrap: one detour for each view a surface hooks, each located on its own.
 /// Returns whether at least one is on.
 fn install_view_wraps(
@@ -745,10 +793,6 @@ fn install_view_wraps(
     #[cfg(target_arch = "x86_64")]
     {
         use crate::hooks::view_wrap;
-        let hooks = view_surfaces();
-        if hooks.is_empty() {
-            return false;
-        }
         let scan = crate::hooks::found::Scan {
             sigs,
             text,
@@ -758,6 +802,11 @@ fn install_view_wraps(
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let mut hooks = view_surfaces();
+        profile_surface(&mut hooks, &scan, base, log);
+        if hooks.is_empty() {
+            return false;
+        }
         let Ok(mut set) = crate::hook::global().lock() else {
             log.log("view wrap: off (hook set poisoned)");
             return false;

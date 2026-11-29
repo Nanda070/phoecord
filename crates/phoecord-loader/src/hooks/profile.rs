@@ -1,0 +1,306 @@
+//! The profile surface on the running Phoenix (task 2.3.14): the [`ProfileClient`] of
+//! [`crate::ui::profile::ProfileHook`].
+//!
+//! * **Whose profile:** the view keeps the viewed user's id at [`USER_ID_OFFSET`]. A read that
+//!   fails, or a value that is no snowflake, turns the surface off for the rest of the run.
+//!   Checked live (by the owner, not by this code) only on the profile panel beside a DM; the
+//!   popout and the full-profile modal were not checked.
+//! * **The facts:** what [`Seen`] kept of the client's own profile answers, so only an in-process
+//!   launch has any, and only linked accounts and picture links.
+//! * **Drawing:** [`Builders::append_empty_div`]. No text element is located, so the sections are
+//!   built and counted but their text is not drawn.
+//!
+//! **Not run on Phoenix** (2.5.1).
+
+use crate::hooks::abi::Memory;
+use crate::hooks::element::{Builders, ElementError};
+use crate::hooks::guard::LogFn;
+use crate::hooks::view_wrap::RenderCall;
+use crate::ui::profile::{Facts, ProfileClient, Section, Seen};
+use phoecord_i18n::{Args, Localizer};
+use phoecord_transport::config::Config;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Offset in `ProfileView` (render's `self`, [`RenderCall::state`]) of the viewed user's id, a
+/// `u64`. Phoenix 0.1.0.2208, private recon note `re-2-3-10-render-abi-2026-11-29.md`,
+/// "Live read" (two users, equal to the client's "Copy User ID").
+pub const USER_ID_OFFSET: usize = 0x260;
+
+/// Whether `id` can be a user's id at `now_ms` (Unix milliseconds): its time is after the first
+/// day of Discord's epoch and not in the future. Pointers and small numbers are neither.
+pub fn is_snowflake(id: u64, now_ms: u64) -> bool {
+    /// Discord's epoch, 2015-01-01, in Unix milliseconds.
+    const EPOCH_MS: u64 = 1_420_070_400_000;
+    const DAY_MS: u64 = 86_400_000;
+    let age = id >> 22;
+    age >= DAY_MS && EPOCH_MS + age <= now_ms.saturating_add(DAY_MS)
+}
+
+/// What the client's profile answers said, filled once the surface asked for it.
+static SEEN: OnceLock<Arc<Mutex<Seen>>> = OnceLock::new();
+
+/// The process's [`Seen`]; from the first call on, [`observe_response`] fills it.
+pub fn seen() -> Arc<Mutex<Seen>> {
+    SEEN.get_or_init(Arc::default).clone()
+}
+
+/// One REST answer on its way to the client. Without the profile surface nothing is kept.
+pub fn observe_response(method: &str, url: &str, status: u16, body: &[u8]) {
+    if let Some(seen) = SEEN.get() {
+        seen.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .observe(method, url, status, body);
+    }
+}
+
+/// The profile surface's view of the running client.
+pub struct PhoenixProfile<M> {
+    memory: M,
+    builders: Builders,
+    seen: Arc<Mutex<Seen>>,
+    config: Config,
+    strings: Localizer,
+    log: LogFn,
+    off: AtomicBool,
+}
+
+impl<M: Memory + Send + Sync + 'static> PhoenixProfile<M> {
+    /// `config` decides which plugins are on and `lang` the strings, both as at start.
+    ///
+    /// # Safety
+    /// `builders` must be the client's own functions, and the surface registered only on
+    /// `ProfileView`'s render in that client.
+    pub unsafe fn new(
+        memory: M,
+        builders: Builders,
+        seen: Arc<Mutex<Seen>>,
+        config: Config,
+        lang: &str,
+        log: LogFn,
+    ) -> PhoenixProfile<M> {
+        PhoenixProfile {
+            memory,
+            builders,
+            seen,
+            config,
+            strings: Localizer::new(lang),
+            log,
+            off: AtomicBool::new(false),
+        }
+    }
+}
+
+impl<M> PhoenixProfile<M> {
+    /// Turns the surface off for the rest of the run, saying why the first time.
+    fn turn_off(&self, why: &str) {
+        if !self.off.swap(true, Ordering::AcqRel) {
+            (self.log)(&format!("profile surface: off ({why})"));
+        }
+    }
+}
+
+impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
+    fn facts(&self, call: &RenderCall) -> Option<Facts> {
+        if self.off.load(Ordering::Acquire) {
+            return None;
+        }
+        let mut id = [0u8; 8];
+        if !self.memory.read(call.state + USER_ID_OFFSET, &mut id) {
+            self.turn_off("the view's user id cannot be read");
+            return None;
+        }
+        let id = u64::from_le_bytes(id);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        if !is_snowflake(id, now) {
+            self.turn_off("the view holds no user id where it is expected");
+            return None;
+        }
+        self.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .facts(id)
+    }
+
+    fn text(&self, key: &str, args: &[(&str, &str)]) -> String {
+        let mut values = Args::new();
+        for (name, value) in args {
+            values.set(name.to_string(), value.to_string());
+        }
+        self.strings.t_args(key, &values)
+    }
+
+    fn enabled(&self, plugin: &str) -> bool {
+        self.config.is_enabled(plugin)
+    }
+
+    fn append(&self, call: &RenderCall, _sections: &[Section]) {
+        // TODO(2.3.14, text): draw `_sections`; until a text element is located the child is an
+        // empty `div()`.
+        // SAFETY: `new`'s contract: the builders are the client's own, and this runs from the
+        // wrap of `ProfileView`'s render, right after it, on the UI thread.
+        if let Err(e) = unsafe { self.builders.append_empty_div(&self.memory, call.out) } {
+            self.turn_off(match e {
+                ElementError::Unreadable => "the render's output cannot be read",
+                ElementError::NotAnElement => "the render's output is not an element",
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::found::View;
+    use crate::hooks::element::stand_in;
+    use crate::hooks::view_wrap::ViewHook;
+    use crate::ui::profile::ProfileHook;
+
+    const NOW: u64 = 1_800_000_000_000;
+    const USER: u64 = 715_548_813_896_581_222;
+    const STATE: usize = 0x5000_0000;
+
+    /// The view's id word at `STATE`, and the render's output wherever the test put it.
+    struct Fake {
+        id: Option<u64>,
+        out: usize,
+    }
+
+    impl Memory for Fake {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            let word = if addr == STATE + USER_ID_OFFSET {
+                self.id
+            } else {
+                addr.checked_sub(self.out)
+                    .filter(|off| *off < 32 && off % 8 == 0)
+                    .map(|off| [0x11, 0x22, 0x33, 0][off / 8])
+            };
+            match word {
+                Some(w) if buf.len() == 8 => {
+                    buf.copy_from_slice(&w.to_le_bytes());
+                    true
+                }
+                _ => false,
+            }
+        }
+    }
+
+    fn seen() -> Arc<Mutex<Seen>> {
+        let mut seen = Seen::default();
+        let body = format!(
+            r#"{{"user":{{"id":"{USER}"}},"connected_accounts":[{{"type":"github","name":"me"}}]}}"#
+        );
+        seen.observe(
+            "GET",
+            &format!("https://discord.com/api/v9/users/{USER}/profile"),
+            200,
+            body.as_bytes(),
+        );
+        Arc::new(Mutex::new(seen))
+    }
+
+    fn surface(id: Option<u64>, out: usize, log: &Arc<Mutex<Vec<String>>>) -> PhoenixProfile<Fake> {
+        let mut config = Config::default();
+        config.set_enabled("show_connections", true).unwrap();
+        let sink = log.clone();
+        let log: LogFn = Arc::new(move |line: &str| sink.lock().unwrap().push(line.into()));
+        // SAFETY: the builders are the stand-ins; nothing is registered in a client.
+        unsafe {
+            PhoenixProfile::new(
+                Fake { id, out },
+                stand_in::BUILDERS,
+                seen(),
+                config,
+                "ru",
+                log,
+            )
+        }
+    }
+
+    fn call(out: usize) -> RenderCall {
+        RenderCall {
+            view: View::Profile,
+            out,
+            state: STATE,
+            window: 0x20,
+            cx: 0x40,
+        }
+    }
+
+    #[test]
+    fn a_snowflake_is_neither_a_pointer_nor_from_the_future() {
+        assert!(is_snowflake(USER, NOW));
+        assert!(is_snowflake(581_491_940_152_049_676, NOW));
+        for not in [0, 1, 0x2737_c79c_390, 0x7fff_ffff_ffff, u64::MAX] {
+            assert!(!is_snowflake(not, NOW), "{not:#x}");
+        }
+    }
+
+    #[test]
+    fn the_viewed_users_element_is_wrapped() {
+        let mut out = [0x11u64, 0x22, 0x33, 0];
+        let at = (&raw mut out) as usize;
+        let log = Arc::default();
+        stand_in::take();
+        ProfileHook(surface(Some(USER), at, &log)).after(&call(at));
+        stand_in::assert_wrapped(&stand_in::take(), at, [0x11, 0x22, 0x33, 0]);
+        assert!(log.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_user_with_nothing_seen_is_left_alone_and_the_surface_stays_on() {
+        let mut out = [0x11u64, 0x22, 0x33, 0];
+        let at = (&raw mut out) as usize;
+        let log = Arc::default();
+        let client = surface(Some(581_491_940_152_049_676), at, &log);
+        stand_in::take();
+        assert_eq!(client.facts(&call(at)), None);
+        assert!(log.lock().unwrap().is_empty());
+        assert!(stand_in::take().is_empty());
+    }
+
+    #[test]
+    fn a_failed_read_or_a_value_that_is_no_snowflake_turns_the_surface_off() {
+        for (id, why) in [
+            (None, "cannot be read"),
+            (Some(0x2737_c79c_390), "no user id"),
+        ] {
+            let log = Arc::default();
+            let mut client = surface(id, 0, &log);
+            assert_eq!(client.facts(&call(0)), None);
+            // Even with a good id afterwards it stays off, and says so once.
+            client.memory.id = Some(USER);
+            assert_eq!(client.facts(&call(0)), None);
+            let lines = log.lock().unwrap();
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(lines[0].contains(why), "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn an_output_that_is_no_element_turns_the_surface_off() {
+        let log = Arc::default();
+        let client = surface(Some(USER), 0x9000, &log);
+        stand_in::take();
+        // `out` is not where the memory has the element: it cannot be read.
+        client.append(&call(0xdead_0000), &[]);
+        assert_eq!(client.facts(&call(0xdead_0000)), None);
+        assert!(stand_in::take().is_empty());
+        assert_eq!(log.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_switches_and_strings_are_the_configs() {
+        let client = surface(Some(USER), 0, &Arc::default());
+        assert!(client.enabled("show_connections"));
+        assert!(!client.enabled("review_db"));
+        assert_eq!(client.text("phoenix-profile-reviews", &[]), "Отзывы");
+        assert_eq!(
+            client.text("phoenix-profile-group-members", &[("count", "3")]),
+            "Участников: 3"
+        );
+    }
+}
