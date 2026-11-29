@@ -1,11 +1,13 @@
 //! MessageLogger's hook on the message row (task 2.3.4), on the view-render wrap of 2.3.10: after
-//! `RowView`'s render, the row of a deleted or edited message gets its element wrapped with a
-//! child of PhoeCord's after it, through the shared [`Builders`]. The message's text is not
-//! touched.
+//! `RowView`'s render, the row of a deleted or edited message gets its element wrapped with
+//! PhoeCord's lines after it, through the shared [`Builders`]. The hook does not touch the
+//! message's text.
 //!
-//! **That child is an empty `div()` for now**, so nothing visible is added: there is no text
-//! element yet. Until then the `message_logger` plugin keeps marking deletions and edits in the
-//! text itself.
+//! The children are text elements: "Deleted", or "Edited" and what the message said before
+//! ([`Accessory::lines`], in the user's language). Nothing is styled and nothing waits for a
+//! hover: no style setter or hover handler is read, so how the lines lay out next to the
+//! client's element is not known. The `message_logger` plugin still marks deletions and edits
+//! in the message's text as well.
 //!
 //! The id's offset is from the private recon note `re-2-3-10-render-abi-2026-11-29.md`, "Live
 //! read" (build 0.1.0.2208). A row whose id does not look like a snowflake, or whose element
@@ -14,10 +16,11 @@
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
-use crate::hooks::element::Builders;
+use crate::hooks::element::{Builders, Child, intern};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::context_menu::plausible_snowflake;
 use crate::ui::message_logger::{Accessory, MessageState};
+use phoecord_i18n::Localizer;
 
 /// Where `RowView` (the view, [`RenderCall::state`]) keeps its message's id, a `u64`:
 /// `re-2-3-10-render-abi-2026-11-29.md`, "Live read" (checked against "Copy Message ID" on
@@ -44,6 +47,7 @@ pub fn logged(id: u64) -> Option<MessageState> {
 pub struct MessageRowHook<M, S> {
     memory: M,
     builders: Builders,
+    strings: Localizer,
     states: S,
 }
 
@@ -56,10 +60,11 @@ where
     /// `builders` must be the client's own functions (or stand-ins with their effects), and the
     /// hook's `after` may run only right after `RowView`'s render, on the thread that drew it,
     /// with the [`RenderCall::out`] that render wrote.
-    pub unsafe fn new(memory: M, builders: Builders, states: S) -> Self {
+    pub unsafe fn new(memory: M, builders: Builders, strings: Localizer, states: S) -> Self {
         MessageRowHook {
             memory,
             builders,
+            strings,
             states,
         }
     }
@@ -74,18 +79,25 @@ where
         let Some(id) = row_message(&self.memory, call.state) else {
             return;
         };
-        if (self.states)(id)
-            .and_then(|state| Accessory::for_message(&state))
-            .is_none()
-        {
+        let Some(accessory) = (self.states)(id).and_then(|state| Accessory::for_message(&state))
+        else {
             return;
-        }
-        // TODO(2.3.4, text): a deleted message struck through with a "deleted" indicator, an
-        // edited one with its history on hover. Needs a text element, style setters and a hover
-        // handler, none located; until then both get the same empty `div()`.
+        };
+        // A line the bounded string store has no room for is left out; with none left,
+        // `append` does nothing.
+        let children: Vec<Child> = accessory
+            .lines(&self.strings)
+            .iter()
+            .filter_map(|line| intern(line))
+            .map(Child::Text)
+            .collect();
+        // TODO(2.3.4, style): strike a deleted message's text through and set the lines apart
+        // from it. GPUI's style setters are not read.
+        // TODO(2.3.4, hover): show the earlier versions on hover only. No hover handler is read,
+        // so they are always shown.
         // SAFETY: what `new` requires of the builders and of when this runs. A refusal (no
-        // element at `out`) leaves the row as the client drew it.
-        let _ = unsafe { self.builders.append_empty_div(&self.memory, call.out) };
+        // element at `out`, no text element) leaves the row as the client drew it.
+        let _ = unsafe { self.builders.append(&self.memory, call.out, &children) };
     }
 }
 
@@ -93,20 +105,25 @@ where
 ///
 /// # Safety
 /// As [`MessageRowHook::new`]; the registry must run it on `RowView`'s render.
-pub unsafe fn add<M, S>(hooks: &mut ViewHooks, memory: M, builders: Builders, states: S)
-where
+pub unsafe fn add<M, S>(
+    hooks: &mut ViewHooks,
+    memory: M,
+    builders: Builders,
+    strings: Localizer,
+    states: S,
+) where
     M: Memory + Send + Sync + 'static,
     S: Fn(u64) -> Option<MessageState> + Send + Sync + 'static,
 {
     // SAFETY: forwarded from the caller's contract.
-    let hook = unsafe { MessageRowHook::new(memory, builders, states) };
+    let hook = unsafe { MessageRowHook::new(memory, builders, strings, states) };
     hooks.add(View::MessageRow, hook);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hooks::element::stand_in;
+    use crate::hooks::element::{CHILDREN, stand_in};
     use std::collections::HashMap;
 
     const STATE: usize = 0x5000;
@@ -170,7 +187,9 @@ mod tests {
         };
         stand_in::take();
         // SAFETY: the builders are the stand-ins and `call.out` is four writable words.
-        let hook = unsafe { MessageRowHook::new(memory(at), stand_in::BUILDERS, states) };
+        let hook = unsafe {
+            MessageRowHook::new(memory(at), stand_in::BUILDERS, Localizer::new("en"), states)
+        };
         hook.after(&call);
         (at, out)
     }
@@ -179,7 +198,15 @@ mod tests {
     fn it_registers_on_the_message_row_only() {
         let mut hooks = ViewHooks::new();
         // SAFETY: the builders are the stand-ins, and nothing runs the hook.
-        unsafe { add(&mut hooks, Words::default(), stand_in::BUILDERS, deleted) };
+        unsafe {
+            add(
+                &mut hooks,
+                Words::default(),
+                stand_in::BUILDERS,
+                Localizer::new("en"),
+                deleted,
+            )
+        };
         assert_eq!(hooks.views(), [View::MessageRow]);
     }
 
@@ -191,10 +218,42 @@ mod tests {
     }
 
     #[test]
-    fn a_marked_messages_row_is_wrapped_with_an_empty_div_after_it() {
-        for states in [deleted, edited] {
+    fn a_marked_messages_row_gets_its_lines_as_text_after_the_clients_element() {
+        use stand_in::Call;
+        type States = fn(u64) -> Option<MessageState>;
+        let cases: [(States, &[&str]); 2] = [
+            (deleted, &["Deleted"]),
+            (edited, &["Edited", "Was: before"]),
+        ];
+        for (states, lines) in cases {
             let (at, out) = run(|at| row(ID, at), states);
-            stand_in::assert_wrapped(&stand_in::take(), at, ORIGINAL);
+            let calls = stand_in::take();
+            let (texts, rest) = calls.split_at(lines.len());
+            let written: Vec<&str> = texts
+                .iter()
+                .map(|call| match call {
+                    Call::Text { text, .. } => text.as_str(),
+                    other => panic!("not a text: {other:?}"),
+                })
+                .collect();
+            assert_eq!(written, lines);
+            let [
+                Call::Div { out: root, .. },
+                pushes @ ..,
+                Call::IntoAny { out: put, div },
+            ] = rest
+            else {
+                panic!("unexpected calls: {rest:?}");
+            };
+            assert_eq!((put, div), (&at, root));
+            assert_eq!(pushes.len(), 1 + lines.len());
+            assert_eq!(
+                pushes[0],
+                Call::Push {
+                    children: root + CHILDREN,
+                    child: ORIGINAL
+                }
+            );
             assert_ne!(out, ORIGINAL);
         }
     }

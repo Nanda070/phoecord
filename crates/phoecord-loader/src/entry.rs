@@ -849,6 +849,14 @@ fn message_row_surface(
             return;
         }
     };
+    // The row's lines are text: without the text element there is nothing to draw.
+    let text = match scan.element_text() {
+        Ok(text) => text,
+        Err(e) => {
+            log.log(&format!("message rows: off ({e})"));
+            return;
+        }
+    };
     // SAFETY: each address is the unique match of that function's locator in this image.
     let builders = unsafe {
         crate::hooks::element::Builders::at(
@@ -856,7 +864,9 @@ fn message_row_surface(
             base + found.target.push_child_rva as usize,
             base + found.target.into_any_rva as usize,
         )
+        .with_text(base + text.rva as usize)
     };
+    let lang = crate::ui::settings::language(&config);
     // SAFETY: the builders are the client's own, and `add` puts the hook on `RowView`'s render
     // only.
     unsafe {
@@ -864,6 +874,7 @@ fn message_row_surface(
             hooks,
             crate::hooks::detour::ProcessMemory,
             builders,
+            phoecord_i18n::Localizer::new(&lang),
             message_row::logged,
         );
     }

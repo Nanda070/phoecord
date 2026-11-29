@@ -750,3 +750,8 @@ overlay-notice-features-off =
         [one] { $count } feature is off on this Discord build.
        *[other] { $count } features are off on this Discord build.
     }
+
+# Phoenix: what a deleted or edited message's row shows (task 2.3.4)
+phoenix-message-deleted = Deleted
+phoenix-message-edited = Edited
+phoenix-message-was = Was: { $text }

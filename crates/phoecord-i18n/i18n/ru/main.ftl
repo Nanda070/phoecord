@@ -757,3 +757,8 @@ overlay-notice-features-off =
         [few] На этой сборке Discord отключены { $count } функции.
        *[many] На этой сборке Discord отключено { $count } функций.
     }
+
+# Phoenix: what a deleted or edited message's row shows (task 2.3.4)
+phoenix-message-deleted = Удалено
+phoenix-message-edited = Изменено
+phoenix-message-was = Было: { $text }
