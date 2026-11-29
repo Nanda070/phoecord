@@ -1,5 +1,17 @@
-//! Client behaviour patches (task 2.3.20). So far AlwaysTrust (Vencord: AlwaysTrust, by zt and
-//! Trwy, GPL-3.0-or-later): no "untrusted link" and "suspicious download" prompts.
+//! Client behaviour patches (task 2.3.20): AlwaysTrust and NoUnblockToJump.
+//!
+//! # NoUnblockToJump
+//!
+//! (Vencord: NoUnblockToJump, by Rini, GPL-3.0-or-later.) Search, pins, the history pane, the
+//! inbox and the official messages page ask one function whether a jump to a message is refused:
+//! because its author is blocked, ignored or likely a spammer (private recon notes, 2.3.20). It
+//! is replaced as a whole by "not refused"; nothing else about blocking changes. Off until
+//! `[plugins.no_unblock_to_jump] enabled = true`.
+//!
+//! # AlwaysTrust
+//!
+//! (Vencord: AlwaysTrust, by zt and Trwy, GPL-3.0-or-later.) No "untrusted link" and "suspicious
+//! download" prompts.
 //!
 //! Phoenix classifies every link click in one function, which asks three checks in turn (private
 //! recon notes, 2.3.20). Each is a plain function, replaced as a whole; the original is not
@@ -72,6 +84,14 @@ impl Patch {
     }
 }
 
+/// NoUnblockToJump's table in `config.toml`.
+pub const NO_UNBLOCK_ID: &str = "no_unblock_to_jump";
+
+/// Whether the user switched NoUnblockToJump on.
+pub fn jump_wanted(cfg: &Config) -> bool {
+    cfg.is_enabled(NO_UNBLOCK_ID)
+}
+
 /// The patches the user switched on: none unless the plugin is enabled.
 pub fn wanted(cfg: &Config) -> Vec<Patch> {
     if !cfg.is_enabled(ID) {
@@ -90,7 +110,7 @@ pub fn wanted(cfg: &Config) -> Vec<Patch> {
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use install::prepare;
+pub use install::{prepare, prepare_jump};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
@@ -117,6 +137,33 @@ mod install {
         // first word alone says `None`.
         unsafe { out.write(NOT_SUSPICIOUS) };
         out
+    }
+
+    /// The "not refused" case of the client's `JumpRejection`: the first word of the output
+    /// alone says it, as in the original.
+    pub(super) const JUMP_ALLOWED: u64 = 0x8000_0000_0000_0000;
+
+    /// Windows x64: `jump_rejection(out: *mut JumpRejection, client, message)`, which returns
+    /// `out`.
+    pub(super) unsafe extern "C" fn jump_allowed(
+        out: *mut u64,
+        _client: *const u8,
+        _message: *const u8,
+    ) -> *mut u64 {
+        // SAFETY: the client passes its own output buffer, which the original always writes.
+        unsafe { out.write(JUMP_ALLOWED) };
+        out
+    }
+
+    /// Prepares NoUnblockToJump's detour over the check at `target`.
+    ///
+    /// # Safety
+    /// `target` must be the entry of the jump check, located by its signature, with enough
+    /// relocatable bytes at its start.
+    pub unsafe fn prepare_jump(set: &mut HookSet, target: usize) -> Result<(), HookError> {
+        // SAFETY: forwarded from the caller's contract; the replacement has the signature and
+        // ABI of the function it replaces.
+        unsafe { set.add(target as *const (), jump_allowed as *const ()) }.map(drop)
     }
 
     /// Prepares the detour of `patch` over the function at `target` (not active until the set is
@@ -243,5 +290,54 @@ mod tests {
         assert_eq!(call(), (true, u64::MAX));
         set.uninstall_all().unwrap();
         assert_eq!(call(), (false, 7));
+    }
+
+    #[test]
+    fn the_jump_patch_is_off_until_enabled() {
+        assert!(!jump_wanted(&Config::default()));
+        assert!(!jump_wanted(&config(
+            "[plugins.no_unblock_to_jump]\nenabled = false"
+        )));
+        assert!(jump_wanted(&config(
+            "[plugins.no_unblock_to_jump]\nenabled = true"
+        )));
+        // The other plugin's switch does nothing here.
+        assert!(!jump_wanted(&config(
+            "[plugins.always_trust]\nenabled = true"
+        )));
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn the_jump_detour_allows_and_is_removed() {
+        use crate::hook::HookSet;
+        use std::hint::black_box;
+
+        // A stand-in with the check's signature that refuses (case 1).
+        #[inline(never)]
+        unsafe extern "C" fn refused(out: *mut u64, _client: *const u8, _m: *const u8) -> *mut u64 {
+            // SAFETY: the test passes a valid buffer.
+            unsafe { out.write(black_box(0x8000_0000_0000_0001)) };
+            out
+        }
+        type Check = unsafe extern "C" fn(*mut u64, *const u8, *const u8) -> *mut u64;
+        let check = black_box(refused as Check);
+        let call = || {
+            let mut out = 0u64;
+            let null = std::ptr::null();
+            // SAFETY: `out` is a valid buffer; the stand-in reads nothing else.
+            let back = unsafe { check(&mut out, null, null) };
+            assert_eq!(back, &raw mut out);
+            out
+        };
+        assert_eq!(call(), 0x8000_0000_0000_0001);
+
+        let mut set = HookSet::new();
+        // SAFETY: the target is a function of this test with the replacement's signature.
+        unsafe { prepare_jump(&mut set, check as usize) }.unwrap();
+        set.install_all().unwrap();
+        assert_eq!(call(), 0x8000_0000_0000_0000);
+        set.uninstall_all().unwrap();
+        assert_eq!(call(), 0x8000_0000_0000_0001);
     }
 }

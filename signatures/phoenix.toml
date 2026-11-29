@@ -88,3 +88,13 @@ volume_menu_slider_call   = { aob = "4C 8D 85 ?? ?? ?? ?? F3 41 0F 11 00 48 8D 4
 volume_stream_slider_drag = { aob = "4C 89 F1 48 89 FA E8 ?? ?? ?? ?? 49 89 C6 49 89 D7 F3 0F 59 35" }
 volume_stream_slider_fill = { aob = "0F 57 C9 0F 2E C8 41 BD A6 02 00 00 44 0F 42 E8 F3 0F 5E 05" }
 volume_stream_slider_keys = { aob = "0F 28 F0 45 84 FF 74 ?? F3 0F 58 35 ?? ?? ?? ?? F3 0F 5D 35" }
+# The operand bytes of the instructions are part of the patterns: they are what tells these
+# places from their twins that use other values.
+volume_engine_ceiling     = { aob = "F3 0F 10 35 86 A9 98 05 EB 13 0F 57 C9 F3 0F 5F C8 F3 0F 10 35 B9 AA 98 05" }
+volume_menu_slider_max    = { aob = "F3 0F 10 15 B9 94 07 05 0F 57 C9 E8 ?? ?? ?? ?? 90 C7 45 40 00 00 80 3F" }
+volume_stream_slider_drag = { aob = "49 89 D7 F3 0F 59 35 3E E7 98 0F 0F 28 C6 E8 ?? ?? ?? ?? 48 89 7C 24 38" }
+volume_stream_slider_fill = { aob = "F3 0F 5E 05 B6 E4 98 0F 0F 28 F8 48 8B 8D 30 0A 00 00 E8 ?? ?? ?? ?? 90" }
+volume_stream_slider_keys = { aob = "0F 28 F0 45 84 FF 74 12 F3 0F 58 35 32 B9 98 0F F3 0F 5D 35 F6 B9 98 0F" }
+
+# NoUnblockToJump's check (2.3.20), checked with `phoecord check` on 0.1.0.2208.
+jump_rejection            = { aob = "55 41 57 41 56 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 45 ?? FE FF FF FF 4C 89 C7 48 89 D3 48 89 CE 48 89 D1 4C 89 C2 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 87 ?? ?? ?? ?? 48 8B 48 40 F0 48 FF 01" }

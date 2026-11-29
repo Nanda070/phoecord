@@ -25,6 +25,7 @@
 //! | `user_menu_after_anchor`, `channel_menu_after_anchor`, `server_menu_after_anchor` | the instruction after the call that appends the menu's anchor entry ("Block", "Copy Link", "Mark As Read") | context menus |
 //! | `link_website_trusted`, `link_protocol_trusted` | entry of the link classifier's "is this website / app protocol trusted" check (inline hook) | AlwaysTrust (2.3.20) |
 //! | `link_suspicious_download` | entry of the suspicious-download detector the classifier calls (inline hook) | AlwaysTrust |
+//! | `jump_rejection` | entry of the check that refuses jumping to a blocked, ignored or likely spamming author's message (inline hook) | NoUnblockToJump (2.3.20) |
 //! | `<view>_render` ([`View`]) | entry of a view's `Render::render` (no hook yet) | UI surfaces 2.3.4, 2.3.14, 2.3.15, 2.3.17–2.3.19, 2.3.21, 2.3.23 |
 //! | `volume_*` ([`VolumeSite`]) | the instructions that use the 200 % volume ceiling: clamps and sliders, [`VolumeSite::offset`] bytes into the match, the menu slider's [`VolumeSite::in_callee`] bytes into the function called there (operand patch) | VolumeBooster (2.3.16) |
 //! | `picture_url_*`, `picture_size_*` ([`PictureUrl`]) | entry of a media library function that builds or sizes a picture URL (no hook yet) | CDN pictures (2.3.8, 2.3.9) |
@@ -60,6 +61,7 @@ pub const SERVER_AFTER: &str = "server_menu_after_anchor";
 pub const LINK_WEBSITE_TRUSTED: &str = "link_website_trusted";
 pub const LINK_PROTOCOL_TRUSTED: &str = "link_protocol_trusted";
 pub const LINK_SUSPICIOUS_DOWNLOAD: &str = "link_suspicious_download";
+pub const JUMP_REJECTION: &str = "jump_rejection";
 pub const ELEMENT_DIV: &str = "element_div";
 pub const ELEMENT_PUSH_CHILD: &str = "element_push_child";
 pub const ELEMENT_INTO_ANY: &str = "element_into_any";
@@ -140,6 +142,9 @@ pub struct LinkProtocolTrusted;
 /// The detector of download links the client warns about.
 #[derive(Debug, PartialEq, Eq)]
 pub struct LinkSuspiciousDownload;
+/// The check that refuses a jump to a message of a blocked, ignored or likely spamming author.
+#[derive(Debug, PartialEq, Eq)]
+pub struct JumpRejection;
 /// A function of the client's media library that builds a picture's URL (2.3.8, 2.3.9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PictureUrl {
@@ -535,6 +540,13 @@ impl Scan<'_> {
         Ok(Found {
             rva: self.rva(LINK_SUSPICIOUS_DOWNLOAD)?,
             target: LinkSuspiciousDownload,
+        })
+    }
+
+    pub fn jump_rejection(&self) -> Result<Found<JumpRejection>, LocatorError> {
+        Ok(Found {
+            rva: self.rva(JUMP_REJECTION)?,
+            target: JumpRejection,
         })
     }
 

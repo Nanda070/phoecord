@@ -127,7 +127,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | NoSystemBadge | No taskbar unread badge | 🎨 UI | 1.x | 2 |
 | NoTrack | Block analytics and crash reports (on by default) | 🌐 Network | v1.0 | done |
 | NoTypingAnimation | No typing dots animation | 🎨 UI | 1.x | 2 |
-| NoUnblockToJump | Jump to blocked users' messages | 🎨 UI | v1.0 | 2 |
+| NoUnblockToJump | Jump to blocked users' messages | 🎨 UI | v1.0 | 2.3.20: hook written (`[plugins.no_unblock_to_jump]`), off by default, signature for 0.1.0.2208, not checked live |
 | NotificationVolume | Separate notification volume | 🎨 UI | 1.x | 2 |
 | oneko | A cat that follows the mouse | 🎨 UI | 1.x | 2 |
 | OnePingPerDM | One ping per DM sender until read | 🎨 UI | 1.x | 2 |

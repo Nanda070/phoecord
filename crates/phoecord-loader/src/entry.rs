@@ -300,6 +300,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         }
         menu = install_context_menus(log, sigs, text, &v);
         patched = install_behaviour_patches(log, sigs, text, &v);
+        patched |= install_no_unblock_to_jump(log, sigs, text, &v);
         patched |= install_volume_booster(log, sigs, text, &v);
         patched |= install_view_wraps(log, sigs, text, &v);
         patched |= install_settings_page(log, text, &v);
@@ -610,6 +611,69 @@ fn install_behaviour_patches(
             }
             Err(e) => {
                 log.log(&format!("{}: not installed ({e})", behaviour::ID));
+                false
+            }
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = (log, sigs, text, v);
+        false
+    }
+}
+
+/// NoUnblockToJump (2.3.20), if the user switched it on. Returns whether it is.
+fn install_no_unblock_to_jump(
+    log: &Logger,
+    sigs: &[signatures::Signature],
+    text: &[u8],
+    v: &version::ClientVersion,
+) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use crate::hooks::behaviour;
+        use phoecord_transport::config::{Config, Paths};
+        let id = behaviour::NO_UNBLOCK_ID;
+        let paths = Paths::resolve();
+        if !paths.config.is_file() {
+            return false;
+        }
+        // An unreadable config is already reported by the patches before this one.
+        if !Config::load(&paths.config).is_ok_and(|cfg| behaviour::jump_wanted(&cfg)) {
+            return false;
+        }
+        let scan = crate::hooks::found::Scan {
+            sigs,
+            text,
+            text_rva: v.text_rva,
+            image_len: image_len(),
+        };
+        let rva = match scan.jump_rejection() {
+            Ok(found) => found.rva,
+            Err(e) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the target is the unique match of its locator in this image.
+            Ok(mut set) => unsafe { behaviour::prepare_jump(&mut set, base + rva as usize) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!("{id}: patched"));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
                 false
             }
         }
