@@ -107,7 +107,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | MessageClickActions | Click to delete, double-click to edit or reply | 🎨 UI | v1.0 | 2 |
 | MessageLatency | Mark messages that were slow to send | 🌐 + 🎨 | v1.0 | done: data — `/phoecord latency` / 2 (indicator) |
 | MessageLinkEmbeds | Previews of linked messages | 🌐 + 🎨 | v1.0 | done: data — a rich embed per linked message, `/phoecord linkembeds` / 2 (message component) |
-| MessageLogger | Keep deleted and edited messages | 🌐 + 🎨 | v1.0 | done: data / 2.3.4: on Phoenix a marked message's row gets a "Deleted" or "Edited" label and the earlier versions as plain text (no strike-through, no hover), beside the marks in the message's text; not checked live |
+| MessageLogger | Keep deleted and edited messages | 🌐 + 🎨 | v1.0 | done: data / 2.3.4: on Phoenix (in-process) a deleted message's row is struck through and labelled "Deleted", an edited one is labelled "Edited", the earlier versions show on hover, and the message's text is not marked (through the proxy it is); not checked live |
 | MoreQuickReactions | More quick reactions | 🎨 UI | v1.0 | 2 |
 | MusicRichPresence | Last.fm and ListenBrainz Rich Presence | 🌐 Network | v1.0 | done (a self-hosted ListenBrainz: `listenbrainzHost` + `fetch_hosts`) |
 | MutedServersActivityBadge | Activity badge on muted servers | 🎨 UI | 1.x | 2 |
