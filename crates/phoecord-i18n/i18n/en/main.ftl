@@ -716,3 +716,23 @@ phoenix-settings-err-number = Enter a number.
 phoenix-settings-err-choice = Pick one of the options.
 phoenix-settings-err-kind = This value does not fit the setting.
 phoenix-settings-err-unknown = This plugin or setting no longer exists.
+
+# Phoenix: what plugins add to a profile (task 2.3.14)
+phoenix-profile-connections = Connections
+phoenix-profile-verified = Verified
+phoenix-profile-voice = Voice
+phoenix-profile-voice-in = In { $channel }
+phoenix-profile-platforms = Online on
+phoenix-profile-platform-desktop = Desktop
+phoenix-profile-platform-mobile = Mobile
+phoenix-profile-platform-web = Web
+phoenix-profile-status-online = Online
+phoenix-profile-status-idle = Idle
+phoenix-profile-status-dnd = Do Not Disturb
+phoenix-profile-groups = Mutual group DMs
+phoenix-profile-group-members = Members: { $count }
+phoenix-profile-reviews = Reviews
+phoenix-profile-reviews-none = No reviews yet.
+phoenix-profile-pictures = Pictures
+phoenix-profile-view-avatar = View avatar
+phoenix-profile-view-banner = View banner

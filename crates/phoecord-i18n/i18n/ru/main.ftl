@@ -721,3 +721,23 @@ phoenix-settings-err-number = Введите число.
 phoenix-settings-err-choice = Выберите один из вариантов.
 phoenix-settings-err-kind = Это значение не подходит для настройки.
 phoenix-settings-err-unknown = Этого плагина или настройки больше нет.
+
+# Phoenix: что плагины добавляют в профиль (задача 2.3.14)
+phoenix-profile-connections = Интеграции
+phoenix-profile-verified = Подтверждён
+phoenix-profile-voice = Голосовой канал
+phoenix-profile-voice-in = В канале { $channel }
+phoenix-profile-platforms = Где в сети
+phoenix-profile-platform-desktop = Компьютер
+phoenix-profile-platform-mobile = Телефон
+phoenix-profile-platform-web = Браузер
+phoenix-profile-status-online = В сети
+phoenix-profile-status-idle = Не активен
+phoenix-profile-status-dnd = Не беспокоить
+phoenix-profile-groups = Общие группы
+phoenix-profile-group-members = Участников: { $count }
+phoenix-profile-reviews = Отзывы
+phoenix-profile-reviews-none = Отзывов пока нет.
+phoenix-profile-pictures = Изображения
+phoenix-profile-view-avatar = Открыть аватар
+phoenix-profile-view-banner = Открыть баннер

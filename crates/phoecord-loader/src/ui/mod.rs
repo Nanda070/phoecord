@@ -13,6 +13,8 @@ pub mod message_logger;
 #[cfg(feature = "dll")]
 pub mod packages;
 #[cfg(feature = "dll")]
+pub mod profile;
+#[cfg(feature = "dll")]
 pub mod settings;
 #[cfg(feature = "dll")]
 pub mod voice;
