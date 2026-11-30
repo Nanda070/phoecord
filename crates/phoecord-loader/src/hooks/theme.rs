@@ -18,10 +18,13 @@
 //! `u32 colours[749]`, `0xRRGGBBAA` packed per colour ([`super::super::theme::Hsla::to_packed_rgba`]
 //! builds that value from a loaded theme's `Hsla`).
 //!
-//! [`prepare`] (Windows x64) puts an inline detour on the accessor that runs [`dump`] on the first
-//! call (the live tag and the first default colours, to the loader log) and [`paint`] after every
-//! return, under a breaker of its own; a refusal turns off only this hook. The accessor's calling
-//! convention (`rcx` = the app, the global in `rax`) is **assumed**, not read: see `Accessor`.
+//! `prepare` (Windows x64) puts an inline detour on the accessor that runs [`dump`] on the first
+//! call (the live tag and the first default colours, to the loader log) and a [`Painter`] after
+//! every return, under a breaker of its own; a refusal turns off only this hook. `set_theme`
+//! swaps the theme while the client runs (the live reload: `entry.rs` polls `theme.toml`), and
+//! the painter gives the client back every colour a new theme no longer sets. A call that finds
+//! the palette painted makes no system call. The accessor's calling convention (`rcx` = the app,
+//! the global in `rax`) is **assumed**, not read: see `Accessor`.
 //!
 //! **Not run on Phoenix (2.5.1).** The recon notes flag two things a live run has to confirm
 //! before this writes anything for real: which tag is live at rest (1 and 2 are two ways the same
@@ -32,6 +35,7 @@
 
 use crate::hooks::abi::Memory;
 use crate::theme::{Theme, tokens};
+use std::collections::BTreeMap;
 use std::fmt;
 
 /// Offset of the tag/discriminant inside the value `App::global::<ManaTheme>()` returns.
@@ -159,33 +163,121 @@ impl Resolved {
     }
 }
 
-/// What [`paint`] did.
+/// What [`Painter::apply`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Painted {
-    /// The first and last of the theme's colours were already in the palette: nothing written.
+    /// Nothing to write: the palette already holds the theme (or there is no theme).
     Already,
-    /// This many colours were written.
+    /// This many colours were written (the theme's own, and any put back).
     Written(usize),
 }
 
-/// Writes `resolved` into the live palette behind `global_ptr` unless it is already there (its
-/// first and last colour are the cheap test: the accessor runs very often, so a call that finds
-/// the palette painted costs a handful of reads). A refused write is not counted.
-pub fn paint(
-    mem: &impl MemoryWrite,
-    global_ptr: usize,
-    resolved: &Resolved,
-) -> Result<Painted, ThemeHookError> {
-    let (Some(first), Some(last)) = (resolved.0.first(), resolved.0.last()) else {
-        return Ok(Painted::Written(0));
-    };
-    let palette = palette_address(mem, global_ptr)?;
-    check_bounds(mem, palette)?;
-    let is_set = |&(index, value): &(usize, u32)| read_u32(mem, palette + 4 * index) == Some(value);
-    if is_set(first) && is_set(last) {
-        return Ok(Painted::Already);
+/// The detour's state over time: the theme it paints, the palette it has already checked, and
+/// the client's own value of every slot it ever wrote, so a theme switch puts back what the new
+/// theme no longer sets (and an empty or removed theme gives the client its own colours back).
+///
+/// [`Painter::apply`] takes two readers. `checked` refuses an unreadable address instead of
+/// faulting (`ReadProcessMemory` on Windows) and does every write; `fast` reads plain memory and
+/// is only used on addresses `checked` has already proven readable — the global's header once it
+/// was chased, a palette once both its ends were read. The accessor runs very often, so a call
+/// that finds the palette painted costs a few plain loads and no system call.
+#[derive(Debug, Default)]
+pub struct Painter {
+    resolved: Resolved,
+    /// Slots the previous theme set and the current one does not: put back on the next write.
+    restore: Vec<usize>,
+    /// The client's own value of every slot ever written, as first seen.
+    originals: BTreeMap<usize, u32>,
+    /// `(global_ptr, palette)` last proven readable through `checked`.
+    checked: Option<(usize, usize)>,
+    /// A new theme or a new palette waits to be written.
+    dirty: bool,
+}
+
+impl Painter {
+    pub fn new(resolved: Resolved) -> Painter {
+        Painter {
+            resolved,
+            dirty: true,
+            ..Painter::default()
+        }
     }
-    Ok(Painted::Written(resolved.write_all(mem, palette)))
+
+    /// How many colours the current theme sets.
+    pub fn len(&self) -> usize {
+        self.resolved.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.resolved.is_empty()
+    }
+
+    /// Swaps the theme (the live reload). Nothing is written here: the next [`Painter::apply`]
+    /// writes the new theme and puts back every slot only the old one set.
+    pub fn set(&mut self, resolved: Resolved) {
+        let sets = |r: &Resolved, index: usize| r.0.iter().any(|&(i, _)| i == index);
+        for &(index, _) in &self.resolved.0 {
+            if !sets(&resolved, index) && !self.restore.contains(&index) {
+                self.restore.push(index);
+            }
+        }
+        self.restore.retain(|&index| !sets(&resolved, index));
+        self.resolved = resolved;
+        self.dirty = true;
+    }
+
+    /// Paints the palette behind `global_ptr`, unless it already holds the theme (its first and
+    /// last colour are the test). A refused write is not counted.
+    pub fn apply(
+        &mut self,
+        checked: &impl MemoryWrite,
+        fast: &impl Memory,
+        global_ptr: usize,
+    ) -> Result<Painted, ThemeHookError> {
+        if self.resolved.is_empty() && self.restore.is_empty() {
+            return Ok(Painted::Already);
+        }
+        let palette = match self.checked {
+            Some((global, _)) if global == global_ptr => palette_address(fast, global_ptr)?,
+            _ => palette_address(checked, global_ptr)?,
+        };
+        if self.checked != Some((global_ptr, palette)) {
+            check_bounds(checked, palette)?;
+            self.checked = Some((global_ptr, palette));
+            self.dirty = true;
+        }
+        if !self.dirty && self.restore.is_empty() {
+            let is_set =
+                |&(index, value): &(usize, u32)| read_u32(fast, palette + 4 * index) == Some(value);
+            if let (Some(first), Some(last)) = (self.resolved.0.first(), self.resolved.0.last())
+                && is_set(first)
+                && is_set(last)
+            {
+                return Ok(Painted::Already);
+            }
+        }
+        let mut written = 0;
+        for index in std::mem::take(&mut self.restore) {
+            if let Some(&value) = self.originals.get(&index)
+                && checked.write_u32(palette + 4 * index, value)
+            {
+                written += 1;
+            }
+        }
+        for &(index, value) in &self.resolved.0 {
+            let addr = palette + 4 * index;
+            if !self.originals.contains_key(&index)
+                && let Some(own) = read_u32(fast, addr)
+            {
+                self.originals.insert(index, own);
+            }
+            if checked.write_u32(addr, value) {
+                written += 1;
+            }
+        }
+        self.dirty = false;
+        Ok(Painted::Written(written))
+    }
 }
 
 /// Writes every colour `theme` sets that matches a real Phoenix token ([`tokens::token_index`]);
@@ -234,24 +326,29 @@ pub fn dump(mem: &impl Memory, global_ptr: usize, count: usize) -> Result<String
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use install::{ID, prepare};
+pub use install::{ID, prepare, set_theme};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
-    use super::{DUMP_COLOURS, MemoryWrite, Painted, Resolved, dump, paint};
+    use super::{DUMP_COLOURS, MemoryWrite, Painted, Painter, Resolved, dump};
     use crate::hook::{HookError, HookSet};
+    use crate::hooks::abi::Memory;
     use crate::hooks::detour::ProcessMemory;
     use crate::hooks::guard::{Breaker, LogFn};
     use crate::theme::Theme;
     use std::ffi::c_void;
-    use std::sync::OnceLock;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Mutex, OnceLock};
     use windows_sys::Win32::System::{
         Diagnostics::Debug::WriteProcessMemory, Threading::GetCurrentProcess,
     };
 
     /// Id in the loader log, and the name of this hook's own breaker.
     pub const ID: &str = "theme";
+
+    /// How many writes are logged before the log goes quiet (a client that rebuilds its palette
+    /// often would otherwise fill the log); a theme switch always logs.
+    const LOGGED_WRITES: usize = 16;
 
     impl MemoryWrite for ProcessMemory {
         fn write_u32(&self, addr: usize, value: u32) -> bool {
@@ -275,6 +372,27 @@ mod install {
         }
     }
 
+    /// Plain loads: [`Painter::apply`]'s `fast` reader, used only on addresses [`ProcessMemory`]
+    /// has already read (the global's header, both ends of the palette).
+    struct Direct;
+
+    impl Memory for Direct {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            if addr == 0 {
+                return buf.is_empty();
+            }
+            // SAFETY: `Painter::apply` reads here only the header of a global `ProcessMemory`
+            // already chased (an app global lives as long as the process) and slots of a palette
+            // whose first and last colour `ProcessMemory` read (one allocation of 749 `u32`s).
+            // Assumed, with the ABI below: the palette is replaced on the thread that calls the
+            // accessor, so it cannot be freed between the check and these loads (2.5.1).
+            unsafe {
+                std::ptr::copy_nonoverlapping(addr as *const u8, buf.as_mut_ptr(), buf.len())
+            };
+            true
+        }
+    }
+
     /// `App::global::<ManaTheme>(&App) -> &ManaTheme`: the app in `rcx`, the global in `rax`.
     /// **Assumed, not read:** the recon notes name only the return value and the app check
     /// (`cmp [rcx+0x4d0], 0`); the four register arguments are passed through whatever the
@@ -284,20 +402,23 @@ mod install {
     type Accessor = unsafe extern "C-unwind" fn(usize, usize, usize, usize) -> usize;
 
     struct State {
-        resolved: Resolved,
+        painter: Mutex<Painter>,
         log: LogFn,
         breaker: Breaker,
         dumped: AtomicBool,
         /// Set by the first refusal: the original keeps running, nothing more is read or written.
         off: AtomicBool,
+        /// Writes logged so far (see [`LOGGED_WRITES`]).
+        logged: AtomicUsize,
     }
 
     static STATE: OnceLock<State> = OnceLock::new();
     static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 
     /// Prepares the detour over `App::global::<ManaTheme>()` at `target` (not active until the
-    /// set is installed), painting `theme` after each return. Works once per process. A theme
-    /// that sets no real token is not worth a detour on a function this hot, so it is refused.
+    /// set is installed), painting `theme` after each return; [`set_theme`] swaps it later. Works
+    /// once per process. A theme that sets nothing is accepted: the call then costs one lock and
+    /// one check until a theme is set.
     ///
     /// # Safety
     /// `target` is the entry of that accessor, located by [`crate::locators::theme::find`], with
@@ -308,18 +429,13 @@ mod install {
         theme: &Theme,
         log: LogFn,
     ) -> Result<(), HookError> {
-        let resolved = Resolved::of(theme);
-        if resolved.is_empty() {
-            return Err(HookError::Detour(
-                "the theme sets no Phoenix palette token".into(),
-            ));
-        }
         let state = State {
-            resolved,
+            painter: Mutex::new(Painter::new(Resolved::of(theme))),
             log,
             breaker: Breaker::new(ID),
             dumped: AtomicBool::new(false),
             off: AtomicBool::new(false),
+            logged: AtomicUsize::new(0),
         };
         if STATE.set(state).is_err() {
             return Err(HookError::Detour(
@@ -332,6 +448,23 @@ mod install {
         // Stored before the set is installed, so the detour never runs without it.
         ORIGINAL.store(hook.original() as usize, Ordering::Release);
         Ok(())
+    }
+
+    /// Swaps the theme the detour paints (the live reload): the next accessor call writes it and
+    /// gives the client back every colour the old theme set and the new one does not. An empty
+    /// theme gives back all of them. `false` before [`prepare`].
+    pub fn set_theme(theme: &Theme) -> bool {
+        let Some(state) = STATE.get() else {
+            return false;
+        };
+        match state.painter.lock() {
+            Ok(mut painter) => {
+                painter.set(Resolved::of(theme));
+                state.logged.store(0, Ordering::Relaxed);
+                true
+            }
+            Err(_) => false,
+        }
     }
 
     unsafe extern "C-unwind" fn entry(a: usize, b: usize, c: usize, d: usize) -> usize {
@@ -366,13 +499,22 @@ mod install {
                         }
                     }
                 }
-                match paint(&ProcessMemory, global_ptr, &state.resolved) {
+                // Another thread painting right now: this call has nothing to add.
+                let Ok(mut painter) = state.painter.try_lock() else {
+                    return;
+                };
+                match painter.apply(&ProcessMemory, &Direct, global_ptr) {
                     Ok(Painted::Already) => {}
                     Ok(Painted::Written(n)) => {
-                        (state.log)(&format!(
-                            "{ID}: wrote {n} of {} colours",
-                            state.resolved.len()
-                        ));
+                        let seen = state.logged.fetch_add(1, Ordering::Relaxed);
+                        if seen < LOGGED_WRITES {
+                            (state.log)(&format!(
+                                "{ID}: wrote {n} colours (the theme sets {})",
+                                painter.len()
+                            ));
+                        } else if seen == LOGGED_WRITES {
+                            (state.log)(&format!("{ID}: further writes are not logged"));
+                        }
                     }
                     Err(e) => {
                         (state.log)(&format!("{ID}: off ({e})"));
@@ -445,12 +587,22 @@ mod install {
             assert_eq!(seen.len(), 2, "{seen:?}");
             assert!(seen[0].starts_with("theme: first call: tag 0"), "{seen:?}");
             assert!(seen[0].contains("activity-timebar-progress-background=11223344"));
-            assert_eq!(seen[1], "theme: wrote 2 of 2 colours");
+            assert_eq!(seen[1], "theme: wrote 2 colours (the theme sets 2)");
+
+            // A live switch to a theme that sets only the link: the brand colour goes back to
+            // the client's own value.
+            let (only_link, _) =
+                Theme::from_toml("[colors]\ntext-link = \"#0000ff\"\n", "t").unwrap();
+            assert!(set_theme(&only_link));
+            unsafe { black_box(stand_in as Accessor)(1, 2, 3, 4) };
+            assert_eq!(fake.palette[brand], 0x11223344, "given back");
+            assert_eq!(fake.palette[link], 0x0000ffff);
 
             // The client rebuilt the palette (a new default): painted again.
             fake.palette.fill(0x55555555);
             unsafe { black_box(stand_in as Accessor)(1, 2, 3, 4) };
-            assert_eq!(fake.palette[brand], 0xff0000ff);
+            assert_eq!(fake.palette[link], 0x0000ffff);
+            assert_eq!(fake.palette[brand], 0x55555555, "not the theme's any more");
 
             // An unknown tag: logged once, the hook is off, the return still passes.
             fake.global[2] = 9;
@@ -459,7 +611,7 @@ mod install {
             fake.global[2] = 0;
             fake.palette.fill(0x66666666);
             unsafe { black_box(stand_in as Accessor)(1, 2, 3, 4) };
-            assert_eq!(fake.palette[brand], 0x66666666, "off for good");
+            assert_eq!(fake.palette[link], 0x66666666, "off for good");
             let seen = lines.lock().unwrap().clone();
             assert_eq!(
                 seen.last().unwrap(),
@@ -474,7 +626,7 @@ mod install {
 mod tests {
     use super::*;
     use crate::theme::Theme;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     /// A plain byte buffer standing in for the client's memory, like [`crate::hooks::abi`]'s own
     /// tests do — every test here runs on every OS, no real pointer involved.
@@ -608,23 +760,120 @@ white = "#ffffffff""##,
         let theme = Theme::default();
         assert_eq!(write_theme(&mem, global_ptr, &theme), Ok(0));
     }
+    /// [`FakeMemory`] that counts its reads: the `checked` reader in [`Painter`] tests, so a test
+    /// can show the hot path makes none (on Windows each is a `ReadProcessMemory` call).
+    struct Counting<'a>(&'a FakeMemory, Cell<usize>);
+
+    impl Memory for Counting<'_> {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            self.1.set(self.1.get() + 1);
+            self.0.read(addr, buf)
+        }
+    }
+
+    impl MemoryWrite for Counting<'_> {
+        fn write_u32(&self, addr: usize, value: u32) -> bool {
+            self.0.write_u32(addr, value)
+        }
+    }
+
+    fn resolved(toml: &str) -> Resolved {
+        Resolved::of(&Theme::from_toml(toml, "t").unwrap().0)
+    }
+
+    const BRAND_AND_LINK: &str =
+        "[colors]\nbackground-brand = \"#ff0000\"\ntext-link = \"#00ff00\"\n";
+
     #[test]
-    fn paint_writes_once_then_finds_the_palette_painted() {
+    fn the_painter_writes_once_then_checks_with_plain_reads_only() {
         let (mem, global_ptr, inner) = memory_with_tag(0);
-        let (theme, _) = Theme::from_toml(
-            "[colors]
-background-brand = \"#ff0000\"
-text-link = \"#00ff00\"
-",
-            "t",
-        )
-        .unwrap();
-        let resolved = Resolved::of(&theme);
-        assert_eq!(resolved.len(), 2);
-        assert_eq!(paint(&mem, global_ptr, &resolved), Ok(Painted::Written(2)));
+        let checked = Counting(&mem, Cell::new(0));
+        let mut painter = Painter::new(resolved(BRAND_AND_LINK));
+        assert_eq!(painter.len(), 2);
+        assert_eq!(
+            painter.apply(&checked, &mem, global_ptr),
+            Ok(Painted::Written(2))
+        );
         let brand = tokens::token_index("background-brand").unwrap();
         assert_eq!(mem.get_u32(inner + 4 * brand), 0xff0000ff);
-        assert_eq!(paint(&mem, global_ptr, &resolved), Ok(Painted::Already));
+
+        let before = checked.1.get();
+        for _ in 0..3 {
+            assert_eq!(
+                painter.apply(&checked, &mem, global_ptr),
+                Ok(Painted::Already)
+            );
+        }
+        assert_eq!(checked.1.get(), before, "no checked read on the hot path");
+
+        // The client rebuilt the palette in place: written again, still without a checked read.
+        mem.write_u32(inner + 4 * brand, 0);
+        assert_eq!(
+            painter.apply(&checked, &mem, global_ptr),
+            Ok(Painted::Written(2))
+        );
+        assert_eq!(checked.1.get(), before);
+    }
+
+    #[test]
+    fn a_live_switch_gives_back_what_the_new_theme_does_not_set() {
+        let (mem, global_ptr, inner) = memory_with_tag(0);
+        let brand = tokens::token_index("background-brand").unwrap();
+        let link = tokens::token_index("text-link").unwrap();
+        mem.write_u32(inner + 4 * brand, 0x5865f2ff);
+        mem.write_u32(inner + 4 * link, 0x00a8fcff);
+
+        let mut painter = Painter::new(resolved(BRAND_AND_LINK));
+        painter.apply(&mem, &mem, global_ptr).unwrap();
+        painter.set(resolved("[colors]\ntext-link = \"#0000ff\"\n"));
+        assert_eq!(
+            painter.apply(&mem, &mem, global_ptr),
+            Ok(Painted::Written(2))
+        );
+        assert_eq!(
+            mem.get_u32(inner + 4 * brand),
+            0x5865f2ff,
+            "the client's own"
+        );
+        assert_eq!(mem.get_u32(inner + 4 * link), 0x0000ffff);
+
+        // An empty theme (the file emptied or removed): every colour goes back, then nothing
+        // more is read at all.
+        painter.set(Resolved::default());
+        assert_eq!(
+            painter.apply(&mem, &mem, global_ptr),
+            Ok(Painted::Written(1))
+        );
+        assert_eq!(
+            mem.get_u32(inner + 4 * link),
+            0x00a8fcff,
+            "the client's own"
+        );
+        let quiet = Counting(&mem, Cell::new(0));
+        assert_eq!(painter.apply(&quiet, &quiet, 0xdead), Ok(Painted::Already));
+        assert_eq!(quiet.1.get(), 0);
+    }
+
+    #[test]
+    fn a_moved_palette_is_checked_again_before_it_is_written() {
+        let (mem, global_ptr, inner) = memory_with_tag(0);
+        let checked = Counting(&mem, Cell::new(0));
+        let mut painter = Painter::new(resolved(BRAND_AND_LINK));
+        painter.apply(&checked, &mem, global_ptr).unwrap();
+        let before = checked.1.get();
+
+        // The tag changes to 2: the same allocation, the palette 0x10 further on.
+        mem.put_word(global_ptr + TAG_OFFSET, 2);
+        assert_eq!(
+            painter.apply(&checked, &mem, global_ptr),
+            Ok(Painted::Written(2))
+        );
+        assert!(
+            checked.1.get() > before,
+            "the new palette's ends were checked"
+        );
+        let brand = tokens::token_index("background-brand").unwrap();
+        assert_eq!(mem.get_u32(inner + 0x10 + 4 * brand), 0xff0000ff);
     }
 
     #[test]
@@ -645,7 +894,7 @@ white = \"#ffffff\"
             Err(ThemeHookError::Unreadable(_))
         ));
         assert!(matches!(
-            paint(&mem, 0x100, &Resolved::of(&theme)),
+            Painter::new(Resolved::of(&theme)).apply(&mem, &mem, 0x100),
             Err(ThemeHookError::Unreadable(_))
         ));
     }

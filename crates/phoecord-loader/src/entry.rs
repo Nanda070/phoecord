@@ -1226,10 +1226,14 @@ fn message_row_surface(
     }
 }
 
-/// The theme hook (2.3.1), if the user has a `theme.toml` that sets at least one real palette
-/// token: a detour on `App::global::<ManaTheme>()` that paints the theme after each return. A
-/// locator miss or a refused target turns off only this hook. Not run on Phoenix yet (2.5.1); its
-/// first call logs the live tag and the first default colours.
+/// The theme hook (2.3.1), if the user has a `theme.toml` next to `config.toml` (the file the
+/// themes picker writes, 2.3.22): a detour on `App::global::<ManaTheme>()` that paints the theme
+/// after each return, and a thread that reads the file again every `theme::POLL_INTERVAL`, so an
+/// edit or a pick applies without a restart (an emptied or removed file gives the client its own
+/// colours back). Without the file at start the detour is not put on a function this hot, so the
+/// very first theme needs one restart. A locator miss or a refused target turns off only this
+/// hook. Not run on Phoenix yet (2.5.1); its first call logs the live tag and the first default
+/// colours.
 fn install_theme(log: &Logger) -> bool {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
@@ -1258,10 +1262,9 @@ fn install_theme(log: &Logger) -> bool {
         };
         if theme.colors.is_empty() {
             log.log(&format!(
-                "{ID}: off ({} sets no palette token)",
+                "{ID}: {} sets no palette token yet; the client keeps its own colours",
                 path.display()
             ));
-            return false;
         }
         // SAFETY: a null module name returns the host exe's base, mapped for `image_len()` bytes
         // for the life of the process.
@@ -1304,6 +1307,7 @@ fn install_theme(log: &Logger) -> bool {
         match installed {
             Ok(()) => {
                 log.log(&format!("{ID}: \"{}\" on the palette accessor", theme.name));
+                watch_theme(path);
                 true
             }
             Err(e) => {
@@ -1316,6 +1320,60 @@ fn install_theme(log: &Logger) -> bool {
     {
         let _ = log;
         false
+    }
+}
+
+/// The live reload of `theme.toml` (2.3.1): a thread of our own polls the file and hands every
+/// change to the theme hook, which applies it on the accessor's next call.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn watch_theme(path: std::path::PathBuf) {
+    use crate::hooks::theme::{ID, set_theme};
+    use crate::theme::{Change, POLL_INTERVAL, Theme, ThemeWatcher};
+    let mut watcher = ThemeWatcher::new(&path);
+    // The file as `install_theme` just loaded it: only later changes count.
+    let _ = watcher.poll();
+    let spawned = std::thread::Builder::new()
+        .name("phoecord-theme".into())
+        .spawn(move || {
+            let log = Logger::from_env();
+            loop {
+                std::thread::sleep(POLL_INTERVAL);
+                match watcher.poll() {
+                    None => {}
+                    Some(Change::Loaded(Ok((theme, problems)))) => {
+                        for p in problems {
+                            log.log(&format!(
+                                "{ID}: {}: {}: {}",
+                                path.display(),
+                                p.key,
+                                p.reason
+                            ));
+                        }
+                        set_theme(&theme);
+                        log.log(&format!(
+                            "{ID}: \"{}\" loaded ({} colours)",
+                            theme.name,
+                            theme.colors.len()
+                        ));
+                    }
+                    Some(Change::Loaded(Err(e))) => {
+                        log.log(&format!(
+                            "{ID}: {}: {e} (the current theme stays)",
+                            path.display()
+                        ));
+                    }
+                    Some(Change::Removed) => {
+                        set_theme(&Theme::default());
+                        log.log(&format!(
+                            "{ID}: {} removed: the client's own colours",
+                            path.display()
+                        ));
+                    }
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        Logger::from_env().log(&format!("{ID}: no live reload ({e})"));
     }
 }
 
