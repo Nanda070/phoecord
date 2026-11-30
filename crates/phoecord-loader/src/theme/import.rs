@@ -7,43 +7,43 @@
 //! rest as unsupported. Everything else in the file (selectors, layouts, fonts, images) has no
 //! counterpart and is not looked at.
 //!
-//! The palette field names are PhoeCord's own (`themes/default.toml`) until Phoenix's are known
-//! (2.3.1); the map moves with them.
+//! The palette fields are Phoenix's own tokens ([`super::tokens`]); [`MAP`] says which Discord
+//! variable feeds which, and a test checks that every one is a real token.
 
 use super::parse::parse_color;
 use std::collections::BTreeMap;
 
-/// Discord CSS variable → PhoeCord palette field. Several variables may feed one field; the one
-/// that appears last in the file wins.
+/// Discord CSS variable → Phoenix palette token. Several variables may feed one token; the one
+/// that appears last in the file wins. The old `primary`/`secondary`/`tertiary` backgrounds map to
+/// the `base-low`/`lower`/`lowest` tokens by the same surfaces (chat, channel list, server list).
 pub const MAP: &[(&str, &str)] = &[
-    ("background-primary", "background"),
-    ("background-base-lower", "background"),
-    ("bg-base-primary", "background"),
-    ("background-secondary", "background.secondary"),
-    ("background-base-lowest", "background.secondary"),
-    ("bg-base-secondary", "background.secondary"),
-    ("background-secondary-alt", "background.secondary"),
-    ("background-tertiary", "background.tertiary"),
-    ("bg-base-tertiary", "background.tertiary"),
-    ("background-floating", "background.floating"),
-    ("bg-surface-overlay", "background.floating"),
-    ("text-normal", "text"),
-    ("text-default", "text"),
-    ("text-primary", "text"),
-    ("text-muted", "text.muted"),
-    ("text-secondary", "text.muted"),
-    ("text-link", "text.link"),
-    ("brand-experiment", "brand"),
-    ("brand-500", "brand"),
-    ("brand-new-500", "brand"),
-    ("status-positive", "online"),
-    ("green-360", "online"),
-    ("status-warning", "idle"),
-    ("yellow-300", "idle"),
-    ("status-danger", "dnd"),
-    ("red-400", "dnd"),
-    ("status-offline", "offline"),
-    ("primary-400", "offline"),
+    ("background-primary", "background-base-low"),
+    ("background-base-low", "background-base-low"),
+    ("bg-base-primary", "background-base-low"),
+    ("background-secondary", "background-base-lower"),
+    ("background-base-lower", "background-base-lower"),
+    ("bg-base-secondary", "background-base-lower"),
+    ("background-tertiary", "background-base-lowest"),
+    ("background-base-lowest", "background-base-lowest"),
+    ("bg-base-tertiary", "background-base-lowest"),
+    ("background-secondary-alt", "background-secondary-alt"),
+    ("background-floating", "background-surface-high"),
+    ("bg-surface-overlay", "background-surface-high"),
+    ("text-normal", "text-default"),
+    ("text-default", "text-default"),
+    ("text-primary", "text-default"),
+    ("text-muted", "text-muted"),
+    ("text-secondary", "text-muted"),
+    ("text-link", "text-link"),
+    ("brand-experiment", "background-brand"),
+    ("brand-500", "background-brand"),
+    ("brand-new-500", "background-brand"),
+    ("status-positive", "status-positive"),
+    ("green-360", "status-online"),
+    ("status-warning", "status-warning"),
+    ("yellow-300", "status-warning"),
+    ("status-danger", "status-danger"),
+    ("red-400", "status-danger"),
 ];
 
 /// What [`import`] made of a CSS file.
@@ -226,17 +226,20 @@ mod tests {
     fn maps_resolves_and_reports() {
         let r = import(CSS);
         assert_eq!(
-            r.colors.get("background").map(String::as_str),
+            r.colors.get("background-base-low").map(String::as_str),
             Some("#050505")
         );
         assert_eq!(
-            r.colors.get("background.secondary").map(String::as_str),
+            r.colors.get("background-base-lower").map(String::as_str),
             Some("rgb(10, 10, 12)")
         );
-        assert_eq!(r.colors.get("text").map(String::as_str), Some("#ff0080"));
-        assert_eq!(r.colors.get("text.link").map(String::as_str), Some("#00f"));
+        assert_eq!(
+            r.colors.get("text-default").map(String::as_str),
+            Some("#ff0080")
+        );
+        assert_eq!(r.colors.get("text-link").map(String::as_str), Some("#00f"));
         assert!(
-            !r.colors.contains_key("background.tertiary"),
+            !r.colors.contains_key("background-base-lowest"),
             "commented out"
         );
         assert_eq!(r.unsupported, ["--accent", "--custom-glow"]);
@@ -252,6 +255,16 @@ mod tests {
         assert_eq!(theme.name, "Mid\"night");
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(theme.colors.len(), 4);
+    }
+
+    #[test]
+    fn every_mapped_field_is_a_real_phoenix_token() {
+        for (var, field) in MAP {
+            assert!(
+                crate::theme::tokens::token_index(field).is_some(),
+                "--{var} -> {field}"
+            );
+        }
     }
 
     #[test]

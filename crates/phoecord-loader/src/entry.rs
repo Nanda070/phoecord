@@ -306,6 +306,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         patched |= install_attachment_size(log, sigs, text, &v);
         patched |= install_view_wraps(log, sigs, text, &v);
         patched |= install_settings_page(log, sigs, text, &v);
+        patched |= install_theme(log);
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
@@ -1222,6 +1223,99 @@ fn message_row_surface(
             phoecord_i18n::Localizer::new(&lang),
             message_row::translated,
         );
+    }
+}
+
+/// The theme hook (2.3.1), if the user has a `theme.toml` that sets at least one real palette
+/// token: a detour on `App::global::<ManaTheme>()` that paints the theme after each return. A
+/// locator miss or a refused target turns off only this hook. Not run on Phoenix yet (2.5.1); its
+/// first call logs the live tag and the first default colours.
+fn install_theme(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::theme::{ID, prepare};
+        use phoecord_transport::config::Paths;
+        let path = crate::theme::user_theme_path(&Paths::resolve().config);
+        if !path.is_file() {
+            return false;
+        }
+        let theme = match crate::theme::Theme::load(&path) {
+            Ok((theme, problems)) => {
+                for p in problems {
+                    log.log(&format!(
+                        "{ID}: {}: {}: {}",
+                        path.display(),
+                        p.key,
+                        p.reason
+                    ));
+                }
+                theme
+            }
+            Err(e) => {
+                log.log(&format!("{ID}: off ({}: {e})", path.display()));
+                return false;
+            }
+        };
+        if theme.colors.is_empty() {
+            log.log(&format!(
+                "{ID}: off ({} sets no palette token)",
+                path.display()
+            ));
+            return false;
+        }
+        // SAFETY: a null module name returns the host exe's base, mapped for `image_len()` bytes
+        // for the life of the process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let len = image_len() as usize;
+        if base == 0 || len == 0 {
+            log.log(&format!("{ID}: off (cannot read the client image)"));
+            return false;
+        }
+        // SAFETY: as above; the image is only read.
+        let bytes = unsafe { std::slice::from_raw_parts(base as *const u8, len) };
+        let located = crate::pe::Pe::parse_mapped(bytes)
+            .map_err(|e| e.to_string())
+            .and_then(|pe| {
+                crate::locators::Image::from_pe(&pe).ok_or_else(|| "no .text section".to_string())
+            })
+            .and_then(|image| {
+                crate::locators::theme::find(&image)
+                    .map(|f| f.value.accessor_rva)
+                    .map_err(|e| e.to_string())
+            });
+        let rva = match located {
+            Ok(rva) => rva,
+            Err(e) => {
+                log.log(&format!("{ID}: off ({e})"));
+                return false;
+            }
+        };
+        let hook_log: crate::hooks::guard::LogFn =
+            std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the target is the unique match of the accessor's locator in this image.
+            Ok(mut set) => unsafe { prepare(&mut set, base + rva as usize, &theme, hook_log) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{ID}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!("{ID}: \"{}\" on the palette accessor", theme.name));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{ID}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
     }
 }
 

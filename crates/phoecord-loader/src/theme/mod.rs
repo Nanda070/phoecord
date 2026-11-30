@@ -1,36 +1,34 @@
 //! Theme engine (Phase 2, task 2.3.1), first part: the `theme.toml` format and live reload.
 //!
-//! A theme is a flat map of palette field names to colours, read from `theme.toml`:
+//! A theme is a flat map of Phoenix palette tokens to colours, read from `theme.toml`:
 //!
 //! ```toml
 //! name = "Midnight"
 //!
 //! [colors]
-//! background = "#1e1f22"
-//! text = "hsla(220, 13%, 91%, 1)"
-//! "element.hover" = "rgba(255, 255, 255, 0.06)"
+//! background-base-low = "#1e1f22"
+//! text-default = "hsla(220, 13%, 91%, 1)"
+//! text-link = "rgba(0, 168, 252, 1)"
 //! ```
 //!
-//! Colours become [`Hsla`] (hue, saturation, lightness, alpha, each `0.0..=1.0`), the colour type
-//! GPUI's palette uses (`docs/research/gpui.md` §1). A bad entry is skipped and reported; the rest
-//! of the file still applies, so one typo does not undo a whole theme.
+//! A key must be one of the 749 real token names ([`tokens`]); any other key is skipped and
+//! reported, like every bad entry, and the rest of the file still applies. Colours become [`Hsla`]
+//! (hue, saturation, lightness, alpha, each `0.0..=1.0`), the colour type GPUI's palette uses
+//! (`docs/research/gpui.md` §1).
 //!
 //! [`ThemeWatcher`] polls the file every [`POLL_INTERVAL`] and hands back the new theme when it
 //! changed: "editing `theme.toml` changes the colours within 2 seconds".
 //!
-//! `themes/default.toml` ships a starting-point theme with Discord's own published surface
-//! colours, under field names of our own choosing — not yet a true no-op default, since it does
-//! not yet use Phoenix's own 749 token names (see below); applying it does nothing today.
+//! `themes/default.toml` is a true no-op: the client's own default values are not known yet (the
+//! first live dump of 2.3.1's hook will show them), so it sets nothing rather than wrong colours.
+//! `light.toml` and `high-contrast.toml` set real tokens.
 //!
-//! The anchor and the palette's own layout are now found (`phoecord-recon`, "ManaTheme's colour
+//! The anchor and the palette's own layout were found by `phoecord-recon` ("ManaTheme's colour
 //! fields found", 2026-11-27): [`crate::locators::theme::find`] locates the accessor
 //! (`App::global::<ManaTheme>()`); [`tokens`] has the 749 real token names, sorted in the order
 //! the live palette indexes by (`u32 colours[749]`, `byte_offset = 4 * token_index`); and
-//! [`crate::hooks::theme`] chases the accessor's return value to the live palette pointer and
-//! writes a loaded [`Theme`]'s colours into it by token name. Key names stay free-form (lower
-//! case, digits, `_`, `.`, `-`) because a theme file can set any subset of the 749 real tokens, or
-//! none, and PhoeCord's own shipped themes do not use the real names yet (a follow-up, not this
-//! task: `themes/*.toml` still has placeholder field names from before the anchor was found).
+//! [`crate::hooks::theme`] chases the accessor's return value to the live palette and writes a
+//! loaded [`Theme`]'s colours into it by token name, from a detour on the accessor.
 
 pub mod import;
 mod parse;
@@ -44,6 +42,12 @@ use std::time::{Duration, SystemTime};
 
 /// How often [`ThemeWatcher`] looks at the file.
 pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// The user's theme file: `theme.toml` next to `config.toml`. The themes picker (2.3.22) chooses
+/// what is in it; the hook installs only when it exists and sets a real token.
+pub fn user_theme_path(config: &Path) -> PathBuf {
+    config.with_file_name("theme.toml")
+}
 
 /// A colour as GPUI keeps it: hue, saturation, lightness and alpha, each `0.0..=1.0`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,7 +73,7 @@ impl Hsla {
 pub struct Theme {
     /// `name`, or the file name without `.toml`.
     pub name: String,
-    /// Palette field name → colour, sorted by name.
+    /// Phoenix palette token name → colour, sorted by name.
     pub colors: BTreeMap<String, Hsla>,
 }
 
@@ -147,6 +151,13 @@ impl Theme {
                     if !valid_key(key) {
                         problems.push(problem(
                             "not a field name (lower case, digits, `_`, `.`, `-`)".into(),
+                        ));
+                        continue;
+                    }
+                    if tokens::token_index(key).is_none() {
+                        problems.push(problem(
+                            "not a Phoenix palette token (skipped; see docs/plugins/themes.md)"
+                                .into(),
                         ));
                         continue;
                     }
@@ -241,41 +252,56 @@ mod tests {
             name = "Midnight"
             extra = 1
             [colors]
-            background = "#000000"
-            text = "hsla(0, 0%, 100%, 0.5)"
-            "element.hover" = "#fff"
+            background-base-low = "#000000"
+            text-default = "hsla(0, 0%, 100%, 0.5)"
+            text-link = "#fff"
             Border = "#123456"
             border = "pink"
-            panel = 5
+            border-normal = "pink"
+            text-muted = 5
             "##,
             "file",
         )
         .unwrap();
         assert_eq!(theme.name, "Midnight");
         assert_eq!(theme.colors.len(), 3);
-        assert_eq!(theme.colors["background"], hsla(0.0, 0.0, 0.0, 1.0));
-        assert_eq!(theme.colors["text"], hsla(0.0, 0.0, 1.0, 0.5));
-        assert_eq!(theme.colors["element.hover"], hsla(0.0, 0.0, 1.0, 1.0));
+        assert_eq!(
+            theme.colors["background-base-low"],
+            hsla(0.0, 0.0, 0.0, 1.0)
+        );
+        assert_eq!(theme.colors["text-default"], hsla(0.0, 0.0, 1.0, 0.5));
+        assert_eq!(theme.colors["text-link"], hsla(0.0, 0.0, 1.0, 1.0));
         let keys: Vec<&str> = problems.iter().map(|p| p.key.as_str()).collect();
-        assert_eq!(keys, vec!["extra", "Border", "border", "panel"]);
+        assert_eq!(
+            keys,
+            vec!["extra", "Border", "border", "border-normal", "text-muted"]
+        );
     }
 
-    /// The shipped `themes/default.toml` (task 2.3.1) parses cleanly: every key is valid and every
-    /// colour decodes, so a typo there is caught here rather than by whoever loads it first.
     #[test]
-    fn the_shipped_default_theme_parses_with_no_problems() {
+    fn a_name_that_is_not_a_phoenix_token_is_skipped_and_reported() {
+        let (theme, problems) =
+            Theme::from_toml("[colors]\nbackground = \"#000\"\nwhite = \"#fff\"\n", "t").unwrap();
+        assert_eq!(theme.colors.keys().collect::<Vec<_>>(), ["white"]);
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].key, "background");
+        assert!(problems[0].reason.contains("not a Phoenix palette token"));
+    }
+
+    /// The shipped `themes/default.toml` (task 2.3.1) is a real no-op: it loads with no problem
+    /// and sets nothing, until the client's own defaults are read (2.5.1).
+    #[test]
+    fn the_shipped_default_theme_is_a_no_op() {
         let text = include_str!("../../../../themes/default.toml");
         let (theme, problems) = Theme::from_toml(text, "default").unwrap();
         assert_eq!(theme.name, "Discord (default)");
         assert!(problems.is_empty(), "{problems:?}");
-        assert_eq!(theme.colors.len(), 12);
+        assert!(theme.colors.is_empty(), "{:?}", theme.colors);
     }
 
-    /// The two other built-in themes (2.3.2) parse cleanly and set the same fields as the default.
+    /// The two other built-in themes (2.3.2) load with every key a real Phoenix token.
     #[test]
-    fn the_shipped_light_and_high_contrast_themes_parse() {
-        let (default, _) =
-            Theme::from_toml(include_str!("../../../../themes/default.toml"), "d").unwrap();
+    fn the_shipped_light_and_high_contrast_themes_use_real_tokens() {
         for (text, name) in [
             (
                 include_str!("../../../../themes/light.toml"),
@@ -289,12 +315,19 @@ mod tests {
             let (theme, problems) = Theme::from_toml(text, "x").unwrap();
             assert_eq!(theme.name, name);
             assert!(problems.is_empty(), "{name}: {problems:?}");
-            assert_eq!(
-                theme.colors.keys().collect::<Vec<_>>(),
-                default.colors.keys().collect::<Vec<_>>(),
-                "{name}"
-            );
+            assert!(theme.colors.len() >= 10, "{name}");
+            for key in theme.colors.keys() {
+                assert!(tokens::token_index(key).is_some(), "{name}: {key}");
+            }
         }
+    }
+
+    #[test]
+    fn the_user_theme_sits_next_to_the_config() {
+        assert_eq!(
+            user_theme_path(Path::new("cfg/phoecord/config.toml")),
+            Path::new("cfg/phoecord/theme.toml")
+        );
     }
 
     #[test]
@@ -315,7 +348,7 @@ mod tests {
         let mut w = ThemeWatcher::new(&path);
         assert!(w.poll().is_none(), "missing from the start: nothing to do");
 
-        std::fs::write(&path, "[colors]\nbackground = \"#000\"\n").unwrap();
+        std::fs::write(&path, "[colors]\nwhite = \"#000\"\n").unwrap();
         match w.poll() {
             Some(Change::Loaded(Ok((t, _)))) => assert_eq!(t.name, "theme"),
             other => panic!("{other:?}"),
@@ -323,7 +356,7 @@ mod tests {
         assert!(w.poll().is_none(), "unchanged");
 
         // A different length is seen even within the file system's time resolution.
-        std::fs::write(&path, "name = \"B\"\n[colors]\nbackground = \"#ffffff\"\n").unwrap();
+        std::fs::write(&path, "name = \"B\"\n[colors]\nwhite = \"#ffffff\"\n").unwrap();
         match w.poll() {
             Some(Change::Loaded(Ok((t, _)))) => assert_eq!(t.name, "B"),
             other => panic!("{other:?}"),

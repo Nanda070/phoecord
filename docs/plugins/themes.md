@@ -4,44 +4,51 @@ A PhoeCord theme is a small TOML file with a name and a palette. The Phoenix loa
 paints the client with it (task 2.3.1); while you edit the file, the client follows within two
 seconds.
 
-> **Status.** The format, the colour parser, the file watcher and the three built-in themes are
-> in. The palette's field names are PhoeCord's own for now: Phoenix's real palette fields and the
-> hook that writes them are not found yet (2.3.1), so a theme does not change the client today.
-> When they are, the names below move with them, and `phoecord theme import` with them.
+> **Status.** The format, the colour parser, the file watcher, the three built-in themes and the
+> hook that writes a theme into Phoenix's palette are written. The hook is not run on Phoenix yet
+> (the live check is task 2.5.1), so what a theme changes there is not confirmed.
 
 ## The file
+
+Put it as `theme.toml` next to `config.toml`. It is read when the client starts, and only when it
+sets at least one real palette token.
 
 ```toml
 name = "Midnight"
 
 [colors]
-background = "#101014"
-"background.secondary" = "rgb(20, 20, 26)"
-text = "hsl(0, 0%, 93%)"
-"text.muted" = "#9a9aa6cc"     # with alpha
-brand = "#8c9eff"
+background-base-low = "#101014"
+background-base-lower = "rgb(20, 20, 26)"
+text-default = "hsl(0, 0%, 93%)"
+text-muted = "#9a9aa6cc"     # with alpha
+background-brand = "#8c9eff"
 ```
 
 - `name`: shown in the themes picker. Without it, the file name is used.
-- `[colors]`: field → colour. A field name is lower case: letters, digits, `_`, `.` and `-`; a
-  dotted name needs quotes in TOML.
+- `[colors]`: Phoenix palette token → colour. The keys are Phoenix's own 749 design-token names
+  (`background-brand`, `text-default`, `border-subtle`, …; the full list is
+  [`tokens_data.txt`](../../crates/phoecord-loader/src/theme/tokens_data.txt)). A key that is not
+  one of them is skipped and reported in the loader log; the rest of the file still applies.
 - Colours: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` / `rgba()`, `hsl()` / `hsla()`.
 - A bad entry (unknown shape, a colour that does not parse) is skipped and reported; the rest of
   the theme still loads.
+- The first time the client reads its palette, the loader log gets one `theme: first call:` line
+  with the palette's tag and the first 24 default colours by token name.
 
-The fields every built-in theme sets:
+The tokens the built-in themes set (which token paints which surface is read from the names and
+from Discord's own `--background-base-*` variables, not yet checked on a running client):
 
-| Field | What it paints |
+| Token | What it paints |
 |:---|:---|
-| `background` | The chat and the main panels |
-| `background.secondary` | The channel list and side panels |
-| `background.tertiary` | The server list |
-| `background.floating` | Menus, popouts, tooltips |
-| `text` | Normal text |
-| `text.muted` | Secondary text, timestamps |
-| `text.link` | Links |
-| `brand` | Buttons and accents |
-| `online`, `idle`, `dnd`, `offline` | Status dots |
+| `background-base-low` | The chat and the main panels |
+| `background-base-lower` | The channel list and side panels |
+| `background-base-lowest` | The server list |
+| `background-surface-high` | Menus, popouts, tooltips |
+| `text-default` | Normal text |
+| `text-muted` | Secondary text, timestamps |
+| `text-link` | Links |
+| `background-brand` | Buttons and accents |
+| `status-online`, `status-warning`, `status-danger` | Status colours |
 
 ## Built-in themes
 
@@ -49,7 +56,7 @@ In [`themes/`](../../themes/) of the repository:
 
 | File | Theme |
 |:---|:---|
-| `default.toml` | Discord (default): Discord's dark surfaces |
+| `default.toml` | Discord (default): sets nothing, so the client keeps its own colours (its default values are not known yet) |
 | `light.toml` | Discord Light |
 | `high-contrast.toml` | High Contrast: black surfaces, every text colour at least 7:1 (WCAG AAA) |
 
@@ -66,27 +73,28 @@ references inside the file are followed. Everything else (selectors, layout, fon
 
 The command prints, on the error stream:
 
-- **No palette field for:** colour variables that map to nothing in PhoeCord's palette;
+- **No palette token for:** colour variables that map to no Phoenix token;
 - **Skipped:** mapped variables whose value is not a colour PhoeCord reads (`var()` to a variable
   the file does not define, a gradient, a keyword).
 
 Without `--out` the theme is printed. `--name` sets its name (default: the file name).
 
-The variables it knows, by field:
+The variables it knows, by token:
 
-| Field | Discord CSS variables |
+| Token | Discord CSS variables |
 |:---|:---|
-| `background` | `--background-primary`, `--background-base-lower`, `--bg-base-primary` |
-| `background.secondary` | `--background-secondary`, `--background-secondary-alt`, `--background-base-lowest`, `--bg-base-secondary` |
-| `background.tertiary` | `--background-tertiary`, `--bg-base-tertiary` |
-| `background.floating` | `--background-floating`, `--bg-surface-overlay` |
-| `text` | `--text-normal`, `--text-default`, `--text-primary` |
-| `text.muted` | `--text-muted`, `--text-secondary` |
-| `text.link` | `--text-link` |
-| `brand` | `--brand-experiment`, `--brand-500`, `--brand-new-500` |
-| `online` | `--status-positive`, `--green-360` |
-| `idle` | `--status-warning`, `--yellow-300` |
-| `dnd` | `--status-danger`, `--red-400` |
-| `offline` | `--status-offline`, `--primary-400` |
+| `background-base-low` | `--background-primary`, `--background-base-low`, `--bg-base-primary` |
+| `background-base-lower` | `--background-secondary`, `--background-base-lower`, `--bg-base-secondary` |
+| `background-base-lowest` | `--background-tertiary`, `--background-base-lowest`, `--bg-base-tertiary` |
+| `background-secondary-alt` | `--background-secondary-alt` |
+| `background-surface-high` | `--background-floating`, `--bg-surface-overlay` |
+| `text-default` | `--text-normal`, `--text-default`, `--text-primary` |
+| `text-muted` | `--text-muted`, `--text-secondary` |
+| `text-link` | `--text-link` |
+| `background-brand` | `--brand-experiment`, `--brand-500`, `--brand-new-500` |
+| `status-online` | `--green-360` |
+| `status-positive` | `--status-positive` |
+| `status-warning` | `--status-warning`, `--yellow-300` |
+| `status-danger` | `--status-danger`, `--red-400` |
 
 When several of them are in one file, the last one wins, as in CSS.

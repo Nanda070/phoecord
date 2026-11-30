@@ -239,8 +239,9 @@ mod tests {
         dir
     }
 
-    const DEFAULT: &str = "name = \"Discord (default)\"\n[colors]\nbackground = \"#313338\"\n";
-    const LIGHT: &str = "name = \"Discord Light\"\n[colors]\nbackground = \"#ffffff\"\n";
+    const DEFAULT: &str =
+        "name = \"Discord (default)\"\n[colors]\nbackground-base-low = \"#313338\"\n";
+    const LIGHT: &str = "name = \"Discord Light\"\n[colors]\nbackground-base-low = \"#ffffff\"\n";
 
     #[test]
     fn page_lists_every_valid_theme_sorted_by_file_name_and_marks_the_active_one() {
@@ -282,7 +283,7 @@ mod tests {
 
         std::fs::write(
             &active_path,
-            "name = \"Mine\"\n[colors]\nbackground = \"#010101\"\n",
+            "name = \"Mine\"\n[colors]\nbackground-base-low = \"#010101\"\n",
         )
         .unwrap();
         assert!(page(&dir, &active_path).entries.iter().all(|e| !e.active));
@@ -316,7 +317,7 @@ mod tests {
     #[test]
     fn select_copies_the_chosen_theme_onto_the_active_path() {
         let dir = temp_dir("select");
-        let text = "name = \"Midnight\"\n[colors]\nbackground = \"#000000\"\n";
+        let text = "name = \"Midnight\"\n[colors]\nbackground-base-low = \"#000000\"\n";
         write_theme(&dir, "midnight.toml", text);
         let active_path = dir.join("theme.toml");
 
