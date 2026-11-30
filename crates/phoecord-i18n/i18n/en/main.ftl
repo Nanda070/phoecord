@@ -725,6 +725,9 @@ phoenix-settings-install-pick = Pick a plugin package: a .zip, or plugin.toml in
 phoenix-settings-install-done = { $name } is installed.
 phoenix-settings-install-failed = The package was not installed
 phoenix-settings-save-failed = The setting was not saved
+phoenix-settings-themes = Themes
+phoenix-settings-themes-none = No themes found. Put .toml themes in the themes folder of PhoeCord.
+phoenix-settings-theme-failed = The theme was not applied
 
 # Phoenix: what plugins add to a profile (task 2.3.14)
 phoenix-profile-connections = Connections

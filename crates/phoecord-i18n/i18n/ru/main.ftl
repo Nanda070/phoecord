@@ -730,6 +730,9 @@ phoenix-settings-install-pick = Выберите пакет плагина: .zip
 phoenix-settings-install-done = Пакет { $name } установлен.
 phoenix-settings-install-failed = Пакет не установлен
 phoenix-settings-save-failed = Настройка не сохранена
+phoenix-settings-themes = Темы
+phoenix-settings-themes-none = Тем нет. Положите темы .toml в папку themes у PhoeCord.
+phoenix-settings-theme-failed = Тема не применена
 
 # Phoenix: что плагины добавляют в профиль (задача 2.3.14)
 phoenix-profile-connections = Интеграции

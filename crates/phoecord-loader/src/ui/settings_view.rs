@@ -7,10 +7,14 @@
 //! subtitle, the "install a package" switch, then each section with, for every plugin, its switch
 //! (labelled with the name), description, version line, a crash note, what a package may do, and
 //! its settings. A yes/no setting is a switch; any other kind is shown as "label: value" and
-//! changed in `config.toml`.
+//! changed in `config.toml`. The last section is the themes picker (task 2.3.22): a switch per
+//! theme, on for the active one, and under it the theme's colours as text (`#rrggbb`), because
+//! there is no colour element to draw a swatch with. TODO(2.3.22): swatches, when a style setter
+//! is found.
 
 use super::packages::Confirm;
 use super::settings::{Control, Edit, Page, Row, Stored};
+use super::themes;
 use crate::hooks::element::{Child, intern};
 use crate::hooks::switch::Switches;
 use phoecord_core::{SettingKind, Val};
@@ -27,6 +31,8 @@ pub enum Action {
     Install,
     /// The title bar's toolbox, opened or closed: not a setting.
     Toolbox,
+    /// A theme of the picker (2.3.22): turning it on makes it the active one.
+    Theme { id: String },
 }
 
 /// One thing on the page, in drawing order.
@@ -53,12 +59,12 @@ pub fn edit(action: &Action, on: bool) -> Option<Edit> {
             key: key.clone(),
             value: Val::Bool(on),
         }),
-        Action::Install | Action::Toolbox => None,
+        Action::Install | Action::Toolbox | Action::Theme { .. } => None,
     }
 }
 
-/// `page` as items. `ui` gives the tab's own strings.
-pub fn items(page: &Page, ui: &dyn Fn(&str) -> String) -> Vec<Item> {
+/// `page` and the themes picker as items. `ui` gives the tab's own strings.
+pub fn items(page: &Page, themes: &themes::Page, ui: &dyn Fn(&str) -> String) -> Vec<Item> {
     let mut out = vec![
         Item::Text(page.title.clone()),
         Item::Text(page.subtitle.clone()),
@@ -75,7 +81,37 @@ pub fn items(page: &Page, ui: &dyn Fn(&str) -> String) -> Vec<Item> {
         }
     }
     out.extend(page.empty.clone().map(Item::Text));
+    out.push(Item::Text(ui("phoenix-settings-themes")));
+    if themes.entries.is_empty() {
+        out.push(Item::Text(ui("phoenix-settings-themes-none")));
+    }
+    for entry in &themes.entries {
+        out.push(Item::Switch {
+            label: entry.name.clone(),
+            on: entry.active,
+            action: Action::Theme {
+                id: entry.id.clone(),
+            },
+        });
+        if !entry.preview.is_empty() {
+            let colours: Vec<String> = entry
+                .preview
+                .iter()
+                .map(|(name, c)| format!("{name} {}", hex(c.to_packed_rgba())))
+                .collect();
+            out.push(Item::Text(colours.join(", ")));
+        }
+    }
     out
+}
+
+/// `0xRRGGBBAA` as `#rrggbb` (`#rrggbbaa` when not opaque).
+fn hex(packed: u32) -> String {
+    if packed & 0xff == 0xff {
+        format!("#{:06x}", packed >> 8)
+    } else {
+        format!("#{packed:08x}")
+    }
 }
 
 fn plugin(out: &mut Vec<Item>, row: &Row, ui: &dyn Fn(&str) -> String) {
@@ -187,6 +223,7 @@ fn element_id(prefix: &str, action: &Action) -> String {
         Action::Flag { plugin, key } => format!("{prefix}-flag-{plugin}-{key}"),
         Action::Install => format!("{prefix}-install"),
         Action::Toolbox => format!("{prefix}-toolbox"),
+        Action::Theme { id } => format!("{prefix}-theme-{id}"),
     }
 }
 
@@ -294,6 +331,31 @@ mod tests {
         }
     }
 
+    fn themes_page() -> themes::Page {
+        let grey = |l| crate::theme::Hsla {
+            h: 0.0,
+            s: 0.0,
+            l,
+            a: 1.0,
+        };
+        themes::Page {
+            entries: vec![
+                themes::Entry {
+                    id: "light".into(),
+                    name: "Light".into(),
+                    preview: vec![("background".into(), grey(1.0)), ("text".into(), grey(0.0))],
+                    active: true,
+                },
+                themes::Entry {
+                    id: "bare".into(),
+                    name: "Bare".into(),
+                    preview: Vec::new(),
+                    active: false,
+                },
+            ],
+        }
+    }
+
     fn text(s: &str) -> Item {
         Item::Text(s.into())
     }
@@ -316,7 +378,7 @@ mod tests {
             key: "all".into(),
         };
         assert_eq!(
-            items(&page(), &ui),
+            items(&page(), &themes_page(), &ui),
             [
                 text("PhoeCord"),
                 text("sub"),
@@ -331,6 +393,10 @@ mod tests {
                 text("phoenix-settings-invalid"),
                 text("ClearURLs: MODE: Option A"),
                 text("ClearURLs: HOSTS: x, y"),
+                text("phoenix-settings-themes"),
+                switch("Light", true, Action::Theme { id: "light".into() }),
+                text("background #ffffff, text #000000"),
+                switch("Bare", false, Action::Theme { id: "bare".into() }),
             ]
         );
     }
@@ -361,6 +427,8 @@ mod tests {
             })
         );
         assert_eq!(edit(&Action::Install, true), None);
+        // A theme is not a config edit: the host selects the file.
+        assert_eq!(edit(&Action::Theme { id: "t".into() }, true), None);
     }
 
     #[test]
@@ -396,7 +464,7 @@ mod tests {
     fn children_keep_the_order_and_each_switch_reports_its_own_action() {
         stand_in::take();
         let mut actions = Actions::default();
-        let built = items(&page(), &ui);
+        let built = items(&page(), &themes_page(), &ui);
         // SAFETY: the switch functions are the stand-ins and nothing is drawn.
         let first = unsafe { children(&built, &stand_in::SWITCHES, &mut actions) };
         assert_eq!(first.len(), built.len());
@@ -409,7 +477,9 @@ mod tests {
             [
                 "phoecord-install",
                 "phoecord-plugin-clear_urls",
-                "phoecord-flag-clear_urls-all"
+                "phoecord-flag-clear_urls-all",
+                "phoecord-theme-light",
+                "phoecord-theme-bare"
             ]
         );
         assert_eq!((rows[1].label.as_str(), rows[1].on), ("ClearURLs", true));
@@ -424,7 +494,7 @@ mod tests {
         // SAFETY: as above.
         unsafe { children(&built, &stand_in::SWITCHES, &mut actions) };
         assert_eq!(stand_in::take()[1].on_change, rows[1].on_change);
-        assert_eq!(actions.get(3), None);
+        assert_eq!(actions.get(5), None);
     }
 
     #[test]
@@ -437,6 +507,9 @@ mod tests {
                 "phoenix-settings-install-done",
                 "phoenix-settings-install-failed",
                 "phoenix-settings-save-failed",
+                "phoenix-settings-themes",
+                "phoenix-settings-themes-none",
+                "phoenix-settings-theme-failed",
             ] {
                 assert!(tr.try_t(key).is_some(), "{lang} lacks {key}");
             }

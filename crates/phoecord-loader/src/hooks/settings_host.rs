@@ -24,9 +24,11 @@ use crate::ipc::{Msg, PluginInfo};
 use crate::ui::packages;
 use crate::ui::settings::{self, EditError, Page};
 use crate::ui::settings_view::{self, Action, Actions, Item};
+use crate::ui::themes;
 use phoecord_i18n::Localizer;
 use phoecord_transport::Engine;
 use phoecord_transport::config::{Config, Paths};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -85,6 +87,17 @@ impl Host {
         lock(&self.actions)
     }
 
+    /// Where the picker looks for themes (`*.toml`). TODO(2.3.22): nothing copies the shipped
+    /// `themes/` here yet.
+    fn themes_dir(&self) -> PathBuf {
+        self.paths.data.join("themes")
+    }
+
+    /// The file `theme::ThemeWatcher` polls: `theme.toml` next to `config.toml`.
+    fn theme_file(&self) -> PathBuf {
+        self.paths.config.with_file_name("theme.toml")
+    }
+
     /// The config as the plugins have it now.
     fn config(&self) -> Config {
         match &self.plugins {
@@ -125,7 +138,8 @@ impl Host {
             }
         };
         let tr = Localizer::new(&lang);
-        let items = Arc::new(settings_view::items(&page, &|key| tr.t(key)));
+        let themes = themes::page(&self.themes_dir(), &self.theme_file());
+        let items = Arc::new(settings_view::items(&page, &themes, &|key| tr.t(key)));
         cache.items = Some((Instant::now(), items.clone()));
         items
     }
@@ -188,6 +202,14 @@ impl Host {
             }
             return;
         }
+        if let Action::Theme { id } = &action {
+            // Turning the active theme off leaves it active: the page is drawn again as it is.
+            if on && let Err(e) = themes::select(&self.themes_dir(), id, &self.theme_file()) {
+                self.report_theme_failure(&e);
+            }
+            lock(&self.cache).items = None;
+            return;
+        }
         let Some(edit) = settings_view::edit(&action, on) else {
             return;
         };
@@ -208,6 +230,14 @@ impl Host {
         let tr = self.strings();
         let title = tr.t("phoenix-settings-save-failed");
         let body = e.text(&|key| tr.t(key));
+        (self.log)(&format!("settings page: {title} ({body})"));
+        std::thread::spawn(move || dialogs::tell(&title, &body));
+    }
+
+    fn report_theme_failure(&self, e: &themes::ThemeError) {
+        let tr = self.strings();
+        let title = tr.t("phoenix-settings-theme-failed");
+        let body = e.to_string();
         (self.log)(&format!("settings page: {title} ({body})"));
         std::thread::spawn(move || dialogs::tell(&title, &body));
     }
