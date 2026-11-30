@@ -2,27 +2,30 @@
 //! import (2.3.1, 2.3.2).
 //!
 //! `docs/phase-2/README.md`'s scoping note (confirmed, 2026-11-27) stands: this page is
-//! PhoeCord's own, drawn by the same native settings page [`super::settings`] already builds
-//! (task 2.3.3) — it needs no Phoenix function of its own, only data. Like [`super::settings`]
-//! and [`super::packages`], everything here is plain data; the native page only draws it.
+//! PhoeCord's own, drawn by the same native settings page `ui::settings` already builds
+//! (task 2.3.3) — it needs no Phoenix function of its own, only data. Like `ui::settings`
+//! and `ui::packages`, everything here is plain data; the native page only draws it.
 //!
 //! * [`page`]: every `*.toml` in a themes directory, each with a short colour preview and
-//!   whether it is the active one. A file that fails to parse is left off the list rather than
-//!   shown broken — `themes/default.toml` and friends are tested elsewhere
-//!   ([`crate::theme`]) to never be one of those.
-//! * [`select`]: makes a theme active by writing its exact contents to the file
-//!   [`crate::theme::ThemeWatcher`] polls — "picked and applied" is then the watcher's own
-//!   2-second reload, same as editing `theme.toml` by hand (2.3.1's own done-when). The watcher
-//!   is not wired to anything yet (2.3.1: the inline detour on the palette accessor is still
-//!   open), so a selection here does not yet reach a running Phoenix; this page's own done-when
-//!   ("a theme is picked and applied without a restart on Phoenix") waits on that, not on
-//!   anything in this module.
+//!   whether it is the active one — the one whose contents are what the active file (the file
+//!   [`crate::theme::ThemeWatcher`] polls) holds now, so the mark survives a restart with
+//!   nothing else stored. A file that fails to parse is left off the list rather than shown
+//!   broken — `themes/default.toml` and friends are tested elsewhere ([`crate::theme`]) to
+//!   never be one of those. The active file itself is never listed, even when it sits in the
+//!   themes directory.
+//! * [`select`]: makes a theme active by writing its exact contents to the active file —
+//!   "picked and applied" is then the watcher's own 2-second reload, same as editing
+//!   `theme.toml` by hand (2.3.1's own done-when). The watcher is not wired to anything yet
+//!   (2.3.1: the inline detour on the palette accessor is still open), so a selection here does
+//!   not yet reach a running Phoenix; this page's own done-when ("a theme is picked and applied
+//!   without a restart on Phoenix") waits on that, not on anything in this module.
 //! * [`import`]: a Vencord CSS theme ([`crate::theme::import`]) saved as a new file in the
 //!   themes directory, so it then shows up in [`page`]. Mirrors `phoecord theme import`
 //!   (`phoecord-cli`), as a tab action instead of a command.
 
 use crate::theme::{Hsla, Theme, import};
 use std::fmt;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 /// How many of a theme's colours [`page`] previews.
@@ -31,13 +34,13 @@ pub const PREVIEW_COUNT: usize = 6;
 /// One theme file, ready to draw.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
-    /// The file stem (`"default"` for `default.toml`); what [`select`] and an [`Action`] key by.
+    /// The file stem (`"default"` for `default.toml`); what [`select`] keys by.
     pub id: String,
     /// The theme's own `name`.
     pub name: String,
     /// Up to [`PREVIEW_COUNT`] of the theme's colours, in field-name order.
     pub preview: Vec<(String, Hsla)>,
-    /// Whether this is the id [`page`] was asked to mark active.
+    /// Whether the active file holds exactly this theme's contents.
     pub active: bool,
 }
 
@@ -47,11 +50,21 @@ pub struct Page {
     pub entries: Vec<Entry>,
 }
 
-/// Every `*.toml` in `dir` that parses as a [`Theme`], as [`Entry`]s; `active_id` marks the one
-/// entry whose id matches (no match, including `None`, marks none as active). Files that are not
-/// readable or do not parse are left out, not shown broken — same reasoning as a bad `config.toml`
-/// setting elsewhere: do not draw something that cannot be trusted.
-pub fn page(dir: &Path, active_id: Option<&str>) -> Page {
+/// Whether `a` and `b` name the same file (by canonical path when both exist, else as given).
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// Every `*.toml` in `dir` that parses as a [`Theme`], as [`Entry`]s. The first entry whose
+/// contents are byte for byte what `active_path` holds is marked active (none when that file is
+/// missing or matches no theme, e.g. after a hand edit). `active_path` itself is left out of the
+/// list. Files that are not readable or do not parse are left out, not shown broken — same
+/// reasoning as a bad `config.toml` setting elsewhere: do not draw something that cannot be
+/// trusted.
+pub fn page(dir: &Path, active_path: &Path) -> Page {
     let Ok(read_dir) = std::fs::read_dir(dir) else {
         return Page::default();
     };
@@ -59,19 +72,27 @@ pub fn page(dir: &Path, active_id: Option<&str>) -> Page {
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("toml"))
+        .filter(|p| !same_file(p, active_path))
         .collect();
     paths.sort();
 
+    let active_text = std::fs::read(active_path).ok();
+    let mut marked = false;
     let mut entries = Vec::new();
     for path in paths {
         let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
+        let Ok(text) = std::fs::read(&path) else {
+            continue;
+        };
         let Ok((theme, _problems)) = Theme::load(&path) else {
             continue;
         };
+        let active = !marked && active_text.as_deref() == Some(text.as_slice());
+        marked |= active;
         entries.push(Entry {
-            active: active_id == Some(id),
+            active,
             id: id.to_string(),
             name: theme.name,
             preview: theme.colors.into_iter().take(PREVIEW_COUNT).collect(),
@@ -83,7 +104,7 @@ pub fn page(dir: &Path, active_id: Option<&str>) -> Page {
 /// Why a theme could not be picked or imported.
 #[derive(Debug)]
 pub enum ThemeError {
-    /// `id` names no file in the themes directory.
+    /// `id` names no file in the themes directory (or is not a bare file stem at all).
     NotFound(String),
     Io(std::io::Error),
     /// [`import::import`] read not one colour PhoeCord knows.
@@ -108,28 +129,45 @@ impl From<std::io::Error> for ThemeError {
     }
 }
 
+/// Whether `id` is a bare file stem: not empty, no path separator, not `.` or `..`.
+fn is_bare_id(id: &str) -> bool {
+    !id.is_empty() && id != "." && id != ".." && !id.contains(['/', '\\', ':', '\0'])
+}
+
 /// Makes the theme `id` (a file in `dir`) active, by copying its exact contents onto
 /// `active_path` — the file [`crate::theme::ThemeWatcher`] polls. Picking a different theme
-/// later just overwrites `active_path` again; nothing here remembers which id is active (the
-/// caller's own [`page`] call does, from whatever it passes as `active_id`).
+/// later just overwrites `active_path` again; [`page`] reads which one is active back from
+/// that file's contents. An `id` that is not a bare file stem (`../config`, `a/b`) is
+/// [`ThemeError::NotFound`], so nothing outside `dir` is ever read.
 pub fn select(dir: &Path, id: &str, active_path: &Path) -> Result<(), ThemeError> {
+    if !is_bare_id(id) {
+        return Err(ThemeError::NotFound(id.to_string()));
+    }
     let path = dir.join(format!("{id}.toml"));
     if !path.is_file() {
         return Err(ThemeError::NotFound(id.to_string()));
     }
-    let text = std::fs::read_to_string(&path)?;
+    let text = std::fs::read(&path)?;
     std::fs::write(active_path, text)?;
     Ok(())
 }
 
-/// A file-stem-safe id for an imported theme's name: lower case, `_`, digits and `-` kept,
-/// everything else turned into `-`; never empty (falls back to `"theme"`).
+/// File stems Windows keeps for devices, with or without an extension.
+const WINDOWS_RESERVED: &[&str] = &[
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
+
+/// A file-stem-safe id for an imported theme's name: lower case, letters and digits of any
+/// script (so a Russian name stays readable), `_` and `-` kept, everything else turned into
+/// `-`; never empty (falls back to `"theme"`) and never a Windows device name (`"con"` becomes
+/// `"con-theme"`).
 fn slug(name: &str) -> String {
     let s: String = name
-        .to_ascii_lowercase()
+        .to_lowercase()
         .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+            if c.is_alphanumeric() || c == '_' || c == '-' {
                 c
             } else {
                 '-'
@@ -139,6 +177,8 @@ fn slug(name: &str) -> String {
     let s = s.trim_matches('-');
     if s.is_empty() {
         "theme".to_string()
+    } else if WINDOWS_RESERVED.contains(&s) {
+        format!("{s}-theme")
     } else {
         s.to_string()
     }
@@ -146,7 +186,8 @@ fn slug(name: &str) -> String {
 
 /// Reads `css` as a Vencord theme ([`import::import`]) and saves it as a new file in `dir`,
 /// named after `name` ([`slug`]); an id already in use gets `-2`, `-3`, … appended so an import
-/// never overwrites an existing theme. Returns the saved id and what did not carry over
+/// never overwrites an existing theme (the file is created with `create_new`, so not even one
+/// written between the check and the write). Returns the saved id and what did not carry over
 /// (unsupported variables, then ones with a value PhoeCord could not read as a colour).
 pub fn import(
     dir: &Path,
@@ -158,14 +199,27 @@ pub fn import(
         return Err(ThemeError::NothingImported);
     }
     std::fs::create_dir_all(dir)?;
+    let text = imported.to_toml(name);
     let base = slug(name);
     let mut id = base.clone();
     let mut n = 2;
-    while dir.join(format!("{id}.toml")).exists() {
-        id = format!("{base}-{n}");
-        n += 1;
+    loop {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dir.join(format!("{id}.toml")))
+        {
+            Ok(mut file) => {
+                file.write_all(text.as_bytes())?;
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                id = format!("{base}-{n}");
+                n += 1;
+            }
+            Err(e) => return Err(e.into()),
+        }
     }
-    std::fs::write(dir.join(format!("{id}.toml")), imported.to_toml(name))?;
     Ok((id, imported.unsupported, imported.bad))
 }
 
@@ -185,23 +239,20 @@ mod tests {
         dir
     }
 
+    const DEFAULT: &str = "name = \"Discord (default)\"\n[colors]\nbackground = \"#313338\"\n";
+    const LIGHT: &str = "name = \"Discord Light\"\n[colors]\nbackground = \"#ffffff\"\n";
+
     #[test]
     fn page_lists_every_valid_theme_sorted_by_file_name_and_marks_the_active_one() {
         let dir = temp_dir("list");
-        write_theme(
-            &dir,
-            "default.toml",
-            "name = \"Discord (default)\"\n[colors]\nbackground = \"#313338\"\n",
-        );
-        write_theme(
-            &dir,
-            "light.toml",
-            "name = \"Discord Light\"\n[colors]\nbackground = \"#ffffff\"\n",
-        );
+        let active_path = temp_dir("list-active").join("theme.toml");
+        write_theme(&dir, "default.toml", DEFAULT);
+        write_theme(&dir, "light.toml", LIGHT);
         write_theme(&dir, "broken.toml", "not toml [[[");
         write_theme(&dir, "readme.txt", "not a theme at all");
+        std::fs::write(&active_path, LIGHT).unwrap();
 
-        let page = page(&dir, Some("light"));
+        let page = page(&dir, &active_path);
         let ids: Vec<&str> = page.entries.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(
             ids,
@@ -218,12 +269,48 @@ mod tests {
         assert!(!default.active);
 
         let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(active_path.parent().unwrap());
+    }
+
+    #[test]
+    fn page_marks_none_active_when_the_active_file_is_missing_or_hand_edited() {
+        let dir = temp_dir("none-active");
+        write_theme(&dir, "default.toml", DEFAULT);
+        let active_path = dir.join("theme.toml");
+
+        assert!(page(&dir, &active_path).entries.iter().all(|e| !e.active));
+
+        std::fs::write(
+            &active_path,
+            "name = \"Mine\"\n[colors]\nbackground = \"#010101\"\n",
+        )
+        .unwrap();
+        assert!(page(&dir, &active_path).entries.iter().all(|e| !e.active));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_active_file_inside_the_themes_directory_is_not_listed() {
+        let dir = temp_dir("active-inside");
+        write_theme(&dir, "default.toml", DEFAULT);
+        let active_path = dir.join("theme.toml");
+        select(&dir, "default", &active_path).unwrap();
+
+        let page = page(&dir, &active_path);
+        let ids: Vec<&str> = page.entries.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, vec!["default"]);
+        assert!(page.entries[0].active);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn page_on_a_missing_directory_is_an_empty_page_not_an_error() {
-        let dir = temp_dir("missing").join("does-not-exist");
-        assert_eq!(page(&dir, None), Page::default());
+        let base = temp_dir("missing");
+        let dir = base.join("does-not-exist");
+        assert_eq!(page(&dir, &base.join("theme.toml")), Page::default());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -249,6 +336,32 @@ mod tests {
         ));
         assert!(!active_path.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn select_never_reads_outside_the_themes_directory() {
+        let base = temp_dir("select-escape");
+        let dir = base.join("themes");
+        std::fs::create_dir_all(&dir).unwrap();
+        write_theme(&base, "config.toml", DEFAULT);
+        let active_path = base.join("theme.toml");
+
+        for id in ["../config", "..", "", "a/b", "a\\b"] {
+            assert!(
+                matches!(select(&dir, id, &active_path), Err(ThemeError::NotFound(_))),
+                "{id:?} is refused"
+            );
+        }
+        assert!(!active_path.exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn slug_keeps_non_latin_names_and_avoids_windows_device_names() {
+        assert_eq!(slug("My Theme"), "my-theme");
+        assert_eq!(slug("Тёмная тема"), "тёмная-тема");
+        assert_eq!(slug("CON"), "con-theme");
+        assert_eq!(slug("  !!  "), "theme");
     }
 
     #[test]
