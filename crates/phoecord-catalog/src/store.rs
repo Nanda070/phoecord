@@ -273,7 +273,9 @@ impl Store {
         for i in 0..zip.len() {
             let f = zip.by_index(i).map_err(|_| Error::NotAPackage)?;
             let Some(p) = f.enclosed_name() else {
-                return Err(Error::UnsafePath(f.name().to_string()));
+                return Err(Error::UnsafePath(
+                    String::from_utf8_lossy(f.name_raw()).into_owned(),
+                ));
             };
             if p.file_name().is_some_and(|n| n == "plugin.toml")
                 && p.components().count() <= 2
@@ -298,7 +300,9 @@ impl Store {
             for i in 0..zip.len() {
                 let mut f = zip.by_index(i).map_err(|_| Error::NotAPackage)?;
                 let Some(p) = f.enclosed_name() else {
-                    return Err(Error::UnsafePath(f.name().to_string()));
+                    return Err(Error::UnsafePath(
+                        String::from_utf8_lossy(f.name_raw()).into_owned(),
+                    ));
                 };
                 let Ok(rel) = p.strip_prefix(&prefix) else {
                     continue;

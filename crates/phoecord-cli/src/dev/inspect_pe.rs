@@ -31,23 +31,23 @@ const MAX_TLS_CALLBACKS: usize = 64;
 /// `DllCharacteristics` bits, by name.
 const DLL_CHARACTERISTICS: &[(u16, &str)] = &[
     (
-        pe::IMAGE_DLLCHARACTERISTICS_HIGH_ENTROPY_VA,
+        pe::IMAGE_DLLCHARACTERISTICS_HIGH_ENTROPY_VA.0,
         "HIGH_ENTROPY_VA",
     ),
-    (pe::IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE, "DYNAMIC_BASE"),
+    (pe::IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE.0, "DYNAMIC_BASE"),
     (
-        pe::IMAGE_DLLCHARACTERISTICS_FORCE_INTEGRITY,
+        pe::IMAGE_DLLCHARACTERISTICS_FORCE_INTEGRITY.0,
         "FORCE_INTEGRITY",
     ),
-    (pe::IMAGE_DLLCHARACTERISTICS_NX_COMPAT, "NX_COMPAT"),
-    (pe::IMAGE_DLLCHARACTERISTICS_NO_ISOLATION, "NO_ISOLATION"),
-    (pe::IMAGE_DLLCHARACTERISTICS_NO_SEH, "NO_SEH"),
-    (pe::IMAGE_DLLCHARACTERISTICS_NO_BIND, "NO_BIND"),
-    (pe::IMAGE_DLLCHARACTERISTICS_APPCONTAINER, "APPCONTAINER"),
-    (pe::IMAGE_DLLCHARACTERISTICS_WDM_DRIVER, "WDM_DRIVER"),
-    (pe::IMAGE_DLLCHARACTERISTICS_GUARD_CF, "GUARD_CF"),
+    (pe::IMAGE_DLLCHARACTERISTICS_NX_COMPAT.0, "NX_COMPAT"),
+    (pe::IMAGE_DLLCHARACTERISTICS_NO_ISOLATION.0, "NO_ISOLATION"),
+    (pe::IMAGE_DLLCHARACTERISTICS_NO_SEH.0, "NO_SEH"),
+    (pe::IMAGE_DLLCHARACTERISTICS_NO_BIND.0, "NO_BIND"),
+    (pe::IMAGE_DLLCHARACTERISTICS_APPCONTAINER.0, "APPCONTAINER"),
+    (pe::IMAGE_DLLCHARACTERISTICS_WDM_DRIVER.0, "WDM_DRIVER"),
+    (pe::IMAGE_DLLCHARACTERISTICS_GUARD_CF.0, "GUARD_CF"),
     (
-        pe::IMAGE_DLLCHARACTERISTICS_TERMINAL_SERVER_AWARE,
+        pe::IMAGE_DLLCHARACTERISTICS_TERMINAL_SERVER_AWARE.0,
         "TERMINAL_SERVER_AWARE",
     ),
 ];
@@ -196,17 +196,17 @@ fn inspect<Pe: ImageNtHeaders>(data: &[u8]) -> Result<Report> {
             virtual_size: s.virtual_size.get(LE),
             raw_offset: s.pointer_to_raw_data.get(LE),
             raw_size: s.size_of_raw_data.get(LE),
-            characteristics: s.characteristics.get(LE),
+            characteristics: s.characteristics.get(LE).0,
         })
         .collect();
 
     Ok(Report {
         is_64: Pe::is_type_64(nt),
-        machine: nt.file_header().machine.get(LE),
-        subsystem: opt.subsystem(),
+        machine: nt.file_header().machine.get(LE).0,
+        subsystem: opt.subsystem().0,
         image_base,
         entry_rva: opt.address_of_entry_point(),
-        dll_characteristics: opt.dll_characteristics(),
+        dll_characteristics: opt.dll_characteristics().0,
         imports,
         delay_imports,
         load_config,
@@ -321,19 +321,19 @@ fn flag_names(value: u32, table: &[(u16, &str)]) -> String {
 }
 
 fn machine_name(machine: u16) -> String {
-    match machine {
+    match pe::Machine(machine) {
         pe::IMAGE_FILE_MACHINE_AMD64 => "x86-64".to_string(),
         pe::IMAGE_FILE_MACHINE_I386 => "x86".to_string(),
         pe::IMAGE_FILE_MACHINE_ARM64 => "ARM64".to_string(),
-        other => format!("machine {other:#06x}"),
+        other => format!("machine {:#06x}", other.0),
     }
 }
 
 fn subsystem_name(subsystem: u16) -> String {
-    match subsystem {
+    match pe::Subsystem(subsystem) {
         pe::IMAGE_SUBSYSTEM_WINDOWS_GUI => "Windows GUI".to_string(),
         pe::IMAGE_SUBSYSTEM_WINDOWS_CUI => "Windows console".to_string(),
-        other => format!("subsystem {other}"),
+        other => format!("subsystem {}", other.0),
     }
 }
 
@@ -341,9 +341,9 @@ fn subsystem_name(subsystem: u16) -> String {
 fn section_flags(c: u32) -> String {
     let bit = |mask: u32, ch: char| if c & mask != 0 { ch } else { '-' };
     [
-        bit(pe::IMAGE_SCN_MEM_READ, 'r'),
-        bit(pe::IMAGE_SCN_MEM_WRITE, 'w'),
-        bit(pe::IMAGE_SCN_MEM_EXECUTE, 'x'),
+        bit(pe::IMAGE_SCN_MEM_READ.0, 'r'),
+        bit(pe::IMAGE_SCN_MEM_WRITE.0, 'w'),
+        bit(pe::IMAGE_SCN_MEM_EXECUTE.0, 'x'),
     ]
     .iter()
     .collect()
@@ -563,7 +563,7 @@ mod tests {
     fn reads_headers_imports_load_config_and_sections() {
         let report = parse(&synthetic_pe()).unwrap();
         assert!(report.is_64);
-        assert_eq!(report.machine, pe::IMAGE_FILE_MACHINE_AMD64);
+        assert_eq!(report.machine, pe::IMAGE_FILE_MACHINE_AMD64.0);
         assert_eq!(report.image_base, 0x1_4000_0000);
         assert_eq!(report.entry_rva, 0x1000);
         assert_eq!(report.dll_characteristics, 0x8160);
