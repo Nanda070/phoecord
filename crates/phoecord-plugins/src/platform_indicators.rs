@@ -3,51 +3,159 @@
 //! Ported from Vencord `src/plugins/platformIndicators/index.tsx` (GPL-3.0-or-later, Copyright (c)
 //! 2023 Vendicated and contributors; authors kemo, TheSun, Nuckyz, Ven). Vencord draws a desktop,
 //! mobile or web icon next to a name from the presence's `client_status`. Here the same field is
-//! collected from `READY` (`presences`, `merged_presences`), `GUILD_CREATE` (`presences`) and
-//! `PRESENCE_UPDATE`, and shown by a command. Traffic is never changed.
+//! collected from `READY` and `READY_SUPPLEMENTAL` (`presences`, `merged_presences`),
+//! `GUILD_CREATE`, `GUILD_MEMBERS_CHUNK` (`presences`), `PRESENCES_REPLACE`,
+//! `GUILD_MEMBER_LIST_UPDATE` (each member's `presence`) and `PRESENCE_UPDATE`; your own
+//! platforms come from your sessions (`READY`'s `sessions`, `SESSIONS_REPLACE`), as in Vencord.
+//! Traffic is never changed.
+//!
+//! # For a UI (task 2.4.9)
+//!
+//! [`Presences`] is what a member list, a name or a profile asks: [`Presences::indicators`] gives
+//! a user's icons in a fixed order, none for a bot or an offline user. The built-in plugin fills
+//! [`shared_presences`], and only while it is on; a new session (`READY`) starts it over. At
+//! most 10 000 users are kept; the oldest are forgotten first.
 //!
 //! Switching it on: `[plugins.platform_indicators] enabled = true`, or
 //! `/phoecord toggle platform_indicators`. Then `/phoecord platforms [user]` lists who is online
 //! on which platform (`user` is a mention, an id or part of a name; without it, the first 25).
 //!
-//! Not ported: the icons in the member list, user popout, profile and message headers, and the
-//! `list`, `profiles`, `messages`, `colorMobileIndicator` settings (all Phase 2, on-screen part).
-//! At most 10 000 users are kept; the oldest are forgotten first.
+//! Not ported: drawing the icons in the member list, user popout, profile and message headers,
+//! and so Vencord's `list`, `badges`, `messages` and `colorMobileIndicator` settings.
 
 use crate::commands::{Args, FnCmd, Subcommand};
-use crate::state::{Shared, Users, dispatch_data, is_one_of};
+use crate::state::{Bounded, Users, dispatch_data, is_one_of};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 const PLUGIN_ID: &str = "platform_indicators";
-const EVENTS: &[&str] = &["READY", "GUILD_CREATE", "PRESENCE_UPDATE"];
+const EVENTS: &[&str] = &[
+    "READY",
+    "READY_SUPPLEMENTAL",
+    "GUILD_CREATE",
+    "GUILD_MEMBERS_CHUNK",
+    "GUILD_MEMBER_LIST_UPDATE",
+    "PRESENCE_UPDATE",
+    "PRESENCES_REPLACE",
+    "SESSIONS_REPLACE",
+];
 const CAP: usize = 10_000;
 const LIST_LIMIT: usize = 25;
-const PLATFORMS: [&str; 3] = ["desktop", "mobile", "web"];
 
-/// Status (`online`, `idle`, `dnd`) per platform; `None` when not on that platform.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Platforms([Option<String>; 3]);
+/// A kind of client, as `client_status` names it. The order is the order icons are shown in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    Desktop,
+    Mobile,
+    Web,
+    /// A console or a game.
+    Embedded,
+    Vr,
+}
+
+impl Platform {
+    pub const ALL: [Platform; 5] = [
+        Platform::Desktop,
+        Platform::Mobile,
+        Platform::Web,
+        Platform::Embedded,
+        Platform::Vr,
+    ];
+
+    /// Discord's name in `client_status`.
+    pub fn id(self) -> &'static str {
+        match self {
+            Platform::Desktop => "desktop",
+            Platform::Mobile => "mobile",
+            Platform::Web => "web",
+            Platform::Embedded => "embedded",
+            Platform::Vr => "vr",
+        }
+    }
+}
+
+/// A status a platform can show. The order is Vencord's choice between two sessions of one
+/// platform: the first wins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Status {
+    Online,
+    Idle,
+    DoNotDisturb,
+}
+
+impl Status {
+    /// Discord's name; `None` for offline, invisible and anything new.
+    pub fn from_id(id: &str) -> Option<Status> {
+        match id {
+            "online" => Some(Status::Online),
+            "idle" => Some(Status::Idle),
+            "dnd" => Some(Status::DoNotDisturb),
+            _ => None,
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Status::Online => "online",
+            Status::Idle => "idle",
+            Status::DoNotDisturb => "dnd",
+        }
+    }
+}
+
+/// One icon next to a user's name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Indicator {
+    pub platform: Platform,
+    pub status: Status,
+}
+
+/// The status per [`Platform::ALL`] entry; `None` when not on that platform.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Platforms([Option<Status>; 5]);
 
 impl Platforms {
     fn from_presence(p: &Val) -> Platforms {
         let mut out = Platforms::default();
-        for (slot, key) in out.0.iter_mut().zip(PLATFORMS) {
+        for (slot, platform) in out.0.iter_mut().zip(Platform::ALL) {
             *slot = p
-                .at(&["client_status", key])
-                .and_then(Val::as_str)
-                .map(str::to_string);
+                .str_at(&["client_status", platform.id()])
+                .and_then(Status::from_id);
+        }
+        out
+    }
+    fn from_sessions(sessions: &Val) -> Platforms {
+        let mut out = Platforms::default();
+        for session in sessions.as_list() {
+            let client = session.str_at(&["client_info", "client"]);
+            let status = session.str_at(&["status"]).and_then(Status::from_id);
+            let slot = Platform::ALL.iter().position(|p| client == Some(p.id()));
+            if let (Some(slot), Some(status)) = (slot, status) {
+                out.0[slot] = Some(out.0[slot].map_or(status, |known| known.min(status)));
+            }
         }
         out
     }
     fn is_empty(&self) -> bool {
         self.0.iter().all(Option::is_none)
     }
+    fn indicators(&self) -> Vec<Indicator> {
+        Platform::ALL
+            .into_iter()
+            .zip(self.0)
+            .filter_map(|(platform, status)| {
+                Some(Indicator {
+                    platform,
+                    status: status?,
+                })
+            })
+            .collect()
+    }
     fn describe(&self) -> String {
-        let parts: Vec<String> = PLATFORMS
+        let parts: Vec<String> = self
+            .indicators()
             .iter()
-            .zip(&self.0)
-            .filter_map(|(name, st)| st.as_ref().map(|s| format!("{name} ({s})")))
+            .map(|i| format!("{} ({})", i.platform.id(), i.status.id()))
             .collect();
         if parts.is_empty() {
             "offline".into()
@@ -57,72 +165,138 @@ impl Platforms {
     }
 }
 
-#[derive(Default)]
 struct State {
-    online: HashMap<u64, Platforms>,
-    order: VecDeque<u64>,
+    online: Bounded<u64, Platforms>,
+    bots: Bounded<u64, ()>,
+    /// Your id and what your sessions say; kept apart, and never forgotten.
+    me: Option<u64>,
+    mine: Option<Platforms>,
     users: Users,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            online: Bounded::new(CAP),
+            bots: Bounded::new(CAP),
+            me: None,
+            mine: None,
+            users: Users::default(),
+        }
+    }
 }
 
 impl State {
     fn set(&mut self, user: u64, p: Platforms) {
         if p.is_empty() {
             self.online.remove(&user);
-            return;
+        } else {
+            self.online.insert(user, p);
         }
-        if self.online.insert(user, p).is_none() {
-            self.order.push_back(user);
-            while self.online.len() > CAP {
-                match self.order.pop_front() {
-                    Some(old) => {
-                        self.online.remove(&old);
-                    }
-                    None => break,
-                }
-            }
-        }
-        // Ids removed earlier stay in `order` until they reach the front; keep it bounded too.
-        if self.order.len() > CAP * 2 {
-            let online = &self.online;
-            self.order.retain(|u| online.contains_key(u));
+    }
+
+    fn learn(&mut self, user: &Val) {
+        self.users.learn(user);
+        if user.get("bot").and_then(Val::as_bool) == Some(true)
+            && let Some(id) = user.id_at(&["id"])
+        {
+            self.bots.insert(id, ());
         }
     }
 
     fn presence(&mut self, p: &Val) {
         if let Some(u) = p.get("user") {
-            self.users.learn(u);
+            self.learn(u);
         }
         if let Some(id) = p.id_at(&["user", "id"]).or_else(|| p.id_at(&["user_id"])) {
             self.set(id, Platforms::from_presence(p));
         }
     }
 
-    fn observe(&mut self, name: &str, d: &Val) {
+    fn presences(&mut self, list: Option<&Val>) {
+        for p in list.map(Val::as_list).unwrap_or(&[]) {
+            self.presence(p);
+        }
+    }
+
+    /// An item of `GUILD_MEMBER_LIST_UPDATE`: a member with its presence, or a group header.
+    fn list_item(&mut self, item: &Val) {
+        let Some(member) = item.get("member") else {
+            return;
+        };
+        if let Some(u) = member.get("user") {
+            self.learn(u);
+        }
+        if let Some(p) = member.get("presence") {
+            self.presence(p);
+        }
+    }
+
+    fn observe(&mut self, name: &str, d: &Val, me: Option<u64>) {
         self.users.observe(name, d);
+        self.me = me.or(self.me);
         match name {
             "PRESENCE_UPDATE" => self.presence(d),
-            "GUILD_CREATE" => {
-                for p in d.get("presences").map(Val::as_list).unwrap_or(&[]) {
-                    self.presence(p);
+            "PRESENCES_REPLACE" => self.presences(Some(d)),
+            "SESSIONS_REPLACE" => self.mine = Some(Platforms::from_sessions(d)),
+            "GUILD_CREATE" | "GUILD_MEMBERS_CHUNK" => {
+                for m in d.get("members").map(Val::as_list).unwrap_or(&[]) {
+                    if let Some(u) = m.get("user") {
+                        self.learn(u);
+                    }
+                }
+                self.presences(d.get("presences"));
+            }
+            "GUILD_MEMBER_LIST_UPDATE" => {
+                for op in d.get("ops").map(Val::as_list).unwrap_or(&[]) {
+                    for item in op.get("items").map(Val::as_list).unwrap_or(&[]) {
+                        self.list_item(item);
+                    }
+                    if let Some(item) = op.get("item") {
+                        self.list_item(item);
+                    }
                 }
             }
-            "READY" => {
-                for p in d.get("presences").map(Val::as_list).unwrap_or(&[]) {
-                    self.presence(p);
-                }
-                if let Some(m) = d.get("merged_presences") {
-                    for p in m.get("friends").map(Val::as_list).unwrap_or(&[]) {
-                        self.presence(p);
+            "READY" | "READY_SUPPLEMENTAL" => {
+                if name == "READY" {
+                    // A new session: what the old one said no longer holds.
+                    self.online.clear();
+                    self.me = d.id_at(&["user", "id"]).or(self.me);
+                    self.mine = d.get("sessions").map(Platforms::from_sessions);
+                    for u in d.get("users").map(Val::as_list).unwrap_or(&[]) {
+                        self.learn(u);
                     }
+                }
+                self.presences(d.get("presences"));
+                if let Some(m) = d.get("merged_presences") {
+                    self.presences(m.get("friends"));
                     for g in m.get("guilds").map(Val::as_list).unwrap_or(&[]) {
-                        for p in g.as_list() {
-                            self.presence(p);
-                        }
+                        self.presences(Some(g));
                     }
                 }
             }
             _ => {}
         }
+    }
+
+    fn platforms_of(&self, user: u64) -> Platforms {
+        if self.bots.get(&user).is_some() {
+            return Platforms::default();
+        }
+        match self.mine {
+            Some(mine) if self.me == Some(user) => mine,
+            _ => self.online.get(&user).copied().unwrap_or_default(),
+        }
+    }
+
+    /// Everyone with an icon, sorted by id.
+    fn listed(&self) -> Vec<u64> {
+        let mine = self.me.filter(|_| self.mine.is_some());
+        let mut ids: Vec<u64> = self.online.keys().copied().chain(mine).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids.retain(|&id| !self.platforms_of(id).is_empty());
+        ids
     }
 
     /// Ids matching a mention, an id or part of a name.
@@ -133,28 +307,49 @@ impl State {
             return vec![id];
         }
         let q = q.to_lowercase();
-        let mut v: Vec<u64> = self
-            .online
-            .keys()
-            .copied()
-            .filter(|id| {
-                self.users
-                    .name(*id)
-                    .is_some_and(|n| n.to_lowercase().contains(&q))
-            })
-            .collect();
-        v.sort_unstable();
-        v
+        let mut found = self.listed();
+        found.retain(|id| {
+            self.users
+                .name(*id)
+                .is_some_and(|n| n.to_lowercase().contains(&q))
+        });
+        found
     }
+}
+
+/// Who is online on which platform: the model a UI reads.
+#[derive(Default)]
+pub struct Presences(Mutex<State>);
+
+impl Presences {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The icons to draw next to `user`'s name.
+    pub fn indicators(&self, user: u64) -> Vec<Indicator> {
+        self.lock().platforms_of(user).indicators()
+    }
+}
+
+/// The model the built-in plugin fills, which a UI hook in the same process reads.
+pub fn shared_presences() -> Arc<Presences> {
+    static SHARED: OnceLock<Arc<Presences>> = OnceLock::new();
+    SHARED.get_or_init(Arc::default).clone()
 }
 
 pub struct PlatformIndicators {
     manifest: Manifest,
-    state: Shared<State>,
+    state: Arc<Presences>,
 }
 
 impl PlatformIndicators {
     pub fn new() -> PlatformIndicators {
+        PlatformIndicators::with_model(Arc::default())
+    }
+
+    /// The plugin, keeping what it learns in `model`.
+    pub fn with_model(model: Arc<Presences>) -> PlatformIndicators {
         PlatformIndicators {
             manifest: {
                 let mut m = Manifest::new(
@@ -167,7 +362,7 @@ impl PlatformIndicators {
                 m.vencord = Some("PlatformIndicators".into());
                 m
             },
-            state: Shared::default(),
+            state: model,
         }
     }
 
@@ -180,6 +375,10 @@ impl PlatformIndicators {
             "Show which platforms users are online on",
             move |_host: &mut dyn Host, args: &Args| {
                 let st = state.lock();
+                let line = |id: u64| {
+                    let platforms = st.platforms_of(id).describe();
+                    format!("{}: {platforms}", st.users.display(id))
+                };
                 match args.get("user").map(str::trim).filter(|s| !s.is_empty()) {
                     Some(q) => {
                         let ids = st.find(q);
@@ -188,26 +387,19 @@ impl PlatformIndicators {
                         }
                         ids.iter()
                             .take(LIST_LIMIT)
-                            .map(|id| {
-                                let p = st.online.get(id).cloned().unwrap_or_default();
-                                format!("{}: {}", st.users.display(*id), p.describe())
-                            })
+                            .map(|&id| line(id))
                             .collect::<Vec<_>>()
                             .join("\n")
                     }
                     None => {
-                        if st.online.is_empty() {
+                        let ids = st.listed();
+                        if ids.is_empty() {
                             return "No presence seen yet.".into();
                         }
-                        let mut ids: Vec<u64> = st.online.keys().copied().collect();
-                        ids.sort_unstable();
                         let mut out = format!("{} users online:", ids.len());
-                        for id in ids.iter().take(LIST_LIMIT) {
-                            out.push_str(&format!(
-                                "\n{}: {}",
-                                st.users.display(*id),
-                                st.online[id].describe()
-                            ));
+                        for &id in ids.iter().take(LIST_LIMIT) {
+                            out.push('\n');
+                            out.push_str(&line(id));
                         }
                         if ids.len() > LIST_LIMIT {
                             out.push_str(&format!("\n... and {} more", ids.len() - LIST_LIMIT));
@@ -237,11 +429,12 @@ impl Plugin for PlatformIndicators {
         matches!(event, EventKind::Dispatch { name } if is_one_of(name, EVENTS))
     }
 
-    fn on_event(&self, _host: &mut dyn Host, event: Event<'_>) -> Verdict {
+    fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         if let Event::Dispatch { name, payload, .. } = event
             && is_one_of(name, EVENTS)
         {
-            self.state.lock().observe(name, dispatch_data(payload));
+            let me = host.self_id();
+            self.state.lock().observe(name, dispatch_data(payload), me);
         }
         Verdict::Pass
     }
@@ -252,6 +445,7 @@ mod tests {
     use super::*;
     use crate::testutil::{Cfg, j};
     use phoecord_plugin_runtime::{Chain, Outcome};
+    use std::sync::Arc;
 
     fn args(user: Option<&str>) -> Args {
         Args {
@@ -379,6 +573,150 @@ mod tests {
             );
         }
         assert_eq!(st.online.len(), CAP);
-        assert!(!st.online.contains_key(&1));
+        assert!(st.online.get(&1).is_none());
+    }
+
+    fn icons(model: &Presences, user: u64) -> Vec<(Platform, Status)> {
+        model
+            .indicators(user)
+            .into_iter()
+            .map(|i| (i.platform, i.status))
+            .collect()
+    }
+
+    #[test]
+    fn the_model_lists_a_users_platforms_for_a_ui() {
+        let model = Arc::new(Presences::default());
+        let chain = Chain::new(vec![Box::new(PlatformIndicators::with_model(
+            model.clone(),
+        ))]);
+        let mut h = Cfg::default();
+        feed(
+            &chain,
+            &mut h,
+            "PRESENCE_UPDATE",
+            r#"{"user":{"id":"5"},"client_status":{"vr":"online","mobile":"idle",
+               "embedded":"dnd","new_thing":"online","web":"mystery"}}"#,
+        );
+        // A fixed order; a platform or status Discord adds later is left out.
+        assert_eq!(
+            icons(&model, 5),
+            [
+                (Platform::Mobile, Status::Idle),
+                (Platform::Embedded, Status::DoNotDisturb),
+                (Platform::Vr, Status::Online),
+            ]
+        );
+        assert_eq!(icons(&model, 6), []);
+    }
+
+    #[test]
+    fn bots_get_no_indicators() {
+        let model = Arc::new(Presences::default());
+        let chain = Chain::new(vec![Box::new(PlatformIndicators::with_model(
+            model.clone(),
+        ))]);
+        let mut h = Cfg::default();
+        feed(
+            &chain,
+            &mut h,
+            "READY",
+            r#"{"users":[{"id":"7","bot":true,"username":"b"}],
+               "merged_presences":{"friends":[{"user_id":"7","client_status":{"web":"online"}}]}}"#,
+        );
+        feed(
+            &chain,
+            &mut h,
+            "PRESENCE_UPDATE",
+            r#"{"user":{"id":"8","bot":true},"client_status":{"web":"online"}}"#,
+        );
+        assert_eq!(icons(&model, 7), []);
+        assert_eq!(icons(&model, 8), []);
+    }
+
+    #[test]
+    fn reads_the_member_list_member_chunks_and_the_supplemental_ready() {
+        let model = Arc::new(Presences::default());
+        let chain = Chain::new(vec![Box::new(PlatformIndicators::with_model(
+            model.clone(),
+        ))]);
+        let mut h = Cfg::default();
+        feed(
+            &chain,
+            &mut h,
+            "READY_SUPPLEMENTAL",
+            r#"{"merged_presences":{"friends":[{"user_id":"1","client_status":{"web":"online"}}],
+               "guilds":[[{"user_id":"2","client_status":{"desktop":"online"}}]]}}"#,
+        );
+        feed(
+            &chain,
+            &mut h,
+            "GUILD_MEMBERS_CHUNK",
+            r#"{"guild_id":"9","presences":[{"user":{"id":"3"},"client_status":{"mobile":"online"}}]}"#,
+        );
+        feed(
+            &chain,
+            &mut h,
+            "GUILD_MEMBER_LIST_UPDATE",
+            r#"{"guild_id":"9","ops":[
+               {"op":"SYNC","items":[{"group":{"id":"online"}},
+                 {"member":{"user":{"id":"4"},"presence":{"user":{"id":"4"},"client_status":{"web":"idle"}}}}]},
+               {"op":"UPDATE","index":1,"item":{"member":{"user":{"id":"6","bot":true},
+                 "presence":{"user":{"id":"6"},"client_status":{"web":"idle"}}}}},
+               {"op":"INSERT","index":2,"item":{"member":{"user":{"id":"7"},
+                 "presence":{"user":{"id":"7"},"client_status":{"desktop":"dnd"}}}}}]}"#,
+        );
+        for user in [1, 2, 3, 4, 7] {
+            assert_eq!(icons(&model, user).len(), 1, "user {user}");
+        }
+        assert_eq!(icons(&model, 6), [], "a bot from the member list");
+        // A new session: what was seen before it is gone.
+        feed(&chain, &mut h, "READY", r#"{"presences":[]}"#);
+        assert_eq!(icons(&model, 1), []);
+    }
+
+    #[test]
+    fn your_own_platforms_come_from_your_sessions() {
+        let model = Arc::new(Presences::default());
+        let chain = Chain::new(vec![Box::new(PlatformIndicators::with_model(
+            model.clone(),
+        ))]);
+        let mut h = Cfg {
+            me: Some(1),
+            ..Cfg::default()
+        };
+        feed(
+            &chain,
+            &mut h,
+            "READY",
+            r#"{"user":{"id":"1"},"sessions":[{"status":"idle","client_info":{"client":"web"}}]}"#,
+        );
+        assert_eq!(icons(&model, 1), [(Platform::Web, Status::Idle)]);
+        // As Vencord: on one platform with several sessions, online wins over idle and dnd.
+        feed(
+            &chain,
+            &mut h,
+            "SESSIONS_REPLACE",
+            r#"[{"status":"online","client_info":{"client":"desktop"}},
+                {"status":"idle","client_info":{"client":"desktop"}},
+                {"status":"dnd","client_info":{"client":"mobile"}},
+                {"status":"idle","client_info":{"client":"mobile"}},
+                {"status":"online","client_info":{"client":"unknown"}}]"#,
+        );
+        assert_eq!(
+            icons(&model, 1),
+            [
+                (Platform::Desktop, Status::Online),
+                (Platform::Mobile, Status::Idle),
+            ]
+        );
+        // A presence about you (from a shared server) does not replace what your sessions say.
+        feed(
+            &chain,
+            &mut h,
+            "PRESENCE_UPDATE",
+            r#"{"user":{"id":"1"},"client_status":{"web":"online"}}"#,
+        );
+        assert_eq!(icons(&model, 1).len(), 2);
     }
 }

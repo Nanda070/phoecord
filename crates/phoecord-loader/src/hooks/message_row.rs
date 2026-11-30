@@ -39,7 +39,7 @@ pub fn logged(id: u64) -> Option<MessageState> {
     let mark = phoecord_plugins::message_logger::shared_marks().get(id)?;
     Some(MessageState {
         deleted: mark.deleted,
-        history: mark.history,
+        history: mark.history.into_iter().map(|v| v.content).collect(),
     })
 }
 

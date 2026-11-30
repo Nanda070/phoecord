@@ -2,3 +2,6 @@
 setting-emoji-size = Size of emoji links, px
 setting-hyperlinks = Send emoji as masked links
 setting-unlock-pickers = Unlock the emoji pickers
+setting-transform-emojis = Show fake emoji links as emoji
+setting-transform-stickers = Show fake sticker links as stickers
+setting-transform-compound-sentence = Also inside longer messages

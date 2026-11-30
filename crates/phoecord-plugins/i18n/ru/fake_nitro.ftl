@@ -2,3 +2,6 @@
 setting-emoji-size = Размер эмодзи-ссылок, пикс.
 setting-hyperlinks = Отправлять эмодзи скрытыми ссылками
 setting-unlock-pickers = Открыть выбор всех эмодзи
+setting-transform-emojis = Показывать ссылки на эмодзи как эмодзи
+setting-transform-stickers = Показывать ссылки на стикеры как стикеры
+setting-transform-compound-sentence = И внутри более длинных сообщений

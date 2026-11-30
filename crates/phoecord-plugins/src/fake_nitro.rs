@@ -11,10 +11,16 @@
 //!
 //! The plugin learns your tier from `READY`, so after switching it on press Ctrl+R once; until
 //! then it does nothing.
+//!
+//! What a UI draws in place of received fake emoji and sticker links (Vencord's
+//! `transformEmojis`, `transformStickers`, `transformCompoundSentence`) is kept in
+//! [`crate::fake_nitro_view`] (task 2.4.9).
 
+use crate::fake_nitro_view::{self, Rules, View};
+use crate::state::dispatch_data;
 use phoecord_core::route::message_route_channel;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// What the client is told its tier is while the pickers are unlocked (Nitro).
 const FAKE_PREMIUM: i64 = 2;
@@ -30,10 +36,16 @@ struct State {
 pub struct FakeNitro {
     manifest: Manifest,
     state: Mutex<State>,
+    view: Arc<View>,
 }
 
 impl FakeNitro {
     pub fn new() -> FakeNitro {
+        FakeNitro::with_view(Arc::default())
+    }
+
+    /// The plugin, keeping what a UI draws in `view`.
+    pub fn with_view(view: Arc<View>) -> FakeNitro {
         FakeNitro {
             manifest: {
                 let mut m = Manifest::new(
@@ -47,6 +59,7 @@ impl FakeNitro {
                 m
             },
             state: Mutex::new(State::default()),
+            view,
         }
     }
 }
@@ -65,6 +78,13 @@ fn matches_request(method: &str, route: &str) -> bool {
 /// The matching rule for the gateway: the events that carry your own user object.
 fn matches_dispatch(name: &str) -> bool {
     matches!(name, "READY" | "USER_UPDATE")
+}
+
+/// `GET /channels/{id}/messages`: history the client loaded, which a UI shows too.
+fn matches_history(method: &str, route: &str) -> bool {
+    method == "GET"
+        && route.trim_end_matches('/').ends_with("/messages")
+        && message_route_channel(route).is_some()
 }
 
 /// Rewrite `<:name:id>` / `<a:name:id>` emoji that `usable(id)` rejects.
@@ -153,7 +173,8 @@ impl Plugin for FakeNitro {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::RestRequest { method, route } => matches_request(method, route),
-            EventKind::Dispatch { name } => matches_dispatch(name),
+            EventKind::RestResponse { method, route } => matches_history(method, route),
+            EventKind::Dispatch { name } => fake_nitro_view::EVENTS.contains(name),
             _ => false,
         }
     }
@@ -169,8 +190,27 @@ impl Plugin for FakeNitro {
                 route,
                 body: Some(body),
             } if matches_request(method, route) => rewrite_message(self, host, route, body),
-            Event::Dispatch { name, payload, .. } if matches_dispatch(name) => {
-                unlock_pickers(self, host, name, payload)
+            Event::RestResponse {
+                method,
+                route,
+                status: 200..=299,
+                body,
+            } if matches_history(method, route) => {
+                let rules = Rules::read(host);
+                for message in body.as_list() {
+                    self.view.observe_message(message, rules);
+                }
+                Verdict::Pass
+            }
+            Event::Dispatch { name, payload, .. } if fake_nitro_view::EVENTS.contains(&name) => {
+                // Before `unlock_pickers` rewrites the tier.
+                self.view
+                    .observe(name, dispatch_data(payload), Rules::read(host));
+                if matches_dispatch(name) {
+                    unlock_pickers(self, host, name, payload)
+                } else {
+                    Verdict::Pass
+                }
             }
             _ => Verdict::Pass,
         }
@@ -446,6 +486,35 @@ mod tests {
             Outcome::Changed
         );
         assert_eq!(me.at(&["d", "premium_type"]), Some(&Val::Int(2)));
+    }
+
+    #[test]
+    fn the_view_gets_the_real_tier_and_the_fake_links_of_what_arrives() {
+        let view = Arc::new(View::default());
+        let chain = Chain::new(vec![Box::new(FakeNitro::with_view(view.clone()))]);
+        let mut host = TestHost {
+            signed_in: true,
+            ..TestHost::default()
+        };
+        let mut extra = Vec::new();
+        chain.dispatch(&mut host, "READY", &mut ready(0), &mut extra);
+        assert_eq!(
+            view.real_premium(),
+            Some(0),
+            "not the tier the client is told"
+        );
+        let link = "https://cdn.discordapp.com/emojis/222222.png";
+        let mut created = json(&format!(
+            r#"{{"op":0,"t":"MESSAGE_CREATE","d":{{"id":"5","content":"{link}"}}}}"#
+        ));
+        assert_eq!(
+            chain.dispatch(&mut host, "MESSAGE_CREATE", &mut created, &mut extra),
+            Outcome::Untouched
+        );
+        assert_eq!(view.message(5).unwrap().emojis[0].id, 222222);
+        let mut history = json(&format!(r#"[{{"id":"6","content":"{link}"}}]"#));
+        chain.rest_response(&mut host, "GET", "/channels/11/messages", 200, &mut history);
+        assert!(view.message(6).is_some());
     }
 
     #[test]

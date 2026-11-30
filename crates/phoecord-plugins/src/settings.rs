@@ -10,6 +10,8 @@ use phoecord_core::{SettingKind, SettingSpec, Val};
 /// The plugins [`specs`] describes.
 pub const KNOWN: &[&str] = &[
     "view_raw",
+    "view_icons",
+    "permissions_viewer",
     "anonymise_file_names",
     "anti_rickroll",
     "auto_dnd_while_playing",
@@ -303,6 +305,24 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
         ],
         "fake_nitro" => vec![
             SettingSpec::new(
+                "transformEmojis",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-transform-emojis",
+            ),
+            SettingSpec::new(
+                "transformStickers",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-transform-stickers",
+            ),
+            SettingSpec::new(
+                "transformCompoundSentence",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-transform-compound-sentence",
+            ),
+            SettingSpec::new(
                 "emoji_size",
                 SettingKind::Number,
                 Val::Int(48),
@@ -494,6 +514,36 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             ),
         ],
         "message_logger" => vec![
+            SettingSpec::new(
+                "logDeletes",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-log-deletes",
+            ),
+            SettingSpec::new(
+                "logDeletedAttachments",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-log-deleted-attachments",
+            ),
+            SettingSpec::new(
+                "ignoreUsers",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-ignore-users",
+            ),
+            SettingSpec::new(
+                "ignoreChannels",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-ignore-channels",
+            ),
+            SettingSpec::new(
+                "ignoreGuilds",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-ignore-guilds",
+            ),
             SettingSpec::new(
                 "cache_size",
                 SettingKind::Number,
@@ -984,6 +1034,28 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-wait-seconds",
             ),
         ],
+        "view_icons" => vec![
+            SettingSpec::choice(
+                "format",
+                ["webp", "png", "jpg"].map(|v| Val::Str(v.into())).to_vec(),
+                Val::Str("webp".into()),
+                "setting-format",
+            ),
+            SettingSpec::choice(
+                "imgSize",
+                ["128", "256", "512", "1024", "2048", "4096"]
+                    .map(|v| Val::Str(v.into()))
+                    .to_vec(),
+                Val::Str("1024".into()),
+                "setting-img-size",
+            ),
+        ],
+        "permissions_viewer" => vec![SettingSpec::choice(
+            "permissionsSortOrder",
+            vec![Val::Int(0), Val::Int(1)],
+            Val::Int(0),
+            "setting-permissions-sort-order",
+        )],
         "view_raw" => vec![
             SettingSpec::new(
                 "sortKeys",

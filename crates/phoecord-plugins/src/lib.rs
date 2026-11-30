@@ -20,6 +20,7 @@ pub mod dearrow;
 pub mod experiments;
 pub mod fake_deafen;
 pub mod fake_nitro;
+pub mod fake_nitro_view;
 pub mod fake_profile_themes;
 pub mod fix_images_quality;
 pub mod follow_user;
@@ -43,6 +44,7 @@ pub mod no_reply_mention;
 pub mod no_track;
 pub mod override_forum_defaults;
 pub mod pause_invites_forever;
+pub mod permissions_viewer;
 pub mod petpet;
 pub mod platform_indicators;
 pub mod presence;
@@ -69,6 +71,7 @@ pub mod user_voice_show;
 pub mod valid_reply;
 pub mod valid_user;
 pub mod vc_narrator;
+pub mod view_icons;
 pub mod view_raw;
 pub mod voice_chat_utilities;
 pub mod voice_messages;
@@ -82,6 +85,16 @@ mod testutil;
 /// and language, `crates/phoecord-plugins/i18n/<lang>/<plugin id>.ftl`. A plugin without a file
 /// has no strings of its own. `scripts/check_i18n.py` checks `ru` against `en`.
 pub const I18N: &[(&str, &str, &str)] = &[
+    (
+        "permissions_viewer",
+        "en",
+        include_str!("../i18n/en/permissions_viewer.ftl"),
+    ),
+    (
+        "permissions_viewer",
+        "ru",
+        include_str!("../i18n/ru/permissions_viewer.ftl"),
+    ),
     (
         "better_sessions",
         "en",
@@ -231,6 +244,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "vc_narrator",
         "ru",
         include_str!("../i18n/ru/vc_narrator.ftl"),
+    ),
+    (
+        "view_icons",
+        "en",
+        include_str!("../i18n/en/view_icons.ftl"),
+    ),
+    (
+        "view_icons",
+        "ru",
+        include_str!("../i18n/ru/view_icons.ftl"),
     ),
     ("view_raw", "en", include_str!("../i18n/en/view_raw.ftl")),
     ("view_raw", "ru", include_str!("../i18n/ru/view_raw.ftl")),
@@ -539,7 +562,9 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
     let pause_invites_forever_command = pause_invites_forever.command();
     let read_all_notifications = read_all_notifications::ReadAllNotificationsButton::new();
     let read_all_notifications_command = read_all_notifications.command();
-    let platform_indicators = platform_indicators::PlatformIndicators::new();
+    let platform_indicators = platform_indicators::PlatformIndicators::with_model(
+        platform_indicators::shared_presences(),
+    );
     let platform_indicators_command = platform_indicators.command();
     let typing_indicator = typing_indicator::TypingIndicator::new();
     let typing_indicator_command = typing_indicator.command();
@@ -617,7 +642,9 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(auto_dnd_while_playing),
         Box::new(game_activity_toggle::GameActivityToggle::new()),
         Box::new(relationship_notifier::RelationshipNotifier::new()),
-        Box::new(fake_nitro::FakeNitro::new()),
+        Box::new(fake_nitro::FakeNitro::with_view(
+            fake_nitro_view::shared_view(),
+        )),
         Box::new(message_logger::MessageLogger::with_marks(
             message_logger::shared_marks(),
         )),
@@ -639,6 +666,10 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(pause_invites_forever),
         Box::new(read_all_notifications),
         Box::new(platform_indicators),
+        Box::new(view_icons::ViewIcons::with_model(view_icons::shared_icons())),
+        Box::new(permissions_viewer::PermissionsViewer::with_model(
+            permissions_viewer::shared_permissions(),
+        )),
         Box::new(typing_indicator),
         Box::new(user_voice_show),
         Box::new(vc_narrator::VcNarrator::new()),

@@ -11,7 +11,7 @@
 //! in `Arc<Mutex<_>>` (see [`Shared`]).
 
 use phoecord_core::Val;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// A tracker shared between a plugin and its command. Never poisons the plugin: a panic in
@@ -429,6 +429,183 @@ impl Users {
     }
 }
 
+/// A map that keeps at most `cap` entries; the one added longest ago goes first. For the models
+/// a UI reads (task 2.4.9), which must not grow with the session.
+#[derive(Debug)]
+pub struct Bounded<K, V> {
+    items: HashMap<K, (u64, V)>,
+    order: BTreeMap<u64, K>,
+    next: u64,
+    cap: usize,
+}
+
+impl<K: Copy + Eq + std::hash::Hash, V> Bounded<K, V> {
+    pub fn new(cap: usize) -> Bounded<K, V> {
+        Bounded {
+            items: HashMap::new(),
+            order: BTreeMap::new(),
+            next: 0,
+            cap: cap.max(1),
+        }
+    }
+
+    pub fn get(&self, key: &K) -> Option<&V> {
+        self.items.get(key).map(|(_, v)| v)
+    }
+
+    pub fn get_mut(&mut self, key: &K) -> Option<&mut V> {
+        self.items.get_mut(key).map(|(_, v)| v)
+    }
+
+    /// Adds or replaces; a replaced entry keeps its age.
+    pub fn insert(&mut self, key: K, value: V) {
+        if let Some((_, slot)) = self.items.get_mut(&key) {
+            *slot = value;
+            return;
+        }
+        while self.items.len() >= self.cap {
+            let Some((_, oldest)) = self.order.pop_first() else {
+                break;
+            };
+            self.items.remove(&oldest);
+        }
+        self.next += 1;
+        self.order.insert(self.next, key);
+        self.items.insert(key, (self.next, value));
+    }
+
+    /// The entry of `key`, added with its default first when there is none.
+    pub fn or_default(&mut self, key: K) -> &mut V
+    where
+        V: Default,
+    {
+        if !self.items.contains_key(&key) {
+            self.insert(key, V::default());
+        }
+        &mut self.items.get_mut(&key).expect("added above").1
+    }
+
+    pub fn remove(&mut self, key: &K) -> Option<V> {
+        let (age, value) = self.items.remove(key)?;
+        self.order.remove(&age);
+        Some(value)
+    }
+
+    pub fn retain(&mut self, mut keep: impl FnMut(&K) -> bool) {
+        let order = &mut self.order;
+        self.items.retain(|key, (age, _)| {
+            let kept = keep(key);
+            if !kept {
+                order.remove(age);
+            }
+            kept
+        });
+    }
+
+    pub fn clear(&mut self) {
+        self.items.clear();
+        self.order.clear();
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &K> {
+        self.items.keys()
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+}
+
+/// A field of a partial object: a missing one says nothing, `null` removes, text replaces.
+pub fn patch_text(slot: &mut Option<String>, object: &Val, key: &str) {
+    if let Some(value) = object.get(key) {
+        *slot = value.as_str().map(str::to_string);
+    }
+}
+
+/// The member objects the gateway sends, wherever they are. It keeps nothing: a plugin that
+/// needs something of a member keeps that itself.
+pub struct Members;
+
+impl Members {
+    /// Calls `f(guild, user, member)` for every member object of one dispatch's data.
+    pub fn each(name: &str, d: &Val, mut f: impl FnMut(u64, u64, &Val)) {
+        fn list<'a>(v: &'a Val, key: &str) -> &'a [Val] {
+            v.get(key).map(Val::as_list).unwrap_or(&[])
+        }
+        fn one(guild: u64, user: Option<u64>, member: &Val, f: &mut impl FnMut(u64, u64, &Val)) {
+            let id = member
+                .id_at(&["user", "id"])
+                .or_else(|| member.id_at(&["user_id"]))
+                .or(user);
+            if let Some(id) = id {
+                f(guild, id, member);
+            }
+        }
+        let f = &mut f;
+        match name {
+            "READY" | "READY_SUPPLEMENTAL" => {
+                // `merged_members` is a list per guild, in the order of `guilds`.
+                let merged = list(d, "merged_members");
+                for (i, g) in list(d, "guilds").iter().enumerate() {
+                    let Some(guild) = g.id_at(&["id"]) else {
+                        continue;
+                    };
+                    let theirs = merged.get(i).map(Val::as_list).unwrap_or(&[]);
+                    for m in list(g, "members").iter().chain(theirs) {
+                        one(guild, None, m, f);
+                    }
+                }
+                return;
+            }
+            "GUILD_CREATE" => {
+                if let Some(guild) = d.id_at(&["id"]) {
+                    for m in list(d, "members") {
+                        one(guild, None, m, f);
+                    }
+                }
+                return;
+            }
+            _ => {}
+        }
+        let Some(guild) = d.id_at(&["guild_id"]) else {
+            return;
+        };
+        match name {
+            "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" => one(guild, None, d, f),
+            "GUILD_MEMBERS_CHUNK" => {
+                for m in list(d, "members") {
+                    one(guild, None, m, f);
+                }
+            }
+            "GUILD_MEMBER_LIST_UPDATE" => {
+                for op in list(d, "ops") {
+                    for item in list(op, "items").iter().chain(op.get("item")) {
+                        if let Some(m) = item.get("member") {
+                            one(guild, None, m, f);
+                        }
+                    }
+                }
+            }
+            "MESSAGE_CREATE" | "MESSAGE_UPDATE" => {
+                if let Some(m) = d.get("member") {
+                    one(guild, d.id_at(&["author", "id"]), m, f);
+                }
+            }
+            "TYPING_START" | "VOICE_STATE_UPDATE" => {
+                if let Some(m) = d.get("member") {
+                    one(guild, d.id_at(&["user_id"]), m, f);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// A bounded first-in first-out log, newest last.
 #[derive(Debug)]
 pub struct Ring<T> {
@@ -575,6 +752,79 @@ mod tests {
         u.learn(&j(r#"{"id":"3","username":"cid"}"#));
         assert_eq!(u.name(1), None, "oldest evicted");
         assert_eq!(u.display(9), "<@9>");
+    }
+
+    #[test]
+    fn bounded_drops_the_oldest_and_forgets_removed_ones() {
+        let mut m: Bounded<u64, u32> = Bounded::new(2);
+        m.insert(1, 10);
+        m.insert(2, 20);
+        m.insert(1, 11);
+        m.insert(3, 30);
+        assert_eq!(
+            (m.get(&1), m.get(&2), m.get(&3)),
+            (None, Some(&20), Some(&30))
+        );
+        assert_eq!(m.remove(&2), Some(20));
+        *m.or_default(4) += 1;
+        assert_eq!((m.len(), m.get(&3), m.get(&4)), (2, Some(&30), Some(&1)));
+        m.retain(|k| *k != 3);
+        m.insert(5, 50);
+        assert_eq!((m.len(), m.get(&4), m.get(&5)), (2, Some(&1), Some(&50)));
+    }
+
+    #[test]
+    fn member_objects_are_found_wherever_the_gateway_puts_them() {
+        let found = |name: &str, d: &str| {
+            let mut out = Vec::new();
+            Members::each(name, &j(d), |g, u, _| out.push((g, u)));
+            out
+        };
+        assert_eq!(
+            found(
+                "READY",
+                r#"{"guilds":[{"id":"1","members":[{"user":{"id":"5"}}]},{"id":"2"}],
+                    "merged_members":[[{"user_id":"6"}],[{"user_id":"7"}]]}"#
+            ),
+            [(1, 5), (1, 6), (2, 7)]
+        );
+        assert_eq!(
+            found(
+                "GUILD_CREATE",
+                r#"{"id":"1","members":[{"user":{"id":"5"}},{}]}"#
+            ),
+            [(1, 5)]
+        );
+        assert_eq!(
+            found(
+                "GUILD_MEMBER_UPDATE",
+                r#"{"guild_id":"1","user":{"id":"5"}}"#
+            ),
+            [(1, 5)]
+        );
+        assert_eq!(
+            found(
+                "GUILD_MEMBER_LIST_UPDATE",
+                r#"{"guild_id":"1","ops":[{"items":[{"group":{}},{"member":{"user":{"id":"5"}}}]},
+                    {"item":{"member":{"user":{"id":"6"}}}}]}"#
+            ),
+            [(1, 5), (1, 6)]
+        );
+        assert_eq!(
+            found(
+                "MESSAGE_CREATE",
+                r#"{"guild_id":"1","author":{"id":"5"},"member":{}}"#
+            ),
+            [(1, 5)]
+        );
+        assert_eq!(
+            found(
+                "TYPING_START",
+                r#"{"guild_id":"1","user_id":"5","member":{}}"#
+            ),
+            [(1, 5)]
+        );
+        assert_eq!(found("MESSAGE_CREATE", r#"{"author":{"id":"5"}}"#), []);
     }
 
     #[test]
