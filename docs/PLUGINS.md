@@ -78,7 +78,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | Experiments | Discord experiments and dev features | 🌐 + 🎨 | v1.0 | done: data — `/phoecord experiments`; optional STAFF flag `enableIsStaff` (off, ban risk) / 2 (dev menu, settings page) |
 | ExpressionManager | Clone, edit, delete emoji and stickers | 🎨 UI | v1.0 | 2 |
 | F8Break | Pause on F8 with DevTools | ⛔ N/A | — | DevTools only |
-| FakeNitro | Fake emoji and stickers, Nitro themes, Nitro stream quality | 🌐 Network | v1.0 | done: emoji; stickers, stream 1.2.5 |
+| FakeNitro | Fake emoji and stickers, Nitro themes, Nitro stream quality | 🌐 Network | v1.0 | done: emoji; stickers, stream 1.2.5 / 2.4.9: data for the on-screen part (your real tier, received fake emoji and sticker links by message: `fake_nitro_view`; `transformEmojis`, `transformStickers`, `transformCompoundSentence`); drawing: 2.4.9 UI (ken) |
 | FakeProfileThemes | Profile themes hidden in the bio | 🌐 Network | v1.0 | done |
 | FavoriteEmojiFirst | Favourite emoji first in autocomplete | 🎨 UI | v1.0 | 2 |
 | FixCodeblockGap | Remove the gap under code blocks | 🖌️ Theme | v1.0 | 2.3 |
@@ -107,7 +107,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | MessageClickActions | Click to delete, double-click to edit or reply | 🎨 UI | v1.0 | 2 |
 | MessageLatency | Mark messages that were slow to send | 🌐 + 🎨 | v1.0 | done: data — `/phoecord latency` / 2 (indicator) |
 | MessageLinkEmbeds | Previews of linked messages | 🌐 + 🎨 | v1.0 | done: data — a rich embed per linked message, `/phoecord linkembeds` / 2 (message component) |
-| MessageLogger | Keep deleted and edited messages | 🌐 + 🎨 | v1.0 | done: data / 2.3.4: on Phoenix (in-process) a deleted message's row is struck through and labelled "Deleted", an edited one is labelled "Edited", the earlier versions show on hover, and the message's text is not marked (through the proxy it is); not checked live |
+| MessageLogger | Keep deleted and edited messages | 🌐 + 🎨 | v1.0 | done: data / 2.3.4: on Phoenix (in-process) a deleted message's row is struck through and labelled "Deleted", an edited one is labelled "Edited", the earlier versions show on hover, and the message's text is not marked (through the proxy it is); not checked live; 2.4.9: data for Vencord's edit times, history window, removed attachments and log clearing (`Mark`), menu entries to clear a message's or a channel's log (shown on every message and channel), `logDeletes`, `logDeletedAttachments`, `ignoreUsers` / `Channels` / `Guilds`, ephemeral messages not kept; drawing those: 2.4.9 UI (ken) |
 | MoreQuickReactions | More quick reactions | 🎨 UI | v1.0 | 2 |
 | MusicRichPresence | Last.fm and ListenBrainz Rich Presence | 🌐 Network | v1.0 | done (a self-hosted ListenBrainz: `listenbrainzHost` + `fetch_hosts`) |
 | MutedServersActivityBadge | Activity badge on muted servers | 🎨 UI | 1.x | 2 |
@@ -135,12 +135,12 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | OverrideForumDefaults | Your own forum layout and sort | 🌐 Network | v1.0 | done: default forum layout and sort rewritten in payloads |
 | PauseInvitesForever | Pause invites indefinitely | 🌐 + 🎨 | v1.0 | done: data — `/phoecord pauseinvites` / 2 (invite dialog link) |
 | PermissionFreeWill | No client-side permission limits | 🎨 UI | 1.x | 2 |
-| PermissionsViewer | View user, channel and role permissions | 🎨 UI | v1.0 | 2 |
+| PermissionsViewer | View user, channel and role permissions | 🎨 UI | v1.0 | 2.4.9: data done (`permissions_viewer`: a member's "granted by" list, a server's roles, a channel's overwrites, effective permissions; `permissionsSortOrder`; on Phoenix the profile writes the list as text, not checked live); button, popout, modal and menu entries: 2.4.9 UI (ken) |
 | petpet | /petpet headpat GIF command | 🌐 Network | v1.0 | done — `/phoecord petpet` |
 | PictureInPicture | Picture-in-picture for videos | 🎨 UI | v1.0 | 2 |
 | PinDMs | Pin DMs to the top | 🎨 UI | v1.0 | 2 |
 | PlainFolderIcon | Plain folder icons | 🎨 UI | 1.x | 2 |
-| PlatformIndicators | Desktop, mobile, web indicators | 🌐 + 🎨 | v1.0 | done: data — `/phoecord platforms` / 2 (icons) |
+| PlatformIndicators | Desktop, mobile, web indicators | 🌐 + 🎨 | v1.0 | done: data — `/phoecord platforms`; 2.4.9: indicators per user for the UI (desktop, mobile, web, console, VR; your own from your sessions), written on the Phoenix profile as text; icons: 2.4.9 UI (ken) |
 | PreviewMessage | Preview a message before sending | 🎨 UI | 1.x | 2 |
 | QuickMention | Quick mention button | 🎨 UI | 1.x | 2 |
 | QuickReply | Reply and edit with keybinds | 🎨 UI | v1.0 | 2 |
@@ -190,7 +190,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | VcNarrator | Announce voice joins and leaves | 🌐 + 🎨 | v1.0 | done: data — desktop notifications, no speech / 2 (TTS, test button) |
 | VencordToolbox | Quick actions button | ♻️ Replaced | — | PhoeCord toolbox in the client (2.3) |
 | VesktopPatches | Vesktop patches | ⛔ N/A | — | Vesktop only |
-| ViewIcons | Click avatars and banners to view them | 🎨 UI | v1.0 | 2 |
+| ViewIcons | Click avatars and banners to view them | 🎨 UI | v1.0 | 2.4.9: data done (`view_icons`: links per user, server and group DM at `imgSize` and 4096, `format`); clicks, menu entries and the image window: 2.4.9 UI (ken) |
 | ViewRaw | View raw message, channel or server JSON | 🌐 + 🎨 | v1.0 | done: data — `/phoecord viewraw`; "View Raw" in Phoenix's message, user and channel menus (2.3.5, 2.3.11; answer as a local message, checked live 2026-11-27) / 2 (other menus, modal, copy buttons) |
 | VoiceChatDoubleClick | Join voice on double-click | 🎨 UI | 1.x | 2 |
 | VoiceDownload | Download voice messages | 🎨 UI | v1.0 | 2 |
