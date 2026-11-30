@@ -136,6 +136,46 @@ fn rgb_to_hsla(r: f32, g: f32, b: f32, a: f32) -> Hsla {
     Hsla { h, s, l, a }
 }
 
+/// HSL (each `0..=1`) to RGB `0..=255` per channel, the inverse of [`rgb_to_hsla`] — needed to
+/// write a loaded theme back into Phoenix's packed-`u32` palette (task 2.3.1).
+pub(super) fn hsla_to_rgb8(c: Hsla) -> [u8; 4] {
+    let to_u8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    if c.s == 0.0 {
+        let v = to_u8(c.l);
+        return [v, v, v, to_u8(c.a)];
+    }
+    let q = if c.l < 0.5 {
+        c.l * (1.0 + c.s)
+    } else {
+        c.l + c.s - c.l * c.s
+    };
+    let p = 2.0 * c.l - q;
+    let hue = |t: f32| -> f32 {
+        let t = if t < 0.0 {
+            t + 1.0
+        } else if t > 1.0 {
+            t - 1.0
+        } else {
+            t
+        };
+        if t < 1.0 / 6.0 {
+            p + (q - p) * 6.0 * t
+        } else if t < 1.0 / 2.0 {
+            q
+        } else if t < 2.0 / 3.0 {
+            p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        } else {
+            p
+        }
+    };
+    [
+        to_u8(hue(c.h + 1.0 / 3.0)),
+        to_u8(hue(c.h)),
+        to_u8(hue(c.h - 1.0 / 3.0)),
+        to_u8(c.a),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,6 +259,24 @@ mod tests {
             "rgb(0, 0, 0",
         ] {
             assert!(parse_color(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn hsla_to_rgb8_round_trips_known_colors() {
+        for (hex, expect) in [
+            ("#ff0000ff", [0xffu8, 0x00, 0x00, 0xff]),
+            ("#00ff00ff", [0x00, 0xff, 0x00, 0xff]),
+            ("#0000ffff", [0x00, 0x00, 0xff, 0xff]),
+            ("#ffffffff", [0xff, 0xff, 0xff, 0xff]),
+            ("#00000000", [0x00, 0x00, 0x00, 0x00]),
+            ("#80808080", [0x80, 0x80, 0x80, 0x80]),
+        ] {
+            let c = parse_color(hex).unwrap();
+            let rgb = hsla_to_rgb8(c);
+            for (got, want) in rgb.iter().zip(expect.iter()) {
+                assert!(got.abs_diff(*want) <= 1, "{hex}: {rgb:?} vs {expect:?}");
+            }
         }
     }
 }

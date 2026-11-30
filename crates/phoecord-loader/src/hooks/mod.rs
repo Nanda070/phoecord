@@ -5,6 +5,7 @@
 //!   fails turns off only its own hook.
 //! * [`guard`]: the panic guard every hook entry runs under.
 //! * [`view_wrap`]: PhoeCord code around a Phoenix view's render, keyed by view (2.3.10).
+//! * [`theme`]: writes a loaded theme into the live `ManaTheme` palette by token name (2.3.1).
 //! * [`http`], [`gateway`]: client data in, `Engine` call, verdict out.
 //! * [`HookRuntime`]: the three entry points a detour calls ([`HookRuntime::request`],
 //!   [`HookRuntime::response`], [`HookRuntime::dispatch`]). Each is guarded and gated by its
@@ -47,6 +48,8 @@ pub mod settings_host;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod settings_page;
 pub mod switch;
+/// The live theme palette (task 2.3.1): [`theme::write_theme`] writes a loaded theme into it.
+pub mod theme;
 pub mod view_wrap;
 #[cfg(windows)]
 pub mod volume;

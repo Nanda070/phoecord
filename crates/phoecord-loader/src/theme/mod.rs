@@ -19,18 +19,22 @@
 //! changed: "editing `theme.toml` changes the colours within 2 seconds".
 //!
 //! `themes/default.toml` ships a starting-point theme with Discord's own published surface
-//! colours, under field names of our own choosing — not yet a true no-op default, since Phoenix's
-//! real palette field names are still unknown.
+//! colours, under field names of our own choosing — not yet a true no-op default, since it does
+//! not yet use Phoenix's own 749 token names (see below); applying it does nothing today.
 //!
-//! Not here yet, because it needs an anchor the private `phoecord-recon` notes do not have:
-//! which field names Phoenix's palette has, and the hook on the active theme global that would
-//! write them (`docs/research/gpui.md` describes the general GPUI/Zed pattern — `cx.global::<T>()`
-//! behind an `ActiveTheme`-style accessor — as a template to look for, not a finding about
-//! Phoenix). Until the field names are known, they stay free-form (`lower_case`, digits, `_`,
-//! `.`, `-`).
+//! The anchor and the palette's own layout are now found (`phoecord-recon`, "ManaTheme's colour
+//! fields found", 2026-11-27): [`crate::locators::theme::find`] locates the accessor
+//! (`App::global::<ManaTheme>()`); [`tokens`] has the 749 real token names, sorted in the order
+//! the live palette indexes by (`u32 colours[749]`, `byte_offset = 4 * token_index`); and
+//! [`crate::hooks::theme`] chases the accessor's return value to the live palette pointer and
+//! writes a loaded [`Theme`]'s colours into it by token name. Key names stay free-form (lower
+//! case, digits, `_`, `.`, `-`) because a theme file can set any subset of the 749 real tokens, or
+//! none, and PhoeCord's own shipped themes do not use the real names yet (a follow-up, not this
+//! task: `themes/*.toml` still has placeholder field names from before the anchor was found).
 
 pub mod import;
 mod parse;
+pub mod tokens;
 
 pub use parse::{ColorError, parse_color};
 
@@ -48,6 +52,16 @@ pub struct Hsla {
     pub s: f32,
     pub l: f32,
     pub a: f32,
+}
+
+impl Hsla {
+    /// Packs this colour the way Phoenix's palette stores it (`phoecord-recon`, "ManaTheme's
+    /// colour fields found", 2026-11-27): `0xRRGGBBAA` as a native `u32` — red in the top byte,
+    /// alpha in the low byte.
+    pub fn to_packed_rgba(self) -> u32 {
+        let [r, g, b, a] = parse::hsla_to_rgb8(self);
+        u32::from_be_bytes([r, g, b, a])
+    }
 }
 
 /// A loaded theme.
