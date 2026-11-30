@@ -9,6 +9,11 @@
 //! struck through and every line is always shown. While the hook is on, the `message_logger`
 //! plugin leaves the message's text alone (`Marks::show_in_rows`).
 //!
+//! **Translate** (2.4.9) has a hook of its own on the same render, [`TranslationRowHook`]: for a
+//! message the `translate` plugin keeps something for, [`translation::lines`] go under the row's
+//! element as unstyled text, through [`Builders::append`]. Vencord's "Dismiss" is not drawn:
+//! nothing can be clicked. A new translation shows when the client next draws the row.
+//!
 //! The id's offset is from the private recon note `re-2-3-10-render-abi-2026-11-29.md`, "Live
 //! read" (build 0.1.0.2208). A row whose id does not look like a snowflake, or whose element
 //! does not look like one, is left as the client drew it. Not run live (2.5.1); only the offset
@@ -20,7 +25,9 @@ use crate::hooks::element::{Builders, Child, Marking, intern};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::context_menu::plausible_snowflake;
 use crate::ui::message_logger::{Accessory, MessageState};
+use crate::ui::translation;
 use phoecord_i18n::Localizer;
+use phoecord_plugins::translate::MessageTranslation;
 
 /// Where `RowView` (the view, [`RenderCall::state`]) keeps its message's id, a `u64`:
 /// `re-2-3-10-render-abi-2026-11-29.md`, "Live read" (checked against "Copy Message ID" on
@@ -41,6 +48,81 @@ pub fn logged(id: u64) -> Option<MessageState> {
         deleted: mark.deleted,
         history: mark.history.into_iter().map(|v| v.content).collect(),
     })
+}
+
+/// What the built-in `translate` keeps for a message.
+pub fn translated(id: u64) -> Option<MessageTranslation> {
+    phoecord_plugins::translate::shared_translations().get(id)
+}
+
+/// The translation accessory on [`View::MessageRow`]. `translations` is what goes under a
+/// message.
+pub struct TranslationRowHook<M, T> {
+    memory: M,
+    builders: Builders,
+    strings: Localizer,
+    translations: T,
+}
+
+impl<M, T> TranslationRowHook<M, T>
+where
+    M: Memory + Send + Sync + 'static,
+    T: Fn(u64) -> Option<MessageTranslation> + Send + Sync + 'static,
+{
+    /// # Safety
+    /// As [`MessageRowHook::new`].
+    pub unsafe fn new(memory: M, builders: Builders, strings: Localizer, translations: T) -> Self {
+        TranslationRowHook {
+            memory,
+            builders,
+            strings,
+            translations,
+        }
+    }
+}
+
+impl<M, T> ViewHook for TranslationRowHook<M, T>
+where
+    M: Memory + Send + Sync + 'static,
+    T: Fn(u64) -> Option<MessageTranslation> + Send + Sync + 'static,
+{
+    fn after(&self, call: &RenderCall) {
+        let Some(id) = row_message(&self.memory, call.state) else {
+            return;
+        };
+        let Some(shown) = (self.translations)(id) else {
+            return;
+        };
+        // A line the bounded string store has no room for is left out.
+        let lines: Vec<Child> = translation::lines(&shown, &self.strings)
+            .iter()
+            .filter_map(|line| intern(line))
+            .map(Child::Text)
+            .collect();
+        // SAFETY: what `new` requires of the builders and of when this runs. A refusal leaves
+        // the row as it was.
+        let _ = unsafe { self.builders.append(&self.memory, call.out, &lines) };
+    }
+}
+
+/// Registers the translation accessory for every render of the message row. Add it after
+/// [`add`], so the marks of a logged message stay inside the row.
+///
+/// # Safety
+/// As [`add`].
+pub unsafe fn add_translations<M, T>(
+    hooks: &mut ViewHooks,
+    memory: M,
+    builders: Builders,
+    strings: Localizer,
+    translations: T,
+) where
+    M: Memory + Send + Sync + 'static,
+    T: Fn(u64) -> Option<MessageTranslation> + Send + Sync + 'static,
+{
+    // SAFETY: forwarded from the caller's contract.
+    let hook = unsafe { TranslationRowHook::new(memory, builders, strings, translations) };
+    hooks.add(View::MessageRow, hook);
 }
 
 /// The [`ViewHook`] of [`View::MessageRow`]. `states` is what is logged about a message.
@@ -254,6 +336,52 @@ mod tests {
         assert_eq!(hidden.opacity, Some(0.0));
         assert!(hidden.group_hover.is_some());
         assert_eq!(root.group.as_deref(), Some(HOVER_GROUP));
+    }
+
+    /// As `run`, for the translation accessory in Russian.
+    fn run_translation(
+        translations: fn(u64) -> Option<MessageTranslation>,
+    ) -> ([u64; 4], Vec<stand_in::Call>) {
+        let mut out = ORIGINAL;
+        let at = (&raw mut out) as usize;
+        let call = RenderCall {
+            view: View::MessageRow,
+            out: at,
+            window: 0,
+            state: STATE,
+            cx: 0,
+        };
+        stand_in::take();
+        // SAFETY: the builders are the stand-ins and `call.out` is four writable words.
+        let hook = unsafe {
+            TranslationRowHook::new(
+                row(ID, at),
+                stand_in::BUILDERS,
+                Localizer::new("ru"),
+                translations,
+            )
+        };
+        hook.after(&call);
+        (out, stand_in::take())
+    }
+
+    #[test]
+    fn a_translated_message_gets_its_translation_under_the_row() {
+        let (out, calls) = run_translation(|id| {
+            (id == ID).then(|| MessageTranslation::Translated {
+                text: "Привет".into(),
+                source_language: "German".into(),
+            })
+        });
+        assert_ne!(out, ORIGINAL);
+        assert_eq!(written(&calls), ["Привет", "Переведено с языка: German"]);
+    }
+
+    #[test]
+    fn a_row_without_a_translation_is_left_alone() {
+        let (out, calls) = run_translation(|_| None);
+        assert_eq!(out, ORIGINAL);
+        assert!(calls.is_empty());
     }
 
     #[test]

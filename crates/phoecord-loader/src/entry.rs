@@ -962,8 +962,9 @@ fn overlay_surface(
     );
 }
 
-/// MessageLogger's message rows (2.3.4): registered only when the plugin is on at start and the
-/// functions it builds with are found.
+/// MessageLogger's message rows (2.3.4) and Translate's accessory under them (2.4.9):
+/// registered only when one of the two plugins is on at start and the functions they build with
+/// are found.
 #[cfg(target_arch = "x86_64")]
 fn message_row_surface(
     hooks: &mut crate::hooks::view_wrap::ViewHooks,
@@ -974,7 +975,7 @@ fn message_row_surface(
     use crate::hooks::message_row;
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    if !config.is_enabled("message_logger") {
+    if !config.is_enabled("message_logger") && !config.is_enabled("translate") {
         return;
     }
     let found = match scan.element_builders() {
@@ -1030,6 +1031,14 @@ fn message_row_surface(
             builders,
             phoecord_i18n::Localizer::new(&lang),
             message_row::logged,
+        );
+        // After the marks, so they stay inside the row the translation goes under.
+        message_row::add_translations(
+            hooks,
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            phoecord_i18n::Localizer::new(&lang),
+            message_row::translated,
         );
     }
 }
@@ -1089,9 +1098,11 @@ fn install_view_wraps(
             Ok(()) => {
                 log.log(&format!("view wrap: on ({})", on.join(", ")));
                 // The rows now say what was deleted or edited, so the plugin running in this
-                // process stops writing it into the messages' text.
+                // process stops writing it into the messages' text; and they show
+                // translations, so Translate stops answering its menu entry in the chat.
                 if on.contains(&View::MessageRow.signature()) {
                     phoecord_plugins::message_logger::shared_marks().show_in_rows();
+                    phoecord_plugins::translate::shared_translations().show_in_rows();
                 }
                 true
             }
