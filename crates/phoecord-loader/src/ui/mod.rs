@@ -15,6 +15,8 @@
 //! (`hooks::profile` on Phoenix, which writes it as unstyled text).
 //! `translation` (2.4.9) is the lines under a translated message, drawn by `hooks::message_row`.
 //! `labels` (2.4.9) names, in PhoeCord's strings, what the top plugins' models hand a UI.
+//! `themes` (2.3.22) is the themes page in that same settings tab: list, preview, switch and
+//! import, over `themes/*.toml` and `crate::theme`; needs no Phoenix function of its own.
 
 pub mod context_menu;
 #[cfg(feature = "dll")]
@@ -30,6 +32,7 @@ pub mod profile;
 pub mod settings;
 #[cfg(feature = "dll")]
 pub mod settings_view;
+pub mod themes;
 #[cfg(feature = "dll")]
 pub mod translation;
 #[cfg(feature = "dll")]
