@@ -902,6 +902,7 @@ fn profile_surface(
             crate::hooks::detour::ProcessMemory,
             builders,
             crate::hooks::profile::seen(),
+            profile::Models::shared(),
             config,
             &lang,
             out,

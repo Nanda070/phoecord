@@ -5,7 +5,7 @@
 //! that show something there: ShowConnections, UserVoiceShow, PlatformIndicators,
 //! MutualGroupDMs, ReviewDB (reading only) and ViewIcons (what they show follows Vencord's
 //! plugins of the same names, GPL-3.0-or-later, by Vendicated and contributors).
-//! PermissionsViewer is not here: nothing computes its permission list yet.
+//! PermissionsViewer's permissions are here too (task 2.4.9).
 //!
 //! # The hook, and what is still missing
 //!
@@ -17,16 +17,25 @@
 //!
 //! 1. **Style and clicks:** no colour, size or layout setter and no click handler is read, so the
 //!    lines are unstyled and nothing can be clicked.
-//! 2. **Most facts:** [`Seen`] keeps what the client's own profile answers say (linked accounts,
-//!    picture links). Voice, platforms, group DMs and reviews live in the plugins' private state,
-//!    which the Plugin API does not expose.
+//! 2. **Some facts:** [`Seen`] keeps the linked accounts of the client's own profile answers and
+//!    the server a profile was asked for; platforms, pictures and permissions come from the
+//!    plugins' shared models ([`Models`]). Voice, group DMs and reviews live in the plugins'
+//!    private state, which the Plugin API does not expose.
 //! 3. **The popout and the full-profile modal:** whether they are the same view with the same
 //!    layout is not checked; the popout has no located render function of its own.
 
 use crate::found::View;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
+use crate::ui::labels;
 use phoecord_core::Val;
+use phoecord_plugins::permissions_viewer::{Permissions, shared_permissions};
+use phoecord_plugins::platform_indicators::{Presences, shared_presences};
+use phoecord_plugins::view_icons::{Icons, shared_icons};
 use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+
+pub use phoecord_plugins::platform_indicators::{Platform, Status};
+pub use phoecord_plugins::view_icons::Kind;
 
 /// One linked account, from `connected_accounts` of the profile answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,28 +68,26 @@ pub struct Voice {
     pub label: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Platform {
-    Desktop,
-    Mobile,
-    Web,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Status {
-    Online,
-    Idle,
-    DoNotDisturb,
+/// One permission the user has in the server (PermissionsViewer).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Permission {
+    pub bit: u8,
+    /// The role that gives it.
+    pub role: String,
 }
 
 /// Everything known about the user whose profile is open. A part nothing filled in stays empty,
 /// and its section is left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Facts {
+    /// The server the profile was opened in; `None` outside one.
+    pub guild: Option<u64>,
     pub connections: Vec<Connection>,
     /// Full-size picture links (ViewIcons).
-    pub avatar: Option<String>,
-    pub banner: Option<String>,
+    pub pictures: Vec<(Kind, String)>,
+    /// The user owns that server (PermissionsViewer).
+    pub owner: bool,
+    pub permissions: Vec<Permission>,
     pub voice: Option<Voice>,
     /// Where the user is online (PlatformIndicators).
     pub platforms: Vec<(Platform, Status)>,
@@ -149,10 +156,8 @@ pub const PLUGINS: &[&str] = &[
     "mutual_group_dms",
     "review_db",
     "view_icons",
+    "permissions_viewer",
 ];
-
-/// The side of a full-size picture, the largest the CDN serves.
-const PICTURE_SIZE: u32 = 4096;
 
 /// A string of PhoeCord's bundle with its `{ $name }` values.
 pub type Ui<'a> = &'a dyn Fn(&str, &[(&str, &str)]) -> String;
@@ -177,10 +182,13 @@ pub const KEYS: &[&str] = &[
     "phoenix-profile-pictures",
     "phoenix-profile-view-avatar",
     "phoenix-profile-view-banner",
+    "phoenix-profile-permissions",
+    "phoenix-profile-owner",
+    "phoenix-profile-granted-by",
 ];
 
 impl Facts {
-    /// What the answer to `GET /users/{id}/profile` itself says: linked accounts and pictures.
+    /// What the answer to `GET /users/{id}/profile` itself says: linked accounts.
     pub fn from_profile(body: &Val) -> Facts {
         let connections = body
             .get("connected_accounts")
@@ -195,13 +203,60 @@ impl Facts {
                 })
             })
             .collect();
-        let user = body.id_at(&["user", "id"]);
-        let picture = |folder: &str, field: &str| picture_url(folder, user?, body, field);
         Facts {
             connections,
-            avatar: picture("avatars", "avatar"),
-            banner: picture("banners", "banner"),
             ..Facts::default()
+        }
+    }
+}
+
+/// The plugins' models the profile reads: what each learnt from what the client received.
+#[derive(Clone, Default)]
+pub struct Models {
+    pub presences: Arc<Presences>,
+    pub icons: Arc<Icons>,
+    pub permissions: Arc<Permissions>,
+}
+
+impl Models {
+    /// The models the built-in plugins of this process fill.
+    pub fn shared() -> Models {
+        Models {
+            presences: shared_presences(),
+            icons: shared_icons(),
+            permissions: shared_permissions(),
+        }
+    }
+
+    /// Adds to `facts` what the models know about `user`, in the server `facts.guild`.
+    pub fn fill(&self, facts: &mut Facts, user: u64) {
+        facts.platforms = self
+            .presences
+            .indicators(user)
+            .into_iter()
+            .map(|i| (i.platform, i.status))
+            .collect();
+        facts.pictures = self
+            .icons
+            .user(user, facts.guild)
+            .into_iter()
+            .map(|e| (e.kind, e.picture.original))
+            .collect();
+        let permissions = facts
+            .guild
+            .and_then(|guild| self.permissions.user(guild, user));
+        if let Some(found) = permissions {
+            facts.owner = found.owner;
+            facts.permissions = found
+                .granted
+                .iter()
+                .filter_map(|g| {
+                    Some(Permission {
+                        bit: g.bit,
+                        role: found.holders.get(g.by)?.name.clone()?,
+                    })
+                })
+                .collect();
         }
     }
 }
@@ -226,6 +281,14 @@ impl Seen {
         let Some(user) = profile_user(url) else {
             return;
         };
+        let guild = url.split_once('?').and_then(|(_, query)| {
+            phoecord_core::route::query_pairs(query)
+                .into_iter()
+                .find(|(key, _)| key == "guild_id")?
+                .1
+                .parse()
+                .ok()
+        });
         let Ok(body) = serde_json::from_slice(body) else {
             return;
         };
@@ -233,11 +296,11 @@ impl Seen {
         if body.id_at(&["user", "id"]) != Some(user) {
             return;
         }
-        if self
-            .facts
-            .insert(user, Facts::from_profile(&body))
-            .is_none()
-        {
+        let facts = Facts {
+            guild,
+            ..Facts::from_profile(&body)
+        };
+        if self.facts.insert(user, facts).is_none() {
             self.order.push_back(user);
         }
         if self.order.len() > SEEN_USERS
@@ -258,21 +321,6 @@ fn profile_user(url: &str) -> Option<u64> {
     let path = path.split('?').next()?;
     let (_version, path) = path.split_once("/users/")?;
     path.strip_suffix("/profile")?.parse().ok()
-}
-
-/// The CDN link of the picture `user.<field>` names. The hash comes from the server and goes into
-/// a link the user may open, so anything but letters, digits and `_` is refused.
-fn picture_url(folder: &str, user: u64, body: &Val, field: &str) -> Option<String> {
-    let hash = body.str_at(&["user", field])?;
-    let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    if hash.is_empty() || !hash.chars().all(plain) {
-        return None;
-    }
-    // An `a_` hash is an animated picture.
-    let kind = if hash.starts_with("a_") { "gif" } else { "png" };
-    Some(format!(
-        "https://cdn.discordapp.com/{folder}/{user}/{hash}.{kind}?size={PICTURE_SIZE}"
-    ))
 }
 
 /// What the profile hook needs from its surroundings. The rules of [`ViewHook`] apply to every
@@ -343,7 +391,13 @@ pub fn sections(facts: &Facts, ui: Ui<'_>, enabled: &dyn Fn(&str) -> bool) -> Ve
         (
             "view_icons",
             "phoenix-profile-pictures",
-            picture_rows(facts, ui),
+            picture_rows(&facts.pictures, ui),
+        ),
+        // Last: it can be long.
+        (
+            "permissions_viewer",
+            "phoenix-profile-permissions",
+            permission_rows(facts, ui),
         ),
     ]
     .into_iter()
@@ -419,18 +473,11 @@ fn voice_rows(voice: Option<&Voice>, ui: Ui<'_>) -> Vec<Row> {
 fn platform_rows(platforms: &[(Platform, Status)], ui: Ui<'_>) -> Vec<Row> {
     platforms
         .iter()
-        .map(|(platform, status)| {
-            let platform = match platform {
-                Platform::Desktop => "phoenix-profile-platform-desktop",
-                Platform::Mobile => "phoenix-profile-platform-mobile",
-                Platform::Web => "phoenix-profile-platform-web",
-            };
-            let status = match status {
-                Status::Online => "phoenix-profile-status-online",
-                Status::Idle => "phoenix-profile-status-idle",
-                Status::DoNotDisturb => "phoenix-profile-status-dnd",
-            };
-            plain_row(ui(platform, &[]), Some(ui(status, &[])))
+        .map(|&(platform, status)| {
+            plain_row(
+                ui(labels::platform(platform), &[]),
+                Some(ui(labels::status(status), &[])),
+            )
         })
         .collect()
 }
@@ -459,20 +506,29 @@ fn review_rows(reviews: &[Review], ui: Ui<'_>) -> Vec<Row> {
         .collect()
 }
 
-fn picture_rows(facts: &Facts, ui: Ui<'_>) -> Vec<Row> {
-    [
-        ("phoenix-profile-view-avatar", &facts.avatar),
-        ("phoenix-profile-view-banner", &facts.banner),
-    ]
-    .into_iter()
-    .filter_map(|(key, url)| {
-        Some(Row {
-            text: ui(key, &[]),
+fn picture_rows(pictures: &[(Kind, String)], ui: Ui<'_>) -> Vec<Row> {
+    pictures
+        .iter()
+        .map(|(kind, url)| Row {
+            text: ui(labels::picture(*kind), &[]),
             detail: None,
-            action: Some(Action::OpenUrl(url.clone()?)),
+            action: Some(Action::OpenUrl(url.clone())),
         })
-    })
-    .collect()
+        .collect()
+}
+
+fn permission_rows(facts: &Facts, ui: Ui<'_>) -> Vec<Row> {
+    let owner = facts
+        .owner
+        .then(|| plain_row(ui("phoenix-profile-owner", &[]), None));
+    let granted = facts.permissions.iter().map(|p| {
+        let bit = p.bit.to_string();
+        plain_row(
+            ui(&labels::permission(p.bit), &[("bit", &bit)]),
+            Some(ui("phoenix-profile-granted-by", &[("role", &p.role)])),
+        )
+    });
+    owner.into_iter().chain(granted).collect()
 }
 
 #[cfg(test)]
@@ -493,13 +549,21 @@ mod tests {
 
     fn everything() -> Facts {
         Facts {
+            guild: Some(3),
+            owner: false,
+            permissions: vec![Permission {
+                bit: 10,
+                role: "Mod".into(),
+            }],
             connections: vec![Connection {
                 kind: "github".into(),
                 name: "octocat".into(),
                 verified: true,
             }],
-            avatar: Some("https://cdn.discordapp.com/avatars/1/ab.png?size=4096".into()),
-            banner: None,
+            pictures: vec![(
+                Kind::Avatar,
+                "https://cdn.discordapp.com/avatars/1/ab.png?size=4096".into(),
+            )],
             voice: Some(Voice {
                 channel_id: 5,
                 label: "Guild / #talk".into(),
@@ -526,7 +590,7 @@ mod tests {
     }
 
     #[test]
-    fn the_profile_answer_gives_connections_and_pictures() {
+    fn the_profile_answer_gives_connections() {
         let facts = Facts::from_profile(&val(
             r#"{"user":{"id":"42","avatar":"a_0f9","banner":"beef"},
             "connected_accounts":[
@@ -551,14 +615,7 @@ mod tests {
                 },
             ]
         );
-        assert_eq!(
-            facts.avatar.as_deref(),
-            Some("https://cdn.discordapp.com/avatars/42/a_0f9.gif?size=4096")
-        );
-        assert_eq!(
-            facts.banner.as_deref(),
-            Some("https://cdn.discordapp.com/banners/42/beef.png?size=4096")
-        );
+        assert!(facts.pictures.is_empty(), "the ViewIcons model has those");
         assert_eq!(facts.voice, None);
         assert_eq!(facts.reviews, None);
     }
@@ -630,18 +687,72 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_needs_a_numeric_user_and_a_plain_hash() {
-        for body in [
-            r#"{"user":{"id":"42","avatar":null}}"#,
-            r#"{"user":{"id":"42","avatar":""}}"#,
-            r#"{"user":{"id":"42","avatar":"../../x"}}"#,
-            r#"{"user":{"id":"42","avatar":"ab?size=1"}}"#,
-            r#"{"user":{"id":"nobody","avatar":"ab"}}"#,
-            r#"{}"#,
-            r#"[]"#,
+    fn the_server_a_profile_was_asked_for_is_kept() {
+        let mut seen = Seen::default();
+        let url = format!("{}&guild_id=33", profile_url(7));
+        seen.observe("GET", &url, 200, &answer(7, "n"));
+        assert_eq!(seen.facts(7).unwrap().guild, Some(33));
+        seen.observe("GET", &profile_url(7), 200, &answer(7, "n"));
+        assert_eq!(seen.facts(7).unwrap().guild, None);
+    }
+
+    #[test]
+    fn the_plugins_models_fill_platforms_pictures_and_permissions() {
+        use phoecord_plugin_runtime::Chain;
+        use phoecord_plugins::{permissions_viewer, platform_indicators, view_icons};
+        let models = Models::default();
+        let chain = Chain::new(vec![
+            Box::new(platform_indicators::PlatformIndicators::with_model(
+                models.presences.clone(),
+            )),
+            Box::new(view_icons::ViewIcons::with_model(models.icons.clone())),
+            Box::new(permissions_viewer::PermissionsViewer::with_model(
+                models.permissions.clone(),
+            )),
+        ]);
+        let mut host = phoecord_plugin_runtime::NullHost::default();
+        for (name, d) in [
+            (
+                "READY",
+                r#"{"user":{"id":"1"},"guilds":[{"id":"3","owner_id":"7","roles":[
+                    {"id":"3","name":"@everyone","position":0,"permissions":"1024"}]}]}"#,
+            ),
+            (
+                "GUILD_MEMBERS_CHUNK",
+                r#"{"guild_id":"3","members":[{"user":{"id":"7","avatar":"ab"},"roles":[]}]}"#,
+            ),
+            (
+                "PRESENCE_UPDATE",
+                r#"{"user":{"id":"7"},"client_status":{"vr":"idle"}}"#,
+            ),
         ] {
-            assert_eq!(Facts::from_profile(&val(body)), Facts::default(), "{body}");
+            let mut d = val(d);
+            chain.dispatch(&mut host, name, &mut d, &mut Vec::new());
         }
+        let mut facts = Facts::default();
+        models.fill(&mut facts, 7);
+        assert_eq!(facts.platforms, [(Platform::Vr, Status::Idle)]);
+        assert_eq!(
+            facts.pictures,
+            [(
+                Kind::Avatar,
+                "https://cdn.discordapp.com/avatars/7/ab.webp?size=4096".into()
+            )]
+        );
+        assert!(!facts.owner && facts.permissions.is_empty(), "no server");
+        facts.guild = Some(3);
+        models.fill(&mut facts, 7);
+        assert!(facts.owner);
+        assert_eq!(
+            facts.permissions,
+            [Permission {
+                bit: 10,
+                role: "@everyone".into()
+            }]
+        );
+        let mut nobody = Facts::default();
+        models.fill(&mut nobody, 8);
+        assert_eq!(nobody, Facts::default());
     }
 
     #[test]
@@ -658,6 +769,7 @@ mod tests {
                 ("mutual_group_dms", "phoenix-profile-groups"),
                 ("review_db", "phoenix-profile-reviews"),
                 ("view_icons", "phoenix-profile-pictures"),
+                ("permissions_viewer", "phoenix-profile-permissions"),
             ]
         );
         let rows: Vec<Vec<Row>> = out.into_iter().map(|s| s.rows).collect();
@@ -691,6 +803,11 @@ mod tests {
                     Some(Action::OpenUrl(
                         "https://cdn.discordapp.com/avatars/1/ab.png?size=4096".into()
                     ))
+                )],
+                vec![row(
+                    "phoenix-permission-view-channel bit=10",
+                    Some("phoenix-profile-granted-by role=Mod"),
+                    None
                 )],
             ]
         );
@@ -757,8 +874,7 @@ mod tests {
                 name: "me".into(),
                 verified: false,
             }],
-            avatar: Some("a".into()),
-            banner: Some("b".into()),
+            pictures: vec![(Kind::Avatar, "a".into()), (Kind::Banner, "b".into())],
             ..Facts::default()
         };
         let out = sections(&facts, &keys, &|_| true);
@@ -863,7 +979,7 @@ mod tests {
             };
             let all = format!("{:?}", sections(&everything(), &ui, &|_| true));
             assert!(all.contains("Guild / #talk"), "{lang}: {all}");
-            assert!(!all.contains("phoenix-profile-"), "{lang}: {all}");
+            assert!(!all.contains("phoenix-"), "{lang}: {all}");
             assert!(!all.contains("{$"), "{lang}: {all}");
         }
     }

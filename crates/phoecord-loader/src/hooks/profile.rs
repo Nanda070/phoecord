@@ -5,8 +5,9 @@
 //!   fails, or a value that is no snowflake, turns the surface off for the rest of the run.
 //!   Checked live (by the owner, not by this code) only on the profile panel beside a DM; the
 //!   popout and the full-profile modal were not checked.
-//! * **The facts:** what [`Seen`] kept of the client's own profile answers, so only an in-process
-//!   launch has any, and only linked accounts and picture links.
+//! * **The facts:** what [`Seen`] kept of the client's own profile answers (linked accounts and
+//!   the server asked for) and what the plugins' [`Models`] know (platforms, picture links,
+//!   permissions), so only an in-process launch has any.
 //! * **Drawing:** a text element for each of the sections' [`lines`], through the shared
 //!   [`Builders::append`]; strings are kept by [`intern`]. Unstyled, and nothing is clickable.
 //!
@@ -16,7 +17,7 @@ use crate::hooks::abi::Memory;
 use crate::hooks::element::{Builders, Child, ElementError, intern};
 use crate::hooks::guard::LogFn;
 use crate::hooks::view_wrap::RenderCall;
-use crate::ui::profile::{Facts, ProfileClient, Section, Seen, lines};
+use crate::ui::profile::{Facts, Models, ProfileClient, Section, Seen, lines};
 use phoecord_i18n::{Args, Localizer};
 use phoecord_transport::config::Config;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,6 +61,7 @@ pub struct PhoenixProfile<M> {
     memory: M,
     builders: Builders,
     seen: Arc<Mutex<Seen>>,
+    models: Models,
     config: Config,
     strings: Localizer,
     log: LogFn,
@@ -76,6 +78,7 @@ impl<M: Memory + Send + Sync + 'static> PhoenixProfile<M> {
         memory: M,
         builders: Builders,
         seen: Arc<Mutex<Seen>>,
+        models: Models,
         config: Config,
         lang: &str,
         log: LogFn,
@@ -84,6 +87,7 @@ impl<M: Memory + Send + Sync + 'static> PhoenixProfile<M> {
             memory,
             builders,
             seen,
+            models,
             config,
             strings: Localizer::new(lang),
             log,
@@ -119,10 +123,14 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
             self.turn_off("the view holds no user id where it is expected");
             return None;
         }
-        self.seen
+        let mut facts = self
+            .seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .facts(id)
+            .unwrap_or_default();
+        self.models.fill(&mut facts, id);
+        (facts != Facts::default()).then_some(facts)
     }
 
     fn text(&self, key: &str, args: &[(&str, &str)]) -> String {
@@ -218,6 +226,7 @@ mod tests {
                 Fake { id, out },
                 stand_in::BUILDERS,
                 seen(),
+                Models::default(),
                 config,
                 "ru",
                 log,

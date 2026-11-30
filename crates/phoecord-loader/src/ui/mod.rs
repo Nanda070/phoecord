@@ -13,8 +13,11 @@
 //! remove dialogs as plain data, the store calls, and loading the result into the engine.
 //! `profile` (2.3.14) is what plugins add to a profile, as data, with its view-render hook
 //! (`hooks::profile` on Phoenix, which writes it as unstyled text).
+//! `labels` (2.4.9) names, in PhoeCord's strings, what the top plugins' models hand a UI.
 
 pub mod context_menu;
+#[cfg(feature = "dll")]
+pub mod labels;
 pub mod message_logger;
 #[cfg(feature = "dll")]
 pub mod overlay;
