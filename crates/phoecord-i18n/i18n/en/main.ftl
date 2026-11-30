@@ -829,3 +829,6 @@ phoenix-permission-send-polls = Create polls
 phoenix-permission-use-external-apps = Use external apps
 phoenix-permission-pin-messages = Pin messages
 phoenix-permission-bypass-slowmode = Bypass slowmode
+phoenix-translate-translating = Translating…
+phoenix-translate-from = Translated from { $language }
+phoenix-translate-failed = Could not translate: { $error }

@@ -629,7 +629,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
     let voice_messages_command = voice_messages.command();
     let review_db = review_db::ReviewDb::new();
     let review_db_command = review_db.command();
-    let translate = translate::Translate::new();
+    let translate = translate::Translate::with_model(translate::shared_translations());
     let translate_commands = translate.commands();
     let plugins: Vec<Box<dyn Plugin>> = vec![
         Box::new(no_track::NoTrack::new()),

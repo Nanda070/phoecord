@@ -17,30 +17,200 @@
 //!
 //! Not ported: DeepL and Kagi (`service`). DeepL needs an `Authorization` header and Kagi a
 //! `Cookie`, and `Host::fetch_with` refuses both; with those services set the plugin uses Google,
-//! as Vencord does when the DeepL key is missing. The buttons and the accessory under the message
-//! wait for Phase 2.
+//! as Vencord does when the DeepL key is missing.
+//!
+//! The message menu has Vencord's "Translate": it translates that one message (received pair).
+//!
+//! # For a UI (task 2.4.9)
+//!
+//! [`Translations`] says what goes under a message: [`Translations::get`] by message id gives a
+//! [`MessageTranslation`] for one translated from the menu or by `/phoecord translate message:`,
+//! while it is being translated or after it failed, and for one of your own that
+//! `autoTranslate` sent (its text is the translation already). [`Translations::dismiss`] is
+//! Vencord's "Dismiss". An edit that changes the text drops the entry. The built-in plugin fills
+//! [`shared_translations`], only while it is on; at most 2000 messages are kept. While rows show
+//! translations in this process ([`Translations::show_in_rows`]) the menu entry adds nothing to
+//! the chat; otherwise its answer is shown as a message only you see.
+//!
+//! A button translates a message by delivering this plugin's `translate` menu action for it
+//! (`UiEvent::MenuAction`). Not ported: that hover button, the chat bar button and its window,
+//! translating only the selected text, and drawing "Dismiss".
 
 use crate::commands::{
-    Invocation, Kept, Subcommand, invocation, is_interaction, kept_answer, message_ref,
-    snowflake_arg,
+    Invocation, Kept, Subcommand, invocation, is_interaction, kept_answer, local_message,
+    message_ref, snowflake_arg,
 };
 use crate::music_rich_presence::encode_component;
+use crate::state::{Bounded, dispatch_data};
 use phoecord_core::plugin::HostResponse;
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::route::message_route_channel;
+use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, Plugin, UiEvent, Val, Verdict};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 const PLUGIN_ID: &str = "translate";
 const HOST: &str = "translate-pa.googleapis.com";
 /// Vencord's "some google API key".
 const GOOGLE_KEY: &str = "AIzaSyDLEeFI5OtFBwYBIoK_jj5m32rZK5CkCXA";
 const KV_AUTO: &str = "autoTranslate";
+const MENU_TRANSLATE: &str = "translate";
+const MESSAGES: usize = 2_000;
+/// Auto-translated sends whose message id has not come back yet.
+const PENDING: usize = 64;
+
+/// What goes under a message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MessageTranslation {
+    /// Asked for, not answered yet.
+    Translating,
+    Translated {
+        text: String,
+        /// The language's English name, or its code when the table has none.
+        source_language: String,
+    },
+    /// Your own message, translated before it was sent: its text is the translation.
+    Sent {
+        /// What you wrote.
+        original: String,
+        source_language: String,
+    },
+    /// `error` is the service's or the network's, or why there was nothing to translate.
+    Failed { error: String },
+}
+
+struct Entry {
+    /// The message text this is about; `None` when it could not be read.
+    about: Option<String>,
+    shown: MessageTranslation,
+}
+
+#[derive(Clone)]
+struct Pending {
+    channel: u64,
+    /// The text as sent, and what you wrote.
+    sent: String,
+    original: String,
+    source_language: String,
+}
+
+struct Messages {
+    entries: Bounded<u64, Entry>,
+    /// By the nonce of the send.
+    pending: Bounded<u64, Pending>,
+}
+
+/// The translations by message id: the model a UI reads.
+pub struct Translations {
+    messages: Mutex<Messages>,
+    /// A UI in this process shows them under the messages.
+    in_rows: AtomicBool,
+}
+
+impl Default for Translations {
+    fn default() -> Self {
+        Translations {
+            messages: Mutex::new(Messages {
+                entries: Bounded::new(MESSAGES),
+                pending: Bounded::new(PENDING),
+            }),
+            in_rows: AtomicBool::new(false),
+        }
+    }
+}
+
+impl Translations {
+    fn lock(&self) -> MutexGuard<'_, Messages> {
+        self.messages.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn get(&self, message: u64) -> Option<MessageTranslation> {
+        self.lock().entries.get(&message).map(|e| e.shown.clone())
+    }
+
+    /// The messages with something under them, in no particular order.
+    pub fn ids(&self) -> Vec<u64> {
+        self.lock().entries.keys().copied().collect()
+    }
+
+    /// Takes what is under `message` away.
+    pub fn dismiss(&self, message: u64) {
+        self.lock().entries.remove(&message);
+    }
+
+    /// Says that a UI in this process now shows these under the messages.
+    pub fn show_in_rows(&self) {
+        self.in_rows.store(true, Ordering::Release);
+    }
+
+    fn in_rows(&self) -> bool {
+        self.in_rows.load(Ordering::Acquire)
+    }
+
+    fn set(&self, message: u64, about: Option<&str>, shown: MessageTranslation) {
+        let about = about.map(str::to_string);
+        self.lock().entries.insert(message, Entry { about, shown });
+    }
+
+    fn sending(&self, nonce: u64, pending: Pending) {
+        self.lock().pending.insert(nonce, pending);
+    }
+
+    /// A message the server named: one of yours that was auto-translated gets its entry.
+    fn named(&self, message: &Val) {
+        let (Some(nonce), Some(id)) = (message.id_at(&["nonce"]), message.id_at(&["id"])) else {
+            return;
+        };
+        let mut messages = self.lock();
+        let ours = messages.pending.get(&nonce).is_some_and(|p| {
+            message.id_at(&["channel_id"]) == Some(p.channel)
+                && message.str_at(&["content"]) == Some(&p.sent)
+        });
+        if ours && let Some(p) = messages.pending.remove(&nonce) {
+            let shown = MessageTranslation::Sent {
+                original: p.original,
+                source_language: p.source_language,
+            };
+            let about = Some(p.sent);
+            messages.entries.insert(id, Entry { about, shown });
+        }
+    }
+
+    /// An update: a changed text makes what is under the message wrong. One without text (an
+    /// embed update) changes nothing.
+    fn updated(&self, message: &Val) {
+        let (Some(id), Some(now)) = (message.id_at(&["id"]), message_content(message)) else {
+            return;
+        };
+        let mut messages = self.lock();
+        let stale = messages
+            .entries
+            .get(&id)
+            .is_some_and(|e| e.about.as_deref() != Some(&now));
+        if stale {
+            messages.entries.remove(&id);
+        }
+    }
+}
+
+/// The translations of the built-in plugin, which a UI hook in the same process reads.
+pub fn shared_translations() -> Arc<Translations> {
+    static SHARED: OnceLock<Arc<Translations>> = OnceLock::new();
+    SHARED.get_or_init(Arc::default).clone()
+}
 
 pub struct Translate {
     manifest: Manifest,
     kept: Kept,
+    translations: Arc<Translations>,
 }
 
 impl Translate {
     pub fn new() -> Translate {
+        Translate::with_model(Arc::default())
+    }
+
+    /// The plugin, keeping what goes under messages in `translations`.
+    pub fn with_model(translations: Arc<Translations>) -> Translate {
         Translate {
             manifest: {
                 let mut m = Manifest::new(
@@ -52,9 +222,11 @@ impl Translate {
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("Translate".into());
                 m.fetch = vec![HOST.into()];
+                m.menu = vec![MenuEntry::new(MENU_TRANSLATE, "menu-translate")];
                 m
             },
             kept: Kept::default(),
+            translations,
         }
     }
 
@@ -190,6 +362,17 @@ fn message_content(m: &Val) -> Option<String> {
         })
 }
 
+/// The command's answer: the translation with "Translated from …", or why there is none.
+fn answer(host: &dyn Host, result: Result<Translation, String>) -> String {
+    match result {
+        Ok(tr) => host.t(
+            "translate-result",
+            &[("text", &tr.text), ("language", &tr.source_language)],
+        ),
+        Err(e) => host.t("translate-failed", &[("error", &e)]),
+    }
+}
+
 fn is_send(method: &str, route: &str) -> bool {
     let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
     method == "POST" && matches!(seg.as_slice(), ["channels", _, "messages"])
@@ -224,8 +407,8 @@ impl Translate {
                 return host.t("translate-bad-language", &[("language", &bad)]);
             }
         };
-        let text = match (inv.get("text"), inv.get("message")) {
-            (Some(t), _) => t.to_string(),
+        let result = match (inv.get("text"), inv.get("message")) {
+            (Some(text), _) => google(host, text, &from, &to),
             (None, Some(m)) => {
                 let Some((linked, id)) = message_ref(m) else {
                     return host.t("translate-bad-message", &[]);
@@ -238,41 +421,84 @@ impl Translate {
                 let Some(channel) = channel else {
                     return host.t("translate-bad-message", &[]);
                 };
-                let page = host.rest(
-                    "GET",
-                    &format!("/channels/{channel}/messages?limit=1&around={id}"),
-                    None,
-                );
-                let found = match page {
-                    Ok(HostResponse {
-                        status: 200..=299,
-                        body: Some(b),
-                        ..
-                    }) => b
-                        .as_list()
-                        .iter()
-                        .find(|m| m.id_at(&["id"]) == Some(id))
-                        .and_then(message_content),
-                    _ => None,
-                };
-                match found {
-                    Some(t) => t,
+                match self.translate_message(host, channel, id, &from, &to) {
+                    Some(result) => result,
                     None => return host.t("translate-no-text", &[]),
                 }
             }
             (None, None) => return host.t("translate-need-text", &[]),
         };
-        match google(host, &text, &from, &to) {
-            Ok(tr) => host.t(
-                "translate-result",
-                &[("text", &tr.text), ("language", &tr.source_language)],
-            ),
-            Err(e) => host.t("translate-failed", &[("error", &e)]),
+        answer(host, result)
+    }
+
+    /// Translates message `id` of `channel` and keeps what goes under it. `None` when it has no
+    /// text that can be read.
+    fn translate_message(
+        &self,
+        host: &mut dyn Host,
+        channel: u64,
+        id: u64,
+        from: &str,
+        to: &str,
+    ) -> Option<Result<Translation, String>> {
+        self.translations
+            .set(id, None, MessageTranslation::Translating);
+        let page = host.rest(
+            "GET",
+            &format!("/channels/{channel}/messages?limit=1&around={id}"),
+            None,
+        );
+        let found = match page {
+            Ok(HostResponse {
+                status: 200..=299,
+                body: Some(b),
+                ..
+            }) => b
+                .as_list()
+                .iter()
+                .find(|m| m.id_at(&["id"]) == Some(id))
+                .and_then(message_content),
+            _ => None,
+        };
+        let Some(text) = found else {
+            let error = host.t("translate-no-text", &[]);
+            let failed = MessageTranslation::Failed { error };
+            self.translations.set(id, None, failed);
+            return None;
+        };
+        let result = google(host, &text, from, to);
+        let shown = match &result {
+            Ok(tr) => MessageTranslation::Translated {
+                text: tr.text.clone(),
+                source_language: tr.source_language.clone(),
+            },
+            Err(error) => MessageTranslation::Failed {
+                error: error.clone(),
+            },
+        };
+        self.translations.set(id, Some(&text), shown);
+        Some(result)
+    }
+
+    /// The menu's "Translate". Without rows that show it, the answer goes into the chat.
+    fn clicked(&self, host: &mut dyn Host, channel: u64, id: u64) {
+        let (from, to) = (
+            setting(host, "receivedInput", "auto"),
+            setting(host, "receivedOutput", "en"),
+        );
+        let result = self.translate_message(host, channel, id, &from, &to);
+        if self.translations.in_rows() {
+            return;
         }
+        let text = match result {
+            Some(result) => answer(host, result),
+            None => host.t("translate-no-text", &[]),
+        };
+        host.emit_dispatch(local_message(channel, &text));
     }
 
     /// `autoTranslate` on a message you send; whether it changed.
-    fn outgoing(&self, host: &mut dyn Host, body: &mut Val) -> bool {
+    fn outgoing(&self, host: &mut dyn Host, route: &str, body: &mut Val) -> bool {
         if !auto_on(host) {
             return false;
         }
@@ -289,6 +515,19 @@ impl Translate {
         );
         match google(host, &text, &from, &to) {
             Ok(tr) => {
+                if let (Some(nonce), Some(channel)) =
+                    (body.id_at(&["nonce"]), message_route_channel(route))
+                {
+                    self.translations.sending(
+                        nonce,
+                        Pending {
+                            channel,
+                            sent: tr.text.clone(),
+                            original: text,
+                            source_language: tr.source_language,
+                        },
+                    );
+                }
                 let new = body.get("content").expect("checked").str_like(&tr.text);
                 body.set("content", new);
                 true
@@ -308,32 +547,60 @@ impl Plugin for Translate {
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::RestRequest { method, route }
-            if is_interaction(method, route) || is_send(method, route))
+        match event {
+            EventKind::RestRequest { method, route } => {
+                is_interaction(method, route) || is_send(method, route)
+            }
+            EventKind::RestResponse { method, route } => is_send(method, route),
+            EventKind::Dispatch { name } => {
+                matches!(*name, "MESSAGE_CREATE" | "MESSAGE_UPDATE")
+            }
+            EventKind::Ui { name } => *name == "menu_action",
+            _ => false,
+        }
+    }
+
+    /// For the ids of auto-translated messages and edits of translated ones.
+    fn wants_gateway(&self) -> bool {
+        true
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
-        let Event::RestRequest {
-            method,
-            route,
-            body: Some(body),
-        } = event
-        else {
-            return Verdict::Pass;
-        };
-        if is_send(method, route) {
-            return if self.outgoing(host, body) {
-                Verdict::Changed
-            } else {
-                Verdict::Pass
-            };
-        }
-        if is_interaction(method, route)
-            && let Some(inv) = invocation(body)
-            && (inv.sub == "translate" || inv.sub == "autotranslate")
-        {
-            let answer = self.run(host, &inv);
-            *self.kept.lock() = Some(answer);
+        match event {
+            Event::Ui(UiEvent::MenuAction {
+                entry: MENU_TRANSLATE,
+                channel_id,
+                message_id,
+            }) => self.clicked(host, channel_id, message_id),
+            Event::Dispatch { name, payload, .. } => match name {
+                "MESSAGE_CREATE" => self.translations.named(dispatch_data(payload)),
+                "MESSAGE_UPDATE" => self.translations.updated(dispatch_data(payload)),
+                _ => {}
+            },
+            Event::RestResponse {
+                method,
+                route,
+                status: 200..=299,
+                body,
+            } if is_send(method, route) => self.translations.named(body),
+            Event::RestRequest {
+                method,
+                route,
+                body: Some(body),
+            } => {
+                if is_send(method, route) {
+                    if self.outgoing(host, route, body) {
+                        return Verdict::Changed;
+                    }
+                } else if is_interaction(method, route)
+                    && let Some(inv) = invocation(body)
+                    && (inv.sub == "translate" || inv.sub == "autotranslate")
+                {
+                    let answer = self.run(host, &inv);
+                    *self.kept.lock() = Some(answer);
+                }
+            }
+            _ => {}
         }
         Verdict::Pass
     }
@@ -483,6 +750,7 @@ mod tests {
     use super::*;
     use crate::commands::Args;
     use crate::testutil::{Rec, j};
+    use std::sync::Arc;
 
     fn url(from: &str, to: &str, text: &str) -> String {
         format!(
@@ -614,5 +882,204 @@ mod tests {
         assert_eq!(language_name("auto"), Some("Detect language"));
         assert_eq!(language_code("german"), Some("de"));
         assert_eq!(language_code("zh-CN"), Some("zh-CN"));
+    }
+
+    fn with_model() -> (Arc<Translations>, Translate) {
+        let model = Arc::new(Translations::default());
+        let p = Translate::with_model(model.clone());
+        (model, p)
+    }
+
+    fn translated(text: &str, language: &str) -> Option<MessageTranslation> {
+        Some(MessageTranslation::Translated {
+            text: text.into(),
+            source_language: language.into(),
+        })
+    }
+
+    /// Answers for message 5 of channel 8 ("Bonjour") and its translation into English.
+    fn bonjour() -> Rec {
+        Rec::default()
+            .answer(
+                "GET",
+                "/channels/8/messages?limit=1&around=5",
+                200,
+                r#"[{"id":"5","content":"Bonjour"}]"#,
+            )
+            .answer_fetch(
+                "GET",
+                &url("auto", "en", "Bonjour"),
+                200,
+                r#"{"translation":"Hello","sourceLanguage":"fr"}"#,
+            )
+    }
+
+    fn click(p: &Translate, h: &mut Rec, message_id: u64) {
+        let event = UiEvent::MenuAction {
+            entry: MENU_TRANSLATE,
+            channel_id: 8,
+            message_id,
+        };
+        assert_eq!(p.on_event(h, Event::Ui(event)), Verdict::Pass);
+    }
+
+    fn gateway(p: &Translate, h: &mut Rec, name: &str, d: &str) {
+        let mut payload = j(&format!(r#"{{"op":0,"t":"{name}","d":{d}}}"#));
+        let event = Event::Dispatch {
+            name,
+            payload: &mut payload,
+            extra: &mut Vec::new(),
+        };
+        assert_eq!(p.on_event(h, event), Verdict::Pass);
+    }
+
+    #[test]
+    fn a_message_translated_by_command_is_kept_for_its_row() {
+        let (model, p) = with_model();
+        let mut h = bonjour();
+        run(
+            &p,
+            &mut h,
+            "translate",
+            &[("message", "5"), ("channel", "8")],
+        );
+        // The `run` helper's interaction has channel 9; the link form names its own.
+        run(
+            &p,
+            &mut h,
+            "translate",
+            &[("message", "https://discord.com/channels/1/8/5")],
+        );
+        assert_eq!(model.get(5), translated("Hello", "French"));
+        // A text is not a message: nothing is kept for it.
+        run(&p, &mut h, "translate", &[("text", "Bonjour")]);
+        assert_eq!(model.ids().len(), 1);
+    }
+
+    #[test]
+    fn the_menu_entry_translates_one_message_and_answers_in_chat_without_rows() {
+        let (model, p) = with_model();
+        assert_eq!(p.manifest().menu[0].id, MENU_TRANSLATE);
+        let mut h = bonjour();
+        click(&p, &mut h, 5);
+        assert_eq!(model.get(5), translated("Hello", "French"));
+        let [answer] = &h.dispatched[..] else {
+            panic!("one local message: {:?}", h.dispatched);
+        };
+        assert_eq!(
+            answer.str_at(&["d", "content"]),
+            Some("Hello\n-# Translated from French")
+        );
+        // With rows showing translations, nothing is added to the chat.
+        model.show_in_rows();
+        click(&p, &mut h, 5);
+        assert_eq!(h.dispatched.len(), 1);
+    }
+
+    #[test]
+    fn a_failed_translation_says_why_and_can_be_dismissed() {
+        let (model, p) = with_model();
+        model.show_in_rows();
+        let mut h = Rec::default().answer(
+            "GET",
+            "/channels/8/messages?limit=1&around=5",
+            200,
+            r#"[{"id":"5","content":"Bonjour"}]"#,
+        );
+        click(&p, &mut h, 5);
+        let Some(MessageTranslation::Failed { error }) = model.get(5) else {
+            panic!("{:?}", model.get(5));
+        };
+        assert!(error.contains("404"), "{error}");
+        // A message that cannot be read at all.
+        click(&p, &mut h, 6);
+        assert!(matches!(
+            model.get(6),
+            Some(MessageTranslation::Failed { .. })
+        ));
+        model.dismiss(5);
+        assert_eq!(model.get(5), None);
+    }
+
+    #[test]
+    fn an_edit_of_the_text_drops_its_translation() {
+        let (model, p) = with_model();
+        let mut h = bonjour();
+        click(&p, &mut h, 5);
+        gateway(&p, &mut h, "MESSAGE_UPDATE", r#"{"id":"5","embeds":[]}"#);
+        gateway(
+            &p,
+            &mut h,
+            "MESSAGE_UPDATE",
+            r#"{"id":"5","content":"Bonjour"}"#,
+        );
+        assert!(model.get(5).is_some(), "the text is the same");
+        gateway(
+            &p,
+            &mut h,
+            "MESSAGE_UPDATE",
+            r#"{"id":"5","content":"Salut"}"#,
+        );
+        assert_eq!(model.get(5), None);
+    }
+
+    #[test]
+    fn your_auto_translated_message_is_marked_once_the_server_names_it() {
+        for from_rest in [false, true] {
+            let (model, p) = with_model();
+            let mut h = Rec::default()
+                .with("autoTranslate", Val::Bool(true))
+                .with("sentOutput", Val::Str("es".into()))
+                .answer_fetch(
+                    "GET",
+                    &url("auto", "es", "hi"),
+                    200,
+                    r#"{"translation":"hola","sourceLanguage":"en"}"#,
+                );
+            let mut body = j(r#"{"content":"hi","nonce":"777"}"#);
+            let event = Event::RestRequest {
+                method: "POST",
+                route: "/channels/9/messages",
+                body: Some(&mut body),
+            };
+            assert_eq!(p.on_event(&mut h, event), Verdict::Changed);
+            assert!(model.ids().is_empty(), "no id yet");
+            let created = r#"{"id":"50","channel_id":"9","content":"hola","nonce":"777"}"#;
+            if from_rest {
+                let mut answer = j(created);
+                let event = Event::RestResponse {
+                    method: "POST",
+                    route: "/channels/9/messages",
+                    status: 200,
+                    body: &mut answer,
+                };
+                p.on_event(&mut h, event);
+            } else {
+                gateway(&p, &mut h, "MESSAGE_CREATE", created);
+            }
+            assert_eq!(
+                model.get(50),
+                Some(MessageTranslation::Sent {
+                    original: "hi".into(),
+                    source_language: "English".into(),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn the_events_the_model_needs_are_asked_for() {
+        let p = Translate::new();
+        assert!(p.wants_gateway());
+        for name in ["MESSAGE_CREATE", "MESSAGE_UPDATE"] {
+            assert!(p.wants(&EventKind::Dispatch { name }));
+        }
+        assert!(p.wants(&EventKind::RestResponse {
+            method: "POST",
+            route: "/channels/9/messages"
+        }));
+        assert!(p.wants(&EventKind::Ui {
+            name: "menu_action"
+        }));
     }
 }
