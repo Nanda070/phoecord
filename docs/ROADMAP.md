@@ -149,7 +149,7 @@ The goal is full Vencord parity on Phoenix, visual plugins and panels included: 
 | 4 | ClearURLs | Network | ✅ native (1.2.7); WASM build is 1.3.8 |
 | 5 | SilentTyping | Network | ✅ |
 | 6 | ShowHiddenChannels | Network + UI | ⛔ removed (owner's ruling, 2026-11-26) |
-| 7 | Translate | Network + UI | ✅ network (`/phoecord translate`, auto-translate; Phoenix in-process 2.4.1), ⏳ buttons (2.4.9) |
+| 7 | Translate | Network + UI | ✅ network (`/phoecord translate`, auto-translate; Phoenix in-process 2.4.1), ✅ UI data and the text under the message, ⏳ buttons (2.4.9) |
 | 8 | PlatformIndicators | Network + UI | ✅ data (`/phoecord platforms`; Phoenix in-process 2.4.1; for the UI, 2.4.9), ⏳ icons (2.4.9) |
 | 9 | PermissionsViewer | UI | ✅ data, ⏳ UI (2.4.9) |
 | 10 | ViewIcons | UI | ✅ data, ⏳ UI (2.4.9) |
