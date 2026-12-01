@@ -1,5 +1,6 @@
 //! UI hooks inside Phoenix (Phase 2, stage 2.3): the pure parts, tested on plain data.
 //!
+//! `account` (2.3.17) picks the plugin switches `hooks::account` puts on the account panel.
 //! `context_menu` (2.3.5, 2.3.11) is wired into a live hook (`hooks::context_menu`).
 //! `message_logger` (2.3.4) is what a message row shows for a logged message; its hook is
 //! `hooks::message_row`.
@@ -18,6 +19,8 @@
 //! `themes` (2.3.22) is the themes page in that same settings tab: list, preview, switch and
 //! import, over `themes/*.toml` and `crate::theme`; needs no Phoenix function of its own.
 
+#[cfg(feature = "dll")]
+pub mod account;
 pub mod context_menu;
 #[cfg(feature = "dll")]
 pub mod labels;
