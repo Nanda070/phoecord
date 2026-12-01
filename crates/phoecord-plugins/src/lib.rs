@@ -11,6 +11,7 @@ pub mod anonymise_file_names;
 pub mod anti_rickroll;
 pub mod auto_dnd_while_playing;
 pub mod better_sessions;
+pub mod blur_nsfw;
 pub mod clear_urls;
 pub mod commands;
 pub mod custom_commands;
@@ -269,6 +270,8 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/voice_chat_utilities.ftl"),
     ),
+    ("blur_nsfw", "en", include_str!("../i18n/en/blur_nsfw.ftl")),
+    ("blur_nsfw", "ru", include_str!("../i18n/ru/blur_nsfw.ftl")),
     (
         "volume_booster",
         "en",
@@ -704,6 +707,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(voice_messages),
         Box::new(volume_booster::VolumeBooster::new()),
         Box::new(voice_download::VoiceDownload::new()),
+        Box::new(blur_nsfw::BlurNsfw::with_store(blur_nsfw::shared_blurred())),
         Box::new(review_db),
         Box::new(translate),
         Box::new(friend_invites),

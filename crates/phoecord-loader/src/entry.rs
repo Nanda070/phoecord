@@ -1158,7 +1158,8 @@ fn message_row_surface(
     use crate::hooks::message_row;
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    if !config.is_enabled("message_logger") && !config.is_enabled("translate") {
+    let veil = config.is_enabled("blur_nsfw");
+    if !config.is_enabled("message_logger") && !config.is_enabled("translate") && !veil {
         return;
     }
     let found = match scan.element_builders() {
@@ -1223,6 +1224,15 @@ fn message_row_surface(
             phoecord_i18n::Localizer::new(&lang),
             message_row::translated,
         );
+        // Last, so the veil covers what the hooks above put into the row.
+        if veil {
+            message_row::add_veil(
+                hooks,
+                crate::hooks::detour::ProcessMemory,
+                builders,
+                message_row::blurred,
+            );
+        }
     }
 }
 

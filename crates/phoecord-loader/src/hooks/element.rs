@@ -64,6 +64,12 @@ const GROUP_HOVER_STYLE: usize = GROUP_HOVER + 24;
 pub const HOVER_GROUP: &str = "phoecord-marked";
 /// How opaque a struck element stays.
 pub const STRUCK_OPACITY: f32 = 0.6;
+/// The group of a veiled element ([`Builders::veil`]), apart from [`HOVER_GROUP`] so that the
+/// two can sit one inside the other.
+pub const VEIL_GROUP: &str = "phoecord-veiled";
+/// How opaque a veiled element is until hovered: enough to see that something is there, not
+/// what.
+pub const VEILED_OPACITY: f32 = 0.03;
 
 /// A function of two pointers, which all three builders are on Windows x64.
 pub type Two = unsafe extern "C-unwind" fn(usize, usize);
@@ -148,11 +154,11 @@ impl Styling {
         }
     }
 
-    /// Names the `Div`'s group [`HOVER_GROUP`]; `false` when its group is not unset.
+    /// Names the `Div`'s group `name`; `false` when its group is not unset.
     ///
     /// # Safety
     /// `div` is a `Div` `div()` has just made.
-    unsafe fn name_group(&self, div: usize) -> bool {
+    unsafe fn name_group(&self, div: usize, name: &'static str) -> bool {
         // SAFETY: the caller's contract; the field is 24 bytes inside the interactivity,
         // aligned to 8. An unset name owns nothing, and the static form nothing either.
         unsafe {
@@ -160,19 +166,18 @@ impl Styling {
             if group.read() != 0xff {
                 return false;
             }
-            group
-                .cast::<SharedString>()
-                .write(SharedString::of(HOVER_GROUP));
+            group.cast::<SharedString>().write(SharedString::of(name));
         }
         true
     }
 
-    /// Makes the `Div` invisible until [`HOVER_GROUP`] is hovered. Does nothing, leaving it
-    /// visible, when it does not look fresh or the client has no memory for the hover style.
+    /// Gives the `Div` the opacity `until` while the group `name` is not hovered, and full
+    /// opacity while it is. `false`, leaving it as it was, when it does not look fresh or the
+    /// client has no memory for the hover style.
     ///
     /// # Safety
-    /// `div` is a `Div` `div()` has just made, and a `Div` of [`HOVER_GROUP`] will hold it.
-    unsafe fn reveal_on_hover(&self, div: usize) {
+    /// `div` is a `Div` `div()` has just made, and a `Div` of the group `name` will hold it.
+    unsafe fn reveal_on_hover(&self, div: usize, name: &'static str, until: f32) -> bool {
         // SAFETY: the caller's contract. The fields written are inside the style and the
         // interactivity and own nothing before; the box is the client's own allocation of a
         // `StyleRefinement`, filled by its `default()`, which the client frees with the `Div`.
@@ -180,23 +185,22 @@ impl Styling {
             let style = (self.style)(div) as *mut u8;
             let hover = ((self.interactivity)(div) as *mut u8).add(GROUP_HOVER);
             if style.add(STYLE_OPACITY).cast::<u32>().read() != 0 || hover.read() != 0xff {
-                return;
+                return false;
             }
             let shown = (self.alloc)(STYLE_SIZE, 8) as *mut u8;
             if shown.is_null() {
-                return;
+                return false;
             }
             (self.default_style)(shown as usize);
             set_opacity(shown, 1.0);
-            hover
-                .cast::<SharedString>()
-                .write(SharedString::of(HOVER_GROUP));
+            hover.cast::<SharedString>().write(SharedString::of(name));
             hover
                 .add(GROUP_HOVER_STYLE - GROUP_HOVER)
                 .cast::<*mut u8>()
                 .write(shown);
-            set_opacity(style, 0.0);
+            set_opacity(style, until);
         }
+        true
     }
 }
 
@@ -498,7 +502,7 @@ impl Builders {
         unsafe { (self.div)(address(&mut root), location) };
         if let Some(styling) = hidden {
             // SAFETY: forwarded from the caller's contract; the root has just been made.
-            let grouped = unsafe { styling.name_group(address(&mut root)) };
+            let grouped = unsafe { styling.name_group(address(&mut root), HOVER_GROUP) };
             let mut holder = DivSlot([0; 0x90]);
             let mut element = AnySlot([0; 4]);
             // SAFETY: as above. The holder is hidden only when the root, which will hold it,
@@ -506,7 +510,7 @@ impl Builders {
             unsafe {
                 (self.div)(address(&mut holder), location);
                 if grouped {
-                    styling.reveal_on_hover(address(&mut holder));
+                    styling.reveal_on_hover(address(&mut holder), HOVER_GROUP, 0.0);
                 }
                 for line in &mut hover_lines {
                     (self.push_child)(address(&mut holder) + CHILDREN, address(line));
@@ -527,6 +531,51 @@ impl Builders {
             (self.into_any)(out, address(&mut root));
         }
         Ok(())
+    }
+
+    /// Makes the element at `out` nearly invisible until the pointer is over it. `Ok(false)`,
+    /// with the element left as it was, when there is no styling or a fresh `Div` does not look
+    /// as expected: what cannot be hidden is shown.
+    ///
+    /// # Safety
+    /// As [`Builders::mark`].
+    pub unsafe fn veil(&self, mem: &dyn Memory, out: usize) -> Result<bool, ElementError> {
+        let Some(styling) = self.styling else {
+            return Ok(false);
+        };
+        let mut original = AnySlot([0; 4]);
+        for (i, word) in original.0.iter_mut().enumerate() {
+            *word = mem.word(out + 8 * i).ok_or(ElementError::Unreadable)?;
+        }
+        let [arena, data, vtable, zero] = original.0;
+        if arena == 0 || data == 0 || vtable == 0 || zero != 0 {
+            return Err(ElementError::NotAnElement);
+        }
+        let location = (&raw const LOCATION) as usize;
+        let mut root = DivSlot([0; 0x90]);
+        let mut holder = DivSlot([0; 0x90]);
+        // SAFETY: forwarded from the caller's contract; both `Div`s have just been made, and the
+        // root, of the group, will hold the holder. Nothing is moved until both took their
+        // styles: a `Div` given up here stays in the frame's arena unused.
+        let styled = unsafe {
+            (self.div)(address(&mut root), location);
+            (self.div)(address(&mut holder), location);
+            styling.name_group(address(&mut root), VEIL_GROUP)
+                && styling.reveal_on_hover(address(&mut holder), VEIL_GROUP, VEILED_OPACITY)
+        };
+        if !styled {
+            return Ok(false);
+        }
+        let mut element = AnySlot([0; 4]);
+        // SAFETY: as in `mark`: each value is moved once, and `original` is moved into the holder
+        // before `out` is written over.
+        unsafe {
+            (self.push_child)(address(&mut holder) + CHILDREN, address(&mut original));
+            (self.into_any)(address(&mut element), address(&mut holder));
+            (self.push_child)(address(&mut root) + CHILDREN, address(&mut element));
+            (self.into_any)(out, address(&mut root));
+        }
+        Ok(true)
     }
 
     /// One child as an `AnyElement`.

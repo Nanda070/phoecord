@@ -9,6 +9,10 @@
 //! struck through and every line is always shown. While the hook is on, the `message_logger`
 //! plugin leaves the message's text alone (`Marks::show_in_rows`).
 //!
+//! **BlurNSFW** (2.3.18) has one too, [`VeilHook`], added last: the whole row of a message the
+//! `blur_nsfw` plugin names is veiled until hovered. Without the style functions the row stays
+//! visible. Whether a server channel's row keeps its id at the offset below was not read.
+//!
 //! **Translate** (2.4.9) has a hook of its own on the same render, [`TranslationRowHook`]: for a
 //! message the `translate` plugin keeps something for, [`translation::lines`] go under the row's
 //! element as unstyled text, through [`Builders::append`]. Vencord's "Dismiss" is not drawn:
@@ -125,6 +129,56 @@ pub unsafe fn add_translations<M, T>(
     hooks.add(View::MessageRow, hook);
 }
 
+/// BlurNSFW (2.3.18) on [`View::MessageRow`]: the row of a message `hidden` names is veiled
+/// until hovered ([`Builders::veil`]).
+pub struct VeilHook<M, H> {
+    memory: M,
+    builders: Builders,
+    hidden: H,
+}
+
+impl<M, H> ViewHook for VeilHook<M, H>
+where
+    M: Memory + Send + Sync + 'static,
+    H: Fn(u64) -> bool + Send + Sync + 'static,
+{
+    fn after(&self, call: &RenderCall) {
+        let Some(id) = row_message(&self.memory, call.state) else {
+            return;
+        };
+        if (self.hidden)(id) {
+            // SAFETY: what `add_veil` requires of the builders and of when this runs. A refusal
+            // leaves the row as it was.
+            let _ = unsafe { self.builders.veil(&self.memory, call.out) };
+        }
+    }
+}
+
+/// What the built-in `blur_nsfw` says to hide.
+pub fn blurred(id: u64) -> bool {
+    phoecord_plugins::blur_nsfw::shared_blurred().contains(id)
+}
+
+/// Registers the veil for every render of the message row. Add it last, so that what the other
+/// hooks put into the row is veiled with it.
+///
+/// # Safety
+/// As [`add`].
+pub unsafe fn add_veil<M, H>(hooks: &mut ViewHooks, memory: M, builders: Builders, hidden: H)
+where
+    M: Memory + Send + Sync + 'static,
+    H: Fn(u64) -> bool + Send + Sync + 'static,
+{
+    hooks.add(
+        View::MessageRow,
+        VeilHook {
+            memory,
+            builders,
+            hidden,
+        },
+    );
+}
+
 /// The [`ViewHook`] of [`View::MessageRow`]. `states` is what is logged about a message.
 pub struct MessageRowHook<M, S> {
     memory: M,
@@ -206,7 +260,7 @@ pub unsafe fn add<M, S>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hooks::element::{HOVER_GROUP, stand_in};
+    use crate::hooks::element::{HOVER_GROUP, VEIL_GROUP, VEILED_OPACITY, stand_in};
     use std::collections::HashMap;
 
     const STATE: usize = 0x5000;
@@ -380,6 +434,64 @@ mod tests {
     #[test]
     fn a_row_without_a_translation_is_left_alone() {
         let (out, calls) = run_translation(|_| None);
+        assert_eq!(out, ORIGINAL);
+        assert!(calls.is_empty());
+    }
+
+    /// Runs the veil over a row of `ID`, hiding the ids `hidden` names.
+    fn run_veil(builders: Builders, hidden: fn(u64) -> bool) -> ([u64; 4], Vec<stand_in::Call>) {
+        let mut out = ORIGINAL;
+        let at = (&raw mut out) as usize;
+        let call = RenderCall {
+            view: View::MessageRow,
+            out: at,
+            window: 0,
+            state: STATE,
+            cx: 0,
+        };
+        stand_in::take();
+        stand_in::take_looks();
+        let mut hooks = ViewHooks::new();
+        // SAFETY: the builders are the stand-ins; the registry is dropped without being run.
+        unsafe { add_veil(&mut hooks, Words::default(), builders, hidden) };
+        assert_eq!(hooks.views(), [View::MessageRow]);
+        let hook = VeilHook {
+            memory: row(ID, at),
+            builders,
+            hidden,
+        };
+        hook.after(&call);
+        (out, stand_in::take())
+    }
+
+    #[test]
+    fn a_hidden_messages_row_is_veiled_until_hovered() {
+        let (out, _) = run_veil(stand_in::BUILDERS, |id| id == ID);
+        assert_ne!(out, ORIGINAL);
+        let looks = stand_in::take_looks();
+        let group = looks.iter().find_map(|look| look.group.clone());
+        assert_eq!(group.as_deref(), Some(VEIL_GROUP));
+        let veiled: Vec<_> = looks.iter().filter(|look| look.opacity.is_some()).collect();
+        let [veiled] = &veiled[..] else {
+            panic!("one veiled div: {looks:?}");
+        };
+        assert_eq!(veiled.opacity, Some(VEILED_OPACITY));
+        assert_eq!(
+            veiled.group_hover,
+            Some((VEIL_GROUP.to_string(), Some(1.0)))
+        );
+    }
+
+    #[test]
+    fn other_rows_and_a_client_without_styling_are_left_alone() {
+        let (out, calls) = run_veil(stand_in::BUILDERS, |_| false);
+        assert_eq!(out, ORIGINAL);
+        assert!(calls.is_empty());
+        let unstyled = Builders {
+            styling: None,
+            ..stand_in::BUILDERS
+        };
+        let (out, calls) = run_veil(unstyled, |_| true);
         assert_eq!(out, ORIGINAL);
         assert!(calls.is_empty());
     }

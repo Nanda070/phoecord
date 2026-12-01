@@ -53,7 +53,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | BetterUploadButton | Single-click upload, right-click menu | 🎨 UI | 1.x | 2 |
 | BetterYouTubeEmbeds | No ads and no UMG blocks in YouTube embeds | 🎨 UI | 1.x | 2 |
 | BiggerStreamPreview | Bigger stream previews | 🎨 UI | v1.0 | 2 |
-| BlurNSFW | Blur NSFW attachments until hovered | 🎨 UI | v1.0 | 2 |
+| BlurNSFW | Blur NSFW attachments until hovered | 🎨 UI | v1.0 | done: in-process on Phoenix the row of a message with a picture or video in an NSFW channel is nearly invisible until hovered (2.3.18; `ignoredChannels`) / 2 (blurring the picture itself; `blurAmount`) |
 | CallTimer | Timer in voice calls | 🎨 UI | v1.0 | 2 |
 | CharacterCounter | Character counter in the chat input | 🎨 UI | 1.x | 2 |
 | ClearURLs | Strip tracking parameters from links you send | 🌐 Network | v1.0 | done |
