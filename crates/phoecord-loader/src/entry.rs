@@ -812,8 +812,10 @@ fn install_show_all_message_buttons(
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let installed = match crate::hook::global().lock() {
             // SAFETY: the target is the unique match of its locator in this image.
-            Ok(mut set) => unsafe { behaviour::prepare_show_buttons(&mut set, base + rva as usize) }
-                .and_then(|()| set.install_all()),
+            Ok(mut set) => {
+                unsafe { behaviour::prepare_show_buttons(&mut set, base + rva as usize) }
+                    .and_then(|()| set.install_all())
+            }
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;

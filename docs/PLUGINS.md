@@ -158,7 +158,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | ServerInfo | Server info view | 🌐 + 🎨 | v1.0 | done: data — `/phoecord serverinfo`, with your friends, blocked and ignored users in that server (one gateway op 8) / 2 (menu item, modal) |
 | ServerListIndicators | Online friends or server count in the list | 🎨 UI | 1.x | 2 |
 | ShikiCodeblocks | VS Code-style code blocks | 🎨 UI | v1.0 | 2 |
-| ShowAllMessageButtons | Always show all message buttons | 🎨 UI | v1.0 | 2 |
+| ShowAllMessageButtons | Always show all message buttons | 🎨 UI | v1.0 | 2.3.20: hook written (`[plugins.show_all_message_buttons]`), off by default, signature for 0.1.0.2208, not checked live. It forces Shift in the client's cache of held modifiers, not only for the message row: other Shift-gated hover reveals show too, the buttons appear from the first key press after start, and pressing Shift alone is no longer reported as a change. Key events carry the real Shift; whether a click reads the cache (Shift+click on "Delete message" deletes without asking) is checked in 2.5.1 |
 | ShowConnections | Connected accounts in popouts | 🎨 UI | v1.0 | 2 |
 | ShowHiddenChannels | Show channels you cannot open | ⛔ N/A | — | removed (owner's ruling, 2026-11-26): no longer works on any Discord client |
 | ShowHiddenThings | Show hidden and moderator-only things | 🌐 + 🎨 | v1.0 | done: data — timeouts and paused invites, `/phoecord hiddenthings` / 2 (icons, mod view) |

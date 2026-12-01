@@ -1,4 +1,4 @@
-//! Client behaviour patches (task 2.3.20): AlwaysTrust and NoUnblockToJump.
+//! Client behaviour patches (task 2.3.20): AlwaysTrust, NoUnblockToJump and ShowAllMessageButtons.
 //!
 //! # NoUnblockToJump
 //!
@@ -54,9 +54,29 @@
 //! internals, not one row function. The one write is not generic, though: a single per-event
 //! function translates `GetKeyState` into the input state's ctrl/alt/shift/win bytes (`modifier_update`
 //! locator). This patch runs that function unchanged — so every other key and modifier keeps
-//! working — and then forces the byte it just wrote for Shift to `1`. The engine believes Shift
-//! is always held, which is what the message row (and, as a side effect, any other
-//! modifier-gated hover reveal in the client) reads.
+//! working — and then forces the byte it just wrote for Shift to `1`. The readers of that byte
+//! (the message row, and any other modifier-gated hover reveal in the client) see Shift held.
+//!
+//! ## What the forced byte does not reach (static, from the matched body on 0.1.0.2208)
+//!
+//! The four bytes at `+0xe6f..+0xe72` are the platform window's cache of the modifiers it last
+//! reported (`+0xe6f == 2` is read as "none reported yet": the function then always writes).
+//! The function reads the real state with `GetKeyState` into registers and builds every event
+//! it returns from those registers, never from the cache: a modifier key gives "modifiers
+//! changed" (tag 9) with the real ctrl/alt/shift/win, any other key gives a key-down (tag 8)
+//! with the same real modifiers packed into its argument. So:
+//!
+//! - key events, shortcuts and the "modifiers changed" events carry the real Shift;
+//! - but the cache decides whether "modifiers changed" is sent at all: pressing Shift alone now
+//!   matches the forced cache and sends nothing, so GPUI learns of a held Shift only from the
+//!   next other event that carries modifiers; releasing it is still reported. A key pressed
+//!   with Shift still carries Shift (its key-down reads `GetKeyState`);
+//! - mouse events are not built here, so a click's modifiers do not come from this function.
+//!   Whether a click handler reads the cache (Shift+click on "Delete message" deletes without the
+//!   confirmation dialog) is **not checked**: it needs the live run (2.5.1). Until then the plugin
+//!   stays off by default, and `docs/PLUGINS.md` says so;
+//! - the function runs on key events only, so the buttons show from the first key press after
+//!   the client starts, not before.
 //!
 //! Off until `[plugins.show_all_message_buttons] enabled = true`.
 
@@ -215,8 +235,12 @@ mod install {
     pub unsafe fn prepare_show_buttons(set: &mut HookSet, target: usize) -> Result<(), HookError> {
         // SAFETY: forwarded from the caller's contract; `shift_always_held` has the signature
         // and ABI of the function it covers and passes every argument to it unchanged.
-        let hook =
-            unsafe { set.add(target as *const (), shift_always_held as ModifierUpdateFn as *const ()) }?;
+        let hook = unsafe {
+            set.add(
+                target as *const (),
+                shift_always_held as ModifierUpdateFn as *const (),
+            )
+        }?;
         // Stored before the set is installed, so the detour never runs without it.
         MODIFIER_ORIGINAL.store(hook.original() as usize, Ordering::Release);
         Ok(())

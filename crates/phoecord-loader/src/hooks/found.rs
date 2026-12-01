@@ -1016,6 +1016,47 @@ mod view_tests {
         }
     }
 
+    /// ShowAllMessageButtons (2.3.20): the masked `modifier_update` matches its body whatever
+    /// the build-specific bytes are, and not the twin that differs only in its last tag.
+    #[test]
+    fn modifier_update_is_found_once_and_not_its_twin() {
+        let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
+        let version = crate::version::ClientVersion {
+            file_version: Some("0.1.0.2208".into()),
+            text_hash: "00".into(),
+            text_rva: 0x1000,
+            text_len: 0,
+        };
+        let (_, sigs) = set.select(&version).unwrap();
+        let aob = crate::signatures::BUILTIN
+            .lines()
+            .find(|l| l.starts_with("modifier_update "))
+            .and_then(|l| l.split('"').nth(1))
+            .unwrap();
+        // The body with made-up bytes in every masked place.
+        let body: Vec<u8> = aob
+            .split_whitespace()
+            .map(|t| u8::from_str_radix(t, 16).unwrap_or(0xA7))
+            .collect();
+        assert_eq!(body[body.len() - 6..], [0xC7, 0x06, 0x08, 0, 0, 0]);
+        let mut twin = body.clone();
+        let tag = twin.len() - 4;
+        twin[tag] = 0x09;
+
+        let mut code = vec![0x90u8; 7];
+        code.extend(&body);
+        code.extend([0x90; 9]);
+        code.extend(&twin);
+        code.extend([0x90; 8]);
+        let scan = Scan {
+            sigs,
+            text: &code,
+            text_rva: 0x1000,
+            image_len: 0x2000,
+        };
+        assert_eq!(scan.modifier_update().unwrap().rva, 0x1007);
+    }
+
     #[test]
     fn layer_host_is_found_once_whatever_its_frame_size() {
         let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
