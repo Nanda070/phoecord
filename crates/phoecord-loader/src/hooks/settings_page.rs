@@ -10,23 +10,25 @@
 //! It runs on every render of the section (each frame builds a new tree), synchronously right
 //! after the original, so everything lives in the same per-frame arena.
 //!
-//! So far [`draw_phoecord_page`] draws only the page's heading. What the four pages draw with is
-//! [`Page`]: the element builders, the client's switch rows ([`crate::hooks::switch`]) and
-//! [`crate::hooks::settings_host`], whose items and [`crate::ui::settings_view::children`] hold
-//! the plugin and theme switches 2.3.3 and 2.3.22 drew on the developer page.
+//! [`draw_phoecord_page`] gives one element, the page: what
+//! [`crate::hooks::settings_host::Host::section`] lays out ([`crate::ui::section`]), drawn by
+//! [`crate::hooks::section_draw`] with what [`Page`] holds.
 //!
-//! **TODO(2.3.24), for the live run (2.5.1):** nothing here is styled or laid out; that a switch's
-//! click redraws the page rests on GPUI's own `window.refresh()` on mouse up. **Not run on
-//! Phoenix.**
+//! **Not run on Phoenix** (2.5.1): nothing of the page has been seen painted; that a click
+//! redraws it rests on GPUI's own `window.refresh()` on mouse up, and that a page redraws after
+//! one of Windows' dialogs closes on the window getting the focus back; whether the pane scrolls
+//! a long page is not known.
 
 use super::abi::Memory;
 use super::detour::ProcessMemory;
 use super::element::{Builders, Child, ElementError, holds_element};
 use super::guard::{Breaker, LogFn};
+use super::section_draw::Draw;
 use super::settings_host::Host;
 use super::settings_sidebar::{PhoeCordPage, SELECTION, Selection};
 use super::switch::Switches;
 use crate::hook::{HookError, HookSet};
+use crate::ui::section::SectionPage;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -133,10 +135,25 @@ fn after_render(state: &State, sret: usize, this: usize) {
     }
 }
 
-/// What PhoeCord's page `which` holds, from the top. So far its heading alone.
-pub fn draw_phoecord_page(which: PhoeCordPage, page: &Page) -> Vec<Child> {
-    let heading = page.host.sidebar_labels().map(|labels| labels.page(which));
-    heading.map(Child::Text).into_iter().collect()
+/// What PhoeCord's page `which` holds: one element, the whole page.
+///
+/// # Safety
+/// As [`Draw::page`]: on the client's UI thread inside a draw; each element is used once.
+pub unsafe fn draw_phoecord_page(which: PhoeCordPage, page: &Page) -> Vec<Child> {
+    let nodes = page.host.section(match which {
+        PhoeCordPage::Main => SectionPage::PhoeCord,
+        PhoeCordPage::Plugins => SectionPage::Plugins,
+        PhoeCordPage::Themes => SectionPage::Themes,
+        PhoeCordPage::Backup => SectionPage::Backup,
+    });
+    let mut presses = page.host.presses();
+    let mut draw = Draw {
+        builders: &page.builders,
+        switches: &page.switches,
+        presses: &mut presses,
+    };
+    // SAFETY: forwarded from the caller's contract.
+    unsafe { draw.page(&nodes) }.into_iter().collect()
 }
 
 /// Puts PhoeCord's page at `out`, the output of the render of `view`, which shows the client page
@@ -164,9 +181,9 @@ unsafe fn show(
     if page.builders.text.is_none() {
         return Err(ElementError::NoText);
     }
-    let children = draw_phoecord_page(which, page);
     // SAFETY: forwarded from the caller's contract; the children are appended once, right here.
     unsafe {
+        let children = draw_phoecord_page(which, page);
         replace_with_empty_div(&page.builders, out);
         page.builders.append(mem, out, &children)?;
     }
@@ -219,9 +236,11 @@ unsafe fn replace_with_empty_div(builders: &Builders, out: usize) {
 mod tests {
     use super::*;
     use crate::hooks::element::stand_in::{self as elements, Call};
+    use crate::hooks::section_draw::SWITCH_KEYS;
     use crate::hooks::settings_host::Plugins;
     use crate::hooks::settings_sidebar::CARRIER;
     use crate::hooks::switch::stand_in::SWITCHES;
+    use crate::ui::section::{Node, Press, presses};
     use phoecord_transport::config::Paths;
 
     const ORIGINAL: [usize; 4] = [0x11, 0x22, 0x33, 0];
@@ -276,7 +295,7 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(texts, [name], "the heading");
+            assert!(texts.contains(&name), "{name} in {texts:?}");
             let pushed: Vec<[u64; 4]> = calls
                 .iter()
                 .filter_map(|c| match c {
@@ -284,10 +303,95 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(pushed.len(), 2);
-            assert_eq!(pushed[0], A_DIV, "an empty div, not the client's element");
-            assert_eq!(pushed[1], elements::text_element(name));
+            // The last two pushes are the root's: the empty div, then PhoeCord's page.
+            let root = &pushed[pushed.len() - 2..];
+            assert_eq!(root[0], A_DIV, "an empty div, not the client's element");
+            assert!(
+                !pushed.iter().any(|c| *c == ORIGINAL.map(|w| w as u64)),
+                "the client's element is not drawn"
+            );
         }
+    }
+
+    /// A host over a folder of its own, on the proxy transport with no proxy there.
+    fn host_in(dir: &std::path::Path) -> Arc<Host> {
+        let paths = Paths {
+            config: dir.join("config.toml"),
+            data: dir.join("data"),
+        };
+        Host::new(
+            Plugins::Proxy("no-such-pipe".into()),
+            paths,
+            Arc::new(|_| {}),
+        )
+    }
+
+    fn says(nodes: &[Node], text: &str) -> bool {
+        format!("{nodes:?}").contains(text)
+    }
+
+    /// The key `press` was drawn with, clicked.
+    fn click(host: &Arc<Host>, press: &Press) {
+        let key = host.presses().key(press);
+        host.section_press(key, true);
+    }
+
+    #[test]
+    fn a_click_writes_the_config_and_the_next_draw_shows_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.toml"),
+            "language = \"en\"
+",
+        )
+        .unwrap();
+        let host = host_in(dir.path());
+        let before = host.section(SectionPage::PhoeCord);
+        assert!(says(&before, "Quick actions"));
+        let russian = Press::Language(Some("ru".into()));
+        assert!(presses(&before).contains(&&russian));
+        click(&host, &russian);
+        let text = std::fs::read_to_string(dir.path().join("config.toml")).unwrap();
+        assert!(text.contains("language = \"ru\""), "{text}");
+        let after = host.section(SectionPage::PhoeCord);
+        assert!(says(&after, "Быстрые действия"), "drawn again, in Russian");
+    }
+
+    #[test]
+    fn a_switch_of_the_pages_reaches_them_through_the_shared_switch_handler() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = host_in(dir.path());
+        host.section(SectionPage::PhoeCord);
+        let key = host.presses().key(&Press::FullReady);
+        host.click(SWITCH_KEYS + key, false);
+        let text = std::fs::read_to_string(dir.path().join("config.toml")).unwrap();
+        assert!(text.contains("full_ready = false"), "{text}");
+    }
+
+    #[test]
+    fn a_theme_card_applies_the_theme() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = host_in(dir.path());
+        let page = host.section(SectionPage::Themes);
+        let light = Press::Theme("light".into());
+        assert!(presses(&page).contains(&&light), "{page:?}");
+        click(&host, &light);
+        assert!(dir.path().join("theme.toml").is_file());
+        let after = host.section(SectionPage::Themes);
+        assert!(!presses(&after).contains(&&light), "it is the active one");
+    }
+
+    #[test]
+    fn a_failed_click_is_said_on_the_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = host_in(dir.path());
+        host.section(SectionPage::Themes);
+        click(&host, &Press::Theme("no-such-theme".into()));
+        let after = host.section(SectionPage::Themes);
+        assert!(presses(&after).contains(&&Press::Dismiss));
+        click(&host, &Press::Dismiss);
+        let closed = host.section(SectionPage::Themes);
+        assert!(!presses(&closed).contains(&&Press::Dismiss));
     }
 
     #[test]

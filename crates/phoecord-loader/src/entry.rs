@@ -531,6 +531,9 @@ fn settings_host_of_process() -> Result<std::sync::Arc<crate::hooks::settings_ho
     let host = HOST.get_or_init(|| Host::new(plugins, Paths::resolve(), log));
     let clicks = host.clone();
     crate::hooks::switch::set_handler(move |key, on| clicks.click(key, on));
+    // The buttons of PhoeCord's pages (2.3.24): a click on a block says only its key.
+    let buttons = host.clone();
+    crate::hooks::click::set_handler(move |key| buttons.section_press(key, true));
     Ok(host.clone())
 }
 
@@ -560,11 +563,16 @@ fn install_settings_page(
             image_len: image_len(),
         };
         // The page is text and switches: without the text element there is nothing to draw.
-        // Without the sidebar's functions no page of PhoeCord's can be opened.
-        let (builders, string, sidebar) = match scan
-            .element_builders()
-            .and_then(|b| Ok((b, scan.element_text()?, scan.settings_sidebar()?)))
-        {
+        // Without the sidebar's functions no page of PhoeCord's can be opened, and without the
+        // click its buttons would do nothing: any of them missing turns the section off.
+        let (builders, string, sidebar, clicks) = match scan.element_builders().and_then(|b| {
+            Ok((
+                b,
+                scan.element_text()?,
+                scan.settings_sidebar()?,
+                scan.element_clicks()?,
+            ))
+        }) {
             Ok(all) => all,
             Err(e) => {
                 log.log(&format!("settings page: off ({e})"));
@@ -583,13 +591,41 @@ fn install_settings_page(
                     abs(builders.target.push_child_rva),
                     abs(builders.target.into_any_rva),
                 )
-                .with_text(abs(string.rva)),
+                .with_text(abs(string.rva))
+                .with_clicks(crate::hooks::click::Clicks::at(
+                    abs(clicks.target.interactivity_rva),
+                    abs(clicks.target.alloc_rva),
+                )),
                 switch::Switches::at(
                     abs(found.switch_row_rva),
                     abs(found.switch_label_rva),
                     abs(found.switch_into_any_rva),
                 ),
             )
+        };
+        // Layout and colours, apart: without them the page is a plain column that still works.
+        let builders = match scan
+            .element_styling()
+            .and_then(|styling| Ok((styling, scan.element_layout()?)))
+        {
+            Ok((styling, _)) => {
+                // SAFETY: each address is the unique match of that function's locator in this
+                // image, and the style's layout was located in it.
+                unsafe {
+                    builders
+                        .with_styling(element::Styling::at(
+                            abs(styling.rva),
+                            abs(styling.target.interactivity_rva),
+                            abs(styling.target.default_style_rva),
+                            abs(styling.target.alloc_rva),
+                        ))
+                        .with_layout()
+                }
+            }
+            Err(e) => {
+                log.log(&format!("settings page: unstyled ({e})"));
+                builders
+            }
         };
         let hook_log: crate::hooks::guard::LogFn =
             std::sync::Arc::new(|l: &str| Logger::from_env().log(l));

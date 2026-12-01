@@ -35,7 +35,7 @@ pub fn active_file(paths: &Paths) -> PathBuf {
     crate::theme::user_theme_path(&paths.config)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     OpenFolder,
     LoadMissing,

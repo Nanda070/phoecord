@@ -31,7 +31,7 @@ pub const KEYS: &[&str] = &[
     "phoenix-settings-install",
 ];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Filter {
     #[default]
     All,

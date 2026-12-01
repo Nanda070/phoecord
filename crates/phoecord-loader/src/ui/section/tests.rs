@@ -1,0 +1,478 @@
+use super::*;
+use phoecord_core::{Manifest, SettingSpec};
+use std::collections::HashSet;
+
+fn ui(key: &str, vars: &[(&str, &str)]) -> String {
+    if vars.is_empty() {
+        return key.to_string();
+    }
+    let args: Vec<String> = vars.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    format!("{key}[{}]", args.join(","))
+}
+
+fn plain(key: &str) -> String {
+    key.to_string()
+}
+
+fn text(s: &str) -> Val {
+    Val::Str(s.into())
+}
+
+fn manifests(extra: usize) -> Vec<Manifest> {
+    let mut every = Manifest::new("every_kind", "Every", "1.0.0", "Has every control");
+    every.settings = vec![
+        SettingSpec::new("flag", SettingKind::Bool, Val::Bool(false), "s-flag"),
+        SettingSpec::new("name", SettingKind::Text, text("a"), "s-name"),
+        SettingSpec::new("count", SettingKind::Number, Val::Int(3), "s-count"),
+        SettingSpec::choice("mode", vec![text("x"), text("y")], text("x"), "s-mode"),
+        SettingSpec::new("items", SettingKind::List, Val::List(vec![]), "s-items"),
+        SettingSpec::new("apiKey", SettingKind::Text, text(""), "s-key"),
+    ];
+    let mut out = vec![
+        every,
+        Manifest::new("hello_wasm", "Hello", "1.0.0", "A package"),
+    ];
+    for i in 0..extra {
+        out.push(Manifest::new(
+            format!("p{i:02}"),
+            format!("Plugin {i:02}"),
+            "1.0.0",
+            "x",
+        ));
+    }
+    out
+}
+
+fn with_source<R>(config: &Config, extra: usize, f: impl FnOnce(&Source<'_>) -> R) -> R {
+    let manifests = manifests(extra);
+    f(&Source {
+        manifests: &manifests,
+        packages: &["hello_wasm".to_string()],
+        crashed: &[],
+        config,
+        rights: &|_| vec!["kv".into()],
+        ui: &plain,
+        plugin_t: &|_, key| key.to_string(),
+    })
+}
+
+fn list(state: &State, config: &Config, extra: usize) -> Vec<Node> {
+    with_source(config, extra, |src| plugins(state, src, true, &ui))
+}
+
+/// Every text on the page, however deep.
+fn words(nodes: &[Node]) -> Vec<String> {
+    let mut out = Vec::new();
+    for node in nodes {
+        match node {
+            Node::Title(t) | Node::Heading(t) | Node::Text(t) | Node::Muted(t) | Node::Alert(t) => {
+                out.push(t.clone())
+            }
+            Node::Switch { label, .. } => out.push(label.clone()),
+            Node::Buttons(b) => out.extend(b.iter().map(|b| b.label.clone())),
+            Node::Field { value, shown, .. } => out.extend([value.clone(), shown.clone()]),
+            Node::Card { children, .. } | Node::Columns(children) => out.extend(words(children)),
+            Node::Swatches(_) => {}
+        }
+    }
+    out
+}
+
+fn has(nodes: &[Node], press: &Press) -> bool {
+    presses(nodes).contains(&press)
+}
+
+/// A page's clickable things each need their own element id.
+fn assert_unique(nodes: &[Node]) {
+    let all = presses(nodes);
+    let distinct: HashSet<&&Press> = all.iter().collect();
+    assert_eq!(distinct.len(), all.len(), "{all:?}");
+}
+
+fn flag(plugin: &str, key: &str) -> Press {
+    Press::Flag {
+        plugin: plugin.into(),
+        key: key.into(),
+    }
+}
+
+#[test]
+fn the_phoecord_page_has_actions_choices_the_switch_and_the_proxy_as_text() {
+    let state = State::default();
+    let config = Config {
+        upstream: Some("socks5://127.0.0.1:1080".into()),
+        ..Config::default()
+    };
+    let page = phoecord(&state, &config, &ui);
+    assert_unique(&page);
+    for press in [
+        Press::Quick(QuickAction::OpenSettingsFolder),
+        Press::Quick(QuickAction::SourceCode),
+        Press::AskRestart,
+        Press::Language(None),
+        Press::Language(Some("ru".into())),
+        Press::FullReady,
+    ] {
+        assert!(has(&page, &press), "{press:?}");
+    }
+    assert!(
+        !has(&page, &Press::Quick(QuickAction::RestartDiscord)),
+        "restart only after the confirm"
+    );
+    assert!(words(&page).contains(&"socks5://127.0.0.1:1080".to_string()));
+}
+
+#[test]
+fn restart_asks_first_and_yes_restarts() {
+    let mut state = State::default();
+    assert!(state.press(&Press::Yes, true).is_none(), "nothing asked");
+    assert!(state.press(&Press::AskRestart, true).is_none());
+    let page = phoecord(&state, &Config::default(), &ui);
+    assert_unique(&page);
+    assert!(has(&page, &Press::Yes) && has(&page, &Press::No));
+    assert!(matches!(
+        state.press(&Press::Yes, true),
+        Some(Effect::Quick(QuickAction::RestartDiscord))
+    ));
+    assert!(state.pending.is_none());
+
+    state.press(&Press::AskRestart, true);
+    assert!(state.press(&Press::No, true).is_none());
+    assert!(state.press(&Press::Yes, true).is_none(), "said no");
+    state.press(&Press::AskRestart, true);
+    state.press(&Press::Quick(QuickAction::SourceCode), true);
+    assert!(state.pending.is_none(), "another click leaves the confirm");
+}
+
+#[test]
+fn switches_become_edits_with_the_state_they_show() {
+    let mut state = State::default();
+    assert!(matches!(
+        state.press(&Press::Enable("quiet".into()), false),
+        Some(Effect::Plugin(settings::Edit::Enable { on: false, .. }))
+    ));
+    assert!(matches!(
+        state.press(&flag("every_kind", "flag"), true),
+        Some(Effect::Plugin(settings::Edit::Set {
+            value: Val::Bool(true),
+            ..
+        }))
+    ));
+    assert!(matches!(
+        state.press(&Press::FullReady, false),
+        Some(Effect::Own(phoecord_page::Edit::FullReady(false)))
+    ));
+}
+
+#[test]
+fn the_plugin_list_is_two_columns_filtered_and_paged() {
+    let mut state = State::default();
+    let config = Config::default();
+    let page = list(&state, &config, PER_PAGE);
+    assert_unique(&page);
+    assert!(has(&page, &Press::Install));
+    for filter in Filter::ALL {
+        assert!(has(&page, &Press::Filter(filter)));
+    }
+    assert!(
+        page.iter().any(|n| matches!(
+            n,
+            Node::Field {
+                id: FieldId::Search,
+                shown,
+                ..
+            } if shown.is_empty()
+        )),
+        "the search's place, drawing nothing yet"
+    );
+    let columns: Vec<usize> = page
+        .iter()
+        .filter_map(|n| match n {
+            Node::Columns(c) => Some(c.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(columns, [2; PER_PAGE / 2]);
+    assert!(has(&page, &Press::Show(1)) && !has(&page, &Press::Show(0)));
+
+    state.press(&Press::Show(1), true);
+    let second = list(&state, &config, PER_PAGE);
+    assert!(has(&second, &Press::Show(0)) && !has(&second, &Press::Show(2)));
+    // Past the end (plugins went away): the last page.
+    state.shown = 9;
+    assert!(has(&list(&state, &config, PER_PAGE), &Press::Show(0)));
+
+    state.press(&Press::Filter(Filter::On), true);
+    assert_eq!(state.shown, 0);
+    let on = list(&state, &config, PER_PAGE);
+    assert!(words(&on).contains(&"phoenix-settings-no-match".to_string()));
+}
+
+#[test]
+fn while_the_proxy_has_not_answered_the_list_says_it_is_loading() {
+    let page = with_source(&Config::default(), 0, |src| {
+        plugins(&State::default(), src, false, &ui)
+    });
+    assert!(words(&page).contains(&"phoenix-section-loading".to_string()));
+    assert!(!has(&page, &Press::Enable("every_kind".into())));
+}
+
+#[test]
+fn the_search_text_filters_once_something_can_type_it() {
+    let mut state = State::default();
+    assert!(state.typed(&FieldId::Search, "every").is_none());
+    let page = list(&state, &Config::default(), 0);
+    assert!(has(&page, &Press::Enable("every_kind".into())));
+    assert!(!has(&page, &Press::Enable("hello_wasm".into())));
+}
+
+#[test]
+fn a_cog_opens_every_setting_with_its_control_and_closes_again() {
+    let mut state = State::default();
+    let mut config = Config::default();
+    let table = config.plugins.entry("every_kind".into()).or_default();
+    table.insert("apiKey".into(), "VERY-SECRET".into());
+    table.insert("count".into(), "soon".into());
+    let closed = list(&state, &config, 0);
+    assert!(!has(&closed, &flag("every_kind", "flag")));
+    assert!(
+        !has(&closed, &Press::Cog("hello_wasm".into())),
+        "no settings"
+    );
+
+    state.press(&Press::Cog("every_kind".into()), true);
+    let open = list(&state, &config, 0);
+    assert_unique(&open);
+    assert!(has(&open, &flag("every_kind", "flag")));
+    for index in 0..2 {
+        assert!(has(
+            &open,
+            &Press::Choose {
+                plugin: "every_kind".into(),
+                key: "mode".into(),
+                index
+            }
+        ));
+    }
+    let all = words(&open);
+    for label in ["s-flag", "s-name", "s-count", "s-mode", "s-items", "s-key"] {
+        assert!(all.contains(&label.to_string()), "{label}");
+    }
+    assert!(all.contains(&MASK.to_string()));
+    assert!(
+        !format!("{open:?}").contains("VERY-SECRET"),
+        "a key never reaches the drawing"
+    );
+    assert!(all.contains(&"phoenix-settings-invalid".to_string()));
+    assert!(all.contains(&"phoenix-section-read-only".to_string()));
+    // Reset only where the file holds something.
+    let reset = |key: &str| Press::Reset {
+        plugin: "every_kind".into(),
+        key: key.into(),
+    };
+    assert!(has(&open, &reset("count")) && !has(&open, &reset("name")));
+
+    state.press(&Press::Cog("every_kind".into()), true);
+    assert!(state.open.is_none());
+}
+
+#[test]
+fn a_picked_option_and_typed_text_become_checked_edits() {
+    let config = Config::default();
+    with_source(&config, 0, |src| {
+        let set = |key: &str, value: Val| {
+            Ok(Some(settings::Edit::Set {
+                plugin: "every_kind".into(),
+                key: key.into(),
+                value,
+            }))
+        };
+        assert_eq!(choose(src, "every_kind", "mode", 1), set("mode", text("y")));
+        assert_eq!(choose(src, "every_kind", "mode", 0), Ok(None), "unchanged");
+        assert_eq!(
+            choose(src, "every_kind", "mode", 9),
+            Err(settings::EditError::NotAnOption)
+        );
+        assert_eq!(
+            choose(src, "every_kind", "flag", 0),
+            Err(settings::EditError::WrongKind)
+        );
+        assert_eq!(
+            typed_setting(src, "every_kind", "count", "7"),
+            set("count", Val::Int(7))
+        );
+        assert_eq!(
+            typed_setting(src, "every_kind", "count", "x"),
+            Err(settings::EditError::NotANumber)
+        );
+        assert_eq!(
+            typed_setting(src, "every_kind", "items", "a\n\nb"),
+            set("items", Val::List(vec![text("a"), text("b")]))
+        );
+        assert_eq!(
+            typed_setting(src, "ghost", "x", ""),
+            Err(settings::EditError::Unknown)
+        );
+    });
+    let mut state = State::default();
+    let id = FieldId::Setting {
+        plugin: "every_kind".into(),
+        key: "name".into(),
+    };
+    assert!(matches!(state.typed(&id, "b"), Some(Effect::Typed { .. })));
+    assert!(matches!(
+        state.typed(&FieldId::Upstream, "x"),
+        Some(Effect::Own(phoecord_page::Edit::Upstream(_)))
+    ));
+}
+
+#[test]
+fn removing_a_package_asks_under_its_card() {
+    let mut state = State::default();
+    let ask = Press::AskRemove {
+        id: "hello_wasm".into(),
+        name: "Hello".into(),
+    };
+    let page = list(&state, &Config::default(), 0);
+    assert!(has(&page, &ask));
+    assert!(!has(
+        &page,
+        &Press::AskRemove {
+            id: "every_kind".into(),
+            name: "Every".into()
+        }
+    ));
+    assert!(state.press(&ask, true).is_none());
+    let asked = list(&state, &Config::default(), 0);
+    assert_unique(&asked);
+    assert!(has(&asked, &Press::Yes));
+    assert!(words(&asked).contains(&"gui-remove-title[name=Hello]".to_string()));
+    assert!(matches!(
+        state.press(&Press::Yes, true),
+        Some(Effect::Remove { id, .. }) if id == "hello_wasm"
+    ));
+}
+
+#[test]
+fn leaving_a_page_drops_what_waited_there() {
+    let mut state = State::default();
+    state.enter(SectionPage::PhoeCord);
+    state.press(&Press::AskRestart, true);
+    state.tell(true, vec!["x".into()]);
+    state.enter(SectionPage::PhoeCord);
+    assert!(state.pending.is_some() && state.notice.is_some());
+    state.enter(SectionPage::Themes);
+    assert!(state.pending.is_none() && state.notice.is_none());
+}
+
+#[test]
+fn a_notice_is_on_top_until_dismissed() {
+    let mut state = State::default();
+    state.tell(true, vec!["it broke".into()]);
+    let page = backup(&state, &ui);
+    assert!(matches!(
+        &page[2],
+        Node::Card {
+            tone: CardTone::Warning,
+            ..
+        }
+    ));
+    assert!(words(&page).contains(&"it broke".to_string()));
+    state.press(&Press::Dismiss, true);
+    assert!(state.notice.is_none());
+}
+
+#[test]
+fn the_themes_page_marks_the_active_one_and_a_card_applies_another() {
+    let entry = |id: &str, active: bool| crate::ui::themes::Entry {
+        id: id.into(),
+        name: id.to_uppercase(),
+        preview: vec![(
+            "background".into(),
+            Hsla {
+                h: 0.0,
+                s: 0.0,
+                l: 0.5,
+                a: 1.0,
+            },
+        )],
+        active,
+    };
+    let model = themes_page::Page {
+        title: "t".into(),
+        subtitle: "s".into(),
+        actions: themes_page::Action::ALL
+            .map(|a| (a, format!("{a:?}")))
+            .to_vec(),
+        active_label: "Active".into(),
+        entries: vec![entry("dark", true), entry("light", false)],
+        empty: None,
+        restart_note: None,
+    };
+    let mut state = State::default();
+    let page = themes(&state, model, &ui);
+    assert_unique(&page);
+    for action in themes_page::Action::ALL {
+        assert!(has(&page, &Press::ThemeAction(action)));
+    }
+    assert!(has(&page, &Press::Theme("light".into())));
+    assert!(!has(&page, &Press::Theme("dark".into())), "already applied");
+    assert!(page.iter().any(|n| matches!(
+        n,
+        Node::Card {
+            tone: CardTone::Active,
+            children,
+            ..
+        } if words(children).contains(&"Active".to_string())
+            && children.iter().any(|c| matches!(c, Node::Swatches(s) if s.len() == 1))
+    )));
+    assert!(matches!(
+        state.press(&Press::Theme("light".into()), true),
+        Some(Effect::SelectTheme(id)) if id == "light"
+    ));
+}
+
+#[test]
+fn a_restore_shows_its_report_and_writes_only_after_yes() {
+    let manifests = manifests(40);
+    let mut backup_text = String::from("format = \"phoecord-backup\"\nversion = 1\n");
+    for m in &manifests {
+        backup_text.push_str(&format!("[plugins.{}]\nenabled = true\n", m.id));
+    }
+    let plan = crate::ui::backup::plan(
+        &backup_text,
+        &Config::default(),
+        &manifests,
+        std::path::Path::new("no-such-theme.toml"),
+    )
+    .unwrap();
+    let mut state = State::default();
+    let before = backup(&state, &ui);
+    assert!(has(&before, &Press::Export) && has(&before, &Press::Import));
+    assert!(words(&before).contains(&"phoenix-backup-warning".to_string()));
+    assert!(!has(&before, &Press::Yes));
+
+    state.pending = Some(Pending::Restore(Box::new(plan)));
+    let asked = backup(&state, &ui);
+    assert_unique(&asked);
+    assert!(has(&asked, &Press::Yes));
+    let all = words(&asked);
+    assert!(
+        all.contains(&"phoenix-section-more[count=12]".to_string()),
+        "{all:?}"
+    );
+    assert!(matches!(
+        state.press(&Press::Yes, true),
+        Some(Effect::Restore(_))
+    ));
+}
+
+#[test]
+fn every_string_of_the_drawing_is_in_english_and_russian() {
+    for lang in ["en", "ru"] {
+        let tr = phoecord_i18n::Localizer::new(lang);
+        for key in KEYS {
+            assert!(tr.try_t(key).is_some(), "{lang}: {key} missing");
+        }
+    }
+}

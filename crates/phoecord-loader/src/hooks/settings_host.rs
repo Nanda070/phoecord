@@ -6,26 +6,32 @@
 //! * **Proxy transport:** the plugins come over the loader IPC (`plugins.get`, asked on a thread
 //!   of its own, never the client's), a click is written to `config.toml` ([`file_commit`]) and an
 //!   install only commits to the store; the proxy picks both up live.
-//! * **Install:** the page's switch opens the system's file dialog (a `.zip`, or a package
-//!   folder's `plugin.toml`), checks the package ([`packages::stage`]) and asks with everything it
-//!   wants ([`packages::confirm`]) before committing. Both dialogs are Windows' own, on a thread
-//!   of PhoeCord's, so nothing waits on the client's UI thread. `comdlg32` and `user32` are loaded
-//!   only then: the loader sideloads as a system DLL and must not add imports.
+//! * **PhoeCord's pages (2.3.24):** [`Host::section`] lays out the page the sidebar opened
+//!   ([`crate::ui::section`], rebuilt at most once in [`FRESH`]); [`Host::section_press`] runs
+//!   what a click on it asks for. [`Host::items`] and [`Host::click`] are the switches of the
+//!   account panel and the toolbox.
+//! * **Windows' dialogs** (a package, a theme, a backup; [`crate::ui::file_dialog`]) and the
+//!   slow work after them run on a thread of PhoeCord's, one at a time, never the client's UI
+//!   thread. **Install** asks with everything the package wants ([`packages::confirm`]) before
+//!   committing. `comdlg32` and `user32` are loaded only then: the loader sideloads as a system
+//!   DLL and must not add imports.
 //!
-//! The page is rebuilt at most once in [`FRESH`], and after every click. **Not run on Phoenix**
-//! (2.5.1).
+//! The pages are rebuilt after every click and every thread. **Not run on Phoenix** (2.5.1).
 //!
 //! [`engine_page`]: crate::ui::settings::engine_page
 //! [`engine_commit`]: crate::ui::settings::engine_commit
 //! [`file_commit`]: crate::ui::settings::file_commit
 
 use crate::hooks::guard::LogFn;
+use crate::hooks::section_draw::{Presses, SWITCH_KEYS};
 use crate::hooks::settings_sidebar::Labels;
 use crate::ipc::{Msg, PluginInfo};
-use crate::ui::packages;
+use crate::ui::section::{self, Effect, Node, Pending, SectionPage, State};
 use crate::ui::settings::{self, EditError, Page};
 use crate::ui::settings_view::{self, Action, Actions, Item};
-use crate::ui::themes;
+use crate::ui::system::Desktop;
+use crate::ui::{backup, file_dialog, packages, phoecord_page, plugins_page, themes, themes_page};
+use phoecord_core::Manifest;
 use phoecord_i18n::Localizer;
 use phoecord_transport::Engine;
 use phoecord_transport::config::{Config, Paths};
@@ -50,6 +56,8 @@ pub enum Plugins {
 struct Cache {
     items: Option<(Instant, Arc<Vec<Item>>)>,
     labels: Option<(Instant, Labels)>,
+    /// The page of PhoeCord's section last laid out.
+    section: Option<(Instant, SectionPage, Arc<Vec<Node>>)>,
     /// The proxy's last answer.
     infos: Option<Arc<Vec<PluginInfo>>>,
     asked: Option<Instant>,
@@ -62,7 +70,11 @@ pub struct Host {
     log: LogFn,
     cache: Mutex<Cache>,
     actions: Mutex<Actions>,
-    installing: AtomicBool,
+    /// What PhoeCord's pages remember between draws.
+    state: Mutex<State>,
+    presses: Mutex<Presses>,
+    /// A thread with a dialog or slow work is running.
+    busy: AtomicBool,
     /// Whether the title bar's toolbox is open (2.3.23).
     toolbox: AtomicBool,
 }
@@ -79,7 +91,9 @@ impl Host {
             log,
             cache: Mutex::default(),
             actions: Mutex::default(),
-            installing: AtomicBool::new(false),
+            state: Mutex::default(),
+            presses: Mutex::default(),
+            busy: AtomicBool::new(false),
             toolbox: AtomicBool::new(false),
         })
     }
@@ -89,16 +103,15 @@ impl Host {
         lock(&self.actions)
     }
 
-    /// Where the picker looks for themes (`*.toml`). TODO(2.3.22): nothing copies the shipped
-    /// `themes/` here yet.
+    /// Where the picker looks for themes (`*.toml`).
     fn themes_dir(&self) -> PathBuf {
-        self.paths.data.join("themes")
+        themes_page::folder(&self.paths)
     }
 
     /// The file the theme hook loads and `watch_theme` polls: `theme.toml` next to `config.toml`,
     /// through the same helper, so the picker and the hook cannot drift apart.
     fn theme_file(&self) -> PathBuf {
-        crate::theme::user_theme_path(&self.paths.config)
+        themes_page::active_file(&self.paths)
     }
 
     /// The config as the plugins have it now.
@@ -128,7 +141,7 @@ impl Host {
         Some(labels)
     }
 
-    /// What the page shows now.
+    /// What the account panel's and the toolbox's switches are taken from.
     pub fn items(self: &Arc<Host>) -> Arc<Vec<Item>> {
         self.ask_the_proxy();
         let mut cache = lock(&self.cache);
@@ -198,15 +211,331 @@ impl Host {
         });
     }
 
-    /// The next [`Host::items`] builds the page again, and asks the proxy again.
+    /// The next [`Host::items`] and [`Host::section`] build their pages again, and the proxy is
+    /// asked again.
     fn forget(&self) {
         let mut cache = lock(&self.cache);
         cache.items = None;
+        cache.section = None;
         cache.asked = None;
+    }
+
+    /// The keys PhoeCord's pages report their clicks with.
+    pub fn presses(&self) -> MutexGuard<'_, Presses> {
+        lock(&self.presses)
+    }
+
+    /// The page `which` of PhoeCord's section as it is now.
+    pub fn section(self: &Arc<Host>, which: SectionPage) -> Arc<Vec<Node>> {
+        self.ask_the_proxy();
+        if let Some((at, page, nodes)) = &lock(&self.cache).section
+            && *page == which
+            && at.elapsed() < FRESH
+        {
+            return nodes.clone();
+        }
+        let nodes = Arc::new(self.lay_out(which));
+        lock(&self.cache).section = Some((Instant::now(), which, nodes.clone()));
+        nodes
+    }
+
+    fn lay_out(&self, which: SectionPage) -> Vec<Node> {
+        let config = self.config();
+        let lang = settings::language(&config);
+        let tr = Localizer::new(&lang);
+        let ui = packages::localized(&tr);
+        let infos = lock(&self.cache).infos.clone();
+        let mut state = lock(&self.state);
+        state.enter(which);
+        match which {
+            SectionPage::PhoeCord => section::phoecord(&state, &config, &ui),
+            SectionPage::Plugins => match &self.plugins {
+                Plugins::Engine(engine) => {
+                    settings::with_engine_source(engine, &self.paths.data.join("plugins"), |src| {
+                        section::plugins(&state, src, true, &ui)
+                    })
+                }
+                Plugins::Proxy(_) => settings::with_ipc_source(
+                    infos.as_deref().map_or(&[], |i| i),
+                    &config,
+                    &lang,
+                    |src| section::plugins(&state, src, infos.is_some(), &ui),
+                ),
+            },
+            SectionPage::Themes => {
+                let model = themes_page::page(&self.paths, &|key| tr.t(key));
+                section::themes(&state, model, &ui)
+            }
+            SectionPage::Backup => section::backup(&state, &ui),
+        }
+    }
+
+    /// The element of a page with the key `key` was clicked; a switch now shows `on`. Called on
+    /// the client's UI thread.
+    pub fn section_press(self: &Arc<Host>, key: usize, on: bool) {
+        let Some(press) = self.presses().get(key).cloned() else {
+            return;
+        };
+        let effect = lock(&self.state).press(&press, on);
+        if let Some(effect) = effect {
+            self.run(effect);
+        }
+        lock(&self.cache).section = None;
+        lock(&self.cache).items = None;
+    }
+
+    fn run(self: &Arc<Host>, effect: Effect) {
+        match effect {
+            Effect::Quick(action) => {
+                if let Err(e) = phoecord_page::run(action, &self.paths, &Desktop) {
+                    let tr = self.strings();
+                    self.tell(true, vec![e.text(&|key| tr.t(key))]);
+                }
+            }
+            Effect::Own(edit) => {
+                let saved = match &self.plugins {
+                    Plugins::Engine(engine) => phoecord_page::engine_commit(engine, &edit),
+                    Plugins::Proxy(_) => {
+                        phoecord_page::file_commit(&self.paths.config, &edit).map(drop)
+                    }
+                };
+                if let Err(e) = saved {
+                    let tr = self.strings();
+                    self.tell(true, vec![e.text(&|key| tr.t(key))]);
+                }
+            }
+            Effect::Plugin(edit) => self.save(Ok(Some(edit))),
+            Effect::Choose { plugin, key, index } => {
+                let edit = self.with_source(|src| section::choose(src, &plugin, &key, index));
+                self.save(edit);
+            }
+            Effect::Typed { plugin, key, text } => {
+                let edit =
+                    self.with_source(|src| section::typed_setting(src, &plugin, &key, &text));
+                self.save(edit);
+            }
+            Effect::Install => self.background(|host| host.install()),
+            Effect::Remove { id, name } => self.background(move |host| host.remove(&id, &name)),
+            Effect::SelectTheme(id) => {
+                if let Err(e) = themes::select(&self.themes_dir(), &id, &self.theme_file()) {
+                    self.tell(true, vec![e.to_string()]);
+                }
+            }
+            Effect::ThemeAction(action) => self.theme_action(action),
+            Effect::Export => self.background(|host| host.export()),
+            Effect::PickBackup => self.background(|host| host.pick_backup()),
+            Effect::Restore(plan) => self.restore(&plan),
+        }
+    }
+
+    /// Says on the page how something went.
+    fn tell(&self, failed: bool, lines: Vec<String>) {
+        if failed {
+            (self.log)(&format!("settings page: {}", lines.join(" ")));
+        }
+        lock(&self.state).tell(failed, lines);
+    }
+
+    /// `f` of the plugins as the Plugins page has them.
+    fn with_source<R>(&self, f: impl FnOnce(&settings::Source<'_>) -> R) -> R {
+        match &self.plugins {
+            Plugins::Engine(engine) => {
+                settings::with_engine_source(engine, &self.paths.data.join("plugins"), f)
+            }
+            Plugins::Proxy(_) => {
+                let config = self.config();
+                let lang = settings::language(&config);
+                let infos = lock(&self.cache).infos.clone().unwrap_or_default();
+                settings::with_ipc_source(&infos, &config, &lang, f)
+            }
+        }
+    }
+
+    /// Writes a plugin's edit, if there is one.
+    fn save(&self, edit: Result<Option<settings::Edit>, EditError>) {
+        let saved = edit.and_then(|edit| {
+            let Some(edit) = edit else {
+                return Ok(());
+            };
+            self.commit(&edit)
+        });
+        if let Err(e) = saved {
+            let tr = self.strings();
+            let text = e.text(&|key| tr.t(key));
+            let title = tr.t("phoenix-settings-save-failed");
+            self.tell(true, vec![title, text]);
+        }
+    }
+
+    fn commit(&self, edit: &settings::Edit) -> Result<(), EditError> {
+        match &self.plugins {
+            Plugins::Engine(engine) => settings::engine_commit(engine, edit),
+            Plugins::Proxy(_) => {
+                let infos = lock(&self.cache).infos.clone().unwrap_or_default();
+                settings::file_commit(&self.paths.config, &infos, edit).map(drop)
+            }
+        }
+    }
+
+    /// Runs `work` on a thread of PhoeCord's, unless one is running; the pages are built again
+    /// after it.
+    fn background(self: &Arc<Host>, work: impl FnOnce(&Host) + Send + 'static) {
+        if self.busy.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let host = self.clone();
+        std::thread::spawn(move || {
+            work(&host);
+            host.busy.store(false, Ordering::Release);
+            host.forget();
+        });
+    }
+
+    fn remove(&self, id: &str, name: &str) {
+        let tr = self.strings();
+        let ui = packages::localized(&tr);
+        let store = packages::store(&self.paths.data, &self.paths.config);
+        let confirmed = packages::remove_confirm(id, name, &ui);
+        let engine = match &self.plugins {
+            Plugins::Engine(engine) => Some(engine.as_ref()),
+            Plugins::Proxy(_) => None,
+        };
+        match plugins_page::remove(engine, &store, confirmed) {
+            Ok(id) => {
+                (self.log)(&format!("settings page: package {id} removed"));
+                self.tell(
+                    false,
+                    vec![ui("phoenix-section-removed", &[("name", name)])],
+                );
+            }
+            Err(e) => self.tell(true, vec![packages::error_text(&e, &ui)]),
+        }
+    }
+
+    fn theme_action(self: &Arc<Host>, action: themes_page::Action) {
+        let tr = self.strings();
+        let ui = packages::localized(&tr);
+        match action {
+            themes_page::Action::OpenFolder => {
+                if let Err(why) = themes_page::open_folder(&self.paths, &Desktop) {
+                    self.tell(true, vec![tr.t("phoenix-pc-err-open"), why]);
+                }
+            }
+            themes_page::Action::LoadMissing => match themes::load_missing(&self.themes_dir()) {
+                Ok(added) if added.is_empty() => {
+                    self.tell(false, vec![tr.t("phoenix-section-themes-complete")]);
+                }
+                Ok(added) => {
+                    let names = added.join(", ");
+                    let line = ui("phoenix-section-themes-added", &[("names", &names)]);
+                    self.tell(false, vec![line]);
+                }
+                Err(e) => self.tell(true, vec![e.to_string()]),
+            },
+            themes_page::Action::ImportCss => self.background(|host| host.import_theme()),
+        }
+    }
+
+    fn import_theme(&self) {
+        let tr = self.strings();
+        let ui = packages::localized(&tr);
+        let title = tr.t("phoenix-themes-import-pick");
+        let Some(path) = file_dialog::open(&title, ("CSS", "*.css")) else {
+            return;
+        };
+        match themes_page::import_file(&self.paths, &path) {
+            Ok(done) => {
+                let mut lines = vec![ui("phoenix-section-theme-imported", &[("id", &done.id)])];
+                let skipped = done.unsupported.len() + done.bad.len();
+                if skipped > 0 {
+                    let count = skipped.to_string();
+                    lines.push(ui("phoenix-section-theme-skipped", &[("count", &count)]));
+                }
+                self.tell(false, lines);
+            }
+            Err(e) => self.tell(true, vec![e.text(&|key| tr.t(key))]),
+        }
+    }
+
+    /// The plugins' manifests, for a backup; none while the proxy has not answered.
+    fn manifests(&self) -> Vec<Manifest> {
+        match &self.plugins {
+            Plugins::Engine(engine) => engine.chain.manifests(),
+            Plugins::Proxy(_) => {
+                let infos = lock(&self.cache).infos.clone().unwrap_or_default();
+                settings::from_ipc(&infos).manifests
+            }
+        }
+    }
+
+    fn export(&self) {
+        let tr = self.strings();
+        let ui = packages::localized(&tr);
+        let title = tr.t("phoenix-backup-export-pick");
+        let kind = ("PhoeCord backup", "*.toml");
+        let Some(path) = file_dialog::save(&title, kind, backup::FILE_NAME, "toml") else {
+            return;
+        };
+        let written =
+            backup::export_file(&path, &self.config(), &self.manifests(), &self.theme_file());
+        match written {
+            Ok(done) => {
+                let mut lines = vec![tr.t("phoenix-backup-exported")];
+                if done.theme_left_out {
+                    lines.push(tr.t("phoenix-backup-theme-left-out"));
+                }
+                self.tell(false, lines);
+            }
+            Err(e) => self.tell(true, vec![e.text(&ui)]),
+        }
+    }
+
+    /// Reads and checks a backup; the page then shows what it would overwrite.
+    fn pick_backup(&self) {
+        let tr = self.strings();
+        let title = tr.t("phoenix-backup-import-pick");
+        let Some(path) = file_dialog::open(&title, ("PhoeCord backup", "*.toml")) else {
+            return;
+        };
+        let plan = backup::plan_file(&path, &self.config(), &self.manifests(), &self.theme_file());
+        match plan {
+            Ok(plan) => {
+                let mut state = lock(&self.state);
+                // Only while the user still looks at the page that asked.
+                if state.page() == Some(SectionPage::Backup) {
+                    state.pending = Some(Pending::Restore(Box::new(plan)));
+                }
+            }
+            Err(e) => self.tell(true, vec![e.text(&packages::localized(&tr))]),
+        }
+    }
+
+    fn restore(&self, plan: &backup::Plan) {
+        let restored = match &self.plugins {
+            Plugins::Engine(engine) => backup::engine_restore(engine, &self.paths, plan),
+            Plugins::Proxy(_) => backup::file_restore(&self.paths, plan),
+        };
+        // In the language the restore may just have set.
+        let tr = self.strings();
+        match restored {
+            Ok(()) => {
+                let mut lines = vec![tr.t("phoenix-backup-restored")];
+                if plan.needs_restart {
+                    lines.push(tr.t("phoenix-backup-needs-restart"));
+                }
+                self.tell(false, lines);
+            }
+            Err(e) => self.tell(true, vec![e.text(&packages::localized(&tr))]),
+        }
     }
 
     /// The switch with `key` was clicked and now shows `on`. Called on the client's UI thread.
     pub fn click(self: &Arc<Host>, key: usize, on: bool) {
+        // A switch row of PhoeCord's pages shares the client's switch handler.
+        if key >= SWITCH_KEYS {
+            self.section_press(key - SWITCH_KEYS, on);
+            return;
+        }
         let Some(action) = self.actions().get(key).cloned() else {
             return;
         };
@@ -216,7 +545,7 @@ impl Host {
         }
         if action == Action::Install {
             if on {
-                self.start_install();
+                self.background(|host| host.install());
             }
             return;
         }
@@ -231,14 +560,7 @@ impl Host {
         let Some(edit) = settings_view::edit(&action, on) else {
             return;
         };
-        let saved = match &self.plugins {
-            Plugins::Engine(engine) => settings::engine_commit(engine, &edit),
-            Plugins::Proxy(_) => {
-                let infos = lock(&self.cache).infos.clone().unwrap_or_default();
-                settings::file_commit(&self.paths.config, &infos, &edit).map(drop)
-            }
-        };
-        if let Err(e) = saved {
+        if let Err(e) = self.commit(&edit) {
             self.report_refusal(&e);
         }
         lock(&self.cache).items = None;
@@ -260,22 +582,12 @@ impl Host {
         std::thread::spawn(move || dialogs::tell(&title, &body));
     }
 
-    fn start_install(self: &Arc<Host>) {
-        if self.installing.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let host = self.clone();
-        std::thread::spawn(move || {
-            host.install();
-            host.installing.store(false, Ordering::Release);
-            host.forget();
-        });
-    }
-
     /// The whole install, on PhoeCord's own thread.
     fn install(&self) {
         let tr = self.strings();
-        let Some(path) = dialogs::pick_package(&tr.t("phoenix-settings-install-pick")) else {
+        let title = tr.t("phoenix-settings-install-pick");
+        let kind = ("PhoeCord package", "*.zip;plugin.toml;plugin.wasm");
+        let Some(path) = file_dialog::open(&title, kind) else {
             return;
         };
         let ui = packages::localized(&tr);
@@ -325,17 +637,11 @@ impl crate::hooks::toolbox::ToolboxSource for Arc<Host> {
     }
 }
 
-/// Windows' own dialogs. Both libraries come from `System32` and are loaded at the first use.
+/// Windows' message boxes. `user32` comes from `System32` and is loaded at the first use.
 mod dialogs {
-    use std::os::windows::ffi::OsStringExt;
-    use std::path::PathBuf;
     use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
     use windows_sys::Win32::System::LibraryLoader::{
         GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
-    };
-    use windows_sys::Win32::UI::Controls::Dialogs::{
-        OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
@@ -343,8 +649,6 @@ mod dialogs {
     };
 
     type MessageBoxFn = unsafe extern "system" fn(HWND, *const u16, *const u16, u32) -> i32;
-    type OpenFileFn = unsafe extern "system" fn(*mut OPENFILENAMEW) -> i32;
-
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain([0]).collect()
     }
@@ -393,34 +697,5 @@ mod dialogs {
     /// Yes or no, with "No" as the default; `false` when the box cannot be shown.
     pub fn ask(title: &str, body: &str) -> bool {
         message_box(title, body, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
-    }
-
-    /// The file the user picks, `None` on cancel.
-    pub fn pick_package(title: &str) -> Option<PathBuf> {
-        let address = function("comdlg32.dll", "GetOpenFileNameW\0")?;
-        // SAFETY: `GetOpenFileNameW` has this signature.
-        let open: OpenFileFn = unsafe { std::mem::transmute(address) };
-        let title = wide(title);
-        // Pairs of a name and its patterns, each NUL-terminated, then one more NUL.
-        let filter = wide("PhoeCord package\0*.zip;plugin.toml;plugin.wasm\0");
-        let mut file = vec![0u16; 32 * 1024];
-        // SAFETY: this thread is PhoeCord's own; the dialog's shell parts want an apartment. A
-        // failure only means one was set already.
-        unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
-        // SAFETY: an all-zero `OPENFILENAMEW` is its empty form.
-        let mut ask: OPENFILENAMEW = unsafe { std::mem::zeroed() };
-        ask.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-        ask.lpstrTitle = title.as_ptr();
-        ask.lpstrFilter = filter.as_ptr();
-        ask.lpstrFile = file.as_mut_ptr();
-        ask.nMaxFile = file.len() as u32;
-        ask.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-        // SAFETY: every pointer in `ask` is to a buffer that outlives the call, of the length
-        // given.
-        if unsafe { open(&mut ask) } == 0 {
-            return None;
-        }
-        let len = file.iter().position(|c| *c == 0)?;
-        Some(PathBuf::from(std::ffi::OsString::from_wide(&file[..len])))
     }
 }

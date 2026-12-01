@@ -44,7 +44,7 @@ pub const KEYS: &[&str] = &[
     "phoenix-pc-err-restart",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum QuickAction {
     OpenSettingsFolder,
     RestartDiscord,

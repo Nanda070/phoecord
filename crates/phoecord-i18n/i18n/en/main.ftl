@@ -935,3 +935,25 @@ phoenix-backup-err-theme = Nothing was imported: the theme in the backup is brok
 phoenix-backup-err-theme-write = The settings were imported, but the theme was not: { $why }
 phoenix-backup-err-no-plugins = The list of plugins is not loaded yet. Try again in a few seconds.
 phoenix-backup-err-config = The settings could not be saved: { $why }
+
+# Phoenix: PhoeCord's settings pages as drawn (task 2.3.24)
+phoenix-section-ok = OK
+phoenix-section-previous = Previous
+phoenix-section-next = Next
+phoenix-section-page = Page { $page } of { $pages }
+phoenix-section-read-only = Text, numbers and lists are only shown here for now: change them in config.toml.
+phoenix-section-empty = (empty)
+phoenix-section-loading = Loading the list of plugins…
+phoenix-section-more = …and { $count } more
+phoenix-section-restart-title = Restart Discord now?
+phoenix-section-restart-body = Discord closes at once and starts again with PhoeCord.
+phoenix-section-removed = { $name } is removed.
+phoenix-section-theme-imported = The theme is imported as { $id }.
+phoenix-section-theme-skipped = CSS variables that did not carry over: { $count }.
+phoenix-section-themes-added = Themes added: { $names }.
+phoenix-section-themes-complete = Every shipped theme is already there.
+phoenix-backup-contents = A backup holds
+phoenix-backup-contents-plugins = Which plugins are on, and their settings
+phoenix-backup-contents-theme = The active theme
+phoenix-backup-contents-own = PhoeCord's language, upstream proxy and server loading
+phoenix-backup-contents-never = It never holds tokens or API keys.

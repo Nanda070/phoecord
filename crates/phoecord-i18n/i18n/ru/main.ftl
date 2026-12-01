@@ -942,3 +942,25 @@ phoenix-backup-err-theme = Ничего не импортировано: тем�
 phoenix-backup-err-theme-write = Настройки импортированы, а тема нет: { $why }
 phoenix-backup-err-no-plugins = Список плагинов ещё не загружен. Повторите через несколько секунд.
 phoenix-backup-err-config = Не удалось сохранить настройки: { $why }
+
+# Phoenix: как нарисованы страницы настроек PhoeCord (задача 2.3.24)
+phoenix-section-ok = Понятно
+phoenix-section-previous = Назад
+phoenix-section-next = Дальше
+phoenix-section-page = Страница { $page } из { $pages }
+phoenix-section-read-only = Текст, числа и списки здесь пока только показываются: меняйте их в config.toml.
+phoenix-section-empty = (пусто)
+phoenix-section-loading = Загружается список плагинов…
+phoenix-section-more = …и ещё { $count }
+phoenix-section-restart-title = Перезапустить Discord сейчас?
+phoenix-section-restart-body = Discord сразу закроется и запустится снова с PhoeCord.
+phoenix-section-removed = Пакет { $name } удалён.
+phoenix-section-theme-imported = Тема импортирована под именем { $id }.
+phoenix-section-theme-skipped = Не перенесено CSS-переменных: { $count }.
+phoenix-section-themes-added = Добавлены темы: { $names }.
+phoenix-section-themes-complete = Все темы из комплекта уже на месте.
+phoenix-backup-contents = Что входит в копию
+phoenix-backup-contents-plugins = Какие плагины включены и их настройки
+phoenix-backup-contents-theme = Активная тема
+phoenix-backup-contents-own = Язык PhoeCord, внешний прокси и загрузка серверов
+phoenix-backup-contents-never = Токенов и ключей API в ней нет.

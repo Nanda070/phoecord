@@ -209,7 +209,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 
 | Module | What it does | Layer | v1.0 | PhoeCord |
 |:---|:---|:---|:---|:---|
-| Settings | Vencord settings UI | ♻️ Replaced | — | PhoeCord settings tab (2.3) and the `phoecord` CLI |
+| Settings | Vencord settings UI | ♻️ Replaced | — | PhoeCord's section in the settings sidebar (2.3.24: PhoeCord, Plugins, Themes, Backup & Restore; not run on Phoenix) and the `phoecord` CLI |
 | FixDiscordCss | Fix Discord CSS lag | ⛔ N/A | — | no CSS in Phoenix |
 | ConcatenatedComponentExtractor | Webpack internals | ⛔ N/A | — | Vencord internals |
 | SupportHelper | Vencord support helpers | ♻️ Replaced | — | `phoecord selftest` and the bug template |

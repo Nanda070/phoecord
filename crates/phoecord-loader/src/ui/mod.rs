@@ -21,7 +21,8 @@
 //! import, over `themes/*.toml` and `crate::theme`; needs no Phoenix function of its own.
 //! `phoecord_page`, `plugins_page`, `themes_page` and `backup` (2.3.24) are the four pages of
 //! PhoeCord's own settings section as plain data; `system` (open a folder or link, restart the
-//! client) and `file_dialog` are what they ask of Windows.
+//! client) and `file_dialog` are what they ask of Windows. `section` lays the four pages out
+//! and says what a click does; `hooks::section_draw` draws them.
 
 #[cfg(feature = "dll")]
 pub mod account;
@@ -43,6 +44,8 @@ pub mod phoecord_page;
 pub mod plugins_page;
 #[cfg(feature = "dll")]
 pub mod profile;
+#[cfg(feature = "dll")]
+pub mod section;
 #[cfg(feature = "dll")]
 pub mod settings;
 #[cfg(feature = "dll")]
