@@ -28,6 +28,10 @@ use std::sync::atomic::{AtomicUsize, Ordering, fence};
 
 /// Size of the search bar the client's constructor writes.
 const BAR_LEN: usize = 0xe8;
+/// In the bar: its `Option<ElementId>`, `0xff` for `None`. The client names the bar of its own
+/// settings search; the name is `ElementId::Name`, tag 2, with its `SharedString` at 8.
+const BAR_ID: usize = 0x28;
+const NAME: u8 = 2;
 /// The most input states one [`Fields`] makes; none is ever released.
 pub const STATES: usize = 256;
 /// The longest text a field is given or read, in bytes.
@@ -214,12 +218,23 @@ impl Inputs {
                 on_change(&field.text);
             }
         }
+        let id = crate::hooks::element::intern(&format!("phoecord-input-{key}"))?;
         let mut bar = Bar([0; BAR_LEN]);
         let mut element = Any([0; 4]);
         // SAFETY: the caller's contract. The bar takes its own handle of the entity, and is
-        // consumed once.
+        // consumed once. Its id is unset (`0xff`) and owns nothing, so it may be written over
+        // with a name that is `'static`.
         unsafe {
             (self.bar)(address(&mut bar), address(&mut { field.entity }));
+            if bar.0[BAR_ID] != 0xff {
+                return None;
+            }
+            bar.0[BAR_ID] = NAME;
+            bar.0
+                .as_mut_ptr()
+                .add(BAR_ID + 8)
+                .cast::<crate::hooks::element::SharedString>()
+                .write(crate::hooks::element::SharedString::of(id));
             (self.into_any)(address(&mut element), address(&mut bar));
         }
         Some(element.0)
@@ -372,6 +387,7 @@ pub(crate) mod stand_in {
         unsafe {
             (out as *mut u8).write_bytes(0, BAR_LEN);
             (out as *mut usize).write((entity as *const usize).read());
+            (out as *mut u8).add(BAR_ID).write(0xff);
         }
     }
 
@@ -379,6 +395,11 @@ pub(crate) mod stand_in {
         // SAFETY: a bar `bar` wrote, and four words.
         unsafe {
             let state = (bar as *const usize).read();
+            assert_eq!(*(bar as *const u8).add(BAR_ID), NAME, "the bar is named");
+            let text = *((bar + BAR_ID + 16) as *const usize);
+            let len = *((bar + BAR_ID + 24) as *const usize);
+            let id = std::slice::from_raw_parts(text as *const u8, len);
+            assert_eq!(id, b"phoecord-input-1");
             (out as *mut [usize; 4]).write([0x1B, state, 0x3B, 0]);
         }
     }
