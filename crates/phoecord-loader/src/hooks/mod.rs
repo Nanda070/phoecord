@@ -49,6 +49,8 @@ pub mod http;
 pub mod message_row;
 /// The overlay over the whole client, on the view-render wrap (task 2.3.21).
 pub mod overlay;
+/// What stands at a function's entry beside a mod that patched it (task 2.3.24).
+pub mod patched_entry;
 pub mod profile;
 /// PhoeCord's settings pages as the client's elements (task 2.3.24).
 pub mod section_draw;

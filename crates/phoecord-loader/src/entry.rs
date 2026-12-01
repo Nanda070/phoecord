@@ -562,6 +562,44 @@ fn settings_host_of_process() -> Result<std::sync::Arc<crate::hooks::settings_ho
     Ok(host.clone())
 }
 
+/// Whether the function at `address` (`rva` in the image) can be hooked: its entry in the running
+/// process is what `text` has there, or a plain jump another DLL put there
+/// ([`crate::hooks::patched_entry`]).
+#[cfg(target_arch = "x86_64")]
+fn check_entry(
+    text: &[u8],
+    text_rva: u32,
+    address: usize,
+    rva: u32,
+    what: &str,
+) -> Result<(), String> {
+    use crate::hooks::abi::Memory;
+    use crate::hooks::patched_entry::{ENTRY_LEN, Entry, classify, hex};
+    let at = (rva - text_rva) as usize;
+    let file = text
+        .get(at..)
+        .map_or(&[][..], |t| &t[..t.len().min(ENTRY_LEN)]);
+    let mut memory = [0u8; ENTRY_LEN];
+    if !crate::hooks::detour::ProcessMemory.read(address, &mut memory) {
+        return Err(format!("{what}: its entry is not readable"));
+    }
+    match classify(&memory, file) {
+        Entry::Intact => Ok(()),
+        Entry::Jump => {
+            Logger::from_env().log(&format!(
+                "{what}: another DLL jumps out of its entry ({}); hooked on top of it",
+                hex(&memory)
+            ));
+            Ok(())
+        }
+        Entry::Unknown => Err(format!(
+            "{what}: its entry was changed by another DLL ({}, the file has {})",
+            hex(&memory),
+            hex(file)
+        )),
+    }
+}
+
 /// PhoeCord's section in the native settings (2.3.3, 2.3.24): the entries in the sidebar
 /// (`crate::hooks::settings_sidebar`) and the pages they open (`crate::hooks::settings_page`),
 /// both or neither. Not yet run on Phoenix (2.5.1).
@@ -608,6 +646,17 @@ fn install_settings_page(
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let abs = |rva: u32| base + rva as usize;
+        // Both hooks go on the running code; another DLL's patch at their entry is chained onto
+        // when it is a plain jump, and anything else leaves the section off.
+        for (what, rva) in [
+            ("user settings section render", found.render_rva),
+            ("settings sidebar list", sidebar.rva),
+        ] {
+            if let Err(e) = check_entry(text, v.text_rva, abs(rva), rva, what) {
+                log.log(&format!("settings page: off ({e})"));
+                return false;
+            }
+        }
         // SAFETY: each address is the unique match of that function's locator in this image.
         let (builders, switches) = unsafe {
             (
