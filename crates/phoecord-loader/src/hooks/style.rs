@@ -159,6 +159,10 @@ pub struct Style {
     pub text_size: Option<f32>,
     /// The pointing-hand cursor.
     pub pointer: bool,
+    /// Hits on the block do not reach what is drawn under it: the byte at +0x4d9 of its
+    /// interactivity, found live on 0.1.0.2208 (2.3.24 probe). Not a style field: it is set by
+    /// `Builders::block`, which needs the style functions for it.
+    pub blocks_hits: bool,
 }
 
 const FONT_SIZE: usize = 0x38;
@@ -437,6 +441,7 @@ mod tests {
             text_color: Some(color),
             text_size: Some(14.0),
             pointer: true,
+            blocks_hits: false,
         }
     }
 

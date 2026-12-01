@@ -129,10 +129,6 @@ pub struct Builders {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Block<'a> {
     pub style: Style,
-    /// Hits on the block do not reach what is drawn under it: the byte at [`BLOCKS_HITS`] of
-    /// its interactivity, found live on 0.1.0.2208 (2.3.24 probe); it needs
-    /// [`Builders::with_styling`].
-    pub blocks_hits: bool,
     pub click: Option<Click>,
     pub children: &'a [Child],
 }
@@ -860,7 +856,7 @@ impl Builders {
                 }
                 None => block.style == Style::default(),
             };
-            if block.blocks_hits
+            if block.style.blocks_hits
                 && let Some(styling) = self.styling
             {
                 let hits = ((styling.interactivity)(address(&mut div)) as *mut u8).add(BLOCKS_HITS);
@@ -1633,7 +1629,6 @@ mod tests {
                 background: Some(style::Hsla::rgb(0x5865f2, 1.0)),
                 ..Style::default()
             },
-            blocks_hits: false,
             click: Some(Click {
                 id: "swatch",
                 key: 5,
@@ -1667,7 +1662,10 @@ mod tests {
         let (_, _, (_, interactivity)) = build(
             stand_in::BUILDERS,
             &Block {
-                blocks_hits: true,
+                style: Style {
+                    blocks_hits: true,
+                    ..Style::default()
+                },
                 ..Block::default()
             },
         );
