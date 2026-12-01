@@ -1,24 +1,28 @@
-//! The client's text field on PhoeCord's pages (task 2.3.24): the state of an input, GPUI-base's
-//! `Entity<InputState>`, drawn by Mana's search bar, from the static pass on Phoenix `0.1.0.2208`
-//! (private recon note `gpui-primitives-2.3.24-2026-12-01.md`). It looks like a search field,
-//! magnifier and all, whatever it is used for: Mana's plain text field is not located.
+//! The client's text field on PhoeCord's pages (task 2.3.24): the state of a field, Mana's
+//! `FieldState` (built on the client's rich-text state), drawn by the hosted search bar, from the
+//! static pass on Phoenix `0.1.0.2208` and the first live runs (private recon note
+//! `gpui-primitives-2.3.24-2026-12-01.md`). It looks like a search field, magnifier and all,
+//! whatever it is used for: Mana's plain text field is not located. The search bar reads its
+//! entity as a `FieldState`; handing it anything else is the panic of the first three runs
+//! ("cannot read mana_gpui::field_state::FieldState while it is already being updated" also means
+//! "is another type").
 //!
 //! The state lives between draws, so the page keeps [`Fields`] and draws each field by a key.
 //! [`Inputs::draw`]:
 //!
-//! 1. makes the state the first time with the client's own `cx.new` of an input that sets a value
-//!    (a copy of it made for one of the client's pages; PhoeCord's string is only borrowed: given
-//!    with capacity 0, the client never frees it);
-//! 2. reads the text (`Entity::read`, then `InputState::value`) and, when it is not what the last
-//!    draw saw, calls `on_change`. A keystroke redraws the window, so this is the change event;
+//! 1. makes the state the first time with the client's own `cx.new` of an empty field;
+//! 2. reads the text (`Entity::read`, then `FieldState::value`, the text it last committed) and,
+//!    when it is not what the last draw saw, calls `on_change`. A keystroke redraws the window,
+//!    so this is the change event;
 //! 3. builds a new search bar over the state and turns it into an element.
 //!
-//! Nothing can set the text of a state that exists, so when the caller's value changes on its own
-//! (a reset, an import) a new state is made. Old states are never released (releasing an entity
-//! is not located), which is why [`Fields`] makes at most [`STATES`] of them.
+//! **A new field is empty, whatever the value given:** a way to set the text of a `FieldState`
+//! is not located. A value the caller changes on its own (a reset, an import) makes a new, empty
+//! state. Old states are never released (releasing an entity is not located), which is why
+//! [`Fields`] makes at most [`STATES`] of them.
 //!
-//! **Not run on Phoenix.** Not confirmed there: that the state can be made during a draw, that a
-//! keystroke redraws PhoeCord's page, and that the field takes the focus.
+//! **Not run on Phoenix with a `FieldState`.** Not confirmed: that the state can be made during
+//! a draw, that the text follows each keystroke, and that the field takes the focus.
 //!
 //! Locators: [`crate::found::ElementInput`].
 
@@ -45,7 +49,7 @@ const HEAP: u8 = 0x19;
 /// Before the text of a heap string: the two counts of its `Arc`.
 const COUNTS: usize = 16;
 
-/// `(out_entity, app, capture)`.
+/// `(out_entity, app, window)`.
 pub type NewFn = unsafe extern "C-unwind" fn(usize, usize, usize);
 /// `(out, entity)`, and `(out, bar)` for the element.
 pub type Two = unsafe extern "C-unwind" fn(usize, usize);
@@ -53,15 +57,6 @@ pub type Two = unsafe extern "C-unwind" fn(usize, usize);
 pub type ReadFn = unsafe extern "C-unwind" fn(usize, usize) -> usize;
 /// The client's `__rust_dealloc(ptr, size, align)`.
 pub type Dealloc = unsafe extern "C-unwind" fn(usize, usize, usize);
-
-/// What the client's constructor takes the first value in: an owned `String`, then the window.
-#[repr(C)]
-struct Capture {
-    capacity: usize,
-    text: *const u8,
-    len: usize,
-    window: usize,
-}
 
 /// An `Entity`: its id, its map and its type id.
 #[repr(C, align(16))]
@@ -185,15 +180,8 @@ impl Inputs {
                 return None;
             }
             let mut entity = Entity([0; 4]);
-            let mut capture = Capture {
-                capacity: 0,
-                text: value.as_ptr(),
-                len: value.len(),
-                window: at.window,
-            };
-            // SAFETY: the caller's contract. The client copies the text and, the capacity being
-            // 0, frees nothing.
-            unsafe { (self.new)(address(&mut entity), at.app, address(&mut capture)) };
+            // SAFETY: the caller's contract.
+            unsafe { (self.new)(address(&mut entity), at.app, at.window) };
             fields.made += 1;
             // SAFETY: as above; the entity has just been made.
             let text = unsafe { self.text(mem, &entity, at.app) }?;
@@ -202,7 +190,7 @@ impl Inputs {
                 Field {
                     entity,
                     window: at.window,
-                    // What the client made of the value is no change by the user.
+                    // A new field is empty; that is no change by the user.
                     text,
                     given: value.to_string(),
                 },
@@ -330,21 +318,14 @@ pub(crate) mod stand_in {
         STATES_MADE.with(|s| s.borrow().clone())
     }
 
-    unsafe extern "C-unwind" fn new(out: usize, app: usize, capture: usize) {
+    unsafe extern "C-unwind" fn new(out: usize, app: usize, window: usize) {
         assert_eq!(app, 0xA99);
-        // SAFETY: the code under test passes four words for the entity and its `Capture`.
-        unsafe {
-            let capture = &*(capture as *const Capture);
-            assert_eq!(capture.capacity, 0, "the client must free nothing");
-            let text = std::slice::from_raw_parts(capture.text, capture.len);
-            // The client's inputs are one line.
-            let text = String::from_utf8_lossy(text).replace('\n', "");
-            let id = STATES_MADE.with(|s| {
-                s.borrow_mut().push(text);
-                s.borrow().len()
-            });
-            (out as *mut [usize; 4]).write([id, capture.window, 0x1D, 0x2D]);
-        }
+        let id = STATES_MADE.with(|s| {
+            s.borrow_mut().push(String::new());
+            s.borrow().len()
+        });
+        // SAFETY: the code under test passes four words for the entity.
+        unsafe { (out as *mut [usize; 4]).write([id, window, 0x1D, 0x2D]) };
     }
 
     unsafe extern "C-unwind" fn read(entity: usize, app: usize) -> usize {
@@ -470,6 +451,7 @@ mod tests {
         assert_eq!(draw(&mut fields, AT, "abcd").1.as_deref(), Some("abcdx"));
         assert_eq!(draw(&mut fields, AT, "abcd"), (Some(1), None));
         assert_eq!(made(), ["abcdx"]);
+        assert_eq!(draw(&mut fields, AT, "abcdx"), (Some(1), None));
     }
 
     #[test]
@@ -479,15 +461,7 @@ mod tests {
         assert_eq!(draw(&mut fields, AT, "reset"), (Some(2), None));
         let other = Draw { window: 0x22, ..AT };
         assert_eq!(draw(&mut fields, other, "reset"), (Some(3), None));
-        assert_eq!(made(), ["one", "reset", "reset"]);
-    }
-
-    #[test]
-    fn what_the_client_makes_of_the_first_value_is_not_a_change() {
-        let mut fields = Fields::default();
-        assert_eq!(draw(&mut fields, AT, "a\nb"), (Some(1), None));
-        assert_eq!(draw(&mut fields, AT, "a\nb"), (Some(1), None));
-        assert_eq!(made(), ["ab"]);
+        assert_eq!(made(), ["", "", ""], "a new field is empty");
     }
 
     #[test]
