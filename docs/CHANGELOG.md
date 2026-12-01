@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Unindent also works on messages sent with files: the text in their `payload_json` is unindented (the proxy has passed it to plugins since 2.4.2 a; only the docs said otherwise). A test now covers it.
 - The proxy's `zlib-stream` compressor no longer loops for ever on an empty payload with the `zlib-rs` backend, which the `zip` 9 update turned on for the whole workspace (`cargo test` hung in CI).
 
 ### Added

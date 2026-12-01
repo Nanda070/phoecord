@@ -231,4 +231,37 @@ mod tests {
         let out = chain.rest_request(&mut host, "POST", "/channels/1/messages", Some(&mut body));
         assert_eq!(out, Outcome::Untouched);
     }
+
+    /// A message with files reaches plugins as its `payload_json` (the proxy parses the
+    /// `multipart/form-data` body, see `phoecord-proxy::multipart`, and writes a change back with
+    /// the file parts byte for byte): `content` is unindented, the rest of it stays.
+    #[test]
+    fn chain_rewrites_the_payload_json_of_a_message_with_files() {
+        let chain = Chain::new(vec![Box::new(Unindent::new())]);
+        let mut host = NullHost::default();
+        let mut body: Val = Val::from_json(
+            serde_json::from_str(
+                r#"{"content":"look\n```rs\n    fn a() {}\n```","nonce":"1","attachments":[{"id":0,"filename":"a.png"}]}"#,
+            )
+            .unwrap(),
+        );
+        let out = chain.rest_request(&mut host, "POST", "/channels/1/messages", Some(&mut body));
+        assert_eq!(out, Outcome::Changed);
+        assert_eq!(
+            body.str_at(&["content"]),
+            Some("look\n```rs\nfn a() {}\n```")
+        );
+        assert_eq!(body.str_at(&["nonce"]), Some("1"));
+        assert_eq!(
+            body.get("attachments").unwrap().as_list()[0].str_at(&["filename"]),
+            Some("a.png")
+        );
+
+        // A message with files and nothing to unindent is left alone.
+        let mut flat: Val = Val::from_json(
+            serde_json::from_str(r#"{"content":"```\na\n```","attachments":[{"id":0}]}"#).unwrap(),
+        );
+        let out = chain.rest_request(&mut host, "POST", "/channels/1/messages", Some(&mut flat));
+        assert_eq!(out, Outcome::Untouched);
+    }
 }
