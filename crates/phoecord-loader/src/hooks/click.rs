@@ -1,0 +1,323 @@
+//! A click on a `Div` PhoeCord built (task 2.3.24), from the static pass on Phoenix `0.1.0.2208`
+//! (private recon note `gpui-primitives-2.3.24-2026-12-01.md`).
+//!
+//! GPUI calls a `Div`'s click listeners on a left click that went down and up on it. It keeps the
+//! press between the two under the element's id, so a `Div` without an id gets no click. So
+//! [`Clicks::attach`] writes both into the `Div`'s interactivity: an id at [`ELEMENT_ID`] and one
+//! `Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>` at [`CLICK_LISTENERS`].
+//!
+//! The listener list is a `Vec` the client frees, so its buffer comes from the client's
+//! allocator. The `Rc` is built as in [`crate::hooks::switch`]: a box of PhoeCord's memory with a
+//! strong count the client can never bring to zero, so it is never dropped or freed there. A click
+//! only tells [`set_handler`]'s handler the key. The page shows a change at its next render, which
+//! GPUI's click handling asks for; that is **not confirmed on a running Phoenix** (2.5.1), and
+//! neither is the click itself.
+//!
+//! Locators: [`crate::found::ElementClicks`] (`element_click`, `element_id`: the two offsets).
+
+use super::element::{Accessor, SharedString};
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock, PoisonError};
+
+/// In a `Div`'s interactivity: `Option<ElementId>`, [`ID_LEN`] bytes whose first is
+/// [`NO_ID`] for `None`.
+pub const ELEMENT_ID: usize = 0x390;
+const ID_LEN: usize = 0x28;
+const NO_ID: u8 = 0xff;
+/// `ElementId::Name`: this tag byte, then at 8 its `SharedString`.
+const NAME: u8 = 2;
+/// In a `Div`'s interactivity: the click listeners, a `Vec` (capacity, pointer, length).
+pub const CLICK_LISTENERS: usize = 0x2e8;
+/// An empty `Vec`'s pointer: the element's alignment.
+const NOTHING: usize = 8;
+/// One listener: the `Rc` pointer, then the vtable.
+const LISTENER: usize = 16;
+/// The most distinct keys [`callback`] makes boxes for; each is a few words, never freed.
+pub const CALLBACKS: usize = 4096;
+/// So large that the client's counting never reaches zero.
+const STRONG: usize = 1 << 60;
+
+/// The client's `__rust_alloc(size, align)`.
+pub type Alloc = unsafe extern "C-unwind" fn(usize, usize) -> usize;
+/// `Fn::call(data, event, window, app)`.
+type CallFn = unsafe extern "C-unwind" fn(*const usize, usize, usize, usize);
+
+/// A Rust `dyn Fn` vtable: no drop glue, size, alignment, `call_once`, `call_mut`, `call`.
+#[repr(C)]
+struct VTable {
+    drop_in_place: usize,
+    size: usize,
+    align: usize,
+    call_once: CallFn,
+    call_mut: CallFn,
+    call: CallFn,
+}
+
+static VTABLE: VTable = VTable {
+    drop_in_place: 0,
+    size: size_of::<usize>(),
+    align: align_of::<usize>(),
+    call_once: on_click,
+    call_mut: on_click,
+    call: on_click,
+};
+
+/// The `RcBox` behind a listener: both counts, then the closure's data (the key).
+#[repr(C)]
+struct RcBox {
+    strong: usize,
+    weak: usize,
+    key: usize,
+}
+
+type Handler = Box<dyn Fn(usize) + Send + Sync>;
+static HANDLER: OnceLock<Handler> = OnceLock::new();
+
+/// What a click does: `handler(key)`, on the client's UI thread, inside its click dispatch. The
+/// first call wins.
+pub fn set_handler(handler: impl Fn(usize) + Send + Sync + 'static) {
+    let _ = HANDLER.set(Box::new(handler));
+}
+
+unsafe extern "C-unwind" fn on_click(data: *const usize, _: usize, _: usize, _: usize) {
+    // SAFETY: the client calls this through `VTABLE` only, with `data` pointing at the `key` of
+    // one of the boxes `callback` leaked.
+    let key = unsafe { *data };
+    // Nothing may unwind into the client's click dispatch.
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(handler) = HANDLER.get() {
+            handler(key);
+        }
+    }));
+}
+
+/// The `Rc<dyn Fn>` that reports `key`: the address of its box. One box per key, kept for the life
+/// of the process; `None` once [`CALLBACKS`] keys have one.
+fn callback(key: usize) -> Option<usize> {
+    static BOXES: OnceLock<Mutex<HashMap<usize, usize>>> = OnceLock::new();
+    let mut boxes = BOXES
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(at) = boxes.get(&key) {
+        return Some(*at);
+    }
+    if boxes.len() >= CALLBACKS {
+        return None;
+    }
+    let boxed: &'static mut RcBox = Box::leak(Box::new(RcBox {
+        strong: STRONG,
+        weak: 1,
+        key,
+    }));
+    let at = (&raw mut *boxed) as usize;
+    boxes.insert(key, at);
+    Some(at)
+}
+
+/// What a click needs of the client.
+#[derive(Clone, Copy)]
+pub struct Clicks {
+    /// A `Div`'s interactivity.
+    pub interactivity: Accessor,
+    /// The client's `__rust_alloc`.
+    pub alloc: Alloc,
+}
+
+impl Clicks {
+    /// The functions at these addresses.
+    ///
+    /// # Safety
+    /// Each address must be the entry of that client function in this process, and
+    /// [`crate::found::ElementClicks`] must have been located in its build.
+    #[cfg(target_pointer_width = "64")]
+    pub unsafe fn at(interactivity: usize, alloc: usize) -> Clicks {
+        // SAFETY: forwarded from the caller's contract; a function pointer is one address.
+        unsafe {
+            Clicks {
+                interactivity: std::mem::transmute::<usize, Accessor>(interactivity),
+                alloc: std::mem::transmute::<usize, Alloc>(alloc),
+            }
+        }
+    }
+
+    /// Gives the `Div` the id `id` and a listener reporting `key`. `false`, leaving it as it was,
+    /// when it already has an id or a listener (or does not look fresh), the client has no memory
+    /// or no box is left for `key`.
+    ///
+    /// `id` must differ between all the clickable `Div`s drawn at once: GPUI keeps a press under
+    /// the ids from the root down, and a parent without an id adds nothing to that path. For one
+    /// made at run time see [`super::element::intern`].
+    ///
+    /// # Safety
+    /// The functions must be the client's own, `div` a `Div` `div()` has just made, and the call
+    /// made on the client's UI thread during that draw.
+    pub unsafe fn attach(&self, div: usize, id: &'static str, key: usize) -> bool {
+        let Some(listener) = callback(key) else {
+            return false;
+        };
+        // SAFETY: the caller's contract. Both fields are inside the interactivity and aligned to
+        // 8; an unset id and an empty list own nothing; the buffer is the client's own
+        // allocation of one listener, which it frees with the list.
+        unsafe {
+            let interactivity = (self.interactivity)(div) as *mut u8;
+            let element_id = interactivity.add(ELEMENT_ID);
+            let list = interactivity.add(CLICK_LISTENERS).cast::<[usize; 3]>();
+            if element_id.read() != NO_ID || list.read() != [0, NOTHING, 0] {
+                return false;
+            }
+            let buffer = (self.alloc)(LISTENER, 8) as *mut [usize; 2];
+            if buffer.is_null() {
+                return false;
+            }
+            buffer.write([listener, (&raw const VTABLE) as usize]);
+            element_id.write_bytes(0, ID_LEN);
+            element_id.write(NAME);
+            element_id
+                .add(8)
+                .cast::<SharedString>()
+                .write(SharedString::of(id));
+            list.write([1, buffer as usize, 1]);
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod stand_in {
+    use super::*;
+
+    /// What the client does on a left click: for each listener, call through the vtable with the
+    /// data behind the two counts.
+    ///
+    /// # Safety
+    /// `list` must be the three words of a list [`Clicks::attach`] wrote.
+    pub unsafe fn click(list: [usize; 3]) {
+        let [_, buffer, len] = list;
+        for i in 0..len {
+            // SAFETY: forwarded from the caller's contract.
+            unsafe {
+                let [rc, vtable] = *((buffer + i * LISTENER) as *const [usize; 2]);
+                let vtable = vtable as *const VTable;
+                assert_eq!((*vtable).align, 8, "the data follows the two counts");
+                ((*vtable).call)((rc + 16) as *const usize, 0xE7, 0x71, 0xA9);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[repr(C, align(8))]
+    struct Interactivity([u8; 0x4e8]);
+
+    /// A stand-in `Div` handle is the interactivity's own address.
+    unsafe extern "C-unwind" fn interactivity(div: usize) -> usize {
+        div
+    }
+
+    unsafe extern "C-unwind" fn alloc(size: usize, align: usize) -> usize {
+        assert_eq!((size, align), (16, 8));
+        Box::leak(Box::new([0u64; 2])).as_mut_ptr() as usize
+    }
+
+    unsafe extern "C-unwind" fn no_memory(_: usize, _: usize) -> usize {
+        0
+    }
+
+    const CLICKS: Clicks = Clicks {
+        interactivity,
+        alloc,
+    };
+
+    fn fresh() -> Box<Interactivity> {
+        let mut data = Box::new(Interactivity([0; 0x4e8]));
+        data.0[ELEMENT_ID] = NO_ID;
+        data.0[CLICK_LISTENERS + 8] = 8;
+        data
+    }
+
+    fn list(data: &Interactivity) -> [usize; 3] {
+        [0, 8, 16].map(|o| {
+            let at = CLICK_LISTENERS + o;
+            usize::from_le_bytes(data.0[at..at + 8].try_into().unwrap())
+        })
+    }
+
+    fn name(data: &Interactivity) -> (u8, u8, String) {
+        // SAFETY: a static-form `SharedString` `attach` wrote at the id's eighth byte.
+        unsafe {
+            let id = data.0.as_ptr().add(ELEMENT_ID);
+            let text = id.add(16).cast::<*const u8>().read();
+            let len = id.add(24).cast::<usize>().read();
+            let text = std::slice::from_raw_parts(text, len);
+            (
+                id.read(),
+                id.add(8).read(),
+                String::from_utf8_lossy(text).into_owned(),
+            )
+        }
+    }
+
+    #[test]
+    fn a_fresh_div_gets_a_name_and_one_listener_that_reports_its_key() {
+        static CLICKED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+        set_handler(|key| {
+            CLICKED.lock().unwrap().push(key);
+            assert_ne!(key, 7002, "a panic stays on this side");
+        });
+        let (mut first, mut second) = (fresh(), fresh());
+        for (data, id, key) in [(&mut first, "a", 7001), (&mut second, "b", 7002)] {
+            let div = data.0.as_mut_ptr() as usize;
+            // SAFETY: stand-in functions over a stand-in interactivity.
+            assert!(unsafe { CLICKS.attach(div, id, key) });
+        }
+        assert_eq!(name(&first), (NAME, 0x18, "a".to_string()));
+        let words = list(&first);
+        assert_eq!((words[0], words[2]), (1, 1), "one listener, room for one");
+        // SAFETY: the lists `attach` wrote.
+        unsafe {
+            stand_in::click(words);
+            stand_in::click(list(&second));
+            stand_in::click(words);
+        }
+        assert_eq!(*CLICKED.lock().unwrap(), [7001, 7002, 7001]);
+    }
+
+    #[test]
+    fn a_div_with_an_id_or_a_listener_or_no_memory_is_left_alone() {
+        let mut named = fresh();
+        named.0[ELEMENT_ID] = NAME;
+        let mut listening = fresh();
+        listening.0[CLICK_LISTENERS + 16] = 1;
+        for data in [&mut named, &mut listening] {
+            let before = data.0;
+            let div = data.0.as_mut_ptr() as usize;
+            // SAFETY: as above.
+            assert!(!unsafe { CLICKS.attach(div, "a", 1) });
+            assert_eq!(data.0, before);
+        }
+        let mut data = fresh();
+        let before = data.0;
+        let div = data.0.as_mut_ptr() as usize;
+        let clicks = Clicks {
+            alloc: no_memory,
+            ..CLICKS
+        };
+        // SAFETY: as above.
+        assert!(!unsafe { clicks.attach(div, "a", 1) });
+        assert_eq!(data.0, before);
+    }
+
+    #[test]
+    fn a_key_keeps_one_box_the_client_cannot_free() {
+        let first = callback(8001).unwrap();
+        assert_eq!(callback(8001), Some(first));
+        assert_ne!(callback(8002), Some(first));
+        // SAFETY: a leaked `RcBox`, which starts with its two counts.
+        let counts = unsafe { *(first as *const [usize; 2]) };
+        assert_eq!(counts, [STRONG, 1]);
+    }
+}

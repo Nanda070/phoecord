@@ -25,6 +25,8 @@ pub mod attachment_size;
 pub mod behaviour;
 /// The picture URL hook (task 2.3.8).
 pub mod cdn;
+/// A click on a `div` of PhoeCord's own (task 2.3.24).
+pub mod click;
 pub mod client_state;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod context_menu;
@@ -55,6 +57,8 @@ pub mod settings_page;
 /// PhoeCord's section in the settings sidebar (task 2.3.24).
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod settings_sidebar;
+/// Layout and colours of a `div` of PhoeCord's own (task 2.3.24).
+pub mod style;
 pub mod switch;
 /// The live theme palette (task 2.3.1): [`theme::write_theme`] writes a loaded theme into it.
 pub mod theme;

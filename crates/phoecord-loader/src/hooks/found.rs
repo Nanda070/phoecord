@@ -31,6 +31,8 @@
 //! | `volume_*` ([`VolumeSite`]) | the instructions that use the 200 % volume ceiling: clamps and sliders, [`VolumeSite::offset`] bytes into the match, the menu slider's [`VolumeSite::in_callee`] bytes into the function called there (operand patch) | VolumeBooster (2.3.16) |
 //! | `picture_url_*`, `picture_size_*`, `picture_attachment_url` ([`PictureUrl`]) | entry of a media library function that builds or sizes a picture URL (the user banner and decoration ones are hooked, `cdn`; the attachment one, `attachment_size`) | CDN pictures (2.3.8, 2.3.9) |
 //! | `element_div`, `element_push_child`, `element_into_any` (through `rip`: one call of it) | GPUI's `div()`, the push of a child onto a `Div` and `Div`'s `into_any_element` ([`ElementBuilders`], all or none) | adding to a view's element (2.3.14) |
+//! | `element_layout` | the whole of `StyleRefinement::default()`, the function `element_style_default` leads to ([`ElementLayout`]) | the layout and colours of PhoeCord's own divs (2.3.24) |
+//! | `element_click`, `element_id` | where paint takes a `Div`'s click listeners and where layout reads its element id ([`ElementClicks`], with `element_group` and `rust_alloc`) | clicks on PhoeCord's own divs (2.3.24) |
 //! | `element_text` | entry of `<SharedString as IntoElement>::into_any_element` ([`ElementText`]; the function behind its thunk) | text in a view's element |
 //! | `element_style`, `element_group` (through `rip`: its call), `element_style_default` (through `rip`: one call of it) | a `Div`'s base style, its interactivity (read from its `.group()` setter) and `StyleRefinement::default`; with the allocator shims ([`ElementStyling`], all or none) | strike-through and show-on-hover (2.3.4) |
 //! | `settings_sidebar_list` | entry of the function the settings sidebar's render hands its finished list of items to (inline hook; [`SettingsSidebar`], all six or none) | PhoeCord's settings section (2.3.24) |
@@ -81,6 +83,9 @@ pub const SIDEBAR_ROW_VTABLE: &str = "settings_sidebar_row_vtable";
 pub const SIDEBAR_PUSH: &str = "settings_sidebar_push";
 pub const SIDEBAR_CLONE_CONTEXT: &str = "settings_sidebar_clone_context";
 pub const SIDEBAR_CLONE_WEAK: &str = "settings_sidebar_clone_weak";
+pub const ELEMENT_LAYOUT: &str = "element_layout";
+pub const ELEMENT_CLICK: &str = "element_click";
+pub const ELEMENT_ID: &str = "element_id";
 
 /// Why a locator found nothing usable.
 #[derive(Debug, PartialEq, Eq)]
@@ -93,6 +98,8 @@ pub enum LocatorError {
     OutOfImage(&'static str, u32),
     /// A `call` was expected at the address and something else is there.
     NotACall(&'static str, u32),
+    /// It resolved, but not to the function another entry of the same thing leads to.
+    Disagrees(&'static str, u32),
 }
 
 impl fmt::Display for LocatorError {
@@ -102,6 +109,12 @@ impl fmt::Display for LocatorError {
             LocatorError::Unresolved(n, e) => write!(f, "{n}: {e}"),
             LocatorError::OutOfImage(n, rva) => write!(f, "{n}: rva {rva:#x} is outside the image"),
             LocatorError::NotACall(n, rva) => write!(f, "{n}: no call at rva {rva:#x}"),
+            LocatorError::Disagrees(n, rva) => {
+                write!(
+                    f,
+                    "{n}: rva {rva:#x} is not where the other signature leads"
+                )
+            }
         }
     }
 }
@@ -445,6 +458,23 @@ pub struct SettingsSidebar {
     pub clone_weak_rva: u32,
 }
 
+/// The whole of `StyleRefinement::default()`, the `Found` RVA: it names the offset and the unset
+/// tag of every field `crate::hooks::style` writes.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ElementLayout;
+
+/// What `crate::hooks::click::Clicks` needs. The `Found` RVA is where paint takes a `Div`'s
+/// click listeners, which fixes their offset.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ElementClicks {
+    /// Where layout reads a `Div`'s element id, which fixes its offset.
+    pub id_read_rva: u32,
+    /// A `Div`'s interactivity.
+    pub interactivity_rva: u32,
+    /// `__rust_alloc`.
+    pub alloc_rva: u32,
+}
+
 /// GPUI's text element: `into_any_element` of a `SharedString`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ElementText;
@@ -664,6 +694,32 @@ impl Scan<'_> {
             target: ElementStyling {
                 interactivity_rva: self.rva(ELEMENT_GROUP)?,
                 default_style_rva: self.rva(ELEMENT_STYLE_DEFAULT)?,
+                alloc_rva: self.allocator()?.rva,
+            },
+        })
+    }
+
+    /// The style layout `crate::hooks::style` writes. It must be the very function
+    /// [`Scan::element_styling`] takes for the default, or the build is not the one read.
+    pub fn element_layout(&self) -> Result<Found<ElementLayout>, LocatorError> {
+        let rva = self.rva(ELEMENT_LAYOUT)?;
+        if rva != self.rva(ELEMENT_STYLE_DEFAULT)? {
+            return Err(LocatorError::Disagrees(ELEMENT_LAYOUT, rva));
+        }
+        Ok(Found {
+            rva,
+            target: ElementLayout,
+        })
+    }
+
+    /// Both offsets with the two functions, or none: a listener without an id is never called,
+    /// and its list must come from the client's allocator.
+    pub fn element_clicks(&self) -> Result<Found<ElementClicks>, LocatorError> {
+        Ok(Found {
+            rva: self.rva(ELEMENT_CLICK)?,
+            target: ElementClicks {
+                id_read_rva: self.rva(ELEMENT_ID)?,
+                interactivity_rva: self.rva(ELEMENT_GROUP)?,
                 alloc_rva: self.allocator()?.rva,
             },
         })
@@ -926,6 +982,86 @@ mod element_tests {
             find(&without_the_last),
             Err(LocatorError::Missing(ELEMENT_INTO_ANY))
         );
+    }
+
+    #[test]
+    fn the_blocks_locators_come_whole_or_not_at_all() {
+        let mut text = vec![0xCCu8; 0x100];
+        for (at, tag) in [(0x10, 0x21), (0x20, 0x22), (0x40, 0x24), (0x50, 0x25)] {
+            text[at..at + 2].copy_from_slice(&[0xAA, tag]);
+        }
+        // A `call` to +0x80, which `element_style_default` and `element_group` follow.
+        text[0x30..0x37].copy_from_slice(&[0xE8, 0x4B, 0, 0, 0, 0xAA, 0x23]);
+        text[0x80..0x82].copy_from_slice(&[0xAA, 0x26]);
+        let table = "[build.\"1\"]
+            element_click = { aob = \"AA 21\" }
+            element_id = { aob = \"AA 22\" }
+            element_group = { aob = \"E8 ?? ?? ?? ?? AA 23\", rip = 1 }
+            element_style_default = { aob = \"E8 ?? ?? ?? ?? AA 23\", rip = 1 }
+            element_layout = { aob = \"AA 26\" }
+            rust_alloc = { aob = \"AA 24\" }
+            rust_dealloc = { aob = \"AA 25\" }
+";
+        let set = SignatureSet::parse(table).unwrap();
+        let (_, sigs) = set.select(&version("1")).unwrap();
+        let scan = |sigs| Scan {
+            sigs,
+            text: &text,
+            text_rva: 0x1000,
+            image_len: 0x2000,
+        };
+        assert_eq!(
+            scan(sigs).element_clicks(),
+            Ok(Found {
+                rva: 0x1010,
+                target: ElementClicks {
+                    id_read_rva: 0x1020,
+                    interactivity_rva: 0x1080,
+                    alloc_rva: 0x1040,
+                },
+            })
+        );
+        assert_eq!(
+            scan(sigs).element_layout(),
+            Ok(Found {
+                rva: 0x1080,
+                target: ElementLayout,
+            })
+        );
+        for name in [ELEMENT_CLICK, ELEMENT_ID, ELEMENT_GROUP, RUST_ALLOC] {
+            let rest: Vec<_> = sigs.iter().filter(|s| s.name != name).cloned().collect();
+            assert!(
+                Scan {
+                    sigs: &rest,
+                    text: &text,
+                    text_rva: 0x1000,
+                    image_len: 0x2000,
+                }
+                .element_clicks()
+                .is_err(),
+                "{name}"
+            );
+        }
+        // A layout that resolves somewhere else is not the client's default.
+        let mut moved = sigs.to_vec();
+        let other = SignatureSet::parse(
+            "[build.\"1\"]
+element_layout = { aob = \"AA 21\" }",
+        )
+        .unwrap();
+        let (_, other) = other.select(&version("1")).unwrap();
+        moved.retain(|s| s.name != ELEMENT_LAYOUT);
+        moved.extend_from_slice(other);
+        assert_eq!(
+            scan(&moved).element_layout(),
+            Err(LocatorError::Disagrees(ELEMENT_LAYOUT, 0x1010))
+        );
+        // The real table has all three.
+        let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
+        let (_, sigs) = set.select(&version("0.1.0.2208")).unwrap();
+        for name in [ELEMENT_LAYOUT, ELEMENT_CLICK, ELEMENT_ID] {
+            assert!(sigs.iter().any(|s| s.name == name), "{name}");
+        }
     }
 
     #[test]

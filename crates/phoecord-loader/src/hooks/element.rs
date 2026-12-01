@@ -32,10 +32,19 @@
 //! keep theirs. A `Div` whose fields do not look fresh is not written into; its lines are then
 //! shown unstyled. Without styling everything is shown and nothing is struck through.
 //!
-//! No colour, size or layout setter is used. **Not run on Phoenix** (2.5.1): whether the client's
-//! message text takes the inherited strike-through is not known.
+//! **Not run on Phoenix** (2.5.1): whether the client's message text takes the inherited
+//! strike-through is not known.
+//!
+//! # PhoeCord's own divs
+//!
+//! [`Builders::block`] builds a `div` of PhoeCord's own for its pages (2.3.24): layout and colours
+//! ([`crate::hooks::style`], with [`Builders::with_layout`]) and a click
+//! ([`crate::hooks::click`], with [`Builders::with_clicks`]). What cannot be done is left out and
+//! said in [`Built`].
 
 use crate::hooks::abi::Memory;
+use crate::hooks::click::Clicks;
+use crate::hooks::style::{self, Style};
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -103,6 +112,38 @@ pub struct Builders {
     pub text: Option<Two>,
     /// What [`Builders::mark`] styles with; `None` when not located.
     pub styling: Option<Styling>,
+    /// Whether [`Builders::block`] may write a [`Style`] ([`Builders::with_layout`]).
+    pub layout: bool,
+    /// What makes a [`Builders::block`] clickable; `None` when not located.
+    pub clicks: Option<Clicks>,
+}
+
+/// A `div` of PhoeCord's own ([`Builders::block`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Block<'a> {
+    pub style: Style,
+    pub click: Option<Click>,
+    pub children: &'a [Child],
+}
+
+/// What a click on a [`Block`] reports ([`crate::hooks::click`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Click {
+    /// Different for each clickable block drawn at once ([`Clicks::attach`]).
+    pub id: &'static str,
+    /// What [`crate::hooks::click::set_handler`]'s handler is told.
+    pub key: usize,
+}
+
+/// A built [`Block`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Built {
+    /// The block, a [`Child::Ready`]: use it once.
+    pub element: Child,
+    /// All of the asked style is on it. `false`: none of it is.
+    pub styled: bool,
+    /// It reports a click. `false` when none was asked for, too.
+    pub clickable: bool,
 }
 
 /// A function of a pointer to a `Div` that returns a pointer into it.
@@ -468,6 +509,28 @@ impl Builders {
             into_any: function(into_any),
             text: None,
             styling: None,
+            layout: false,
+            clicks: None,
+        }
+    }
+
+    /// These builders, also able to lay out and colour a [`Builders::block`]. It also needs
+    /// [`Builders::with_styling`].
+    ///
+    /// # Safety
+    /// [`crate::found::ElementLayout`] must have been located in the client's build.
+    pub unsafe fn with_layout(self) -> Builders {
+        Builders {
+            layout: true,
+            ..self
+        }
+    }
+
+    /// These builders, also able to make a [`Builders::block`] clickable.
+    pub fn with_clicks(self, clicks: Clicks) -> Builders {
+        Builders {
+            clicks: Some(clicks),
+            ..self
         }
     }
 
@@ -721,6 +784,57 @@ impl Builders {
         Ok(true)
     }
 
+    /// A new `div` as `block` says, holding its children in order. Without the style functions
+    /// or [`Builders::with_layout`] it is unstyled, and without [`Builders::with_clicks`] it
+    /// takes no click: [`Built`] says which, so a caller can leave out a button that would do
+    /// nothing. A clickable block gets the pointing-hand cursor. On an error no client function
+    /// has been called.
+    ///
+    /// # Safety
+    /// As [`Builders::mark`]: the functions are the client's own, and the call is made on its UI
+    /// thread during a draw. Each [`Child::Ready`] is used here and nowhere else.
+    pub unsafe fn block(&self, block: &Block<'_>) -> Result<Built, ElementError> {
+        if self.text.is_none() && block.children.iter().any(|c| matches!(c, Child::Text(_))) {
+            return Err(ElementError::NoText);
+        }
+        let mut children = Vec::with_capacity(block.children.len());
+        for child in block.children {
+            // SAFETY: forwarded from the caller's contract.
+            children.push(unsafe { self.make(*child)? });
+        }
+        let click = block.click.zip(self.clicks);
+        let mut wanted = block.style;
+        // The cursor also makes sure GPUI gives the `Div` a hitbox.
+        wanted.pointer |= click.is_some();
+        let mut div = DivSlot([0; 0x90]);
+        let mut element = AnySlot([0; 4]);
+        // SAFETY: forwarded from the caller's contract. The `Div` has just been made, so its
+        // style is the client's default and its interactivity empty; each child is moved once,
+        // and the `Div` is consumed once.
+        let (styled, clickable) = unsafe {
+            (self.div)(address(&mut div), (&raw const LOCATION) as usize);
+            let styled = match self.styling.filter(|_| self.layout) {
+                Some(styling) => {
+                    style::write((styling.style)(address(&mut div)) as *mut u8, &wanted)
+                }
+                None => block.style == Style::default(),
+            };
+            let clickable = click.is_some_and(|(click, clicks)| {
+                clicks.attach(address(&mut div), click.id, click.key)
+            });
+            for child in &mut children {
+                (self.push_child)(address(&mut div) + CHILDREN, address(child));
+            }
+            (self.into_any)(address(&mut element), address(&mut div));
+            (styled, clickable)
+        };
+        Ok(Built {
+            element: Child::Ready(element.0),
+            styled,
+            clickable,
+        })
+    }
+
     /// One child as an `AnyElement`.
     ///
     /// # Safety
@@ -844,12 +958,18 @@ pub(crate) mod stand_in {
     }
 
     thread_local! {
+        /// Each `Div`'s style and interactivity as they were when it became an element.
+        static RAW: RefCell<Vec<(Vec<u8>, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
         pub static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
         static LOOKS: RefCell<Vec<Look>> = const { RefCell::new(Vec::new()) };
         /// Makes the stand-in allocator fail.
         pub static NO_MEMORY: Cell<bool> = const { Cell::new(false) };
         /// Makes `div()` hand out a layout PhoeCord does not know.
         pub static OTHER_LAYOUT: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub fn take_raw() -> Vec<(Vec<u8>, Vec<u8>)> {
+        RAW.with(|r| std::mem::take(&mut *r.borrow_mut()))
     }
 
     pub fn take_looks() -> Vec<Look> {
@@ -861,6 +981,7 @@ pub(crate) mod stand_in {
         // SAFETY: the caller passes `STYLE_SIZE` writable bytes.
         unsafe {
             at.write_bytes(0, STYLE_SIZE);
+            crate::hooks::style::stand_in::unset(at);
             at.add(STYLE_STRIKE).cast::<u32>().write(2);
             at.add(STYLE_POSITION).write(NO_POSITION);
             for field in [STYLE_TOP, STYLE_RIGHT, STYLE_WIDTH, STYLE_HEIGHT] {
@@ -938,7 +1059,8 @@ pub(crate) mod stand_in {
     }
 
     unsafe extern "C-unwind" fn alloc(size: usize, align: usize) -> usize {
-        assert_eq!((size, align), (STYLE_SIZE, 8));
+        assert!(size == STYLE_SIZE || size == 16, "a style or one listener");
+        assert_eq!(align, 8);
         if NO_MEMORY.get() {
             return 0;
         }
@@ -950,6 +1072,11 @@ pub(crate) mod stand_in {
         style,
         interactivity,
         default_style,
+        alloc,
+    };
+
+    pub const CLICKS: Clicks = Clicks {
+        interactivity,
         alloc,
     };
 
@@ -974,6 +1101,9 @@ pub(crate) mod stand_in {
             fresh_style(arena.style.as_mut_ptr());
             arena.interactivity[GROUP] = 0xff;
             arena.interactivity[GROUP_HOVER] = 0xff;
+            arena.interactivity[crate::hooks::click::ELEMENT_ID] = 0xff;
+            // An empty `Vec`: its pointer is the alignment.
+            arena.interactivity[crate::hooks::click::CLICK_LISTENERS + 8] = 8;
             if OTHER_LAYOUT.get() {
                 arena.interactivity.fill(0);
                 arena.style.fill(7);
@@ -994,6 +1124,9 @@ pub(crate) mod stand_in {
         // SAFETY: the code under test passes a slot of four words and a `Div` slot it filled.
         unsafe {
             let tag = *(div as *const u64);
+            let arena = *((div + 8) as *const *const Arena);
+            let raw = ((*arena).style.to_vec(), (*arena).interactivity.to_vec());
+            RAW.with(|r| r.borrow_mut().push(raw));
             let looked = look(div);
             LOOKS.with(|l| l.borrow_mut().push(looked));
             (out as *mut [u64; 4]).write([0xA0, tag, 0xA2, 0]);
@@ -1023,6 +1156,8 @@ pub(crate) mod stand_in {
         into_any,
         text: Some(text),
         styling: Some(STYLING),
+        layout: true,
+        clicks: Some(CLICKS),
     };
 
     /// The calls of one append onto the element `original`, checked; panics when they differ.
@@ -1423,6 +1558,94 @@ mod tests {
         for look in looks {
             assert!(!look.struck, "{look:?}");
         }
+    }
+
+    /// Builds `block` and returns it with the calls and the last `Div`'s style and
+    /// interactivity.
+    fn build(builders: Builders, block: &Block<'_>) -> (Built, Vec<stand_in::Call>, Raw) {
+        stand_in::take();
+        stand_in::take_looks();
+        stand_in::take_raw();
+        // SAFETY: the builders are the stand-ins.
+        let built = unsafe { builders.block(block) }.expect("built");
+        let raw = stand_in::take_raw().pop().expect("a div");
+        (built, stand_in::take(), raw)
+    }
+
+    /// A `Div`'s style and interactivity.
+    type Raw = (Vec<u8>, Vec<u8>);
+
+    /// A swatch: a size and a background, with a click.
+    fn swatch<'a>(children: &'a [Child]) -> Block<'a> {
+        Block {
+            style: Style {
+                width: Some(style::Length::Px(24.0)),
+                background: Some(style::Hsla::rgb(0x5865f2, 1.0)),
+                ..Style::default()
+            },
+            click: Some(Click {
+                id: "swatch",
+                key: 5,
+            }),
+            children,
+        }
+    }
+
+    fn listeners(interactivity: &[u8]) -> u8 {
+        interactivity[crate::hooks::click::CLICK_LISTENERS + 16]
+    }
+
+    #[test]
+    fn a_block_is_a_new_div_with_its_style_its_click_and_its_children() {
+        let children = [Child::Text("Open"), Child::EmptyDiv];
+        let (built, calls, (style, interactivity)) = build(stand_in::BUILDERS, &swatch(&children));
+        assert!(built.styled && built.clickable);
+        assert_eq!(built.element, Child::Ready([0xA0, 0xD1, 0xA2, 0]));
+        assert_eq!(
+            push_runs(&calls),
+            [vec![stand_in::text_element("Open"), A_DIV]]
+        );
+        assert_eq!(style[0x1e8..0x1f0], [0, 0, 0, 0, 0, 0, 0xc0, 0x41], "24 px");
+        assert_eq!(style[0x27d], 5, "the pointer");
+        assert_eq!(interactivity[crate::hooks::click::ELEMENT_ID], 2);
+        assert_eq!(listeners(&interactivity), 1);
+    }
+
+    #[test]
+    fn without_the_layout_or_the_clicks_a_block_says_what_it_lacks() {
+        let unstyled = Builders {
+            layout: false,
+            ..stand_in::BUILDERS
+        };
+        let (built, _, (style, interactivity)) = build(unstyled, &swatch(&[]));
+        assert_eq!((built.styled, built.clickable), (false, true));
+        assert_eq!(style[0x27d], 0xff, "nothing is written");
+        assert_eq!(listeners(&interactivity), 1);
+        let unclickable = Builders {
+            clicks: None,
+            ..stand_in::BUILDERS
+        };
+        let (built, _, (style, interactivity)) = build(unclickable, &swatch(&[]));
+        assert_eq!((built.styled, built.clickable), (true, false));
+        assert_eq!(style[0x27d], 0xff, "no hand over what takes no click");
+        assert_eq!(listeners(&interactivity), 0);
+        // With nothing asked for, nothing is lacking.
+        let (built, _, _) = build(unstyled, &Block::default());
+        assert_eq!((built.styled, built.clickable), (true, false));
+    }
+
+    #[test]
+    fn a_blocks_text_without_the_converter_calls_nothing() {
+        let plain = Builders {
+            text: None,
+            ..stand_in::BUILDERS
+        };
+        let children = [Child::EmptyDiv, Child::Text("a")];
+        stand_in::take();
+        // SAFETY: the builders are the stand-ins.
+        let built = unsafe { plain.block(&swatch(&children)) };
+        assert_eq!(built, Err(ElementError::NoText));
+        assert!(stand_in::take().is_empty());
     }
 
     #[test]
