@@ -67,7 +67,7 @@ Details, files and "done when" in [`ai/plan.md`](ai/plan.md). **This table is th
 | **1.1.12** 🟡 | Transport boundary: the proxy as one backend of the plugin chain, ready for an in-process backend | Nanda | ✅ 25.11, PR #85 (`phoecord-transport` with one `Engine` entry for REST request and response, dispatch, send and timers; the proxy goes through it, no behaviour change, bench unchanged) |
 | **1.1.13** 🔴 | `Host::rest` (Discord API calls as the user's own client session) and `Host::fetch` (listed outside HTTPS hosts) | Nanda | ✅ 24.11, PR #59 |
 | **1.2.1** 🔴 | `silent_typing` | matvee | ✅ 23.11, PR #19 |
-| **1.2.2** 🟡 | `unindent` | matvee | ✅ 25.11, PR #81 (sent and edited messages, and messages with files through their `payload_json`) |
+| **1.2.2** 🟡 | `unindent` | matvee | ✅ 25.11, PR #81 (sent and edited messages; messages with files through their `payload_json` via the proxy, up to 64 MiB, not yet in-process) |
 | **1.2.3** 🟡 | `game_activity_toggle` | Nanda | ✅ 23.11, PR #21 |
 | **1.2.4** 🟡 | `relationship_notifier` | Nanda | ✅ 23.11, PR #21 |
 | **1.2.5** 🔴 | `fake_nitro` (emoji) | Nanda | ✅ 23.11, PR #21 |

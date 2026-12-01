@@ -179,7 +179,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | Translate | Translate messages | 🌐 + 🎨 | v1.0 | done: data — `/phoecord translate`, `autoTranslate` (Google) / 2.4.9: a "Translate" entry in the message menu; on Phoenix (in-process) the translation, or "Translated from …" for your own auto-translated message, is written under the message's row, not checked live; the hover and chat bar buttons and "Dismiss": 2.4.9 UI (ken; clicks wait on RE) |
 | TypingIndicator | Who is typing, per channel | 🌐 + 🎨 | v1.0 | done: data — `/phoecord typing` / 2 (dots and avatars) |
 | TypingTweaks | Avatars and role colours in typing | 🎨 UI | v1.0 | 2 |
-| Unindent | Trim indentation in code blocks | 🌐 Network | v1.0 | done: shared indentation removed from fenced code blocks of sent and edited messages, also of messages with files (their `payload_json`, 2.4.2 a) |
+| Unindent | Trim indentation in code blocks | 🌐 Network | v1.0 | done: shared indentation removed from fenced code blocks of sent and edited messages, also of messages with files through the proxy (their `payload_json`, 2.4.2 a, up to 64 MiB); in-process not yet |
 | UnlockedAvatarZoom | More zoom when cropping avatars | 🎨 UI | 1.x | 2 |
 | UnsuppressEmbeds | Unsuppress embeds | 🌐 + 🎨 | v1.0 | done: data — `/phoecord unsuppress`; message menu entry `toggle_embeds` in Phoenix's message menu (2.3.5, checked live 2026-11-27) |
 | UserMessagesPronouns | Pronouns in chat | 🎨 UI | v1.0 | 2 |
