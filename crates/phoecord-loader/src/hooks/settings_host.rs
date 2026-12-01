@@ -254,6 +254,16 @@ impl Host {
     }
 }
 
+impl crate::hooks::account::Source for Arc<Host> {
+    fn items(&self) -> Arc<Vec<Item>> {
+        Host::items(self)
+    }
+
+    fn actions(&self) -> MutexGuard<'_, Actions> {
+        Host::actions(self)
+    }
+}
+
 /// Windows' own dialogs. Both libraries come from `System32` and are loaded at the first use.
 mod dialogs {
     use std::os::windows::ffi::OsStringExt;

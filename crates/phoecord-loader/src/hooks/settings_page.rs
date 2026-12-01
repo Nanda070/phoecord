@@ -59,7 +59,6 @@ pub unsafe fn prepare(
     page: Page,
     log: LogFn,
 ) -> Result<(), HookError> {
-    let clicks = page.host.clone();
     let state = State {
         log,
         breaker: Breaker::new("settings_page"),
@@ -72,7 +71,6 @@ pub unsafe fn prepare(
             "the settings page hook is already prepared".into(),
         ));
     }
-    crate::hooks::switch::set_handler(move |key, on| clicks.click(key, on));
     // SAFETY: forwarded from the caller's contract; `entry` calls the original with every
     // argument register and the one stack argument re-homed, then runs the hook.
     let hook = unsafe { set.add(render as *const (), entry as *const ()) }?;

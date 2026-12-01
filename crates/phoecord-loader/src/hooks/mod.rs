@@ -19,6 +19,7 @@
 //! `docs/research/phoenix-recon.md`, "Open questions".
 
 pub mod abi;
+pub mod account;
 /// FixImagesQuality's default mode on Phoenix (task 2.3.9).
 pub mod attachment_size;
 pub mod behaviour;

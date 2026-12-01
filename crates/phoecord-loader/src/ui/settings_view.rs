@@ -178,13 +178,22 @@ impl Actions {
     }
 }
 
-/// The element id of a switch: unique for each action.
-fn element_id(action: &Action) -> String {
+/// The element id of a switch: unique for each action under one `prefix`.
+fn element_id(prefix: &str, action: &Action) -> String {
     match action {
-        Action::Enable { plugin } => format!("phoecord-plugin-{plugin}"),
-        Action::Flag { plugin, key } => format!("phoecord-flag-{plugin}-{key}"),
-        Action::Install => "phoecord-install".to_string(),
+        Action::Enable { plugin } => format!("{prefix}-plugin-{plugin}"),
+        Action::Flag { plugin, key } => format!("{prefix}-flag-{plugin}-{key}"),
+        Action::Install => format!("{prefix}-install"),
     }
+}
+
+/// [`children_with`] for the settings page.
+///
+/// # Safety
+/// As [`children_with`].
+pub unsafe fn children(items: &[Item], switches: &Switches, actions: &mut Actions) -> Vec<Child> {
+    // SAFETY: forwarded from the caller's contract.
+    unsafe { children_with(items, switches, actions, "phoecord") }
 }
 
 /// `items` as children of an element. An item whose strings cannot be kept ([`intern`] is full)
@@ -194,7 +203,12 @@ fn element_id(action: &Action) -> String {
 /// # Safety
 /// `switches` must be the client's own functions, and the call made on the client's UI thread
 /// inside a draw; the result must be appended once, in that draw.
-pub unsafe fn children(items: &[Item], switches: &Switches, actions: &mut Actions) -> Vec<Child> {
+pub unsafe fn children_with(
+    items: &[Item],
+    switches: &Switches,
+    actions: &mut Actions,
+    prefix: &str,
+) -> Vec<Child> {
     let mut out = Vec::with_capacity(items.len());
     for item in items {
         match item {
@@ -202,7 +216,8 @@ pub unsafe fn children(items: &[Item], switches: &Switches, actions: &mut Action
             Item::Text(text) if text.is_empty() => {}
             Item::Text(text) => out.extend(intern(text).map(Child::Text)),
             Item::Switch { label, on, action } => {
-                let (Some(id), Some(label)) = (intern(&element_id(action)), intern(label)) else {
+                let id = intern(&element_id(prefix, action));
+                let (Some(id), Some(label)) = (id, intern(label)) else {
                     continue;
                 };
                 let key = actions.key(action);

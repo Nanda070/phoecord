@@ -489,6 +489,50 @@ fn install_context_menus(
     }
 }
 
+/// The settings render and the switch row functions (2.3.3).
+#[cfg(target_arch = "x86_64")]
+fn find_settings_page(
+    text: &[u8],
+    v: &version::ClientVersion,
+) -> Result<crate::locators::settings_page::SettingsPage, String> {
+    use crate::locators::{Image, Region};
+    let image = Image {
+        text: Region {
+            rva: v.text_rva,
+            bytes: text,
+        },
+        rdata: Region { rva: 0, bytes: &[] },
+        functions: Vec::new(),
+        image_base: 0,
+    };
+    crate::locators::settings_page::find(&image)
+        .map(|f| f.value)
+        .map_err(|e| e.to_string())
+}
+
+/// What stands behind PhoeCord's switches: one for the process, shared by the settings page and
+/// the account panel, because there is one click handler. The first call sets it.
+#[cfg(target_arch = "x86_64")]
+fn settings_host_of_process() -> Result<std::sync::Arc<crate::hooks::settings_host::Host>, String> {
+    use crate::hooks::settings_host::{Host, Plugins};
+    use phoecord_transport::config::Paths;
+    static HOST: std::sync::OnceLock<std::sync::Arc<Host>> = std::sync::OnceLock::new();
+    if let Some(host) = HOST.get() {
+        return Ok(host.clone());
+    }
+    let plugins = match crate::start::running() {
+        Some(t) => Plugins::Engine(t.engine().clone()),
+        None => Plugins::Proxy(
+            pipe::current_pipe_name().map_err(|e| format!("cannot name the pipe: {e}"))?,
+        ),
+    };
+    let log: crate::hooks::guard::LogFn = std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    let host = HOST.get_or_init(|| Host::new(plugins, Paths::resolve(), log));
+    let clicks = host.clone();
+    crate::hooks::switch::set_handler(move |key, on| clicks.click(key, on));
+    Ok(host.clone())
+}
+
 /// PhoeCord's page on the native settings page (2.3.3), after the developer page's Developer Mode
 /// switch. Not yet run on Phoenix (2.5.1); see `crate::hooks::settings_page`.
 fn install_settings_page(
@@ -499,20 +543,9 @@ fn install_settings_page(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
-        use crate::hooks::{element, settings_host, settings_page, switch};
-        use crate::locators::{Image, Region};
-        use phoecord_transport::config::Paths;
-        let image = Image {
-            text: Region {
-                rva: v.text_rva,
-                bytes: text,
-            },
-            rdata: Region { rva: 0, bytes: &[] },
-            functions: Vec::new(),
-            image_base: 0,
-        };
-        let found = match crate::locators::settings_page::find(&image) {
-            Ok(f) => f.value,
+        use crate::hooks::{element, settings_page, switch};
+        let found = match find_settings_page(text, v) {
+            Ok(f) => f,
             Err(e) => {
                 log.log(&format!("settings page: off ({e})"));
                 return false;
@@ -557,20 +590,17 @@ fn install_settings_page(
         };
         let hook_log: crate::hooks::guard::LogFn =
             std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
-        let plugins = match crate::start::running() {
-            Some(t) => settings_host::Plugins::Engine(t.engine().clone()),
-            None => match pipe::current_pipe_name() {
-                Ok(name) => settings_host::Plugins::Proxy(name),
-                Err(e) => {
-                    log.log(&format!("settings page: off (cannot name the pipe: {e})"));
-                    return false;
-                }
-            },
+        let host = match settings_host_of_process() {
+            Ok(host) => host,
+            Err(e) => {
+                log.log(&format!("settings page: off ({e})"));
+                return false;
+            }
         };
         let page = settings_page::Page {
             builders,
             switches,
-            host: settings_host::Host::new(plugins, Paths::resolve(), hook_log.clone()),
+            host,
         };
         let installed = match crate::hook::global().lock() {
             // SAFETY: the render and every function are unique matches of their locators in this
@@ -1145,6 +1175,68 @@ fn overlay_surface(
     );
 }
 
+/// Plugin quick toggles on the account panel (2.3.17): registered only when
+/// `[plugins.quick_toggles]` names a plugin at start and the functions they are built with are
+/// found.
+#[cfg(target_arch = "x86_64")]
+fn account_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    switch_rows: Result<crate::locators::settings_page::SettingsPage, String>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::{account, element, switch};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let ids = crate::ui::account::wanted(&config);
+    if ids.is_empty() {
+        return;
+    }
+    let found = scan
+        .element_builders()
+        .map_err(|e| e.to_string())
+        .and_then(|b| Ok((b, switch_rows?, settings_host_of_process()?)));
+    let (builders, rows, host) = match found {
+        Ok(found) => found,
+        Err(e) => {
+            log.log(&format!("account panel surface: off ({e})"));
+            return;
+        }
+    };
+    let abs = |rva: u32| base + rva as usize;
+    // SAFETY: each address is the unique match of that function's locator in this image.
+    let (builders, switches) = unsafe {
+        (
+            element::Builders::at(
+                abs(builders.rva),
+                abs(builders.target.push_child_rva),
+                abs(builders.target.into_any_rva),
+            ),
+            switch::Switches::at(
+                abs(rows.switch_row_rva),
+                abs(rows.switch_label_rva),
+                abs(rows.switch_into_any_rva),
+            ),
+        )
+    };
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    // SAFETY: the functions are the client's own, and the surface goes on `PanelView`'s render
+    // only.
+    let surface = unsafe {
+        account::QuickToggles::new(
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            switches,
+            host,
+            ids,
+            out,
+        )
+    };
+    hooks.add(crate::found::View::AccountPanel, surface);
+}
+
 /// MessageLogger's message rows (2.3.4) and Translate's accessory under them (2.4.9):
 /// registered only when one of the two plugins is on at start and the functions they build with
 /// are found.
@@ -1412,6 +1504,7 @@ fn install_view_wraps(
         profile_surface(&mut hooks, &scan, base, log);
         overlay_surface(&mut hooks, &scan, base, log);
         message_row_surface(&mut hooks, &scan, base, log);
+        account_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);
         if hooks.is_empty() {
             return false;
         }
