@@ -43,6 +43,8 @@ pub mod gateway_recv;
 pub mod gateway_send;
 pub mod gateway_send_text;
 pub use crate::found;
+/// Env switches to find which half of the settings section a crash needs (task 2.3.24).
+pub mod diag;
 pub mod gateway;
 pub mod guard;
 pub mod http;

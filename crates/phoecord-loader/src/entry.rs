@@ -744,8 +744,22 @@ fn install_settings_page(
             // of their locators in this image. The render goes into the set first: left there by
             // a failure of the second, it does nothing, as nothing can select a page.
             Ok(mut set) => unsafe {
-                settings_page::prepare(&mut set, abs(found.render_rva), page, hook_log.clone())
+                use crate::hooks::diag::{self, Mode};
+                for (name, mode) in [("sidebar", diag::sidebar()), ("render", diag::render())] {
+                    if mode != Mode::On {
+                        log.log(&format!("settings page: diagnostic, {name} hook {mode:?}"));
+                    }
+                }
+                let render = if diag::render() == Mode::Off {
+                    Ok(())
+                } else {
+                    settings_page::prepare(&mut set, abs(found.render_rva), page, hook_log.clone())
+                };
+                render
                     .and_then(|()| {
+                        if diag::sidebar() == Mode::Off {
+                            return Ok(());
+                        }
                         settings_sidebar::prepare(&mut set, abs(sidebar.rva), rows, host, hook_log)
                     })
                     .and_then(|()| set.install_all())

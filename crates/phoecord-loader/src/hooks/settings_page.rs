@@ -134,6 +134,9 @@ extern "C" fn on_enter() {
 /// Called after the original render returns, with the same `sret`/`self` it was entered with.
 extern "C" fn on_entry(sret: usize, this: usize) {
     let Some(state) = STATE.get() else { return };
+    if super::diag::render() == super::diag::Mode::Pass {
+        return;
+    }
     if !RETURNED.swap(true, Ordering::Relaxed) {
         (state.log)("settings render: the original returned (first call)");
     }

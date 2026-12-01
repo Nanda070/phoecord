@@ -618,6 +618,9 @@ extern "C" fn on_entry(list: usize) {
     if !ENTERED.swap(true, Ordering::Relaxed) {
         (state.log)("settings sidebar: list hook entered (first call, before the original)");
     }
+    if super::diag::sidebar() == super::diag::Mode::Pass {
+        return;
+    }
     state
         .breaker
         .guard(&state.log, || (), || add_section(state, list));
