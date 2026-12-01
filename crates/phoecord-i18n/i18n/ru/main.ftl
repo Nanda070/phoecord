@@ -548,6 +548,16 @@ dev-pe-tls = Каталог TLS: { $present }, колбэков: { $count } (RVA
 dev-pe-sections = Секции ({ $count })
 dev-pe-sections-head =   имя        вирт адр  вирт разм  смещ в файле  разм в файле  флаги
 
+# phoecord dev record-fixtures (задача 2.1.10)
+cmd-dev-record-fixtures = Записать декодированные события gateway как тестовые фикстуры: прокси без плагинов, по файлу на событие
+cli-arg-dev-record-fixtures-out = Папка вне любого репозитория; пока файлы не очищены, в них личные данные
+cli-arg-dev-record-fixtures-channel = Запустить этот клиент Discord через записывающий прокси (stable, ptb, canary, phoenix)
+cli-arg-dev-record-fixtures-command = Или запустить через него эту программу, например браузер: после -- программа и её аргументы
+dev-record-listening = Запись на { $listen } в { $path }. Используйте одноразовый аккаунт. Когда закончите, нажмите Ctrl+C.
+dev-record-done = Запись остановлена. В файлах в { $path } личные данные: очистите их, затем удалите папку.
+dev-record-err-in-repo = папка записи должна быть вне git-репозитория { $path }: в записанных файлах личные данные
+dev-record-err-port = { $listen } уже занят; сначала остановите запущенный PhoeCord (`phoecord stop`)
+
 # Инжект через запуск (прототип 2.1.7): `phoecord dev inject <exe>`.
 dev-inject-err-no-dll = DLL загрузчика не найдена: { $path }
 dev-inject-err-no-exe = { $path } не существует

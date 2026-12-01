@@ -543,6 +543,16 @@ dev-pe-tls = TLS directory: { $present }, callbacks: { $count } (RVA: { $list })
 dev-pe-sections = Sections ({ $count })
 dev-pe-sections-head =   name       virt addr  virt size  raw offset   raw size  flags
 
+# phoecord dev record-fixtures (task 2.1.10)
+cmd-dev-record-fixtures = Record decoded gateway events as test fixtures: a proxy with no plugins, which saves one file per event
+cli-arg-dev-record-fixtures-out = A folder outside any repository; the files in it hold personal data until they are scrubbed
+cli-arg-dev-record-fixtures-channel = Start this Discord client through the recording proxy (stable, ptb, canary, phoenix)
+cli-arg-dev-record-fixtures-command = Or start this program through it, such as a browser: after --, the program and its arguments
+dev-record-listening = Recording on { $listen } into { $path }. Use a throwaway account. Press Ctrl+C when done.
+dev-record-done = Recording stopped. The files in { $path } hold personal data: scrub them, then delete the folder.
+dev-record-err-in-repo = the recording folder must be outside the git repository { $path }: recorded files hold personal data
+dev-record-err-port = { $listen } is already in use; stop the running PhoeCord first (`phoecord stop`)
+
 # Launcher injection (2.1.7 prototype): `phoecord dev inject <exe>`.
 dev-inject-err-no-dll = loader DLL not found at { $path }
 dev-inject-err-no-exe = { $path } does not exist

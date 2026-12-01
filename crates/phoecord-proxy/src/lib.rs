@@ -15,6 +15,7 @@ pub mod ipc;
 pub mod live;
 pub mod multipart;
 pub mod process;
+pub mod record;
 pub mod rest;
 pub mod server;
 pub mod timers;
@@ -77,6 +78,8 @@ pub struct Proxy {
     package_watcher: std::sync::Mutex<Option<DebouncedWatcher>>,
     /// Decode (and re-encode) the gateway even when no plugin needs it (self-test).
     pub force_decode: bool,
+    /// Set by `phoecord dev record-fixtures` only (see [`Proxy::record_into`]).
+    recorder: std::sync::OnceLock<record::Recorder>,
     pub stats: Stats,
     /// The dev console's token for this start (also in `dev-token` in the data folder).
     pub dev_token: String,
@@ -130,6 +133,7 @@ impl Proxy {
             package_wake: Arc::new(tokio::sync::Notify::new()),
             package_watcher: std::sync::Mutex::new(None),
             force_decode,
+            recorder: std::sync::OnceLock::new(),
             stats: Stats::default(),
             dev_token,
         }))
@@ -279,7 +283,28 @@ impl Proxy {
     }
 
     pub fn gateway_active(&self) -> bool {
-        self.force_decode || self.engine.wants_gateway()
+        self.force_decode || self.recorder.get().is_some() || self.engine.wants_gateway()
+    }
+
+    /// Record the decoded server → client payloads of every gateway connection from now on, before
+    /// any plugin sees them (task 2.1.10). `false` when a recorder is already set.
+    pub fn record_into(&self, recorder: record::Recorder) -> bool {
+        self.recorder.set(recorder).is_ok()
+    }
+
+    /// Give one decoded server → client payload to the recorder, if there is one.
+    pub(crate) fn record(&self, codec: codec::Codec, payload: &Val) {
+        let Some(recorder) = self.recorder.get() else {
+            return;
+        };
+        match recorder.offer(codec, payload) {
+            Ok(Some(name)) => tracing::info!(
+                "recorded {name}; still missing: {}",
+                recorder.missing().join(", ")
+            ),
+            Ok(None) => {}
+            Err(e) => tracing::warn!("not recorded: {e:#}"),
+        }
     }
 
     pub fn on_request(&self, method: &str, route: &str, body: &mut Option<Val>) -> RequestOutcome {

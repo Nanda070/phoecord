@@ -26,34 +26,65 @@ named `<EVENT_NAME>.json` (`HELLO.json`, `READY.json`, `MESSAGE_CREATE.json`, ..
 
 **Use a throwaway account** — one you can afford to have suspended or lose, never a real one.
 `docs/research/phoenix-recon.md`, "Before you start" has the general risk notes (a captured
-session has the account token; `TERMS.md` on client modification and traffic interception) and
-"Capture" has the `mitmproxy` addon (`gateway_capture.py`) that saves only server→client frames,
-one JSON line per connection. Coordinate with ken (task 2.1.4): the same capture, read once,
-covers both tasks.
+session has the account token; `TERMS.md` on client modification and traffic interception).
+**Check which account a client is signed in to before it goes through the recorder:** `READY`
+arrives as soon as it connects.
 
-1. Capture with that addon against the Electron client, and separately against Phoenix, each with
-   `--proxy-server` pointed at `phoecord run` or plain `mitmdump`.
-2. Decode each captured frame into one JSON object per event (`phoecord-proxy/src/codec.rs`'s
-   codec reads the same `encoding=`/`compress=` gateway URL parameters this needs).
-3. Scrub every decoded event before it goes anywhere near this repository:
+`phoecord dev record-fixtures --out <dir>` is the recorder: PhoeCord's own proxy with no plugins,
+which decodes the gateway with its usual codec (`phoecord-proxy/src/codec.rs`: `json` or `etf`,
+`zlib-stream` or `zstd-stream`, as the client asks) and writes one `<EVENT>.json` per wanted
+event. It never writes a raw frame or anything the client sends, replaces `token` and `*_token`
+fields as it writes, and refuses a folder inside a git repository. `CONNECTION.txt` beside the
+events names the encoding and compression seen. A later sample replaces a saved one only when it
+says more (text in a message, an edit time, a guild with channels, a presence with an activity).
 
-   ```
-   python -I scripts/scrub_fixture.py decoded/READY.json -o tests/fixtures/phoenix/READY.json --map /tmp/snowflakes.json
-   python -I scripts/scrub_fixture.py decoded/MESSAGE_CREATE.json -o tests/fixtures/phoenix/MESSAGE_CREATE.json --map /tmp/snowflakes.json
-   ```
+It needs PhoeCord's CA trusted (`phoecord trust`), no other PhoeCord running (`phoecord stop`) and
+the client quit completely (tray icon too). One run per client:
 
-   The same `--map` file across every event of one capture keeps a repeated id (a user id that is
-   both a message's author and a mention) consistent in the fixtures. **Never commit the map
-   file** — it is the real-id-to-fake-id key, kept only on the recording machine, deleted once the
-   fixtures are in.
-4. Open the scrubbed JSON and read it yourself before committing: the scrubber replaces every
-   string and every snowflake-shaped value, but it is a heuristic tool, not a guarantee — look
-   especially at `d.user` / `d.relationships` / `d.user_settings` inside `READY`, which carry the
-   most personal data of any event (email, phone, session ids, resume URL, analytics token,
-   settings, relationships, server names).
-5. Delete the raw, unscrubbed capture and the decoded-but-unscrubbed intermediates once the
-   fixtures are committed; they never belong in the repository (`docs/AGENTS.md`, "Never commit
-   … traffic dumps").
+```powershell
+# Desktop Phoenix (json)
+phoecord dev record-fixtures --out "$env:USERPROFILE\phoecord-fixtures\phoenix" --channel phoenix
+
+# Today's Electron client (etf); any installed Electron channel signed in to the throwaway
+phoecord dev record-fixtures --out "$env:USERPROFILE\phoecord-fixtures\etf" --channel canary
+
+# The same web app in a browser (json): a new, empty profile, deleted afterwards (it keeps the sign-in)
+phoecord dev record-fixtures --out "$env:USERPROFILE\phoecord-fixtures\json" -- "C:\Program Files\Google\Chrome\Application\chrome.exe" "--user-data-dir=$env:USERPROFILE\phoecord-fixtures\chrome-profile" https://discord.com/login
+```
+
+What produces each event (the second account is a friend of the throwaway, in a direct message with
+it):
+
+| Event | What to do while recording |
+|:---|:---|
+| `HELLO`, `READY` | arrive when the client connects |
+| `GUILD_CREATE` | create a server (or join one) on the throwaway account |
+| `MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE` | send a message, edit its text, delete it |
+| `TYPING_START` | type in the direct message from the second account |
+| `PRESENCE_UPDATE` | change the second account's status (online → idle or do not disturb) |
+
+The recorder prints every event it saves and the ones still missing; press Ctrl+C when done. A
+client that stops at an access screen still receives events: do the actions from another device.
+
+Then scrub the whole folder at once. `--dir` keeps the real-to-fake id map in memory (no map file),
+writes nothing if a real id or name got through, and lists the strings it kept as captured:
+
+```powershell
+python -I scripts/scrub_fixture.py "$env:USERPROFILE\phoecord-fixtures\phoenix" -o tests/fixtures/phoenix --dir
+python -I scripts/scrub_fixture.py "$env:USERPROFILE\phoecord-fixtures\etf" -o tests/fixtures/electron/etf --dir
+python -I scripts/scrub_fixture.py "$env:USERPROFILE\phoecord-fixtures\json" -o tests/fixtures/electron/json --dir
+```
+
+Open the scrubbed JSON and read it yourself before committing: the scrubber is a heuristic tool,
+not a guarantee — look especially at `d.user` / `d.relationships` / `d.user_settings` inside
+`READY` (email, phone, session ids, resume URL, analytics token, settings, relationships, server
+names). Then delete the whole `phoecord-fixtures` folder: the recorded events are not scrubbed, and
+the browser profile holds a sign-in. None of it belongs in the repository (`docs/AGENTS.md`,
+"Never commit … traffic dumps").
+
+A raw capture made with another tool (the `mitmproxy` addon in `phoenix-recon.md`, "Capture") is
+not read by these tools; `scrub_fixture.py INPUT.json -o OUTPUT.json --map <file>` still scrubs
+one decoded event at a time (the map file is never committed).
 
 ## Done when
 

@@ -194,6 +194,7 @@ where
                 let out: Vec<Vec<u8>> = match codec.decode(&plain) {
                     Ok(v) => {
                         app.stats.decoded.fetch_add(1, Ordering::Relaxed);
+                        app.record(codec, &v);
                         let d = app.on_dispatch(v);
                         sends = d.sends;
                         if d.drop {

@@ -13,7 +13,12 @@ replaced once, in place, built from its own key so the fixture still reads as "a
 URL", "an email" without being one; two different real values may end up with the same fake one,
 and that is fine; nothing here needs to be reversible except through `--map`.
 
+Besides strings and snowflakes, millisecond timestamps, the dates in seconds under keys such as
+`expires_at`, and name and role colours become fixed values. The few strings a test reads as an
+enum (presence statuses, `data_mode`) survive when, and only when, they are one of its known values.
+
 Usage:
+    python -I scripts/scrub_fixture.py RECORDED_DIR -o OUTPUT_DIR --dir
     python -I scripts/scrub_fixture.py INPUT.json -o OUTPUT.json [--map snowflakes.json]
     python -I scripts/scrub_fixture.py --self-test
 
@@ -21,15 +26,22 @@ INPUT is one decoded Gateway event as JSON (an object, commonly with "op"/"t"/"s
 array of several. --map reads and updates a local id-mapping file (real snowflake -> fake
 snowflake): pass the same file across every fixture from one capture so repeated ids stay
 consistent, and never commit that file — it is the key that would undo the scrub.
+
+With --dir, INPUT is the folder `phoecord dev record-fixtures` filled: every *.json in it is
+scrubbed with one map that stays in memory, the result is checked for real ids and names that got
+through (then nothing is written), and what was kept as captured is listed for the human review.
 """
 
 import argparse
 import json
 import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 SNOWFLAKE_RE = re.compile(r"^\d{15,20}$")
+EMBEDDED_ID_RE = re.compile(r"(?<!\d)\d{15,20}(?!\d)")
 # A snowflake's millisecond timestamp alone is in this range for 2015-2040; a bare integer outside
 # it (counts, permission bitfields that fit a JS-safe int, flags) is not treated as an id.
 SNOWFLAKE_INT_MIN = 4 * 10**16
@@ -37,6 +49,56 @@ SNOWFLAKE_INT_MIN = 4 * 10**16
 ISO_RE = re.compile(
     r"^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$"
 )
+
+FIXED_MS = 1577836800000  # 2020-01-01T00:00:00Z
+FIXED_S = FIXED_MS // 1000
+FIXED_COLOR = 0x5865F2
+# Plausible "now" ranges (2014-2039) in milliseconds and in seconds.
+MS_RANGE = range(1_400_000_000_000, 2_200_000_000_000)
+S_RANGE = range(1_400_000_000, 2_200_000_000)
+SECOND_KEYS = ("expires_at", "created_at", "start", "end", "since", "premium_since")
+COLOR_KEYS = (
+    "color",
+    "colors",
+    "primary_color",
+    "secondary_color",
+    "tertiary_color",
+    "accent_color",
+    "theme_colors",
+    "banner_color",
+)
+
+# Fields whose value is one of a short fixed list: kept when it is on the list, since tests and
+# plugins read it. Anything else under the same key is rewritten like every other string.
+STATUSES = ("online", "idle", "dnd", "offline", "invisible")
+ENUMS = {
+    "status": STATUSES,
+    "desktop": STATUSES,
+    "mobile": STATUSES,
+    "web": STATUSES,
+    "embedded": STATUSES,
+    "vr": STATUSES,
+    "data_mode": ("full", "partial"),
+}
+
+# Keys whose real value must not show up anywhere in a scrubbed recording.
+IDENTITY_KEYS = (
+    "username",
+    "global_name",
+    "legacy_username",
+    "nick",
+    "display_name",
+    "name",
+    "email",
+    "phone",
+    "content",
+    "bio",
+    "session_id",
+    "resume_gateway_url",
+    "analytics_token",
+)
+# Shorter real values are too likely to be part of an ordinary key or word.
+IDENTITY_MIN = 4
 
 NAME_POOL = ["Alex", "Sam", "Jordan", "Taylor", "Riley", "Morgan", "Casey", "Drew"]
 
@@ -70,6 +132,12 @@ class Scrubber:
     def __init__(self, id_map=None):
         self.id_map = dict(id_map or {})
         self.counter = 0
+        # (key, value) of every string let through as captured, for the report.
+        self.kept = set()
+
+    def keep(self, key, value):
+        if isinstance(value, str):
+            self.kept.add((key, value))
 
     def next_n(self):
         self.counter += 1
@@ -114,19 +182,28 @@ class Scrubber:
         return self.fake_string(key, value)
 
     def scrub_key(self, key):
-        if SNOWFLAKE_RE.match(key):
-            return self.fake_snowflake(key)
-        return key
+        return EMBEDDED_ID_RE.sub(lambda m: self.fake_snowflake(m.group()), key)
 
     def scrub_value(self, key, value):
         if key in PASSTHROUGH_KEYS and not isinstance(value, (dict, list)):
+            self.keep(key, value)
             return value
         if isinstance(value, str):
+            if value in ENUMS.get(key, ()):
+                self.keep(key, value)
+                return value
             return self.scrub_string(key, value)
         if isinstance(value, bool):
             return value  # bool is an int subclass in Python; keep it before the int check below.
         if isinstance(value, int) and value >= SNOWFLAKE_INT_MIN:
             return int(self.fake_snowflake(str(value)))
+        if isinstance(value, int):
+            if value in MS_RANGE:
+                return FIXED_MS
+            if key in SECOND_KEYS and value in S_RANGE:
+                return FIXED_S
+            if key in COLOR_KEYS and value > 0:
+                return FIXED_COLOR
         if isinstance(value, dict):
             return {self.scrub_key(k): self.scrub_value(k, v) for k, v in value.items()}
         if isinstance(value, list):
@@ -151,6 +228,65 @@ def run(input_path, output_path, map_path):
         Path(map_path).write_text(
             json.dumps(scrubber.id_map, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
+
+
+class LeakError(Exception):
+    """A real value got through. The message names the file and the field, never the value."""
+
+
+def walk(value, key=None):
+    """Yield (key, leaf) for every leaf, and (None, name) for every object key."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield None, k
+            yield from walk(v, k)
+    elif isinstance(value, list):
+        for v in value:
+            yield from walk(v, key)
+    else:
+        yield key, value
+
+
+def find_leaks(name, scrubbed, identities, real_ids):
+    leaks = []
+    if real_ids.intersection(EMBEDDED_ID_RE.findall(json.dumps(scrubbed))):
+        leaks.append(f"{name}: a real id")
+    for key, leaf in walk(scrubbed):
+        if isinstance(leaf, str) and leaf in identities:
+            where = "an object key" if key is None else f"the value of {key!r}"
+            leaks.append(f"{name}: a real {identities[leaf]!r} as {where}")
+    return leaks
+
+
+def run_dir(input_dir, output_dir):
+    """Scrub a whole recording; returns the report for the human review."""
+    inputs = sorted(Path(input_dir).glob("*.json"))
+    if not inputs:
+        raise FileNotFoundError(f"no *.json in {input_dir}")
+    events = {p.name: json.loads(p.read_text(encoding="utf-8")) for p in inputs}
+    identities = {}
+    for event in events.values():
+        for key, leaf in walk(event):
+            if key in IDENTITY_KEYS and isinstance(leaf, str) and len(leaf) >= IDENTITY_MIN:
+                identities[leaf] = key
+    scrubber = Scrubber()
+    scrubbed, report = {}, []
+    for name, event in events.items():
+        scrubber.kept = set()
+        scrubbed[name] = scrubber.scrub(event)
+        kept = ", ".join(f"{k}={v}" for k, v in sorted(scrubber.kept))
+        report.append(f"{name}: strings kept as captured: {kept}")
+    real_ids = set(scrubber.id_map)
+    leaks = set()
+    for name, event in scrubbed.items():
+        leaks.update(find_leaks(name, event, identities, real_ids))
+    if leaks:
+        raise LeakError("\n".join(sorted(leaks)))
+    Path(output_dir).mkdir(parents=True, exist_ok=True)
+    for name, event in scrubbed.items():
+        text = json.dumps(event, indent=2, ensure_ascii=False) + "\n"
+        (Path(output_dir) / name).write_text(text, encoding="utf-8", newline="\n")
+    return "\n".join(report)
 
 
 def self_test():
@@ -199,7 +335,82 @@ def self_test():
     b = Scrubber(shared).scrub({"id": "1111111111111111111"})
     assert a["id"] == b["id"], "a shared map keeps the same real id consistent across runs"
 
+    self_test_values()
+    self_test_dir()
     print("scrub_fixture self-test: all assertions passed")
+
+
+def self_test_values():
+    """Values a test reads as an enum survive; numbers that date or describe a person do not."""
+    out = Scrubber().scrub(
+        {
+            "d": {
+                "data_mode": "partial",
+                "status": "idle",
+                "client_status": {"desktop": "online", "mobile": "dnd"},
+                "custom": {"status": "feeling like a real person"},
+                "web": "https://real.example.org",
+                "last_modified": 1796120000123,
+                "activities": [{"created_at": 1796120000123, "timestamps": {"start": 1796120000}}],
+                "avatar_decoration_data": {"expires_at": 1796120000},
+                "colors": {"primary_color": 1193046, "secondary_color": None},
+                "color": 0,
+                "experiments": [[2934888880, 1, 0, 1]],
+                "keyed": {"user:1234567890123456789": 1},
+            }
+        }
+    )["d"]
+    assert out["data_mode"] == "partial" and out["status"] == "idle"
+    assert out["client_status"] == {"desktop": "online", "mobile": "dnd"}
+    assert out["custom"]["status"].startswith("redacted-"), "only the fixed vocabulary survives"
+    assert "real.example" not in out["web"]
+    assert out["last_modified"] == FIXED_MS
+    assert out["activities"][0] == {"created_at": FIXED_MS, "timestamps": {"start": FIXED_S}}
+    assert out["avatar_decoration_data"]["expires_at"] == FIXED_S
+    assert out["colors"] == {"primary_color": FIXED_COLOR, "secondary_color": None}
+    assert out["color"] == 0, "no colour stays no colour"
+    assert out["experiments"] == [[2934888880, 1, 0, 1]], "rollout hashes are not dates"
+    assert "1234567890123456789" not in json.dumps(out), "an id inside a longer key goes too"
+
+
+def self_test_dir():
+    """A whole recording at once: one map in memory, and a check that nothing real got through."""
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dst = Path(tmp) / "in", Path(tmp) / "out"
+        src.mkdir()
+        (src / "CONNECTION.txt").write_text("Etf Zstd\n", encoding="utf-8")
+        author = {"id": 1170000000000000007, "username": "realperson"}
+        (src / "MESSAGE_CREATE.json").write_text(
+            json.dumps({"op": 0, "t": "MESSAGE_CREATE", "d": {"author": author, "content": "real words"}}),
+            encoding="utf-8",
+        )
+        (src / "TYPING_START.json").write_text(
+            json.dumps({"op": 0, "t": "TYPING_START", "d": {"user_id": str(author["id"])}}),
+            encoding="utf-8",
+        )
+        report = run_dir(src, dst)
+        assert sorted(p.name for p in dst.iterdir()) == ["MESSAGE_CREATE.json", "TYPING_START.json"]
+        assert sorted(p.name for p in src.iterdir()) == [
+            "CONNECTION.txt", "MESSAGE_CREATE.json", "TYPING_START.json"
+        ], "no map file is written"
+        message = json.loads((dst / "MESSAGE_CREATE.json").read_text(encoding="utf-8"))
+        typing = json.loads((dst / "TYPING_START.json").read_text(encoding="utf-8"))
+        assert str(message["d"]["author"]["id"]) == typing["d"]["user_id"], "one map for all files"
+        assert "MESSAGE_CREATE" in report, "the report lists what was kept as captured"
+        assert "realperson" not in report and str(author["id"]) not in report
+
+        # A real name used as a map key is not something the scrubber rewrites: it must stop.
+        (src / "READY.json").write_text(
+            json.dumps({"op": 0, "t": "READY", "d": {"notes": {"realperson": 1}}}), encoding="utf-8"
+        )
+        shutil.rmtree(dst)
+        try:
+            run_dir(src, dst)
+        except LeakError as e:
+            assert "READY.json" in str(e) and "realperson" not in str(e)
+        else:
+            raise AssertionError("a leaked name was not caught")
+        assert not dst.exists(), "nothing is written when something leaked"
 
 
 def main():
@@ -207,6 +418,7 @@ def main():
     parser.add_argument("input", nargs="?", help="decoded Gateway event, as JSON")
     parser.add_argument("-o", "--output", help="where to write the scrubbed fixture")
     parser.add_argument("--map", help="id-mapping file to read and update (never commit it)")
+    parser.add_argument("--dir", action="store_true", help="INPUT and OUTPUT are folders (a recording)")
     parser.add_argument("--self-test", action="store_true", help="run the built-in assertions and exit")
     args = parser.parse_args()
 
@@ -215,6 +427,14 @@ def main():
         return
     if not args.input or not args.output:
         parser.error("INPUT and -o/--output are required unless --self-test is given")
+    if args.dir:
+        if args.map:
+            parser.error("--dir keeps its map in memory; --map does not apply")
+        try:
+            print(run_dir(args.input, args.output))
+        except LeakError as e:
+            sys.exit(f"nothing written, real values got through:\n{e}")
+        return
     run(args.input, args.output, args.map)
     print(f"wrote {args.output}")
 
