@@ -333,10 +333,13 @@ pub enum View {
     App,
     /// `chat::row_view::RowView`, one row of the message list (2.3.4).
     MessageRow,
+    /// `nav::overlays::LayerHost`, which draws the window's layer stack: modals and their scrim,
+    /// settings, overlays (2.3.12).
+    LayerHost,
 }
 
 impl View {
-    pub const ALL: [View; 18] = [
+    pub const ALL: [View; 19] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -355,6 +358,7 @@ impl View {
         View::Profile,
         View::App,
         View::MessageRow,
+        View::LayerHost,
     ];
 
     /// The name of the signature that finds this view's render function.
@@ -378,6 +382,7 @@ impl View {
             View::Profile => "profile_render",
             View::App => "app_render",
             View::MessageRow => "message_row_render",
+            View::LayerHost => "layer_host_render",
         }
     }
 }
@@ -996,6 +1001,54 @@ mod view_tests {
             assert_eq!(found.rva, 0x1000 + 2 * i as u32);
             assert_eq!(found.target.view, view);
         }
+    }
+
+    #[test]
+    fn layer_host_is_found_once_whatever_its_frame_size() {
+        let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
+        let version = crate::version::ClientVersion {
+            file_version: Some("0.1.0.2208".into()),
+            text_hash: "00".into(),
+            text_rva: 0x1000,
+            text_len: 0,
+        };
+        let (_, sigs) = set.select(&version).unwrap();
+        // Stand-in: the prologue shape of the render (callee-saved pushes, a stack frame, the
+        // xmm saves, the sentinel and the argument moves), with frame offsets of a made-up size.
+        let mut code = vec![0x90u8; 7];
+        code.extend([
+            0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53,
+        ]);
+        code.extend([0x48, 0x81, 0xEC, 0x10, 0x07, 0, 0]);
+        code.extend([0x48, 0x8D, 0xAC, 0x24, 0x80, 0, 0, 0]);
+        for (op, disp) in [
+            ([0x44, 0x0F, 0x29, 0xA5], 0x690u32),
+            ([0x44, 0x0F, 0x29, 0x9D], 0x680),
+            ([0x44, 0x0F, 0x29, 0x95], 0x670),
+            ([0x44, 0x0F, 0x29, 0x8D], 0x660),
+            ([0x44, 0x0F, 0x29, 0x85], 0x650),
+            ([0x0F, 0x29, 0xBD, 0], 0x640),
+            ([0x0F, 0x29, 0xB5, 0], 0x630),
+        ] {
+            let n = if op[3] == 0 && op[0] == 0x0F { 3 } else { 4 };
+            code.extend(&op[..n]);
+            code.extend(disp.to_le_bytes());
+        }
+        code.extend([0x48, 0xC7, 0x85]);
+        code.extend(0x628u32.to_le_bytes());
+        code.extend([
+            0xFE, 0xFF, 0xFF, 0xFF, 0x4D, 0x89, 0xCC, 0x4D, 0x89, 0xC5, 0x48, 0x89, 0xD6,
+        ]);
+        code.extend([0x90; 8]);
+        let scan = Scan {
+            sigs,
+            text: &code,
+            text_rva: 0x1000,
+            image_len: 0x2000,
+        };
+        let found = scan.view_render(View::LayerHost).unwrap();
+        assert_eq!(found.rva, 0x1007);
+        assert_eq!(found.target.view, View::LayerHost);
     }
 
     #[test]

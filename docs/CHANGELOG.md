@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- 2.3.12 (part 1): the render locator of `LayerHost`, the view that draws the window's layer stack (modals with their scrim, settings, overlays): `View::LayerHost`, signature `layer_host_render`. Locator only, nothing hooks it yet; the modal stack, its flag and the body are still open (one live run).
 - 2.3.16: VoiceDownload (built-in plugin `voice_download`, off by default): "Download voice message" in Phoenix's message menu answers with a link to the message's voice file in a message only you see. Not yet run on Phoenix.
 - 2.3.18 (first plugin of the media task): BlurNSFW (built-in plugin `blur_nsfw`, off by default): in an in-process launch on Phoenix, the whole row of a message with a picture or video in an NSFW channel is nearly invisible until the pointer is over it (not a blur). `ignoredChannels` leaves channels alone. Not yet run on Phoenix.
 - 2.3.23: a toolbox in Phoenix's title bar (`[plugins.toolbox]`, off by default): a "PhoeCord" switch near the window's top right corner; while it is on, switches of the listed plugins are under it. Not yet run on Phoenix.
