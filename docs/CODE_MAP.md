@@ -174,6 +174,7 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `src/valid_reply.rs` | ValidReply: fills a missing `referenced_message` from the history page or `GET /channels/{id}/messages?around=` | Off by default |
 | `src/message_link_embeds.rs` | MessageLinkEmbeds: attaches a rich embed per linked message; `/phoecord linkembeds` | Off by default |
 | `src/volume_booster.rs` | VolumeBooster's account side (2.3.16): caps the volumes of the settings upload (`PATCH /users/@me/settings-proto/1`, protobuf `audio_context_settings`) at 200 % and puts higher values set here back into the answers, `READY` and `USER_SETTINGS_PROTO_UPDATE` | Off by default, same section as the loader's patch; remembers up to 1000 volumes; makes no Discord calls of its own |
+| `src/voice_download.rs` | VoiceDownload (2.3.16): the message menu entry asks for the clicked message and answers with its voice file's link (Discord's attachment hosts only) in a local message | Off by default |
 | `src/new_guild_settings.rs` | NewGuildSettings: one `PATCH /users/@me/guilds/{id}/settings` for a server joined after READY; `/phoecord newguildsettings` | Writes to Discord: once per server, tracked in kv |
 | `src/override_forum_defaults.rs` | OverrideForumDefaults: rewrites `default_forum_layout` / `default_sort_order` in gateway and REST payloads | Off by default |
 | `src/pause_invites_forever.rs` | PauseInvitesForever: `/phoecord pauseinvites` adds/removes `INVITES_DISABLED` in guild `features` | Writes to Discord only on the command |

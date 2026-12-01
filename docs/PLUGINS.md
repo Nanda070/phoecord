@@ -193,7 +193,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | ViewIcons | Click avatars and banners to view them | 🎨 UI | v1.0 | 2.4.9: data done (`view_icons`: links per user, server and group DM at `imgSize` and 4096, `format`); clicks, menu entries and the image window: 2.4.9 UI (ken) |
 | ViewRaw | View raw message, channel or server JSON | 🌐 + 🎨 | v1.0 | done: data — `/phoecord viewraw`; "View Raw" in Phoenix's message, user and channel menus (2.3.5, 2.3.11; answer as a local message, checked live 2026-11-27) / 2 (other menus, modal, copy buttons) |
 | VoiceChatDoubleClick | Join voice on double-click | 🎨 UI | 1.x | 2 |
-| VoiceDownload | Download voice messages | 🎨 UI | v1.0 | 2 |
+| VoiceDownload | Download voice messages | 🎨 UI | v1.0 | done: "Download voice message" in Phoenix's message menu answers with the file's link as a local message (2.3.16) / 2 (a button on the player) |
 | VoiceMessages | Send voice messages like on mobile | 🌐 + 🎨 | v1.0 | done: data — `/phoecord voicemessage` (an .ogg file) / 2 (recording) |
 | VolumeBooster | Volume above 200% | 🌐 + 🎨 | v1.0 | 2.3.16: the volume clamps and sliders can be raised on Phoenix, and the account is never sent more than 200 % (`[plugins.volume_booster]`, off by default); not checked live |
 | WebContextMenus | Context menus on web | ⛔ N/A | — | web only |

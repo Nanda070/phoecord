@@ -118,6 +118,7 @@ plugin-desc-silent_typing = Индикатор набора текста ник�
 plugin-desc-clear_urls = Убирает параметры отслеживания из ссылок, которые вы отправляете
 plugin-desc-unindent = Убирает общий отступ в блоках кода, которые вы отправляете
 plugin-desc-voice_messages = Отправляет файл .ogg как голосовое сообщение: /phoecord voicemessage
+plugin-desc-voice_download = Скачивает голосовые сообщения из меню сообщения
 plugin-desc-volume_booster = Громкость выше 200 % в Phoenix; в аккаунт не отправляется больше 200 %
 plugin-desc-review_db = Показывает отзывы о пользователе: /phoecord reviews
 plugin-desc-translate = Переводит сообщения и, по желанию, всё, что вы отправляете

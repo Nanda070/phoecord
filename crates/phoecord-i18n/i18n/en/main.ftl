@@ -113,6 +113,7 @@ plugin-desc-silent_typing = Your typing indicator is never sent
 plugin-desc-clear_urls = Strip tracking parameters from links you send
 plugin-desc-unindent = Strip shared indentation from code blocks you send
 plugin-desc-voice_messages = Send an .ogg file as a voice message with /phoecord voicemessage
+plugin-desc-voice_download = Download voice messages from the message menu
 plugin-desc-volume_booster = Volume above 200% on Phoenix; your account is never sent more than 200%
 plugin-desc-review_db = Read the reviews people left on a user with /phoecord reviews
 plugin-desc-translate = Translate messages, and optionally everything you send

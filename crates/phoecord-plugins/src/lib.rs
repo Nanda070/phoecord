@@ -75,6 +75,7 @@ pub mod vc_narrator;
 pub mod view_icons;
 pub mod view_raw;
 pub mod voice_chat_utilities;
+pub mod voice_download;
 pub mod voice_messages;
 pub mod volume_booster;
 pub mod who_reacted;
@@ -277,6 +278,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "volume_booster",
         "ru",
         include_str!("../i18n/ru/volume_booster.ftl"),
+    ),
+    (
+        "voice_download",
+        "en",
+        include_str!("../i18n/en/voice_download.ftl"),
+    ),
+    (
+        "voice_download",
+        "ru",
+        include_str!("../i18n/ru/voice_download.ftl"),
     ),
     (
         "voice_messages",
@@ -692,6 +703,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(quest_master),
         Box::new(voice_messages),
         Box::new(volume_booster::VolumeBooster::new()),
+        Box::new(voice_download::VoiceDownload::new()),
         Box::new(review_db),
         Box::new(translate),
         Box::new(friend_invites),

@@ -51,6 +51,7 @@ pub const KNOWN: &[&str] = &[
     "vc_narrator",
     "voice_chat_utilities",
     "volume_booster",
+    "voice_download",
 ];
 
 /// The specs of built-in plugin `id`, in the order the settings tab shows them.
