@@ -84,6 +84,8 @@ pub fn items(page: &Page, themes: &themes::Page, ui: &dyn Fn(&str) -> String) ->
     out.push(Item::Text(ui("phoenix-settings-themes")));
     if themes.entries.is_empty() {
         out.push(Item::Text(ui("phoenix-settings-themes-none")));
+    } else {
+        out.push(Item::Text(ui("phoenix-settings-themes-restart")));
     }
     for entry in &themes.entries {
         out.push(Item::Switch {
@@ -394,6 +396,7 @@ mod tests {
                 text("ClearURLs: MODE: Option A"),
                 text("ClearURLs: HOSTS: x, y"),
                 text("phoenix-settings-themes"),
+                text("phoenix-settings-themes-restart"),
                 switch("Light", true, Action::Theme { id: "light".into() }),
                 text("background #ffffff, text #000000"),
                 switch("Bare", false, Action::Theme { id: "bare".into() }),
@@ -509,6 +512,7 @@ mod tests {
                 "phoenix-settings-save-failed",
                 "phoenix-settings-themes",
                 "phoenix-settings-themes-none",
+                "phoenix-settings-themes-restart",
                 "phoenix-settings-theme-failed",
             ] {
                 assert!(tr.try_t(key).is_some(), "{lang} lacks {key}");

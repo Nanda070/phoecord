@@ -93,9 +93,10 @@ impl Host {
         self.paths.data.join("themes")
     }
 
-    /// The file `theme::ThemeWatcher` polls: `theme.toml` next to `config.toml`.
+    /// The file the theme hook loads and `watch_theme` polls: `theme.toml` next to `config.toml`,
+    /// through the same helper, so the picker and the hook cannot drift apart.
     fn theme_file(&self) -> PathBuf {
-        self.paths.config.with_file_name("theme.toml")
+        crate::theme::user_theme_path(&self.paths.config)
     }
 
     /// The config as the plugins have it now.
