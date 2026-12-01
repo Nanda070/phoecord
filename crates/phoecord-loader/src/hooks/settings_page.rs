@@ -81,18 +81,26 @@ pub unsafe fn prepare(
 
 /// `rcx` = sret output, `rdx` = self, `r8`/`r9` kept. The caller's stack argument 5 sits at
 /// `[entry_rsp + 0x28]` (after the return address and the 32-byte home area); two pushes and
-/// `sub rsp, 0x38` put it at `[rsp + 0x70]`, and it is copied to `[rsp + 0x20]`, where the
-/// original finds it once `call` has pushed its return address. (The first cut read
-/// `[entry_rsp + 0x20]`, the `r9` home slot, and passed that instead.)
+/// `sub rsp, 0x48` put it at `[rsp + 0x80]`, and it is copied to `[rsp + 0x20]`, where the
+/// original finds it once `call` has pushed its return address. `r8`/`r9` wait at `[rsp + 0x38]`
+/// and `[rsp + 0x40]` while [`on_enter`] runs, which logs the first entry (a crash after it is
+/// the original's, or Sunbird's, not ours). The frame keeps the stack 16-byte aligned at calls.
 #[unsafe(naked)]
 unsafe extern "C" fn entry() {
     std::arch::naked_asm!(
         "push rsi",
         "push rdi",
-        "sub rsp, 0x38",
+        "sub rsp, 0x48",
         "mov rsi, rcx",
         "mov rdi, rdx",
-        "mov rax, [rsp + 0x70]",
+        "mov [rsp + 0x38], r8",
+        "mov [rsp + 0x40], r9",
+        "call {enter}",
+        "mov rcx, rsi",
+        "mov rdx, rdi",
+        "mov r8, [rsp + 0x38]",
+        "mov r9, [rsp + 0x40]",
+        "mov rax, [rsp + 0x80]",
         "mov [rsp + 0x20], rax",
         "call qword ptr [rip + {original}]",
         "mov [rsp + 0x30], rax",
@@ -100,18 +108,35 @@ unsafe extern "C" fn entry() {
         "mov rdx, rdi",
         "call {hook}",
         "mov rax, [rsp + 0x30]",
-        "add rsp, 0x38",
+        "add rsp, 0x48",
         "pop rdi",
         "pop rsi",
         "ret",
+        enter = sym on_enter,
         hook = sym on_entry,
         original = sym ORIGINAL,
     );
 }
 
+static ENTERED: AtomicBool = AtomicBool::new(false);
+static RETURNED: AtomicBool = AtomicBool::new(false);
+
+/// Before the original render: says so once, so a crash in the log's last lines shows which side
+/// of the hook it is on.
+extern "C" fn on_enter() {
+    if let Some(state) = STATE.get()
+        && !ENTERED.swap(true, Ordering::Relaxed)
+    {
+        (state.log)("settings render: entered (first call, before the original)");
+    }
+}
+
 /// Called after the original render returns, with the same `sret`/`self` it was entered with.
 extern "C" fn on_entry(sret: usize, this: usize) {
     let Some(state) = STATE.get() else { return };
+    if !RETURNED.swap(true, Ordering::Relaxed) {
+        (state.log)("settings render: the original returned (first call)");
+    }
     state
         .breaker
         .guard(&state.log, || (), || after_render(state, sret, this));

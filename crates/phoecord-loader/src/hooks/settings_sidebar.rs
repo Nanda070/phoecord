@@ -610,9 +610,14 @@ unsafe extern "C" fn entry() {
     );
 }
 
+static ENTERED: AtomicBool = AtomicBool::new(false);
+
 /// Called with the sidebar's finished list, before the original takes it.
 extern "C" fn on_entry(list: usize) {
     let Some(state) = STATE.get() else { return };
+    if !ENTERED.swap(true, Ordering::Relaxed) {
+        (state.log)("settings sidebar: list hook entered (first call, before the original)");
+    }
     state
         .breaker
         .guard(&state.log, || (), || add_section(state, list));
