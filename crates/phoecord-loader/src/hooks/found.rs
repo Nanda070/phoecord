@@ -33,6 +33,7 @@
 //! | `element_div`, `element_push_child`, `element_into_any` (through `rip`: one call of it) | GPUI's `div()`, the push of a child onto a `Div` and `Div`'s `into_any_element` ([`ElementBuilders`], all or none) | adding to a view's element (2.3.14) |
 //! | `element_layout` | the whole of `StyleRefinement::default()`, the function `element_style_default` leads to ([`ElementLayout`]) | the layout and colours of PhoeCord's own divs (2.3.24) |
 //! | `element_click`, `element_id` | where paint takes a `Div`'s click listeners and where layout reads its element id ([`ElementClicks`], with `element_group` and `rust_alloc`) | clicks on PhoeCord's own divs (2.3.24) |
+//! | `element_input_new`, `_read`, `_value`, `_bar`, `_into_any` (the first three through `rip`: one call each) | the client's text field ([`ElementInput`], with `rust_alloc` and `rust_dealloc`) | text fields on PhoeCord's pages (2.3.24) |
 //! | `element_text` | entry of `<SharedString as IntoElement>::into_any_element` ([`ElementText`]; the function behind its thunk) | text in a view's element |
 //! | `element_style`, `element_group` (through `rip`: its call), `element_style_default` (through `rip`: one call of it) | a `Div`'s base style, its interactivity (read from its `.group()` setter) and `StyleRefinement::default`; with the allocator shims ([`ElementStyling`], all or none) | strike-through and show-on-hover (2.3.4) |
 //! | `settings_sidebar_list` | entry of the function the settings sidebar's render hands its finished list of items to (inline hook; [`SettingsSidebar`], all six or none) | PhoeCord's settings section (2.3.24) |
@@ -86,6 +87,11 @@ pub const SIDEBAR_CLONE_WEAK: &str = "settings_sidebar_clone_weak";
 pub const ELEMENT_LAYOUT: &str = "element_layout";
 pub const ELEMENT_CLICK: &str = "element_click";
 pub const ELEMENT_ID: &str = "element_id";
+pub const ELEMENT_INPUT_NEW: &str = "element_input_new";
+pub const ELEMENT_INPUT_READ: &str = "element_input_read";
+pub const ELEMENT_INPUT_VALUE: &str = "element_input_value";
+pub const ELEMENT_INPUT_BAR: &str = "element_input_bar";
+pub const ELEMENT_INPUT_INTO_ANY: &str = "element_input_into_any";
 
 /// Why a locator found nothing usable.
 #[derive(Debug, PartialEq, Eq)]
@@ -475,6 +481,22 @@ pub struct ElementClicks {
     pub alloc_rva: u32,
 }
 
+/// What `crate::hooks::input::Inputs` needs. The `Found` RVA is the constructor of an input
+/// state that holds a value.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ElementInput {
+    /// The state behind its entity.
+    pub read_rva: u32,
+    /// A state's text.
+    pub value_rva: u32,
+    /// A search bar over a state.
+    pub bar_rva: u32,
+    /// The bar's `into_any_element`.
+    pub into_any_rva: u32,
+    /// `__rust_dealloc`.
+    pub dealloc_rva: u32,
+}
+
 /// GPUI's text element: `into_any_element` of a `SharedString`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ElementText;
@@ -721,6 +743,21 @@ impl Scan<'_> {
                 id_read_rva: self.rva(ELEMENT_ID)?,
                 interactivity_rva: self.rva(ELEMENT_GROUP)?,
                 alloc_rva: self.allocator()?.rva,
+            },
+        })
+    }
+
+    /// All of the text field, or none: a state that cannot be read, or text that cannot be
+    /// freed, is no field.
+    pub fn element_input(&self) -> Result<Found<ElementInput>, LocatorError> {
+        Ok(Found {
+            rva: self.rva(ELEMENT_INPUT_NEW)?,
+            target: ElementInput {
+                read_rva: self.rva(ELEMENT_INPUT_READ)?,
+                value_rva: self.rva(ELEMENT_INPUT_VALUE)?,
+                bar_rva: self.rva(ELEMENT_INPUT_BAR)?,
+                into_any_rva: self.rva(ELEMENT_INPUT_INTO_ANY)?,
+                dealloc_rva: self.allocator()?.target.dealloc_rva,
             },
         })
     }
@@ -1060,6 +1097,58 @@ element_layout = { aob = \"AA 21\" }",
         let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
         let (_, sigs) = set.select(&version("0.1.0.2208")).unwrap();
         for name in [ELEMENT_LAYOUT, ELEMENT_CLICK, ELEMENT_ID] {
+            assert!(sigs.iter().any(|s| s.name == name), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_text_field_comes_whole_or_not_at_all() {
+        let names = [
+            ELEMENT_INPUT_NEW,
+            ELEMENT_INPUT_READ,
+            ELEMENT_INPUT_VALUE,
+            ELEMENT_INPUT_BAR,
+            ELEMENT_INPUT_INTO_ANY,
+            RUST_ALLOC,
+            RUST_DEALLOC,
+        ];
+        let mut text = vec![0xCCu8; 0x100];
+        let mut table = "[build.\"1\"]\n".to_string();
+        for (i, name) in names.iter().enumerate() {
+            text[0x10 * (i + 1)..][..2].copy_from_slice(&[0xAA, i as u8]);
+            table.push_str(&format!("{name} = {{ aob = \"AA {i:02X}\" }}\n"));
+        }
+        let set = SignatureSet::parse(&table).unwrap();
+        let (_, sigs) = set.select(&version("1")).unwrap();
+        fn find(sigs: &[Signature], text: &[u8]) -> Result<Found<ElementInput>, LocatorError> {
+            Scan {
+                sigs,
+                text,
+                text_rva: 0x1000,
+                image_len: 0x2000,
+            }
+            .element_input()
+        }
+        assert_eq!(
+            find(sigs, &text),
+            Ok(Found {
+                rva: 0x1010,
+                target: ElementInput {
+                    read_rva: 0x1020,
+                    value_rva: 0x1030,
+                    bar_rva: 0x1040,
+                    into_any_rva: 0x1050,
+                    dealloc_rva: 0x1070,
+                },
+            })
+        );
+        for name in names {
+            let rest: Vec<_> = sigs.iter().filter(|s| s.name != name).cloned().collect();
+            assert!(find(&rest, &text).is_err(), "{name}");
+        }
+        let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
+        let (_, sigs) = set.select(&version("0.1.0.2208")).unwrap();
+        for name in names {
             assert!(sigs.iter().any(|s| s.name == name), "{name}");
         }
     }

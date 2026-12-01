@@ -46,6 +46,8 @@ pub use crate::found;
 pub mod gateway;
 pub mod guard;
 pub mod http;
+/// The client's text field on PhoeCord's pages (task 2.3.24).
+pub mod input;
 pub mod message_row;
 /// The overlay over the whole client, on the view-render wrap (task 2.3.21).
 pub mod overlay;

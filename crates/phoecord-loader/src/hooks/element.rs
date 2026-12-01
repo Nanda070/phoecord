@@ -40,10 +40,12 @@
 //! [`Builders::block`] builds a `div` of PhoeCord's own for its pages (2.3.24): layout and colours
 //! ([`crate::hooks::style`], with [`Builders::with_layout`]) and a click
 //! ([`crate::hooks::click`], with [`Builders::with_clicks`]). What cannot be done is left out and
-//! said in [`Built`].
+//! said in [`Built`]. [`Builders::text_input`] ([`Builders::with_inputs`]) is a child too: the
+//! client's text field ([`crate::hooks::input`]).
 
 use crate::hooks::abi::Memory;
 use crate::hooks::click::Clicks;
+use crate::hooks::input::{Draw, Fields, Inputs};
 use crate::hooks::style::{self, Style};
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -116,6 +118,8 @@ pub struct Builders {
     pub layout: bool,
     /// What makes a [`Builders::block`] clickable; `None` when not located.
     pub clicks: Option<Clicks>,
+    /// What [`Builders::text_input`] draws with; `None` when not located.
+    pub inputs: Option<Inputs>,
 }
 
 /// A `div` of PhoeCord's own ([`Builders::block`]).
@@ -511,7 +515,37 @@ impl Builders {
             styling: None,
             layout: false,
             clicks: None,
+            inputs: None,
         }
+    }
+
+    /// These builders, also able to make a [`Builders::text_input`].
+    pub fn with_inputs(self, inputs: Inputs) -> Builders {
+        Builders {
+            inputs: Some(inputs),
+            ..self
+        }
+    }
+
+    /// The text field `key` of `fields`, holding `value` when it is new, as a child for a
+    /// [`Block`]; `on_change` is told the text when the user changed it ([`Inputs::draw`], which
+    /// says what `value` must be). `None` without [`Builders::with_inputs`] or when the field
+    /// cannot be drawn.
+    ///
+    /// # Safety
+    /// As [`Inputs::draw`].
+    pub unsafe fn text_input(
+        &self,
+        mem: &dyn Memory,
+        fields: &mut Fields,
+        at: Draw,
+        key: usize,
+        value: &str,
+        on_change: impl FnOnce(&str),
+    ) -> Option<Child> {
+        let inputs = self.inputs?;
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { inputs.draw(mem, fields, at, key, value, on_change) }.map(Child::Ready)
     }
 
     /// These builders, also able to lay out and colour a [`Builders::block`]. It also needs
@@ -1158,6 +1192,7 @@ pub(crate) mod stand_in {
         styling: Some(STYLING),
         layout: true,
         clicks: Some(CLICKS),
+        inputs: Some(crate::hooks::input::stand_in::INPUTS),
     };
 
     /// The calls of one append onto the element `original`, checked; panics when they differ.
@@ -1646,6 +1681,31 @@ mod tests {
         let built = unsafe { plain.block(&swatch(&children)) };
         assert_eq!(built, Err(ElementError::NoText));
         assert!(stand_in::take().is_empty());
+    }
+
+    #[test]
+    fn a_text_field_is_a_child_and_is_left_out_without_its_functions() {
+        use crate::hooks::input::stand_in::All;
+        let mut fields = Fields::default();
+        let at = Draw {
+            app: 0xA99,
+            window: 1,
+        };
+        let plain = Builders {
+            inputs: None,
+            ..stand_in::BUILDERS
+        };
+        // SAFETY: the builders are the stand-ins.
+        unsafe {
+            assert_eq!(
+                plain.text_input(&All, &mut fields, at, 1, "a", |_| {}),
+                None
+            );
+            assert_eq!(
+                stand_in::BUILDERS.text_input(&All, &mut fields, at, 1, "a", |_| {}),
+                Some(Child::Ready([0x1B, 1, 0x3B, 0]))
+            );
+        }
     }
 
     #[test]

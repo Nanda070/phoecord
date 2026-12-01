@@ -1,0 +1,497 @@
+//! The client's text field on PhoeCord's pages (task 2.3.24): the state of an input, GPUI-base's
+//! `Entity<InputState>`, drawn by Mana's search bar, from the static pass on Phoenix `0.1.0.2208`
+//! (private recon note `gpui-primitives-2.3.24-2026-12-01.md`). It looks like a search field,
+//! magnifier and all, whatever it is used for: Mana's plain text field is not located.
+//!
+//! The state lives between draws, so the page keeps [`Fields`] and draws each field by a key.
+//! [`Inputs::draw`]:
+//!
+//! 1. makes the state the first time with the client's own `cx.new` of an input that sets a value
+//!    (a copy of it made for one of the client's pages; PhoeCord's string is only borrowed: given
+//!    with capacity 0, the client never frees it);
+//! 2. reads the text (`Entity::read`, then `InputState::value`) and, when it is not what the last
+//!    draw saw, calls `on_change`. A keystroke redraws the window, so this is the change event;
+//! 3. builds a new search bar over the state and turns it into an element.
+//!
+//! Nothing can set the text of a state that exists, so when the caller's value changes on its own
+//! (a reset, an import) a new state is made. Old states are never released (releasing an entity
+//! is not located), which is why [`Fields`] makes at most [`STATES`] of them.
+//!
+//! **Not run on Phoenix.** Not confirmed there: that the state can be made during a draw, that a
+//! keystroke redraws PhoeCord's page, and that the field takes the focus.
+//!
+//! Locators: [`crate::found::ElementInput`].
+
+use crate::hooks::abi::Memory;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering, fence};
+
+/// Size of the search bar the client's constructor writes.
+const BAR_LEN: usize = 0xe8;
+/// The most input states one [`Fields`] makes; none is ever released.
+pub const STATES: usize = 256;
+/// The longest text a field is given or read, in bytes.
+pub const TEXT_LIMIT: usize = 16 * 1024;
+
+/// The forms of a `SharedString`, by its first byte: up to [`INLINE`] it is the length of the
+/// text that follows, then these two.
+const INLINE: u8 = 0x17;
+const STATIC: u8 = 0x18;
+const HEAP: u8 = 0x19;
+/// Before the text of a heap string: the two counts of its `Arc`.
+const COUNTS: usize = 16;
+
+/// `(out_entity, app, capture)`.
+pub type NewFn = unsafe extern "C-unwind" fn(usize, usize, usize);
+/// `(out, entity)`, and `(out, bar)` for the element.
+pub type Two = unsafe extern "C-unwind" fn(usize, usize);
+/// `(entity, app)`, the state.
+pub type ReadFn = unsafe extern "C-unwind" fn(usize, usize) -> usize;
+/// The client's `__rust_dealloc(ptr, size, align)`.
+pub type Dealloc = unsafe extern "C-unwind" fn(usize, usize, usize);
+
+/// What the client's constructor takes the first value in: an owned `String`, then the window.
+#[repr(C)]
+struct Capture {
+    capacity: usize,
+    text: *const u8,
+    len: usize,
+    window: usize,
+}
+
+/// An `Entity`: its id, its map and its type id.
+#[repr(C, align(16))]
+#[derive(Clone, Copy)]
+struct Entity([usize; 4]);
+
+#[repr(C, align(16))]
+struct Bar([u8; BAR_LEN]);
+
+#[repr(C, align(16))]
+struct Any([usize; 4]);
+
+#[repr(C, align(8))]
+struct Shared([u8; 24]);
+
+fn address<T>(slot: &mut T) -> usize {
+    (&raw mut *slot) as usize
+}
+
+/// The client's functions a text field is built and read with.
+#[derive(Clone, Copy)]
+pub struct Inputs {
+    /// Makes an input state holding a value.
+    pub new: NewFn,
+    /// A search bar over a state.
+    pub bar: Two,
+    /// Turns the bar into an `AnyElement`.
+    pub into_any: Two,
+    /// The state behind an entity.
+    pub read: ReadFn,
+    /// A state's text, as a `SharedString`.
+    pub value: Two,
+    /// Frees a long text's `Arc`.
+    pub dealloc: Dealloc,
+}
+
+/// The draw a field is part of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Draw {
+    /// `&mut App`: the first word of a render's `&mut Context`.
+    pub app: usize,
+    /// `&mut Window`.
+    pub window: usize,
+}
+
+struct Field {
+    entity: Entity,
+    window: usize,
+    /// The text the last draw read.
+    text: String,
+    /// The value the last draw was given.
+    given: String,
+}
+
+/// The states of a page's fields, by the page's own keys. Used on the client's UI thread only.
+#[derive(Default)]
+pub struct Fields {
+    fields: HashMap<usize, Field>,
+    made: usize,
+}
+
+impl Inputs {
+    /// The functions at these addresses.
+    ///
+    /// # Safety
+    /// Each address must be the entry of that client function in this process, as
+    /// [`crate::found::ElementInput`] located it.
+    #[cfg(target_pointer_width = "64")]
+    pub unsafe fn at(
+        new: usize,
+        bar: usize,
+        into_any: usize,
+        read: usize,
+        value: usize,
+        dealloc: usize,
+    ) -> Inputs {
+        // SAFETY: forwarded from the caller's contract; a function pointer is one address.
+        let two = |at: usize| unsafe { std::mem::transmute::<usize, Two>(at) };
+        // SAFETY: as above.
+        unsafe {
+            Inputs {
+                new: std::mem::transmute::<usize, NewFn>(new),
+                bar: two(bar),
+                into_any: two(into_any),
+                read: std::mem::transmute::<usize, ReadFn>(read),
+                value: two(value),
+                dealloc: std::mem::transmute::<usize, Dealloc>(dealloc),
+            }
+        }
+    }
+
+    /// The field `key` as an `AnyElement`, holding `value` when it is new. `on_change` is told
+    /// the text when it is not what the last draw saw. `value` is what the caller keeps: give back
+    /// what `on_change` said, as it said it, or the unchanged old value to refuse it. Any other
+    /// value replaces the field's text (and its cursor).
+    ///
+    /// `None`, with nothing drawn, when the value or the text is over [`TEXT_LIMIT`], the text
+    /// does not read as a string, or [`STATES`] states have been made.
+    ///
+    /// # Safety
+    /// The functions are the client's own; `at` is of the draw now running on the client's UI
+    /// thread, and `fields` has been used with this client only. The element is used once, in
+    /// this draw.
+    pub unsafe fn draw(
+        &self,
+        mem: &dyn Memory,
+        fields: &mut Fields,
+        at: Draw,
+        key: usize,
+        value: &str,
+        on_change: impl FnOnce(&str),
+    ) -> Option<[usize; 4]> {
+        if value.len() > TEXT_LIMIT || at.app == 0 || at.window == 0 {
+            return None;
+        }
+        let stale = fields.fields.get(&key).is_none_or(|field| {
+            field.window != at.window || (value != field.given && value != field.text)
+        });
+        if stale {
+            if fields.made >= STATES {
+                return None;
+            }
+            let mut entity = Entity([0; 4]);
+            let mut capture = Capture {
+                capacity: 0,
+                text: value.as_ptr(),
+                len: value.len(),
+                window: at.window,
+            };
+            // SAFETY: the caller's contract. The client copies the text and, the capacity being
+            // 0, frees nothing.
+            unsafe { (self.new)(address(&mut entity), at.app, address(&mut capture)) };
+            fields.made += 1;
+            // SAFETY: as above; the entity has just been made.
+            let text = unsafe { self.text(mem, &entity, at.app) }?;
+            fields.fields.insert(
+                key,
+                Field {
+                    entity,
+                    window: at.window,
+                    // What the client made of the value is no change by the user.
+                    text,
+                    given: value.to_string(),
+                },
+            );
+        }
+        let field = fields.fields.get_mut(&key)?;
+        if !stale {
+            // SAFETY: as above; the field's entity is held for good.
+            let text = unsafe { self.text(mem, &field.entity, at.app) }?;
+            value.clone_into(&mut field.given);
+            if text != field.text {
+                field.text = text;
+                on_change(&field.text);
+            }
+        }
+        let mut bar = Bar([0; BAR_LEN]);
+        let mut element = Any([0; 4]);
+        // SAFETY: the caller's contract. The bar takes its own handle of the entity, and is
+        // consumed once.
+        unsafe {
+            (self.bar)(address(&mut bar), address(&mut { field.entity }));
+            (self.into_any)(address(&mut element), address(&mut bar));
+        }
+        Some(element.0)
+    }
+
+    /// The text of the state `entity`.
+    ///
+    /// # Safety
+    /// As [`Inputs::draw`]; `entity` is one the constructor wrote and nothing released.
+    unsafe fn text(&self, mem: &dyn Memory, entity: &Entity, app: usize) -> Option<String> {
+        let mut entity = *entity;
+        let mut shared = Shared([0; 24]);
+        // SAFETY: the caller's contract; the string is written into 24 bytes.
+        unsafe {
+            let state = (self.read)(address(&mut entity), app);
+            if state == 0 {
+                return None;
+            }
+            (self.value)(address(&mut shared), state);
+        }
+        let word =
+            |at: usize| usize::from_le_bytes(shared.0[at..at + 8].try_into().unwrap_or_default());
+        let form = shared.0[0];
+        let bytes = match form {
+            0..=INLINE => shared.0[1..1 + usize::from(form)].to_vec(),
+            STATIC | HEAP => {
+                let (mut from, len) = (word(8), word(16));
+                if len > TEXT_LIMIT {
+                    return None;
+                }
+                if form == HEAP {
+                    from = from.checked_add(COUNTS)?;
+                }
+                let mut bytes = vec![0; len];
+                if len > 0 && !mem.read(from, &mut bytes) {
+                    return None;
+                }
+                bytes
+            }
+            _ => return None,
+        };
+        if form == HEAP {
+            // SAFETY: the string is ours to drop: a heap form holds one count of its `Arc`,
+            // and its text has just been read.
+            unsafe { self.release(word(8), word(16)) };
+        }
+        String::from_utf8(bytes).ok()
+    }
+
+    /// Drops one `Arc<str>`.
+    ///
+    /// # Safety
+    /// `arc` is the allocation of an `Arc<str>` of `len` bytes from the client's allocator, and
+    /// the caller owns one of its counts.
+    unsafe fn release(&self, arc: usize, len: usize) {
+        // SAFETY: the caller's contract; an `Arc`'s two counts are its first two words.
+        unsafe {
+            let strong = &*(arc as *const AtomicUsize);
+            if strong.fetch_sub(1, Ordering::Release) != 1 {
+                return;
+            }
+            fence(Ordering::Acquire);
+            let weak = &*((arc + 8) as *const AtomicUsize);
+            if weak.fetch_sub(1, Ordering::Release) == 1 {
+                fence(Ordering::Acquire);
+                (self.dealloc)(arc, (COUNTS + len).next_multiple_of(8), 8);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod stand_in {
+    //! A client with input states: [`type_into`] is the user.
+
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    thread_local! {
+        /// The text of each state made, by its id less one.
+        pub static STATES_MADE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        /// The size of each heap string freed.
+        pub static FREED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+        /// Makes `value` hand out a string form PhoeCord does not know.
+        pub static OTHER_STRING: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub fn type_into(state: usize, text: &str) {
+        STATES_MADE.with(|s| s.borrow_mut()[state] = text.to_string());
+    }
+
+    pub fn made() -> Vec<String> {
+        STATES_MADE.with(|s| s.borrow().clone())
+    }
+
+    unsafe extern "C-unwind" fn new(out: usize, app: usize, capture: usize) {
+        assert_eq!(app, 0xA99);
+        // SAFETY: the code under test passes four words for the entity and its `Capture`.
+        unsafe {
+            let capture = &*(capture as *const Capture);
+            assert_eq!(capture.capacity, 0, "the client must free nothing");
+            let text = std::slice::from_raw_parts(capture.text, capture.len);
+            // The client's inputs are one line.
+            let text = String::from_utf8_lossy(text).replace('\n', "");
+            let id = STATES_MADE.with(|s| {
+                s.borrow_mut().push(text);
+                s.borrow().len()
+            });
+            (out as *mut [usize; 4]).write([id, capture.window, 0x1D, 0x2D]);
+        }
+    }
+
+    unsafe extern "C-unwind" fn read(entity: usize, app: usize) -> usize {
+        assert_eq!(app, 0xA99);
+        // SAFETY: an entity `new` wrote.
+        unsafe { (entity as *const usize).read() }
+    }
+
+    unsafe extern "C-unwind" fn value(out: usize, state: usize) {
+        let text = STATES_MADE.with(|s| s.borrow()[state - 1].clone());
+        let mut bytes = [0u8; 24];
+        if OTHER_STRING.get() {
+            bytes[0] = 0x1a;
+        } else if text.len() <= usize::from(INLINE) {
+            bytes[0] = text.len() as u8;
+            bytes[1..1 + text.len()].copy_from_slice(text.as_bytes());
+        } else {
+            // An `Arc<str>`: strong 1, weak 1, the text. Never really freed.
+            let mut arc = vec![0u64; (COUNTS + text.len()).div_ceil(8)];
+            (arc[0], arc[1]) = (1, 1);
+            // SAFETY: the vector has room for the text behind the counts.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    text.as_ptr(),
+                    arc.as_mut_ptr().cast::<u8>().add(COUNTS),
+                    text.len(),
+                );
+            }
+            let arc = Box::leak(arc.into_boxed_slice()).as_ptr() as usize;
+            bytes[0] = HEAP;
+            bytes[8..16].copy_from_slice(&arc.to_le_bytes());
+            bytes[16..24].copy_from_slice(&text.len().to_le_bytes());
+        }
+        // SAFETY: the code under test passes 24 bytes.
+        unsafe { (out as *mut [u8; 24]).write(bytes) };
+    }
+
+    unsafe extern "C-unwind" fn bar(out: usize, entity: usize) {
+        // SAFETY: an entity `new` wrote, and a slot of `BAR_LEN` bytes.
+        unsafe {
+            (out as *mut u8).write_bytes(0, BAR_LEN);
+            (out as *mut usize).write((entity as *const usize).read());
+        }
+    }
+
+    unsafe extern "C-unwind" fn into_any(out: usize, bar: usize) {
+        // SAFETY: a bar `bar` wrote, and four words.
+        unsafe {
+            let state = (bar as *const usize).read();
+            (out as *mut [usize; 4]).write([0x1B, state, 0x3B, 0]);
+        }
+    }
+
+    unsafe extern "C-unwind" fn dealloc(_: usize, size: usize, align: usize) {
+        assert_eq!(align, 8);
+        FREED.with(|f| f.borrow_mut().push(size));
+    }
+
+    pub const INPUTS: Inputs = Inputs {
+        new,
+        bar,
+        into_any,
+        read,
+        value,
+        dealloc,
+    };
+
+    /// Reads any address: the stand-ins' strings.
+    pub struct All;
+
+    impl Memory for All {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            // SAFETY: the tests read only the leaked strings of `value`.
+            unsafe {
+                std::ptr::copy_nonoverlapping(addr as *const u8, buf.as_mut_ptr(), buf.len())
+            };
+            true
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stand_in::{All, FREED, INPUTS, OTHER_STRING, made, type_into};
+    use super::*;
+
+    const AT: Draw = Draw {
+        app: 0xA99,
+        window: 0x11,
+    };
+
+    /// One draw of field 1: the element's state number and what `on_change` was told.
+    fn draw(fields: &mut Fields, at: Draw, value: &str) -> (Option<usize>, Option<String>) {
+        let mut told = None;
+        // SAFETY: the functions are the stand-ins.
+        let element = unsafe {
+            INPUTS.draw(&All, fields, at, 1, value, |text| {
+                told = Some(text.to_string());
+            })
+        };
+        (element.map(|e| e[1]), told)
+    }
+
+    #[test]
+    fn a_field_is_made_once_with_its_value_and_reports_what_is_typed() {
+        let mut fields = Fields::default();
+        assert_eq!(draw(&mut fields, AT, "abc"), (Some(1), None));
+        assert_eq!(draw(&mut fields, AT, "abc"), (Some(1), None));
+        type_into(0, "abcd");
+        assert_eq!(
+            draw(&mut fields, AT, "abc"),
+            (Some(1), Some("abcd".to_string()))
+        );
+        // The caller took it, or refused it: neither is a new field or a new change.
+        assert_eq!(draw(&mut fields, AT, "abcd"), (Some(1), None));
+        type_into(0, "abcdx");
+        assert_eq!(draw(&mut fields, AT, "abcd").1.as_deref(), Some("abcdx"));
+        assert_eq!(draw(&mut fields, AT, "abcd"), (Some(1), None));
+        assert_eq!(made(), ["abcdx"]);
+    }
+
+    #[test]
+    fn a_value_the_caller_changes_or_another_window_makes_a_new_state() {
+        let mut fields = Fields::default();
+        draw(&mut fields, AT, "one");
+        assert_eq!(draw(&mut fields, AT, "reset"), (Some(2), None));
+        let other = Draw { window: 0x22, ..AT };
+        assert_eq!(draw(&mut fields, other, "reset"), (Some(3), None));
+        assert_eq!(made(), ["one", "reset", "reset"]);
+    }
+
+    #[test]
+    fn what_the_client_makes_of_the_first_value_is_not_a_change() {
+        let mut fields = Fields::default();
+        assert_eq!(draw(&mut fields, AT, "a\nb"), (Some(1), None));
+        assert_eq!(draw(&mut fields, AT, "a\nb"), (Some(1), None));
+        assert_eq!(made(), ["ab"]);
+    }
+
+    #[test]
+    fn a_long_text_is_read_from_its_arc_which_is_then_freed() {
+        let mut fields = Fields::default();
+        let long = "ф".repeat(20);
+        draw(&mut fields, AT, "");
+        type_into(0, &long);
+        assert_eq!(draw(&mut fields, AT, "").1, Some(long));
+        // Two counts and 40 bytes; the inline reads free nothing.
+        assert_eq!(FREED.with(|f| f.borrow().clone()), [56]);
+    }
+
+    #[test]
+    fn an_unknown_string_a_text_too_long_or_too_many_states_draw_nothing() {
+        let mut fields = Fields::default();
+        OTHER_STRING.set(true);
+        assert_eq!(draw(&mut fields, AT, "a"), (None, None));
+        OTHER_STRING.set(false);
+        let too_long = "a".repeat(TEXT_LIMIT + 1);
+        assert_eq!(draw(&mut fields, AT, &too_long), (None, None));
+        assert_eq!(draw(&mut fields, Draw { app: 0, ..AT }, "a"), (None, None));
+        for i in fields.made..STATES {
+            assert!(draw(&mut fields, AT, &i.to_string()).0.is_some(), "{i}");
+        }
+        assert_eq!(draw(&mut fields, AT, "one more"), (None, None));
+    }
+}
