@@ -1,41 +1,42 @@
-//! PhoeCord's page on Phoenix's native settings (task 2.3.3): an inline detour on the user
-//! settings section render. After the original has drawn the developer page (`page = 16`,
-//! `byte [self+0x61f]`, `ken-static-2.3.3-2026-11-28.md`), the hook appends PhoeCord's page to
-//! its output through the shared [`Builders::append`]: a new unstyled `div` holding the page's
-//! own element, then a heading, the "install a package" switch and, for every plugin, its switch
-//! and its texts ([`crate::ui::settings_view`]). The switches are the client's own switch row with
-//! PhoeCord's click ([`crate::hooks::switch`]); what is behind them is
-//! [`crate::hooks::settings_host`].
+//! PhoeCord's pages on Phoenix's native settings (tasks 2.3.3 and 2.3.24): an inline detour on
+//! the user settings section render. While one of PhoeCord's pages is selected in the sidebar
+//! ([`crate::hooks::settings_sidebar`]), the client shows its developer page
+//! (`page = 16`, `byte [self+0x61f]`, `ken-static-2.3.3-2026-11-28.md`), and the hook puts
+//! PhoeCord's page in the output in its place: a new unstyled `div` holding an empty one and then
+//! what [`draw_phoecord_page`] gives, through the shared [`Builders::append`]. The client's
+//! element is left to the frame's arena, undrawn. With no selection the developer page is the
+//! client's, untouched.
 //!
-//! It runs on every render of the page (each frame builds a new tree), synchronously right after
-//! the original, so everything lives in the same per-frame arena.
+//! It runs on every render of the section (each frame builds a new tree), synchronously right
+//! after the original, so everything lives in the same per-frame arena.
 //!
-//! **TODO(2.3.3), all for the live run (2.5.1):** nothing here is styled or laid out (no note has
-//! read GPUI's setters), so whether a long plugin list scrolls is not known; that a click redraws
-//! the page rests on GPUI's own `window.refresh()` on mouse up. **Not run on Phoenix.**
+//! So far [`draw_phoecord_page`] draws only the page's heading. What the four pages draw with is
+//! [`Page`]: the element builders, the client's switch rows ([`crate::hooks::switch`]) and
+//! [`crate::hooks::settings_host`], whose items and [`crate::ui::settings_view::children`] hold
+//! the plugin and theme switches 2.3.3 and 2.3.22 drew on the developer page.
+//!
+//! **TODO(2.3.24), for the live run (2.5.1):** nothing here is styled or laid out; that a switch's
+//! click redraws the page rests on GPUI's own `window.refresh()` on mouse up. **Not run on
+//! Phoenix.**
 
 use super::abi::Memory;
 use super::detour::ProcessMemory;
-use super::element::{Builders, holds_element};
+use super::element::{Builders, Child, ElementError, holds_element};
 use super::guard::{Breaker, LogFn};
 use super::settings_host::Host;
+use super::settings_sidebar::{PhoeCordPage, SELECTION, Selection};
 use super::switch::Switches;
 use crate::hook::{HookError, HookSet};
-use crate::ui::settings_view;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-/// `page = 16` is the developer page (`ken-static-2.3.3-2026-11-28.md`).
-const DEVELOPER_PAGE: u8 = 16;
 /// The word holding the page byte (`+0x61f`) as its top byte.
 const PAGE_WORD_OFFSET: usize = 0x618;
 
 struct State {
     log: LogFn,
     breaker: Breaker,
-    builders: Builders,
-    switches: Switches,
-    host: Arc<Host>,
+    page: Page,
 }
 
 static STATE: OnceLock<State> = OnceLock::new();
@@ -62,9 +63,7 @@ pub unsafe fn prepare(
     let state = State {
         log,
         breaker: Breaker::new("settings_page"),
-        builders: page.builders,
-        switches: page.switches,
-        host: page.host,
+        page,
     };
     if STATE.set(state).is_err() {
         return Err(HookError::Detour(
@@ -121,26 +120,211 @@ fn after_render(state: &State, sret: usize, this: usize) {
     let Some(page_word) = mem.word(this + PAGE_WORD_OFFSET) else {
         return;
     };
-    if ((page_word >> 56) & 0xff) as u8 != DEVELOPER_PAGE {
-        return;
-    }
-    // Checked before anything is built: an element made for nothing would never be dropped.
-    if !holds_element(&mem, sret) {
-        return;
-    }
-    let items = state.host.items();
+    let client_page = ((page_word >> 56) & 0xff) as u8;
     // SAFETY: forwarded from `prepare`'s contract. This is the client's UI thread, inside the
-    // render that has just returned, so the frame's arena is open; the children are appended
-    // once, right here.
-    let appended = unsafe {
-        let children = settings_view::children(&items, &state.switches, &mut state.host.actions());
-        state.builders.append(&mem, sret, &children)
-    };
-    match appended {
-        Ok(()) if !LOGGED.swap(true, Ordering::Relaxed) => {
-            (state.log)("settings page: PhoeCord's page drawn after the developer page");
+    // render that has just returned `sret`, so the frame's arena is open.
+    let shown = unsafe { show(&state.page, &SELECTION, &mem, sret, this, client_page) };
+    match shown {
+        Ok(true) if !LOGGED.swap(true, Ordering::Relaxed) => {
+            (state.log)("settings page: PhoeCord's page drawn");
         }
-        Ok(()) => {}
-        Err(e) => (state.log)(&format!("settings page: nothing added ({e:?})")),
+        Ok(_) => {}
+        Err(e) => (state.log)(&format!("settings page: nothing drawn ({e:?})")),
+    }
+}
+
+/// What PhoeCord's page `which` holds, from the top. So far its heading alone.
+pub fn draw_phoecord_page(which: PhoeCordPage, page: &Page) -> Vec<Child> {
+    let heading = page.host.sidebar_labels().map(|labels| labels.page(which));
+    heading.map(Child::Text).into_iter().collect()
+}
+
+/// Puts PhoeCord's page at `out`, the output of the render of `view`, which shows the client page
+/// `client_page`, if `selection` says one is open there. `Ok(false)` when none is: `out` is then
+/// the client's, untouched, as it is on an error.
+///
+/// # Safety
+/// As [`Builders::append`].
+unsafe fn show(
+    page: &Page,
+    selection: &Selection,
+    mem: &dyn Memory,
+    out: usize,
+    view: usize,
+    client_page: u8,
+) -> Result<bool, ElementError> {
+    // Asked on every render: leaving the carrier page is what closes PhoeCord's.
+    let Some(which) = selection.shown(view, client_page) else {
+        return Ok(false);
+    };
+    // Checked before anything is built: an element made for nothing would never be dropped.
+    if !holds_element(mem, out) {
+        return Err(ElementError::NotAnElement);
+    }
+    if page.builders.text.is_none() {
+        return Err(ElementError::NoText);
+    }
+    let children = draw_phoecord_page(which, page);
+    // SAFETY: forwarded from the caller's contract; the children are appended once, right here.
+    unsafe {
+        replace_with_empty_div(&page.builders, out);
+        page.builders.append(mem, out, &children)?;
+    }
+    Ok(true)
+}
+
+/// A `core::panic::Location` for `div()`, with a NUL after the file's name as the compiler's own
+/// strings have.
+#[repr(C)]
+struct Location {
+    file: *const u8,
+    file_len: usize,
+    line: u32,
+    column: u32,
+}
+
+// SAFETY: the one pointer is to a `'static` string, and nothing is ever written.
+unsafe impl Sync for Location {}
+
+const FILE: &str = "phoecord\0";
+
+static LOCATION: Location = Location {
+    file: FILE.as_ptr(),
+    file_len: FILE.len() - 1,
+    line: 1,
+    column: 1,
+};
+
+/// Room for a `Div` handle, aligned like the client's temporaries.
+#[repr(C, align(16))]
+struct DivSlot([u8; 0x90]);
+
+/// Writes an unstyled, empty `div` over the element at `out`.
+///
+/// # Safety
+/// As [`Builders::append`], and `out` holds an `AnyElement`.
+unsafe fn replace_with_empty_div(builders: &Builders, out: usize) {
+    let mut div = DivSlot([0; 0x90]);
+    let slot = (&raw mut div) as usize;
+    // SAFETY: forwarded from the caller's contract. The slot is as large as the handle and
+    // aligned; the `Div` is consumed once. The element written over stays in the frame's arena,
+    // which drops it with the rest.
+    unsafe {
+        (builders.div)(slot, (&raw const LOCATION) as usize);
+        (builders.into_any)(out, slot);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hooks::element::stand_in::{self as elements, Call};
+    use crate::hooks::settings_host::Plugins;
+    use crate::hooks::settings_sidebar::CARRIER;
+    use crate::hooks::switch::stand_in::SWITCHES;
+    use phoecord_transport::config::Paths;
+
+    const ORIGINAL: [usize; 4] = [0x11, 0x22, 0x33, 0];
+    /// What the stand-in `into_any` makes of any `Div`.
+    const A_DIV: [u64; 4] = [0xA0, 0xD1, 0xA2, 0];
+
+    fn page() -> Page {
+        let dir = std::env::temp_dir().join("phoecord-test-no-such-settings");
+        let paths = Paths {
+            config: dir.join("config.toml"),
+            data: dir,
+        };
+        let log: LogFn = Arc::new(|_| {});
+        Page {
+            builders: elements::BUILDERS,
+            switches: SWITCHES,
+            host: Host::new(Plugins::Proxy("no-such-pipe".into()), paths, log),
+        }
+    }
+
+    /// Renders a view at `0xA` showing `client_page`; what the output holds after, and the calls.
+    fn render(selection: &Selection, client_page: u8) -> ([usize; 4], Vec<Call>) {
+        let mut out = ORIGINAL;
+        elements::take();
+        // SAFETY: the builders are the stand-ins and `out` is four writable words.
+        let shown = unsafe {
+            show(
+                &page(),
+                selection,
+                &ProcessMemory,
+                (&raw mut out) as usize,
+                0xA,
+                client_page,
+            )
+        };
+        assert_eq!(shown.err(), None);
+        (out, elements::take())
+    }
+
+    #[test]
+    fn a_selected_page_is_drawn_in_place_of_the_clients() {
+        for which in PhoeCordPage::ALL {
+            let selection = Selection::new();
+            selection.select(Some(which));
+            let (out, calls) = render(&selection, CARRIER);
+            assert_ne!(out, ORIGINAL);
+            let name = page().host.sidebar_labels().unwrap().page(which);
+            let texts: Vec<&str> = calls
+                .iter()
+                .filter_map(|c| match c {
+                    Call::Text { text, .. } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(texts, [name], "the heading");
+            let pushed: Vec<[u64; 4]> = calls
+                .iter()
+                .filter_map(|c| match c {
+                    Call::Push { child, .. } => Some(*child),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(pushed.len(), 2);
+            assert_eq!(pushed[0], A_DIV, "an empty div, not the client's element");
+            assert_eq!(pushed[1], elements::text_element(name));
+        }
+    }
+
+    #[test]
+    fn without_a_selection_or_on_another_page_the_clients_page_stays() {
+        let selection = Selection::new();
+        let (out, calls) = render(&selection, CARRIER);
+        assert_eq!(
+            (out, calls.len()),
+            (ORIGINAL, 0),
+            "the developer page is the client's"
+        );
+
+        selection.select(Some(PhoeCordPage::Plugins));
+        let (out, calls) = render(&selection, 1);
+        assert_eq!((out, calls.len()), (ORIGINAL, 0));
+        assert_eq!(selection.current(), None);
+    }
+
+    #[test]
+    fn what_is_not_an_element_is_not_replaced() {
+        let selection = Selection::new();
+        selection.select(Some(PhoeCordPage::Main));
+        let mut out: [usize; 4] = [0x11, 0, 0x33, 0];
+        elements::take();
+        // SAFETY: as in `render`.
+        let shown = unsafe {
+            show(
+                &page(),
+                &selection,
+                &ProcessMemory,
+                (&raw mut out) as usize,
+                0xA,
+                CARRIER,
+            )
+        };
+        assert_eq!(shown, Err(ElementError::NotAnElement));
+        assert_eq!(out, [0x11, 0, 0x33, 0]);
+        assert!(elements::take().is_empty());
     }
 }

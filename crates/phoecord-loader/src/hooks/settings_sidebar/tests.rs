@@ -1,0 +1,305 @@
+use super::stand_in::{self, List};
+use super::*;
+use crate::hooks::detour::ProcessMemory;
+use std::sync::Mutex;
+
+fn labels() -> Labels {
+    Labels {
+        heading: "PhoeCord",
+        pages: ["PhoeCord", "Plugins", "Themes", "Backup"],
+    }
+}
+
+fn sidebar() -> Sidebar {
+    // SAFETY: the functions and the vtable are the stand-ins.
+    unsafe { Sidebar::new(&ProcessMemory, stand_in::FUNCTIONS, stand_in::vtable()) }
+        .expect("the stand-in vtable has the right shape")
+}
+
+fn extend(list: &mut List, selected: Option<PhoeCordPage>) -> Result<(), SidebarError> {
+    // SAFETY: the list is a stand-in one, extended once.
+    unsafe { sidebar().extend(&ProcessMemory, list.address(), &labels(), selected) }
+}
+
+/// Account (selected), appearance and developer, with their own icons, between a heading and a
+/// divider.
+fn list() -> List {
+    let mut list = List::new();
+    list.push_kind(2);
+    list.push_row(1, 100, true);
+    list.push_row(11, 111, false);
+    list.push_kind(7);
+    list.push_row(CARRIER, 116, false);
+    list
+}
+
+#[test]
+fn a_divider_a_heading_and_four_rows_follow_the_clients_items() {
+    let mut list = list();
+    stand_in::take();
+    assert_eq!(extend(&mut list, None), Ok(()));
+    let kinds: Vec<u32> = list.items().iter().map(|i| i.kind()).collect();
+    assert_eq!(kinds, [2, 0, 0, 7, 0, 7, 2, 0, 0, 0, 0]);
+    assert_eq!(list.items()[6].text_at(8), "PhoeCord");
+
+    let built = stand_in::take();
+    let ids: Vec<&str> = built.rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "phoecord-sidebar-main",
+            "phoecord-sidebar-plugins",
+            "phoecord-sidebar-themes",
+            "phoecord-sidebar-backup"
+        ]
+    );
+    let names: Vec<&str> = built.rows.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(names, ["PhoeCord", "Plugins", "Themes", "Backup"]);
+    // Developer's and appearance's icons are there to borrow; for the others the first row's.
+    let icons: Vec<u16> = built.rows.iter().map(|r| r.icon).collect();
+    assert_eq!(icons, [116, 100, 111, 100]);
+    assert!(built.rows.iter().all(|r| !r.selected && r.flag == 0));
+    // Each row's click is a counted copy of the first client row's, sent to the carrier page.
+    assert_eq!((built.context_clones, built.weak_clones), (4, 4));
+    for row in &built.rows {
+        assert_eq!(row.captures[..0x50], stand_in::captures(1)[..0x50]);
+        assert_eq!(row.captures[0x50], CARRIER);
+    }
+}
+
+#[test]
+fn every_page_row_gets_a_wrapper_with_the_clients_drop_size_and_align() {
+    let mut list = list();
+    assert_eq!(extend(&mut list, None), Ok(()));
+    let client = stand_in::vtable();
+    let tables: Vec<usize> = list
+        .items()
+        .iter()
+        .filter(|i| i.kind() == 0)
+        .map(|i| i.word(0x58) as usize)
+        .collect();
+    assert_eq!(tables.len(), 7);
+    assert!(tables.iter().all(|t| *t != client));
+    // The three client rows share one; PhoeCord's four each have their own.
+    assert!(tables[..3].iter().all(|t| *t == tables[0]));
+    let mut own = tables[2..].to_vec();
+    own.sort_unstable();
+    own.dedup();
+    assert_eq!(own.len(), 5);
+    for table in tables {
+        // SAFETY: a vtable of at least six words.
+        let (theirs, ours) = unsafe {
+            (
+                *(client as *const [usize; 3]),
+                *(table as *const [usize; 3]),
+            )
+        };
+        assert_eq!(theirs, ours, "drop glue, size, alignment");
+    }
+}
+
+#[test]
+fn a_selected_page_is_highlighted_and_no_client_row_is() {
+    let mut list = list();
+    stand_in::take();
+    assert_eq!(extend(&mut list, Some(PhoeCordPage::Themes)), Ok(()));
+    let selected: Vec<bool> = stand_in::take().rows.iter().map(|r| r.selected).collect();
+    assert_eq!(selected, [false, false, true, false]);
+    let client: Vec<u8> = [1, 2, 4].map(|i| list.items()[i].byte(0xa2)).to_vec();
+    assert_eq!(client, [0, 0, 0]);
+}
+
+#[test]
+fn the_open_row_boxed_with_its_sub_pages_is_a_page_row_too() {
+    // PhoeCord's page is open, so the client's open row is developer's.
+    let mut list = List::new();
+    list.push_row(1, 100, false);
+    list.push_open_row(CARRIER, 116);
+    stand_in::take();
+    assert_eq!(extend(&mut list, Some(PhoeCordPage::Main)), Ok(()));
+    let open = list.open_row(1);
+    // Wrapped like the other client rows, so a click on it closes PhoeCord's page.
+    assert_eq!(open.word(0x58), list.items()[0].word(0x58));
+    assert_ne!(open.word(0x58) as usize, stand_in::vtable());
+    assert_eq!(open.byte(0xa2), 0, "no client row is highlighted");
+    assert_eq!(stand_in::take().rows[0].icon, 116, "developer's icon");
+}
+
+#[test]
+fn the_open_rows_click_can_be_the_one_copied() {
+    let mut list = List::new();
+    list.push_open_row(1, 100);
+    stand_in::take();
+    assert_eq!(extend(&mut list, None), Ok(()));
+    assert_eq!(stand_in::take().rows.len(), 4);
+    assert_eq!(list.open_row(0).byte(0xa2), 1);
+}
+
+#[test]
+fn an_item_of_kind_5_without_a_page_row_in_its_box_is_left_alone() {
+    let mut list = list();
+    list.push_open_row(8, 108);
+    list.set_word(5, 0x50, 0x10);
+    assert_eq!(extend(&mut list, Some(PhoeCordPage::Main)), Ok(()));
+    assert_eq!(list.items()[5].kind(), 5);
+    assert_eq!(list.items()[5].word(0x50), 0x10);
+}
+
+#[test]
+fn with_nothing_selected_the_clients_highlight_stays() {
+    let mut list = list();
+    assert_eq!(extend(&mut list, None), Ok(()));
+    assert_eq!(list.items()[1].byte(0xa2), 1);
+}
+
+/// The only test that clicks, and so the only one that touches [`SELECTION`].
+#[test]
+fn a_click_sets_the_selection_and_then_runs_the_clients_click() {
+    static SEEN: Mutex<()> = Mutex::new(());
+    let _one = SEEN.lock();
+    let mut list = list();
+    assert_eq!(extend(&mut list, None), Ok(()));
+    let items = list.items();
+    let (client_row, plugins_row) = (&items[4], &items[8]);
+    for slot in 0..3 {
+        stand_in::take();
+        // SAFETY: each is a page row of the extended list.
+        let returned = unsafe { stand_in::click(plugins_row, slot, 0x22, 0x33) };
+        assert_eq!(SELECTION.current(), Some(PhoeCordPage::Plugins));
+        let calls = stand_in::take().clicks;
+        assert_eq!(calls.len(), 1);
+        assert_eq!(
+            (calls[0].slot, calls[0].data, calls[0].window, calls[0].app),
+            (slot, plugins_row.word(0x50) as usize, 0x22, 0x33)
+        );
+        assert_eq!(
+            calls[0].selected_then,
+            Some(PhoeCordPage::Plugins),
+            "set before the client navigates"
+        );
+        assert_eq!(returned, 0x5107 + slot);
+        // SAFETY: as above.
+        unsafe { stand_in::click(client_row, slot, 0, 0) };
+        assert_eq!(SELECTION.current(), None);
+        let calls = stand_in::take().clicks;
+        assert_eq!(calls[0].data, client_row.word(0x50) as usize);
+    }
+    for (index, page) in PhoeCordPage::ALL.into_iter().enumerate() {
+        // SAFETY: as above.
+        unsafe { stand_in::click(&items[7 + index], 2, 0, 0) };
+        assert_eq!(SELECTION.current(), Some(page));
+    }
+    SELECTION.select(None);
+}
+
+#[test]
+fn without_a_client_page_row_to_copy_nothing_is_added() {
+    let mut empty = List::new();
+    empty.push_kind(2);
+    empty.push_kind(7);
+    stand_in::take();
+    assert_eq!(extend(&mut empty, None), Err(SidebarError::NoPageRow));
+    assert_eq!(empty.items().len(), 2);
+
+    // A row of another kind of click (the client's "Log Out") is not a page row.
+    let mut other = list();
+    for i in [1, 2, 4] {
+        other.set_word(i, 0x58, 0x1234);
+    }
+    assert_eq!(extend(&mut other, None), Err(SidebarError::NoPageRow));
+    assert_eq!(other.items().len(), 5);
+    let built = stand_in::take();
+    assert!(built.rows.is_empty() && built.context_clones == 0 && built.weak_clones == 0);
+}
+
+#[test]
+fn captures_that_do_not_look_like_a_page_rows_are_not_copied() {
+    // The context's tag, a null count, and a page the client does not have.
+    for (offset, value) in [(0x00, 7), (0x08, 0), (0x20, 0), (0x38, 0), (0x50, 30)] {
+        let mut list = List::new();
+        list.push_row(1, 100, true);
+        list.set_captured(0, offset, value);
+        stand_in::take();
+        assert_eq!(
+            extend(&mut list, Some(PhoeCordPage::Main)),
+            Err(SidebarError::NoPageRow),
+            "{offset:#x}"
+        );
+        assert_eq!(stand_in::take().context_clones, 0);
+        assert_eq!(list.items()[0].byte(0xa2), 1, "left as it was");
+        assert_eq!(list.items()[0].word(0x58) as usize, stand_in::vtable());
+    }
+}
+
+#[test]
+fn what_is_not_a_list_is_left_alone() {
+    stand_in::take();
+    // cap, ptr, len: a null pointer, more items than room, too many items, a crooked pointer.
+    for header in [[8, 0, 1], [1, 8, 2], [100_000, 8, 100_000], [8, 9, 1]] {
+        let header: [u64; 3] = header;
+        // SAFETY: nothing is read through the pointer of such a header.
+        let result =
+            unsafe { sidebar().extend(&ProcessMemory, header.as_ptr() as usize, &labels(), None) };
+        assert_eq!(result, Err(SidebarError::NotAList), "{header:?}");
+    }
+    // SAFETY: an address nothing is at.
+    let result = unsafe { sidebar().extend(&ProcessMemory, 0x10, &labels(), None) };
+    assert_eq!(result, Err(SidebarError::Unreadable));
+    assert!(stand_in::take().rows.is_empty());
+}
+
+#[test]
+fn a_vtable_of_another_shape_is_refused() {
+    for words in [
+        [1, 0x20, 8, 1, 1, 1],
+        [1, 0x58, 16, 1, 1, 1],
+        [1, 0x58, 8, 1, 1, 0],
+        [0, 0x58, 8, 1, 1, 1],
+    ] {
+        let words: [usize; 6] = words;
+        // SAFETY: nothing of it is called.
+        let made =
+            unsafe { Sidebar::new(&ProcessMemory, stand_in::FUNCTIONS, words.as_ptr() as usize) };
+        assert_eq!(made.err(), Some(SidebarError::OtherVtable), "{words:?}");
+    }
+}
+
+#[test]
+fn the_selection_stands_only_for_its_view_on_the_carrier_page() {
+    let selection = Selection::new();
+    assert_eq!(selection.shown(0xA, CARRIER), None);
+    selection.select(Some(PhoeCordPage::Backup));
+    assert_eq!(selection.shown(0xA, CARRIER), Some(PhoeCordPage::Backup));
+    assert_eq!(selection.shown(0xA, CARRIER), Some(PhoeCordPage::Backup));
+    assert_eq!(selection.shown(0xA, 1), None, "the client went elsewhere");
+    assert_eq!(selection.current(), None);
+    assert_eq!(selection.shown(0xA, CARRIER), None, "and it stays dropped");
+
+    selection.select(Some(PhoeCordPage::Main));
+    assert_eq!(selection.shown(0xA, CARRIER), Some(PhoeCordPage::Main));
+    assert_eq!(selection.shown(0xB, CARRIER), None, "settings opened again");
+
+    // A new selection is not tied to the view of the one before.
+    selection.select(Some(PhoeCordPage::Plugins));
+    assert_eq!(selection.shown(0xB, CARRIER), Some(PhoeCordPage::Plugins));
+}
+
+#[test]
+fn the_sidebars_strings_exist_in_both_languages() {
+    for lang in ["en", "ru"] {
+        let tr = phoecord_i18n::Localizer::new(lang);
+        let keys = PhoeCordPage::ALL.map(PhoeCordPage::title_key);
+        for key in keys.into_iter().chain(["phoenix-sidebar-heading"]) {
+            assert!(tr.try_t(key).is_some(), "{lang} lacks {key}");
+        }
+    }
+}
+
+#[test]
+fn labels_follow_the_pages_order() {
+    let made = Labels::new(&|key| format!("<{key}>")).unwrap();
+    assert_eq!(made.heading, "<phoenix-sidebar-heading>");
+    for page in PhoeCordPage::ALL {
+        assert_eq!(made.page(page), format!("<{}>", page.title_key()));
+    }
+}

@@ -52,6 +52,9 @@ pub mod profile;
 pub mod settings_host;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod settings_page;
+/// PhoeCord's section in the settings sidebar (task 2.3.24).
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod settings_sidebar;
 pub mod switch;
 /// The live theme palette (task 2.3.1): [`theme::write_theme`] writes a loaded theme into it.
 pub mod theme;

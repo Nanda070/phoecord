@@ -534,8 +534,9 @@ fn settings_host_of_process() -> Result<std::sync::Arc<crate::hooks::settings_ho
     Ok(host.clone())
 }
 
-/// PhoeCord's page on the native settings page (2.3.3), after the developer page's Developer Mode
-/// switch. Not yet run on Phoenix (2.5.1); see `crate::hooks::settings_page`.
+/// PhoeCord's section in the native settings (2.3.3, 2.3.24): the entries in the sidebar
+/// (`crate::hooks::settings_sidebar`) and the pages they open (`crate::hooks::settings_page`),
+/// both or neither. Not yet run on Phoenix (2.5.1).
 fn install_settings_page(
     log: &Logger,
     sigs: &[signatures::Signature],
@@ -544,7 +545,7 @@ fn install_settings_page(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
-        use crate::hooks::{element, settings_page, switch};
+        use crate::hooks::{element, settings_page, settings_sidebar, switch};
         let found = match find_settings_page(text, v) {
             Ok(f) => f,
             Err(e) => {
@@ -559,11 +560,12 @@ fn install_settings_page(
             image_len: image_len(),
         };
         // The page is text and switches: without the text element there is nothing to draw.
-        let (builders, string) = match scan
+        // Without the sidebar's functions no page of PhoeCord's can be opened.
+        let (builders, string, sidebar) = match scan
             .element_builders()
-            .and_then(|b| Ok((b, scan.element_text()?)))
+            .and_then(|b| Ok((b, scan.element_text()?, scan.settings_sidebar()?)))
         {
-            Ok(both) => both,
+            Ok(all) => all,
             Err(e) => {
                 log.log(&format!("settings page: off ({e})"));
                 return false;
@@ -601,15 +603,43 @@ fn install_settings_page(
         let page = settings_page::Page {
             builders,
             switches,
-            host,
+            host: host.clone(),
+        };
+        // SAFETY: each address is the unique match of its signature in this image, and the
+        // vtable is the one the row builder loads.
+        let rows = unsafe {
+            let function = |rva: u32| std::mem::transmute::<usize, element::Two>(abs(rva));
+            settings_sidebar::Sidebar::new(
+                &crate::hooks::detour::ProcessMemory,
+                settings_sidebar::Functions {
+                    row: std::mem::transmute::<usize, settings_sidebar::RowFn>(abs(sidebar
+                        .target
+                        .row_rva)),
+                    push: function(sidebar.target.push_rva),
+                    clone_context: function(sidebar.target.clone_context_rva),
+                    clone_weak: function(sidebar.target.clone_weak_rva),
+                },
+                abs(sidebar.target.row_vtable_rva),
+            )
+        };
+        let rows = match rows {
+            Ok(rows) => rows,
+            Err(e) => {
+                log.log(&format!("settings page: off (sidebar: {e:?})"));
+                return false;
+            }
         };
         let installed = match crate::hook::global().lock() {
-            // SAFETY: the render and every function are unique matches of their locators in this
-            // image.
-            Ok(mut set) => {
-                unsafe { settings_page::prepare(&mut set, abs(found.render_rva), page, hook_log) }
+            // SAFETY: the render, the list's function and every other function are unique matches
+            // of their locators in this image. The render goes into the set first: left there by
+            // a failure of the second, it does nothing, as nothing can select a page.
+            Ok(mut set) => unsafe {
+                settings_page::prepare(&mut set, abs(found.render_rva), page, hook_log.clone())
+                    .and_then(|()| {
+                        settings_sidebar::prepare(&mut set, abs(sidebar.rva), rows, host, hook_log)
+                    })
                     .and_then(|()| set.install_all())
-            }
+            },
             Err(_) => {
                 log.log("settings page: off (hook set poisoned)");
                 return false;
@@ -617,7 +647,7 @@ fn install_settings_page(
         };
         match installed {
             Ok(()) => {
-                log.log("settings page: hooked (developer page, not yet live-tested)");
+                log.log("settings page: hooked (sidebar section, not yet live-tested)");
                 true
             }
             Err(e) => {

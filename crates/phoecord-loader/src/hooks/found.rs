@@ -33,6 +33,9 @@
 //! | `element_div`, `element_push_child`, `element_into_any` (through `rip`: one call of it) | GPUI's `div()`, the push of a child onto a `Div` and `Div`'s `into_any_element` ([`ElementBuilders`], all or none) | adding to a view's element (2.3.14) |
 //! | `element_text` | entry of `<SharedString as IntoElement>::into_any_element` ([`ElementText`]; the function behind its thunk) | text in a view's element |
 //! | `element_style`, `element_group` (through `rip`: its call), `element_style_default` (through `rip`: one call of it) | a `Div`'s base style, its interactivity (read from its `.group()` setter) and `StyleRefinement::default`; with the allocator shims ([`ElementStyling`], all or none) | strike-through and show-on-hover (2.3.4) |
+//! | `settings_sidebar_list` | entry of the function the settings sidebar's render hands its finished list of items to (inline hook; [`SettingsSidebar`], all six or none) | PhoeCord's settings section (2.3.24) |
+//! | `settings_sidebar_row`, `settings_sidebar_row_vtable` (through `rip`: the builder's load of it) | the sidebar's page row builder and the vtable it gives a row's click | the settings section |
+//! | `settings_sidebar_push` (through `rip`: one call of it, the divider's), `settings_sidebar_clone_context`, `settings_sidebar_clone_weak` | `Vec<Item>::push` (it has identical twins) and the two copies a row's click is made of | the settings section |
 //! | `message_menu_build_call` | the `call` (E8 rel32) of the menu build function in its live caller; its target is the build function | message menu |
 
 use crate::signatures::{ResolveError, Signature};
@@ -72,6 +75,12 @@ pub const ELEMENT_TEXT: &str = "element_text";
 pub const ELEMENT_STYLE: &str = "element_style";
 pub const ELEMENT_GROUP: &str = "element_group";
 pub const ELEMENT_STYLE_DEFAULT: &str = "element_style_default";
+pub const SIDEBAR_LIST: &str = "settings_sidebar_list";
+pub const SIDEBAR_ROW: &str = "settings_sidebar_row";
+pub const SIDEBAR_ROW_VTABLE: &str = "settings_sidebar_row_vtable";
+pub const SIDEBAR_PUSH: &str = "settings_sidebar_push";
+pub const SIDEBAR_CLONE_CONTEXT: &str = "settings_sidebar_clone_context";
+pub const SIDEBAR_CLONE_WEAK: &str = "settings_sidebar_clone_weak";
 
 /// Why a locator found nothing usable.
 #[derive(Debug, PartialEq, Eq)]
@@ -421,6 +430,21 @@ pub struct ElementStyling {
     pub alloc_rva: u32,
 }
 
+/// What `crate::hooks::settings_sidebar` hooks (the `Found` RVA: the function that takes the
+/// sidebar's finished list) and builds with (2.3.24).
+#[derive(Debug, PartialEq, Eq)]
+pub struct SettingsSidebar {
+    /// The page row builder.
+    pub row_rva: u32,
+    /// The vtable of a page row's click, in the read-only data.
+    pub row_vtable_rva: u32,
+    /// `Vec<Item>::push`.
+    pub push_rva: u32,
+    /// The copies of a row's click: its context and its weak handle.
+    pub clone_context_rva: u32,
+    pub clone_weak_rva: u32,
+}
+
 /// GPUI's text element: `into_any_element` of a `SharedString`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ElementText;
@@ -604,6 +628,21 @@ impl Scan<'_> {
             target: ElementBuilders {
                 push_child_rva: self.rva(ELEMENT_PUSH_CHILD)?,
                 into_any_rva: self.rva(ELEMENT_INTO_ANY)?,
+            },
+        })
+    }
+
+    /// The settings sidebar's functions and vtable, or none: a section built with some of them
+    /// would hand the client half-made rows.
+    pub fn settings_sidebar(&self) -> Result<Found<SettingsSidebar>, LocatorError> {
+        Ok(Found {
+            rva: self.rva(SIDEBAR_LIST)?,
+            target: SettingsSidebar {
+                row_rva: self.rva(SIDEBAR_ROW)?,
+                row_vtable_rva: self.rva(SIDEBAR_ROW_VTABLE)?,
+                push_rva: self.rva(SIDEBAR_PUSH)?,
+                clone_context_rva: self.rva(SIDEBAR_CLONE_CONTEXT)?,
+                clone_weak_rva: self.rva(SIDEBAR_CLONE_WEAK)?,
             },
         })
     }
@@ -976,6 +1015,89 @@ mod element_tests {
             ELEMENT_GROUP,
             ELEMENT_STYLE_DEFAULT,
         ] {
+            assert!(sigs.iter().any(|s| s.name == name), "{name}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod sidebar_tests {
+    use super::*;
+    use crate::signatures::SignatureSet;
+
+    const NAMES: [&str; 6] = [
+        SIDEBAR_LIST,
+        SIDEBAR_ROW,
+        SIDEBAR_ROW_VTABLE,
+        SIDEBAR_PUSH,
+        SIDEBAR_CLONE_CONTEXT,
+        SIDEBAR_CLONE_WEAK,
+    ];
+
+    fn version(file: &str) -> crate::version::ClientVersion {
+        crate::version::ClientVersion {
+            file_version: Some(file.into()),
+            text_hash: "00".into(),
+            text_rva: 0x1000,
+            text_len: 0,
+        }
+    }
+
+    #[test]
+    fn the_settings_sidebar_comes_whole_or_not_at_all() {
+        // Made-up code: tagged places; the vtable's operand points past the code, at 0x1800,
+        // and the push is the target of a `call`, at 0x1090.
+        let mut text = vec![0xCCu8; 0x100];
+        text[0x10..0x12].copy_from_slice(&[0xAA, 0x21]);
+        text[0x20..0x22].copy_from_slice(&[0xAA, 0x22]);
+        text[0x30..0x35].copy_from_slice(&[0xE8, 0xCB, 0x07, 0, 0]);
+        text[0x35..0x37].copy_from_slice(&[0xAA, 0x23]);
+        text[0x40..0x45].copy_from_slice(&[0xE8, 0x4B, 0, 0, 0]);
+        text[0x45..0x47].copy_from_slice(&[0xAA, 0x24]);
+        text[0x50..0x52].copy_from_slice(&[0xAA, 0x25]);
+        text[0x60..0x62].copy_from_slice(&[0xAA, 0x26]);
+        let table = "[build.\"1\"]\n\
+            settings_sidebar_list = { aob = \"AA 21\" }\n\
+            settings_sidebar_row = { aob = \"AA 22\" }\n\
+            settings_sidebar_row_vtable = { aob = \"E8 ?? ?? ?? ?? AA 23\", rip = 1 }\n\
+            settings_sidebar_push = { aob = \"E8 ?? ?? ?? ?? AA 24\", rip = 1 }\n\
+            settings_sidebar_clone_context = { aob = \"AA 25\" }\n\
+            settings_sidebar_clone_weak = { aob = \"AA 26\" }\n";
+        let set = SignatureSet::parse(table).unwrap();
+        let (_, sigs) = set.select(&version("1")).unwrap();
+        fn find(sigs: &[Signature], text: &[u8]) -> Result<Found<SettingsSidebar>, LocatorError> {
+            Scan {
+                sigs,
+                text,
+                text_rva: 0x1000,
+                image_len: 0x2000,
+            }
+            .settings_sidebar()
+        }
+        assert_eq!(
+            find(sigs, &text),
+            Ok(Found {
+                rva: 0x1010,
+                target: SettingsSidebar {
+                    row_rva: 0x1020,
+                    row_vtable_rva: 0x1800,
+                    push_rva: 0x1090,
+                    clone_context_rva: 0x1050,
+                    clone_weak_rva: 0x1060,
+                },
+            })
+        );
+        for name in NAMES {
+            let fewer: Vec<_> = sigs.iter().filter(|s| s.name != name).cloned().collect();
+            assert_eq!(find(&fewer, &text), Err(LocatorError::Missing(name)));
+        }
+    }
+
+    #[test]
+    fn the_built_in_phoenix_table_names_the_settings_sidebar() {
+        let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
+        let (_, sigs) = set.select(&version("0.1.0.2208")).unwrap();
+        for name in NAMES {
             assert!(sigs.iter().any(|s| s.name == name), "{name}");
         }
     }

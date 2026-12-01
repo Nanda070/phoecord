@@ -20,6 +20,7 @@
 //! [`file_commit`]: crate::ui::settings::file_commit
 
 use crate::hooks::guard::LogFn;
+use crate::hooks::settings_sidebar::Labels;
 use crate::ipc::{Msg, PluginInfo};
 use crate::ui::packages;
 use crate::ui::settings::{self, EditError, Page};
@@ -48,6 +49,7 @@ pub enum Plugins {
 #[derive(Default)]
 struct Cache {
     items: Option<(Instant, Arc<Vec<Item>>)>,
+    labels: Option<(Instant, Labels)>,
     /// The proxy's last answer.
     infos: Option<Arc<Vec<PluginInfo>>>,
     asked: Option<Instant>,
@@ -109,6 +111,21 @@ impl Host {
 
     fn strings(&self) -> Localizer {
         Localizer::new(&settings::language(&self.config()))
+    }
+
+    /// The names of PhoeCord's section in the settings sidebar (2.3.24), in the language set
+    /// now; `None` when a string cannot be kept. They are asked for on every draw, so they are
+    /// built as seldom as the page.
+    pub fn sidebar_labels(&self) -> Option<Labels> {
+        if let Some((at, labels)) = lock(&self.cache).labels
+            && at.elapsed() < FRESH
+        {
+            return Some(labels);
+        }
+        let tr = self.strings();
+        let labels = Labels::new(&|key| tr.t(key))?;
+        lock(&self.cache).labels = Some((Instant::now(), labels));
+        Some(labels)
     }
 
     /// What the page shows now.

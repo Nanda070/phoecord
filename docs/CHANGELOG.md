@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- 2.3.24 (sidebar and routing): Phoenix's settings sidebar ends with a "PhoeCord" section of four entries (PhoeCord, Plugins, Themes, Backup & Restore; English and Russian), each opening its own page in place of Discord's. So far a page holds only its heading. PhoeCord's block is no longer under the developer page, so until the pages are filled in there are no plugin or theme switches in Phoenix's settings. Not run on Phoenix (2.5.1).
 - 2.1.10: `phoecord dev record-fixtures --out <dir>` records one decoded file per gateway event (`HELLO`, `READY`, `GUILD_CREATE`, message events, presence, typing) through a proxy with no plugins; `scripts/scrub_fixture.py --dir` rewrites a whole recording (`--trim N` first cuts it to a sample) and stops if a real id or name got through. `tests/fixtures/` now has scrubbed events of Phoenix and of today's Electron client (`etf`).
 - 2.3.12 (part 1): the render locator of `LayerHost`, the view that draws the window's layer stack (modals with their scrim, settings, overlays): `View::LayerHost`, signature `layer_host_render`. Locator only, nothing hooks it yet; the modal stack, its flag and the body are still open (one live run).
 - 2.3.16: VoiceDownload (built-in plugin `voice_download`, off by default): "Download voice message" in Phoenix's message menu answers with a link to the message's voice file in a message only you see. Not yet run on Phoenix.
