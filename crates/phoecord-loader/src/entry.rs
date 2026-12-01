@@ -100,11 +100,19 @@ fn is_child() -> bool {
 /// Detects the build from the exe mapped in this process. `.text`'s hash is then taken from the
 /// exe file on disk ([`version::file_text_hash`]) when it can be read, because another DLL loaded
 /// before this worker runs (a mod such as Sunbird) may have patched code in memory already.
-fn detect(log: &Logger, exe: &std::path::Path) -> Result<version::ClientVersion, String> {
+///
+/// Returns the build and the mapped image when its code differs from the file's, which is when
+/// [`analyze`] finds functions in the file's bytes instead (see [`version::file_text`]).
+fn detect(
+    log: &Logger,
+    exe: &std::path::Path,
+) -> Result<(version::ClientVersion, Option<&'static [u8]>), String> {
     let (mut v, image) = detect_in_memory()?;
+    let mut patched = None;
     match version::file_text_hash(image, exe) {
         Ok(h) if h == v.text_hash => {}
         Ok(h) => {
+            patched = Some(image);
             log.log(&format!(
                 "in-memory .text differs from {} (sha256 {}): another DLL changed code before the \
                  loader; the build is identified by the file",
@@ -118,7 +126,7 @@ fn detect(log: &Logger, exe: &std::path::Path) -> Result<version::ClientVersion,
             exe.display()
         )),
     }
-    Ok(v)
+    Ok((v, patched))
 }
 
 /// Detects the build from the exe already mapped in this process: no file read.
@@ -217,8 +225,8 @@ fn analyze(log: &Logger) -> Option<Report> {
     }
 
     let started = Instant::now();
-    let v = match detect(log, &exe) {
-        Ok(v) => v,
+    let (v, patched_image) = match detect(log, &exe) {
+        Ok(found) => found,
         Err(e) => {
             log.log(&format!("cannot identify client build: {e}"));
             return None;
@@ -261,6 +269,23 @@ fn analyze(log: &Logger) -> Option<Report> {
         }
         std::slice::from_raw_parts(base.add(v.text_rva as usize), v.text_len as usize)
     };
+    // Code another DLL patched in memory (Sunbird jumps out of the start of the functions it takes
+    // over) cannot be matched by its own bytes: they are looked for in the file's `.text`, whose
+    // offsets are the same RVAs, and hooked in the running code, on top of that patch.
+    let pristine = patched_image.and_then(|image| match version::file_text(image, &exe) {
+        Ok(t) => {
+            log.log("functions are located in the exe file's .text; hooks go on the running code");
+            Some(t)
+        }
+        Err(e) => {
+            log.log(&format!(
+                "cannot read .text of {}: {e}; locating in the patched memory, functions another                  DLL changed will not be found",
+                exe.display()
+            ));
+            None
+        }
+    });
+    let text = pristine.as_deref().unwrap_or(text);
     log.log(&format!("using signature table {key}"));
     let mut missed = 0;
     for (name, r) in signatures::resolve_all(sigs, text, v.text_rva) {
@@ -1903,7 +1928,8 @@ fn report_network_plan(
         log.log(&line);
     }
     let plan = crate::plan::Plan::from_hooks(&found);
-    for line in plan.report() {
+    // The network half only: every UI surface logs its own line when it installs.
+    for line in plan.report_network() {
         log.log(&line);
     }
     log.log(if plan.all_in_process() {

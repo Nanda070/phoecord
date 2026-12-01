@@ -108,6 +108,27 @@ pub fn file_text_hash(image: &[u8], exe: &std::path::Path) -> std::io::Result<St
         .collect())
 }
 
+/// `.text` as stored in the exe file at `exe`, `virtual_size` bytes long (zero past the file's
+/// raw data), so an offset in it is the same RVA offset as in the running image. Used to find
+/// functions by their own bytes when another DLL has patched code in memory (a mod such as
+/// Sunbird jumps out of the first bytes of the functions it takes over): what is found is an
+/// address, and the hook is then put on the running code, on top of the other DLL's patch.
+pub fn file_text(image: &[u8], exe: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let bad =
+        |e: &dyn fmt::Display| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string());
+    let pe = Pe::parse_mapped(image).map_err(|e| bad(&e))?;
+    let sect = pe
+        .section(".text")
+        .ok_or_else(|| bad(&VersionError::NoTextSection))?;
+    let mut text = vec![0u8; sect.virtual_size as usize];
+    let want = sect.raw_size.min(sect.virtual_size) as usize;
+    let mut f = std::fs::File::open(exe)?;
+    f.seek(SeekFrom::Start(u64::from(sect.raw_offset)))?;
+    f.read_exact(&mut text[..want])?;
+    Ok(text)
+}
+
 /// Electron's child processes (renderer, GPU, utility, crashpad) carry `--type=` on their command
 /// line; the main client process does not. Only the main process needs the loader's work.
 pub fn is_child_process(command_line: &str) -> bool {
@@ -184,6 +205,21 @@ mod tests {
         // A file shorter than its headers say is an error, not a wrong hash.
         std::fs::write(&path, &exe[..0x300]).unwrap();
         assert!(file_text_hash(&image, &path).is_err());
+    }
+
+    #[test]
+    fn the_file_text_is_the_code_before_any_patch_in_memory() {
+        let code: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
+        let exe = build_pe(&code, &[], Some((0, 1, 0, 2208)));
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("Discord.exe");
+        std::fs::write(&path, &exe).unwrap();
+        let mut image = exe.clone();
+        image[0x200..0x205].copy_from_slice(&[0xE9, 1, 2, 3, 4]);
+        // The span is `.text`'s virtual size; the bytes are the file's, at the same RVAs.
+        assert_eq!(file_text(&image, &path).unwrap(), code);
+        std::fs::write(&path, &exe[..0x300]).unwrap();
+        assert!(file_text(&image, &path).is_err());
     }
 
     #[test]

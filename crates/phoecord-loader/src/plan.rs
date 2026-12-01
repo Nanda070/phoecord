@@ -221,19 +221,24 @@ impl Plan {
         self.net.iter().all(|r| *r != Route::InProcess)
     }
 
-    /// One line per target that is not running in-process, for `loader.log`.
-    pub fn report(&self) -> Vec<String> {
-        let net = EntryPoint::ALL
+    /// One line per entry point that goes through the proxy, for `loader.log`.
+    pub fn report_network(&self) -> Vec<String> {
+        EntryPoint::ALL
             .into_iter()
             .filter_map(|p| match self.route(p) {
                 Route::InProcess => None,
                 Route::Proxy(why) => Some(format!("{}: through the proxy ({why})", p.name())),
-            });
+            })
+            .collect()
+    }
+
+    /// One line per target that is not running in-process, for `loader.log`.
+    pub fn report(&self) -> Vec<String> {
         let ui = UiFeature::ALL.into_iter().filter_map(|f| {
             self.ui_off(f)
                 .map(|why| format!("{}: off ({why})", f.name()))
         });
-        net.chain(ui).collect()
+        self.report_network().into_iter().chain(ui).collect()
     }
 }
 
@@ -312,6 +317,17 @@ mod tests {
         );
         assert!(!plan.proxy_only());
         assert_eq!(plan.report(), ["theme: off (not found)"]);
+    }
+
+    #[test]
+    fn the_hook_plan_reports_no_line_for_ui_it_cannot_judge() {
+        // `from_hooks` has no locator for the UI features, each of which logs its own line when it
+        // installs: "settings tab: off (no locator)" next to a hooked settings page misled.
+        use crate::found::HookPlan;
+        let plan = Plan::from_hooks(&HookPlan::none());
+        assert!(plan.report_network().iter().all(|l| l.contains("proxy")));
+        assert_eq!(plan.report_network().len(), 4);
+        assert!(plan.report().len() > plan.report_network().len());
     }
 
     #[test]
