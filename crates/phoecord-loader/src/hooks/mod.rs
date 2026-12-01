@@ -55,6 +55,7 @@ pub mod settings_page;
 pub mod switch;
 /// The live theme palette (task 2.3.1): [`theme::write_theme`] writes a loaded theme into it.
 pub mod theme;
+pub mod toolbox;
 pub mod view_wrap;
 #[cfg(windows)]
 pub mod volume;

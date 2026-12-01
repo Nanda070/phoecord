@@ -2,6 +2,7 @@
 //!
 //! `account` (2.3.17) picks the plugin switches `hooks::account` puts on the account panel.
 //! `context_menu` (2.3.5, 2.3.11) is wired into a live hook (`hooks::context_menu`).
+//! `toolbox` (2.3.23) is what `hooks::toolbox` pins over the title bar.
 //! `message_logger` (2.3.4) is what a message row shows for a logged message; its hook is
 //! `hooks::message_row`.
 //! `overlay` (2.3.21) is the content of PhoeCord's overlay over the whole client (toasts and
@@ -36,6 +37,8 @@ pub mod settings;
 #[cfg(feature = "dll")]
 pub mod settings_view;
 pub mod themes;
+#[cfg(feature = "dll")]
+pub mod toolbox;
 #[cfg(feature = "dll")]
 pub mod translation;
 #[cfg(feature = "dll")]

@@ -59,6 +59,8 @@ pub struct Host {
     cache: Mutex<Cache>,
     actions: Mutex<Actions>,
     installing: AtomicBool,
+    /// Whether the title bar's toolbox is open (2.3.23).
+    toolbox: AtomicBool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -74,6 +76,7 @@ impl Host {
             cache: Mutex::default(),
             actions: Mutex::default(),
             installing: AtomicBool::new(false),
+            toolbox: AtomicBool::new(false),
         })
     }
 
@@ -175,6 +178,10 @@ impl Host {
         let Some(action) = self.actions().get(key).cloned() else {
             return;
         };
+        if action == Action::Toolbox {
+            self.toolbox.store(on, Ordering::Release);
+            return;
+        }
         if action == Action::Install {
             if on {
                 self.start_install();
@@ -261,6 +268,12 @@ impl crate::hooks::account::Source for Arc<Host> {
 
     fn actions(&self) -> MutexGuard<'_, Actions> {
         Host::actions(self)
+    }
+}
+
+impl crate::hooks::toolbox::ToolboxSource for Arc<Host> {
+    fn toolbox_open(&self) -> bool {
+        self.toolbox.load(Ordering::Acquire)
     }
 }
 

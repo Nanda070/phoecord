@@ -51,6 +51,22 @@ const STYLE_STRIKE: usize = 0x40;
 const STYLE_STRIKE_THICKNESS: usize = 0x54;
 /// The opacity's tag (`u32`; 0 is unset, 1 set); the `f32` is four bytes after it.
 const STYLE_OPACITY: usize = 0x100;
+/// In a `StyleRefinement`: the insets from the top and the right, and the width and height,
+/// each an `Option<Length>`: a `u32` tag ([`PIXELS`], [`RELATIVE`], [`NO_LENGTH`] for `None`)
+/// and an `f32`.
+const STYLE_TOP: usize = 0x1c8;
+const STYLE_RIGHT: usize = 0x1d0;
+const STYLE_WIDTH: usize = 0x1e8;
+const STYLE_HEIGHT: usize = 0x1f0;
+/// A length in pixels.
+const PIXELS: u32 = 0;
+/// A length as a part of the parent's (`1.0` is all of it).
+const RELATIVE: u32 = 2;
+const NO_LENGTH: u32 = 0xffff_fffe;
+/// In a `StyleRefinement`: the position, one byte: [`ABSOLUTE`], or [`NO_POSITION`].
+const STYLE_POSITION: usize = 0x275;
+const ABSOLUTE: u8 = 1;
+const NO_POSITION: u8 = 2;
 /// In a `Div`'s interactivity: its group's name, a `SharedString` whose first byte `0xff` is
 /// unset.
 const GROUP: usize = 0x3b8;
@@ -133,6 +149,47 @@ impl Styling {
         }
     }
 
+    /// Makes the `Div` as wide and as high as its parent; `false`, leaving it as it was, when
+    /// its size is not unset.
+    ///
+    /// # Safety
+    /// `div` is a `Div` `div()` has just made.
+    unsafe fn fill(&self, div: usize) -> bool {
+        // SAFETY: the caller's contract; the pointer is the `Div`'s own style.
+        unsafe {
+            let style = (self.style)(div) as *mut u8;
+            if !length_unset(style, STYLE_WIDTH) || !length_unset(style, STYLE_HEIGHT) {
+                return false;
+            }
+            set_length(style, STYLE_WIDTH, RELATIVE, 1.0);
+            set_length(style, STYLE_HEIGHT, RELATIVE, 1.0);
+        }
+        true
+    }
+
+    /// Places the `Div` absolutely at `at`; `false`, leaving it as it was, when its position or
+    /// those insets are not unset.
+    ///
+    /// # Safety
+    /// `div` is a `Div` `div()` has just made.
+    unsafe fn pin(&self, div: usize, at: Placement) -> bool {
+        // SAFETY: the caller's contract; the pointer is the `Div`'s own style, and every field
+        // is inside it.
+        unsafe {
+            let style = (self.style)(div) as *mut u8;
+            if style.add(STYLE_POSITION).read() != NO_POSITION
+                || !length_unset(style, STYLE_TOP)
+                || !length_unset(style, STYLE_RIGHT)
+            {
+                return false;
+            }
+            style.add(STYLE_POSITION).write(ABSOLUTE);
+            set_length(style, STYLE_TOP, PIXELS, at.top);
+            set_length(style, STYLE_RIGHT, PIXELS, at.right);
+        }
+        true
+    }
+
     /// Strikes the `Div`'s text through, with all it holds, and dims it. Does nothing when its
     /// style does not look fresh.
     ///
@@ -211,6 +268,30 @@ unsafe fn set_opacity(style: *mut u8, opacity: f32) {
     unsafe {
         style.add(STYLE_OPACITY).cast::<u32>().write(1);
         style.add(STYLE_OPACITY + 4).cast::<f32>().write(opacity);
+    }
+}
+
+/// Where [`Builders::overlay`] pins its children: pixels from the top and the right edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub top: f32,
+    pub right: f32,
+}
+
+/// # Safety
+/// `style` is a `StyleRefinement`, and `field` one of its `Option<Length>`s.
+unsafe fn length_unset(style: *const u8, field: usize) -> bool {
+    // SAFETY: the field is inside the style and aligned.
+    unsafe { style.add(field).cast::<u32>().read() == NO_LENGTH }
+}
+
+/// # Safety
+/// As [`length_unset`], and the length is unset.
+unsafe fn set_length(style: *mut u8, field: usize, tag: u32, value: f32) {
+    // SAFETY: both words are inside the style and aligned.
+    unsafe {
+        style.add(field).cast::<u32>().write(tag);
+        style.add(field + 4).cast::<f32>().write(value);
     }
 }
 
@@ -578,6 +659,68 @@ impl Builders {
         Ok(true)
     }
 
+    /// Puts `children` over the element at `out`, pinned at `at`: a new `div` as large as its
+    /// parent holds the element and an absolutely placed `div` with the children. `Ok(false)`,
+    /// with the element left as it was, when there is nothing to add, no styling, or a fresh
+    /// `Div` does not look as expected: unpinned children would take the element's room.
+    ///
+    /// # Safety
+    /// As [`Builders::mark`].
+    pub unsafe fn overlay(
+        &self,
+        mem: &dyn Memory,
+        out: usize,
+        children: &[Child],
+        at: Placement,
+    ) -> Result<bool, ElementError> {
+        let Some(styling) = self.styling else {
+            return Ok(false);
+        };
+        if children.is_empty() {
+            return Ok(false);
+        }
+        let mut original = AnySlot([0; 4]);
+        for (i, word) in original.0.iter_mut().enumerate() {
+            *word = mem.word(out + 8 * i).ok_or(ElementError::Unreadable)?;
+        }
+        let [arena, data, vtable, zero] = original.0;
+        if arena == 0 || data == 0 || vtable == 0 || zero != 0 {
+            return Err(ElementError::NotAnElement);
+        }
+        if self.text.is_none() && children.iter().any(|c| matches!(c, Child::Text(_))) {
+            return Err(ElementError::NoText);
+        }
+        let location = (&raw const LOCATION) as usize;
+        let mut root = DivSlot([0; 0x90]);
+        let mut holder = DivSlot([0; 0x90]);
+        // SAFETY: forwarded from the caller's contract; both `Div`s have just been made. Nothing
+        // is moved until both took their styles: a `Div` given up here stays in the frame's
+        // arena unused.
+        let styled = unsafe {
+            (self.div)(address(&mut root), location);
+            (self.div)(address(&mut holder), location);
+            styling.fill(address(&mut root)) && styling.pin(address(&mut holder), at)
+        };
+        if !styled {
+            return Ok(false);
+        }
+        // SAFETY: as in `mark`: each value is moved once, and `original` is moved into the root
+        // before `out` is written over.
+        unsafe {
+            for child in children {
+                let mut element = self.make(*child)?;
+                (self.push_child)(address(&mut holder) + CHILDREN, address(&mut element));
+            }
+            let mut element = AnySlot([0; 4]);
+            (self.into_any)(address(&mut element), address(&mut holder));
+            let list = address(&mut root) + CHILDREN;
+            (self.push_child)(list, address(&mut original));
+            (self.push_child)(list, address(&mut element));
+            (self.into_any)(out, address(&mut root));
+        }
+        Ok(true)
+    }
+
     /// One child as an `AnyElement`.
     ///
     /// # Safety
@@ -656,6 +799,41 @@ pub(crate) mod stand_in {
         pub group: Option<String>,
         /// The group watched, and the opacity the element takes while it is hovered.
         pub group_hover: Option<(String, Option<f32>)>,
+        pub layout: Layout,
+    }
+
+    /// The position byte and the lengths as `(tag, value)`.
+    #[derive(Debug, PartialEq)]
+    pub struct Layout {
+        pub position: u8,
+        pub top: (u32, f32),
+        pub right: (u32, f32),
+        pub width: (u32, f32),
+        pub height: (u32, f32),
+    }
+
+    /// A style nobody wrote to.
+    impl Default for Layout {
+        fn default() -> Layout {
+            let unset = (NO_LENGTH, 0.0);
+            Layout {
+                position: NO_POSITION,
+                top: unset,
+                right: unset,
+                width: unset,
+                height: unset,
+            }
+        }
+    }
+
+    unsafe fn read_length(style: *const u8, field: usize) -> (u32, f32) {
+        // SAFETY: inside a stand-in style, and aligned.
+        unsafe {
+            (
+                style.add(field).cast::<u32>().read(),
+                style.add(field + 4).cast::<f32>().read(),
+            )
+        }
     }
 
     /// The memory behind a `Div` handle, as far as PhoeCord touches it.
@@ -684,6 +862,10 @@ pub(crate) mod stand_in {
         unsafe {
             at.write_bytes(0, STYLE_SIZE);
             at.add(STYLE_STRIKE).cast::<u32>().write(2);
+            at.add(STYLE_POSITION).write(NO_POSITION);
+            for field in [STYLE_TOP, STYLE_RIGHT, STYLE_WIDTH, STYLE_HEIGHT] {
+                at.add(field).cast::<u32>().write(NO_LENGTH);
+            }
         }
     }
 
@@ -726,6 +908,13 @@ pub(crate) mod stand_in {
                 opacity: read_opacity(style),
                 group: read_shared(inter.add(GROUP)),
                 group_hover,
+                layout: Layout {
+                    position: style.add(STYLE_POSITION).read(),
+                    top: read_length(style, STYLE_TOP),
+                    right: read_length(style, STYLE_RIGHT),
+                    width: read_length(style, STYLE_WIDTH),
+                    height: read_length(style, STYLE_HEIGHT),
+                },
             }
         }
     }

@@ -188,7 +188,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | ValidReply | Fix 'message could not be loaded' in replies | 🌐 Network | v1.0 | done: missing `referenced_message` filled from the page or one lookup |
 | ValidUser | Fix @unknown-user mentions | 🌐 Network | v1.0 | done: unknown mentioned users looked up (`GET /users/{id}`) and added to the message |
 | VcNarrator | Announce voice joins and leaves | 🌐 + 🎨 | v1.0 | done: data — desktop notifications, no speech / 2 (TTS, test button) |
-| VencordToolbox | Quick actions button | ♻️ Replaced | — | PhoeCord toolbox in the client (2.3) |
+| VencordToolbox | Quick actions button | ♻️ Replaced | — | PhoeCord toolbox in the client: switches in Phoenix's title bar (2.3.23) |
 | VesktopPatches | Vesktop patches | ⛔ N/A | — | Vesktop only |
 | ViewIcons | Click avatars and banners to view them | 🎨 UI | v1.0 | 2.4.9: data done (`view_icons`: links per user, server and group DM at `imgSize` and 4096, `format`); clicks, menu entries and the image window: 2.4.9 UI (ken) |
 | ViewRaw | View raw message, channel or server JSON | 🌐 + 🎨 | v1.0 | done: data — `/phoecord viewraw`; "View Raw" in Phoenix's message, user and channel menus (2.3.5, 2.3.11; answer as a local message, checked live 2026-11-27) / 2 (other menus, modal, copy buttons) |

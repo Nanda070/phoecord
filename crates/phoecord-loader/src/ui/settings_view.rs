@@ -25,6 +25,8 @@ pub enum Action {
     Flag { plugin: String, key: String },
     /// "Install a package…": not a setting; it turns itself back off.
     Install,
+    /// The title bar's toolbox, opened or closed: not a setting.
+    Toolbox,
 }
 
 /// One thing on the page, in drawing order.
@@ -39,7 +41,7 @@ pub enum Item {
 }
 
 /// The edit a click on `action` that left the switch at `on` stands for; `None` for
-/// [`Action::Install`].
+/// [`Action::Install`] and [`Action::Toolbox`].
 pub fn edit(action: &Action, on: bool) -> Option<Edit> {
     match action {
         Action::Enable { plugin } => Some(Edit::Enable {
@@ -51,7 +53,7 @@ pub fn edit(action: &Action, on: bool) -> Option<Edit> {
             key: key.clone(),
             value: Val::Bool(on),
         }),
-        Action::Install => None,
+        Action::Install | Action::Toolbox => None,
     }
 }
 
@@ -184,6 +186,7 @@ fn element_id(prefix: &str, action: &Action) -> String {
         Action::Enable { plugin } => format!("{prefix}-plugin-{plugin}"),
         Action::Flag { plugin, key } => format!("{prefix}-flag-{plugin}-{key}"),
         Action::Install => format!("{prefix}-install"),
+        Action::Toolbox => format!("{prefix}-toolbox"),
     }
 }
 

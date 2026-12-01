@@ -1237,6 +1237,73 @@ fn account_surface(
     hooks.add(crate::found::View::AccountPanel, surface);
 }
 
+/// The toolbox over the title bar (2.3.23): registered only when `[plugins.toolbox]` names a
+/// plugin at start and every function it is built and pinned with is found.
+#[cfg(target_arch = "x86_64")]
+fn toolbox_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    switch_rows: Result<crate::locators::settings_page::SettingsPage, String>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::{element, switch, toolbox};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let Some(wanted) = crate::ui::toolbox::wanted(&config) else {
+        return;
+    };
+    let found = scan
+        .element_builders()
+        .and_then(|b| Ok((b, scan.element_styling()?)))
+        .map_err(|e| e.to_string())
+        .and_then(|both| Ok((both, switch_rows?, settings_host_of_process()?)));
+    let ((builders, styling), rows, host) = match found {
+        Ok(found) => found,
+        Err(e) => {
+            log.log(&format!("toolbox surface: off ({e})"));
+            return;
+        }
+    };
+    let abs = |rva: u32| base + rva as usize;
+    // SAFETY: each address is the unique match of that function's locator in this image.
+    let (builders, switches) = unsafe {
+        (
+            element::Builders::at(
+                abs(builders.rva),
+                abs(builders.target.push_child_rva),
+                abs(builders.target.into_any_rva),
+            )
+            .with_styling(element::Styling::at(
+                abs(styling.rva),
+                abs(styling.target.interactivity_rva),
+                abs(styling.target.default_style_rva),
+                abs(styling.target.alloc_rva),
+            )),
+            switch::Switches::at(
+                abs(rows.switch_row_rva),
+                abs(rows.switch_label_rva),
+                abs(rows.switch_into_any_rva),
+            ),
+        )
+    };
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    // SAFETY: the functions are the client's own, and the surface goes on `ChromeView`'s render
+    // only.
+    let surface = unsafe {
+        toolbox::ToolboxHook::new(
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            switches,
+            host,
+            wanted,
+            out,
+        )
+    };
+    hooks.add(crate::found::View::WindowChrome, surface);
+}
+
 /// MessageLogger's message rows (2.3.4) and Translate's accessory under them (2.4.9):
 /// registered only when one of the two plugins is on at start and the functions they build with
 /// are found.
@@ -1505,6 +1572,7 @@ fn install_view_wraps(
         overlay_surface(&mut hooks, &scan, base, log);
         message_row_surface(&mut hooks, &scan, base, log);
         account_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);
+        toolbox_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);
         if hooks.is_empty() {
             return false;
         }

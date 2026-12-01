@@ -22,9 +22,14 @@ pub fn wanted(config: &Config) -> Vec<String> {
     if !config.is_enabled(ID) {
         return Vec::new();
     }
+    listed(config, ID)
+}
+
+/// The plugin ids in the `plugins` array of `table`, in order, each once, at most [`MAX`].
+pub fn listed(config: &Config, table: &str) -> Vec<String> {
     let listed = config
         .plugins
-        .get(ID)
+        .get(table)
         .and_then(|table| table.get("plugins"))
         .and_then(|value| value.as_array());
     let mut ids: Vec<String> = Vec::new();
