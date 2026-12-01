@@ -14,7 +14,8 @@ URL", "an email" without being one; two different real values may end up with th
 and that is fine; nothing here needs to be reversible except through `--map`.
 
 Besides strings and snowflakes, millisecond timestamps, the dates in seconds under keys such as
-`expires_at`, and name and role colours become fixed values. The few strings a test reads as an
+`expires_at`, name and role colours, counts that single out a server and facts about the account
+become fixed values, and of the linked services one stays. The few strings a test reads as an
 enum (presence statuses, `data_mode`) survive when, and only when, they are one of its known values.
 
 Usage:
@@ -28,7 +29,8 @@ snowflake): pass the same file across every fixture from one capture so repeated
 consistent, and never commit that file — it is the key that would undo the scrub.
 
 With --dir, INPUT is the folder `phoecord dev record-fixtures` filled: every *.json in it is
-scrubbed with one map that stays in memory, the result is checked for real ids and names that got
+scrubbed with one map that stays in memory (with --trim N, long lists and maps keyed by ids are
+first cut to N entries, so less of a real account is kept at all), the result is checked for real ids and names that got
 through (then nothing is written), and what was kept as captured is listed for the human review.
 """
 
@@ -67,6 +69,30 @@ COLOR_KEYS = (
     "theme_colors",
     "banner_color",
 )
+
+# Counts that single out a server or an account, and facts about the account (age check, second
+# factors, subscription, badges): any value other than nothing becomes 1.
+FIXED_ONE_KEYS = (
+    "member_count",
+    "approximate_member_count",
+    "approximate_presence_count",
+    "premium_subscription_count",
+    "message_count",
+    "total_message_sent",
+    "last_viewed",
+    "age_verification_status",
+    "age_gated_features",
+    "authenticator_types",
+    "premium_type",
+    "premium_usage_flags",
+    "purchased_flags",
+    "public_flags",
+    "active_perks_bitmask",
+)
+# Yes-or-no facts about the account.
+FIXED_FALSE_KEYS = ("mfa_enabled", "nsfw_allowed")
+# Which services an account has linked is personal: one entry stays, of this type.
+LINKED_SERVICE = "github"
 
 # Fields whose value is one of a short fixed list: kept when it is on the list, since tests and
 # plugins read it. Anything else under the same key is rewritten like every other string.
@@ -173,7 +199,8 @@ class Scrubber:
         m = ISO_RE.match(value)
         if m:
             date, time, frac, tz = m.groups()
-            return f"2020-01-01T00:00:{n % 60:02d}{frac or ''}{tz or 'Z'}"
+            zeros = "." + "0" * (len(frac) - 1) if frac else ""
+            return f"2020-01-01T00:00:{n % 60:02d}{zeros}{tz or 'Z'}"
         return f"redacted-{key or 'value'}-{n}"
 
     def scrub_string(self, key, value):
@@ -194,10 +221,13 @@ class Scrubber:
                 return value
             return self.scrub_string(key, value)
         if isinstance(value, bool):
-            return value  # bool is an int subclass in Python; keep it before the int check below.
+            # bool is an int subclass in Python; keep it before the int check below.
+            return value and key not in FIXED_FALSE_KEYS
         if isinstance(value, int) and value >= SNOWFLAKE_INT_MIN:
             return int(self.fake_snowflake(str(value)))
         if isinstance(value, int):
+            if key in FIXED_ONE_KEYS:
+                return min(value, 1)
             if value in MS_RANGE:
                 return FIXED_MS
             if key in SECOND_KEYS and value in S_RANGE:
@@ -207,7 +237,13 @@ class Scrubber:
         if isinstance(value, dict):
             return {self.scrub_key(k): self.scrub_value(k, v) for k, v in value.items()}
         if isinstance(value, list):
-            return [self.scrub_value(key, v) for v in value]
+            if key == "connected_accounts" and value:
+                first = self.scrub_value(key, value[0])
+                if isinstance(first, dict) and "type" in first:
+                    first["type"] = LINKED_SERVICE
+                return [first]
+            out = [self.scrub_value(key, v) for v in value]
+            return out[:1] if key == "authenticator_types" else out
         return value
 
     def scrub(self, event):
@@ -258,7 +294,28 @@ def find_leaks(name, scrubbed, identities, real_ids):
     return leaks
 
 
-def run_dir(input_dir, output_dir):
+def trim(value, keep):
+    """Cut a recording down to a sample before it is scrubbed: a list keeps `keep` items of each
+    `type`, an object keyed by ids keeps `keep` entries, an object with named fields keeps all."""
+    if isinstance(value, list):
+        seen, out = {}, []
+        for item in value:
+            kind = item.get("type") if isinstance(item, dict) else None
+            if isinstance(kind, (dict, list)):
+                kind = None
+            seen[kind] = seen.get(kind, 0) + 1
+            if seen[kind] <= keep:
+                out.append(trim(item, keep))
+        return out
+    if isinstance(value, dict):
+        items = list(value.items())
+        if items and all(EMBEDDED_ID_RE.search(k) for k, _ in items):
+            items = items[:keep]
+        return {k: trim(v, keep) for k, v in items}
+    return value
+
+
+def run_dir(input_dir, output_dir, keep=None):
     """Scrub a whole recording; returns the report for the human review."""
     inputs = sorted(Path(input_dir).glob("*.json"))
     if not inputs:
@@ -267,13 +324,16 @@ def run_dir(input_dir, output_dir):
     identities = {}
     for event in events.values():
         for key, leaf in walk(event):
-            if key in IDENTITY_KEYS and isinstance(leaf, str) and len(leaf) >= IDENTITY_MIN:
+            if key not in IDENTITY_KEYS or not isinstance(leaf, str):
+                continue
+            # A real value that spells a field name ("name") cannot be told from the field.
+            if len(leaf) >= IDENTITY_MIN and leaf not in IDENTITY_KEYS:
                 identities[leaf] = key
     scrubber = Scrubber()
     scrubbed, report = {}, []
     for name, event in events.items():
         scrubber.kept = set()
-        scrubbed[name] = scrubber.scrub(event)
+        scrubbed[name] = scrubber.scrub(event if keep is None else trim(event, keep))
         kept = ", ".join(f"{k}={v}" for k, v in sorted(scrubber.kept))
         report.append(f"{name}: strings kept as captured: {kept}")
     real_ids = set(scrubber.id_map)
@@ -336,7 +396,9 @@ def self_test():
     assert a["id"] == b["id"], "a shared map keeps the same real id consistent across runs"
 
     self_test_values()
+    self_test_facts()
     self_test_dir()
+    self_test_trim()
     print("scrub_fixture self-test: all assertions passed")
 
 
@@ -371,6 +433,73 @@ def self_test_values():
     assert out["color"] == 0, "no colour stays no colour"
     assert out["experiments"] == [[2934888880, 1, 0, 1]], "rollout hashes are not dates"
     assert "1234567890123456789" not in json.dumps(out), "an id inside a longer key goes too"
+
+
+def self_test_facts():
+    """Numbers and lists that describe the account or single out a server."""
+    out = Scrubber().scrub(
+        {
+            "member_count": 306310,
+            "total_message_sent": 6321,
+            "premium_subscription_count": 0,
+            "last_viewed": 4334,
+            "age_verification_status": 3,
+            "age_gated_features": 687,
+            "premium_type": 2,
+            "public_flags": 128,
+            "authenticator_types": [1, 2],
+            "connected_accounts": [
+                {"type": "steam", "name": "someone", "verified": True},
+                {"type": "xbox", "name": "someone", "verified": True},
+            ],
+            "position": 7,
+        }
+    )
+    assert (out["member_count"], out["total_message_sent"], out["last_viewed"]) == (1, 1, 1)
+    assert out["premium_subscription_count"] == 0, "nothing stays nothing"
+    assert (out["age_verification_status"], out["age_gated_features"]) == (1, 1)
+    assert (out["premium_type"], out["public_flags"]) == (1, 1)
+    assert out["authenticator_types"] == [1], "which second factors the account has is not kept"
+    assert len(out["connected_accounts"]) == 1, "which services are linked is not kept"
+    assert out["connected_accounts"][0]["type"] == "github"
+    assert set(out["connected_accounts"][0]) == {"type", "name", "verified"}
+    assert out["position"] == 7, "ordinary numbers stay"
+    out = Scrubber().scrub(
+        {"joined_at": "2024-03-05T07:08:09.137658+00:00", "mfa_enabled": True, "nsfw_allowed": True, "muted": True}
+    )
+    assert out["joined_at"].endswith(".000000+00:00"), "microseconds would match a real member"
+    assert out["mfa_enabled"] is False and out["nsfw_allowed"] is False and out["muted"] is True
+
+
+def self_test_trim():
+    """A big recording is cut to a sample: every key stays, long lists and id maps get short."""
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "in"
+        src.mkdir()
+        # A channel someone really called "name" is no leak of the field "name".
+        (src / "GUILD_CREATE.json").write_text(json.dumps({"d": {"name": "name"}}), encoding="utf-8")
+        run_dir(src, Path(tmp) / "out")
+    event = {
+        "d": {
+            "guilds": [{"id": str(i), "channels": [{"type": j % 2, "n": j} for j in range(9)]} for i in range(9)],
+            "ids": [1, 2, 3, 4, 5],
+            "by_id": {str(1170000000000000000 + i): {"x": i} for i in range(5)},
+            "fields": {"a": 1, "b": 2, "c": 3},
+        }
+    }
+    d = trim(event, 2)["d"]
+    assert len(d["guilds"]) == 2 and d["ids"] == [1, 2]
+    assert [c["type"] for c in d["guilds"][0]["channels"]] == [0, 1, 0, 1], "two of each type"
+    assert len(d["by_id"]) == 2, "a map keyed by ids is a list in disguise"
+    assert d["fields"] == event["d"]["fields"], "an object with named fields keeps them all"
+    assert len(event["d"]["guilds"]) == 9, "the input is left alone"
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dst = Path(tmp) / "in", Path(tmp) / "out"
+        src.mkdir()
+        (src / "READY.json").write_text(json.dumps(event), encoding="utf-8")
+        run_dir(src, dst, keep=2)
+        out = json.loads((dst / "READY.json").read_text(encoding="utf-8"))
+        assert len(out["d"]["guilds"]) == 2
 
 
 def self_test_dir():
@@ -419,6 +548,7 @@ def main():
     parser.add_argument("-o", "--output", help="where to write the scrubbed fixture")
     parser.add_argument("--map", help="id-mapping file to read and update (never commit it)")
     parser.add_argument("--dir", action="store_true", help="INPUT and OUTPUT are folders (a recording)")
+    parser.add_argument("--trim", type=int, metavar="N", help="with --dir: keep N list items of each type")
     parser.add_argument("--self-test", action="store_true", help="run the built-in assertions and exit")
     args = parser.parse_args()
 
@@ -431,7 +561,7 @@ def main():
         if args.map:
             parser.error("--dir keeps its map in memory; --map does not apply")
         try:
-            print(run_dir(args.input, args.output))
+            print(run_dir(args.input, args.output, keep=args.trim))
         except LeakError as e:
             sys.exit(f"nothing written, real values got through:\n{e}")
         return

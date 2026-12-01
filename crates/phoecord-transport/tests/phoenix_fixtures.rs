@@ -1,4 +1,4 @@
-//! The Phoenix gateway fixtures (`tests/fixtures/phoenix/`, task 2.1.4) load, have the shape the
+//! The Phoenix gateway fixtures (`tests/fixtures/phoenix/`, tasks 2.1.4 and 2.1.10) load, have the shape the
 //! recon notes describe, and pass through the engine with the plugins that read these events.
 
 use phoecord_core::Val;
@@ -69,7 +69,15 @@ fn message_create_has_the_fields_plugins_read() {
 #[test]
 fn the_engine_takes_every_fixture() {
     let e = engine();
-    for name in ["HELLO", "READY", "MESSAGE_CREATE"] {
+    for name in [
+        "HELLO",
+        "READY",
+        "GUILD_CREATE",
+        "MESSAGE_CREATE",
+        "MESSAGE_UPDATE",
+        "MESSAGE_DELETE",
+        "PRESENCE_UPDATE",
+    ] {
         let r = e.on_dispatch(Val::from_json(fixture(name)));
         assert!(!r.drop, "{name} was dropped");
     }

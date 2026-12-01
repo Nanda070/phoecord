@@ -11,7 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
-- 2.1.10: `phoecord dev record-fixtures --out <dir>` records one decoded file per gateway event (`HELLO`, `READY`, `GUILD_CREATE`, message events, presence, typing) through a proxy with no plugins, for test fixtures; `scripts/scrub_fixture.py --dir` rewrites a whole recording and stops if a real id or name got through.
+- 2.1.10: `phoecord dev record-fixtures --out <dir>` records one decoded file per gateway event (`HELLO`, `READY`, `GUILD_CREATE`, message events, presence, typing) through a proxy with no plugins; `scripts/scrub_fixture.py --dir` rewrites a whole recording (`--trim N` first cuts it to a sample) and stops if a real id or name got through. `tests/fixtures/` now has scrubbed events of Phoenix and of today's Electron client (`etf`).
 - 2.3.12 (part 1): the render locator of `LayerHost`, the view that draws the window's layer stack (modals with their scrim, settings, overlays): `View::LayerHost`, signature `layer_host_render`. Locator only, nothing hooks it yet; the modal stack, its flag and the body are still open (one live run).
 - 2.3.16: VoiceDownload (built-in plugin `voice_download`, off by default): "Download voice message" in Phoenix's message menu answers with a link to the message's voice file in a message only you see. Not yet run on Phoenix.
 - 2.3.18 (first plugin of the media task): BlurNSFW (built-in plugin `blur_nsfw`, off by default): in an in-process launch on Phoenix, the whole row of a message with a picture or video in an NSFW channel is nearly invisible until the pointer is over it (not a blur). `ignoredChannels` leaves channels alone. Not yet run on Phoenix.

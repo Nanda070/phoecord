@@ -366,6 +366,8 @@ Run the same capture against today's Electron client (`Discord.exe --proxy-serve
 
 **Recorded (2026-11-26):** `HELLO.json`, `READY.json` and `MESSAGE_CREATE.json` from one signed-in Phoenix session, decoded (zstd-stream, one context per connection) and rewritten with `scripts/scrub_fixture.py` (task 2.1.10). On top of the tool, `READY`'s millisecond timestamps, activity start times, decoration expiry and name colours were replaced by fixed values, and the guilds' `data_mode` enum was set back to its real value `"partial"` (the scrubber rewrites every string). Left as captured: Discord's experiment hashes and bucket numbers (`experiments`, `guild_experiments`, `apex_experiments`), which are the client's global rollout configuration, not account data. The raw capture, the decoded events and the id map were deleted after scrubbing.
 
+**Recorded (2026-12-01, task 2.1.10):** Phoenix `GUILD_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE` and `PRESENCE_UPDATE`, and seven events of Discord Stable `1.0.9270` (`etf`), with `phoecord dev record-fixtures` and `scrub_fixture.py --dir --trim 2`; nothing was edited by hand. Experiment hashes and buckets are left as captured, as above. Seen on the way: Stable also asks for `/?encoding=etf&...&compress=zstd-stream`; 18 seconds after the first connection a second one through the same client's proxy asked for `json` with `zlib-stream` (what opened it was not looked into); the `READY` of this Phoenix run had a `user_settings_proto`, which the 2026-11-26 run's did not (that file was not committed).
+
 ### Event shapes
 
 For each event name, compare the set of key paths and value types between the two captures. Key paths contain no personal data once snowflake keys are replaced.

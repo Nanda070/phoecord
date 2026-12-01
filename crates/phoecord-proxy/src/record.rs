@@ -30,8 +30,16 @@ const REMOVED: &str = "removed-at-record";
 
 pub struct Recorder {
     dir: PathBuf,
+    saved: Mutex<Saved>,
+}
+
+#[derive(Default)]
+struct Saved {
+    /// The wire format of the first recorded event: a client may open another connection in a
+    /// different one, and one folder holds one format.
+    codec: Option<Codec>,
     /// How much the saved sample of each event says (see [`score`]).
-    saved: Mutex<BTreeMap<&'static str, u8>>,
+    scores: BTreeMap<&'static str, u8>,
 }
 
 impl Recorder {
@@ -53,15 +61,17 @@ impl Recorder {
         &self.dir
     }
 
-    /// Keep `payload` when it is a wanted event that says more than the one already saved;
-    /// returns its name when a file was written.
+    /// Keep `payload` when it is a wanted event, in the recording's wire format, that says more
+    /// than the one already saved; returns its name when a file was written.
     pub fn offer(&self, codec: Codec, payload: &Val) -> Result<Option<&'static str>> {
         let Some(name) = wanted_name(payload) else {
             return Ok(None);
         };
         let score = score(name, payload);
         let mut saved = self.saved.lock().unwrap();
-        if saved.get(name).is_some_and(|&old| old >= score) {
+        if saved.codec.is_some_and(|first| first != codec)
+            || saved.scores.get(name).is_some_and(|&old| old >= score)
+        {
             return Ok(None);
         }
         let text = serde_json::to_string_pretty(&json_of(None, payload))?;
@@ -70,7 +80,8 @@ impl Recorder {
             "CONNECTION.txt",
             &format!("{:?} {:?}", codec.encoding, codec.compression),
         )?;
-        saved.insert(name, score);
+        saved.codec = Some(codec);
+        saved.scores.insert(name, score);
         Ok(Some(name))
     }
 
@@ -79,7 +90,7 @@ impl Recorder {
         let saved = self.saved.lock().unwrap();
         WANTED
             .into_iter()
-            .filter(|n| !saved.contains_key(n))
+            .filter(|n| !saved.scores.contains_key(n))
             .collect()
     }
 
@@ -310,6 +321,28 @@ mod tests {
         // Another one that says no more keeps the file as it is.
         assert_eq!(r.offer(c, &update("", Value::Null, 3)).unwrap(), None);
         assert_eq!(saved(&dir, "MESSAGE_UPDATE")["s"], 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_recording_keeps_to_the_wire_format_it_started_with() {
+        let dir = scratch("mixed");
+        let r = Recorder::new(dir.clone()).unwrap();
+        let etf = codec(Encoding::Etf, Compression::Zstd);
+        let message =
+            |content: &str| val(json!({"op": 0, "t": "MESSAGE_CREATE", "d": {"content": content}}));
+        r.offer(etf, &message("")).unwrap();
+        // A second connection in another format, even with a better sample, writes nothing: its
+        // files would sit beside the first one's as if they were the same format.
+        assert_eq!(r.offer(json_codec(), &message("better")).unwrap(), None);
+        let hello = val(json!({"op": 10, "d": {}}));
+        assert_eq!(r.offer(json_codec(), &hello).unwrap(), None);
+        assert!(!dir.join("HELLO.json").exists());
+        assert_eq!(saved(&dir, "MESSAGE_CREATE")["d"]["content"], "");
+        let connection = std::fs::read_to_string(dir.join("CONNECTION.txt")).unwrap();
+        assert_eq!(connection.trim(), "Etf Zstd");
+        // The first format still records.
+        assert_eq!(r.offer(etf, &hello).unwrap(), Some("HELLO"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
