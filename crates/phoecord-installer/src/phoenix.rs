@@ -333,11 +333,16 @@ pub fn injected(
 pub fn spawn(start: &Injected) -> Result<u32> {
     use phoecord_loader::inject;
     let args: Vec<&str> = start.args.iter().map(String::as_str).collect();
-    let env: Vec<(&str, &str)> = start
+    let mut env: Vec<(&str, &str)> = start
         .env
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
+    // Where the settings page's "Restart Discord" finds this program again (2.3.24).
+    let launcher = std::env::current_exe().ok();
+    if let Some(launcher) = launcher.as_deref().and_then(Path::to_str) {
+        env.push((phoecord_loader::choice::ENV_LAUNCHER, launcher));
+    }
     let p = inject::spawn_suspended_with_env(&start.exe, &args, &env)
         .with_context(|| format!("starting {}", start.exe.display()))?;
     // Queued APCs run in order on the main thread before any of Phoenix's code: PhoeCord's

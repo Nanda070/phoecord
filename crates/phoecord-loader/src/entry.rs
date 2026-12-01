@@ -1504,7 +1504,13 @@ fn install_theme(log: &Logger) -> bool {
     {
         use crate::hooks::theme::{ID, prepare};
         use phoecord_transport::config::Paths;
-        let path = crate::theme::user_theme_path(&Paths::resolve().config);
+        let paths = Paths::resolve();
+        // The release has no `themes/` folder: the loader writes its own copies on a first run
+        // (ruling, 2026-12-01).
+        if let Err(e) = crate::ui::themes::seed(&paths.data.join("themes")) {
+            log.log(&format!("{ID}: shipped themes not written ({e})"));
+        }
+        let path = crate::theme::user_theme_path(&paths.config);
         if !path.is_file() {
             return false;
         }

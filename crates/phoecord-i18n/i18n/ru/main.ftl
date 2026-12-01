@@ -860,3 +860,85 @@ phoenix-permission-bypass-slowmode = Обходить медленный реж�
 phoenix-translate-translating = Перевод…
 phoenix-translate-from = Переведено с языка: { $language }
 phoenix-translate-failed = Не удалось перевести: { $error }
+
+# Phoenix: раздел настроек PhoeCord, страница PhoeCord (задача 2.3.24)
+phoenix-pc-title = PhoeCord
+phoenix-pc-sub = Настройки самого PhoeCord.
+phoenix-pc-actions = Быстрые действия
+phoenix-pc-open-folder = Открыть папку настроек
+phoenix-pc-restart = Перезапустить Discord
+phoenix-pc-source = Исходный код
+phoenix-pc-settings = Настройки
+phoenix-pc-language = Язык PhoeCord
+phoenix-pc-language-system = Как в системе
+phoenix-pc-upstream = Внешний прокси
+phoenix-pc-upstream-hint = socks5://хост:порт или http://хост:порт, пусто — прямое соединение. Работает через прокси PhoeCord; при запуске внутри процесса плагины не могут подключаться, пока он задан.
+phoenix-pc-full-ready = Загружать все серверы целиком при запуске
+phoenix-pc-full-ready-hint = Без этого плагины не могут читать серверы. Если выключить, первая загрузка Discord станет меньше.
+phoenix-pc-needs-restart = Применится после перезапуска Discord.
+phoenix-pc-err-language = Выберите язык из списка.
+phoenix-pc-err-upstream = Запишите прокси как socks5://хост:порт или http://хост:порт, без имени и пароля.
+phoenix-pc-err-open = Windows не смогла это открыть
+phoenix-pc-err-no-launcher = PhoeCord не может перезапустить этот Discord. Закройте его и запустите снова ярлыком PhoeCord.
+phoenix-pc-err-restart = Не удалось перезапустить Discord
+
+# Phoenix: раздел настроек PhoeCord, страница «Плагины» (задача 2.3.24)
+phoenix-plugins-title = Плагины
+phoenix-plugins-sub = Включайте и выключайте плагины. Шестерёнка открывает настройки плагина; изменения применяются сразу.
+phoenix-plugins-search = Поиск плагинов
+phoenix-plugins-filter-all = Все
+phoenix-plugins-filter-on = Включённые
+phoenix-plugins-filter-off = Выключенные
+phoenix-plugins-settings = Настройки
+phoenix-plugins-remove = Удалить
+phoenix-plugins-add-item = Добавить
+phoenix-plugins-remove-item = Убрать
+
+# Phoenix: раздел настроек PhoeCord, страница «Темы» (задача 2.3.24)
+phoenix-themes-title = Темы
+phoenix-themes-sub = Темы на этом компьютере. Щёлкните по теме, чтобы применить её.
+phoenix-themes-active = Активна
+phoenix-themes-none = Тем пока нет. Загрузите недостающие или импортируйте тему.
+phoenix-themes-open-folder = Открыть папку тем
+phoenix-themes-load-missing = Загрузить недостающие темы
+phoenix-themes-import = Импортировать тему Vencord…
+phoenix-themes-import-pick = Выберите CSS-тему Vencord
+phoenix-themes-err-too-big = Этот CSS-файл слишком велик для темы.
+
+# Phoenix: раздел настроек PhoeCord, «Резервная копия» (задача 2.3.24)
+phoenix-backup-title = Резервная копия
+phoenix-backup-sub = Сохраните настройки плагинов, активную тему и настройки PhoeCord в один файл. Токены и ключи API не сохраняются.
+phoenix-backup-warning = Импорт копии перезапишет ваши текущие настройки.
+phoenix-backup-export = Экспортировать настройки…
+phoenix-backup-import = Импортировать настройки…
+phoenix-backup-export-pick = Сохранить резервную копию PhoeCord
+phoenix-backup-import-pick = Выберите резервную копию PhoeCord
+phoenix-backup-exported = Резервная копия сохранена.
+phoenix-backup-theme-left-out = Файл активной темы повреждён, поэтому в копии нет темы.
+phoenix-backup-confirm-title = Импортировать эту копию?
+phoenix-backup-confirm-yes = Импортировать и перезаписать
+phoenix-backup-nothing = Ничего не изменится: настройки уже совпадают.
+phoenix-backup-change-language = Язык PhoeCord
+phoenix-backup-change-upstream = Внешний прокси
+phoenix-backup-change-full-ready = Загрузка всех серверов целиком при запуске
+phoenix-backup-change-on = { $plugin }: включится
+phoenix-backup-change-off = { $plugin }: выключится
+phoenix-backup-change-setting = { $plugin }: настройка { $key }
+phoenix-backup-change-theme = Тема: { $name }
+phoenix-backup-change-theme-none = Тема: снова цвета самого Discord
+phoenix-backup-skip-plugin = Пропущено: плагин { $plugin } не установлен
+phoenix-backup-skip-setting = Пропущено: у { $plugin } нет настройки { $key }
+phoenix-backup-skip-secret = Пропущено: { $plugin }, { $key } — это ключ или токен
+phoenix-backup-restored = Резервная копия импортирована.
+phoenix-backup-needs-restart = Перезапустите Discord, чтобы применить всё.
+phoenix-backup-err-io = Не удалось прочитать или записать файл: { $why }
+phoenix-backup-err-not-backup = Это не резервная копия PhoeCord: { $why }
+phoenix-backup-err-version = Эта копия версии { $version }, а этот PhoeCord её не читает. Обновите PhoeCord.
+phoenix-backup-err-too-big = Этот файл слишком велик для резервной копии PhoeCord.
+phoenix-backup-err-value = Ничего не импортировано: неверное значение { $plugin }, { $key }.
+phoenix-backup-err-language = Ничего не импортировано: неизвестный язык { $language }.
+phoenix-backup-err-upstream = Ничего не импортировано: внешний прокси в копии записан неверно.
+phoenix-backup-err-theme = Ничего не импортировано: тема в копии повреждена ({ $why }).
+phoenix-backup-err-theme-write = Настройки импортированы, а тема нет: { $why }
+phoenix-backup-err-no-plugins = Список плагинов ещё не загружен. Повторите через несколько секунд.
+phoenix-backup-err-config = Не удалось сохранить настройки: { $why }

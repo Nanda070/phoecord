@@ -172,6 +172,27 @@ mod tests {
         ] {
             assert!(Upstream::parse(bad).is_err(), "{bad:?} should fail");
         }
+        // The settings page validates with its own copy of these rules (2.3.24).
+        for s in [
+            "socks5://127.0.0.1:1080",
+            "socks5h://[::1]:1080",
+            "HTTP://proxy.local:8080/",
+            "",
+            "127.0.0.1:1080",
+            "ftp://h:1",
+            "socks5://h",
+            "socks5://:1",
+            "socks5://h:x",
+            "socks5://h:70000",
+            "http://u:p@h:1",
+            "http://h:1/path",
+        ] {
+            assert_eq!(
+                Upstream::parse(s).is_ok(),
+                phoecord_transport::config::upstream_is_valid(s),
+                "{s:?}"
+            );
+        }
     }
 
     /// A fake SOCKS5 server that records the requested target and then echoes.

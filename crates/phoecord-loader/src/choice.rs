@@ -38,6 +38,9 @@ pub const ENV_MODE: &str = "PHOECORD_TRANSPORT";
 pub const ENV_CACHE: &str = "PHOECORD_CHECK_CACHE";
 /// The signature folder's hash the launch was decided with (the "failed" mark is keyed by it).
 pub const ENV_SIGNATURES_HASH: &str = "PHOECORD_SIGNATURES_HASH";
+/// The `phoecord` program that started this client, so the settings page's "Restart Discord"
+/// can start it again with the loader (2.3.24).
+pub const ENV_LAUNCHER: &str = "PHOECORD_LAUNCHER";
 /// The cache's file name in PhoeCord's data folder.
 pub const CACHE_FILE: &str = "phoenix-check.json";
 

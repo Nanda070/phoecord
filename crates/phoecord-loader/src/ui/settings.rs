@@ -242,7 +242,7 @@ fn control(src: &Source<'_>, plugin: &str, spec: &SettingSpec) -> Control {
 }
 
 /// The value `plugin`'s table in `config.toml` holds for `key`, as a [`Val`].
-fn stored_value(cfg: &Config, plugin: &str, key: &str) -> Option<Val> {
+pub(crate) fn stored_value(cfg: &Config, plugin: &str, key: &str) -> Option<Val> {
     let v = cfg.plugins.get(plugin)?.get(key)?;
     Some(Val::from_json(serde_json::to_value(v).ok()?))
 }
@@ -374,7 +374,7 @@ fn spec_of<'m>(m: Option<&'m Manifest>, key: &str) -> Result<&'m SettingSpec, Ed
 }
 
 /// A setting value as TOML; `None` for shapes a setting never has.
-fn to_toml(v: &Val) -> Option<toml::Value> {
+pub(crate) fn to_toml(v: &Val) -> Option<toml::Value> {
     Some(match v {
         Val::Bool(b) => toml::Value::Boolean(*b),
         Val::Int(i) => toml::Value::Integer(*i),
@@ -420,6 +420,16 @@ pub fn engine_page(
     plugins: &std::path::Path,
     query: &str,
 ) -> Page {
+    with_engine_source(engine, plugins, |src| page(src, query))
+}
+
+/// The [`Source`] of the running `engine`, handed to `f` (this tab and the Plugins page of
+/// 2.3.24).
+pub fn with_engine_source<R>(
+    engine: &phoecord_transport::Engine,
+    plugins: &std::path::Path,
+    f: impl FnOnce(&Source<'_>) -> R,
+) -> R {
     let cfg = engine.cfg();
     let lang = language(&cfg);
     let tr = phoecord_i18n::Localizer::new(&lang);
@@ -432,18 +442,15 @@ pub fn engine_page(
     let rights = |id: &str| package_rights(plugins, id);
     let ui = |key: &str| tr.t(key);
     let plugin_t = |plugin: &str, key: &str| engine.shared.strings.t(plugin, &lang, key, &[]);
-    page(
-        &Source {
-            manifests: &manifests,
-            packages: &packages,
-            crashed: &engine.chain.crashed_ids(),
-            config: &cfg,
-            rights: &rights,
-            ui: &ui,
-            plugin_t: &plugin_t,
-        },
-        query,
-    )
+    f(&Source {
+        manifests: &manifests,
+        packages: &packages,
+        crashed: &engine.chain.crashed_ids(),
+        config: &cfg,
+        rights: &rights,
+        ui: &ui,
+        plugin_t: &plugin_t,
+    })
 }
 
 /// The rights in `plugins/<id>/plugin.toml`; none when the file is missing or broken (the
@@ -519,6 +526,16 @@ pub fn ipc_page(
     lang: &str,
     query: &str,
 ) -> Page {
+    with_ipc_source(infos, config, lang, |src| page(src, query))
+}
+
+/// The [`Source`] of a `plugins.list` answer, handed to `f`.
+pub fn with_ipc_source<R>(
+    infos: &[crate::ipc::PluginInfo],
+    config: &Config,
+    lang: &str,
+    f: impl FnOnce(&Source<'_>) -> R,
+) -> R {
     let FromIpc {
         manifests,
         packages,
@@ -530,18 +547,15 @@ pub fn ipc_page(
     let rights = |id: &str| rights.get(id).cloned().unwrap_or_default();
     // The labels came translated.
     let plugin_t = |_: &str, label: &str| label.to_string();
-    page(
-        &Source {
-            manifests: &manifests,
-            packages: &packages,
-            crashed: &crashed,
-            config,
-            rights: &rights,
-            ui: &ui,
-            plugin_t: &plugin_t,
-        },
-        query,
-    )
+    f(&Source {
+        manifests: &manifests,
+        packages: &packages,
+        crashed: &crashed,
+        config,
+        rights: &rights,
+        ui: &ui,
+        plugin_t: &plugin_t,
+    })
 }
 
 /// The language of the tab: the config's, else the system's, else English.
@@ -567,19 +581,26 @@ pub fn file_commit(
     commit(
         &manifests,
         edit,
-        |f| {
-            let mut cfg = if path.exists() {
-                Config::load(path).map_err(|e| format!("{e:#}"))?
-            } else {
-                Config::default()
-            };
-            f(&mut cfg)?;
-            cfg.save(path).map_err(|e| format!("{e:#}"))?;
-            Ok(cfg)
-        },
+        |f| persist_file(path, f),
         |cfg| saved = Some(cfg),
     )?;
     Ok(saved.expect("commit applied the saved config"))
+}
+
+/// `edit` made to a fresh read of the `config.toml` at `path` (the defaults when there is none),
+/// written only when it succeeds. The proxy transport's counterpart of `Shared::persist`.
+pub(crate) fn persist_file(
+    path: &std::path::Path,
+    edit: impl FnOnce(&mut Config) -> Result<(), String>,
+) -> Result<Config, String> {
+    let mut cfg = if path.exists() {
+        Config::load(path).map_err(|e| format!("{e:#}"))?
+    } else {
+        Config::default()
+    };
+    edit(&mut cfg)?;
+    cfg.save(path).map_err(|e| format!("{e:#}"))?;
+    Ok(cfg)
 }
 
 #[cfg(test)]

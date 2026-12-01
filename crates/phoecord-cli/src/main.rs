@@ -112,6 +112,9 @@ enum Cmd {
         /// a mod you run alongside, such as Sunbird's phoenix.dll. Replaces `[phoenix] also_inject`.
         #[arg(long, value_name = "DLL", conflicts_with = "command")]
         also_inject: Vec<std::path::PathBuf>,
+        /// First wait for this process to end: how the loader restarts the client it is in.
+        #[arg(long, value_name = "PID", hide = true)]
+        after_exit: Option<u32>,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<String>,
     },
@@ -285,7 +288,11 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
             channel,
             transport,
             also_inject,
+            after_exit,
         } => {
+            if let Some(pid) = after_exit {
+                wait_for_old_client(pid);
+            }
             let launch = Launch {
                 command,
                 channel: channel.map(Into::into),
@@ -618,6 +625,16 @@ async fn run(
         _ = interrupted() => {}
     }
     Ok(())
+}
+
+/// `--after-exit`: returns once the client that asked for the restart is gone. One that is
+/// already gone cannot be waited for, which is the same thing. The pause lets its single-instance
+/// lock, and the proxy of its own launch, go too.
+fn wait_for_old_client(pid: u32) {
+    if let Err(e) = phoecord_installer::phoenix::wait_exit(pid) {
+        tracing::debug!("not waiting for process {pid}: {e:#}");
+    }
+    std::thread::sleep(Duration::from_secs(2));
 }
 
 /// Ctrl+C. Without a console (started by the installer window) there is no Ctrl+C to wait for and

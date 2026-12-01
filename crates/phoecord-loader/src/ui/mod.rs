@@ -19,10 +19,17 @@
 //! `labels` (2.4.9) names, in PhoeCord's strings, what the top plugins' models hand a UI.
 //! `themes` (2.3.22) is the themes page in that same settings tab: list, preview, switch and
 //! import, over `themes/*.toml` and `crate::theme`; needs no Phoenix function of its own.
+//! `phoecord_page`, `plugins_page`, `themes_page` and `backup` (2.3.24) are the four pages of
+//! PhoeCord's own settings section as plain data; `system` (open a folder or link, restart the
+//! client) and `file_dialog` are what they ask of Windows.
 
 #[cfg(feature = "dll")]
 pub mod account;
+#[cfg(feature = "dll")]
+pub mod backup;
 pub mod context_menu;
+#[cfg(all(feature = "dll", windows))]
+pub mod file_dialog;
 #[cfg(feature = "dll")]
 pub mod labels;
 pub mod message_logger;
@@ -31,12 +38,20 @@ pub mod overlay;
 #[cfg(feature = "dll")]
 pub mod packages;
 #[cfg(feature = "dll")]
+pub mod phoecord_page;
+#[cfg(feature = "dll")]
+pub mod plugins_page;
+#[cfg(feature = "dll")]
 pub mod profile;
 #[cfg(feature = "dll")]
 pub mod settings;
 #[cfg(feature = "dll")]
 pub mod settings_view;
+#[cfg(feature = "dll")]
+pub mod system;
 pub mod themes;
+#[cfg(feature = "dll")]
+pub mod themes_page;
 #[cfg(feature = "dll")]
 pub mod toolbox;
 #[cfg(feature = "dll")]

@@ -65,6 +65,27 @@ impl Default for Config {
     }
 }
 
+/// Whether `s` is an `upstream` the proxy takes: `socks5://host:port`, `socks5h://host:port` or
+/// `http://host:port`, without credentials or a path (the rules of the proxy's own parser, which
+/// a test in `phoecord-proxy` holds this to).
+pub fn upstream_is_valid(s: &str) -> bool {
+    let Some((scheme, rest)) = s.trim().split_once("://") else {
+        return false;
+    };
+    let addr = rest.trim_end_matches('/');
+    if addr.contains(['@', '/']) {
+        return false;
+    }
+    let Some((host, port)) = addr.rsplit_once(':') else {
+        return false;
+    };
+    !host.is_empty()
+        && port.parse::<u16>().is_ok()
+        && ["socks5", "socks5h", "http"]
+            .iter()
+            .any(|k| scheme.eq_ignore_ascii_case(k))
+}
+
 /// `[phoenix]` in `config.toml`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -248,6 +269,30 @@ mod tests {
         assert!(c.intercepts("Gateway.Discord.gg."));
         assert!(!c.intercepts("cdn.discordapp.com"));
         assert!(!c.intercepts("media.discordapp.net"));
+    }
+
+    #[test]
+    fn upstreams_are_host_and_port_with_a_known_scheme() {
+        for ok in [
+            "socks5://127.0.0.1:1080",
+            "SOCKS5H://[::1]:1080",
+            " http://proxy.local:8080/ ",
+        ] {
+            assert!(upstream_is_valid(ok), "{ok:?}");
+        }
+        for bad in [
+            "",
+            "127.0.0.1:1080",
+            "ftp://h:1",
+            "socks5://h",
+            "socks5://:1",
+            "socks5://h:x",
+            "socks5://h:70000",
+            "http://u:p@h:1",
+            "http://h:1/path",
+        ] {
+            assert!(!upstream_is_valid(bad), "{bad:?}");
+        }
     }
 
     #[test]

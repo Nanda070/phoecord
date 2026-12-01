@@ -198,29 +198,68 @@ pub fn import(
     if imported.colors.is_empty() {
         return Err(ThemeError::NothingImported);
     }
+    let id = save_new(dir, name, &imported.to_toml(name))?;
+    Ok((id, imported.unsupported, imported.bad))
+}
+
+/// `text` as a new theme file in `dir`, named after `name` ([`slug`]). An id already in use gets
+/// `-2`, `-3`, …: an existing theme is never overwritten. Returns the id.
+pub(crate) fn save_new(dir: &Path, name: &str, text: &str) -> Result<String, ThemeError> {
     std::fs::create_dir_all(dir)?;
-    let text = imported.to_toml(name);
     let base = slug(name);
     let mut id = base.clone();
     let mut n = 2;
-    loop {
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(dir.join(format!("{id}.toml")))
-        {
-            Ok(mut file) => {
-                file.write_all(text.as_bytes())?;
-                break;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                id = format!("{base}-{n}");
-                n += 1;
-            }
-            Err(e) => return Err(e.into()),
+    while !create(&dir.join(format!("{id}.toml")), text)? {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    Ok(id)
+}
+
+/// Writes `text` to a new file at `path`; `false`, and nothing written, when it exists.
+fn create(path: &Path, text: &str) -> std::io::Result<bool> {
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(mut file) => file.write_all(text.as_bytes()).map(|()| true),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// The themes PhoeCord ships (`themes/*.toml`), as `(id, contents)`. The loader carries them
+/// because the release has no `themes/` folder (ruling, 2026-12-01).
+pub const SHIPPED: &[(&str, &str)] = &[
+    ("default", include_str!("../../../../themes/default.toml")),
+    (
+        "high-contrast",
+        include_str!("../../../../themes/high-contrast.toml"),
+    ),
+    ("light", include_str!("../../../../themes/light.toml")),
+];
+
+/// Writes every [`SHIPPED`] theme that `dir` has no file for, and returns their ids. A file that
+/// is there, edited or not, is left alone.
+pub fn load_missing(dir: &Path) -> Result<Vec<String>, ThemeError> {
+    std::fs::create_dir_all(dir)?;
+    let mut written = Vec::new();
+    for (id, text) in SHIPPED {
+        if create(&dir.join(format!("{id}.toml")), text)? {
+            written.push((*id).to_string());
         }
     }
-    Ok((id, imported.unsupported, imported.bad))
+    Ok(written)
+}
+
+/// [`load_missing`] when the themes folder itself is not there, so a shipped theme the user
+/// deleted stays deleted.
+pub fn seed(dir: &Path) -> Result<Vec<String>, ThemeError> {
+    if dir.exists() {
+        return Ok(Vec::new());
+    }
+    load_missing(dir)
 }
 
 #[cfg(test)]
@@ -392,6 +431,42 @@ mod tests {
         assert!(dir.join("dup.toml").exists());
         assert!(dir.join("dup-2.toml").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_missing_writes_only_what_is_not_there() {
+        let base = temp_dir("shipped");
+        let dir = base.join("themes");
+        assert_eq!(
+            load_missing(&dir).unwrap(),
+            ["default", "high-contrast", "light"]
+        );
+        let listed = page(&dir, &base.join("theme.toml"));
+        assert_eq!(
+            listed.entries.len(),
+            SHIPPED.len(),
+            "every shipped one parses"
+        );
+        std::fs::write(dir.join("light.toml"), "name = \"mine\"\n").unwrap();
+        std::fs::remove_file(dir.join("default.toml")).unwrap();
+        assert_eq!(load_missing(&dir).unwrap(), ["default"]);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("light.toml")).unwrap(),
+            "name = \"mine\"\n",
+            "an edited theme is kept"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn seed_writes_only_when_the_folder_is_missing() {
+        let base = temp_dir("seed");
+        let dir = base.join("themes");
+        assert_eq!(seed(&dir).unwrap().len(), SHIPPED.len());
+        std::fs::remove_file(dir.join("light.toml")).unwrap();
+        assert!(seed(&dir).unwrap().is_empty());
+        assert!(!dir.join("light.toml").exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

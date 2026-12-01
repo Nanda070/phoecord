@@ -853,3 +853,85 @@ phoenix-permission-bypass-slowmode = Bypass slowmode
 phoenix-translate-translating = Translating…
 phoenix-translate-from = Translated from { $language }
 phoenix-translate-failed = Could not translate: { $error }
+
+# Phoenix: PhoeCord's settings section, the PhoeCord page (task 2.3.24)
+phoenix-pc-title = PhoeCord
+phoenix-pc-sub = PhoeCord's own settings.
+phoenix-pc-actions = Quick actions
+phoenix-pc-open-folder = Open the settings folder
+phoenix-pc-restart = Restart Discord
+phoenix-pc-source = Source code
+phoenix-pc-settings = Settings
+phoenix-pc-language = PhoeCord's language
+phoenix-pc-language-system = Same as the system
+phoenix-pc-upstream = Upstream proxy
+phoenix-pc-upstream-hint = socks5://host:port or http://host:port, empty for a direct connection. It works through the PhoeCord proxy; in an in-process launch plugins cannot connect while it is set.
+phoenix-pc-full-ready = Load every server in full at start
+phoenix-pc-full-ready-hint = Plugins need this to read servers. Turning it off makes Discord's first load smaller.
+phoenix-pc-needs-restart = Applies after Discord restarts.
+phoenix-pc-err-language = Pick one of the listed languages.
+phoenix-pc-err-upstream = Write the proxy as socks5://host:port or http://host:port, without a user name or password.
+phoenix-pc-err-open = Windows could not open it
+phoenix-pc-err-no-launcher = PhoeCord cannot restart this Discord. Close it and start it again from PhoeCord's shortcut.
+phoenix-pc-err-restart = Discord could not be restarted
+
+# Phoenix: PhoeCord's settings section, the Plugins page (task 2.3.24)
+phoenix-plugins-title = Plugins
+phoenix-plugins-sub = Turn plugins on and off. The cog opens a plugin's settings; changes apply at once.
+phoenix-plugins-search = Search plugins
+phoenix-plugins-filter-all = All
+phoenix-plugins-filter-on = On
+phoenix-plugins-filter-off = Off
+phoenix-plugins-settings = Settings
+phoenix-plugins-remove = Remove
+phoenix-plugins-add-item = Add
+phoenix-plugins-remove-item = Remove
+
+# Phoenix: PhoeCord's settings section, the Themes page (task 2.3.24)
+phoenix-themes-title = Themes
+phoenix-themes-sub = Themes on this computer. Click one to apply it.
+phoenix-themes-active = Active
+phoenix-themes-none = No themes yet. Load the missing themes or import one.
+phoenix-themes-open-folder = Open the themes folder
+phoenix-themes-load-missing = Load missing themes
+phoenix-themes-import = Import a Vencord theme…
+phoenix-themes-import-pick = Pick a Vencord CSS theme
+phoenix-themes-err-too-big = This CSS file is too big to be a theme.
+
+# Phoenix: PhoeCord's settings section, Backup & Restore (task 2.3.24)
+phoenix-backup-title = Backup & Restore
+phoenix-backup-sub = Save plugin settings, the active theme and PhoeCord's settings to one file. Tokens and API keys are never saved.
+phoenix-backup-warning = Importing a backup overwrites your current settings.
+phoenix-backup-export = Export settings…
+phoenix-backup-import = Import settings…
+phoenix-backup-export-pick = Save the PhoeCord backup
+phoenix-backup-import-pick = Pick a PhoeCord backup
+phoenix-backup-exported = The backup is saved.
+phoenix-backup-theme-left-out = The active theme file is broken, so the backup has no theme.
+phoenix-backup-confirm-title = Import this backup?
+phoenix-backup-confirm-yes = Import and overwrite
+phoenix-backup-nothing = Nothing changes: your settings already match.
+phoenix-backup-change-language = PhoeCord's language
+phoenix-backup-change-upstream = The upstream proxy
+phoenix-backup-change-full-ready = Loading every server in full at start
+phoenix-backup-change-on = { $plugin }: turned on
+phoenix-backup-change-off = { $plugin }: turned off
+phoenix-backup-change-setting = { $plugin }: setting { $key }
+phoenix-backup-change-theme = Theme: { $name }
+phoenix-backup-change-theme-none = Theme: back to Discord's own colours
+phoenix-backup-skip-plugin = Skipped: plugin { $plugin } is not installed
+phoenix-backup-skip-setting = Skipped: { $plugin } has no setting { $key }
+phoenix-backup-skip-secret = Skipped: { $plugin }, { $key } is a key or token
+phoenix-backup-restored = The backup is imported.
+phoenix-backup-needs-restart = Restart Discord to apply all of it.
+phoenix-backup-err-io = The file could not be read or written: { $why }
+phoenix-backup-err-not-backup = This is not a PhoeCord backup: { $why }
+phoenix-backup-err-version = This backup is version { $version }, which this PhoeCord does not read. Update PhoeCord.
+phoenix-backup-err-too-big = This file is too big to be a PhoeCord backup.
+phoenix-backup-err-value = Nothing was imported: the value of { $plugin }, { $key } is not valid.
+phoenix-backup-err-language = Nothing was imported: unknown language { $language }.
+phoenix-backup-err-upstream = Nothing was imported: the upstream proxy in the backup is not valid.
+phoenix-backup-err-theme = Nothing was imported: the theme in the backup is broken ({ $why }).
+phoenix-backup-err-theme-write = The settings were imported, but the theme was not: { $why }
+phoenix-backup-err-no-plugins = The list of plugins is not loaded yet. Try again in a few seconds.
+phoenix-backup-err-config = The settings could not be saved: { $why }
