@@ -78,6 +78,9 @@ const NO_LENGTH: u32 = 0xffff_fffe;
 const STYLE_POSITION: usize = 0x275;
 const ABSOLUTE: u8 = 1;
 const NO_POSITION: u8 = 2;
+/// In a `Div`'s interactivity: the byte (0 unset) that stops a hit from reaching what is under
+/// the `Div`, as `occlude()` does.
+const BLOCKS_HITS: usize = 0x4d9;
 /// In a `Div`'s interactivity: its group's name, a `SharedString` whose first byte `0xff` is
 /// unset.
 const GROUP: usize = 0x3b8;
@@ -126,6 +129,10 @@ pub struct Builders {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Block<'a> {
     pub style: Style,
+    /// Hits on the block do not reach what is drawn under it: the byte at [`BLOCKS_HITS`] of
+    /// its interactivity, found live on 0.1.0.2208 (2.3.24 probe); it needs
+    /// [`Builders::with_styling`].
+    pub blocks_hits: bool,
     pub click: Option<Click>,
     pub children: &'a [Child],
 }
@@ -853,6 +860,14 @@ impl Builders {
                 }
                 None => block.style == Style::default(),
             };
+            if block.blocks_hits
+                && let Some(styling) = self.styling
+            {
+                let hits = ((styling.interactivity)(address(&mut div)) as *mut u8).add(BLOCKS_HITS);
+                if hits.read() == 0 {
+                    hits.write(1);
+                }
+            }
             let clickable = click.is_some_and(|(click, clicks)| {
                 clicks.attach(address(&mut div), click.id, click.key)
             });
@@ -1618,6 +1633,7 @@ mod tests {
                 background: Some(style::Hsla::rgb(0x5865f2, 1.0)),
                 ..Style::default()
             },
+            blocks_hits: false,
             click: Some(Click {
                 id: "swatch",
                 key: 5,
@@ -1644,6 +1660,18 @@ mod tests {
         assert_eq!(style[0x27d], 5, "the pointer");
         assert_eq!(interactivity[crate::hooks::click::ELEMENT_ID], 2);
         assert_eq!(listeners(&interactivity), 1);
+        assert_eq!(
+            interactivity[BLOCKS_HITS], 0,
+            "hits are not blocked unless asked"
+        );
+        let (_, _, (_, interactivity)) = build(
+            stand_in::BUILDERS,
+            &Block {
+                blocks_hits: true,
+                ..Block::default()
+            },
+        );
+        assert_eq!(interactivity[BLOCKS_HITS], 1);
     }
 
     #[test]
