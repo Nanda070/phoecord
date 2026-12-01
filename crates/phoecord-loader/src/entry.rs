@@ -611,7 +611,7 @@ fn install_settings_page(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
-        use crate::hooks::{element, settings_page, settings_sidebar, switch};
+        use crate::hooks::{element, settings_page, settings_sidebar, settings_title, switch};
         let found = match find_settings_page(text, v) {
             Ok(f) => f,
             Err(e) => {
@@ -710,7 +710,27 @@ fn install_settings_page(
                 return false;
             }
         };
+        // The client's text field, for the search and the text settings; without it they are
+        // shown as text and the pages say they are read-only.
+        let builders = match scan.element_input() {
+            // SAFETY: each address is the unique match of that function's locator in this image.
+            Ok(input) => builders.with_inputs(unsafe {
+                crate::hooks::input::Inputs::at(
+                    abs(input.rva),
+                    abs(input.target.bar_rva),
+                    abs(input.target.into_any_rva),
+                    abs(input.target.read_rva),
+                    abs(input.target.value_rva),
+                    abs(input.target.dealloc_rva),
+                )
+            }),
+            Err(e) => {
+                log.log(&format!("settings page: no text fields ({e})"));
+                builders
+            }
+        };
         let page = settings_page::Page {
+            fields: std::sync::Mutex::default(),
             builders,
             switches,
             host: host.clone(),
@@ -739,6 +759,9 @@ fn install_settings_page(
                 return false;
             }
         };
+        // The pane's title is a nicety: without it the header says "Developer" and the section
+        // still works, so a miss logs its own line and nothing else.
+        let title = scan.settings_title();
         let installed = match crate::hook::global().lock() {
             // SAFETY: the render, the list's function and every other function are unique matches
             // of their locators in this image. The render goes into the set first: left there by
@@ -755,7 +778,35 @@ fn install_settings_page(
                 } else {
                     settings_page::prepare(&mut set, abs(found.render_rva), page, hook_log.clone())
                 };
+                let titled = match title {
+                    Ok(t)
+                        if check_entry(text, v.text_rva, abs(t.rva), t.rva, "settings header")
+                            .and(check_entry(
+                                text,
+                                v.text_rva,
+                                abs(t.target.title_rva),
+                                t.target.title_rva,
+                                "page title",
+                            ))
+                            .map_err(|e| log.log(&format!("settings title: off ({e})")))
+                            .is_ok() =>
+                    {
+                        settings_title::prepare(
+                            &mut set,
+                            abs(t.rva),
+                            abs(t.target.title_rva),
+                            host.clone(),
+                            hook_log.clone(),
+                        )
+                    }
+                    Ok(_) => Ok(()),
+                    Err(e) => {
+                        log.log(&format!("settings title: off ({e})"));
+                        Ok(())
+                    }
+                };
                 render
+                    .and(titled)
                     .and_then(|()| {
                         if diag::sidebar() == Mode::Off {
                             return Ok(());

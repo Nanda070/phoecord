@@ -65,9 +65,12 @@ fn words(nodes: &[Node]) -> Vec<String> {
     let mut out = Vec::new();
     for node in nodes {
         match node {
-            Node::Title(t) | Node::Heading(t) | Node::Text(t) | Node::Muted(t) | Node::Alert(t) => {
-                out.push(t.clone())
-            }
+            Node::Title(t)
+            | Node::Heading(t)
+            | Node::Text(t)
+            | Node::Muted(t)
+            | Node::NoInput(t)
+            | Node::Alert(t) => out.push(t.clone()),
             Node::Switch { label, .. } => out.push(label.clone()),
             Node::Buttons(b) => out.extend(b.iter().map(|b| b.label.clone())),
             Node::Field { value, shown, .. } => out.extend([value.clone(), shown.clone()]),

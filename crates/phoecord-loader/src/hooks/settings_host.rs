@@ -26,7 +26,7 @@ use crate::hooks::guard::LogFn;
 use crate::hooks::section_draw::{Presses, SWITCH_KEYS};
 use crate::hooks::settings_sidebar::Labels;
 use crate::ipc::{Msg, PluginInfo};
-use crate::ui::section::{self, Effect, Node, Pending, SectionPage, State};
+use crate::ui::section::{self, Effect, FieldId, Node, Pending, SectionPage, State};
 use crate::ui::settings::{self, EditError, Page};
 use crate::ui::settings_view::{self, Action, Actions, Item};
 use crate::ui::system::Desktop;
@@ -277,6 +277,17 @@ impl Host {
             return;
         };
         let effect = lock(&self.state).press(&press, on);
+        if let Some(effect) = effect {
+            self.run(effect);
+        }
+        lock(&self.cache).section = None;
+        lock(&self.cache).items = None;
+    }
+
+    /// Text was typed into the field `id` of a page. Called on the client's UI thread, after the
+    /// page was drawn.
+    pub fn section_typed(self: &Arc<Host>, id: &FieldId, text: &str) {
+        let effect = lock(&self.state).typed(id, text);
         if let Some(effect) = effect {
             self.run(effect);
         }

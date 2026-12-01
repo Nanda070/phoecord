@@ -65,6 +65,9 @@ pub mod settings_page;
 /// PhoeCord's section in the settings sidebar (task 2.3.24).
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod settings_sidebar;
+/// The settings pane's title for PhoeCord's pages (task 2.3.24).
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod settings_title;
 /// Layout and colours of a `div` of PhoeCord's own (task 2.3.24).
 pub mod style;
 pub mod switch;

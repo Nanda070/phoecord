@@ -59,8 +59,8 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// Every `*.toml` in `dir` that parses as a [`Theme`], as [`Entry`]s. The first entry whose
-/// contents are byte for byte what `active_path` holds is marked active (none when that file is
-/// missing or matches no theme, e.g. after a hand edit). `active_path` itself is left out of the
+/// contents are byte for byte what `active_path` holds is marked active (none when that file
+/// matches no theme, e.g. after a hand edit; the `default` theme when the file is missing). `active_path` itself is left out of the
 /// list. Files that are not readable or do not parse are left out, not shown broken — same
 /// reasoning as a bad `config.toml` setting elsewhere: do not draw something that cannot be
 /// trusted.
@@ -77,6 +77,7 @@ pub fn page(dir: &Path, active_path: &Path) -> Page {
     paths.sort();
 
     let active_text = std::fs::read(active_path).ok();
+    let nothing_applied = active_text.is_none();
     let mut marked = false;
     let mut entries = Vec::new();
     for path in paths {
@@ -89,7 +90,9 @@ pub fn page(dir: &Path, active_path: &Path) -> Page {
         let Ok((theme, _problems)) = Theme::load(&path) else {
             continue;
         };
-        let active = !marked && active_text.as_deref() == Some(text.as_slice());
+        let active = !marked
+            && (active_text.as_deref() == Some(text.as_slice())
+                || (nothing_applied && id == DEFAULT_ID));
         marked |= active;
         entries.push(Entry {
             active,
@@ -100,6 +103,10 @@ pub fn page(dir: &Path, active_path: &Path) -> Page {
     }
     Page { entries }
 }
+
+/// The theme that stands for "no theme applied": without an active file the client looks as
+/// this one says.
+const DEFAULT_ID: &str = "default";
 
 /// Why a theme could not be picked or imported.
 #[derive(Debug)]
@@ -313,12 +320,20 @@ mod tests {
     }
 
     #[test]
-    fn page_marks_none_active_when_the_active_file_is_missing_or_hand_edited() {
+    fn page_marks_the_default_when_there_is_no_active_file_and_none_when_it_was_hand_edited() {
         let dir = temp_dir("none-active");
         write_theme(&dir, "default.toml", DEFAULT);
+        write_theme(&dir, "light.toml", LIGHT);
         let active_path = dir.join("theme.toml");
 
-        assert!(page(&dir, &active_path).entries.iter().all(|e| !e.active));
+        // No active file: nothing is applied, which is the client's own look, the default's.
+        let marked: Vec<String> = page(&dir, &active_path)
+            .entries
+            .into_iter()
+            .filter(|e| e.active)
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(marked, ["default"]);
 
         std::fs::write(
             &active_path,

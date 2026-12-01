@@ -9,10 +9,12 @@
 //!
 //! **Not run on Phoenix** (2.5.1): none of this has been seen painted.
 
+use super::abi::Memory;
 use super::element::{Block, Builders, Child, Click, intern};
+use super::input::{self, Fields};
 use super::style::{Align, Border, Direction, Edges, Hsla, Length, Style};
 use super::switch::Switches;
-use crate::ui::section::{Button, ButtonTone, CardTone, Node, Press};
+use crate::ui::section::{Button, ButtonTone, CardTone, FieldId, Node, Press};
 use std::collections::HashMap;
 
 /// The numbers the pages' clicks report: one for each distinct [`Press`], kept for the life of
@@ -21,6 +23,7 @@ use std::collections::HashMap;
 pub struct Presses {
     all: Vec<Press>,
     keys: HashMap<Press, usize>,
+    fields: HashMap<FieldId, usize>,
 }
 
 impl Presses {
@@ -32,6 +35,13 @@ impl Presses {
         self.all.push(press.clone());
         self.keys.insert(press.clone(), key);
         key
+    }
+
+    /// The number of a text field's state, one for each distinct field (from 1), kept for the
+    /// life of the process.
+    pub fn field_key(&mut self, id: &FieldId) -> usize {
+        let next = self.fields.len() + 1;
+        *self.fields.entry(id.clone()).or_insert(next)
     }
 
     pub fn get(&self, key: usize) -> Option<&Press> {
@@ -113,11 +123,23 @@ fn text_style(size: Option<f32>, color: Option<u32>) -> Style {
     }
 }
 
+/// The client's text fields on a page being drawn.
+pub struct InputDraw<'a> {
+    pub mem: &'a dyn Memory,
+    /// The draw the fields are part of.
+    pub at: input::Draw,
+    pub fields: &'a mut Fields,
+    /// What the user typed since the last draw, by field, for the caller to act on.
+    pub typed: Vec<(FieldId, String)>,
+}
+
 /// What a page is drawn with.
 pub struct Draw<'a> {
     pub builders: &'a Builders,
     pub switches: &'a Switches,
     pub presses: &'a mut Presses,
+    /// `None` when the client's text fields are not located: a field is drawn as its text.
+    pub input: Option<InputDraw<'a>>,
 }
 
 impl Draw<'_> {
@@ -182,6 +204,32 @@ impl Draw<'_> {
         unsafe { self.block(style, None, &[child]) }
     }
 
+    /// The client's text field of `id`, holding `value` when it is new; what the user typed is
+    /// kept in [`InputDraw::typed`]. `None` without input states or when the field cannot be made.
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    unsafe fn input_field(&mut self, id: &FieldId, value: &str) -> Option<Child> {
+        let key = self.presses.field_key(id);
+        let input = self.input.as_mut()?;
+        let mut said = None;
+        // SAFETY: forwarded from the caller's contract.
+        let field = unsafe {
+            self.builders.text_input(
+                input.mem,
+                &mut *input.fields,
+                input.at,
+                key,
+                value,
+                |text| said = Some(text.to_string()),
+            )
+        };
+        if let Some(text) = said {
+            input.typed.push((id.clone(), text));
+        }
+        field
+    }
+
     /// # Safety
     /// As [`Draw::page`].
     unsafe fn nodes(&mut self, nodes: &[Node]) -> Vec<Child> {
@@ -205,7 +253,13 @@ impl Draw<'_> {
             Node::Text(t) => unsafe { self.text(t, Style::default()) },
             Node::Muted(t) => unsafe { self.text(t, text_style(Some(13.0), Some(MUTED_TEXT))) },
             Node::Alert(t) => unsafe { self.text(t, text_style(None, Some(ALERT_TEXT))) },
-            Node::Field { shown, .. } => {
+            Node::Field { id, value, shown } => {
+                if let Some(field) = unsafe { self.input_field(id, value) } {
+                    // A new field starts empty: what it holds is said above it.
+                    let now = unsafe { self.text(shown, text_style(Some(13.0), Some(MUTED_TEXT))) };
+                    let children: Vec<Child> = now.into_iter().chain([field]).collect();
+                    return unsafe { self.block(column(4.0), None, &children) };
+                }
                 let style = Style {
                     padding: Some(Edges::xy(10.0, 6.0)),
                     background: Some(Hsla::rgb(GREY, 0.15)),
@@ -214,6 +268,10 @@ impl Draw<'_> {
                 };
                 unsafe { self.text(shown, style) }
             }
+            Node::NoInput(t) if self.input.is_none() => unsafe {
+                self.text(t, text_style(Some(13.0), Some(MUTED_TEXT)))
+            },
+            Node::NoInput(_) => None,
             Node::Switch { label, on, press } => {
                 let key = self.presses.key(press);
                 let id = intern(&format!("phoecord-s{key}"))?;
@@ -291,6 +349,69 @@ mod tests {
     use super::*;
     use crate::hooks::element::stand_in::{self as elements, Call};
     use crate::hooks::switch::stand_in as switches;
+    use crate::ui::section::FieldId;
+
+    fn field(id: FieldId, value: &str, shown: &str) -> Vec<Node> {
+        vec![
+            Node::Field {
+                id,
+                value: value.into(),
+                shown: shown.into(),
+            },
+            Node::NoInput("only shown here".into()),
+        ]
+    }
+
+    #[test]
+    fn a_field_is_a_text_input_with_what_it_holds_and_a_note_only_without_one() {
+        use crate::hooks::input::{self, Fields};
+        let builders = elements::BUILDERS;
+        let mem = input::stand_in::All;
+        // Without input states: the text shown, and the note.
+        let mut presses = Presses::default();
+        elements::take();
+        let mut draw = Draw {
+            builders: &builders,
+            switches: &switches::SWITCHES,
+            presses: &mut presses,
+            input: None,
+        };
+        // SAFETY: the stand-ins.
+        unsafe { draw.page(&field(FieldId::Upstream, "http://x", "http://x")) };
+        assert_eq!(texts(&elements::take()), ["http://x", "only shown here"]);
+        // With them: the field, what it holds now above it, no note; what is typed is returned.
+        let mut fields = Fields::default();
+        let mut presses = Presses::default();
+        input::stand_in::STATES_MADE.with(|s| s.borrow_mut().clear());
+        let mut draw = Draw {
+            builders: &builders,
+            switches: &switches::SWITCHES,
+            presses: &mut presses,
+            input: Some(InputDraw {
+                mem: &mem,
+                at: input::Draw {
+                    app: 0xA99,
+                    window: 0x31,
+                },
+                fields: &mut fields,
+                typed: Vec::new(),
+            }),
+        };
+        elements::take();
+        // SAFETY: the stand-ins.
+        unsafe { draw.page(&field(FieldId::Upstream, "http://x", "http://x")) };
+        assert_eq!(texts(&elements::take()), ["http://x"]);
+        assert_eq!(input::stand_in::made().len(), 1, "one state for the field");
+        input::stand_in::type_into(0, "http://y");
+        // SAFETY: the stand-ins.
+        unsafe { draw.page(&field(FieldId::Upstream, "http://x", "http://x")) };
+        let said = draw.input.take().map(|i| i.typed);
+        assert_eq!(
+            said,
+            Some(vec![(FieldId::Upstream, "http://y".to_string())]),
+            "what the user typed is handed back with the field's id"
+        );
+    }
 
     fn texts(calls: &[Call]) -> Vec<String> {
         calls
@@ -355,6 +476,7 @@ mod tests {
             builders: &builders,
             switches: &switches::SWITCHES,
             presses: &mut presses,
+            input: None,
         };
         // SAFETY: the builders and switches are the stand-ins.
         let page = unsafe { draw.page(&nodes) };

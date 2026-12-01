@@ -23,14 +23,15 @@ use super::abi::Memory;
 use super::detour::ProcessMemory;
 use super::element::{Builders, Child, ElementError, holds_element};
 use super::guard::{Breaker, LogFn};
-use super::section_draw::Draw;
+use super::input;
+use super::section_draw::{Draw, InputDraw};
 use super::settings_host::Host;
 use super::settings_sidebar::{PhoeCordPage, SELECTION, Selection};
 use super::switch::Switches;
 use crate::hook::{HookError, HookSet};
 use crate::ui::section::SectionPage;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// The word holding the page byte (`+0x61f`) as its top byte.
 const PAGE_WORD_OFFSET: usize = 0x618;
@@ -47,6 +48,8 @@ static LOGGED: AtomicBool = AtomicBool::new(false);
 
 /// What the hook draws with and for.
 pub struct Page {
+    /// The states of PhoeCord's text fields; used on the client's UI thread only.
+    pub fields: Mutex<input::Fields>,
     pub builders: Builders,
     pub switches: Switches,
     pub host: Arc<Host>,
@@ -110,6 +113,8 @@ unsafe extern "C" fn entry() {
         "mov [rsp + 0x30], rax",
         "mov rcx, rsi",
         "mov rdx, rdi",
+        "mov r8, [rsp + 0x80]",
+        "mov r9, [rsp + 0x88]",
         "call {hook}",
         "mov rax, [rsp + 0x30]",
         "add rsp, 0x48",
@@ -135,8 +140,10 @@ extern "C" fn on_enter() {
     }
 }
 
-/// Called after the original render returns, with the same `sret`/`self` it was entered with.
-extern "C" fn on_entry(sret: usize, this: usize) {
+/// Called after the original render returns, with the same `sret`/`self` it was entered with,
+/// the `&mut Window` (its first stack argument) and the `&mut Context` (its second, whose first
+/// word is the `&mut App`).
+extern "C" fn on_entry(sret: usize, this: usize, window: usize, cx: usize) {
     let Some(state) = STATE.get() else { return };
     if super::diag::render() == super::diag::Mode::Pass {
         return;
@@ -144,12 +151,14 @@ extern "C" fn on_entry(sret: usize, this: usize) {
     if !RETURNED.swap(true, Ordering::Relaxed) {
         (state.log)("settings render: the original returned (first call)");
     }
-    state
-        .breaker
-        .guard(&state.log, || (), || after_render(state, sret, this));
+    state.breaker.guard(
+        &state.log,
+        || (),
+        || after_render(state, sret, this, window, cx),
+    );
 }
 
-fn after_render(state: &State, sret: usize, this: usize) {
+fn after_render(state: &State, sret: usize, this: usize, window: usize, cx: usize) {
     let mem = ProcessMemory;
     let Some(page_word) = mem.word(this + PAGE_WORD_OFFSET) else {
         return;
@@ -157,7 +166,8 @@ fn after_render(state: &State, sret: usize, this: usize) {
     let client_page = ((page_word >> 56) & 0xff) as u8;
     // SAFETY: forwarded from `prepare`'s contract. This is the client's UI thread, inside the
     // render that has just returned `sret`, so the frame's arena is open.
-    let shown = unsafe { show(&state.page, &SELECTION, &mem, sret, this, client_page) };
+    let at = mem.word(cx).map(|app| input::Draw { app, window });
+    let shown = unsafe { show(&state.page, &SELECTION, &mem, sret, this, client_page, at) };
     match shown {
         Ok(true) if !LOGGED.swap(true, Ordering::Relaxed) => {
             (state.log)("settings page: PhoeCord's page drawn");
@@ -171,21 +181,44 @@ fn after_render(state: &State, sret: usize, this: usize) {
 ///
 /// # Safety
 /// As [`Draw::page`]: on the client's UI thread inside a draw; each element is used once.
-pub unsafe fn draw_phoecord_page(which: PhoeCordPage, page: &Page) -> Vec<Child> {
+pub unsafe fn draw_phoecord_page(
+    which: PhoeCordPage,
+    page: &Page,
+    mem: &dyn Memory,
+    at: Option<input::Draw>,
+) -> Vec<Child> {
     let nodes = page.host.section(match which {
         PhoeCordPage::Main => SectionPage::PhoeCord,
         PhoeCordPage::Plugins => SectionPage::Plugins,
         PhoeCordPage::Themes => SectionPage::Themes,
         PhoeCordPage::Backup => SectionPage::Backup,
     });
-    let mut presses = page.host.presses();
-    let mut draw = Draw {
-        builders: &page.builders,
-        switches: &page.switches,
-        presses: &mut presses,
+    let (children, typed) = {
+        let mut presses = page.host.presses();
+        let mut fields = page.fields.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut draw = Draw {
+            builders: &page.builders,
+            switches: &page.switches,
+            presses: &mut presses,
+            input: at
+                .filter(|_| page.builders.inputs.is_some())
+                .map(|at| InputDraw {
+                    mem,
+                    at,
+                    fields: &mut fields,
+                    typed: Vec::new(),
+                }),
+        };
+        // SAFETY: forwarded from the caller's contract.
+        let children: Vec<Child> = unsafe { draw.page(&nodes) }.into_iter().collect();
+        let typed = draw.input.take().map(|i| i.typed).unwrap_or_default();
+        (children, typed)
     };
-    // SAFETY: forwarded from the caller's contract.
-    unsafe { draw.page(&nodes) }.into_iter().collect()
+    // What was typed acts after the draw, so a failure's notice is on the next frame.
+    for (id, text) in typed {
+        page.host.section_typed(&id, &text);
+    }
+    children
 }
 
 /// Puts PhoeCord's page at `out`, the output of the render of `view`, which shows the client page
@@ -201,6 +234,7 @@ unsafe fn show(
     out: usize,
     view: usize,
     client_page: u8,
+    at: Option<input::Draw>,
 ) -> Result<bool, ElementError> {
     // Asked on every render: leaving the carrier page is what closes PhoeCord's.
     let Some(which) = selection.shown(view, client_page) else {
@@ -215,7 +249,7 @@ unsafe fn show(
     }
     // SAFETY: forwarded from the caller's contract; the children are appended once, right here.
     unsafe {
-        let children = draw_phoecord_page(which, page);
+        let children = draw_phoecord_page(which, page, mem, at);
         replace_with_empty_div(&page.builders, out);
         page.builders.append(mem, out, &children)?;
     }
@@ -287,6 +321,7 @@ mod tests {
         };
         let log: LogFn = Arc::new(|_| {});
         Page {
+            fields: Mutex::default(),
             builders: elements::BUILDERS,
             switches: SWITCHES,
             host: Host::new(Plugins::Proxy("no-such-pipe".into()), paths, log),
@@ -306,6 +341,7 @@ mod tests {
                 (&raw mut out) as usize,
                 0xA,
                 client_page,
+                None,
             )
         };
         assert_eq!(shown.err(), None);
@@ -457,6 +493,7 @@ mod tests {
                 (&raw mut out) as usize,
                 0xA,
                 CARRIER,
+                None,
             )
         };
         assert_eq!(shown, Err(ElementError::NotAnElement));

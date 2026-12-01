@@ -123,7 +123,10 @@ pub enum Node {
     },
     /// Buttons side by side, wrapping.
     Buttons(Vec<Button>),
-    /// Where a text field goes; drawn as `shown` until there is one.
+    /// A note for a page whose text fields cannot be typed in (the client's field was not
+    /// located): drawn as muted text then, and not at all beside a field.
+    NoInput(String),
+    /// Where a text field goes; `shown` is what it holds now, which a new field does not show.
     Field {
         id: FieldId,
         /// What the field would hold.
@@ -511,7 +514,7 @@ pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
                     value,
                     shown,
                 });
-                children.push(Node::Muted(plain("phoenix-section-read-only")));
+                children.push(Node::NoInput(plain("phoenix-section-read-only")));
             }
         }
         children.extend(field.hint.map(Node::Muted));
@@ -735,7 +738,7 @@ fn settings_card(dialog: Dialog, ui: Ui<'_>) -> Node {
         }
     }
     if read_only {
-        children.push(Node::Muted(ui("phoenix-section-read-only", &[])));
+        children.push(Node::NoInput(ui("phoenix-section-read-only", &[])));
     }
     card(children)
 }

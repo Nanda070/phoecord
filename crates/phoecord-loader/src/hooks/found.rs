@@ -36,6 +36,7 @@
 //! | `element_input_new`, `_read`, `_value`, `_bar`, `_into_any` (the first three through `rip`: one call each) | the client's text field ([`ElementInput`], with `rust_alloc` and `rust_dealloc`) | text fields on PhoeCord's pages (2.3.24) |
 //! | `element_text` | entry of `<SharedString as IntoElement>::into_any_element` ([`ElementText`]; the function behind its thunk) | text in a view's element |
 //! | `element_style`, `element_group` (through `rip`: its call), `element_style_default` (through `rip`: one call of it) | a `Div`'s base style, its interactivity (read from its `.group()` setter) and `StyleRefinement::default`; with the allocator shims ([`ElementStyling`], all or none) | strike-through and show-on-hover (2.3.4) |
+//! | `settings_header`, `settings_title` | the settings pane's header (entry, inline hook) and the function that gives a page's title ([`SettingsTitle`], both or none) | the title of PhoeCord's pages (2.3.24) |
 //! | `settings_sidebar_list` | entry of the function the settings sidebar's render hands its finished list of items to (inline hook; [`SettingsSidebar`], all six or none) | PhoeCord's settings section (2.3.24) |
 //! | `settings_sidebar_row`, `settings_sidebar_row_vtable` (through `rip`: the builder's load of it) | the sidebar's page row builder and the vtable it gives a row's click | the settings section |
 //! | `settings_sidebar_push` (through `rip`: one call of it, the divider's), `settings_sidebar_clone_context`, `settings_sidebar_clone_weak` | `Vec<Item>::push` (it has identical twins) and the two copies a row's click is made of | the settings section |
@@ -78,6 +79,8 @@ pub const ELEMENT_TEXT: &str = "element_text";
 pub const ELEMENT_STYLE: &str = "element_style";
 pub const ELEMENT_GROUP: &str = "element_group";
 pub const ELEMENT_STYLE_DEFAULT: &str = "element_style_default";
+pub const SETTINGS_HEADER: &str = "settings_header";
+pub const SETTINGS_TITLE: &str = "settings_title";
 pub const SIDEBAR_LIST: &str = "settings_sidebar_list";
 pub const SIDEBAR_ROW: &str = "settings_sidebar_row";
 pub const SIDEBAR_ROW_VTABLE: &str = "settings_sidebar_row_vtable";
@@ -464,6 +467,13 @@ pub struct SettingsSidebar {
     pub clone_weak_rva: u32,
 }
 
+/// What `crate::hooks::settings_title` hooks: the `Found` RVA is the settings pane's header, and
+/// this is the function that gives a page's title (2.3.24).
+#[derive(Debug, PartialEq, Eq)]
+pub struct SettingsTitle {
+    pub title_rva: u32,
+}
+
 /// The whole of `StyleRefinement::default()`, the `Found` RVA: it names the offset and the unset
 /// tag of every field `crate::hooks::style` writes.
 #[derive(Debug, PartialEq, Eq)]
@@ -695,6 +705,16 @@ impl Scan<'_> {
                 push_rva: self.rva(SIDEBAR_PUSH)?,
                 clone_context_rva: self.rva(SIDEBAR_CLONE_CONTEXT)?,
                 clone_weak_rva: self.rva(SIDEBAR_CLONE_WEAK)?,
+            },
+        })
+    }
+
+    /// The pane's header and the page title function, both or none.
+    pub fn settings_title(&self) -> Result<Found<SettingsTitle>, LocatorError> {
+        Ok(Found {
+            rva: self.rva(SETTINGS_HEADER)?,
+            target: SettingsTitle {
+                title_rva: self.rva(SETTINGS_TITLE)?,
             },
         })
     }
@@ -1250,6 +1270,8 @@ mod sidebar_tests {
     use super::*;
     use crate::signatures::SignatureSet;
 
+    use super::{SETTINGS_HEADER as HEADER, SETTINGS_TITLE as TITLE};
+
     const NAMES: [&str; 6] = [
         SIDEBAR_LIST,
         SIDEBAR_ROW,
@@ -1315,6 +1337,46 @@ mod sidebar_tests {
         for name in NAMES {
             let fewer: Vec<_> = sigs.iter().filter(|s| s.name != name).cloned().collect();
             assert_eq!(find(&fewer, &text), Err(LocatorError::Missing(name)));
+        }
+    }
+
+    #[test]
+    fn the_settings_title_comes_whole_or_not_at_all() {
+        let mut text = vec![0xCCu8; 0x100];
+        text[0x10..0x12].copy_from_slice(&[0xAA, 0x31]);
+        text[0x20..0x22].copy_from_slice(&[0xAA, 0x32]);
+        let table = "[build.\"1\"]
+            settings_header = { aob = \"AA 31\" }
+            settings_title = { aob = \"AA 32\" }
+";
+        let set = SignatureSet::parse(table).unwrap();
+        let (_, sigs) = set.select(&version("1")).unwrap();
+        let scan = |sigs: &[Signature]| {
+            Scan {
+                sigs,
+                text: &text,
+                text_rva: 0x1000,
+                image_len: 0x2000,
+            }
+            .settings_title()
+        };
+        assert_eq!(
+            scan(sigs),
+            Ok(Found {
+                rva: 0x1010,
+                target: SettingsTitle { title_rva: 0x1020 },
+            })
+        );
+        let fewer: Vec<_> = sigs.iter().filter(|s| s.name != TITLE).cloned().collect();
+        assert_eq!(scan(&fewer), Err(LocatorError::Missing(TITLE)));
+    }
+
+    #[test]
+    fn the_built_in_phoenix_table_names_the_settings_title() {
+        let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
+        let (_, sigs) = set.select(&version("0.1.0.2208")).unwrap();
+        for name in [HEADER, TITLE] {
+            assert!(sigs.iter().any(|s| s.name == name), "{name}");
         }
     }
 

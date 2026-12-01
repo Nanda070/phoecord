@@ -140,6 +140,11 @@ modifier_update           = { aob = "41 57 41 56 41 55 41 54 56 57 55 53 48 81 E
 # `lea`. The item push has ten identical twins, so it is read from the call that pushes a divider.
 # The item size, the item kind and the clones' offsets are left unmasked on purpose: PhoeCord
 # writes by them.
+# The settings pane's header (reads the page byte at +0x61f, which stays unmasked) and the function
+# that turns a page into its title (a jump table over the page; the first case, the Profiles title,
+# makes it unique among 100 like it).
+settings_header           = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC A8 03 00 00 48 8D AC 24 80 00 00 00 48 C7 85 20 03 00 00 FE FF FF FF 4D 89 CE 4C 89 C7 48 89 D3 48 89 CE 44 8A BA 1F 06 00 00 44 89 F9 E8 ?? ?? ?? ?? 3C FF 0F 84" }
+settings_title            = { aob = "56 48 83 EC 50 48 89 CE 0F B6 C2 48 8D 0D ?? ?? ?? ?? 48 63 04 81 48 01 C8 FF E0 48 8D 05 ?? ?? ?? ?? 48 8D 4C 24 30 48 89 01 48 C7 41 08 08 00 00 00 48 C7 41 10 01 00 00 00 48 83 61 18 00 48 89 4C 24 20 48 8D 15 ?? ?? ?? ?? 49 B9 BE 2E DF FA A9 40 C0 48 41 B8 16 00 00 00 E9" }
 settings_sidebar_list     = { aob = "55 41 56 56 57 53 48 81 EC B0 00 00 00 48 8D AC 24 80 00 00 00 48 C7 45 28 FE FF FF FF 4C 89 C3 48 89 CE 48 8B 0A 48 8B 42 10 48 85 C0 41 0F 94 C0 48 85 C9 41 0F 94 C2 45 08 C2 44 88 55 27 41 80 FA 01 48 89 5D 18 75 ?? 48 83 26 00 48 83 66 10 00 4C 89 C9 E8 ?? ?? ?? ?? 90 48 8B 4D 18 E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 4C 8B 9D 88 00 00 00 48 8B BD 80 00 00 00 48 8B 80 B8 01 00 00" }
 settings_sidebar_row      = { aob = "55 41 57 41 56 56 57 53 48 81 EC 08 01 00 00 48 8D AC 24 80 00 00 00 48 C7 85 80 00 00 00 FE FF FF FF 66 45 89 CE 4C 89 45 70 48 89 CB C6 45 7F 01 48 8D 4D 58 E8 ?? ?? ?? ?? 90 48 8B 4D 70 48 8B 41 10 48 89 45 30 0F 10 01 48 83 65 00 00 0F 29 45 20 C6 45 40 FF 6A 58 58" }
 settings_sidebar_row_vtable = { aob = "0F 11 43 38 48 8B 4D 50 48 89 4B 48 48 89 43 50 48 8D 05 ?? ?? ?? ?? 48 89 43 58", rip = 19 }
