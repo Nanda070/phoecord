@@ -73,16 +73,18 @@ pub unsafe fn prepare(
         ));
     }
     // SAFETY: forwarded from the caller's contract; `entry` calls the original with every
-    // argument register and the one stack argument re-homed, then runs the hook.
+    // argument register and both stack arguments re-homed, then runs the hook.
     let hook = unsafe { set.add(render as *const (), entry as *const ()) }?;
     ORIGINAL.store(hook.original() as usize, Ordering::Release);
     Ok(())
 }
 
-/// `rcx` = sret output, `rdx` = self, `r8`/`r9` kept. The caller's stack argument 5 sits at
-/// `[entry_rsp + 0x28]` (after the return address and the 32-byte home area); two pushes and
-/// `sub rsp, 0x48` put it at `[rsp + 0x80]`, and it is copied to `[rsp + 0x20]`, where the
-/// original finds it once `call` has pushed its return address. `r8`/`r9` wait at `[rsp + 0x38]`
+/// `rcx` = sret output, `rdx` = self, `r8`/`r9` kept. The render takes **two** stack arguments, at
+/// `[entry_rsp + 0x28]` and `[entry_rsp + 0x30]` (`[rbp + 0x8e0]` and `[rbp + 0x8e8]`, the
+/// `Context`, in its frame; live run beside Sunbird, 2026-12-01: passing only the first crashed
+/// the client on a bad `Context`). Two pushes and `sub rsp, 0x48` put them at `[rsp + 0x80]` and
+/// `[rsp + 0x88]`, and both are copied to `[rsp + 0x20]` and `[rsp + 0x28]`, where the original
+/// finds them once `call` has pushed its return address. `r8`/`r9` wait at `[rsp + 0x38]`
 /// and `[rsp + 0x40]` while [`on_enter`] runs, which logs the first entry (a crash after it is
 /// the original's, or Sunbird's, not ours). The frame keeps the stack 16-byte aligned at calls.
 #[unsafe(naked)]
@@ -102,6 +104,8 @@ unsafe extern "C" fn entry() {
         "mov r9, [rsp + 0x40]",
         "mov rax, [rsp + 0x80]",
         "mov [rsp + 0x20], rax",
+        "mov rax, [rsp + 0x88]",
+        "mov [rsp + 0x28], rax",
         "call qword ptr [rip + {original}]",
         "mov [rsp + 0x30], rax",
         "mov rcx, rsi",
