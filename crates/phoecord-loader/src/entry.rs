@@ -1508,6 +1508,137 @@ fn overlay_surface(
     );
 }
 
+/// The modals plugins open (2.3.12): registered in an in-process launch, when the style and click
+/// functions it draws with are found (the text field and the frame functions are optional: without
+/// them a field is only a label, and Escape is seen at the next render of the layer host).
+#[cfg(target_arch = "x86_64")]
+fn modal_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::{click, element, frames, modal};
+    // Plugins run in the client only in an in-process launch; through the proxy they cannot open
+    // a modal (`Host::open_modal` says so).
+    if crate::start::running().is_none() {
+        return;
+    }
+    let abs = |rva: u32| base + rva as usize;
+    let found = (|| {
+        let builders = scan.element_builders().map_err(|e| e.to_string())?;
+        let text = scan.element_text().map_err(|e| e.to_string())?;
+        let styling = scan.element_styling().map_err(|e| e.to_string())?;
+        scan.element_layout().map_err(|e| e.to_string())?;
+        let clicks = scan.element_clicks().map_err(|e| e.to_string())?;
+        Ok::<_, String>((builders, text, styling, clicks))
+    })();
+    let (found, text, styling, clicks) = match found {
+        Ok(found) => found,
+        Err(e) => {
+            log.log(&format!("modal: off ({e})"));
+            return;
+        }
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let mut builders = unsafe {
+        element::Builders::at(
+            abs(found.rva),
+            abs(found.target.push_child_rva),
+            abs(found.target.into_any_rva),
+        )
+        .with_text(abs(text.rva))
+        .with_styling(element::Styling::at(
+            abs(styling.rva),
+            abs(styling.target.interactivity_rva),
+            abs(styling.target.default_style_rva),
+            abs(styling.target.alloc_rva),
+        ))
+        .with_layout()
+        .with_clicks(click::Clicks::at(
+            abs(clicks.target.interactivity_rva),
+            abs(clicks.target.alloc_rva),
+        ))
+    };
+    match scan.element_input() {
+        // SAFETY: as above.
+        Ok(input) => {
+            builders = builders.with_inputs(unsafe {
+                crate::hooks::input::Inputs::at(
+                    abs(input.rva),
+                    abs(input.target.bar_rva),
+                    abs(input.target.into_any_rva),
+                    abs(input.target.read_rva),
+                    abs(input.target.value_rva),
+                    abs(input.target.dealloc_rva),
+                )
+            })
+        }
+        Err(e) => log.log(&format!("modal: no text fields ({e})")),
+    }
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    let deliver: modal::Deliver = std::sync::Arc::new(|said| match crate::start::running() {
+        Some(transport) => transport.modal_said(said),
+        None => Logger::from_env().log("modal: no transport to tell the plugin"),
+    });
+    let memory = || crate::hooks::detour::ProcessMemory;
+    let modals = crate::ui::modal::shared();
+    // SAFETY: the builders are the client's own, and the client is only given to the view-render
+    // wrap, on the layer host's render.
+    let routed = match scan.frame_requests() {
+        Ok(found) => {
+            // SAFETY: as above.
+            let frames =
+                unsafe { frames::Frames::at(abs(found.rva), abs(found.target.notify_rva)) };
+            let redraw = modal::FrameRedraw::new(frames, memory());
+            let client =
+                unsafe { modal::WrapClient::new(builders, memory(), redraw, modal::escape_down) };
+            register_modals(
+                hooks,
+                modals,
+                std::sync::Arc::new(client),
+                deliver,
+                hook_log,
+            )
+        }
+        Err(e) => {
+            log.log(&format!(
+                "modal: no frame requests ({e}): Escape waits for a render"
+            ));
+            let client = unsafe {
+                modal::WrapClient::new(builders, memory(), modal::NoFrames, modal::escape_down)
+            };
+            register_modals(
+                hooks,
+                modals,
+                std::sync::Arc::new(client),
+                deliver,
+                hook_log,
+            )
+        }
+    };
+    if !routed {
+        log.log("modal: clicks not routed");
+    }
+    log.log("modal: the layer host is hooked for plugin modals, once the detour is in");
+}
+
+/// Puts the modal hook on the layer host and routes its clicks; whether the route took.
+#[cfg(target_arch = "x86_64")]
+fn register_modals<C: crate::hooks::modal::ModalClient>(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    modals: std::sync::Arc<std::sync::Mutex<crate::ui::modal::Modals>>,
+    client: std::sync::Arc<C>,
+    deliver: crate::hooks::modal::Deliver,
+    log: crate::hooks::guard::LogFn,
+) -> bool {
+    let surface = crate::hooks::modal::Surface::new(modals, client, deliver);
+    crate::hooks::modal::add(hooks, surface.clone(), log);
+    crate::hooks::modal::route(surface)
+}
+
 /// Plugin quick toggles on the account panel (2.3.17): registered only when
 /// `[plugins.quick_toggles]` names a plugin at start and the functions they are built with are
 /// found.
@@ -2103,6 +2234,7 @@ fn install_view_wraps(
         let mut hooks = view_surfaces();
         profile_surface(&mut hooks, &scan, base, log);
         overlay_surface(&mut hooks, &scan, base, log);
+        modal_surface(&mut hooks, &scan, base, log);
         message_row_surface(&mut hooks, &scan, base, log);
         member_row_surface(&mut hooks, &scan, base, log);
         account_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);
@@ -2139,6 +2271,10 @@ fn install_view_wraps(
                 // The rows now say what was deleted or edited, so the plugin running in this
                 // process stops writing it into the messages' text; and they show
                 // translations, so Translate stops answering its menu entry in the chat.
+                // A plugin may open a modal only once the layer host's render is wrapped.
+                if on.contains(&View::LayerHost.signature()) {
+                    crate::ui::modal::set_available(true);
+                }
                 if on.contains(&View::MessageRow.signature()) {
                     phoecord_plugins::message_logger::shared_marks().show_in_rows();
                     phoecord_plugins::translate::shared_translations().show_in_rows();

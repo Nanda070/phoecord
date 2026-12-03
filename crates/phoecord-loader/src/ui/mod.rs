@@ -39,9 +39,9 @@ pub mod kit;
 #[cfg(feature = "dll")]
 pub mod labels;
 pub mod message_logger;
-pub mod motion;
 #[cfg(feature = "dll")]
 pub mod modal;
+pub mod motion;
 #[cfg(feature = "dll")]
 pub mod overlay;
 #[cfg(feature = "dll")]

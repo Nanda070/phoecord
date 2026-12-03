@@ -50,6 +50,8 @@ pub fn engine_from(
     let mut shared =
         Shared::with_network_and_notifier(paths.data.join("plugins"), net, Box::new(notify));
     shared.config_path = paths.config.clone();
+    // A plugin's modal is shown by the layer host's hook, once that is installed (2.3.12).
+    shared.modals = Arc::new(crate::ui::modal::SharedSink);
     let engine = Arc::new(Engine::new(
         Chain::new(phoecord_plugins::builtin()),
         shared,

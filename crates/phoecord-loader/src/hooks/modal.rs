@@ -38,7 +38,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 /// The clicks of the modals are routed from this key up (`click::route`): above the message rows'
 /// and the profile's.
-pub const KEYS: usize = (1 << 40) + (2 << 20);
+pub const KEYS: usize = crate::hooks::click::ROUTED_KEYS + (2 << 20);
 
 /// Where what a modal says goes: to the plugin that opened it, off the UI thread.
 pub type Deliver = Arc<dyn Fn(Vec<Outgoing>) + Send + Sync>;
@@ -465,6 +465,48 @@ impl<M: Memory + Send + Sync + 'static, R: Redraw> ModalClient for WrapClient<M,
     fn redraw(&self, app: usize) {
         self.redraw.notify(app);
     }
+}
+
+/// Asks for frames through the client's own next-frame list ([`crate::hooks::frames`]).
+pub struct FrameRedraw<M> {
+    frames: crate::hooks::frames::Frames,
+    memory: M,
+    /// The layer host's entity id, from its last render (0 before the first).
+    entity: std::sync::atomic::AtomicU64,
+}
+
+impl<M: Memory + Send + Sync + 'static> FrameRedraw<M> {
+    pub fn new(frames: crate::hooks::frames::Frames, memory: M) -> FrameRedraw<M> {
+        FrameRedraw {
+            frames,
+            memory,
+            entity: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+}
+
+impl<M: Memory + Send + Sync + 'static> Redraw for FrameRedraw<M> {
+    fn next_frame(&self, call: &RenderCall) {
+        if let Some(entity) = crate::hooks::frames::entity_of(&self.memory, call.cx) {
+            self.entity.store(entity, Ordering::Relaxed);
+        }
+        // SAFETY: `call` is the layer host's render that has just returned, on the client's UI
+        // thread, and the frames are the client's own (`entry::modal_surface`).
+        let _ = unsafe { self.frames.request(&self.memory, call.window, call.cx) };
+    }
+
+    fn notify(&self, app: usize) {
+        let entity = self.entity.load(Ordering::Relaxed);
+        if entity != 0 {
+            // SAFETY: a click runs on the UI thread with the client's own app, outside a draw.
+            unsafe { crate::hooks::frames::notify(app, entity) };
+        }
+    }
+}
+
+/// Routes the modals' clicks to `surface`.
+pub fn route<C: ModalClient>(surface: Surface<C>) -> bool {
+    crate::hooks::click::route(KEYS, move |key, app| surface.click(key, app))
 }
 
 /// Whether Escape is down in a window of this process that has the focus.

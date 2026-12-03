@@ -289,6 +289,30 @@ impl InProcessTransport {
         Ok(())
     }
 
+    /// What the user did with plugin modals (2.3.12): runs each plugin's handler for it, off the
+    /// calling thread (it is the client's UI thread, and a handler may take its time or open
+    /// another modal), and delivers what it queues.
+    pub fn modal_said(self: &Arc<Self>, said: Vec<crate::ui::modal::Outgoing>) {
+        let transport = self.clone();
+        let spawned = thread::Builder::new()
+            .name("phoecord-modal-events".into())
+            .spawn(move || {
+                for one in &said {
+                    match transport
+                        .hooks
+                        .engine()
+                        .modal_event(one.plugin(), one.event())
+                    {
+                        Ok(effects) => transport.deliver(|d| d.effects(effects)),
+                        Err(e) => (transport.log)(&format!("modal: {e}")),
+                    }
+                }
+            });
+        if let Err(e) = spawned {
+            (self.log)(&format!("modal: no thread for the plugin's events ({e})"));
+        }
+    }
+
     /// The engine this transport drives (the settings page reads and changes it, 2.3.3).
     pub fn engine(&self) -> &Arc<Engine> {
         &self.delivery.engine

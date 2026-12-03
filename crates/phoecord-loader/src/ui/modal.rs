@@ -15,8 +15,10 @@
 //! **Keys.** A click is reported as a number ([`click_key`]) that names the modal it was drawn
 //! for and what was clicked, so a click on a frame that is already gone does nothing.
 
-use phoecord_core::{CloseReason, Modal, ModalButton, ModalItem};
+use phoecord_core::{CloseReason, Modal, ModalButton, ModalItem, UiEvent};
+use phoecord_transport::modal::ModalSink;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// Modals open at once, all plugins together.
@@ -320,6 +322,63 @@ impl Modals {
     }
 }
 
+impl Outgoing {
+    /// The plugin this is for.
+    pub fn plugin(&self) -> &str {
+        match self {
+            Outgoing::Field { plugin, .. }
+            | Outgoing::Action { plugin, .. }
+            | Outgoing::Closed { plugin, .. } => plugin,
+        }
+    }
+
+    /// The `UiEvent` the plugin gets.
+    pub fn event(&self) -> UiEvent<'_> {
+        match self {
+            Outgoing::Field {
+                modal,
+                field,
+                value,
+                ..
+            } => UiEvent::ModalField {
+                modal,
+                field,
+                value,
+            },
+            Outgoing::Action { modal, action, .. } => UiEvent::ModalAction { modal, action },
+            Outgoing::Closed { modal, reason, .. } => UiEvent::ModalClosed {
+                modal,
+                reason: *reason,
+            },
+        }
+    }
+}
+
+static AVAILABLE: AtomicBool = AtomicBool::new(false);
+
+/// Says whether a modal can be drawn in this process (the hook on the layer host is installed).
+/// Until it is, [`SharedSink`] refuses, so a plugin is told instead of waiting for a modal that
+/// never shows.
+pub fn set_available(on: bool) {
+    AVAILABLE.store(on, Ordering::Relaxed);
+}
+
+/// What `Host::open_modal` of the plugins in this process opens its modals with: the shared set.
+pub struct SharedSink;
+
+impl ModalSink for SharedSink {
+    fn open(&self, plugin: &str, modal: Modal) -> Result<(), String> {
+        if !AVAILABLE.load(Ordering::Relaxed) {
+            return Err("modals are off in this client (the layer host is not hooked)".into());
+        }
+        with_shared(|m| m.open(plugin, modal))
+    }
+
+    fn close(&self, plugin: &str, id: &str) {
+        with_shared(|m| m.close(plugin, id));
+    }
+}
+
 /// Runs `f` on the shared set, whether or not a panic poisoned it.
 pub fn with_shared<T>(f: impl FnOnce(&mut Modals) -> T) -> T {
     let shared = shared();
@@ -454,6 +513,169 @@ mod tests {
         let second = m.top().unwrap().body[1].field_key;
         assert!(first.is_some() && second.is_some() && first != second);
         assert_eq!(m.top().unwrap().body[0].field_key, None, "text has none");
+    }
+
+    #[test]
+    fn what_the_plugin_hears_is_its_ui_event() {
+        let said = [
+            Outgoing::Field {
+                plugin: "p".into(),
+                modal: "m".into(),
+                field: "f".into(),
+                value: "v".into(),
+            },
+            Outgoing::Action {
+                plugin: "p".into(),
+                modal: "m".into(),
+                action: "ok".into(),
+            },
+            Outgoing::Closed {
+                plugin: "p".into(),
+                modal: "m".into(),
+                reason: CloseReason::Escape,
+            },
+        ];
+        let names: Vec<&str> = said.iter().map(|o| o.event().name()).collect();
+        assert_eq!(names, ["modal_field", "modal_action", "modal_closed"]);
+        assert!(said.iter().all(|o| o.plugin() == "p"));
+    }
+
+    #[test]
+    fn the_sink_refuses_until_the_layer_host_is_hooked() {
+        // The only test that touches the flag and the shared set.
+        set_available(false);
+        let refused = SharedSink.open("sink-test", form("a"));
+        assert!(refused.unwrap_err().contains("not hooked"));
+        set_available(true);
+        assert_eq!(SharedSink.open("sink-test", form("a")), Ok(()));
+        assert!(with_shared(|m| m.close("sink-test", "a")));
+        SharedSink.close("sink-test", "a");
+        set_available(false);
+    }
+
+    /// Opens a modal on a menu click and answers each thing the user does with a local payload.
+    struct Demo(phoecord_core::Manifest);
+
+    impl phoecord_core::Plugin for Demo {
+        fn manifest(&self) -> &phoecord_core::Manifest {
+            &self.0
+        }
+        fn wants(&self, e: &phoecord_core::EventKind) -> bool {
+            matches!(e, phoecord_core::EventKind::Ui { .. })
+        }
+        fn on_event(
+            &self,
+            host: &mut dyn phoecord_core::Host,
+            e: phoecord_core::Event<'_>,
+        ) -> phoecord_core::Verdict {
+            use phoecord_core::{Event, Val};
+            let say = |host: &mut dyn phoecord_core::Host, what: String| {
+                host.emit_dispatch(Val::Str(what));
+            };
+            match e {
+                Event::Ui(UiEvent::MenuAction { .. }) => {
+                    let opened = host.open_modal(form("demo"));
+                    say(host, format!("opened {}", opened.is_ok()));
+                }
+                Event::Ui(UiEvent::ModalField { field, value, .. }) => {
+                    say(host, format!("field {field}={value}"))
+                }
+                Event::Ui(UiEvent::ModalAction { action, .. }) => {
+                    say(host, format!("action {action}"))
+                }
+                Event::Ui(UiEvent::ModalClosed { reason, .. }) => {
+                    say(host, format!("closed {}", reason.name()))
+                }
+                _ => {}
+            }
+            phoecord_core::Verdict::Pass
+        }
+    }
+
+    /// A plugin opens a modal from a menu click; the user closes it; the plugin hears how.
+    fn round_trip(user: impl FnOnce(&mut Modals)) -> Vec<String> {
+        use phoecord_transport::config::Config;
+        use phoecord_transport::host::Shared;
+        use phoecord_transport::menu::MenuClick;
+        let mut manifest = phoecord_core::Manifest::new("demo", "Demo", "0", "");
+        manifest.menu = vec![phoecord_core::MenuEntry::new("show", "show")];
+        let mut shared = Shared::new(
+            std::env::temp_dir().join(format!("phoecord-test-modal-loop-{}", std::process::id())),
+        );
+        // Not `SharedSink`: the process-wide set belongs to another test.
+        struct Own(Arc<Mutex<Modals>>);
+        impl ModalSink for Own {
+            fn open(&self, plugin: &str, modal: Modal) -> Result<(), String> {
+                self.0.lock().unwrap().open(plugin, modal)
+            }
+            fn close(&self, plugin: &str, id: &str) {
+                self.0.lock().unwrap().close(plugin, id);
+            }
+        }
+        let modals = Arc::new(Mutex::new(Modals::new()));
+        shared.modals = Arc::new(Own(modals.clone()));
+        let engine = phoecord_transport::Engine::new(
+            phoecord_plugin_runtime::Chain::new(vec![Box::new(Demo(manifest))]),
+            shared,
+            Config::default(),
+        );
+        engine.chain.set_enabled(["demo".to_string()]);
+        let click = MenuClick::Message {
+            channel_id: 1,
+            message_id: 2,
+        };
+        let mut heard: Vec<String> = Vec::new();
+        let opened = engine.menu_action("demo", "show", click).unwrap();
+        heard.extend(
+            opened
+                .locals
+                .iter()
+                .filter_map(|v| v.as_str().map(String::from)),
+        );
+        assert!(modals.lock().unwrap().is_open(), "the modal is on screen");
+        user(&mut modals.lock().unwrap());
+        let said = modals.lock().unwrap().take_outgoing();
+        for one in &said {
+            let effects = engine.modal_event(one.plugin(), one.event()).unwrap();
+            heard.extend(
+                effects
+                    .locals
+                    .iter()
+                    .filter_map(|v| v.as_str().map(String::from)),
+            );
+        }
+        assert!(!modals.lock().unwrap().is_open(), "the modal is closed");
+        heard
+    }
+
+    #[test]
+    fn a_plugin_opens_a_modal_and_escape_closes_it() {
+        let heard = round_trip(|m| {
+            m.dismiss_top(CloseReason::Escape);
+        });
+        assert_eq!(heard, ["opened true", "closed escape"]);
+    }
+
+    #[test]
+    fn a_click_outside_closes_it_for_the_plugin_too() {
+        let heard = round_trip(|m| {
+            let seq = m.top().unwrap().seq;
+            assert!(m.click(click_key(seq, Slot::Outside)));
+        });
+        assert_eq!(heard, ["opened true", "closed outside"]);
+    }
+
+    #[test]
+    fn a_button_tells_the_plugin_its_fields_and_action() {
+        let heard = round_trip(|m| {
+            let seq = m.top().unwrap().seq;
+            m.typed(seq, "note", "hi");
+            assert!(m.click(click_key(seq, Slot::Button(0))));
+        });
+        assert_eq!(
+            heard,
+            ["opened true", "field note=hi", "action ok", "closed button"]
+        );
     }
 
     #[test]
