@@ -1,0 +1,694 @@
+//! The modals plugins open (task 2.3.12), drawn over the client's layer stack.
+//!
+//! **Where.** `nav::overlays::LayerHost` is the view that draws the window's layers (modals with
+//! their scrim, settings, overlays: [`View::LayerHost`]). After its render the open modal is
+//! covered over the whole element ([`Builders::cover`]): a scrim that dims the window and takes
+//! the click outside, and the panel on it, whose own hits do not reach the scrim (a click in the
+//! panel is not outside). The client's own layer stack ([`mana_gpui::components::layers::Layers`]
+//! in the private recon notes) is not used: pushing a layer needs its spec and a body view of
+//! PhoeCord's own, neither of which can be made from outside. So a PhoeCord modal is not one of
+//! its layers, and the client does not know it is there.
+//!
+//! **Escape.** The client's key dispatch is not reached either; [`ModalClient::escape_pressed`]
+//! reads the key's state once per render of the layer host, and a press while a modal is open
+//! closes the top one. While one is open the host is asked for another frame after each draw
+//! ([`ModalClient::keep_drawing`]), so the key is seen without any other input.
+//!
+//! **Click.** A button and the scrim report a key ([`crate::ui::modal::click_key`] plus
+//! [`KEYS`]) through [`crate::hooks::click`]; [`Surface::click`] acts on it.
+//!
+//! **What the plugin hears** leaves through [`Deliver`], off the UI thread (a plugin's handler
+//! may take its time and may open another modal).
+//!
+//! **Not run on Phoenix** (2.5.1): that the layer host's render returns an element of four words
+//! (checked here, a refusal is logged once), that the cover paints over the client's own
+//! layers, that the panel's hits do not reach the scrim, and that Escape is seen.
+
+use crate::found::View;
+use crate::hooks::abi::Memory;
+use crate::hooks::element::{Block, Builders, Child, Click, intern};
+use crate::hooks::guard::LogFn;
+use crate::hooks::input::{self, Fields};
+use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
+use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
+use crate::ui::modal::{DrawnItem, ModalView, Modals, Outgoing, Slot, click_key};
+use phoecord_core::{ButtonTone, CloseReason, ModalItem};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// The clicks of the modals are routed from this key up (`click::route`): above the message rows'
+/// and the profile's.
+pub const KEYS: usize = (1 << 40) + (2 << 20);
+
+/// Where what a modal says goes: to the plugin that opened it, off the UI thread.
+pub type Deliver = Arc<dyn Fn(Vec<Outgoing>) + Send + Sync>;
+
+/// What the hook asks of the running client, on its UI thread during the layer host's render.
+pub trait ModalClient: Send + Sync + 'static {
+    /// Whether Escape is down now, and the window is the one the user is in.
+    fn escape_pressed(&self) -> bool;
+    /// Covers the layer host's element with `view`. `typed` is told each field's text when it
+    /// changed. `Err` says why nothing was drawn.
+    fn draw(
+        &self,
+        call: &RenderCall,
+        view: &ModalView,
+        typed: &mut Vec<(String, String)>,
+    ) -> Result<(), String>;
+    /// Asks for the layer host to be rendered again after this frame.
+    fn keep_drawing(&self, call: &RenderCall);
+    /// Asks the same from outside a render (after a click): `app` is the client's `&mut App`.
+    fn redraw(&self, app: usize);
+}
+
+/// The [`ViewHook`] of [`View::LayerHost`].
+pub struct ModalHook<C> {
+    surface: Surface<C>,
+    escape_down: AtomicBool,
+    refused: AtomicBool,
+    log: LogFn,
+}
+
+/// What the hook and the click route share.
+pub struct Surface<C> {
+    modals: Arc<Mutex<Modals>>,
+    client: Arc<C>,
+    deliver: Deliver,
+}
+
+impl<C> Clone for Surface<C> {
+    fn clone(&self) -> Self {
+        Surface {
+            modals: self.modals.clone(),
+            client: self.client.clone(),
+            deliver: self.deliver.clone(),
+        }
+    }
+}
+
+impl<C: ModalClient> Surface<C> {
+    pub fn new(modals: Arc<Mutex<Modals>>, client: Arc<C>, deliver: Deliver) -> Surface<C> {
+        Surface {
+            modals,
+            client,
+            deliver,
+        }
+    }
+
+    fn modals(&self) -> std::sync::MutexGuard<'_, Modals> {
+        self.modals.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A click reported with `key` (less [`KEYS`]), `app` being the client's `&mut App`: acts on
+    /// the modals, hands what they say to [`Deliver`] and asks for a new frame.
+    pub fn click(&self, key: usize, app: usize) {
+        let (changed, said) = {
+            let mut modals = self.modals();
+            (modals.click(key), modals.take_outgoing())
+        };
+        if !said.is_empty() {
+            (self.deliver)(said);
+        }
+        if changed {
+            self.client.redraw(app);
+        }
+    }
+}
+
+impl<C: ModalClient> ModalHook<C> {
+    pub fn new(surface: Surface<C>, log: LogFn) -> ModalHook<C> {
+        ModalHook {
+            surface,
+            escape_down: AtomicBool::new(false),
+            refused: AtomicBool::new(false),
+            log,
+        }
+    }
+}
+
+impl<C: ModalClient> ViewHook for ModalHook<C> {
+    fn before(&self, _: &RenderCall) {
+        // A press counts when the key goes down while a modal is open; one held from before the
+        // modal opened does not close it.
+        let down = self.surface.client.escape_pressed();
+        let was = self.escape_down.swap(down, Ordering::Relaxed);
+        if down && !was {
+            self.surface.modals().dismiss_top(CloseReason::Escape);
+        }
+    }
+
+    fn after(&self, call: &RenderCall) {
+        let (view, said) = {
+            let mut modals = self.surface.modals();
+            (modals.top(), modals.take_outgoing())
+        };
+        if !said.is_empty() {
+            (self.surface.deliver)(said);
+        }
+        let Some(view) = view else {
+            return;
+        };
+        let mut typed = Vec::new();
+        if let Err(e) = self.surface.client.draw(call, &view, &mut typed)
+            && !self.refused.swap(true, Ordering::Relaxed)
+        {
+            (self.log)(&format!("modal: the layer host is left as it is ({e})"));
+        }
+        if !typed.is_empty() {
+            let mut modals = self.surface.modals();
+            for (field, text) in &typed {
+                modals.typed(view.seq, field, text);
+            }
+        }
+        self.surface.client.keep_drawing(call);
+    }
+}
+
+/// Registers the hook for every render of the layer host.
+pub fn add<C: ModalClient>(hooks: &mut ViewHooks, surface: Surface<C>, log: LogFn) {
+    hooks.add(View::LayerHost, ModalHook::new(surface, log));
+}
+
+const PANEL_WIDTH: f32 = 440.0;
+const PANEL_BACKGROUND: u32 = 0x313338;
+const PANEL_TEXT: u32 = 0xDBDEE1;
+const MUTED_TEXT: u32 = 0x949BA4;
+const ALERT_TEXT: u32 = 0xF0B232;
+const BLURPLE: u32 = 0x5865F2;
+const RED: u32 = 0xDA373C;
+const GREY: u32 = 0x808080;
+
+fn column(gap: f32) -> Style {
+    Style {
+        flex: Some(Direction::Column),
+        gap: Some(gap),
+        ..Style::default()
+    }
+}
+
+fn text_style(size: f32, color: u32) -> Style {
+    Style {
+        text_size: Some(size),
+        text_color: Some(Hsla::rgb(color, 1.0)),
+        ..Style::default()
+    }
+}
+
+fn button_style(tone: ButtonTone) -> Style {
+    let (background, text) = match tone {
+        ButtonTone::Primary => (Hsla::rgb(BLURPLE, 1.0), 0xFFFFFF),
+        ButtonTone::Danger => (Hsla::rgb(RED, 1.0), 0xFFFFFF),
+        _ => (Hsla::rgb(GREY, 0.3), PANEL_TEXT),
+    };
+    Style {
+        padding: Some(Edges::xy(16.0, 8.0)),
+        background: Some(background),
+        text_color: Some(Hsla::rgb(text, 1.0)),
+        text_size: Some(14.0),
+        radius: Some(4.0),
+        ..Style::default()
+    }
+}
+
+/// The client's text fields of the modals being drawn.
+pub struct InputDraw<'a> {
+    pub at: input::Draw,
+    pub fields: &'a mut Fields,
+    /// `(field id, text)` of each field whose text changed since the last draw.
+    pub typed: &'a mut Vec<(String, String)>,
+}
+
+/// The scrim and the panel for `view`, as one element: `None` when it cannot be drawn.
+///
+/// # Safety
+/// The builders' functions must be the client's own, and the call made on its UI thread inside a
+/// draw; the result is used once, in that draw.
+pub unsafe fn scrim(
+    builders: &Builders,
+    mem: &dyn Memory,
+    view: &ModalView,
+    mut inputs: Option<InputDraw<'_>>,
+) -> Option<Child> {
+    let mut parts: Vec<Child> = Vec::new();
+    // SAFETY (every call below): forwarded from the caller's contract.
+    parts.extend(unsafe { text(builders, &view.title, text_style(20.0, PANEL_TEXT)) });
+    for DrawnItem {
+        item,
+        typed,
+        field_key,
+    } in &view.body
+    {
+        let part = match item {
+            ModalItem::Text(t) => unsafe { text(builders, t, text_style(14.0, PANEL_TEXT)) },
+            ModalItem::Muted(t) => unsafe { text(builders, t, text_style(13.0, MUTED_TEXT)) },
+            ModalItem::Alert(t) => unsafe { text(builders, t, text_style(14.0, ALERT_TEXT)) },
+            ModalItem::Field { id, label } => unsafe {
+                field(builders, mem, inputs.as_mut(), id, label, typed, *field_key)
+            },
+            _ => None,
+        };
+        parts.extend(part);
+    }
+    let mut buttons = Vec::new();
+    for (n, button) in view.buttons.iter().enumerate() {
+        let label = Child::Text(intern(&button.label)?);
+        let key = KEYS + click_key(view.seq, Slot::Button(n));
+        let click = Click {
+            id: intern(&format!("phoecord-modal-b{n}"))?,
+            key,
+        };
+        let block = Block {
+            style: button_style(button.tone),
+            click: Some(click),
+            children: &[label],
+            ..Block::default()
+        };
+        // SAFETY: forwarded from the caller's contract.
+        buttons.extend(unsafe { builders.block(&block) }.ok().map(|b| b.element));
+    }
+    if !buttons.is_empty() {
+        let style = Style {
+            flex: Some(Direction::Row),
+            wrap: true,
+            justify: Some(Justify::FlexEnd),
+            gap: Some(8.0),
+            ..Style::default()
+        };
+        // SAFETY: forwarded from the caller's contract.
+        parts.extend(unsafe { block(builders, style, None, &buttons) });
+    }
+    let panel = Style {
+        width: Some(Length::Px(PANEL_WIDTH)),
+        padding: Some(Edges::all(20.0)),
+        background: Some(Hsla::rgb(PANEL_BACKGROUND, 1.0)),
+        border: Some(Border {
+            width: 1.0,
+            color: Hsla::rgb(GREY, 0.4),
+        }),
+        radius: Some(8.0),
+        text_color: Some(Hsla::rgb(PANEL_TEXT, 1.0)),
+        blocks_hits: true,
+        ..column(14.0)
+    };
+    // SAFETY: forwarded from the caller's contract.
+    let panel = unsafe { block(builders, panel, None, &parts) }?;
+    let key = KEYS + click_key(view.seq, Slot::Outside);
+    let click = Click {
+        id: "phoecord-modal-outside",
+        key,
+    };
+    let shade = Style {
+        width: Some(Length::Fraction(1.0)),
+        height: Some(Length::Fraction(1.0)),
+        background: Some(Hsla::rgb(0x000000, 0.7)),
+        align: Some(Align::Center),
+        justify: Some(Justify::Center),
+        blocks_hits: true,
+        ..Style {
+            flex: Some(Direction::Column),
+            ..Style::default()
+        }
+    };
+    // SAFETY: forwarded from the caller's contract.
+    unsafe { block(builders, shade, Some(click), &[panel]) }
+}
+
+/// # Safety
+/// As [`scrim`].
+unsafe fn block(
+    builders: &Builders,
+    style: Style,
+    click: Option<Click>,
+    children: &[Child],
+) -> Option<Child> {
+    let block = Block {
+        style,
+        click,
+        children,
+        ..Block::default()
+    };
+    // SAFETY: forwarded from the caller's contract.
+    unsafe { builders.block(&block) }.ok().map(|b| b.element)
+}
+
+/// # Safety
+/// As [`scrim`].
+unsafe fn text(builders: &Builders, text: &str, style: Style) -> Option<Child> {
+    if text.is_empty() {
+        return None;
+    }
+    let child = Child::Text(intern(text)?);
+    // SAFETY: forwarded from the caller's contract.
+    unsafe { block(builders, style, None, &[child]) }
+}
+
+/// A label over the client's text field; the label alone when the field cannot be drawn.
+///
+/// # Safety
+/// As [`scrim`].
+unsafe fn field(
+    builders: &Builders,
+    mem: &dyn Memory,
+    inputs: Option<&mut InputDraw<'_>>,
+    id: &str,
+    label: &str,
+    typed: &str,
+    key: Option<usize>,
+) -> Option<Child> {
+    // SAFETY (every call below): forwarded from the caller's contract.
+    let label = unsafe { text(builders, label, text_style(13.0, MUTED_TEXT)) };
+    let input = match (inputs, key) {
+        (Some(inputs), Some(key)) => {
+            let mut said = None;
+            let field = unsafe {
+                builders.text_input(mem, &mut *inputs.fields, inputs.at, key, typed, |text| {
+                    said = Some(text.to_string())
+                })
+            };
+            if let Some(text) = said {
+                inputs.typed.push((id.to_string(), text));
+            }
+            field
+        }
+        _ => None,
+    };
+    let children: Vec<Child> = label.into_iter().chain(input).collect();
+    unsafe { block(builders, column(6.0), None, &children) }
+}
+
+/// The running client: its builders cover the layer host's element with the modal.
+pub struct WrapClient<M, R> {
+    builders: Builders,
+    memory: M,
+    redraw: R,
+    fields: Mutex<Fields>,
+    escape: fn() -> bool,
+}
+
+/// How a frame is asked for (`hooks::frames` once the client's functions for it are located).
+pub trait Redraw: Send + Sync + 'static {
+    /// The layer host whose render `call` is, again after this frame.
+    fn next_frame(&self, call: &RenderCall);
+    /// Marks the view last drawn dirty from a click: `app` is the client's `&mut App`.
+    fn notify(&self, app: usize);
+}
+
+/// No way to ask for a frame: a modal is drawn on whatever renders the layer host, and Escape is
+/// seen at the next one.
+pub struct NoFrames;
+
+impl Redraw for NoFrames {
+    fn next_frame(&self, _: &RenderCall) {}
+    fn notify(&self, _: usize) {}
+}
+
+impl<M: Memory + Send + Sync + 'static, R: Redraw> WrapClient<M, R> {
+    /// # Safety
+    /// `builders` are the running client's, and every [`RenderCall`] this client is given comes
+    /// from the view-render wrap, after the layer host's render, on the client's UI thread.
+    pub unsafe fn new(
+        builders: Builders,
+        memory: M,
+        redraw: R,
+        escape: fn() -> bool,
+    ) -> WrapClient<M, R> {
+        WrapClient {
+            builders,
+            memory,
+            redraw,
+            fields: Mutex::new(Fields::default()),
+            escape,
+        }
+    }
+}
+
+impl<M: Memory + Send + Sync + 'static, R: Redraw> ModalClient for WrapClient<M, R> {
+    fn escape_pressed(&self) -> bool {
+        (self.escape)()
+    }
+
+    fn draw(
+        &self,
+        call: &RenderCall,
+        view: &ModalView,
+        typed: &mut Vec<(String, String)>,
+    ) -> Result<(), String> {
+        let mut fields = self.fields.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = self
+            .memory
+            .word(call.cx)
+            .map(|app| input::Draw {
+                app,
+                window: call.window,
+            })
+            .filter(|_| self.builders.inputs.is_some());
+        let inputs = at.map(|at| InputDraw {
+            at,
+            fields: &mut fields,
+            typed,
+        });
+        // SAFETY: the contract of `new`: `call` is the layer host's render that just returned.
+        let cover = unsafe { scrim(&self.builders, &self.memory, view, inputs) }
+            .ok_or("the modal could not be built")?;
+        // SAFETY: as above; the cover is used here only.
+        match unsafe { self.builders.cover(&self.memory, call.out, &[cover]) } {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("no style functions, or an unexpected fresh div".into()),
+            Err(e) => Err(format!("{e:?}")),
+        }
+    }
+
+    fn keep_drawing(&self, call: &RenderCall) {
+        self.redraw.next_frame(call);
+    }
+
+    fn redraw(&self, app: usize) {
+        self.redraw.notify(app);
+    }
+}
+
+/// Whether Escape is down in a window of this process that has the focus.
+#[cfg(windows)]
+pub fn escape_down() -> bool {
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    // SAFETY: plain queries with no pointers but the process id out parameter.
+    unsafe {
+        let mut process = 0u32;
+        let window = GetForegroundWindow();
+        if window.is_null() {
+            return false;
+        }
+        GetWindowThreadProcessId(window, &mut process);
+        process == GetCurrentProcessId()
+            && (GetAsyncKeyState(i32::from(VK_ESCAPE)) as u16) & 0x8000 != 0
+    }
+}
+
+#[cfg(not(windows))]
+pub fn escape_down() -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hooks::element::stand_in::{BUILDERS, Call, take, take_looks};
+    use phoecord_core::{Modal, ModalButton};
+    use std::sync::atomic::AtomicUsize;
+
+    /// What the stand-in client saw.
+    #[derive(Default)]
+    struct Seen {
+        drawn: Mutex<Vec<String>>,
+        frames: AtomicUsize,
+        redraws: AtomicUsize,
+        escape: AtomicBool,
+    }
+
+    struct Fake(Arc<Seen>);
+
+    impl ModalClient for Fake {
+        fn escape_pressed(&self) -> bool {
+            self.0.escape.load(Ordering::Relaxed)
+        }
+        fn draw(
+            &self,
+            _: &RenderCall,
+            view: &ModalView,
+            typed: &mut Vec<(String, String)>,
+        ) -> Result<(), String> {
+            self.0.drawn.lock().unwrap().push(view.title.clone());
+            typed.push(("note".into(), "typed".into()));
+            Ok(())
+        }
+        fn keep_drawing(&self, _: &RenderCall) {
+            self.0.frames.fetch_add(1, Ordering::Relaxed);
+        }
+        fn redraw(&self, _: usize) {
+            self.0.redraws.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    struct Rig {
+        seen: Arc<Seen>,
+        modals: Arc<Mutex<Modals>>,
+        heard: Arc<Mutex<Vec<Outgoing>>>,
+        hook: ModalHook<Fake>,
+        surface: Surface<Fake>,
+    }
+
+    fn rig() -> Rig {
+        let seen = Arc::new(Seen::default());
+        let modals = Arc::new(Mutex::new(Modals::new()));
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let sink = heard.clone();
+        let deliver: Deliver = Arc::new(move |said| sink.lock().unwrap().extend(said));
+        let surface = Surface::new(modals.clone(), Arc::new(Fake(seen.clone())), deliver);
+        let log: LogFn = Arc::new(|_: &str| ());
+        Rig {
+            seen,
+            modals,
+            heard,
+            hook: ModalHook::new(surface.clone(), log),
+            surface,
+        }
+    }
+
+    fn call() -> RenderCall {
+        RenderCall {
+            view: View::LayerHost,
+            out: 0x1000,
+            state: 0x2000,
+            window: 0x3000,
+            cx: 0x4000,
+        }
+    }
+
+    fn form() -> Modal {
+        Modal::new("m", "Raw")
+            .field("note", "Note")
+            .button(ModalButton::new("ok", "OK"))
+    }
+
+    #[test]
+    fn nothing_is_drawn_while_no_modal_is_open() {
+        let r = rig();
+        r.hook.before(&call());
+        r.hook.after(&call());
+        assert!(r.seen.drawn.lock().unwrap().is_empty());
+        assert_eq!(r.seen.frames.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn an_open_modal_is_drawn_with_a_frame_asked_for_and_its_typing_kept() {
+        let r = rig();
+        r.modals.lock().unwrap().open("p", form()).unwrap();
+        r.hook.after(&call());
+        assert_eq!(*r.seen.drawn.lock().unwrap(), ["Raw"]);
+        assert_eq!(r.seen.frames.load(Ordering::Relaxed), 1);
+        let seq = r.modals.lock().unwrap().top().unwrap().seq;
+        r.surface.click(click_key(seq, Slot::Button(0)), 0x5000);
+        let heard = r.heard.lock().unwrap().clone();
+        assert!(matches!(&heard[0], Outgoing::Field { value, .. } if value == "typed"));
+        assert!(matches!(&heard[1], Outgoing::Action { action, .. } if action == "ok"));
+        assert_eq!(r.seen.redraws.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn escape_closes_the_top_modal_when_pressed_not_when_held_from_before() {
+        let r = rig();
+        r.seen.escape.store(true, Ordering::Relaxed);
+        r.hook.before(&call());
+        r.modals.lock().unwrap().open("p", form()).unwrap();
+        r.hook.before(&call());
+        assert!(r.modals.lock().unwrap().is_open(), "held since before");
+        r.seen.escape.store(false, Ordering::Relaxed);
+        r.hook.before(&call());
+        r.seen.escape.store(true, Ordering::Relaxed);
+        r.hook.before(&call());
+        assert!(!r.modals.lock().unwrap().is_open());
+        r.hook.after(&call());
+        let heard = r.heard.lock().unwrap().clone();
+        assert!(matches!(
+            heard.as_slice(),
+            [Outgoing::Closed {
+                reason: CloseReason::Escape,
+                ..
+            }]
+        ));
+    }
+
+    #[test]
+    fn a_click_outside_closes_it_and_a_stale_click_asks_for_nothing() {
+        let r = rig();
+        r.modals.lock().unwrap().open("p", form()).unwrap();
+        let seq = r.modals.lock().unwrap().top().unwrap().seq;
+        r.surface.click(click_key(seq + 5, Slot::Outside), 0);
+        assert_eq!(r.seen.redraws.load(Ordering::Relaxed), 0);
+        r.surface.click(click_key(seq, Slot::Outside), 0);
+        assert_eq!(r.seen.redraws.load(Ordering::Relaxed), 1);
+        assert!(matches!(
+            r.heard.lock().unwrap().as_slice(),
+            [Outgoing::Closed {
+                reason: CloseReason::Outside,
+                ..
+            }]
+        ));
+    }
+
+    struct Words([u64; 4]);
+
+    impl Memory for Words {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            let bytes: Vec<u8> = self.0.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let base = (&raw const self.0) as usize;
+            addr.checked_sub(base)
+                .and_then(|off| bytes.get(off..off + buf.len()))
+                .map(|src| buf.copy_from_slice(src))
+                .is_some()
+        }
+    }
+
+    #[test]
+    fn the_scrim_holds_the_panel_and_both_report_their_clicks() {
+        let mut modals = Modals::new();
+        modals
+            .open(
+                "p",
+                Modal::new("m", "Title")
+                    .text("Some text")
+                    .button(ModalButton::new("ok", "OK")),
+            )
+            .unwrap();
+        let view = modals.top().unwrap();
+        take();
+        take_looks();
+        let mem = Words([0; 4]);
+        // SAFETY: the stand-in builders over stand-in memory.
+        let cover = unsafe { scrim(&BUILDERS, &mem, &view, None) };
+        assert!(matches!(cover, Some(Child::Ready(_))));
+        let calls = take();
+        let texts: Vec<String> = calls
+            .iter()
+            .filter_map(|c| match c {
+                Call::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, ["Title", "Some text", "OK"]);
+        // The text, the button's block, the panel and the scrim: more than the three strings.
+        let pushes = calls
+            .iter()
+            .filter(|c| matches!(c, Call::Push { .. }))
+            .count();
+        assert!(pushes >= 5, "{pushes} children moved");
+        assert!(
+            take_looks().iter().any(|l| l.layout.width.0 != 0),
+            "the scrim and the panel are sized"
+        );
+    }
+}

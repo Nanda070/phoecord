@@ -83,6 +83,8 @@ struct Open {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DrawnItem {
     pub item: ModalItem,
+    /// For a field: what the user has typed so far.
+    pub typed: String,
     /// For a field: its state's number in the text input; `None` past [`MAX_FIELDS`].
     pub field_key: Option<usize>,
 }
@@ -229,6 +231,12 @@ impl Modals {
                 .body
                 .iter()
                 .map(|item| DrawnItem {
+                    typed: match item {
+                        ModalItem::Field { id, .. } => {
+                            top.typed.get(id).cloned().unwrap_or_default()
+                        }
+                        _ => String::new(),
+                    },
                     field_key: match item {
                         ModalItem::Field { id, .. } => top.field_keys.get(id).copied(),
                         _ => None,

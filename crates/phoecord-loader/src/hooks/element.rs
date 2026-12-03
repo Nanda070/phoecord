@@ -953,6 +953,77 @@ impl Builders {
         Ok(true)
     }
 
+    /// Puts `children` over the whole of the element at `out` (2.3.12, a modal over the layer
+    /// stack): a new `div` as large as its parent holds the element and an absolutely placed
+    /// `div` that covers all of it, with the children in it. Like [`Builders::overlay`], but the
+    /// pinned `div` is as large as the element, so a scrim in it dims all of it. `Ok(false)`, with
+    /// the element left as it was, when there is nothing to add, no styling, or a fresh `Div` does
+    /// not look as expected.
+    ///
+    /// # Safety
+    /// As [`Builders::mark`].
+    pub unsafe fn cover(
+        &self,
+        mem: &dyn Memory,
+        out: usize,
+        children: &[Child],
+    ) -> Result<bool, ElementError> {
+        let Some(styling) = self.styling else {
+            return Ok(false);
+        };
+        if children.is_empty() {
+            return Ok(false);
+        }
+        let mut original = AnySlot([0; 4]);
+        for (i, word) in original.0.iter_mut().enumerate() {
+            *word = mem.word(out + 8 * i).ok_or(ElementError::Unreadable)?;
+        }
+        let [arena, data, vtable, zero] = original.0;
+        if arena == 0 || data == 0 || vtable == 0 || zero != 0 {
+            return Err(ElementError::NotAnElement);
+        }
+        if self.text.is_none() && children.iter().any(|c| matches!(c, Child::Text(_))) {
+            return Err(ElementError::NoText);
+        }
+        let location = (&raw const LOCATION) as usize;
+        let mut root = DivSlot([0; 0x90]);
+        let mut holder = DivSlot([0; 0x90]);
+        // SAFETY: forwarded from the caller's contract; both `Div`s have just been made. Nothing
+        // is moved until both took their styles: a `Div` given up here stays in the frame's
+        // arena unused.
+        let styled = unsafe {
+            (self.div)(address(&mut root), location);
+            (self.div)(address(&mut holder), location);
+            styling.fill(address(&mut root))
+                && styling.fill(address(&mut holder))
+                && styling.pin(
+                    address(&mut holder),
+                    Placement {
+                        top: 0.0,
+                        right: 0.0,
+                    },
+                )
+        };
+        if !styled {
+            return Ok(false);
+        }
+        // SAFETY: as in `overlay`: each value is moved once, and `original` is moved into the
+        // root before `out` is written over.
+        unsafe {
+            for child in children {
+                let mut element = self.make(*child)?;
+                (self.push_child)(address(&mut holder) + CHILDREN, address(&mut element));
+            }
+            let mut element = AnySlot([0; 4]);
+            (self.into_any)(address(&mut element), address(&mut holder));
+            let list = address(&mut root) + CHILDREN;
+            (self.push_child)(list, address(&mut original));
+            (self.push_child)(list, address(&mut element));
+            (self.into_any)(out, address(&mut root));
+        }
+        Ok(true)
+    }
+
     /// A new `div` as `block` says, holding its children in order. Without the style functions
     /// or [`Builders::with_layout`] it is unstyled, and without [`Builders::with_clicks`] it
     /// takes no click: [`Built`] says which, so a caller can leave out a button that would do
@@ -1453,6 +1524,60 @@ mod tests {
             head: [0x18, 0, 0, 0, 0, 0, 0, 0],
             text: text.into(),
         }
+    }
+
+    #[test]
+    fn a_cover_holds_the_element_and_a_div_pinned_over_all_of_it() {
+        let mut out = ORIGINAL;
+        let at = (&raw mut out) as usize;
+        let mem = Words {
+            at,
+            words: ORIGINAL,
+        };
+        stand_in::take();
+        stand_in::take_looks();
+        // SAFETY: the builders are the stand-ins and `out` is four writable words.
+        let done = unsafe { stand_in::BUILDERS.cover(&mem, at, &[Child::EmptyDiv]) };
+        assert_eq!(done, Ok(true));
+        let looks = stand_in::take_looks();
+        let holder = &looks
+            .iter()
+            .find(|l| l.layout.position == ABSOLUTE)
+            .expect("one div is pinned")
+            .layout;
+        let large = looks
+            .iter()
+            .filter(|l| l.layout.width.0 == RELATIVE && l.layout.height.0 == RELATIVE)
+            .count();
+        assert_eq!(
+            large, 2,
+            "the root and the pinned div are as large as the parent"
+        );
+        assert_eq!((holder.width.0, holder.height.0), (RELATIVE, RELATIVE));
+        assert_eq!((holder.top.0, holder.right.0), (PIXELS, PIXELS));
+        let calls = stand_in::take();
+        let Some(stand_in::Call::Push { child, .. }) = calls
+            .iter()
+            .find(|c| matches!(c, stand_in::Call::Push { child, .. } if *child == ORIGINAL))
+        else {
+            panic!("the client's element is moved into the root: {calls:?}");
+        };
+        assert_eq!(*child, ORIGINAL);
+        assert_ne!(out, ORIGINAL, "`out` holds the new root");
+    }
+
+    #[test]
+    fn a_cover_of_nothing_leaves_the_element_alone() {
+        let mut out = ORIGINAL;
+        let at = (&raw mut out) as usize;
+        let mem = Words {
+            at,
+            words: ORIGINAL,
+        };
+        // SAFETY: as above.
+        let done = unsafe { stand_in::BUILDERS.cover(&mem, at, &[]) };
+        assert_eq!(done, Ok(false));
+        assert_eq!(out, ORIGINAL);
     }
 
     #[test]

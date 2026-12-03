@@ -58,6 +58,8 @@ pub mod input;
 #[cfg(feature = "dll")]
 pub mod member_row;
 pub mod message_row;
+/// The modals plugins open, over the layer stack (task 2.3.12).
+pub mod modal;
 /// The overlay over the whole client, on the view-render wrap (task 2.3.21).
 pub mod overlay;
 /// What stands at a function's entry beside a mod that patched it (task 2.3.24).
