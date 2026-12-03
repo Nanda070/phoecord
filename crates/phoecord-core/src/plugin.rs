@@ -27,6 +27,7 @@
 //! stable contract: plugins must not match on it.
 
 use crate::Val;
+use crate::modal::Modal;
 
 /// Version of this contract. Plugins declare the version they were built for in their manifest.
 pub const API_VERSION: u32 = 1;
@@ -409,6 +410,24 @@ pub enum UiEvent<'a> {
     /// A click on one of this plugin's [`MenuKind::Server`] entries (task 2.3.11): a server's menu
     /// from its icon. Val form: `{"entry", "guild_id"}`.
     ServerMenuAction { entry: &'a str, guild_id: u64 },
+    /// What the user typed in a field of one of this plugin's modals (task 2.3.12): sent for each
+    /// non-empty field just before the [`UiEvent::ModalAction`] or [`UiEvent::ModalClosed`] it
+    /// belongs to. Val form: `{"modal", "field", "value"}`.
+    ModalField {
+        modal: &'a str,
+        field: &'a str,
+        value: &'a str,
+    },
+    /// The user clicked a button of one of this plugin's modals ([`crate::Modal::button`]).
+    /// Val form: `{"modal", "action"}`.
+    ModalAction { modal: &'a str, action: &'a str },
+    /// One of this plugin's modals closed, by the user ([`crate::CloseReason`]); not by the
+    /// plugin's own [`Host::close_modal`]. Val form: `{"modal", "reason"}` with the reason's
+    /// [`name`](crate::CloseReason::name).
+    ModalClosed {
+        modal: &'a str,
+        reason: crate::CloseReason,
+    },
 }
 
 impl<'a> UiEvent<'a> {
@@ -419,6 +438,9 @@ impl<'a> UiEvent<'a> {
             UiEvent::UserMenuAction { .. } => "user_menu_action",
             UiEvent::ChannelMenuAction { .. } => "channel_menu_action",
             UiEvent::ServerMenuAction { .. } => "server_menu_action",
+            UiEvent::ModalField { .. } => "modal_field",
+            UiEvent::ModalAction { .. } => "modal_action",
+            UiEvent::ModalClosed { .. } => "modal_closed",
         }
     }
 
@@ -430,6 +452,9 @@ impl<'a> UiEvent<'a> {
             UiEvent::UserMenuAction { entry, .. } => Some((entry, MenuKind::User)),
             UiEvent::ChannelMenuAction { entry, .. } => Some((entry, MenuKind::Channel)),
             UiEvent::ServerMenuAction { entry, .. } => Some((entry, MenuKind::Server)),
+            UiEvent::ModalField { .. }
+            | UiEvent::ModalAction { .. }
+            | UiEvent::ModalClosed { .. } => None,
         }
     }
 
@@ -478,6 +503,23 @@ impl<'a> UiEvent<'a> {
                 put("entry", Val::Str(entry.into()));
                 put("guild_id", id(guild_id));
             }
+            UiEvent::ModalField {
+                modal,
+                field,
+                value,
+            } => {
+                put("modal", Val::Str(modal.into()));
+                put("field", Val::Str(field.into()));
+                put("value", Val::Str(value.into()));
+            }
+            UiEvent::ModalAction { modal, action } => {
+                put("modal", Val::Str(modal.into()));
+                put("action", Val::Str(action.into()));
+            }
+            UiEvent::ModalClosed { modal, reason } => {
+                put("modal", Val::Str(modal.into()));
+                put("reason", Val::Str(reason.name().into()));
+            }
         }
         Val::Map(out)
     }
@@ -487,6 +529,7 @@ impl<'a> UiEvent<'a> {
     pub fn from_val(name: &str, payload: &'a Val) -> Option<UiEvent<'a>> {
         let entry = || payload.get("entry")?.as_str();
         let id = |k: &str| payload.get(k)?.snowflake();
+        let text = |k: &str| payload.get(k)?.as_str();
         match name {
             "menu_action" => Some(UiEvent::MenuAction {
                 entry: entry()?,
@@ -507,6 +550,19 @@ impl<'a> UiEvent<'a> {
             "server_menu_action" => Some(UiEvent::ServerMenuAction {
                 entry: entry()?,
                 guild_id: id("guild_id")?,
+            }),
+            "modal_field" => Some(UiEvent::ModalField {
+                modal: text("modal")?,
+                field: text("field")?,
+                value: text("value")?,
+            }),
+            "modal_action" => Some(UiEvent::ModalAction {
+                modal: text("modal")?,
+                action: text("action")?,
+            }),
+            "modal_closed" => Some(UiEvent::ModalClosed {
+                modal: text("modal")?,
+                reason: crate::CloseReason::from_name(text("reason")?)?,
             }),
             _ => None,
         }
@@ -680,6 +736,21 @@ pub trait Host {
     /// do not log it. Added to v1 as an additive method; the default (a host without it) is `None`.
     fn request_query(&self) -> Option<String> {
         None
+    }
+    /// Show a modal over the client's window (task 2.3.12), as [`Modal`] describes it. The user's
+    /// answer comes back as this plugin's [`UiEvent::ModalField`], [`UiEvent::ModalAction`] and
+    /// [`UiEvent::ModalClosed`]. A modal with the id of one of this plugin's that is open replaces
+    /// it. Only a host that draws the client's UI can show one (an in-process launch on Phoenix);
+    /// any other answers `Err`, and so does a modal [`Modal::check`] refuses. Added to v1 as an
+    /// additive method; the default (a host without it) returns `Err`.
+    fn open_modal(&mut self, modal: Modal) -> Result<(), String> {
+        let _ = modal;
+        Err("Host::open_modal is not supported by this host".into())
+    }
+    /// Close this plugin's open modal `id` (nothing open under it: no-op). The plugin gets no
+    /// [`UiEvent::ModalClosed`] for it.
+    fn close_modal(&mut self, id: &str) {
+        let _ = id;
     }
 }
 
@@ -937,6 +1008,51 @@ mod tests {
         for k in MenuKind::ALL {
             assert_eq!(MenuKind::from_name(k.name()), Some(k));
         }
+    }
+
+    #[test]
+    fn the_modal_events_round_trip_and_are_no_menu_clicks() {
+        let events = [
+            UiEvent::ModalField {
+                modal: "m",
+                field: "note",
+                value: "hi",
+            },
+            UiEvent::ModalAction {
+                modal: "m",
+                action: "ok",
+            },
+            UiEvent::ModalClosed {
+                modal: "m",
+                reason: crate::CloseReason::Outside,
+            },
+        ];
+        for ev in events {
+            let val = ev.to_val();
+            assert_eq!(
+                UiEvent::from_val(ev.name(), &val),
+                Some(ev),
+                "{}",
+                ev.name()
+            );
+            assert_eq!(ev.menu_entry(), None);
+        }
+        assert_eq!(events[2].to_val().str_at(&["reason"]), Some("outside"));
+        let odd = Val::Map(vec![
+            (Val::Str("modal".into()), Val::Str("m".into())),
+            (Val::Str("reason".into()), Val::Str("timeout".into())),
+        ]);
+        assert_eq!(UiEvent::from_val("modal_closed", &odd), None);
+    }
+
+    #[test]
+    fn a_host_without_modals_says_so() {
+        let mut h = Bare;
+        assert_eq!(
+            h.open_modal(Modal::new("m", "t")),
+            Err("Host::open_modal is not supported by this host".to_string())
+        );
+        h.close_modal("m");
     }
 
     #[test]

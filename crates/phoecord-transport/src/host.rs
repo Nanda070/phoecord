@@ -3,8 +3,9 @@
 
 use crate::account::Account;
 use crate::config::Config;
+use crate::modal::{ModalSink, NoModals};
 use crate::timers::Timers;
-use phoecord_core::{ChainHost, FilePart, Host, HostResponse, Val};
+use phoecord_core::{ChainHost, FilePart, Host, HostResponse, Modal, Val};
 use phoecord_i18n::PluginStrings;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -255,6 +256,9 @@ pub struct Shared {
     lang_flag: RwLock<Option<String>>,
     /// The operating system language, looked up once (the last source before English).
     os_lang: OnceLock<Option<String>>,
+    /// Where `Host::open_modal` shows a modal (task 2.3.12): [`NoModals`] until a host that
+    /// draws the client's UI puts its own here.
+    pub modals: Arc<dyn ModalSink>,
 }
 
 impl Shared {
@@ -366,6 +370,7 @@ impl Shared {
             strings: Arc::new(PluginStrings::new()),
             lang_flag: RwLock::new(None),
             os_lang: OnceLock::new(),
+            modals: Arc::new(NoModals),
         }
     }
 }
@@ -482,6 +487,15 @@ impl Host for ProxyHost<'_> {
 
     fn request_query(&self) -> Option<String> {
         self.query.clone()
+    }
+
+    fn open_modal(&mut self, modal: Modal) -> Result<(), String> {
+        modal.check().map_err(|e| e.to_string())?;
+        self.shared.modals.open(&self.plugin, modal)
+    }
+
+    fn close_modal(&mut self, id: &str) {
+        self.shared.modals.close(&self.plugin, id);
     }
 
     fn notify(&mut self, title: &str, body: &str) {

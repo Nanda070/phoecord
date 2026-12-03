@@ -4,10 +4,12 @@
 //! I/O and stable: third-party plugins are built against the API defined in [`plugin`].
 
 pub mod etf;
+pub mod modal;
 pub mod plugin;
 pub mod route;
 mod val;
 
+pub use modal::{ButtonTone, CloseReason, Modal, ModalButton, ModalError, ModalItem};
 pub use plugin::{
     ChainHost, Event, EventKind, FilePart, Host, HostResponse, LOCAL_DELETE_EVENT, Layer, Manifest,
     MenuEntry, MenuKind, Plugin, SettingKind, SettingSpec, TIMER_EVENT, UiEvent, Verdict,

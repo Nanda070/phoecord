@@ -5,6 +5,8 @@
 //! `toolbox` (2.3.23) is what `hooks::toolbox` pins over the title bar.
 //! `message_logger` (2.3.4) is what a message row shows for a logged message; its hook is
 //! `hooks::message_row`.
+//! `modal` (2.3.12) is the modals plugins open: the stack, clicks, Escape and what the plugin
+//! hears; `hooks::modal` draws the top one over the layer stack.
 //! `overlay` (2.3.21) is the content of PhoeCord's overlay over the whole client (toasts and
 //! notices); its hook (`hooks::overlay`) writes the cards' text after the root view's element.
 //! `settings` (2.3.3) is the PhoeCord settings tab as plain data: the page, its controls and the
@@ -38,6 +40,8 @@ pub mod kit;
 pub mod labels;
 pub mod message_logger;
 pub mod motion;
+#[cfg(feature = "dll")]
+pub mod modal;
 #[cfg(feature = "dll")]
 pub mod overlay;
 #[cfg(feature = "dll")]
