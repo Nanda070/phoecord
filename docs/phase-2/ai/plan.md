@@ -395,7 +395,7 @@ Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task c
 
 **Done when:** each menu kind takes plugin entries, and a click reaches the plugin as a UI event on Phoenix.
 
-### 2.3.12. Modals (jinjer; from matvee, 2026-12-03)
+### 2.3.12. Modals (Nanda; from jinjer, 2026-12-03)
 
 Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task covered). Blocked on the detours (2.2.2/2.2.3) and on an account that gets past Phoenix's access gate.
 

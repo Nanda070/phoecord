@@ -151,6 +151,17 @@ The same as `menu_action`, for entries you put in another menu with `kind` in `[
 - `server_menu_action`: `{"entry", "guild_id"}`.
 
 List `"ui:user_menu_action"` (and so on) in `events`. Rust: `Event::Ui(UiEvent::UserMenuAction { entry, user_id, guild_id, channel_id })`, `ChannelMenuAction`, `ServerMenuAction`.
+
+### `modal_field`, `modal_action`, `modal_closed`
+
+What the user did with a modal your plugin opened with `Host::open_modal` (task 2.3.12). A modal is `Modal::new(id, title)` with `.text(…)`, `.field(id, label)` and `.button(ModalButton::new(id, label))` (a button closes the modal unless it is `.keep_open()`); the user closes it with Escape, a click outside it or a button. Delivered only to the plugin that opened it, ids and texts as strings:
+
+- `modal_field`: `{"modal", "field", "value"}`, once for each field that is not empty, just before the `modal_action` or `modal_closed` it belongs to;
+- `modal_action`: `{"modal", "action"}`, a button's id;
+- `modal_closed`: `{"modal", "reason"}`, `reason` one of `escape`, `outside`, `button` (after its `modal_action`) and `replaced` (you opened a modal with the same id). A modal you close yourself with `Host::close_modal` says nothing.
+
+List `"ui:modal_field"`, `"ui:modal_action"` and `"ui:modal_closed"` in `events`. Rust: `Event::Ui(UiEvent::ModalField { modal, field, value })`, `ModalAction { modal, action }`, `ModalClosed { modal, reason }`. A new field is empty (the client's text field cannot be given a value). `open_modal` answers `Err` outside an in-process launch on Phoenix and for a modal `Modal::check` refuses; at most 3 modals are open for one plugin and 8 in all. WASM packages have no host function for modals yet.
+
 ## Quick reference: which verdict for what
 
 | I want to … | Event | Verdict |
