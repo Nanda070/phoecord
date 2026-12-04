@@ -23,6 +23,7 @@ pub mod account;
 /// FixImagesQuality's default mode on Phoenix (task 2.3.9).
 pub mod attachment_size;
 pub mod behaviour;
+pub mod call_timer;
 /// The picture URL hook (task 2.3.8).
 pub mod cdn;
 /// Translate's chat bar button over the chat input, drawn with the UI kit (task 2.4.11).
