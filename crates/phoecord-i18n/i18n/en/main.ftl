@@ -115,6 +115,7 @@ plugin-desc-unindent = Strip shared indentation from code blocks you send
 plugin-desc-voice_messages = Send an .ogg file as a voice message with /phoecord voicemessage
 plugin-desc-voice_download = Download voice messages from the message menu
 plugin-desc-blur_nsfw = Hides pictures in NSFW channels until hovered (Phoenix)
+plugin-desc-call_timer = Shows how long you have been in a voice call (Phoenix)
 plugin-desc-volume_booster = Volume above 200% on Phoenix; your account is never sent more than 200%
 plugin-desc-review_db = Read the reviews people left on a user with /phoecord reviews
 plugin-desc-translate = Translate messages, and optionally everything you send

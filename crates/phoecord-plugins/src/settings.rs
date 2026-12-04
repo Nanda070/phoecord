@@ -53,6 +53,7 @@ pub const KNOWN: &[&str] = &[
     "volume_booster",
     "voice_download",
     "blur_nsfw",
+    "call_timer",
 ];
 
 /// The specs of built-in plugin `id`, in the order the settings tab shows them.
@@ -700,6 +701,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             ),
         ],
         // The loader's key (2.3.16): the plugin itself caps what is synced.
+        "call_timer" => vec![SettingSpec::choice(
+            "format",
+            vec![Val::Int(0), Val::Int(1)],
+            Val::Int(0),
+            "setting-call-timer-format",
+        )],
         "blur_nsfw" => vec![SettingSpec::new(
             "ignoredChannels",
             SettingKind::Text,

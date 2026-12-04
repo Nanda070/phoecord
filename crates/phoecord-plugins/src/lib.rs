@@ -12,6 +12,7 @@ pub mod anti_rickroll;
 pub mod auto_dnd_while_playing;
 pub mod better_sessions;
 pub mod blur_nsfw;
+pub mod call_timer;
 pub mod clear_urls;
 pub mod commands;
 pub mod custom_commands;
@@ -269,6 +270,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "voice_chat_utilities",
         "ru",
         include_str!("../i18n/ru/voice_chat_utilities.ftl"),
+    ),
+    (
+        "call_timer",
+        "en",
+        include_str!("../i18n/en/call_timer.ftl"),
+    ),
+    (
+        "call_timer",
+        "ru",
+        include_str!("../i18n/ru/call_timer.ftl"),
     ),
     ("blur_nsfw", "en", include_str!("../i18n/en/blur_nsfw.ftl")),
     ("blur_nsfw", "ru", include_str!("../i18n/ru/blur_nsfw.ftl")),
@@ -708,6 +719,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(volume_booster::VolumeBooster::new()),
         Box::new(voice_download::VoiceDownload::new()),
         Box::new(blur_nsfw::BlurNsfw::with_store(blur_nsfw::shared_blurred())),
+        Box::new(call_timer::CallTimer::with_call(call_timer::shared_call())),
         Box::new(review_db),
         Box::new(translate),
         Box::new(friend_invites),
