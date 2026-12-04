@@ -115,6 +115,11 @@ plugin-desc-unindent = Strip shared indentation from code blocks you send
 plugin-desc-voice_messages = Send an .ogg file as a voice message with /phoecord voicemessage
 plugin-desc-voice_download = Download voice messages from the message menu
 plugin-desc-blur_nsfw = Hides pictures in NSFW channels until hovered (Phoenix)
+plugin-desc-message_click_actions = Hold Backspace and click to delete, double click to edit or reply (Phoenix)
+plugin-desc-reply_timestamp = Shows the time of the message a reply answers (Phoenix)
+plugin-desc-shiki_codeblocks = VS Code-style colours for code blocks, under the message (Phoenix)
+plugin-desc-show_timeout_duration = Shows how much longer a user's timeout lasts (Phoenix)
+plugin-desc-user_messages_pronouns = Shows pronouns on chat messages (Phoenix)
 plugin-desc-volume_booster = Volume above 200% on Phoenix; your account is never sent more than 200%
 plugin-desc-review_db = Read the reviews people left on a user with /phoecord reviews
 plugin-desc-translate = Translate messages, and optionally everything you send
@@ -866,6 +871,10 @@ phoenix-row-hidden = Deleted message
 phoenix-row-show = Show
 phoenix-row-hide = Hide
 phoenix-row-sent = sent { $time }
+# Phoenix: the message-row plugins (task 2.4.13)
+phoenix-row-reply-time = replying to the message from { $time }
+phoenix-row-timeout = { $time } timeout remaining
+phoenix-row-code-more = … { $count } more lines
 
 # Phoenix: PhoeCord's settings section, the PhoeCord page (task 2.3.24)
 phoenix-pc-title = PhoeCord

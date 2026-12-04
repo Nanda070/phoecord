@@ -120,6 +120,11 @@ plugin-desc-unindent = Убирает общий отступ в блоках к
 plugin-desc-voice_messages = Отправляет файл .ogg как голосовое сообщение: /phoecord voicemessage
 plugin-desc-voice_download = Скачивает голосовые сообщения из меню сообщения
 plugin-desc-blur_nsfw = Скрывает картинки в NSFW-каналах до наведения (Phoenix)
+plugin-desc-message_click_actions = Backspace и клик — удалить, двойной клик — изменить или ответить (Phoenix)
+plugin-desc-reply_timestamp = Показывает время сообщения, на которое отвечают (Phoenix)
+plugin-desc-shiki_codeblocks = Цвета блоков кода как в VS Code, под сообщением (Phoenix)
+plugin-desc-show_timeout_duration = Показывает, сколько ещё длится тайм-аут пользователя (Phoenix)
+plugin-desc-user_messages_pronouns = Показывает местоимения в сообщениях чата (Phoenix)
 plugin-desc-volume_booster = Громкость выше 200 % в Phoenix; в аккаунт не отправляется больше 200 %
 plugin-desc-review_db = Показывает отзывы о пользователе: /phoecord reviews
 plugin-desc-translate = Переводит сообщения и, по желанию, всё, что вы отправляете
@@ -873,6 +878,10 @@ phoenix-row-hidden = Удалённое сообщение
 phoenix-row-show = Показать
 phoenix-row-hide = Скрыть
 phoenix-row-sent = отправлено { $time }
+# Phoenix: плагины строки сообщения (задача 2.4.13)
+phoenix-row-reply-time = ответ на сообщение от { $time }
+phoenix-row-timeout = до конца тайм-аута: { $time }
+phoenix-row-code-more = … ещё строк: { $count }
 
 # Phoenix: раздел настроек PhoeCord, страница PhoeCord (задача 2.3.24)
 phoenix-pc-title = PhoeCord

@@ -12,6 +12,7 @@ pub mod anti_rickroll;
 pub mod auto_dnd_while_playing;
 pub mod better_sessions;
 pub mod blur_nsfw;
+mod bounded;
 pub mod clear_urls;
 pub mod commands;
 pub mod custom_commands;
@@ -33,6 +34,7 @@ pub mod ignore_activities;
 pub mod implicit_relationships;
 pub mod local_dev_badges;
 pub mod member_count;
+pub mod message_click_actions;
 pub mod message_latency;
 pub mod message_link_embeds;
 pub mod message_logger;
@@ -53,12 +55,15 @@ pub mod presence;
 pub mod quest_master;
 pub mod read_all_notifications;
 pub mod relationship_notifier;
+pub mod reply_timestamp;
 pub mod review_db;
 pub mod rmcord;
 pub mod send_timestamps;
 pub mod server_info;
 pub mod settings;
+pub mod shiki_codeblocks;
 pub mod show_hidden_things;
+pub mod show_timeout_duration;
 pub mod silent_delete;
 pub mod silent_message_toggle;
 pub mod silent_typing;
@@ -69,6 +74,7 @@ pub mod translate;
 pub mod typing_indicator;
 pub mod unindent;
 pub mod unsuppress_embeds;
+pub mod user_messages_pronouns;
 pub mod user_voice_show;
 pub mod valid_reply;
 pub mod valid_user;
@@ -269,6 +275,46 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "voice_chat_utilities",
         "ru",
         include_str!("../i18n/ru/voice_chat_utilities.ftl"),
+    ),
+    (
+        "message_click_actions",
+        "en",
+        include_str!("../i18n/en/message_click_actions.ftl"),
+    ),
+    (
+        "message_click_actions",
+        "ru",
+        include_str!("../i18n/ru/message_click_actions.ftl"),
+    ),
+    (
+        "shiki_codeblocks",
+        "en",
+        include_str!("../i18n/en/shiki_codeblocks.ftl"),
+    ),
+    (
+        "shiki_codeblocks",
+        "ru",
+        include_str!("../i18n/ru/shiki_codeblocks.ftl"),
+    ),
+    (
+        "show_timeout_duration",
+        "en",
+        include_str!("../i18n/en/show_timeout_duration.ftl"),
+    ),
+    (
+        "show_timeout_duration",
+        "ru",
+        include_str!("../i18n/ru/show_timeout_duration.ftl"),
+    ),
+    (
+        "user_messages_pronouns",
+        "en",
+        include_str!("../i18n/en/user_messages_pronouns.ftl"),
+    ),
+    (
+        "user_messages_pronouns",
+        "ru",
+        include_str!("../i18n/ru/user_messages_pronouns.ftl"),
     ),
     ("blur_nsfw", "en", include_str!("../i18n/en/blur_nsfw.ftl")),
     ("blur_nsfw", "ru", include_str!("../i18n/ru/blur_nsfw.ftl")),
@@ -708,6 +754,20 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(volume_booster::VolumeBooster::new()),
         Box::new(voice_download::VoiceDownload::new()),
         Box::new(blur_nsfw::BlurNsfw::with_store(blur_nsfw::shared_blurred())),
+        // Task 2.4.13: what a message's row shows (the loader's row hook reads the notes).
+        Box::new(message_click_actions::MessageClickActions::new()),
+        Box::new(reply_timestamp::ReplyTimestamp::with_store(
+            reply_timestamp::shared_replies(),
+        )),
+        Box::new(shiki_codeblocks::ShikiCodeblocks::with_store(
+            shiki_codeblocks::shared_code(),
+        )),
+        Box::new(show_timeout_duration::ShowTimeoutDuration::with_store(
+            show_timeout_duration::shared_timeouts(),
+        )),
+        Box::new(user_messages_pronouns::UserMessagesPronouns::with_store(
+            user_messages_pronouns::shared_pronouns(),
+        )),
         Box::new(review_db),
         Box::new(translate),
         Box::new(friend_invites),

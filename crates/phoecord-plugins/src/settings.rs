@@ -53,6 +53,10 @@ pub const KNOWN: &[&str] = &[
     "volume_booster",
     "voice_download",
     "blur_nsfw",
+    "message_click_actions",
+    "shiki_codeblocks",
+    "show_timeout_duration",
+    "user_messages_pronouns",
 ];
 
 /// The specs of built-in plugin `id`, in the order the settings tab shows them.
@@ -706,6 +710,96 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Str("".into()),
             "setting-blur-ignored-channels",
         )],
+        "message_click_actions" => vec![
+            SettingSpec::new(
+                "enableDeleteOnClick",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-enable-delete-on-click",
+            ),
+            SettingSpec::new(
+                "enableDoubleClickToEdit",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-enable-double-click-to-edit",
+            ),
+            SettingSpec::new(
+                "enableDoubleClickToReply",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-enable-double-click-to-reply",
+            ),
+            SettingSpec::new(
+                "requireModifier",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-require-modifier",
+            ),
+        ],
+        "shiki_codeblocks" => vec![
+            SettingSpec::choice(
+                "theme",
+                crate::shiki_codeblocks::theme_values()
+                    .into_iter()
+                    .map(Val::Str)
+                    .collect(),
+                Val::Str(crate::shiki_codeblocks::theme_url("dark-plus")),
+                "setting-shiki-theme",
+            ),
+            SettingSpec::new(
+                "customTheme",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-shiki-custom-theme",
+            ),
+            SettingSpec::choice(
+                "tryDiscordHighlighter",
+                vec![
+                    Val::Str("NEVER".into()),
+                    Val::Str("SECONDARY".into()),
+                    Val::Str("PRIMARY".into()),
+                    Val::Str("ALWAYS".into()),
+                ],
+                Val::Str("SECONDARY".into()),
+                "setting-shiki-try-discord-highlighter",
+            ),
+            SettingSpec::choice(
+                "useDevIcon",
+                vec![
+                    Val::Str("DISABLED".into()),
+                    Val::Str("GREYSCALE".into()),
+                    Val::Str("COLOR".into()),
+                ],
+                Val::Str("GREYSCALE".into()),
+                "setting-shiki-use-dev-icon",
+            ),
+            SettingSpec::new(
+                "bgOpacity",
+                SettingKind::Number,
+                Val::Int(100),
+                "setting-shiki-bg-opacity",
+            ),
+        ],
+        "show_timeout_duration" => vec![SettingSpec::choice(
+            "displayStyle",
+            vec![Val::Str("tooltip".into()), Val::Str("ssalggnikool".into())],
+            Val::Str("ssalggnikool".into()),
+            "setting-timeout-display-style",
+        )],
+        "user_messages_pronouns" => vec![
+            SettingSpec::choice(
+                "pronounsFormat",
+                vec![Val::Str("LOWERCASE".into()), Val::Str("CAPITALIZED".into())],
+                Val::Str("LOWERCASE".into()),
+                "setting-pronouns-format",
+            ),
+            SettingSpec::new(
+                "showSelf",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-pronouns-show-self",
+            ),
+        ],
         "volume_booster" => vec![SettingSpec::new(
             "multiplier",
             SettingKind::Number,
