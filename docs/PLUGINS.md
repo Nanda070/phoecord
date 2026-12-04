@@ -104,7 +104,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | LoadingQuotes | Custom loading quotes | 🎨 UI | 1.x | 3.2.6 |
 | MemberCount | Online, total and voice member counts | 🌐 + 🎨 | v1.0 | done: data — `/phoecord members` / 2 (counters in lists) |
 | MentionAvatars | Avatars and role icons in mentions | 🎨 UI | 1.x | 3.2.1 |
-| MessageClickActions | Click to delete, double-click to edit or reply | 🎨 UI | v1.0 | 2.4.13 |
+| MessageClickActions | Click to delete, double-click to edit or reply | 🎨 UI | v1.0 | partial: 2.4.13: the rule and the settings are done (`message_click_actions`: `decide` is Vencord's `onMessageClick`, `enableDeleteOnClick`, `enableDoubleClickToEdit`, `enableDoubleClickToReply`, `requireModifier`; delete through `host.rest`); not wired: a click on a row and Backspace are not reachable from a plugin yet (no hook on the row's click count and modifiers, needs RE), so nothing triggers it; the live run: 2.5.1 |
 | MessageLatency | Mark messages that were slow to send | 🌐 + 🎨 | v1.0 | done: data — `/phoecord latency` / 2 (indicator) |
 | MessageLinkEmbeds | Previews of linked messages | 🌐 + 🎨 | v1.0 | done: data — a rich embed per linked message, `/phoecord linkembeds` / 2 (message component) |
 | MessageLogger | Keep deleted and edited messages | 🌐 + 🎨 | v1.0 | done: data / 2.3.4: on Phoenix (in-process) a deleted message's row is struck through and labelled "Deleted", an edited one is labelled "Edited", the earlier versions show on hover, and the message's text is not marked (through the proxy it is); not checked live; 2.4.9: data for Vencord's edit times, history window, removed attachments and log clearing (`Mark`), menu entries to clear a message's or a channel's log (shown on every message and channel), `logDeletes`, `logDeletedAttachments`, `ignoreUsers` / `Channels` / `Guilds`, ephemeral messages not kept; 2.4.9 UI: on Phoenix the row is drawn styled, replacing 2.3.4's marks when the style functions are found: `deleteStyle` (red text or a red wash), `inlineEdits` (versions with times, or a "History" button), `collapseDeleted`, removed attachments; not checked live; 2.4.10: the history window ("View Edit History" in the message menu, a modal on Phoenix), not checked live; 2.4.11: on Phoenix the Up arrow, `s///` and `+:emoji:` skip deleted messages (`+:emoji:` checked live), and a deleted message's menu leaves out the actions that would fail |
@@ -148,7 +148,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | ReadAllNotificationsButton | Read all notifications at once | 🌐 + 🎨 | v1.0 | done: data — `/phoecord readall` / 2 (button) |
 | RelationshipNotifier | Notify when someone removes you | 🌐 Network | v1.0 | done |
 | ReplaceGoogleSearch | Other search engines in menus | 🎨 UI | 1.x | 3.2.2 |
-| ReplyTimestamp | Timestamp on reply previews | 🎨 UI | v1.0 | 2.4.13 |
+| ReplyTimestamp | Timestamp on reply previews | 🎨 UI | v1.0 | done: 2.4.13: the time of the replied-to message (Vencord's `[12:30]`, with the day when it is not the reply's day) as a line under the reply, from the messages' snowflakes; Phoenix's reply preview is not reachable, so it is not inside the preview; the live run: 2.5.1 |
 | RevealAllSpoilers | Reveal all spoilers in a message | 🎨 UI | 1.x | 3.2.1 |
 | ReverseImageSearch | Reverse image search in menus | 🎨 UI | v1.0 | 2.4.14 |
 | ReviewDB | Reviews on user profiles | 🌐 + 🎨 | v1.0 | done: data — `/phoecord reviews` (read only) / 2 (profile section). Writing is out: it needs a token header, which stays refused |
@@ -157,13 +157,13 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | SendTimestamps | Send timestamps with shortcuts | 🌐 Network | v1.0 | done (the picker button is Phase 2) |
 | ServerInfo | Server info view | 🌐 + 🎨 | v1.0 | done: data — `/phoecord serverinfo`, with your friends, blocked and ignored users in that server (one gateway op 8) / 2 (menu item, modal) |
 | ServerListIndicators | Online friends or server count in the list | 🎨 UI | 1.x | 3.2.3 |
-| ShikiCodeblocks | VS Code-style code blocks | 🎨 UI | v1.0 | 2.4.13 |
+| ShikiCodeblocks | VS Code-style code blocks | 🎨 UI | v1.0 | partial: 2.4.13: all five settings (`theme` with Vencord's 61 links, `customTheme`, `tryDiscordHighlighter`, `useDevIcon`, `bgOpacity`); the code blocks of a message are coloured with a lexer of this port (Rust, C-like, Python, shell, SQL, JSON, YAML/TOML, markup) and a palette per theme (13 themes have their own, the rest take the dark or the light default) in a card under the message; the client's own block cannot be replaced, `customTheme` is not fetched, no language icons (a name only); the live run: 2.5.1 |
 | ShowAllMessageButtons | Always show all message buttons | 🎨 UI | v1.0 | done: 2.3.20: hook written (`[plugins.show_all_message_buttons]`), off by default, signature for 0.1.0.2208, not checked live. It forces Shift in the client's cache of held modifiers, not only for the message row: other Shift-gated hover reveals show too, the buttons appear from the first key press after start, and pressing Shift alone is no longer reported as a change. Key events carry the real Shift; whether a click reads the cache (Shift+click on "Delete message" deletes without asking) is checked in 2.5.1 |
 | ShowConnections | Connected accounts in popouts | 🎨 UI | v1.0 | partial: on Phoenix (in-process) the profile lists the linked accounts as text (2.3.14), not checked live / 2 (icons and links); the rest: 2.4.17 (Nanda) |
 | ShowHiddenChannels | Show channels you cannot open | ⛔ N/A | — | removed (owner's ruling, 2026-11-26): no longer works on any Discord client |
 | ShowHiddenThings | Show hidden and moderator-only things | 🌐 + 🎨 | v1.0 | done: data — timeouts and paused invites, `/phoecord hiddenthings` / 2 (icons, mod view) |
 | ShowMeYourName | Usernames next to nicknames | 🎨 UI | v1.0 | 2 |
-| ShowTimeoutDuration | How long a timeout lasts | 🎨 UI | v1.0 | 2.4.13 |
+| ShowTimeoutDuration | How long a timeout lasts | 🎨 UI | v1.0 | done: 2.4.13: the time left of the author's timeout counting down in red under the message (`displayStyle`: `ssalggnikool` always, `tooltip` while the row is hovered); Phoenix's timeout icon is not reachable; the live run: 2.5.1 |
 | SilentMessageToggle | Button for silent messages | 🌐 + 🎨 | v1.0 | done: data and `/phoecord silent` / 2 (chat bar button) |
 | SilentTyping | Hide that you are typing | 🌐 Network | v1.0 | done |
 | SortFriendRequests | Sort friend requests by date | 🎨 UI | 1.x | 3.2.3 |
@@ -182,7 +182,7 @@ The 30 🎨 plugins of v1.0: BetterFolders, ShowMeYourName, RoleColorEverywhere,
 | Unindent | Trim indentation in code blocks | 🌐 Network | v1.0 | done: shared indentation removed from fenced code blocks of sent and edited messages, also of messages with files through the proxy (their `payload_json`, 2.4.2 a, up to 64 MiB); in-process not yet |
 | UnlockedAvatarZoom | More zoom when cropping avatars | 🎨 UI | 1.x | 3.2.2 |
 | UnsuppressEmbeds | Unsuppress embeds | 🌐 + 🎨 | v1.0 | done: data — `/phoecord unsuppress`; message menu entry `toggle_embeds` in Phoenix's message menu (2.3.5, checked live 2026-11-27) |
-| UserMessagesPronouns | Pronouns in chat | 🎨 UI | v1.0 | 2.4.13 |
+| UserMessagesPronouns | Pronouns in chat | 🎨 UI | v1.0 | partial: 2.4.13: `pronounsFormat` and `showSelf`; "• pronouns" as a line under the message (the header is not reachable); pronouns are learned from the profiles the client loads, none is fetched, so an author shows after their profile was opened; the live run: 2.5.1 |
 | UserVoiceShow | Show who is in voice | 🌐 + 🎨 | v1.0 | done: data — `/phoecord voice` / 2 (badge, profile section) |
 | USRBG | Community banners without Nitro | 🌐 Network | — | not written; the CDN picture hook it needs is in (task 2.3.8, not run on Phoenix), the client loads the picture from the Discord CDN by hash *(2)* |
 | ValidReply | Fix 'message could not be loaded' in replies | 🌐 Network | v1.0 | done: missing `referenced_message` filled from the page or one lookup |

@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- 2.4.13 (message-row plugins): MessageClickActions, ReplyTimestamp, ShikiCodeblocks, ShowTimeoutDuration and UserMessagesPronouns, ported from Vencord with its settings and keys. On Phoenix the row shows the replied-to message's time, the time left of the author's timeout (counting down), "• pronouns" and the message's code blocks coloured with a theme's palette, all under the message; pronouns are learned from the profiles the client loads. MessageClickActions has its rule and settings, but nothing triggers it yet (a row's click count, modifiers and Backspace are not reachable). Not seen live: 2.5.1.
 - 3.1.5 (credits and licences, closed): PDSTheme's eleven UI sounds, byte for byte, in `crates/phoecord-installer-gui/assets/sounds/pdstheme/`. They come under PDSTheme's MIT licence (its README carves out only the font) and are named in `NOTICE` and `LICENSES/MIT-pdstheme.txt`. The themes tab (3.1.2) plays them.
 
 ## [0.9.0] - 2026-12-04
