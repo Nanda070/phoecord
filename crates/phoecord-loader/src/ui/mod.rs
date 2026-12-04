@@ -55,6 +55,8 @@ pub mod profile;
 #[cfg(feature = "dll")]
 pub mod profile_ui;
 #[cfg(feature = "dll")]
+pub mod row_extras;
+#[cfg(feature = "dll")]
 pub mod row_ui;
 #[cfg(feature = "dll")]
 pub mod section;

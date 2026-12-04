@@ -24,6 +24,7 @@ use crate::found::View;
 use crate::ui::actions::Actions;
 use crate::ui::clock;
 use crate::ui::motion::Motions;
+use crate::ui::row_extras::{self, Extras};
 use crate::ui::row_ui::{self, Ctx, ROW_GROUP, Row, RowAction, RowSettings, RowState};
 use phoecord_i18n::Localizer;
 use phoecord_plugins::fake_nitro_view::Transformed;
@@ -58,6 +59,11 @@ pub trait RowSource: Send + Sync + 'static {
     fn fake_nitro(&self, _id: u64) -> Option<Transformed> {
         None
     }
+    /// What the message-row plugins of task 2.4.13 keep about it, `now_ms` being now in
+    /// milliseconds since the Unix epoch.
+    fn extras(&self, _id: u64, _now_ms: i64) -> Extras {
+        Extras::default()
+    }
 }
 
 /// The built-in plugins of this process.
@@ -78,6 +84,16 @@ impl RowSource for Plugins {
 
     fn fake_nitro(&self, id: u64) -> Option<Transformed> {
         phoecord_plugins::fake_nitro_view::shared_view().message(id)
+    }
+
+    fn extras(&self, id: u64, now_ms: i64) -> Extras {
+        Extras {
+            reply: phoecord_plugins::reply_timestamp::shared_replies().get(id),
+            timeout: phoecord_plugins::show_timeout_duration::shared_timeouts()
+                .of_message(id, now_ms),
+            pronouns: phoecord_plugins::user_messages_pronouns::shared_pronouns().of_message(id),
+            code: phoecord_plugins::shiki_codeblocks::shared_code().of_message(id),
+        }
     }
 }
 
@@ -187,6 +203,8 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         let mark = self.source.mark(id);
         let translation = self.source.translation(id);
         let fake = self.source.fake_nitro(id);
+        let now_ms = clock::now() * 1000;
+        let extras = self.source.extras(id, now_ms);
         let channel = self
             .source
             .channel(id)
@@ -219,7 +237,19 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
                 channel,
                 fake: fake.as_ref(),
             };
-            let plan = row_ui::plan(&row, &self.settings, state, &mut ctx);
+            let mut plan = row_ui::plan(&row, &self.settings, state, &mut ctx);
+            if !extras.is_empty() {
+                let tr = &self.strings;
+                row_extras::add(
+                    &extras,
+                    tr,
+                    now,
+                    now_ms,
+                    clock::local_offset(),
+                    ctx.motions,
+                    &mut plan,
+                );
+            }
             (plan, motions.moving(now))
         };
         if plan.is_empty() {
