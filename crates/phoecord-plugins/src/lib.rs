@@ -10,6 +10,7 @@ use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
 pub mod anonymise_file_names;
 pub mod anti_rickroll;
 pub mod auto_dnd_while_playing;
+pub mod better_folders;
 pub mod better_role_context;
 pub mod better_sessions;
 pub mod block_keywords;
@@ -65,6 +66,7 @@ pub mod pause_invites_forever;
 pub mod permissions_viewer;
 pub mod petpet;
 pub mod picture_overrides;
+pub mod pin_dms;
 pub mod platform_indicators;
 pub mod presence;
 pub mod quest_master;
@@ -367,6 +369,8 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/user_messages_pronouns.ftl"),
     ),
+    ("pin_dms", "en", include_str!("../i18n/en/pin_dms.ftl")),
+    ("pin_dms", "ru", include_str!("../i18n/ru/pin_dms.ftl")),
     ("blur_nsfw", "en", include_str!("../i18n/en/blur_nsfw.ftl")),
     ("blur_nsfw", "ru", include_str!("../i18n/ru/blur_nsfw.ftl")),
     (
@@ -953,6 +957,9 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(user_messages_pronouns::UserMessagesPronouns::with_store(
             user_messages_pronouns::shared_pronouns(),
         )),
+        // 2.3.19: the list plugins; the loader's list hooks read the pins.
+        Box::new(pin_dms::PinDms::with_model(pin_dms::shared_pins())),
+        Box::new(better_folders::BetterFolders::new()),
         // 2.3.13: the name plugins share one model, which the loader's name surfaces read.
         Box::new(show_me_your_name::ShowMeYourName::new()),
         Box::new(force_owner_crown::ForceOwnerCrown::new()),
