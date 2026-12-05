@@ -14,16 +14,26 @@
 //! `re-2-3-23-title-bar-and-position-2026-12-01.md`). Without the style functions nothing is
 //! drawn: unpinned rows would take the window's room. Where the switches land and what they
 //! cover is only known on a running client. **Not run on Phoenix** (2.5.1).
+//!
+//! With the client's text and click functions the toolbox is a button with a menu, as Vencord
+//! draws it (2.3.23): a "PhoeCord" button ([`crate::ui::kit`], the chat bar's kind, which ran on
+//! 0.1.0.2208) whose click opens a card of the listed plugins' switches under it. The click is
+//! routed here ([`route`]) and flips the same note the old first switch did. Without either
+//! function the first switch and the row beside it stay as they were. The menu below the title
+//! bar is **not run on Phoenix** (2.5.1): the title bar is one row high, and whether a card
+//! pinned over the window's root shows below it is only known on a running client.
 
 use crate::hooks::abi::Memory;
 use crate::hooks::account::Source;
 use crate::hooks::element::{Block, Builders, Placement, holds_element};
 use crate::hooks::guard::LogFn;
-use crate::hooks::style::{Align, Direction, Style};
+use crate::hooks::kit_draw::KitDraw;
+use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Style};
 use crate::hooks::switch::Switches;
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
+use crate::ui::kit::{Node, Press, Tone};
 use crate::ui::settings_view;
-use crate::ui::toolbox::{Side, Toolbox, items};
+use crate::ui::toolbox::{Side, Toolbox, items, menu};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// The entity whose render drew the toolbox last (`ChromeView`'s), 0 before the first.
@@ -43,12 +53,50 @@ pub fn redraw(app: usize) {
 /// The space between the switches of the row.
 const GAP: f32 = 12.0;
 
+/// The click keys of the toolbox's button: past the chat bar's.
+pub const TOOLBOX_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (4 << 20);
+/// The button's key (less [`TOOLBOX_KEYS`]).
+const KEY_BUTTON: usize = 0;
+/// The menu's panel colours, as the account panel's card.
+const MENU_BACKGROUND: u32 = 0x161618;
+const MENU_BORDER: u32 = 0x2b2b2e;
+
+/// The toolbox's button: accent while the menu is open, muted while it is closed.
+pub fn button(open: bool) -> Node {
+    let (arrow, tone) = if open {
+        ("\u{25b4}", Tone::Accent)
+    } else {
+        ("\u{25be}", Tone::Muted)
+    };
+    Node::button(
+        format!("{} {arrow}", crate::ui::toolbox::TITLE),
+        tone,
+        Press {
+            id: "phoecord-box-button".into(),
+            key: KEY_BUTTON,
+        },
+    )
+}
+
+/// Routes the button's clicks to `source`: each flips whether the menu is open and has the title
+/// bar drawn again. `false` when the route could not be made.
+pub fn route<S: ToolboxSource + Clone + Send + Sync + 'static>(source: S) -> bool {
+    crate::hooks::click::route(TOOLBOX_KEYS, move |key, app| {
+        if key == KEY_BUTTON {
+            source.set_toolbox_open(!source.toolbox_open());
+            redraw(app);
+        }
+    })
+}
+
 /// The start of the element ids: other surfaces' rows have ids of their own.
 const ID_PREFIX: &str = "phoecord-box";
 
 /// The settings page's switches, and whether the toolbox was clicked open.
 pub trait ToolboxSource: Source {
     fn toolbox_open(&self) -> bool;
+    /// Opens or closes the toolbox, as its first switch does.
+    fn set_toolbox_open(&self, open: bool);
 }
 
 /// The surface.
@@ -103,11 +151,6 @@ impl<M: Memory + Send + Sync + 'static, S: ToolboxSource> ViewHook for ToolboxHo
             self.turn_off("the render's output is not an element");
             return;
         }
-        let shown = items(
-            &self.source.items(),
-            &self.wanted.plugins,
-            self.source.toolbox_open(),
-        );
         if let Some(entity) = crate::hooks::frames::entity_of(&self.memory, call.cx) {
             CHROME.store(entity, Ordering::Release);
         }
@@ -121,10 +164,117 @@ impl<M: Memory + Send + Sync + 'static, S: ToolboxSource> ViewHook for ToolboxHo
             from_bottom: false,
             from_left,
         };
+        let open = self.source.toolbox_open();
         // SAFETY: `new`'s contract: the functions are the client's own, and this runs from the
         // wrap of `ChromeView`'s render, right after it, on the UI thread. The rows are used
         // once, right here.
         let drawn = unsafe {
+            if self.builders.layout
+                && self.builders.clicks.is_some()
+                && self.builders.text.is_some()
+            {
+                self.pin_button(call, at, open)
+            } else {
+                self.pin_row(call, at, open)
+            }
+        };
+        match drawn {
+            Ok(true) => {}
+            Ok(false) => self.turn_off("the switches cannot be pinned in this client"),
+            Err(e) => self.turn_off(&format!("nothing added: {e:?}")),
+        }
+    }
+}
+
+impl<M: Memory + Send + Sync + 'static, S: ToolboxSource> ToolboxHook<M, S> {
+    /// The button, and under it the menu while it is open.
+    ///
+    /// # Safety
+    /// As [`ViewHook::after`] of this hook: on the UI thread, right after `ChromeView`'s render.
+    unsafe fn pin_button(
+        &self,
+        call: &RenderCall,
+        at: Placement,
+        open: bool,
+    ) -> Result<bool, crate::hooks::element::ElementError> {
+        let kit = KitDraw {
+            builders: &self.builders,
+            key_base: TOOLBOX_KEYS,
+        };
+        // SAFETY: forwarded from the caller's contract.
+        let Some(button) = (unsafe { kit.draw(&button(open)) }) else {
+            return Ok(false);
+        };
+        let mut children = vec![button];
+        if open {
+            let rows = menu(&self.source.items(), &self.wanted.plugins);
+            if !rows.is_empty() {
+                // SAFETY: forwarded from the caller's contract.
+                let switches = unsafe {
+                    settings_view::children_with(
+                        &rows,
+                        &self.switches,
+                        &mut self.source.actions(),
+                        ID_PREFIX,
+                    )
+                };
+                let card = Block {
+                    style: Style {
+                        flex: Some(Direction::Column),
+                        gap: Some(4.0),
+                        padding: Some(Edges::xy(12.0, 8.0)),
+                        background: Some(Hsla::rgb(MENU_BACKGROUND, 1.0)),
+                        border: Some(Border {
+                            width: 1.0,
+                            color: Hsla::rgb(MENU_BORDER, 1.0),
+                        }),
+                        radius: Some(8.0),
+                        blocks_hits: true,
+                        ..Style::default()
+                    },
+                    children: &switches,
+                    ..Block::default()
+                };
+                // SAFETY: forwarded; the switches are used in the card, never again.
+                let built = unsafe { self.builders.block(&card) }?;
+                children.push(built.element);
+            }
+        }
+        // The button on top, the menu under it; the title bar is the window's drag area, so the
+        // column blocks hits.
+        let column = Block {
+            style: Style {
+                flex: Some(Direction::Column),
+                align: Some(Align::Start),
+                gap: Some(4.0),
+                blocks_hits: true,
+                ..Style::default()
+            },
+            children: &children,
+            ..Block::default()
+        };
+        // SAFETY: forwarded; the children are used in the column, never again.
+        let built = unsafe { self.builders.block(&column) }?;
+        // SAFETY: forwarded.
+        unsafe {
+            self.builders
+                .overlay(&self.memory, call.out, &[built.element], at)
+        }
+    }
+
+    /// The first switch and, while it is on, the plugins' beside it, in one row.
+    ///
+    /// # Safety
+    /// As [`ToolboxHook::pin_button`].
+    unsafe fn pin_row(
+        &self,
+        call: &RenderCall,
+        at: Placement,
+        open: bool,
+    ) -> Result<bool, crate::hooks::element::ElementError> {
+        let shown = items(&self.source.items(), &self.wanted.plugins, open);
+        // SAFETY: forwarded from the caller's contract.
+        unsafe {
             let children = settings_view::children_with(
                 &shown,
                 &self.switches,
@@ -153,11 +303,6 @@ impl<M: Memory + Send + Sync + 'static, S: ToolboxSource> ViewHook for ToolboxHo
                     .overlay(&self.memory, call.out, &[built.element], at),
                 Err(e) => Err(e),
             }
-        };
-        match drawn {
-            Ok(true) => {}
-            Ok(false) => self.turn_off("the switches cannot be pinned in this client"),
-            Err(e) => self.turn_off(&format!("nothing added: {e:?}")),
         }
     }
 }
@@ -213,6 +358,10 @@ mod tests {
         fn toolbox_open(&self) -> bool {
             self.open.load(Ordering::Acquire)
         }
+
+        fn set_toolbox_open(&self, open: bool) {
+            self.open.store(open, Ordering::Release);
+        }
     }
 
     type Surface = ToolboxHook<Out, Arc<Fixed>>;
@@ -249,6 +398,14 @@ mod tests {
         (surface, source, lines)
     }
 
+    /// Without the click functions the toolbox is the first switch and its row (the old form).
+    fn row_builders() -> Builders {
+        Builders {
+            clicks: None,
+            ..stand_in::BUILDERS
+        }
+    }
+
     fn call(out: usize) -> RenderCall {
         RenderCall {
             view: View::WindowChrome,
@@ -263,7 +420,7 @@ mod tests {
     fn the_switch_is_pinned_over_the_window_and_the_window_keeps_its_size() {
         let mut out = [0x11u64, 0x22, 0x33, 0];
         let at = (&raw mut out) as usize;
-        let (surface, source, lines) = surface(at, stand_in::BUILDERS);
+        let (surface, source, lines) = surface(at, row_builders());
         switches::take();
         stand_in::take();
         stand_in::take_looks();
@@ -297,6 +454,50 @@ mod tests {
         assert_eq!(rows, ["phoecord-box-toolbox", "phoecord-box-plugin-a"]);
     }
 
+    fn texts() -> Vec<String> {
+        stand_in::take()
+            .into_iter()
+            .filter_map(|c| match c {
+                stand_in::Call::Text { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn with_the_click_functions_the_toolbox_is_a_button_that_opens_a_menu() {
+        let mut out = [0x11u64, 0x22, 0x33, 0];
+        let at = (&raw mut out) as usize;
+        let (surface, source, lines) = surface(at, stand_in::BUILDERS);
+        switches::take();
+        stand_in::take();
+        // Closed: the button alone, no switch under it.
+        surface.after(&call(at));
+        assert_eq!(texts(), ["PhoeCord \u{25be}"]);
+        assert!(switches::take().is_empty());
+        assert_ne!(out, [0x11, 0x22, 0x33, 0]);
+        // Open: the button points up and the plugin's switch is in the menu.
+        source.open.store(true, Ordering::Release);
+        let mut out = [0x11u64, 0x22, 0x33, 0];
+        let at = (&raw mut out) as usize;
+        let (mut surface, ..) = (surface, ());
+        surface.memory = Out(at);
+        surface.after(&call(at));
+        assert_eq!(texts(), ["PhoeCord \u{25b4}"]);
+        let rows: Vec<String> = switches::take().into_iter().map(|r| r.id).collect();
+        assert_eq!(rows, ["phoecord-box-plugin-a"]);
+        assert!(lines.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_button_is_routed_and_its_click_flips_the_note() {
+        let (_, source, _) = surface(0, stand_in::BUILDERS);
+        assert!(route(source.clone()));
+        assert!(!source.toolbox_open());
+        source.set_toolbox_open(!source.toolbox_open());
+        assert!(source.toolbox_open());
+    }
+
     #[test]
     fn a_place_from_the_right_pins_from_the_right() {
         let mut out = [0x11u64, 0x22, 0x33, 0];
@@ -327,9 +528,9 @@ mod tests {
     fn without_styling_or_with_another_layout_the_window_is_left_alone() {
         let unstyled = Builders {
             styling: None,
-            ..stand_in::BUILDERS
+            ..row_builders()
         };
-        for (builders, other_layout) in [(unstyled, false), (stand_in::BUILDERS, true)] {
+        for (builders, other_layout) in [(unstyled, false), (row_builders(), true)] {
             let mut out = [0x11u64, 0x22, 0x33, 0];
             let at = (&raw mut out) as usize;
             let (surface, _, lines) = surface(at, builders);

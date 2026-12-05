@@ -2796,6 +2796,28 @@ fn toolbox_surface(
     } else {
         builders
     };
+    // The button with a menu (2.3.23) needs the text element, the click functions and a route for
+    // the click; without any of them the first switch stays.
+    let builders = match (laid_out, scan.element_text(), scan.element_clicks()) {
+        (true, Ok(text), Ok(clicks)) => {
+            // SAFETY: each address is the unique match of that function's locator in this image.
+            let with_button = unsafe {
+                builders
+                    .with_text(abs(text.rva))
+                    .with_clicks(crate::hooks::click::Clicks::at(
+                        abs(clicks.target.interactivity_rva),
+                        abs(clicks.target.alloc_rva),
+                    ))
+            };
+            if toolbox::route(host.clone()) {
+                with_button
+            } else {
+                log.log("toolbox surface: no button, the click is not routed");
+                builders
+            }
+        }
+        _ => builders,
+    };
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
     // SAFETY: the functions are the client's own, and the surface goes on `ChromeView`'s render

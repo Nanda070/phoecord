@@ -77,7 +77,13 @@ pub fn wanted(config: &Config) -> Option<Toolbox> {
     })
 }
 
-/// What the toolbox shows: its own switch and, while it is `open`, the switches of `plugins`
+/// What the toolbox's menu shows (2.3.23): the switches of `plugins`, taken from the settings
+/// page's `page`, without the toolbox's own switch (the menu has a button instead).
+pub fn menu(page: &[Item], plugins: &[String]) -> Vec<Item> {
+    account::toggles(page, plugins)
+}
+
+/// What the toolbox shows without a button: its own switch and, while it is `open`, the switches of `plugins`
 /// taken from the settings page's `page`.
 pub fn items(page: &[Item], plugins: &[String], open: bool) -> Vec<Item> {
     let mut out = vec![Item::Switch {
@@ -130,6 +136,20 @@ mod tests {
             at("top = \"1\"\nright = nan\nleft = -2"),
             (TOP, Side::Left(LEFT))
         );
+    }
+
+    #[test]
+    fn the_menu_is_the_plugins_switches_without_the_toolbox_switch() {
+        let enable = |plugin: &str| Item::Switch {
+            label: plugin.into(),
+            on: true,
+            action: Action::Enable {
+                plugin: plugin.into(),
+            },
+        };
+        let page = [enable("a"), enable("b")];
+        assert_eq!(menu(&page, &["b".to_string()]), [enable("b")]);
+        assert!(menu(&page, &["zzz".to_string()]).is_empty());
     }
 
     #[test]

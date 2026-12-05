@@ -646,6 +646,10 @@ impl crate::hooks::toolbox::ToolboxSource for Arc<Host> {
     fn toolbox_open(&self) -> bool {
         self.toolbox.load(Ordering::Acquire)
     }
+
+    fn set_toolbox_open(&self, open: bool) {
+        self.toolbox.store(open, Ordering::Release);
+    }
 }
 
 /// Windows' message boxes. `user32` comes from `System32` and is loaded at the first use.
