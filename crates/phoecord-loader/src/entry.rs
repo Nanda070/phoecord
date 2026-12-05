@@ -2768,6 +2768,7 @@ fn install_list_order(
             text,
             text_rva: v.text_rva,
             image_len: image_len(),
+            structural: structural(),
         };
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
@@ -2782,7 +2783,7 @@ fn install_list_order(
         let mut dm = false;
         if on.pin_dms {
             if early_dm() {
-                dm = same_as_placed(sigs, crate::found::DM_LIST_IDS);
+                dm = same_as_placed(sigs, structural(), crate::found::DM_LIST_IDS);
                 if !dm {
                     log.log("pin_dms: DM order off (placed early by another build's signature)");
                 }
@@ -2802,7 +2803,7 @@ fn install_list_order(
         let mut rail = false;
         if on.better_folders {
             if early_rail() {
-                rail = same_as_placed(sigs, crate::found::RAIL_ITEMS_CLONE);
+                rail = same_as_placed(sigs, structural(), crate::found::RAIL_ITEMS_CLONE);
                 if !rail {
                     log.log("better_folders: rail order off (placed early by another build's signature)");
                 }

@@ -145,7 +145,6 @@ pub use install::{
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
-    use crate::aob::Pattern;
     use crate::found::{DM_LIST_IDS, RAIL_ITEMS_CLONE};
     use crate::hook::{HookError, HookSet};
     use crate::hooks::early;
@@ -168,9 +167,8 @@ mod install {
     /// Which detours went in from `DllMain`, and the signature each was placed by.
     static EARLY_RAIL: AtomicBool = AtomicBool::new(false);
     static EARLY_DM: AtomicBool = AtomicBool::new(false);
-    /// A signature's pattern and `rip`, as [`early::placed_by`] gives it.
-    type Placed = (Pattern, Option<usize>);
-    static PLACED: OnceLock<Vec<(&'static str, Placed)>> = OnceLock::new();
+    /// What each early detour was placed by, as [`early::placed_by`] gives it.
+    static PLACED: OnceLock<Vec<(&'static str, early::Placed)>> = OnceLock::new();
     static STATUS: OnceLock<String> = OnceLock::new();
 
     fn on() -> On {
@@ -254,7 +252,7 @@ mod install {
                 unsafe { prepare_rail_order(&mut set, base + found.rva as usize) }
                     .map_err(|e| e.to_string())?;
                 placed.extend(
-                    early::placed_by(scan.sigs, RAIL_ITEMS_CLONE).map(|p| (RAIL_ITEMS_CLONE, p)),
+                    early::placed_by(scan, RAIL_ITEMS_CLONE).map(|p| (RAIL_ITEMS_CLONE, p)),
                 );
                 names.push("rail");
             }
@@ -263,7 +261,7 @@ mod install {
                 // of that function (`sub rsp`, `add rcx`, then a call: relocatable).
                 unsafe { prepare_dm_order(&mut set, base + found.rva as usize) }
                     .map_err(|e| e.to_string())?;
-                placed.extend(early::placed_by(scan.sigs, DM_LIST_IDS).map(|p| (DM_LIST_IDS, p)));
+                placed.extend(early::placed_by(scan, DM_LIST_IDS).map(|p| (DM_LIST_IDS, p)));
                 names.push("DM list");
             }
             if names.is_empty() {
@@ -292,13 +290,18 @@ mod install {
         STATUS.get().map(String::as_str)
     }
 
-    /// Whether the worker's table (selected with the hash) has the same entry `name` the early
-    /// detour was placed by. Compared, not rescanned: the detour's jump changed the first bytes.
-    pub fn same_as_placed(sigs: &[Signature], name: &str) -> bool {
+    /// Whether the worker's view of the hashed build (its table and structural results) places
+    /// `name` where the early detour went. Compared, not rescanned: the jump changed the first
+    /// bytes.
+    pub fn same_as_placed(
+        sigs: &[Signature],
+        structural: Option<&crate::structural::Structural>,
+        name: &str,
+    ) -> bool {
         let placed = PLACED
             .get()
             .and_then(|p| p.iter().find(|(n, _)| *n == name).map(|(_, p)| p));
-        early::same_signature(sigs, name, placed)
+        early::same_placement(sigs, structural, name, placed)
     }
 
     /// Prepares the rail's detour over the items' `to_vec` at `target`; it passes through until
