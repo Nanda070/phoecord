@@ -166,6 +166,7 @@ plugin-desc-text_replace = Заменяет текст в отправляемы
 plugin-desc-send_timestamps = Превращает `12:34` в сообщениях в метку времени Discord
 plugin-desc-anonymise_file_names = Заменяет имена загружаемых файлов на случайные, расширение сохраняется
 plugin-desc-silent_message_toggle = Отправляет сообщения без уведомлений
+plugin-desc-expression_manager = Клонирование, переименование и удаление своих эмодзи из меню сообщения
 plugin-desc-better_sessions = Точное время ваших сессий и предупреждения о новых
 plugin-desc-experiments = Эксперименты Discord и функции для разработчиков
 plugin-desc-implicit_relationships = Люди, с которыми вы много общаетесь, но не дружите
