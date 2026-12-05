@@ -48,6 +48,11 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
                 // one hook goes in now, before the client's code runs (no logging here).
                 #[cfg(target_arch = "x86_64")]
                 crate::hooks::client_state::early_install();
+                // `access_gate` (2.4.26): searches live (no signature table entry involved,
+                // `hooks::access_gate`'s module doc); installed early so it is in before the
+                // client's own sign-in path runs, the same reasoning as `client_state` above.
+                #[cfg(target_arch = "x86_64")]
+                crate::hooks::access_gate::early_install();
                 // 2.2.4: every outgoing frame, `IDENTIFY` too, in an in-process launch.
                 #[cfg(target_arch = "x86_64")]
                 crate::hooks::gateway_send_text::early_install();
@@ -170,6 +175,14 @@ fn run() {
     let log = Logger::from_env();
     #[cfg(target_arch = "x86_64")]
     configure_full_ready(&log);
+    #[cfg(target_arch = "x86_64")]
+    configure_access_gate(&log);
+    // Logged here, not from inside `analyze`: `access_gate`'s search needs no signature table
+    // entry, so its result must not depend on whether `analyze` can identify the build from one
+    // (an unknown build is exactly the case worth seeing this hook's result on — and the one it
+    // was live-verified on, module doc).
+    #[cfg(target_arch = "x86_64")]
+    report_access_gate(&log);
     if let Some(r) = analyze(&log) {
         report_to_proxy(&log, r);
     }
@@ -407,6 +420,37 @@ fn configure_full_ready(log: &Logger) {
             paths.config.display()
         )),
     }
+}
+
+/// `[phoenix] access_gate` for the early `access_gate` hook (task 2.4.26), read first thing. A
+/// missing or unreadable config leaves the default, on. The hook installs (or not) from
+/// `DllMain` regardless of this setting; this only flips whether an installed hook answers
+/// "no gate" or passes through (`hooks::access_gate`'s module doc).
+#[cfg(target_arch = "x86_64")]
+fn configure_access_gate(log: &Logger) {
+    use phoecord_transport::config::{Config, Paths};
+    let paths = Paths::resolve();
+    if !paths.config.is_file() {
+        return;
+    }
+    match Config::load(&paths.config) {
+        Ok(cfg) => crate::hooks::access_gate::configure(cfg.phoenix.access_gate),
+        Err(e) => log.log(&format!(
+            "access_gate: {} not readable ({e:#}); on by default",
+            paths.config.display()
+        )),
+    }
+}
+
+/// Logs what the early `access_gate` hook (2.4.26) did. Unlike `report_full_ready`, there is no
+/// hashed-table re-check afterwards: the hook's search is live (no `signatures/*.toml` entry to
+/// compare against), so `early_install`'s own result, logged here, is the whole story.
+#[cfg(target_arch = "x86_64")]
+fn report_access_gate(log: &Logger) {
+    let Some(status) = crate::hooks::access_gate::status() else {
+        return;
+    };
+    log.log(&format!("access_gate: {status}"));
 }
 
 /// How long the worker waits to report the first emptied `IDENTIFY`.

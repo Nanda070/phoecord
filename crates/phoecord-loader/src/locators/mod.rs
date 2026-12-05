@@ -34,6 +34,7 @@
 //! guessing — exactly what this framework exists to avoid. `find_ptr` is tested on its own and
 //! waits for that anchor. Tests use mock sections, never Discord bytes.
 
+pub mod access_gate;
 pub mod allocator;
 pub mod anyview;
 pub mod colour;

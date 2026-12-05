@@ -20,6 +20,8 @@
 //! `docs/research/phoenix-recon.md`, "Open questions".
 
 pub mod abi;
+/// `ClientAccessGate`'s reader override (task 2.4.26); see its module doc for status.
+pub mod access_gate;
 pub mod account;
 /// FixImagesQuality's default mode on Phoenix (task 2.3.9).
 pub mod attachment_size;

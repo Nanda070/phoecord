@@ -54,6 +54,32 @@ pub fn with_scan<R>(f: impl FnOnce(usize, &Scan<'_>) -> Result<R, String>) -> Re
     )
 }
 
+/// Runs `f` with the host's base address, its file version (empty when the exe has none) and its
+/// [`crate::locators::Image`]: `.text`, `.rdata` and `.pdata`, read straight out of the mapped
+/// process, no signature table or structural cache involved. For locators that search live
+/// instead of matching a table entry (`crate::locators::access_gate`, task 2.4.26); the version is
+/// handed over so such a search can be cached by build without redoing this parse.
+pub fn with_image<R>(
+    f: impl FnOnce(usize, &str, &crate::locators::Image<'_>) -> Result<R, String>,
+) -> Result<R, String> {
+    // SAFETY: same as `with_scan` above: a null module name returns the host exe's base, mapped
+    // for the life of the process; its first page holds the PE headers and `SizeOfImage` bytes
+    // are mapped.
+    let (base, image) = unsafe {
+        let base = GetModuleHandleW(std::ptr::null()) as *const u8;
+        if base.is_null() {
+            return Err("cannot get the host module".into());
+        }
+        let size = crate::pe::Pe::image_size(std::slice::from_raw_parts(base, 0x1000))
+            .map_err(|e| e.to_string())?;
+        (base as usize, std::slice::from_raw_parts(base, size))
+    };
+    let pe = crate::pe::Pe::parse_mapped(image).map_err(|e| e.to_string())?;
+    let version = pe.file_version().unwrap_or_default();
+    let locators_image = crate::locators::Image::from_pe(&pe).ok_or("the exe has no .text")?;
+    f(base, &version, &locators_image)
+}
+
 /// What an early hook was placed by, to check it later against the worker's hashed build.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Placed {

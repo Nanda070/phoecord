@@ -1,0 +1,276 @@
+//! `ClientAccessGate`'s reader override (task 2.4.26): makes Phoenix's sign-in path always see
+//! "no gate" (2), the same value a missing gate reads as.
+//!
+//! **Policy.** `docs/phase-2/AGENTS.md` carried a flat "no access-gate bypass" rule since Phase 2
+//! started. The owner lifted that rule for this task specifically (ledger, 2026-12-05); see
+//! `docs/phase-2/AGENTS.md`'s current wording for the rule as it now stands.
+//!
+//! **How the target is found.** [`crate::locators::access_gate`] runs Sunbird's own shape live
+//! against the loaded image (string anchor, two calls deep, a small stub) instead of a masked AOB
+//! table entry: there is no `access_gate_read` row in `signatures/phoenix.toml`, on purpose, and
+//! none is needed by this hook (that locator's module doc explains why, and notes the separate,
+//! not-yet-wired port of the same Sunbird function in `phoecord-sigs`). A failed search costs only
+//! this one feature, the same rule every locator here follows: `early_install` never panics out,
+//! and `status()` says why if the search found zero or more than one candidate.
+//!
+//! **Live-verified (2026-12-05).** Run against real Phoenix 0.1.0.2498 — a build with no entry in
+//! `signatures/phoenix.toml` at all, so every AOB-based hook in this loader stayed off — with and
+//! without Sunbird's own `phoenix.dll` also injected (`[phoenix] also_inject`): same rva both
+//! times (`0x737cd8d`), ruling out Sunbird as the actual source of the effect. The owner confirmed
+//! on the account that the blocked sign-in page was gone, both runs.
+//!
+//! **Cost of the search, and the fix.** The first run also showed the cost of that search: it
+//! walks the whole `.text` section once ([`crate::locators::index::CallIndex::build`], on
+//! Phoenix's own ~300 MB exe), measured over a second, synchronously in `DllMain` — before the
+//! client's own startup code runs at all, so every launch felt that same delay in full READY,
+//! member lists, everything (owner, live, 2026-12-05). [`Cache`] fixes this the same way
+//! `crate::structural::Cache` already does for the bigger structural-locator result: the rva is
+//! found once per build and kept in `%LOCALAPPDATA%\PhoeCord\access-gate.json`, keyed by file
+//! version alone (the `.text` hash is not known this early either — the same early-phase trust
+//! `client_state` and `structural::early_tables` already place in a version string, not a new
+//! risk this hook adds).
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use imp::*;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod imp {
+    use crate::hooks::early;
+    use serde::{Deserialize, Serialize};
+    use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+    use std::time::Instant;
+
+    /// The most builds kept; the oldest go first (same figure as `structural::Cache`).
+    const KEEP: usize = 8;
+
+    /// The found rva, by file version, so a repeat launch of the same build skips the scan
+    /// (module doc). `(version, rva)` pairs rather than a map: a handful of entries, read and
+    /// written whole, no need for a `HashMap`'s machinery or its unordered `Serialize`. Same shape
+    /// as `crate::structural::Cache`, kept separate (its own file, `access-gate.json`): that cache
+    /// is keyed to `phoecord_sigs::targets::Targets`, a type this hook does not use (module doc).
+    #[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+    struct Cache {
+        entries: Vec<(String, u32)>,
+    }
+
+    impl Cache {
+        /// Where the cache lives: `%LOCALAPPDATA%\PhoeCord\access-gate.json`.
+        fn default_path(local_app_data: Option<std::ffi::OsString>) -> Option<PathBuf> {
+            Some(PathBuf::from(local_app_data?).join("PhoeCord").join("access-gate.json"))
+        }
+
+        /// The cache at `path`; a missing or unreadable file is an empty cache.
+        fn load(path: &Path) -> Cache {
+            std::fs::read(path)
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or_default()
+        }
+
+        /// Writes through a temporary file, so a crash never leaves half a file.
+        fn save(&self, path: &Path) -> std::io::Result<()> {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let tmp = path.with_extension("json.tmp");
+            std::fs::write(&tmp, serde_json::to_vec(self)?)?;
+            std::fs::rename(&tmp, path)
+        }
+
+        fn get(&self, version: &str) -> Option<u32> {
+            self.entries
+                .iter()
+                .find(|(v, _)| v == version)
+                .map(|(_, rva)| *rva)
+        }
+
+        /// Remembers `rva` for `version`, replacing that version's older entry.
+        fn put(&mut self, version: &str, rva: u32) {
+            self.entries.retain(|(v, _)| v != version);
+            self.entries.push((version.to_string(), rva));
+            let extra = self.entries.len().saturating_sub(KEEP);
+            self.entries.drain(..extra);
+        }
+    }
+
+    /// The cache at its default path; a missing `%LOCALAPPDATA%` is an empty cache, same as a
+    /// missing or unreadable file (a write that fails just means the next launch searches again,
+    /// not an install error, so nothing here needs to tell that case apart from a cache miss).
+    fn load_cache() -> Cache {
+        Cache::default_path(std::env::var_os("LOCALAPPDATA"))
+            .map(|p| Cache::load(&p))
+            .unwrap_or_default()
+    }
+
+    /// Adds `(version, rva)` to the cache at its default path and saves it; any failure (no
+    /// `%LOCALAPPDATA%`, a read-only profile) is silently not fatal, for the reason [`load_cache`]
+    /// gives.
+    fn save_rva(version: &str, rva: u32) {
+        let Some(path) = Cache::default_path(std::env::var_os("LOCALAPPDATA")) else {
+            return;
+        };
+        let mut cache = Cache::load(&path);
+        cache.put(version, rva);
+        let _ = cache.save(&path);
+    }
+
+    /// Whether the detour answers "no gate" (2) instead of calling through to the real reader.
+    /// `false` makes the hook a plain pass-through (the detour jumps straight to the relocated
+    /// original without reading or writing any register), not a removal of the hook: removing a
+    /// live detour needs every other thread suspended ([`crate::hook::while_suspended`]), which
+    /// this module's `configure` (called from the worker thread, well after `early_install`) does
+    /// not do, matching `client_state`'s own `configure`.
+    static ENABLED: AtomicBool = AtomicBool::new(true);
+    /// Entry of the relocated original reader, read by the detour's `jmp` when disabled.
+    static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+    /// RVA the early hook went in at; `0` when it did not.
+    static INSTALLED_RVA: AtomicU32 = AtomicU32::new(0);
+    /// What `early_install` did, for the worker to log (`DllMain` does not log).
+    static STATUS: OnceLock<String> = OnceLock::new();
+
+    /// Installs the detour from `DllMain`, before the client runs; never panics out. The result is
+    /// kept for [`status`]. The search is live (module doc): nothing here depends on
+    /// `signatures/*.toml` having an entry for this build.
+    pub fn early_install() {
+        let started = Instant::now();
+        let line = match std::panic::catch_unwind(try_install) {
+            Ok(Ok(rva)) => {
+                INSTALLED_RVA.store(rva, Ordering::Release);
+                format!(
+                    "access_gate hook in at rva {rva:#x} before the client started ({} ms)",
+                    started.elapsed().as_millis()
+                )
+            }
+            Ok(Err(e)) => format!("access_gate hook off: {e}"),
+            Err(_) => "access_gate hook off: the early install panicked".into(),
+        };
+        let _ = STATUS.set(line);
+    }
+
+    fn try_install() -> Result<u32, String> {
+        early::with_image(|base, version, image| {
+            let rva = match load_cache().get(version) {
+                Some(rva) => rva,
+                None => {
+                    let found =
+                        crate::locators::access_gate::find(image).map_err(|e| e.to_string())?;
+                    save_rva(version, found.value.rva);
+                    found.value.rva
+                }
+            };
+            let target = base + rva as usize;
+            let mut set = crate::hook::global()
+                .lock()
+                .map_err(|_| "the hook set is poisoned")?;
+            // SAFETY: `target` is the entry of the `ClientAccessGate` reader the locator found
+            // (or the cached rva it found the same way on an earlier launch of this version).
+            // `entry` reads no argument and, enabled, writes only `al` before returning; disabled,
+            // it reads and writes nothing and jumps straight to the relocated original, so it is a
+            // safe stand-in for any calling convention the real reader actually uses.
+            let hook = unsafe { set.add(target as *const (), entry as *const ()) }
+                .map_err(|e| e.to_string())?;
+            ORIGINAL.store(hook.original() as usize, Ordering::Release);
+            set.install_all().map_err(|e| e.to_string())?;
+            Ok(rva)
+        })
+    }
+
+    /// `[phoenix] access_gate` from the config.
+    pub fn configure(on: bool) {
+        ENABLED.store(on, Ordering::Release);
+    }
+
+    /// Whether the early hook is in.
+    pub fn installed() -> bool {
+        INSTALLED_RVA.load(Ordering::Acquire) != 0
+    }
+
+    /// What [`early_install`] did.
+    pub fn status() -> Option<&'static str> {
+        STATUS.get().map(String::as_str)
+    }
+
+    /// The detour: reads no argument. Enabled, it answers "no gate" (2) in `al` and returns, never
+    /// touching anything the real reader's caller did not already expect changed (a return value).
+    /// Disabled, it reads and writes nothing of its own and jumps straight to the relocated
+    /// original, so the real reader runs exactly as it would unhooked — a true pass-through, not a
+    /// best-effort forward of arguments this module does not know the count or types of.
+    #[unsafe(naked)]
+    unsafe extern "C" fn entry() {
+        std::arch::naked_asm!(
+            "cmp byte ptr [rip + {enabled}], 0",
+            "je 2f",
+            "mov al, 2",
+            "ret",
+            "2:",
+            "jmp qword ptr [rip + {original}]",
+            enabled = sym ENABLED,
+            original = sym ORIGINAL,
+        );
+    }
+
+    // The detour above touches live process memory and the real reader's calling convention is
+    // not verified by a unit test (see the module doc for the live run that did verify it):
+    // nothing here is unit-testable without assuming facts this module does not have. `locators::
+    // access_gate` has its own mock-`Image` tests for the search itself; what follows tests only
+    // this module's own `Cache`.
+    #[cfg(test)]
+    mod cache_tests {
+        use super::*;
+
+        #[test]
+        fn a_version_once_put_comes_back_and_a_second_version_does_not_evict_it() {
+            let mut cache = Cache::default();
+            assert_eq!(cache.get("0.1.0.2498"), None);
+            cache.put("0.1.0.2498", 0x737cd8d);
+            assert_eq!(cache.get("0.1.0.2498"), Some(0x737cd8d));
+            cache.put("0.1.0.2500", 0x1234);
+            assert_eq!(cache.get("0.1.0.2498"), Some(0x737cd8d));
+            assert_eq!(cache.get("0.1.0.2500"), Some(0x1234));
+        }
+
+        #[test]
+        fn putting_a_version_again_replaces_its_old_rva() {
+            let mut cache = Cache::default();
+            cache.put("0.1.0.2498", 0x1);
+            cache.put("0.1.0.2498", 0x2);
+            assert_eq!(cache.get("0.1.0.2498"), Some(0x2));
+            assert_eq!(cache.entries.len(), 1, "no duplicate entry for the same version");
+        }
+
+        #[test]
+        fn only_the_most_recent_builds_are_kept() {
+            let mut cache = Cache::default();
+            for i in 0..KEEP + 3 {
+                cache.put(&format!("0.1.0.{i}"), i as u32);
+            }
+            assert_eq!(cache.entries.len(), KEEP);
+            assert_eq!(cache.get("0.1.0.0"), None, "oldest was evicted");
+            assert_eq!(cache.get(&format!("0.1.0.{}", KEEP + 2)), Some((KEEP + 2) as u32));
+        }
+
+        #[test]
+        fn a_round_trip_through_disk_survives_and_a_broken_file_is_an_empty_cache() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("PhoeCord").join("access-gate.json");
+            let mut cache = Cache::default();
+            cache.put("0.1.0.2498", 0x737cd8d);
+            cache.save(&path).unwrap();
+            assert_eq!(Cache::load(&path).get("0.1.0.2498"), Some(0x737cd8d));
+            std::fs::write(&path, b"{not json").unwrap();
+            assert_eq!(Cache::load(&path), Cache::default());
+        }
+
+        #[test]
+        fn default_path_is_under_phoecord_in_local_app_data() {
+            assert_eq!(Cache::default_path(None), None);
+            let path = Cache::default_path(Some("C:\\Users\\x\\AppData\\Local".into())).unwrap();
+            assert_eq!(
+                path,
+                std::path::PathBuf::from("C:\\Users\\x\\AppData\\Local\\PhoeCord\\access-gate.json")
+            );
+        }
+    }
+}

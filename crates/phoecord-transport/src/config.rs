@@ -102,6 +102,11 @@ pub struct Phoenix {
     /// otherwise gets every guild partial. On by default (owner's ruling, 2026-11-26); `false`
     /// gives a smaller `READY` that plugins cannot read guilds from.
     pub full_ready: bool,
+    /// Make `ClientAccessGate`'s reader always answer "no gate" (task 2.4.26;
+    /// `hooks::access_gate`, live-verified against real Phoenix 0.1.0.2498, 2026-12-05). On by
+    /// default, like `full_ready`. The owner lifted `docs/phase-2/AGENTS.md`'s "no access-gate
+    /// bypass" rule for this task specifically (ledger, 2026-12-05).
+    pub access_gate: bool,
 }
 
 impl Default for Phoenix {
@@ -110,6 +115,7 @@ impl Default for Phoenix {
             transport: PhoenixTransport::default(),
             also_inject: Vec::new(),
             full_ready: true,
+            access_gate: true,
         }
     }
 }
@@ -365,13 +371,16 @@ mod tests {
         );
         assert_eq!(c.phoenix.transport, PhoenixTransport::Auto);
         assert!(c.phoenix.full_ready, "on unless set");
+        assert!(c.phoenix.access_gate, "on unless set");
         let off: Config = toml::from_str(
             "[phoenix]
 full_ready = false
+access_gate = false
 ",
         )
         .unwrap();
         assert!(!off.phoenix.full_ready);
+        assert!(!off.phoenix.access_gate);
         // An old config without the table, or an empty one, is `auto`.
         let old: Config = toml::from_str("listen = \"127.0.0.1:1\"\n[phoenix]\n").unwrap();
         assert_eq!(old.phoenix.transport, PhoenixTransport::Auto);
