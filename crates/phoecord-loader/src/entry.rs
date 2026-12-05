@@ -3441,8 +3441,9 @@ fn install_list_order(
     }
 }
 
-/// Translate's chat bar button (2.4.11): registered only when `translate` is on at start and the
-/// element functions (with their layout, to pin and colour) and the click functions are found.
+/// The chat bar (2.4.11, 2.3.15): Translate's button when `translate` is on at start, and the
+/// buttons plugins declare in `MenuKind::ChatBar`; registered when the element functions (with
+/// their layout, to pin and colour) and the click functions are found.
 #[cfg(target_arch = "x86_64")]
 fn chat_bar_surface(
     hooks: &mut crate::hooks::view_wrap::ViewHooks,
@@ -3453,13 +3454,6 @@ fn chat_bar_surface(
     use crate::hooks::chat_bar;
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    let (translate, spoiler) = (
-        config.is_enabled("translate"),
-        config.is_enabled("spoiler_mode"),
-    );
-    if !translate && !spoiler {
-        return;
-    }
     let found = match scan.element_builders() {
         Ok(found) => found,
         Err(e) => return log.log(&format!("chat bar: off ({e})")),
@@ -3500,52 +3494,59 @@ fn chat_bar_surface(
             base + clicks.target.alloc_rva as usize,
         ))
     };
-    let lang = crate::ui::settings::language(&config);
-    let l10n = phoecord_i18n::Localizer::new(&lang);
-    let mut toggles = Vec::new();
-    if translate {
-        let translations = phoecord_plugins::translate::shared_translations();
-        let shown = translations.clone();
-        toggles.push(chat_bar::Toggle::new(
-            format!("🌐 {}", l10n.t("phoenix-translate-button")),
-            move || translations.auto_translate(),
-            move |on| {
-                shown.expect_auto_translate(on);
-                // The plugin keeps the switch in its kv store: never on the UI thread.
-                std::thread::spawn(|| {
-                    if let Some(transport) = crate::start::running() {
-                        let click = phoecord_transport::menu::MenuClick::Channel {
-                            channel_id: 0,
-                            guild_id: None,
-                        };
-                        if let Err(e) = transport.menu_action(
-                            "translate",
-                            phoecord_plugins::translate::MENU_AUTO_TRANSLATE,
-                            click,
-                        ) {
-                            Logger::from_env().log(&format!("chat bar: auto-translate: {e}"));
-                        }
+    let translations = phoecord_plugins::translate::shared_translations();
+    let shown = translations.clone();
+    let translate = config.is_enabled("translate").then(|| chat_bar::Translate {
+        on: Box::new(move || translations.auto_translate()),
+        flip: Box::new(move |on| {
+            shown.expect_auto_translate(on);
+            // The plugin keeps the switch in its kv store: never on the UI thread.
+            std::thread::spawn(|| {
+                if let Some(transport) = crate::start::running() {
+                    let click = phoecord_transport::menu::MenuClick::Channel {
+                        channel_id: 0,
+                        guild_id: None,
+                    };
+                    if let Err(e) = transport.menu_action(
+                        "translate",
+                        phoecord_plugins::translate::MENU_AUTO_TRANSLATE,
+                        click,
+                    ) {
+                        Logger::from_env().log(&format!("chat bar: auto-translate: {e}"));
                     }
-                });
-            },
-        ));
-    }
-    if spoiler {
-        // The plugin's own switch, the one `/phoecord spoiler` flips: a plain flag, so the click
-        // can flip it on the UI thread.
-        let armed = phoecord_plugins::spoiler_mode::shared_armed();
-        let flipped = armed.clone();
-        toggles.push(chat_bar::Toggle::new(
-            format!("||| {}", l10n.t("phoenix-spoiler-button")),
-            move || armed.load(std::sync::atomic::Ordering::Relaxed),
-            move |on| flipped.store(on, std::sync::atomic::Ordering::Relaxed),
-        ));
-    }
-    let bar = chat_bar::ChatBar::new(toggles);
+                }
+            });
+        }),
+    });
+    let with_translate = translate.is_some();
+    // The states the loader can read: the built-in plugins' own, in this process.
+    let silent = phoecord_plugins::silent_message_toggle::shared_armed();
+    let spoiler = phoecord_plugins::spoiler_mode::shared_armed();
+    let states: chat_bar::States = Box::new(move |plugin, entry| {
+        let on =
+            |flag: &std::sync::atomic::AtomicBool| flag.load(std::sync::atomic::Ordering::Relaxed);
+        match (plugin, entry) {
+            ("silent_message_toggle", phoecord_plugins::silent_message_toggle::BUTTON) => {
+                Some(on(&silent))
+            }
+            ("spoiler_mode", phoecord_plugins::spoiler_mode::BUTTON) => Some(on(&spoiler)),
+            _ => None,
+        }
+    });
+    let bar = chat_bar::ChatBar::new(translate, Some(std::sync::Arc::new(LazyMenu)), states);
     if !bar.route() {
         return log.log("chat bar: off, clicks not routed");
     }
-    log.log("chat bar: buttons on");
+    if !bar.start() {
+        log.log("chat bar: no thread for the plugin buttons; Translate's button only");
+    }
+    let lang = crate::ui::settings::language(&config);
+    let label = phoecord_i18n::Localizer::new(&lang).t("phoenix-translate-button");
+    log.log(if with_translate {
+        "chat bar: on (translate button, plugin buttons)"
+    } else {
+        "chat bar: on (plugin buttons)"
+    });
     // SAFETY: the builders are the client's own, and `add` puts the hook on `ComposerView`'s
     // render only.
     unsafe {
@@ -4244,6 +4245,37 @@ fn ipc_click(click: phoecord_transport::menu::MenuClick) -> ipc::Click {
             menu,
             ..ipc::Click::default()
         },
+    }
+}
+
+/// The menu's entries and clicks through the engine of an in-process launch once it runs, else
+/// through the proxy: asked anew on each call, as the chat bar is set up before the transport.
+#[cfg(target_arch = "x86_64")]
+struct LazyMenu;
+
+#[cfg(target_arch = "x86_64")]
+impl LazyMenu {
+    fn sink() -> Option<Box<dyn crate::hooks::context_menu::MenuSink>> {
+        match crate::start::running() {
+            Some(t) => Some(Box::new(InProcessMenu(t))),
+            None => pipe::current_pipe_name().ok().map(|name| {
+                Box::new(IpcMenu(name)) as Box<dyn crate::hooks::context_menu::MenuSink>
+            }),
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+impl crate::hooks::context_menu::MenuSink for LazyMenu {
+    fn items(&self) -> Vec<crate::hooks::context_menu::Item> {
+        LazyMenu::sink().map(|s| s.items()).unwrap_or_default()
+    }
+
+    fn click(&self, plugin: &str, entry: &str, click: phoecord_transport::menu::MenuClick) {
+        match LazyMenu::sink() {
+            Some(s) => s.click(plugin, entry, click),
+            None => Logger::from_env().log("chat bar: a click with no engine and no proxy"),
+        }
     }
 }
 
