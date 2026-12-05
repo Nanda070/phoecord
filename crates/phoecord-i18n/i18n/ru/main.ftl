@@ -999,8 +999,8 @@ phoenix-themes-import = Импортировать тему Vencord…
 phoenix-themes-import-pick = Выберите CSS-тему Vencord
 phoenix-themes-err-too-big = Этот CSS-файл слишком велик для темы.
 
-# Phoenix: раздел настроек PhoeCord, «Резервная копия» (задача 2.3.24)
-phoenix-backup-title = Резервная копия
+# Phoenix: раздел настроек PhoeCord, «Резервное копирование» (задача 2.3.24)
+phoenix-backup-title = Резервное копирование
 phoenix-backup-sub = Сохраните настройки плагинов, активную тему и настройки PhoeCord в один файл. Токены и ключи API не сохраняются.
 phoenix-backup-warning = Импорт копии перезапишет ваши текущие настройки.
 phoenix-backup-export = Экспортировать настройки…
