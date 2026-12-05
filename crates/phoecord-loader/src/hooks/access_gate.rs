@@ -58,7 +58,11 @@ mod imp {
     impl Cache {
         /// Where the cache lives: `%LOCALAPPDATA%\PhoeCord\access-gate.json`.
         fn default_path(local_app_data: Option<std::ffi::OsString>) -> Option<PathBuf> {
-            Some(PathBuf::from(local_app_data?).join("PhoeCord").join("access-gate.json"))
+            Some(
+                PathBuf::from(local_app_data?)
+                    .join("PhoeCord")
+                    .join("access-gate.json"),
+            )
         }
 
         /// The cache at `path`; a missing or unreadable file is an empty cache.
@@ -237,7 +241,11 @@ mod imp {
             cache.put("0.1.0.2498", 0x1);
             cache.put("0.1.0.2498", 0x2);
             assert_eq!(cache.get("0.1.0.2498"), Some(0x2));
-            assert_eq!(cache.entries.len(), 1, "no duplicate entry for the same version");
+            assert_eq!(
+                cache.entries.len(),
+                1,
+                "no duplicate entry for the same version"
+            );
         }
 
         #[test]
@@ -248,7 +256,10 @@ mod imp {
             }
             assert_eq!(cache.entries.len(), KEEP);
             assert_eq!(cache.get("0.1.0.0"), None, "oldest was evicted");
-            assert_eq!(cache.get(&format!("0.1.0.{}", KEEP + 2)), Some((KEEP + 2) as u32));
+            assert_eq!(
+                cache.get(&format!("0.1.0.{}", KEEP + 2)),
+                Some((KEEP + 2) as u32)
+            );
         }
 
         #[test]
@@ -269,7 +280,9 @@ mod imp {
             let path = Cache::default_path(Some("C:\\Users\\x\\AppData\\Local".into())).unwrap();
             assert_eq!(
                 path,
-                std::path::PathBuf::from("C:\\Users\\x\\AppData\\Local\\PhoeCord\\access-gate.json")
+                std::path::PathBuf::from(
+                    "C:\\Users\\x\\AppData\\Local\\PhoeCord\\access-gate.json"
+                )
             );
         }
     }

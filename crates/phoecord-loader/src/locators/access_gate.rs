@@ -64,9 +64,9 @@ fn calls_in(image: &Image<'_>, begin: u32, end: u32) -> Vec<u32> {
             .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     };
     let mut out = Vec::new();
-    for i in 0..code.len() {
+    for (i, &byte) in code.iter().enumerate() {
         let here = begin + i as u32;
-        if code[i] == 0xE8
+        if byte == 0xE8
             && let Some(rel) = disp(i + 1)
             && let Some(t) = u32::try_from(i64::from(here + 5) + i64::from(rel)).ok()
             && is_function_start(t)
@@ -151,7 +151,12 @@ mod tests {
                 rva: 0x8000,
                 bytes: Box::leak(rdata.to_vec().into_boxed_slice()),
             },
-            functions: vec![(0x1000, 0x1020), (0x1030, 0x1036), (0x1060, 0x1061), (0x1090, 0x1091)],
+            functions: vec![
+                (0x1000, 0x1020),
+                (0x1030, 0x1036),
+                (0x1060, 0x1061),
+                (0x1090, 0x1091),
+            ],
             image_base: 0,
         }
     }
