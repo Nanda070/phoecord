@@ -6,15 +6,21 @@
 //! `showInHoverCard`, under the name of every user in a voice channel.
 //!
 //! This plugin only knows since when you are connected ([`shared_call`]): it learns it from your
-//! own `VOICE_STATE_UPDATE`, and from your state in a `GUILD_CREATE` when you were in a call
+//! own `VOICE_STATE_UPDATE`, and from your state in a `GUILD_CREATE` (or the `READY` and
+//! `READY_SUPPLEMENTAL` guild lists, if they carry voice states) when you were in a call
 //! already. Moving to another channel starts the timer again, as Vencord's does. A UI hook in
 //! the same process (Phoenix, task 2.3.16) draws the time on the account panel and asks for a
-//! frame every second; it reads `format` from `config.toml` itself. There is no hover card:
-//! the gateway does not say how long other users have been connected. Through the proxy nothing
-//! reads the note.
+//! frame every second; it reads `format` from `config.toml` itself (a change needs a restart).
+//! There is no hover card: the gateway does not say how long other users have been connected.
+//! Through the proxy nothing reads the note.
+//!
+//! Only this client's own call counts: a voice state of yours whose `session_id` is not the
+//! gateway session of this client (`READY`'s) is another device's (a phone), and is ignored. A
+//! new `READY` starts from nothing, as the old session's note says nothing about the new one.
+//! Until a `READY` has been seen the session is unknown and no state is ruled out.
 //!
 //! A timer that is not running when PhoeCord starts begins when it next learns of a connection;
-//! being in a call at start is only noticed through a `GUILD_CREATE` that lists you.
+//! being in a call at start is only noticed through a state that lists you.
 
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -26,6 +32,8 @@ const PLUGIN_ID: &str = "call_timer";
 #[derive(Default)]
 pub struct Call {
     connected: Mutex<Option<(u64, Instant)>>,
+    /// This client's gateway session, from `READY`; `None` before one.
+    session: Mutex<Option<String>>,
 }
 
 impl Call {
@@ -49,8 +57,22 @@ impl Call {
         }
     }
 
-    fn leave(&self) {
+    /// Forgets the call: you left it, or the plugin was switched off (a timer that nobody ends
+    /// would count forever).
+    pub fn leave(&self) {
         *self.lock() = None;
+    }
+
+    /// A new gateway session: nothing known about the old one is true.
+    fn new_session(&self, id: Option<String>) {
+        *self.session.lock().unwrap_or_else(PoisonError::into_inner) = id;
+        self.leave();
+    }
+
+    /// Whether a voice state with this `session_id` is another device's.
+    fn is_other_device(&self, id: Option<&str>) -> bool {
+        let session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        matches!((session.as_deref(), id), (Some(mine), Some(theirs)) if mine != theirs)
     }
 }
 
@@ -92,10 +114,35 @@ impl CallTimer {
         if state.id_at(&["user_id"]) != Some(me) {
             return;
         }
+        if self
+            .call
+            .is_other_device(state.at(&["session_id"]).and_then(Val::as_str))
+        {
+            return;
+        }
         match state.id_at(&["channel_id"]) {
             Some(channel) => self.call.join(channel),
             None if leaving => self.call.leave(),
             None => {}
+        }
+    }
+}
+
+impl CallTimer {
+    /// The voice states a guild object lists.
+    fn states(&self, host: &dyn Host, guild: &Val) {
+        if let Some(states) = guild.at(&["voice_states"]) {
+            states
+                .as_list()
+                .iter()
+                .for_each(|s| self.state(host, s, false));
+        }
+    }
+
+    /// The guilds of a `READY` or `READY_SUPPLEMENTAL`, if they list voice states.
+    fn guilds(&self, host: &dyn Host, d: &Val) {
+        if let Some(guilds) = d.at(&["guilds"]) {
+            guilds.as_list().iter().for_each(|g| self.states(host, g));
         }
     }
 }
@@ -115,7 +162,7 @@ impl Plugin for CallTimer {
         matches!(
             event,
             EventKind::Dispatch {
-                name: "VOICE_STATE_UPDATE" | "GUILD_CREATE"
+                name: "VOICE_STATE_UPDATE" | "GUILD_CREATE" | "READY" | "READY_SUPPLEMENTAL"
             }
         )
     }
@@ -130,14 +177,16 @@ impl Plugin for CallTimer {
         {
             match name {
                 "VOICE_STATE_UPDATE" => self.state(host, d, true),
-                "GUILD_CREATE" => {
-                    if let Some(states) = d.at(&["voice_states"]) {
-                        states
-                            .as_list()
-                            .iter()
-                            .for_each(|s| self.state(host, s, false));
-                    }
+                "GUILD_CREATE" => self.states(host, d),
+                "READY" => {
+                    self.call.new_session(
+                        d.at(&["session_id"])
+                            .and_then(Val::as_str)
+                            .map(str::to_string),
+                    );
+                    self.guilds(host, d);
                 }
+                "READY_SUPPLEMENTAL" => self.guilds(host, d),
                 _ => {}
             }
         }
@@ -256,6 +305,93 @@ mod tests {
             r#"{"user_id":"7","channel_id":"21"}"#,
         );
         assert!(call.elapsed().unwrap() < Duration::from_secs(60));
+    }
+
+    #[test]
+    fn a_state_from_another_device_is_not_this_clients_call() {
+        let (p, call, mut h) = plugin();
+        dispatch(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"session_id":"desktop","guilds":[]}"#,
+        );
+        // A phone joins: its session is not ours.
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":"20","session_id":"phone"}"#,
+        );
+        assert!(call.elapsed().is_none());
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":"21","session_id":"desktop"}"#,
+        );
+        assert!(call.elapsed().is_some());
+        // The phone leaving does not end the desktop's call.
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":null,"session_id":"phone"}"#,
+        );
+        assert!(call.elapsed().is_some());
+        // Before a READY no state is ruled out.
+        let (p, call, mut h) = plugin();
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":"20","session_id":"phone"}"#,
+        );
+        assert!(call.elapsed().is_some());
+    }
+
+    #[test]
+    fn a_new_ready_starts_from_nothing_and_reads_the_calls_it_lists() {
+        let (p, call, mut h) = plugin();
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":"20"}"#,
+        );
+        assert!(call.elapsed().is_some());
+        dispatch(&p, &mut h, "READY", r#"{"session_id":"s2","guilds":[]}"#);
+        assert!(call.elapsed().is_none());
+        // A READY that lists a state of ours (this session's) starts the timer; another
+        // device's does not.
+        dispatch(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"session_id":"s3","guilds":[{"id":"1","voice_states":[{"user_id":"7","channel_id":"5","session_id":"phone"}]}]}"#,
+        );
+        assert!(call.elapsed().is_none());
+        dispatch(
+            &p,
+            &mut h,
+            "READY_SUPPLEMENTAL",
+            r#"{"guilds":[{"id":"1","voice_states":[{"user_id":"7","channel_id":"5","session_id":"s3"}]}]}"#,
+        );
+        assert!(call.elapsed().is_some());
+    }
+
+    #[test]
+    fn leaving_clears_the_note_for_a_switched_off_plugin() {
+        let (p, call, mut h) = plugin();
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":"20"}"#,
+        );
+        assert!(call.elapsed().is_some());
+        call.leave();
+        assert!(call.elapsed().is_none());
     }
 
     #[test]

@@ -64,7 +64,7 @@ Plugin API changes (`phoecord-core::plugin`) are made by Nanda only.
 
 ## Open tasks
 
-Open tasks only, 05.12.2026: 16 (2.4.21 everyone, buslan 4, meeeooooowwwwwww 3: 2.3.15, 2.3.19, 2.4.15, jinjer 0, ken 4: 2.4.20 (first priority), 2.4.22, 2.4.16, 2.4.19, Nanda 3: 2.4.7, 2.4.17, 2.4.18; after 1.0: 2.5.1 everyone; 2.4.10–2.4.12 closed and released in 0.9.0). "Waits on" is who or what has to move first; "the render slot": answered by the UI probe on 27.11: every view type has two generic wrappers whose closure calls the view's own `render`; the render functions of 44 views are in `phoecord-recon` (live-probes-2026-11-27.md), so most surfaces can be hooked now. Details and history in the Tasks table below, which stays the only place status is tracked; update both together.
+Open tasks only, 05.12.2026: 15 (2.4.21 everyone, buslan 3, meeeooooowwwwwww 3: 2.3.15, 2.3.19, 2.4.15, jinjer 0, ken 4: 2.4.20 (first priority), 2.4.22, 2.4.16, 2.4.19, Nanda 3: 2.4.7, 2.4.17, 2.4.18; after 1.0: 2.5.1 everyone; 2.4.10–2.4.12 closed and released in 0.9.0). "Waits on" is who or what has to move first; "the render slot": answered by the UI probe on 27.11: every view type has two generic wrappers whose closure calls the view's own `render`; the render functions of 44 views are in `phoecord-recon` (live-probes-2026-11-27.md), so most surfaces can be hooked now. Details and history in the Tasks table below, which stays the only place status is tracked; update both together.
 
 | Task | What | Owner | What is left | Waits on |
 |:--|:--|:--|:--|:--|

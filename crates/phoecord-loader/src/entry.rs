@@ -2096,13 +2096,27 @@ fn call_timer_surface(
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
     let call = phoecord_plugins::call_timer::shared_call();
+    // Switched off mid-call (the settings page, `/phoecord`): the plugin no longer hears the call
+    // end, so the note is cleared here and the row goes with it.
+    let enabled = || {
+        crate::start::running()
+            .map(|t| t.engine().cfg().is_enabled(crate::ui::call_timer::ID))
+            .unwrap_or(true)
+    };
     // SAFETY: the functions are the client's own, and the hook goes on `PanelView`'s render only.
     let hook = unsafe {
         call_timer::CallTimerHook::new(
             crate::hooks::detour::ProcessMemory,
             builders,
             frames,
-            move || call.elapsed(),
+            move || {
+                if enabled() {
+                    call.elapsed()
+                } else {
+                    call.leave();
+                    None
+                }
+            },
             format,
             out,
         )
