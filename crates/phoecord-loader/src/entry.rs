@@ -51,6 +51,10 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
                 // 2.2.4: every outgoing frame, `IDENTIFY` too, in an in-process launch.
                 #[cfg(target_arch = "x86_64")]
                 crate::hooks::gateway_send_text::early_install();
+                // 2.3.19: the rail builds its rows from the first frames; the list detours pass
+                // through until the worker turns them on.
+                #[cfg(target_arch = "x86_64")]
+                crate::hooks::lists::early_install();
                 let h = CreateThread(
                     std::ptr::null(),
                     0,
@@ -321,6 +325,8 @@ fn analyze(log: &Logger) -> Option<Report> {
         #[cfg(target_arch = "x86_64")]
         if (name == crate::found::CLIENT_STATE && crate::hooks::client_state::installed())
             || (name == crate::found::GATEWAY_SEND_TEXT && crate::hooks::gateway_send_text::early())
+            || (name == crate::found::RAIL_ITEMS_CLONE && crate::hooks::lists::early_rail())
+            || (name == crate::found::DM_LIST_IDS && crate::hooks::lists::early_dm())
         {
             log.log(&format!(
                 "signature {name}: hooked before the client started"
@@ -2745,7 +2751,14 @@ fn install_list_order(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
-        use crate::hooks::lists::{prepare_dm_order, prepare_rail_order};
+        use crate::hooks::lists::{
+            early_dm, early_rail, early_status, enable, prepare_dm_order, prepare_rail_order,
+            same_as_placed,
+        };
+        use crate::ui::lists::On;
+        if let Some(status) = early_status() {
+            log.log(status);
+        }
         let on = lists_on();
         if !on.pin_dms && !on.better_folders {
             return false;
@@ -2763,44 +2776,73 @@ fn install_list_order(
             log.log("lists: order off (hook set poisoned)");
             return false;
         };
-        let mut prepared = Vec::new();
+        // Each list: its early detour when this build's table has the signature it was placed
+        // by, else a detour placed now.
+        let mut placed_now = false;
+        let mut dm = false;
         if on.pin_dms {
-            match scan.dm_list_ids() {
-                // SAFETY: the target is the unique match of its locator in this image.
-                Ok(found) => {
-                    match unsafe { prepare_dm_order(&mut set, base + found.rva as usize, on) } {
-                        Ok(()) => prepared.push("DM list"),
-                        Err(e) => log.log(&format!("pin_dms: DM order off ({e})")),
-                    }
+            if early_dm() {
+                dm = same_as_placed(sigs, crate::found::DM_LIST_IDS);
+                if !dm {
+                    log.log("pin_dms: DM order off (placed early by another build's signature)");
                 }
-                Err(e) => log.log(&format!("pin_dms: DM order off ({e})")),
+            } else {
+                match scan.dm_list_ids() {
+                    // SAFETY: the target is the unique match of its locator in this image.
+                    Ok(found) => {
+                        match unsafe { prepare_dm_order(&mut set, base + found.rva as usize) } {
+                            Ok(()) => (dm, placed_now) = (true, true),
+                            Err(e) => log.log(&format!("pin_dms: DM order off ({e})")),
+                        }
+                    }
+                    Err(e) => log.log(&format!("pin_dms: DM order off ({e})")),
+                }
             }
         }
+        let mut rail = false;
         if on.better_folders {
-            match scan.rail_items_clone() {
-                // SAFETY: the target is the unique match of its locator in this image.
-                Ok(found) => {
-                    match unsafe { prepare_rail_order(&mut set, base + found.rva as usize, on) } {
-                        Ok(()) => prepared.push("rail"),
-                        Err(e) => log.log(&format!("better_folders: rail order off ({e})")),
-                    }
+            if early_rail() {
+                rail = same_as_placed(sigs, crate::found::RAIL_ITEMS_CLONE);
+                if !rail {
+                    log.log("better_folders: rail order off (placed early by another build's signature)");
                 }
-                Err(e) => log.log(&format!("better_folders: rail order off ({e})")),
+            } else {
+                match scan.rail_items_clone() {
+                    // SAFETY: the target is the unique match of its locator in this image.
+                    Ok(found) => {
+                        match unsafe { prepare_rail_order(&mut set, base + found.rva as usize) } {
+                            Ok(()) => (rail, placed_now) = (true, true),
+                            Err(e) => log.log(&format!("better_folders: rail order off ({e})")),
+                        }
+                    }
+                    Err(e) => log.log(&format!("better_folders: rail order off ({e})")),
+                }
             }
         }
-        if prepared.is_empty() {
+        if placed_now && let Err(e) = set.install_all() {
+            log.log(&format!("lists: order not installed ({e})"));
             return false;
         }
-        match set.install_all() {
-            Ok(()) => {
-                log.log(&format!("lists: order on ({})", prepared.join(", ")));
-                true
-            }
-            Err(e) => {
-                log.log(&format!("lists: order not installed ({e})"));
-                false
-            }
+        if !dm && !rail {
+            return false;
         }
+        enable(On {
+            pin_dms: dm,
+            better_folders: rail,
+        });
+        let mut names = Vec::new();
+        if dm {
+            names.push("DM list");
+        }
+        if rail {
+            names.push(if early_rail() {
+                "rail, from the first frame"
+            } else {
+                "rail, from its next change"
+            });
+        }
+        log.log(&format!("lists: order on ({})", names.join(", ")));
+        true
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
