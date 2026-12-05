@@ -253,9 +253,16 @@ fn analyze(log: &Logger) -> Option<Report> {
     for (file, e) in errors {
         log.log(&format!("signature file {file} skipped: {e}"));
     }
-    let Some((key, sigs)) = set.select(&v) else {
-        log.log("unknown client build: UI layer stays off, network plugins unaffected");
-        return off(v, "unknown client build");
+    // A build without a table still gets what the structural locators find (2.4.22): the
+    // in-process transport's targets; the UI hooks, which have no structural locator, stay off.
+    let (key, sigs): (&str, &[signatures::Signature]) = match set.select(&v) {
+        Some(found) => found,
+        None => {
+            log.log(
+                "unknown client build: no signature table; structural locators only, the UI layer stays off",
+            );
+            ("none (structural locators only)", &[])
+        }
     };
 
     // SAFETY: a null module name returns the handle of the host exe, which is mapped for the
@@ -285,6 +292,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             None
         }
     });
+    locate_structural(log, &v, pristine.as_deref());
     let text = pristine.as_deref().unwrap_or(text);
     log.log(&format!("using signature table {key}"));
     let mut missed = 0;
@@ -471,6 +479,7 @@ fn install_context_menus(
             text,
             text_rva: v.text_rva,
             image_len: image_len(),
+            structural: structural(),
         };
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
@@ -673,6 +682,7 @@ fn install_settings_page(
             text,
             text_rva: v.text_rva,
             image_len: image_len(),
+            structural: structural(),
         };
         // The page is text and switches: without the text element there is nothing to draw.
         // Without the sidebar's functions no page of PhoeCord's can be opened, and without the
@@ -922,6 +932,7 @@ fn install_behaviour_patches(
             text,
             text_rva: v.text_rva,
             image_len: image_len(),
+            structural: structural(),
         };
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
@@ -990,6 +1001,7 @@ fn install_no_unblock_to_jump(
             text,
             text_rva: v.text_rva,
             image_len: image_len(),
+            structural: structural(),
         };
         let rva = match scan.jump_rejection() {
             Ok(found) => found.rva,
@@ -1054,6 +1066,7 @@ fn install_edit_last_patch(
             text,
             text_rva: v.text_rva,
             image_len: image_len(),
+            structural: structural(),
         };
         let rva = match scan.last_editable_pick() {
             Ok(found) => found.rva,
@@ -1119,6 +1132,7 @@ fn install_emoji_command_patch(
             text,
             text_rva: v.text_rva,
             image_len: image_len(),
+            structural: structural(),
         };
         let found = match scan.emoji_command() {
             Ok(found) => found,
@@ -1188,6 +1202,7 @@ fn install_show_all_message_buttons(
             text,
             text_rva: v.text_rva,
             image_len: image_len(),
+            structural: structural(),
         };
         let rva = match scan.modifier_update() {
             Ok(found) => found.rva,
@@ -1270,6 +1285,7 @@ fn install_picture_hook(
             text,
             text_rva: v.text_rva,
             image_len: image_len(),
+            structural: structural(),
         };
         let allocator = match scan.allocator() {
             Ok(found) => found,
@@ -1357,6 +1373,7 @@ fn install_attachment_size(
             text,
             text_rva: v.text_rva,
             image_len: image_len(),
+            structural: structural(),
         };
         let located = scan.allocator().and_then(|allocator| {
             let formatter = scan.picture_url(PictureUrl::AttachmentUrl)?;
@@ -1445,6 +1462,7 @@ fn install_volume_booster(
             text,
             text_rva: v.text_rva,
             image_len,
+            structural: structural(),
         };
         use crate::found::VolumeSite as Site;
         // The stream slider's three places only make sense together.
@@ -1628,6 +1646,7 @@ fn profile_kit(
         crate::hooks::frames::Frames::at(
             base + found.rva as usize,
             base + found.target.notify_rva as usize,
+            found.target.callbacks,
         )
     });
     let shared = crate::hooks::profile::KitShared::new(frames.is_some());
@@ -1805,6 +1824,7 @@ fn overlay_surface(
             client.with_frames(crate::hooks::frames::Frames::at(
                 base + found.rva as usize,
                 base + found.target.notify_rva as usize,
+                found.target.callbacks,
             ))
         };
     }
@@ -1902,8 +1922,13 @@ fn modal_surface(
     let routed = match scan.frame_requests() {
         Ok(found) => {
             // SAFETY: as above.
-            let frames =
-                unsafe { frames::Frames::at(abs(found.rva), abs(found.target.notify_rva)) };
+            let frames = unsafe {
+                frames::Frames::at(
+                    abs(found.rva),
+                    abs(found.target.notify_rva),
+                    found.target.callbacks,
+                )
+            };
             // A plugin opens its modal on its own thread: a click watches the next frames for
             // it (2.4.10).
             frames::set_poller(frames, modal::redraw_if_wanted);
@@ -2501,6 +2526,7 @@ fn row_ui_surface(
             Frames::at(
                 base + found.rva as usize,
                 base + found.target.notify_rva as usize,
+                found.target.callbacks,
             )
         }),
         Err(e) => {
@@ -2566,9 +2592,9 @@ fn row_ui_surface(
     }
 }
 
-/// The theme hook (2.3.1): a detour on `App::global::<ManaTheme>()` that paints the theme in
-/// `theme.toml` next to `config.toml` (the file the themes picker writes, 2.3.22) after each
-/// return, and a thread that reads the file again every `theme::POLL_INTERVAL`, so an edit or a
+/// The theme hook (2.3.1, from the client's start since 2.4.20): [`install_palette`] themes the
+/// client with `theme.toml` next to `config.toml` (the file the themes picker writes, 2.3.22),
+/// and a thread that reads the file again every `theme::POLL_INTERVAL`, so an edit or a
 /// pick applies without a restart (an emptied or removed file gives the client its own colours
 /// back). The detour goes on even when there is no `theme.toml` at start
 /// ([`crate::theme::Theme::at_start`]): with nothing to paint a call costs one lock and one
@@ -2652,9 +2678,115 @@ fn install_theme(log: &Logger) -> bool {
     }
 }
 
-/// The palette hook of [`install_theme`] (2.3.1): a detour on `App::global::<ManaTheme>()`.
+/// The palette hook of [`install_theme`]: the theme from the client's start (2.4.20), a detour on
+/// `App::set_global::<ManaTheme>` and a flush in the overlay render, found by the structural
+/// locators; when they miss or their targets refuse, the palette accessor's detour of 2.3.1,
+/// found by its AOB (0.1.0.2208 only).
 #[cfg(all(windows, target_arch = "x86_64"))]
 fn install_palette(
+    log: &Logger,
+    image: &crate::locators::Image<'_>,
+    base: usize,
+    theme: &crate::theme::Theme,
+) -> bool {
+    use crate::hooks::theme::ID;
+    match structural().map(|s| &s.targets) {
+        Some(t) => match &t.mana_theme {
+            Ok(found) => {
+                if install_mana_theme(log, base, found, &t.overlay_render, theme) {
+                    return true;
+                }
+            }
+            Err(e) => log.log(&format!("{ID}: structural locator missed ({e})")),
+        },
+        None => log.log(&format!("{ID}: no structural locators on this build")),
+    }
+    log.log(&format!("{ID}: falling back to the palette accessor"));
+    install_palette_accessor(log, image, base, theme)
+}
+
+/// The structural theme hook (2.4.20): see [`crate::hooks::mana_theme`].
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn install_mana_theme(
+    log: &Logger,
+    base: usize,
+    found: &phoecord_sigs::locate::mana_theme::ManaTheme,
+    overlay: &phoecord_sigs::Found<phoecord_sigs::targets::OverlayRender>,
+    theme: &crate::theme::Theme,
+) -> bool {
+    use crate::hooks::mana_theme::{ID, Shape, Targets, prepare};
+    let abs = |rva: usize| base + rva;
+    let overlay = match overlay {
+        Ok(o) => Some((abs(o.render), o.args)),
+        Err(e) => {
+            log.log(&format!(
+                "{ID}: no overlay render ({e}); a theme shows only once the client installs its \
+                 own (a theme switch), and the live reload waits for one"
+            ));
+            None
+        }
+    };
+    let targets = Targets {
+        set_global: abs(found.set_global),
+        global: abs(found.global),
+        sync_theme: abs(found.sync_theme),
+        sync_pool: abs(found.sync_pool),
+        drop_in_place: abs(found.drop_in_place),
+        get_mut: abs(found.get_mut),
+        overlay,
+    };
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    let installed = match crate::hook::global().lock() {
+        // SAFETY: every address is what the structural locators found in this image, the shape
+        // read from the same build; `prepare` checks the shape and tests `get_mut` first.
+        Ok(mut set) => unsafe { prepare(&mut set, targets, Shape::of(found), theme, hook_log) }
+            .and_then(|unknown| set.install_all().map(|()| unknown)),
+        Err(_) => {
+            log.log(&format!("{ID}: off (hook set poisoned)"));
+            return false;
+        }
+    };
+    match installed {
+        Ok(unknown) => {
+            log.log(&format!(
+                "{ID}: \"{}\" on set_global {:#x} (size {:#x}, colours {:#x}), applied {}",
+                theme.name,
+                found.set_global,
+                found.size,
+                found.colors_size,
+                if overlay.is_some() {
+                    "at the next overlay render"
+                } else {
+                    "when the client installs its theme"
+                }
+            ));
+            log_unknown_tokens(log, &unknown);
+            true
+        }
+        Err(e) => {
+            log.log(&format!("{ID}: structural hook not installed ({e})"));
+            false
+        }
+    }
+}
+
+/// One line naming the theme's colours this build has no slot for (skipped, never guessed).
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn log_unknown_tokens(log: &Logger, unknown: &[String]) {
+    if !unknown.is_empty() {
+        log.log(&format!(
+            "{}: {} colour(s) this build has no token for, skipped: {}",
+            crate::hooks::mana_theme::ID,
+            unknown.len(),
+            unknown.join(", ")
+        ));
+    }
+}
+
+/// The palette accessor's detour (2.3.1), the fallback of [`install_palette`].
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn install_palette_accessor(
     log: &Logger,
     image: &crate::locators::Image<'_>,
     base: usize,
@@ -2751,7 +2883,8 @@ fn install_colour_remap(
 }
 
 /// The live reload of `theme.toml` (2.3.1): a thread of our own polls the file and hands every
-/// change to the theme hook, which applies it on the accessor's next call.
+/// change to the theme hook, which applies it at the next overlay render (the structural hook,
+/// 2.4.20) or the accessor's next call (its fallback).
 #[cfg(all(windows, target_arch = "x86_64"))]
 fn watch_theme(path: std::path::PathBuf) {
     use crate::hooks::colour_remap::set_remap;
@@ -2777,7 +2910,12 @@ fn watch_theme(path: std::path::PathBuf) {
                                 p.reason
                             ));
                         }
-                        set_theme(&theme);
+                        match crate::hooks::mana_theme::set_theme(&theme) {
+                            Some(unknown) => log_unknown_tokens(&log, &unknown),
+                            None => {
+                                set_theme(&theme);
+                            }
+                        }
                         set_remap(&theme.remap);
                         apply_background(&theme, &log);
                         log.log(&format!(
@@ -2794,7 +2932,9 @@ fn watch_theme(path: std::path::PathBuf) {
                         ));
                     }
                     Some(Change::Removed) => {
-                        set_theme(&Theme::default());
+                        if crate::hooks::mana_theme::set_theme(&Theme::default()).is_none() {
+                            set_theme(&Theme::default());
+                        }
                         set_remap(&Remap::default());
                         apply_background(&Theme::default(), &log);
                         log.log(&format!(
@@ -2827,6 +2967,7 @@ fn install_view_wraps(
             text,
             text_rva: v.text_rva,
             image_len: image_len(),
+            structural: structural(),
         };
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
@@ -2999,6 +3140,60 @@ impl crate::hooks::context_menu::MenuSink for InProcessMenu {
     }
 }
 
+/// What the structural locators found on the running build (2.4.22), once [`locate_structural`]
+/// ran; every [`crate::hooks::found::Scan`] of this process asks it first.
+static STRUCTURAL: std::sync::OnceLock<crate::structural::Structural> = std::sync::OnceLock::new();
+
+fn structural() -> Option<&'static crate::structural::Structural> {
+    STRUCTURAL.get()
+}
+
+/// Runs the structural locators on the mapped exe (its `.text` replaced by `pristine`, the
+/// file's, when another DLL patched the running code), or reads what they found on this build
+/// from `%LOCALAPPDATA%\PhoeCord\locators.json`, and logs each target.
+fn locate_structural(log: &Logger, v: &version::ClientVersion, pristine: Option<&[u8]>) {
+    if STRUCTURAL.get().is_some() {
+        return;
+    }
+    let started = Instant::now();
+    // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+    // process; `SizeOfImage` bytes from it are the mapped image. Only the readable sections are
+    // read, through the headers' own section table.
+    let image = unsafe {
+        let base = GetModuleHandleW(std::ptr::null()) as *const u8;
+        if base.is_null() {
+            return log.log("structural locators: cannot get the host module");
+        }
+        let Ok(size) = crate::pe::Pe::image_size(std::slice::from_raw_parts(base, 0x1000)) else {
+            return log.log("structural locators: cannot read the image size");
+        };
+        std::slice::from_raw_parts(base, size)
+    };
+    let Ok(pe) = crate::pe::Pe::parse_mapped(image) else {
+        return log.log("structural locators: cannot parse the mapped exe");
+    };
+    let cache = crate::structural::Cache::default_path(std::env::var_os("LOCALAPPDATA"));
+    let found =
+        crate::structural::cached_or(cache.as_deref(), &crate::structural::build_key(v), || {
+            crate::structural::locate(&pe, image.as_ptr() as usize, pristine)
+        });
+    let Some((targets, cached)) = found else {
+        return log
+            .log("structural locators: not an x86-64 exe with a function table; signatures only");
+    };
+    log.log(&format!(
+        "structural locators: {} in {} ms (source {})",
+        if cached { "read from the cache" } else { "ran" },
+        started.elapsed().as_millis(),
+        phoecord_sigs::SOURCE
+    ));
+    let s = crate::structural::Structural { targets };
+    for line in s.report() {
+        log.log(&line);
+    }
+    let _ = STRUCTURAL.set(s);
+}
+
 /// `SizeOfImage` of the host exe, 0 when unreadable (every locator then fails as out of image).
 fn image_len() -> u32 {
     // SAFETY: a null module name returns the host exe's base, mapped for the life of the process;
@@ -3029,6 +3224,7 @@ fn report_network_plan(
         text,
         text_rva: v.text_rva,
         image_len,
+        structural: structural(),
     });
     // Hooked from `DllMain`: the rescan cannot match its patched first bytes.
     #[cfg(target_arch = "x86_64")]
