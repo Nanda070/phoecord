@@ -9,24 +9,38 @@
 //!
 //! Switching it on:
 //! - `[plugins.silent_message_toggle] enabled = true`: every message is silent.
-//! - `/phoecord silent [on|off]` (no argument flips it): the next message(s) are silent. This is
-//!   the toggle Vencord's button has. It lives in memory and starts off, like Vencord's default
-//!   (`persist_state = false`); `/phoecord toggle silent_message_toggle` switches the plugin.
+//! - The chat bar button (2.3.15, entry [`BUTTON`] in `MenuKind::ChatBar`): a click flips the
+//!   toggle Vencord's button flips; the loader draws it accent while the next message is silent.
+//! - `/phoecord silent [on|off]` (no argument flips it): the same toggle. It lives in memory and
+//!   starts off, like Vencord's default (`persist_state = false`); `/phoecord toggle
+//!   silent_message_toggle` switches the plugin.
 //!
 //! Setting `auto_disable` (default `true`, as Vencord): after one message is sent silently through
-//! the command's toggle it switches itself off. It does not apply to `enabled = true`.
+//! the toggle it switches itself off. It does not apply to `enabled = true`.
 //!
-//! Not ported: the chat bar button and its icons (Phase 2), `persist_state` (the toggle is global,
-//! not per channel, so there is nothing to persist across channel changes).
+//! Not ported: Vencord's bell icons (the button is a text label with an emoji), `persist_state`
+//! (the toggle is global, not per channel, so there is nothing to persist across channel
+//! changes).
 
 use crate::commands::{Args, Subcommand};
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::sync::Arc;
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 /// Message flag `SUPPRESS_NOTIFICATIONS`.
 const SUPPRESS_NOTIFICATIONS: i64 = 1 << 12;
 const PLUGIN_ID: &str = "silent_message_toggle";
+
+/// The chat bar button's entry id.
+pub const BUTTON: &str = "toggle";
+
+/// The toggle of the built-in plugin, which the chat bar in the same process reads.
+pub fn shared_armed() -> Arc<AtomicBool> {
+    static SHARED: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+    SHARED.get_or_init(Arc::default).clone()
+}
 
 pub struct SilentMessageToggle {
     manifest: Manifest,
@@ -35,7 +49,13 @@ pub struct SilentMessageToggle {
 }
 
 impl SilentMessageToggle {
+    /// A plugin with a toggle of its own.
     pub fn new() -> SilentMessageToggle {
+        SilentMessageToggle::with_armed(Arc::default())
+    }
+
+    /// A plugin over `armed` ([`shared_armed`] for the built-in one).
+    pub fn with_armed(armed: Arc<AtomicBool>) -> SilentMessageToggle {
         SilentMessageToggle {
             manifest: {
                 let mut m = Manifest::new(
@@ -46,9 +66,10 @@ impl SilentMessageToggle {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("SilentMessageToggle".into());
+                m.menu = vec![MenuEntry::new(BUTTON, "chat-bar-silent").in_menu(MenuKind::ChatBar)];
                 m
             },
-            armed: Arc::new(AtomicBool::new(false)),
+            armed,
         }
     }
 
@@ -89,10 +110,20 @@ impl Plugin for SilentMessageToggle {
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::RestRequest { method, route } if is_send(method, route))
+        match event {
+            EventKind::RestRequest { method, route } => is_send(method, route),
+            EventKind::Ui { name } => *name == "chat_bar_action",
+            _ => false,
+        }
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::Ui(UiEvent::ChatBarAction { entry }) = event {
+            if entry == BUTTON {
+                self.armed.fetch_xor(true, Ordering::Relaxed);
+            }
+            return Verdict::Pass;
+        }
         let Event::RestRequest {
             method,
             route,
@@ -261,6 +292,36 @@ mod tests {
             Outcome::Untouched
         );
         assert!(cmd.run(&mut keep, &args(Some("maybe"))).contains("Unknown"));
+    }
+
+    #[test]
+    fn the_chat_bar_button_flips_the_toggle_the_command_shares() {
+        let armed = Arc::new(AtomicBool::new(false));
+        let plugin = SilentMessageToggle::with_armed(armed.clone());
+        let entry = &plugin.manifest().menu[0];
+        assert_eq!((entry.id.as_str(), entry.menu), (BUTTON, MenuKind::ChatBar));
+        let cmd = plugin.command();
+        let chain = Chain::new(vec![Box::new(plugin)]);
+        let mut h = Cfg::default();
+        let click = UiEvent::ChatBarAction { entry: BUTTON };
+        assert!(chain.ui_to(&mut h, PLUGIN_ID, click).is_some());
+        assert!(armed.load(Ordering::SeqCst), "the button armed it");
+        assert_eq!(
+            send(&chain, &mut h, r#"{"content":"a"}"#).0,
+            Outcome::Changed
+        );
+        assert!(!armed.load(Ordering::SeqCst), "auto_disable after the send");
+        chain.ui_to(&mut h, PLUGIN_ID, click);
+        chain.ui_to(&mut h, PLUGIN_ID, click);
+        assert!(!armed.load(Ordering::SeqCst), "two clicks: off again");
+        // A broadcast never reaches it: a button click goes to its plugin only.
+        chain.ui(&mut h, click);
+        assert!(!armed.load(Ordering::SeqCst));
+        // The command reads the same toggle.
+        chain.ui_to(&mut h, PLUGIN_ID, UiEvent::ChatBarAction { entry: "other" });
+        assert!(!armed.load(Ordering::SeqCst), "another entry does nothing");
+        cmd.run(&mut h, &args(Some("on")));
+        assert!(armed.load(Ordering::SeqCst));
     }
 
     #[test]

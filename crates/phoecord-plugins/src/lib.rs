@@ -837,7 +837,9 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 
 /// Every built-in plugin, in default run order.
 pub fn builtin() -> Vec<Box<dyn Plugin>> {
-    let silent = silent_message_toggle::SilentMessageToggle::new();
+    let silent = silent_message_toggle::SilentMessageToggle::with_armed(
+        silent_message_toggle::shared_armed(),
+    );
     let silent_command = silent.command();
     let spoiler_mode = spoiler_mode::SpoilerMode::with_armed(spoiler_mode::shared_armed());
     let spoiler_mode_command = spoiler_mode.command();
