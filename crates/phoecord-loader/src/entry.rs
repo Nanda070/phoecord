@@ -2420,6 +2420,7 @@ fn call_timer_surface(
             Frames::at(
                 base + found.rva as usize,
                 base + found.target.notify_rva as usize,
+                found.target.callbacks,
             )
         }),
         Err(e) => {
