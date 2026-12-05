@@ -8,11 +8,16 @@
 //! A detour on the `to_vec` the rail's sync makes of the shared rail items
 //! ([`crate::hooks::found::RailItemsClone`], `(out, ptr, len)`): it calls the original with a
 //! reordered byte copy of the items instead, so the rows are built in that order. The shared
-//! items are never written. The sync is that function's only caller. Two limits, both seen live:
-//! the order shows from the rail's next sync (the rows are built before the hooks are in, so at
-//! start a click on a server or any change of the rail brings it), and dragging a server while
-//! the rail is reordered may save the order as shown to the account, so BetterFolders is off by
-//! default and its description says so.
+//! items are never written. The sync is that function's only caller.
+//!
+//! The rail builds its rows from the client's first frames and not again until its data changes,
+//! while the worker's hooks go in about a second later (seen live). So in an in-process launch,
+//! with PinDMs or BetterFolders on in the config, both detours are placed from `DllMain`
+//! ([`early_install`]) and pass the client's answer through until the worker checks the build's
+//! signatures and turns them on ([`enable`]). Through the proxy they are placed by the worker and
+//! the rail's order shows from its next change. Dragging a server while the rail is reordered
+//! may save the order as shown to the account (seen live), so BetterFolders is off by default
+//! and its description says so.
 //!
 //! # The DM list
 //!
@@ -131,15 +136,22 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static>(
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use install::{prepare_dm_order, prepare_rail_order};
+pub use install::{
+    early_dm, early_install, early_rail, early_status, enable, prepare_dm_order,
+    prepare_rail_order, same_as_placed,
+};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
+    use crate::aob::Pattern;
+    use crate::found::{DM_LIST_IDS, RAIL_ITEMS_CLONE};
     use crate::hook::{HookError, HookSet};
+    use crate::hooks::early;
+    use crate::signatures::Signature;
     use crate::ui::lists::{DmCache, MAX_ENTRIES, On, RAIL_ITEM, dm_order, rail_order};
     use phoecord_plugins::pin_dms::shared_pins;
-    use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+    use std::sync::{Mutex, OnceLock, PoisonError};
 
     /// Windows x64: the rail items' `to_vec`, `(out, ptr, len) -> out`.
     type CloneFn = unsafe extern "C-unwind" fn(usize, usize, usize) -> usize;
@@ -147,9 +159,17 @@ mod install {
     /// The relocated originals, set before the hook set is installed.
     static RAIL_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
     static DM_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
-    /// Which plugins were on at start ([`On`] as bits: 1 PinDMs, 2 BetterFolders).
+    /// Which lists are reordered ([`On`] as bits: 1 PinDMs, 2 BetterFolders). Until the worker
+    /// sets it, both detours pass the client's answer through.
     static ON: AtomicU8 = AtomicU8::new(0);
     static DM_CACHE: Mutex<Option<DmCache>> = Mutex::new(None);
+    /// Which detours went in from `DllMain`, and the signature each was placed by.
+    static EARLY_RAIL: AtomicBool = AtomicBool::new(false);
+    static EARLY_DM: AtomicBool = AtomicBool::new(false);
+    /// A signature's pattern and `rip`, as [`early::placed_by`] gives it.
+    type Placed = (Pattern, Option<usize>);
+    static PLACED: OnceLock<Vec<(&'static str, Placed)>> = OnceLock::new();
+    static STATUS: OnceLock<String> = OnceLock::new();
 
     fn on() -> On {
         let bits = ON.load(Ordering::Relaxed);
@@ -159,22 +179,125 @@ mod install {
         }
     }
 
-    fn remember(on: On) {
+    /// Turns on the reordering of the lists `on` names (the worker, once it has read the config
+    /// and checked where the detours are).
+    pub fn enable(on: On) {
         let bits = u8::from(on.pin_dms) | (u8::from(on.better_folders) << 1);
         ON.fetch_or(bits, Ordering::Relaxed);
     }
 
-    /// Prepares the rail's detour over the items' `to_vec` at `target`.
+    /// Places both detours from `DllMain` in an in-process launch, passing through until
+    /// [`enable`]: the rail builds its rows from the client's first frames, long before the
+    /// worker's hooks are in, and it does not build them again until its data changes. Never
+    /// panics out; what it did is kept for [`early_status`].
+    pub fn early_install() {
+        let in_process = crate::choice::Launched::from_env()
+            .is_some_and(|l| l.mode == crate::choice::Mode::InProcess);
+        if !in_process {
+            return;
+        }
+        let on = std::panic::catch_unwind(config_on).unwrap_or_default();
+        if !on.pin_dms && !on.better_folders {
+            return;
+        }
+        let line = match std::panic::catch_unwind(try_early) {
+            Ok(Ok(placed)) => format!("lists: {placed} placed before the client started"),
+            Ok(Err(e)) => format!("lists: not placed early ({e})"),
+            Err(_) => "lists: not placed early (the install panicked)".into(),
+        };
+        let _ = STATUS.set(line);
+    }
+
+    /// Which list plugins the config turns on, read under the loader lock: the path from the
+    /// environment only (`PHOECORD_CONFIG`, else `%APPDATA%\phoecord\config.toml`, which is where
+    /// `Paths::resolve` puts it on Windows), so no shell call; a plain file read and a parse.
+    fn config_on() -> On {
+        let path = std::env::var_os("PHOECORD_CONFIG")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("APPDATA").map(|d| {
+                    std::path::PathBuf::from(d)
+                        .join("phoecord")
+                        .join("config.toml")
+                })
+            });
+        let Some(config) = path.and_then(|p| phoecord_transport::config::Config::load(&p).ok())
+        else {
+            return On::default();
+        };
+        On {
+            pin_dms: config.is_enabled("pin_dms"),
+            better_folders: config.is_enabled("better_folders"),
+        }
+    }
+
+    fn try_early() -> Result<String, String> {
+        early::with_scan(|base, scan| {
+            let mut set = crate::hook::global()
+                .lock()
+                .map_err(|_| "the hook set is poisoned")?;
+            let mut placed = Vec::new();
+            let mut names = Vec::new();
+            if let Ok(found) = scan.rail_items_clone() {
+                // SAFETY: the unique match of the `rail_items_clone` locator in this image, the
+                // entry of that `to_vec` (pushes, `sub rsp`, `lea rbp`: no RIP-relative operand).
+                unsafe { prepare_rail_order(&mut set, base + found.rva as usize) }
+                    .map_err(|e| e.to_string())?;
+                placed.extend(
+                    early::placed_by(scan.sigs, RAIL_ITEMS_CLONE).map(|p| (RAIL_ITEMS_CLONE, p)),
+                );
+                names.push("rail");
+            }
+            if let Ok(found) = scan.dm_list_ids() {
+                // SAFETY: the unique match of the `dm_list_ids` locator in this image, the entry
+                // of that function (`sub rsp`, `add rcx`, then a call: relocatable).
+                unsafe { prepare_dm_order(&mut set, base + found.rva as usize) }
+                    .map_err(|e| e.to_string())?;
+                placed.extend(early::placed_by(scan.sigs, DM_LIST_IDS).map(|p| (DM_LIST_IDS, p)));
+                names.push("DM list");
+            }
+            if names.is_empty() {
+                return Err("neither locator matched".into());
+            }
+            set.install_all().map_err(|e| e.to_string())?;
+            EARLY_RAIL.store(names.contains(&"rail"), Ordering::Release);
+            EARLY_DM.store(names.contains(&"DM list"), Ordering::Release);
+            let _ = PLACED.set(placed);
+            Ok(names.join(" and "))
+        })
+    }
+
+    /// Whether the rail's detour went in from `DllMain`.
+    pub fn early_rail() -> bool {
+        EARLY_RAIL.load(Ordering::Acquire)
+    }
+
+    /// Whether the DM list's detour went in from `DllMain`.
+    pub fn early_dm() -> bool {
+        EARLY_DM.load(Ordering::Acquire)
+    }
+
+    /// What [`early_install`] did.
+    pub fn early_status() -> Option<&'static str> {
+        STATUS.get().map(String::as_str)
+    }
+
+    /// Whether the worker's table (selected with the hash) has the same entry `name` the early
+    /// detour was placed by. Compared, not rescanned: the detour's jump changed the first bytes.
+    pub fn same_as_placed(sigs: &[Signature], name: &str) -> bool {
+        let placed = PLACED
+            .get()
+            .and_then(|p| p.iter().find(|(n, _)| *n == name).map(|(_, p)| p));
+        early::same_signature(sigs, name, placed)
+    }
+
+    /// Prepares the rail's detour over the items' `to_vec` at `target`; it passes through until
+    /// [`enable`].
     ///
     /// # Safety
     /// `target` must be the entry of that `to_vec`, located by its signature, with enough
     /// relocatable bytes at its start.
-    pub unsafe fn prepare_rail_order(
-        set: &mut HookSet,
-        target: usize,
-        on: On,
-    ) -> Result<(), HookError> {
-        remember(on);
+    pub unsafe fn prepare_rail_order(set: &mut HookSet, target: usize) -> Result<(), HookError> {
         // SAFETY: forwarded from the caller's contract; `rail_clone` has the signature and ABI of
         // the function it covers and passes `out` and a slice of the same items on.
         let hook = unsafe { set.add(target as *const (), rail_clone as CloneFn as *const ()) }?;
@@ -182,17 +305,13 @@ mod install {
         Ok(())
     }
 
-    /// Prepares the DM list's detour over the ids function at `target`.
+    /// Prepares the DM list's detour over the ids function at `target`; it passes through until
+    /// [`enable`].
     ///
     /// # Safety
     /// `target` must be the entry of that function, located by its signature, with enough
     /// relocatable bytes at its start.
-    pub unsafe fn prepare_dm_order(
-        set: &mut HookSet,
-        target: usize,
-        on: On,
-    ) -> Result<(), HookError> {
-        remember(on);
+    pub unsafe fn prepare_dm_order(set: &mut HookSet, target: usize) -> Result<(), HookError> {
         // SAFETY: forwarded from the caller's contract; `dm_ids_exit` calls the original with the
         // registers it was entered with and returns its 16 bytes, maybe replaced.
         let hook = unsafe { set.add(target as *const (), dm_ids_exit as *const ()) }?;
@@ -201,7 +320,7 @@ mod install {
     }
 
     unsafe extern "C-unwind" fn rail_clone(out: usize, ptr: usize, len: usize) -> usize {
-        let copy = if ptr != 0 && len <= MAX_ENTRIES {
+        let copy = if on().better_folders && ptr != 0 && len <= MAX_ENTRIES {
             std::panic::catch_unwind(|| {
                 // SAFETY: the client's slice of `len` rail items, alive for this call.
                 let items =
@@ -249,13 +368,13 @@ mod install {
         let _ = std::panic::catch_unwind(|| {
             // SAFETY: `pair` is the 16 bytes the naked exit saved on its own stack.
             let [ptr, len] = unsafe { *pair };
-            if ptr == 0 || len == 0 || len > MAX_ENTRIES {
+            let on = on();
+            if !on.pin_dms || ptr == 0 || len == 0 || len > MAX_ENTRIES {
                 return;
             }
             // SAFETY: the client's own slice of `len` ids, alive while this call returns.
             let ids = unsafe { std::slice::from_raw_parts(ptr as *const u64, len) };
             let pins = shared_pins();
-            let on = on();
             let mut cache = DM_CACHE.lock().unwrap_or_else(PoisonError::into_inner);
             let cache = cache.get_or_insert_with(DmCache::default);
             let pinned = pins.pinned();
