@@ -121,6 +121,8 @@ pub struct Toast {
 
 pub struct App {
     pub backend: Backend,
+    /// Frames spent fitting the window to the screen (`crate::window::fit`).
+    window_tries: u8,
     rx: Receiver<Msg>,
     pub tr: Tr,
     pub status: Option<Status>,
@@ -245,6 +247,7 @@ impl App {
             launching: false,
             leaving: HashSet::new(),
             upstream_msg: None,
+            window_tries: 0,
             reduce_motion,
             sounds: crate::sound::Sounds::new(sounds_on),
             themes: crate::tabs::themes::State::load(
@@ -1090,6 +1093,14 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Debug screenshots fix the size themselves (`PHOECORD_GUI_SIZE`).
+        #[cfg(debug_assertions)]
+        let fit = crate::devshot::size().is_none();
+        #[cfg(not(debug_assertions))]
+        let fit = true;
+        if fit {
+            crate::window::fit(ctx, &mut self.window_tries);
+        }
         while let Ok(m) = self.rx.try_recv() {
             self.handle(ctx, m);
         }

@@ -26,6 +26,7 @@ mod text;
 mod theme;
 mod update;
 mod widgets;
+mod window;
 
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -37,7 +38,7 @@ fn main() -> eframe::Result<()> {
     let fixed = devshot::size();
     #[cfg(not(debug_assertions))]
     let fixed: Option<[f32; 2]> = None;
-    let size = fixed.unwrap_or([960.0, 640.0]);
+    let size = fixed.unwrap_or(window::DEFAULT);
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("PhoeCord")

@@ -6,6 +6,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- The PhoeCord app opens at 1200 × 780 (never larger than the screen), so the Themes tab shows its editor beside the preview; a window still at the old 960 × 640 grows once. At the old size the preview sat above the editor and the editor looked missing.
+
 - 2.4.20: a theme's `[colors]` set before launch show from the client's start, not only after its own theme changes. The theme hook now sits on `App::set_global::<ManaTheme>` (the client's theme install, at start and on every switch) and installs a themed copy of the client's value; when the hook comes after the client's startup install, the theme goes in at the next draw of the main window's overlays. The token → slot mapping comes from the client's own `SemanticColors::get_mut` (tested on a scratch table first), not from a list of one build; a colour the running build has no token for is skipped and logged. Its targets come from the structural locators (cached in `locators.json`), found on 0.1.0.2208 and 0.1.0.2498 (749 colour slots on both); the palette accessor's detour stays as the fallback on 0.1.0.2208. The live reload of `theme.toml`, `[remap]` and `[background]` work as before. Not run on Phoenix (2.5.1).
 
 ### Added
