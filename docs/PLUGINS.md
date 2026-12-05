@@ -96,7 +96,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | iLoveSpam | Show messages from likely spammers | 🌐 Network | v1.0 | done |
 | ImageFilename | Image file name on hover | 🎨 UI | 1.x | 3.2.2 |
 | ImageLink | Never hide image links | 🎨 UI | 1.x | 3.2.2 (the client decides from the embed type; no wire field keeps the link) |
-| ImageZoom | Scroll to zoom images | 🎨 UI | v1.0 | 2 |
+| ImageZoom | Scroll to zoom images | 🎨 UI | v1.0 | partly done: 2.3.18: "Zoom image" in the message menu, a window with − / + / reset (`[plugins.image_zoom]`, off by default; not checked live) / 2 (the wheel and the lens in the client's own viewer, which needs the `Viewer` hook) |
 | ImplicitRelationships | Implicit relationships in Friends | 🌐 + 🎨 | v1.0 | done: data — `/phoecord implicit` / 2 (Friends tab) |
 | IrcColors | Unique username colours | 🎨 UI | 1.x | 3.2.1 |
 | JumpToTop | Jump to the first message | 🎨 UI | 1.x | 3.2.3 |

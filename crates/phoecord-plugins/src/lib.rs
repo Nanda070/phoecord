@@ -43,6 +43,7 @@ pub mod hide_composer_buttons;
 mod history;
 pub mod i_love_spam;
 pub mod ignore_activities;
+pub mod image_zoom;
 pub mod implicit_relationships;
 pub mod keyword_notify;
 pub mod local_dev_badges;
@@ -298,6 +299,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "copy_user_urls",
         "ru",
         include_str!("../i18n/ru/copy_user_urls.ftl"),
+    ),
+    (
+        "image_zoom",
+        "en",
+        include_str!("../i18n/en/image_zoom.ftl"),
+    ),
+    (
+        "image_zoom",
+        "ru",
+        include_str!("../i18n/ru/image_zoom.ftl"),
     ),
     (
         "reverse_image_search",
@@ -941,6 +952,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         // Task 2.4.14 context-menu plugins (off by default).
         Box::new(copy_user_urls::CopyUserUrls::new()),
         Box::new(reverse_image_search::ReverseImageSearch::new()),
+        Box::new(image_zoom::ImageZoom::new()),
         Box::new(better_role_context::BetterRoleContext::new()),
         Box::new(permissions_viewer::PermissionsViewer::with_model(
             permissions_viewer::shared_permissions(),
