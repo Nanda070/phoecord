@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-06
+
+PhoeCord's first on-screen features that survive a Phoenix update, and a batch of new plugins. The loader now finds its hook targets by how Discord's code flows instead of one build's bytes (`phoecord-sigs`), so it runs on Phoenix 0.1.0.2498 too; the app can download and install Discord's own supported build. Themes apply from the client's start, the app has a new sidebar look that fits down to 480 px, PinDMs and BetterFolders order the DM and server lists, CallTimer shows time in a voice call, the rest of PermissionsViewer and ViewIcons land, the setup gains PDSTheme's themes tab and editor, and thirteen new plugins arrive (2.4.23). Most of today's plugins are not yet run live on Phoenix (task 2.5.1).
+
 ### Fixed
 
 - The PhoeCord app opens at 1200 × 780 (never larger than the screen), so the Themes tab shows its editor beside the preview; a window still at the old 960 × 640 grows once. At the old size the preview sat above the editor and the editor looked missing.
