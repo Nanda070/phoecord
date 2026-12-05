@@ -176,7 +176,8 @@ pub struct MenuItem {
     pub plugin: String,
     pub entry: String,
     pub label: String,
-    /// The menu it goes in: `message` (absent from older proxies), `user`, `channel`, `server`.
+    /// The menu it goes in: `message` (absent from older proxies), `user`, `channel`, `server`,
+    /// `chat_bar` (a chat bar button, no ids).
     #[serde(default = "message_menu")]
     pub menu: String,
 }

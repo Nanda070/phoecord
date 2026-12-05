@@ -45,6 +45,8 @@ pub enum MenuClick {
     Server {
         guild_id: u64,
     },
+    /// A button over the chat input (2.3.15).
+    ChatBar,
 }
 
 impl MenuClick {
@@ -54,6 +56,7 @@ impl MenuClick {
             MenuClick::User { .. } => MenuKind::User,
             MenuClick::Channel { .. } => MenuKind::Channel,
             MenuClick::Server { .. } => MenuKind::Server,
+            MenuClick::ChatBar => MenuKind::ChatBar,
         }
     }
 
@@ -87,6 +90,7 @@ impl MenuClick {
                 guild_id,
             },
             MenuClick::Server { guild_id } => UiEvent::ServerMenuAction { entry, guild_id },
+            MenuClick::ChatBar => UiEvent::ChatBarAction { entry },
         }
     }
 }

@@ -461,6 +461,7 @@ pub fn menu_click(
         "server" => MenuClick::Server {
             guild_id: need(c.guild_id, "guild_id")?,
         },
+        "chat_bar" => MenuClick::ChatBar,
         other => return Err(format!("unknown menu {other:?}")),
     })
 }

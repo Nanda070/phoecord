@@ -152,6 +152,12 @@ The same as `menu_action`, for entries you put in another menu with `kind` in `[
 
 List `"ui:user_menu_action"` (and so on) in `events`. Rust: `Event::Ui(UiEvent::UserMenuAction { entry, user_id, guild_id, channel_id })`, `ChannelMenuAction`, `ServerMenuAction`.
 
+### `chat_bar_action`
+
+A click on a button your plugin put over the chat input (task 2.3.15): a `[[menu]]` entry with `kind = "chat_bar"` (`MenuEntry::in_menu(MenuKind::ChatBar)` in Rust). Its label is the button's text, so put an emoji in it if you want an icon. Phoenix shows at most four plugin buttons, in run order, left of the client's own; delivered only to the plugin that declared the button. Payload: `{"entry"}`. List `"ui:chat_bar_action"` in `events`. Rust: `Event::Ui(UiEvent::ChatBarAction { entry })`.
+
+To change the message that is sent next, keep a state the click sets and change the body of `POST /channels/{id}/messages` in a `rest:request` handler (SilentMessageToggle does so). The draft in the chat input itself is not reachable yet.
+
 ### `modal_field`, `modal_action`, `modal_closed`
 
 What the user did with a modal your plugin opened with `Host::open_modal` (task 2.3.12). A modal is `Modal::new(id, title)` with `.text(…)`, `.field(id, label)`, `.image(url, width, height)` (task 2.4.10: an `https` picture, 1 to 2048 pixels a side, drawn with the client's image element; its link as text where that is not located) and `.button(ModalButton::new(id, label))` (a button closes the modal unless it is `.keep_open()`); the user closes it with Escape, a click outside it or a button. Delivered only to the plugin that opened it, ids and texts as strings:
