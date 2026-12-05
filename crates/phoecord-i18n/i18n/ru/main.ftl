@@ -120,6 +120,7 @@ plugin-desc-unindent = Убирает общий отступ в блоках к
 plugin-desc-voice_messages = Отправляет файл .ogg как голосовое сообщение: /phoecord voicemessage
 plugin-desc-voice_download = Скачивает голосовые сообщения из меню сообщения
 plugin-desc-blur_nsfw = Скрывает картинки в NSFW-каналах до наведения (Phoenix)
+plugin-desc-call_timer = Показывает, как долго вы в голосовом звонке (Phoenix)
 plugin-desc-message_click_actions = Backspace и клик — удалить, двойной клик — изменить или ответить (Phoenix)
 plugin-desc-reply_timestamp = Показывает время сообщения, на которое отвечают (Phoenix)
 plugin-desc-shiki_codeblocks = Цвета блоков кода как в VS Code, под сообщением (Phoenix)

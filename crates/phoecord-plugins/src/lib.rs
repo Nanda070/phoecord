@@ -14,6 +14,7 @@ pub mod better_role_context;
 pub mod better_sessions;
 pub mod blur_nsfw;
 mod bounded;
+pub mod call_timer;
 pub mod clear_urls;
 pub mod commands;
 pub mod copy_user_urls;
@@ -352,6 +353,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "user_messages_pronouns",
         "ru",
         include_str!("../i18n/ru/user_messages_pronouns.ftl"),
+    ),
+    (
+        "call_timer",
+        "en",
+        include_str!("../i18n/en/call_timer.ftl"),
+    ),
+    (
+        "call_timer",
+        "ru",
+        include_str!("../i18n/ru/call_timer.ftl"),
     ),
     ("blur_nsfw", "en", include_str!("../i18n/en/blur_nsfw.ftl")),
     ("blur_nsfw", "ru", include_str!("../i18n/ru/blur_nsfw.ftl")),
@@ -805,6 +816,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(volume_booster::VolumeBooster::new()),
         Box::new(voice_download::VoiceDownload::new()),
         Box::new(blur_nsfw::BlurNsfw::with_store(blur_nsfw::shared_blurred())),
+        Box::new(call_timer::CallTimer::with_call(call_timer::shared_call())),
         // Task 2.4.13: what a message's row shows (the loader's row hook reads the notes).
         Box::new(message_click_actions::MessageClickActions::new()),
         Box::new(reply_timestamp::ReplyTimestamp::with_store(

@@ -115,6 +115,7 @@ plugin-desc-unindent = Strip shared indentation from code blocks you send
 plugin-desc-voice_messages = Send an .ogg file as a voice message with /phoecord voicemessage
 plugin-desc-voice_download = Download voice messages from the message menu
 plugin-desc-blur_nsfw = Hides pictures in NSFW channels until hovered (Phoenix)
+plugin-desc-call_timer = Shows how long you have been in a voice call (Phoenix)
 plugin-desc-message_click_actions = Hold Backspace and click to delete, double click to edit or reply (Phoenix)
 plugin-desc-reply_timestamp = Shows the time of the message a reply answers (Phoenix)
 plugin-desc-shiki_codeblocks = VS Code-style colours for code blocks, under the message (Phoenix)

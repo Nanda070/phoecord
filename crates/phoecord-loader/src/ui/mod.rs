@@ -34,6 +34,8 @@ pub mod actions;
 #[cfg(feature = "dll")]
 pub mod backup;
 #[cfg(feature = "dll")]
+pub mod call_timer;
+#[cfg(feature = "dll")]
 pub mod clipboard;
 pub mod clock;
 pub mod context_menu;

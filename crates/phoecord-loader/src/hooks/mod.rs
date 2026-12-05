@@ -25,6 +25,7 @@ pub mod attachment_size;
 /// The theme's background picture behind the client, on the view-render wrap (task 3.1.4).
 pub mod background;
 pub mod behaviour;
+pub mod call_timer;
 /// The picture URL hook (task 2.3.8).
 pub mod cdn;
 /// Translate's chat bar button over the chat input, drawn with the UI kit (task 2.4.11).

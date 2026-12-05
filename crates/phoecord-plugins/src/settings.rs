@@ -54,6 +54,7 @@ pub const KNOWN: &[&str] = &[
     "volume_booster",
     "voice_download",
     "blur_nsfw",
+    "call_timer",
     "message_click_actions",
     "shiki_codeblocks",
     "show_timeout_duration",
@@ -705,6 +706,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-hide-with-spotify",
             ),
         ],
+        "call_timer" => vec![SettingSpec::choice(
+            "format",
+            vec![Val::Int(0), Val::Int(1)],
+            Val::Int(0),
+            "setting-call-timer-format",
+        )],
         // The loader's key (2.3.16): the plugin itself caps what is synced.
         "blur_nsfw" => vec![SettingSpec::new(
             "ignoredChannels",
