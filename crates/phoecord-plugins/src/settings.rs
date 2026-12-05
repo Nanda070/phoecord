@@ -12,6 +12,7 @@ pub const KNOWN: &[&str] = &[
     "view_raw",
     "view_icons",
     "show_connections",
+    "expression_manager",
     "better_role_context",
     "permissions_viewer",
     "anonymise_file_names",
@@ -1379,6 +1380,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingKind::Bool,
             Val::Bool(true),
             "setting-usrbg-nitro-first",
+        )],
+        "expression_manager" => vec![SettingSpec::new(
+            "editAndDelete",
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-edit-and-delete",
         )],
         "view_raw" => vec![
             SettingSpec::new(

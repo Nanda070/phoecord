@@ -161,6 +161,7 @@ plugin-desc-text_replace = Replace text in the messages you send
 plugin-desc-send_timestamps = Turn `12:34` in your messages into a Discord timestamp
 plugin-desc-anonymise_file_names = Anonymise uploaded file names
 plugin-desc-silent_message_toggle = Send messages without notifications
+plugin-desc-expression_manager = Clone, rename and delete custom emoji from the message menu
 plugin-desc-better_sessions = Exact times for your sessions and alerts about new ones
 plugin-desc-experiments = Discord experiments and developer features
 plugin-desc-implicit_relationships = People you talk to a lot but are not friends with

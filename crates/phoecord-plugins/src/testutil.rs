@@ -126,6 +126,8 @@ pub struct Rec {
     pub message_commands: Vec<(phoecord_core::MessageCommand, u64)>,
     /// Why `message_command` refuses, when it does.
     pub commands_refused: Option<String>,
+    /// What `guild_emojis` answers, by guild.
+    pub emojis: HashMap<u64, Vec<u64>>,
 }
 
 impl Rec {
@@ -207,8 +209,8 @@ impl Host for Rec {
     fn cancel_schedule(&mut self, tag: &str) {
         self.cancelled.push(tag.to_string());
     }
-    fn guild_emojis(&self, _: u64) -> Vec<u64> {
-        Vec::new()
+    fn guild_emojis(&self, guild: u64) -> Vec<u64> {
+        self.emojis.get(&guild).cloned().unwrap_or_default()
     }
     fn channel_guild(&self, channel: u64) -> Option<u64> {
         self.channel_guilds.get(&channel).copied()
