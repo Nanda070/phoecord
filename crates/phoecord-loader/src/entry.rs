@@ -4240,6 +4240,10 @@ fn ipc_click(click: phoecord_transport::menu::MenuClick) -> ipc::Click {
             guild_id: Some(guild_id),
             ..ipc::Click::default()
         },
+        C::ChatBar => ipc::Click {
+            menu,
+            ..ipc::Click::default()
+        },
     }
 }
 
