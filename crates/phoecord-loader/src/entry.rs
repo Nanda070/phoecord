@@ -356,6 +356,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         patched |= install_show_all_message_buttons(log, sigs, text, &v);
         patched |= install_edit_last_patch(log, sigs, text, &v);
         patched |= install_emoji_command_patch(log, sigs, text, &v);
+        patched |= install_list_order(log, sigs, text, &v);
         patched |= install_volume_booster(log, sigs, text, &v);
         patched |= install_picture_hook(log, sigs, text, &v);
         patched |= install_attachment_size(log, sigs, text, &v);
@@ -2663,6 +2664,151 @@ fn name_icons_surface(
     }
 }
 
+/// Which list plugins (2.3.19) are on at start.
+#[cfg(target_arch = "x86_64")]
+fn lists_on() -> crate::ui::lists::On {
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    crate::ui::lists::On {
+        pin_dms: config.is_enabled("pin_dms"),
+        better_folders: config.is_enabled("better_folders"),
+    }
+}
+
+/// PinDMs' pin on a DM row (2.3.19). Registered only when `pin_dms` is on at start and the
+/// element functions (with their layout, to pin) are found.
+#[cfg(target_arch = "x86_64")]
+fn dm_pin_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    let on = lists_on();
+    if !on.pin_dms {
+        return;
+    }
+    let found = match scan.element_builders() {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("pin_dms: pin on DM rows off ({e})")),
+    };
+    let text = match scan.element_text() {
+        Ok(text) => text,
+        Err(e) => return log.log(&format!("pin_dms: pin on DM rows off ({e})")),
+    };
+    let styling = match scan
+        .element_styling()
+        .and_then(|styling| Ok((styling, scan.element_layout()?)))
+    {
+        Ok((styling, _)) => styling,
+        Err(e) => return log.log(&format!("pin_dms: pin on DM rows off, no style ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(crate::hooks::element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    log.log("pin_dms: pin on DM rows on");
+    // SAFETY: the builders are the client's own, and `add` puts the hook on `DmRowView`'s render
+    // only.
+    unsafe {
+        crate::hooks::lists::add(
+            hooks,
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            phoecord_plugins::pin_dms::shared_pins(),
+            on,
+        );
+    }
+}
+
+/// The DM list's and the rail's order (2.3.19), for PinDMs and BetterFolders when on at start.
+/// Each list is its own: a locator that misses turns off only that list. Returns whether one is
+/// installed.
+fn install_list_order(
+    log: &Logger,
+    sigs: &[signatures::Signature],
+    text: &[u8],
+    v: &version::ClientVersion,
+) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use crate::hooks::lists::{prepare_dm_order, prepare_rail_order};
+        let on = lists_on();
+        if !on.pin_dms && !on.better_folders {
+            return false;
+        }
+        let scan = crate::hooks::found::Scan {
+            sigs,
+            text,
+            text_rva: v.text_rva,
+            image_len: image_len(),
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let Ok(mut set) = crate::hook::global().lock() else {
+            log.log("lists: order off (hook set poisoned)");
+            return false;
+        };
+        let mut prepared = Vec::new();
+        if on.pin_dms {
+            match scan.dm_list_ids() {
+                // SAFETY: the target is the unique match of its locator in this image.
+                Ok(found) => {
+                    match unsafe { prepare_dm_order(&mut set, base + found.rva as usize, on) } {
+                        Ok(()) => prepared.push("DM list"),
+                        Err(e) => log.log(&format!("pin_dms: DM order off ({e})")),
+                    }
+                }
+                Err(e) => log.log(&format!("pin_dms: DM order off ({e})")),
+            }
+        }
+        if on.better_folders {
+            match scan.rail_items_clone() {
+                // SAFETY: the target is the unique match of its locator in this image.
+                Ok(found) => {
+                    match unsafe { prepare_rail_order(&mut set, base + found.rva as usize, on) } {
+                        Ok(()) => prepared.push("rail"),
+                        Err(e) => log.log(&format!("better_folders: rail order off ({e})")),
+                    }
+                }
+                Err(e) => log.log(&format!("better_folders: rail order off ({e})")),
+            }
+        }
+        if prepared.is_empty() {
+            return false;
+        }
+        match set.install_all() {
+            Ok(()) => {
+                log.log(&format!("lists: order on ({})", prepared.join(", ")));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("lists: order not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = (log, sigs, text, v);
+        false
+    }
+}
+
 /// Translate's chat bar button (2.4.11): registered only when `translate` is on at start and the
 /// element functions (with their layout, to pin and colour) and the click functions are found.
 #[cfg(target_arch = "x86_64")]
@@ -3285,6 +3431,7 @@ fn install_view_wraps(
         message_row_surface(&mut hooks, &scan, base, log);
         member_row_surface(&mut hooks, &scan, base, log);
         name_icons_surface(&mut hooks, &scan, base, log);
+        dm_pin_surface(&mut hooks, &scan, base, log);
         chat_bar_surface(&mut hooks, &scan, base, log);
         avatar_surface(&mut hooks, &scan, base, log);
         account_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);

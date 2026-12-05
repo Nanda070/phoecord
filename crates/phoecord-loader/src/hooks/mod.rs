@@ -71,6 +71,9 @@ pub mod guard;
 pub mod http;
 /// The client's text field on PhoeCord's pages (task 2.3.24).
 pub mod input;
+/// The rail's and the DM list's order, and PinDMs' pin on a DM row (task 2.3.19).
+#[cfg(feature = "dll")]
+pub mod lists;
 /// The theme from the client's start (task 2.4.20): a detour on `App::set_global::<ManaTheme>`.
 pub mod mana_theme;
 /// PlatformIndicators on the member list, drawn with the UI kit (task 2.4.9).
