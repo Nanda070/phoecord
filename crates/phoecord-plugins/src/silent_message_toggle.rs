@@ -7,8 +7,10 @@
 //! `flags |= 1 << 12` on `POST /channels/{id}/messages`. Edits and other routes are untouched, and
 //! so is a message that already has the flag.
 //!
-//! Switching it on:
-//! - `[plugins.silent_message_toggle] enabled = true`: every message is silent.
+//! Switching it on (the plugin itself must be on, `enabled = true`):
+//! - `[plugins.silent_message_toggle] always_silent = true`: every message is silent. Not in
+//!   Vencord; until 2.3.15 this was read from `enabled`, the plugin's own switch, so a running
+//!   plugin silenced every message and the toggle did nothing.
 //! - The chat bar button (2.3.15, entry [`BUTTON`] in `MenuKind::ChatBar`): a click flips the
 //!   toggle Vencord's button flips; the loader draws it accent while the next message is silent.
 //! - `/phoecord silent [on|off]` (no argument flips it): the same toggle. It lives in memory and
@@ -16,7 +18,7 @@
 //!   silent_message_toggle` switches the plugin.
 //!
 //! Setting `auto_disable` (default `true`, as Vencord): after one message is sent silently through
-//! the toggle it switches itself off. It does not apply to `enabled = true`.
+//! the toggle it switches itself off. It does not apply to `always_silent = true`.
 //!
 //! Not ported: Vencord's bell icons (the button is a text label with an emoji), `persist_state`
 //! (the toggle is global, not per channel, so there is nothing to persist across channel
@@ -135,7 +137,7 @@ impl Plugin for SilentMessageToggle {
         if !is_send(method, route) {
             return Verdict::Pass;
         }
-        let always = host.setting("enabled").and_then(|v| v.as_bool()) == Some(true);
+        let always = host.setting("always_silent").and_then(|v| v.as_bool()) == Some(true);
         let armed = self.armed.load(Ordering::Relaxed);
         if !always && !armed {
             return Verdict::Pass;
@@ -244,7 +246,13 @@ mod tests {
     #[test]
     fn always_on_setting_marks_every_message() {
         let chain = Chain::new(vec![Box::new(SilentMessageToggle::new())]);
-        let mut h = Cfg::default().with("enabled", Val::Bool(true));
+        // The plugin's own switch is not the setting: a running plugin leaves messages alone.
+        let mut on = Cfg::default().with("enabled", Val::Bool(true));
+        assert_eq!(
+            send(&chain, &mut on, r#"{"content":"hi"}"#).0,
+            Outcome::Untouched
+        );
+        let mut h = Cfg::default().with("always_silent", Val::Bool(true));
         for _ in 0..2 {
             let (out, body) = send(&chain, &mut h, r#"{"content":"hi"}"#);
             assert_eq!(out, Outcome::Changed);

@@ -1059,10 +1059,10 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
         ],
         "silent_message_toggle" => vec![
             SettingSpec::new(
-                "enabled",
+                "always_silent",
                 SettingKind::Bool,
                 Val::Bool(false),
-                "setting-enabled",
+                "setting-always-silent",
             ),
             SettingSpec::new(
                 "auto_disable",
