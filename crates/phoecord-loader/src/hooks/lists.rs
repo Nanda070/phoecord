@@ -33,8 +33,10 @@
 //! a pin glyph pinned at its right. The row's channel id is at
 //! [`crate::ui::lists::DM_ROW_CHANNEL`]; its element at [`DM_ELEMENT`].
 //!
-//! Each detour catches a panic and then leaves the client's own answer. **Not run on Phoenix
-//! in this form** (the probe that found them reordered both lists live; 2.5.1).
+//! Each detour catches a panic and then leaves the client's own answer. Checked live on
+//! 0.1.0.2208 (in-process, test account): the rail's folders first from the first frame, "Pin
+//! DM" from a DM row's menu, pinned DMs first with the pin. The element offset of the DM row
+//! (static) holds: the pin is drawn there.
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
