@@ -2823,13 +2823,14 @@ fn install_list_order(
             log.log(&format!("lists: order not installed ({e})"));
             return false;
         }
-        if !dm && !rail {
-            return false;
-        }
+        // Exactly these: an early detour whose signature is not this build's is turned off.
         enable(On {
             pin_dms: dm,
             better_folders: rail,
         });
+        if !dm && !rail {
+            return false;
+        }
         let mut names = Vec::new();
         if dm {
             names.push("DM list");

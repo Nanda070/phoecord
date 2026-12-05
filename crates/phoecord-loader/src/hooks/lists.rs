@@ -179,17 +179,19 @@ mod install {
         }
     }
 
-    /// Turns on the reordering of the lists `on` names (the worker, once it has read the config
-    /// and checked where the detours are).
+    /// Sets which lists are reordered, exactly: the early install turns on the ones the config
+    /// asks for, and the worker confirms them or turns one off (its signature is not this
+    /// build's), once it has checked where the detours are.
     pub fn enable(on: On) {
         let bits = u8::from(on.pin_dms) | (u8::from(on.better_folders) << 1);
-        ON.fetch_or(bits, Ordering::Relaxed);
+        ON.store(bits, Ordering::Relaxed);
     }
 
-    /// Places both detours from `DllMain` in an in-process launch, passing through until
-    /// [`enable`]: the rail builds its rows from the client's first frames, long before the
-    /// worker's hooks are in, and it does not build them again until its data changes. Never
-    /// panics out; what it did is kept for [`early_status`].
+    /// Places both detours from `DllMain` in an in-process launch and turns on the lists the
+    /// config asks for at once: the rail builds its rows from the client's first frames, seconds
+    /// before the worker has read anything (seen live), and does not build them again until its
+    /// data changes. The worker then confirms each with the hashed build's table ([`enable`]).
+    /// Never panics out; what it did is kept for [`early_status`].
     pub fn early_install() {
         let in_process = crate::choice::Launched::from_env()
             .is_some_and(|l| l.mode == crate::choice::Mode::InProcess);
@@ -201,7 +203,13 @@ mod install {
             return;
         }
         let line = match std::panic::catch_unwind(try_early) {
-            Ok(Ok(placed)) => format!("lists: {placed} placed before the client started"),
+            Ok(Ok(placed)) => {
+                enable(On {
+                    pin_dms: on.pin_dms && early_dm(),
+                    better_folders: on.better_folders && early_rail(),
+                });
+                format!("lists: {placed} placed and on before the client started")
+            }
             Ok(Err(e)) => format!("lists: not placed early ({e})"),
             Err(_) => "lists: not placed early (the install panicked)".into(),
         };
