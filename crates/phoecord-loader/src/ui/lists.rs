@@ -1,0 +1,203 @@
+//! The channel and server lists (task 2.3.19), as plain data: the order the list plugins give the
+//! rail (the server list) and the DM list, and the mark a DM row gets. `hooks::lists` hands the
+//! client these orders at the two places it reads them (found live on 0.1.0.2208, private recon
+//! note `re-2-3-19-list-ids-2026-12-05.md`):
+//!
+//! * the rail: the rail's sync copies the shared rail items (`to_vec`, 0x48-byte items) before
+//!   it builds its rows from them. The hook gives that copy a reordered byte copy of the items
+//!   ([`rail_order`]); the client then clones each item as usual (an `Arc` bump for a server, a
+//!   copy for a folder), so nothing it owns is written. An item whose first word is all ones is a
+//!   server (an `Arc` follows); any other is a folder, inline;
+//! * the DM list: one function returns the DM channel ids the list shows, in order; every row
+//!   reads its id from it by index. The hook returns a reordered copy ([`dm_order`]).
+//!
+//! What can be done there: reorder, in both lists. Adding is not: a DM row for a channel the
+//! client dropped (a closed DM) is drawn empty and opens nothing, and a second rail entry for a
+//! server flickers and opens nothing (live runs 9 and 12). Decorations: a pin after the name of a
+//! pinned DM ([`dm_mark`]); the DM row holds its channel id at [`DM_ROW_CHANNEL`].
+//!
+//! A plugin counts when it was on at start ([`On`]); PinDMs' pins are read live.
+
+/// The size of one rail item, as the clone is passed it.
+pub const RAIL_ITEM: usize = 0x48;
+/// The most rail items or DMs reordered; a longer list is left as it is.
+pub const MAX_ENTRIES: usize = 4096;
+/// In a `DmRowView`: the row's DM channel id (live runs 9 and 12: every value read there is one
+/// of the list's ids, but for the ids the probe itself added).
+pub const DM_ROW_CHANNEL: usize = 0x60;
+
+/// Which list plugins were on at start.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct On {
+    pub pin_dms: bool,
+    pub better_folders: bool,
+}
+
+/// What one rail item is: a server (first word all ones) or a folder.
+pub fn rail_entry(item: &[u8]) -> phoecord_plugins::better_folders::Entry {
+    use phoecord_plugins::better_folders::Entry;
+    if item.len() >= 8 && item[..8] == [0xff; 8] {
+        Entry::Server
+    } else {
+        Entry::Folder
+    }
+}
+
+/// The rail items `items` (whole [`RAIL_ITEM`]-byte items) in BetterFolders' order, as a byte
+/// copy; `None` when it is off, the bytes are not whole items, or nothing moves.
+pub fn rail_order(items: &[u8], on: On) -> Option<Vec<u8>> {
+    if !on.better_folders || items.is_empty() || !items.len().is_multiple_of(RAIL_ITEM) {
+        return None;
+    }
+    if items.len() / RAIL_ITEM > MAX_ENTRIES {
+        return None;
+    }
+    let chunks: Vec<&[u8]> = items
+        .as_chunks::<RAIL_ITEM>()
+        .0
+        .iter()
+        .map(|c| &c[..])
+        .collect();
+    let entries: Vec<_> = chunks.iter().map(|c| rail_entry(c)).collect();
+    let order = phoecord_plugins::better_folders::order(&entries)?;
+    Some(order.iter().flat_map(|&i| chunks[i]).copied().collect())
+}
+
+/// The DM list's ids in PinDMs' order; `None` when it is off or nothing moves.
+pub fn dm_order(ids: &[u64], pinned: &[u64], on: On) -> Option<Vec<u64>> {
+    if !on.pin_dms || ids.len() > MAX_ENTRIES {
+        return None;
+    }
+    phoecord_plugins::pin_dms::order(ids, pinned)
+}
+
+/// The mark drawn after a DM's name: a pin for a pinned DM.
+pub fn dm_mark(channel: u64, pinned: &[u64], on: On) -> Option<&'static str> {
+    (on.pin_dms && channel != 0 && pinned.contains(&channel)).then_some("📌")
+}
+
+/// The DM list's last answer and the reordered copy made of it, so the same list is not
+/// reordered again for each row, and the copies handed out stay alive.
+#[derive(Default)]
+pub struct DmCache {
+    input: Vec<u64>,
+    version: u64,
+    /// The copies handed out, newest last; a few are kept after they are replaced, since a
+    /// caller may still read the one it was given while a newer one is made.
+    out: Vec<Box<[u64]>>,
+}
+
+/// How many replaced copies stay alive.
+const KEEP: usize = 8;
+
+impl DmCache {
+    /// The slice to hand the client for its `ids` (pins at `version`): the cached copy when
+    /// nothing changed, else a new one; `None` to hand back the client's own.
+    pub fn answer(
+        &mut self,
+        ids: &[u64],
+        version: u64,
+        reorder: impl FnOnce(&[u64]) -> Option<Vec<u64>>,
+    ) -> Option<&[u64]> {
+        let same = self.version == version && self.input == ids;
+        if !same {
+            self.input = ids.to_vec();
+            self.version = version;
+            match reorder(ids) {
+                Some(new) => {
+                    self.out.push(new.into_boxed_slice());
+                    if self.out.len() > KEEP {
+                        self.out.remove(0);
+                    }
+                }
+                // Nothing to change: no copy is current, the old ones stay alive.
+                None => self.out.push(Box::default()),
+            }
+        }
+        self.out.last().filter(|b| !b.is_empty()).map(|b| &b[..])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BOTH: On = On {
+        pin_dms: true,
+        better_folders: true,
+    };
+
+    fn server(n: u8) -> Vec<u8> {
+        let mut item = vec![0xff; 8];
+        item.extend(std::iter::repeat_n(n, RAIL_ITEM - 8));
+        item
+    }
+
+    fn folder(n: u8) -> Vec<u8> {
+        let mut item = vec![n; RAIL_ITEM];
+        item[0] = 0x10;
+        item
+    }
+
+    #[test]
+    fn the_rail_shows_folders_first_and_moves_whole_items() {
+        let items: Vec<u8> = [server(1), folder(2), server(3), folder(4)].concat();
+        let out = rail_order(&items, BOTH).unwrap();
+        assert_eq!(out, [folder(2), folder(4), server(1), server(3)].concat());
+        assert_eq!(out.len(), items.len());
+    }
+
+    #[test]
+    fn the_rail_is_left_alone_when_off_odd_sized_or_already_in_order() {
+        let items: Vec<u8> = [server(1), folder(2)].concat();
+        assert_eq!(rail_order(&items, On::default()), None);
+        assert_eq!(rail_order(&items[..RAIL_ITEM + 1], BOTH), None);
+        assert_eq!(rail_order(&[folder(2), server(1)].concat(), BOTH), None);
+        assert_eq!(rail_order(&[], BOTH), None);
+    }
+
+    #[test]
+    fn pinned_dms_go_first_and_get_a_pin() {
+        assert_eq!(dm_order(&[1, 2, 3], &[3], BOTH), Some(vec![3, 1, 2]));
+        assert_eq!(dm_order(&[1, 2, 3], &[3], On::default()), None);
+        assert_eq!(dm_mark(3, &[3], BOTH), Some("📌"));
+        assert_eq!(dm_mark(2, &[3], BOTH), None);
+        assert_eq!(dm_mark(3, &[3], On::default()), None);
+        assert_eq!(dm_mark(0, &[0], BOTH), None);
+    }
+
+    #[test]
+    fn the_dm_cache_reorders_once_per_list_and_pin_version() {
+        let mut cache = DmCache::default();
+        let mut calls = 0;
+        let mut ask = |cache: &mut DmCache, ids: &[u64], v: u64| {
+            cache
+                .answer(ids, v, |ids| {
+                    calls += 1;
+                    dm_order(ids, &[2], BOTH)
+                })
+                .map(<[u64]>::to_vec)
+        };
+        assert_eq!(ask(&mut cache, &[1, 2], 1), Some(vec![2, 1]));
+        assert_eq!(ask(&mut cache, &[1, 2], 1), Some(vec![2, 1]));
+        assert_eq!(ask(&mut cache, &[1, 2, 3], 1), Some(vec![2, 1, 3]));
+        assert_eq!(ask(&mut cache, &[2, 3], 1), None, "nothing to move");
+        assert_eq!(ask(&mut cache, &[2, 3], 2), None);
+        drop(ask);
+        assert_eq!(calls, 4);
+    }
+
+    #[test]
+    fn replaced_copies_stay_alive_for_a_while() {
+        let mut cache = DmCache::default();
+        let first = cache
+            .answer(&[1, 2], 1, |_| Some(vec![2, 1]))
+            .unwrap()
+            .as_ptr();
+        for v in 2..2 + KEEP as u64 - 1 {
+            cache.answer(&[1, 2], v, |_| Some(vec![2, 1]));
+        }
+        assert!(cache.out.iter().any(|b| b.as_ptr() == first));
+        assert!(cache.out.len() <= KEEP);
+    }
+}
