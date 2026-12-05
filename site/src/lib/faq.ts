@@ -30,7 +30,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Does it work with the Discord I use now (Electron)?",
-          a: "Yes. The network layer works with the current Discord (Stable, PTB, Canary) and covers 60+ plugins. The on-screen UI layer is for Phoenix only: since 0.8.0 PhoeCord draws inside Phoenix (its settings section, themes, MessageLogger and Translate on messages, profiles, plugin windows; 0.9.0 fixed these on Phoenix 0.1.0.2208 and added picture windows) and stays network-only on the Electron client ([Phase 2](" + REPO + "/blob/main/docs/phase-2/README.md)).",
+          a: "Yes. The network layer works with the current Discord (Stable, PTB, Canary) and covers 60+ plugins. The on-screen UI layer is for Phoenix only: since 0.8.0 PhoeCord draws inside Phoenix (its settings section, themes, MessageLogger and Translate on messages, profiles, plugin windows; 0.9.0 fixed these on Phoenix 0.1.0.2208 and added picture windows; 0.9.1 added the channel and server lists (PinDMs, BetterFolders), a call timer, the PDSTheme themes editor in the setup and more plugins, and now finds its hooks by code flow so it runs on Phoenix 0.1.0.2498 too) and stays network-only on the Electron client ([Phase 2](" + REPO + "/blob/main/docs/phase-2/README.md)).",
         },
         {
           q: "Is it free?",
@@ -152,7 +152,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Why is a plugin marked Planned or Partial?",
-          a: "The network side of many plugins is done; their on-screen parts arrive on Phoenix one by one (0.8.0 brought the first ones, 0.9.0 made them work on Phoenix and added plugin windows, the rest come before 1.0). \"Ready\" works today, \"Partial\" works in part (the plugin's page says what is missing), \"Planned\" is not built yet.",
+          a: "The network side of many plugins is done; their on-screen parts arrive on Phoenix one by one (0.8.0 brought the first ones, 0.9.0 made them work on Phoenix and added plugin windows, 0.9.1 added lists, a call timer, the themes editor and more plugins and made PhoeCord survive Phoenix updates; the rest come before 1.0). \"Ready\" works today, \"Partial\" works in part (the plugin's page says what is missing), \"Planned\" is not built yet.",
         },
         {
           q: "Can I use it with a VPN, zapret or behind a proxy?",
@@ -268,7 +268,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Работает ли он с моим нынешним Discord (Electron)?",
-          a: "Да. Сетевой слой работает с текущим Discord (Stable, PTB, Canary) и покрывает 60+ плагинов. Экранный UI-слой есть только в Phoenix: с 0.8.0 PhoeCord рисует внутри Phoenix (свой раздел настроек, темы, MessageLogger и Translate в сообщениях, профили, окна плагинов; в 0.9.0 всё это исправлено на Phoenix 0.1.0.2208 и добавлены окна с картинками), а в Electron-клиенте остаётся только сетевым ([Фаза 2](" + REPO + "/blob/main/docs/phase-2/README.md)).",
+          a: "Да. Сетевой слой работает с текущим Discord (Stable, PTB, Canary) и покрывает 60+ плагинов. Экранный UI-слой есть только в Phoenix: с 0.8.0 PhoeCord рисует внутри Phoenix (свой раздел настроек, темы, MessageLogger и Translate в сообщениях, профили, окна плагинов; в 0.9.0 всё это исправлено на Phoenix 0.1.0.2208 и добавлены окна с картинками; в 0.9.1 добавлены списки каналов и серверов (PinDMs, BetterFolders), таймер звонка, редактор тем PDSTheme в установщике и новые плагины, а хуки теперь находятся по потоку кода, поэтому PhoeCord работает и на Phoenix 0.1.0.2498), а в Electron-клиенте остаётся только сетевым ([Фаза 2](" + REPO + "/blob/main/docs/phase-2/README.md)).",
         },
         {
           q: "Это бесплатно?",
@@ -390,7 +390,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Почему плагин помечен «В планах» или «Частично»?",
-          a: "Сетевая часть многих плагинов готова, а экранные части приходят в Phoenix по одной (первые — в 0.8.0, в 0.9.0 они заработали в Phoenix и появились окна плагинов, остальные — до 1.0). «Готов» работает уже сегодня, «Частично» работает не целиком (на странице плагина сказано, чего не хватает), «В планах» ещё не сделан.",
+          a: "Сетевая часть многих плагинов готова, а экранные части приходят в Phoenix по одной (первые — в 0.8.0, в 0.9.0 они заработали в Phoenix и появились окна плагинов, в 0.9.1 добавлены списки, таймер звонка, редактор тем и новые плагины и PhoeCord научился переживать обновления Phoenix, остальные — до 1.0). «Готов» работает уже сегодня, «Частично» работает не целиком (на странице плагина сказано, чего не хватает), «В планах» ещё не сделан.",
         },
         {
           q: "Работает ли с VPN, zapret или за прокси?",
