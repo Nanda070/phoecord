@@ -30,6 +30,8 @@
 //! | `last_editable_pick` | entry of the predicate the "last editable message of a channel" scan (the Up arrow's `chat::EditLastMessage`) calls on each message, newest first (inline hook) | MessageLogger's edit-last patch (2.4.11) |
 //! | `reaction_add` | entry of the call that builds and sends `PUT /channels/{c}/messages/{m}/reactions/{e}/@me`: `(out, channel, message, emoji, …)` (inline hook, calls through) | MessageLogger's `+:emoji:` patch (2.4.11) |
 //! | `reaction_command_step` | entry of a step of the composer command's future that adds a `+:emoji:` reaction; a reaction from a click on a reaction never goes through it (inline hook, calls through; live probe, ken, 2026-12-03) | MessageLogger's `+:emoji:` patch (2.4.11) |
+//! | `rail_items_clone` | entry of the `to_vec` the rail's sync makes of the shared rail items, `(out, ptr, len)` (inline hook, calls through with a reordered copy; live probe, `re-2-3-19-list-ids-2026-12-05.md`) | rail order (2.3.19) |
+//! | `dm_list_ids` | entry of the function that returns the DM list's channel ids as a `&[u64]` (inline hook, calls through and may return a reordered copy) | DM list order (2.3.19) |
 //! | `<view>_render` ([`View`]) | entry of a view's `Render::render` (no hook yet) | UI surfaces 2.3.4, 2.3.14, 2.3.15, 2.3.17–2.3.19, 2.3.21, 2.3.23 |
 //! | `volume_*` ([`VolumeSite`]) | the instructions that use the 200 % volume ceiling: clamps and sliders, [`VolumeSite::offset`] bytes into the match, the menu slider's [`VolumeSite::in_callee`] bytes into the function called there (operand patch) | VolumeBooster (2.3.16) |
 //! | `picture_url_*`, `picture_size_*`, `picture_attachment_url` ([`PictureUrl`]) | entry of a media library function that builds or sizes a picture URL (the user banner and decoration ones are hooked, `cdn`; the attachment one, `attachment_size`) | CDN pictures (2.3.8, 2.3.9) |
@@ -80,6 +82,8 @@ pub const MODIFIER_UPDATE: &str = "modifier_update";
 pub const LAST_EDITABLE_PICK: &str = "last_editable_pick";
 pub const REACTION_ADD: &str = "reaction_add";
 pub const REACTION_COMMAND_STEP: &str = "reaction_command_step";
+pub const RAIL_ITEMS_CLONE: &str = "rail_items_clone";
+pub const DM_LIST_IDS: &str = "dm_list_ids";
 /// Not a signature: the name [`Scan::menu_item_drop`] reports its misses under.
 pub const MENU_ITEM_DROP: &str = "message_menu_item_drop";
 
@@ -285,6 +289,14 @@ pub struct ModifierUpdate;
 /// message when it is the user's and editable, else null (2.4.11).
 #[derive(Debug, PartialEq, Eq)]
 pub struct LastEditablePick;
+/// The `to_vec` the rail's sync makes of the shared rail items, `(out, ptr, len)` with 0x48-byte
+/// items, before it builds the rail's rows from them (2.3.19).
+#[derive(Debug, PartialEq, Eq)]
+pub struct RailItemsClone;
+/// The DM list's channel ids, `(state, cx) -> &[u64]` (a 16-byte return in `rax:rdx`); the list
+/// gives its rows these ids in this order (2.3.19).
+#[derive(Debug, PartialEq, Eq)]
+pub struct DmListIds;
 /// The `+:emoji:` patch's two functions (2.4.11): the reaction call and the command's step that
 /// leads to it.
 #[derive(Debug, PartialEq, Eq)]
@@ -877,6 +889,20 @@ impl Scan<'_> {
         Ok(Found {
             rva: self.rva(LAST_EDITABLE_PICK)?,
             target: LastEditablePick,
+        })
+    }
+
+    pub fn rail_items_clone(&self) -> Result<Found<RailItemsClone>, LocatorError> {
+        Ok(Found {
+            rva: self.rva(RAIL_ITEMS_CLONE)?,
+            target: RailItemsClone,
+        })
+    }
+
+    pub fn dm_list_ids(&self) -> Result<Found<DmListIds>, LocatorError> {
+        Ok(Found {
+            rva: self.rva(DM_LIST_IDS)?,
+            target: DmListIds,
         })
     }
 
