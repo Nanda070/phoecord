@@ -6,7 +6,7 @@ The work plan after the v1.0 release, written 04.12.2026 at Nanda's request. Goa
 
 ## Status
 
-05.12.2026. Phase 3 started before the v1.0 release: 3.1.2 and 3.1.3 ship with v1.0 (ruling, 2026-12-04); "After v1.0" is not a ban: a developer who wants to may do an after-v1.0 task (3.1.4, stage 3.2) before the release, v1.0 just does not wait on it (ruling 2026-12-05); 3.1.4 is done already. **Done:** 3.1.1 (#282), 3.1.2 (#283, 05.12), 3.1.4 (#287, 05.12, before v1.0, which "after v1.0" allows: colours outside the palette and the background picture run live on 0.1.0.2208, blur cannot), 3.1.5 (notice and credits in 0.9.0; the UI sounds are MIT and play in the themes tab). **In progress:** 3.1.3 (ken, for v1.0). **Open:** 3.2.1–3.2.6 (the `1.x` plugins, after v1.0).
+06.12.2026. Phase 3 started before the v1.0 release: 3.1.2 and 3.1.3 ship with v1.0 (ruling, 2026-12-04); "After v1.0" is not a ban: a developer who wants to may do an after-v1.0 task (3.1.4, stage 3.2) before the release, v1.0 just does not wait on it (ruling 2026-12-05); 3.1.4 is done already. **Done:** 3.1.1 (#282), 3.1.2 (#283, 05.12), 3.1.4 (#287, 05.12, before v1.0, which "after v1.0" allows: colours outside the palette and the background picture run live on 0.1.0.2208, blur cannot), 3.1.3 (#315, 06.12, for v1.0; the live run is 2.5.1), 3.1.5 (notice and credits in 0.9.0; the UI sounds are MIT and play in the themes tab), 3.3.1 (#320, 06.12). **In progress:** 3.2.7 (ctyzc, PR #323 in review), 3.3.2 (ctyzc, not started). **Open:** 3.2.1–3.2.6 (the `1.x` plugins, after v1.0).
 
 ## What we get
 
@@ -72,7 +72,7 @@ The 59 plugins marked `1.x` in [`docs/PLUGINS.md`](../PLUGINS.md), until Vencord
 
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
-| **3.3.1** | The site's plugin catalogue: a page per plugin and filters by release and type (ruling 2026-12-06) | ctyzc | 👀 **in review (2026-12-06)**: `/plugins/<name>` and `/ru/plugins/<name>` for each of the 198 rows of `docs/PLUGINS.md` (`getStaticPaths`): name, description, type, release, status and the "Where" note, and the settings table where `crates/phoecord-plugins/src/settings.rs` lists the plugin (labels from its `.ftl`, en and ru); the catalogue filters by status, release and type together with the search, kept in the URL query; the "Other desktop plugins" section and ✅ rows are now read too; `npm test` and `npm run build` pass |
+| **3.3.1** | The site's plugin catalogue: a page per plugin and filters by release and type (ruling 2026-12-06) | ctyzc | ✅ **merged (2026-12-06, #320)**: `/plugins/<name>` and `/ru/plugins/<name>` for each of the 198 rows of `docs/PLUGINS.md` (`getStaticPaths`): name, description, type, release, status and the "Where" note, and the settings table where `crates/phoecord-plugins/src/settings.rs` lists the plugin (labels from its `.ftl`, en and ru); the catalogue filters by status, release and type together with the search, kept in the URL query; the "Other desktop plugins" section and ✅ rows are now read too; `npm test` and `npm run build` pass |
 | **3.3.2** | The site's full redesign: a new look, colour palette and fonts, motion, a proper mobile version; the spec, font and palette approved by the owner from screenshots before any code (ruling 2026-12-06) | ctyzc | ⏳ |
 
 ## Risks
