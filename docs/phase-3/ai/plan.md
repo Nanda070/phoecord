@@ -134,3 +134,17 @@ New task (ruling, 2026-12-06), after v1.0. Both plugins were left out of v1.0 (r
 **Where:** `crates/phoecord-plugins/src/` (a module per plugin). The pictures reach the client through 2.3.8's picture URL hook: the plugin fills `picture_overrides` (user banner, avatar decoration) and the hook swaps the CDN URL the client builds; anything else keeps the client's URL. Their databases are fetched through `Host` (`Host::fetch`), never a socket of the plugin's own, and cached. No reverse engineering and no `phoecord-recon` access are needed: no new signature, locator or hook.
 
 **Done when:** both plugins are in, off by default, with their settings, strings in English and Russian, tests on stand-ins (no network in tests), their rows in `docs/PLUGINS.md` updated, and the CHANGELOG line; the live run on Phoenix is 2.5.1.
+
+## Stage 3.3. The site
+
+### 3.3.1. The plugin catalogue: a page per plugin and filters (owner: ctyzc)
+
+New task (ruling, 2026-12-06), after v1.0. The site already has the catalogue (`site/src/components/Plugins.astro`, `site/src/lib/plugins.ts`): it reads `docs/PLUGINS.md` at build time, with a search and filters by status.
+
+**Files:** `site/src/` (Astro + TypeScript): `lib/plugins.ts`, `components/Plugins.astro`, new pages under `pages/plugins/` and `pages/ru/plugins/`, `i18n.ts`.
+
+- A page per plugin (`/plugins/<name>`, `/ru/plugins/<name>`), generated from `docs/PLUGINS.md` at build time: name, description, type (🌐 network, 🌐 + 🎨, 🎨 on-screen, 🖌️ theme), release (`v1.0`, `1.x`, `—`), status and its note, and the plugin's settings where the plugin's module lists them; the catalogue's rows link to it.
+- Filters by release and by type next to the status filter; they combine with each other and with the search, and the choice survives a reload (in the URL).
+- English and Russian, like the rest of the site; nothing written by hand that `docs/PLUGINS.md` already holds.
+
+**Done when:** every plugin in `docs/PLUGINS.md` has its page in both languages, the catalogue filters by status, release and type together, `npm test` covers the parsing of the new fields and `npm run build` passes; no reverse engineering and no `phoecord-recon` access are needed.
