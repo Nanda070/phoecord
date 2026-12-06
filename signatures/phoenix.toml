@@ -193,3 +193,82 @@ settings_sidebar_row_vtable = { aob = "0F 11 43 38 48 8B 4D 50 48 89 4B 48 48 89
 settings_sidebar_push = { aob = "C7 85 ?? ?? 00 00 07 00 00 00 C6 85 ?? ?? 00 00 01 48 8D 8D ?? ?? 00 00 48 89 FA E8 ?? ?? ?? ??", rip = 28 }
 settings_sidebar_clone_context = { aob = "83 3A 01 75 12 48 8B 42 08 F0 48 FF 00 41 B8 01 00 00 00 7F ?? EB ?? 48 8B 42 08 F0 48 FF 00 7E ?? 45 31 C0 4C 8B 4A 20 F0 49 FF 01 7E ?? 4C 8B 52 28 4C 8B 5A 10 48 8B 52 18 4C 89 01 48 89 41 08 4C 89 49 20 4C 89 51 28 4C 89 59 10 48 89 51 18 48 89 C8 C3" }
 settings_sidebar_clone_weak = { aob = "F2 0F 10 02 48 8B 42 08 48 83 F8 FF 74 07 F0 48 FF 40 08 7E 13 0F 13 01 0F 10 42 10 0F 11 41 10 48 89 41 08 48 89 C8 C3 0F 0B" }
+
+# Phoenix 0.1.0.2498 (task 2.4.21). Nanda's share: context menus, settings sidebar and page, profile,
+# pictures, reactions, the root view and the layer host, PhoeCord's own blocks. Found by comparing the
+# functions of 0.1.0.2208 with 0.1.0.2498 (instruction by instruction, with strings and callees to
+# tell twins apart), then re-written from 2498's own bytes: frame sizes, every `[rbp/rsp+disp32]`,
+# `rip`-relative displacements and `rel32` are masked, and each is unique in `.text` (checked with
+# `phoecord check`). Layouts the hooks read moved in places (the menu record is 0x210 bytes, not
+# 0x1f8; the settings switch row 0x258, not 0x248; the sidebar context has one more field): the
+# signatures find the functions, the hooks' own constants are checked live in 2.5.1.
+[build."0.1.0.2498"]
+# Context menus (2.3.5, 2.3.11). Each push is the call that appends an item (rip -> the push
+# helper), each anchor the `nop` after the push the entries are inserted behind. The user menu's
+# anchor follows the "block" item: 2498 builds it through another helper than the other items, so
+# it is not a call to `user_menu_push`'s target any more.
+message_menu_push         = { aob = "E8 ?? ?? ?? ?? 90 48 8D 05 ?? ?? ?? ?? 48 89 85 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? 0A 00 00 00 48 C7 85 ?? ?? ?? ?? 01 00 00 00 48 83 A5 ?? ?? ?? ?? 00 88 9D ?? ?? ?? ?? 88 9D ?? ?? ?? ?? 48 89 74 24 20 48 8D 15 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? 6A 0A 41 58 49 B9 12 3D C1 DD 8B 0A 98 70", rip = 1 }
+message_menu_after_anchor = { aob = "90 48 8D 05 ?? ?? ?? ?? 48 89 85 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? 0A 00 00 00 48 C7 85 ?? ?? ?? ?? 01 00 00 00 48 83 A5 ?? ?? ?? ?? 00 88 9D ?? ?? ?? ?? 88 9D ?? ?? ?? ?? 48 89 74 24 20 48 8D 15 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? 6A 0A 41 58 49 B9 12 3D C1 DD 8B 0A 98 70" }
+message_menu_build_call   = { aob = "E8 ?? ?? ?? ?? 90 48 89 E9 4C 89 39 48 8B 85 ?? ?? ?? ?? 48 89 41 08 4C 89 69 10" }
+user_menu_push            = { aob = "E8 ?? ?? ?? ?? 90 8A 85 ?? ?? ?? ?? 0A 85 ?? ?? ?? ?? A8 01 48 8B 8D ?? ?? ?? ?? 0F 85 ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ??", rip = 1 }
+user_menu_after_anchor    = { aob = "90 8B 9D ?? ?? ?? ?? 48 8B 85 ?? ?? ?? ?? 48 83 8D ?? ?? ?? ?? FF 48 83 F8 FF" }
+channel_menu_push         = { aob = "E8 ?? ?? ?? ?? 90 48 8D B5 ?? ?? ?? ?? 48 C7 06 04 00 00 00 48 8D 95 ?? ?? ?? ?? B9 10 02 00 00 48 89 D7 F3 A4 C6 85 ?? ?? ?? ?? 01 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 90 C6 85 ?? ?? ?? ?? 01 48 8D 8D ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? 4D 89 F0 4C 8B 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 90 48 8D B5 ?? ?? ?? ?? 48 8B 46 F8 48 8D BD ?? ?? ?? ?? B9 08 02 00 00 F3 A4 48 8D B5 ?? ?? ?? ?? 48 8D BD ?? ?? ?? ?? B9 10 02 00 00 F3 A4 48 83 F8 FF 74 6C 48 8D BD ?? ?? ?? ??", rip = 1 }
+channel_menu_after_anchor = { aob = "90 80 BD ?? ?? ?? ?? 01 0F 85 ?? ?? ?? ?? 48 8D 9D ?? ?? ?? ?? 48 8D B5 ?? ?? ?? ??" }
+server_menu_push          = { aob = "E8 ?? ?? ?? ?? 90 48 8D 75 B0 48 C7 06 04 00 00 00 4C 8D BD ?? ?? ?? ?? B9 10 02 00 00 4C 89 FF F3 A4 C6 85 ?? ?? ?? ?? 01", rip = 1 }
+server_menu_after_anchor  = { aob = "90 48 8D 75 B0 48 C7 06 04 00 00 00 4C 8D BD ?? ?? ?? ?? B9 10 02 00 00" }
+
+# Settings: PhoeCord's sidebar section (2.3.24). `settings_sidebar_clone_context` copies the sidebar's
+# context, which has one more `Arc` field than on 0.1.0.2208 (+0x28).
+settings_header           = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CE 4C 89 C7 48 89 D3 48 89 CE 44 8A BA BC 05 00 00" }
+settings_title            = { aob = "56 48 83 EC 50 48 89 CE 0F B6 C2 48 8D 0D ?? ?? ?? ?? 48 63 04 81 48 01 C8 FF E0 48 8D 05 ?? ?? ?? ?? 48 8D 4C 24 30 48 89 01 48 C7 41 08 08 00 00 00 48 C7 41 10 01 00 00 00 48 83 61 18 00 48 89 4C 24 20 48 8D 15 ?? ?? ?? ?? 49 B9 BE 2E DF FA A9 40 C0 48 41 B8 16 00 00 00 E9" }
+settings_sidebar_list     = { aob = "55 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 45 28 FE FF FF FF 4C 89 C3 48 89 CE 48 8B 0A 48 8B 42 10" }
+settings_sidebar_row      = { aob = "55 41 57 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 66 45 89 CE 4C 89 45 70" }
+settings_sidebar_row_vtable= { aob = "0F 11 43 38 48 8B 4D 50 48 89 4B 48 48 89 43 50 48 8D 05 ?? ?? ?? ?? 48 89 43 58", rip = 19 }
+settings_sidebar_push     = { aob = "C7 85 ?? ?? ?? ?? 07 00 00 00 C6 85 ?? ?? ?? ?? 01 48 8D 8D ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? E8 ?? ?? ?? ?? 90 48 8D 05 ?? ?? ?? ??", rip = 32 }
+settings_sidebar_clone_context= { aob = "83 3A 01 75 12 48 8B 42 08 F0 48 FF 00 41 B8 01 00 00 00 7F 0F EB 4D 48 8B 42 08 F0 48 FF 00 7E 43 45 31 C0 4C 8B 4A 20" }
+# The clone of a `Weak` is unchanged since 0.1.0.2208.
+settings_sidebar_clone_weak= { aob = "F2 0F 10 02 48 8B 42 08 48 83 F8 FF 74 07 F0 48 FF 40 08 7E 13 0F 13 01 0F 10 42 10 0F 11 41 10 48 89 41 08 48 89 C8 C3 0F 0B" }
+
+# The profile view (2.3.14) and the picture URL functions of the media library (2.3.8, 2.3.9).
+profile_render            = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CF 4D 89 C4 49 89 D6 48 89 CB C6 82 78 05 00 00 00" }
+picture_url_avatar        = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC A8 00 00 00 48 8D AC 24 80 00 00 00 48 C7 45 20 FE FF FF FF 48 89 D7 48 89 CE 4C 89 45 D8 4D 85 C9" }
+picture_url_user_banner   = { aob = "55 41 57 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 45 40 FE FF FF FF 4C 89 CF 48 89 D3 48 89 CE 4C 8D 75 C0 4D 89 06" }
+picture_url_guild_banner  = { aob = "55 41 57 41 56 56 57 53 48 81 EC B8 00 00 00 48 8D AC 24 80 00 00 00 48 C7 45 30 FE FF FF FF 4C 89 CF 48 89 D3 48 89 CE 4C 8D 75 F0" }
+picture_url_channel_icon  = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC C8 00 00 00 48 8D AC 24 80 00 00 00 48 C7 45 40 FE FF FF FF 48 89 CE 4C 89 45 18 4D 85" }
+picture_url_guild_icon    = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC A8 00 00 00 48 8D AC 24 80 00 00 00 48 C7 45 20 FE FF FF FF 4C 89 CF 48 89 D3 48 89 CE 4C 8D 65 F8 4D 89 04 24 4C 8D 45 C0 4D 89 20 4C 8D 2D ?? ?? ?? ?? 4D 89 68 08 48 8D 15 ?? ?? ?? ?? 4C 8D 75 E0 4C 89 F1 E8 ?? ?? ?? ?? 4D 8B 7E 08 4D 8B 76 10 49 89 E8 4D 89 20 4D 89 68 08 48 8D 15 ?? ?? ?? ?? 48 8D 4D C0 E8 ?? ?? ?? ?? 90 8A 85 A0 00" }
+picture_url_decoration    = { aob = "41 56 56 57 53 48 83 EC 78 48 89 D7 48 89 CE 48 8B 9C 24 C0 00 00 00 4C" }
+picture_size_first        = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4C 89 8D ?? ?? ?? ?? 4D 89 C4 49 89 D5 48 89 8D ?? ?? ?? ??" }
+picture_size_second       = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 66 44 0F 29 95 E0 00 00 00 66 44 0F 29 8D D0 00 00 00 66 44 0F 29 85 C0 00 00 00 66 0F 29 BD B0 00 00 00 66 0F 29 B5 A0 00 00 00 48 C7 85 ?? ?? ?? ?? FE FF FF FF 45 89 CC" }
+picture_attachment_url    = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 44 0F 29 85 ?? ?? ?? ?? 66 0F 29 BD A0 00 00 00" }
+
+# MessageLogger's reactions (2.4.11): `reaction_add` is `PUT .../reactions/{e}/@me`. 0.1.0.2498 has two
+# copies of the composer command's future that only differ in their `rel32` calls (the twin of
+# 0x0a59c9c0 is 0x0a9d1750), so `reaction_command_step` keeps the first copy's `rel32` unmasked; which
+# copy `+:emoji:` runs through is for the live run (2.5.1).
+reaction_add              = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 48 8D 45 B0 48 83 A0 44 02 00 00 00" }
+reaction_command_step     = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4C 89 C6 48 89 CB 0F B6 82 98 07 00 00 48 8D 0D ?? ?? ?? ?? 48 63 04 81 48 01 C8 48 89 95 ?? ?? ?? ?? FF E0 C6 82 99 07 00 00 00 4C 8D 05 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? 6A 07 41 59 E8 5A 17 1D 00" }
+
+# The root view and the layer host (2.3.21, 2.3.12).
+app_render                = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CF 4C 89 85 ?? ?? ?? ?? 48 89 D3 49 89 CD" }
+layer_host_render         = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 44 0F 29 A5 ?? ?? ?? ?? 44 0F 29 9D ?? ?? ?? ?? 44 0F 29 95 ?? ?? ?? ?? 44 0F 29 8D ?? ?? ?? ?? 44 0F 29 85 ?? ?? ?? ?? 0F 29 BD ?? ?? ?? ?? 0F 29 B5 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CC" }
+
+# GPUI's elements and PhoeCord's own blocks (2.3.14, 2.3.24). Unchanged since 0.1.0.2208, except
+# `element_style_default` (its `StyleRefinement::default` call is found through the allocation of the
+# style, 0x280 bytes, which is still its size) and the search bar's `into_any_element`, found by its
+# type name (`mana_html::hosted::search_bar::SearchBar`).
+element_div               = { aob = "55 56 57 48 81 EC ?? ?? ?? ?? 48 8D AC 24 80 00 00 00 48 C7 85 ?? ?? ?? ?? FE FF FF FF 48 89 CE 31 C9" }
+element_push_child        = { aob = "55 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 80 00 00 00 48 C7 45 ?? FE FF FF FF 48 89 D7 48 89 CE 0F 10 02 0F 10 4A ?? 0F 29 45 ?? 0F 29 4D ?? 48 8B 5D ??" }
+element_into_any          = { aob = "E8 ?? ?? ?? ?? 90 4C 8B 15 ?? ?? ?? ?? C6 45 ?? 00 4C 8D 4D ?? 48 89 D9 4C 89 FA 4D 89 F0 4C 89 E0 41 FF D2", rip = 1 }
+element_text              = { aob = "55 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 80 00 00 00 48 C7 45 ?? FE FF FF FF 48 89 D7 48 89 CE 31 C9 E8 ?? ?? ?? ?? 80 38 00 0F 84 ?? ?? ?? ?? 48 8B 47 10 48 89 45 ?? 0F 10 07 0F 29 45 ??" }
+message_row_render        = { aob = "55 41 57 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 45 ?? FE FF FF FF 4C 89 CF 4D 89 C6 48 89 D3 48 89 CE 48 8B 05 ?? ?? ?? ?? 48 8B 00 48 83 C0 FE 48 83 F8 03 76 ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 74 ?? 48 8B 0D ?? ?? ?? ?? 89 C2 E8 ?? ?? ?? ?? 84 C0 74 ?? 48 8B 15 ?? ?? ?? ?? 48 8D 42 ?? 4C 8D 45 ?? 49 C7 00 01 00 00 00 49 C7 40 08 08 00 00 00 49 83 60 10 00 49 89 40 18 4C 8D 7D ?? 4C 89 F9 E8 ?? ?? ?? ?? 49 83 3F 02 74 ?? 48 8D 55 ?? 48 8D 4D ?? E8 ?? ?? ?? ?? 90 EB ?? 48 C7 45 ?? 02 00 00 00 48 83 65 ?? 00 48 8B 45 ?? 48 89 45 ?? 48 8B 45 ?? 48 8B 4D ?? 0F 10 45 ?? 0F 29 45 ?? 48 89 45 ?? 48 89 4D ?? 80 BB ?? ?? ?? ?? 00 74 ?? 4C 89 74 24 ?? 48 89 F1 B2 03 49 89 F8 49 89 D9 E8" }
+element_style             = { aob = "48 83 EC ?? 48 8B 01 48 85 C0 74 ?? 80 78 10 00 74 ?? 48 8B 41 08 48 8B 80 10 04 00 00 48 83 C4 ?? C3" }
+element_group             = { aob = "55 56 48 83 EC ?? 48 8D 6C 24 ?? 48 C7 45 ?? FE FF FF FF 48 89 CE 49 8B 40 10 48 89 45 ?? 41 0F 10 00 0F 29 45 ?? C6 45 ?? 01 48 89 55 ?? 48 89 D1 E8 ?? ?? ?? ?? 90 48 8D 88 B8 03 00 00", rip = 50 }
+element_layout            = { aob = "48 83 EC 28 48 89 C8 0F 57 C0 0F 11 44 24 18 C7 81 08 01 00 00 02 00 00 00 C7 81 C8 01 00 00 FE FF FF FF C7 81 D0 01 00 00 FE FF FF FF C7 81 D8 01 00 00 FE FF FF FF C7 81 E0 01 00 00 FE FF FF FF C7 81 E8 01 00 00 FE FF FF FF C7 81 F0 01 00 00 FE FF FF FF C7 81 F8 01 00 00 FE FF FF FF C7 81 00 02 00 00 FE FF FF FF C7 81 08 02 00 00 FE FF FF FF C7 81 10 02 00 00 FE FF FF FF C7 81 E8 00 00 00 00 00 00 00 C7 81 18 02 00 00 FE FF FF FF C7 81 20 02 00 00 FE FF FF FF C7 81 28 02 00 00 FE FF FF FF C7 81 30 02 00 00 FE FF FF FF C7 81 98 01 00 00 FF FF FF FF C7 81 A0 01 00 00 FF FF FF FF C7 81 A8 01 00 00 FF FF FF FF C7 81 B0 01 00 00 FF FF FF FF C7 81 10 01 00 00 02 00 00 00 C7 81 18 01 00 00 02 00 00 00 C7 81 20 01 00 00 02 00 00 00 C7 81 28 01 00 00 02 00 00 00 C7 81 B8 01 00 00 FF FF FF FF C7 81 C0 01 00 00 FF FF FF FF 48 B9 FF FF 02 02 02 02 FF FF 48 89 88 70 02 00 00 C7 80 78 02 00 00 FF FF FF FF C6 80 7C 02 00 00 FF C7 80 38 02 00 00 FE FF FF FF C7 80 F0 00 00 00 00 00 00 00 C7 80 F8 00 00 00 00 00 00 00 C7 80 54 01 00 00 02 00 00 00 C7 80 50 02 00 00 00 00 00 00 C7 80 64 02 00 00 02 00 00 00 C7 80 30 01 00 00 02 00 00 00 C7 80 38 01 00 00 02 00 00 00 C7 80 40 01 00 00 02 00 00 00 C7 80 48 01 00 00 02 00 00 00 48 C7 80 D0 00 00 00 FF FF FF FF 48 C7 00 00 00 00 00 48 C7 40 10 FF FF FF FF C7 40 30 00 00 00 00 C7 40 38 02 00 00 00 C7 40 40 02 00 00 00 C7 40 58 FF FF FF FF C6 40 60 FF 0F 10 44 24 01 0F 10 4C 24 11 0F 11 40 61 0F 11 48 71 48 8B 4C 24 20 48 89 88 80 00 00 00 C7 80 88 00 00 00 00 00 00 00 C7 80 9C 00 00 00 00 00 00 00 C7 80 B0 00 00 00 02 00 00 00 66 C7 80 CC 00 00 00 FF FF C6 80 CE 00 00 00 FF C6 80 7D 02 00 00 FF C7 80 00 01 00 00 00 00 00 00 C6 80 6A 02 00 00 FF C6 80 6E 02 00 00 FF 66 C7 80 40 02 00 00 FF FF 48 83 C4 28 C3" }
+element_click             = { aob = "48 8B 83 F8 02 00 00 48 89 45 ?? 0F 10 83 E8 02 00 00 0F 29 45 ?? 48 C7 83 E8 02 00 00 00 00 00 00 48 C7 83 F0 02 00 00 08 00 00 00 48 C7 83 F8 02 00 00 00 00 00 00" }
+element_id                = { aob = "48 8B 93 88 00 00 00 80 BA 90 03 00 00 FF 74 ?? 48 81 C2 90 03 00 00 48 8D 4D ?? E8 ?? ?? ?? ??" }
+element_style_default     = { aob = "B9 80 02 00 00 BA 08 00 00 00 E8 ?? ?? ?? ?? 48 85 C0 0F 84 ?? ?? ?? ?? 48 89 85 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ??", rip = 39 }
+element_input_new         = { aob = "55 41 57 41 56 56 57 53 48 83 EC 48 48 8D 6C 24 40 48 C7 45 00 FE FF FF FF 4C 89 CB 4D 89 C6 48 89 D7 48 89 CE 49 8B 11 4C 8D 7D E0 4C 89 F9 E8 ?? ?? ?? ?? 90 48 89 D9", rip = 48 }
+element_input_read        = { aob = "55 56 57 48 83 EC 40 48 8D 6C 24 40 48 C7 45 F8 FE FF FF FF 48 89 CE 48 8D 4A 50 4C 89 C2 E8 ?? ?? ?? ?? 48 8D 7D E0", rip = 31 }
+element_input_value       = { aob = "55 56 57 48 83 EC 40 48 8D 6C 24 40 48 C7 45 F8 FE FF FF FF 48 89 CE 48 8D 4A 50 4C 89 C2 E8 ?? ?? ?? ?? 48 8D 7D E0 48 89 F9 48 89 C2 E8 ?? ?? ?? ?? 90 48 89 F9", rip = 46 }
+element_input_bar         = { aob = "56 48 83 EC 20 48 89 CE 48 81 C1 80 00 00 00 E8 ?? ?? ?? ?? C6 46 28 FF C6 46 50 FF C6 46 68 FF 48 C7 06 00 00 00 00 48 B8 00 00 00 00 00 01 02 02" }
+element_input_into_any    = { aob = "56 48 81 EC ?? ?? ?? ?? 48 89 CE 48 8D 4C 24 38 41 B8 F0 00 00 00 E8 ?? ?? ?? ?? C7 84 24 ?? ?? ?? ?? 00 00 00 00 48 C7 84 24 ?? ?? ?? ?? 02 00 00 00" }

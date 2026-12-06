@@ -470,17 +470,22 @@ mod tests {
             .filter(|s| s.name == "message_menu_push")
             .count();
         assert_eq!(scan_names, 1);
-        // No table: only the cache places anything.
-        let v = hashless("0.1.0.2498");
+        // No table: only the cache places anything. (0.1.0.2498 has one since 2.4.21, with the
+        // owners' entries as they come in; a build that has none is a future one.)
+        let v = hashless("0.1.0.9999");
         assert!(early_tables(&set, &v, None).is_err());
         let mut warm = Cache::default();
         warm.put(
-            "0.1.0.2498+150b5198",
+            "0.1.0.9999+150b5198",
             phoecord_sigs::SOURCE,
             targets(0x1000),
         );
         let (sigs, structural) = early_tables(&set, &v, Some(&warm)).unwrap();
         assert!(sigs.is_empty() && structural.is_some());
+        // 0.1.0.2498 has a table, cold cache or warm.
+        let v = hashless("0.1.0.2498");
+        let (sigs, structural) = early_tables(&set, &v, None).unwrap();
+        assert!(structural.is_none() && has(sigs, "message_menu_push"));
     }
 
     /// With structural targets on, every entry of a full table is still asked of the table: a
