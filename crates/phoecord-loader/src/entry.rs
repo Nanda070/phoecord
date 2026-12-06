@@ -547,6 +547,10 @@ fn install_context_menus(
         use crate::hooks::context_menu::{self, IdSource, MenuSink, MenuTarget};
         use crate::ui::context_menu as layout;
         use phoecord_core::MenuKind;
+        if let Err(e) = layouts_adapted(v) {
+            log.log(&format!("context menu: off ({e})"));
+            return false;
+        }
         let scan = crate::hooks::found::Scan {
             sigs,
             text,
@@ -640,12 +644,31 @@ fn install_context_menus(
     }
 }
 
+/// Builds whose struct layouts the hooks were written against: the menu record (`ITEM_SIZE`), the
+/// settings switch row (`ROW_LEN`), the sidebar context, the settings page byte and the
+/// `+:emoji:` future. 0.1.0.2498 moved all of them (menu record 0x210, switch row 0x258, one more
+/// Arc in the sidebar context, page byte at +0x5bc, two identical emoji futures), so the hooks
+/// that read them stay off there until they are adapted (2.5.1); the signatures still resolve.
+const ADAPTED_LAYOUTS: &[&str] = &["0.1.0.2208"];
+
+/// `Err(why)` when `v`'s struct layouts are not the ones the hooks read.
+fn layouts_adapted(v: &version::ClientVersion) -> Result<(), String> {
+    match v.file_version.as_deref() {
+        Some(f) if ADAPTED_LAYOUTS.contains(&f) => Ok(()),
+        other => Err(format!(
+            "layouts of build {} not adapted yet (2.5.1)",
+            other.unwrap_or("unknown")
+        )),
+    }
+}
+
 /// The settings render and the switch row functions (2.3.3).
 #[cfg(target_arch = "x86_64")]
 fn find_settings_page(
     text: &[u8],
     v: &version::ClientVersion,
 ) -> Result<crate::locators::settings_page::SettingsPage, String> {
+    layouts_adapted(v)?;
     use crate::locators::{Image, Region};
     let image = Image {
         text: Region {
@@ -1384,6 +1407,10 @@ fn install_emoji_command_patch(
             return false;
         }
         if !Config::load(&paths.config).is_ok_and(|cfg| cfg.is_enabled(id)) {
+            return false;
+        }
+        if let Err(e) = layouts_adapted(v) {
+            log.log(&format!("emoji command patch: off ({e})"));
             return false;
         }
         let scan = crate::hooks::found::Scan {
@@ -4014,4 +4041,29 @@ fn located_images(
             abs(found.target.into_any_rva),
         )
     })
+}
+
+#[cfg(test)]
+mod layout_gate_tests {
+    use super::*;
+
+    fn with(f: Option<&str>) -> version::ClientVersion {
+        version::ClientVersion {
+            file_version: f.map(str::to_string),
+            text_hash: String::new(),
+            text_rva: 0,
+            text_len: 0,
+        }
+    }
+    fn at(f: &str) -> version::ClientVersion {
+        with(Some(f))
+    }
+
+    #[test]
+    fn hooks_that_read_moved_layouts_stay_off_on_2498() {
+        assert!(layouts_adapted(&at("0.1.0.2208")).is_ok());
+        let e = layouts_adapted(&at("0.1.0.2498")).unwrap_err();
+        assert!(e.contains("0.1.0.2498"), "{e}");
+        assert!(layouts_adapted(&with(None)).is_err());
+    }
 }
