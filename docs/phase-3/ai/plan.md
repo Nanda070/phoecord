@@ -124,3 +124,13 @@ After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-proces
 **Where:** search, Discord's settings, loading screen, keys, oneko.
 
 **Done when:** each plugin works on Phoenix as in Vencord (or its row in `docs/PLUGINS.md` says what is left out and why), with its settings, strings in English and Russian, tests on stand-ins, and a live run on the current Phoenix build.
+
+### 3.2.7. Community pictures: USRBG and Decor (owner: ctyzc)
+
+New task (ruling, 2026-12-06), after v1.0. Both plugins were left out of v1.0 (ruling 2026-11-30); the hook they need is in.
+
+**Plugins:** USRBG (community profile banners without Nitro) and Decor (community avatar decorations). Port each from Vencord's source: its settings and behaviour, names and keys as in Vencord, with the attribution header (`docs/PORTING_PLUGINS.md` §0).
+
+**Where:** `crates/phoecord-plugins/src/` (a module per plugin). The pictures reach the client through 2.3.8's picture URL hook: the plugin fills `picture_overrides` (user banner, avatar decoration) and the hook swaps the CDN URL the client builds; anything else keeps the client's URL. Their databases are fetched through `Host` (`Host::fetch`), never a socket of the plugin's own, and cached. No reverse engineering and no `phoecord-recon` access are needed: no new signature, locator or hook.
+
+**Done when:** both plugins are in, off by default, with their settings, strings in English and Russian, tests on stand-ins (no network in tests), their rows in `docs/PLUGINS.md` updated, and the CHANGELOG line; the live run on Phoenix is 2.5.1.

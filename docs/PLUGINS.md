@@ -26,8 +26,8 @@ Release targets (owner's rulings, 2026-11-26), in the **v1.0** column of every t
 | v1.0 | What it means | Count |
 |:---|:---|---:|
 | `v1.0` | In v1.0, network and on-screen parts: every 🌐 and 🌐 + 🎨 plugin, the theme engine (🖌️), 2.4.1's nine and the 29 🎨 plugins below | 96 |
-| `1.x` | After v1.0, until parity | 60 |
-| `—` | Not in any release: ⛔ (ShowHiddenChannels among them, removed 2026-11-26; FakeDeafenDetector, removed 2026-11-30), ♻️ (PhoeCord does it its own way), and USRBG, Decor and TrustMeBro (ruled out; ReviewDB writes and FixImagesQuality's default mode are out too, their other parts stay) | 29 |
+| `1.x` | After v1.0, until parity (USRBG and Decor since 2026-12-06, 3.2.7) | 62 |
+| `—` | Not in any release: ⛔ (ShowHiddenChannels among them, removed 2026-11-26; FakeDeafenDetector, removed 2026-11-30), ♻️ (PhoeCord does it its own way), and TrustMeBro (ruled out; ReviewDB writes and FixImagesQuality's default mode are out too, their other parts stay) | 27 |
 
 The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 2026-12-04): BetterFolders, ShowMeYourName, CallTimer, ImageZoom, PinDMs, ShowConnections, ReverseImageSearch, FavoriteEmojiFirst, MessageClickActions, ReplyTimestamp, TypingTweaks, VolumeBooster, VoiceDownload, AlwaysTrust, SpotifyControls, CopyUserURLs, BetterRoleContext, ShowAllMessageButtons, UserMessagesPronouns, ForceOwnerCrown, BiggerStreamPreview, ExpressionManager, ShikiCodeblocks, QuickReply, NoUnblockToJump, ShowTimeoutDuration, MoreQuickReactions, PictureInPicture, BlurNSFW. No usage data exists, so this is a judgment, not a measurement; reserves: ServerListIndicators, MutedServersActivityBadge, AlwaysAnimate, CopyEmojiMarkdown, FullSearchContext, KeepCurrentChannel, oneko, BetterActivities.
 
@@ -69,7 +69,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | CustomIdle | Change or disable auto-idle | 🌐 Network | v1.0 | done (0 or over 10 minutes; `/phoecord exitidle`) |
 | CustomRPC | Fully custom Rich Presence | 🌐 Network | v1.0 | done — settings in `config.toml`, `/phoecord rpc` / 2 (settings page, preview) |
 | Dearrow | Less clickbait YouTube embed titles and thumbnails | 🌐 Network | v1.0 | done: titles replaced in new and loaded messages; thumbnails behind `replaceElements = 0` (off by default, unverified on a live client: the client's CSP may block them); the toggle button is Phase 2 |
-| Decor | Custom avatar decorations | 🌐 + 🎨 | — | not written; the CDN picture hook it needs is in (task 2.3.8, not run on Phoenix), the client loads the picture from the Discord CDN by hash *(2)* |
+| Decor | Custom avatar decorations | 🌐 + 🎨 | 1.x | 3.2.7 (ctyzc, after v1.0); not written; the CDN picture hook it needs is in (task 2.3.8, not run on Phoenix), the client loads the picture from the Discord CDN by hash *(2)* |
 | DevCompanion | Vencord developer companion | ⛔ N/A | — | Vencord dev tool |
 | DirectFileDownload | Download files directly | 🎨 UI | 1.x | 3.2.2 |
 | DisableCallIdle | Never kicked from idle DM calls | 🎨 UI | 1.x | 3.2.5 |
@@ -184,7 +184,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | UnsuppressEmbeds | Unsuppress embeds | 🌐 + 🎨 | v1.0 | done: data — `/phoecord unsuppress`; message menu entry `toggle_embeds` in Phoenix's message menu (2.3.5, checked live 2026-11-27) |
 | UserMessagesPronouns | Pronouns in chat | 🎨 UI | v1.0 | partial: 2.4.13: `pronounsFormat` and `showSelf`; "• pronouns" as a line under the message (the header is not reachable); pronouns are learned from the profiles the client loads, none is fetched, so an author shows after their profile was opened; the live run: 2.5.1 |
 | UserVoiceShow | Show who is in voice | 🌐 + 🎨 | v1.0 | done: data — `/phoecord voice` / 2 (badge, profile section) |
-| USRBG | Community banners without Nitro | 🌐 Network | — | not written; the CDN picture hook it needs is in (task 2.3.8, not run on Phoenix), the client loads the picture from the Discord CDN by hash *(2)* |
+| USRBG | Community banners without Nitro | 🌐 Network | 1.x | 3.2.7 (ctyzc, after v1.0); not written; the CDN picture hook it needs is in (task 2.3.8, not run on Phoenix), the client loads the picture from the Discord CDN by hash *(2)* |
 | ValidReply | Fix 'message could not be loaded' in replies | 🌐 Network | v1.0 | done: missing `referenced_message` filled from the page or one lookup |
 | ValidUser | Fix @unknown-user mentions | 🌐 Network | v1.0 | done: unknown mentioned users looked up (`GET /users/{id}`) and added to the message |
 | VcNarrator | Announce voice joins and leaves | 🌐 + 🎨 | v1.0 | done: data — desktop notifications, no speech / 2 (TTS, test button) |

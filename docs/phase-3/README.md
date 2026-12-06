@@ -31,10 +31,10 @@ Decisions from Phases 1 and 2 carry forward (GPL-3.0-or-later; every developer d
 
 ## Who does what
 
-| | Nanda | ken |
-|:---|:---|:---|
-| Area | credits and licences | the theme core in Rust (3.1.1, ruling 2026-12-04); the UI and the RE: the themes tab, editors and live preview; saving as a PhoeCord theme and the Phoenix token mapping (3.1.3, ruling 2026-12-04); his own RE in his own Ghidra |
-| Tasks | 3.1.5 | 3.1.1, 3.1.2, 3.1.3, 3.1.4 |
+| | Nanda | ken | ctyzc |
+|:---|:---|:---|:---|
+| Area | credits and licences | the theme core in Rust (3.1.1, ruling 2026-12-04); the UI and the RE: the themes tab, editors and live preview; saving as a PhoeCord theme and the Phoenix token mapping (3.1.3, ruling 2026-12-04); his own RE in his own Ghidra | USRBG and Decor on the picture URL hook (3.2.7, ruling 2026-12-06); no RE |
+| Tasks | 3.1.5 | 3.1.1, 3.1.2, 3.1.3, 3.1.4 | 3.2.7 |
 
 **A PR delivers a whole task**: one PR per task that meets the task's "done when". Nanda merges with **Rebase and merge** after green CI; every PR keeps all its commits.
 
@@ -66,6 +66,7 @@ The 59 plugins marked `1.x` in [`docs/PLUGINS.md`](../PLUGINS.md), until Vencord
 | **3.2.4** | Account, profiles and activities: AccountPanelServerProfile, BetterActivities | — | ⏳ |
 | **3.2.5** | Voice, calls and sounds: DisableCallIdle, NotificationVolume, SecretRingToneEnabler, SoundboardToVoice, StreamerModeOnStream, VoiceChatDoubleClick | — | ⏳ |
 | **3.2.6** | Search, settings and the rest: BetterSearch, BetterSettings, FullSearchContext, LoadingQuotes, NoF1, oneko | — | ⏳ |
+| **3.2.7** | Community pictures: USRBG (banners) and Decor (avatar decorations), served through 2.3.8's picture URL hook; no RE, no `phoecord-recon` (ruling 2026-12-06) | ctyzc | ⏳ |
 
 ## Risks
 
