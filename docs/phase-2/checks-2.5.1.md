@@ -46,6 +46,7 @@ Replaced `theme.toml` with `themes\high-contrast.toml`: `theme: "High Contrast" 
 - Install tab "Discord build" row with 2498 (2.4.22 b): the installer GUI is not an installed app, computer use cannot open it by name. Next time.
 - SilentTyping, ClearURLs: need a write (typing indicator, sent message): needs a write, skipped.
 - All UI-hook checks: the UI layer is off on 2498 until PR #311.
+- MessageClickActions (2.4.18, live-only, not run): a double click on your message opens the editor and on another's sets the pending reply (does the reply ping: the client default); a row's state holds the pane's handle, else the first right-click on a message supplies it; the `app` pointer the click listener gets is the one the handler wants; the click event's layout on 0.1.0.2498; Manage Messages shows delete of others' messages in a server where the user is a moderator.
 
 ## Bugs found (not fixed)
 1. `discover` does not find a renamed `DiscordDevelopment.exe` (check 5): `discover.rs` `phoenix_at` only knows `Discord.exe`.
