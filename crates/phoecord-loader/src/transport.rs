@@ -255,10 +255,11 @@ impl InProcessTransport {
     /// otherwise.
     pub fn wants_request(&self, method: &str, url: &str) -> bool {
         self.active
-            && self
-                .hooks
-                .engine()
-                .wants_request(method, &crate::hooks::http::route_of(url))
+            && (method == "GET" && phoecord_plugins::show_connections::local_icon(url).is_some()
+                || self
+                    .hooks
+                    .engine()
+                    .wants_request(method, &crate::hooks::http::route_of(url)))
     }
 
     /// Whether a plugin looks at the answer to this REST request; the `poll` side remembers only

@@ -16,8 +16,10 @@
 //! pixels, as in Vencord.
 //!
 //! Icons: Vencord uses the client's own service icons, which Phoenix does not hand out. The
-//! profile draws [`icon_url`]: the service's mark from the Simple Icons CDN in white, and for a
-//! service without one a badge with its first letter. Not ported: the tooltip (the UI kit has
+//! plugin bundles Simple Icons' marks (CC0, white, 128 px; `scripts/make_connection_icons.py`)
+//! and the profile draws [`icon_url`], an address on `discord.com` that the proxy and the
+//! in-process `send` hook answer from the bundle ([`local_icon`]); nothing is fetched. A service
+//! without a mark (Amazon Music, Xbox, Domain) gets a badge with its first letter. Not ported: the tooltip (the UI kit has
 //! none), the light-theme icon (the profile is drawn for the dark theme only) and OpenInApp's
 //! hand-over of the click.
 
@@ -28,7 +30,46 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 const PLUGIN_ID: &str = "show_connections";
 /// Vencord's `iconSize` default.
 pub const DEFAULT_SIZE: u32 = 32;
-const ICON_HOST: &str = "https://cdn.simpleicons.org";
+/// Where the icons are served: the client asks for `https://discord.com` + this + `<name>.png`
+/// and the proxy and the in-process `send` hook answer from [`ICONS`], so no icon request ever
+/// leaves the machine.
+pub const ICON_PATH: &str = "/__phoecord/icons/";
+const ICON_ORIGIN: &str = "https://discord.com";
+
+macro_rules! icons {
+    ($($name:literal),* $(,)?) => {
+        /// The bundled icons: Simple Icons' marks (CC0), white on transparent, 128 px
+        /// (`scripts/make_connection_icons.py`).
+        pub const ICONS: &[(&str, &[u8])] = &[
+            $(($name, include_bytes!(concat!("../assets/connections/", $name, ".png")))),*
+        ];
+    };
+}
+
+icons!(
+    "battledotnet",
+    "bluesky",
+    "bungie",
+    "crunchyroll",
+    "ebay",
+    "epicgames",
+    "facebook",
+    "github",
+    "instagram",
+    "leagueoflegends",
+    "mastodon",
+    "paypal",
+    "playstation",
+    "reddit",
+    "riotgames",
+    "roblox",
+    "spotify",
+    "steam",
+    "tiktok",
+    "twitch",
+    "x",
+    "youtube",
+);
 
 /// Vencord's `Spacing`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -125,7 +166,7 @@ pub struct Service {
     /// Discord's id for it (`type` of the account).
     pub id: &'static str,
     pub name: &'static str,
-    /// Its name on the Simple Icons CDN; `None` where that has no mark.
+    /// The name of its bundled icon ([`ICONS`]); `None` where Simple Icons has no mark.
     pub icon: Option<&'static str>,
 }
 
@@ -135,7 +176,7 @@ const fn svc(id: &'static str, name: &'static str, icon: Option<&'static str>) -
 
 /// Discord's services. Names are not translated.
 pub const SERVICES: &[Service] = &[
-    svc("amazon-music", "Amazon Music", Some("amazonmusic")),
+    svc("amazon-music", "Amazon Music", None),
     svc("battlenet", "Battle.net", Some("battledotnet")),
     svc("bluesky", "Bluesky", Some("bluesky")),
     svc("bungie", "Bungie.net", Some("bungie")),
@@ -162,7 +203,7 @@ pub const SERVICES: &[Service] = &[
     svc("tiktok", "TikTok", Some("tiktok")),
     svc("twitch", "Twitch", Some("twitch")),
     svc("twitter", "X (Twitter)", Some("x")),
-    svc("xbox", "Xbox", Some("xbox")),
+    svc("xbox", "Xbox", None),
     svc("youtube", "YouTube", Some("youtube")),
 ];
 
@@ -177,9 +218,27 @@ pub fn service(kind: &str) -> Option<&'static Service> {
     SERVICES.iter().find(|s| s.id == kind)
 }
 
-/// The icon to draw for a service: its white mark on the Simple Icons CDN.
+/// The link the profile gives the image element for a service's icon, `None` for a service
+/// with no icon (a badge is drawn). [`local_icon`] answers it.
 pub fn icon_url(kind: &str) -> Option<String> {
-    Some(format!("{ICON_HOST}/{}/white", service(kind)?.icon?))
+    let name = service(kind)?.icon?;
+    ICONS
+        .iter()
+        .any(|(n, _)| *n == name)
+        .then(|| format!("{ICON_ORIGIN}{ICON_PATH}{name}.png"))
+}
+
+/// The bundled icon `url` (or a bare path) asks for, if it is one of [`icon_url`]'s; the query
+/// is ignored. What the proxy and the in-process `send` hook answer a `GET` of it with.
+pub fn local_icon(url: &str) -> Option<&'static [u8]> {
+    let url = url.split(['?', '#']).next().unwrap_or("");
+    let path = match url.strip_prefix(ICON_ORIGIN) {
+        Some(path) => path,
+        None if url.starts_with('/') => url,
+        None => return None,
+    };
+    let name = path.strip_prefix(ICON_PATH)?.strip_suffix(".png")?;
+    ICONS.iter().find(|(n, _)| *n == name).map(|(_, b)| *b)
 }
 
 /// The page of an account, as the client's own `getPlatformUserUrl` of each service gives it
@@ -372,13 +431,14 @@ mod tests {
     fn icons_come_from_the_table() {
         assert_eq!(
             icon_url("github").as_deref(),
-            Some("https://cdn.simpleicons.org/github/white")
+            Some("https://discord.com/__phoecord/icons/github.png")
         );
         assert_eq!(
             icon_url("twitter_legacy").as_deref(),
-            Some("https://cdn.simpleicons.org/x/white")
+            Some("https://discord.com/__phoecord/icons/x.png")
         );
         assert_eq!(icon_url("domain"), None);
+        assert_eq!(icon_url("xbox"), None);
         assert_eq!(icon_url("unknown"), None);
         let mut ids: Vec<_> = SERVICES.iter().map(|s| s.id).collect();
         ids.sort_unstable();
@@ -414,5 +474,41 @@ mod tests {
             },
         );
         assert_eq!(model.options().icon_size, 40);
+    }
+
+    #[test]
+    fn every_service_with_an_icon_has_a_png_that_is_served_locally() {
+        for service in SERVICES {
+            let Some(url) = icon_url(service.id) else {
+                continue;
+            };
+            let png = local_icon(&url).unwrap_or_else(|| panic!("{} is not served", service.id));
+            assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "{}", service.id);
+        }
+        // Every bundled file is named by a service, and the badge is only for a service with none.
+        for (name, _) in ICONS {
+            assert!(SERVICES.iter().any(|s| s.icon == Some(*name)), "{name}");
+        }
+        for service in SERVICES {
+            if let Some(name) = service.icon {
+                assert!(
+                    ICONS.iter().any(|(n, _)| *n == name),
+                    "{name} is not bundled"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_bundled_icons_are_answered() {
+        let github = icon_url("github").unwrap();
+        assert!(local_icon(&github).is_some());
+        assert!(local_icon(&format!("{github}?size=64")).is_some());
+        assert!(local_icon("/__phoecord/icons/github.png").is_some());
+        assert!(local_icon("https://discord.com/__phoecord/icons/nope.png").is_none());
+        assert!(local_icon("https://discord.com/__phoecord/icons/../x.png").is_none());
+        // Another host is never answered.
+        assert!(local_icon("https://example.com/__phoecord/icons/github.png").is_none());
+        assert!(local_icon("https://discord.com/api/v9/users/@me").is_none());
     }
 }

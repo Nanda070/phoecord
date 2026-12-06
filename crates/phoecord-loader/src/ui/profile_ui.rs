@@ -447,7 +447,11 @@ mod tests {
         let image = |n: &Node| n.boxed().unwrap().children[0].clone();
         assert_eq!(
             image(&icons[0]),
-            Node::image("https://cdn.simpleicons.org/github/white", 32.0, 32.0)
+            Node::image(
+                "https://discord.com/__phoecord/icons/github.png",
+                32.0,
+                32.0
+            )
         );
         // No mark for a domain: a badge with its first letter instead.
         assert_eq!(image(&icons[2]).texts(), ["D"]);
@@ -491,7 +495,11 @@ mod tests {
         assert_eq!(row.gap, 8.0);
         assert_eq!(
             row.children[0].boxed().unwrap().children[0],
-            Node::image("https://cdn.simpleicons.org/github/white", 48.0, 48.0)
+            Node::image(
+                "https://discord.com/__phoecord/icons/github.png",
+                48.0,
+                48.0
+            )
         );
     }
 

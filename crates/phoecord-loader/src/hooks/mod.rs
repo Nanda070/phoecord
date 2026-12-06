@@ -483,6 +483,25 @@ mod tests {
     }
 
     #[test]
+    fn a_bundled_connection_icon_is_answered_locally() {
+        let (rt, _) = runtime_with(plan(ALL));
+        let url = "https://discord.com/__phoecord/icons/github.png";
+        let out = rt.request("GET", url, None);
+        let http::HttpAction::Reply { status, body } = out.action else {
+            panic!("not answered locally");
+        };
+        assert_eq!(status, 200);
+        assert!(body.unwrap().starts_with(b"\x89PNG"));
+        // Another icon name or method goes on to Discord.
+        let other = "https://discord.com/__phoecord/icons/nope.png";
+        assert_eq!(
+            rt.request("GET", other, None).action,
+            http::HttpAction::Pass
+        );
+        assert_eq!(rt.request("POST", url, None).action, http::HttpAction::Pass);
+    }
+
+    #[test]
     fn dispatch_with_no_gateway_plugin_passes_without_parsing() {
         let (rt, lines) = runtime_with(plan(ALL));
         let out = rt.dispatch("MESSAGE_CREATE", b"not json");

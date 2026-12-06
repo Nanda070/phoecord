@@ -78,6 +78,18 @@ pub fn request(
     body: Option<&[u8]>,
     can_replace_body: bool,
 ) -> Result<HttpOutcome, String> {
+    // ShowConnections' bundled icons (2.4.17) are answered here, whatever the plugins do.
+    if method == "GET"
+        && let Some(png) = phoecord_plugins::show_connections::local_icon(url)
+    {
+        return Ok(HttpOutcome {
+            action: HttpAction::Reply {
+                status: 200,
+                body: Some(png.to_vec()),
+            },
+            effects: Effects::default(),
+        });
+    }
     let route = route_of(url);
     let query = query_of(url);
     // A body that is not JSON (an upload) is left alone: plugins see none and cannot change it.

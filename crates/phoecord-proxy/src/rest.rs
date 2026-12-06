@@ -194,6 +194,20 @@ async fn forward(
     req: Request<Incoming>,
 ) -> Result<Response<Body>> {
     let (mut parts, body) = req.into_parts();
+    // ShowConnections' bundled icons (2.4.17): answered here, never sent to Discord.
+    if parts.method == hyper::Method::GET
+        && up.host == "discord.com"
+        && let Some(png) = phoecord_plugins::show_connections::local_icon(parts.uri.path())
+    {
+        let mut r = Response::new(full(Bytes::from_static(png)));
+        r.headers_mut()
+            .insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+        r.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=86400"),
+        );
+        return Ok(r);
+    }
     // Keep the client's session headers in memory, for `Host::rest`.
     app.net.observe(&up.host, parts.uri.path(), &parts.headers);
     let method = parts.method.as_str().to_string();
