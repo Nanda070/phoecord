@@ -371,15 +371,19 @@ mod tests {
     /// build from two files and used to disagree (2498 listed, no table).
     #[test]
     fn the_listed_build_has_a_signature_table() {
+        // Every OS's listed build, not only this one's: the manifest lists Windows alone, so
+        // `supported()` is `None` on Linux and macOS.
         let m = phoecord_loader::supported::Manifest::builtin();
-        let v = m.supported().expect("a supported build is listed");
+        assert!(!m.desktop.is_empty());
         let set =
             phoecord_loader::signatures::SignatureSet::parse(phoecord_loader::signatures::BUILTIN)
                 .unwrap();
-        assert!(
-            set.missing_for(v).is_some(),
-            "no table for the listed build {v}"
-        );
+        for v in m.desktop.values() {
+            assert!(
+                set.missing_for(v).is_some(),
+                "no table for the listed build {v}"
+            );
+        }
     }
 
     #[test]
