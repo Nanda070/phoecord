@@ -271,6 +271,7 @@ mod tests {
             tweaks: phoecord_sigs::targets::Tweaks::missed("x"),
             calls: Err("x".into()),
             collapse_channels: Err("x".into()),
+            pane_commands: Err("x".into()),
         };
         let mut r = report(
             Some("1.0.0.1"),

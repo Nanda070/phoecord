@@ -14,6 +14,7 @@ use crate::{
     locate::{
         CodePatch,
         calls::CallButtons,
+        chat::PaneCommands,
         http::{RequestLayout, ResponseLayout},
         mana_theme::ManaTheme,
         transport,
@@ -101,6 +102,10 @@ pub struct Targets {
     /// `ChannelSidebar::column`'s RVA (`locate::channel::channel_sidebar`); CollapseChannels
     /// (2.4.23) replaces the whole function. Kept apart from [`Targets::report`] like `tweaks`.
     pub collapse_channels: Found<usize>,
+    /// The chat pane's reply and edit commands (`locate::chat::pane_commands`), as RVAs;
+    /// MessageClickActions (2.4.18) runs them on a double click. Kept apart from
+    /// [`Targets::report`] like `tweaks`.
+    pub pane_commands: Found<PaneCommands>,
 }
 
 /// A one-instruction rewrite of the client's code ([`CodePatch`] with its site as an RVA): `len`
@@ -241,6 +246,7 @@ impl Targets {
                     tweaks: Tweaks::missed(&not_x86()),
                     calls: Err(not_x86()),
                     collapse_channels: Err(not_x86()),
+                    pane_commands: Err(not_x86()),
                 };
             }
         };
@@ -303,10 +309,15 @@ impl Targets {
                 video: c.video,
             }),
             collapse_channels: crate::locate::channel::channel_sidebar(ix).map(|cs| rva(cs.column)),
+            pane_commands: crate::locate::chat::pane_commands(ix).map(|p| PaneCommands {
+                reply: rva(p.reply),
+                edit: rva(p.edit),
+                ..p
+            }),
         }
     }
 
-    /// `call_buttons` and `channel_sidebar`'s column, apart from [`Targets::report`] like
+    /// `call_buttons`, `channel_sidebar`'s column and `pane_commands`, apart from [`Targets::report`] like
     /// [`Tweaks::report`]: a plugin's miss is not a failed build check.
     pub fn calls_report(&self) -> Vec<(&'static str, Result<String, String>)> {
         vec![
@@ -322,6 +333,13 @@ impl Targets {
                 self.collapse_channels
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "pane_commands",
+                self.pane_commands
+                    .as_ref()
+                    .map(|p| format!("reply {:#010x}, edit {:#010x}", p.reply, p.edit))
                     .map_err(Clone::clone),
             ),
         ]
