@@ -319,7 +319,13 @@ rail_dm_render           = { aob = "55 41 57 41 56 56 57 53 48 81 EC ?? ?? ?? ??
 # (+0xe6f on 2208, +0x18ff on 2498): the hook is off on 2498 (`layouts_adapted`).
 modifier_update           = { aob = "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC ?? ?? ?? ?? 4C 89 CF 4C 89 C3 49 89 D6 48 89 CE 4C 8B 2D ?? ?? ?? ?? B9 11 00 00 00 41 FF D5 41 89 C7 B9 12 00 00 00 41 FF D5 89 C5 B9 10 00 00 00 41 FF D5 41 89 C4 B9 5B 00 00 00 41 FF D5 66 85 C0 78 15 B9 5C 00 00 00 FF 15 ?? ?? ?? ?? 44 0F B7 E8 41 C1 ED 0F EB 03 41 B5 01 45 0F B7 FF 41 C1 EF 0F 45 0F B7 E4 41 C1 EC 0F 0F B7 ED C1 ED 0F 41 0F B7 C6 83 F8 5A 7E 23 8D 48 A5 83 F9 02 72 27 8D 88 5C FF FF FF 83 F9 02 72 1C 3D E7 00 00 00 0F 84 03 02 00 00" }
 
-# Not in this table yet (phoecord-recon/re-2-4-21-leftovers-2026-12-06.md): the video view, the window
-# chrome, `rail_items_clone`, `dm_list_ids`, `link_website_trusted`,
-# the avatar and image twins. The gateway and HTTP hooks come from the structural
-# locators (`phoecord check`), not from this table.
+# Pass B (video, title bar): `video_view_render` 0x837c9e3 and `window_chrome_render` 0x73dd2b5 are what the
+# closures of `media_viewer::video::VideoView` and `workspace::ChromeView` call; their wrapper closures
+# have the same size as on 2208 (243 and 240 bytes), the renders grew (425 to 998, 640 to 2181).
+window_chrome_render      = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CD 4D 89 C6 49 89 D4 48 89 CB 48 81 C2 10 02 00 00" }
+video_view_render         = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 0F 29 BD ?? ?? ?? ?? 0F 29 B5 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 48 8B BA 78 0A 00 00" }
+
+# Not in this table: `rail_items_clone`, `dm_list_ids`, `link_website_trusted` (no safe candidate) and the
+# avatar and image twins `avatar_render`, `element_image_into_any` (byte-identical copies); those hooks
+# stay off on 2498 (phoecord-recon/re-2-4-21-leftovers-2026-12-06.md). The gateway and HTTP hooks come
+# from the structural locators (`phoecord check`), not from this table.
