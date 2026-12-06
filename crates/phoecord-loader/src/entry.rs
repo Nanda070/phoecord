@@ -651,6 +651,10 @@ fn install_context_menus(
 /// that read them stay off there until they are adapted (2.5.1); the signatures still resolve.
 const ADAPTED_LAYOUTS: &[&str] = &["0.1.0.2208"];
 
+/// The same gate holds the hooks whose functions read other moved fields (`phoecord-recon/tools/dispdiff.py`
+/// compares the displacement operands of the two builds): every view wrap (the element builders'
+/// `into_any`, click, id and input offsets, the profile, layer host and app renders), the
+/// attachment size (`picture_size_first`), the volume booster and the jump rejection patch.
 /// `Err(why)` when `v`'s struct layouts are not the ones the hooks read.
 fn layouts_adapted(v: &version::ClientVersion) -> Result<(), String> {
     match v.file_version.as_deref() {
@@ -1265,6 +1269,10 @@ fn install_no_unblock_to_jump(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
+        if let Err(e) = layouts_adapted(v) {
+            log.log(&format!("no-unblock-to-jump patch: off ({e})"));
+            return false;
+        }
         use crate::hooks::behaviour;
         use phoecord_transport::config::{Config, Paths};
         let id = behaviour::NO_UNBLOCK_ID;
@@ -1645,6 +1653,10 @@ fn install_attachment_size(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
+        if let Err(e) = layouts_adapted(v) {
+            log.log(&format!("attachment size: off ({e})"));
+            return false;
+        }
         use crate::hooks::attachment_size;
         use crate::hooks::found::PictureUrl;
         use phoecord_transport::config::{Config, Paths};
@@ -1725,6 +1737,10 @@ fn install_volume_booster(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
+        if let Err(e) = layouts_adapted(v) {
+            log.log(&format!("volume booster: off ({e})"));
+            return false;
+        }
         use crate::hooks::volume;
         use crate::ui::voice;
         use phoecord_transport::config::{Config, Paths};
@@ -3697,6 +3713,10 @@ fn install_view_wraps(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
+        if let Err(e) = layouts_adapted(v) {
+            log.log(&format!("view wrap: off ({e})"));
+            return false;
+        }
         use crate::found::View;
         use crate::hooks::view_wrap;
         let scan = crate::hooks::found::Scan {
