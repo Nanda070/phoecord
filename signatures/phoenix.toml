@@ -298,8 +298,19 @@ account_panel_render      = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 B8 18 1
 volume_stream_slider_fill = { aob = "0F 57 C9 0F 2E C8 B9 A6 02 00 00 0F 42 C8 89 8D ?? ?? ?? ?? F3 0F 5E 05 ?? ?? ?? ??" }
 volume_engine_ceiling     = { aob = "F3 0F 10 35 ?? ?? ?? ?? EB 13 0F 57 C9 F3 0F 5F C8 F3 0F 10 35 ?? ?? ?? ?? F3 0F 5D F1 49 8D B6 68 11 00 00" }
 
-# Not in this table yet (leftovers, phoecord-recon/re-2-4-21-leftovers-2026-12-06.md): the view
-# renders of the channel list and rows, the rail, the video view and the window chrome, the
-# avatar and image twins, `rail_items_clone`, `dm_list_ids`, `link_website_trusted`,
-# `modifier_update`, `guild_header_render`, `member_row_render`. The gateway and HTTP hooks come
-# from the structural locators (`phoecord check`), not from this table.
+# Pass A of the 2.4.21 probe (phoecord-recon/probes/2.4.21-views/uiprobe2498.rs, 2026-12-06): the
+# entity-update dispatcher (0x1fa690) named each view when it first rendered; the closure vtable's
+# fn1 calls the render (tools/viewmap.py). composer, media viewer, rail folder, DM row, account
+# panel, profile and message row came out at the addresses above; these are new.
+channel_list_render       = { aob = "55 41 57 41 56 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CE 4C 89 C3 48 89 D7 48 89 CE 4C 8D 7D B0 4C 89 F9" }
+channel_row_render        = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CE 4C 89 C3 49 89 D7 49 89 CD 48 8D B2 B8 04 00 00" }
+member_row_render         = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4C 89 CE 4D 89 C6 49 89 D5 49 89 CC" }
+rail_tile_render          = { aob = "55 41 57 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 C6 48 89 D3 48 89 CE 49 8B 39 48 89 D1" }
+rail_action_render        = { aob = "55 41 57 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4C 89 CF 4C 89 C3 48 89 CE 0F 10 02 0F 29 85 ?? ?? ?? ??" }
+rail_view_render          = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4C 89 CE 4D 89 C6 49 89 D4 48 89 CB E8 ?? ?? ?? ??" }
+guild_header_render       = { aob = "55 41 57 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4C 89 CF 4C 89 C3 48 89 CE 4C 8D 75 B8 4C 89 F1 E8 ?? ?? ?? ?? 4C 8D 05 ?? ?? ?? ?? 4C 8D 7D 68 6A 0F 41 59 4C 89 F9 4C 89 F2 E8 ?? ?? ?? ?? 41 8B 07 85 C0 0F 84 ?? ?? ?? ?? 8B 4D 6C 4C 8B 45 70 0F 10 45 78 48 8D 55 48 0F 11 42 10 89 02 89 4A 04 4C 89 42 08 48 8B 3F 48 8D 45 40 48 89 18 48 83 65 B8 00 48 89 45 68 48 89 55 70 4C 89 75 78 C6 85 ?? ?? ?? ?? 01 48 8D 05 ?? ?? ?? ?? 48 89 44 24 28 4C 89 7C 24 20 4C 8D 05 ?? ?? ?? ?? 6A 2F" }
+
+# Not in this table yet (phoecord-recon/re-2-4-21-leftovers-2026-12-06.md): the video view, the window
+# chrome, the rail's DM tile, `rail_items_clone`, `dm_list_ids`, `link_website_trusted`,
+# `modifier_update`, the avatar and image twins. The gateway and HTTP hooks come from the structural
+# locators (`phoecord check`), not from this table.
