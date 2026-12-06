@@ -142,6 +142,10 @@ impl KitShared {
                 open(&url);
                 None
             }
+            ProfileAction::CopyText(text) => {
+                crate::ui::clipboard::copy_text(&text);
+                None
+            }
             ProfileAction::Expand { plugin, user } => {
                 let mut inner = self.lock();
                 inner.state.toggle(plugin, user);

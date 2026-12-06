@@ -11,6 +11,7 @@ use phoecord_core::{SettingKind, SettingSpec, Val};
 pub const KNOWN: &[&str] = &[
     "view_raw",
     "view_icons",
+    "show_connections",
     "better_role_context",
     "permissions_viewer",
     "anonymise_file_names",
@@ -1193,6 +1194,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Str("png".into()),
             "setting-role-icon-file-format",
         )],
+        "show_connections" => vec![
+            SettingSpec::new(
+                "iconSize",
+                SettingKind::Number,
+                Val::Int(32),
+                "setting-icon-size",
+            ),
+            SettingSpec::choice(
+                "iconSpacing",
+                vec![Val::Int(0), Val::Int(1), Val::Int(2)],
+                Val::Int(1),
+                "setting-icon-spacing",
+            ),
+        ],
         "view_icons" => vec![
             SettingSpec::choice(
                 "format",

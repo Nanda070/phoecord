@@ -17,7 +17,7 @@ use super::actions::Actions;
 use super::kit::{Node, Press, Size, Surface, Tone};
 use super::motion::{ENTER, Entrance, Key, Motions};
 use super::profile::{Action, Facts, Kind, Platform, Section, Status};
-use phoecord_plugins::{permissions_viewer, view_icons};
+use phoecord_plugins::{permissions_viewer, show_connections, view_icons};
 use phoecord_transport::menu::MenuClick;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -40,6 +40,8 @@ pub const KEYS: &[&str] = &[
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ProfileAction {
     OpenUrl(String),
+    /// Copy a text to the clipboard (ShowConnections: an account with no page).
+    CopyText(String),
     /// Show all of a section of a user, or fold it again.
     Expand {
         plugin: &'static str,
@@ -177,6 +179,7 @@ pub fn nodes(
             "platform_indicators" => platforms(facts, section, ctx),
             "permissions_viewer" => permissions(user, facts, section, state, ctx),
             "view_icons" => pictures(user, facts, section, ctx),
+            "show_connections" => connections(user, facts, section, ctx),
             _ => rows(section),
         };
         if body.is_empty() {
@@ -301,6 +304,51 @@ fn pictures(user: u64, facts: &Facts, section: &Section, ctx: &mut Ctx<'_>) -> V
         .collect()
 }
 
+/// ShowConnections: one icon per account, `iconSize` pixels with `iconSpacing` between them, as
+/// Vencord's row. A click opens the account's page, or copies its name where the service has
+/// none; a service without a mark gets a badge with its first letter. Vencord's tooltip (name,
+/// verified mark) has no counterpart in the kit.
+fn connections(user: u64, facts: &Facts, section: &Section, ctx: &mut Ctx<'_>) -> Vec<Node> {
+    let options = facts.connection_options;
+    let size = options.icon_size as f32;
+    let icons: Vec<Node> = facts
+        .connections
+        .iter()
+        .zip(&section.rows)
+        .enumerate()
+        .map(|(i, (account, row))| {
+            let icon = match show_connections::icon_url(&account.kind) {
+                Some(url) => Node::image(url, size, size),
+                None => {
+                    let letter = show_connections::service(&account.kind)
+                        .map_or(account.kind.as_str(), |s| s.name)
+                        .chars()
+                        .next()
+                        .map_or_else(String::new, |c| c.to_uppercase().collect());
+                    Node::pill(letter, Tone::Muted)
+                }
+            };
+            let node = Node::row(0.0, vec![icon]);
+            let action = match &row.action {
+                Some(Action::OpenUrl(url)) => Some(ProfileAction::OpenUrl(url.clone())),
+                Some(Action::CopyText(text)) => Some(ProfileAction::CopyText(text.clone())),
+                _ => None,
+            };
+            match action {
+                Some(action) if ctx.clickable => {
+                    let press = ctx.press(format!("pc-pf-conn-{user}-{i}"), action);
+                    node.press(press)
+                }
+                _ => node,
+            }
+        })
+        .collect();
+    if icons.is_empty() {
+        return icons;
+    }
+    vec![Node::row(options.spacing.px(), icons).wrap_children()]
+}
+
 fn rows(section: &Section) -> Vec<Node> {
     let lines = section
         .rows
@@ -351,6 +399,121 @@ mod tests {
             actions: Actions::default(),
             menus: false,
         }
+    }
+
+    fn account(kind: &str, id: &str, name: &str) -> crate::ui::profile::Connection {
+        crate::ui::profile::Connection {
+            kind: kind.into(),
+            id: id.into(),
+            name: name.into(),
+            verified: false,
+        }
+    }
+
+    /// The icon row of a ShowConnections section.
+    fn icon_row(out: &[Node]) -> &Vec<Node> {
+        &out[0].boxed().unwrap().children[1]
+            .boxed()
+            .unwrap()
+            .children[0]
+            .boxed()
+            .unwrap()
+            .children
+    }
+
+    #[test]
+    fn connections_are_one_icon_each_that_open_the_page_or_copy_the_name() {
+        let facts = Facts {
+            connections: vec![
+                account("github", "1", "octocat"),
+                account("xbox", "2", "gamer"),
+                account("domain", "3", "example.com"),
+            ],
+            ..Facts::default()
+        };
+        let mut f = fixture(false);
+        let out = draw(&mut f, &facts, &ProfileState::default(), Instant::now());
+        let icons = icon_row(&out);
+        assert_eq!(icons.len(), 3);
+        // Vencord's defaults: 32 px, Cozy (6 px apart).
+        let gap = out[0].boxed().unwrap().children[1]
+            .boxed()
+            .unwrap()
+            .children[0]
+            .boxed()
+            .unwrap()
+            .gap;
+        assert_eq!(gap, 6.0);
+        let image = |n: &Node| n.boxed().unwrap().children[0].clone();
+        assert_eq!(
+            image(&icons[0]),
+            Node::image("https://cdn.simpleicons.org/github/white", 32.0, 32.0)
+        );
+        // No mark for a domain: a badge with its first letter instead.
+        assert_eq!(image(&icons[2]).texts(), ["D"]);
+        let actions: Vec<_> = out[0]
+            .presses()
+            .iter()
+            .map(|p| f.actions.get(p.key).cloned())
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                Some(ProfileAction::OpenUrl("https://github.com/octocat".into())),
+                Some(ProfileAction::CopyText("gamer".into())),
+                Some(ProfileAction::OpenUrl("https://example.com".into())),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_icon_size_and_spacing_settings_change_the_row() {
+        let facts = Facts {
+            connections: vec![account("github", "1", "octocat")],
+            connection_options: crate::ui::profile::ConnectionOptions {
+                icon_size: 48,
+                spacing: show_connections::Spacing::Roomy,
+            },
+            ..Facts::default()
+        };
+        let out = draw(
+            &mut fixture(false),
+            &facts,
+            &ProfileState::default(),
+            Instant::now(),
+        );
+        let row = out[0].boxed().unwrap().children[1]
+            .boxed()
+            .unwrap()
+            .children[0]
+            .boxed()
+            .unwrap();
+        assert_eq!(row.gap, 8.0);
+        assert_eq!(
+            row.children[0].boxed().unwrap().children[0],
+            Node::image("https://cdn.simpleicons.org/github/white", 48.0, 48.0)
+        );
+    }
+
+    #[test]
+    fn without_clicks_the_icons_are_still_drawn() {
+        let facts = Facts {
+            connections: vec![account("github", "1", "octocat")],
+            ..Facts::default()
+        };
+        let mut f = fixture(false);
+        let all = sections(&facts, &keys, &|_| true);
+        let mut ctx = Ctx {
+            motions: &mut f.motions,
+            actions: &mut f.actions,
+            now: Instant::now(),
+            ui: &keys,
+            clickable: false,
+            menus: false,
+        };
+        let out = nodes(7, &facts, &all, &ProfileState::default(), &mut ctx);
+        assert_eq!(icon_row(&out).len(), 1);
+        assert!(out[0].presses().is_empty());
     }
 
     #[test]

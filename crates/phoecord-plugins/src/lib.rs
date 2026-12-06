@@ -83,6 +83,7 @@ pub mod send_timestamps;
 pub mod server_info;
 pub mod settings;
 pub mod shiki_codeblocks;
+pub mod show_connections;
 pub mod show_hidden_things;
 pub mod show_me_your_name;
 pub mod show_timeout_duration;
@@ -349,6 +350,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "shiki_codeblocks",
         "ru",
         include_str!("../i18n/ru/shiki_codeblocks.ftl"),
+    ),
+    (
+        "show_connections",
+        "en",
+        include_str!("../i18n/en/show_connections.ftl"),
+    ),
+    (
+        "show_connections",
+        "ru",
+        include_str!("../i18n/ru/show_connections.ftl"),
     ),
     (
         "show_timeout_duration",
@@ -974,6 +985,9 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         )),
         Box::new(shiki_codeblocks::ShikiCodeblocks::with_store(
             shiki_codeblocks::shared_code(),
+        )),
+        Box::new(show_connections::ShowConnections::with_model(
+            show_connections::shared_options(),
         )),
         Box::new(show_timeout_duration::ShowTimeoutDuration::with_store(
             show_timeout_duration::shared_timeouts(),

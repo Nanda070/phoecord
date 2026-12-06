@@ -31,6 +31,9 @@ use phoecord_core::Val;
 use phoecord_plugins::permissions_viewer::{Permissions, shared_permissions};
 use phoecord_plugins::platform_indicators::{Presences, shared_presences};
 use phoecord_plugins::review_db::{Reviews, shared_reviews};
+use phoecord_plugins::show_connections::{
+    Model as ConnectionModel, profile_url, service, shared_options,
+};
 use phoecord_plugins::view_icons::{Icons, shared_icons};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -43,6 +46,8 @@ pub use phoecord_plugins::view_icons::Kind;
 pub struct Connection {
     /// Discord's service id (`github`, `steam`, ...).
     pub kind: String,
+    /// The account's id at the service (some services' pages are by id).
+    pub id: String,
     pub name: String,
     pub verified: bool,
 }
@@ -84,6 +89,9 @@ pub struct Facts {
     /// The server the profile was opened in; `None` outside one.
     pub guild: Option<u64>,
     pub connections: Vec<Connection>,
+    /// ShowConnections' `iconSize` and `iconSpacing`; the defaults until [`Models::fill`] reads
+    /// them for a user with linked accounts.
+    pub connection_options: ConnectionOptions,
     /// Full-size picture links (ViewIcons).
     pub pictures: Vec<(Kind, String)>,
     /// The user owns that server (PermissionsViewer).
@@ -97,10 +105,14 @@ pub struct Facts {
     pub reviews: Option<Vec<Review>>,
 }
 
+pub use phoecord_plugins::show_connections::Options as ConnectionOptions;
+
 /// What a click on a row does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     OpenUrl(String),
+    /// Copy this text (an account with no page to open: its name).
+    CopyText(String),
     OpenChannel(u64),
 }
 
@@ -119,35 +131,6 @@ pub struct Section {
     pub title: String,
     pub rows: Vec<Row>,
 }
-
-/// Services whose own spelling differs from the id Discord uses. Names are not translated.
-const SERVICES: &[(&str, &str)] = &[
-    ("amazon-music", "Amazon Music"),
-    ("battlenet", "Battle.net"),
-    ("bluesky", "Bluesky"),
-    ("bungie", "Bungie.net"),
-    ("crunchyroll", "Crunchyroll"),
-    ("domain", "Domain"),
-    ("ebay", "eBay"),
-    ("epicgames", "Epic Games"),
-    ("facebook", "Facebook"),
-    ("github", "GitHub"),
-    ("instagram", "Instagram"),
-    ("leagueoflegends", "League of Legends"),
-    ("mastodon", "Mastodon"),
-    ("paypal", "PayPal"),
-    ("playstation", "PlayStation Network"),
-    ("reddit", "Reddit"),
-    ("riotgames", "Riot Games"),
-    ("roblox", "Roblox"),
-    ("spotify", "Spotify"),
-    ("steam", "Steam"),
-    ("tiktok", "TikTok"),
-    ("twitch", "Twitch"),
-    ("twitter", "X (Twitter)"),
-    ("xbox", "Xbox"),
-    ("youtube", "YouTube"),
-];
 
 /// The plugins with a section on the profile, as their ids in `config.toml`.
 pub const PLUGINS: &[&str] = &[
@@ -199,6 +182,7 @@ impl Facts {
             .filter_map(|account| {
                 Some(Connection {
                     kind: account.str_at(&["type"])?.to_string(),
+                    id: account.str_at(&["id"]).unwrap_or_default().to_string(),
                     name: account.str_at(&["name"])?.to_string(),
                     verified: account.get("verified").and_then(Val::as_bool) == Some(true),
                 })
@@ -218,6 +202,7 @@ pub struct Models {
     pub icons: Arc<Icons>,
     pub permissions: Arc<Permissions>,
     pub reviews: Arc<Reviews>,
+    pub connections: Arc<ConnectionModel>,
 }
 
 impl Models {
@@ -228,11 +213,15 @@ impl Models {
             icons: shared_icons(),
             permissions: shared_permissions(),
             reviews: shared_reviews(),
+            connections: shared_options(),
         }
     }
 
     /// Adds to `facts` what the models know about `user`, in the server `facts.guild`.
     pub fn fill(&self, facts: &mut Facts, user: u64) {
+        if !facts.connections.is_empty() {
+            facts.connection_options = self.connections.options();
+        }
         facts.platforms = self
             .presences
             .indicators(user)
@@ -435,7 +424,10 @@ pub fn lines(sections: &[Section]) -> Vec<String> {
         let mut rows = section
             .rows
             .iter()
-            .filter(|row| !matches!(row.action, Some(Action::OpenUrl(_))))
+            .filter(|row| {
+                !matches!(row.action, Some(Action::OpenUrl(_)))
+                    || section.plugin == "show_connections"
+            })
             .map(|row| match &row.detail {
                 Some(detail) => format!("{} · {detail}", row.text),
                 None => row.text.clone(),
@@ -461,16 +453,22 @@ fn connection_rows(connections: &[Connection], ui: Ui<'_>) -> Vec<Row> {
     connections
         .iter()
         .map(|c| {
-            let service = SERVICES
-                .iter()
-                .find(|(id, _)| *id == c.kind)
-                .map_or(c.kind.as_str(), |(_, name)| name);
+            let service = service(&c.kind).map_or(c.kind.as_str(), |s| s.name);
             let detail = if c.verified {
                 format!("{service} · {}", ui("phoenix-profile-verified", &[]))
             } else {
                 service.to_string()
             };
-            plain_row(c.name.clone(), Some(detail))
+            // Vencord: a link to the account's page, or a click that copies its name.
+            let action = match profile_url(&c.kind, &c.id, &c.name) {
+                Some(url) => Action::OpenUrl(url),
+                None => Action::CopyText(c.name.clone()),
+            };
+            Row {
+                text: c.name.clone(),
+                detail: Some(detail),
+                action: Some(action),
+            }
         })
         .collect()
 }
@@ -573,9 +571,11 @@ mod tests {
             }],
             connections: vec![Connection {
                 kind: "github".into(),
+                id: "9".into(),
                 name: "octocat".into(),
                 verified: true,
             }],
+            connection_options: ConnectionOptions::default(),
             pictures: vec![(
                 Kind::Avatar,
                 "https://cdn.discordapp.com/avatars/1/ab.png?size=4096".into(),
@@ -610,7 +610,7 @@ mod tests {
         let facts = Facts::from_profile(&val(
             r#"{"user":{"id":"42","avatar":"a_0f9","banner":"beef"},
             "connected_accounts":[
-                {"type":"github","name":"octocat","verified":true},
+                {"type":"github","id":"9","name":"octocat","verified":true},
                 {"type":"steam","name":"gabe"},
                 {"type":"x"},
                 {"name":"no type"},
@@ -621,11 +621,13 @@ mod tests {
             [
                 Connection {
                     kind: "github".into(),
+                    id: "9".into(),
                     name: "octocat".into(),
                     verified: true,
                 },
                 Connection {
                     kind: "steam".into(),
+                    id: String::new(),
                     name: "gabe".into(),
                     verified: false,
                 },
@@ -822,7 +824,7 @@ mod tests {
                 vec![row(
                     "octocat",
                     Some("GitHub · phoenix-profile-verified"),
-                    None
+                    Some(Action::OpenUrl("https://github.com/octocat".into()))
                 )],
                 vec![row(
                     "phoenix-profile-voice-in channel=Guild / #talk",
@@ -914,6 +916,7 @@ mod tests {
         let facts = Facts {
             connections: vec![Connection {
                 kind: "newthing".into(),
+                id: "1".into(),
                 name: "me".into(),
                 verified: false,
             }],
@@ -922,7 +925,14 @@ mod tests {
         };
         let out = sections(&facts, &keys, &|_| true);
         assert_eq!(out.len(), 2);
-        assert_eq!(out[0].rows, [row("me", Some("newthing"), None)]);
+        assert_eq!(
+            out[0].rows,
+            [row(
+                "me",
+                Some("newthing"),
+                Some(Action::CopyText("me".into()))
+            )]
+        );
         assert_eq!(out[1].rows.len(), 2);
         assert_eq!(out[1].rows[1].action, Some(Action::OpenUrl("b".into())));
     }
