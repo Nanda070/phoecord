@@ -66,7 +66,7 @@ The 59 plugins marked `1.x` in [`docs/PLUGINS.md`](../PLUGINS.md), until Vencord
 | **3.2.4** | Account, profiles and activities: AccountPanelServerProfile, BetterActivities | — | ⏳ |
 | **3.2.5** | Voice, calls and sounds: DisableCallIdle, NotificationVolume, SecretRingToneEnabler, SoundboardToVoice, StreamerModeOnStream, VoiceChatDoubleClick | — | ⏳ |
 | **3.2.6** | Search, settings and the rest: BetterSearch, BetterSettings, FullSearchContext, LoadingQuotes, NoF1, oneko | — | ⏳ |
-| **3.2.7** | Community pictures: USRBG (banners) and Decor (avatar decorations), served through 2.3.8's picture URL hook; no RE, no `phoecord-recon` (ruling 2026-12-06) | ctyzc | ⏳ |
+| **3.2.7** | Community pictures: USRBG (banners) and Decor (avatar decorations), served through 2.3.8's picture URL hook; no RE, no `phoecord-recon` (ruling 2026-12-06) | ctyzc | ⏳ in review (code done; the live run is 2.5.1): `usrbg` and `decor` in `crates/phoecord-plugins/src/`, off by default; USRBG's list and Decor's per-user answers fetched through `Host::fetch_with` and cached (6 h / Decor's 4 h cooldown), filling `picture_overrides`; the loader installs the picture URL hook when either is on and marks it hooked, and only then do the plugins give users a stand-in banner hash or Decor's `avatar_decoration_data`; strings in English and Russian; tests on stand-ins |
 
 ### Stage 3.3. The site
 
