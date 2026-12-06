@@ -8,15 +8,18 @@ interface Props {
   /** Path without the language prefix, e.g. "/plugins". */
   path: string;
   title?: string;
+  /** The page's own description; the site's by default. */
+  description?: string;
 }
-const { lang, path, title } = Astro.props;
+const { lang, path, title, description } = Astro.props;
 const s = t(lang);
 const other = lang === "en" ? "ru" : "en";
 const otherHref = (other === "ru" ? "/ru" : "") + (path === "/" && other === "ru" ? "/" : path);
 const link = (p: string) => s.prefix + p;
 const fullTitle = title ? `${title} · PhoeCord` : s.title;
 const canonical = new URL(link(path), Astro.site).href;
-const active = (p: string) => (p === path ? "active" : undefined);
+const active = (p: string) => (p === path || path.startsWith(p + "/") ? "active" : undefined);
+const desc = description ?? s.description;
 ---
 <!doctype html>
 <html lang={s.htmlLang}>
@@ -24,14 +27,14 @@ const active = (p: string) => (p === path ? "active" : undefined);
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
-    <meta name="description" content={s.description} />
+    <meta name="description" content={desc} />
     <meta name="theme-color" content="#ff5a1f" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="canonical" href={canonical} />
     <link rel="alternate" hreflang="en" href={new URL(path, Astro.site).href} />
     <link rel="alternate" hreflang="ru" href={new URL("/ru" + (path === "/" ? "/" : path), Astro.site).href} />
     <meta property="og:title" content={fullTitle} />
-    <meta property="og:description" content={s.description} />
+    <meta property="og:description" content={desc} />
     <meta property="og:url" content={canonical} />
     <meta property="og:type" content="website" />
   </head>

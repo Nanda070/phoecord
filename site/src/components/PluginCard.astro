@@ -1,13 +1,20 @@
 ---
-import type { Plugin } from "../lib/plugins";
+import { releaseOf, type Plugin } from "../lib/plugins";
 import { t, type Lang } from "../i18n";
 
 interface Props { plugin: Plugin; lang: Lang }
 const { plugin, lang } = Astro.props;
 const s = t(lang).pluginsPage;
+const href = `${t(lang).prefix}/plugins/${plugin.slug}`;
 ---
-<article class="plugin" data-text={(plugin.name + " " + plugin.description).toLowerCase()} data-status={plugin.status}>
-  <h3>{plugin.name}</h3>
+<article
+  class="plugin"
+  data-text={(plugin.name + " " + plugin.description).toLowerCase()}
+  data-status={plugin.status}
+  data-release={releaseOf(plugin.target)}
+  data-type={plugin.layer}
+>
+  <h3><a class="plugin-link" href={href}>{plugin.name}</a></h3>
   <p>{plugin.description}</p>
   <div class="tags">
     <span class={`tag ${plugin.status}`}>{s.status[plugin.status]}</span>
