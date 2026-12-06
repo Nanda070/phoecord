@@ -183,7 +183,6 @@ mod tests {
         assert_eq!(ask(&mut cache, &[1, 2, 3], 1), Some(vec![2, 1, 3]));
         assert_eq!(ask(&mut cache, &[2, 3], 1), None, "nothing to move");
         assert_eq!(ask(&mut cache, &[2, 3], 2), None);
-        drop(ask);
         assert_eq!(calls, 4);
     }
 
