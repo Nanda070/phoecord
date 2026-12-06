@@ -3,9 +3,10 @@
 
 use crate::account::Account;
 use crate::config::Config;
+use crate::message_command::{MessageCommandSink, NoMessageCommands};
 use crate::modal::{ModalSink, NoModals};
 use crate::timers::Timers;
-use phoecord_core::{ChainHost, FilePart, Host, HostResponse, Modal, Val};
+use phoecord_core::{ChainHost, FilePart, Host, HostResponse, MessageCommand, Modal, Val};
 use phoecord_i18n::PluginStrings;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -259,6 +260,9 @@ pub struct Shared {
     /// Where `Host::open_modal` shows a modal (task 2.3.12): [`NoModals`] until a host that
     /// draws the client's UI puts its own here.
     pub modals: Arc<dyn ModalSink>,
+    /// Where `Host::message_command` sends the client's own reply and edit commands (task
+    /// 2.4.18): [`NoMessageCommands`] until a host that drives the client's UI puts its own here.
+    pub message_commands: Arc<dyn MessageCommandSink>,
 }
 
 impl Shared {
@@ -371,6 +375,7 @@ impl Shared {
             lang_flag: RwLock::new(None),
             os_lang: OnceLock::new(),
             modals: Arc::new(NoModals),
+            message_commands: Arc::new(NoMessageCommands),
         }
     }
 }
@@ -496,6 +501,12 @@ impl Host for ProxyHost<'_> {
 
     fn close_modal(&mut self, id: &str) {
         self.shared.modals.close(&self.plugin, id);
+    }
+
+    fn message_command(&mut self, command: MessageCommand, message_id: u64) -> Result<(), String> {
+        self.shared
+            .message_commands
+            .run(&self.plugin, command, message_id)
     }
 
     fn notify(&mut self, title: &str, body: &str) {

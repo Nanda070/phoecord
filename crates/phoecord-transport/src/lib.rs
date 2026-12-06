@@ -28,6 +28,7 @@ pub mod dev;
 pub mod full_ready;
 pub mod host;
 pub mod menu;
+pub mod message_command;
 pub mod modal;
 pub mod net_rules;
 pub mod timers;
