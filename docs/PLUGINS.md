@@ -54,7 +54,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | BetterYouTubeEmbeds | No ads and no UMG blocks in YouTube embeds | 🎨 UI | 1.x | 3.2.2 |
 | BiggerStreamPreview | Bigger stream previews | 🎨 UI | v1.0 | 2 |
 | BlurNSFW | Blur NSFW attachments until hovered | 🎨 UI | v1.0 | done: in-process on Phoenix the row of a message with a picture or video in an NSFW channel is nearly invisible until hovered (2.3.18; `ignoredChannels`) / 2 (blurring the picture itself; `blurAmount`) |
-| CallTimer | Timer in voice calls | 🎨 UI | v1.0 | done: 2.3.16: a timer under the account panel in an in-process launch on Phoenix (`[plugins.call_timer]`, off by default; not checked live) / 2 (the hover card on a voice user; other transports) |
+| CallTimer | Timer in voice calls | 🎨 UI | v1.0 | done: 2.3.16: a timer above the account panel in an in-process launch on Phoenix (`[plugins.call_timer]`, off by default; not checked live) / 2 (the hover card on a voice user; other transports) |
 | CharacterCounter | Character counter in the chat input | 🎨 UI | 1.x | 3.2.1 |
 | ClearURLs | Strip tracking parameters from links you send | 🌐 Network | v1.0 | done |
 | ClientTheme | Custom client colour | 🖌️ Theme | v1.0 | 2.4.15 |

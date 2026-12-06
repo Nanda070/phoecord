@@ -1,23 +1,29 @@
 //! The call timer on the account panel (task 2.3.16; Vencord: CallTimer): after `PanelView`'s
 //! render, while you are in a voice call, a row with how long you have been in it
-//! ([`crate::ui::call_timer`]), and a request for one more frame
-//! ([`crate::hooks::frames::Frames`]) so that it moves once a second.
+//! ([`crate::ui::call_timer`]), pinned over the render's root just above the panel
+//! ([`Builders::overlay`], like the quick toggles' card, which moves up by
+//! [`crate::hooks::account::TIMER_ROOM`] so that the two never overlap).
 //!
 //! The time is drawn as pieces of fixed strings ([`crate::ui::call_timer::pieces`]) in a flex row
 //! ([`Builders::block`]), because a text element's string is never freed. Without the style
-//! layout the pieces would stack, so then nothing is drawn; without the frame functions the time
-//! only moves when the panel is drawn for some other reason. **Not run on Phoenix** (2.5.1): where
-//! the row lands under the panel, and that the frames keep coming while the call lasts and stop
-//! when it ends.
+//! layout the pieces would stack, so then nothing is drawn.
+//!
+//! It moves once a second without a render per frame: each render asks for the next one only
+//! when the previous request has come due ([`Frames::request_in`], to the next whole second),
+//! and the frames in between cost only a small callback. Without the frame functions the time
+//! only moves when the panel is drawn for some other reason. **Not run on Phoenix** (2.5.1):
+//! where the row lands, and that the frames keep coming while the call lasts and stop when it
+//! ends.
 
 use crate::hooks::abi::Memory;
-use crate::hooks::element::{Block, Builders, Child, holds_element};
-use crate::hooks::frames::Frames;
+use crate::hooks::account::{PANEL_HEIGHT, PANEL_INSET, PANEL_WIDTH};
+use crate::hooks::element::{Block, Builders, Child, Placement, holds_element};
+use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
-use crate::hooks::style::{Direction, Edges, Hsla, Style};
+use crate::hooks::style::{Align, Direction, Hsla, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
 use crate::ui::call_timer::{Format, pieces};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 /// How long you have been in a call; `None` when you are in none.
@@ -41,6 +47,8 @@ pub struct CallTimerHook<M, E> {
     log: LogFn,
     off: AtomicBool,
     unasked: AtomicBool,
+    /// When the next frame is due ([`now_ms`]); 0 when none is pending.
+    due: AtomicU32,
 }
 
 impl<M: Memory + Send + Sync + 'static, E: Elapsed> CallTimerHook<M, E> {
@@ -64,6 +72,7 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> CallTimerHook<M, E> {
             log,
             off: AtomicBool::new(false),
             unasked: AtomicBool::new(false),
+            due: AtomicU32::new(0),
         }
     }
 
@@ -75,11 +84,22 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> CallTimerHook<M, E> {
     }
 }
 
-/// The row: the pieces side by side, small and quiet.
+/// The row sits on the panel's left edge, right above it.
+const ROW_AT: Placement = Placement {
+    top: PANEL_INSET + PANEL_HEIGHT,
+    right: PANEL_INSET,
+    from_bottom: true,
+    from_left: true,
+};
+
+/// The row: as wide as the panel, the pieces side by side, small and quiet.
 fn row_style() -> Style {
     Style {
         flex: Some(Direction::Row),
-        padding: Some(Edges::xy(8.0, 2.0)),
+        align: Some(Align::Center),
+        width: Some(Length::Px(PANEL_WIDTH)),
+        height: Some(Length::Px(20.0)),
+        padding: Some(crate::hooks::style::Edges::xy(12.0, 0.0)),
         text_size: Some(12.0),
         text_color: Some(Hsla::rgb(0xb5_ba_c1, 1.0)),
         ..Style::default()
@@ -115,7 +135,7 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> ViewHook for CallTimerHook<M
             match self.builders.block(&block) {
                 Ok(built) if built.styled => {
                     self.builders
-                        .append(&self.memory, call.out, &[built.element])
+                        .overlay(&self.memory, call.out, &[built.element], ROW_AT)
                 }
                 Ok(_) => {
                     self.turn_off("the style layout is not in this client");
@@ -124,16 +144,43 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> ViewHook for CallTimerHook<M
                 Err(e) => Err(e),
             }
         };
-        if let Err(e) = drawn {
-            self.turn_off(&format!("nothing added: {e:?}"));
+        match drawn {
+            Ok(true) => {}
+            Ok(false) => {
+                self.turn_off("the row cannot be pinned in this client");
+                return;
+            }
+            Err(e) => {
+                self.turn_off(&format!("nothing added: {e:?}"));
+                return;
+            }
+        }
+        self.ask_for_next_second(call, elapsed);
+    }
+}
+
+impl<M: Memory + Send + Sync + 'static, E: Elapsed> CallTimerHook<M, E> {
+    /// Asks for this view to be rendered at the next whole second of the call, unless a request
+    /// made earlier has not come due yet (renders for other reasons must not pile requests up).
+    fn ask_for_next_second(&self, call: &RenderCall, elapsed: Duration) {
+        let Some(frames) = &self.frames else {
+            return;
+        };
+        let now = now_ms();
+        let due = self.due.load(Ordering::Acquire);
+        if due != 0 && !has_come(now, due) {
             return;
         }
-        if let Some(frames) = &self.frames {
-            // SAFETY: the window and context of the render that is running now.
-            if let Err(e) = unsafe { frames.request(&self.memory, call.window, call.cx) }
-                && !self.unasked.swap(true, Ordering::AcqRel)
-            {
-                (self.log)(&format!("call timer: no next frame ({e:?})"));
+        let wait = Duration::from_millis(1000 - u64::from(elapsed.subsec_millis()));
+        // 0 means "none pending", so a deadline that lands on it is moved by a millisecond.
+        let deadline = now.wrapping_add(wait.as_millis() as u32).max(1);
+        // SAFETY: the window and context of the render that is running now.
+        match unsafe { frames.request_in(&self.memory, call.window, call.cx, wait) } {
+            Ok(()) => self.due.store(deadline, Ordering::Release),
+            Err(e) => {
+                if !self.unasked.swap(true, Ordering::AcqRel) {
+                    (self.log)(&format!("call timer: no next frame ({e:?})"));
+                }
             }
         }
     }

@@ -21,10 +21,16 @@
 //! A render's last argument is its `&mut Context<T>`: the app at [`CX_APP`] and the entity's id,
 //! two `u32` halves, at [`CX_ENTITY`] (read from the client's own inlined `cx.notify()`s).
 //!
+//! [`Frames::request_in`] (2.3.16, the call timer) asks for the view to be rendered again only
+//! at a given time: its box has a vtable ([`DELAY_VTABLE`]) whose callback lets the frames pass,
+//! putting itself on the list again until the time has come (the box's `u32` holds it), and only
+//! then notifies. Each frame in between costs one small callback and no render.
+//!
 //! **Not run on Phoenix** (2.5.1).
 
 use crate::hooks::abi::Memory;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 // In a `Window`: the next-frame callbacks, an `Rc<RefCell<Vec<Box<dyn FnOnce(&mut Window, &mut
 // App)>>>>`, at an offset that moves between builds (`0x3070` on 0.1.0.2208, `0x3558` on
@@ -68,6 +74,31 @@ static VTABLE: VTable = VTable {
 };
 
 static NOTIFY: std::sync::OnceLock<Notify> = std::sync::OnceLock::new();
+/// The client's `frame_schedule`, for a callback that has to wait one more frame.
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+static SCHEDULE: std::sync::OnceLock<Frames> = std::sync::OnceLock::new();
+
+/// The same box with [`on_delayed`] as its `call_once` (2.3.16): waits for a time, a frame at a
+/// time, and then notifies.
+#[cfg(all(windows, target_arch = "x86_64"))]
+static DELAY_VTABLE: VTable = VTable {
+    drop_in_place: AtomicUsize::new(0),
+    size: CLOSURE_SIZE,
+    align: 8,
+    call_once: on_delayed,
+};
+
+/// Milliseconds since the first call, wrapping every 49 days: what [`Frames::request_in`] counts
+/// its delay in. Compare two with [`has_come`].
+pub fn now_ms() -> u32 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u32
+}
+
+/// Whether `deadline` (a [`now_ms`] value) is `now` or has passed, across the wrap.
+pub fn has_come(now: u32, deadline: u32) -> bool {
+    now.wrapping_sub(deadline) as i32 >= 0
+}
 
 /// The same box with [`on_poll`] as its `call_once` (2.4.10): a frame-by-frame poll.
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -93,6 +124,44 @@ unsafe extern "C-unwind" fn on_next_frame(data: usize, _window: usize, app: usiz
     // SAFETY: the client calls this through `VTABLE` only, with the box `Frames::request` gave
     // it, whose first word is an entity id, and its own `&mut App`.
     let id = unsafe { (data as *const u64).read() };
+    if let Some(notify) = NOTIFY.get() {
+        // SAFETY: the client's own `App::notify`, with its own app and an id it gave PhoeCord.
+        unsafe { notify(app, id as u32, (id >> 32) as u32) };
+    }
+}
+
+/// The delayed callback (Windows x64 only, where the process memory reader is): the view is
+/// notified once the box's time has come, and the box goes on the list again until then.
+#[cfg(all(windows, target_arch = "x86_64"))]
+unsafe extern "C-unwind" fn on_delayed(data: usize, window: usize, app: usize) {
+    // SAFETY: as `on_next_frame`: the box `Frames::request_in` gave the client, its first word
+    // ours and a `u32` of ours after it.
+    let (id, deadline) = unsafe {
+        (
+            (data as *const u64).read(),
+            ((data + 8) as *const u32).read(),
+        )
+    };
+    if !has_come(now_ms(), deadline)
+        && let Some(frames) = SCHEDULE.get()
+    {
+        // SAFETY: the client's UI thread, after its draw, with its own window; the list is
+        // checked for a borrow before the push.
+        let waiting = unsafe {
+            frames.push(
+                &crate::hooks::detour::ProcessMemory,
+                window,
+                id,
+                &DELAY_VTABLE,
+            )
+        };
+        if let Ok(next) = waiting {
+            // SAFETY: the box the client has just made, the same size as this one.
+            unsafe { ((next + 8) as *mut u32).write(deadline) };
+            return;
+        }
+    }
+    // Due, or no way to wait one more frame: the view is rendered again now.
     if let Some(notify) = NOTIFY.get() {
         // SAFETY: the client's own `App::notify`, with its own app and an id it gave PhoeCord.
         unsafe { notify(app, id as u32, (id >> 32) as u32) };
@@ -212,10 +281,13 @@ impl Frames {
         unsafe {
             let notify = std::mem::transmute::<usize, Notify>(notify);
             let _ = NOTIFY.set(notify);
-            Frames {
-                schedule: std::mem::transmute::<usize, Schedule>(schedule),
+            let schedule = std::mem::transmute::<usize, Schedule>(schedule);
+            let frames = Frames {
+                schedule,
                 callbacks,
-            }
+            };
+            let _ = SCHEDULE.set(frames);
+            frames
         }
     }
 
@@ -238,10 +310,48 @@ impl Frames {
             return Err(FrameError::NoEntity);
         }
         // SAFETY: forwarded from the caller's contract.
-        unsafe { self.push(mem, window, entity, &VTABLE) }
+        unsafe { self.push(mem, window, entity, &VTABLE) }.map(drop)
     }
 
-    /// Puts a box holding `word` on `window`'s next-frame list, called through `with`.
+    /// As [`Frames::request`], but the view is rendered again only about `delay` from now. In
+    /// between the window is not made to render it: a request for the next second costs a
+    /// callback per frame, not a render per frame. Where the process memory reader is not (not
+    /// Windows x64) it asks for the next frame, as `request` does.
+    ///
+    /// # Safety
+    /// As [`Frames::request`].
+    pub unsafe fn request_in(
+        &self,
+        mem: &dyn Memory,
+        window: usize,
+        cx: usize,
+        delay: Duration,
+    ) -> Result<(), FrameError> {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            let entity = mem.word(cx + CX_ENTITY).ok_or(FrameError::Unreadable)? as u64;
+            if entity >> 32 == 0 {
+                return Err(FrameError::NoEntity);
+            }
+            // SAFETY: forwarded from the caller's contract.
+            let data = unsafe { self.push(mem, window, entity, &DELAY_VTABLE) }?;
+            let due =
+                now_ms().wrapping_add(delay.as_millis().min(u128::from(u32::MAX >> 1)) as u32);
+            // SAFETY: the box the client has just made: 16 bytes, the word then a `u32` that
+            // nothing but PhoeCord's vtable reads.
+            unsafe { ((data + 8) as *mut u32).write(due) };
+            Ok(())
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        {
+            let _ = delay;
+            // SAFETY: forwarded from the caller's contract.
+            unsafe { self.request(mem, window, cx) }
+        }
+    }
+
+    /// Puts a box holding `word` on `window`'s next-frame list, called through `with`; returns
+    /// the box's address.
     ///
     /// # Safety
     /// As [`Frames::request`]; `window` may also be used outside a draw, on the UI thread.
@@ -251,7 +361,7 @@ impl Frames {
         window: usize,
         word: u64,
         with: &'static VTable,
-    ) -> Result<(), FrameError> {
+    ) -> Result<usize, FrameError> {
         let entity = word;
         let list = mem
             .word(window + self.callbacks)
@@ -285,7 +395,7 @@ impl Frames {
         // own list, which nothing borrows; the new vtable has the same drop glue, size and
         // alignment.
         unsafe { ((last + 8) as *mut usize).write(std::ptr::from_ref(with) as usize) };
-        Ok(())
+        Ok(data)
     }
 }
 
@@ -406,6 +516,51 @@ mod tests {
         let drop = VTABLE.drop_in_place.load(Ordering::Relaxed);
         assert_ne!(drop, 0);
         assert_eq!(drop, THEIRS.lock().unwrap()[0]);
+    }
+
+    #[test]
+    fn a_time_has_come_across_the_wrap() {
+        assert!(has_come(5, 5));
+        assert!(has_come(6, 5));
+        assert!(!has_come(4, 5));
+        assert!(has_come(3, u32::MAX - 2));
+        assert!(!has_come(u32::MAX - 2, 3));
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn a_delayed_request_waits_frame_by_frame_and_notifies_once_the_time_has_come() {
+        let (window, list, items) = setup();
+        let w = window.0.as_ptr() as usize;
+        let cx: [u32; 4] = [0, 0, 77, 4];
+        // SAFETY: stand-ins and buffers of this test.
+        unsafe {
+            frames()
+                .request_in(&Direct, w, cx.as_ptr() as usize, Duration::from_secs(3600))
+                .unwrap();
+        }
+        assert_eq!(list.len, 1);
+        let [data, vtable] = items[0];
+        assert_eq!(vtable, (&raw const DELAY_VTABLE) as usize);
+        let due = unsafe { ((data + 8) as *const u32).read() };
+        assert!(!has_come(now_ms(), due));
+        // A frame passes: nothing is rendered, the box is on the list again with the same time.
+        let before = NOTIFIED.lock().unwrap().len();
+        // SAFETY: the vtable PhoeCord wrote, with the box the stand-in made.
+        unsafe { (DELAY_VTABLE.call_once)(data, w, 0xA77) };
+        assert_eq!(NOTIFIED.lock().unwrap().len(), before);
+        assert_eq!(list.len, 2);
+        let [again, vtable] = items[1];
+        assert_eq!(vtable, (&raw const DELAY_VTABLE) as usize);
+        assert_eq!(unsafe { ((again + 8) as *const u32).read() }, due);
+        // The time comes: the view is notified, and nothing is put on the list.
+        // SAFETY: as above.
+        unsafe {
+            ((again + 8) as *mut u32).write(now_ms().wrapping_sub(5));
+            (DELAY_VTABLE.call_once)(again, w, 0xA77);
+        }
+        assert!(NOTIFIED.lock().unwrap().contains(&(0xA77, 77, 4)));
+        assert_eq!(list.len, 2);
     }
 
     #[test]
