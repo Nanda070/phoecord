@@ -353,6 +353,7 @@ mod tests {
             tweaks: phoecord_sigs::targets::Tweaks::missed("not in this test"),
             calls: miss(),
             collapse_channels: miss(),
+            pane_commands: miss(),
         }
     }
 

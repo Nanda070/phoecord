@@ -1,0 +1,427 @@
+//! The client's own "Reply" and "Edit Message" commands for MessageClickActions (task 2.4.18).
+//!
+//! Phoenix runs both from the message's context menu and the row's hover buttons through one
+//! click handler each (found structurally, `phoecord_sigs::locate::chat::pane_commands`):
+//!
+//! ```text
+//! fn(pane: &WeakEntity<ChatPaneView>, app: &&mut App, message_id: &u64, window: &mut Window)
+//! ```
+//!
+//! It upgrades the weak handle to the chat pane and runs the command in the pane's update: the
+//! pane looks the message up in its own list, so a message that is not on screen does nothing, and
+//! "Edit Message" opens the editor only on a message the client lets the user edit. The menu
+//! items are ordinary click listeners (`Fn(&ClickEvent, &mut Window, &mut App)`), so the handler
+//! is called the same way: from a click listener, on the UI thread, with that listener's window
+//! and app ([`Commands::run_pending`]).
+//!
+//! **The pane handle.** The handler needs the pane's [`WeakEntity`](Handle): 32 bytes, an entity
+//! id (`+0`), a `Weak` to the app's reference counts (`+8`, `-1` when dangling) and the entity's
+//! `TypeId` (`+0x10`), which for the chat pane is the locator's `pane_type`. Two places show it:
+//! a message menu's build call receives a pair of them (its third argument, the context menu
+//! hook reports it, [`Commands::offer_pair`]), and the message row's state is searched for one
+//! ([`Commands::scan`]). Either way a handle is only accepted when its type id is the chat pane's.
+//! The copy is bitwise and never dropped: its `Weak` points into the app's own, process-long
+//! reference counts, and a pane that went away just fails the handler's upgrade.
+//!
+//! The plugin's [`Host::message_command`](phoecord_core::Host::message_command) lands in
+//! [`SharedSink`], which only queues the command ([`Commands::queue`]): the plugin runs inside the
+//! click listener (a double click needs no REST call), and the listener runs the queue once the
+//! plugin has returned. Not run on Phoenix (2.5.1): that the row's state carries the handle, and
+//! that the handlers open the editor and the pending reply as the menu does.
+
+use crate::hooks::abi::Memory;
+use phoecord_core::MessageCommand;
+use phoecord_transport::message_command::MessageCommandSink;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
+/// A `WeakEntity<ChatPaneView>`: entity id, `Weak`, `TypeId`.
+pub const HANDLE_SIZE: usize = 0x20;
+/// In a handle: the `Weak` to the app's reference counts.
+const HANDLE_WEAK: usize = 0x08;
+/// In a handle: the entity's `TypeId`.
+const HANDLE_TYPE: usize = 0x10;
+/// How much of a row's state is searched for a handle.
+pub const SCAN_LEN: usize = 0x400;
+/// The most commands waiting for the click that runs them.
+const QUEUE_MAX: usize = 4;
+
+/// Bytes of one handle.
+pub type Handle = [u8; HANDLE_SIZE];
+
+/// The command handler: `(pane, app, message id, window)`; what it returns is the client's.
+pub type CommandFn = unsafe extern "C-unwind" fn(*const u8, usize, *const u64, usize) -> usize;
+
+/// Whether `bytes` is a handle of the chat pane: its type id is `pane_type`, its `Weak` is
+/// dangling or an address in user space, and its entity id is not empty.
+fn is_pane_handle(bytes: &[u8], pane_type: &[u8; 16]) -> bool {
+    if bytes.len() < HANDLE_SIZE || bytes[HANDLE_TYPE..HANDLE_TYPE + 16] != pane_type[..] {
+        return false;
+    }
+    let weak = u64::from_le_bytes(
+        bytes[HANDLE_WEAK..HANDLE_WEAK + 8]
+            .try_into()
+            .unwrap_or_default(),
+    );
+    let id = u32::from_le_bytes(bytes[..4].try_into().unwrap_or_default());
+    let plausible =
+        weak == u64::MAX || ((0x1_0000..0x8000_0000_0000).contains(&weak) && weak % 8 == 0);
+    plausible && id != 0
+}
+
+/// The first handle of the chat pane in `memory[at..at + len]`, searched on 8-byte steps.
+pub fn find_handle(
+    memory: &impl Memory,
+    at: usize,
+    len: usize,
+    pane_type: &[u8; 16],
+) -> Option<Handle> {
+    let mut buf = vec![0u8; len];
+    if !memory.read(at, &mut buf) {
+        return None;
+    }
+    // The type id sits at `+0x10` of the handle: the handle starts 0x10 before it.
+    (HANDLE_TYPE..=len.saturating_sub(16))
+        .step_by(8)
+        .filter(|at| buf[*at..*at + 16] == pane_type[..])
+        .find_map(|at| {
+            let start = at - HANDLE_TYPE;
+            let bytes = buf.get(start..start + HANDLE_SIZE)?;
+            is_pane_handle(bytes, pane_type).then(|| bytes.try_into().ok())?
+        })
+}
+
+/// What the loader found of the commands, in this process.
+#[derive(Clone, Copy, Debug)]
+struct Entries {
+    reply: usize,
+    edit: usize,
+    pane_type: [u8; 16],
+}
+
+/// A command waiting for the click that runs it.
+type Pending = (MessageCommand, u64);
+
+/// The commands of this process: where they are, the pane handle seen last, and what waits.
+#[derive(Default)]
+pub struct Commands {
+    entries: OnceLock<Entries>,
+    handle: Mutex<Option<Handle>>,
+    pending: Mutex<VecDeque<Pending>>,
+}
+
+impl Commands {
+    /// Says where the commands are: absolute addresses of the client's handlers and the pane's
+    /// type id. A second call changes nothing.
+    pub fn configure(&self, reply: usize, edit: usize, pane_type: [u8; 16]) {
+        let _ = self.entries.set(Entries {
+            reply,
+            edit,
+            pane_type,
+        });
+    }
+
+    /// Whether [`Commands::configure`] was called: the build has the commands.
+    pub fn is_configured(&self) -> bool {
+        self.entries.get().is_some()
+    }
+
+    fn handle(&self) -> Option<Handle> {
+        *self.handle.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether a pane handle is known.
+    pub fn has_handle(&self) -> bool {
+        self.handle().is_some()
+    }
+
+    /// Looks for the chat pane's handle in a row's state at `state`; keeps the last one found.
+    /// `true` when one was found.
+    pub fn scan(&self, memory: &impl Memory, state: usize) -> bool {
+        let Some(entries) = self.entries.get() else {
+            return false;
+        };
+        match find_handle(memory, state, SCAN_LEN, &entries.pane_type) {
+            Some(found) => {
+                *self.handle.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Takes the pane handle from a pair of handles at `pair` (a message menu's build call gets
+    /// one, its context's two weak entities), the first when it is the chat pane's.
+    pub fn offer_pair(&self, memory: &impl Memory, pair: usize) -> bool {
+        let Some(entries) = self.entries.get() else {
+            return false;
+        };
+        let mut bytes = [0u8; HANDLE_SIZE];
+        if pair < 0x10000 || !memory.read(pair, &mut bytes) {
+            return false;
+        }
+        if !is_pane_handle(&bytes, &entries.pane_type) {
+            return false;
+        }
+        *self.handle.lock().unwrap_or_else(PoisonError::into_inner) = Some(bytes);
+        true
+    }
+
+    /// Queues `command` for the click that is running; `Err` says why it cannot run.
+    pub fn queue(&self, command: MessageCommand, message: u64) -> Result<(), String> {
+        if !self.is_configured() {
+            return Err("the client's reply and edit commands were not found on this build".into());
+        }
+        if !self.has_handle() {
+            return Err("no chat pane is known yet (open a message's menu once)".into());
+        }
+        let mut queue = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        if queue.len() >= QUEUE_MAX {
+            queue.pop_front();
+        }
+        queue.push_back((command, message));
+        Ok(())
+    }
+
+    /// Runs what is queued with the window and app of the click listener that is running.
+    /// Returns how many commands were called.
+    ///
+    /// # Safety
+    /// Only from a click listener the client called, on its UI thread, with that listener's
+    /// `window` and `app`; the addresses given to [`Commands::configure`] must be the client's
+    /// own handlers of this process.
+    pub unsafe fn run_pending(&self, window: usize, app: usize) -> usize {
+        let (Some(entries), Some(handle)) = (self.entries.get(), self.handle()) else {
+            return 0;
+        };
+        let queued: Vec<Pending> = self
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain(..)
+            .collect();
+        for (command, message) in &queued {
+            let at = match command {
+                MessageCommand::Reply => entries.reply,
+                MessageCommand::Edit => entries.edit,
+                _ => continue,
+            };
+            // SAFETY: `at` is the client's handler with this signature (the locator checked its
+            // callers and the menu's own items); `handle` is a pane handle with the chat pane's
+            // type id, `message` a local the call reads, `window` and `app` the running click's.
+            unsafe {
+                let call: CommandFn = std::mem::transmute::<usize, CommandFn>(at);
+                call(handle.as_ptr(), app, message, window);
+            }
+        }
+        queued.len()
+    }
+
+    /// What is waiting.
+    pub fn waiting(&self) -> usize {
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+}
+
+/// The commands of this process.
+pub fn shared() -> Arc<Commands> {
+    static SHARED: OnceLock<Arc<Commands>> = OnceLock::new();
+    SHARED.get_or_init(Arc::default).clone()
+}
+
+/// The transport's sink for `Host::message_command`: queues the command in [`shared`].
+pub struct SharedSink;
+
+impl MessageCommandSink for SharedSink {
+    fn run(&self, _plugin: &str, command: MessageCommand, message: u64) -> Result<(), String> {
+        shared().queue(command, message)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const PANE: [u8; 16] = *b"chat-pane-typeid";
+    const OTHER: [u8; 16] = *b"another-type-id!";
+
+    /// A memory image of one block at `at`.
+    struct Block {
+        at: usize,
+        bytes: Vec<u8>,
+    }
+
+    impl Memory for Block {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            let Some(from) = addr.checked_sub(self.at) else {
+                return false;
+            };
+            match self.bytes.get(from..from + buf.len()) {
+                Some(src) => {
+                    buf.copy_from_slice(src);
+                    true
+                }
+                None => false,
+            }
+        }
+    }
+
+    fn handle(id: u32, weak: u64, kind: [u8; 16]) -> Handle {
+        let mut h = [0u8; HANDLE_SIZE];
+        h[..4].copy_from_slice(&id.to_le_bytes());
+        h[4..8].copy_from_slice(&1u32.to_le_bytes());
+        h[HANDLE_WEAK..HANDLE_WEAK + 8].copy_from_slice(&weak.to_le_bytes());
+        h[HANDLE_TYPE..].copy_from_slice(&kind);
+        h
+    }
+
+    fn row_with(at: usize, handle: Handle) -> Block {
+        let mut bytes = vec![0x11u8; SCAN_LEN];
+        bytes[at..at + HANDLE_SIZE].copy_from_slice(&handle);
+        Block {
+            at: 0x7000_0000,
+            bytes,
+        }
+    }
+
+    #[test]
+    fn a_handle_of_the_chat_pane_is_found_in_a_rows_state() {
+        let want = handle(5, 0x2000_0000, PANE);
+        let row = row_with(0x1d8, want);
+        assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), Some(want));
+        // A dangling weak is still a handle; the client's upgrade fails it.
+        let dangling = handle(5, u64::MAX, PANE);
+        let row = row_with(0x40, dangling);
+        assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), Some(dangling));
+    }
+
+    #[test]
+    fn other_types_and_odd_handles_are_refused() {
+        let row = row_with(0x80, handle(5, 0x2000_0000, OTHER));
+        assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), None);
+        for bad in [
+            handle(0, 0x2000_0000, PANE),
+            handle(5, 0x20, PANE),
+            handle(5, 0x2000_0004, PANE),
+            handle(5, 0xffff_8000_0000_0000, PANE),
+        ] {
+            let row = row_with(0x80, bad);
+            assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), None, "{bad:x?}");
+        }
+        // A row that cannot be read is not searched.
+        let short = Block {
+            at: 0x7000_0000,
+            bytes: vec![0; 0x20],
+        };
+        assert_eq!(find_handle(&short, short.at, SCAN_LEN, &PANE), None);
+    }
+
+    #[test]
+    fn a_pair_from_a_menu_build_gives_the_first_handle_when_it_is_the_panes() {
+        let commands = Commands::default();
+        let pair = row_with(0, handle(9, 0x2000_0000, PANE));
+        assert!(!commands.offer_pair(&pair, pair.at), "not configured yet");
+        commands.configure(1, 2, PANE);
+        assert!(commands.offer_pair(&pair, pair.at));
+        assert!(commands.has_handle());
+        let wrong = row_with(0, handle(9, 0x2000_0000, OTHER));
+        let fresh = Commands::default();
+        fresh.configure(1, 2, PANE);
+        assert!(!fresh.offer_pair(&wrong, wrong.at));
+        assert!(!fresh.offer_pair(&wrong, 0), "a null pair");
+        assert!(!fresh.has_handle());
+    }
+
+    #[test]
+    fn a_command_waits_for_a_handle_and_for_the_builds_commands() {
+        let commands = Commands::default();
+        let refused = commands.queue(MessageCommand::Edit, 7).unwrap_err();
+        assert!(refused.contains("not found on this build"), "{refused}");
+        commands.configure(1, 2, PANE);
+        let refused = commands.queue(MessageCommand::Edit, 7).unwrap_err();
+        assert!(refused.contains("no chat pane"), "{refused}");
+        let row = row_with(0x100, handle(5, 0x2000_0000, PANE));
+        assert!(commands.scan(&row, row.at));
+        assert_eq!(commands.queue(MessageCommand::Edit, 7), Ok(()));
+        assert_eq!(commands.waiting(), 1);
+        // The queue keeps the newest few.
+        for m in 0..10 {
+            commands.queue(MessageCommand::Reply, m).unwrap();
+        }
+        assert_eq!(commands.waiting(), QUEUE_MAX);
+    }
+
+    static EDITED: AtomicUsize = AtomicUsize::new(0);
+    static REPLIED: AtomicUsize = AtomicUsize::new(0);
+    static WINDOW: AtomicUsize = AtomicUsize::new(0);
+    static APP: AtomicUsize = AtomicUsize::new(0);
+    static ID_SEEN: AtomicUsize = AtomicUsize::new(0);
+    static TYPE_SEEN: AtomicUsize = AtomicUsize::new(0);
+
+    fn note(pane: *const u8, app: usize, message: *const u64, window: usize) {
+        APP.store(app, Ordering::SeqCst);
+        WINDOW.store(window, Ordering::SeqCst);
+        // SAFETY: the stand-ins are called with the handle and message `run_pending` owns.
+        unsafe {
+            ID_SEEN.store(*message as usize, Ordering::SeqCst);
+            TYPE_SEEN.store(usize::from(*pane.add(HANDLE_TYPE)), Ordering::SeqCst);
+        }
+    }
+
+    unsafe extern "C-unwind" fn stand_in_edit(
+        pane: *const u8,
+        app: usize,
+        message: *const u64,
+        window: usize,
+    ) -> usize {
+        EDITED.fetch_add(1, Ordering::SeqCst);
+        note(pane, app, message, window);
+        0
+    }
+
+    unsafe extern "C-unwind" fn stand_in_reply(
+        pane: *const u8,
+        app: usize,
+        message: *const u64,
+        window: usize,
+    ) -> usize {
+        REPLIED.fetch_add(1, Ordering::SeqCst);
+        note(pane, app, message, window);
+        0
+    }
+
+    #[test]
+    fn the_queued_commands_call_the_clients_handlers_with_the_clicks_window_and_app() {
+        let commands = Commands::default();
+        commands.configure(
+            stand_in_reply as unsafe extern "C-unwind" fn(_, _, _, _) -> usize as usize,
+            stand_in_edit as unsafe extern "C-unwind" fn(_, _, _, _) -> usize as usize,
+            PANE,
+        );
+        let row = row_with(0x200, handle(5, 0x2000_0000, PANE));
+        assert!(commands.scan(&row, row.at));
+        commands.queue(MessageCommand::Edit, 111).unwrap();
+        // SAFETY: the handlers are the stand-ins above.
+        let ran = unsafe { commands.run_pending(0xaaaa, 0xbbbb) };
+        assert_eq!(ran, 1);
+        assert_eq!(EDITED.load(Ordering::SeqCst), 1);
+        assert_eq!(REPLIED.load(Ordering::SeqCst), 0);
+        assert_eq!(WINDOW.load(Ordering::SeqCst), 0xaaaa);
+        assert_eq!(APP.load(Ordering::SeqCst), 0xbbbb);
+        assert_eq!(ID_SEEN.load(Ordering::SeqCst), 111);
+        assert_eq!(TYPE_SEEN.load(Ordering::SeqCst), usize::from(PANE[0]));
+        commands.queue(MessageCommand::Reply, 222).unwrap();
+        // SAFETY: as above.
+        assert_eq!(unsafe { commands.run_pending(1, 2) }, 1);
+        assert_eq!(REPLIED.load(Ordering::SeqCst), 1);
+        assert_eq!(ID_SEEN.load(Ordering::SeqCst), 222);
+        // Nothing left: a second click calls nothing.
+        // SAFETY: as above.
+        assert_eq!(unsafe { commands.run_pending(1, 2) }, 0);
+        assert_eq!(commands.waiting(), 0);
+    }
+}

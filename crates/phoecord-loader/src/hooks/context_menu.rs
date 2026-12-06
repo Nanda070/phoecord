@@ -355,7 +355,8 @@ fn refresh() {
 }
 
 /// Where the patched `call build` lands (through the stub): reads the ids from the context in
-/// `rdx`, then jumps to the build function with every argument register as it came.
+/// `rdx` (and its context's pair of weak entities, in `r8`), then jumps to the build function
+/// with every argument register as it came.
 #[unsafe(naked)]
 unsafe extern "C" fn build_entry() {
     std::arch::naked_asm!(
@@ -365,6 +366,7 @@ unsafe extern "C" fn build_entry() {
         "push r9",
         "sub rsp, 0x28",
         "mov rcx, rdx",
+        "mov rdx, r8",
         "call {hook}",
         "add rsp, 0x28",
         "pop r9",
@@ -377,7 +379,7 @@ unsafe extern "C" fn build_entry() {
     );
 }
 
-extern "C" fn on_build(ctx: usize) {
+extern "C" fn on_build(ctx: usize, pair: usize) {
     let Some(state) = STATE.get() else { return };
     state.breaker.guard(
         &state.log,
@@ -396,6 +398,9 @@ extern "C" fn on_build(ctx: usize) {
             }
             CHANNEL.store(c, Ordering::Relaxed);
             MESSAGE.store(m, Ordering::Relaxed);
+            // The build call's third argument holds the chat pane's weak handle, which the
+            // reply and edit commands of MessageClickActions need (2.4.18).
+            crate::hooks::message_command::shared().offer_pair(&ProcessMemory, pair);
         },
     );
 }

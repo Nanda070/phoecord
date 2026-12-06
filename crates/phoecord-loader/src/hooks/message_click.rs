@@ -15,6 +15,11 @@
 //! thread of its own (the UI thread must not wait for the plugin's REST call); the plugin
 //! decides ([`phoecord_plugins::message_click_actions::decide`]) and acts.
 //!
+//! A double click that is no delete (no Backspace) is carried out inside the click's listener,
+//! on the UI thread: the plugin decides at once (it calls no REST for a reply or an edit), and
+//! what it asks of the client's own reply and edit commands ([`super::message_command`]) runs
+//! with the listener's window and app, as the client's own menu items run it.
+//!
 //! The row's message id is read as in [`super::message_row::row_message`]. Not run on Phoenix
 //! (2.5.1): whether the wrapper changes the row's layout, and the click event's layout.
 
@@ -26,7 +31,7 @@ use crate::hooks::guard::LogFn;
 use crate::hooks::message_row::row_message;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::actions::Actions;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -185,7 +190,12 @@ pub struct RowClickHook<M> {
     clicks: Arc<RowClicks>,
     log: LogFn,
     off: AtomicBool,
+    /// Rows drawn, so the pane handle is looked for again now and then.
+    drawn: AtomicU32,
 }
+
+/// A row looks for the chat pane's handle again every this many draws, once it has one.
+const RESCAN_EVERY: u32 = 64;
 
 impl<M: Memory + Send + Sync + 'static> RowClickHook<M> {
     /// # Safety
@@ -204,6 +214,7 @@ impl<M: Memory + Send + Sync + 'static> RowClickHook<M> {
             clicks,
             log,
             off: AtomicBool::new(false),
+            drawn: AtomicU32::new(0),
         }
     }
 }
@@ -216,6 +227,15 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RowClickHook<M> {
         let Some(message) = row_message(&self.memory, call.state) else {
             return;
         };
+        // The reply and edit commands of the double click need the chat pane's handle, which a
+        // row may hold (`message_command`); a message menu's build gives it too.
+        let commands = crate::hooks::message_command::shared();
+        if commands.is_configured() {
+            let nth = self.drawn.fetch_add(1, Ordering::Relaxed);
+            if !commands.has_handle() || nth.is_multiple_of(RESCAN_EVERY) {
+                commands.scan(&self.memory, call.state);
+            }
+        }
         let key = self.clicks.key(message);
         let Some(id) = intern(&format!("phoecord-row-click-{key}")) else {
             return;

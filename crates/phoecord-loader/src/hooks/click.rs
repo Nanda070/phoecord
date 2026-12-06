@@ -93,12 +93,21 @@ fn decode(count: usize, mods: [u8; 5]) -> Option<Detail> {
 thread_local! {
     /// The click a handler is being called for.
     static LAST: std::cell::Cell<Option<Detail>> = const { std::cell::Cell::new(None) };
+    /// The `&mut Window` and `&mut App` of that click's listener call.
+    static CONTEXT: std::cell::Cell<Option<(usize, usize)>> = const { std::cell::Cell::new(None) };
 }
 
 /// The count and modifiers of the click whose handler is running, on the client's UI thread;
 /// `None` outside a handler or when the event could not be read.
 pub fn last_click() -> Option<Detail> {
     LAST.with(|l| l.get())
+}
+
+/// The window and app of the click whose handler is running, on the client's UI thread, as the
+/// client passed them to the listener; `None` outside a handler. What the client's own listeners
+/// (a menu item's) are called with, so a handler may call the client's commands with them.
+pub fn last_context() -> Option<(usize, usize)> {
+    CONTEXT.with(|c| c.get())
 }
 
 /// The client's `__rust_alloc(size, align)`.
@@ -192,7 +201,7 @@ fn dispatch(key: usize, app: usize) {
     }
 }
 
-unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, _window: usize, app: usize) {
+unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, window: usize, app: usize) {
     // SAFETY: the client calls this through `VTABLE` only, with `data` pointing at the `key` of
     // one of the boxes `callback` leaked.
     let key = unsafe { *data };
@@ -200,7 +209,9 @@ unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, _window: 
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: `event` is the `&ClickEvent` the client passes its listeners.
         LAST.with(|l| l.set(unsafe { read_event(event) }));
+        CONTEXT.with(|c| c.set(Some((window, app))));
         dispatch(key, app);
+        CONTEXT.with(|c| c.set(None));
         LAST.with(|l| l.set(None));
     }));
 }

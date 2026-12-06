@@ -52,6 +52,8 @@ pub fn engine_from(
     shared.config_path = paths.config.clone();
     // A plugin's modal is shown by the layer host's hook, once that is installed (2.3.12).
     shared.modals = Arc::new(crate::ui::modal::SharedSink);
+    // The client's own reply and edit commands, for MessageClickActions (2.4.18).
+    shared.message_commands = Arc::new(crate::hooks::message_command::SharedSink);
     let engine = Arc::new(Engine::new(
         Chain::new(phoecord_plugins::builtin()),
         shared,

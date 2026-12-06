@@ -2121,8 +2121,39 @@ fn message_click_surface(
             base + clicks.target.alloc_rva as usize,
         ))
     };
+    // The client's own reply and edit commands, for the double click; without them the plugin
+    // still deletes, and `Host::message_command` says why it cannot reply or edit.
+    match structural().map(|s| &s.targets.pane_commands) {
+        Some(Ok(found)) => {
+            crate::hooks::message_command::shared().configure(
+                base + found.reply,
+                base + found.edit,
+                found.pane_type,
+            );
+            log.log("message row clicks: reply and edit commands found");
+        }
+        Some(Err(e)) => log.log(&format!("message row clicks: no reply or edit ({e})")),
+        None => log.log("message row clicks: no reply or edit (no structural locators)"),
+    }
     let shared = message_click::RowClicks::new(|press| {
-        // The plugin may call REST: never on the UI thread.
+        // A double click without Backspace can only reply or edit (no REST): decided and carried
+        // out here, in the click's listener, which has the window and app the client's own
+        // commands need. Anything else may call REST: never on the UI thread.
+        if !press.backspace
+            && let Some((window, app)) = crate::hooks::click::last_context()
+            && crate::hooks::message_command::shared().is_configured()
+        {
+            let Some(transport) = crate::start::running() else {
+                return;
+            };
+            if let Err(e) = transport.message_click(&press) {
+                Logger::from_env().log(&format!("message row clicks: {e}"));
+            }
+            // SAFETY: inside a click listener the client called, on its UI thread, with this
+            // window and app; the commands' addresses are the structural locator's.
+            unsafe { crate::hooks::message_command::shared().run_pending(window, app) };
+            return;
+        }
         let spawned = std::thread::Builder::new()
             .name("phoecord-row-click".into())
             .spawn(move || {
