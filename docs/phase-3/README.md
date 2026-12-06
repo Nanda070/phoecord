@@ -72,7 +72,7 @@ The 59 plugins marked `1.x` in [`docs/PLUGINS.md`](../PLUGINS.md), until Vencord
 
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
-| **3.3.1** | The site's plugin catalogue: a page per plugin and filters by release and type (ruling 2026-12-06) | ctyzc | ⏳ |
+| **3.3.1** | The site's plugin catalogue: a page per plugin and filters by release and type (ruling 2026-12-06) | ctyzc | 👀 **in review (2026-12-06)**: `/plugins/<name>` and `/ru/plugins/<name>` for each of the 198 rows of `docs/PLUGINS.md` (`getStaticPaths`): name, description, type, release, status and the "Where" note, and the settings table where `crates/phoecord-plugins/src/settings.rs` lists the plugin (labels from its `.ftl`, en and ru); the catalogue filters by status, release and type together with the search, kept in the URL query; the "Other desktop plugins" section and ✅ rows are now read too; `npm test` and `npm run build` pass |
 | **3.3.2** | The site's full redesign: a new look, colour palette and fonts, motion, a proper mobile version; the spec, font and palette approved by the owner from screenshots before any code (ruling 2026-12-06) | ctyzc | ⏳ |
 
 ## Risks
