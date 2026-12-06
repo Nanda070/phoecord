@@ -123,6 +123,7 @@ plugin-desc-blur_nsfw = Скрывает картинки в NSFW-каналах
 plugin-desc-message_click_actions = Backspace и клик — удалить, двойной клик — изменить или ответить (Phoenix)
 plugin-desc-reply_timestamp = Показывает время сообщения, на которое отвечают (Phoenix)
 plugin-desc-shiki_codeblocks = Цвета блоков кода как в VS Code, под сообщением (Phoenix)
+plugin-desc-show_connections = Показывает привязанные аккаунты значками в профиле (Phoenix)
 plugin-desc-show_timeout_duration = Показывает, сколько ещё длится тайм-аут пользователя (Phoenix)
 plugin-desc-user_messages_pronouns = Показывает местоимения в сообщениях чата (Phoenix)
 plugin-desc-show_me_your_name = Показывает имя пользователя рядом с отображаемым именем (Phoenix)
