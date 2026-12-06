@@ -27,6 +27,7 @@ pub mod custom_commands;
 pub mod custom_idle;
 pub mod custom_rpc;
 pub mod dearrow;
+pub mod decor;
 pub mod disable_call_idle;
 pub mod experiments;
 pub mod fake_deafen;
@@ -105,6 +106,7 @@ pub mod unindent;
 pub mod unsuppress_embeds;
 pub mod user_messages_pronouns;
 pub mod user_voice_show;
+pub mod usrbg;
 pub mod valid_reply;
 pub mod valid_user;
 pub mod vc_narrator;
@@ -771,6 +773,8 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/keyword_notify.ftl"),
     ),
+    ("usrbg", "en", include_str!("../i18n/en/usrbg.ftl")),
+    ("usrbg", "ru", include_str!("../i18n/ru/usrbg.ftl")),
     (
         "global_badges",
         "en",
@@ -998,6 +1002,9 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(anti_rickroll),
         Box::new(local_dev_badges::LocalDevBadges::new()),
         Box::new(global_badges::GlobalBadges::new()),
+        // Task 3.2.7: community pictures through the picture URL hook (2.3.8).
+        Box::new(usrbg::Usrbg::new()),
+        Box::new(decor::Decor::new()),
         Box::new(voice_chat_utilities),
         Box::new(rmcord),
         Box::new(silent_delete),

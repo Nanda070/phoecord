@@ -66,6 +66,7 @@ pub const KNOWN: &[&str] = &[
     "quick_delete",
     "keyword_notify",
     "global_badges",
+    "usrbg",
     "spotify_tweaks",
     "disable_call_idle",
     "more_quick_reactions",
@@ -1372,6 +1373,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingKind::Bool,
             Val::Bool(false),
             "setting-global-badges-vault",
+        )],
+        "usrbg" => vec![SettingSpec::new(
+            "nitroFirst",
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-usrbg-nitro-first",
         )],
         "view_raw" => vec![
             SettingSpec::new(
