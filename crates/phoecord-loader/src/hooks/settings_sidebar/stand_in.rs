@@ -13,7 +13,7 @@ pub struct Row {
     pub icon: u16,
     pub selected: bool,
     pub flag: usize,
-    pub captures: [u8; CAPTURES_LEN],
+    pub captures: [u8; CAPTURES_2208.len],
 }
 
 /// A click that reached the client.
@@ -161,24 +161,24 @@ impl List {
     /// Writes `value` over the word at `at` of a row's captures.
     pub fn set_captured(&mut self, index: usize, at: usize, value: u64) {
         let boxed = self.items()[index].word(ROW_BOX) as usize;
-        assert!(at + 8 <= CAPTURES_LEN);
-        // SAFETY: a leaked box of `CAPTURES_LEN` bytes; `at` is a word inside it.
+        assert!(at + 8 <= CAPTURES_2208.len);
+        // SAFETY: a leaked box of `CAPTURES_2208.len` bytes; `at` is a word inside it.
         unsafe { ((boxed + at) as *mut u64).write_unaligned(value) };
     }
 }
 
 #[repr(C, align(8))]
-struct Captures([u8; CAPTURES_LEN]);
+struct Captures([u8; CAPTURES_2208.len]);
 
 /// What a client row for `page` captures.
-pub fn captures(page: u8) -> [u8; CAPTURES_LEN] {
-    let mut out = [0; CAPTURES_LEN];
+pub fn captures(page: u8) -> [u8; CAPTURES_2208.len] {
+    let mut out = [0; CAPTURES_2208.len];
     // The context's tag, then words that stand for its counted pointers and the rest.
     for (i, word) in out.as_chunks_mut::<8>().0.iter_mut().take(10).enumerate() {
         let value: u64 = if i == 0 { 1 } else { 0x1000 + 8 * i as u64 };
         word.copy_from_slice(&value.to_ne_bytes());
     }
-    out[CAPTURES_PAGE] = page;
+    out[CAPTURES_2208.page] = page;
     out
 }
 
@@ -201,7 +201,7 @@ unsafe extern "C-unwind" fn row(
     captured: usize,
 ) {
     // SAFETY: the code under test passes a `String` `{cap, ptr, len}` of no capacity, a
-    // static-form `SharedString`, `CAPTURES_LEN` bytes and room for an item.
+    // static-form `SharedString`, `CAPTURES_2208.len` bytes and room for an item.
     unsafe {
         assert_eq!(
             *(id as *const usize),
@@ -209,7 +209,7 @@ unsafe extern "C-unwind" fn row(
             "a String the client must not free"
         );
         assert_eq!(*(label as *const u8), 0x18);
-        let captures = *(captured as *const [u8; CAPTURES_LEN]);
+        let captures = *(captured as *const [u8; CAPTURES_2208.len]);
         let boxed = Box::leak(Box::new(Captures(captures)));
         (out as *mut Item).write(row_item(
             boxed.0.as_ptr() as usize,
@@ -246,7 +246,7 @@ unsafe extern "C-unwind" fn push(list: usize, item: usize) {
 unsafe extern "C-unwind" fn clone_context(out: usize, from: usize) {
     // SAFETY: room for and a source of the context's bytes.
     unsafe {
-        std::ptr::copy_nonoverlapping(from as *const u8, out as *mut u8, CAPTURES_WEAK);
+        std::ptr::copy_nonoverlapping(from as *const u8, out as *mut u8, CAPTURES_2208.weak);
     }
     SEEN.with(|s| s.borrow_mut().context_clones += 1);
 }
@@ -257,7 +257,7 @@ unsafe extern "C-unwind" fn clone_weak(out: usize, from: usize) {
         std::ptr::copy_nonoverlapping(
             from as *const u8,
             out as *mut u8,
-            CAPTURES_PAGE - CAPTURES_WEAK,
+            CAPTURES_2208.page - CAPTURES_2208.weak,
         );
     }
     SEEN.with(|s| s.borrow_mut().weak_clones += 1);
@@ -294,7 +294,7 @@ pub fn vtable() -> usize {
         .get_or_init(|| {
             [
                 0xD809,
-                CAPTURES_LEN,
+                CAPTURES_2208.len,
                 8,
                 client_call::<0> as CallFn as usize,
                 client_call::<1> as CallFn as usize,

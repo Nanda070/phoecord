@@ -547,10 +547,13 @@ fn install_context_menus(
         use crate::hooks::context_menu::{self, IdSource, MenuSink, MenuTarget};
         use crate::ui::context_menu as layout;
         use phoecord_core::MenuKind;
-        if let Err(e) = layouts_adapted(v) {
-            log.log(&format!("context menu: off ({e})"));
+        let Some(menus) = layout::for_build(v.file_version.as_deref()) else {
+            log.log(&format!(
+                "context menu: off (no menu layout for build {})",
+                v.file_version.as_deref().unwrap_or("unknown")
+            ));
             return false;
-        }
+        };
         let scan = crate::hooks::found::Scan {
             sigs,
             text,
@@ -574,10 +577,18 @@ fn install_context_menus(
             Err(e) => log.log(&format!("context menu: message menu off ({e})")),
         }
         for (kind, at) in [
-            (MenuKind::User, layout::USER_ANCHOR),
-            (MenuKind::Channel, layout::CHANNEL_ANCHOR),
-            (MenuKind::Server, layout::SERVER_ANCHOR),
+            (MenuKind::User, menus.user),
+            (MenuKind::Channel, Some(menus.channel)),
+            (MenuKind::Server, Some(menus.server)),
         ] {
+            let Some(at) = at else {
+                log.log(&format!(
+                    "context menu: {} menu off (its ids are not in a native entry on build {}, 2.5.1)",
+                    kind.name(),
+                    v.file_version.as_deref().unwrap_or("unknown")
+                ));
+                continue;
+            };
             match scan.context_menu(kind) {
                 Ok(f) => targets.push(MenuTarget {
                     kind,
@@ -616,8 +627,10 @@ fn install_context_menus(
             std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
         let installed = match crate::hook::global().lock() {
             // SAFETY: every target is the unique match of its locator inside this image.
-            Ok(mut set) => unsafe { context_menu::prepare(&mut set, targets, sink, hook_log) }
-                .and_then(|()| set.install_all()),
+            Ok(mut set) => {
+                unsafe { context_menu::prepare(&mut set, targets, menus.item_size, sink, hook_log) }
+                    .and_then(|()| set.install_all())
+            }
             Err(_) => {
                 log.log("context menu: off (hook set poisoned)");
                 return false;
@@ -644,18 +657,18 @@ fn install_context_menus(
     }
 }
 
-/// Builds whose struct layouts the hooks were written against: the menu record (`ITEM_SIZE`), the
-/// settings switch row (`ROW_LEN`), the sidebar context, the settings page byte and the
-/// `+:emoji:` future. 0.1.0.2498 moved all of them (menu record 0x210, switch row 0x258, one more
-/// Arc in the sidebar context, page byte at +0x5bc, two identical emoji futures), so the hooks
-/// that read them stay off there until they are adapted (2.5.1); the signatures still resolve.
+/// Builds whose remaining struct layouts the hooks were written against. 0.1.0.2498 moved the
+/// menu record, the switch row, the sidebar context, the settings page byte and the `+:emoji:`
+/// future; those are adapted per build (`ui::context_menu::for_build`, `switch::layout_for_build`,
+/// `settings_sidebar::captures_for_build`, `settings_page::page_byte_for_build`, the emoji twin).
 const ADAPTED_LAYOUTS: &[&str] = &["0.1.0.2208"];
 
-/// The same gate holds the hooks whose functions read other moved fields (`phoecord-recon/tools/dispdiff.py`
-/// compares the displacement operands of the two builds): every view wrap (the element builders'
-/// `into_any`, click, id and input offsets, the profile, layer host and app renders), the
-/// attachment size (`picture_size_first`), the volume booster, the jump rejection patch and the
-/// modifier writer (the window's modifier cache moved from `+0xe6f` to `+0x18ff`).
+/// The gate of the hooks whose functions read other moved fields (`phoecord-recon/tools/dispdiff.py`
+/// compares the displacement operands of the two builds): the other view wraps (the element
+/// builders' `into_any`, click, id and input offsets, the profile, layer host and app renders),
+/// the attachment size (`picture_size_first`), the volume booster, the show-all-buttons patch and
+/// the modifier writer (the window's modifier cache moved from `+0xe6f` to `+0x18ff`). They stay
+/// off on a build that is not listed until their offsets are read there (2.5.1).
 /// `Err(why)` when `v`'s struct layouts are not the ones the hooks read.
 fn layouts_adapted(v: &version::ClientVersion) -> Result<(), String> {
     match v.file_version.as_deref() {
@@ -667,13 +680,31 @@ fn layouts_adapted(v: &version::ClientVersion) -> Result<(), String> {
     }
 }
 
+/// The settings surface (page, sidebar, title, switch rows, account and toolbox entries): it
+/// reads three layouts, each known per build.
+/// `Err(why)` when `v`'s build lacks one of them.
+fn settings_adapted(v: &version::ClientVersion) -> Result<(), String> {
+    let build = v.file_version.as_deref();
+    if crate::hooks::switch::layout_for_build(build).is_some()
+        && crate::hooks::settings_page::page_byte_for_build(build).is_some()
+        && crate::hooks::settings_sidebar::captures_for_build(build).is_some()
+    {
+        Ok(())
+    } else {
+        Err(format!(
+            "settings layouts of build {} not known (2.5.1)",
+            build.unwrap_or("unknown")
+        ))
+    }
+}
+
 /// The settings render and the switch row functions (2.3.3).
 #[cfg(target_arch = "x86_64")]
 fn find_settings_page(
     text: &[u8],
     v: &version::ClientVersion,
 ) -> Result<crate::locators::settings_page::SettingsPage, String> {
-    layouts_adapted(v)?;
+    settings_adapted(v)?;
     use crate::locators::{Image, Region};
     let image = Image {
         text: Region {
@@ -819,6 +850,15 @@ fn install_settings_page(
                 return false;
             }
         }
+        let build = v.file_version.as_deref();
+        let (Some(switch_layout), Some(page_byte), Some(captures)) = (
+            switch::layout_for_build(build),
+            settings_page::page_byte_for_build(build),
+            settings_sidebar::captures_for_build(build),
+        ) else {
+            log.log("settings page: off (no layouts for this build)");
+            return false;
+        };
         // SAFETY: each address is the unique match of that function's locator in this image.
         let (builders, switches) = unsafe {
             (
@@ -836,6 +876,7 @@ fn install_settings_page(
                     abs(found.switch_row_rva),
                     abs(found.switch_label_rva),
                     abs(found.switch_into_any_rva),
+                    switch_layout,
                 ),
             )
         };
@@ -912,6 +953,7 @@ fn install_settings_page(
                     clone_weak: function(sidebar.target.clone_weak_rva),
                 },
                 abs(sidebar.target.row_vtable_rva),
+                captures,
             )
         };
         let rows = match rows {
@@ -938,7 +980,13 @@ fn install_settings_page(
                 let render = if diag::render() == Mode::Off {
                     Ok(())
                 } else {
-                    settings_page::prepare(&mut set, abs(found.render_rva), page, hook_log.clone())
+                    settings_page::prepare(
+                        &mut set,
+                        abs(found.render_rva),
+                        page_byte,
+                        page,
+                        hook_log.clone(),
+                    )
                 };
                 let titled = match title {
                     Ok(t)
@@ -1270,10 +1318,6 @@ fn install_no_unblock_to_jump(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
-        if let Err(e) = layouts_adapted(v) {
-            log.log(&format!("no-unblock-to-jump patch: off ({e})"));
-            return false;
-        }
         use crate::hooks::behaviour;
         use phoecord_transport::config::{Config, Paths};
         let id = behaviour::NO_UNBLOCK_ID;
@@ -1418,10 +1462,6 @@ fn install_emoji_command_patch(
         if !Config::load(&paths.config).is_ok_and(|cfg| cfg.is_enabled(id)) {
             return false;
         }
-        if let Err(e) = layouts_adapted(v) {
-            log.log(&format!("emoji command patch: off ({e})"));
-            return false;
-        }
         let scan = crate::hooks::found::Scan {
             sigs,
             text,
@@ -1446,6 +1486,7 @@ fn install_emoji_command_patch(
                 deleted_messages::prepare_emoji_command(
                     &mut set,
                     base + found.target.command_step_rva as usize,
+                    found.target.twin_step_rva.map(|rva| base + rva as usize),
                     base + found.rva as usize,
                 )
             }
@@ -2542,6 +2583,10 @@ fn account_surface(
             return;
         }
     };
+    let Some(switch_layout) = switch::layout_for_build(Some(scan.build)) else {
+        log.log("account panel surface: off (no switch row layout for this build)");
+        return;
+    };
     let abs = |rva: u32| base + rva as usize;
     // SAFETY: each address is the unique match of that function's locator in this image, and the
     // style's layout was located in it.
@@ -2563,6 +2608,7 @@ fn account_surface(
                 abs(rows.switch_row_rva),
                 abs(rows.switch_label_rva),
                 abs(rows.switch_into_any_rva),
+                switch_layout,
             ),
         )
     };
@@ -2692,6 +2738,10 @@ fn toolbox_surface(
     // The row of switches is laid out when the style's layout is found; else one under the
     // other (the title bar cuts off all but the first).
     let laid_out = scan.element_layout().is_ok();
+    let Some(switch_layout) = switch::layout_for_build(Some(scan.build)) else {
+        log.log("toolbox surface: off (no switch row layout for this build)");
+        return;
+    };
     let abs = |rva: u32| base + rva as usize;
     // SAFETY: each address is the unique match of that function's locator in this image.
     let (builders, switches) = unsafe {
@@ -2711,6 +2761,7 @@ fn toolbox_surface(
                 abs(rows.switch_row_rva),
                 abs(rows.switch_label_rva),
                 abs(rows.switch_into_any_rva),
+                switch_layout,
             ),
         )
     };
@@ -3749,9 +3800,18 @@ fn install_view_wraps(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
-        if let Err(e) = layouts_adapted(v) {
+        // The account panel and the window chrome carry the settings entries, whose layouts are
+        // known per build; the other surfaces read fields only 0.1.0.2208 is checked for.
+        let all = layouts_adapted(v);
+        let settings = settings_adapted(v);
+        if let (Err(e), Err(_)) = (&all, &settings) {
             log.log(&format!("view wrap: off ({e})"));
             return false;
+        }
+        if let Err(e) = &all {
+            log.log(&format!(
+                "view wrap: only the account panel and the window chrome ({e})"
+            ));
         }
         use crate::found::View;
         use crate::hooks::view_wrap;
@@ -3767,21 +3827,27 @@ fn install_view_wraps(
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let mut hooks = view_surfaces();
-        profile_surface(&mut hooks, &scan, base, log);
-        // Before the overlay and the modals: the picture is the innermost layer.
-        background_surface(&mut hooks, &scan, base, log);
-        overlay_surface(&mut hooks, &scan, base, log);
-        modal_surface(&mut hooks, &scan, base, log);
-        message_row_surface(&mut hooks, &scan, base, log);
-        message_click_surface(&mut hooks, &scan, base, log);
-        member_row_surface(&mut hooks, &scan, base, log);
-        name_icons_surface(&mut hooks, &scan, base, log);
-        dm_pin_surface(&mut hooks, &scan, base, log);
-        chat_bar_surface(&mut hooks, &scan, base, log);
-        avatar_surface(&mut hooks, &scan, base, log);
-        account_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);
-        toolbox_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);
-        call_timer_surface(&mut hooks, &scan, base, log);
+        if all.is_ok() {
+            profile_surface(&mut hooks, &scan, base, log);
+            // Before the overlay and the modals: the picture is the innermost layer.
+            background_surface(&mut hooks, &scan, base, log);
+            overlay_surface(&mut hooks, &scan, base, log);
+            modal_surface(&mut hooks, &scan, base, log);
+            message_row_surface(&mut hooks, &scan, base, log);
+            message_click_surface(&mut hooks, &scan, base, log);
+            member_row_surface(&mut hooks, &scan, base, log);
+            name_icons_surface(&mut hooks, &scan, base, log);
+            dm_pin_surface(&mut hooks, &scan, base, log);
+            chat_bar_surface(&mut hooks, &scan, base, log);
+            avatar_surface(&mut hooks, &scan, base, log);
+        }
+        if settings.is_ok() {
+            account_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);
+            toolbox_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);
+        }
+        if all.is_ok() {
+            call_timer_surface(&mut hooks, &scan, base, log);
+        }
         if hooks.is_empty() {
             return false;
         }
@@ -4121,5 +4187,13 @@ mod layout_gate_tests {
         let e = layouts_adapted(&at("0.1.0.2498")).unwrap_err();
         assert!(e.contains("0.1.0.2498"), "{e}");
         assert!(layouts_adapted(&with(None)).is_err());
+    }
+
+    #[test]
+    fn the_settings_area_is_on_for_both_checked_builds_and_off_for_others() {
+        assert!(settings_adapted(&at("0.1.0.2208")).is_ok());
+        assert!(settings_adapted(&at("0.1.0.2498")).is_ok());
+        assert!(settings_adapted(&at("0.1.0.7")).is_err());
+        assert!(settings_adapted(&with(None)).is_err());
     }
 }

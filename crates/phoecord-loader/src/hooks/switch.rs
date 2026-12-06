@@ -2,13 +2,13 @@
 //! (task 2.3.3), from the static pass on Phoenix `0.1.0.2208` (private recon note
 //! `ken-static-2.3.3-switch-row-2026-11-30.md`). Three client functions, in order:
 //!
-//! 1. **row** `(out, id_ptr, id_len, checked)` writes a row of [`ROW_LEN`] bytes whose
+//! 1. **row** `(out, id_ptr, id_len, checked)` writes a row of [`RowLayout::len`] bytes whose
 //!    `ElementId` is a `&'static str`, switched to `checked`;
 //! 2. **label** `(out, row, shared_string)` sets a plain `SharedString` label on the row and
-//!    writes the row's first [`LABELLED_LEN`] bytes to `out`;
+//!    writes the row's first [`RowLayout::labelled`] bytes to `out`;
 //! 3. **into_any** `(out, row)` consumes the row and writes its 32-byte `AnyElement`.
 //!
-//! The row keeps its `on_change` at [`ON_CHANGE`]: an `Option<Rc<dyn Fn(bool, &mut Window,
+//! The row keeps its `on_change` at [`RowLayout::on_change`]: an `Option<Rc<dyn Fn(bool, &mut Window,
 //! &mut App)>>` (two words, zero for none). PhoeCord writes its own `Rc` there: a static-shaped
 //! `RcBox` of its own memory whose strong count is so large that the client can never bring it to
 //! zero, so the client never frees it (and never needs PhoeCord to allocate with the client's
@@ -23,12 +23,46 @@ use super::element::{ANY_ELEMENT_WORDS, SharedString};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-/// The row the client's switch builder writes.
-pub const ROW_LEN: usize = 0x248;
-/// The part of the row the label setter writes back.
-pub const LABELLED_LEN: usize = 0x1d8;
-/// Where the row keeps its `on_change`: the `Rc` pointer, then the vtable.
-pub const ON_CHANGE: usize = 0x230;
+/// The largest row of any build ([`RowLayout::len`] is the build's own), for the buffers that hold
+/// one.
+pub const ROW_MAX: usize = 0x258;
+
+/// The switch row's layout in one Phoenix build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowLayout {
+    /// The row the client's switch builder writes.
+    pub len: usize,
+    /// The part of the row the label setter writes back.
+    pub labelled: usize,
+    /// Where the row keeps its `on_change`: the `Rc` pointer, then the vtable.
+    pub on_change: usize,
+}
+
+/// 0.1.0.2208 (ken's static pass, 2.3.3).
+pub const LAYOUT_2208: RowLayout = RowLayout {
+    len: 0x248,
+    labelled: 0x1d8,
+    on_change: 0x230,
+};
+
+/// 0.1.0.2498 (2.4.21): the row grew by 0x10 bytes inside its labelled part, so every field after
+/// it moved by as much. Read from the builder (`mov ecx, 0x1e8` for the copy, `and qword
+/// [rbx+0x240], 0` for the empty `on_change`), the label setter (copies `0x1e8`) and the by-value
+/// wrapper the section render calls (copies `0x1e8` in, returns `0x258`).
+pub const LAYOUT_2498: RowLayout = RowLayout {
+    len: 0x258,
+    labelled: 0x1e8,
+    on_change: 0x240,
+};
+
+/// The row layout of the build `file_version` (`None` for a build nobody checked).
+pub fn layout_for_build(file_version: Option<&str>) -> Option<RowLayout> {
+    match file_version? {
+        "0.1.0.2208" => Some(LAYOUT_2208),
+        "0.1.0.2498" => Some(LAYOUT_2498),
+        _ => None,
+    }
+}
 /// The most distinct callbacks [`callback`] makes; each is a few words, never freed.
 pub const CALLBACKS: usize = 4096;
 /// So large that the client's counting never reaches zero.
@@ -130,11 +164,12 @@ pub struct Switches {
     pub row: RowFn,
     pub label: LabelFn,
     pub into_any: IntoAnyFn,
+    pub layout: RowLayout,
 }
 
 /// Room for a row, aligned like the client's stack temporaries.
 #[repr(C, align(16))]
-struct Row([u8; ROW_LEN]);
+struct Row([u8; ROW_MAX]);
 
 #[repr(C, align(16))]
 struct Any([usize; ANY_ELEMENT_WORDS]);
@@ -145,13 +180,14 @@ impl Switches {
     /// # Safety
     /// Each address must be the entry of that client function in this process.
     #[cfg(target_pointer_width = "64")]
-    pub unsafe fn at(row: usize, label: usize, into_any: usize) -> Switches {
+    pub unsafe fn at(row: usize, label: usize, into_any: usize, layout: RowLayout) -> Switches {
         // SAFETY: forwarded from the caller's contract; a function pointer is one address.
         unsafe {
             Switches {
                 row: std::mem::transmute::<usize, RowFn>(row),
                 label: std::mem::transmute::<usize, LabelFn>(label),
                 into_any: std::mem::transmute::<usize, IntoAnyFn>(into_any),
+                layout,
             }
         }
     }
@@ -171,8 +207,13 @@ impl Switches {
         key: usize,
     ) -> Option<[usize; ANY_ELEMENT_WORDS]> {
         let on_change = callback(key)?;
-        let mut row = Row([0; ROW_LEN]);
-        let mut labelled = Row([0; ROW_LEN]);
+        let RowLayout {
+            labelled: labelled_len,
+            on_change: at,
+            ..
+        } = self.layout;
+        let mut row = Row([0; ROW_MAX]);
+        let mut labelled = Row([0; ROW_MAX]);
         let mut text = SharedString::of(label);
         let mut any = Any([0; ANY_ELEMENT_WORDS]);
         // SAFETY: forwarded from the caller's contract. Every buffer is as large as what the
@@ -191,10 +232,10 @@ impl Switches {
                 (&raw mut text) as usize,
             );
         }
-        row.0[..LABELLED_LEN].copy_from_slice(&labelled.0[..LABELLED_LEN]);
-        row.0[ON_CHANGE..ON_CHANGE + 8].copy_from_slice(&on_change.to_ne_bytes());
+        row.0[..labelled_len].copy_from_slice(&labelled.0[..labelled_len]);
+        row.0[at..at + 8].copy_from_slice(&on_change.to_ne_bytes());
         let vtable = (&raw const VTABLE) as usize;
-        row.0[ON_CHANGE + 8..ON_CHANGE + 16].copy_from_slice(&vtable.to_ne_bytes());
+        row.0[at + 8..at + 16].copy_from_slice(&vtable.to_ne_bytes());
         // SAFETY: as above; the row is consumed.
         unsafe { (self.into_any)((&raw mut any) as usize, (&raw mut row) as usize) };
         Some(any.0)
@@ -220,6 +261,14 @@ pub(crate) mod stand_in {
 
     thread_local! {
         pub static ROWS: RefCell<Vec<Seen>> = const { RefCell::new(Vec::new()) };
+        /// The build the stand-ins pretend to be, per test thread.
+        static BUILD: std::cell::Cell<RowLayout> = const { std::cell::Cell::new(LAYOUT_2208) };
+    }
+
+    /// The stand-ins as `layout`'s build lays its row out (until the thread asks for another).
+    pub fn switches(layout: RowLayout) -> Switches {
+        BUILD.with(|b| b.set(layout));
+        Switches { layout, ..SWITCHES }
     }
 
     pub fn take() -> Vec<Seen> {
@@ -235,7 +284,7 @@ pub(crate) mod stand_in {
     unsafe extern "C-unwind" fn row(out: usize, id: usize, len: usize, on: usize) {
         // SAFETY: `out` is a row buffer; its first byte marks it as built.
         unsafe {
-            (out as *mut u8).write_bytes(0, ROW_LEN);
+            (out as *mut u8).write_bytes(0, BUILD.with(|b| b.get()).len);
             (out as *mut u8).write(0x5A);
             ROWS.with(|r| {
                 r.borrow_mut().push(Seen {
@@ -255,7 +304,11 @@ pub(crate) mod stand_in {
                 *((string + 8) as *const usize),
                 *((string + 16) as *const usize),
             );
-            std::ptr::copy(row as *const u8, out as *mut u8, LABELLED_LEN);
+            std::ptr::copy(
+                row as *const u8,
+                out as *mut u8,
+                BUILD.with(|b| b.get()).labelled,
+            );
             ((out + 1) as *mut u8).write(0x7B);
             ROWS.with(|r| r.borrow_mut().last_mut().expect("a row").label = label);
         }
@@ -266,7 +319,7 @@ pub(crate) mod stand_in {
         unsafe {
             assert_eq!(*(row as *const u8), 0x5A, "the row the builder made");
             assert_eq!(*((row + 1) as *const u8), 0x7B, "with the labelled part");
-            let on_change = *((row + ON_CHANGE) as *const [usize; 2]);
+            let on_change = *((row + BUILD.with(|b| b.get()).on_change) as *const [usize; 2]);
             let n = ROWS.with(|r| {
                 let mut r = r.borrow_mut();
                 r.last_mut().expect("a row").on_change = on_change;
@@ -280,6 +333,7 @@ pub(crate) mod stand_in {
         row,
         label,
         into_any,
+        layout: LAYOUT_2208,
     };
 
     /// What the client does on a click: read the `Rc`, call through the vtable.
@@ -317,6 +371,32 @@ mod tests {
         );
         assert_ne!(rows[0].on_change[0], 0, "an Rc");
         assert_eq!(rows[0].on_change[1], (&raw const VTABLE) as usize);
+    }
+
+    #[test]
+    fn a_row_gets_its_callback_at_each_checked_builds_offset() {
+        for (build, layout) in [("2208", LAYOUT_2208), ("2498", LAYOUT_2498)] {
+            assert!(layout.len <= ROW_MAX, "{build}");
+            assert!(layout.on_change + 16 <= layout.len, "{build}");
+            assert!(layout.labelled <= layout.on_change, "{build}");
+            stand_in::take();
+            let switches = stand_in::switches(layout);
+            // SAFETY: the switch functions are the stand-ins.
+            let element = unsafe { switches.element("phoecord-b", "Второй", false, 8) };
+            assert_eq!(element, Some([0x51, 1, 0x53, 0]), "{build}");
+            let rows = stand_in::take();
+            assert_eq!(rows[0].label, "Второй", "{build}");
+            assert_ne!(rows[0].on_change[0], 0, "{build}: an Rc");
+            assert_eq!(
+                rows[0].on_change[1],
+                (&raw const VTABLE) as usize,
+                "{build}"
+            );
+        }
+        assert_eq!(layout_for_build(Some("0.1.0.2208")), Some(LAYOUT_2208));
+        assert_eq!(layout_for_build(Some("0.1.0.2498")), Some(LAYOUT_2498));
+        assert_eq!(layout_for_build(Some("0.1.0.1")), None);
+        assert_eq!(layout_for_build(None), None);
     }
 
     #[test]

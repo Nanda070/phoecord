@@ -242,11 +242,16 @@ picture_size_second       = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 E
 picture_attachment_url    = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 44 0F 29 85 ?? ?? ?? ?? 66 0F 29 BD A0 00 00 00" }
 
 # MessageLogger's reactions (2.4.11): `reaction_add` is `PUT .../reactions/{e}/@me`. 0.1.0.2498 has two
-# copies of the composer command's future that only differ in their `rel32` calls (the twin of
-# 0x0a59c9c0 is 0x0a9d1750), so `reaction_command_step` keeps the first copy's `rel32` unmasked; which
-# copy `+:emoji:` runs through is for the live run (2.5.1).
+# copies of the composer command's future that only differ in their `rel32` calls (0x0a59c9c0 and its
+# twin 0x0a9d1750, two monomorphs of one generic; both end in the same call of the reaction toggle
+# 0x0a76e182). Which of them `+:emoji:` runs through is not known statically, so both are hooked
+# (2.4.21): the step's detour only marks the thread while it runs, and the reaction detour only
+# retargets a message MessageLogger keeps after its deletion, so a step that is not `+:emoji:`
+# changes nothing. `reaction_command_step` keeps the first copy's last `rel32` unmasked,
+# `reaction_command_step_twin` the second's.
 reaction_add              = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 48 8D 45 B0 48 83 A0 44 02 00 00 00" }
 reaction_command_step     = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4C 89 C6 48 89 CB 0F B6 82 98 07 00 00 48 8D 0D ?? ?? ?? ?? 48 63 04 81 48 01 C8 48 89 95 ?? ?? ?? ?? FF E0 C6 82 99 07 00 00 00 4C 8D 05 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? 6A 07 41 59 E8 5A 17 1D 00" }
+reaction_command_step_twin = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4C 89 C6 48 89 CB 0F B6 82 98 07 00 00 48 8D 0D ?? ?? ?? ?? 48 63 04 81 48 01 C8 48 89 95 ?? ?? ?? ?? FF E0 C6 82 99 07 00 00 00 4C 8D 05 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? 6A 07 41 59 E8 CA C9 D9 FF" }
 
 # The root view and the layer host (2.3.21, 2.3.12).
 app_render                = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CF 4C 89 85 ?? ?? ?? ?? 48 89 D3 49 89 CD" }

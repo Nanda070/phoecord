@@ -149,17 +149,19 @@ mod install {
     type ReactFn = unsafe extern "C-unwind" fn(usize, u64, u64, usize, usize, usize, usize);
 
     static STEP: AtomicUsize = AtomicUsize::new(0);
+    static STEP_TWIN: AtomicUsize = AtomicUsize::new(0);
     static REACT: AtomicUsize = AtomicUsize::new(0);
 
-    /// Prepares the `+:emoji:` detours over the command's step at `step` and the reaction call
-    /// at `react`.
+    /// Prepares the `+:emoji:` detours over the command's step at `step` (and its identical twin
+    /// `twin`, when the build has two copies) and the reaction call at `react`.
     ///
     /// # Safety
-    /// Both must be the entries their signatures located, with enough relocatable bytes at their
+    /// All must be the entries their signatures located, with enough relocatable bytes at their
     /// start, and have the signatures above.
     pub unsafe fn prepare_emoji_command(
         set: &mut HookSet,
         step: usize,
+        twin: Option<usize>,
         react: usize,
     ) -> Result<(), HookError> {
         // SAFETY: forwarded from the caller's contract; each detour has the signature and ABI of
@@ -169,6 +171,11 @@ mod install {
         // SAFETY: as above.
         let hook = unsafe { set.add(step as *const (), on_step as StepFn as *const ()) }?;
         STEP.store(hook.original() as usize, Ordering::Release);
+        if let Some(twin) = twin {
+            // SAFETY: as above.
+            let hook = unsafe { set.add(twin as *const (), on_step_twin as StepFn as *const ()) }?;
+            STEP_TWIN.store(hook.original() as usize, Ordering::Release);
+        }
         Ok(())
     }
 
@@ -177,6 +184,16 @@ mod install {
             // SAFETY: the trampoline stored before install; arguments passed on as received.
             unsafe {
                 let original: StepFn = std::mem::transmute(STEP.load(Ordering::Acquire));
+                original(out, state)
+            }
+        })
+    }
+
+    unsafe extern "C-unwind" fn on_step_twin(out: usize, state: usize) -> usize {
+        as_command(|| {
+            // SAFETY: as in `on_step`, with the twin's trampoline.
+            unsafe {
+                let original: StepFn = std::mem::transmute(STEP_TWIN.load(Ordering::Acquire));
                 original(out, state)
             }
         })

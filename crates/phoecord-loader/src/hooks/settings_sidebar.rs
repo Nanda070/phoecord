@@ -46,11 +46,49 @@ const ROW_VTABLE: usize = 0x58;
 /// In a page row: the icon (`u16`) and whether it is shown as selected.
 const ROW_ICON: usize = 0xa0;
 const ROW_SELECTED: usize = 0xa2;
-/// The click closure of a page row: a context (`0x30` bytes), a weak handle to the view
-/// (`0x20`), then the page it goes to.
-pub const CAPTURES_LEN: usize = 0x58;
-const CAPTURES_WEAK: usize = 0x30;
-const CAPTURES_PAGE: usize = 0x50;
+/// The click closure of a page row: a context (`0x30` bytes on 0.1.0.2208, `0x38` on 0.1.0.2498:
+/// one more counted pointer), a weak handle to the view (`0x20`), then the page it goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CaptureLayout {
+    pub len: usize,
+    /// Where the weak handle starts (the context's size).
+    pub weak: usize,
+    pub page: usize,
+    /// The counted pointers of the context (their `Arc`s are the ones the context's clone
+    /// function increments).
+    pub counted: &'static [usize],
+}
+
+/// 0.1.0.2208 (`ken` 2.3.24): the context's counted pointers are at `+0x08` and `+0x20`.
+pub const CAPTURES_2208: CaptureLayout = CaptureLayout {
+    len: 0x58,
+    weak: 0x30,
+    page: 0x50,
+    counted: &[0x08, 0x20],
+};
+
+/// 0.1.0.2498 (2.4.21), read from the row builder (`push 0x60` for the copy and its vtable's
+/// size), the context clone (`0x1127946`: counted pointers at `+0x08`, `+0x20` and `+0x28`, plain
+/// words at `+0x10`, `+0x18`, `+0x30`), the click call (`lea r14, [rcx+0x38]` for the weak handle,
+/// `lea r13, [rcx+0x58]` for the page) of the page row's vtable.
+pub const CAPTURES_2498: CaptureLayout = CaptureLayout {
+    len: 0x60,
+    weak: 0x38,
+    page: 0x58,
+    counted: &[0x08, 0x20, 0x28],
+};
+
+/// The captures' layout of the build `file_version` (`None` for a build nobody checked).
+pub fn captures_for_build(file_version: Option<&str>) -> Option<CaptureLayout> {
+    match file_version? {
+        "0.1.0.2208" => Some(CAPTURES_2208),
+        "0.1.0.2498" => Some(CAPTURES_2498),
+        _ => None,
+    }
+}
+
+/// The largest click closure of any build, for the buffer that holds one.
+const CAPTURES_MAX: usize = 0x60;
 /// The kinds of item PhoeCord makes. A page row's own kind is 0 or 1.
 const HEADING: u32 = 2;
 const DIVIDER: u32 = 7;
@@ -238,11 +276,12 @@ pub struct Sidebar {
     /// The address a client page row carries.
     row_vtable: usize,
     wrappers: &'static [VTable; 5],
+    captures: CaptureLayout,
 }
 
 impl Sidebar {
     /// `row_vtable` is the address of the client's vtable of a page row's click. It is read, and
-    /// refused unless it is a closure of [`CAPTURES_LEN`] bytes.
+    /// refused unless it is a closure of [`CaptureLayout::len`] bytes.
     ///
     /// # Safety
     /// The functions must be the client's own, and `row_vtable` the vtable its row builder gives
@@ -251,19 +290,21 @@ impl Sidebar {
         mem: &dyn Memory,
         functions: Functions,
         row_vtable: usize,
+        captures: CaptureLayout,
     ) -> Result<Sidebar, SidebarError> {
         let mut words = [0usize; 6];
         for (i, word) in words.iter_mut().enumerate() {
             *word = read(mem, row_vtable + 8 * i)?;
         }
         let [drop_in_place, size, align, calls @ ..] = words;
-        if drop_in_place == 0 || size != CAPTURES_LEN || align != 8 || calls.contains(&0) {
+        if drop_in_place == 0 || size != captures.len || align != 8 || calls.contains(&0) {
             return Err(SidebarError::OtherVtable);
         }
         Ok(Sidebar {
             functions,
             row_vtable,
-            wrappers: wrappers(drop_in_place, calls)?,
+            wrappers: wrappers(drop_in_place, calls, captures.len)?,
+            captures,
         })
     }
 
@@ -285,7 +326,7 @@ impl Sidebar {
         let rows = self.page_rows(mem, list)?;
         let donor = rows
             .iter()
-            .find(|row| looks_like_captures(mem, row.captures))
+            .find(|row| looks_like_captures(mem, row.captures, &self.captures))
             .ok_or(SidebarError::NoPageRow)?;
         let (captures, donor_icon) = (donor.captures, donor.icon);
         for row in &rows {
@@ -368,7 +409,7 @@ impl Sidebar {
                 continue;
             }
             let captures = read(mem, item + ROW_BOX)?;
-            let page = read(mem, captures + CAPTURES_PAGE)? as u8;
+            let page = read(mem, captures + self.captures.page)? as u8;
             let icon = read(mem, item + ROW_ICON)? as u16;
             rows.push(ClientRow {
                 item,
@@ -393,7 +434,8 @@ impl Sidebar {
         icon: u16,
         selected: bool,
     ) -> Item {
-        let mut copy = Captures([0; CAPTURES_LEN]);
+        let layout = self.captures;
+        let mut copy = Captures([0; CAPTURES_MAX]);
         let to = copy.0.as_mut_ptr() as usize;
         let id = page.element_id();
         // No capacity: the client copies the text and frees nothing.
@@ -408,8 +450,8 @@ impl Sidebar {
         // written and aligned to 8 or more. The copy's counts pass to the box the builder makes.
         unsafe {
             (self.functions.clone_context)(to, captures);
-            (self.functions.clone_weak)(to + CAPTURES_WEAK, captures + CAPTURES_WEAK);
-            copy.0[CAPTURES_PAGE] = CARRIER;
+            (self.functions.clone_weak)(to + layout.weak, captures + layout.weak);
+            copy.0[layout.page] = CARRIER;
             (self.functions.row)(
                 item.address(),
                 (&raw mut id) as usize,
@@ -450,7 +492,7 @@ impl Item {
 }
 
 #[repr(C, align(16))]
-struct Captures([u8; CAPTURES_LEN]);
+struct Captures([u8; CAPTURES_MAX]);
 
 /// A `String` as the row builder reads it.
 #[repr(C)]
@@ -466,17 +508,16 @@ fn read(mem: &dyn Memory, at: usize) -> Result<usize, SidebarError> {
 
 /// Whether the box at `at` looks like a page row's click: a context tag of 0 or 1, the three
 /// counted pointers there, and a page the client has.
-fn looks_like_captures(mem: &dyn Memory, at: usize) -> bool {
+fn looks_like_captures(mem: &dyn Memory, at: usize, layout: &CaptureLayout) -> bool {
     let pointer = |offset: usize| {
         mem.word(at + offset)
             .is_some_and(|word| word != 0 && word % 8 == 0)
     };
     mem.word(at).is_some_and(|tag| tag <= 1)
-        && pointer(0x08)
-        && pointer(0x20)
-        && pointer(CAPTURES_WEAK + 8)
+        && layout.counted.iter().all(|offset| pointer(*offset))
+        && pointer(layout.weak + 8)
         && mem
-            .word(at + CAPTURES_PAGE)
+            .word(at + layout.page)
             .is_some_and(|page| (page as u8) < CLIENT_PAGES)
 }
 
@@ -511,15 +552,16 @@ fn calls<const PAGE: u8>() -> [usize; 3] {
 fn wrappers(
     drop_in_place: usize,
     client: [usize; 3],
+    size: usize,
 ) -> Result<&'static [VTable; 5], SidebarError> {
-    static WRAPPERS: OnceLock<(usize, [usize; 3], [VTable; 5])> = OnceLock::new();
-    let (made_drop, made_for, tables) = WRAPPERS.get_or_init(|| {
+    static WRAPPERS: OnceLock<(usize, [usize; 3], usize, [VTable; 5])> = OnceLock::new();
+    let (made_drop, made_for, made_size, tables) = WRAPPERS.get_or_init(|| {
         for (slot, call) in CLIENT_CALLS.iter().zip(client) {
             slot.store(call, Ordering::Release);
         }
         let table = |calls| VTable {
             drop_in_place,
-            size: CAPTURES_LEN,
+            size,
             align: 8,
             calls,
         };
@@ -530,9 +572,9 @@ fn wrappers(
             table(calls::<3>()),
             table(calls::<4>()),
         ];
-        (drop_in_place, client, tables)
+        (drop_in_place, client, size, tables)
     });
-    if (*made_drop, *made_for) != (drop_in_place, client) {
+    if (*made_drop, *made_for, *made_size) != (drop_in_place, client, size) {
         return Err(SidebarError::OtherVtable);
     }
     Ok(tables)

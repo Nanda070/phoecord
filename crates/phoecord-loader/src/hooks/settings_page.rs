@@ -1,7 +1,8 @@
 //! PhoeCord's pages on Phoenix's native settings (tasks 2.3.3 and 2.3.24): an inline detour on
 //! the user settings section render. While one of PhoeCord's pages is selected in the sidebar
 //! ([`crate::hooks::settings_sidebar`]), the client shows its developer page
-//! (`page = 16`, `byte [self+0x61f]`, `ken-static-2.3.3-2026-11-28.md`), and the hook puts
+//! (`page = 16`, `byte [self+0x61f]` on 0.1.0.2208 and `[self+0x5bc]` on 0.1.0.2498,
+//! `ken-static-2.3.3-2026-11-28.md`, 2.4.21), and the hook puts
 //! PhoeCord's page in the output in its place: a new unstyled `div` holding an empty one and then
 //! what [`draw_phoecord_page`] gives, through the shared [`Builders::append`]. The client's
 //! element is left to the frame's arena, undrawn. With no selection the developer page is the
@@ -33,10 +34,26 @@ use crate::ui::section::SectionPage;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-/// The word holding the page byte (`+0x61f`) as its top byte.
-const PAGE_WORD_OFFSET: usize = 0x618;
+/// Where the section's view keeps the client's page byte: `+0x61f` on 0.1.0.2208, `+0x5bc` on
+/// 0.1.0.2498 (read from the render's own `cmp byte [r15+..], 0x19` and jump table on both; the
+/// developer page, `page = 16`, is the one with the `set-devmode` row in both).
+pub fn page_byte_for_build(file_version: Option<&str>) -> Option<usize> {
+    match file_version? {
+        "0.1.0.2208" => Some(0x61f),
+        "0.1.0.2498" => Some(0x5bc),
+        _ => None,
+    }
+}
+
+/// The page byte of the client's state at `this`, read as the byte of the aligned word that holds
+/// it.
+fn page_of(mem: &dyn Memory, this: usize, byte_at: usize) -> Option<u8> {
+    let word = mem.word(this.checked_add(byte_at & !7)?)?;
+    Some(((word >> ((byte_at & 7) * 8)) & 0xff) as u8)
+}
 
 struct State {
+    page_byte: usize,
     log: LogFn,
     breaker: Breaker,
     page: Page,
@@ -62,10 +79,12 @@ pub struct Page {
 pub unsafe fn prepare(
     set: &mut HookSet,
     render: usize,
+    page_byte: usize,
     page: Page,
     log: LogFn,
 ) -> Result<(), HookError> {
     let state = State {
+        page_byte,
         log,
         breaker: Breaker::new("settings_page"),
         page,
@@ -160,10 +179,9 @@ extern "C" fn on_entry(sret: usize, this: usize, window: usize, cx: usize) {
 
 fn after_render(state: &State, sret: usize, this: usize, window: usize, cx: usize) {
     let mem = ProcessMemory;
-    let Some(page_word) = mem.word(this + PAGE_WORD_OFFSET) else {
+    let Some(client_page) = page_of(&mem, this, state.page_byte) else {
         return;
     };
-    let client_page = ((page_word >> 56) & 0xff) as u8;
     // SAFETY: forwarded from `prepare`'s contract. This is the client's UI thread, inside the
     // render that has just returned `sret`, so the frame's arena is open.
     let at = mem.word(cx).map(|app| input::Draw { app, window });
@@ -308,6 +326,37 @@ mod tests {
     use crate::hooks::switch::stand_in::SWITCHES;
     use crate::ui::section::{Node, Press, presses};
     use phoecord_transport::config::Paths;
+
+    /// A view as a block of bytes at address `0x4000`.
+    struct Bytes(Vec<u8>);
+    impl Memory for Bytes {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            addr.checked_sub(0x4000)
+                .and_then(|at| self.0.get(at..at + buf.len()))
+                .map(|bytes| buf.copy_from_slice(bytes))
+                .is_some()
+        }
+    }
+
+    #[test]
+    fn the_page_byte_is_read_where_each_build_keeps_it() {
+        for (build, at) in [("0.1.0.2208", 0x61f), ("0.1.0.2498", 0x5bc)] {
+            assert_eq!(page_byte_for_build(Some(build)), Some(at));
+            let mut view = vec![0xEE; 0x700];
+            // The neighbours of the page byte must not leak into it.
+            view[at - 1] = 0x77;
+            view[at] = CARRIER;
+            view[at + 1] = 0x66;
+            assert_eq!(page_of(&Bytes(view), 0x4000, at), Some(CARRIER), "{build}");
+        }
+        assert_eq!(page_byte_for_build(Some("0.1.0.1")), None);
+        assert_eq!(page_byte_for_build(None), None);
+        assert_eq!(
+            page_of(&Bytes(vec![0; 0x10]), 0x4000, 0x5bc),
+            None,
+            "unreadable"
+        );
+    }
 
     const ORIGINAL: [usize; 4] = [0x11, 0x22, 0x33, 0];
     /// What the stand-in `into_any` makes of any `Div`.

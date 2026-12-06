@@ -12,8 +12,15 @@ fn labels() -> Labels {
 
 fn sidebar() -> Sidebar {
     // SAFETY: the functions and the vtable are the stand-ins.
-    unsafe { Sidebar::new(&ProcessMemory, stand_in::FUNCTIONS, stand_in::vtable()) }
-        .expect("the stand-in vtable has the right shape")
+    unsafe {
+        Sidebar::new(
+            &ProcessMemory,
+            stand_in::FUNCTIONS,
+            stand_in::vtable(),
+            CAPTURES_2208,
+        )
+    }
+    .expect("the stand-in vtable has the right shape")
 }
 
 fn extend(list: &mut List, selected: Option<PhoeCordPage>) -> Result<(), SidebarError> {
@@ -258,8 +265,14 @@ fn a_vtable_of_another_shape_is_refused() {
     ] {
         let words: [usize; 6] = words;
         // SAFETY: nothing of it is called.
-        let made =
-            unsafe { Sidebar::new(&ProcessMemory, stand_in::FUNCTIONS, words.as_ptr() as usize) };
+        let made = unsafe {
+            Sidebar::new(
+                &ProcessMemory,
+                stand_in::FUNCTIONS,
+                words.as_ptr() as usize,
+                CAPTURES_2208,
+            )
+        };
         assert_eq!(made.err(), Some(SidebarError::OtherVtable), "{words:?}");
     }
 }
@@ -302,4 +315,55 @@ fn labels_follow_the_pages_order() {
     for page in PhoeCordPage::ALL {
         assert_eq!(made.page(page), format!("<{}>", page.title_key()));
     }
+}
+
+#[test]
+fn the_click_closure_is_told_by_each_checked_builds_layout() {
+    // A closure of 0.1.0.2498: three counted pointers in the context, the weak handle at 0x38,
+    // the page at 0x58.
+    fn closure(layout: &CaptureLayout, page: u8) -> &'static [u64] {
+        let mut words = vec![0u64; layout.len / 8];
+        words[0] = 1;
+        for offset in layout.counted {
+            words[offset / 8] = 0x1000 + *offset as u64;
+        }
+        words[(layout.weak + 8) / 8] = 0x2000;
+        words[layout.page / 8] = u64::from(page);
+        Box::leak(words.into_boxed_slice())
+    }
+    for layout in [CAPTURES_2208, CAPTURES_2498] {
+        let at = closure(&layout, 3).as_ptr() as usize;
+        assert!(
+            looks_like_captures(&ProcessMemory, at, &layout),
+            "{layout:?}"
+        );
+        let at = closure(&layout, CLIENT_PAGES).as_ptr() as usize;
+        assert!(
+            !looks_like_captures(&ProcessMemory, at, &layout),
+            "a page the client lacks"
+        );
+    }
+    // A closure of the other build is not taken for this one's.
+    let theirs = closure(&CAPTURES_2498, 3).as_ptr() as usize;
+    assert!(!looks_like_captures(&ProcessMemory, theirs, &CAPTURES_2208));
+    const { assert!(CAPTURES_2208.len <= CAPTURES_MAX && CAPTURES_2498.len <= CAPTURES_MAX) };
+    assert_eq!(captures_for_build(Some("0.1.0.2208")), Some(CAPTURES_2208));
+    assert_eq!(captures_for_build(Some("0.1.0.2498")), Some(CAPTURES_2498));
+    assert_eq!(captures_for_build(Some("0.1.0.7")), None);
+    assert_eq!(captures_for_build(None), None);
+}
+
+#[test]
+fn a_row_vtable_of_the_other_builds_closure_size_is_refused() {
+    let words: [usize; 6] = [0x1000, CAPTURES_2498.len, 8, 0x2000, 0x3000, 0x4000];
+    // SAFETY: the vtable is the words above; the functions are the stand-ins'.
+    let refused = unsafe {
+        Sidebar::new(
+            &ProcessMemory,
+            stand_in::FUNCTIONS,
+            words.as_ptr() as usize,
+            CAPTURES_2208,
+        )
+    };
+    assert!(matches!(refused, Err(SidebarError::OtherVtable)));
 }

@@ -82,13 +82,15 @@ pub const MODIFIER_UPDATE: &str = "modifier_update";
 pub const LAST_EDITABLE_PICK: &str = "last_editable_pick";
 pub const REACTION_ADD: &str = "reaction_add";
 pub const REACTION_COMMAND_STEP: &str = "reaction_command_step";
+pub const REACTION_COMMAND_STEP_TWIN: &str = "reaction_command_step_twin";
 pub const RAIL_ITEMS_CLONE: &str = "rail_items_clone";
 pub const DM_LIST_IDS: &str = "dm_list_ids";
 /// Not a signature: the name [`Scan::menu_item_drop`] reports its misses under.
 pub const MENU_ITEM_DROP: &str = "message_menu_item_drop";
 
 /// The message menu's append helper from `+0x3b`, `None` a masked byte: the tail of the copy and
-/// return (`mov ecx, 0x1f8` .. `ret`), then the helper's cleanup (`mov [rsp+0x10], rdx` .. `mov rcx,
+/// return (`mov ecx, 0x1f8` .. `ret`; the record size, bytes 1 to 4, is the build's own, 0x210 on
+/// 0.1.0.2498, and replaces these), then the helper's cleanup (`mov [rsp+0x10], rdx` .. `mov rcx,
 /// [rbp-0x10]`) and its `call rel32` of the record's drop glue (the last five bytes). Every copy
 /// of the helper in 0.1.0.2208 has this tail with the drop glue of its own record type.
 pub const MENU_ITEM_DROP_TAIL: (u32, &[Option<u8>]) = {
@@ -302,6 +304,9 @@ pub struct DmListIds;
 #[derive(Debug, PartialEq, Eq)]
 pub struct EmojiCommand {
     pub command_step_rva: u32,
+    /// A byte-identical second copy of the step, when the build has one (0.1.0.2498): which of
+    /// the two `+:emoji:` runs through is not known, so both are hooked.
+    pub twin_step_rva: Option<u32>,
 }
 /// The drop glue of the message menu's entry record, `drop_in_place(record)`: what the client
 /// runs on a record it no longer keeps (2.4.11).
@@ -866,10 +871,18 @@ impl Scan<'_> {
             let i = at.checked_sub(self.text_rva)? as usize;
             self.text.get(i..i.checked_add(pattern.len())?)
         });
+        // The record size is the pattern's `mov ecx, imm32`: the build's own.
+        let size =
+            crate::ui::context_menu::for_build(Some(self.build)).map_or(0x1f8, |l| l.item_size);
+        let size = (size as u32).to_le_bytes();
         let matches = tail.is_some_and(|t| {
             t.iter()
                 .zip(pattern)
-                .all(|(b, p)| p.is_none_or(|p| p == *b))
+                .enumerate()
+                .all(|(i, (b, p))| match i {
+                    1..=4 => *b == size[i - 1],
+                    _ => p.is_none_or(|p| p == *b),
+                })
         });
         let call = at.map_or(0, |at| at + pattern.len() as u32 - 5);
         let rva = matches
@@ -891,6 +904,8 @@ impl Scan<'_> {
             rva: self.rva(REACTION_ADD)?,
             target: EmojiCommand {
                 command_step_rva: self.rva(REACTION_COMMAND_STEP)?,
+                // Optional: a build without the entry, or whose entry misses, has one copy.
+                twin_step_rva: self.rva(REACTION_COMMAND_STEP_TWIN).ok(),
             },
         })
     }

@@ -2,7 +2,7 @@
 //!
 //! Found live on Phoenix 0.1.0.2208 (private recon notes, 2.3.5): the right-click menu and the
 //! "..." button share one build function, which runs on every frame while a menu is open. Each
-//! entry is built into a record of [`ITEM_SIZE`] bytes and appended to a `Vec` by a small shared
+//! entry is built into a record of [`MenuLayout::item_size`] bytes and appended to a `Vec` by a small shared
 //! helper (grow if full, copy, `len += 1`). A record holds its label as a `SharedString` and its
 //! click handler as an `Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>`, so every entry carries its
 //! own handler and no native dispatcher is involved. The build function's context holds the
@@ -13,8 +13,9 @@
 //! element id and handler ([`build_record`]). This module has the layout and the pure steps, tested
 //! on plain bytes.
 
-/// Size of one entry record in the menu's `Vec`.
-pub const ITEM_SIZE: usize = 0x1f8;
+/// The largest entry record of any build ([`MenuLayout::item_size`] is the build's own), for the
+/// buffers that hold one.
+pub const ITEM_MAX: usize = 0x210;
 /// The handler: `Rc<dyn Fn>` data pointer (to the `RcBox`) and vtable.
 pub const HANDLER_RC: usize = 0x10;
 pub const HANDLER_VTABLE: usize = 0x18;
@@ -37,25 +38,74 @@ pub struct ClosureIds {
     pub channel: Option<usize>,
 }
 
-/// The user menu's "Block" entry: server, channel and the user. ("Profile" holds the same ids but
-/// sits alone in its section, where an appended entry is not drawn.)
-pub const USER_ANCHOR: ClosureIds = ClosureIds {
-    user: Some(0x30),
-    guild: Some(0x8),
-    channel: Some(0x18),
+/// The struct sizes and closure offsets of one Phoenix build's context menus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MenuLayout {
+    /// Size of one entry record in the menu's `Vec` (the offsets inside it, [`HANDLER_RC`],
+    /// [`LABEL_PTR`] and [`ELEMENT_ID`], are the same in the builds below).
+    pub item_size: usize,
+    /// The user menu's "Block" entry: server, channel and the user. ("Profile" holds the same ids
+    /// but sits alone in its section, where an appended entry is not drawn.) `None` where the entry
+    /// is not a native record with a closure (0.1.0.2498, see [`for_build`]).
+    pub user: Option<ClosureIds>,
+    /// The channel menu's "Copy Link" entry: the channel. ("Mark As Read" sits alone in its
+    /// section.)
+    pub channel: ClosureIds,
+    /// The server menu's "Mark As Read" entry: the server.
+    pub server: ClosureIds,
+}
+
+/// Phoenix 0.1.0.2208, found live (2.3.5, 2.3.11).
+pub const LAYOUT_2208: MenuLayout = MenuLayout {
+    item_size: 0x1f8,
+    user: Some(ClosureIds {
+        user: Some(0x30),
+        guild: Some(0x8),
+        channel: Some(0x18),
+    }),
+    channel: ClosureIds {
+        user: None,
+        guild: None,
+        channel: Some(0x30),
+    },
+    server: ClosureIds {
+        user: None,
+        guild: Some(0x0),
+        channel: None,
+    },
 };
-/// The channel menu's "Copy Link" entry: the channel. ("Mark As Read" sits alone in its section.)
-pub const CHANNEL_ANCHOR: ClosureIds = ClosureIds {
+
+/// Phoenix 0.1.0.2498, read from the code (2.4.21): the record grew by one 0x18-byte field after
+/// the element id (the builder `0x90d5433` writes the label at body +0x90 and the id at +0xa8 as
+/// on 2208; the record is 0x210 bytes, the copy in the append helper says so); the channel entry's
+/// closure holds a context cloned in 0x38 bytes (0x30 on 2208) before the channel id; the server
+/// entry's closure is the guild id alone. The user menu is built differently there: its entries
+/// come from a callback of the menu context (`call [rip+..]` of a `jmp rax` guard stub) and
+/// are appended in one extension, so no record of it has the closure the ids are read from; the
+/// user menu stays off until a live run (2.5.1) shows where its ids are.
+pub const LAYOUT_2498: MenuLayout = MenuLayout {
+    item_size: 0x210,
     user: None,
-    guild: None,
-    channel: Some(0x30),
+    channel: ClosureIds {
+        user: None,
+        guild: None,
+        channel: Some(0x38),
+    },
+    server: ClosureIds {
+        user: None,
+        guild: Some(0x0),
+        channel: None,
+    },
 };
-/// The server menu's "Mark As Read" entry: the server.
-pub const SERVER_ANCHOR: ClosureIds = ClosureIds {
-    user: None,
-    guild: Some(0x0),
-    channel: None,
-};
+
+/// The menu layout of the build `file_version` (`None` for a build nobody checked).
+pub fn for_build(file_version: Option<&str>) -> Option<MenuLayout> {
+    match file_version? {
+        "0.1.0.2208" => Some(LAYOUT_2208),
+        "0.1.0.2498" => Some(LAYOUT_2498),
+        _ => None,
+    }
+}
 
 /// The ids a closure holds, read through `word`; an id that is unreadable or does not look like a
 /// snowflake is `None` (a user menu in a DM has no server).
@@ -135,7 +185,7 @@ pub const HIDDEN_WHEN_DELETED: &[&str] = &[
 ];
 
 /// The element id of a record, when it is an inline one of valid UTF-8.
-pub fn record_id(record: &[u8; ITEM_SIZE]) -> Option<&str> {
+pub fn record_id(record: &[u8]) -> Option<&str> {
     let len = record[ELEMENT_ID] as usize;
     if len == 0 || len > ID_MAX {
         return None;
@@ -144,7 +194,7 @@ pub fn record_id(record: &[u8; ITEM_SIZE]) -> Option<&str> {
 }
 
 /// Whether the record is one of the entries a deleted message's menu leaves out.
-pub fn hidden_when_deleted(record: &[u8; ITEM_SIZE]) -> bool {
+pub fn hidden_when_deleted(record: &[u8]) -> bool {
     record_id(record).is_some_and(|id| HIDDEN_WHEN_DELETED.contains(&id))
 }
 
@@ -157,15 +207,15 @@ pub fn element_id(n: usize) -> String {
 /// (`rc`, `vtable`), label (`label_ptr`, `label_len`: a string that lives as long as the process)
 /// and element id. Everything else of the native record is kept as it is.
 pub fn build_record(
-    template: &[u8; ITEM_SIZE],
+    template: &[u8],
     rc: usize,
     vtable: usize,
     label_ptr: usize,
     label_len: usize,
     id: &[u8; 16],
-) -> [u8; ITEM_SIZE] {
-    let mut r = *template;
-    let put = |r: &mut [u8; ITEM_SIZE], at: usize, v: usize| {
+) -> Vec<u8> {
+    let mut r = template.to_vec();
+    let put = |r: &mut [u8], at: usize, v: usize| {
         r[at..at + 8].copy_from_slice(&(v as u64).to_le_bytes());
     };
     put(&mut r, HANDLER_RC, rc);
@@ -186,7 +236,7 @@ mod tests {
 
     #[test]
     fn a_record_gets_our_handler_label_and_id_and_keeps_the_rest() {
-        let mut template = [0u8; ITEM_SIZE];
+        let mut template = [0u8; ITEM_MAX];
         for (i, b) in template.iter_mut().enumerate() {
             *b = i as u8;
         }
@@ -196,6 +246,7 @@ mod tests {
         assert_eq!(word_at(&r, HANDLER_VTABLE), 0x2000);
         assert_eq!(word_at(&r, LABEL_PTR), 0x3000);
         assert_eq!(word_at(&r, LABEL_LEN), 18);
+        assert_eq!(r.len(), ITEM_MAX);
         assert_eq!(&r[ELEMENT_ID..ELEMENT_ID + 16], &id);
         // Untouched: the tag before the handler, the label's tag word, the tail.
         assert_eq!(r[..HANDLER_RC], template[..HANDLER_RC]);
@@ -219,7 +270,7 @@ mod tests {
             _ => Some(0),
         };
         assert_eq!(
-            read_closure(rc, &USER_ANCHOR, mem),
+            read_closure(rc, &LAYOUT_2208.user.unwrap(), mem),
             ReadIds {
                 user: Some(u),
                 guild: Some(g),
@@ -234,10 +285,10 @@ mod tests {
                 Some(0)
             }
         };
-        let ids = read_closure(rc, &USER_ANCHOR, dm);
+        let ids = read_closure(rc, &LAYOUT_2208.user.unwrap(), dm);
         assert_eq!((ids.user, ids.guild), (Some(u), None));
         assert_eq!(
-            read_closure(rc, &SERVER_ANCHOR, mem).guild,
+            read_closure(rc, &LAYOUT_2208.server, mem).guild,
             None,
             "0x0 holds no id here"
         );
@@ -254,8 +305,8 @@ mod tests {
         assert!(inline_id(&element_id(99_999)).is_some());
     }
 
-    fn record_with_id(id: &str) -> [u8; ITEM_SIZE] {
-        let mut r = [0u8; ITEM_SIZE];
+    fn record_with_id(id: &str) -> [u8; ITEM_MAX] {
+        let mut r = [0u8; ITEM_MAX];
         if let Some(inline) = inline_id(id) {
             r[ELEMENT_ID..ELEMENT_ID + 16].copy_from_slice(&inline);
         }
@@ -277,8 +328,8 @@ mod tests {
             assert!(!hidden_when_deleted(&record_with_id(id)), "{id}");
         }
         assert_eq!(record_id(&record_with_id("reply")), Some("reply"));
-        assert_eq!(record_id(&[0u8; ITEM_SIZE]), None, "no id");
-        let mut long = [0u8; ITEM_SIZE];
+        assert_eq!(record_id(&[0u8; ITEM_MAX]), None, "no id");
+        let mut long = [0u8; ITEM_MAX];
         long[ELEMENT_ID] = 16;
         assert_eq!(record_id(&long), None, "not an inline id");
     }
@@ -304,5 +355,18 @@ mod tests {
         );
         assert_eq!(read_target(ctx, mem(c, 0x20)), None, "not a snowflake");
         assert_eq!(read_target(ctx, |_| None), None, "unreadable");
+    }
+
+    #[test]
+    fn each_checked_build_has_its_layout() {
+        assert_eq!(for_build(Some("0.1.0.2208")).unwrap().item_size, 0x1f8);
+        let l = for_build(Some("0.1.0.2498")).unwrap();
+        assert_eq!(l.item_size, 0x210);
+        assert_eq!(l.item_size, ITEM_MAX);
+        assert_eq!(l.channel.channel, Some(0x38));
+        assert!(l.user.is_none(), "the user menu stays off on 2498");
+        assert_eq!(for_build(Some("0.1.0.9999")), None);
+        assert_eq!(for_build(None), None);
+        const { assert!(LAYOUT_2208.item_size <= ITEM_MAX) };
     }
 }

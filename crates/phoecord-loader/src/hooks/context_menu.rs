@@ -34,7 +34,7 @@ use super::abi::Memory;
 use super::detour::ProcessMemory;
 use super::guard::{Breaker, LogFn};
 use crate::hook::{HookError, HookSet};
-use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_SIZE};
+use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::MenuKind;
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -120,6 +120,8 @@ struct State {
     /// The ids of the last menu of each kind built ([`kind_index`]).
     current: Mutex<[Option<MenuClick>; 4]>,
     vtable: usize,
+    /// Size of one entry record of this build ([`layout::MenuLayout::item_size`]).
+    item_size: usize,
     /// The message menu's helper index, with what hiding needs.
     hide: Option<(usize, HideDeleted)>,
 }
@@ -217,9 +219,15 @@ fn helper(i: usize) -> Option<(Entry, &'static AtomicUsize)> {
 pub unsafe fn prepare(
     set: &mut HookSet,
     targets: Vec<MenuTarget>,
+    item_size: usize,
     sink: Arc<dyn MenuSink>,
     log: LogFn,
 ) -> Result<(), HookError> {
+    if item_size == 0 || item_size > ITEM_MAX {
+        return Err(HookError::Detour(format!(
+            "the entry record of {item_size:#x} bytes does not fit the hook's buffers"
+        )));
+    }
     let vtable: &'static [usize; 6] = Box::leak(Box::new([
         noop_drop as *const () as usize,
         16, // size of the value: the slot index and a spare word
@@ -271,6 +279,7 @@ pub unsafe fn prepare(
         shown: RwLock::new(Vec::new()),
         current: Mutex::new([None; 4]),
         vtable: vtable.as_ptr() as usize,
+        item_size,
         hide,
     };
     if STATE.set(state).is_err() {
@@ -445,13 +454,14 @@ fn hide_deleted(state: &State, helper: usize, vec: usize, ret: usize) -> bool {
     };
     let Some(at) = len
         .checked_sub(1)
-        .and_then(|last| last.checked_mul(ITEM_SIZE))
+        .and_then(|last| last.checked_mul(state.item_size))
         .and_then(|off| ptr.checked_add(off))
     else {
         return false;
     };
-    let mut record = [0u8; ITEM_SIZE];
-    if !mem.read(at, &mut record) || !layout::hidden_when_deleted(&record) {
+    let mut record = [0u8; ITEM_MAX];
+    let record = &mut record[..state.item_size];
+    if !mem.read(at, record) || !layout::hidden_when_deleted(record) {
         return false;
     }
     // SAFETY: `vec` is the client's `Vec<Item>` (capacity, pointer, length) the append helper was
@@ -484,7 +494,7 @@ fn in_builder(ret: usize) -> bool {
 }
 
 /// The ids of `menu` from its anchor record (`template`), as the click its entries will send.
-fn click_of(menu: &Menu, template: &[u8; ITEM_SIZE]) -> Option<MenuClick> {
+fn click_of(menu: &Menu, template: &[u8]) -> Option<MenuClick> {
     let Some(offsets) = &menu.closure else {
         let (c, m) = (
             CHANNEL.load(Ordering::Relaxed),
@@ -535,13 +545,15 @@ fn append(state: &State, menu: &Menu, vec: usize) {
             "context menu: the entry Vec is not readable".into()
         });
     };
-    let mut template = [0u8; ITEM_SIZE];
-    if len == 0 || !mem.read(ptr + (len - 1) * ITEM_SIZE, &mut template) {
+    let size = state.item_size;
+    let mut template = [0u8; ITEM_MAX];
+    let template = &mut template[..size];
+    if len == 0 || !mem.read(ptr + (len - 1) * size, template) {
         return once(state, LOG_READ, || {
             "context menu: the native entry record is not readable".into()
         });
     }
-    let Some(click) = click_of(menu, &template) else {
+    let Some(click) = click_of(menu, template) else {
         return once(state, LOG_NO_IDS, || {
             format!(
                 "context menu: the {} menu's anchor holds no ids; its PhoeCord entries are left out",
@@ -560,13 +572,13 @@ fn append(state: &State, menu: &Menu, vec: usize) {
         return;
     }
     // SAFETY: `original` is the relocated append helper `push(vec: &mut Vec<Item>, item: *const
-    // Item)`, which copies `ITEM_SIZE` bytes from `item` (growing the Vec through the client's
+    // Item)`, which copies `item_size` bytes from `item` (growing the Vec through the client's
     // allocator first when it is full). `vec` is the Vec it was just called with, on this thread.
     let push: unsafe extern "C" fn(usize, *const u8) = unsafe { std::mem::transmute(original) };
     let mut n = 0;
     for slot in shown.iter().filter(|s| s.menu == menu.kind) {
         let record = layout::build_record(
-            &template,
+            template,
             slot.rc,
             state.vtable,
             slot.label.as_ptr() as usize,
@@ -581,7 +593,7 @@ fn append(state: &State, menu: &Menu, vec: usize) {
     if APPENDED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
         // The labels of the section the entries went into, to tell a wrong anchor from a right one.
         let labels: Vec<String> = (0..len.min(24))
-            .map(|i| record_label(ptr + i * ITEM_SIZE).unwrap_or_else(|| "-".into()))
+            .map(|i| record_label(ptr + i * size).unwrap_or_else(|| "-".into()))
             .collect();
         (state.log)(&format!(
             "context menu: {n} PhoeCord entr(y/ies) appended to a {} menu section [{}]",
