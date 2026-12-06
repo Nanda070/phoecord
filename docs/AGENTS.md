@@ -31,6 +31,7 @@ A large document starts with a line `Checked against code: <sha>, <date>.` Whoev
 ## How to work
 
 - Branch from a fresh `origin/main` with a prefix: `feat/`, `fix/`, `refactor/`, `chore/`, `docs/`. Commits follow Conventional Commits, scope = crate name without `phoecord-`.
+- A commit's author is the person who made the change, with their own git user (`git config user.name` / `user.email`, an email their GitHub account knows). An AI assistant (Claude and the like) is never the author: credit it with a `Co-Authored-By:` trailer. GitHub credits a commit to its author's email, so a commit authored as `Claude <noreply@anthropic.com>` counts for nobody on the team. CI's "commit authors" job fails a PR whose own commits are authored that way (`scripts/check_commit_authors.py`, which also prints the fix).
 - One task per PR, and the whole task: a part of a task gets its own PR only when it unblocks another task (Phase 2 ruling, 2026-12-01). The PR template's checklist is part of the work, not decoration.
 - A new plan copies the shape of [`docs/phase-1/`](phase-1/): `README.md` (with the task table), `AGENTS.md`, `ai/spec.md`, `ai/plan.md`, `ai/ledger.md`.
 - An owner decision is never changed silently: a new `Ruling:` line plus the edit in the same commit. Format: [`docs/_template/ruling.md`](_template/ruling.md).
