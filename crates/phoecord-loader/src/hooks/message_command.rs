@@ -4,7 +4,7 @@
 //! click handler each (found structurally, `phoecord_sigs::locate::chat::pane_commands`):
 //!
 //! ```text
-//! fn(pane: &WeakEntity<ChatPaneView>, app: &&mut App, message_id: &u64, window: &mut Window)
+//! fn(pane: &WeakEntity<ChatPaneView>, app: &mut App, message_id: &u64, window: &mut Window)
 //! ```
 //!
 //! It upgrades the weak handle to the chat pane and runs the command in the pane's update: the
@@ -13,6 +13,12 @@
 //! items are ordinary click listeners (`Fn(&ClickEvent, &mut Window, &mut App)`), so the handler
 //! is called the same way: from a click listener, on the UI thread, with that listener's window
 //! and app ([`Commands::run_pending`]).
+//!
+//! **`app` and `window` are passed through as the listener got them** (one level of pointer, not
+//! a pointer to a stack slot). Checked on 0.1.0.2498: each menu item's `call` slot (`0x7cb15c0`
+//! edit, `0x7cb15e0` reply; `rcx` = the closure, `rdx` = the event, `r8` = window, `r9` = app) does
+//! `mov rdx, r9; mov r9, r8; lea r8, [rcx+0x40]; call handler`, so the handler's `rdx` is the
+//! listener's app and its `r9` the listener's window, with no `lea` of a local in between.
 //!
 //! **The pane handle.** The handler needs the pane's [`WeakEntity`](Handle): 32 bytes, an entity
 //! id (`+0`), a `Weak` to the app's reference counts (`+8`, `-1` when dangling) and the entity's
@@ -392,6 +398,50 @@ mod tests {
         REPLIED.fetch_add(1, Ordering::SeqCst);
         note(pane, app, message, window);
         0
+    }
+
+    static APP_WORD: AtomicUsize = AtomicUsize::new(0);
+    static WINDOW_WORD: AtomicUsize = AtomicUsize::new(0);
+
+    /// Reads `app` and `window` the way the real handler does: one dereference each (the handler
+    /// loads the word at `[app]` / `[window]`), so a pointer to a pointer would read a stack address.
+    unsafe extern "C-unwind" fn stand_in_reads_app(
+        _pane: *const u8,
+        app: usize,
+        _message: *const u64,
+        window: usize,
+    ) -> usize {
+        // SAFETY: the test passes the addresses of two live words.
+        unsafe {
+            APP_WORD.store(*(app as *const usize), Ordering::SeqCst);
+            WINDOW_WORD.store(*(window as *const usize), Ordering::SeqCst);
+        }
+        0
+    }
+
+    #[test]
+    fn app_and_window_reach_the_handler_as_the_listener_got_them() {
+        let commands = Commands::default();
+        commands.configure(
+            stand_in_reads_app as unsafe extern "C-unwind" fn(_, _, _, _) -> usize as usize,
+            stand_in_reads_app as unsafe extern "C-unwind" fn(_, _, _, _) -> usize as usize,
+            PANE,
+        );
+        let row = row_with(0x200, handle(5, 0x2000_0000, PANE));
+        assert!(commands.scan(&row, row.at));
+        let app_body: usize = 0xA991_0001;
+        let window_body: usize = 0x31D0_0002;
+        commands.queue(MessageCommand::Reply, 7).unwrap();
+        // SAFETY: the handler is the stand-in above; both addresses are live locals.
+        let ran = unsafe {
+            commands.run_pending(
+                std::ptr::addr_of!(window_body) as usize,
+                std::ptr::addr_of!(app_body) as usize,
+            )
+        };
+        assert_eq!(ran, 1);
+        assert_eq!(APP_WORD.load(Ordering::SeqCst), app_body);
+        assert_eq!(WINDOW_WORD.load(Ordering::SeqCst), window_body);
     }
 
     #[test]
