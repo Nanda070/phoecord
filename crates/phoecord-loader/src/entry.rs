@@ -664,8 +664,13 @@ fn install_context_menus(
 const ADAPTED_LAYOUTS: &[&str] = &["0.1.0.2208"];
 
 /// The gate of the hooks whose functions read other moved fields (`phoecord-recon/tools/dispdiff.py`
-/// compares the displacement operands of the two builds): the other view wraps (the element
-/// builders' `into_any`, click, id and input offsets, the profile, layer host and app renders),
+/// compares the displacement operands of the two builds, here with `jmp` thunks followed to the
+/// function). Of the element builders the settings surfaces use, none moved on 2498: `div`, `push_child`,
+/// `into_any_element`, `text`, the style and group functions, the style layout, the click listener
+/// list (`+0x2e8`, group `+0x3d0`) and the element id (`+0x390`) read the same displacements on
+/// both builds. What moved is the text field (`element_input_new` `+0x5d8` to `+0x5e8`,
+/// `_value` `+0x78` to `+0x98`, `_bar` several), so the settings page's text fields are on only
+/// where this gate holds, as are: the other view wraps (the profile, layer host and app renders),
 /// the attachment size (`picture_size_first`), the volume booster, the show-all-buttons patch and
 /// the modifier writer (the window's modifier cache moved from `+0xe6f` to `+0x18ff`). They stay
 /// off on a build that is not listed until their offsets are read there (2.5.1).
@@ -915,7 +920,11 @@ fn install_settings_page(
         };
         // The client's text field, for the search and the text settings; without it they are
         // shown as text and the pages say they are read-only.
-        let builders = match scan.element_input() {
+        // The text field's functions read fields 0.1.0.2498 moved (see `layouts_adapted`), so
+        // there the pages stay read-only.
+        let inputs =
+            layouts_adapted(v).and_then(|()| scan.element_input().map_err(|e| e.to_string()));
+        let builders = match inputs {
             // SAFETY: each address is the unique match of that function's locator in this image.
             Ok(input) => builders.with_inputs(unsafe {
                 crate::hooks::input::Inputs::at(
