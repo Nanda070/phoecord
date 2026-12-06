@@ -17,8 +17,11 @@
 //!
 //! Open: whether the client asks for the banner of a user who has none (2.5.1).
 //!
-//! No built-in plugin fills the overrides yet (USRBG and Decor are out of v1.0), so the hook is
-//! installed only when `config.toml` names some. It is read once, when the loader starts:
+//! The USRBG and Decor plugins (task 3.2.7) fill the overrides from their databases while the
+//! client runs, so the hook is installed when either is on at start, even with nothing to show
+//! yet; the loader then marks the overrides hooked (`PictureOverrides::mark_hooked`), which lets
+//! those plugins give users a banner or decoration in the client's data. Pictures can also be
+//! named by hand in `config.toml`, read once, when the loader starts:
 //!
 //! ```toml
 //! [plugins.picture_hook]
@@ -65,9 +68,17 @@ impl Builder {
     }
 }
 
-/// Whether the user switched the hook on.
+/// The built-in plugins that fill the overrides (task 3.2.7).
+pub const PLUGINS: [&str; 2] = ["usrbg", "decor"];
+
+/// Whether one of [`PLUGINS`] is on.
+pub fn plugins_on(cfg: &Config) -> bool {
+    PLUGINS.iter().any(|id| cfg.is_enabled(id))
+}
+
+/// Whether the user switched the hook on, or a plugin that fills it.
 pub fn wanted(cfg: &Config) -> bool {
-    cfg.is_enabled(ID)
+    cfg.is_enabled(ID) || plugins_on(cfg)
 }
 
 /// How many of the configured pictures were taken.
@@ -459,6 +470,14 @@ mod tests {
             "[plugins.picture_hook]\nbanners = { \"7\" = \"https://e.org/b.png\" }\n"
         )));
         assert!(wanted(&config("[plugins.picture_hook]\nenabled = true\n")));
+        // USRBG or Decor fill it themselves.
+        for id in PLUGINS {
+            let cfg = config(&format!("[plugins.{id}]\nenabled = true\n"));
+            assert!(wanted(&cfg) && plugins_on(&cfg), "{id}");
+        }
+        assert!(!plugins_on(&config(
+            "[plugins.picture_hook]\nenabled = true\n"
+        )));
     }
 
     #[test]

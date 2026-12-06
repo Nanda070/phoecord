@@ -1635,7 +1635,8 @@ fn install_show_all_message_buttons(
     }
 }
 
-/// The picture URL hook (2.3.8), if `config.toml` switches it on and names pictures. Each
+/// The picture URL hook (2.3.8), if `config.toml` switches it on and names pictures, or switches
+/// on USRBG or Decor (3.2.7), which fill it later. Each
 /// builder is located and hooked on its own. Returns whether at least one is on.
 fn install_picture_hook(
     log: &Logger,
@@ -1668,7 +1669,8 @@ fn install_picture_hook(
                 filled.refused
             ));
         }
-        if model.is_empty() {
+        // USRBG and Decor fill the model later, from their databases.
+        if model.is_empty() && !cdn::plugins_on(&cfg) {
             log.log(&format!("{}: off (no pictures to show)", cdn::ID));
             return false;
         }
@@ -1696,7 +1698,7 @@ fn install_picture_hook(
         );
         let hook_log: crate::hooks::guard::LogFn =
             std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
-        if !cdn::attach(shims, model, hook_log) {
+        if !cdn::attach(shims, model.clone(), hook_log) {
             return false;
         }
         let Ok(mut set) = crate::hook::global().lock() else {
@@ -1724,6 +1726,7 @@ fn install_picture_hook(
         match set.install_all() {
             Ok(()) => {
                 log.log(&format!("{}: hooked ({})", cdn::ID, on.join(", ")));
+                model.mark_hooked();
                 true
             }
             Err(e) => {
