@@ -310,7 +310,16 @@ rail_action_render        = { aob = "55 41 57 41 56 56 57 53 48 81 EC ?? ?? ?? ?
 rail_view_render          = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4C 89 CE 4D 89 C6 49 89 D4 48 89 CB E8 ?? ?? ?? ??" }
 guild_header_render       = { aob = "55 41 57 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4C 89 CF 4C 89 C3 48 89 CE 4C 8D 75 B8 4C 89 F1 E8 ?? ?? ?? ?? 4C 8D 05 ?? ?? ?? ?? 4C 8D 7D 68 6A 0F 41 59 4C 89 F9 4C 89 F2 E8 ?? ?? ?? ?? 41 8B 07 85 C0 0F 84 ?? ?? ?? ?? 8B 4D 6C 4C 8B 45 70 0F 10 45 78 48 8D 55 48 0F 11 42 10 89 02 89 4A 04 4C 89 42 08 48 8B 3F 48 8D 45 40 48 89 18 48 83 65 B8 00 48 89 45 68 48 89 55 70 4C 89 75 78 C6 85 ?? ?? ?? ?? 01 48 8D 05 ?? ?? ?? ?? 48 89 44 24 28 4C 89 7C 24 20 4C 8D 05 ?? ?? ?? ?? 6A 2F" }
 
+# `rail_dm_render`: 0x38adba2 by elimination (no DM tile fired in pass A): the wrapper vtable 0x12eb48a8
+# sits next to RailTileView's and RailActionView's, shape 0.82 with 2208's, no other claimant.
+rail_dm_render           = { aob = "55 41 57 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4C 89 CF 4C 89 C3 48 89 CE 48 8B 42 20 48 89 85 ?? ?? ?? ??" }
+
+# `modifier_update`: 0xd89f110 (712 bytes, shape 1.0 with 2208's). Its twin 0xd89f3e0 differs only in
+# the `jz` after `cmp eax, 0xe7`, so that rel32 is kept literal here. The modifier cache it writes moved
+# (+0xe6f on 2208, +0x18ff on 2498): the hook is off on 2498 (`layouts_adapted`).
+modifier_update           = { aob = "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC ?? ?? ?? ?? 4C 89 CF 4C 89 C3 49 89 D6 48 89 CE 4C 8B 2D ?? ?? ?? ?? B9 11 00 00 00 41 FF D5 41 89 C7 B9 12 00 00 00 41 FF D5 89 C5 B9 10 00 00 00 41 FF D5 41 89 C4 B9 5B 00 00 00 41 FF D5 66 85 C0 78 15 B9 5C 00 00 00 FF 15 ?? ?? ?? ?? 44 0F B7 E8 41 C1 ED 0F EB 03 41 B5 01 45 0F B7 FF 41 C1 EF 0F 45 0F B7 E4 41 C1 EC 0F 0F B7 ED C1 ED 0F 41 0F B7 C6 83 F8 5A 7E 23 8D 48 A5 83 F9 02 72 27 8D 88 5C FF FF FF 83 F9 02 72 1C 3D E7 00 00 00 0F 84 03 02 00 00" }
+
 # Not in this table yet (phoecord-recon/re-2-4-21-leftovers-2026-12-06.md): the video view, the window
-# chrome, the rail's DM tile, `rail_items_clone`, `dm_list_ids`, `link_website_trusted`,
-# `modifier_update`, the avatar and image twins. The gateway and HTTP hooks come from the structural
+# chrome, `rail_items_clone`, `dm_list_ids`, `link_website_trusted`,
+# the avatar and image twins. The gateway and HTTP hooks come from the structural
 # locators (`phoecord check`), not from this table.

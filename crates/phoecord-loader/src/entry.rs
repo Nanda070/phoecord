@@ -654,7 +654,8 @@ const ADAPTED_LAYOUTS: &[&str] = &["0.1.0.2208"];
 /// The same gate holds the hooks whose functions read other moved fields (`phoecord-recon/tools/dispdiff.py`
 /// compares the displacement operands of the two builds): every view wrap (the element builders'
 /// `into_any`, click, id and input offsets, the profile, layer host and app renders), the
-/// attachment size (`picture_size_first`), the volume booster and the jump rejection patch.
+/// attachment size (`picture_size_first`), the volume booster, the jump rejection patch and the
+/// modifier writer (the window's modifier cache moved from `+0xe6f` to `+0x18ff`).
 /// `Err(why)` when `v`'s struct layouts are not the ones the hooks read.
 fn layouts_adapted(v: &version::ClientVersion) -> Result<(), String> {
     match v.file_version.as_deref() {
@@ -1481,6 +1482,10 @@ fn install_show_all_message_buttons(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
+        if let Err(e) = layouts_adapted(v) {
+            log.log(&format!("show all message buttons: off ({e})"));
+            return false;
+        }
         use crate::hooks::behaviour;
         use phoecord_transport::config::{Config, Paths};
         let id = behaviour::SHOW_BUTTONS_ID;
