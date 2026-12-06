@@ -144,6 +144,9 @@ const NAMES: &[(u8, &str)] = &[
 ];
 
 const ADMINISTRATOR: u64 = 1 << 3;
+/// Discord's `SEND_MESSAGES` and `MANAGE_MESSAGES` bits.
+pub const SEND_MESSAGES: u8 = 11;
+pub const MANAGE_MESSAGES: u8 = 13;
 const VIEW_CHANNEL: u64 = 1 << 10;
 /// Channel types of threads, which take their parent's overwrites.
 const THREAD_TYPES: [i64; 3] = [10, 11, 12];
@@ -690,6 +693,28 @@ impl Permissions {
                 }
             })
             .collect()
+    }
+
+    /// Whether the dispatch `name` is one the model learns from ([`Permissions::observe_dispatch`]).
+    pub fn learns_from(name: &str) -> bool {
+        is_one_of(name, EVENTS)
+    }
+
+    /// Lets the model learn from a gateway dispatch, for a plugin that needs
+    /// [`Permissions::effective`] while PermissionsViewer is off (MessageClickActions, task
+    /// 2.4.18). Events the model does not learn from are ignored. Feeding what PermissionsViewer
+    /// feeds too is harmless: every event only restates what it carries.
+    pub fn observe_dispatch(&self, name: &str, payload: &Val, me: Option<u64>) {
+        if Permissions::learns_from(name) {
+            self.lock().observe(name, dispatch_data(payload), me);
+        }
+    }
+
+    /// Whether `user` has permission `bit` in `channel` of `guild` (see
+    /// [`Permissions::effective`]); `None` when that is not known.
+    pub fn can(&self, guild: u64, user: u64, channel: u64, bit: u8) -> Option<bool> {
+        self.effective(guild, user, Some(channel))
+            .map(|mask| mask & (1u64 << bit) != 0)
     }
 
     /// What `user` can do in the server, or in `channel` of it, as a bit mask. `None` when the

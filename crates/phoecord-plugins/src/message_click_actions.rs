@@ -24,13 +24,21 @@
 //! message from what it saw on the wire ([`MessageNotes`]: channel, author, type and flags of
 //! messages created, edited or loaded), asks [`decide`], and carries out what it answers:
 //! a delete through `host.rest`, a logged-deleted message's removal as a local `MESSAGE_DELETE`.
-//! `Edit` and `Reply` are decided but not carried out: the client has no entry the plugin can
-//! call to open the editor or set a pending reply (see `docs/PLUGINS.md`). A moderator's
-//! delete of someone else's message is not offered either: the plugin has no way to work out
-//! the user's permissions in a channel, so `manage_messages` stays false.
+//! `Edit` and `Reply` are the client's own commands (`Host::message_command`): the ones its
+//! message menu's "Edit Message" and "Reply" run, found structurally on both builds. The loader
+//! queues the command and runs it in the click's own listener (see
+//! `phoecord-loader::hooks::message_command`); whether the reply pings its author is the client's
+//! default, Shift does not change it. A moderator's delete of someone else's message uses the
+//! permission model of PermissionsViewer ([`shared_permissions`], which this plugin keeps itself
+//! while PermissionsViewer is off): guild roles, the member's roles, the channel's overwrites and
+//! the owner, as Discord computes them, so `manage_messages` is known once the gateway told the
+//! plugin your roles in that server.
 
 use crate::bounded::Bounded;
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, UiEvent, Val, Verdict};
+use crate::permissions_viewer::{MANAGE_MESSAGES, Permissions, SEND_MESSAGES, shared_permissions};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MessageCommand, Plugin, UiEvent, Val, Verdict,
+};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// The most messages the plugin keeps notes of; the oldest go first.
@@ -269,6 +277,27 @@ impl MessageNotes {
     }
 }
 
+/// What `me` may do in `channel`, from the permission model ([`shared_permissions`]), which this
+/// plugin keeps up itself while PermissionsViewer is off. A DM has no permissions. What the model
+/// does not know yet is allowed to send (the server refuses what the user may not do) and not
+/// allowed to manage messages.
+fn rights_in(model: &Permissions, host: &dyn Host, channel: u64, me: u64) -> Rights {
+    let Some(guild) = host.channel_guild(channel) else {
+        return Rights {
+            in_guild: false,
+            send_messages: true,
+            manage_messages: false,
+        };
+    };
+    Rights {
+        in_guild: true,
+        send_messages: model.can(guild, me, channel, SEND_MESSAGES).unwrap_or(true),
+        manage_messages: model
+            .can(guild, me, channel, MANAGE_MESSAGES)
+            .unwrap_or(false),
+    }
+}
+
 /// The notes of the built-in plugin.
 pub fn shared_notes() -> Arc<MessageNotes> {
     static SHARED: OnceLock<Arc<MessageNotes>> = OnceLock::new();
@@ -289,6 +318,7 @@ fn is_history(method: &str, route: &str) -> bool {
 pub struct MessageClickActions {
     manifest: Manifest,
     notes: Arc<MessageNotes>,
+    permissions: Arc<Permissions>,
 }
 
 impl MessageClickActions {
@@ -298,6 +328,14 @@ impl MessageClickActions {
 
     /// A plugin that keeps its notes in `notes`.
     pub fn with_notes(notes: Arc<MessageNotes>) -> MessageClickActions {
+        MessageClickActions::with_parts(notes, shared_permissions())
+    }
+
+    /// A plugin that keeps its notes in `notes` and reads what you may do from `permissions`.
+    pub fn with_parts(
+        notes: Arc<MessageNotes>,
+        permissions: Arc<Permissions>,
+    ) -> MessageClickActions {
         let mut manifest = Manifest::new(
             "message_click_actions",
             "MessageClickActions",
@@ -306,7 +344,19 @@ impl MessageClickActions {
         );
         manifest.authors = vec!["Ven".into()];
         manifest.vencord = Some("MessageClickActions".into());
-        MessageClickActions { manifest, notes }
+        MessageClickActions {
+            manifest,
+            notes,
+            permissions,
+        }
+    }
+
+    /// Hands a reply or edit to the client; a refusal (a build without the commands, no chat
+    /// open yet) is logged.
+    fn command(&self, host: &mut dyn Host, command: MessageCommand, message: u64) {
+        if let Err(e) = host.message_command(command, message) {
+            host.log(&format!("message {message}: {command:?} not run ({e})"));
+        }
     }
 
     /// What a click on `message` does, and doing it.
@@ -333,13 +383,7 @@ impl MessageClickActions {
             flags: note.flags,
             own_user_app: note.own_user_app,
         };
-        let rights = Rights {
-            in_guild: host.channel_guild(channel).is_some(),
-            // The server refuses what the user may not do; a send ban shows as an error there.
-            send_messages: true,
-            // See the module docs: not worked out.
-            manage_messages: false,
-        };
+        let rights = rights_in(&self.permissions, host, channel, me);
         let action = decide(&Settings::read(host), click, target, rights);
         match action {
             Action::Delete => {
@@ -348,8 +392,11 @@ impl MessageClickActions {
                 }
             }
             Action::RemoveLogged => host.emit_dispatch(delete_logged(channel, message)),
-            // Not reachable from a plugin, see the module docs.
-            Action::Edit | Action::Reply { .. } | Action::Nothing => {}
+            // The client's own commands, as its message menu runs them. Whether the reply pings
+            // is the client's own default: its pending reply has no setting to hand over.
+            Action::Edit => self.command(host, MessageCommand::Edit, message),
+            Action::Reply { .. } => self.command(host, MessageCommand::Reply, message),
+            Action::Nothing => {}
         }
     }
 }
@@ -369,6 +416,7 @@ impl Plugin for MessageClickActions {
         match event {
             EventKind::Dispatch { name } => {
                 matches!(*name, "MESSAGE_CREATE" | "MESSAGE_UPDATE")
+                    || crate::permissions_viewer::Permissions::learns_from(name)
             }
             EventKind::RestResponse { method, route } => is_history(method, route),
             EventKind::Ui { name } => *name == "message_click",
@@ -407,12 +455,16 @@ impl Plugin for MessageClickActions {
                 let me = host.self_id();
                 body.as_list().iter().for_each(|m| self.notes.see(m, me));
             }
-            Event::Dispatch {
-                name: "MESSAGE_CREATE" | "MESSAGE_UPDATE",
-                payload,
-                ..
-            } => {
-                if let Some(d) = payload.get("d") {
+            Event::Dispatch { name, payload, .. } => {
+                // The permission model is PermissionsViewer's while it is on, and this plugin's
+                // own feed otherwise.
+                if host.plugin_enabled("permissions_viewer") != Some(true) {
+                    self.permissions
+                        .observe_dispatch(name, payload, host.self_id());
+                }
+                if matches!(name, "MESSAGE_CREATE" | "MESSAGE_UPDATE")
+                    && let Some(d) = payload.get("d")
+                {
                     self.notes.see(d, host.self_id());
                 }
             }
@@ -739,7 +791,7 @@ mod tests {
     }
 
     #[test]
-    fn a_double_click_decides_but_nothing_is_sent() {
+    fn a_double_click_asks_the_client_to_edit_your_message_or_reply_to_anothers() {
         let (p, _) = plugin();
         see(
             &p,
@@ -749,6 +801,174 @@ mod tests {
         let mut h = host();
         click(&p, &mut h, 2, false);
         assert!(h.rest_calls.is_empty());
+        assert_eq!(h.message_commands, [(MessageCommand::Reply, MSG)]);
+        see(
+            &p,
+            "MESSAGE_CREATE",
+            r#"{"id":"901","channel_id":"20","author":{"id":"1"}}"#,
+        );
+        let mut h = host();
+        p.on_event(
+            &mut h,
+            Event::Ui(UiEvent::MessageClick {
+                message_id: 901,
+                count: 2,
+                ctrl: false,
+                shift: false,
+                backspace: false,
+            }),
+        );
+        assert_eq!(h.message_commands, [(MessageCommand::Edit, 901)]);
+        // A single click, or a double click with Backspace held, is no command.
+        let mut h = host();
+        click(&p, &mut h, 1, false);
+        click(&p, &mut h, 2, true);
+        assert!(h.message_commands.is_empty());
+    }
+
+    #[test]
+    fn a_command_the_host_cannot_run_is_logged() {
+        let (p, _) = plugin();
+        see(
+            &p,
+            "MESSAGE_CREATE",
+            r#"{"id":"900","channel_id":"20","author":{"id":"2"}}"#,
+        );
+        let mut h = host();
+        h.commands_refused = Some("no chat pane".into());
+        click(&p, &mut h, 2, false);
+        assert!(h.message_commands.is_empty());
+        assert!(
+            h.logs.iter().any(|l| l.contains("not run (no chat pane)")),
+            "{:?}",
+            h.logs
+        );
+    }
+
+    /// Guild 70 of the clicks above: you (1) have the role 30, which may send but not manage;
+    /// role 31, which may manage messages, is yours in the second server; a channel overwrite
+    /// can take it away again.
+    fn feed_server(p: &MessageClickActions, roles_of_me: &str, overwrite: &str) {
+        let ready = format!(
+            r#"{{"user":{{"id":"1"}},"guilds":[{{"id":"70","properties":{{"owner_id":"99"}},
+            "roles":[
+              {{"id":"70","name":"@everyone","position":0,"permissions":"{view_send}"}},
+              {{"id":"31","name":"Mods","position":1,"permissions":"{manage}"}}],
+            "channels":[{{"id":"20","type":0,"name":"general","permission_overwrites":[{overwrite}]}}]}}],
+            "merged_members":[[{{"user_id":"1","roles":[{roles_of_me}]}}]]}}"#,
+            view_send = (1u64 << 10) | (1 << SEND_MESSAGES),
+            manage = 1u64 << MANAGE_MESSAGES,
+        );
+        let mut payload = crate::testutil::j(&format!(r#"{{"op":0,"t":"READY","d":{ready}}}"#));
+        let mut h = Rec {
+            self_id: Some(1),
+            ..Rec::default()
+        };
+        p.on_event(
+            &mut h,
+            Event::Dispatch {
+                name: "READY",
+                payload: &mut payload,
+                extra: &mut Vec::new(),
+            },
+        );
+    }
+
+    fn in_guild_70() -> Rec {
+        let mut h = host();
+        h.channel_guilds.insert(20, 70);
+        h
+    }
+
+    #[test]
+    fn a_moderator_deletes_other_peoples_messages_by_the_permission_model() {
+        let notes = Arc::new(MessageNotes::default());
+        let model = Arc::new(Permissions::default());
+        let p = MessageClickActions::with_parts(notes, model);
+        see(
+            &p,
+            "MESSAGE_CREATE",
+            r#"{"id":"900","channel_id":"20","author":{"id":"2"}}"#,
+        );
+        // The plugin keeps the model up itself: PermissionsViewer is not on.
+        feed_server(&p, "", "");
+        let mut h = in_guild_70();
+        click(&p, &mut h, 1, true);
+        assert!(
+            h.rest_calls.is_empty(),
+            "no Manage Messages: {:?}",
+            h.rest_calls
+        );
+        feed_server(&p, r#""31""#, "");
+        let mut h = in_guild_70();
+        click(&p, &mut h, 1, true);
+        assert_eq!(h.rest_calls.len(), 1, "the Mods role manages messages");
+        // The channel takes it away again: an overwrite of that role.
+        let deny = format!(
+            r#"{{"id":"31","type":0,"allow":"0","deny":"{}"}}"#,
+            1u64 << MANAGE_MESSAGES
+        );
+        feed_server(&p, r#""31""#, &deny);
+        let mut h = in_guild_70();
+        click(&p, &mut h, 1, true);
+        assert!(h.rest_calls.is_empty());
+        // A channel the model does not know allows nothing to manage.
+        let mut h = host();
+        h.channel_guilds.insert(20, 71);
+        click(&p, &mut h, 1, true);
+        assert!(h.rest_calls.is_empty());
+    }
+
+    #[test]
+    fn the_owner_manages_messages_and_an_unknown_member_does_not() {
+        let notes = Arc::new(MessageNotes::default());
+        let model = Arc::new(Permissions::default());
+        let p = MessageClickActions::with_parts(notes, model.clone());
+        let mut h = host();
+        h.channel_guilds.insert(20, 70);
+        h.self_id = Some(99);
+        feed_server(&p, "", "");
+        // Whoever the server's owner is, here 99 is told by READY's `owner_id`.
+        let mut ready = crate::testutil::j(
+            r#"{"op":0,"t":"READY","d":{"user":{"id":"99"},"guilds":[{"id":"70","properties":{"owner_id":"99"},"roles":[{"id":"70","name":"@everyone","position":0,"permissions":"0"}],"channels":[{"id":"20","type":0}]}],"merged_members":[[{"user_id":"99","roles":[]}]]}}"#,
+        );
+        p.on_event(
+            &mut h,
+            Event::Dispatch {
+                name: "READY",
+                payload: &mut ready,
+                extra: &mut Vec::new(),
+            },
+        );
+        let rights = rights_in(&model, &h, 20, 99);
+        assert!(rights.in_guild && rights.manage_messages && rights.send_messages);
+        // A member who may not send in a channel gets no double click.
+        let rights = rights_in(&model, &h, 20, 5);
+        assert!(rights.in_guild && !rights.manage_messages, "unknown member");
+    }
+
+    #[test]
+    fn the_permission_model_is_left_to_permissions_viewer_while_it_is_on() {
+        let notes = Arc::new(MessageNotes::default());
+        let model = Arc::new(Permissions::default());
+        let p = MessageClickActions::with_parts(notes, model.clone());
+        let mut payload = crate::testutil::j(
+            r#"{"op":0,"t":"READY","d":{"user":{"id":"1"},"guilds":[{"id":"70","properties":{"owner_id":"1"},"roles":[],"channels":[]}],"merged_members":[]}}"#,
+        );
+        let mut h = Rec {
+            self_id: Some(1),
+            ..Rec::default()
+        };
+        h.plugins.insert("permissions_viewer".into(), true);
+        p.on_event(
+            &mut h,
+            Event::Dispatch {
+                name: "READY",
+                payload: &mut payload,
+                extra: &mut Vec::new(),
+            },
+        );
+        assert_eq!(model.effective(70, 1, None), None, "not fed twice");
     }
 
     #[test]

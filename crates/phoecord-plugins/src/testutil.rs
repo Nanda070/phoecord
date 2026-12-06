@@ -120,6 +120,12 @@ pub struct Rec {
     pub closed_modals: Vec<String>,
     /// The query of the request being handled.
     pub query: Option<String>,
+    /// Which server each channel is in, for `channel_guild`.
+    pub channel_guilds: HashMap<u64, u64>,
+    /// Every `message_command` the host ran, in order.
+    pub message_commands: Vec<(phoecord_core::MessageCommand, u64)>,
+    /// Why `message_command` refuses, when it does.
+    pub commands_refused: Option<String>,
 }
 
 impl Rec {
@@ -204,8 +210,19 @@ impl Host for Rec {
     fn guild_emojis(&self, _: u64) -> Vec<u64> {
         Vec::new()
     }
-    fn channel_guild(&self, _: u64) -> Option<u64> {
-        None
+    fn channel_guild(&self, channel: u64) -> Option<u64> {
+        self.channel_guilds.get(&channel).copied()
+    }
+    fn message_command(
+        &mut self,
+        command: phoecord_core::MessageCommand,
+        message_id: u64,
+    ) -> Result<(), String> {
+        if let Some(why) = &self.commands_refused {
+            return Err(why.clone());
+        }
+        self.message_commands.push((command, message_id));
+        Ok(())
     }
     fn rest(
         &mut self,
