@@ -643,6 +643,18 @@ pub enum Verdict {
     Reply { status: u16, body: Option<Val> },
 }
 
+/// One of the client's own message commands, which [`Host::message_command`] asks it to run on a
+/// message of the chat that is open (task 2.4.18).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MessageCommand {
+    /// "Reply": the message becomes the composer's pending reply.
+    Reply,
+    /// "Edit Message": the message opens in the inline editor. Only your own messages edit; the
+    /// client decides.
+    Edit,
+}
+
 /// Services the host gives a plugin. The only door to the outside world.
 ///
 /// Methods with a default came after the first hosts; a host without one answers
@@ -786,6 +798,18 @@ pub trait Host {
     /// [`UiEvent::ModalClosed`] for it.
     fn close_modal(&mut self, id: &str) {
         let _ = id;
+    }
+    /// Run one of the client's own [`MessageCommand`]s on the message `message_id` (task 2.4.18),
+    /// as its context menu's entry does: "Reply" sets the composer's pending reply, "Edit
+    /// Message" opens the editor. The client acts after the plugin's handler returns, on its own
+    /// thread, and only for a message of a chat it shows; an `Ok` means the command was handed
+    /// over, not that the client accepted it. Only a host that drives the client's UI (an
+    /// in-process launch on Phoenix, on a build whose commands were found) can; any other
+    /// answers `Err`. Added to v1 as an additive method; the default (a host without it) returns
+    /// `Err`.
+    fn message_command(&mut self, command: MessageCommand, message_id: u64) -> Result<(), String> {
+        let _ = (command, message_id);
+        Err("Host::message_command is not supported by this host".into())
     }
 }
 
@@ -1140,6 +1164,10 @@ mod tests {
         assert_eq!(h.rest("GET", "/x", None).map(|_| ()), msg("rest"));
         assert_eq!(h.append_data("f", "l"), msg("append_data"));
         assert_eq!(h.set_plugin_enabled("p", true), msg("set_plugin_enabled"));
+        assert_eq!(
+            h.message_command(MessageCommand::Edit, 1),
+            msg("message_command")
+        );
         assert_eq!(h.request_query(), None);
         assert_eq!(h.t("key", &[]), "key");
     }
