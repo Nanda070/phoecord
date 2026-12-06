@@ -19,6 +19,7 @@
 //! edit, `0x7cb15e0` reply; `rcx` = the closure, `rdx` = the event, `r8` = window, `r9` = app) does
 //! `mov rdx, r9; mov r9, r8; lea r8, [rcx+0x40]; call handler`, so the handler's `rdx` is the
 //! listener's app and its `r9` the listener's window, with no `lea` of a local in between.
+//! The same on 0.1.0.2208 (slots `0xd7d1f90` edit, `0xd7d1fb0` reply, read from the release exe).
 //!
 //! **The pane handle.** The handler needs the pane's [`WeakEntity`](Handle): 32 bytes, an entity
 //! id (`+0`), a `Weak` to the app's reference counts (`+8`, `-1` when dangling) and the entity's
