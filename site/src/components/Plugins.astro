@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { t, type Lang } from "../i18n";
-import { loadPlugins, type Section, type Status } from "../lib/plugins";
+import { loadPlugins, type Layer, type Release, type Section, type Status } from "../lib/plugins";
 import { REPO } from "../lib/release";
 import PluginCard from "./PluginCard.astro";
 
@@ -11,14 +11,23 @@ const { lang } = Astro.props;
 const s = t(lang).pluginsPage;
 const plugins = loadPlugins();
 const order: Record<Status, number> = { done: 0, partial: 1, planned: 2, replaced: 3, na: 4 };
-const sections: Section[] = ["vencord", "userplugin", "core"];
+const sections: Section[] = ["vencord", "userplugin", "desktop", "core"];
 const bySection = sections.map((sec) => ({
   sec,
   items: plugins
     .filter((p) => p.section === sec)
     .sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name)),
 }));
-const filters: (Status | "all")[] = ["all", "done", "partial", "planned", "na"];
+// Each group is one URL query key; "all" is the key left out. Values match the cards' data-*.
+const groups: { key: "status" | "release" | "type"; values: string[]; label: (v: string) => string }[] = [
+  { key: "status", values: ["done", "partial", "planned", "na"] satisfies Status[], label: (v) => s.status[v as Status] },
+  { key: "release", values: ["v1.0", "1.x", "none"] satisfies Release[], label: (v) => s.release[v as Release] },
+  {
+    key: "type",
+    values: ["network", "network+ui", "ui", "theme"] satisfies Layer[],
+    label: (v) => `${s.layerIcon[v as Layer]} ${s.layer[v as Layer]}`,
+  },
+];
 
 // Third-party WASM plugins from the catalog (empty until the first community plugin is listed).
 interface CatalogEntry { id: string; name?: string; description?: string; repository?: string }
@@ -34,11 +43,18 @@ const catalog = JSON.parse(readFileSync(resolve(process.cwd(), "../catalog/plugi
 <div class="wrap">
   <div class="toolbar">
     <input id="q" class="search" type="search" placeholder={s.search} aria-label={s.search} autocomplete="off" />
-    <div class="chips" role="group">
-      {filters.map((f, i) => (
-        <button class="chip" type="button" data-filter={f} aria-pressed={i === 0 ? "true" : "false"}>
-          {f === "all" ? s.all : s.status[f]}
-        </button>
+    <div class="filters">
+      {groups.map((g) => (
+        <div class="filter-row">
+          <span class="filter-label" id={`f-${g.key}`}>{s.filters[g.key]}</span>
+          <div class="chips" role="group" aria-labelledby={`f-${g.key}`}>
+            {["all", ...g.values].map((v) => (
+              <button class="chip" type="button" data-group={g.key} data-filter={v} aria-pressed={v === "all" ? "true" : "false"}>
+                {v === "all" ? s.all : g.label(v)}
+              </button>
+            ))}
+          </div>
+        </div>
       ))}
     </div>
   </div>
@@ -72,20 +88,30 @@ const catalog = JSON.parse(readFileSync(resolve(process.cwd(), "../catalog/plugi
 </div>
 
 <script>
+  // The search and the three filters combine; their state lives in the URL query
+  // (?q=…&status=…&release=…&type=…), so a reload or a shared link shows the same list.
+  type Key = "status" | "release" | "type";
+  const KEYS: Key[] = ["status", "release", "type"];
   const q = document.getElementById("q") as HTMLInputElement;
   const empty = document.getElementById("empty")!;
-  const chips = Array.from(document.querySelectorAll<HTMLButtonElement>(".chip"));
-  let status = "all";
+  const chips = Array.from(document.querySelectorAll<HTMLButtonElement>(".chip[data-group]"));
+  const chosen: Record<Key, string> = { status: "all", release: "all", type: "all" };
+
+  function matches(el: HTMLElement): boolean {
+    const st = el.dataset.status;
+    if (chosen.status !== "all" && st !== chosen.status && !(chosen.status === "na" && st === "replaced")) return false;
+    if (chosen.release !== "all" && el.dataset.release !== chosen.release) return false;
+    if (chosen.type !== "all" && el.dataset.type !== chosen.type) return false;
+    const term = q.value.trim().toLowerCase();
+    return !term || el.dataset.text!.includes(term);
+  }
 
   function apply() {
-    const term = q.value.trim().toLowerCase();
     let shown = 0;
     document.querySelectorAll<HTMLElement>(".plugin-section[data-section]").forEach((sec) => {
       let inSec = 0;
       sec.querySelectorAll<HTMLElement>(".plugin").forEach((el) => {
-        const st = el.dataset.status;
-        const okStatus = status === "all" || st === status || (status === "na" && st === "replaced");
-        const ok = okStatus && (!term || el.dataset.text!.includes(term));
+        const ok = matches(el);
         el.hidden = !ok;
         if (ok) inSec++;
       });
@@ -93,19 +119,45 @@ const catalog = JSON.parse(readFileSync(resolve(process.cwd(), "../catalog/plugi
       shown += inSec;
     });
     empty.hidden = shown !== 0;
+    chips.forEach((c) => c.setAttribute("aria-pressed", String(chosen[c.dataset.group as Key] === c.dataset.filter)));
   }
 
-  q.addEventListener("input", apply);
-  chips.forEach((c) =>
-    c.addEventListener("click", () => {
-      status = c.dataset.filter!;
-      chips.forEach((x) => x.setAttribute("aria-pressed", String(x === c)));
-      apply();
-    }),
-  );
-  const initial = new URLSearchParams(location.search).get("q");
-  if (initial) {
-    q.value = initial;
+  function save() {
+    const params = new URLSearchParams(location.search);
+    const term = q.value.trim();
+    if (term) params.set("q", term);
+    else params.delete("q");
+    for (const k of KEYS) {
+      if (chosen[k] === "all") params.delete(k);
+      else params.set(k, chosen[k]);
+    }
+    const query = params.toString();
+    history.replaceState(null, "", location.pathname + (query ? `?${query}` : "") + location.hash);
+  }
+
+  function load() {
+    const params = new URLSearchParams(location.search);
+    q.value = params.get("q") ?? "";
+    for (const k of KEYS) {
+      const v = params.get(k);
+      // Only values a chip offers; anything else in a hand-edited link falls back to "all".
+      chosen[k] = v && chips.some((c) => c.dataset.group === k && c.dataset.filter === v) ? v : "all";
+    }
     apply();
   }
+
+  q.addEventListener("input", () => {
+    apply();
+    save();
+  });
+  chips.forEach((c) =>
+    c.addEventListener("click", () => {
+      chosen[c.dataset.group as Key] = c.dataset.filter!;
+      apply();
+      save();
+    }),
+  );
+  // Back/forward restores from the bfcache with the old field values; read the URL again.
+  window.addEventListener("pageshow", load);
+  load();
 </script>
