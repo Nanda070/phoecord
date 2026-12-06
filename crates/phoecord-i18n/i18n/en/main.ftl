@@ -778,7 +778,7 @@ cli-phoenix-proxy = Discord Phoenix: through the PhoeCord proxy ({ $why })
 cli-phoenix-missing = ; not found: { $list }
 cli-phoenix-why-forced = set by --transport or [phoenix] transport
 cli-phoenix-why-not-windows = in-process runs on Windows only
-cli-phoenix-why-no-loader = no loader at { $path }, so the client starts without it
+cli-phoenix-why-no-loader = no loader at { $path }, so the client starts without it (copy `phoecord_loader.dll` from `cargo build -p phoecord-loader --release` there as `version.dll`, or start the installed PhoeCord)
 cli-phoenix-why-no-signatures = no signature folder
 cli-phoenix-why-check-failed = the check failed: { $why }
 cli-phoenix-why-marked-failed = a hook failed in an earlier session of this build; a signature update lifts this
@@ -791,7 +791,7 @@ cli-discord-build-failed = Warning: the downloaded Discord build could not be in
 cli-phoenix-started = Discord Phoenix started (process { $pid }) with the loader { $dll }
 cli-err-transport-phoenix-only = --transport in-process works only with --channel phoenix
 cli-err-in-process-windows-only = Discord Phoenix runs in-process only on Windows; use --transport auto or proxy
-cli-err-in-process-no-loader = Discord Phoenix cannot run in-process: there is no loader at { $path }
+cli-err-in-process-no-loader = Discord Phoenix cannot run in-process: there is no loader at { $path } (copy `phoecord_loader.dll` from `cargo build -p phoecord-loader --release` there as `version.dll`, or start the installed PhoeCord)
 
 # Phoenix: the PhoeCord settings tab (task 2.3.3)
 phoenix-settings-title = PhoeCord

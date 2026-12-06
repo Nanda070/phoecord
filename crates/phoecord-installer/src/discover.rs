@@ -251,17 +251,18 @@ fn windows(roots: &Roots, out: &mut Vec<Client>) {
     }
 }
 
-/// Phoenix's folder in `%LOCALAPPDATA%`, the folder of the current build inside it (no version in
-/// its name: updates do not make a new folder as far as a fresh install shows) and its executable.
+/// Phoenix's folder in `%LOCALAPPDATA%` and the folder of the current build inside it (no version in
+/// its name: updates do not make a new folder as far as a fresh install shows).
 const PHOENIX_DIR: &str = "DiscordPhoenix";
 const PHOENIX_APP: &str = "app";
-const PHOENIX_EXE: &str = "Discord.exe";
 
-/// The Phoenix build in `app` (`…\DiscordPhoenix\app`), if its executable is there. The version is
-/// read from the executable on every call, so a build that was updated in place shows its new number.
+/// The Phoenix build in `app` (`…\DiscordPhoenix\app`), if its executable is there: `Discord.exe`,
+/// or the name `discord-packaging.json` gives it (later packages ship `DiscordDevelopment.exe`;
+/// `discord_build::client` picks). The version is read from the executable on every call, so a
+/// build that was updated in place shows its new number.
 fn phoenix_at(app: &Path) -> Option<Client> {
-    let exe = app.join(PHOENIX_EXE);
-    exe.is_file().then(|| Client {
+    let exe = crate::discord_build::client(app)?;
+    Some(Client {
         channel: Channel::Phoenix,
         source: Source::Native,
         root: app.to_path_buf(),
@@ -631,6 +632,28 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].channel, Channel::Phoenix);
         assert_eq!(got[0].version, None);
+    }
+
+    #[test]
+    fn phoenix_renamed_by_its_package_is_found() {
+        let t = tempfile::tempdir().unwrap();
+        let app = t.path().join("DiscordPhoenix/app");
+        fs::create_dir_all(&app).unwrap();
+        let exe = app.join("DiscordDevelopment.exe");
+        fs::write(&exe, crate::pe_version::fake_pe(Some((0, 1, 0, 2600)))).unwrap();
+        fs::write(
+            app.join("discord-packaging.json"),
+            r#"{"runtime_executable": "DiscordDevelopment.exe"}"#,
+        )
+        .unwrap();
+        let got = discover_in(&roots(t.path()));
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].channel, Channel::Phoenix);
+        assert_eq!(got[0].exe, exe);
+        assert_eq!(got[0].version.as_deref(), Some("0.1.0.2600"));
+        // Without the packaging file the renamed executable is still known by name.
+        fs::remove_file(app.join("discord-packaging.json")).unwrap();
+        assert_eq!(discover_in(&roots(t.path()))[0].exe, exe);
     }
 
     #[test]

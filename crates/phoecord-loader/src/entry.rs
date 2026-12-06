@@ -3677,7 +3677,7 @@ fn watch_theme(path: std::path::PathBuf) {
                         set_remap(&theme.remap);
                         apply_background(&theme, &log);
                         log.log(&format!(
-                            "{ID}: \"{}\" loaded ({} colours, {} remapped)",
+                            "{ID}: \"{}\" loaded ({} palette colours, {} [remap] entries)",
                             theme.name,
                             theme.colors.len(),
                             theme.remap.len()

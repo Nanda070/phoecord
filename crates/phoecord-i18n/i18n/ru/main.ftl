@@ -783,7 +783,7 @@ cli-phoenix-proxy = Discord Phoenix: через прокси PhoeCord ({ $why })
 cli-phoenix-missing = ; не найдено: { $list }
 cli-phoenix-why-forced = задано через --transport или [phoenix] transport
 cli-phoenix-why-not-windows = внутри процесса работает только в Windows
-cli-phoenix-why-no-loader = загрузчика нет в { $path }, клиент запускается без него
+cli-phoenix-why-no-loader = загрузчика нет в { $path }, клиент запускается без него (скопируйте туда `phoecord_loader.dll` из `cargo build -p phoecord-loader --release` под именем `version.dll` или запустите установленный PhoeCord)
 cli-phoenix-why-no-signatures = нет папки сигнатур
 cli-phoenix-why-check-failed = проверка не удалась: { $why }
 cli-phoenix-why-marked-failed = в прошлой сессии этой сборки хук дал сбой; снимется после обновления сигнатур
@@ -796,7 +796,7 @@ cli-discord-build-failed = Внимание: не удалось установ�
 cli-phoenix-started = Discord Phoenix запущен (процесс { $pid }) с загрузчиком { $dll }
 cli-err-transport-phoenix-only = --transport in-process работает только с --channel phoenix
 cli-err-in-process-windows-only = Discord Phoenix работает внутри процесса только в Windows; используйте --transport auto или proxy
-cli-err-in-process-no-loader = Discord Phoenix не может работать внутри процесса: загрузчика нет в { $path }
+cli-err-in-process-no-loader = Discord Phoenix не может работать внутри процесса: загрузчика нет в { $path } (скопируйте туда `phoecord_loader.dll` из `cargo build -p phoecord-loader --release` под именем `version.dll` или запустите установленный PhoeCord)
 
 # Phoenix: вкладка настроек PhoeCord (задача 2.3.3)
 phoenix-settings-title = PhoeCord
