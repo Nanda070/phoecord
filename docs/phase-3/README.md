@@ -33,8 +33,8 @@ Decisions from Phases 1 and 2 carry forward (GPL-3.0-or-later; every developer d
 
 | | Nanda | ken | ctyzc |
 |:---|:---|:---|:---|
-| Area | credits and licences | the theme core in Rust (3.1.1, ruling 2026-12-04); the UI and the RE: the themes tab, editors and live preview; saving as a PhoeCord theme and the Phoenix token mapping (3.1.3, ruling 2026-12-04); his own RE in his own Ghidra | USRBG and Decor on the picture URL hook (3.2.7), the site's plugin pages and filters (3.3.1) and 2.5.1's macOS checks (rulings 2026-12-06); no RE |
-| Tasks | 3.1.5 | 3.1.1, 3.1.2, 3.1.3, 3.1.4 | 3.2.7, 3.3.1 |
+| Area | credits and licences | the theme core in Rust (3.1.1, ruling 2026-12-04); the UI and the RE: the themes tab, editors and live preview; saving as a PhoeCord theme and the Phoenix token mapping (3.1.3, ruling 2026-12-04); his own RE in his own Ghidra | USRBG and Decor on the picture URL hook (3.2.7), the site's plugin pages and filters (3.3.1), the site's redesign (3.3.2) and 2.5.1's macOS checks (rulings 2026-12-06); no RE |
+| Tasks | 3.1.5 | 3.1.1, 3.1.2, 3.1.3, 3.1.4 | 3.2.7, 3.3.1, 3.3.2 |
 
 **A PR delivers a whole task**: one PR per task that meets the task's "done when". Nanda merges with **Rebase and merge** after green CI; every PR keeps all its commits.
 
@@ -73,6 +73,7 @@ The 59 plugins marked `1.x` in [`docs/PLUGINS.md`](../PLUGINS.md), until Vencord
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
 | **3.3.1** | The site's plugin catalogue: a page per plugin and filters by release and type (ruling 2026-12-06) | ctyzc | ⏳ |
+| **3.3.2** | The site's full redesign: a new look, colour palette and fonts, motion, a proper mobile version; the spec, font and palette approved by the owner from screenshots before any code (ruling 2026-12-06) | ctyzc | ⏳ |
 
 ## Risks
 

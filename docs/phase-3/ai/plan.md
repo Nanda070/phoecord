@@ -148,3 +148,20 @@ New task (ruling, 2026-12-06), after v1.0. The site already has the catalogue (`
 - English and Russian, like the rest of the site; nothing written by hand that `docs/PLUGINS.md` already holds.
 
 **Done when:** every plugin in `docs/PLUGINS.md` has its page in both languages, the catalogue filters by status, release and type together, `npm test` covers the parsing of the new fields and `npm run build` passes; no reverse engineering and no `phoecord-recon` access are needed.
+
+### 3.3.2. The site's full redesign (owner: ctyzc)
+
+New task (ruling, 2026-12-06), after v1.0. The whole site (`site/`, Astro + TypeScript): every page, in English and Russian.
+
+**Goal:** a much more beautiful and better site: a new visual identity (colour palette, fonts, spacing, components), motion (page and section transitions, hover and scroll effects, the hero), and a mobile version that is designed, not only squeezed.
+
+**Approval first, code second.** No code before the owner approves the design:
+1. A short spec in the PR description (a draft PR, or a design issue): the pages and their layout, the palette (with its hex values and a contrast check: WCAG AA for text), the fonts (licence: free for the web, self-hosted, no third-party font CDN), the motion (what moves, how long, the easing) and the mobile breakpoints.
+2. Screenshots or mock-ups of the main page and one inner page, desktop and mobile, posted in the PR and in the team's Discord.
+3. The owner (Nanda) approves in the PR; a change the owner asks for goes back to step 1. Only then the code.
+
+**Rules for the code:** motion follows `prefers-reduced-motion` (none, or a fade only); no heavy runtime (CSS and small scripts first; a library only if the spec names it and the owner approves it); the pages stay fast and work without JavaScript where they do now; the plugin catalogue keeps reading `docs/PLUGINS.md` (3.3.1); the existing pages, links and their English and Russian texts stay.
+
+**Credits:** in the same PR, after his first commit, ctyzc adds himself to the site's credits team (`site/src/lib/credits.ts`, `TEAM`: name, role and area in English and Russian, his GitHub link), as the other members are listed.
+
+**Done when:** the owner approved the spec, palette, fonts and screenshots in the PR; every page has the new design on desktop and mobile in both languages; motion respects reduced motion; `npm test` and `npm run build` pass in `site/`; the 3.3.2 row and `docs/CHANGELOG.md` ("Unreleased") are updated; ctyzc is in the site's credits.
