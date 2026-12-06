@@ -25,3 +25,30 @@ Cause (not fixed): `discover.rs` `phoenix_at` only looks for the constant `PHOEN
 ### 6. The loader's build log line on 2498 (2.4.22 b) — PASS for the line, FINDING for the mismatch
 `loader.log` (two runs, pids 14880 and 24608): `client build: version 0.1.0.2498 .text sha256 150b5198… (detected in 414 ms)` followed by `unknown client build: no signature table; structural locators only, the UI layer stays off` and `using signature table none (structural locators only)`. So the line exists and is accurate for `main`.
 Finding: `launch.log` for the run with pid 24608 says `loader connected: build 0.1.0.2498, hash 150b…, UI layer on (loader 0.9.1)` while `loader.log` of the same pid says the UI layer stays off. The proxy side's "UI layer on" is wrong for this run (the loader used was `D:\PhoeCordTest\loader\version.dll`, a test copy). The Install tab row (Supported / checked build) was not run: the installer GUI is not an installed app that computer use can open.
+
+## Checks that needed the client
+
+Phoenix 0.1.0.2498 was started with the installed `D:\PhoeCordTest\phoecord.exe launch --channel phoenix` (loader `D:\PhoeCordTest\loader\version.dll`, only `no_track` on), used for a few minutes, and closed. Computer-use access to the window was not granted in time, so nothing was checked by eye: the evidence is `loader.log` and the proxy's replies. Nothing was sent, reacted to or changed in the Discord account.
+
+### 7. NoTrack through the proxy — PASS (proxy level; Phoenix's own traffic not seen)
+With `no_track` on: `POST /api/v9/science`, `/track`, `/metrics` through `127.0.0.1:18463` (curl with the PhoeCord CA) → 204 each. With `no_track` switched off in `config.toml` (live, no restart): `POST /track` and `/metrics` → 400 from Discord; switched back on: `/track` → 204. So the plugin answers locally and the config change applies live. Not seen: Phoenix's own tracking calls. Neither `launch.log` nor `loader.log` records plugin actions or client traffic, and the client's own log shows no connection through the proxy in this run. ClearURLs and SilentTyping act on messages the user would send or on the typing indicator, which needs a write: needs a write, skipped.
+
+### 8. Theme engine, first pick with no `theme.toml` at start (2.3.22) — PARTIAL
+Phoenix started with no `theme.toml` (`theme: no …\theme.toml yet; the client keeps its own colours`). Copied `themes\light.toml` to `theme.toml` while it ran: `theme: "Discord Light" loaded (11 colours, 0 remapped)` 4 s later, no restart, no crash. Not verified: that a colour changed on screen. Note `0 remapped` here and `colour remap: on 1 copy of the colour builder, 0 entries` at start: none of the 11 tokens remapped anything, so the pick may be invisible on 2498 (to be confirmed by eye).
+
+### 9. Theme switched without a restart (2.3.1) — PARTIAL
+Replaced `theme.toml` with `themes\high-contrast.toml`: `theme: "High Contrast" loaded (11 colours, 0 remapped)` 4 s later, client still responding. Same limit as check 8 (nothing seen on screen, 0 remapped). `mana_theme` resolved structurally on 2498: `set_global 0x1987d0 … colours 0xbb8 … applied at the next overlay render`. Removing the file gave `theme.toml removed: the client's own colours`. State restored: no `theme.toml` now.
+
+### 10. Launch on 2498 with the installed loader — PASS with a finding
+`phoecord launch --channel phoenix` started Phoenix 0.1.0.2498 with the loader; `loader.log`: `network: through the proxy for this launch`, `ipc: reported to the proxy`. Findings: (a) `launch.log` says `UI layer on` where `loader.log` says the UI layer is off (no table): see check 6; (b) the UI-layer hooks log `off (… no signature for this build)`, as expected until PR #311; (c) a `phoecord.exe` built in a worktree finds no `version.dll` next to it and starts the client without the loader (`no loader at …\target\release\version.dll`): only the installed copy under `D:\PhoeCordTest` loads it.
+
+## Not run (reason)
+- Install tab "Discord build" row with 2498 (2.4.22 b): the installer GUI is not an installed app, computer use cannot open it by name. Next time.
+- SilentTyping, ClearURLs: need a write (typing indicator, sent message): needs a write, skipped.
+- All UI-hook checks: the UI layer is off on 2498 until PR #311.
+
+## Bugs found (not fixed)
+1. `discover` does not find a renamed `DiscordDevelopment.exe` (check 5): `discover.rs` `phoenix_at` only knows `Discord.exe`.
+2. `launch.log` reports `UI layer on` while the loader runs with the UI layer off on a build with no table (checks 6, 10).
+3. A worktree-built `phoecord.exe` starts Phoenix without the loader (check 10c): expected by design, but the message is the only hint.
+4. Theme `light` and `high-contrast` remap 0 colours on 2498 (checks 8, 9): to be looked at by eye.
