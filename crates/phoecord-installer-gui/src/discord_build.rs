@@ -99,10 +99,24 @@ pub struct State {
     cancel: Arc<AtomicBool>,
 }
 
+/// Whether the compiled-in signature table of `version` names every hook the fullest table does.
+pub fn hooks_complete(version: &str) -> bool {
+    static SET: std::sync::OnceLock<phoecord_loader::signatures::SignatureSet> =
+        std::sync::OnceLock::new();
+    let set = SET.get_or_init(|| {
+        phoecord_loader::signatures::SignatureSet::parse(phoecord_loader::signatures::BUILTIN)
+            .unwrap_or_default()
+    });
+    set.missing_for(version).is_some_and(|m| m.is_empty())
+}
+
 /// How the installed build compares with the supported one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     Supported,
+    /// The build is the listed one, but PhoeCord's signature table for it lacks hooks (or does
+    /// not exist), so "checked on this build" would be untrue; some features stay off.
+    Partial,
     Older,
     Newer,
     /// The installed version could not be read, or nothing is listed for this OS.
@@ -136,7 +150,8 @@ impl State {
     pub fn verdict(&self, installed: Option<&str>) -> Verdict {
         match (installed, self.supported()) {
             (Some(i), Some(s)) => match phoecord_loader::supported::compare(i, s) {
-                Some(Ordering::Equal) => Verdict::Supported,
+                Some(Ordering::Equal) if hooks_complete(i) => Verdict::Supported,
+                Some(Ordering::Equal) => Verdict::Partial,
                 Some(Ordering::Less) => Verdict::Older,
                 Some(Ordering::Greater) => Verdict::Newer,
                 None => Verdict::Unknown,
@@ -352,12 +367,32 @@ mod tests {
         );
     }
 
+    /// The listed build must have a table at all: the Install tab and the loader read the same
+    /// build from two files and used to disagree (2498 listed, no table).
+    #[test]
+    fn the_listed_build_has_a_signature_table() {
+        let m = phoecord_loader::supported::Manifest::builtin();
+        let v = m.supported().expect("a supported build is listed");
+        let set =
+            phoecord_loader::signatures::SignatureSet::parse(phoecord_loader::signatures::BUILTIN)
+                .unwrap();
+        assert!(
+            set.missing_for(v).is_some(),
+            "no table for the listed build {v}"
+        );
+    }
+
     #[test]
     fn verdicts() {
         let mut s = State::default();
         assert_eq!(s.verdict(Some("0.1.0.2498")), Verdict::Unknown);
         checked(&mut s);
-        assert_eq!(s.verdict(Some("0.1.0.2498")), Verdict::Supported);
+        let listed = if hooks_complete("0.1.0.2498") {
+            Verdict::Supported
+        } else {
+            Verdict::Partial
+        };
+        assert_eq!(s.verdict(Some("0.1.0.2498")), listed);
         assert_eq!(s.verdict(Some("0.1.0.2208")), Verdict::Older);
         assert_eq!(s.verdict(Some("0.1.1.0")), Verdict::Newer);
         assert_eq!(s.verdict(None), Verdict::Unknown);

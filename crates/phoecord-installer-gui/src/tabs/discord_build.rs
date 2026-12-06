@@ -27,6 +27,7 @@ impl App {
             (Step::Unchecked | Step::Checking, _) => ("gui-dbuild-pill-checking", Tone::Neutral),
             (Step::Staged { .. } | Step::Installing, _) => ("gui-dbuild-pill-ready", Tone::Neutral),
             (_, Verdict::Supported) => ("gui-dbuild-pill-ok", Tone::Ok),
+            (_, Verdict::Partial) => ("gui-dbuild-pill-partial", Tone::Warn),
             (_, Verdict::Older) => ("gui-dbuild-pill-older", Tone::Warn),
             (_, Verdict::Newer) => ("gui-dbuild-pill-newer", Tone::Warn),
             (_, Verdict::Unknown) => ("gui-dbuild-pill-unknown", Tone::Neutral),
@@ -188,6 +189,7 @@ impl App {
             Step::Idle | Step::Failed(_) | Step::InstallFailed(_) => {
                 match verdict {
                     Verdict::Supported => line(ui, self.tr.t("gui-dbuild-ok")),
+                    Verdict::Partial => line(ui, self.tr.t("gui-dbuild-partial")),
                     Verdict::Newer => line(ui, self.tr.t("gui-dbuild-newer")),
                     Verdict::Unknown if phoenix.version.is_none() => {
                         line(ui, self.tr.t("gui-dbuild-unreadable"))

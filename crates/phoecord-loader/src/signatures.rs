@@ -23,6 +23,23 @@ use std::{
 /// The public signature tables compiled in (`signatures/phoenix.toml`, task 2.2.10): every user
 /// has them without a download. A table of the same build key in [`default_dir`] replaces one of
 /// these (a hot-fix).
+/// Hooks that older tables list but the structural locators (`phoecord-sigs`) now find from code
+/// flow on every build, so a table may leave them out.
+pub const STRUCTURAL: &[&str] = &[
+    "rust_alloc",
+    "rust_dealloc",
+    "http_poll",
+    "http_send",
+    "gateway_frame",
+    "gateway_inflate",
+    "gateway_send",
+    "gateway_send_text",
+    "frame_schedule",
+    "app_notify",
+    "bytes_static_vtable",
+    "client_state",
+];
+
 pub const BUILTIN: &str = include_str!("../../../signatures/phoenix.toml");
 
 /// Where the loader reads signatures: `%LOCALAPPDATA%\PhoeCord\signatures`, given the value of
@@ -282,6 +299,28 @@ impl SignatureSet {
     /// Every build key with the number of signatures in its table.
     pub fn builds(&self) -> impl Iterator<Item = (&str, usize)> {
         self.builds.iter().map(|(k, s)| (k.as_str(), s.len()))
+    }
+
+    /// The hooks the fullest table names that the table of `version` lacks. `None`: no table
+    /// for that version. Used to tell "checked on this build" from "listed, but partly checked".
+    ///
+    /// The transport hooks in [`STRUCTURAL`] are found from code flow and need no table entry.
+    pub fn missing_for(&self, version: &str) -> Option<Vec<String>> {
+        let own = self.builds.iter().find(|(k, _)| {
+            k.as_str() == version || k.split_once('+').is_some_and(|(v, _)| v == version)
+        })?;
+        let fullest = self.builds.values().max_by_key(|s| s.len())?;
+        let have: std::collections::BTreeSet<&str> =
+            own.1.iter().map(|s| s.name.as_str()).collect();
+        Some(
+            fullest
+                .iter()
+                .filter(|s| {
+                    !have.contains(s.name.as_str()) && !STRUCTURAL.contains(&s.name.as_str())
+                })
+                .map(|s| s.name.clone())
+                .collect(),
+        )
     }
 
     /// Picks the table for a client: first `"<version>+<hash prefix>"` (prefix of at least 8 hex

@@ -295,7 +295,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         Some(found) => found,
         None => {
             log.log(
-                "unknown client build: no signature table; structural locators only, the UI layer stays off",
+                "unknown client build: no signature table; structural locators only, the hooks that need a table stay off (theme and tweaks, which need none, still run, so the proxy may report the UI layer on)",
             );
             ("none (structural locators only)", &[])
         }
