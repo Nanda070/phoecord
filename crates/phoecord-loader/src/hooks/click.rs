@@ -13,6 +13,12 @@
 //! GPUI's click handling asks for; that is **not confirmed on a running Phoenix** (2.5.1), and
 //! neither is the click itself.
 //!
+//! **What the click carried** (2.4.18): the listener's second argument is the client's
+//! `ClickEvent`, whose first part is the mouse-up (`click_count`, then the button and the
+//! modifiers). [`read_event`] decodes it and [`last_click`] gives the click being dispatched to
+//! a handler (private recon note `re-2-4-18-click-event-2026-12-06.md`; the layout is read from
+//! the up-closure `0x8439be0`, not run live).
+//!
 //! Locators: [`crate::found::ElementClicks`] (`element_click`, `element_id`: the two offsets).
 
 use super::element::{Accessor, SharedString};
@@ -36,6 +42,64 @@ const LISTENER: usize = 16;
 pub const CALLBACKS: usize = 4096;
 /// So large that the client's counting never reaches zero.
 const STRONG: usize = 1 << 60;
+
+/// In the `ClickEvent` (its mouse-up first): the click count, a `usize` (1 single, 2 double).
+pub const EVENT_COUNT: usize = 0x00;
+/// In the `ClickEvent`: the five modifier bytes, `control, alt, shift, platform, function`.
+pub const EVENT_MODIFIERS: usize = 0x11;
+
+/// The count and the modifiers of one click.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Detail {
+    pub count: u32,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+}
+
+/// Decodes the `ClickEvent` at `event`. `None` for no event (a null or low address) or bytes
+/// that cannot be a count and five flags: a layout this does not know is not trusted.
+///
+/// # Safety
+/// `event` must be null, a small number, or point at memory readable for [`EVENT_MODIFIERS`] + 5
+/// bytes: the client's `&ClickEvent` while it calls a listener.
+pub unsafe fn read_event(event: usize) -> Option<Detail> {
+    if event < 0x10000 {
+        return None;
+    }
+    // SAFETY: the caller's contract.
+    let (count, mods) = unsafe {
+        let base = event as *const u8;
+        (
+            base.add(EVENT_COUNT).cast::<usize>().read_unaligned(),
+            base.add(EVENT_MODIFIERS).cast::<[u8; 5]>().read_unaligned(),
+        )
+    };
+    decode(count, mods)
+}
+
+fn decode(count: usize, mods: [u8; 5]) -> Option<Detail> {
+    if !(1..=64).contains(&count) || mods.iter().any(|b| *b > 1) {
+        return None;
+    }
+    Some(Detail {
+        count: count as u32,
+        ctrl: mods[0] == 1,
+        alt: mods[1] == 1,
+        shift: mods[2] == 1,
+    })
+}
+
+thread_local! {
+    /// The click a handler is being called for.
+    static LAST: std::cell::Cell<Option<Detail>> = const { std::cell::Cell::new(None) };
+}
+
+/// The count and modifiers of the click whose handler is running, on the client's UI thread;
+/// `None` outside a handler or when the event could not be read.
+pub fn last_click() -> Option<Detail> {
+    LAST.with(|l| l.get())
+}
 
 /// The client's `__rust_alloc(size, align)`.
 pub type Alloc = unsafe extern "C-unwind" fn(usize, usize) -> usize;
@@ -128,17 +192,17 @@ fn dispatch(key: usize, app: usize) {
     }
 }
 
-unsafe extern "C-unwind" fn on_click(
-    data: *const usize,
-    _event: usize,
-    _window: usize,
-    app: usize,
-) {
+unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, _window: usize, app: usize) {
     // SAFETY: the client calls this through `VTABLE` only, with `data` pointing at the `key` of
     // one of the boxes `callback` leaked.
     let key = unsafe { *data };
     // Nothing may unwind into the client's click dispatch.
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(key, app)));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: `event` is the `&ClickEvent` the client passes its listeners.
+        LAST.with(|l| l.set(unsafe { read_event(event) }));
+        dispatch(key, app);
+        LAST.with(|l| l.set(None));
+    }));
 }
 
 /// The `Rc<dyn Fn>` that reports `key`: the address of its box. One box per key, kept for the life
@@ -266,6 +330,15 @@ pub(crate) mod stand_in {
     /// # Safety
     /// `list` must be the three words of a list [`Clicks::attach`] wrote.
     pub unsafe fn click(list: [usize; 3]) {
+        // SAFETY: forwarded; 0xE7 is no address, the event is unreadable.
+        unsafe { click_with(list, 0xE7) }
+    }
+
+    /// As [`click`], with `event` the address of the `ClickEvent`.
+    ///
+    /// # Safety
+    /// As [`click`]; `event` must be readable as [`read_event`] says, or a small number.
+    pub unsafe fn click_with(list: [usize; 3], event: usize) {
         let [_, buffer, len] = list;
         for i in 0..len {
             // SAFETY: forwarded from the caller's contract.
@@ -273,7 +346,7 @@ pub(crate) mod stand_in {
                 let [rc, vtable] = *((buffer + i * LISTENER) as *const [usize; 2]);
                 let vtable = vtable as *const VTable;
                 assert_eq!((*vtable).align, 8, "the data follows the two counts");
-                ((*vtable).call)((rc + 16) as *const usize, 0xE7, 0x71, 0xA9);
+                ((*vtable).call)((rc + 16) as *const usize, event, 0x71, 0xA9);
             }
         }
     }
@@ -371,6 +444,54 @@ mod tests {
         // SAFETY: as above.
         assert!(!unsafe { CLICKS.name(div, "other") });
         assert!(data.0 == before, "the first id stays");
+    }
+
+    #[test]
+    fn the_click_event_is_decoded_and_given_to_the_handler_while_it_runs() {
+        #[repr(C, align(8))]
+        struct Event([u8; 0x18]);
+        let event = |count: u8, modifier: usize, value: u8| {
+            let mut event = Event([0; 0x18]);
+            event.0[EVENT_COUNT] = count;
+            event.0[EVENT_MODIFIERS + modifier] = value;
+            event
+        };
+        // Shift is the third modifier.
+        let double = event(2, 2, 1);
+        let at = double.0.as_ptr() as usize;
+        let double_shift = Detail {
+            count: 2,
+            ctrl: false,
+            alt: false,
+            shift: true,
+        };
+        // SAFETY: each event is 0x18 readable bytes.
+        unsafe {
+            assert_eq!(read_event(at), Some(double_shift));
+            assert_eq!(read_event(0xE7), None, "no address");
+            let odd = event(2, 0, 7);
+            assert_eq!(read_event(odd.0.as_ptr() as usize), None, "not a flag");
+            let none = event(0, 0, 0);
+            assert_eq!(
+                read_event(none.0.as_ptr() as usize),
+                None,
+                "a click is one or more"
+            );
+        }
+
+        static SEEN: Mutex<Vec<Option<Detail>>> = Mutex::new(Vec::new());
+        let base = ROUTED_KEYS + (9 << 20);
+        assert!(route(base, |_, _| SEEN.lock().unwrap().push(last_click())));
+        let mut data = fresh();
+        let div = data.0.as_mut_ptr() as usize;
+        // SAFETY: stand-in functions over a stand-in interactivity; the event is readable.
+        unsafe {
+            assert!(CLICKS.attach(div, "row", base + 1));
+            stand_in::click_with(list(&data), at);
+            stand_in::click(list(&data));
+        }
+        assert_eq!(*SEEN.lock().unwrap(), [Some(double_shift), None]);
+        assert_eq!(last_click(), None, "nothing outside a handler");
     }
 
     #[test]

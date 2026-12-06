@@ -2015,6 +2015,89 @@ fn avatar_surface(
     }
 }
 
+/// MessageClickActions' click and Backspace on a message row (2.4.18): registered only when
+/// `message_click_actions` is on at start and the element, style and click functions are found;
+/// it hooks `RowView`'s render. A click that can do something goes to the plugin on a thread of
+/// its own.
+#[cfg(target_arch = "x86_64")]
+fn message_click_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::message_click;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("message_click_actions") {
+        return;
+    }
+    let found = (|| {
+        let builders = scan.element_builders().map_err(|e| e.to_string())?;
+        let styling = scan.element_styling().map_err(|e| e.to_string())?;
+        scan.element_layout().map_err(|e| e.to_string())?;
+        let clicks = scan.element_clicks().map_err(|e| e.to_string())?;
+        Ok::<_, String>((builders, styling, clicks))
+    })();
+    let (found, styling, clicks) = match found {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("message row clicks: off ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+        .with_styling(crate::hooks::element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+        .with_clicks(crate::hooks::click::Clicks::at(
+            base + clicks.target.interactivity_rva as usize,
+            base + clicks.target.alloc_rva as usize,
+        ))
+    };
+    let shared = message_click::RowClicks::new(|press| {
+        // The plugin may call REST: never on the UI thread.
+        let spawned = std::thread::Builder::new()
+            .name("phoecord-row-click".into())
+            .spawn(move || {
+                let Some(transport) = crate::start::running() else {
+                    return;
+                };
+                if let Err(e) = transport.message_click(&press) {
+                    Logger::from_env().log(&format!("message row clicks: {e}"));
+                }
+            });
+        if let Err(e) = spawned {
+            Logger::from_env().log(&format!("message row clicks: no thread ({e})"));
+        }
+    });
+    if !shared.route() {
+        return log.log("message row clicks: off, clicks not routed");
+    }
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    log.log("message row clicks: on (double click, Backspace)");
+    // SAFETY: the builders are the client's own, and `add` puts the hook on `RowView`'s render
+    // only.
+    unsafe {
+        message_click::add(
+            hooks,
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            shared,
+            out,
+        );
+    }
+}
+
 /// Whether the background surface (3.1.4) is registered: the theme's `[background]` is then
 /// served and drawn.
 static BACKGROUND_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -3595,6 +3678,7 @@ fn install_view_wraps(
         overlay_surface(&mut hooks, &scan, base, log);
         modal_surface(&mut hooks, &scan, base, log);
         message_row_surface(&mut hooks, &scan, base, log);
+        message_click_surface(&mut hooks, &scan, base, log);
         member_row_surface(&mut hooks, &scan, base, log);
         name_icons_surface(&mut hooks, &scan, base, log);
         dm_pin_surface(&mut hooks, &scan, base, log);

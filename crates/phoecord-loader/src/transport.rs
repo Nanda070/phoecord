@@ -289,6 +289,24 @@ impl InProcessTransport {
         Ok(())
     }
 
+    /// A click on a message row for MessageClickActions (2.4.18): runs the plugin's handler for
+    /// it and delivers what it queues. Call it off the UI thread: the handler may call REST.
+    pub fn message_click(&self, press: &crate::hooks::message_click::Press) -> Result<(), String> {
+        let event = phoecord_core::UiEvent::MessageClick {
+            message_id: press.message,
+            count: press.count,
+            ctrl: press.ctrl,
+            shift: press.shift,
+            backspace: press.backspace,
+        };
+        let effects = self
+            .hooks
+            .engine()
+            .modal_event("message_click_actions", event)?;
+        self.deliver(|d| d.effects(effects));
+        Ok(())
+    }
+
     /// What the user did with plugin modals (2.3.12): runs each plugin's handler for it, off the
     /// calling thread (it is the client's UI thread, and a handler may take its time or open
     /// another modal), and delivers what it queues.

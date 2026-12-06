@@ -16,14 +16,25 @@
 //!   unless Shift is held (inverted by `requireModifier`) or NoReplyMention says otherwise.
 //!
 //! This module is the rule: [`decide`] says what a click does, and [`delete_route`] and
-//! [`delete_logged`] are what a delete does. Settings are read with [`Settings::read`]. What
-//! the click is made of (the click count, the modifiers and Backspace, from the client's own
-//! input) is not reachable from a plugin yet, so the plugin handles no event itself; the
-//! in-process UI hook that delivers a row's click calls [`decide`] (task 2.4.13 left that hook
-//! to 2.5.1's live run, see `docs/PLUGINS.md`). Replies keep NoReplyMention's job on the wire:
-//! the pending reply asks for a ping and that plugin turns it off where its rules say so.
+//! [`delete_logged`] are what a delete does. Settings are read with [`Settings::read`].
+//!
+//! **Wiring (task 2.4.18).** The loader's hook on the message row reads the click from the
+//! client's own event (the click count and Ctrl/Shift; Backspace is the keyboard's state when
+//! the click lands) and sends the plugin a [`UiEvent::MessageClick`]. The plugin knows the
+//! message from what it saw on the wire ([`MessageNotes`]: channel, author, type and flags of
+//! messages created, edited or loaded), asks [`decide`], and carries out what it answers:
+//! a delete through `host.rest`, a logged-deleted message's removal as a local `MESSAGE_DELETE`.
+//! `Edit` and `Reply` are decided but not carried out: the client has no entry the plugin can
+//! call to open the editor or set a pending reply (see `docs/PLUGINS.md`). A moderator's
+//! delete of someone else's message is not offered either: the plugin has no way to work out
+//! the user's permissions in a channel, so `manage_messages` stays false.
 
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
+use crate::bounded::Bounded;
+use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, UiEvent, Val, Verdict};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+/// The most messages the plugin keeps notes of; the oldest go first.
+const MAX_NOTES: usize = 20_000;
 
 /// Vencord's `MessageTypeSets.REPLYABLE`: default (0), reply (19), chat input command (20),
 /// context menu command (23) and the other types Discord lets you reply to.
@@ -192,12 +203,101 @@ pub fn delete_logged(channel: u64, message: u64) -> phoecord_core::Val {
     }))
 }
 
+/// What the plugin saw of a message on the wire.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Note {
+    pub channel: u64,
+    pub author: u64,
+    pub kind: i64,
+    pub flags: i64,
+    /// An interaction's `interaction_metadata.authorizing_integration_owners` names the user
+    /// (an app the user installed for themself).
+    pub own_user_app: bool,
+}
+
+/// Notes of the messages seen, by message id.
+pub struct MessageNotes {
+    map: Mutex<Bounded<u64, Note>>,
+}
+
+impl Default for MessageNotes {
+    fn default() -> Self {
+        MessageNotes {
+            map: Mutex::new(Bounded::new(MAX_NOTES)),
+        }
+    }
+}
+
+impl MessageNotes {
+    fn lock(&self) -> MutexGuard<'_, Bounded<u64, Note>> {
+        self.map.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn get(&self, message: u64) -> Option<Note> {
+        self.lock().get(&message).copied()
+    }
+
+    /// Notes what `message` says; an edit carries only some fields, which then update the note.
+    fn see(&self, message: &Val, me: Option<u64>) {
+        let Some(id) = message.id_at(&["id"]) else {
+            return;
+        };
+        let mut map = self.lock();
+        let mut note = map.get(&id).copied().unwrap_or_default();
+        if let Some(c) = message.id_at(&["channel_id"]) {
+            note.channel = c;
+        }
+        if let Some(a) = message.id_at(&["author", "id"]) {
+            note.author = a;
+        }
+        if let Some(t) = message.at(&["type"]).and_then(Val::as_i64) {
+            note.kind = t;
+        }
+        if let Some(f) = message.at(&["flags"]).and_then(Val::as_i64) {
+            note.flags = f;
+        }
+        if let (Some(me), Some(owners)) = (
+            me,
+            message.at(&["interaction_metadata", "authorizing_integration_owners"]),
+        ) {
+            note.own_user_app = matches!(owners, Val::Map(m)
+                if m.iter().any(|(k, v)| k.as_str() == Some("1") && v.snowflake() == Some(me)));
+        }
+        if note.channel != 0 {
+            map.insert(id, note);
+        }
+    }
+}
+
+/// The notes of the built-in plugin.
+pub fn shared_notes() -> Arc<MessageNotes> {
+    static SHARED: OnceLock<Arc<MessageNotes>> = OnceLock::new();
+    SHARED.get_or_init(Arc::default).clone()
+}
+
+/// `GET /channels/{id}/messages`: the history the client loads.
+fn is_history(method: &str, route: &str) -> bool {
+    let path = route.split('?').next().unwrap_or_default();
+    let mut parts = path.trim_matches('/').split('/');
+    method == "GET"
+        && parts.next() == Some("channels")
+        && parts.next().is_some()
+        && parts.next() == Some("messages")
+        && parts.next().is_none()
+}
+
 pub struct MessageClickActions {
     manifest: Manifest,
+    notes: Arc<MessageNotes>,
 }
 
 impl MessageClickActions {
     pub fn new() -> MessageClickActions {
+        MessageClickActions::with_notes(shared_notes())
+    }
+
+    /// A plugin that keeps its notes in `notes`.
+    pub fn with_notes(notes: Arc<MessageNotes>) -> MessageClickActions {
         let mut manifest = Manifest::new(
             "message_click_actions",
             "MessageClickActions",
@@ -206,7 +306,51 @@ impl MessageClickActions {
         );
         manifest.authors = vec!["Ven".into()];
         manifest.vencord = Some("MessageClickActions".into());
-        MessageClickActions { manifest }
+        MessageClickActions { manifest, notes }
+    }
+
+    /// What a click on `message` does, and doing it.
+    fn click(&self, host: &mut dyn Host, message: u64, click: Click) {
+        let marks = crate::message_logger::shared_marks();
+        let mark = marks.get(message);
+        let note = self.notes.get(message);
+        let channel = note
+            .map(|n| n.channel)
+            .or(mark.as_ref().map(|m| m.channel_id))
+            .filter(|c| *c != 0);
+        let (Some(channel), Some(me)) = (channel, host.self_id()) else {
+            return;
+        };
+        let note = note.unwrap_or_default();
+        let target = Target {
+            mine: note.author == me,
+            logged_deleted: mark.is_some_and(|m| m.deleted),
+            // A message the client still sends or failed to send has no id yet.
+            sent: true,
+            // The editor's state is the client's; a second double click re-opens it.
+            editing: false,
+            kind: note.kind,
+            flags: note.flags,
+            own_user_app: note.own_user_app,
+        };
+        let rights = Rights {
+            in_guild: host.channel_guild(channel).is_some(),
+            // The server refuses what the user may not do; a send ban shows as an error there.
+            send_messages: true,
+            // See the module docs: not worked out.
+            manage_messages: false,
+        };
+        let action = decide(&Settings::read(host), click, target, rights);
+        match action {
+            Action::Delete => {
+                if let Err(e) = delete(host, channel, message) {
+                    host.log(&format!("message {message}: delete refused ({e})"));
+                }
+            }
+            Action::RemoveLogged => host.emit_dispatch(delete_logged(channel, message)),
+            // Not reachable from a plugin, see the module docs.
+            Action::Edit | Action::Reply { .. } | Action::Nothing => {}
+        }
     }
 }
 
@@ -221,12 +365,59 @@ impl Plugin for MessageClickActions {
         &self.manifest
     }
 
-    /// Nothing on the wire: the click is the loader's.
-    fn wants(&self, _event: &EventKind) -> bool {
-        false
+    fn wants(&self, event: &EventKind) -> bool {
+        match event {
+            EventKind::Dispatch { name } => {
+                matches!(*name, "MESSAGE_CREATE" | "MESSAGE_UPDATE")
+            }
+            EventKind::RestResponse { method, route } => is_history(method, route),
+            EventKind::Ui { name } => *name == "message_click",
+            _ => false,
+        }
     }
 
-    fn on_event(&self, _host: &mut dyn Host, _event: Event<'_>) -> Verdict {
+    fn wants_gateway(&self) -> bool {
+        true
+    }
+
+    fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        match event {
+            Event::Ui(UiEvent::MessageClick {
+                message_id,
+                count,
+                ctrl,
+                shift,
+                backspace,
+            }) => self.click(
+                host,
+                message_id,
+                Click {
+                    count,
+                    ctrl,
+                    shift,
+                    backspace,
+                },
+            ),
+            Event::RestResponse {
+                method,
+                route,
+                body,
+                ..
+            } if is_history(method, route) => {
+                let me = host.self_id();
+                body.as_list().iter().for_each(|m| self.notes.see(m, me));
+            }
+            Event::Dispatch {
+                name: "MESSAGE_CREATE" | "MESSAGE_UPDATE",
+                payload,
+                ..
+            } => {
+                if let Some(d) = payload.get("d") {
+                    self.notes.see(d, host.self_id());
+                }
+            }
+            _ => {}
+        }
         Verdict::Pass
     }
 }
@@ -422,11 +613,155 @@ mod tests {
         assert_eq!(frame.str_at(&["d", "id"]), Some("9"));
     }
 
-    #[test]
-    fn the_plugin_handles_no_wire_event() {
-        let p = MessageClickActions::new();
-        assert!(!p.wants(&EventKind::Dispatch {
-            name: "MESSAGE_CREATE"
+    // The message of the clicks below, in channel 20 of guild 70, by user 1 (the user) or 2.
+    const MSG: u64 = 900;
+
+    fn plugin() -> (MessageClickActions, Arc<MessageNotes>) {
+        let notes = Arc::new(MessageNotes::default());
+        (MessageClickActions::with_notes(notes.clone()), notes)
+    }
+
+    fn see(p: &MessageClickActions, name: &str, d: &str) {
+        let mut payload = crate::testutil::j(&format!(r#"{{"op":0,"t":"{name}","d":{d}}}"#));
+        assert!(p.wants(&EventKind::Dispatch { name }));
+        let mut h = Rec {
+            self_id: Some(1),
+            ..Rec::default()
+        };
+        p.on_event(
+            &mut h,
+            Event::Dispatch {
+                name,
+                payload: &mut payload,
+                extra: &mut Vec::new(),
+            },
+        );
+    }
+
+    fn click(p: &MessageClickActions, h: &mut Rec, count: u32, backspace: bool) {
+        assert!(p.wants(&EventKind::Ui {
+            name: "message_click"
         }));
+        p.on_event(
+            h,
+            Event::Ui(UiEvent::MessageClick {
+                message_id: MSG,
+                count,
+                ctrl: false,
+                shift: false,
+                backspace,
+            }),
+        );
+    }
+
+    fn host() -> Rec {
+        let mut h = Rec {
+            self_id: Some(1),
+            ..Rec::default()
+        };
+        h.rest_answers.insert(
+            format!("DELETE /channels/20/messages/{MSG}"),
+            HostResponse::new(204),
+        );
+        h
+    }
+
+    #[test]
+    fn messages_are_noted_from_new_edited_and_loaded_ones() {
+        let (p, notes) = plugin();
+        see(
+            &p,
+            "MESSAGE_CREATE",
+            r#"{"id":"900","channel_id":"20","author":{"id":"2"},"type":19,"flags":64}"#,
+        );
+        let n = notes.get(MSG).unwrap();
+        assert_eq!((n.channel, n.author, n.kind, n.flags), (20, 2, 19, 64));
+        // An edit with only the text changes nothing it does not carry.
+        see(&p, "MESSAGE_UPDATE", r#"{"id":"900","content":"x"}"#);
+        assert_eq!(notes.get(MSG), Some(n));
+        // A message without a channel is not kept (nothing to act on).
+        see(&p, "MESSAGE_UPDATE", r#"{"id":"901","content":"x"}"#);
+        assert_eq!(notes.get(901), None);
+        let mut h = Rec::default();
+        let mut body =
+            crate::testutil::j(r#"[{"id":"902","channel_id":"21","author":{"id":"1"}}]"#);
+        p.on_event(
+            &mut h,
+            Event::RestResponse {
+                method: "GET",
+                route: "/channels/21/messages?limit=50",
+                status: 200,
+                body: &mut body,
+            },
+        );
+        assert_eq!(notes.get(902).unwrap().author, 1);
+    }
+
+    #[test]
+    fn backspace_and_a_click_deletes_your_message_through_the_host() {
+        let (p, _) = plugin();
+        see(
+            &p,
+            "MESSAGE_CREATE",
+            r#"{"id":"900","channel_id":"20","author":{"id":"1"}}"#,
+        );
+        let mut h = host();
+        click(&p, &mut h, 1, true);
+        assert_eq!(h.rest_calls.len(), 1);
+        assert_eq!(
+            h.rest_calls[0].0,
+            format!("DELETE /channels/20/messages/{MSG}")
+        );
+        // Without Backspace a single click is the client's.
+        let mut h = host();
+        click(&p, &mut h, 1, false);
+        assert!(h.rest_calls.is_empty());
+    }
+
+    #[test]
+    fn another_users_message_is_not_deleted_and_an_unknown_one_is_left_alone() {
+        let (p, _) = plugin();
+        see(
+            &p,
+            "MESSAGE_CREATE",
+            r#"{"id":"900","channel_id":"20","author":{"id":"2"}}"#,
+        );
+        let mut h = host();
+        click(&p, &mut h, 1, true);
+        assert!(h.rest_calls.is_empty(), "no Manage Messages is assumed");
+        let (p, _) = plugin();
+        let mut h = host();
+        click(&p, &mut h, 1, true);
+        assert!(
+            h.rest_calls.is_empty(),
+            "a message never seen has no channel"
+        );
+    }
+
+    #[test]
+    fn a_double_click_decides_but_nothing_is_sent() {
+        let (p, _) = plugin();
+        see(
+            &p,
+            "MESSAGE_CREATE",
+            r#"{"id":"900","channel_id":"20","author":{"id":"2"}}"#,
+        );
+        let mut h = host();
+        click(&p, &mut h, 2, false);
+        assert!(h.rest_calls.is_empty());
+    }
+
+    #[test]
+    fn a_user_app_interaction_is_noted_by_its_owner() {
+        let (p, notes) = plugin();
+        see(
+            &p,
+            "MESSAGE_CREATE",
+            r#"{"id":"900","channel_id":"20","author":{"id":"5"},"type":20,"interaction_metadata":{"authorizing_integration_owners":{"1":"1"}}}"#,
+        );
+        assert!(notes.get(MSG).unwrap().own_user_app);
+        let mut h = host();
+        click(&p, &mut h, 1, true);
+        assert_eq!(h.rest_calls.len(), 1);
     }
 }

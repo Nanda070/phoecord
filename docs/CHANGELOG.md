@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- 2.4.18: MessageClickActions is wired on Phoenix. A click on a message row and Backspace now reach the plugin: the row is put in a clickable `div` after `RowView`'s render, the click's count and Ctrl/Shift are read from GPUI's `ClickEvent` (with a fallback from the system's double click time and the keyboard if the event cannot be read), Backspace is the keyboard state at the click. The plugin learns each message's channel, author, type and flags from the wire and, with Backspace held, deletes your message (through `host.rest`) or removes a message MessageLogger kept after its deletion. Plugin API (additive): `UiEvent::MessageClick`. Not done: Edit and Reply (no client entry found to open the editor or a pending reply) and moderators' delete of others' messages; the live run is 2.5.1.
+
 ## [0.9.1] - 2026-12-06
 
 PhoeCord's first on-screen features that survive a Phoenix update, and a batch of new plugins. The loader now finds its hook targets by how Discord's code flows instead of one build's bytes (`phoecord-sigs`), so it runs on Phoenix 0.1.0.2498 too; the app can download and install Discord's own supported build. Themes apply from the client's start, the app has a new sidebar look that fits down to 480 px, PinDMs and BetterFolders order the DM and server lists, CallTimer shows time in a voice call, the rest of PermissionsViewer and ViewIcons land, the setup gains PDSTheme's themes tab and editor, and thirteen new plugins arrive (2.4.23). Most of today's plugins are not yet run live on Phoenix (task 2.5.1).

@@ -82,6 +82,8 @@ pub mod mana_theme;
 /// PlatformIndicators on the member list, drawn with the UI kit (task 2.4.9).
 #[cfg(feature = "dll")]
 pub mod member_row;
+/// MessageClickActions' click and Backspace on a message row (task 2.4.18).
+pub mod message_click;
 pub mod message_row;
 /// The modals plugins open, over the layer stack (task 2.3.12).
 pub mod modal;

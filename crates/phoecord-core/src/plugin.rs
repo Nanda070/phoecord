@@ -428,6 +428,19 @@ pub enum UiEvent<'a> {
         modal: &'a str,
         reason: crate::CloseReason,
     },
+    /// A click on a message's row (task 2.4.18), with what the client's click carried: how many
+    /// clicks in a row (`2` is a double click), Ctrl and Shift, and whether Backspace was held.
+    /// Delivered to the `message_click_actions` plugin only, through [`Chain::ui_to`]'s path
+    /// (no menu entry is involved); the message is only an id, the plugin keeps its own notes of
+    /// its channel and author.
+    /// Val form: `{"message_id", "count", "ctrl", "shift", "backspace"}`.
+    MessageClick {
+        message_id: u64,
+        count: u32,
+        ctrl: bool,
+        shift: bool,
+        backspace: bool,
+    },
 }
 
 impl<'a> UiEvent<'a> {
@@ -441,6 +454,7 @@ impl<'a> UiEvent<'a> {
             UiEvent::ModalField { .. } => "modal_field",
             UiEvent::ModalAction { .. } => "modal_action",
             UiEvent::ModalClosed { .. } => "modal_closed",
+            UiEvent::MessageClick { .. } => "message_click",
         }
     }
 
@@ -454,7 +468,8 @@ impl<'a> UiEvent<'a> {
             UiEvent::ServerMenuAction { entry, .. } => Some((entry, MenuKind::Server)),
             UiEvent::ModalField { .. }
             | UiEvent::ModalAction { .. }
-            | UiEvent::ModalClosed { .. } => None,
+            | UiEvent::ModalClosed { .. }
+            | UiEvent::MessageClick { .. } => None,
         }
     }
 
@@ -520,6 +535,19 @@ impl<'a> UiEvent<'a> {
                 put("modal", Val::Str(modal.into()));
                 put("reason", Val::Str(reason.name().into()));
             }
+            UiEvent::MessageClick {
+                message_id,
+                count,
+                ctrl,
+                shift,
+                backspace,
+            } => {
+                put("message_id", id(message_id));
+                put("count", Val::Int(i64::from(count)));
+                put("ctrl", Val::Bool(ctrl));
+                put("shift", Val::Bool(shift));
+                put("backspace", Val::Bool(backspace));
+            }
         }
         Val::Map(out)
     }
@@ -563,6 +591,13 @@ impl<'a> UiEvent<'a> {
             "modal_closed" => Some(UiEvent::ModalClosed {
                 modal: text("modal")?,
                 reason: crate::CloseReason::from_name(text("reason")?)?,
+            }),
+            "message_click" => Some(UiEvent::MessageClick {
+                message_id: id("message_id")?,
+                count: u32::try_from(payload.get("count")?.as_i64()?).ok()?,
+                ctrl: payload.get("ctrl")?.as_bool()?,
+                shift: payload.get("shift")?.as_bool()?,
+                backspace: payload.get("backspace")?.as_bool()?,
             }),
             _ => None,
         }
@@ -985,6 +1020,13 @@ mod tests {
             UiEvent::ServerMenuAction {
                 entry: "e",
                 guild_id: 10,
+            },
+            UiEvent::MessageClick {
+                message_id: 5,
+                count: 2,
+                ctrl: false,
+                shift: true,
+                backspace: false,
             },
         ];
         for ev in events {
