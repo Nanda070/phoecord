@@ -3,9 +3,11 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-export type Section = "vencord" | "core" | "userplugin";
+export type Section = "vencord" | "core" | "userplugin" | "desktop";
 export type Layer = "network" | "network+ui" | "ui" | "theme" | "replaced" | "na";
 export type Status = "done" | "partial" | "planned" | "replaced" | "na";
+/** The release filter's values: `target` with "—" spelled "none". */
+export type Release = "v1.0" | "1.x" | "none";
 
 export interface Plugin {
   name: string;
@@ -14,14 +16,34 @@ export interface Plugin {
   /** "v1.0", "1.x" or "—" (not in any release). */
   target: string;
   status: Status;
+  /** The "Where" cell as written (Markdown): what is done, by which task, what is left. */
+  note: string;
   section: Section;
+  /** The page's URL segment: the name with every run of other characters turned into "-". */
+  slug: string;
+}
+
+/** `target` as a filter value. */
+export function releaseOf(target: string): Release {
+  return target === "v1.0" || target === "1.x" ? target : "none";
+}
+
+/** A plugin name as a URL segment: `ClearURLs` stays, `WebRichPresence (arRPC)` → `WebRichPresence-arRPC`. */
+export function slugOf(name: string): string {
+  return name.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
 const SECTIONS: Record<string, Section> = {
   "vencord plugins": "vencord",
   "vencord core modules": "core",
   "owner's userplugins": "userplugin",
+  "other desktop plugins": "desktop",
 };
+
+/** The section a `##` heading opens; a suffix like "(2.4.23)" is ignored. */
+function sectionOf(heading: string): Section | null {
+  return SECTIONS[heading.replace(/\s*\([^)]*\)\s*$/, "").trim().toLowerCase()] ?? null;
+}
 
 /** Splits a Markdown table row on unescaped pipes; `\|` stays inside its cell. */
 function cells(row: string): string[] {
@@ -41,7 +63,8 @@ function layerOf(text: string): Layer {
 function statusOf(layer: Layer, target: string, where: string): Status {
   if (layer === "na") return "na";
   if (layer === "replaced") return "replaced";
-  const w = where.toLowerCase();
+  // "✅ 2.4.14 (…)" marks a row done as well as "done: …".
+  const w = where.replace(/^✅\s*/, "done ").toLowerCase();
   if (w.startsWith("done")) return "done";
   if (w.startsWith("partial")) return "partial";
   if (target === "—") return "na";
@@ -59,7 +82,7 @@ export function parsePluginsMd(md: string): Plugin[] {
   for (const line of md.split(/\r?\n/)) {
     const heading = /^##\s+(.+)$/.exec(line);
     if (heading) {
-      section = SECTIONS[heading[1].trim().toLowerCase()] ?? null;
+      section = sectionOf(heading[1]);
       continue;
     }
     if (!section || !line.startsWith("|")) continue;
@@ -72,7 +95,9 @@ export function parsePluginsMd(md: string): Plugin[] {
       layer,
       target: c[3],
       status: statusOf(layer, c[3], c[4]),
+      note: c[4],
       section,
+      slug: slugOf(c[0]),
     });
   }
   return out;
@@ -84,4 +109,12 @@ const PLUGINS_MD = resolve(process.cwd(), "../docs/PLUGINS.md");
 
 export function loadPlugins(): Plugin[] {
   return parsePluginsMd(readFileSync(PLUGINS_MD, "utf8"));
+}
+
+/**
+ * A note's relative links (`[plan](phase-1/ai/plan.md)`, relative to docs/) made absolute
+ * against `docsBase` (the repository's docs/ folder on GitHub), so they work on the site.
+ */
+export function absoluteLinks(md: string, docsBase: string): string {
+  return md.replace(/\]\((?!https?:\/\/|\/|#)([^)\s]+)\)/g, (_m, href: string) => `](${docsBase}/${href})`);
 }
