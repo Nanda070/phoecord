@@ -111,13 +111,11 @@ impl Authority {
     }
 
     pub fn server_config(self: &Arc<Self>) -> Arc<rustls::ServerConfig> {
-        let mut c = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .expect("TLS versions")
-        .with_no_client_auth()
-        .with_cert_resolver(Arc::new(Resolver(self.clone())));
+        let mut c = rustls::ServerConfig::builder_with_provider(Arc::new(crypto_provider()))
+            .with_safe_default_protocol_versions()
+            .expect("TLS versions")
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(Resolver(self.clone())));
         c.alpn_protocols = vec![b"http/1.1".to_vec()];
         Arc::new(c)
     }
@@ -169,6 +167,17 @@ fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     }
 }
 
+/// The rustls crypto provider every TLS config of PhoeCord uses: `ring`.
+///
+/// rustls 0.23.48 deprecates `ring`'s provider because it has no post-quantum key exchange and
+/// points to `aws-lc-rs`. PhoeCord stays on `ring` for now: `aws-lc-rs` is built from C (cmake and
+/// NASM on Windows), which the installers, the MSRV build and the cross builds do not have. A move
+/// to `aws-lc-rs` is its own task.
+#[allow(deprecated)]
+pub fn crypto_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,12 +188,9 @@ mod tests {
     fn verifier(a: &Authority) -> Arc<WebPkiServerVerifier> {
         let mut roots = rustls::RootCertStore::empty();
         roots.add(a.ca_der.clone()).unwrap();
-        WebPkiServerVerifier::builder_with_provider(
-            Arc::new(roots),
-            Arc::new(rustls::crypto::ring::default_provider()),
-        )
-        .build()
-        .unwrap()
+        WebPkiServerVerifier::builder_with_provider(Arc::new(roots), Arc::new(crypto_provider()))
+            .build()
+            .unwrap()
     }
 
     #[test]

@@ -79,7 +79,7 @@ pub async fn run(paths: Paths, l10n: &Localizer) -> Result<()> {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(app.ca.ca_der.clone())?;
     let mut cc = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        phoecord_proxy::ca::crypto_provider(),
     ))
     .with_safe_default_protocol_versions()?
     .with_root_certificates(roots)
