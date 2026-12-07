@@ -462,6 +462,9 @@ pub fn menu_click(
             guild_id: need(c.guild_id, "guild_id")?,
         },
         "chat_bar" => MenuClick::ChatBar,
+        "shortcut" => MenuClick::Shortcut {
+            channel_id: c.channel_id,
+        },
         other => return Err(format!("unknown menu {other:?}")),
     })
 }

@@ -166,19 +166,25 @@ pub enum MenuKind {
     /// Not a menu: a button over the chat input, left of the client's own (task 2.3.15):
     /// [`UiEvent::ChatBarAction`]. The label is the button's text.
     ChatBar,
+    /// Not a menu: a key the plugin answers in Phoenix's chat (task 2.3.15):
+    /// [`UiEvent::ShortcutAction`]. The entry id is the key (`ctrl_up`, `ctrl_shift_down`: the
+    /// modifiers `ctrl`, `shift`, `alt` in that order, then `up` or `down`); the label says what it
+    /// does.
+    Shortcut,
 }
 
 impl MenuKind {
-    pub const ALL: [MenuKind; 5] = [
+    pub const ALL: [MenuKind; 6] = [
         MenuKind::Message,
         MenuKind::User,
         MenuKind::Channel,
         MenuKind::Server,
         MenuKind::ChatBar,
+        MenuKind::Shortcut,
     ];
 
-    /// The stable name: `message`, `user`, `channel`, `server`, `chat_bar` (`kind` in
-    /// `plugin.toml`).
+    /// The stable name: `message`, `user`, `channel`, `server`, `chat_bar`, `shortcut` (`kind`
+    /// in `plugin.toml`).
     pub fn name(self) -> &'static str {
         match self {
             MenuKind::Message => "message",
@@ -186,6 +192,7 @@ impl MenuKind {
             MenuKind::Channel => "channel",
             MenuKind::Server => "server",
             MenuKind::ChatBar => "chat_bar",
+            MenuKind::Shortcut => "shortcut",
         }
     }
 
@@ -419,6 +426,13 @@ pub enum UiEvent<'a> {
     /// A click on one of this plugin's [`MenuKind::ChatBar`] buttons (task 2.3.15), over the chat
     /// input. Delivered to the declaring plugin only. Val form: `{"entry"}`.
     ChatBarAction { entry: &'a str },
+    /// One of this plugin's [`MenuKind::Shortcut`] keys, pressed in Phoenix's chat (task 2.3.15):
+    /// `entry` is the key, `channel_id` the channel shown when the loader knows it. Delivered to
+    /// the declaring plugin only. Val form: `{"entry", "channel_id"?}`.
+    ShortcutAction {
+        entry: &'a str,
+        channel_id: Option<u64>,
+    },
     /// What the user typed in a field of one of this plugin's modals (task 2.3.12): sent for each
     /// non-empty field just before the [`UiEvent::ModalAction`] or [`UiEvent::ModalClosed`] it
     /// belongs to. Val form: `{"modal", "field", "value"}`.
@@ -465,6 +479,7 @@ impl<'a> UiEvent<'a> {
             UiEvent::ChannelMenuAction { .. } => "channel_menu_action",
             UiEvent::ServerMenuAction { .. } => "server_menu_action",
             UiEvent::ChatBarAction { .. } => "chat_bar_action",
+            UiEvent::ShortcutAction { .. } => "shortcut_action",
             UiEvent::ModalField { .. } => "modal_field",
             UiEvent::ModalAction { .. } => "modal_action",
             UiEvent::ModalClosed { .. } => "modal_closed",
@@ -482,6 +497,7 @@ impl<'a> UiEvent<'a> {
             UiEvent::ChannelMenuAction { entry, .. } => Some((entry, MenuKind::Channel)),
             UiEvent::ServerMenuAction { entry, .. } => Some((entry, MenuKind::Server)),
             UiEvent::ChatBarAction { entry } => Some((entry, MenuKind::ChatBar)),
+            UiEvent::ShortcutAction { entry, .. } => Some((entry, MenuKind::Shortcut)),
             UiEvent::ModalField { .. }
             | UiEvent::ModalAction { .. }
             | UiEvent::ModalClosed { .. }
@@ -536,6 +552,12 @@ impl<'a> UiEvent<'a> {
                 put("guild_id", id(guild_id));
             }
             UiEvent::ChatBarAction { entry } => put("entry", Val::Str(entry.into())),
+            UiEvent::ShortcutAction { entry, channel_id } => {
+                put("entry", Val::Str(entry.into()));
+                if let Some(c) = channel_id {
+                    put("channel_id", id(c));
+                }
+            }
             UiEvent::ModalField {
                 modal,
                 field,
@@ -599,6 +621,10 @@ impl<'a> UiEvent<'a> {
                 guild_id: id("guild_id")?,
             }),
             "chat_bar_action" => Some(UiEvent::ChatBarAction { entry: entry()? }),
+            "shortcut_action" => Some(UiEvent::ShortcutAction {
+                entry: entry()?,
+                channel_id: id("channel_id"),
+            }),
             "modal_field" => Some(UiEvent::ModalField {
                 modal: text("modal")?,
                 field: text("field")?,
@@ -1077,6 +1103,14 @@ mod tests {
             },
             UiEvent::PlayerAction { action: "toggle" },
             UiEvent::ChatBarAction { entry: "e" },
+            UiEvent::ShortcutAction {
+                entry: "ctrl_up",
+                channel_id: Some(30),
+            },
+            UiEvent::ShortcutAction {
+                entry: "ctrl_down",
+                channel_id: None,
+            },
         ];
         for ev in events {
             let val = ev.to_val();
@@ -1093,6 +1127,12 @@ mod tests {
         assert_eq!(events[2].menu_entry(), Some(("e", MenuKind::Channel)));
         assert_eq!(events[4].menu_entry(), Some(("e", MenuKind::ChatBar)));
         assert_eq!(MenuKind::from_name("chat_bar"), Some(MenuKind::ChatBar));
+        assert_eq!(
+            events[5].menu_entry(),
+            Some(("ctrl_up", MenuKind::Shortcut))
+        );
+        assert_eq!(events[6].to_val().get("channel_id"), None);
+        assert_eq!(MenuKind::from_name("shortcut"), Some(MenuKind::Shortcut));
         assert_eq!(
             MenuEntry::new("a", "b").in_menu(MenuKind::User).menu,
             MenuKind::User
