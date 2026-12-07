@@ -510,6 +510,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Bool(false),
                 "setting-ignore-self",
             ),
+            SettingSpec::new(
+                "markSlow",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-mark-slow",
+            ),
         ],
         "message_link_embeds" => vec![
             SettingSpec::choice(

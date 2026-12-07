@@ -209,7 +209,7 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `src/implicit_relationships.rs` | ImplicitRelationships: `GET /users/@me/affinities/users` minus relationships; `/phoecord implicit` | Read-only: always returns `Pass` |
 | `src/mutual_group_dms.rs` | MutualGroupDMs: group DMs (type 3) and recipients from READY and CHANNEL_*; `/phoecord mutualgdms` | Read-only: always returns `Pass` |
 | `src/who_reacted.rs` | WhoReacted: `/phoecord reactions` lists reactions or up to 100 reactors via REST | Read-only: always returns `Pass` |
-| `src/message_latency.rs` | MessageLatency: nonce vs id snowflake delay per MESSAGE_CREATE (Vencord's rules); `/phoecord latency` | Read-only: always returns `Pass` |
+| `src/message_latency.rs` | MessageLatency: nonce vs id snowflake delay per MESSAGE_CREATE (Vencord's rules); `/phoecord latency`; the `-# took Ns to send` marker appended to the content of a slow message (`markSlow`, 2.4.27) | Passes, except that it changes `d.content` of a slow message |
 | `src/show_hidden_things.rs` | ShowHiddenThings: member timeouts, paused invites and DMs, community features; `/phoecord hiddenthings` | Read-only: always returns `Pass` |
 | `src/experiments.rs` | Experiments: experiment assignments from READY and `GET /experiments`; `/phoecord experiments`; optional STAFF flag | `enableIsStaff` stays off by default (ban-prone) |
 | `src/fake_deafen.rs` | FakeDeafen (owner's userplugin): sets `self_mute`/`self_deaf` on outbound op 4 while `/phoecord fakedeafen` is on; the toggle re-sends your voice state at once | Rewrites outbound op 4 only |

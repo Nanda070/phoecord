@@ -18,7 +18,13 @@
 //! (threshold in seconds, 2), `detectDiscordKotlin` (true), `showMillis` (false), `ignoreSelf`
 //! (false).
 //!
-//! Not ported: the indicator and tooltip next to the username (Phase 2 UI hooks).
+//! The marker: with `markSlow` on (the default), a message that really was slow (a delay between
+//! the threshold and a day; not a clock problem or an old Android client) gets a line
+//! `-# took 3.2s to send` appended to its content in `MESSAGE_CREATE`, so the client draws it as
+//! small text under the message. It is part of the rewritten event only: an edit of the message
+//! brings the original text back.
+//!
+//! Not ported: the coloured indicator and tooltip next to the username (Phase 2 UI hooks).
 
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::{Ring, Shared, Users};
@@ -54,6 +60,8 @@ struct Latency {
     kind: Kind,
     /// Text of the delay, `None` for the pure Kotlin case.
     text: Option<String>,
+    /// The delay in milliseconds (rounded to seconds unless `showMillis`).
+    delay_ms: i64,
 }
 
 #[derive(Clone, Copy)]
@@ -62,6 +70,7 @@ struct Opts {
     detect_kotlin: bool,
     show_millis: bool,
     ignore_self: bool,
+    mark_slow: bool,
 }
 
 impl Opts {
@@ -79,6 +88,7 @@ impl Opts {
             detect_kotlin: flag("detectDiscordKotlin", true),
             show_millis: flag("showMillis", false),
             ignore_self: flag("ignoreSelf", false),
+            mark_slow: flag("markSlow", true),
         }
     }
 }
@@ -169,7 +179,20 @@ fn assess(id: u64, nonce: u64, o: Opts) -> Option<Latency> {
     } else {
         Kind::Mild
     };
-    Some(Latency { kind, text })
+    Some(Latency {
+        kind,
+        text,
+        delay_ms: abs,
+    })
+}
+
+/// The line the marker appends: the delay in seconds with one decimal.
+fn marker(delay_ms: i64) -> String {
+    format!(
+        "
+-# took {:.1}s to send",
+        delay_ms as f64 / 1000.0
+    )
 }
 
 fn describe(v: &Latency) -> String {
@@ -296,15 +319,29 @@ impl Plugin for MessageLatency {
         let Some(v) = assess(id, nonce, opts) else {
             return Verdict::Pass;
         };
-        let mut st = self.state.lock();
-        st.users.observe("MESSAGE_CREATE", d);
-        st.log.push(Entry {
-            channel: d.id_at(&["channel_id"]).unwrap_or(0),
-            message: id,
-            author,
-            text: describe(&v),
-        });
-        Verdict::Pass
+        {
+            let mut st = self.state.lock();
+            st.users.observe("MESSAGE_CREATE", d);
+            st.log.push(Entry {
+                channel: d.id_at(&["channel_id"]).unwrap_or(0),
+                message: id,
+                author,
+                text: describe(&v),
+            });
+        }
+        // The marker only for a real delay: not a clock problem, not an old Android client.
+        if !opts.mark_slow || !matches!(v.kind, Kind::Mild | Kind::Slow) || v.delay_ms > DAY_MS {
+            return Verdict::Pass;
+        }
+        let Some(content) = payload.get_mut("d").and_then(|d| d.get_mut("content")) else {
+            return Verdict::Pass;
+        };
+        let Some(text) = content.as_str() else {
+            return Verdict::Pass;
+        };
+        let marked = format!("{text}{}", marker(v.delay_ms));
+        *content = content.str_like(&marked);
+        Verdict::Changed
     }
 }
 
@@ -320,6 +357,7 @@ mod tests {
             detect_kotlin: true,
             show_millis: false,
             ignore_self: false,
+            mark_slow: true,
         }
     }
 
@@ -371,6 +409,62 @@ mod tests {
         assert_ne!(
             assess(flake(T), flake(T + DISCORD_KT_DELAY), off).map(|v| v.kind),
             Some(Kind::Kotlin)
+        );
+    }
+
+    fn content_of(p: &MessageLatency, h: &mut Rec, id: u64, nonce: u64) -> (Verdict, String) {
+        let mut payload = j(&format!(
+            r#"{{"d":{{"id":"{id}","nonce":"{nonce}","channel_id":"77","content":"hi","author":{{"id":"5","username":"ann"}}}}}}"#
+        ));
+        let mut ex = Vec::new();
+        let v = p.on_event(
+            h,
+            Event::Dispatch {
+                name: "MESSAGE_CREATE",
+                payload: &mut payload,
+                extra: &mut ex,
+            },
+        );
+        let text = payload
+            .get("d")
+            .and_then(|d| d.get("content"))
+            .and_then(Val::as_str)
+            .unwrap_or_default()
+            .to_string();
+        (v, text)
+    }
+
+    #[test]
+    fn a_slow_message_gets_the_marker_line() {
+        let p = MessageLatency::new();
+        let mut h = Rec::default();
+        let (v, text) = content_of(&p, &mut h, flake(T + 3000), flake(T));
+        assert_eq!(v, Verdict::Changed);
+        assert_eq!(
+            text,
+            "hi
+-# took 3.0s to send"
+        );
+    }
+
+    #[test]
+    fn fast_ahead_and_implausible_messages_are_left_alone() {
+        let p = MessageLatency::new();
+        let mut h = Rec::default();
+        let (v, text) = content_of(&p, &mut h, flake(T + 500), flake(T));
+        assert_eq!((v, text.as_str()), (Verdict::Pass, "hi"));
+        let (v, _) = content_of(&p, &mut h, flake(T), flake(T + 6000));
+        assert_eq!(v, Verdict::Pass, "the sender's clock is ahead");
+        let (v, _) = content_of(&p, &mut h, flake(T + 3 * 60_000), flake(T));
+        assert_eq!(v, Verdict::Pass, "two minutes or more is a clock problem");
+    }
+
+    #[test]
+    fn marker_text() {
+        assert_eq!(
+            marker(3200),
+            "
+-# took 3.2s to send"
         );
     }
 
