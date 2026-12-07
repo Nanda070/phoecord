@@ -3647,7 +3647,13 @@ fn chat_bar_surface(
     // SAFETY: the builders are the client's own, and `add` puts the hook on `ComposerView`'s
     // render only.
     unsafe {
-        chat_bar::add(hooks, crate::hooks::detour::ProcessMemory, builders, bar);
+        chat_bar::add(
+            hooks,
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            bar,
+            label,
+        );
     }
 }
 
