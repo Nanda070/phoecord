@@ -35,6 +35,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// places, `0x1018` among them (private recon note `re-2-3-10-render-abi-2026-11-29.md`, "Live
 /// read"); on the member popout only at `0x1018` (ken, 2026-12-04, equal to the client's "Copy
 /// User ID"; `0x260` held no snowflake there, which had turned the surface off).
+/// This is 0.1.0.2208's; the running build's is `view_layout::current().profile_user`
+/// (`+0x10a0` on 0.1.0.2498, read live 2026-12-07).
 pub const USER_ID_OFFSET: usize = 0x1018;
 
 /// Whether `id` can be a user's id at `now_ms` (Unix milliseconds): its time is after the first
@@ -266,7 +268,10 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
             return None;
         }
         let mut id = [0u8; 8];
-        if !self.memory.read(call.state + USER_ID_OFFSET, &mut id) {
+        if !self.memory.read(
+            call.state + crate::hooks::view_layout::current().profile_user,
+            &mut id,
+        ) {
             self.turn_off("the view's user id cannot be read");
             return None;
         }
@@ -311,7 +316,7 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
         };
         let Some(user) = self
             .memory
-            .word(call.state + USER_ID_OFFSET)
+            .word(call.state + crate::hooks::view_layout::current().profile_user)
             .map(|w| w as u64)
         else {
             return;

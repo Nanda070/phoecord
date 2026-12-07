@@ -85,7 +85,10 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for NameIconsHook<M> {
             pinned: Some((&children, AT)),
             ..Composed::default()
         };
-        let Some(out) = call.out.checked_add(MEMBER_ELEMENT) else {
+        let Some(out) = call
+            .out
+            .checked_add(crate::hooks::view_layout::current().member_element)
+        else {
             return;
         };
         // SAFETY: as above. A refusal leaves the row as the client drew it.

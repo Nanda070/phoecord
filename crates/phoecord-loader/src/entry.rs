@@ -670,10 +670,9 @@ const ADAPTED_LAYOUTS: &[&str] = &["0.1.0.2208"];
 /// list (`+0x2e8`, group `+0x3d0`) and the element id (`+0x390`) read the same displacements on
 /// both builds. What moved is the text field (`element_input_new` `+0x5d8` to `+0x5e8`,
 /// `_value` `+0x78` to `+0x98`, `_bar` several), so the settings page's text fields are on only
-/// where this gate holds, as are the view wraps whose fields are read from a view's struct (the
-/// profile's user id, the message row's id, the member row's user, the avatar's size byte, the
-/// layer host and app renders' content), none of which could be read statically on 0.1.0.2498.
-/// They stay off on a build that is not listed until their offsets are read there (2.5.1).
+/// where this gate holds, as is the avatar (its size byte moved and was not read live). The
+/// view wraps that read a view's struct have their own per-build layouts
+/// ([`crate::hooks::view_layout`], read live on both builds).
 /// The attachment size, the volume booster, the show-all-buttons patch and CallTimer read no
 /// view's struct: they have their own, per-build checks ([`build_checked`],
 /// `behaviour::shift_offset_for_build`, `VolumeSite::offset`) and are on for 0.1.0.2498.
@@ -3871,17 +3870,23 @@ fn install_view_wraps(
     #[cfg(target_arch = "x86_64")]
     {
         // The account panel and the window chrome carry the settings entries, whose layouts are
-        // known per build; the other surfaces read fields only 0.1.0.2208 is checked for.
+        // known per build; the profile, member and message-row wraps read fields of the views,
+        // known per build too (`view_layout`, read live on both); the avatar and the text field
+        // read fields only 0.1.0.2208 is checked for.
         let all = layouts_adapted(v);
         let settings = settings_adapted(v);
-        if let (Err(e), Err(_)) = (&all, &settings) {
+        let views = crate::hooks::view_layout::for_build(v.file_version.as_deref());
+        if let (Err(e), Err(_), None) = (&all, &settings, &views) {
             log.log(&format!("view wrap: off ({e})"));
             return false;
         }
         if let Err(e) = &all {
             log.log(&format!(
-                "view wrap: only the account panel and the window chrome ({e})"
+                "view wrap: without the avatar and the text fields ({e})"
             ));
+        }
+        if let Some(layout) = views {
+            crate::hooks::view_layout::set_current(layout);
         }
         use crate::found::View;
         use crate::hooks::view_wrap;
@@ -3897,7 +3902,7 @@ fn install_view_wraps(
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let mut hooks = view_surfaces();
-        if all.is_ok() {
+        if views.is_some() {
             profile_surface(&mut hooks, &scan, base, log);
             // Before the overlay and the modals: the picture is the innermost layer.
             background_surface(&mut hooks, &scan, base, log);
@@ -3909,6 +3914,8 @@ fn install_view_wraps(
             name_icons_surface(&mut hooks, &scan, base, log);
             dm_pin_surface(&mut hooks, &scan, base, log);
             chat_bar_surface(&mut hooks, &scan, base, log);
+        }
+        if all.is_ok() {
             avatar_surface(&mut hooks, &scan, base, log);
         }
         if settings.is_ok() {
