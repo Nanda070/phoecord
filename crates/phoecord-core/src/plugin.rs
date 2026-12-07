@@ -171,19 +171,23 @@ pub enum MenuKind {
     /// modifiers `ctrl`, `shift`, `alt` in that order, then `up` or `down`); the label says what it
     /// does.
     Shortcut,
+    /// Not a menu: a button under Home in the server list (task 2.4.24):
+    /// [`UiEvent::ServerListAction`]. The label is the button's text.
+    ServerList,
 }
 
 impl MenuKind {
-    pub const ALL: [MenuKind; 6] = [
+    pub const ALL: [MenuKind; 7] = [
         MenuKind::Message,
         MenuKind::User,
         MenuKind::Channel,
         MenuKind::Server,
         MenuKind::ChatBar,
         MenuKind::Shortcut,
+        MenuKind::ServerList,
     ];
 
-    /// The stable name: `message`, `user`, `channel`, `server`, `chat_bar`, `shortcut` (`kind`
+    /// The stable name: `message`, `user`, `channel`, `server`, `chat_bar`, `shortcut`, `server_list` (`kind`
     /// in `plugin.toml`).
     pub fn name(self) -> &'static str {
         match self {
@@ -193,6 +197,7 @@ impl MenuKind {
             MenuKind::Server => "server",
             MenuKind::ChatBar => "chat_bar",
             MenuKind::Shortcut => "shortcut",
+            MenuKind::ServerList => "server_list",
         }
     }
 
@@ -433,6 +438,9 @@ pub enum UiEvent<'a> {
         entry: &'a str,
         channel_id: Option<u64>,
     },
+    /// A click on one of this plugin's [`MenuKind::ServerList`] buttons (task 2.4.24), under Home
+    /// in the server list. Delivered to the declaring plugin only. Val form: `{"entry"}`.
+    ServerListAction { entry: &'a str },
     /// What the user typed in a field of one of this plugin's modals (task 2.3.12): sent for each
     /// non-empty field just before the [`UiEvent::ModalAction`] or [`UiEvent::ModalClosed`] it
     /// belongs to. Val form: `{"modal", "field", "value"}`.
@@ -480,6 +488,7 @@ impl<'a> UiEvent<'a> {
             UiEvent::ServerMenuAction { .. } => "server_menu_action",
             UiEvent::ChatBarAction { .. } => "chat_bar_action",
             UiEvent::ShortcutAction { .. } => "shortcut_action",
+            UiEvent::ServerListAction { .. } => "server_list_action",
             UiEvent::ModalField { .. } => "modal_field",
             UiEvent::ModalAction { .. } => "modal_action",
             UiEvent::ModalClosed { .. } => "modal_closed",
@@ -498,6 +507,7 @@ impl<'a> UiEvent<'a> {
             UiEvent::ServerMenuAction { entry, .. } => Some((entry, MenuKind::Server)),
             UiEvent::ChatBarAction { entry } => Some((entry, MenuKind::ChatBar)),
             UiEvent::ShortcutAction { entry, .. } => Some((entry, MenuKind::Shortcut)),
+            UiEvent::ServerListAction { entry } => Some((entry, MenuKind::ServerList)),
             UiEvent::ModalField { .. }
             | UiEvent::ModalAction { .. }
             | UiEvent::ModalClosed { .. }
@@ -551,7 +561,9 @@ impl<'a> UiEvent<'a> {
                 put("entry", Val::Str(entry.into()));
                 put("guild_id", id(guild_id));
             }
-            UiEvent::ChatBarAction { entry } => put("entry", Val::Str(entry.into())),
+            UiEvent::ChatBarAction { entry } | UiEvent::ServerListAction { entry } => {
+                put("entry", Val::Str(entry.into()))
+            }
             UiEvent::ShortcutAction { entry, channel_id } => {
                 put("entry", Val::Str(entry.into()));
                 if let Some(c) = channel_id {
@@ -621,6 +633,7 @@ impl<'a> UiEvent<'a> {
                 guild_id: id("guild_id")?,
             }),
             "chat_bar_action" => Some(UiEvent::ChatBarAction { entry: entry()? }),
+            "server_list_action" => Some(UiEvent::ServerListAction { entry: entry()? }),
             "shortcut_action" => Some(UiEvent::ShortcutAction {
                 entry: entry()?,
                 channel_id: id("channel_id"),
@@ -1111,6 +1124,7 @@ mod tests {
                 entry: "ctrl_down",
                 channel_id: None,
             },
+            UiEvent::ServerListAction { entry: "rail" },
         ];
         for ev in events {
             let val = ev.to_val();
@@ -1133,6 +1147,11 @@ mod tests {
         );
         assert_eq!(events[8].to_val().get("channel_id"), None);
         assert_eq!(MenuKind::from_name("shortcut"), Some(MenuKind::Shortcut));
+        assert_eq!(events[9].menu_entry(), Some(("rail", MenuKind::ServerList)));
+        assert_eq!(
+            MenuKind::from_name("server_list"),
+            Some(MenuKind::ServerList)
+        );
         assert_eq!(
             MenuEntry::new("a", "b").in_menu(MenuKind::User).menu,
             MenuKind::User
