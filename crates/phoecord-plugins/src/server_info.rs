@@ -280,6 +280,115 @@ fn created_at(id: u64) -> u64 {
     ((id >> 22) + DISCORD_EPOCH_MS) / 1000
 }
 
+/// What the REST calls found about a server: the fields of Vencord's "Server Info" tab, kept
+/// raw so the command's answer and the window format them each their own way.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Facts {
+    guild: u64,
+    name: Option<String>,
+    description: Option<String>,
+    icon: Option<String>,
+    banner: Option<String>,
+    owner: Option<u64>,
+    /// Unix seconds; `None` in a server you only lurk.
+    joined: Option<i64>,
+    vanity: Option<String>,
+    locale: Option<String>,
+    verification: Option<&'static str>,
+    boosts: Option<i64>,
+    tier: Option<i64>,
+    members: Option<i64>,
+    online: Option<i64>,
+    /// Without categories.
+    channels: Option<usize>,
+    /// Without `@everyone`.
+    roles: Option<usize>,
+}
+
+impl Facts {
+    /// The server's name, or its id when Discord gave none.
+    fn title(&self) -> String {
+        self.name.clone().unwrap_or_else(|| self.guild.to_string())
+    }
+}
+
+/// `GET` the server, its channels and your membership; an `Err` is the refusal of the first.
+fn facts(host: &mut dyn Host, guild: u64) -> Result<Facts, String> {
+    let g = get(host, &format!("/guilds/{guild}?with_counts=true"))?;
+    // Both are extras: a refusal only leaves the field unknown.
+    let channels = get(host, &format!("/guilds/{guild}/channels")).ok();
+    let member = get(host, &format!("/users/@me/guilds/{guild}/member")).ok();
+    let text = |k: &str| g.str_at(&[k]).filter(|s| !s.is_empty()).map(str::to_string);
+    let int = |k: &str| g.get(k).and_then(Val::as_i64);
+    Ok(Facts {
+        guild,
+        name: text("name"),
+        description: text("description"),
+        icon: text("icon"),
+        banner: text("banner"),
+        owner: g.id_at(&["owner_id"]),
+        joined: member
+            .as_ref()
+            .and_then(|m| m.str_at(&["joined_at"]))
+            .and_then(crate::friend_invites::iso_unix),
+        vanity: text("vanity_url_code"),
+        locale: text("preferred_locale"),
+        verification: int("verification_level")
+            .and_then(|l| usize::try_from(l).ok())
+            .and_then(|l| VERIFICATION.get(l))
+            .copied(),
+        boosts: int("premium_subscription_count"),
+        tier: int("premium_tier"),
+        members: int("approximate_member_count"),
+        online: int("approximate_presence_count"),
+        channels: channels.map(|c| {
+            c.as_list()
+                .iter()
+                .filter(|c| c.get("type").and_then(Val::as_i64) != Some(CATEGORY))
+                .count()
+        }),
+        roles: g.get("roles").map(|r| r.as_list().len().saturating_sub(1)),
+    })
+}
+
+/// The ten field lines of `facts`, `owner` and the two times already formatted.
+fn field_lines(
+    host: &dyn Host,
+    f: &Facts,
+    owner: &str,
+    created: &str,
+    joined: &str,
+) -> Vec<String> {
+    let dash = "-".to_string();
+    let count = |n: Option<i64>| n.map_or_else(|| "?".to_string(), |n| n.to_string());
+    let size = |n: Option<usize>| n.map_or_else(|| "?".to_string(), |n| n.to_string());
+    let vanity = f
+        .vanity
+        .as_ref()
+        .map_or_else(|| dash.clone(), |c| format!("discord.gg/{c}"));
+    let locale = f.locale.clone().unwrap_or(dash);
+    let verification = f.verification.unwrap_or("?");
+    let (boosts, tier) = (count(f.boosts), count(f.tier));
+    let (members, online) = (count(f.members), count(f.online));
+    let (channels, roles) = (size(f.channels), size(f.roles));
+    let rows: [(&str, &[(&str, &str)]); 10] = [
+        ("server_info-owner", &[("value", owner)]),
+        ("server_info-created", &[("value", created)]),
+        ("server_info-joined", &[("value", joined)]),
+        ("server_info-vanity", &[("value", &vanity)]),
+        ("server_info-locale", &[("value", &locale)]),
+        ("server_info-verification", &[("value", verification)]),
+        ("server_info-boosts", &[("count", &boosts), ("tier", &tier)]),
+        (
+            "server_info-members",
+            &[("count", &members), ("online", &online)],
+        ),
+        ("server_info-channels", &[("value", &channels)]),
+        ("server_info-roles", &[("value", &roles)]),
+    ];
+    rows.iter().map(|(key, args)| host.t(key, args)).collect()
+}
+
 /// The answer, and the server when its facts were found (then the relationship lookup follows).
 fn run(host: &mut dyn Host, inv: &Invocation) -> (String, Option<u64>) {
     let guild = match inv.get("guild") {
@@ -292,76 +401,25 @@ fn run(host: &mut dyn Host, inv: &Invocation) -> (String, Option<u64>) {
             None => return (host.t("server_info-bad-guild", &[]), None),
         },
     };
-    let g = match get(host, &format!("/guilds/{guild}?with_counts=true")) {
-        Ok(g) => g,
+    let f = match facts(host, guild) {
+        Ok(f) => f,
         Err(e) => return (host.t("server_info-failed", &[("error", &e)]), None),
     };
-    // Both are extras: a refusal only leaves the field unknown.
-    let channels = get(host, &format!("/guilds/{guild}/channels")).ok();
-    let member = get(host, &format!("/users/@me/guilds/{guild}/member")).ok();
-
-    let dash = "-".to_string();
-    let text = |k: &str| g.str_at(&[k]).filter(|s| !s.is_empty()).map(str::to_string);
-    let int = |k: &str| g.get(k).and_then(Val::as_i64);
-    let owner = g
-        .id_at(&["owner_id"])
+    let owner = f
+        .owner
         .map_or_else(|| "?".to_string(), |id| format!("<@{id}>"));
-    let joined = member
-        .as_ref()
-        .and_then(|m| m.str_at(&["joined_at"]))
-        .and_then(crate::friend_invites::iso_unix)
-        .map_or_else(|| dash.clone(), |t| format!("<t:{t}:F>"));
-    let vanity =
-        text("vanity_url_code").map_or_else(|| dash.clone(), |c| format!("discord.gg/{c}"));
-    let verification = int("verification_level")
-        .and_then(|l| usize::try_from(l).ok())
-        .and_then(|l| VERIFICATION.get(l))
-        .map_or("?", |s| s);
-    let channel_count = channels.map_or_else(
-        || "?".to_string(),
-        |c| {
-            c.as_list()
-                .iter()
-                .filter(|c| c.get("type").and_then(Val::as_i64) != Some(CATEGORY))
-                .count()
-                .to_string()
-        },
-    );
-    let roles = g.get("roles").map_or_else(
-        || "?".to_string(),
-        |r| r.as_list().len().saturating_sub(1).to_string(),
-    );
-    let count = |k: &str| int(k).map_or_else(|| "?".to_string(), |n| n.to_string());
-    let boosts = count("premium_subscription_count");
-    let tier = count("premium_tier");
-
-    let mut out = format!("**{}**", text("name").unwrap_or_else(|| guild.to_string()));
-    if let Some(d) = text("description") {
-        out.push('\n');
-        out.push_str(&d);
-    }
     let created = format!("<t:{}:F>", created_at(guild));
-    let members = count("approximate_member_count");
-    let online = count("approximate_presence_count");
-    let locale = text("preferred_locale").unwrap_or(dash);
-    let rows: [(&str, &[(&str, &str)]); 10] = [
-        ("server_info-owner", &[("value", &owner)]),
-        ("server_info-created", &[("value", &created)]),
-        ("server_info-joined", &[("value", &joined)]),
-        ("server_info-vanity", &[("value", &vanity)]),
-        ("server_info-locale", &[("value", &locale)]),
-        ("server_info-verification", &[("value", verification)]),
-        ("server_info-boosts", &[("count", &boosts), ("tier", &tier)]),
-        (
-            "server_info-members",
-            &[("count", &members), ("online", &online)],
-        ),
-        ("server_info-channels", &[("value", &channel_count)]),
-        ("server_info-roles", &[("value", &roles)]),
-    ];
-    for (key, args) in rows {
+    let joined = f
+        .joined
+        .map_or_else(|| "-".to_string(), |t| format!("<t:{t}:F>"));
+    let mut out = format!("**{}**", f.title());
+    if let Some(d) = &f.description {
         out.push('\n');
-        out.push_str(&host.t(key, args));
+        out.push_str(d);
+    }
+    for line in field_lines(host, &f, &owner, &created, &joined) {
+        out.push('\n');
+        out.push_str(&line);
     }
     (out, Some(guild))
 }
