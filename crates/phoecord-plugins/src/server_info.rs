@@ -1,26 +1,39 @@
-//! ServerInfo: facts about a server (Vencord: ServerInfo), data part.
+//! ServerInfo: facts about a server (Vencord: ServerInfo).
 //!
 //! Ported from Vencord `src/plugins/serverInfo/` (GPL-3.0-or-later, Copyright (c) 2023
 //! Vendicated and contributors; authors Ven, Nuckyz). Vencord adds "Server Info" to the server
 //! menu and opens a modal with the icon, banner, name, description and these fields: Server
 //! Owner, Created At, Joined At, Vanity Link, Preferred Locale, Verification Level, Server Boosts,
-//! Channels, Roles. The menu and the modal wait for Phase 2; the same fields are answered by
-//! `/phoecord serverinfo [guild:<id>]` (default: the server the command was typed in), from
+//! Channels, Roles, with Friends, Blocked Users and Ignored Users tabs. The facts come from
 //! `Host::rest`:
 //!
-//! - `GET /guilds/{id}?with_counts=true`: name, description, owner, vanity code, locale,
-//!   verification level, boosts, roles, approximate member and online counts (an addition);
+//! - `GET /guilds/{id}?with_counts=true`: name, description, icon, banner, owner, vanity code,
+//!   locale, verification level, boosts, roles, approximate member and online counts (an
+//!   addition);
 //! - `GET /guilds/{id}/channels`: channels, without categories (Vencord subtracts the null
 //!   category of its store);
 //! - `GET /users/@me/guilds/{id}/member`: when you joined.
 //!
-//! The Friends, Blocked Users and Ignored Users tabs (task 2.4.2 b): your relationships come from
-//! `READY` and the `RELATIONSHIP_*` events (type 1 friend, type 2 blocked, `user_ignored`); the
-//! command sends **one** gateway op 8 (Request Guild Members) for the server with those user ids
-//! (at most [`MAX_IDS`], Discord's limit) and a nonce of its own, and the `GUILD_MEMBERS_CHUNK`s
-//! with that nonce are collected and dropped (the client never asked for them). When the last
-//! chunk is in, the three lists come as a local message only you see, in the channel the command
-//! was typed in. A REST member lookup per user would hit the per-plugin rate limit.
+//! **The window** (task P.17): the server menu's "Server Info" entry ([`MenuKind::Server`],
+//! task 2.3.11's menu) opens a plugin modal (2.3.12) titled with the server's name: the icon and
+//! banner from Discord's CDN, the description, then the ten fields, times in UTC (a plugin has no
+//! time zone). Vencord's tab bar is the modal's first four buttons (the open tab is the accent
+//! one; a click draws the window again on that tab, which replaces it), then Close. The owner is
+//! shown by name and the three lists fill in once the lookup below answers; until then they say
+//! "Loading...", as Vencord's owner field does. Vencord's owner avatar and the clickable pictures
+//! (its image modal) are not ported: a modal's picture is not clickable. Where no modal can be
+//! drawn, the first tab's fields come as a notification. `/phoecord serverinfo [guild:<id>]`
+//! (default: the server the command was typed in) answers the same fields in the chat.
+//!
+//! The Friends, Blocked Users and Ignored Users lists (task 2.4.2 b): your relationships come
+//! from `READY` and the `RELATIONSHIP_*` events (type 1 friend, type 2 blocked, `user_ignored`);
+//! the command, and the window, send **one** gateway op 8 (Request Guild Members) for the server
+//! with those user ids (the window puts the owner first; at most [`MAX_IDS`], Discord's limit)
+//! and a nonce of its own, and the `GUILD_MEMBERS_CHUNK`s with that nonce are collected and
+//! dropped (the client never asked for them). When the last chunk is in, the command's three
+//! lists come as a local message only you see, in the channel the command was typed in; the
+//! window's fill its tabs, by display name. A REST member lookup per user would hit the
+//! per-plugin rate limit.
 
 use crate::commands::{Invocation, Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::state::dispatch_data;
