@@ -11,7 +11,7 @@ publish = false
 
 [dependencies]
 phoecord-plugin-sdk-macros = { path = "../phoecord-plugin-sdk-macros" }
-wit-bindgen = "0.63"
+wit-bindgen = "0.64"
 
 
 [lints]
