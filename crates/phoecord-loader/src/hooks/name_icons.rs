@@ -2,7 +2,7 @@
 //! after `MemberRowView`'s render, the icons [`crate::ui::name::style`] gives for the row's user
 //! (ForceOwnerCrown's crown) are pinned over the row.
 //!
-//! The row gives the user ([`member_user`], `+0x80`) and its element ([`MEMBER_ELEMENT`],
+//! The row gives the user ([`member_user`]) and its element (`member_element`,
 //! `+0x40`), both from 2.4.9's member row, which pins PlatformIndicators' pills the same way
 //! (seen live on 0.1.0.2208, `phoecord-recon` #9). It does not give the server: that is the
 //! member list the client last asked for ([`Names::member_list_guild`]).
@@ -14,7 +14,7 @@ use crate::found::View;
 use crate::hooks::abi::Memory;
 use crate::hooks::element::{Builders, Composed, Placement};
 use crate::hooks::kit_draw::KitDraw;
-use crate::hooks::member_row::{MEMBER_ELEMENT, member_user};
+use crate::hooks::member_row::member_user;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::kit::{Axis, Node, Size, Tone};
 use crate::ui::name::{Icon, On, style};
@@ -116,7 +116,7 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static>(
 mod tests {
     use super::*;
     use crate::hooks::element::stand_in;
-    use crate::hooks::member_row::MEMBER_USER_ID;
+    use crate::hooks::member_row::{MEMBER_ELEMENT, MEMBER_USER_ID};
     use phoecord_core::Val;
     use std::collections::HashMap;
 
