@@ -30,6 +30,7 @@ pub const KNOWN: &[&str] = &[
     "fix_images_quality",
     "follow_user",
     "gif_provider_switcher",
+    "gif_names",
     "ignore_activities",
     "implicit_relationships",
     "local_dev_badges",
@@ -410,6 +411,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-only-manual-trigger",
             ),
         ],
+        "gif_names" => vec![SettingSpec::new(
+            "replace",
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-gif-names-replace",
+        )],
         "gif_provider_switcher" => vec![SettingSpec::choice(
             "provider",
             vec![Val::Str("tenor".into()), Val::Str("giphy".into())],
