@@ -48,7 +48,7 @@ pub struct Item {
     pub entry: String,
     pub label: String,
     /// The menu it goes in (`message`, `user`, `channel`, `server`; `chat_bar` is the chat bar's,
-    /// `hooks::chat_bar`).
+    /// `hooks::chat_bar`; `server_list` the server list's, `hooks::server_list`).
     pub menu: String,
 }
 
