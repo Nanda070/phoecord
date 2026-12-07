@@ -16,3 +16,14 @@ server_info-relations-asked-cut = Друзья, заблокированные �
 server_info-friends = Друзья: { $value }
 server_info-blocked = Заблокированные: { $value }
 server_info-ignored = Игнорируемые: { $value }
+
+# ServerInfo: пункт меню сервера и его окно (P.17).
+menu-server-info = О сервере
+server_info-tab-info = О сервере
+server_info-tab-friends = Друзья
+server_info-tab-blocked = Заблокированные
+server_info-tab-ignored = Игнорируемые
+server_info-window-close = Закрыть
+server_info-loading = Загрузка...
+server_info-window-none = Здесь никого нет.
+server_info-window-cut = Проверены только первые { $max } пользователей.

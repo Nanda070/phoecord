@@ -16,3 +16,14 @@ server_info-relations-asked-cut = Friends, Blocked and Ignored users in this ser
 server_info-friends = Friends: { $value }
 server_info-blocked = Blocked Users: { $value }
 server_info-ignored = Ignored Users: { $value }
+
+# ServerInfo: the server menu entry and its window (P.17).
+menu-server-info = Server Info
+server_info-tab-info = Server Info
+server_info-tab-friends = Friends
+server_info-tab-blocked = Blocked Users
+server_info-tab-ignored = Ignored Users
+server_info-window-close = Close
+server_info-loading = Loading...
+server_info-window-none = No one here.
+server_info-window-cut = Only the first { $max } users were looked up.
