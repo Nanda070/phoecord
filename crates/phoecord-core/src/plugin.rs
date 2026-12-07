@@ -441,6 +441,10 @@ pub enum UiEvent<'a> {
         shift: bool,
         backspace: bool,
     },
+    /// A click on a button of the Spotify player card (task 2.3.17): `action` is `previous`,
+    /// `toggle` (play or pause) or `next`. Delivered to the `spotify_controls` plugin only,
+    /// through [`Chain::ui_to`]'s path. Val form: `{"action"}`.
+    PlayerAction { action: &'a str },
 }
 
 impl<'a> UiEvent<'a> {
@@ -455,6 +459,7 @@ impl<'a> UiEvent<'a> {
             UiEvent::ModalAction { .. } => "modal_action",
             UiEvent::ModalClosed { .. } => "modal_closed",
             UiEvent::MessageClick { .. } => "message_click",
+            UiEvent::PlayerAction { .. } => "player_action",
         }
     }
 
@@ -469,7 +474,8 @@ impl<'a> UiEvent<'a> {
             UiEvent::ModalField { .. }
             | UiEvent::ModalAction { .. }
             | UiEvent::ModalClosed { .. }
-            | UiEvent::MessageClick { .. } => None,
+            | UiEvent::MessageClick { .. }
+            | UiEvent::PlayerAction { .. } => None,
         }
     }
 
@@ -548,6 +554,7 @@ impl<'a> UiEvent<'a> {
                 put("shift", Val::Bool(shift));
                 put("backspace", Val::Bool(backspace));
             }
+            UiEvent::PlayerAction { action } => put("action", Val::Str(action.into())),
         }
         Val::Map(out)
     }
@@ -598,6 +605,9 @@ impl<'a> UiEvent<'a> {
                 ctrl: payload.get("ctrl")?.as_bool()?,
                 shift: payload.get("shift")?.as_bool()?,
                 backspace: payload.get("backspace")?.as_bool()?,
+            }),
+            "player_action" => Some(UiEvent::PlayerAction {
+                action: text("action")?,
             }),
             _ => None,
         }
@@ -1052,6 +1062,7 @@ mod tests {
                 shift: true,
                 backspace: false,
             },
+            UiEvent::PlayerAction { action: "toggle" },
         ];
         for ev in events {
             let val = ev.to_val();

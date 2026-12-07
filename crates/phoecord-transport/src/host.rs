@@ -53,6 +53,23 @@ pub trait Network: Send + Sync {
         upstream: Option<&str>,
     ) -> Result<HostResponse, String>;
 
+    /// [`Network::fetch_with`] plus an `Authorization: Bearer` the host adds itself. Only
+    /// [`ProxyHost`]'s grant ([`BEARER_GRANT`]) calls it. The default refuses.
+    #[allow(clippy::too_many_arguments)]
+    fn fetch_bearer(
+        &self,
+        allowed: &[String],
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        bearer: &str,
+        body: Option<&Val>,
+        upstream: Option<&str>,
+    ) -> Result<HostResponse, String> {
+        let _ = (allowed, method, url, headers, bearer, body, upstream);
+        Err("this transport cannot send a bearer token".into())
+    }
+
     /// [`Network::fetch`] with the caller's extra request headers.
     fn fetch_with(
         &self,
@@ -64,6 +81,10 @@ pub trait Network: Send + Sync {
         upstream: Option<&str>,
     ) -> Result<HostResponse, String>;
 }
+
+/// The only plugin and host a request may carry `Authorization: Bearer` to (task 2.3.17: the
+/// Spotify player's buttons call Spotify's API with the token Discord holds for the user).
+pub const BEARER_GRANT: (&str, &str) = ("spotify_controls", "api.spotify.com");
 
 /// A transport without network access: every call fails with a clear error.
 pub struct NoNetwork;
@@ -638,6 +659,37 @@ impl Host for ProxyHost<'_> {
         headers: &[(&str, &str)],
         body: Option<&Val>,
     ) -> Result<HostResponse, String> {
+        // The one credential a plugin may send: a bearer token for Spotify's API, from the
+        // Spotify player plugin only. Everything else with an `Authorization` falls through to
+        // the refusal in `net_rules::fetch_headers`.
+        let (grant_plugin, grant_host) = BEARER_GRANT;
+        let is_auth = |n: &str| n.trim().eq_ignore_ascii_case("authorization");
+        if self.plugin == grant_plugin
+            && headers.iter().any(|(n, _)| is_auth(n))
+            && crate::net_rules::parse_fetch_url(url)
+                .is_ok_and(|u| u.host.eq_ignore_ascii_case(grant_host))
+        {
+            let mut bearers = headers.iter().filter(|(n, _)| is_auth(n));
+            let token = bearers
+                .next()
+                .and_then(|(_, v)| v.strip_prefix("Bearer "))
+                .filter(|_| bearers.next().is_none())
+                .ok_or("only one `Authorization: Bearer <token>` header is allowed")?;
+            let rest: Vec<(&str, &str)> = headers
+                .iter()
+                .copied()
+                .filter(|(n, _)| !is_auth(n))
+                .collect();
+            return self.shared.net.fetch_bearer(
+                &self.fetch_hosts,
+                method,
+                url,
+                &rest,
+                token,
+                body,
+                self.upstream(),
+            );
+        }
         self.shared.net.fetch_with(
             &self.fetch_hosts,
             method,
@@ -854,6 +906,114 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         assert!(!r.allow("a", t));
         assert!(r.allow("b", t), "keys are independent");
         assert!(r.allow("a", t + Duration::from_secs(61)));
+    }
+
+    /// A network that records what reached it.
+    #[derive(Default)]
+    struct Spy(std::sync::Mutex<Vec<String>>);
+
+    impl Network for Spy {
+        fn signed_in(&self) -> bool {
+            true
+        }
+        fn rest(
+            &self,
+            _: &str,
+            _: &str,
+            _: Option<&Val>,
+            _: Option<&str>,
+        ) -> Result<HostResponse, String> {
+            Err("no".into())
+        }
+        fn rest_files(
+            &self,
+            _: &str,
+            _: &str,
+            _: Option<&Val>,
+            _: &[FilePart],
+            _: Option<&str>,
+        ) -> Result<HostResponse, String> {
+            Err("no".into())
+        }
+        fn fetch(
+            &self,
+            _: &[String],
+            _: &str,
+            _: &str,
+            _: Option<&Val>,
+            _: Option<&str>,
+        ) -> Result<HostResponse, String> {
+            Err("no".into())
+        }
+        fn fetch_with(
+            &self,
+            _: &[String],
+            _: &str,
+            url: &str,
+            headers: &[(&str, &str)],
+            _: Option<&Val>,
+            _: Option<&str>,
+        ) -> Result<HostResponse, String> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("plain {url} {}", headers.len()));
+            Ok(HostResponse::new(200))
+        }
+        fn fetch_bearer(
+            &self,
+            _: &[String],
+            method: &str,
+            url: &str,
+            headers: &[(&str, &str)],
+            bearer: &str,
+            _: Option<&Val>,
+            _: Option<&str>,
+        ) -> Result<HostResponse, String> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("bearer {method} {url} {bearer} {}", headers.len()));
+            Ok(HostResponse::new(200))
+        }
+    }
+
+    fn fetch_as(
+        plugin: &str,
+        url: &str,
+        auth: &str,
+    ) -> (Result<HostResponse, String>, Vec<String>) {
+        let spy = Arc::new(Spy::default());
+        let shared = Shared::with_network(temp("bearer"), spy.clone());
+        let cfg = Config::default();
+        let mut h = ProxyHost::new(&shared, &cfg);
+        h.begin_plugin(plugin);
+        h.set_fetch_hosts(&["api.spotify.com".into(), "example.org".into()]);
+        let got = h.fetch_with(
+            "GET",
+            url,
+            &[("Authorization", auth), ("Accept", "x")],
+            None,
+        );
+        let seen = spy.0.lock().unwrap().clone();
+        (got, seen)
+    }
+
+    #[test]
+    fn only_the_spotify_player_may_send_a_bearer_and_only_to_spotifys_api() {
+        let url = "https://api.spotify.com/v1/me/player";
+        let (got, seen) = fetch_as("spotify_controls", url, "Bearer abc.def-1_2");
+        assert!(got.is_ok());
+        assert_eq!(seen, [format!("bearer GET {url} abc.def-1_2 1")]);
+        // Another plugin: its Authorization reaches the plain path, which refuses it.
+        let (_, seen) = fetch_as("other", url, "Bearer abc");
+        assert_eq!(seen, [format!("plain {url} 2")]);
+        // Another host, even for the Spotify plugin.
+        let (_, seen) = fetch_as("spotify_controls", "https://example.org/x", "Bearer abc");
+        assert_eq!(seen, ["plain https://example.org/x 2"]);
+        // Not a bearer, or two of them.
+        let (got, seen) = fetch_as("spotify_controls", url, "Basic abc");
+        assert!(got.is_err() && seen.is_empty());
     }
 
     #[test]

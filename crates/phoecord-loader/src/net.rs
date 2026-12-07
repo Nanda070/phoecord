@@ -264,10 +264,39 @@ impl Network for LoaderNet {
         body: Option<&Val>,
         upstream: Option<&str>,
     ) -> Result<HostResponse, String> {
+        self.fetch_bearer_opt(allowed, method, url, headers, None, body, upstream)
+    }
+
+    fn fetch_bearer(
+        &self,
+        allowed: &[String],
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        bearer: &str,
+        body: Option<&Val>,
+        upstream: Option<&str>,
+    ) -> Result<HostResponse, String> {
+        self.fetch_bearer_opt(allowed, method, url, headers, Some(bearer), body, upstream)
+    }
+}
+
+impl LoaderNet {
+    #[allow(clippy::too_many_arguments)]
+    fn fetch_bearer_opt(
+        &self,
+        allowed: &[String],
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        bearer: Option<&str>,
+        body: Option<&Val>,
+        upstream: Option<&str>,
+    ) -> Result<HostResponse, String> {
         no_upstream(upstream)?;
         let method = net_rules::check_method(method)?;
         let target = net_rules::fetch_target(allowed, url)?;
-        let headers = net_rules::fetch_headers(headers)?;
+        let headers = net_rules::fetch_headers_bearer(headers, bearer)?;
         let json = net_rules::encode_body(body)?;
         let (status, h, b) = self.run(
             method,

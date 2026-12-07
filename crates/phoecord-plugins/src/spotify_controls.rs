@@ -8,21 +8,28 @@
 //! same process draws (Phoenix, [`phoecord_loader`'s `hooks::spotify_player`]). The progress is
 //! computed from the activity's timestamps, so nothing is polled.
 //!
-//! **No buttons.** Controlling the player needs Spotify's own API with a bearer token, and
-//! [`Host::fetch_with`] refuses an `Authorization` header (and a UI click has no way to reach a
-//! plugin yet), so the buttons wait for a Plugin API change (the owner's call).
+//! **The buttons** (previous, play or pause, next) reach the plugin as a
+//! [`UiEvent::PlayerAction`]. As in Vencord, the plugin takes the Spotify token Discord holds
+//! for the user (`GET /users/@me/connections/spotify/{id}/access-token`, through the client's
+//! session) and calls Spotify's player API with it. [`Host::fetch_with`] carries that
+//! `Authorization: Bearer` for this plugin and `api.spotify.com` only (`phoecord_transport`'s
+//! `BEARER_GRANT`); every other plugin and host is still refused it. Seeking by a click on the
+//! bar is not done.
 //!
 //! Only this client's user counts: an activity in someone else's `PRESENCE_UPDATE` is ignored.
 //! Through the proxy nothing reads the note.
 
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, UiEvent, Val, Verdict};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PLUGIN_ID: &str = "spotify_controls";
 /// How long after a track's end its card stays while no new activity came, in milliseconds
 /// (the next track's presence arrives a moment late).
 const GRACE_MS: u64 = 5_000;
+/// How long a Spotify token is kept before Discord is asked for a new one (they last an hour).
+const TOKEN_LIFE: Duration = Duration::from_secs(30 * 60);
+const API: &str = "https://api.spotify.com/v1/me/player";
 
 /// What is playing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,6 +161,7 @@ fn track_in(activities: Option<&Val>) -> Option<Track> {
 pub struct SpotifyControls {
     manifest: Manifest,
     player: Arc<Player>,
+    token: Mutex<Option<(String, Instant)>>,
 }
 
 impl SpotifyControls {
@@ -171,7 +179,95 @@ impl SpotifyControls {
         );
         manifest.authors = vec!["Ven".into(), "adryd".into()];
         manifest.vencord = Some("SpotifyControls".into());
-        SpotifyControls { manifest, player }
+        manifest.fetch = vec!["api.spotify.com".into()];
+        SpotifyControls {
+            manifest,
+            player,
+            token: Mutex::new(None),
+        }
+    }
+
+    /// The user's Spotify token: kept for [`TOKEN_LIFE`], else asked of Discord.
+    fn token(&self, host: &mut dyn Host, fresh: bool) -> Result<String, String> {
+        let mut kept = self.token.lock().unwrap_or_else(PoisonError::into_inner);
+        if !fresh
+            && let Some((token, since)) = kept.as_ref()
+            && since.elapsed() < TOKEN_LIFE
+        {
+            return Ok(token.clone());
+        }
+        let connections = host.rest("GET", "/users/@me/connections", None)?;
+        let id = connections
+            .body
+            .as_ref()
+            .map(|b| b.as_list())
+            .unwrap_or_default()
+            .iter()
+            .find(|c| c.str_at(&["type"]) == Some("spotify"))
+            .and_then(|c| c.str_at(&["id"]))
+            .filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+            .ok_or("no Spotify account is linked")?
+            .to_string();
+        let answer = host.rest(
+            "GET",
+            &format!("/users/@me/connections/spotify/{id}/access-token"),
+            None,
+        )?;
+        let token = answer
+            .body
+            .as_ref()
+            .and_then(|b| b.str_at(&["access_token"]))
+            .ok_or_else(|| format!("no Spotify token (status {})", answer.status))?
+            .to_string();
+        *kept = Some((token.clone(), Instant::now()));
+        Ok(token)
+    }
+
+    /// One call to Spotify's player API, with a new token once if the first was refused.
+    fn api(
+        &self,
+        host: &mut dyn Host,
+        method: &str,
+        path: &str,
+    ) -> Result<phoecord_core::plugin::HostResponse, String> {
+        for fresh in [false, true] {
+            let token = self.token(host, fresh)?;
+            let auth = format!("Bearer {token}");
+            let answer = host.fetch_with(
+                method,
+                &format!("{API}{path}"),
+                &[("Authorization", &auth)],
+                None,
+            )?;
+            if answer.status != 401 {
+                return Ok(answer);
+            }
+        }
+        Err("Spotify refused the token".into())
+    }
+
+    /// A click on a player button.
+    fn control(&self, host: &mut dyn Host, action: &str) -> Result<(), String> {
+        let answer = match action {
+            "previous" => self.api(host, "POST", "/previous")?,
+            "next" => self.api(host, "POST", "/next")?,
+            "toggle" => {
+                let state = self.api(host, "GET", "")?;
+                let playing = state
+                    .body
+                    .as_ref()
+                    .and_then(|b| b.at(&["is_playing"]))
+                    .and_then(Val::as_bool)
+                    == Some(true);
+                self.api(host, "PUT", if playing { "/pause" } else { "/play" })?
+            }
+            other => return Err(format!("unknown player action {other:?}")),
+        };
+        if answer.status / 100 == 2 {
+            Ok(())
+        } else {
+            Err(format!("Spotify answered {}", answer.status))
+        }
     }
 }
 
@@ -191,6 +287,8 @@ impl Plugin for SpotifyControls {
             event,
             EventKind::Dispatch {
                 name: "PRESENCE_UPDATE" | "SESSIONS_REPLACE"
+            } | EventKind::Ui {
+                name: "player_action"
             }
         )
     }
@@ -200,6 +298,12 @@ impl Plugin for SpotifyControls {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::Ui(UiEvent::PlayerAction { action }) = event {
+            if let Err(why) = self.control(host, action) {
+                host.log(&format!("spotify_controls: {action}: {why}"));
+            }
+            return Verdict::Pass;
+        }
         if let Event::Dispatch { name, payload, .. } = event
             && let Some(d) = payload.get("d")
         {
@@ -324,6 +428,112 @@ mod tests {
         let backwards = r#"{"type":2,"name":"Spotify","details":"S",
             "timestamps":{"start":5,"end":5}}"#;
         assert!(track_of(&j(backwards)).is_none());
+    }
+
+    fn answer(status: u16, body: &str) -> phoecord_core::plugin::HostResponse {
+        let mut r = phoecord_core::plugin::HostResponse::new(status);
+        if !body.is_empty() {
+            r.body = Some(j(body));
+        }
+        r
+    }
+
+    fn linked() -> (SpotifyControls, Rec) {
+        let (p, _, mut h) = plugin();
+        h.rest_answers.insert(
+            "GET /users/@me/connections".into(),
+            answer(
+                200,
+                r#"[{"type":"github","id":"1"},{"type":"spotify","id":"sp9"}]"#,
+            ),
+        );
+        h.rest_answers.insert(
+            "GET /users/@me/connections/spotify/sp9/access-token".into(),
+            answer(200, r#"{"access_token":"tok-1"}"#),
+        );
+        (p, h)
+    }
+
+    fn click(p: &SpotifyControls, h: &mut Rec, action: &str) {
+        assert!(p.wants(&EventKind::Ui {
+            name: "player_action"
+        }));
+        p.on_event(h, Event::Ui(UiEvent::PlayerAction { action }));
+    }
+
+    #[test]
+    fn next_calls_spotify_with_discords_token_for_the_linked_account() {
+        let (p, mut h) = linked();
+        h.fetch_answers.insert(
+            "POST https://api.spotify.com/v1/me/player/next".into(),
+            answer(204, ""),
+        );
+        click(&p, &mut h, "next");
+        assert_eq!(h.fetch_calls.len(), 1);
+        let (call, headers, _) = &h.fetch_calls[0];
+        assert_eq!(call, "POST https://api.spotify.com/v1/me/player/next");
+        assert_eq!(
+            headers,
+            &[("Authorization".to_string(), "Bearer tok-1".to_string())]
+        );
+        assert!(h.logs.is_empty(), "{:?}", h.logs);
+        // The token is kept: a second click does not ask Discord again.
+        click(&p, &mut h, "next");
+        assert_eq!(h.rest_calls.len(), 2);
+    }
+
+    #[test]
+    fn toggle_pauses_what_plays_and_plays_what_does_not() {
+        let (p, mut h) = linked();
+        h.fetch_answers.insert(
+            "GET https://api.spotify.com/v1/me/player".into(),
+            answer(200, r#"{"is_playing":true}"#),
+        );
+        for path in ["pause", "play"] {
+            h.fetch_answers.insert(
+                format!("PUT https://api.spotify.com/v1/me/player/{path}"),
+                answer(204, ""),
+            );
+        }
+        click(&p, &mut h, "toggle");
+        assert_eq!(
+            h.fetch_calls[1].0,
+            "PUT https://api.spotify.com/v1/me/player/pause"
+        );
+        h.fetch_answers.insert(
+            "GET https://api.spotify.com/v1/me/player".into(),
+            answer(204, ""),
+        );
+        click(&p, &mut h, "toggle");
+        assert_eq!(
+            h.fetch_calls[3].0,
+            "PUT https://api.spotify.com/v1/me/player/play"
+        );
+    }
+
+    #[test]
+    fn a_refused_token_is_asked_for_again_once_and_a_miss_is_logged() {
+        let (p, mut h) = linked();
+        h.fetch_answers.insert(
+            "POST https://api.spotify.com/v1/me/player/previous".into(),
+            answer(401, ""),
+        );
+        click(&p, &mut h, "previous");
+        assert_eq!(h.fetch_calls.len(), 2);
+        assert!(h.logs[0].contains("refused the token"), "{:?}", h.logs);
+        let (p, _, mut bare) = plugin();
+        click(&p, &mut bare, "next");
+        assert!(
+            bare.logs[0].contains("no Spotify account"),
+            "{:?}",
+            bare.logs
+        );
+        assert!(bare.fetch_calls.is_empty());
+    }
+
+    #[test]
+    fn it_declares_only_spotifys_api_to_fetch() {
+        assert_eq!(SpotifyControls::new().manifest().fetch, ["api.spotify.com"]);
     }
 
     #[test]

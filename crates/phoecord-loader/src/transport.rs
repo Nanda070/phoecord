@@ -308,6 +308,17 @@ impl InProcessTransport {
         Ok(())
     }
 
+    /// A click on one of the Spotify player card's buttons (2.3.17), `action` one of
+    /// `previous`, `toggle` and `next`: the plugin calls Spotify. Call it off the UI thread.
+    pub fn player_action(&self, action: &str) -> Result<(), String> {
+        let effects = self.hooks.engine().modal_event(
+            "spotify_controls",
+            phoecord_core::UiEvent::PlayerAction { action },
+        )?;
+        self.deliver(|d| d.effects(effects));
+        Ok(())
+    }
+
     /// What the user did with plugin modals (2.3.12): runs each plugin's handler for it, off the
     /// calling thread (it is the client's UI thread, and a handler may take its time or open
     /// another modal), and delivers what it queues.

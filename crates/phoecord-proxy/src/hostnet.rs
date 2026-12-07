@@ -165,10 +165,40 @@ impl Net {
         body: Option<&Val>,
         upstream: Option<egress::Upstream>,
     ) -> Result<HostResponse, String> {
+        self.fetch_inner(allowed, method, url, extra, None, body, upstream)
+    }
+
+    /// [`Net::fetch_with`] plus an `Authorization: Bearer` the host adds (not the plugin: its
+    /// own `Authorization` header is still refused). See `host::BEARER_GRANT`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fetch_bearer(
+        &self,
+        allowed: &[String],
+        method: &str,
+        url: &str,
+        extra: &[(&str, &str)],
+        bearer: &str,
+        body: Option<&Val>,
+        upstream: Option<egress::Upstream>,
+    ) -> Result<HostResponse, String> {
+        self.fetch_inner(allowed, method, url, extra, Some(bearer), body, upstream)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fetch_inner(
+        &self,
+        allowed: &[String],
+        method: &str,
+        url: &str,
+        extra: &[(&str, &str)],
+        bearer: Option<&str>,
+        body: Option<&Val>,
+        upstream: Option<egress::Upstream>,
+    ) -> Result<HostResponse, String> {
         let method = to_method(net_rules::check_method(method)?);
         let url = net_rules::fetch_target(allowed, url)?;
         let mut headers = HeaderMap::new();
-        for (n, v) in net_rules::fetch_headers(extra)? {
+        for (n, v) in net_rules::fetch_headers_bearer(extra, bearer)? {
             let name = HeaderName::from_bytes(n.as_bytes())
                 .map_err(|_| format!("bad header name {n:?}"))?;
             let value =
@@ -302,6 +332,28 @@ impl phoecord_transport::host::Network for Net {
             method,
             url,
             headers,
+            body,
+            parse_upstream(upstream)?,
+        )
+    }
+
+    fn fetch_bearer(
+        &self,
+        allowed: &[String],
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        bearer: &str,
+        body: Option<&Val>,
+        upstream: Option<&str>,
+    ) -> Result<HostResponse, String> {
+        Net::fetch_bearer(
+            self,
+            allowed,
+            method,
+            url,
+            headers,
+            bearer,
             body,
             parse_upstream(upstream)?,
         )

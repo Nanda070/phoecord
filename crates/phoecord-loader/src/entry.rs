@@ -2847,6 +2847,34 @@ fn spotify_player_surface(
         Ok(images) => builders = builders.with_images(images),
         Err(e) => log.log(&format!("spotify player: no cover ({e})")),
     }
+    match scan.element_clicks() {
+        Ok(clicks) => {
+            // SAFETY: each address is the unique match of that function's locator in this image.
+            builders = builders.with_clicks(unsafe {
+                crate::hooks::click::Clicks::at(
+                    base + clicks.target.interactivity_rva as usize,
+                    base + clicks.target.alloc_rva as usize,
+                )
+            });
+            let routed = crate::hooks::click::route(spotify_player::SPOTIFY_KEYS, |key, _app| {
+                let Some((action, _, _)) = spotify_player::BUTTONS.get(key) else {
+                    return;
+                };
+                // Spotify's API is called from the plugin: never on the UI thread.
+                std::thread::spawn(move || {
+                    if let Some(transport) = crate::start::running()
+                        && let Err(e) = transport.player_action(action)
+                    {
+                        Logger::from_env().log(&format!("spotify player: {action}: {e}"));
+                    }
+                });
+            });
+            if !routed {
+                log.log("spotify player: no buttons, clicks not routed");
+            }
+        }
+        Err(e) => log.log(&format!("spotify player: no buttons ({e})")),
+    }
     let frames = match scan.frame_requests() {
         // SAFETY: each address is the unique match of that function's locator in this image.
         Ok(found) => Some(unsafe {

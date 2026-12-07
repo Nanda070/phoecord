@@ -553,6 +553,16 @@ pub fn fetch_target(allowed: &[String], url: &str) -> Result<FetchUrl, String> {
 /// Hop-by-hop and credential headers (`phoecord_core::plugin::fetch_header_refused`), names that
 /// are not HTTP tokens and values with control characters are refused before anything is sent.
 pub fn fetch_headers(extra: &[(&str, &str)]) -> Result<Vec<(String, String)>, String> {
+    fetch_headers_bearer(extra, None)
+}
+
+/// [`fetch_headers`] with a bearer token the host itself adds as `Authorization` (never one a
+/// plugin passes: [`fetch_headers`] still refuses that). The token is checked to be plain token
+/// characters, so it cannot carry anything else into the header.
+pub fn fetch_headers_bearer(
+    extra: &[(&str, &str)],
+    bearer: Option<&str>,
+) -> Result<Vec<(String, String)>, String> {
     let mut out = vec![("user-agent".to_string(), FETCH_USER_AGENT.to_string())];
     for (name, value) in extra {
         if phoecord_core::plugin::fetch_header_refused(name) {
@@ -568,6 +578,12 @@ pub fn fetch_headers(extra: &[(&str, &str)]) -> Result<Vec<(String, String)>, St
         // A later value replaces an earlier one, as a `HeaderMap::insert` would.
         out.retain(|(k, _)| *k != n);
         out.push((n, value.to_string()));
+    }
+    if let Some(token) = bearer {
+        if token.is_empty() || !token.bytes().all(|b| is_token_byte(b) || b == b'=') {
+            return Err("the bearer token has characters a token never has".into());
+        }
+        out.push(("authorization".to_string(), format!("Bearer {token}")));
     }
     Ok(out)
 }

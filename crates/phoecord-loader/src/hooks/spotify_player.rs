@@ -12,13 +12,15 @@
 //! made per second. It asks for a frame every second like the timer, so the bar moves while a
 //! track plays and the requests stop when it ends.
 //!
-//! **No buttons**: they need the Spotify API with a bearer token, which `Host::fetch_with`
-//! refuses, and a way for a click to reach a plugin (Plugin API; not changed here). **Not run on
-//! Phoenix** (2.5.1): where the card lands, the cover and that the frames keep coming.
+//! **Buttons**: previous, play or pause, and next, as clickable blocks right of the names
+//! ([`BUTTONS`], keys from [`SPOTIFY_KEYS`], routed by the loader to the plugin's
+//! `UiEvent::PlayerAction`). Without the click functions the card has no buttons. **Not run on
+//! Phoenix** (2.5.1): where the card lands, the cover, the buttons and that the frames keep
+//! coming.
 
 use crate::hooks::abi::Memory;
 use crate::hooks::account::{PANEL_HEIGHT, PANEL_INSET, PANEL_WIDTH, PLAYER_ROOM, TIMER_ROOM};
-use crate::hooks::element::{Block, Builders, Child, Placement, holds_element, intern};
+use crate::hooks::element::{Block, Builders, Child, Click, Placement, holds_element, intern};
 use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
 use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Length, Style};
@@ -27,6 +29,17 @@ use crate::ui::call_timer::{Format, pieces};
 use crate::ui::spotify_player::filled;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
+
+/// The click keys of the player's buttons: past the chat bar's and the avatars'.
+pub const SPOTIFY_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (6 << 20);
+
+/// The buttons, left to right: what the plugin is told (`UiEvent::PlayerAction`), the glyph and
+/// the element id of the block.
+pub const BUTTONS: [(&str, &str, &str); 3] = [
+    ("previous", "⏮", "spotify-previous"),
+    ("toggle", "⏯", "spotify-toggle"),
+    ("next", "⏭", "spotify-next"),
+];
 
 /// What is playing, as the card draws it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -234,6 +247,31 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             top.push(image);
         }
         top.push(names);
+        if b.clicks.is_some() {
+            for (i, (_, glyph, id)) in BUTTONS.iter().enumerate() {
+                let style = Style {
+                    padding: Some(Edges::xy(6.0, 4.0)),
+                    pointer: true,
+                    text_size: Some(16.0),
+                    text_color: Some(Hsla::rgb(TEXT, 1.0)),
+                    ..Style::default()
+                };
+                // SAFETY: the caller's contract.
+                let built = unsafe {
+                    b.block(&Block {
+                        style,
+                        click: Some(Click {
+                            id,
+                            key: SPOTIFY_KEYS + i,
+                        }),
+                        children: &[Child::Text(glyph)],
+                        ..Block::default()
+                    })
+                }
+                .map_err(|e| format!("nothing added: {e:?}"))?;
+                top.push(built.element);
+            }
+        }
         let top = block(row_style(GAP), &top)?;
 
         let fill = block(
@@ -382,9 +420,36 @@ mod tests {
         let drawn = texts();
         assert!(drawn.iter().any(|t| t == "A song"), "{drawn:?}");
         assert!(drawn.iter().any(|t| t == "Someone"), "{drawn:?}");
-        assert_eq!(drawn.concat(), "A songSomeone01:02".to_string() + "03:20");
+        assert_eq!(drawn.concat(), "A songSomeone⏮⏯⏭01:0203:20");
         assert_ne!(out, [0x11, 0x22, 0x33, 0]);
         assert!(lines.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_buttons_are_drawn_when_clicks_are_there_and_key_to_their_actions() {
+        let mut out = [0x11u64, 0x22, 0x33, 0];
+        let at = (&raw mut out) as usize;
+        let (mut h, _) = hook(stand_in::BUILDERS, Some(playing()));
+        h.memory = Out(at);
+        stand_in::take();
+        h.after(&call(at));
+        let drawn = texts();
+        for (_, glyph, _) in BUTTONS {
+            assert!(drawn.iter().any(|t| t == glyph), "{glyph}: {drawn:?}");
+        }
+        assert_eq!(BUTTONS.map(|b| b.0), ["previous", "toggle", "next"]);
+        // No click functions, no buttons; the card itself stays.
+        let none = Builders {
+            clicks: None,
+            ..stand_in::BUILDERS
+        };
+        let (mut h, _) = hook(none, Some(playing()));
+        h.memory = Out(at);
+        stand_in::take();
+        h.after(&call(at));
+        let drawn = texts();
+        assert!(drawn.iter().any(|t| t == "A song"));
+        assert!(!drawn.iter().any(|t| t == "⏯"), "{drawn:?}");
     }
 
     #[test]
