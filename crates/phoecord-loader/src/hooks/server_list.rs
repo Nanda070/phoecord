@@ -18,6 +18,9 @@
 //! **Not run on Phoenix** (2.5.1): the column's look (Sunbird centres each button and gives the
 //! column a gap) and the heights.
 
+// The detours and what only they use are Windows x64 code; elsewhere they are never called.
+#![cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+
 use crate::hooks::abi::Memory;
 use crate::hooks::element::{Builders, Composed};
 use crate::hooks::frames::Frames;
