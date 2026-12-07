@@ -151,17 +151,31 @@ impl Shortcuts {
 /// The keys the message hook reads.
 static SHORTCUTS: OnceLock<Arc<Shortcuts>> = OnceLock::new();
 
+/// Whether the message hook swallows F1, which opens Discord's help page (NoF1, 2.4.27).
+static TAKE_F1: AtomicBool = AtomicBool::new(false);
+
+/// Has the key hook drop F1 before the client sees it while `on`. The hook is installed from the
+/// first draw of the chat input, so F1 is the client's until a channel was shown.
+pub fn take_f1(on: bool) {
+    TAKE_F1.store(on, Ordering::Relaxed);
+}
+
+/// Whether the hook takes F1.
+pub fn f1_taken() -> bool {
+    TAKE_F1.load(Ordering::Relaxed)
+}
+
 #[cfg(windows)]
 mod win {
-    use super::{Arrow, Mods, SHORTCUTS};
+    use super::{Arrow, Mods, SHORTCUTS, f1_taken};
     use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetKeyState, VK_CONTROL, VK_DOWN, VK_MENU, VK_SHIFT, VK_UP,
+        GetKeyState, VK_CONTROL, VK_DOWN, VK_F1, VK_MENU, VK_SHIFT, VK_UP,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, HC_ACTION, MSG, PM_REMOVE, SetWindowsHookExW, WH_GETMESSAGE, WM_KEYDOWN,
-        WM_NULL,
+        WM_NULL, WM_SYSKEYDOWN,
     };
 
     fn held(vk: u16) -> bool {
@@ -175,7 +189,13 @@ mod win {
             // SAFETY: for `WH_GETMESSAGE`, `lparam` is the `MSG` the thread is taking from its
             // queue, which the hook may change before it is dispatched.
             let msg = unsafe { &mut *(lparam as *mut MSG) };
-            if msg.message == WM_KEYDOWN {
+            // F1 with its repeats, or holding it reaches the client after the first press.
+            if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)
+                && msg.wParam as u16 == VK_F1
+                && f1_taken()
+            {
+                msg.message = WM_NULL;
+            } else if msg.message == WM_KEYDOWN {
                 let arrow = match msg.wParam as u16 {
                     VK_UP => Some(Arrow::Up),
                     VK_DOWN => Some(Arrow::Down),

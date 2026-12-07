@@ -3519,6 +3519,14 @@ fn typing_surface(
 #[cfg(target_arch = "x86_64")]
 fn shortcut_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logger) {
     use crate::hooks::{shortcut, typing};
+    {
+        use phoecord_transport::config::{Config, Paths};
+        let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+        if config.is_enabled("no_f1") {
+            shortcut::take_f1(true);
+            log.log("no_f1: F1 is taken once a channel was shown");
+        }
+    }
     typing::track(hooks, crate::hooks::detour::ProcessMemory);
     let keys = shortcut::Shortcuts::new(std::sync::Arc::new(LazyMenu), typing::shown_channel);
     if !keys.start() {

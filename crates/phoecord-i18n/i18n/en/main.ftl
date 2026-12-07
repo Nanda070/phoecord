@@ -205,6 +205,7 @@ plugin-desc-no_accidental_calls = Hide the DM header's call buttons; call from t
 plugin-desc-collapse_channels = Keeps the channel column at a fixed, narrow width (Phoenix)
 plugin-desc-send_and_forget = Stay in the current channel after forwarding a message to one channel (Phoenix)
 plugin-desc-always_expand_roles = Draw every role in profile popouts, with no "View All Roles" button (Phoenix)
+plugin-desc-no_f1 = Stop F1 from opening Discord's help page (Phoenix)
 plugin-desc-disable_call_idle = Stop Discord leaving a DM call after 3 minutes alone and moving or disconnecting idle members for server AFK (Phoenix)
 plugin-desc-more_quick_reactions = More of your most used emojis in the message hover bar (Phoenix)
 plugin-desc-spotify_tweaks = Keep Spotify playing while you talk in voice and its activity while you are idle (Phoenix)

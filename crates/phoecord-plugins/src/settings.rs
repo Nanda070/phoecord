@@ -72,6 +72,7 @@ pub const KNOWN: &[&str] = &[
     "usrbg",
     "spotify_tweaks",
     "disable_call_idle",
+    "no_f1",
     "more_quick_reactions",
     "hide_composer_buttons",
     "call_timer",

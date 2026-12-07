@@ -115,7 +115,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | NewGuildSettings | Auto-mute and set up servers you join | 🌐 Network | v1.0 | done: new servers get your mute/suppress settings, `/phoecord newguildsettings` |
 | NoBlockedMessages | Hide blocked users' messages completely | 🌐 Network | v1.0 | done (history filtering is opt-in: `filter_history`; a filtered page is topped up from the next ones, 2.4.23) |
 | NoDevtoolsWarning | Hide the DevTools warning | ⛔ N/A | — | DevTools only |
-| NoF1 | Disable the F1 help key | 🎨 UI | 1.x | 3.2.6 |
+| NoF1 | Disable the F1 help key | 🎨 UI | 1.x | 2.4.27 (in review, not run on Phoenix; the hook starts once a channel was shown) |
 | NoMaskedUrlPaste | No masked link on paste over text | 🎨 UI | 1.x | 3.2.1 |
 | NoMiddleClickPaste | No middle-click paste on Linux | 🎨 UI | 1.x | 3.2.1 |
 | NoMosaic | Remove the image mosaic | 🖌️ Theme | v1.0 | 2.4.15 |

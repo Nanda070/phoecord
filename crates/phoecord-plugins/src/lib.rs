@@ -64,6 +64,7 @@ pub mod names;
 pub mod new_guild_settings;
 pub mod no_accidental_calls;
 pub mod no_blocked_messages;
+pub mod no_f1;
 pub mod no_profile_themes;
 pub mod no_reply_mention;
 pub mod no_track;
@@ -1054,6 +1055,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(collapse_channels::CollapseChannels::new()),
         Box::new(send_and_forget::SendAndForget::new()),
         Box::new(always_expand_roles::AlwaysExpandRoles::new()),
+        Box::new(no_f1::NoF1::new()),
         Box::new(disable_call_idle::DisableCallIdle::new()),
         Box::new(more_quick_reactions::MoreQuickReactions::new()),
         Box::new(spotify_tweaks::SpotifyTweaks::new()),
