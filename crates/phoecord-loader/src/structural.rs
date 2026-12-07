@@ -358,6 +358,7 @@ mod tests {
             resolve_font: miss(),
             pane_commands: miss(),
             user_menu: miss(),
+            rail: miss(),
         }
     }
 

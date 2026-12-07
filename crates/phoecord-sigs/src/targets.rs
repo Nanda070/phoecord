@@ -116,6 +116,26 @@ pub struct Targets {
     /// person's id in its first argument after the return slot and the server's in the third; the
     /// user context menu hook reads them there. Kept apart from [`Targets::report`] like `tweaks`.
     pub user_menu: Found<usize>,
+    /// The server list's entry function and render (`locate::rail`); the plugin buttons under
+    /// Home (2.4.24). Kept apart from [`Targets::report`] like `tweaks`.
+    pub rail: Found<Rail>,
+}
+
+/// The server list's entry function and render, with where its list state sits (RVAs and field
+/// offsets, [`crate::locate::rail`]): the buttons under Home (2.4.24) draw in the entry function
+/// and make the list measure its entries anew from the render.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Rail {
+    /// `fn(out, &Rail, index, u32, bool, window, cx) -> out`, which draws entry `index`.
+    pub item: usize,
+    /// `fn(out, &Rail, window, cx) -> out`, the list's render.
+    pub render: usize,
+    /// Where `Rail` keeps its `ListState` (a pointer to the box of an `Rc<RefCell<_>>`).
+    pub field: isize,
+    /// Where that box keeps the `RefCell`'s borrow count.
+    pub borrow: isize,
+    /// `ListState::remeasure(&self)`.
+    pub remeasure: usize,
 }
 
 /// A one-instruction rewrite of the client's code ([`CodePatch`] with its site as an RVA): `len`
@@ -312,6 +332,7 @@ impl Targets {
                     resolve_font: Err(not_x86()),
                     pane_commands: Err(not_x86()),
                     user_menu: Err(not_x86()),
+                    rail: Err(not_x86()),
                 };
             }
         };
@@ -382,6 +403,16 @@ impl Targets {
                 ..p
             }),
             user_menu: crate::locate::menu::user_menu_builder(ix).map(rva),
+            rail: crate::locate::rail::item(ix).and_then(|item| {
+                let list = crate::locate::rail::list(ix)?;
+                Ok(Rail {
+                    item: rva(item),
+                    render: rva(list.render),
+                    field: list.field,
+                    borrow: list.borrow,
+                    remeasure: rva(list.remeasure),
+                })
+            }),
         }
     }
 
@@ -415,6 +446,18 @@ impl Targets {
                 self.collapse_channels
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "server_list",
+                self.rail
+                    .as_ref()
+                    .map(|r| {
+                        format!(
+                            "entries {:#010x}, render {:#010x}, remeasure {:#010x} (list +{:#x}, borrow +{:#x})",
+                            r.item, r.render, r.remeasure, r.field, r.borrow
+                        )
+                    })
                     .map_err(Clone::clone),
             ),
             (
