@@ -19,15 +19,21 @@
 //! if more are unread, the reply says how many remain and you run it again. The host allows 5
 //! Discord calls per 5 s per plugin, so rapid repeats beyond that are refused politely.
 //!
-//! Not ported: the button itself (Phase 2).
+//! The button (2.4.24, entry [`BUTTON`] in `MenuKind::ServerList`): a "Read All" button under Home in
+//! the server list on Phoenix, drawn by the loader. A click runs the same ack as the command and
+//! tells you the result in a notification.
 
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::{Shared, dispatch_data};
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
+};
 use std::collections::HashMap;
 
 const PLUGIN_ID: &str = "read_all_notifications_button";
 const BATCH: i64 = 100;
+/// The server list button's entry id.
+pub const BUTTON: &str = "read_all";
 const EVENTS: &[&str] = &[
     "READY",
     "GUILD_CREATE",
@@ -169,6 +175,52 @@ impl Reads {
     }
 }
 
+/// Acks every unread channel Discord told us of (at most `max_channels` of them), and says what
+/// was done.
+fn mark_all(host: &mut dyn Host, reads: &Shared<Reads>) -> String {
+    let max = host
+        .setting("max_channels")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(BATCH)
+        .clamp(1, BATCH) as usize;
+    let unread = reads.lock().unread();
+    if unread.is_empty() {
+        return "Nothing unread (as far as PhoeCord has seen since it started).".into();
+    }
+    let batch = &unread[..unread.len().min(max)];
+    let mut states = Vec::with_capacity(batch.len());
+    for (ch, last) in batch {
+        let mut s = Val::map();
+        s.set("channel_id", Val::Str(ch.to_string()));
+        s.set("message_id", Val::Str(last.to_string()));
+        s.set("read_state_type", Val::Int(0));
+        states.push(s);
+    }
+    let mut body = Val::map();
+    body.set("read_states", Val::List(states));
+    match host.rest("POST", "/read-states/ack-bulk", Some(&body)) {
+        Ok(r) if (200..300).contains(&r.status) => {
+            let mut st = reads.lock();
+            for (ch, last) in batch {
+                if let Some(c) = st.chans.get_mut(ch) {
+                    c.read = Some(*last);
+                }
+            }
+            let left = unread.len() - batch.len();
+            if left == 0 {
+                format!("Marked {} channels as read.", batch.len())
+            } else {
+                format!(
+                    "Marked {} channels as read, {left} more are unread: run `/phoecord readall` again.",
+                    batch.len()
+                )
+            }
+        }
+        Ok(r) => format!("Discord answered {}; nothing was marked.", r.status),
+        Err(e) => format!("Could not mark channels as read: {e}"),
+    }
+}
+
 pub struct ReadAllNotificationsButton {
     manifest: Manifest,
     reads: Shared<Reads>,
@@ -186,6 +238,9 @@ impl ReadAllNotificationsButton {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("ReadAllNotificationsButton".into());
+                m.menu = vec![
+                    MenuEntry::new(BUTTON, "server-list-read-all").in_menu(MenuKind::ServerList),
+                ];
                 m
             },
             reads: Shared::default(),
@@ -199,50 +254,7 @@ impl ReadAllNotificationsButton {
             PLUGIN_ID,
             "readall",
             "Mark all unread server channels as read",
-            move |host, _args| {
-                let max = host
-                    .setting("max_channels")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(BATCH)
-                    .clamp(1, BATCH) as usize;
-                let unread = reads.lock().unread();
-                if unread.is_empty() {
-                    return "Nothing unread (as far as PhoeCord has seen since it started)."
-                        .into();
-                }
-                let batch = &unread[..unread.len().min(max)];
-                let mut states = Vec::with_capacity(batch.len());
-                for (ch, last) in batch {
-                    let mut s = Val::map();
-                    s.set("channel_id", Val::Str(ch.to_string()));
-                    s.set("message_id", Val::Str(last.to_string()));
-                    s.set("read_state_type", Val::Int(0));
-                    states.push(s);
-                }
-                let mut body = Val::map();
-                body.set("read_states", Val::List(states));
-                match host.rest("POST", "/read-states/ack-bulk", Some(&body)) {
-                    Ok(r) if (200..300).contains(&r.status) => {
-                        let mut st = reads.lock();
-                        for (ch, last) in batch {
-                            if let Some(c) = st.chans.get_mut(ch) {
-                                c.read = Some(*last);
-                            }
-                        }
-                        let left = unread.len() - batch.len();
-                        if left == 0 {
-                            format!("Marked {} channels as read.", batch.len())
-                        } else {
-                            format!(
-                                "Marked {} channels as read, {left} more are unread: run `/phoecord readall` again.",
-                                batch.len()
-                            )
-                        }
-                    }
-                    Ok(r) => format!("Discord answered {}; nothing was marked.", r.status),
-                    Err(e) => format!("Could not mark channels as read: {e}"),
-                }
-            },
+            move |host, _args| mark_all(host, &reads),
         )
         .boxed()
     }
@@ -260,7 +272,11 @@ impl Plugin for ReadAllNotificationsButton {
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::Dispatch { name } if EVENTS.contains(name))
+        match event {
+            EventKind::Dispatch { name } => EVENTS.contains(name),
+            EventKind::Ui { name } => *name == "server_list_action",
+            _ => false,
+        }
     }
 
     fn wants_gateway(&self) -> bool {
@@ -268,6 +284,13 @@ impl Plugin for ReadAllNotificationsButton {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::Ui(UiEvent::ServerListAction { entry }) = event {
+            if entry == BUTTON {
+                let said = mark_all(host, &self.reads);
+                host.notify("ReadAllNotificationsButton", &said);
+            }
+            return Verdict::Pass;
+        }
         if let Event::Dispatch { name, payload, .. } = event {
             self.reads
                 .lock()
@@ -318,6 +341,31 @@ mod tests {
         let out = p.command().run(&mut h, &Args { options: vec![] });
         assert!(out.starts_with("Nothing unread"));
         assert_eq!(h.rest_calls.len(), 1);
+    }
+
+    #[test]
+    fn the_server_list_button_declares_its_entry_and_acks_like_the_command() {
+        let p = ReadAllNotificationsButton::new();
+        let entry = &p.manifest().menu[0];
+        assert_eq!(
+            (entry.id.as_str(), entry.menu),
+            (BUTTON, MenuKind::ServerList)
+        );
+        assert!(p.wants(&EventKind::Ui {
+            name: "server_list_action"
+        }));
+        let mut h = Rec::default().answer("POST", "/read-states/ack-bulk", 204, "{}");
+        feed(&p, &mut h, "READY", READY);
+        p.on_event(
+            &mut h,
+            Event::Ui(UiEvent::ServerListAction { entry: BUTTON }),
+        );
+        assert_eq!(h.rest_calls.len(), 1);
+        p.on_event(
+            &mut h,
+            Event::Ui(UiEvent::ServerListAction { entry: "other" }),
+        );
+        assert_eq!(h.rest_calls.len(), 1, "not its entry");
     }
 
     #[test]
