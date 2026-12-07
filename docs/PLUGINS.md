@@ -132,7 +132,6 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | NoTrack | Block analytics and crash reports (on by default) | 🌐 Network | v1.0 | done |
 | NoTypingAnimation | No typing dots animation | 🎨 UI | 1.x | 3.2.1 |
 | NoUnblockToJump | Jump to blocked users' messages | 🎨 UI | v1.0 | done: 2.3.20: hook written (`[plugins.no_unblock_to_jump]`), off by default, signature for 0.1.0.2208, not checked live |
-| NotificationVolume | Separate notification volume | 🎨 UI | 1.x | 3.2.5 |
 | oneko | A cat that follows the mouse | 🎨 UI | 1.x | 3.2.6 |
 | OnePingPerDM | One ping per DM sender until read | 🎨 UI | 1.x | 3.2.3 |
 | OpenInApp | Open links in their apps | 🎨 UI | 1.x | 3.2.2 |
