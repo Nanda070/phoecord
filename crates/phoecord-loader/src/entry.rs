@@ -1661,7 +1661,13 @@ fn install_picture_hook(
             return false;
         }
         let model = shared_pictures();
-        let filled = cdn::fill(&cfg, &model);
+        // A switched-off `[plugins.picture_hook]` keeps its pictures out even when USRBG or
+        // Decor installs the hook (`fill` checks it too).
+        let filled = if cfg.is_enabled(cdn::ID) {
+            cdn::fill(&cfg, &model)
+        } else {
+            cdn::Filled::default()
+        };
         if filled.refused > 0 {
             log.log(&format!(
                 "{}: {} entries refused (a banner needs a user id, every picture an https URL)",
@@ -1716,7 +1722,7 @@ fn install_picture_hook(
                 Err(e) => Err(e.to_string()),
             };
             match prepared {
-                Ok(()) => on.push(name),
+                Ok(()) => on.push(builder),
                 Err(e) => log.log(&format!("{}: {name} off ({e})", cdn::ID)),
             }
         }
@@ -1725,8 +1731,11 @@ fn install_picture_hook(
         }
         match set.install_all() {
             Ok(()) => {
-                log.log(&format!("{}: hooked ({})", cdn::ID, on.join(", ")));
-                model.mark_hooked();
+                let names: Vec<&str> = on.iter().map(|b| b.name()).collect();
+                log.log(&format!("{}: hooked ({})", cdn::ID, names.join(", ")));
+                // Each kind on its own: a plugin whose builder missed must not edit the client's
+                // data for a picture nobody swaps.
+                cdn::mark_hooked(&model, &on);
                 true
             }
             Err(e) => {

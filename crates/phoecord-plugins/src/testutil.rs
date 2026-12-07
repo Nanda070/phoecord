@@ -267,6 +267,56 @@ impl Host for Rec {
 
 impl phoecord_core::ChainHost for Rec {}
 
+/// A [`Host`] over a [`Rec`] that runs `during` while a `fetch_with` is in flight, as another
+/// event arriving on another thread would, then answers from the [`Rec`].
+pub struct DuringFetch<'a> {
+    pub rec: &'a mut Rec,
+    pub during: Box<dyn FnMut(&mut Rec) + 'a>,
+}
+
+impl Host for DuringFetch<'_> {
+    fn setting(&self, key: &str) -> Option<Val> {
+        self.rec.setting(key)
+    }
+    fn kv_get(&self, key: &str) -> Option<Val> {
+        self.rec.kv_get(key)
+    }
+    fn kv_set(&mut self, key: &str, value: Val) {
+        self.rec.kv_set(key, value)
+    }
+    fn self_id(&self) -> Option<u64> {
+        self.rec.self_id()
+    }
+    fn notify(&mut self, title: &str, body: &str) {
+        self.rec.notify(title, body)
+    }
+    fn log(&mut self, message: &str) {
+        self.rec.log(message)
+    }
+    fn emit_send(&mut self, op: i64, payload: Val) {
+        self.rec.emit_send(op, payload)
+    }
+    fn guild_emojis(&self, guild: u64) -> Vec<u64> {
+        self.rec.guild_emojis(guild)
+    }
+    fn channel_guild(&self, channel: u64) -> Option<u64> {
+        self.rec.channel_guild(channel)
+    }
+    fn schedule(&mut self, after_ms: u64, tag: &str) -> Result<(), String> {
+        self.rec.schedule(after_ms, tag)
+    }
+    fn fetch_with(
+        &mut self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: Option<&Val>,
+    ) -> Result<phoecord_core::plugin::HostResponse, String> {
+        (self.during)(self.rec);
+        self.rec.fetch_with(method, url, headers, body)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -32,7 +32,7 @@
 
 use super::abi::Memory;
 use crate::found::{LocatorError, PictureUrl, Scan};
-use phoecord_plugins::picture_overrides::PictureOverrides;
+use phoecord_plugins::picture_overrides::{Picture, PictureOverrides};
 use phoecord_transport::config::Config;
 
 /// The hook's table in `config.toml`.
@@ -50,6 +50,14 @@ pub enum Builder {
 
 impl Builder {
     pub const ALL: [Builder; 2] = [Builder::UserBanner, Builder::Decoration];
+
+    /// The kind of picture this builder makes.
+    pub fn picture(self) -> Picture {
+        match self {
+            Builder::UserBanner => Picture::Banner,
+            Builder::Decoration => Picture::Decoration,
+        }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -88,9 +96,14 @@ pub struct Filled {
     pub refused: usize,
 }
 
-/// Puts the pictures of `config.toml` into `model`. A bad entry is counted and left out.
+/// Puts the pictures of `config.toml` into `model`, only while `[plugins.picture_hook]` is
+/// enabled (USRBG or Decor alone install the hook, but never bring back pictures kept in a
+/// switched-off table). A bad entry is counted and left out.
 pub fn fill(cfg: &Config, model: &PictureOverrides) -> Filled {
     let mut filled = Filled::default();
+    if !cfg.is_enabled(ID) {
+        return filled;
+    }
     let Some(table) = cfg.plugins.get(ID) else {
         return filled;
     };
@@ -115,6 +128,13 @@ pub fn fill(cfg: &Config, model: &PictureOverrides) -> Filled {
         }
     }
     filled
+}
+
+/// Marks hooked the kind of each builder whose detour is in, and only those.
+pub fn mark_hooked(model: &PictureOverrides, on: &[Builder]) {
+    for builder in on {
+        model.mark_hooked(builder.picture());
+    }
 }
 
 /// The decoration asset the client passed, or `None` when it cannot be one.
@@ -502,6 +522,29 @@ mod tests {
             model.decoration("a_asset").as_deref(),
             Some("https://e.org/d.png")
         );
+    }
+
+    #[test]
+    fn a_switched_off_table_fills_nothing_even_with_usrbg_on() {
+        let cfg = config(concat!(
+            "[plugins.picture_hook]\nenabled = false\n",
+            "banners = { \"7\" = \"https://e.org/b.png\" }\n",
+            "[plugins.usrbg]\nenabled = true\n",
+        ));
+        assert!(wanted(&cfg), "USRBG still installs the hook");
+        let model = PictureOverrides::default();
+        assert_eq!(fill(&cfg, &model), Filled::default());
+        assert_eq!(model.banner(7), None);
+    }
+
+    #[test]
+    fn only_the_builders_that_are_on_are_marked_hooked() {
+        let model = PictureOverrides::default();
+        mark_hooked(&model, &[Builder::UserBanner]);
+        assert!(model.hooked(Picture::Banner));
+        assert!(!model.hooked(Picture::Decoration));
+        mark_hooked(&model, &[Builder::Decoration]);
+        assert!(model.hooked(Picture::Decoration));
     }
 
     #[test]

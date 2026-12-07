@@ -18,10 +18,19 @@
 //! the banner. With Vencord's `nitroFirst` (`true`, the default) a user's own Nitro banner wins and
 //! the override is removed; otherwise the USRBG picture is set for that user id. A user with no
 //! banner of their own gets a stand-in hash ([`STAND_IN`]) in `user.banner` and
-//! `user_profile.banner`, so the client asks for a banner at all. That edit is made only while
-//! the hook runs in this process ([`PictureOverrides::hooked`], an in-process launch on
-//! Phoenix): anywhere else the client would load the stand-in from the Discord CDN and show a
-//! broken picture.
+//! `user_profile.banner`, so the client asks for a banner at all.
+//!
+//! Only the banners this plugin set itself are ever changed or removed: one named by hand in
+//! `[plugins.picture_hook]` is left alone, and its user gets no stand-in. A user who was given the
+//! stand-in and then leaves the list keeps their last override until their profile is opened
+//! again (which tells the client they have no banner), because the client keeps the stand-in in
+//! its user store and would otherwise ask the Discord CDN for it (what the client does there is on
+//! 2.5.1's list).
+//!
+//! Nothing is downloaded and nothing is edited unless the hook's banner detour runs in this
+//! process ([`PictureOverrides::hooked`] for [`Picture::Banner`], an in-process launch on
+//! Phoenix whose build has the banner builder): anywhere else the plugin could show nothing, and
+//! the client would load the stand-in from the Discord CDN as a broken picture.
 //!
 //! Settings (`[plugins.usrbg]`): `nitroFirst` (`true`): the Nitro banner when a user has both.
 //! Not ported: `voiceBackground` (USRBG banners behind voice chat tiles) needs a hook on Phoenix's
@@ -29,12 +38,12 @@
 //! takes a restart of the client, as Vencord's patches do. Needs a live Phoenix run (2.5.1),
 //! including whether the client accepts the stand-in hash.
 
-use crate::picture_overrides::{PictureOverrides, shared_pictures};
+use crate::picture_overrides::{Picture, PictureOverrides, shared_pictures};
 use crate::state::Shared;
 use phoecord_core::{
     Event, EventKind, Host, HostResponse, Manifest, Plugin, TIMER_EVENT, Val, Verdict,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 const PLUGIN_ID: &str = "usrbg";
@@ -90,8 +99,34 @@ impl List {
 #[derive(Default)]
 struct State {
     list: Option<List>,
-    /// A download is scheduled or running.
+    /// A download is scheduled or running (cleared when it has finished).
     pending: bool,
+    /// The users whose banner override this plugin set; any other override is someone else's.
+    ours: HashSet<u64>,
+    /// The users given the stand-in hash, which the client keeps until their next profile.
+    stand_in: HashSet<u64>,
+}
+
+impl State {
+    /// Sets `user`'s override unless one was named by someone else. Whether it is ours now.
+    fn set(&mut self, pictures: &PictureOverrides, user: u64, url: &str) -> bool {
+        if !self.ours.contains(&user) && pictures.banner(user).is_some() {
+            return false;
+        }
+        if !pictures.set_banner(user, url) {
+            return false;
+        }
+        self.ours.insert(user);
+        true
+    }
+
+    /// Removes `user`'s override if it is ours; the client no longer holds the stand-in.
+    fn remove(&mut self, pictures: &PictureOverrides, user: u64) {
+        if self.ours.remove(&user) {
+            pictures.remove_banner(user);
+        }
+        self.stand_in.remove(&user);
+    }
 }
 
 /// The user of `GET /users/{id or @me}/profile`.
@@ -156,8 +191,18 @@ impl Usrbg {
         }
     }
 
-    fn refresh(&self, host: &mut dyn Host) {
+    /// The download has finished: the next one in `after_ms`.
+    fn finish(&self, host: &mut dyn Host, after_ms: u64) {
         self.state.lock().pending = false;
+        self.schedule(host, after_ms);
+    }
+
+    fn refresh(&self, host: &mut dyn Host) {
+        if !self.pictures.hooked(Picture::Banner) {
+            // Nothing could show it; no request to a third party for nothing.
+            self.state.lock().pending = false;
+            return;
+        }
         let body = match host.fetch_with("GET", API_URL, &[("Accept", "application/json")], None) {
             Ok(HostResponse {
                 status: 200..=299,
@@ -166,47 +211,54 @@ impl Usrbg {
             }) => b,
             Ok(HostResponse { status, .. }) => {
                 host.log(&format!("usrbg list: HTTP {status}"));
-                return self.schedule(host, RETRY_MS);
+                return self.finish(host, RETRY_MS);
             }
             Err(e) => {
                 host.log(&format!("usrbg list: {e}"));
-                return self.schedule(host, RETRY_MS);
+                return self.finish(host, RETRY_MS);
             }
         };
         let Some(list) = List::parse(&body) else {
             host.log("usrbg list: not in the expected shape");
-            return self.schedule(host, RETRY_MS);
+            return self.finish(host, RETRY_MS);
         };
-        // A banner set from the previous list follows the new one (a new etag, or gone).
+        // The banners this plugin set follow the new list (a new etag, or gone).
         let mut st = self.state.lock();
-        if let Some(old) = &st.list {
-            for user in old.users.keys() {
-                if self.pictures.banner(*user).is_some() {
-                    match list.image_url(*user) {
-                        Some(url) => {
-                            self.pictures.set_banner(*user, &url);
-                        }
-                        None => self.pictures.remove_banner(*user),
-                    }
+        let ours: Vec<u64> = st.ours.iter().copied().collect();
+        for user in ours {
+            match list.image_url(user) {
+                Some(url) => {
+                    st.set(&self.pictures, user, &url);
                 }
+                // The client still holds the stand-in: the old override stays until the profile.
+                None if st.stand_in.contains(&user) => {}
+                None => st.remove(&self.pictures, user),
             }
         }
         st.list = Some(list);
         drop(st);
-        self.schedule(host, REFRESH_MS);
+        self.finish(host, REFRESH_MS);
     }
 
     /// Decides `user`'s banner from their profile; whether `body` was changed.
     fn on_profile(&self, host: &mut dyn Host, user: u64, body: &mut Val) -> bool {
+        if !self.pictures.hooked(Picture::Banner) {
+            return false;
+        }
         let url = {
-            let st = self.state.lock();
+            let mut st = self.state.lock();
             if st.list.is_none() && !st.pending {
                 drop(st);
                 // The list never arrived (the plugin was switched on after READY).
                 self.schedule(host, 0);
                 return false;
             }
-            st.list.as_ref().and_then(|l| l.image_url(user))
+            let url = st.list.as_ref().and_then(|l| l.image_url(user));
+            if url.is_none() {
+                // Not (or no longer) in the list; this answer gives the client their real banner.
+                st.remove(&self.pictures, user);
+            }
+            url
         };
         let Some(url) = url else {
             return false;
@@ -218,17 +270,21 @@ impl Usrbg {
             .setting("nitroFirst")
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
+        let mut st = self.state.lock();
         if has_own && nitro_first {
-            self.pictures.remove_banner(user);
+            st.remove(&self.pictures, user);
             return false;
         }
-        if !self.pictures.set_banner(user, &url) {
-            host.log("usrbg: the list gave a URL that is not https; skipped");
+        if !st.set(&self.pictures, user, &url) {
+            // Named by hand in `[plugins.picture_hook]`, or not an https URL.
             return false;
         }
-        if has_own || !self.pictures.hooked() {
+        if has_own {
+            st.stand_in.remove(&user);
             return false;
         }
+        st.stand_in.insert(user);
+        drop(st);
         let mut changed = false;
         for part in ["user", "user_profile"] {
             if let Some(obj @ Val::Map(_)) = body.get_mut(part) {
@@ -268,7 +324,7 @@ impl Plugin for Usrbg {
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::Dispatch { name: "READY", .. } => {
-                if self.state.lock().list.is_none() {
+                if self.pictures.hooked(Picture::Banner) && self.state.lock().list.is_none() {
                     self.schedule(host, 0);
                 }
                 Verdict::Pass
@@ -309,12 +365,14 @@ impl Plugin for Usrbg {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{Rec, j};
+    use crate::testutil::{DuringFetch, Rec, j};
 
     const LIST: &str = r#"{"endpoint":"https://cdn.usrbg.example/","bucket":"usrbg","prefix":"v2/",
-        "users":{"5":"etag5","6":"etag6","x":"bad"}}"#;
+        "users":{"5":"etag5","6":"etag6","8":"etag8","x":"bad"}}"#;
+    const URL5: &str = "https://cdn.usrbg.example/usrbg/v2/5?etag5";
+    const NO_BANNER: &str = r#"{"user":{"id":"5","banner":null},"user_profile":{"banner":null}}"#;
 
-    fn ev(p: &Usrbg, h: &mut Rec, t: &str, frame: &str) {
+    fn ev(p: &Usrbg, h: &mut dyn Host, t: &str, frame: &str) {
         let mut f = j(frame);
         p.on_event(
             h,
@@ -326,7 +384,7 @@ mod tests {
         );
     }
 
-    fn timer(p: &Usrbg, h: &mut Rec) {
+    fn timer(p: &Usrbg, h: &mut dyn Host) {
         ev(
             p,
             h,
@@ -335,7 +393,7 @@ mod tests {
         );
     }
 
-    fn profile(p: &Usrbg, h: &mut Rec, route: &str, body: &str) -> (Verdict, Val) {
+    fn profile(p: &Usrbg, h: &mut dyn Host, route: &str, body: &str) -> (Verdict, Val) {
         let mut b = j(body);
         let v = p.on_event(
             h,
@@ -349,11 +407,14 @@ mod tests {
         (v, b)
     }
 
-    fn loaded(hooked: bool) -> (Usrbg, Rec, Arc<PictureOverrides>) {
+    fn hooked() -> Arc<PictureOverrides> {
         let pictures = Arc::new(PictureOverrides::default());
-        if hooked {
-            pictures.mark_hooked();
-        }
+        pictures.mark_hooked(Picture::Banner);
+        pictures
+    }
+
+    fn loaded() -> (Usrbg, Rec, Arc<PictureOverrides>) {
+        let pictures = hooked();
         let p = Usrbg::with_pictures(pictures.clone());
         let mut h = Rec::default().answer_fetch("GET", API_URL, 200, LIST);
         h.self_id = Some(6);
@@ -365,17 +426,21 @@ mod tests {
         (p, h, pictures)
     }
 
-    const URL5: &str = "https://cdn.usrbg.example/usrbg/v2/5?etag5";
+    fn new_list(h: Rec, users: &str) -> Rec {
+        h.answer_fetch(
+            "GET",
+            API_URL,
+            200,
+            &format!(
+                r#"{{"endpoint":"https://cdn.usrbg.example","bucket":"usrbg","prefix":"v2/","users":{users}}}"#
+            ),
+        )
+    }
 
     #[test]
     fn a_user_without_a_banner_gets_the_usrbg_one() {
-        let (p, mut h, pictures) = loaded(true);
-        let (v, b) = profile(
-            &p,
-            &mut h,
-            "/users/5/profile",
-            r#"{"user":{"id":"5","banner":null},"user_profile":{"banner":null}}"#,
-        );
+        let (p, mut h, pictures) = loaded();
+        let (v, b) = profile(&p, &mut h, "/users/5/profile", NO_BANNER);
         assert_eq!(v, Verdict::Changed);
         assert_eq!(b.str_at(&["user", "banner"]), Some(STAND_IN));
         assert_eq!(b.str_at(&["user_profile", "banner"]), Some(STAND_IN));
@@ -390,53 +455,115 @@ mod tests {
 
     #[test]
     fn nitro_first_decides_between_two_banners() {
-        let (p, mut h, pictures) = loaded(true);
+        let (p, mut h, pictures) = loaded();
         let own = r#"{"user":{"id":"5","banner":"a_nitro"},"user_profile":{"banner":"a_nitro"}}"#;
-        // Default: the Nitro banner stays, and an earlier override goes.
-        assert!(pictures.set_banner(5, URL5));
-        let (v, b) = profile(&p, &mut h, "/users/5/profile", own);
-        assert_eq!(v, Verdict::Pass);
-        assert_eq!(b.str_at(&["user", "banner"]), Some("a_nitro"));
-        assert_eq!(pictures.banner(5), None);
         // nitroFirst = false: the USRBG picture replaces it, the client's hash is kept.
         h.settings.insert("nitroFirst".into(), Val::Bool(false));
         let (v, b) = profile(&p, &mut h, "/users/5/profile", own);
         assert_eq!(v, Verdict::Pass);
         assert_eq!(b.str_at(&["user_profile", "banner"]), Some("a_nitro"));
         assert_eq!(pictures.banner(5).as_deref(), Some(URL5));
-    }
-
-    #[test]
-    fn without_the_hook_the_profile_is_left_alone() {
-        let (p, mut h, pictures) = loaded(false);
-        let (v, b) = profile(&p, &mut h, "/users/5/profile", r#"{"user":{"id":"5"}}"#);
+        // Default: the Nitro banner stays, and our override goes.
+        h.settings.remove("nitroFirst");
+        let (v, b) = profile(&p, &mut h, "/users/5/profile", own);
         assert_eq!(v, Verdict::Pass);
-        assert_eq!(b.str_at(&["user", "banner"]), None);
-        assert_eq!(pictures.banner(5).as_deref(), Some(URL5));
+        assert_eq!(b.str_at(&["user", "banner"]), Some("a_nitro"));
+        assert_eq!(pictures.banner(5), None);
     }
 
     #[test]
-    fn a_refresh_follows_the_new_list() {
-        let (p, mut h, pictures) = loaded(true);
-        profile(&p, &mut h, "/users/5/profile", r#"{"user":{"id":"5"}}"#);
-        profile(&p, &mut h, "/users/6/profile", r#"{"user":{"id":"6"}}"#);
-        h = h.answer_fetch(
-            "GET",
-            API_URL,
-            200,
-            r#"{"endpoint":"https://cdn.usrbg.example","bucket":"usrbg","prefix":"v2/","users":{"5":"new"}}"#,
+    fn a_banner_named_by_hand_is_never_touched() {
+        let (p, mut h, pictures) = loaded();
+        let mine = "https://e.org/mine.png";
+        assert!(pictures.set_banner(5, mine));
+        // Neither the profile (either nitroFirst) nor a refresh changes or removes it.
+        let own = r#"{"user":{"id":"5","banner":"a_nitro"}}"#;
+        assert_eq!(
+            profile(&p, &mut h, "/users/5/profile", own).0,
+            Verdict::Pass
         );
+        h.settings.insert("nitroFirst".into(), Val::Bool(false));
+        assert_eq!(
+            profile(&p, &mut h, "/users/5/profile", own).0,
+            Verdict::Pass
+        );
+        let (v, b) = profile(&p, &mut h, "/users/5/profile", NO_BANNER);
+        assert_eq!(v, Verdict::Pass, "no stand-in for a hand-named banner");
+        assert_eq!(b.str_at(&["user", "banner"]), None);
+        h = new_list(h, r#"{"5":"new"}"#);
+        timer(&p, &mut h);
+        h = new_list(h, "{}");
+        timer(&p, &mut h);
+        assert_eq!(pictures.banner(5).as_deref(), Some(mine));
+    }
+
+    #[test]
+    fn a_refresh_follows_the_new_list_and_keeps_stand_ins() {
+        let (p, mut h, pictures) = loaded();
+        // 5 gets the stand-in; 6 and 8 have banners of their own (nitroFirst off).
+        h.settings.insert("nitroFirst".into(), Val::Bool(false));
+        profile(&p, &mut h, "/users/5/profile", NO_BANNER);
+        let own = |id: u64| format!(r#"{{"user":{{"id":"{id}","banner":"own"}}}}"#);
+        profile(&p, &mut h, "/users/6/profile", &own(6));
+        profile(&p, &mut h, "/users/8/profile", &own(8));
+        h = new_list(h, r#"{"8":"new"}"#);
         timer(&p, &mut h);
         assert_eq!(
-            pictures.banner(5).as_deref(),
-            Some("https://cdn.usrbg.example/usrbg/v2/5?new")
+            pictures.banner(8).as_deref(),
+            Some("https://cdn.usrbg.example/usrbg/v2/8?new")
         );
-        assert_eq!(pictures.banner(6), None);
+        assert_eq!(pictures.banner(6), None, "own banner, so nothing to keep");
+        // 5 left the list but the client still holds the stand-in: the old override stays.
+        assert_eq!(pictures.banner(5).as_deref(), Some(URL5));
+        // Their next profile gives the client their real banner, so it goes then.
+        let (v, _) = profile(&p, &mut h, "/users/5/profile", NO_BANNER);
+        assert_eq!(v, Verdict::Pass);
+        assert_eq!(pictures.banner(5), None);
+    }
+
+    #[test]
+    fn without_the_banner_detour_nothing_is_fetched_or_edited() {
+        let pictures = Arc::new(PictureOverrides::default());
+        // The decoration detour alone does not count for USRBG.
+        pictures.mark_hooked(Picture::Decoration);
+        let p = Usrbg::with_pictures(pictures.clone());
+        let mut h = Rec::default().answer_fetch("GET", API_URL, 200, LIST);
+        ev(&p, &mut h, "READY", r#"{"op":0,"t":"READY","d":{}}"#);
+        let (v, b) = profile(&p, &mut h, "/users/5/profile", NO_BANNER);
+        timer(&p, &mut h);
+        assert_eq!(v, Verdict::Pass);
+        assert!(b.str_at(&["user", "banner"]).is_none());
+        assert!(h.scheduled.is_empty());
+        assert!(h.fetch_calls.is_empty());
+        assert!(pictures.is_empty());
+    }
+
+    #[test]
+    fn a_profile_during_the_download_starts_no_second_one() {
+        let p = Usrbg::with_pictures(hooked());
+        let mut rec = Rec::default().answer_fetch("GET", API_URL, 200, LIST);
+        ev(&p, &mut rec, "READY", r#"{"op":0,"t":"READY","d":{}}"#);
+        assert_eq!(rec.scheduled.len(), 1);
+        {
+            let p = &p;
+            let mut h = DuringFetch {
+                rec: &mut rec,
+                during: Box::new(move |r| {
+                    profile(p, r, "/users/5/profile", NO_BANNER);
+                }),
+            };
+            timer(p, &mut h);
+        }
+        // Only the refresh after the download, no `refresh(0)` from the profile.
+        assert_eq!(
+            rec.scheduled,
+            vec![(0, TAG.to_string()), (REFRESH_MS, TAG.to_string())]
+        );
     }
 
     #[test]
     fn failures_retry_and_a_late_switch_on_fetches() {
-        let pictures = Arc::new(PictureOverrides::default());
+        let pictures = hooked();
         let p = Usrbg::with_pictures(pictures.clone());
         let mut h = Rec::default();
         let (v, _) = profile(&p, &mut h, "/users/5/profile", r#"{"user":{"id":"5"}}"#);
@@ -459,7 +586,7 @@ mod tests {
     #[test]
     fn helpers() {
         let list = List::parse(&j(LIST)).unwrap();
-        assert_eq!(list.users.len(), 2, "a key that is no user id is skipped");
+        assert_eq!(list.users.len(), 3, "a key that is no user id is skipped");
         assert_eq!(list.image_url(5).as_deref(), Some(URL5));
         assert_eq!(list.image_url(7), None);
         assert_eq!(profile_user("GET", "/users/@me/profile", None), None);

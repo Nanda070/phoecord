@@ -18,10 +18,16 @@
 //! are loaded by the client from `ugc.decor.fieryflames.dev`. Off by default.
 //!
 //! What is learnt shows the next time the user's data arrives (the next message, the next time
-//! the profile is opened), since the answer that made PhoeCord ask has already gone on. The user
-//! objects are changed only while the hook runs in this process ([`PictureOverrides::hooked`], an
-//! in-process launch on Phoenix): anywhere else the client would load Decor's asset from the
-//! Discord CDN and show a broken picture.
+//! the profile is opened), since the answer that made PhoeCord ask has already gone on. After a
+//! failed request the batch goes back to the front of the queue and the next try waits
+//! [`RETRY_MS`], doubled for each failure in a row up to the cooldown.
+//!
+//! Nobody is asked about and no user object is changed unless the hook's decoration detour runs
+//! in this process ([`PictureOverrides::hooked`] for [`Picture::Decoration`], an in-process launch
+//! on Phoenix whose build has the decoration builder): anywhere else nothing could show, and the
+//! client would load Decor's asset from the Discord CDN as a broken picture. Only the decoration
+//! overrides this plugin set are changed, and each goes once no remembered user wears it; one
+//! named by hand in `[plugins.picture_hook]` is left alone.
 //!
 //! Settings: none. Vencord's `changeDecoration` is its settings panel for picking and creating
 //! your own decoration (signed in to Decor through Discord OAuth), and `agreedToGuidelines` a
@@ -30,12 +36,12 @@
 //! (2.5.1).
 
 use crate::bounded::Bounded;
-use crate::picture_overrides::{PictureOverrides, shared_pictures};
+use crate::picture_overrides::{Picture, PictureOverrides, shared_pictures};
 use crate::state::{Shared, dispatch_data_mut};
 use phoecord_core::{
     Event, EventKind, Host, HostResponse, Manifest, Plugin, TIMER_EVENT, Val, Verdict,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -97,21 +103,84 @@ struct Known {
 }
 
 struct State {
+    /// Users asked about, the most recently asked last (the oldest are forgotten first).
     users: Bounded<u64, Known>,
-    queue: Vec<u64>,
+    queue: VecDeque<u64>,
     queued: HashSet<u64>,
-    /// A request is scheduled or running.
+    /// A request is scheduled or running (cleared when it has finished).
     pending: bool,
+    /// Failed requests in a row, for the back-off.
+    failures: u32,
+    /// The decoration overrides this plugin set, with the remembered users wearing each; any
+    /// other override is someone else's and never touched.
+    ours: HashMap<String, usize>,
 }
 
 impl Default for State {
     fn default() -> Self {
         State {
             users: Bounded::new(CACHE),
-            queue: Vec::new(),
+            queue: VecDeque::new(),
             queued: HashSet::new(),
             pending: false,
+            failures: 0,
+            ours: HashMap::new(),
         }
+    }
+}
+
+impl State {
+    /// Remembers what Decor said about `user`, keeping the overrides to the assets still worn.
+    fn learn(&mut self, pictures: &PictureOverrides, user: u64, known: Known) {
+        let asset = known.asset.clone();
+        if let Some(asset) = &asset {
+            let ours = self.ours.contains_key(asset);
+            // An asset named by hand in `[plugins.picture_hook]` is left as it is.
+            if (ours || pictures.decoration(asset).is_none())
+                && pictures.set_decoration(asset, &picture_url(asset))
+            {
+                *self.ours.entry(asset.clone()).or_insert(0) += 1;
+            }
+        }
+        let (old, dropped) = self.users.put(user, known);
+        let gone = old
+            .into_iter()
+            .chain(dropped.into_iter().map(|(_, k)| k))
+            .filter_map(|k| k.asset);
+        for asset in gone.collect::<Vec<_>>() {
+            self.release(pictures, &asset);
+        }
+    }
+
+    /// One fewer remembered user wears `asset`; its override goes with the last one.
+    fn release(&mut self, pictures: &PictureOverrides, asset: &str) {
+        let Some(count) = self.ours.get_mut(asset) else {
+            return;
+        };
+        *count = count.saturating_sub(1);
+        if *count == 0 {
+            self.ours.remove(asset);
+            pictures.remove_decoration(asset);
+        }
+    }
+
+    /// Puts a failed batch back at the front of the queue, within [`QUEUE`].
+    fn put_back(&mut self, batch: &[u64]) {
+        let rest = std::mem::take(&mut self.queue);
+        let mut queue: VecDeque<u64> = batch.iter().copied().chain(rest).collect();
+        for id in queue.drain(QUEUE.min(queue.len())..) {
+            self.queued.remove(&id);
+        }
+        self.queue = queue;
+    }
+
+    /// How long to wait after a failure: [`RETRY_MS`], doubled for each failure in a row, at
+    /// most [`COOLDOWN_MS`].
+    fn back_off(&mut self) -> u64 {
+        self.failures = self.failures.saturating_add(1);
+        RETRY_MS
+            .saturating_mul(1 << (self.failures - 1).min(12))
+            .min(COOLDOWN_MS)
     }
 }
 
@@ -243,7 +312,7 @@ impl Decor {
             .get(&user)
             .is_some_and(|k| now.saturating_sub(k.fetched_at) < COOLDOWN_MS);
         if (force || !fresh) && st.queue.len() < QUEUE && st.queued.insert(user) {
-            st.queue.push(user);
+            st.queue.push_back(user);
         }
     }
 
@@ -254,25 +323,39 @@ impl Decor {
         }
     }
 
+    /// The request has finished: the next batch in `after_ms`, if any.
+    fn finish(&self, host: &mut dyn Host, after_ms: u64) {
+        self.state.lock().pending = false;
+        self.schedule(host, after_ms);
+    }
+
     /// Asks Decor about the next batch of the queue.
     fn fetch(&self, host: &mut dyn Host) {
-        let batch: Vec<u64> = {
+        if !self.pictures.hooked(Picture::Decoration) {
+            // Nothing could show it; no user ids to a third party for nothing.
             let mut st = self.state.lock();
             st.pending = false;
+            st.queue.clear();
+            st.queued.clear();
+            return;
+        }
+        let batch: Vec<u64> = {
+            let mut st = self.state.lock();
             let n = st.queue.len().min(BATCH);
             st.queue.drain(..n).collect()
         };
         if batch.is_empty() {
+            self.state.lock().pending = false;
             return;
         }
         let url = users_url(&batch);
         let failed = |host: &mut dyn Host, why: String| {
             host.log(&format!("decor users: {why}"));
             let mut st = self.state.lock();
-            // Back to the front of the queue, to be tried again.
-            for id in batch.iter().rev() {
-                st.queue.insert(0, *id);
-            }
+            st.put_back(&batch);
+            let wait = st.back_off();
+            drop(st);
+            self.finish(host, wait);
         };
         match host.fetch_with("GET", &url, &[("Accept", "application/json")], None) {
             Ok(HostResponse {
@@ -282,41 +365,37 @@ impl Decor {
             }) => {
                 let now = (self.clock)();
                 let mut st = self.state.lock();
+                st.failures = 0;
                 for id in &batch {
                     st.queued.remove(id);
                     let asset = body
                         .str_at(&[&id.to_string()])
                         .filter(|a| usable_asset(a))
                         .map(str::to_string);
-                    if let Some(asset) = &asset {
-                        self.pictures.set_decoration(asset, &picture_url(asset));
-                    }
-                    st.users.insert(
-                        *id,
-                        Known {
-                            asset,
-                            fetched_at: now,
-                        },
-                    );
+                    let known = Known {
+                        asset,
+                        fetched_at: now,
+                    };
+                    st.learn(&self.pictures, *id, known);
                 }
                 drop(st);
-                self.schedule(host, DELAY_MS);
+                self.finish(host, DELAY_MS);
             }
-            Ok(HostResponse { status, .. }) => {
-                failed(host, format!("HTTP {status}"));
-                self.schedule(host, RETRY_MS);
-            }
-            Err(e) => {
-                failed(host, e);
-                self.schedule(host, RETRY_MS);
-            }
+            Ok(HostResponse {
+                status: 200..=299, ..
+            }) => failed(host, "the answer is not a JSON object".into()),
+            Ok(HostResponse { status, .. }) => failed(host, format!("HTTP {status}")),
+            Err(e) => failed(host, e),
         }
     }
 
     /// Gives the user objects in `v` their Decor decoration and queues the ones not known yet.
     /// Whether `v` was changed.
     fn decorate(&self, v: &mut Val, force: Option<u64>) -> bool {
-        let hooked = self.pictures.hooked();
+        if !self.pictures.hooked(Picture::Decoration) {
+            // Nothing could show a decoration, so nobody is asked about.
+            return false;
+        }
         let mut st = self.state.lock();
         let mut changed = false;
         if let Some(user) = force {
@@ -327,7 +406,7 @@ impl Decor {
             let Some(asset) = st.users.get(&id).and_then(|k| k.asset.clone()) else {
                 return;
             };
-            if !hooked || user.str_at(&["avatar_decoration_data", "asset"]) == Some(&asset) {
+            if user.str_at(&["avatar_decoration_data", "asset"]) == Some(&asset) {
                 return;
             }
             let mut data = Val::map();
@@ -408,7 +487,7 @@ impl Plugin for Decor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{Rec, j};
+    use crate::testutil::{DuringFetch, Rec, j};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     struct Setup {
@@ -421,7 +500,10 @@ mod tests {
     fn setup(hooked: bool) -> Setup {
         let pictures = Arc::new(PictureOverrides::default());
         if hooked {
-            pictures.mark_hooked();
+            pictures.mark_hooked(Picture::Decoration);
+        } else {
+            // The banner detour alone does not count for Decor.
+            pictures.mark_hooked(Picture::Banner);
         }
         let now = Arc::new(AtomicU64::new(1_000_000));
         let clock = now.clone();
@@ -547,18 +629,149 @@ mod tests {
     }
 
     #[test]
-    fn without_the_hook_users_are_left_alone() {
+    fn without_the_decoration_detour_nobody_is_asked_about() {
         let mut s = setup(false);
-        dispatch(&mut s, "MESSAGE_CREATE", MSG);
-        answer(&mut s, &[2, 3], r#"{"2":"dec2"}"#);
-        timer(&mut s);
+        dispatch(&mut s, "READY", r#"{"user":{"id":"1","username":"me"}}"#);
         let (v, f) = dispatch(&mut s, "MESSAGE_CREATE", MSG);
+        timer(&mut s);
         assert_eq!(v, Verdict::Pass);
         assert!(
             f.str_at(&["d", "author", "avatar_decoration_data", "asset"])
                 .is_none()
         );
-        assert!(s.pictures.decoration("dec2").is_some());
+        assert!(s.h.scheduled.is_empty());
+        assert!(s.h.fetch_calls.is_empty());
+        assert!(s.p.state.lock().queue.is_empty());
+    }
+
+    #[test]
+    fn a_decoration_named_by_hand_is_never_touched() {
+        let mut s = setup(true);
+        assert!(s.pictures.set_decoration("dec2", "https://e.org/mine.png"));
+        dispatch(&mut s, "MESSAGE_CREATE", MSG);
+        answer(&mut s, &[2, 3], r#"{"2":"dec2"}"#);
+        timer(&mut s);
+        assert_eq!(
+            s.pictures.decoration("dec2").as_deref(),
+            Some("https://e.org/mine.png")
+        );
+        // bob takes it off: the hand-named override stays.
+        s.now.fetch_add(COOLDOWN_MS, Ordering::Relaxed);
+        dispatch(&mut s, "MESSAGE_CREATE", MSG);
+        answer(&mut s, &[2, 3], "{}");
+        timer(&mut s);
+        assert_eq!(
+            s.pictures.decoration("dec2").as_deref(),
+            Some("https://e.org/mine.png")
+        );
+    }
+
+    #[test]
+    fn an_override_goes_once_nobody_remembered_wears_it() {
+        let pictures = PictureOverrides::default();
+        let mut st = State {
+            users: Bounded::new(2),
+            ..State::default()
+        };
+        let known = |asset: Option<&str>| Known {
+            asset: asset.map(str::to_string),
+            fetched_at: 0,
+        };
+        st.learn(&pictures, 1, known(Some("a")));
+        st.learn(&pictures, 2, known(Some("a")));
+        assert!(pictures.decoration("a").is_some());
+        // 1 asked again: now the newest, so 2 is forgotten first; 1 still wears "a".
+        st.learn(&pictures, 1, known(Some("a")));
+        st.learn(&pictures, 3, known(None));
+        assert!(st.users.get(&2).is_none() && st.users.get(&1).is_some());
+        assert!(pictures.decoration("a").is_some());
+        // 1 takes it off: nobody wears "a" any more.
+        st.learn(&pictures, 1, known(Some("b")));
+        assert_eq!(pictures.decoration("a"), None);
+        assert!(pictures.decoration("b").is_some());
+        assert_eq!(st.ours.get("b"), Some(&1));
+    }
+
+    #[test]
+    fn a_profile_during_a_request_starts_no_second_one() {
+        let mut s = setup(true);
+        dispatch(&mut s, "MESSAGE_CREATE", MSG);
+        answer(&mut s, &[2, 3], r#"{"2":"dec2"}"#);
+        let p = &s.p;
+        {
+            let mut h = DuringFetch {
+                rec: &mut s.h,
+                during: Box::new(move |r| {
+                    let mut body = j(r#"{"user":{"id":"4","username":"zed"}}"#);
+                    p.on_event(
+                        r,
+                        Event::RestResponse {
+                            method: "GET",
+                            route: "/users/4/profile",
+                            status: 200,
+                            body: &mut body,
+                        },
+                    );
+                }),
+            };
+            let mut f = Rec::timer_frame(TAG);
+            p.on_event(
+                &mut h,
+                Event::Dispatch {
+                    name: TIMER_EVENT,
+                    payload: &mut f,
+                    extra: &mut Vec::new(),
+                },
+            );
+        }
+        // The profile queued user 4 while the request ran; the one timer after it asks for 4.
+        assert_eq!(
+            s.h.scheduled,
+            vec![(DELAY_MS, TAG.to_string()), (DELAY_MS, TAG.to_string())]
+        );
+        assert_eq!(s.p.state.lock().queue, VecDeque::from([4]));
+    }
+
+    #[test]
+    fn an_answer_that_is_no_object_backs_off() {
+        let mut s = setup(true);
+        dispatch(&mut s, "MESSAGE_CREATE", MSG);
+        answer(&mut s, &[2, 3], "[]");
+        timer(&mut s);
+        timer(&mut s);
+        timer(&mut s);
+        let waits: Vec<u64> = s.h.scheduled.iter().map(|(ms, _)| *ms).collect();
+        assert_eq!(waits, vec![DELAY_MS, RETRY_MS, 2 * RETRY_MS, 4 * RETRY_MS]);
+        assert!(s.h.logs.iter().any(|l| l.contains("not a JSON object")));
+        assert!(!s.h.logs.iter().any(|l| l.contains("HTTP 200")));
+        // A good answer resets the back-off.
+        answer(&mut s, &[2, 3], "{}");
+        timer(&mut s);
+        assert_eq!(s.p.state.lock().failures, 0);
+        let mut st = State {
+            failures: 40,
+            ..State::default()
+        };
+        assert_eq!(st.back_off(), COOLDOWN_MS);
+    }
+
+    #[test]
+    fn a_failed_batch_goes_back_within_the_cap() {
+        let mut st = State::default();
+        let rest: Vec<u64> = (1000..1000 + QUEUE as u64).collect();
+        st.queue = rest.iter().copied().collect();
+        st.queued = rest.iter().copied().collect();
+        let batch: Vec<u64> = (1..=BATCH as u64).collect();
+        st.queued.extend(batch.iter().copied());
+        st.put_back(&batch);
+        assert_eq!(st.queue.len(), QUEUE);
+        assert_eq!(st.queue.front(), Some(&1));
+        assert_eq!(
+            st.queued.len(),
+            QUEUE,
+            "the ids cut off are no longer marked queued"
+        );
+        assert!(!st.queued.contains(&(1000 + QUEUE as u64 - 1)));
     }
 
     #[test]

@@ -3,10 +3,11 @@
 //! from `[plugins.picture_hook]`, and the USRBG and Decor plugins (task 3.2.7) from their
 //! databases.
 //!
-//! The hook runs only in an in-process launch on Phoenix. Once it is on in this process the loader
-//! calls [`PictureOverrides::mark_hooked`]; until then a plugin fills the overrides but leaves the
-//! client's data alone, since a banner or decoration it adds there would point at a picture the
-//! Discord CDN does not have.
+//! The hook runs only in an in-process launch on Phoenix, and each of its two detours can miss on
+//! a build. For each detour that is on in this process the loader calls
+//! [`PictureOverrides::mark_hooked`] with its [`Picture`]; a plugin whose kind is not hooked
+//! fetches nothing and leaves the client's data alone, since a banner or decoration it adds there
+//! would point at a picture the Discord CDN does not have.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,12 +16,20 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 /// The longest URL accepted.
 pub const MAX_URL: usize = 2048;
 
+/// The two kinds of picture the hook replaces, one detour each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picture {
+    Banner,
+    Decoration,
+}
+
 /// Replacement picture URLs: banners by user id, decorations by the decoration's asset.
 #[derive(Debug, Default)]
 pub struct PictureOverrides {
     banners: RwLock<HashMap<u64, String>>,
     decorations: RwLock<HashMap<String, String>>,
-    hooked: AtomicBool,
+    banner_hooked: AtomicBool,
+    decoration_hooked: AtomicBool,
 }
 
 /// An `https` URL with a host part, no spaces or control characters, at most [`MAX_URL`] bytes.
@@ -71,6 +80,14 @@ impl PictureOverrides {
         ok
     }
 
+    /// Lets the client's own picture of the decoration `asset` show again.
+    pub fn remove_decoration(&self, asset: &str) {
+        self.decorations
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(asset);
+    }
+
     pub fn decoration(&self, asset: &str) -> Option<String> {
         self.decorations
             .read()
@@ -79,15 +96,22 @@ impl PictureOverrides {
             .cloned()
     }
 
-    /// Says that the picture URL hook reads these overrides in this process (an in-process
-    /// launch on Phoenix).
-    pub fn mark_hooked(&self) {
-        self.hooked.store(true, Ordering::Release);
+    fn flag(&self, kind: Picture) -> &AtomicBool {
+        match kind {
+            Picture::Banner => &self.banner_hooked,
+            Picture::Decoration => &self.decoration_hooked,
+        }
     }
 
-    /// Whether the picture URL hook reads these overrides.
-    pub fn hooked(&self) -> bool {
-        self.hooked.load(Ordering::Acquire)
+    /// Says that the picture URL hook's detour for `kind` reads these overrides in this process
+    /// (an in-process launch on Phoenix).
+    pub fn mark_hooked(&self, kind: Picture) {
+        self.flag(kind).store(true, Ordering::Release);
+    }
+
+    /// Whether the picture URL hook's detour for `kind` reads these overrides.
+    pub fn hooked(&self, kind: Picture) -> bool {
+        self.flag(kind).load(Ordering::Acquire)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -129,9 +153,19 @@ mod tests {
         assert_eq!(p.decoration("other"), None);
         p.remove_banner(7);
         assert_eq!(p.banner(7), None);
-        assert!(!p.hooked());
-        p.mark_hooked();
-        assert!(p.hooked());
+        p.remove_decoration("a_asset");
+        assert_eq!(p.decoration("a_asset"), None);
+    }
+
+    #[test]
+    fn each_kind_is_hooked_on_its_own() {
+        let p = PictureOverrides::default();
+        assert!(!p.hooked(Picture::Banner) && !p.hooked(Picture::Decoration));
+        p.mark_hooked(Picture::Banner);
+        assert!(p.hooked(Picture::Banner));
+        assert!(!p.hooked(Picture::Decoration));
+        p.mark_hooked(Picture::Decoration);
+        assert!(p.hooked(Picture::Decoration));
     }
 
     #[test]

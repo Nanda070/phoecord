@@ -36,6 +36,27 @@ impl<K: Hash + Eq + Clone, V> Bounded<K, V> {
         }
     }
 
+    /// Inserts `value` as the newest entry, also when `key` was there (unlike [`Self::insert`],
+    /// which keeps an old key's place). Returns the value it replaced and the entries dropped
+    /// past the cap, oldest first.
+    pub(crate) fn put(&mut self, key: K, value: V) -> (Option<V>, Vec<(K, V)>) {
+        let old = self.map.insert(key.clone(), value);
+        if old.is_some() {
+            self.order.retain(|known| known != &key);
+        }
+        self.order.push_back(key);
+        let mut dropped = Vec::new();
+        while self.map.len() > self.cap {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(v) = self.map.remove(&oldest) {
+                dropped.push((oldest, v));
+            }
+        }
+        (old, dropped)
+    }
+
     pub(crate) fn remove(&mut self, key: &K) {
         if self.map.remove(key).is_some() {
             self.order.retain(|known| known != key);
@@ -65,5 +86,16 @@ mod tests {
         );
         map.remove(&2);
         assert_eq!(map.len(), 1);
+    }
+
+    #[test]
+    fn put_makes_an_entry_the_newest_and_says_what_went() {
+        let mut map = Bounded::new(2);
+        assert_eq!(map.put(1, "a"), (None, vec![]));
+        assert_eq!(map.put(2, "b"), (None, vec![]));
+        // 1 again: it becomes the newest, so 2 goes first.
+        assert_eq!(map.put(1, "c"), (Some("a"), vec![]));
+        assert_eq!(map.put(3, "d"), (None, vec![(2, "b")]));
+        assert_eq!((map.get(&1), map.get(&3)), (Some(&"c"), Some(&"d")));
     }
 }
