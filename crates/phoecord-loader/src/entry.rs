@@ -391,6 +391,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         patched |= install_sound_volume(log);
         patched |= install_font_changer(log);
         patched |= install_frame_scripts(log);
+        patched |= install_no_mosaic(log);
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
@@ -1569,6 +1570,73 @@ fn install_collapse_channels(log: &Logger) -> bool {
         }
     }
     #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// NoMosaic (2.4.15), if the user switched it on, from the structural `mosaic` target. Returns
+/// whether it is in place.
+fn install_no_mosaic(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::no_mosaic;
+        use phoecord_transport::config::{Config, Paths};
+        let id = no_mosaic::ID;
+        let paths = Paths::resolve();
+        if !paths.config.is_file() {
+            return false;
+        }
+        if !Config::load(&paths.config).is_ok_and(|cfg| no_mosaic::wanted(&cfg)) {
+            return false;
+        }
+        let Some(found) = structural().map(|s| &s.targets.mosaic) else {
+            log.log(&format!("{id}: off (no structural locators on this build)"));
+            return false;
+        };
+        let m = match found {
+            Ok(v) => *v,
+            Err(e) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+        };
+        let layout = no_mosaic::Layout {
+            items_ptr: m.items_ptr,
+            items_len: m.items_len,
+            stride: m.stride,
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the mosaic function and its child function are the unique matches of the
+            // structural locator in this image, and the layout is what it read for them.
+            Ok(mut set) => {
+                unsafe { no_mosaic::prepare(&mut set, base + m.func, base + m.child, layout) }
+                    .and_then(|()| set.install_all())
+            }
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: patched (items +{:#x}/+{:#x}, stride {:#x})",
+                    m.items_ptr, m.items_len, m.stride
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
         let _ = log;
         false
