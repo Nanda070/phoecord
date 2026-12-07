@@ -421,6 +421,7 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingKind::Bool,
             Val::Bool(true),
             "setting-gif-names-replace",
+        )],
         "server_list_indicators" => vec![SettingSpec::choice(
             "mode",
             vec![
@@ -1476,6 +1477,7 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingKind::Bool,
             Val::Bool(true),
             "setting-no-animations-message-fade",
+        )],
         "font_changer" => vec![
             SettingSpec::new(
                 "mainFont",

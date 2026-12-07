@@ -857,6 +857,8 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "no_animations",
         "ru",
         include_str!("../i18n/ru/no_animations.ftl"),
+    ),
+    (
         "font_changer",
         "en",
         include_str!("../i18n/en/font_changer.ftl"),
