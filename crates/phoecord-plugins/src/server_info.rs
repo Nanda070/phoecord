@@ -991,4 +991,290 @@ Ignored Users: <@31>"
         run(&p, &mut h, Some("77"), None);
         assert!(h.sent.is_empty());
     }
+
+    fn ui(p: &ServerInfo, h: &mut Rec, event: UiEvent<'_>) {
+        p.on_event(h, Event::Ui(event));
+    }
+
+    fn click(p: &ServerInfo, h: &mut Rec, guild_id: u64) {
+        ui(
+            p,
+            h,
+            UiEvent::ServerMenuAction {
+                entry: MENU,
+                guild_id,
+            },
+        );
+    }
+
+    fn texts(m: &Modal) -> Vec<String> {
+        m.body
+            .iter()
+            .map(|i| match i {
+                ModalItem::Text(t) | ModalItem::Muted(t) | ModalItem::Alert(t) => t.clone(),
+                ModalItem::Image { url, .. } => format!("image {url}"),
+                ModalItem::Field { id, .. } => format!("field {id}"),
+                _ => String::new(),
+            })
+            .collect()
+    }
+
+    fn buttons(m: &Modal) -> Vec<(String, ButtonTone)> {
+        m.buttons
+            .iter()
+            .map(|b| (b.label.clone(), b.tone))
+            .collect()
+    }
+
+    /// A host that draws modals and knows server 77: owner 5, an icon and a banner.
+    fn server_77() -> Rec {
+        let mut h = Rec::default()
+            .answer(
+                "GET",
+                "/guilds/77?with_counts=true",
+                200,
+                r#"{"name":"Test","description":"A place","owner_id":"5","icon":"a_ic",
+                    "banner":"bn","verification_level":1,"roles":[{"id":"1"}]}"#,
+            )
+            .answer(
+                "GET",
+                "/users/@me/guilds/77/member",
+                200,
+                r#"{"joined_at":"2020-01-01T00:00:00+00:00"}"#,
+            );
+        h.draws_modals = true;
+        h
+    }
+
+    #[test]
+    fn the_entry_is_in_the_server_menu() {
+        let p = ServerInfo::new();
+        let menu: Vec<(&str, MenuKind)> = p
+            .manifest()
+            .menu
+            .iter()
+            .map(|e| (e.id.as_str(), e.menu))
+            .collect();
+        assert_eq!(menu, [(MENU, MenuKind::Server)]);
+        assert!(p.wants(&EventKind::Ui {
+            name: "server_menu_action"
+        }));
+        assert_eq!(Rec::default().t("menu-server-info", &[]), "Server Info");
+    }
+
+    #[test]
+    fn the_window_shows_vencords_first_tab_and_names_the_owner_when_the_chunk_comes() {
+        let p = ServerInfo::new();
+        dispatch(
+            &p,
+            &mut Rec::default(),
+            r#"{"op":0,"t":"READY","d":{"relationships":[{"id":"11","type":1},{"id":"21","type":2}]}}"#,
+        );
+        let mut h = server_77();
+        click(&p, &mut h, 77);
+        assert_eq!(h.modals.len(), 1);
+        let m = &h.modals[0];
+        assert_eq!((m.id.as_str(), m.title.as_str()), (WINDOW, "Test"));
+        assert_eq!(
+            texts(m),
+            [
+                "image https://cdn.discordapp.com/icons/77/a_ic.gif?size=512",
+                "image https://cdn.discordapp.com/banners/77/bn.png?size=1024",
+                "A place",
+                "Server Owner: Loading...",
+                "Created At: 2015-01-01 00:00 UTC",
+                "Joined At: 2020-01-01 00:00 UTC",
+                "Vanity Link: -",
+                "Preferred Locale: -",
+                "Verification Level: Low",
+                "Server Boosts: ? (Level ?)",
+                "Members: ? (? online)",
+                "Channels: ?",
+                "Roles: 0",
+            ]
+        );
+        assert_eq!(
+            buttons(m),
+            [
+                ("Server Info".into(), ButtonTone::Primary),
+                ("Friends".into(), ButtonTone::Plain),
+                ("Blocked Users".into(), ButtonTone::Plain),
+                ("Ignored Users".into(), ButtonTone::Plain),
+                ("Close".into(), ButtonTone::Plain),
+            ]
+        );
+        // One op 8: the owner first, then the relationships.
+        assert_eq!(h.sent.len(), 1);
+        let frame = &h.sent[0].1;
+        assert_eq!(frame.at(&["d", "user_ids"]), Some(&j(r#"["5","11","21"]"#)));
+        let nonce = frame.str_at(&["d", "nonce"]).unwrap().to_string();
+        let chunk = format!(
+            r#"{{"op":0,"t":"GUILD_MEMBERS_CHUNK","d":{{"nonce":"{nonce}","chunk_count":1,"members":[
+                {{"user":{{"id":"5","username":"boss","global_name":"The Boss"}}}},
+                {{"user":{{"id":"11","username":"pal"}}}}]}}}}"#
+        );
+        assert!(matches!(dispatch(&p, &mut h, &chunk), Verdict::Drop));
+        assert!(h.dispatched.is_empty(), "the window's answer is no message");
+        assert_eq!(h.modals.len(), 2, "the window is drawn again");
+        let m = &h.modals[1];
+        assert_eq!(texts(m)[3], "Server Owner: The Boss");
+        assert_eq!(
+            buttons(m).into_iter().map(|(l, _)| l).collect::<Vec<_>>(),
+            [
+                "Server Info",
+                "Friends (1)",
+                "Blocked Users (0)",
+                "Ignored Users (0)",
+                "Close"
+            ]
+        );
+    }
+
+    #[test]
+    fn tab_buttons_switch_the_window_and_a_close_forgets_it() {
+        let p = ServerInfo::new();
+        dispatch(
+            &p,
+            &mut Rec::default(),
+            r#"{"op":0,"t":"READY","d":{"relationships":[{"id":"11","type":1},{"id":"12","type":1}]}}"#,
+        );
+        let mut h = server_77();
+        click(&p, &mut h, 77);
+        let tab = |h: &mut Rec, action| {
+            ui(
+                &p,
+                h,
+                UiEvent::ModalAction {
+                    modal: WINDOW,
+                    action,
+                },
+            );
+            h.modals.last().cloned().unwrap()
+        };
+        // Before the chunk: the lists are loading.
+        let m = tab(&mut h, TAB_FRIENDS);
+        assert_eq!(texts(&m), ["Loading..."]);
+        assert_eq!(m.buttons[1].tone, ButtonTone::Primary);
+        let nonce = h.sent[0].1.str_at(&["d", "nonce"]).unwrap().to_string();
+        let chunk = format!(
+            r#"{{"op":0,"t":"GUILD_MEMBERS_CHUNK","d":{{"nonce":"{nonce}","chunk_count":1,"members":[
+                {{"user":{{"id":"12","username":"two"}}}},{{"user":{{"id":"11","username":"one"}}}}]}}}}"#
+        );
+        dispatch(&p, &mut h, &chunk);
+        assert_eq!(texts(h.modals.last().unwrap()), ["one\ntwo"], "asked order");
+        assert_eq!(texts(&tab(&mut h, TAB_BLOCKED)), ["No one here."]);
+        // The replaced window is still the open one; Escape forgets it.
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason: CloseReason::Replaced,
+            },
+        );
+        assert_eq!(texts(&tab(&mut h, TAB_INFO))[3], "Server Owner: 5");
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason: CloseReason::Escape,
+            },
+        );
+        let before = h.modals.len();
+        tab(&mut h, TAB_FRIENDS);
+        assert_eq!(h.modals.len(), before, "no window, no redraw");
+    }
+
+    #[test]
+    fn a_late_chunk_for_a_closed_window_is_dropped_quietly() {
+        let p = ServerInfo::new();
+        let mut h = server_77();
+        click(&p, &mut h, 77);
+        let nonce = h.sent[0].1.str_at(&["d", "nonce"]).unwrap().to_string();
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason: CloseReason::Button,
+            },
+        );
+        let chunk = format!(
+            r#"{{"op":0,"t":"GUILD_MEMBERS_CHUNK","d":{{"nonce":"{nonce}","chunk_count":1,"members":[]}}}}"#
+        );
+        assert!(matches!(dispatch(&p, &mut h, &chunk), Verdict::Drop));
+        assert_eq!(h.modals.len(), 1);
+    }
+
+    #[test]
+    fn without_an_owner_or_relationships_nothing_is_looked_up() {
+        let p = ServerInfo::new();
+        let mut h = Rec {
+            draws_modals: true,
+            ..Rec::default()
+        }
+        .answer(
+            "GET",
+            "/guilds/77?with_counts=true",
+            200,
+            r#"{"name":"Bare"}"#,
+        );
+        click(&p, &mut h, 77);
+        assert!(h.sent.is_empty());
+        let m = &h.modals[0];
+        assert_eq!(texts(m)[0], "Server Owner: ?");
+        assert_eq!(m.buttons[1].label, "Friends (0)");
+    }
+
+    #[test]
+    fn without_a_window_the_facts_come_as_a_notification() {
+        let p = ServerInfo::new();
+        let mut h = server_77();
+        h.draws_modals = false;
+        click(&p, &mut h, 77);
+        assert_eq!(h.notes.len(), 1);
+        let (title, body) = &h.notes[0];
+        assert_eq!(title, "Test");
+        assert!(
+            body.starts_with("Server Owner: Loading...\nCreated At:"),
+            "{body}"
+        );
+        // A tab click later finds no window.
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action: TAB_FRIENDS,
+            },
+        );
+        assert!(h.modals.is_empty());
+    }
+
+    #[test]
+    fn a_refused_server_is_a_notification() {
+        let p = ServerInfo::new();
+        let mut h = Rec {
+            draws_modals: true,
+            ..Rec::default()
+        };
+        click(&p, &mut h, 77);
+        assert!(h.modals.is_empty());
+        assert_eq!(
+            h.notes,
+            [("ServerInfo".into(), "Discord refused: HTTP 404".into())]
+        );
+    }
+
+    #[test]
+    fn the_window_speaks_russian() {
+        let p = ServerInfo::new();
+        let mut h = server_77();
+        h.lang = "ru";
+        click(&p, &mut h, 77);
+        let m = &h.modals[0];
+        assert_eq!(texts(m)[3], "Владелец: Загрузка...");
+        assert_eq!(m.buttons[0].label, "О сервере");
+    }
 }
