@@ -670,16 +670,36 @@ const ADAPTED_LAYOUTS: &[&str] = &["0.1.0.2208"];
 /// list (`+0x2e8`, group `+0x3d0`) and the element id (`+0x390`) read the same displacements on
 /// both builds. What moved is the text field (`element_input_new` `+0x5d8` to `+0x5e8`,
 /// `_value` `+0x78` to `+0x98`, `_bar` several), so the settings page's text fields are on only
-/// where this gate holds, as are: the other view wraps (the profile, layer host and app renders),
-/// the attachment size (`picture_size_first`), the volume booster, the show-all-buttons patch and
-/// the modifier writer (the window's modifier cache moved from `+0xe6f` to `+0x18ff`). They stay
-/// off on a build that is not listed until their offsets are read there (2.5.1).
+/// where this gate holds, as are the view wraps whose fields are read from a view's struct (the
+/// profile's user id, the message row's id, the member row's user, the avatar's size byte, the
+/// layer host and app renders' content), none of which could be read statically on 0.1.0.2498.
+/// They stay off on a build that is not listed until their offsets are read there (2.5.1).
+/// The attachment size, the volume booster, the show-all-buttons patch and CallTimer read no
+/// view's struct: they have their own, per-build checks ([`build_checked`],
+/// `behaviour::shift_offset_for_build`, `VolumeSite::offset`) and are on for 0.1.0.2498.
 /// `Err(why)` when `v`'s struct layouts are not the ones the hooks read.
 fn layouts_adapted(v: &version::ClientVersion) -> Result<(), String> {
     match v.file_version.as_deref() {
         Some(f) if ADAPTED_LAYOUTS.contains(&f) => Ok(()),
         other => Err(format!(
             "layouts of build {} not adapted yet (2.5.1)",
+            other.unwrap_or("unknown")
+        )),
+    }
+}
+
+/// Builds whose functions the patches that read no view's struct (the attachment size's
+/// arguments, the volume ceiling's instructions) were checked on: both read as the same code
+/// (`phoecord-recon/tools/dispdiff.py`, 2.4.21) and the volume patch also checks each
+/// instruction and the `200.0` it loads before it writes anything.
+const CHECKED_BUILDS: &[&str] = &["0.1.0.2208", "0.1.0.2498"];
+
+/// `Err(why)` when `v`'s build is not one of [`CHECKED_BUILDS`].
+fn build_checked(v: &version::ClientVersion) -> Result<(), String> {
+    match v.file_version.as_deref() {
+        Some(f) if CHECKED_BUILDS.contains(&f) => Ok(()),
+        other => Err(format!(
+            "build {} not checked yet (2.5.1)",
             other.unwrap_or("unknown")
         )),
     }
@@ -1532,11 +1552,14 @@ fn install_show_all_message_buttons(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
-        if let Err(e) = layouts_adapted(v) {
-            log.log(&format!("show all message buttons: off ({e})"));
-            return false;
-        }
         use crate::hooks::behaviour;
+        let Some(shift_at) = behaviour::shift_offset_for_build(v.file_version.as_deref()) else {
+            log.log(&format!(
+                "show all message buttons: off (the Shift byte of build {} is not known, 2.5.1)",
+                v.file_version.as_deref().unwrap_or("unknown")
+            ));
+            return false;
+        };
         use phoecord_transport::config::{Config, Paths};
         let id = behaviour::SHOW_BUTTONS_ID;
         let paths = Paths::resolve();
@@ -1568,7 +1591,7 @@ fn install_show_all_message_buttons(
         let installed = match crate::hook::global().lock() {
             // SAFETY: the target is the unique match of its locator in this image.
             Ok(mut set) => {
-                unsafe { behaviour::prepare_show_buttons(&mut set, base + rva as usize) }
+                unsafe { behaviour::prepare_show_buttons(&mut set, base + rva as usize, shift_at) }
                     .and_then(|()| set.install_all())
             }
             Err(_) => {
@@ -1708,7 +1731,7 @@ fn install_attachment_size(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
-        if let Err(e) = layouts_adapted(v) {
+        if let Err(e) = build_checked(v) {
             log.log(&format!("attachment size: off ({e})"));
             return false;
         }
@@ -1792,7 +1815,7 @@ fn install_volume_booster(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
-        if let Err(e) = layouts_adapted(v) {
+        if let Err(e) = build_checked(v) {
             log.log(&format!("volume booster: off ({e})"));
             return false;
         }
@@ -3891,8 +3914,8 @@ fn install_view_wraps(
         if settings.is_ok() {
             account_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);
             toolbox_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);
-        }
-        if all.is_ok() {
+            // On `PanelView`'s render with the account entries' own builders: it reads none of
+            // the panel's fields, only what the render leaves in `out`.
             call_timer_surface(&mut hooks, &scan, base, log);
         }
         if hooks.is_empty() {
@@ -4230,6 +4253,10 @@ mod layout_gate_tests {
 
     #[test]
     fn hooks_that_read_moved_layouts_stay_off_on_2498() {
+        assert!(build_checked(&at("0.1.0.2208")).is_ok());
+        assert!(build_checked(&at("0.1.0.2498")).is_ok());
+        assert!(build_checked(&at("0.1.0.9999")).is_err());
+        assert!(build_checked(&with(None)).is_err());
         assert!(layouts_adapted(&at("0.1.0.2208")).is_ok());
         let e = layouts_adapted(&at("0.1.0.2498")).unwrap_err();
         assert!(e.contains("0.1.0.2498"), "{e}");

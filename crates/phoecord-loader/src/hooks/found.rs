@@ -33,7 +33,7 @@
 //! | `rail_items_clone` | entry of the `to_vec` the rail's sync makes of the shared rail items, `(out, ptr, len)` (inline hook, calls through with a reordered copy; live probe, `re-2-3-19-list-ids-2026-12-05.md`) | rail order (2.3.19) |
 //! | `dm_list_ids` | entry of the function that returns the DM list's channel ids as a `&[u64]` (inline hook, calls through and may return a reordered copy) | DM list order (2.3.19) |
 //! | `<view>_render` ([`View`]) | entry of a view's `Render::render` (no hook yet) | UI surfaces 2.3.4, 2.3.14, 2.3.15, 2.3.17–2.3.19, 2.3.21, 2.3.23 |
-//! | `volume_*` ([`VolumeSite`]) | the instructions that use the 200 % volume ceiling: clamps and sliders, [`VolumeSite::offset`] bytes into the match, the menu slider's [`VolumeSite::in_callee`] bytes into the function called there (operand patch) | VolumeBooster (2.3.16) |
+//! | `volume_*` ([`VolumeSite`]) | the instructions that use the 200 % volume ceiling: clamps and sliders, [`VolumeSite::offset`] bytes into the match (per build), the menu slider's [`VolumeSite::in_callee`] bytes into the function called there (operand patch) | VolumeBooster (2.3.16) |
 //! | `picture_url_*`, `picture_size_*`, `picture_attachment_url` ([`PictureUrl`]) | entry of a media library function that builds or sizes a picture URL (the user banner and decoration ones are hooked, `cdn`; the attachment one, `attachment_size`) | CDN pictures (2.3.8, 2.3.9) |
 //! | `element_div`, `element_push_child`, `element_into_any` (through `rip`: one call of it) | GPUI's `div()`, the push of a child onto a `Div` and `Div`'s `into_any_element` ([`ElementBuilders`], all or none) | adding to a view's element (2.3.14) |
 //! | `element_layout` | the whole of `StyleRefinement::default()`, the function `element_style_default` leads to ([`ElementLayout`]) | the layout and colours of PhoeCord's own divs (2.3.24) |
@@ -415,21 +415,26 @@ impl VolumeSite {
         }
     }
 
-    /// How far into the signature's match the instruction starts; for a site with
-    /// [`VolumeSite::in_callee`], how far in the `call` to its function starts.
-    pub fn offset(self) -> u32 {
+    /// How far into the signature's match the instruction starts on `build`; for a site with
+    /// [`VolumeSite::in_callee`], how far in the `call` to its function starts. Only the stream
+    /// slider's fill differs: 0.1.0.2498's pattern has a `mov [rbp+disp32]` between the compare
+    /// and the divide (read from both builds with the loader's own opcode check, 2.4.21).
+    pub fn offset(self, build: &str) -> u32 {
         match self {
             VolumeSite::UserClamp | VolumeSite::StreamClamp => 22,
             VolumeSite::MenuSliderMax => 19,
             VolumeSite::EngineClamp | VolumeSite::StreamDrag => 17,
+            VolumeSite::StreamFill if build == "0.1.0.2498" => 20,
             VolumeSite::StreamFill | VolumeSite::StreamKeys => 16,
         }
     }
 
     /// For a site whose function cannot be told from its twins by its own code: how far into the
-    /// function called at [`VolumeSite::offset`] the instruction starts.
-    pub fn in_callee(self) -> Option<u32> {
+    /// function called at [`VolumeSite::offset`] the instruction starts on `build` (`0xDD` on
+    /// 0.1.0.2208, `0xCE` on 0.1.0.2498: the callee is the same function, 548 and 498 bytes).
+    pub fn in_callee(self, build: &str) -> Option<u32> {
         match self {
+            VolumeSite::MenuSliderMax if build == "0.1.0.2498" => Some(0xCE),
             VolumeSite::MenuSliderMax => Some(0xDD),
             _ => None,
         }
@@ -1114,8 +1119,8 @@ impl Scan<'_> {
     /// One instruction that uses the 200 % volume ceiling. The signature may start before it.
     pub fn volume_load(&self, site: VolumeSite) -> Result<Found<VolumeLoad>, LocatorError> {
         let name = site.signature();
-        let mut rva = self.rva(name)?.saturating_add(site.offset());
-        if let Some(inside) = site.in_callee() {
+        let mut rva = self.rva(name)?.saturating_add(site.offset(self.build));
+        if let Some(inside) = site.in_callee(self.build) {
             rva = self
                 .call_target(rva)
                 .ok_or(LocatorError::NotACall(name, rva))?
@@ -2197,6 +2202,44 @@ mod volume_tests {
     }
 
     #[test]
+    fn the_sites_differ_per_build_only_where_the_code_does() {
+        // Read from both builds' code (2.4.21): the fill's divide sits 20 bytes into 2498's
+        // match (a `mov [rbp+disp32]` before it), the menu slider's load 0xCE bytes into its
+        // callee there instead of 0xDD.
+        for site in VolumeSite::ALL {
+            let (a, b) = (site.offset("0.1.0.2208"), site.offset("0.1.0.2498"));
+            assert_eq!(a == b, site != VolumeSite::StreamFill, "{site:?}");
+            assert_eq!(site.offset(""), a, "an unknown build keeps the 2208 value");
+        }
+        assert_eq!(
+            VolumeSite::MenuSliderMax.in_callee("0.1.0.2208"),
+            Some(0xDD)
+        );
+        assert_eq!(
+            VolumeSite::MenuSliderMax.in_callee("0.1.0.2498"),
+            Some(0xCE)
+        );
+        assert_eq!(VolumeSite::UserClamp.in_callee("0.1.0.2498"), None);
+        // Both builds' tables name every site.
+        let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
+        for build in ["0.1.0.2208", "0.1.0.2498"] {
+            let version = crate::version::ClientVersion {
+                file_version: Some(build.into()),
+                text_hash: "00".into(),
+                text_rva: 0x1000,
+                text_len: 0,
+            };
+            let (_, sigs) = set.select(&version).unwrap();
+            for site in VolumeSite::ALL {
+                assert!(
+                    sigs.iter().any(|s| s.name == site.signature()),
+                    "{build} {site:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn the_menu_slider_is_found_through_its_call() {
         let set =
             SignatureSet::parse("[build.\"1\"]\nvolume_menu_slider_call = { aob = \"11 22\" }")
@@ -2213,24 +2256,28 @@ mod volume_tests {
         text[..2].copy_from_slice(&[0x11, 0x22]);
         text[19] = 0xE8;
         text[20..].copy_from_slice(&0x100u32.to_le_bytes());
-        let locate = |text: &[u8]| {
+        let locate = |text: &[u8], build: &str| {
             Scan {
                 sigs,
                 text,
                 text_rva: 0x1000,
                 image_len: 0x2000,
                 structural: None,
-                build: "",
+                build,
             }
             .volume_load(VolumeSite::MenuSliderMax)
             .map(|found| found.rva)
         };
-        assert_eq!(locate(&text), Ok(0x1000 + 19 + 5 + 0x100 + 0xDD));
+        assert_eq!(locate(&text, ""), Ok(0x1000 + 19 + 5 + 0x100 + 0xDD));
+        assert_eq!(
+            locate(&text, "0.1.0.2498"),
+            Ok(0x1000 + 19 + 5 + 0x100 + 0xCE)
+        );
         // Cut short, or with another instruction there, nothing is located.
         let refused = Err(LocatorError::NotACall("volume_menu_slider_call", 0x1013));
-        assert_eq!(locate(&text[..23]), refused);
+        assert_eq!(locate(&text[..23], ""), refused);
         text[19] = 0xE9;
-        assert_eq!(locate(&text), refused);
+        assert_eq!(locate(&text, ""), refused);
     }
 }
 

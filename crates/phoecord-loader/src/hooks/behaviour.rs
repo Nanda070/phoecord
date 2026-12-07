@@ -156,6 +156,21 @@ pub fn wanted(cfg: &Config) -> Vec<Patch> {
         .collect()
 }
 
+/// Offset of the Shift-held byte in the window input state the modifier-update function takes
+/// as its fourth argument, on the build `file_version` (`None` for a build nobody read).
+///
+/// 0.1.0.2208 (live probe, `re-2-3-20-shift-probe-2026-12-01.md`): ctrl `+0xe6f`, alt `+0xe70`,
+/// shift `+0xe71`, win `+0xe72`, all written together. 0.1.0.2498 (static, 2.4.21): the function
+/// is the same instruction for instruction (`phoecord-recon/tools/dispdiff.py`, shape 1.0) and
+/// every displacement of the state moved by `0x1090`, so ctrl is `+0x18ff` and shift `+0x1901`.
+pub fn shift_offset_for_build(file_version: Option<&str>) -> Option<usize> {
+    match file_version? {
+        "0.1.0.2208" => Some(0xe71),
+        "0.1.0.2498" => Some(0x1901),
+        _ => None,
+    }
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use install::{prepare, prepare_jump, prepare_show_buttons};
 
@@ -214,10 +229,9 @@ mod install {
         unsafe { set.add(target as *const (), jump_allowed as *const ()) }.map(drop)
     }
 
-    /// Offset of the Shift-held byte in the window input state the modifier-update function
-    /// takes as its fourth argument (live probe, `re-2-3-20-shift-probe-2026-12-01.md`): ctrl
-    /// `+0xe6f`, alt `+0xe70`, shift `+0xe71`, win `+0xe72`, all written together.
-    const SHIFT_OFFSET: usize = 0xe71;
+    /// The Shift-held byte's offset the detour writes, set once in [`prepare_show_buttons`]
+    /// (see [`shift_offset_for_build`](super::shift_offset_for_build)).
+    static SHIFT_AT: AtomicUsize = AtomicUsize::new(0);
 
     /// The relocated original of the modifier-update detour, set once in [`prepare_show_buttons`]
     /// before the hook set is installed.
@@ -227,12 +241,18 @@ mod install {
     /// l_param, state) -> out` locates.
     type ModifierUpdateFn = unsafe extern "C-unwind" fn(*mut u32, u32, usize, *mut u8) -> *mut u32;
 
-    /// Prepares ShowAllMessageButtons's detour over the modifier-state writer at `target`.
+    /// Prepares ShowAllMessageButtons's detour over the modifier-state writer at `target`;
+    /// `shift_at` is the Shift byte's offset in the state on this build.
     ///
     /// # Safety
     /// `target` must be the entry of the modifier-state writer, located by its signature, with
-    /// enough relocatable bytes at its start.
-    pub unsafe fn prepare_show_buttons(set: &mut HookSet, target: usize) -> Result<(), HookError> {
+    /// enough relocatable bytes at its start, and `shift_at` the offset of the byte it writes
+    /// Shift to ([`shift_offset_for_build`](super::shift_offset_for_build)).
+    pub unsafe fn prepare_show_buttons(
+        set: &mut HookSet,
+        target: usize,
+        shift_at: usize,
+    ) -> Result<(), HookError> {
         // SAFETY: forwarded from the caller's contract; `shift_always_held` has the signature
         // and ABI of the function it covers and passes every argument to it unchanged.
         let hook = unsafe {
@@ -243,6 +263,7 @@ mod install {
         }?;
         // Stored before the set is installed, so the detour never runs without it.
         MODIFIER_ORIGINAL.store(hook.original() as usize, Ordering::Release);
+        SHIFT_AT.store(shift_at, Ordering::Release);
         Ok(())
     }
 
@@ -266,7 +287,7 @@ mod install {
             // SAFETY: `state` is the client's own window input state, large enough that the
             // original just wrote to it at this same offset (the other three modifier bytes
             // immediately before it, a struct tag and a timestamp immediately after).
-            unsafe { state.add(SHIFT_OFFSET).write(1) };
+            unsafe { state.add(SHIFT_AT.load(Ordering::Acquire)).write(1) };
         }
         ret
     }
@@ -434,12 +455,23 @@ mod tests {
 
     #[cfg(all(windows, target_arch = "x86_64"))]
     #[test]
+    fn the_shift_byte_is_known_per_build() {
+        assert_eq!(shift_offset_for_build(Some("0.1.0.2208")), Some(0xe71));
+        assert_eq!(shift_offset_for_build(Some("0.1.0.2498")), Some(0x1901));
+        assert_eq!(shift_offset_for_build(Some("0.1.0.9999")), None);
+        assert_eq!(shift_offset_for_build(None), None);
+    }
+
+    #[test]
     fn the_show_buttons_detour_forces_shift_and_is_removed() {
         use crate::hook::HookSet;
         use std::hint::black_box;
 
+        // The first of the four modifier bytes in the stand-in's state: the build's own layout.
+        static CTRL_AT: AtomicUsize = AtomicUsize::new(0);
+
         // A stand-in with the modifier-update function's signature: writes ctrl/alt/shift/win
-        // from its low nibble (bit 0..3) into the state at +0xe6f..+0xe72, as the real function
+        // from its low nibble (bit 0..3) into the state at CTRL_AT.., as the real function
         // does, and hands back `out` with its own tag.
         #[inline(never)]
         unsafe extern "C-unwind" fn update(
@@ -449,12 +481,13 @@ mod tests {
             state: *mut u8,
         ) -> *mut u32 {
             let bits = black_box(l_param) as u8;
+            let at = CTRL_AT.load(Ordering::Relaxed);
             // SAFETY: the test passes a buffer with room for these offsets.
             unsafe {
-                state.add(0xe6f).write(bits & 1);
-                state.add(0xe70).write((bits >> 1) & 1);
-                state.add(0xe71).write((bits >> 2) & 1);
-                state.add(0xe72).write((bits >> 3) & 1);
+                state.add(at).write(bits & 1);
+                state.add(at + 1).write((bits >> 1) & 1);
+                state.add(at + 2).write((bits >> 2) & 1);
+                state.add(at + 3).write((bits >> 3) & 1);
                 out.write(msg);
             }
             out
@@ -462,25 +495,38 @@ mod tests {
         type Update = unsafe extern "C-unwind" fn(*mut u32, u32, usize, *mut u8) -> *mut u32;
         let update_fn = black_box(update as Update);
 
-        let mut state = [0u8; 0xe80];
-        let mut call = |l_param: usize| {
-            let mut out = 0u32;
-            // SAFETY: `state` has room for every offset the stand-in and the detour touch.
-            unsafe { update_fn(&mut out, 42, l_param, state.as_mut_ptr()) };
-            (out, state[0xe6f], state[0xe70], state[0xe71], state[0xe72])
-        };
-        assert_eq!(call(0b0000), (42, 0, 0, 0, 0));
-        assert_eq!(call(0b0100), (42, 0, 0, 1, 0)); // shift alone, from the real key state
+        // Stand-ins of both builds: 0.1.0.2208's state and 0.1.0.2498's, whose bytes moved.
+        for (build, ctrl_at) in [("0.1.0.2208", 0xe6fusize), ("0.1.0.2498", 0x18ff)] {
+            CTRL_AT.store(ctrl_at, Ordering::Relaxed);
+            let shift_at = shift_offset_for_build(Some(build)).unwrap();
+            assert_eq!(shift_at, ctrl_at + 2, "{build}");
+            let mut state = vec![0u8; ctrl_at + 0x20];
+            let mut call = |l_param: usize| {
+                let mut out = 0u32;
+                // SAFETY: `state` has room for every offset the stand-in and the detour touch.
+                unsafe { update_fn(&mut out, 42, l_param, state.as_mut_ptr()) };
+                (
+                    out,
+                    state[ctrl_at],
+                    state[ctrl_at + 1],
+                    state[ctrl_at + 2],
+                    state[ctrl_at + 3],
+                )
+            };
+            assert_eq!(call(0b0000), (42, 0, 0, 0, 0), "{build}");
+            assert_eq!(call(0b0100), (42, 0, 0, 1, 0), "{build}"); // shift alone, from the key state
 
-        let mut set = HookSet::new();
-        // SAFETY: the target is a function of this test with the replacement's signature.
-        unsafe { prepare_show_buttons(&mut set, update_fn as usize) }.unwrap();
-        set.install_all().unwrap();
-        // Ctrl, alt and win still come from the real key state; shift is always forced on.
-        assert_eq!(call(0b0000), (42, 0, 0, 1, 0));
-        assert_eq!(call(0b1011), (42, 1, 1, 1, 1));
-        set.uninstall_all().unwrap();
-        assert_eq!(call(0b0000), (42, 0, 0, 0, 0));
+            let mut set = HookSet::new();
+            // SAFETY: the target is a function of this test with the replacement's signature, and
+            // `shift_at` is the byte the stand-in writes Shift to.
+            unsafe { prepare_show_buttons(&mut set, update_fn as usize, shift_at) }.unwrap();
+            set.install_all().unwrap();
+            // Ctrl, alt and win still come from the real key state; shift is always forced on.
+            assert_eq!(call(0b0000), (42, 0, 0, 1, 0), "{build}");
+            assert_eq!(call(0b1011), (42, 1, 1, 1, 1), "{build}");
+            set.uninstall_all().unwrap();
+            assert_eq!(call(0b0000), (42, 0, 0, 0, 0), "{build}");
+        }
     }
 
     #[cfg(all(windows, target_arch = "x86_64"))]
