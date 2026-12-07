@@ -18,7 +18,7 @@ use crate::hooks::abi::Memory;
 use crate::hooks::element::{Builders, Composed, holds_element};
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
-use crate::ui::context_menu::plausible_snowflake;
+use crate::ui::context_menu::plausible_user_id;
 use crate::ui::kit::{Node, Size, Tone};
 use phoecord_plugins::typing_tweaks::Part;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -48,7 +48,7 @@ pub fn typers(memory: &impl Memory, view: usize) -> Option<(Option<u64>, Vec<u64
     let (guild_at, typers_at) = (GUILD + shift, TYPERS + shift);
     let guild = match memory.word(view.checked_add(guild_at)?)? {
         0 => None,
-        1 => Some(memory.word(view + guild_at + 8)? as u64).filter(|&g| plausible_snowflake(g)),
+        1 => Some(memory.word(view + guild_at + 8)? as u64).filter(|&g| plausible_user_id(g)),
         _ => return None,
     };
     let ptr = memory.word(view + typers_at + 8)?;
@@ -60,7 +60,7 @@ pub fn typers(memory: &impl Memory, view: usize) -> Option<(Option<u64>, Vec<u64
     let mut ids = Vec::with_capacity(len);
     for i in 0..len {
         let id = memory.word(ptr.checked_add(i * TYPER_SIZE + TYPER_USER)?)? as u64;
-        if !plausible_snowflake(id) {
+        if !plausible_user_id(id) {
             return None;
         }
         ids.push(id);
@@ -83,7 +83,7 @@ pub fn shown_channel() -> Option<u64> {
 pub fn channel_of(memory: &impl Memory, view: usize) -> Option<u64> {
     let shift = crate::hooks::view_layout::current().typing_shift;
     let id = memory.word(view.checked_add(CHANNEL + shift)?)? as u64;
-    plausible_snowflake(id).then_some(id)
+    plausible_user_id(id).then_some(id)
 }
 
 /// Keeps the channel of each drawn indicator for [`shown_channel`].

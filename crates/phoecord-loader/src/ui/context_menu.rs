@@ -146,6 +146,15 @@ pub fn plausible_snowflake(v: u64) -> bool {
     (FROM..TO).contains(&(v >> 22))
 }
 
+/// Whether `v` looks like the id of a user or a server: a snowflake made after Discord opened
+/// (May 2015) and before 2027. Wider than [`plausible_snowflake`], which would refuse every
+/// account and server made before 2020.
+pub fn plausible_user_id(v: u64) -> bool {
+    const FROM: u64 = 10_368_000_000; // 2015-05-01, in ms since Discord's epoch
+    const TO: u64 = 378_691_200_000; // 2027-01-01
+    (FROM..TO).contains(&(v >> 22))
+}
+
 /// The channel and message ids from the build function's context at `ctx`, read through `word`;
 /// `None` when either is unreadable or does not look like a snowflake.
 pub fn read_target(ctx: usize, word: impl Fn(usize) -> Option<usize>) -> Option<MenuTarget> {
@@ -233,6 +242,18 @@ mod tests {
 
     fn word_at(r: &[u8], at: usize) -> usize {
         u64::from_le_bytes(r[at..at + 8].try_into().unwrap()) as usize
+    }
+
+    #[test]
+    fn old_accounts_and_servers_are_plausible_ids() {
+        // An account from 2016 and a server from 2017: not "plausible snowflakes" (2020 on).
+        for old in [168_290_535_847_493_632, 336_081_411_050_045_440] {
+            assert!(plausible_user_id(old));
+            assert!(!plausible_snowflake(old));
+        }
+        assert!(plausible_user_id(1_324_239_354_154_975_252));
+        assert!(!plausible_user_id(42));
+        assert!(!plausible_user_id(u64::MAX));
     }
 
     #[test]
