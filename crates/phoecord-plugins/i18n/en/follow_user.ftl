@@ -12,3 +12,8 @@ setting-execute-on-follow = Join their channel as soon as you follow
 setting-follow-leave = Leave when they leave
 setting-auto-move-back = Move back when moved away
 setting-only-manual-trigger = Only follow when asked
+
+# The user menu entry (P.18). One entry follows or unfollows: its label cannot change with the state.
+menu-follow-user = Follow / Unfollow User
+follow_user-menu-following = Following this user into voice channels.
+follow_user-menu-unfollowed = No longer following this user.
