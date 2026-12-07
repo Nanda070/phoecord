@@ -107,6 +107,9 @@ pub mod profile;
 pub mod row_ui;
 /// PhoeCord's settings pages as the client's elements (task 2.3.24).
 pub mod section_draw;
+/// Plugin buttons under Home in the server list (task 2.4.24).
+#[cfg(feature = "dll")]
+pub mod server_list;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod settings_host;
 #[cfg(all(windows, target_arch = "x86_64"))]
