@@ -20,7 +20,10 @@ use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::context_menu::plausible_snowflake;
 use crate::ui::kit::{Node, Size, Tone};
 use phoecord_plugins::typing_tweaks::Part;
+use std::sync::atomic::{AtomicU64, Ordering};
 
+/// The channel the indicator is for, a `u64` (QuickReply's keys, [`shown_channel`]).
+pub const CHANNEL: usize = 0x10;
 /// `Option<u64>` of the channel's server: the tag (`1` = some) here, the id a word later.
 pub const GUILD: usize = 0x18;
 /// The typers' `Vec`: capacity, pointer, length.
@@ -60,6 +63,39 @@ pub fn typers(memory: &impl Memory, view: usize) -> Option<(Option<u64>, Vec<u64
         ids.push(id);
     }
     Some((guild, ids))
+}
+
+/// The channel the typing indicator was last drawn for: the one Phoenix shows, as the indicator
+/// sits under every channel's chat input. `0` until one is drawn.
+static SHOWN: AtomicU64 = AtomicU64::new(0);
+
+/// The channel Phoenix showed last; `None` before any. It is not cleared when a page without a
+/// chat (settings, the friends list) opens.
+pub fn shown_channel() -> Option<u64> {
+    let id = SHOWN.load(Ordering::Relaxed);
+    (id != 0).then_some(id)
+}
+
+/// The channel of the indicator at `view`; `None` when it does not look like a channel id.
+pub fn channel_of(memory: &impl Memory, view: usize) -> Option<u64> {
+    let id = memory.word(view.checked_add(CHANNEL)?)? as u64;
+    plausible_snowflake(id).then_some(id)
+}
+
+/// Keeps the channel of each drawn indicator for [`shown_channel`].
+pub struct ChannelTracker<M>(pub M);
+
+impl<M: Memory + Send + Sync + 'static> ViewHook for ChannelTracker<M> {
+    fn before(&self, call: &RenderCall) {
+        if let Some(id) = channel_of(&self.0, call.state) {
+            SHOWN.store(id, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Registers the tracker on [`View::Typing`].
+pub fn track<M: Memory + Send + Sync + 'static>(hooks: &mut ViewHooks, memory: M) {
+    hooks.add(View::Typing, ChannelTracker(memory));
 }
 
 /// The line as kit nodes; avatars only when `images`.
@@ -322,6 +358,25 @@ mod tests {
         let without = row(&parts, false);
         assert_eq!(without.texts(), ["Annie"]);
         assert_eq!(with.texts(), [" ", "Annie"]);
+    }
+
+    #[test]
+    fn the_tracker_keeps_the_channel_drawn_last() {
+        let mut w = view(Some(G), &[]);
+        w.0.insert(STATE + CHANNEL, 1_324_239_354_708_754_475);
+        assert_eq!(channel_of(&w, STATE), Some(1_324_239_354_708_754_475));
+        ChannelTracker(w).before(&RenderCall {
+            view: View::Typing,
+            out: 0,
+            state: STATE,
+            window: 0,
+            cx: 0,
+        });
+        assert_eq!(shown_channel(), Some(1_324_239_354_708_754_475));
+        assert_eq!(channel_of(&Words::default(), STATE), None);
+        let mut hooks = ViewHooks::new();
+        track(&mut hooks, Words::default());
+        assert_eq!(hooks.views(), [View::Typing]);
     }
 
     #[test]
