@@ -53,12 +53,14 @@ pub fn set(main: &str, mono: &str) {
 }
 
 /// Which of Discord's families a name is.
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Role {
     Main,
     Mono,
 }
 
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 impl Role {
     fn of(family: &str) -> Option<Role> {
         if family.starts_with("gg sans mono") {
@@ -72,6 +74,7 @@ impl Role {
 }
 
 /// The family `name` becomes under `fonts`, `None` to keep it.
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 fn replacement(fonts: (&'static str, &'static str), name: &str) -> Option<&'static str> {
     let to = match Role::of(name)? {
         Role::Main => fonts.0,
