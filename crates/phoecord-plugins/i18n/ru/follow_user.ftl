@@ -12,3 +12,8 @@ setting-execute-on-follow = Сразу заходить в их канал
 setting-follow-leave = Выходить, когда они выходят
 setting-auto-move-back = Возвращаться, если вас переместили
 setting-only-manual-trigger = Следовать только по команде
+
+# Пункт меню пользователя (P.18). Один пункт и следует, и отменяет: его подпись не меняется.
+menu-follow-user = Следовать / не следовать
+follow_user-menu-following = Теперь вы следуете за этим пользователем по голосовым каналам.
+follow_user-menu-unfollowed = Вы больше не следуете за этим пользователем.
