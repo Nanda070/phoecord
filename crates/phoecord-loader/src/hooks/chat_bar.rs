@@ -117,15 +117,18 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
 }
 
 /// The whole row: Translate's button (with its state and label) first, then the plugin buttons
-/// with theirs; `None` when there is nothing to show.
-pub fn row(translate: Option<(bool, &str)>, buttons: &[(Button, Option<bool>)]) -> Option<Node> {
+/// with theirs, each with its index among the shown ones (a hidden button keeps its index, so the
+/// keys stay put); `None` when there is nothing to show.
+pub fn row(
+    translate: Option<(bool, &str)>,
+    buttons: &[(usize, Button, Option<bool>)],
+) -> Option<Node> {
     let mut children: Vec<Node> = translate.map(|(on, l)| button(on, l)).into_iter().collect();
     children.extend(
         buttons
             .iter()
-            .take(MAX_BUTTONS)
-            .enumerate()
-            .map(|(i, (b, on))| plugin_button(i, b, *on)),
+            .filter(|(i, _, _)| *i < MAX_BUTTONS)
+            .map(|(i, b, on)| plugin_button(*i, b, *on)),
     );
     match children.len() {
         0 => None,
@@ -161,6 +164,11 @@ pub struct Translate {
 /// a button without one. Called on the UI thread for every draw, so it must not block.
 pub type States = Box<dyn Fn(&str, &str) -> Option<bool> + Send + Sync>;
 
+/// The text of a plugin button the loader can read: `(plugin, entry)` to `None` for its own label,
+/// `Some(None)` to hide it, `Some(Some(text))` for that text (QuickReply's "↩ name", 2.3.15).
+/// Called on the UI thread for every draw, so it must not block.
+pub type Texts = Box<dyn Fn(&str, &str) -> Option<Option<String>> + Send + Sync>;
+
 /// A click's flipped state, shown until the plugin's own catches up.
 #[derive(Clone, Copy, Debug)]
 struct Shown {
@@ -174,6 +182,7 @@ pub struct ChatBar {
     translate: Option<Translate>,
     sink: Option<Arc<dyn MenuSink>>,
     states: States,
+    texts: Texts,
     /// The plugin buttons shown, from the last refresh.
     buttons: RwLock<Vec<Button>>,
     shown: Mutex<Option<Shown>>,
@@ -189,10 +198,21 @@ impl ChatBar {
         sink: Option<Arc<dyn MenuSink>>,
         states: States,
     ) -> Arc<ChatBar> {
+        ChatBar::with_texts(translate, sink, states, Box::new(|_, _| None))
+    }
+
+    /// As [`ChatBar::new`], with the texts of the buttons that change theirs.
+    pub fn with_texts(
+        translate: Option<Translate>,
+        sink: Option<Arc<dyn MenuSink>>,
+        states: States,
+        texts: Texts,
+    ) -> Arc<ChatBar> {
         Arc::new(ChatBar {
             translate,
             sink,
             states,
+            texts,
             buttons: RwLock::new(Vec::new()),
             shown: Mutex::new(None),
             entity: AtomicU64::new(0),
@@ -238,13 +258,19 @@ impl ChatBar {
     /// for a refresh: with the list being replaced, it shows no plugin buttons.
     pub fn now(&self, label: &str) -> Option<Node> {
         let translate = self.translate.as_ref().map(|t| ((t.on)(), label));
-        let buttons: Vec<(Button, Option<bool>)> = match self.buttons.try_read() {
+        let buttons: Vec<(usize, Button, Option<bool>)> = match self.buttons.try_read() {
             Ok(list) => list
                 .iter()
                 .enumerate()
-                .map(|(i, b)| {
+                .filter_map(|(i, b)| {
+                    let mut b = b.clone();
+                    match (self.texts)(&b.plugin, &b.entry) {
+                        Some(None) => return None,
+                        Some(Some(text)) => b.label = text,
+                        None => {}
+                    }
                     let on = self.state(KEY_PLUGIN + i, (self.states)(&b.plugin, &b.entry));
-                    (b.clone(), on)
+                    Some((i, b, on))
                 })
                 .collect(),
             Err(_) => Vec::new(),
@@ -529,16 +555,49 @@ mod tests {
             entry: e.into(),
             label: e.to_uppercase(),
         };
-        let one = row(None, &[(b("x"), None)]).unwrap();
+        let one = row(None, &[(0, b("x"), None)]).unwrap();
         assert_eq!(one.texts(), ["X"], "a single button is not wrapped");
         let all = row(
             Some((true, "Translate")),
-            &[(b("x"), Some(true)), (b("y"), None)],
+            &[(0, b("x"), Some(true)), (1, b("y"), None)],
         )
         .unwrap();
         assert_eq!(all.texts(), ["🌐 Translate", "X", "Y"]);
         let keys: Vec<usize> = all.presses().iter().map(|p| p.key).collect();
         assert_eq!(keys, [KEY_AUTO, KEY_PLUGIN, KEY_PLUGIN + 1]);
+        // A hidden first button: the second keeps its key.
+        let second = row(None, &[(1, b("y"), None)]).unwrap();
+        let keys: Vec<usize> = second.presses().iter().map(|p| p.key).collect();
+        assert_eq!(keys, [KEY_PLUGIN + 1]);
+    }
+
+    #[test]
+    fn a_button_can_be_hidden_or_relabelled_by_its_text() {
+        let (tx, _rx) = mpsc::channel();
+        let sink: Arc<dyn MenuSink> = Arc::new(Sink {
+            items: vec![
+                item("reply", "cancel", "Cancel", "chat_bar"),
+                item("other", "go", "Go", "chat_bar"),
+            ],
+            clicks: Mutex::new(tx),
+        });
+        let shown = Arc::new(Mutex::new(None::<String>));
+        let read = shown.clone();
+        let texts: Texts =
+            Box::new(move |p, _| (p == "reply").then(|| read.lock().unwrap().clone()));
+        let bar = ChatBar::with_texts(None, Some(sink), no_states(), texts);
+        bar.refresh();
+        assert_eq!(bar.now("T").unwrap().texts(), ["Go"], "hidden");
+        let keys: Vec<usize> = bar
+            .now("T")
+            .unwrap()
+            .presses()
+            .iter()
+            .map(|p| p.key)
+            .collect();
+        assert_eq!(keys, [KEY_PLUGIN + 1], "Go keeps its key");
+        *shown.lock().unwrap() = Some("↩ ann".into());
+        assert_eq!(bar.now("T").unwrap().texts(), ["↩ ann", "Go"]);
     }
 
     #[test]
