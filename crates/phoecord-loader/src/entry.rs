@@ -3257,6 +3257,68 @@ fn name_icons_surface(
     }
 }
 
+/// UserVoiceShow's speaker icon in the member list (2.4.27), registered when `user_voice_show` is on at start and the element functions (with their layout, to pin) are found.
+#[cfg(target_arch = "x86_64")]
+fn voice_row_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::voice_row;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("user_voice_show") {
+        return;
+    }
+    let found = match scan.element_builders() {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("voice icon: member list off ({e})")),
+    };
+    let text = match scan.element_text() {
+        Ok(text) => text,
+        Err(e) => return log.log(&format!("voice icon: member list off ({e})")),
+    };
+    let styling = match scan
+        .element_styling()
+        .and_then(|styling| Ok((styling, scan.element_layout()?)))
+    {
+        Ok((styling, _)) => styling,
+        Err(e) => return log.log(&format!("voice icon: member list off, no style ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(crate::hooks::element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    log.log("voice icon: speaker in the member list on");
+    // SAFETY: the builders are the client's own, and `add` puts the hook on `MemberRowView`'s
+    // render only.
+    unsafe {
+        voice_row::add(
+            hooks,
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            Box::new({
+                let voice = phoecord_plugins::user_voice_show::shared_voice();
+                move |user| voice.channel_of(user).is_some()
+            }),
+        );
+    }
+}
+
 /// Which list plugins (2.3.19) are on at start.
 #[cfg(target_arch = "x86_64")]
 fn lists_on() -> crate::ui::lists::On {
@@ -4211,6 +4273,7 @@ fn install_view_wraps(
             message_click_surface(&mut hooks, &scan, base, log);
             member_row_surface(&mut hooks, &scan, base, log);
             name_icons_surface(&mut hooks, &scan, base, log);
+            voice_row_surface(&mut hooks, &scan, base, log);
             dm_pin_surface(&mut hooks, &scan, base, log);
             chat_bar_surface(&mut hooks, &scan, base, log);
             typing_surface(&mut hooks, &scan, base, log);

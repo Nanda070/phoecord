@@ -898,7 +898,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
     let platform_indicators_command = platform_indicators.command();
     let typing_indicator = typing_indicator::TypingIndicator::new();
     let typing_indicator_command = typing_indicator.command();
-    let user_voice_show = user_voice_show::UserVoiceShow::new();
+    let user_voice_show = user_voice_show::UserVoiceShow::builtin();
     let user_voice_show_command = user_voice_show.command();
     let keyword_notify = keyword_notify::KeywordNotify::new();
     let keyword_notify_command = keyword_notify.command();

@@ -9,8 +9,11 @@
 //! `/phoecord toggle user_voice_show`. Then `/phoecord voice [user]` lists every voice channel
 //! with people in it, or where one user is (`user` is a mention, an id or part of a name).
 //!
-//! Not ported: the badge and the profile section, and the settings `showInUserProfile`,
-//! `showVoiceChannelSectionHeader` (Phase 2, on-screen part). Voice states of servers the proxy
+//! The member list (2.4.27): a speaker icon next to the name of everyone in voice
+//! (`phoecord_loader::hooks::voice_row`, on the member row, from [`shared_voice`]).
+//!
+//! Not ported: the icon in the DM list, the user popout and the profile section, and the settings
+//! `showInUserProfile`, `showVoiceChannelSectionHeader` (Phase 2, on-screen part). Voice states of servers the proxy
 //! has not seen a `GUILD_CREATE` for are not listed.
 
 use crate::commands::{Args, FnCmd, Subcommand};
@@ -110,6 +113,28 @@ impl State {
     }
 }
 
+/// Who is in voice, for the loader's icon on the member list (2.4.27).
+#[derive(Clone)]
+pub struct Voice(Shared<State>);
+
+impl Voice {
+    /// The channel `user` is in voice in, if any.
+    pub fn channel_of(&self, user: u64) -> Option<u64> {
+        self.0.lock().voice.channel_of(user)
+    }
+
+    /// `Server / #channel` for the icon's meaning, or `#channel`.
+    pub fn label(&self, channel: u64) -> String {
+        self.0.lock().channel_label(channel)
+    }
+}
+
+/// The voice states of the built-in plugin, which the member list's icon reads.
+pub fn shared_voice() -> Voice {
+    static SHARED: std::sync::OnceLock<Shared<State>> = std::sync::OnceLock::new();
+    Voice(SHARED.get_or_init(Shared::default).clone())
+}
+
 pub struct UserVoiceShow {
     manifest: Manifest,
     state: Shared<State>,
@@ -117,6 +142,15 @@ pub struct UserVoiceShow {
 
 impl UserVoiceShow {
     pub fn new() -> UserVoiceShow {
+        UserVoiceShow::with_state(Shared::default())
+    }
+
+    /// The built-in plugin, sharing its voice states with [`shared_voice`].
+    pub fn builtin() -> UserVoiceShow {
+        UserVoiceShow::with_state(shared_voice().0)
+    }
+
+    fn with_state(state: Shared<State>) -> UserVoiceShow {
         UserVoiceShow {
             manifest: {
                 let mut m = Manifest::new(
@@ -129,7 +163,7 @@ impl UserVoiceShow {
                 m.vencord = Some("UserVoiceShow".into());
                 m
             },
-            state: Shared::default(),
+            state,
         }
     }
 
