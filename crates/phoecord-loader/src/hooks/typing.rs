@@ -6,7 +6,8 @@
 //! typers at [`TYPERS`] (capacity, pointer, length), each [`TYPER_SIZE`] bytes with the user id at
 //! [`TYPER_USER`], and the server as an `Option<u64>` at [`GUILD`]. Read on 0.1.0.2208 from the
 //! 2.3.15 probe's dumps of the view while one and then two people typed (private recon note
-//! `re-2-3-15-chat-bar-2026-12-05.md`). Anything that does not read as that layout leaves the
+//! `re-2-3-15-chat-bar-2026-12-05.md`). On 0.1.0.2498 the three leading fields sit 0x230 further
+//! (`view_layout`): read from the render's prologue, not live yet. Anything that does not read as that layout leaves the
 //! client's line alone, and so does a typer the names model has never seen.
 //!
 //! Needs the style functions (to hide the client's line) and the text function; the avatars need
@@ -43,14 +44,16 @@ const AVATAR: f32 = 16.0;
 /// Who types, read from the view at `view`: the server (`None` in a DM) and the typers' ids.
 /// `None` when the words there are not that layout.
 pub fn typers(memory: &impl Memory, view: usize) -> Option<(Option<u64>, Vec<u64>)> {
-    let guild = match memory.word(view.checked_add(GUILD)?)? {
+    let shift = crate::hooks::view_layout::current().typing_shift;
+    let (guild_at, typers_at) = (GUILD + shift, TYPERS + shift);
+    let guild = match memory.word(view.checked_add(guild_at)?)? {
         0 => None,
-        1 => Some(memory.word(view + GUILD + 8)? as u64).filter(|&g| plausible_snowflake(g)),
+        1 => Some(memory.word(view + guild_at + 8)? as u64).filter(|&g| plausible_snowflake(g)),
         _ => return None,
     };
-    let ptr = memory.word(view + TYPERS + 8)?;
-    let len = memory.word(view + TYPERS + 16)?;
-    let cap = memory.word(view + TYPERS)?;
+    let ptr = memory.word(view + typers_at + 8)?;
+    let len = memory.word(view + typers_at + 16)?;
+    let cap = memory.word(view + typers_at)?;
     if len > cap || len > MOST {
         return None;
     }
@@ -78,7 +81,8 @@ pub fn shown_channel() -> Option<u64> {
 
 /// The channel of the indicator at `view`; `None` when it does not look like a channel id.
 pub fn channel_of(memory: &impl Memory, view: usize) -> Option<u64> {
-    let id = memory.word(view.checked_add(CHANNEL)?)? as u64;
+    let shift = crate::hooks::view_layout::current().typing_shift;
+    let id = memory.word(view.checked_add(CHANNEL + shift)?)? as u64;
     plausible_snowflake(id).then_some(id)
 }
 

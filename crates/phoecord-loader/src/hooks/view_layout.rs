@@ -23,6 +23,9 @@ pub struct ViewLayout {
     pub member_user: usize,
     /// The element in `MemberRowView`'s output.
     pub member_element: usize,
+    /// How far `TypingIndicator`'s leading fields (channel, server, typers) sit from where
+    /// 0.1.0.2208 has them ([`crate::hooks::typing`]).
+    pub typing_shift: usize,
 }
 
 /// 0.1.0.2208.
@@ -30,6 +33,7 @@ pub const LAYOUT_2208: ViewLayout = ViewLayout {
     profile_user: 0x1018,
     member_user: 0x80,
     member_element: 0x40,
+    typing_shift: 0,
 };
 
 /// 0.1.0.2498.
@@ -37,6 +41,10 @@ pub const LAYOUT_2498: ViewLayout = ViewLayout {
     profile_user: 0x10a0,
     member_user: 0x88,
     member_element: 0,
+    // Read from the render's prologue, not live: its flags moved from +0x408/+0x409 to
+    // +0x3f0/+0x3f1 and its first reads of the self (channel, server tag and id, typers' Vec)
+    // from +0x10/+0x18/+0x20/+0x28 to +0x240/+0x248/+0x250/+0x258.
+    typing_shift: 0x230,
 };
 
 /// The layout of the build `file_version` (`None` for a build nobody read).
@@ -51,12 +59,14 @@ pub fn for_build(file_version: Option<&str>) -> Option<ViewLayout> {
 static PROFILE_USER: AtomicUsize = AtomicUsize::new(LAYOUT_2208.profile_user);
 static MEMBER_USER: AtomicUsize = AtomicUsize::new(LAYOUT_2208.member_user);
 static MEMBER_ELEMENT: AtomicUsize = AtomicUsize::new(LAYOUT_2208.member_element);
+static TYPING_SHIFT: AtomicUsize = AtomicUsize::new(LAYOUT_2208.typing_shift);
 
 /// Makes `layout` the one the running client's wraps use (once, at the loader's start).
 pub fn set_current(layout: ViewLayout) {
     PROFILE_USER.store(layout.profile_user, Ordering::Release);
     MEMBER_USER.store(layout.member_user, Ordering::Release);
     MEMBER_ELEMENT.store(layout.member_element, Ordering::Release);
+    TYPING_SHIFT.store(layout.typing_shift, Ordering::Release);
 }
 
 /// The layout the wraps use now (0.1.0.2208's until [`set_current`]).
@@ -65,6 +75,7 @@ pub fn current() -> ViewLayout {
         profile_user: PROFILE_USER.load(Ordering::Acquire),
         member_user: MEMBER_USER.load(Ordering::Acquire),
         member_element: MEMBER_ELEMENT.load(Ordering::Acquire),
+        typing_shift: TYPING_SHIFT.load(Ordering::Acquire),
     }
 }
 
@@ -87,5 +98,6 @@ mod tests {
         assert_eq!(0x11b0 - 0x1128, 0x88);
         assert_eq!(LAYOUT_2498.member_user, LAYOUT_2208.member_user + 8);
         assert_eq!(LAYOUT_2498.member_element, 0);
+        assert_eq!(LAYOUT_2498.typing_shift, 0x230);
     }
 }
