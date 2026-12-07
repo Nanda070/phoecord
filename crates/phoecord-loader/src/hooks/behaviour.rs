@@ -453,7 +453,6 @@ mod tests {
         )));
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
     #[test]
     fn the_shift_byte_is_known_per_build() {
         assert_eq!(shift_offset_for_build(Some("0.1.0.2208")), Some(0xe71));
@@ -462,6 +461,7 @@ mod tests {
         assert_eq!(shift_offset_for_build(None), None);
     }
 
+    #[cfg(all(windows, target_arch = "x86_64"))]
     #[test]
     fn the_show_buttons_detour_forces_shift_and_is_removed() {
         use crate::hook::HookSet;
