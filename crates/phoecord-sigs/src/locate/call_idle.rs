@@ -8,8 +8,8 @@
 
 use crate::{
     Found,
-    index::{Func, Index},
-    locate::http::vtable_slots,
+    index::{Func, Index, Isa},
+    locate::{CodePatch, http::vtable_slots},
 };
 
 /// The guild AFK timer's two `Future::poll`s.
@@ -52,4 +52,33 @@ fn poll_of(ix: &Index<'_>, func: Func<'_>) -> Found<usize> {
             "neither {func:?} nor its caller {caller:?} is a Future::poll"
         ))
     }
+}
+
+/// `xor eax, eax; ret; nop`: `Poll::Ready(())` is a zero return, so a `poll` that starts with this
+/// ends its future at once without acting. Four bytes, so the writer stores them in one go.
+#[cfg(desktop_locators)]
+const READY_X86: [u8; 4] = [0x31, 0xC0, 0xC3, 0x90];
+
+/// The patch that makes the `Future::poll` at `poll` answer `Poll::Ready(())` at its entry.
+fn ready_at(ix: &Index<'_>, poll: usize) -> Found<CodePatch> {
+    match ix.isa {
+        #[cfg(desktop_locators)]
+        Isa::X86_64 { .. } => CodePatch::at(ix, poll, &READY_X86),
+        Isa::Aarch64 => Err("call idle is patched on x86-64 only".into()),
+        Isa::Thumb2 => Err("Desktop Phoenix has no Thumb-2 build".into()),
+    }
+}
+
+/// The solo DM call timer ([`dm_idle`]) made to end at once.
+pub fn dm_idle_patch(ix: &Index<'_>) -> Found<CodePatch> {
+    ready_at(ix, dm_idle(ix)?)
+}
+
+/// The guild AFK move and disconnect timers ([`guild_afk`]) made to end at once, in that order.
+pub fn guild_afk_patches(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
+    let found = guild_afk(ix)?;
+    Ok([
+        ready_at(ix, found.move_poll)?,
+        ready_at(ix, found.disconnect_poll)?,
+    ])
 }

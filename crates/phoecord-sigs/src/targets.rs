@@ -165,6 +165,12 @@ pub struct Tweaks {
     /// AlwaysExpandRoles: the two patches that draw every role of a profile popout and leave
     /// out the "View All Roles" button (`locate::profile_roles`), in the order to write them.
     pub expand_roles: Found<[Patch; 2]>,
+    /// DisableCallIdle `dmCall`: the entry of the solo DM call timer's `poll`, made to end its
+    /// future at once.
+    pub call_idle_dm: Found<Patch>,
+    /// DisableCallIdle `guildAfk`: the entries of the server AFK move and disconnect timers'
+    /// `poll`s, made to end their futures at once, in that order.
+    pub call_idle_afk: Found<[Patch; 2]>,
 }
 
 /// The names [`Tweaks::report`] prints, in its order.
@@ -175,6 +181,8 @@ pub const TWEAK_NAMES: &[&str] = &[
     "stay_after_forward",
     "composer_gift",
     "expand_roles",
+    "call_idle_dm",
+    "call_idle_afk",
 ];
 
 impl Tweaks {
@@ -187,12 +195,14 @@ impl Tweaks {
             stay_after_forward: Err(why.to_owned()),
             composer_gift: Err(why.to_owned()),
             expand_roles: Err(why.to_owned()),
+            call_idle_dm: Err(why.to_owned()),
+            call_idle_afk: Err(why.to_owned()),
         }
     }
 
     /// Runs every tweak's locator on `ix`; `rva` turns an address into an RVA.
     fn locate(ix: &Index<'_>, rva: impl Fn(usize) -> usize + Copy) -> Tweaks {
-        use crate::locate::{composer, forward, profile_roles, reactions, spotify};
+        use crate::locate::{call_idle, composer, forward, profile_roles, reactions, spotify};
         Tweaks {
             spotify_auto_pause: spotify::auto_pause(ix).map(|p| Patch::of(p, rva)),
             spotify_idle_activity: spotify::idle_activity(ix).map(|p| Patch::of(p, rva)),
@@ -200,6 +210,8 @@ impl Tweaks {
             stay_after_forward: forward::stay_after_forward(ix).map(|p| Patch::of(p, rva)),
             composer_gift: composer::composer_gift(ix).map(|p| Patch::of(p, rva)),
             expand_roles: profile_roles::expand_roles(ix).map(|p| p.map(|p| Patch::of(p, rva))),
+            call_idle_dm: call_idle::dm_idle_patch(ix).map(|p| Patch::of(p, rva)),
+            call_idle_afk: call_idle::guild_afk_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
         }
     }
 
@@ -218,6 +230,21 @@ impl Tweaks {
                 })
                 .map_err(Clone::clone)
         };
+        let pair = |p: &Found<[Patch; 2]>| {
+            p.as_ref()
+                .map(|[a, b]| {
+                    let one = |p: &Patch| {
+                        format!(
+                            "{:#010x} {:02x?} -> {:02x?}",
+                            p.site,
+                            p.shipped(),
+                            p.patched()
+                        )
+                    };
+                    format!("{}; {}", one(a), one(b))
+                })
+                .map_err(Clone::clone)
+        };
         vec![
             ("spotify_auto_pause", patch(&self.spotify_auto_pause)),
             ("spotify_idle_activity", patch(&self.spotify_idle_activity)),
@@ -230,23 +257,9 @@ impl Tweaks {
             ),
             ("stay_after_forward", patch(&self.stay_after_forward)),
             ("composer_gift", patch(&self.composer_gift)),
-            (
-                "expand_roles",
-                self.expand_roles
-                    .as_ref()
-                    .map(|[a, b]| {
-                        let one = |p: &Patch| {
-                            format!(
-                                "{:#010x} {:02x?} -> {:02x?}",
-                                p.site,
-                                p.shipped(),
-                                p.patched()
-                            )
-                        };
-                        format!("{}; {}", one(a), one(b))
-                    })
-                    .map_err(Clone::clone),
-            ),
+            ("expand_roles", pair(&self.expand_roles)),
+            ("call_idle_dm", patch(&self.call_idle_dm)),
+            ("call_idle_afk", pair(&self.call_idle_afk)),
         ]
     }
 }

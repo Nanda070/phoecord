@@ -9,6 +9,8 @@
 //! | MoreQuickReactions | `reactionCount` | the message hover bar's `take(3)` of your most used emojis takes 1 to 20 |
 //! | HideComposerButtons | `gift` | the chat bar's branch past the Nitro gift button always jumps |
 //! | AlwaysExpandRoles | (enabled) | the profile popout's role list draws every role, with no "View All Roles" button (two patches, written together) |
+//! | DisableCallIdle | `dmCall` | the solo DM call's 3-minute disconnect timer ends its future at once |
+//! | DisableCallIdle | `guildAfk` | the server AFK move and disconnect timers end their futures at once (two patches) |
 //! | SendAndForget | (enabled) | after a forward to one channel or DM, the function that opens it returns at once |
 //!
 //! The rule is the AOB table's, "exactly one match or off": a switch whose locator missed is off,
@@ -34,6 +36,8 @@ pub const FORWARD_ID: &str = "send_and_forget";
 pub const COMPOSER_ID: &str = "hide_composer_buttons";
 /// AlwaysExpandRoles' table in `config.toml`.
 pub const ROLES_ID: &str = "always_expand_roles";
+/// DisableCallIdle's table in `config.toml`.
+pub const CALL_IDLE_ID: &str = "disable_call_idle";
 /// MoreQuickReactions' table in `config.toml`.
 pub const REACTIONS_ID: &str = "more_quick_reactions";
 /// How many quick reactions MoreQuickReactions shows when `reactionCount` is not set (Vencord's
@@ -55,18 +59,24 @@ pub enum Switch {
     ComposerGift,
     /// AlwaysExpandRoles, which has no switch but `enabled`.
     ExpandRoles,
+    /// DisableCallIdle `dmCall`: no disconnect after 3 minutes alone in a DM call.
+    CallIdleDm,
+    /// DisableCallIdle `guildAfk`: no move or disconnect by a server's AFK timeout.
+    CallIdleAfk,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
 }
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 5] = [
+    pub const SWITCHES: [Switch; 7] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
         Switch::ComposerGift,
         Switch::ExpandRoles,
+        Switch::CallIdleDm,
+        Switch::CallIdleAfk,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -77,6 +87,7 @@ impl Switch {
             Switch::ComposerGift => COMPOSER_ID,
             Switch::StayAfterForward => FORWARD_ID,
             Switch::ExpandRoles => ROLES_ID,
+            Switch::CallIdleDm | Switch::CallIdleAfk => CALL_IDLE_ID,
         }
     }
 
@@ -88,6 +99,8 @@ impl Switch {
             Switch::QuickReactions(_) => "reactionCount",
             Switch::ComposerGift => "gift",
             Switch::StayAfterForward | Switch::ExpandRoles => "enabled",
+            Switch::CallIdleDm => "dmCall",
+            Switch::CallIdleAfk => "guildAfk",
         }
     }
 
@@ -95,9 +108,13 @@ impl Switch {
     /// build. A switch of several patches gets all of them or none: one miss is a miss of the
     /// switch.
     pub fn patches(self, tweaks: &Tweaks) -> Result<Vec<Patch>, String> {
-        if self == Switch::ExpandRoles {
-            return tweaks
-                .expand_roles
+        let pair = match self {
+            Switch::ExpandRoles => Some(&tweaks.expand_roles),
+            Switch::CallIdleAfk => Some(&tweaks.call_idle_afk),
+            _ => None,
+        };
+        if let Some(pair) = pair {
+            return pair
                 .as_ref()
                 .map(|pair| pair.to_vec())
                 .map_err(|e| format!("locator missed: {e}"));
@@ -108,7 +125,10 @@ impl Switch {
     /// The patch of a one-patch switch, as the locators found it on this build.
     fn patch(self, tweaks: &Tweaks) -> Result<Patch, String> {
         let found = match self {
-            Switch::ExpandRoles => return Err("a switch of two patches".into()),
+            Switch::ExpandRoles | Switch::CallIdleAfk => {
+                return Err("a switch of two patches".into());
+            }
+            Switch::CallIdleDm => &tweaks.call_idle_dm,
             Switch::SpotifyAutoPause => &tweaks.spotify_auto_pause,
             Switch::SpotifyIdleActivity => &tweaks.spotify_idle_activity,
             Switch::ComposerGift => &tweaks.composer_gift,
@@ -405,6 +425,26 @@ enabled = true"
             vec![Switch::ExpandRoles]
         );
         assert!(wanted(&config("")).is_empty());
+    }
+
+    #[test]
+    fn call_idle_has_a_switch_for_each_timer_and_both_default_on() {
+        let on = |extra: &str| {
+            wanted(&config(&format!(
+                "[plugins.disable_call_idle]\nenabled = true\n{extra}"
+            )))
+        };
+        assert_eq!(on(""), vec![Switch::CallIdleDm, Switch::CallIdleAfk]);
+        assert_eq!(on("dmCall = false"), vec![Switch::CallIdleAfk]);
+        assert_eq!(on("guildAfk = false"), vec![Switch::CallIdleDm]);
+        let mut t = Tweaks::missed("not found");
+        let ready = patch(&[0x48, 0x89, 0x5c, 0x24], &[0x31, 0xc0, 0xc3, 0x90]);
+        t.call_idle_dm = Ok(ready);
+        assert_eq!(Switch::CallIdleDm.patches(&t), Ok(vec![ready]));
+        assert!(Switch::CallIdleAfk.patches(&t).is_err());
+        t.call_idle_afk = Ok([ready, ready]);
+        assert_eq!(Switch::CallIdleAfk.patches(&t), Ok(vec![ready, ready]));
+        assert_eq!(check(&ready, &[0x48, 0x89, 0x5c, 0x24]), Ok(true));
     }
 
     #[test]

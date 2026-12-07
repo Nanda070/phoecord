@@ -67,6 +67,7 @@ pub const KNOWN: &[&str] = &[
     "keyword_notify",
     "global_badges",
     "spotify_tweaks",
+    "disable_call_idle",
     "more_quick_reactions",
     "hide_composer_buttons",
     "call_timer",
@@ -1398,6 +1399,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Bool,
                 Val::Bool(true),
                 "setting-spotify-keep-activity",
+            ),
+        ],
+        "disable_call_idle" => vec![
+            SettingSpec::new(
+                "dmCall",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-call-idle-dm",
+            ),
+            SettingSpec::new(
+                "guildAfk",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-call-idle-afk",
             ),
         ],
         "more_quick_reactions" => vec![SettingSpec::new(

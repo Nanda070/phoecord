@@ -27,6 +27,7 @@ pub mod custom_commands;
 pub mod custom_idle;
 pub mod custom_rpc;
 pub mod dearrow;
+pub mod disable_call_idle;
 pub mod experiments;
 pub mod fake_deafen;
 pub mod fake_nitro;
@@ -791,6 +792,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/spotify_tweaks.ftl"),
     ),
     (
+        "disable_call_idle",
+        "en",
+        include_str!("../i18n/en/disable_call_idle.ftl"),
+    ),
+    (
+        "disable_call_idle",
+        "ru",
+        include_str!("../i18n/ru/disable_call_idle.ftl"),
+    ),
+    (
         "more_quick_reactions",
         "en",
         include_str!("../i18n/en/more_quick_reactions.ftl"),
@@ -996,6 +1007,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(collapse_channels::CollapseChannels::new()),
         Box::new(send_and_forget::SendAndForget::new()),
         Box::new(always_expand_roles::AlwaysExpandRoles::new()),
+        Box::new(disable_call_idle::DisableCallIdle::new()),
         Box::new(more_quick_reactions::MoreQuickReactions::new()),
         Box::new(spotify_tweaks::SpotifyTweaks::new()),
         Box::new(quest_master),

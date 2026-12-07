@@ -205,6 +205,7 @@ plugin-desc-no_accidental_calls = Скрывает кнопки звонка в 
 plugin-desc-collapse_channels = Держит колонку каналов узкой, фиксированной ширины (Phoenix)
 plugin-desc-send_and_forget = Остаётесь в текущем канале после пересылки сообщения в один канал (Phoenix)
 plugin-desc-always_expand_roles = Показывать все роли во всплывающем профиле, без кнопки «Показать все роли» (Phoenix)
+plugin-desc-disable_call_idle = Не даёт Discord выходить из звонка в личных сообщениях через 3 минуты в одиночестве и перемещать или отключать неактивных участников по тайм-ауту AFK (Phoenix)
 plugin-desc-more_quick_reactions = Больше часто используемых эмодзи на панели при наведении на сообщение (Phoenix)
 plugin-desc-spotify_tweaks = Spotify не встаёт на паузу, пока вы говорите в голосовом канале, и активность не пропадает в режиме «Неактивен» (Phoenix)
 

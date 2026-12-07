@@ -232,6 +232,7 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `src/spotify_tweaks.rs` | SpotifyTweaks (2.4.23): the switch and settings (`keepPlayingInVoice`, `keepActivityWhenIdle`) of the loader's client patches (`hooks::tweaks`) | Reacts to no traffic; read at client start |
 | `src/more_quick_reactions.rs` | MoreQuickReactions (2.4.23): the switch and `reactionCount` (5, clamped to 1–20) of the loader's hover bar patch (`hooks::tweaks`) | Reacts to no traffic; read at client start |
 | `src/always_expand_roles.rs` | AlwaysExpandRoles (3.2.3): the switch of the loader's two role-list patches (`hooks::tweaks`); no traffic |
+| `src/disable_call_idle.rs` | DisableCallIdle (3.2.5): the switch of the loader's call-idle patches (`dmCall`, `guildAfk`; `hooks::tweaks`); no traffic |
 | `src/send_and_forget.rs` | SendAndForget (2.4.23): the switch of the loader's forward patch (`hooks::tweaks`): a forward to one channel no longer opens it | No settings; reacts to no traffic; read at client start |
 | `src/hide_composer_buttons.rs` | HideComposerButtons (2.4.23): the switch and `gift` (on) of the loader's chat bar patch (`hooks::tweaks`): the branch past the Nitro gift button always jumps | Reacts to no traffic; read at client start; the reused plugin's `voice` switch is phone-only |
 | `src/no_accidental_calls.rs` | NoAccidentalCalls (2.4.23): the switch of the loader's DM header call-buttons replacement (`hooks::calls`) | No settings; reacts to no traffic; read at client start |
