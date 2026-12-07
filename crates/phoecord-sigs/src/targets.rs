@@ -106,6 +106,10 @@ pub struct Targets {
     /// MessageClickActions (2.4.18) runs them on a double click. Kept apart from
     /// [`Targets::report`] like `tweaks`.
     pub pane_commands: Found<PaneCommands>,
+    /// The builder of the menu on a person (`locate::menu::user_menu_builder`), an RVA: it takes the
+    /// person's id in its first argument after the return slot and the server's in the third; the
+    /// user context menu hook reads them there. Kept apart from [`Targets::report`] like `tweaks`.
+    pub user_menu: Found<usize>,
 }
 
 /// A one-instruction rewrite of the client's code ([`CodePatch`] with its site as an RVA): `len`
@@ -247,6 +251,7 @@ impl Targets {
                     calls: Err(not_x86()),
                     collapse_channels: Err(not_x86()),
                     pane_commands: Err(not_x86()),
+                    user_menu: Err(not_x86()),
                 };
             }
         };
@@ -314,6 +319,7 @@ impl Targets {
                 edit: rva(p.edit),
                 ..p
             }),
+            user_menu: crate::locate::menu::user_menu_builder(ix).map(rva),
         }
     }
 

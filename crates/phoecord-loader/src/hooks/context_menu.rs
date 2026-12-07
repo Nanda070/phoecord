@@ -66,6 +66,10 @@ pub enum IdSource {
     BuildCall(usize),
     /// The anchor entry's click handler: the offsets of the ids in its closure.
     Closure(ClosureIds),
+    /// The entry of the user menu's builder (found by `phoecord-sigs`, the same on every build),
+    /// which takes the user's id by value in `rdx` and the server's in `r9`; a detour on it keeps
+    /// them for the click.
+    BuilderArgs(usize),
 }
 
 /// One menu to hook, as absolute addresses in the running client.
@@ -132,6 +136,10 @@ static BUILDER: AtomicUsize = AtomicUsize::new(0);
 /// The ids of the last message menu built (0: unknown).
 static CHANNEL: AtomicU64 = AtomicU64::new(0);
 static MESSAGE: AtomicU64 = AtomicU64::new(0);
+/// The ids of the last user menu built (0: none, a DM has no server), and the builder's original.
+static USER: AtomicU64 = AtomicU64::new(0);
+static USER_GUILD: AtomicU64 = AtomicU64::new(0);
+static USER_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static LOGGED: AtomicU32 = AtomicU32::new(0);
 /// Menus (by [`kind_index`]) whose first append was logged.
 static APPENDED: AtomicU32 = AtomicU32::new(0);
@@ -239,6 +247,7 @@ pub unsafe fn prepare(
     let mut helpers: Vec<usize> = Vec::new();
     let mut menus = Vec::new();
     let mut build_call = None;
+    let mut user_builder = None;
     let mut hide = None;
     for t in targets {
         let index = match helpers.iter().position(|h| *h == t.push) {
@@ -262,6 +271,10 @@ pub unsafe fn prepare(
                 None
             }
             IdSource::Closure(c) => Some(c),
+            IdSource::BuilderArgs(entry) => {
+                user_builder = Some(entry);
+                None
+            }
         };
         menus.push(Menu {
             kind: t.kind,
@@ -295,6 +308,12 @@ pub unsafe fn prepare(
         // original and the helper returns nothing that matters.
         let hook = unsafe { set.add(*push as *const (), entry as *const ()) }?;
         original.store(hook.original() as usize, Ordering::Release);
+    }
+    if let Some(entry) = user_builder {
+        // SAFETY: forwarded from the caller's contract: the entry of the user menu's builder, whole
+        // relocatable instructions first; the detour passes every argument register on.
+        let hook = unsafe { set.add(entry as *const (), user_entry as *const ()) }?;
+        USER_ORIGINAL.store(hook.original() as usize, Ordering::Release);
     }
     if let Some(site) = build_call {
         // SAFETY: forwarded from the caller's contract for the build call.
@@ -386,6 +405,45 @@ unsafe extern "C" fn build_entry() {
         hook = sym on_build,
         builder = sym BUILDER,
     );
+}
+
+/// The detour on the user menu's builder: keeps the user's id (`rdx`) and the server's (`r9`),
+/// then runs the builder with every argument register as it came.
+#[unsafe(naked)]
+unsafe extern "C" fn user_entry() {
+    std::arch::naked_asm!(
+        "push rcx",
+        "push rdx",
+        "push r8",
+        "push r9",
+        "sub rsp, 0x28",
+        "mov rcx, rdx",
+        "mov rdx, r9",
+        "call {hook}",
+        "add rsp, 0x28",
+        "pop r9",
+        "pop r8",
+        "pop rdx",
+        "pop rcx",
+        "jmp qword ptr [rip + {original}]",
+        hook = sym on_user,
+        original = sym USER_ORIGINAL,
+    );
+}
+
+extern "C" fn on_user(user: u64, guild: u64) {
+    let Some(state) = STATE.get() else { return };
+    state
+        .breaker
+        .guard(&state.log, || (), || remember_user(user, guild));
+}
+
+/// Keeps the ids of the user menu being built; one that is not a snowflake (a DM has no server,
+/// a pointer is not an id) is stored as none.
+fn remember_user(user: u64, guild: u64) {
+    let ok = layout::plausible_snowflake;
+    USER.store(if ok(user) { user } else { 0 }, Ordering::Relaxed);
+    USER_GUILD.store(if ok(guild) { guild } else { 0 }, Ordering::Relaxed);
 }
 
 extern "C" fn on_build(ctx: usize, pair: usize) {
@@ -495,6 +553,17 @@ fn in_builder(ret: usize) -> bool {
 
 /// The ids of `menu` from its anchor record (`template`), as the click its entries will send.
 fn click_of(menu: &Menu, template: &[u8]) -> Option<MenuClick> {
+    if menu.kind == MenuKind::User && menu.closure.is_none() {
+        let (user, guild) = (
+            USER.load(Ordering::Relaxed),
+            USER_GUILD.load(Ordering::Relaxed),
+        );
+        return (user != 0).then_some(MenuClick::User {
+            user_id: user,
+            guild_id: (guild != 0).then_some(guild),
+            channel_id: None,
+        });
+    }
     let Some(offsets) = &menu.closure else {
         let (c, m) = (
             CHANNEL.load(Ordering::Relaxed),
@@ -747,4 +816,45 @@ fn alloc_near(near: usize) -> Option<usize> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user_menu() -> Menu {
+        Menu {
+            kind: MenuKind::User,
+            helper: 0,
+            after_anchor: 0,
+            closure: None,
+        }
+    }
+
+    /// The user menu on 0.1.0.2498 has no closure to read: its builder's `rdx` and `r9` hold the
+    /// user and the server (read live, 2.4.21), and a DM's server is no id at all.
+    #[test]
+    fn the_user_menu_takes_its_ids_from_the_builder_arguments() {
+        let (user, guild) = (1_526_078_332_460_863_498_u64, 1_324_239_354_154_975_252_u64);
+        remember_user(user, guild);
+        assert_eq!(
+            click_of(&user_menu(), &[]),
+            Some(MenuClick::User {
+                user_id: user,
+                guild_id: Some(guild),
+                channel_id: None
+            })
+        );
+        remember_user(user, 0x7b);
+        assert_eq!(
+            click_of(&user_menu(), &[]),
+            Some(MenuClick::User {
+                user_id: user,
+                guild_id: None,
+                channel_id: None
+            })
+        );
+        remember_user(0x1234, guild);
+        assert_eq!(click_of(&user_menu(), &[]), None, "a pointer is not an id");
+    }
 }

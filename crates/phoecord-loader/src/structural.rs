@@ -151,6 +151,7 @@ impl Structural {
             f::APP_NOTIFY => t.frames.as_ref().map(|f| f.notify).map_err(Clone::clone),
             f::BYTES_STATIC => t.bytes_static.clone(),
             f::CLIENT_STATE => t.client_state.clone(),
+            f::USER_BUILDER => t.user_menu.clone(),
             _ => return None,
         };
         Some(found.and_then(|rva| {
@@ -354,6 +355,7 @@ mod tests {
             calls: miss(),
             collapse_channels: miss(),
             pane_commands: miss(),
+            user_menu: miss(),
         }
     }
 

@@ -581,20 +581,28 @@ fn install_context_menus(
             (MenuKind::Channel, Some(menus.channel)),
             (MenuKind::Server, Some(menus.server)),
         ] {
-            let Some(at) = at else {
-                log.log(&format!(
-                    "context menu: {} menu off (its ids are not in a native entry on build {}, 2.5.1)",
-                    kind.name(),
-                    v.file_version.as_deref().unwrap_or("unknown")
-                ));
-                continue;
+            // The user menu's ids come from its builder's arguments wherever the structural
+            // locator finds the builder (both builds), else from a native entry's closure.
+            let ids = match (kind, at) {
+                (MenuKind::User, closure) => match scan.user_menu_builder() {
+                    Ok(rva) => IdSource::BuilderArgs(base + rva as usize),
+                    Err(e) => match closure {
+                        Some(c) => IdSource::Closure(c),
+                        None => {
+                            log.log(&format!("context menu: user menu off ({e})"));
+                            continue;
+                        }
+                    },
+                },
+                (_, Some(c)) => IdSource::Closure(c),
+                (_, None) => continue,
             };
             match scan.context_menu(kind) {
                 Ok(f) => targets.push(MenuTarget {
                     kind,
                     push: base + f.rva as usize,
                     after_anchor: base + f.target.after_anchor_rva as usize,
-                    ids: IdSource::Closure(at),
+                    ids,
                     hide: None,
                 }),
                 Err(e) => log.log(&format!("context menu: {} menu off ({e})", kind.name())),

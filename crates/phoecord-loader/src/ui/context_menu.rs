@@ -80,9 +80,10 @@ pub const LAYOUT_2208: MenuLayout = MenuLayout {
 /// on 2208; the record is 0x210 bytes, the copy in the append helper says so); the channel entry's
 /// closure holds a context cloned in 0x38 bytes (0x30 on 2208) before the channel id; the server
 /// entry's closure is the guild id alone. The user menu is built differently there: its entries
-/// come from a callback of the menu context (`call [rip+..]` of a `jmp rax` guard stub) and
-/// are appended in one extension, so no record of it has the closure the ids are read from; the
-/// user menu stays off until a live run (2.5.1) shows where its ids are.
+/// come from a callback of the menu context and are appended in one extension, so no record of it
+/// has a closure to read the ids from. Its ids are read from the builder's arguments instead
+/// (`user` in `rdx`, the server in `r9`, found live on 2498 and by `phoecord-sigs`'
+/// `menu::user_menu_builder` on both builds), see `hooks::context_menu::IdSource::BuilderArgs`.
 pub const LAYOUT_2498: MenuLayout = MenuLayout {
     item_size: 0x210,
     user: None,
@@ -364,7 +365,7 @@ mod tests {
         assert_eq!(l.item_size, 0x210);
         assert_eq!(l.item_size, ITEM_MAX);
         assert_eq!(l.channel.channel, Some(0x38));
-        assert!(l.user.is_none(), "the user menu stays off on 2498");
+        assert!(l.user.is_none(), "the user menu has no closure on 2498");
         assert_eq!(for_build(Some("0.1.0.9999")), None);
         assert_eq!(for_build(None), None);
         const { assert!(LAYOUT_2208.item_size <= ITEM_MAX) };

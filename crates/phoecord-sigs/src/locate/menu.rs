@@ -712,6 +712,69 @@ pub fn message_context_menu(ix: &Index<'_>) -> Found<MessageMenu> {
     })
 }
 
+/// Steps looked at before a menu builder starts on its items.
+#[cfg(desktop_locators)]
+const MENU_HEAD: usize = 64;
+
+/// The one function that loads every one of `ids`, the ids Discord gives its own rows through
+/// `with_id`: the client's own analytics names, so they outlive a menu being renamed.
+#[cfg(desktop_locators)]
+fn builder_of(ix: &Index<'_>, what: &str, ids: &[&[u8]]) -> Found<usize> {
+    let loaders = |needle: &[u8]| {
+        let mut found = ix
+            .text(needle)
+            .into_iter()
+            .flat_map(|hit| ix.loads_of(hit..hit + 1))
+            .filter_map(|(site, _)| ix.function(site))
+            .map(|func| func.start)
+            .collect::<Vec<_>>();
+        found.sort_unstable();
+        found.dedup();
+        found
+    };
+    let (first, rest) = ids.split_first().ok_or("no ids to look for")?;
+    let mut found = loaders(first);
+    for needle in rest {
+        let also = loaders(needle);
+        found.retain(|start| also.contains(start));
+    }
+    one(&format!("the {what} menu builder"), &found)
+}
+
+/// The menu builder for a person: it takes the person's id by value in its first argument after
+/// the return slot (`rdx` on x86-64 Windows), the server's id in the third (`r9`). One builder
+/// covers every place a person is right clicked (the member list, a message's author, a voice
+/// channel, a DM) and names itself per place, so those row ids are what it is found by. Nothing
+/// loads from the id argument, which is what tells a snowflake from a pointer.
+#[cfg(desktop_locators)]
+pub fn user_menu_builder(ix: &Index<'_>) -> Found<usize> {
+    if !matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
+        return Err("target context menus are x86-64 only".to_owned());
+    }
+    let id = ix
+        .isa
+        .slot_arg(0)
+        .ok_or("ISA has no first argument register")?;
+    let build = builder_of(ix, "user", &[b"GuildUserContextMenu", b"DMUserContextMenu"])?;
+    crate::locate::hookable(ix, build)?;
+    let func = ix.func(build)?;
+    if crate::locate::stack_arity(ix, &func).is_some_and(|args| args > 8) {
+        return Err("the user menu takes more than eight arguments".to_owned());
+    }
+    let steps = func.flat_steps();
+    let head = &steps[..steps.len().min(MENU_HEAD)];
+    let mut by_value = true;
+    flow::follow(ix.isa, head, id, |step, holds| match step.op {
+        Op::Load { base, .. } | Op::LoadPair { base, .. } if holds(base) => by_value = false,
+        _ => {}
+    });
+    if by_value {
+        Ok(build)
+    } else {
+        Err("the user menu takes a pointer, not an id".to_owned())
+    }
+}
+
 /// Mana's icon names in id order: a `MenuItem`'s icon is the index of its
 /// name in this list.
 ///

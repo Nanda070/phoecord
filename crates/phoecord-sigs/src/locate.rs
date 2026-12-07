@@ -590,6 +590,12 @@ pub const LOCATORS: &[Locator] = &[
         families: DESKTOP,
         run: |ix| menu::message_context_menu(ix).map(|menu| format!("{menu:x?}")),
     },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "user menu builder",
+        families: DESKTOP,
+        run: |ix| menu::user_menu_builder(ix).map(|at| format!("{at:#010x}")),
+    },
     Locator {
         name: "menu submenu",
         families: DESKTOP,

@@ -69,6 +69,9 @@ pub const MENU_PUSH: &str = "message_menu_push";
 pub const MENU_AFTER_ANCHOR: &str = "message_menu_after_anchor";
 pub const MENU_BUILD_CALL: &str = "message_menu_build_call";
 pub const USER_PUSH: &str = "user_menu_push";
+/// The builder of the menu on a person, found by `phoecord-sigs` only (it takes the user's id in
+/// `rdx` and the server's in `r9`).
+pub const USER_BUILDER: &str = "user_menu_builder";
 pub const USER_AFTER: &str = "user_menu_after_anchor";
 pub const CHANNEL_PUSH: &str = "channel_menu_push";
 pub const CHANNEL_AFTER: &str = "channel_menu_after_anchor";
@@ -819,6 +822,11 @@ impl Scan<'_> {
                 after_anchor_rva: self.rva(after)?,
             },
         })
+    }
+
+    /// The user menu's builder, which the user menu's ids are read from (2.4.21).
+    pub fn user_menu_builder(&self) -> Result<u32, LocatorError> {
+        self.rva(USER_BUILDER)
     }
 
     /// All three places of the message menu hook, or none.
