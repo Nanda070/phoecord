@@ -4539,7 +4539,7 @@ fn ipc_click(click: phoecord_transport::menu::MenuClick) -> ipc::Click {
             guild_id: Some(guild_id),
             ..ipc::Click::default()
         },
-        C::ChatBar => ipc::Click {
+        C::ChatBar | C::ServerList => ipc::Click {
             menu,
             ..ipc::Click::default()
         },

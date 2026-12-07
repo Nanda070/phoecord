@@ -51,6 +51,8 @@ pub enum MenuClick {
     Shortcut {
         channel_id: Option<u64>,
     },
+    /// A button under Home in the server list (2.4.24).
+    ServerList,
 }
 
 impl MenuClick {
@@ -62,6 +64,7 @@ impl MenuClick {
             MenuClick::Server { .. } => MenuKind::Server,
             MenuClick::ChatBar => MenuKind::ChatBar,
             MenuClick::Shortcut { .. } => MenuKind::Shortcut,
+            MenuClick::ServerList => MenuKind::ServerList,
         }
     }
 
@@ -97,6 +100,7 @@ impl MenuClick {
             MenuClick::Server { guild_id } => UiEvent::ServerMenuAction { entry, guild_id },
             MenuClick::ChatBar => UiEvent::ChatBarAction { entry },
             MenuClick::Shortcut { channel_id } => UiEvent::ShortcutAction { entry, channel_id },
+            MenuClick::ServerList => UiEvent::ServerListAction { entry },
         }
     }
 }
