@@ -335,6 +335,12 @@ modifier_update           = { aob = "41 57 41 56 41 55 41 54 56 57 55 53 48 81 E
 window_chrome_render      = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CD 4D 89 C6 49 89 D4 48 89 CB 48 81 C2 10 02 00 00" }
 video_view_render         = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 0F 29 BD ?? ?? ?? ?? 0F 29 B5 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 48 8B BA 78 0A 00 00" }
 
+# `chat::typing::TypingIndicator`'s render (2.3.15), found on 2498 by name (the type is in the
+# `discord_desktop_chat` crate there; phoecord-recon/tools/viewmap.py: the closure of its cached view calls
+# it) and checked against 2208's by shape. Unique at 0x7ef3c3a; the view's flags moved to +0x3f0/+0x3f1
+# and are masked here.
+typing_render             = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 80 00 00 00 0F 29 BD ?? ?? ?? ?? 0F 29 B5 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 C7 49 89 D5 8A 9A ?? ?? 00 00 0A 9A ?? ?? 00 00" }
+
 # Not in this table: `rail_items_clone`, `dm_list_ids`, `link_website_trusted` (no safe candidate) and the
 # avatar and image twins `avatar_render`, `element_image_into_any` (byte-identical copies); those hooks
 # stay off on 2498 (phoecord-recon/re-2-4-21-leftovers-2026-12-06.md). The gateway and HTTP hooks come
