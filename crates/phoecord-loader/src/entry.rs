@@ -3302,7 +3302,11 @@ fn chat_bar_surface(
     use crate::hooks::chat_bar;
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    if !config.is_enabled("translate") {
+    let (translate, spoiler) = (
+        config.is_enabled("translate"),
+        config.is_enabled("spoiler_mode"),
+    );
+    if !translate && !spoiler {
         return;
     }
     let found = match scan.element_builders() {
@@ -3345,46 +3349,56 @@ fn chat_bar_surface(
             base + clicks.target.alloc_rva as usize,
         ))
     };
-    let translations = phoecord_plugins::translate::shared_translations();
-    let shown = translations.clone();
-    let bar = chat_bar::ChatBar::new(
-        move || translations.auto_translate(),
-        move |on| {
-            shown.expect_auto_translate(on);
-            // The plugin keeps the switch in its kv store: never on the UI thread.
-            std::thread::spawn(|| {
-                if let Some(transport) = crate::start::running() {
-                    let click = phoecord_transport::menu::MenuClick::Channel {
-                        channel_id: 0,
-                        guild_id: None,
-                    };
-                    if let Err(e) = transport.menu_action(
-                        "translate",
-                        phoecord_plugins::translate::MENU_AUTO_TRANSLATE,
-                        click,
-                    ) {
-                        Logger::from_env().log(&format!("chat bar: auto-translate: {e}"));
+    let lang = crate::ui::settings::language(&config);
+    let l10n = phoecord_i18n::Localizer::new(&lang);
+    let mut toggles = Vec::new();
+    if translate {
+        let translations = phoecord_plugins::translate::shared_translations();
+        let shown = translations.clone();
+        toggles.push(chat_bar::Toggle::new(
+            format!("🌐 {}", l10n.t("phoenix-translate-button")),
+            move || translations.auto_translate(),
+            move |on| {
+                shown.expect_auto_translate(on);
+                // The plugin keeps the switch in its kv store: never on the UI thread.
+                std::thread::spawn(|| {
+                    if let Some(transport) = crate::start::running() {
+                        let click = phoecord_transport::menu::MenuClick::Channel {
+                            channel_id: 0,
+                            guild_id: None,
+                        };
+                        if let Err(e) = transport.menu_action(
+                            "translate",
+                            phoecord_plugins::translate::MENU_AUTO_TRANSLATE,
+                            click,
+                        ) {
+                            Logger::from_env().log(&format!("chat bar: auto-translate: {e}"));
+                        }
                     }
-                }
-            });
-        },
-    );
+                });
+            },
+        ));
+    }
+    if spoiler {
+        // The plugin's own switch, the one `/phoecord spoiler` flips: a plain flag, so the click
+        // can flip it on the UI thread.
+        let armed = phoecord_plugins::spoiler_mode::shared_armed();
+        let flipped = armed.clone();
+        toggles.push(chat_bar::Toggle::new(
+            format!("||| {}", l10n.t("phoenix-spoiler-button")),
+            move || armed.load(std::sync::atomic::Ordering::Relaxed),
+            move |on| flipped.store(on, std::sync::atomic::Ordering::Relaxed),
+        ));
+    }
+    let bar = chat_bar::ChatBar::new(toggles);
     if !bar.route() {
         return log.log("chat bar: off, clicks not routed");
     }
-    let lang = crate::ui::settings::language(&config);
-    let label = phoecord_i18n::Localizer::new(&lang).t("phoenix-translate-button");
-    log.log("chat bar: translate button on");
+    log.log("chat bar: buttons on");
     // SAFETY: the builders are the client's own, and `add` puts the hook on `ComposerView`'s
     // render only.
     unsafe {
-        chat_bar::add(
-            hooks,
-            crate::hooks::detour::ProcessMemory,
-            builders,
-            bar,
-            label,
-        );
+        chat_bar::add(hooks, crate::hooks::detour::ProcessMemory, builders, bar);
     }
 }
 

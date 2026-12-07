@@ -948,6 +948,7 @@ phoenix-translate-from = Переведено с языка: { $language }
 phoenix-translate-failed = Не удалось перевести: { $error }
 phoenix-translate-dismiss = Скрыть
 phoenix-translate-button = Перевести
+phoenix-spoiler-button = Спойлер
 # Phoenix: MessageLogger on the message row (task 2.4.9)
 phoenix-row-history = История ({ $count })
 phoenix-row-hide-history = Скрыть историю

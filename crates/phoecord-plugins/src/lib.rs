@@ -822,7 +822,7 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 pub fn builtin() -> Vec<Box<dyn Plugin>> {
     let silent = silent_message_toggle::SilentMessageToggle::new();
     let silent_command = silent.command();
-    let spoiler_mode = spoiler_mode::SpoilerMode::new();
+    let spoiler_mode = spoiler_mode::SpoilerMode::with_armed(spoiler_mode::shared_armed());
     let spoiler_mode_command = spoiler_mode.command();
     // Stage 1.2.16 / 1.2.18 data parts (off by default); the ones with a `/phoecord` command
     // share their state with it.

@@ -18,17 +18,25 @@
 //! - `/phoecord spoiler [on|off]` (no argument flips it): the toggle the original's chat bar
 //!   button is. It lives in memory and starts off.
 //!
-//! Not ported: the chat bar button (a chat input surface, 2.3.15).
+//! The chat bar button (2.3.15) is drawn by the loader on Phoenix: it reads and flips the same
+//! flag ([`shared_armed`]).
 
 use crate::commands::{Args, CommandOption, Subcommand};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 const PLUGIN_ID: &str = "spoiler_mode";
 /// Discord's message length.
 const LIMIT: usize = 2000;
 const PREFIX: &str = "SPOILER_";
+
+/// The switch of the built-in plugin, which the chat bar's button in the same process also
+/// flips.
+pub fn shared_armed() -> Arc<AtomicBool> {
+    static SHARED: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+    SHARED.get_or_init(Arc::default).clone()
+}
 
 pub struct SpoilerMode {
     manifest: Manifest,
@@ -37,6 +45,11 @@ pub struct SpoilerMode {
 
 impl SpoilerMode {
     pub fn new() -> SpoilerMode {
+        SpoilerMode::with_armed(Arc::default())
+    }
+
+    /// A plugin whose switch is `armed`.
+    pub fn with_armed(armed: Arc<AtomicBool>) -> SpoilerMode {
         SpoilerMode {
             manifest: {
                 let mut m = Manifest::new(
@@ -48,7 +61,7 @@ impl SpoilerMode {
                 m.authors = vec!["Cheterin Group".into()];
                 m
             },
-            armed: Arc::new(AtomicBool::new(false)),
+            armed,
         }
     }
 
