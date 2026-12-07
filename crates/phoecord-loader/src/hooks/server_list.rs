@@ -19,10 +19,10 @@
 //! column a gap) and the heights.
 
 use crate::hooks::abi::Memory;
-use crate::hooks::context_menu::{Item, MenuSink};
 use crate::hooks::element::{Builders, Composed};
 use crate::hooks::frames::Frames;
 use crate::hooks::kit_draw::KitDraw;
+use crate::hooks::menu_sink::{Item, MenuSink};
 use crate::ui::kit::{Node, Press, Tone};
 use phoecord_core::MenuKind;
 use phoecord_transport::menu::MenuClick;
