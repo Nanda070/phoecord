@@ -5,7 +5,7 @@
 //!
 //! The member's user id is read from the view at [`MEMBER_USER_ID`] (`MemberRowView::render` self
 //! +0x80, confirmed live on 0.1.0.2208 against the row's own avatar URL, private recon note
-//! `ken-static-2.4.9-frames-2026-12-02.md`). A value that is not a snowflake, or a member with no
+//! `ken-static-2.4.9-frames-2026-12-02.md`). A value that is not a user id, or a member with no
 //! presence, leaves the row untouched. Pinned top-right so it does not move the row's layout.
 //! The render leaves the row's element at [`MEMBER_ELEMENT`] in its output, not at its start.
 //!
@@ -17,7 +17,7 @@ use crate::hooks::abi::Memory;
 use crate::hooks::element::{Builders, Composed, Placement};
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
-use crate::ui::context_menu::plausible_snowflake;
+use crate::ui::context_menu::plausible_user_id;
 use crate::ui::kit::{Axis, Node, Size, Surface, Tone};
 use phoecord_plugins::platform_indicators::{Indicator, Platform, Status};
 
@@ -40,7 +40,7 @@ const AT: Placement = Placement {
     from_left: false,
 };
 
-/// The member's user id at `view`; `None` when it is not a snowflake.
+/// The member's user id at `view`; `None` when it does not look like one.
 pub fn member_user(memory: &impl Memory, view: usize) -> Option<u64> {
     member_user_at(
         memory,
@@ -52,7 +52,7 @@ pub fn member_user(memory: &impl Memory, view: usize) -> Option<u64> {
 /// [`member_user`] with the id's offset given (the build's own, `view_layout`).
 pub fn member_user_at(memory: &impl Memory, view: usize, at: usize) -> Option<u64> {
     let id = memory.word(view.checked_add(at)?)? as u64;
-    plausible_snowflake(id).then_some(id)
+    plausible_user_id(id).then_some(id)
 }
 
 fn status_tone(status: Status) -> Tone {
@@ -278,6 +278,11 @@ mod tests {
         let mut words = Words::default();
         words.0.insert(STATE + MEMBER_USER_ID, ID);
         assert_eq!(member_user(&words, STATE), Some(ID));
+        // An account from 2016 (before 2.3.15 it was refused as "not a snowflake").
+        let mut old = Words::default();
+        old.0
+            .insert(STATE + MEMBER_USER_ID, 168_290_535_847_493_632);
+        assert_eq!(member_user(&old, STATE), Some(168_290_535_847_493_632));
         let mut small = Words::default();
         small.0.insert(STATE + MEMBER_USER_ID, 42);
         assert_eq!(member_user(&small, STATE), None);
