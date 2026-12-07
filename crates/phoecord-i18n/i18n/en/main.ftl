@@ -217,6 +217,7 @@ plugin-desc-quick_delete = Delete your own message from its menu without confirm
 plugin-desc-spoiler_mode = Send your messages and files behind a spoiler
 plugin-desc-fix_embeds = Rewrite X, Instagram and TikTok links you send for working embeds
 plugin-desc-block_keywords = Hide messages that contain words or patterns you choose
+plugin-desc-client_theme = One colour for the whole client: its grey shades take its hue (Phoenix)
 plugin-desc-hide_composer_buttons = Hide the Nitro Gift button in the chat bar (Phoenix)
 plugin-desc-no_accidental_calls = Hide the DM header's call buttons; call from the "+" menu or a right-click instead (Phoenix)
 plugin-desc-collapse_channels = Keeps the channel column at a fixed, narrow width (Phoenix)

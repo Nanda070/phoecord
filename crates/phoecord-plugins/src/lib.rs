@@ -24,6 +24,7 @@ pub mod blur_nsfw;
 mod bounded;
 pub mod call_timer;
 pub mod clear_urls;
+pub mod client_theme;
 pub mod collapse_channels;
 pub mod commands;
 pub mod copy_emoji_markdown;
@@ -1097,6 +1098,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/more_quick_reactions.ftl"),
     ),
     (
+        "client_theme",
+        "en",
+        include_str!("../i18n/en/client_theme.ftl"),
+    ),
+    (
+        "client_theme",
+        "ru",
+        include_str!("../i18n/ru/client_theme.ftl"),
+    ),
+    (
         "hide_composer_buttons",
         "en",
         include_str!("../i18n/en/hide_composer_buttons.ftl"),
@@ -1318,6 +1329,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(silent_delete),
         Box::new(quick_delete::QuickDelete::new()),
         Box::new(hide_composer_buttons::HideComposerButtons::new()),
+        Box::new(client_theme::ClientTheme::new()),
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),
         Box::new(collapse_channels::CollapseChannels::new()),
         Box::new(send_and_forget::SendAndForget::new()),
