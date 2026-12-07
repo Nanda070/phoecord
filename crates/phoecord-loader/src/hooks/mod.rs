@@ -66,6 +66,8 @@ pub mod gateway_send_text;
 pub mod image;
 /// The UI kit's nodes as the client's elements (task 2.4.9).
 pub mod kit_draw;
+/// SpotifyControls' now-playing card over the account panel (task 2.3.17).
+pub mod spotify_player;
 pub use crate::found;
 /// Env switches to find which half of the settings section a crash needs (task 2.3.24).
 pub mod diag;

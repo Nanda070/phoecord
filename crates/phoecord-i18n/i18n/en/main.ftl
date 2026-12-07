@@ -205,6 +205,7 @@ plugin-desc-always_expand_roles = Draw every role in profile popouts, with no "V
 plugin-desc-disable_call_idle = Stop Discord leaving a DM call after 3 minutes alone and moving or disconnecting idle members for server AFK (Phoenix)
 plugin-desc-more_quick_reactions = More of your most used emojis in the message hover bar (Phoenix)
 plugin-desc-spotify_tweaks = Keep Spotify playing while you talk in voice and its activity while you are idle (Phoenix)
+plugin-desc-spotify_controls = Shows the Spotify track you are playing above the account panel (Phoenix)
 
 # CLI: log
 cli-log-empty = nothing logged yet ({ $path })

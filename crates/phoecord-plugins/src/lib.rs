@@ -96,6 +96,7 @@ pub mod silent_delete;
 pub mod silent_message_toggle;
 pub mod silent_typing;
 pub mod spoiler_mode;
+pub mod spotify_controls;
 pub mod spotify_share_commands;
 pub mod spotify_tweaks;
 pub mod state;
@@ -1046,6 +1047,9 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(show_me_your_name::ShowMeYourName::new()),
         Box::new(force_owner_crown::ForceOwnerCrown::new()),
         Box::new(call_timer::CallTimer::with_call(call_timer::shared_call())),
+        Box::new(spotify_controls::SpotifyControls::with_player(
+            spotify_controls::shared_player(),
+        )),
         Box::new(bigger_stream_preview::BiggerStreamPreview::new()),
         Box::new(review_db),
         Box::new(translate),

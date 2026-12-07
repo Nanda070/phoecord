@@ -2793,6 +2793,112 @@ fn call_timer_surface(
     hooks.add(crate::found::View::AccountPanel, hook);
 }
 
+/// The Spotify player's card on the account panel (2.3.17): registered only when
+/// `[plugins.spotify_controls]` is enabled at start and the functions it draws with are found.
+/// The cover and the frame functions are optional: without them the card has no picture and the
+/// bar moves only when the panel is drawn anyway.
+#[cfg(target_arch = "x86_64")]
+fn spotify_player_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::{element, frames::Frames, spotify_player};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !crate::ui::spotify_player::wanted(&config) {
+        return;
+    }
+    // The quick toggles' card leaves room for the player, whether or not it can be drawn.
+    crate::hooks::account::reserve_for_player();
+    let found = scan
+        .element_builders()
+        .and_then(|b| Ok((b, scan.element_text()?, scan.element_styling()?)))
+        .and_then(|all| {
+            scan.element_layout()?;
+            Ok(all)
+        });
+    let (builders, text, styling) = match found {
+        Ok(found) => found,
+        Err(e) => {
+            log.log(&format!("spotify player: off ({e})"));
+            return;
+        }
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and
+    // the style's layout was located in it.
+    let mut builders = unsafe {
+        element::Builders::at(
+            base + builders.rva as usize,
+            base + builders.target.push_child_rva as usize,
+            base + builders.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    match located_images(scan, base) {
+        Ok(images) => builders = builders.with_images(images),
+        Err(e) => log.log(&format!("spotify player: no cover ({e})")),
+    }
+    let frames = match scan.frame_requests() {
+        // SAFETY: each address is the unique match of that function's locator in this image.
+        Ok(found) => Some(unsafe {
+            Frames::at(
+                base + found.rva as usize,
+                base + found.target.notify_rva as usize,
+                found.target.callbacks,
+            )
+        }),
+        Err(e) => {
+            log.log(&format!("spotify player: no motion ({e})"));
+            None
+        }
+    };
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    let player = phoecord_plugins::spotify_controls::shared_player();
+    // Switched off mid-track (the settings page, `/phoecord`): the plugin hears nothing more, so
+    // the note is cleared here and the card goes with it.
+    let enabled = || {
+        crate::start::running()
+            .map(|t| t.engine().cfg().is_enabled(crate::ui::spotify_player::ID))
+            .unwrap_or(true)
+    };
+    // SAFETY: the functions are the client's own, and the hook goes on `PanelView`'s render only.
+    let hook = unsafe {
+        spotify_player::SpotifyPlayerHook::new(
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            frames,
+            move || {
+                if !enabled() {
+                    player.stop();
+                    return None;
+                }
+                let now = phoecord_plugins::spotify_controls::unix_ms();
+                let track = player.now_playing(now)?;
+                Some(spotify_player::Playing {
+                    position: track.position_secs(now),
+                    length: track.length_secs(),
+                    subsec_ms: (now.saturating_sub(track.start_ms) % 1000) as u32,
+                    title: track.title,
+                    artists: track.artists,
+                    cover: track.cover,
+                })
+            },
+            out,
+        )
+    };
+    hooks.add(crate::found::View::AccountPanel, hook);
+}
+
 /// The toolbox over the title bar (2.3.23): registered only when `[plugins.toolbox]` names a
 /// plugin at start and every function it is built and pinned with is found.
 #[cfg(target_arch = "x86_64")]
@@ -3977,6 +4083,7 @@ fn install_view_wraps(
             // On `PanelView`'s render with the account entries' own builders: it reads none of
             // the panel's fields, only what the render leaves in `out`.
             call_timer_surface(&mut hooks, &scan, base, log);
+            spotify_player_surface(&mut hooks, &scan, base, log);
         }
         if hooks.is_empty() {
             return false;

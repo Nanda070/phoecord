@@ -76,6 +76,8 @@ pub mod settings;
 #[cfg(feature = "dll")]
 pub mod settings_view;
 #[cfg(feature = "dll")]
+pub mod spotify_player;
+#[cfg(feature = "dll")]
 pub mod system;
 pub mod themes;
 #[cfg(feature = "dll")]
