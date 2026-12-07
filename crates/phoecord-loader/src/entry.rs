@@ -835,6 +835,16 @@ fn install_settings_page(
     #[cfg(target_arch = "x86_64")]
     {
         use crate::hooks::{element, settings_page, settings_sidebar, settings_title, switch};
+        // Opening the client's settings with PhoeCord's sidebar section jumped to address 1 on
+        // 0.1.0.2498 (live, 2026-12-07, right after the list hook's first call; the item size, row
+        // layout and list function equal 0.1.0.2208's, so the cause is not read yet): the section
+        // stays off there until it is found (2.5.1).
+        if v.file_version.as_deref() == Some("0.1.0.2498") {
+            log.log(
+                "settings page: off (the sidebar section crashed the client on 0.1.0.2498, 2.5.1)",
+            );
+            return false;
+        }
         let found = match find_settings_page(text, v) {
             Ok(f) => f,
             Err(e) => {
@@ -947,13 +957,18 @@ fn install_settings_page(
         };
         // The client's text field, for the search and the text settings; without it they are
         // shown as text and the pages say they are read-only.
-        // The text field's functions read fields 0.1.0.2498 moved (see `layouts_adapted`), so
-        // there the pages stay read-only.
-        let inputs =
-            layouts_adapted(v).and_then(|()| scan.element_input().map_err(|e| e.to_string()));
+        // The text field's functions are the same on both checked builds apart from the size of the
+        // search bar they build (`input::bar_len_for_build`); any other build stays read-only.
+        let inputs = crate::hooks::input::bar_len_for_build(v.file_version.as_deref())
+            .ok_or_else(|| "the search bar's size is not known on this build".to_owned())
+            .and_then(|len| {
+                scan.element_input()
+                    .map(|input| (input, len))
+                    .map_err(|e| e.to_string())
+            });
         let builders = match inputs {
             // SAFETY: each address is the unique match of that function's locator in this image.
-            Ok(input) => builders.with_inputs(unsafe {
+            Ok((input, bar_len)) => builders.with_inputs(unsafe {
                 crate::hooks::input::Inputs::at(
                     abs(input.rva),
                     abs(input.target.bar_rva),
@@ -961,6 +976,7 @@ fn install_settings_page(
                     abs(input.target.read_rva),
                     abs(input.target.value_rva),
                     abs(input.target.dealloc_rva),
+                    bar_len,
                 )
             }),
             Err(e) => {
@@ -2496,9 +2512,16 @@ fn modal_surface(
             abs(clicks.target.alloc_rva),
         ))
     };
-    match scan.element_input() {
+    let inputs = crate::hooks::input::bar_len_for_build(Some(scan.build))
+        .ok_or_else(|| "the search bar's size is not known on this build".to_owned())
+        .and_then(|len| {
+            scan.element_input()
+                .map(|input| (input, len))
+                .map_err(|e| e.to_string())
+        });
+    match inputs {
         // SAFETY: as above.
-        Ok(input) => {
+        Ok((input, bar_len)) => {
             builders = builders.with_inputs(unsafe {
                 crate::hooks::input::Inputs::at(
                     abs(input.rva),
@@ -2507,6 +2530,7 @@ fn modal_surface(
                     abs(input.target.read_rva),
                     abs(input.target.value_rva),
                     abs(input.target.dealloc_rva),
+                    bar_len,
                 )
             })
         }

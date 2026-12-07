@@ -150,6 +150,7 @@ const LOG_READ: u32 = 4;
 const LOG_FIRST_CLICK: u32 = 16;
 const LOG_BUSY: u32 = 32;
 const LOG_NO_IDS: u32 = 64;
+const LOG_FIRST_USER: u32 = 128;
 
 /// How often the entry list is asked for again (plugins turned on or off, a language change).
 const REFRESH: Duration = Duration::from_secs(3);
@@ -433,9 +434,28 @@ unsafe extern "C" fn user_entry() {
 
 extern "C" fn on_user(user: u64, guild: u64) {
     let Some(state) = STATE.get() else { return };
-    state
-        .breaker
-        .guard(&state.log, || (), || remember_user(user, guild));
+    state.breaker.guard(
+        &state.log,
+        || (),
+        || {
+            remember_user(user, guild);
+            once(state, LOG_FIRST_USER, || {
+                format!(
+                    "context menu: first user menu built (user id {}, server {})",
+                    if USER.load(Ordering::Relaxed) != 0 {
+                        "read"
+                    } else {
+                        "not an id"
+                    },
+                    if USER_GUILD.load(Ordering::Relaxed) != 0 {
+                        "read"
+                    } else {
+                        "none"
+                    }
+                )
+            });
+        },
+    );
 }
 
 /// Keeps the ids of the user menu being built; one that is not a snowflake (a DM has no server,

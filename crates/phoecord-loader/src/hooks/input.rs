@@ -30,8 +30,20 @@ use crate::hooks::abi::Memory;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering, fence};
 
-/// Size of the search bar the client's constructor writes.
-const BAR_LEN: usize = 0xe8;
+/// The most bytes of search bar any checked build's constructor writes: the buffer's size.
+const BAR_MAX: usize = 0xf0;
+
+/// Size of the search bar the client's constructor writes, per build: its last store is at
+/// `+0xe0` (a byte) on 0.1.0.2208, whose `into_any` copies `0xe8` bytes of it, and at `+0xe8` on
+/// 0.1.0.2498, whose `into_any` copies `0xf0` (2.4.21, read from both). `BAR_ID` and the other
+/// words PhoeCord reads sit at the same offsets on both. `None` for a build nobody read.
+pub fn bar_len_for_build(file_version: Option<&str>) -> Option<usize> {
+    match file_version? {
+        "0.1.0.2208" => Some(0xe8),
+        "0.1.0.2498" => Some(0xf0),
+        _ => None,
+    }
+}
 /// In the bar: its `Option<ElementId>`, `0xff` for `None`. The client names the bar of its own
 /// settings search; the name is `ElementId::Name`, tag 2, with its `SharedString` at 8.
 const BAR_ID: usize = 0x28;
@@ -64,7 +76,7 @@ pub type Dealloc = unsafe extern "C-unwind" fn(usize, usize, usize);
 struct Entity([usize; 4]);
 
 #[repr(C, align(16))]
-struct Bar([u8; BAR_LEN]);
+struct Bar([u8; BAR_MAX]);
 
 #[repr(C, align(16))]
 struct Any([usize; 4]);
@@ -91,6 +103,8 @@ pub struct Inputs {
     pub value: Two,
     /// Frees a long text's `Arc`.
     pub dealloc: Dealloc,
+    /// How many bytes `bar` writes on this build ([`bar_len_for_build`]), at most [`BAR_MAX`].
+    pub bar_len: usize,
 }
 
 /// The draw a field is part of.
@@ -132,6 +146,7 @@ impl Inputs {
         read: usize,
         value: usize,
         dealloc: usize,
+        bar_len: usize,
     ) -> Inputs {
         // SAFETY: forwarded from the caller's contract; a function pointer is one address.
         let two = |at: usize| unsafe { std::mem::transmute::<usize, Two>(at) };
@@ -144,6 +159,7 @@ impl Inputs {
                 read: std::mem::transmute::<usize, ReadFn>(read),
                 value: two(value),
                 dealloc: std::mem::transmute::<usize, Dealloc>(dealloc),
+                bar_len,
             }
         }
     }
@@ -169,7 +185,7 @@ impl Inputs {
         value: &str,
         on_change: impl FnOnce(&str),
     ) -> Option<[usize; 4]> {
-        if value.len() > TEXT_LIMIT || at.app == 0 || at.window == 0 {
+        if value.len() > TEXT_LIMIT || at.app == 0 || at.window == 0 || self.bar_len > BAR_MAX {
             return None;
         }
         let stale = fields.fields.get(&key).is_none_or(|field| {
@@ -207,7 +223,7 @@ impl Inputs {
             }
         }
         let id = crate::hooks::element::intern(&format!("phoecord-input-{key}"))?;
-        let mut bar = Bar([0; BAR_LEN]);
+        let mut bar = Bar([0; BAR_MAX]);
         let mut element = Any([0; 4]);
         // SAFETY: the caller's contract. The bar takes its own handle of the entity, and is
         // consumed once. Its id is unset (`0xff`) and owns nothing, so it may be written over
@@ -364,9 +380,9 @@ pub(crate) mod stand_in {
     }
 
     unsafe extern "C-unwind" fn bar(out: usize, entity: usize) {
-        // SAFETY: an entity `new` wrote, and a slot of `BAR_LEN` bytes.
+        // SAFETY: an entity `new` wrote, and a slot of `BAR_MAX` bytes.
         unsafe {
-            (out as *mut u8).write_bytes(0, BAR_LEN);
+            (out as *mut u8).write_bytes(0, BAR_MAX);
             (out as *mut usize).write((entity as *const usize).read());
             (out as *mut u8).add(BAR_ID).write(0xff);
         }
@@ -397,6 +413,7 @@ pub(crate) mod stand_in {
         read,
         value,
         dealloc,
+        bar_len: 0xe8,
     };
 
     /// Reads any address: the stand-ins' strings.
@@ -488,5 +505,32 @@ mod tests {
             assert!(draw(&mut fields, AT, &i.to_string()).0.is_some(), "{i}");
         }
         assert_eq!(draw(&mut fields, AT, "one more"), (None, None));
+    }
+
+    #[test]
+    fn the_search_bar_is_sized_per_build_and_never_over_the_buffer() {
+        assert_eq!(bar_len_for_build(Some("0.1.0.2208")), Some(0xe8));
+        assert_eq!(bar_len_for_build(Some("0.1.0.2498")), Some(0xf0));
+        assert_eq!(bar_len_for_build(Some("0.1.0.9999")), None);
+        assert_eq!(bar_len_for_build(None), None);
+        const { assert!(0xf0 <= BAR_MAX) };
+        // A build whose bar is larger than the buffer draws nothing rather than overflow it.
+        let mut fields = Fields::default();
+        let too_big = Inputs {
+            bar_len: BAR_MAX + 8,
+            ..INPUTS
+        };
+        // SAFETY: the stand-ins are the "client"; a draw with this build's `AT`.
+        let drawn = unsafe { too_big.draw(&All, &mut fields, AT, 1, "", |_| ()) };
+        assert!(drawn.is_none());
+        // 0.1.0.2498's size draws.
+        let on_2498 = Inputs {
+            bar_len: 0xf0,
+            ..INPUTS
+        };
+        // SAFETY: as above.
+        let mut fields = Fields::default();
+        let drawn = unsafe { on_2498.draw(&All, &mut fields, AT, 1, "", |_| ()) };
+        assert!(drawn.is_some());
     }
 }
