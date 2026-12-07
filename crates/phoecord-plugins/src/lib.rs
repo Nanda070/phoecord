@@ -81,6 +81,7 @@ pub mod no_accidental_calls;
 pub mod no_animations;
 pub mod no_blocked_messages;
 pub mod no_f1;
+pub mod no_mosaic;
 pub mod no_pending_count;
 pub mod no_profile_themes;
 pub mod no_reply_mention;
@@ -1108,6 +1109,8 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/client_theme.ftl"),
     ),
+    ("no_mosaic", "en", include_str!("../i18n/en/no_mosaic.ftl")),
+    ("no_mosaic", "ru", include_str!("../i18n/ru/no_mosaic.ftl")),
     (
         "hide_composer_buttons",
         "en",
@@ -1332,6 +1335,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(hide_composer_buttons::HideComposerButtons::new()),
         Box::new(client_theme::ClientTheme::new()),
         Box::new(fix_codeblock_gap::FixCodeblockGap::new()),
+        Box::new(no_mosaic::NoMosaic::new()),
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),
         Box::new(collapse_channels::CollapseChannels::new()),
         Box::new(send_and_forget::SendAndForget::new()),

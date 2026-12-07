@@ -93,6 +93,7 @@ pub const KNOWN: &[&str] = &[
     "more_quick_reactions",
     "hide_composer_buttons",
     "client_theme",
+    "no_mosaic",
     "call_timer",
 ];
 
@@ -1766,6 +1767,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingKind::Text,
             Val::Str(crate::client_theme::DEFAULT_COLOR.into()),
             "setting-client-theme-color",
+        )],
+        "no_mosaic" => vec![SettingSpec::new(
+            "inlineVideo",
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-no-mosaic-inline-video",
         )],
         _ => Vec::new(),
     }
