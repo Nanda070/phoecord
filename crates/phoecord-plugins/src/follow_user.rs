@@ -555,6 +555,96 @@ mod tests {
         assert!(joined(&off, "20"));
     }
 
+    fn menu(chain: &Chain, h: &mut Rec, user_id: u64) {
+        chain.ui_to(
+            h,
+            PLUGIN_ID,
+            UiEvent::UserMenuAction {
+                entry: MENU_FOLLOW,
+                user_id,
+                guild_id: Some(10),
+                channel_id: None,
+            },
+        );
+    }
+
+    #[test]
+    fn the_entry_is_in_the_user_menu() {
+        let p = FollowUser::new();
+        let menu: Vec<(&str, MenuKind)> = p
+            .manifest()
+            .menu
+            .iter()
+            .map(|e| (e.id.as_str(), e.menu))
+            .collect();
+        assert_eq!(menu, [(MENU_FOLLOW, MenuKind::User)]);
+        assert_eq!(
+            Rec::default().t("menu-follow-user", &[]),
+            "Follow / Unfollow User"
+        );
+    }
+
+    #[test]
+    fn the_menu_follows_a_user_and_joins_them_at_once() {
+        let (chain, mut h, _) = setup();
+        voice(&chain, &mut h, 8, Some(20));
+        h.sent.clear();
+        menu(&chain, &mut h, 8);
+        assert!(joined(&h, "20"), "executeOnFollow is on by default");
+        assert_eq!(
+            h.notes.last().map(|(t, b)| (t.as_str(), b.as_str())),
+            Some(("FollowUser", "Following this user into voice channels."))
+        );
+        // Now 8 is followed, not the setting's BOB.
+        h.sent.clear();
+        voice(&chain, &mut h, BOB, Some(20));
+        assert!(h.sent.is_empty());
+        voice(&chain, &mut h, 8, Some(21));
+        assert!(joined(&h, "21"));
+    }
+
+    #[test]
+    fn the_menu_on_the_followed_user_unfollows() {
+        let (chain, mut h, _) = setup();
+        // BOB is followed through the setting: the entry on BOB unfollows.
+        menu(&chain, &mut h, BOB);
+        assert_eq!(
+            h.notes.last().map(|(_, b)| b.as_str()),
+            Some("No longer following this user.")
+        );
+        voice(&chain, &mut h, BOB, Some(20));
+        assert!(h.sent.is_empty());
+        // A second click follows again.
+        menu(&chain, &mut h, BOB);
+        assert!(joined(&h, "20"));
+    }
+
+    #[test]
+    fn following_from_the_menu_waits_with_execute_on_follow_off() {
+        let (chain, _, _) = setup();
+        let mut h = Rec {
+            self_id: Some(ME),
+            ..Rec::default()
+        }
+        .with("executeOnFollow", Val::Bool(false));
+        voice(&chain, &mut h, 8, Some(20));
+        menu(&chain, &mut h, 8);
+        assert!(h.sent.is_empty());
+        voice(&chain, &mut h, 8, Some(21));
+        assert!(joined(&h, "21"), "followed: the next move is joined");
+    }
+
+    #[test]
+    fn the_menu_speaks_russian() {
+        let (chain, mut h, _) = setup();
+        h.lang = "ru";
+        menu(&chain, &mut h, 8);
+        assert_eq!(
+            h.notes.last().map(|(_, b)| b.as_str()),
+            Some("Теперь вы следуете за этим пользователем по голосовым каналам.")
+        );
+    }
+
     #[test]
     fn malformed_payloads_do_not_panic() {
         let (chain, mut h, _) = setup();
