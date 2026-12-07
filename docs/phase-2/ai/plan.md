@@ -733,6 +733,14 @@ Was task 1.4.10. On a real Mac (Apple Silicon, macOS 13+), with the `.dmg` of th
 
 **Done when:** every step above passes, written in the ledger with the macOS version and the build.
 
+### 2.4.27. Ported plugins and parts (Nanda, a Claude session; ruling 2026-12-07)
+
+Plugins and on-screen parts ported from existing code under EUPL-1.2 (its licence text in `LICENSES/`, no other credit, per `docs/phase-2/AGENTS.md`); nothing is written from scratch: what has no code to port is in `docs/phase-2-plugins/`. One PR per plugin or small group; commits as it goes.
+
+**Scope:** the rail's plugin buttons under Home (from 2.4.24); the on-screen parts of ReadAllNotificationsButton (the button), MessageLatency (the marker on slow messages), TypingIndicator (the icon in the channel list), UserVoiceShow (the voice icon by names and in the DM list), MemberCount (the counts in the server tooltip); NoPendingCount and ServerListIndicators (from 3.2.3), NotificationVolume (from 3.2.5), NoF1 (from 3.2.6); NoAnimations (the message fade), FontChanger and GifNames (not on the list before). Landed the same way before the task had its number: SpotifyControls (#331), AlwaysExpandRoles (#333), DisableCallIdle (#334).
+
+**Done when:** each item works in an in-process launch on Phoenix (tests on stand-ins, its locators found on 0.1.0.2498 with `phoecord check` / `phoecord sigs`), its row in `docs/PLUGINS.md` is updated, strings in English and Russian; the live runs are 2.5.1.
+
 ## Stage 2.5. Checks after the release
 
 ### 2.5.1. Every check, after the release (Nanda, ken, buslan, matvee, jinjer)

@@ -5,7 +5,7 @@ The single source of truth for how work is done here. [`CONTRIBUTING.md`](../CON
 ## First
 
 1. Read this file, [`CONTRIBUTING.md`](../CONTRIBUTING.md) and [`SECURITY.md`](../SECURITY.md).
-2. Working on a plan: read that plan's `AGENTS.md` (now Phase 2: [`docs/phase-2/AGENTS.md`](phase-2/AGENTS.md); Phase 3, after v1.0: [`docs/phase-3/AGENTS.md`](phase-3/AGENTS.md); Phase 1 is closed) and the last 30 lines of its `ai/ledger.md`.
+2. Working on a plan: read that plan's `AGENTS.md` (now Phase 2: [`docs/phase-2/AGENTS.md`](phase-2/AGENTS.md); its plugins written from scratch: [`docs/phase-2-plugins/AGENTS.md`](phase-2-plugins/AGENTS.md); Phase 3, after v1.0: [`docs/phase-3/AGENTS.md`](phase-3/AGENTS.md); Phase 1 is closed) and the last 30 lines of its `ai/ledger.md`.
 3. Looking for a file: [`docs/CODE_MAP.md`](CODE_MAP.md). Looking for how something works: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## Living docs: always update
@@ -31,6 +31,7 @@ A large document starts with a line `Checked against code: <sha>, <date>.` Whoev
 ## How to work
 
 - Branch from a fresh `origin/main` with a prefix: `feat/`, `fix/`, `refactor/`, `chore/`, `docs/`. Commits follow Conventional Commits, scope = crate name without `phoecord-`.
+- **Commit as you go, not once at the end** (owner's ruling, 2026-12-07). A task is many small commits on its branch, made through the middle of the work and pushed as you go: each finished step (a locator, a hook, a plugin, its tests, its strings, the docs) is its own commit, so the branch shows the work as it moves and nothing is lost if a session stops. Wrong: one task, one commit at the end. Right: one task, ~15 commits (middle, middle, …, end). Each commit is still one logical change in Conventional Commits, and builds where it can (they all land in `main`: rebase-merge keeps every commit).
 - One task per PR, and the whole task: a part of a task gets its own PR only when it unblocks another task (Phase 2 ruling, 2026-12-01). The PR template's checklist is part of the work, not decoration.
 - A new plan copies the shape of [`docs/phase-1/`](phase-1/): `README.md` (with the task table), `AGENTS.md`, `ai/spec.md`, `ai/plan.md`, `ai/ledger.md`.
 - An owner decision is never changed silently: a new `Ruling:` line plus the edit in the same commit. Format: [`docs/_template/ruling.md`](_template/ruling.md).

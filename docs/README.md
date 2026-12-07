@@ -18,6 +18,7 @@ One index page for `docs/`. The working rules are in [`AGENTS.md`](AGENTS.md) (t
 | Who owns what, access and secrets | [`GOVERNANCE.md`](GOVERNANCE.md) |
 | Research notes | [`research/gpui.md`](research/gpui.md) (GPUI internals, stage 1.6); [`research/phoenix-desktop.md`](research/phoenix-desktop.md) (Desktop Phoenix and how a mod plugs in, task 2.1 prep); [`research/phoenix-recon.md`](research/phoenix-recon.md) (what an official build does: binary, hook targets, proxy, gateway wire format, degradation; tasks 2.1.x); [`re/gpui-lifecycle.md`](re/gpui-lifecycle.md) (the client's GPUI start-up and injection points) |
 | Working on Phase 2 | [`phase-2/README.md`](phase-2/README.md) (tasks and their status), [`phase-2/AGENTS.md`](phase-2/AGENTS.md), [`phase-2/ai/`](phase-2/ai/) |
+| Working on a Phase 2 plugin written from scratch | [`phase-2-plugins/README.md`](phase-2-plugins/README.md) (one task per plugin, owners, "nobody waits"), [`phase-2-plugins/AGENTS.md`](phase-2-plugins/AGENTS.md), [`phase-2-plugins/ai/`](phase-2-plugins/ai/) |
 | Working on Phase 3 (after v1.0) | [`phase-3/README.md`](phase-3/README.md) (tasks and their status), [`phase-3/AGENTS.md`](phase-3/AGENTS.md), [`phase-3/ai/`](phase-3/ai/) |
 | Security | [`SECURITY.md`](../SECURITY.md) |
 

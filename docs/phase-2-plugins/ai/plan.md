@@ -1,0 +1,321 @@
+# Phase 2 plugins: plan
+
+Each task is one plugin (or the named rest of one). One task per PR; commit as you go (`docs/AGENTS.md`).
+
+**Done when (every task):** the plugin, or the part named in its row, works on Phoenix as in Vencord, or its row in `docs/PLUGINS.md` says what is left out and why; settings as Vencord's; strings in English and Russian; tests on stand-ins; its signatures resolve on the current Phoenix build (0.1.0.2498) with `phoecord check`; the live run goes to 2.5.1. Same PR: its row in `docs/PLUGINS.md`, a line under "Unreleased" in `docs/CHANGELOG.md`, `docs/CODE_MAP.md` for new files, and its status here.
+
+### P.1. PermissionsViewer / ViewIcons (owner: ken; v1.0)
+
+**Left:** the click on the profile banner and on group DM icons, the button beside the client's own role pills, the popout's sort-order switch (needs a way for a plugin to write its own setting: a Plugin API change, Nanda's review). **Where:** profile. **From:** 2.4.16.
+
+### P.2. MutualGroupDMs (owner: ken; v1.0)
+
+**Left:** the profile tab (the data and `/phoecord mutualgdms` are done). **Where:** profile. **From:** PLUGINS.md.
+
+### P.3. ShowHiddenThings (owner: ken; v1.0)
+
+**Left:** the icons and the moderator view (the data is done). **Where:** profile, member list. **From:** PLUGINS.md.
+
+### P.4. ImplicitRelationships (owner: ken; v1.0)
+
+**Left:** the Friends tab (the data and `/phoecord implicit` are done). **Where:** Friends page. **From:** PLUGINS.md.
+
+### P.5. BetterFolders (owner: meeeooooowwwwwww; v1.0)
+
+**Left:** the folder order a drag may save (restore the client's own order, e.g. through the settings PATCH), and adding entries to the DM list (2.3.19's "adds"). **Where:** server rail, DM list. **From:** 2.4.24.
+
+### P.6. MessageLinkEmbeds (owner: meeeooooowwwwwww; v1.0)
+
+**Left:** the embed of a linked message in the chat (the data is done). **Where:** message row. **From:** PLUGINS.md.
+
+### P.7. WhoReacted (owner: meeeooooowwwwwww; v1.0)
+
+**Left:** the avatars of who reacted (the data is done). **Where:** message row, reactions. **From:** PLUGINS.md.
+
+### P.8. AntiRickroll (owner: meeeooooowwwwwww; v1.0)
+
+**Left:** the warning under the message and the click dialog (the data is done). **Where:** message row. **From:** PLUGINS.md.
+
+### P.9. ShikiCodeblocks (owner: matvee; v1.0)
+
+**Left:** the colours inside the client's own code block (today a line under the message). **Where:** message row. **From:** PLUGINS.md.
+
+### P.10. UserMessagesPronouns (owner: meeeooooowwwwwww; v1.0)
+
+**Left:** the pronouns in the message header (today a line under the message). **Where:** message header. **From:** PLUGINS.md.
+
+### P.11. FavoriteEmojiFirst (owner: matvee; v1.0)
+
+**Left:** everything. **Where:** emoji picker, autocomplete. **From:** PLUGINS.md.
+
+### P.12. GifProviderSwitcher (owner: matvee; v1.0)
+
+**Left:** the selector in the GIF picker (the provider switch is done). **Where:** GIF picker. **From:** PLUGINS.md.
+
+### P.13. AnonymiseFileNames (owner: matvee; v1.0)
+
+**Left:** the per-file toggle button (the cloud uploads part is done). **Where:** upload. **From:** PLUGINS.md.
+
+### P.14. VoiceMessages (owner: meeeooooowwwwwww; v1.0)
+
+**Left:** recording in the client (`/phoecord voicemessage` is done). **Where:** chat input. **From:** PLUGINS.md.
+
+### P.15. BlurNSFW (owner: jinjer; v1.0)
+
+**Left:** a real blur of the picture (today the row is dimmed). **Where:** media. **From:** PLUGINS.md.
+
+### P.16. VoiceDownload (owner: jinjer; v1.0)
+
+**Left:** a button on the voice message player (today a message menu entry). **Where:** media player. **From:** PLUGINS.md.
+
+### P.17. ServerInfo (owner: ctyzc; v1.0)
+
+**Left:** the server menu entry and its window (the data and `/phoecord serverinfo` are done). **Where:** menu, window. **From:** PLUGINS.md.
+
+### P.18. FollowUser (owner: ctyzc; v1.0)
+
+**Left:** the user menu entry and the header icon (the data and `/phoecord follow` are done). **Where:** menu, header. **From:** PLUGINS.md.
+
+### P.19. PauseInvitesForever (owner: ctyzc; v1.0)
+
+**Left:** the link in the invite dialog (the data and `/phoecord pauseinvites` are done). **Where:** invite dialog. **From:** PLUGINS.md.
+
+### P.20. BetterRoleContext (owner: ctyzc; v1.0)
+
+**Left:** the role menu entries (the code is done; the role menu is not located). **Where:** role menu. **From:** PLUGINS.md.
+
+### P.21. CustomRPC (owner: ctyzc; v1.0)
+
+**Left:** the settings page and the preview (the RPC and `/phoecord rpc` are done). **Where:** settings. **From:** PLUGINS.md.
+
+### P.22. Experiments (owner: ctyzc; v1.0)
+
+**Left:** the developer menu and the settings page (the data is done). **Where:** settings. **From:** PLUGINS.md.
+
+### P.23. BetterSessions (owner: ctyzc; v1.0)
+
+**Left:** the names, badge and icons in the sessions list (alerts and `/phoecord sessions` are done). **Where:** settings. **From:** PLUGINS.md.
+
+### P.24. VcNarrator (owner: buslan; v1.0)
+
+**Left:** speech (TTS) and the test button (the notifications are done). **Where:** voice. **From:** PLUGINS.md.
+
+### P.25. CallTimer (owner: buslan; v1.0)
+
+**Left:** the hover card on a voice user (the timer is done). **Where:** voice. **From:** PLUGINS.md.
+
+### P.26. AddAttachments (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.27. BetterGifPicker (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.28. BetterUploadButton (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.29. CharacterCounter (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.30. CopyEmojiMarkdown (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.31. CopyFileContents (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.32. DontRoundMyTimestamps (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.33. GifPaste (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.34. GreetStickerPicker (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.35. IrcColors (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.36. MentionAvatars (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.37. NoMaskedUrlPaste (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.38. NoMiddleClickPaste (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.39. NoServerEmojis (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.40. NoTypingAnimation (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.41. PreviewMessage (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.42. QuickMention (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.43. RevealAllSpoilers (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.44. StickerPaste (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.45. SuperReactionTweaks (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+
+### P.46. AlwaysAnimate (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+
+### P.47. BetterGifAltText (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+
+### P.48. BetterYouTubeEmbeds (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+
+### P.49. DirectFileDownload (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+
+### P.50. FixSpotifyEmbeds (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+
+### P.51. HideMedia (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+
+### P.52. ImageFilename (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+
+### P.53. ImageLink (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+
+### P.54. OpenInApp (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+
+### P.55. ReplaceGoogleSearch (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+
+### P.56. UnlockedAvatarZoom (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+
+### P.57. RoleColorEverywhere (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+
+### P.58. BetterRoleDot (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+
+### P.59. ColorSighted (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+
+### P.60. JumpToTop (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+
+### P.61. KeepCurrentChannel (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+
+### P.62. MutedServersActivityBadge (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+
+### P.63. NoOnboardingDelay (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+
+### P.64. NoSystemBadge (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+
+### P.65. OnePingPerDM (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+
+### P.66. PermissionFreeWill (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+
+### P.67. PlainFolderIcon (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+
+### P.68. SortFriendRequests (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+
+### P.69. AccountPanelServerProfile (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** account panel, profiles. **From:** 3.2.4.
+
+### P.70. BetterActivities (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** account panel, profiles. **From:** 3.2.4.
+
+### P.71. SecretRingToneEnabler (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** voice, calls, sounds. **From:** 3.2.5.
+
+### P.72. SoundboardToVoice (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** voice, calls, sounds. **From:** 3.2.5.
+
+### P.73. StreamerModeOnStream (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** voice, calls, sounds. **From:** 3.2.5.
+
+### P.74. VoiceChatDoubleClick (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** voice, calls, sounds. **From:** 3.2.5.
+
+### P.75. BetterSearch (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
+
+### P.76. BetterSettings (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
+
+### P.77. FullSearchContext (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
+
+### P.78. LoadingQuotes (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
+
+### P.79. oneko (owner: not assigned; 1.x)
+
+**Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.

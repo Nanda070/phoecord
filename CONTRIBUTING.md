@@ -14,7 +14,7 @@ Branch prefixes: `feat/`, `fix/`, `refactor/`, `chore/`, `docs/` (example: `feat
    git checkout -b feat/my-feature
    ```
 
-2. **Develop in atomic commits.** One commit is one finished change that builds and passes tests.
+2. **Develop in atomic commits, and commit as you go.** One commit is one finished change that builds and passes tests; a task is many of them, made and pushed through the middle of the work, not one at the end (`docs/AGENTS.md`, ruling 2026-12-07).
 
    ```bash
    git add <files>

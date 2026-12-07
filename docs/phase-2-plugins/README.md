@@ -1,0 +1,113 @@
+# Phase 2 plugins: the plugins written from scratch
+
+The plugin work of Phase 2 that has no existing code to port: on-screen parts of plugins whose data part is done, plugins not started, the rest of 2.4.16 and 2.4.24, and the plugins of Phase 3's stage 3.2 (moved here, ruling 2026-12-07). Plugins ported from existing code stay in Phase 2 as **2.4.27**. Started 07.12.2026 at Nanda's request.
+
+> The plan for people. The step-by-step tasks and the ledger are in [`ai/`](ai/). Task status lives only in the table below.
+
+## Status
+
+07.12.2026. 25 tasks for v1.0 (P.1–P.25), assigned (ruling 2026-12-07); 54 tasks after v1.0 (P.26–P.79, from stage 3.2, the `1.x` plugins), not assigned yet. None started.
+
+## Who does what
+
+| | ken | meeeooooowwwwwww | matvee | jinjer | ctyzc | buslan |
+|:--|:--|:--|:--|:--|:--|:--|
+| Area | profile, Friends | message rows, chat input, rail and DM list | code-block colours, pickers, uploads | media | menus, windows, settings pages | voice |
+| Tasks | P.1, P.2, P.3, P.4 | P.5, P.6, P.7, P.8, P.10, P.14 | P.9, P.11, P.12, P.13 | P.15, P.16 | P.17, P.18, P.19, P.20, P.21, P.22, P.23 | P.24, P.25 |
+
+Every developer does the RE for his own tasks in his own Ghidra (rulings 2026-11-29, 2026-11-30, 2026-12-03, 2026-12-05; ctyzc since 2026-12-07), with write access to `phoecord-recon`.
+
+## Nobody waits on anybody (ruling 2026-12-07)
+
+Every task here is independent: no task waits on another task, on another developer or on Nanda.
+- **RE:** each developer does his own, in his own Ghidra; nobody waits for someone else's addresses.
+- **Plugin API:** an additive change a task needs (`crates/phoecord-core/src/plugin.rs`: a new event, menu kind or `Host` method that leaves v1 plugins as they are) is written by the task's owner in his own PR and listed at its top; Nanda reviews it when he merges, it is not asked for in advance. A breaking change still goes to Nanda first.
+- **Hooks shared by two tasks** (the message row, the rail, the profile): each PR adds its own part on top of what is in `main`; whoever lands second rebases. Nobody waits for the other to land.
+- **Live checks** are 2.5.1, after the release: a PR needs tests on stand-ins and its signatures found on 0.1.0.2498, not a live run.
+- **Unclear scope:** the owner of the task decides it and writes it in the PR; Nanda can change it at review.
+
+## Tasks
+
+| Task | Plugin | What is left | Where | Owner | Release | From | Status |
+|:--|:--|:--|:--|:--|:--|:--|:--|
+| **P.1** | PermissionsViewer / ViewIcons | the click on the profile banner and on group DM icons, the button beside the client's own role pills, the popout's sort-order switch (needs a way for a plugin to write its own setting: a Plugin API change, Nanda's review) | profile | ken | v1.0 | 2.4.16 | ⏳ |
+| **P.2** | MutualGroupDMs | the profile tab (the data and `/phoecord mutualgdms` are done) | profile | ken | v1.0 | PLUGINS.md | ⏳ |
+| **P.3** | ShowHiddenThings | the icons and the moderator view (the data is done) | profile, member list | ken | v1.0 | PLUGINS.md | ⏳ |
+| **P.4** | ImplicitRelationships | the Friends tab (the data and `/phoecord implicit` are done) | Friends page | ken | v1.0 | PLUGINS.md | ⏳ |
+| **P.5** | BetterFolders | the folder order a drag may save (restore the client's own order, e.g. through the settings PATCH), and adding entries to the DM list (2.3.19's "adds") | server rail, DM list | meeeooooowwwwwww | v1.0 | 2.4.24 | ⏳ |
+| **P.6** | MessageLinkEmbeds | the embed of a linked message in the chat (the data is done) | message row | meeeooooowwwwwww | v1.0 | PLUGINS.md | ⏳ |
+| **P.7** | WhoReacted | the avatars of who reacted (the data is done) | message row, reactions | meeeooooowwwwwww | v1.0 | PLUGINS.md | ⏳ |
+| **P.8** | AntiRickroll | the warning under the message and the click dialog (the data is done) | message row | meeeooooowwwwwww | v1.0 | PLUGINS.md | ⏳ |
+| **P.9** | ShikiCodeblocks | the colours inside the client's own code block (today a line under the message) | message row | matvee | v1.0 | PLUGINS.md | ⏳ |
+| **P.10** | UserMessagesPronouns | the pronouns in the message header (today a line under the message) | message header | meeeooooowwwwwww | v1.0 | PLUGINS.md | ⏳ |
+| **P.11** | FavoriteEmojiFirst | everything | emoji picker, autocomplete | matvee | v1.0 | PLUGINS.md | ⏳ |
+| **P.12** | GifProviderSwitcher | the selector in the GIF picker (the provider switch is done) | GIF picker | matvee | v1.0 | PLUGINS.md | ⏳ |
+| **P.13** | AnonymiseFileNames | the per-file toggle button (the cloud uploads part is done) | upload | matvee | v1.0 | PLUGINS.md | ⏳ |
+| **P.14** | VoiceMessages | recording in the client (`/phoecord voicemessage` is done) | chat input | meeeooooowwwwwww | v1.0 | PLUGINS.md | ⏳ |
+| **P.15** | BlurNSFW | a real blur of the picture (today the row is dimmed) | media | jinjer | v1.0 | PLUGINS.md | ⏳ |
+| **P.16** | VoiceDownload | a button on the voice message player (today a message menu entry) | media player | jinjer | v1.0 | PLUGINS.md | ⏳ |
+| **P.17** | ServerInfo | the server menu entry and its window (the data and `/phoecord serverinfo` are done) | menu, window | ctyzc | v1.0 | PLUGINS.md | ⏳ |
+| **P.18** | FollowUser | the user menu entry and the header icon (the data and `/phoecord follow` are done) | menu, header | ctyzc | v1.0 | PLUGINS.md | ⏳ |
+| **P.19** | PauseInvitesForever | the link in the invite dialog (the data and `/phoecord pauseinvites` are done) | invite dialog | ctyzc | v1.0 | PLUGINS.md | ⏳ |
+| **P.20** | BetterRoleContext | the role menu entries (the code is done; the role menu is not located) | role menu | ctyzc | v1.0 | PLUGINS.md | ⏳ |
+| **P.21** | CustomRPC | the settings page and the preview (the RPC and `/phoecord rpc` are done) | settings | ctyzc | v1.0 | PLUGINS.md | ⏳ |
+| **P.22** | Experiments | the developer menu and the settings page (the data is done) | settings | ctyzc | v1.0 | PLUGINS.md | ⏳ |
+| **P.23** | BetterSessions | the names, badge and icons in the sessions list (alerts and `/phoecord sessions` are done) | settings | ctyzc | v1.0 | PLUGINS.md | ⏳ |
+| **P.24** | VcNarrator | speech (TTS) and the test button (the notifications are done) | voice | buslan | v1.0 | PLUGINS.md | ⏳ |
+| **P.25** | CallTimer | the hover card on a voice user (the timer is done) | voice | buslan | v1.0 | PLUGINS.md | ⏳ |
+| **P.26** | AddAttachments | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.27** | BetterGifPicker | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.28** | BetterUploadButton | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.29** | CharacterCounter | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.30** | CopyEmojiMarkdown | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.31** | CopyFileContents | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.32** | DontRoundMyTimestamps | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.33** | GifPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.34** | GreetStickerPicker | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.35** | IrcColors | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.36** | MentionAvatars | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.37** | NoMaskedUrlPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.38** | NoMiddleClickPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.39** | NoServerEmojis | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.40** | NoTypingAnimation | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.41** | PreviewMessage | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.42** | QuickMention | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.43** | RevealAllSpoilers | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.44** | StickerPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.45** | SuperReactionTweaks | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.46** | AlwaysAnimate | everything | pictures, GIFs, embeds, downloads, links | — | 1.x | 3.2.2 | ⏳ |
+| **P.47** | BetterGifAltText | everything | pictures, GIFs, embeds, downloads, links | — | 1.x | 3.2.2 | ⏳ |
+| **P.48** | BetterYouTubeEmbeds | everything | pictures, GIFs, embeds, downloads, links | — | 1.x | 3.2.2 | ⏳ |
+| **P.49** | DirectFileDownload | everything | pictures, GIFs, embeds, downloads, links | — | 1.x | 3.2.2 | ⏳ |
+| **P.50** | FixSpotifyEmbeds | everything | pictures, GIFs, embeds, downloads, links | — | 1.x | 3.2.2 | ⏳ |
+| **P.51** | HideMedia | everything | pictures, GIFs, embeds, downloads, links | — | 1.x | 3.2.2 | ⏳ |
+| **P.52** | ImageFilename | everything | pictures, GIFs, embeds, downloads, links | — | 1.x | 3.2.2 | ⏳ |
+| **P.53** | ImageLink | everything | pictures, GIFs, embeds, downloads, links | — | 1.x | 3.2.2 | ⏳ |
+| **P.54** | OpenInApp | everything | pictures, GIFs, embeds, downloads, links | — | 1.x | 3.2.2 | ⏳ |
+| **P.55** | ReplaceGoogleSearch | everything | pictures, GIFs, embeds, downloads, links | — | 1.x | 3.2.2 | ⏳ |
+| **P.56** | UnlockedAvatarZoom | everything | pictures, GIFs, embeds, downloads, links | — | 1.x | 3.2.2 | ⏳ |
+| **P.57** | RoleColorEverywhere | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.58** | BetterRoleDot | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.59** | ColorSighted | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.60** | JumpToTop | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.61** | KeepCurrentChannel | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.62** | MutedServersActivityBadge | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.63** | NoOnboardingDelay | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.64** | NoSystemBadge | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.65** | OnePingPerDM | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.66** | PermissionFreeWill | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.67** | PlainFolderIcon | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.68** | SortFriendRequests | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.69** | AccountPanelServerProfile | everything | account panel, profiles | — | 1.x | 3.2.4 | ⏳ |
+| **P.70** | BetterActivities | everything | account panel, profiles | — | 1.x | 3.2.4 | ⏳ |
+| **P.71** | SecretRingToneEnabler | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
+| **P.72** | SoundboardToVoice | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
+| **P.73** | StreamerModeOnStream | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
+| **P.74** | VoiceChatDoubleClick | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
+| **P.75** | BetterSearch | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
+| **P.76** | BetterSettings | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
+| **P.77** | FullSearchContext | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
+| **P.78** | LoadingQuotes | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
+| **P.79** | oneko | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
+
+Details and "done when" in [`ai/plan.md`](ai/plan.md). Rules in [`AGENTS.md`](AGENTS.md).

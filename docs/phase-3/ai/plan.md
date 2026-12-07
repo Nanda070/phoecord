@@ -79,6 +79,8 @@ After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-proces
 
 ### 3.2.1. Chat input and messages (owner: not assigned)
 
+**Moved (ruling 2026-12-07):** these plugins are now tasks P.26–P.45 of [`docs/phase-2-plugins/`](../../phase-2-plugins/README.md); the ones with code to port are Phase 2's 2.4.27. The text below is kept for history.
+
 **Plugins:** AddAttachments, BetterGifPicker, BetterUploadButton, CharacterCounter, CopyEmojiMarkdown, CopyFileContents, DontRoundMyTimestamps, GifPaste, GreetStickerPicker, IrcColors, MentionAvatars, NoMaskedUrlPaste, NoMiddleClickPaste, NoServerEmojis, NoTypingAnimation, PreviewMessage, QuickMention, RevealAllSpoilers, StickerPaste, SuperReactionTweaks.
 
 **Where:** the chat input, message rows, reactions, pickers.
@@ -86,6 +88,8 @@ After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-proces
 **Done when:** each plugin works on Phoenix as in Vencord (or its row in `docs/PLUGINS.md` says what is left out and why), with its settings, strings in English and Russian, tests on stand-ins, and a live run on the current Phoenix build.
 
 ### 3.2.2. Media, embeds and links (owner: not assigned)
+
+**Moved (ruling 2026-12-07):** these plugins are now tasks P.46–P.56 of [`docs/phase-2-plugins/`](../../phase-2-plugins/README.md); the ones with code to port are Phase 2's 2.4.27. The text below is kept for history.
 
 **Plugins:** AlwaysAnimate, BetterGifAltText, BetterYouTubeEmbeds, DirectFileDownload, FixSpotifyEmbeds, HideMedia, ImageFilename, ImageLink, OpenInApp, ReplaceGoogleSearch, UnlockedAvatarZoom.
 
@@ -95,6 +99,8 @@ After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-proces
 
 ### 3.2.3. Servers, channels, members and friends (owner: not assigned)
 
+**Moved (ruling 2026-12-07):** these plugins are now tasks P.57–P.68 of [`docs/phase-2-plugins/`](../../phase-2-plugins/README.md); the ones with code to port are Phase 2's 2.4.27. The text below is kept for history.
+
 **Plugins:** AlwaysExpandRoles, BetterRoleDot, ColorSighted, JumpToTop, KeepCurrentChannel, MutedServersActivityBadge, NoOnboardingDelay, NoPendingCount, NoSystemBadge, OnePingPerDM, PermissionFreeWill, PlainFolderIcon, ServerListIndicators, SortFriendRequests.
 
 **Where:** the server rail, channel and member lists, roles, permissions, friend requests, notifications.
@@ -102,6 +108,8 @@ After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-proces
 **Done when:** each plugin works on Phoenix as in Vencord (or its row in `docs/PLUGINS.md` says what is left out and why), with its settings, strings in English and Russian, tests on stand-ins, and a live run on the current Phoenix build.
 
 ### 3.2.4. Account, profiles and activities (owner: not assigned)
+
+**Moved (ruling 2026-12-07):** these plugins are now tasks P.69–P.70 of [`docs/phase-2-plugins/`](../../phase-2-plugins/README.md); the ones with code to port are Phase 2's 2.4.27. The text below is kept for history.
 
 **Plugins:** AccountPanelServerProfile, BetterActivities.
 
@@ -111,6 +119,8 @@ After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-proces
 
 ### 3.2.5. Voice, calls and sounds (owner: not assigned)
 
+**Moved (ruling 2026-12-07):** these plugins are now tasks P.71–P.74 of [`docs/phase-2-plugins/`](../../phase-2-plugins/README.md); the ones with code to port are Phase 2's 2.4.27. The text below is kept for history.
+
 **Plugins:** DisableCallIdle, NotificationVolume, SecretRingToneEnabler, SoundboardToVoice, StreamerModeOnStream, VoiceChatDoubleClick.
 
 **Where:** voice channels, calls, streams, ringtones and notification sounds.
@@ -118,6 +128,8 @@ After v1.0. Every plugin marked `1.x` in `docs/PLUGINS.md`, on Phoenix in-proces
 **Done when:** each plugin works on Phoenix as in Vencord (or its row in `docs/PLUGINS.md` says what is left out and why), with its settings, strings in English and Russian, tests on stand-ins, and a live run on the current Phoenix build.
 
 ### 3.2.6. Search, settings and the rest (owner: not assigned)
+
+**Moved (ruling 2026-12-07):** these plugins are now tasks P.75–P.79 of [`docs/phase-2-plugins/`](../../phase-2-plugins/README.md); the ones with code to port are Phase 2's 2.4.27. The text below is kept for history.
 
 **Plugins:** BetterSearch, BetterSettings, FullSearchContext, LoadingQuotes, NoF1, oneko.
 
