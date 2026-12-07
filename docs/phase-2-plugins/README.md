@@ -46,7 +46,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.14** | VoiceMessages | recording in the client (`/phoecord voicemessage` is done) | chat input | meeeooooowwwwwww | v1.0 | PLUGINS.md | ⏳ |
 | **P.15** | BlurNSFW | a real blur of the picture (today the row is dimmed) | media | jinjer | v1.0 | PLUGINS.md | ⏳ |
 | **P.16** | VoiceDownload | a button on the voice message player (today a message menu entry) | media player | jinjer | v1.0 | PLUGINS.md | ⏳ |
-| **P.17** | ServerInfo | the server menu entry and its window (the data and `/phoecord serverinfo` are done) | menu, window | ctyzc | v1.0 | PLUGINS.md | ⏳ |
+| **P.17** | ServerInfo | the server menu entry and its window (the data and `/phoecord serverinfo` are done) | menu, window | ctyzc | v1.0 | PLUGINS.md | ✅ |
 | **P.18** | FollowUser | the user menu entry and the header icon (the data and `/phoecord follow` are done) | menu, header | ctyzc | v1.0 | PLUGINS.md | ⏳ |
 | **P.19** | PauseInvitesForever | the link in the invite dialog (the data and `/phoecord pauseinvites` are done) | invite dialog | ctyzc | v1.0 | PLUGINS.md | ⏳ |
 | **P.20** | BetterRoleContext | the role menu entries (the code is done; the role menu is not located) | role menu | ctyzc | v1.0 | PLUGINS.md | ⏳ |
