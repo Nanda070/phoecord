@@ -553,6 +553,11 @@ enabled = true
             let targets = crate::structural::locate(&pe, pe.image_base as usize, None)
                 .unwrap_or_else(|| panic!("{name}: no function table"));
             assert!(
+                targets.resolve_font.is_ok(),
+                "{name}: resolve_font: {:?}",
+                targets.resolve_font
+            );
+            assert!(
                 targets.sound_play.is_ok(),
                 "{name}: sound_play: {:?}",
                 targets.sound_play

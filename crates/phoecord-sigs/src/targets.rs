@@ -105,6 +105,9 @@ pub struct Targets {
     /// The in-app sound player's RVA (`locate::sounds::play`); NotificationVolume (2.4.27) scales
     /// the volume it is given. Kept apart from [`Targets::report`] like `tweaks`.
     pub sound_play: Found<usize>,
+    /// GPUI's `TextSystem::resolve_font` RVA (`locate::resolve_font`); FontChanger (2.4.27)
+    /// rewrites the family it is given. Kept apart from [`Targets::report`] like `tweaks`.
+    pub resolve_font: Found<usize>,
     /// The chat pane's reply and edit commands (`locate::chat::pane_commands`), as RVAs;
     /// MessageClickActions (2.4.18) runs them on a double click. Kept apart from
     /// [`Targets::report`] like `tweaks`.
@@ -306,6 +309,7 @@ impl Targets {
                     calls: Err(not_x86()),
                     collapse_channels: Err(not_x86()),
                     sound_play: Err(not_x86()),
+                    resolve_font: Err(not_x86()),
                     pane_commands: Err(not_x86()),
                     user_menu: Err(not_x86()),
                 };
@@ -371,6 +375,7 @@ impl Targets {
             }),
             collapse_channels: crate::locate::channel::channel_sidebar(ix).map(|cs| rva(cs.column)),
             sound_play: crate::locate::sounds::play(ix).map(rva),
+            resolve_font: crate::locate::resolve_font(ix).map(|f| rva(f.start)),
             pane_commands: crate::locate::chat::pane_commands(ix).map(|p| PaneCommands {
                 reply: rva(p.reply),
                 edit: rva(p.edit),
@@ -389,6 +394,13 @@ impl Targets {
                 self.calls
                     .as_ref()
                     .map(|c| format!("{:#010x} (video +{:#x})", c.func, c.video))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "resolve_font",
+                self.resolve_font
+                    .as_ref()
+                    .map(|&v| format!("{v:#010x}"))
                     .map_err(Clone::clone),
             ),
             (

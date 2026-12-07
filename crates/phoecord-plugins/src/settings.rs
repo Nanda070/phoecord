@@ -77,6 +77,7 @@ pub const KNOWN: &[&str] = &[
     "no_pending_count",
     "no_animations",
     "notification_volume",
+    "font_changer",
     "more_quick_reactions",
     "hide_composer_buttons",
     "call_timer",
@@ -1465,6 +1466,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingKind::Bool,
             Val::Bool(true),
             "setting-no-animations-message-fade",
+        "font_changer" => vec![
+            SettingSpec::new(
+                "mainFont",
+                SettingKind::Text,
+                Val::Str(String::new()),
+                "setting-font-changer-main",
+            ),
+            SettingSpec::new(
+                "monoFont",
+                SettingKind::Text,
+                Val::Str(String::new()),
+                "setting-font-changer-mono",
+            ),
+        ],
         "notification_volume" => vec![SettingSpec::new(
             "volume",
             SettingKind::Number,

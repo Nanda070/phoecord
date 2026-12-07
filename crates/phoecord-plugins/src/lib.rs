@@ -39,6 +39,7 @@ pub mod favorite_anything;
 pub mod fix_embeds;
 pub mod fix_images_quality;
 pub mod follow_user;
+pub mod font_changer;
 pub mod force_owner_crown;
 pub mod friend_invites;
 pub mod game_activity_toggle;
@@ -845,6 +846,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "no_animations",
         "ru",
         include_str!("../i18n/ru/no_animations.ftl"),
+        "font_changer",
+        "en",
+        include_str!("../i18n/en/font_changer.ftl"),
+    ),
+    (
+        "font_changer",
+        "ru",
+        include_str!("../i18n/ru/font_changer.ftl"),
+    ),
+    (
         "notification_volume",
         "en",
         include_str!("../i18n/en/notification_volume.ftl"),
@@ -1095,6 +1106,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(no_f1::NoF1::new()),
         Box::new(disable_call_idle::DisableCallIdle::new()),
         Box::new(no_animations::NoAnimations::new()),
+        Box::new(font_changer::FontChanger::new()),
         Box::new(notification_volume::NotificationVolume::new()),
         Box::new(no_pending_count::NoPendingCount::new()),
         Box::new(more_quick_reactions::MoreQuickReactions::new()),

@@ -53,6 +53,7 @@ pub mod detour;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod early;
 pub mod element;
+pub mod font;
 /// Asking the client for one more frame, for motion (task 2.4.9).
 pub mod frames;
 #[cfg(all(windows, target_arch = "x86_64"))]
