@@ -8,6 +8,7 @@
 //! | SpotifyTweaks | `keepActivityWhenIdle` | the presence builder keeps the Spotify activity while you are idle |
 //! | MoreQuickReactions | `reactionCount` | the message hover bar's `take(3)` of your most used emojis takes 1 to 20 |
 //! | HideComposerButtons | `gift` | the chat bar's branch past the Nitro gift button always jumps |
+//! | AlwaysExpandRoles | (enabled) | the profile popout's role list draws every role, with no "View All Roles" button (two patches, written together) |
 //! | SendAndForget | (enabled) | after a forward to one channel or DM, the function that opens it returns at once |
 //!
 //! The rule is the AOB table's, "exactly one match or off": a switch whose locator missed is off,
@@ -31,6 +32,8 @@ pub const SPOTIFY_ID: &str = "spotify_tweaks";
 pub const FORWARD_ID: &str = "send_and_forget";
 /// HideComposerButtons' table in `config.toml`.
 pub const COMPOSER_ID: &str = "hide_composer_buttons";
+/// AlwaysExpandRoles' table in `config.toml`.
+pub const ROLES_ID: &str = "always_expand_roles";
 /// MoreQuickReactions' table in `config.toml`.
 pub const REACTIONS_ID: &str = "more_quick_reactions";
 /// How many quick reactions MoreQuickReactions shows when `reactionCount` is not set (Vencord's
@@ -50,17 +53,20 @@ pub enum Switch {
     StayAfterForward,
     /// HideComposerButtons `gift`.
     ComposerGift,
+    /// AlwaysExpandRoles, which has no switch but `enabled`.
+    ExpandRoles,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
 }
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 4] = [
+    pub const SWITCHES: [Switch; 5] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
         Switch::ComposerGift,
+        Switch::ExpandRoles,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -70,6 +76,7 @@ impl Switch {
             Switch::QuickReactions(_) => REACTIONS_ID,
             Switch::ComposerGift => COMPOSER_ID,
             Switch::StayAfterForward => FORWARD_ID,
+            Switch::ExpandRoles => ROLES_ID,
         }
     }
 
@@ -80,13 +87,28 @@ impl Switch {
             Switch::SpotifyIdleActivity => "keepActivityWhenIdle",
             Switch::QuickReactions(_) => "reactionCount",
             Switch::ComposerGift => "gift",
-            Switch::StayAfterForward => "enabled",
+            Switch::StayAfterForward | Switch::ExpandRoles => "enabled",
         }
     }
 
-    /// The patch it writes, as the locators found it on this build.
-    pub fn patch(self, tweaks: &Tweaks) -> Result<Patch, String> {
+    /// The patches it writes, in the order to write them, as the locators found them on this
+    /// build. A switch of several patches gets all of them or none: one miss is a miss of the
+    /// switch.
+    pub fn patches(self, tweaks: &Tweaks) -> Result<Vec<Patch>, String> {
+        if self == Switch::ExpandRoles {
+            return tweaks
+                .expand_roles
+                .as_ref()
+                .map(|pair| pair.to_vec())
+                .map_err(|e| format!("locator missed: {e}"));
+        }
+        self.patch(tweaks).map(|patch| vec![patch])
+    }
+
+    /// The patch of a one-patch switch, as the locators found it on this build.
+    fn patch(self, tweaks: &Tweaks) -> Result<Patch, String> {
         let found = match self {
+            Switch::ExpandRoles => return Err("a switch of two patches".into()),
             Switch::SpotifyAutoPause => &tweaks.spotify_auto_pause,
             Switch::SpotifyIdleActivity => &tweaks.spotify_idle_activity,
             Switch::ComposerGift => &tweaks.composer_gift,
@@ -160,10 +182,10 @@ pub enum TweakError {
     Changed(Vec<u8>),
     /// A patch of a length the writer does not handle.
     Length(usize),
-    /// A 2- or 4-byte patch whose site is not aligned to its own width: the single store
-    /// [`write::apply`]'s doc promises (a thread sees the old or the new instruction whole, never
-    /// a mix) is not guaranteed across a word boundary, so a locator bug that lands here is
-    /// refused instead of silently writing a torn instruction.
+    /// A patch that crosses a cache line: only a store inside one cache line is indivisible
+    /// (a thread sees the old or the new instruction whole, never a mix, see [`write::apply`]),
+    /// so a locator bug that lands here is refused instead of silently writing a torn
+    /// instruction.
     Unaligned,
     /// Windows refused to change the page protection.
     Protect,
@@ -178,13 +200,20 @@ impl fmt::Display for TweakError {
                 "the site holds {found:02x?}, not the bytes this build ships; left alone"
             ),
             TweakError::Length(n) => write!(f, "a {n}-byte patch is not written"),
-            TweakError::Unaligned => f.write_str("the site is not aligned to the patch's width"),
+            TweakError::Unaligned => f.write_str("the patch crosses a cache line"),
             TweakError::Protect => f.write_str("the page protection could not be changed"),
         }
     }
 }
 
 impl std::error::Error for TweakError {}
+
+/// Whether a store of `len` bytes at `addr` stays inside one 64-byte cache line, which x86 does
+/// as one indivisible store even when it is not aligned to its own width. An image is mapped at a
+/// 64 KiB boundary, so an RVA says the same.
+pub fn one_line(addr: usize, len: usize) -> bool {
+    addr % 64 + len <= 64
+}
 
 /// Whether `patch` may be written over `live`, the bytes now at its site: `Ok(true)` to write,
 /// `Ok(false)` when they already are the patched ones (a second loader start in the same process),
@@ -216,9 +245,10 @@ mod write {
 
     /// Writes `patch` into the running image at `base + patch.site`, after [`check`]ing the bytes
     /// there. One store of the patch's width, so a thread running the code sees the old or the
-    /// new instruction whole: refused when the site is not aligned to that width, since only
-    /// then is the store guaranteed indivisible, and the locators are trusted but not proven to
-    /// keep every patch inside one aligned word.
+    /// new instruction whole: refused when the patch crosses a cache line ([`one_line`]), since
+    /// only a store inside one line is guaranteed indivisible (a 2-byte patch on an odd address,
+    /// as AlwaysExpandRoles' branch is on Phoenix 0.1.0.2498, is fine inside a line), and the
+    /// locators are trusted but not proven to keep every patch inside one line.
     ///
     /// # Safety
     /// `image` must be the host exe's mapped range and `base` its start; `patch` must be what the
@@ -232,7 +262,7 @@ mod write {
         if !matches!(len, 1 | 2 | 4) {
             return Err(TweakError::Length(len));
         }
-        if at % len != 0 {
+        if !super::one_line(at, len) {
             return Err(TweakError::Unaligned);
         }
         // SAFETY: `at..at + len` lies inside the mapped image (checked above).
@@ -360,6 +390,24 @@ mod tests {
     }
 
     #[test]
+    fn expanding_roles_is_two_patches_all_or_none() {
+        let mut t = Tweaks::missed("not found");
+        assert!(Switch::ExpandRoles.patches(&t).is_err());
+        let (a, b) = (patch(&[0x74], &[0x90]), patch(&[0x0f, 0x84], &[0x90, 0xe9]));
+        t.expand_roles = Ok([a, b]);
+        assert_eq!(Switch::ExpandRoles.patches(&t), Ok(vec![a, b]));
+        assert!(Switch::StayAfterForward.patches(&t).is_err());
+        assert_eq!(
+            wanted(&config(
+                "[plugins.always_expand_roles]
+enabled = true"
+            )),
+            vec![Switch::ExpandRoles]
+        );
+        assert!(wanted(&config("")).is_empty());
+    }
+
+    #[test]
     fn a_missed_locator_is_an_error_of_that_switch_only() {
         let mut t = Tweaks::missed("not found");
         t.spotify_idle_activity = Ok(patch(&[0x85], &[0x39]));
@@ -421,8 +469,13 @@ mod tests {
                 .into_iter()
                 .chain([Switch::QuickReactions(8)])
             {
-                let p = s.patch(tweaks).unwrap();
-                assert_eq!(check(&p, at(&pe, p.site, p.len)), Ok(true), "{name}: {s:?}");
+                for p in s.patches(tweaks).unwrap() {
+                    assert_eq!(check(&p, at(&pe, p.site, p.len)), Ok(true), "{name}: {s:?}");
+                    assert!(
+                        one_line(p.site, p.len),
+                        "{name}: {s:?}: crosses a cache line, apply refuses it ({p:?})"
+                    );
+                }
             }
         }
     }

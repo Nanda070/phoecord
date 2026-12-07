@@ -162,6 +162,9 @@ pub struct Tweaks {
     /// HideComposerButtons `gift`: the branch that leaves the chat bar's Nitro gift button out,
     /// made unconditional.
     pub composer_gift: Found<Patch>,
+    /// AlwaysExpandRoles: the two patches that draw every role of a profile popout and leave
+    /// out the "View All Roles" button (`locate::profile_roles`), in the order to write them.
+    pub expand_roles: Found<[Patch; 2]>,
 }
 
 /// The names [`Tweaks::report`] prints, in its order.
@@ -171,6 +174,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "quick_reactions",
     "stay_after_forward",
     "composer_gift",
+    "expand_roles",
 ];
 
 impl Tweaks {
@@ -182,18 +186,20 @@ impl Tweaks {
             quick_reactions: Err(why.to_owned()),
             stay_after_forward: Err(why.to_owned()),
             composer_gift: Err(why.to_owned()),
+            expand_roles: Err(why.to_owned()),
         }
     }
 
     /// Runs every tweak's locator on `ix`; `rva` turns an address into an RVA.
     fn locate(ix: &Index<'_>, rva: impl Fn(usize) -> usize + Copy) -> Tweaks {
-        use crate::locate::{composer, forward, reactions, spotify};
+        use crate::locate::{composer, forward, profile_roles, reactions, spotify};
         Tweaks {
             spotify_auto_pause: spotify::auto_pause(ix).map(|p| Patch::of(p, rva)),
             spotify_idle_activity: spotify::idle_activity(ix).map(|p| Patch::of(p, rva)),
             quick_reactions: reactions::quick_reaction_take(ix).map(rva),
             stay_after_forward: forward::stay_after_forward(ix).map(|p| Patch::of(p, rva)),
             composer_gift: composer::composer_gift(ix).map(|p| Patch::of(p, rva)),
+            expand_roles: profile_roles::expand_roles(ix).map(|p| p.map(|p| Patch::of(p, rva))),
         }
     }
 
@@ -224,6 +230,23 @@ impl Tweaks {
             ),
             ("stay_after_forward", patch(&self.stay_after_forward)),
             ("composer_gift", patch(&self.composer_gift)),
+            (
+                "expand_roles",
+                self.expand_roles
+                    .as_ref()
+                    .map(|[a, b]| {
+                        let one = |p: &Patch| {
+                            format!(
+                                "{:#010x} {:02x?} -> {:02x?}",
+                                p.site,
+                                p.shipped(),
+                                p.patched()
+                            )
+                        };
+                        format!("{}; {}", one(a), one(b))
+                    })
+                    .map_err(Clone::clone),
+            ),
         ]
     }
 }

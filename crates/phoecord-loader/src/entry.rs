@@ -1210,21 +1210,26 @@ fn install_tweaks(log: &Logger) -> bool {
         let image = base..base + image_len() as usize;
         let mut on = false;
         for s in wanted {
-            let applied = s.patch(found).and_then(|patch| {
-                // SAFETY: `image` is the host exe's mapped range from `base`, and `patch` is what
-                // the structural locators found on this build; `apply` checks the bytes first.
-                unsafe { tweaks::apply(image.clone(), base, &patch) }
-                    .map(|()| patch)
-                    .map_err(|e| e.to_string())
+            let applied = s.patches(found).and_then(|patches| {
+                for patch in &patches {
+                    // SAFETY: `image` is the host exe's mapped range from `base`, and `patch` is
+                    // what the structural locators found on this build; `apply` checks the
+                    // bytes first.
+                    unsafe { tweaks::apply(image.clone(), base, patch) }
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(patches)
             });
             match applied {
-                Ok(patch) => {
+                Ok(patches) => {
                     on = true;
+                    let sites: Vec<String> =
+                        patches.iter().map(|p| format!("{:#x}", p.site)).collect();
                     log.log(&format!(
-                        "{}: {} on (rva {:#x})",
+                        "{}: {} on (rva {})",
                         s.plugin(),
                         s.setting(),
-                        patch.site
+                        sites.join(", ")
                     ));
                 }
                 Err(e) => log.log(&format!("{}: {} off ({e})", s.plugin(), s.setting())),

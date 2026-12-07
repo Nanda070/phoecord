@@ -7,6 +7,7 @@
 
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
 
+pub mod always_expand_roles;
 pub mod anonymise_file_names;
 pub mod anti_rickroll;
 pub mod auto_dnd_while_playing;
@@ -994,6 +995,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),
         Box::new(collapse_channels::CollapseChannels::new()),
         Box::new(send_and_forget::SendAndForget::new()),
+        Box::new(always_expand_roles::AlwaysExpandRoles::new()),
         Box::new(more_quick_reactions::MoreQuickReactions::new()),
         Box::new(spotify_tweaks::SpotifyTweaks::new()),
         Box::new(quest_master),
