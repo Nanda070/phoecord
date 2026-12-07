@@ -223,6 +223,7 @@ plugin-desc-spoiler_mode = Отправляет сообщения и файлы
 plugin-desc-fix_embeds = Меняет ссылки на X, Instagram и TikTok в ваших сообщениях на зеркала с рабочими превью
 plugin-desc-block_keywords = Скрывает сообщения со словами или шаблонами, которые вы задали
 plugin-desc-client_theme = Один цвет для всего клиента: серые тона клиента окрашиваются в него (Phoenix)
+plugin-desc-fix_codeblock_gap = Убирает пустую строку между блоком кода и текстом под ним
 plugin-desc-hide_composer_buttons = Скрывает кнопку подарка Nitro в строке сообщения (Phoenix)
 plugin-desc-no_accidental_calls = Скрывает кнопки звонка в шапке ЛС; звонок — через меню «+» или правый клик (Phoenix)
 plugin-desc-collapse_channels = Держит колонку каналов узкой, фиксированной ширины (Phoenix)
