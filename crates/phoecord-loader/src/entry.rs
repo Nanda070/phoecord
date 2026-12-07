@@ -3719,6 +3719,131 @@ fn shortcut_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logger
     shortcut::add(hooks, keys, |line: &str| Logger::from_env().log(line));
 }
 
+/// The built-in plugins that put a button under Home in the server list (`MenuKind::ServerList`,
+/// 2.4.24): the rail is wrapped only while one is on at start.
+#[cfg(target_arch = "x86_64")]
+const RAIL_PLUGINS: &[&str] = &["read_all_notifications_button"];
+
+/// Whether a plugin that wants buttons in the server list is on at start.
+#[cfg(target_arch = "x86_64")]
+fn rail_wanted() -> bool {
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    RAIL_PLUGINS.iter().any(|id| config.is_enabled(id))
+}
+
+/// The plugin buttons under Home in the server list (2.4.24): the two detours of
+/// [`crate::hooks::server_list`], prepared in `set` (installed with the view wraps). Needs the
+/// rail's functions, the element functions (with their layout, to style) and the click functions.
+/// Returns whether it is prepared.
+#[cfg(target_arch = "x86_64")]
+fn rail_surface(
+    set: &mut crate::hook::HookSet,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) -> bool {
+    use crate::hooks::server_list;
+    let rail = match structural().map(|s| &s.targets.rail) {
+        Some(Ok(rail)) => *rail,
+        Some(Err(e)) => {
+            log.log(&format!("server list: off ({e})"));
+            return false;
+        }
+        None => {
+            log.log("server list: off (no structural locators)");
+            return false;
+        }
+    };
+    let found = match scan.element_builders() {
+        Ok(found) => found,
+        Err(e) => {
+            log.log(&format!("server list: off ({e})"));
+            return false;
+        }
+    };
+    let (text, styling, clicks) = match (
+        scan.element_text(),
+        scan.element_styling()
+            .and_then(|styling| Ok((styling, scan.element_layout()?))),
+        scan.element_clicks(),
+    ) {
+        (Ok(text), Ok((styling, _)), Ok(clicks)) => (text, styling, clicks),
+        (a, b, c) => {
+            let why = a
+                .err()
+                .or(b.err())
+                .or(c.err())
+                .map_or_else(String::new, |e| e.to_string());
+            log.log(&format!("server list: off ({why})"));
+            return false;
+        }
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(crate::hooks::element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+        .with_clicks(crate::hooks::click::Clicks::at(
+            base + clicks.target.interactivity_rva as usize,
+            base + clicks.target.alloc_rva as usize,
+        ))
+    };
+    // SAFETY: as above.
+    let frames = scan.frame_requests().ok().map(|found| unsafe {
+        crate::hooks::frames::Frames::at(
+            base + found.rva as usize,
+            base + found.target.notify_rva as usize,
+            found.target.callbacks,
+        )
+    });
+    let buttons = server_list::RailButtons::new(Some(std::sync::Arc::new(LazyMenu)));
+    if !buttons.route() {
+        log.log("server list: off, clicks not routed");
+        return false;
+    }
+    if !buttons.start() {
+        log.log("server list: no thread for the buttons");
+        return false;
+    }
+    let state = server_list::ListState {
+        field: rail.field,
+        borrow: rail.borrow,
+        remeasure: base + rail.remeasure,
+    };
+    // SAFETY: each address is the structural locator's match for that function in this image.
+    let prepared = unsafe {
+        server_list::prepare(
+            set,
+            base + rail.item,
+            base + rail.render,
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            buttons,
+            state,
+            frames,
+        )
+    };
+    match prepared {
+        Ok(()) => true,
+        Err(e) => {
+            log.log(&format!("server list: off ({e})"));
+            false
+        }
+    }
+}
+
 /// The chat bar (2.4.11, 2.3.15): Translate's button when `translate` is on at start, and the
 /// buttons plugins declare in `MenuKind::ChatBar`; registered when the element functions (with
 /// their layout, to pin and colour) and the click functions are found.
@@ -4412,7 +4537,8 @@ fn install_view_wraps(
             call_timer_surface(&mut hooks, &scan, base, log);
             spotify_player_surface(&mut hooks, &scan, base, log);
         }
-        if hooks.is_empty() {
+        let rail_wanted = rail_wanted();
+        if hooks.is_empty() && !rail_wanted {
             return false;
         }
         let Ok(mut set) = crate::hook::global().lock() else {
@@ -4434,6 +4560,9 @@ fn install_view_wraps(
                 Ok(()) => on.push(view.signature()),
                 Err(e) => log.log(&format!("view wrap: {} off ({e})", view.signature())),
             }
+        }
+        if rail_wanted && rail_surface(&mut set, &scan, base, log) {
+            on.push("server_list");
         }
         if on.is_empty() {
             return false;
