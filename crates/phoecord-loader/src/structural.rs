@@ -356,6 +356,7 @@ mod tests {
             collapse_channels: miss(),
             pane_commands: miss(),
             user_menu: miss(),
+            rail: miss(),
         }
     }
 
