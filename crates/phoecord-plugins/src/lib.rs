@@ -71,6 +71,7 @@ pub mod no_pending_count;
 pub mod no_profile_themes;
 pub mod no_reply_mention;
 pub mod no_track;
+pub mod notification_volume;
 pub mod outside;
 pub mod override_forum_defaults;
 pub mod pause_invites_forever;
@@ -844,6 +845,14 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "no_animations",
         "ru",
         include_str!("../i18n/ru/no_animations.ftl"),
+        "notification_volume",
+        "en",
+        include_str!("../i18n/en/notification_volume.ftl"),
+    ),
+    (
+        "notification_volume",
+        "ru",
+        include_str!("../i18n/ru/notification_volume.ftl"),
     ),
     (
         "no_pending_count",
@@ -1086,6 +1095,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(no_f1::NoF1::new()),
         Box::new(disable_call_idle::DisableCallIdle::new()),
         Box::new(no_animations::NoAnimations::new()),
+        Box::new(notification_volume::NotificationVolume::new()),
         Box::new(no_pending_count::NoPendingCount::new()),
         Box::new(more_quick_reactions::MoreQuickReactions::new()),
         Box::new(spotify_tweaks::SpotifyTweaks::new()),

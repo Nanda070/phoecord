@@ -354,6 +354,7 @@ mod tests {
             tweaks: phoecord_sigs::targets::Tweaks::missed("not in this test"),
             calls: miss(),
             collapse_channels: miss(),
+            sound_play: miss(),
             pane_commands: miss(),
             user_menu: miss(),
         }

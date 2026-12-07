@@ -123,6 +123,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | NoOnboardingDelay | Skip the onboarding delay | 🎨 UI | 1.x | 3.2.3 |
 | NoPendingCount | Hide pending request counts | 🎨 UI | 1.x | 2.4.27 (counts are computed on the client; hiding them on the wire would hide the requests too); friend requests count hidden (#338, in review, not run on Phoenix), message requests, premium offers and the Pending tab not yet |
 | NoAnimations | New and deleted messages show at once, with no fade (not a Vencord plugin) | 🎨 UI | 1.x | 2.4.27 (in review, not run on Phoenix) |
+| NotificationVolume | Play notification, call and other app sounds quieter (not a Vencord plugin) | 🎨 UI | 1.x | 2.4.27 (in review, not run on Phoenix) |
 | NoProfileThemes | Remove other people's Nitro profile themes | 🌐 Network | v1.0 | done |
 | NoReplyMention | Reply without a ping by default | 🌐 Network | v1.0 | done |
 | NoServerEmojis | No server emoji in autocomplete | 🎨 UI | 1.x | 3.2.1 |

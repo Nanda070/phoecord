@@ -552,6 +552,11 @@ enabled = true
             let pe = crate::pe::Pe::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
             let targets = crate::structural::locate(&pe, pe.image_base as usize, None)
                 .unwrap_or_else(|| panic!("{name}: no function table"));
+            assert!(
+                targets.sound_play.is_ok(),
+                "{name}: sound_play: {:?}",
+                targets.sound_play
+            );
             let tweaks = &targets.tweaks;
             for (tweak, found) in tweaks.report() {
                 assert!(found.is_ok(), "{name}: {tweak}: {found:?}");

@@ -71,6 +71,8 @@ pub mod serde_layout;
 pub mod server_tooltip;
 #[cfg(desktop_locators)]
 pub mod settings;
+#[cfg(desktop_locators)]
+pub mod sounds;
 pub mod spotify;
 pub mod staff;
 #[cfg(desktop_locators)]

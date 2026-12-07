@@ -385,6 +385,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         patched |= install_tweaks(log);
         patched |= install_no_accidental_calls(log);
         patched |= install_collapse_channels(log);
+        patched |= install_sound_volume(log);
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
@@ -1294,6 +1295,64 @@ fn install_no_accidental_calls(log: &Logger) -> bool {
         }
     }
     #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// NotificationVolume (2.4.27), if the user switched it on, from the structural `sounds::play`
+/// target. Returns whether it is in place.
+fn install_sound_volume(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::sound_volume;
+        use phoecord_transport::config::{Config, Paths};
+        let id = sound_volume::ID;
+        let paths = Paths::resolve();
+        let Ok(cfg) = Config::load(&paths.config) else {
+            return false;
+        };
+        if !sound_volume::wanted(&cfg) {
+            return false;
+        }
+        let Some(found) = structural().map(|s| &s.targets.sound_play) else {
+            log.log(&format!("{id}: off (no structural locators on this build)"));
+            return false;
+        };
+        let &play = match found {
+            Ok(v) => v,
+            Err(e) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+        };
+        let percent = sound_volume::percent(&cfg);
+        sound_volume::set(percent);
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the target is the unique match of its locator in this image.
+            Ok(mut set) => unsafe { sound_volume::prepare(&mut set, base + play) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!("{id}: sounds at {percent}%"));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
         let _ = log;
         false

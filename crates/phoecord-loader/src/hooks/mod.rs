@@ -68,6 +68,7 @@ pub mod image;
 pub mod kit_draw;
 /// What a menu hook shows and where its clicks go, on every target (`context_menu`, `chat_bar`, `shortcut`).
 pub mod menu_sink;
+pub mod sound_volume;
 /// SpotifyControls' now-playing card over the account panel (task 2.3.17).
 pub mod spotify_player;
 pub use crate::found;

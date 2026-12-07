@@ -76,6 +76,7 @@ pub const KNOWN: &[&str] = &[
     "no_f1",
     "no_pending_count",
     "no_animations",
+    "notification_volume",
     "more_quick_reactions",
     "hide_composer_buttons",
     "call_timer",
@@ -1464,6 +1465,11 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingKind::Bool,
             Val::Bool(true),
             "setting-no-animations-message-fade",
+        "notification_volume" => vec![SettingSpec::new(
+            "volume",
+            SettingKind::Number,
+            Val::Int(50),
+            "setting-notification-volume",
         )],
         "no_pending_count" => vec![SettingSpec::new(
             "hideFriendRequestsCount",

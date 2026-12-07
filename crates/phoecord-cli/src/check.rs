@@ -271,6 +271,7 @@ mod tests {
             tweaks: phoecord_sigs::targets::Tweaks::missed("x"),
             calls: Err("x".into()),
             collapse_channels: Err("x".into()),
+            sound_play: Err("x".into()),
             pane_commands: Err("x".into()),
             user_menu: Err("x".into()),
         };
