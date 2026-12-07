@@ -4318,6 +4318,11 @@ fn ipc_click(click: phoecord_transport::menu::MenuClick) -> ipc::Click {
             menu,
             ..ipc::Click::default()
         },
+        C::Shortcut { channel_id } => ipc::Click {
+            menu,
+            channel_id,
+            ..ipc::Click::default()
+        },
     }
 }
 

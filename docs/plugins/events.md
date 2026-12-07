@@ -156,6 +156,10 @@ List `"ui:user_menu_action"` (and so on) in `events`. Rust: `Event::Ui(UiEvent::
 
 A click on a button your plugin put over the chat input (task 2.3.15): a `[[menu]]` entry with `kind = "chat_bar"` (`MenuEntry::in_menu(MenuKind::ChatBar)` in Rust). Its label is the button's text, so put an emoji in it if you want an icon. Phoenix shows at most four plugin buttons, in run order, left of the client's own; delivered only to the plugin that declared the button. Payload: `{"entry"}`. List `"ui:chat_bar_action"` in `events`. Rust: `Event::Ui(UiEvent::ChatBarAction { entry })`.
 
+### `shortcut_action`
+
+A key your plugin answers in Phoenix's chat (task 2.3.15): a `[[menu]]` entry with `kind = "shortcut"` (`MenuEntry::in_menu(MenuKind::Shortcut)` in Rust) whose `id` is the key: the modifiers `ctrl`, `shift`, `alt` that are held, in that order, then `up` or `down`, joined by `_` (`ctrl_up`, `ctrl_shift_down`). Only arrows with at least one modifier can be taken; the label says what the key does. While a channel is shown the key is taken from the client and delivered only to the plugin that declared it, with the channel shown. Payload: `{"entry", "channel_id"?}`. List `"ui:shortcut_action"` in `events`. Rust: `Event::Ui(UiEvent::ShortcutAction { entry, channel_id })`.
+
 To change the message that is sent next, keep a state the click sets and change the body of `POST /channels/{id}/messages` in a `rest:request` handler (SilentMessageToggle does so). The draft in the chat input itself is not reachable yet.
 
 ### `modal_field`, `modal_action`, `modal_closed`

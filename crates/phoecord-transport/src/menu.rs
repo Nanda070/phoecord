@@ -47,6 +47,10 @@ pub enum MenuClick {
     },
     /// A button over the chat input (2.3.15).
     ChatBar,
+    /// A key a plugin answers in the chat (2.3.15), in the channel shown when known.
+    Shortcut {
+        channel_id: Option<u64>,
+    },
 }
 
 impl MenuClick {
@@ -57,6 +61,7 @@ impl MenuClick {
             MenuClick::Channel { .. } => MenuKind::Channel,
             MenuClick::Server { .. } => MenuKind::Server,
             MenuClick::ChatBar => MenuKind::ChatBar,
+            MenuClick::Shortcut { .. } => MenuKind::Shortcut,
         }
     }
 
@@ -91,6 +96,7 @@ impl MenuClick {
             },
             MenuClick::Server { guild_id } => UiEvent::ServerMenuAction { entry, guild_id },
             MenuClick::ChatBar => UiEvent::ChatBarAction { entry },
+            MenuClick::Shortcut { channel_id } => UiEvent::ShortcutAction { entry, channel_id },
         }
     }
 }
