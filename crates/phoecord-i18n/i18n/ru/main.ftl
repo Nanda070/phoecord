@@ -168,6 +168,7 @@ plugin-desc-anonymise_file_names = Заменяет имена загружае�
 plugin-desc-silent_message_toggle = Отправляет сообщения без уведомлений
 plugin-desc-expression_manager = Клонирование, переименование и удаление своих эмодзи из меню сообщения
 plugin-desc-typing_tweaks = Аватары и цвета ролей в строке «печатает…»
+plugin-desc-quick_reply = Ответ на сообщения выше по Ctrl+↑ и Ctrl+↓
 plugin-desc-better_sessions = Точное время ваших сессий и предупреждения о новых
 plugin-desc-experiments = Эксперименты Discord и функции для разработчиков
 plugin-desc-implicit_relationships = Люди, с которыми вы много общаетесь, но не дружите
