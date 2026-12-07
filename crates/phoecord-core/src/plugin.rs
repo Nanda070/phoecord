@@ -1125,13 +1125,13 @@ mod tests {
         assert_eq!(user.str_at(&["guild_id"]), Some("10"));
         assert_eq!(user.get("channel_id"), None, "absent, not null");
         assert_eq!(events[2].menu_entry(), Some(("e", MenuKind::Channel)));
-        assert_eq!(events[5].menu_entry(), Some(("e", MenuKind::ChatBar)));
+        assert_eq!(events[6].menu_entry(), Some(("e", MenuKind::ChatBar)));
         assert_eq!(MenuKind::from_name("chat_bar"), Some(MenuKind::ChatBar));
         assert_eq!(
-            events[6].menu_entry(),
+            events[7].menu_entry(),
             Some(("ctrl_up", MenuKind::Shortcut))
         );
-        assert_eq!(events[7].to_val().get("channel_id"), None);
+        assert_eq!(events[8].to_val().get("channel_id"), None);
         assert_eq!(MenuKind::from_name("shortcut"), Some(MenuKind::Shortcut));
         assert_eq!(
             MenuEntry::new("a", "b").in_menu(MenuKind::User).menu,
