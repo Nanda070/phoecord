@@ -13,6 +13,7 @@ pub mod auto_dnd_while_playing;
 pub mod better_folders;
 pub mod better_role_context;
 pub mod better_sessions;
+pub mod bigger_stream_preview;
 pub mod block_keywords;
 pub mod blur_nsfw;
 mod bounded;
@@ -403,6 +404,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "call_timer",
         "ru",
         include_str!("../i18n/ru/call_timer.ftl"),
+    ),
+    (
+        "bigger_stream_preview",
+        "en",
+        include_str!("../i18n/en/bigger_stream_preview.ftl"),
+    ),
+    (
+        "bigger_stream_preview",
+        "ru",
+        include_str!("../i18n/ru/bigger_stream_preview.ftl"),
     ),
     ("blur_nsfw", "en", include_str!("../i18n/en/blur_nsfw.ftl")),
     ("blur_nsfw", "ru", include_str!("../i18n/ru/blur_nsfw.ftl")),
@@ -1014,6 +1025,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(show_me_your_name::ShowMeYourName::new()),
         Box::new(force_owner_crown::ForceOwnerCrown::new()),
         Box::new(call_timer::CallTimer::with_call(call_timer::shared_call())),
+        Box::new(bigger_stream_preview::BiggerStreamPreview::new()),
         Box::new(review_db),
         Box::new(translate),
         Box::new(friend_invites),

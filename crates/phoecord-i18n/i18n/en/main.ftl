@@ -114,6 +114,7 @@ plugin-desc-clear_urls = Strip tracking parameters from links you send
 plugin-desc-unindent = Strip shared indentation from code blocks you send
 plugin-desc-voice_messages = Send an .ogg file as a voice message with /phoecord voicemessage
 plugin-desc-voice_download = Download voice messages from the message menu
+plugin-desc-bigger_stream_preview = Opens a stream's preview at a large size from the user menu (Phoenix)
 plugin-desc-blur_nsfw = Hides pictures in NSFW channels until hovered (Phoenix)
 plugin-desc-message_click_actions = Hold Backspace and click to delete, double click to edit or reply (Phoenix)
 plugin-desc-reply_timestamp = Shows the time of the message a reply answers (Phoenix)
