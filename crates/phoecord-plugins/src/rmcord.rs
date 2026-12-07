@@ -1191,8 +1191,8 @@ fn status_reply(host: &dyn Host, st: &State) -> String {
     out.join("\n")
 }
 
-/// `YYYY-MM-DD HH:MM UTC`.
-fn utc_text(ms: i64) -> String {
+/// `YYYY-MM-DD HH:MM UTC` (also ServerInfo's window).
+pub(crate) fn utc_text(ms: i64) -> String {
     let days = ms.div_euclid(DAY_MS);
     let rem = ms.rem_euclid(DAY_MS) / 1000;
     // civil_from_days
