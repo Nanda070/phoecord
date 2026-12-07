@@ -42,6 +42,7 @@ pub mod follow_user;
 pub mod force_owner_crown;
 pub mod friend_invites;
 pub mod game_activity_toggle;
+pub mod gif_names;
 pub mod gif_provider_switcher;
 pub mod global_badges;
 pub mod hide_composer_buttons;
@@ -598,6 +599,8 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/fix_images_quality.ftl"),
     ),
+    ("gif_names", "en", include_str!("../i18n/en/gif_names.ftl")),
+    ("gif_names", "ru", include_str!("../i18n/ru/gif_names.ftl")),
     (
         "gif_provider_switcher",
         "en",
@@ -877,6 +880,8 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
     let silent_command = silent.command();
     let spoiler_mode = spoiler_mode::SpoilerMode::with_armed(spoiler_mode::shared_armed());
     let spoiler_mode_command = spoiler_mode.command();
+    let gif_names = gif_names::GifNames::new();
+    let gif_names_command = gif_names.command();
     // Stage 1.2.16 / 1.2.18 data parts (off by default); the ones with a `/phoecord` command
     // share their state with it.
     let message_link_embeds = message_link_embeds::MessageLinkEmbeds::new();
@@ -1005,6 +1010,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames::new()),
         // After AnonymiseFileNames, so the SPOILER_ prefix stays on the new name.
         Box::new(spoiler_mode),
+        Box::new(gif_names),
         Box::new(silent),
         Box::new(valid_user::ValidUser::new()),
         Box::new(valid_reply::ValidReply::new()),
@@ -1121,6 +1127,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
     let mut commands = commands::Commands::new(infos)
         .with(silent_command)
         .with(spoiler_mode_command)
+        .with(gif_names_command)
         .with(message_link_embeds_command)
         .with(new_guild_settings_command)
         .with(pause_invites_forever_command)

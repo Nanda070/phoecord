@@ -90,6 +90,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | GameActivityToggle | Toggle showing your game | 🌐 Network | v1.0 | done |
 | GifPaste | Insert GIF links instead of sending | 🎨 UI | 1.x | 3.2.1 |
 | GifProviderSwitcher | Tenor or Giphy for GIF search | 🌐 Network | v1.0 | done: `gif_provider_switcher` (setting `provider`; the selector in the picker and `/tenor` are Phase 2 UI); unverified on a live client |
+| GifNames | Name your GIFs so :name: in a message sends them (not a Vencord plugin) | 🌐 data | 1.x | 2.4.27 (library page and autocomplete not ported) |
 | GreetStickerPicker | Pick any greet sticker | 🎨 UI | 1.x | 3.2.1 |
 | HideMedia | Hide attachments and embeds per message | 🎨 UI | 1.x | 3.2.2 |
 | IgnoreActivities | Hide chosen activities from your status | 🌐 Network | v1.0 | done — `/phoecord activities`, `/phoecord ignoreactivity` |
