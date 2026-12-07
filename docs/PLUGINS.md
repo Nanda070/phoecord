@@ -149,7 +149,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | QuickMention | Quick mention button | 🎨 UI | 1.x | 3.2.1 |
 | QuickReply | Reply and edit with keybinds | 🎨 UI | v1.0 | in review (#337, 2.3.15): `quick_reply`, Ctrl+Up / Ctrl+Down in the chat and a chat bar button; not run on Phoenix |
 | ReactErrorDecoder | Readable React errors | ⛔ N/A | — | React only |
-| ReadAllNotificationsButton | Read all notifications at once | 🌐 + 🎨 | v1.0 | done: data — `/phoecord readall` / 2 (button) |
+| ReadAllNotificationsButton | Read all notifications at once | 🌐 + 🎨 | v1.0 | done: data — `/phoecord readall`; the button under Home in the server list, 2.4.27 (#339, in review, not run on Phoenix) |
 | RelationshipNotifier | Notify when someone removes you | 🌐 Network | v1.0 | done |
 | ReplaceGoogleSearch | Other search engines in menus | 🎨 UI | 1.x | 3.2.2 |
 | ReplyTimestamp | Timestamp on reply previews | 🎨 UI | v1.0 | done: 2.4.13: the time of the replied-to message (Vencord's `[12:30]`, with the day when it is not the reply's day) as a line under the reply, from the messages' snowflakes; Phoenix's reply preview is not reachable, so it is not inside the preview; the live run: 2.5.1 |
