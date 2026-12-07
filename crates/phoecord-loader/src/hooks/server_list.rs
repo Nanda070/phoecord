@@ -71,6 +71,11 @@ pub fn buttons_of(items: Vec<Item>) -> Vec<Button> {
         .collect()
 }
 
+/// The text of a plugin button the loader can read: `(plugin, entry)` to `None` for its own
+/// label, `Some(text)` for that text (ServerListIndicators' counts, 2.4.27). Called by the
+/// refresh thread, never the UI thread.
+pub type Texts = Box<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
+
 /// The `index`th button as a kit node.
 pub fn node(index: usize, b: &Button) -> Node {
     Node::button(
@@ -86,6 +91,7 @@ pub fn node(index: usize, b: &Button) -> Node {
 /// What the buttons read and do.
 pub struct RailButtons {
     sink: Option<Arc<dyn MenuSink>>,
+    texts: Texts,
     buttons: RwLock<Vec<Button>>,
     /// Set when the buttons came or went since the list last measured its entries.
     remeasure: AtomicBool,
@@ -95,8 +101,14 @@ impl RailButtons {
     /// Buttons of `sink`'s entries (when set; call [`RailButtons::refresh`] or
     /// [`RailButtons::start`] to fill them).
     pub fn new(sink: Option<Arc<dyn MenuSink>>) -> Arc<RailButtons> {
+        RailButtons::with_texts(sink, Box::new(|_, _| None))
+    }
+
+    /// [`RailButtons::new`] whose buttons can take their text from `texts`.
+    pub fn with_texts(sink: Option<Arc<dyn MenuSink>>, texts: Texts) -> Arc<RailButtons> {
         Arc::new(RailButtons {
             sink,
+            texts,
             buttons: RwLock::new(Vec::new()),
             remeasure: AtomicBool::new(false),
         })
@@ -105,7 +117,12 @@ impl RailButtons {
     /// Asks the sink for the buttons. May block (IPC): never on the UI thread.
     pub fn refresh(&self) {
         let Some(sink) = &self.sink else { return };
-        let now = buttons_of(sink.items());
+        let mut now = buttons_of(sink.items());
+        for b in &mut now {
+            if let Some(text) = (self.texts)(&b.plugin, &b.entry).filter(|t| !t.is_empty()) {
+                b.label = text;
+            }
+        }
         let mut buttons = self.buttons.write().unwrap_or_else(PoisonError::into_inner);
         if *buttons != now {
             *buttons = now;

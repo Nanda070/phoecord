@@ -139,6 +139,7 @@ plugin-desc-dearrow = Спокойные заголовки и превью YouT
 plugin-desc-fix_images_quality = Загружает вложенные изображения в исходном качестве
 plugin-desc-gif_provider_switcher = Поиск GIF в Tenor или Giphy вместо Klipy
 plugin-desc-gif_names = Дайте GIF имена, и :имя: в сообщении отправит их
+plugin-desc-server_list_indicators = Число друзей онлайн и серверов под значком «Главная» в списке серверов
 plugin-desc-friend_invites = Создаёт, показывает и отзывает ссылки-приглашения в друзья командами
 plugin-desc-petpet = Делает GIF «погладь» из аватара или картинки: /phoecord petpet
 plugin-desc-custom_commands = Ваши заготовки текста с аргументами, отправляемые командой

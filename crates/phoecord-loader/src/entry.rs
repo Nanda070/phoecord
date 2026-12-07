@@ -3722,7 +3722,7 @@ fn shortcut_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logger
 /// The built-in plugins that put a button under Home in the server list (`MenuKind::ServerList`,
 /// 2.4.24): the rail is wrapped only while one is on at start.
 #[cfg(target_arch = "x86_64")]
-const RAIL_PLUGINS: &[&str] = &["read_all_notifications_button"];
+const RAIL_PLUGINS: &[&str] = &["read_all_notifications_button", "server_list_indicators"];
 
 /// Whether a plugin that wants buttons in the server list is on at start.
 #[cfg(target_arch = "x86_64")]
@@ -3808,7 +3808,14 @@ fn rail_surface(
             found.target.callbacks,
         )
     });
-    let buttons = server_list::RailButtons::new(Some(std::sync::Arc::new(LazyMenu)));
+    // ServerListIndicators' button shows its counts instead of its label.
+    let counts = phoecord_plugins::server_list_indicators::shared_text();
+    let texts: server_list::Texts = Box::new(move |plugin, entry| {
+        (plugin == "server_list_indicators"
+            && entry == phoecord_plugins::server_list_indicators::BUTTON)
+            .then(|| counts.lock().map(|t| t.clone()).unwrap_or_default())
+    });
+    let buttons = server_list::RailButtons::with_texts(Some(std::sync::Arc::new(LazyMenu)), texts);
     if !buttons.route() {
         log.log("server list: off, clicks not routed");
         return false;

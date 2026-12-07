@@ -31,6 +31,7 @@ pub const KNOWN: &[&str] = &[
     "follow_user",
     "gif_provider_switcher",
     "gif_names",
+    "server_list_indicators",
     "ignore_activities",
     "implicit_relationships",
     "local_dev_badges",
@@ -420,6 +421,15 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingKind::Bool,
             Val::Bool(true),
             "setting-gif-names-replace",
+        "server_list_indicators" => vec![SettingSpec::choice(
+            "mode",
+            vec![
+                Val::Str("friends".into()),
+                Val::Str("servers".into()),
+                Val::Str("both".into()),
+            ],
+            Val::Str("friends".into()),
+            "setting-server-list-mode",
         )],
         "gif_provider_switcher" => vec![SettingSpec::choice(
             "provider",

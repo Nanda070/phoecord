@@ -94,6 +94,7 @@ pub mod rmcord;
 pub mod send_and_forget;
 pub mod send_timestamps;
 pub mod server_info;
+pub mod server_list_indicators;
 pub mod settings;
 pub mod shiki_codeblocks;
 pub mod show_connections;
@@ -606,6 +607,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("gif_names", "en", include_str!("../i18n/en/gif_names.ftl")),
     ("gif_names", "ru", include_str!("../i18n/ru/gif_names.ftl")),
     (
+        "server_list_indicators",
+        "en",
+        include_str!("../i18n/en/server_list_indicators.ftl"),
+    ),
+    (
+        "server_list_indicators",
+        "ru",
+        include_str!("../i18n/ru/server_list_indicators.ftl"),
+    ),
+    (
         "gif_provider_switcher",
         "en",
         include_str!("../i18n/en/gif_provider_switcher.ftl"),
@@ -1053,6 +1064,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         // After AnonymiseFileNames, so the SPOILER_ prefix stays on the new name.
         Box::new(spoiler_mode),
         Box::new(gif_names),
+        Box::new(server_list_indicators::ServerListIndicators::new()),
         Box::new(silent),
         Box::new(valid_user::ValidUser::new()),
         Box::new(valid_reply::ValidReply::new()),
