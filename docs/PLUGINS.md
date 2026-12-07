@@ -121,7 +121,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | NoMiddleClickPaste | No middle-click paste on Linux | 🎨 UI | 1.x | 3.2.1 |
 | NoMosaic | Remove the image mosaic | 🖌️ Theme | v1.0 | 2.4.15 |
 | NoOnboardingDelay | Skip the onboarding delay | 🎨 UI | 1.x | 3.2.3 |
-| NoPendingCount | Hide pending request counts | 🎨 UI | 1.x | 3.2.3 (counts are computed on the client; hiding them on the wire would hide the requests too) |
+| NoPendingCount | Hide pending request counts | 🎨 UI | 1.x | 2.4.27 (counts are computed on the client; hiding them on the wire would hide the requests too); friend requests count hidden (#338, in review, not run on Phoenix), message requests, premium offers and the Pending tab not yet |
 | NoProfileThemes | Remove other people's Nitro profile themes | 🌐 Network | v1.0 | done |
 | NoReplyMention | Reply without a ping by default | 🌐 Network | v1.0 | done |
 | NoServerEmojis | No server emoji in autocomplete | 🎨 UI | 1.x | 3.2.1 |
