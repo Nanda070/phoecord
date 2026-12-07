@@ -30,9 +30,9 @@
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
-use crate::hooks::context_menu::MenuSink;
 use crate::hooks::element::{Builders, Composed, Placement};
 use crate::hooks::kit_draw::KitDraw;
+use crate::hooks::menu_sink::MenuSink;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::kit::{Node, Press, Tone};
 use phoecord_core::MenuKind;
@@ -138,7 +138,7 @@ pub fn row(
 }
 
 /// The plugin buttons among a sink's menu entries, in order, at most [`MAX_BUTTONS`].
-pub fn buttons_of(items: Vec<crate::hooks::context_menu::Item>) -> Vec<Button> {
+pub fn buttons_of(items: Vec<crate::hooks::menu_sink::Item>) -> Vec<Button> {
     items
         .into_iter()
         .filter(|i| MenuKind::from_name(&i.menu) == Some(MenuKind::ChatBar))
@@ -392,8 +392,8 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hooks::context_menu::Item;
     use crate::hooks::element::stand_in;
+    use crate::hooks::menu_sink::Item;
     use std::collections::HashMap;
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;

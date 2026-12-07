@@ -41,25 +41,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
-/// One plugin entry to show.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Item {
-    pub plugin: String,
-    pub entry: String,
-    pub label: String,
-    /// The menu it goes in (`message`, `user`, `channel`, `server`; `chat_bar` is the chat bar's,
-    /// `hooks::chat_bar`).
-    pub menu: String,
-}
-
-/// Where the hook gets its entries and sends its clicks: the engine of an in-process launch, or
-/// the proxy over the loader IPC.
-pub trait MenuSink: Send + Sync {
-    /// The entries of the plugins that run now. May block (IPC); called on a background thread.
-    fn items(&self) -> Vec<Item>;
-    /// A click on `plugin`'s `entry`, with the ids of its menu. Called on a thread of its own.
-    fn click(&self, plugin: &str, entry: &str, click: MenuClick);
-}
+pub use super::menu_sink::{Item, MenuSink};
 
 /// Where a menu's ids come from.
 pub enum IdSource {

@@ -66,6 +66,8 @@ pub mod gateway_send_text;
 pub mod image;
 /// The UI kit's nodes as the client's elements (task 2.4.9).
 pub mod kit_draw;
+/// What a menu hook shows and where its clicks go, on every target (`context_menu`, `chat_bar`, `shortcut`).
+pub mod menu_sink;
 /// SpotifyControls' now-playing card over the account panel (task 2.3.17).
 pub mod spotify_player;
 pub use crate::found;

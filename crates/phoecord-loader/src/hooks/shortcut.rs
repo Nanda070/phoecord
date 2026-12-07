@@ -13,7 +13,7 @@
 //! Not run on Phoenix yet (live run 2).
 
 use crate::found::View;
-use crate::hooks::context_menu::MenuSink;
+use crate::hooks::menu_sink::MenuSink;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use phoecord_core::MenuKind;
 use phoecord_transport::menu::MenuClick;
@@ -263,7 +263,7 @@ pub fn add(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hooks::context_menu::Item;
+    use crate::hooks::menu_sink::Item;
     use std::sync::Mutex;
     use std::sync::mpsc;
 
