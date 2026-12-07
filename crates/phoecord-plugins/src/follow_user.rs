@@ -12,22 +12,27 @@
 //! queued gateway op 4 (`guild_id`, `channel_id`, your last `self_mute` and `self_deaf`); leaving
 //! is the same with `channel_id: null`. The script's toasts are written to the log.
 //!
-//! Switching it on: `[plugins.follow_user] enabled = true`. Picking the user (the context menu
-//! "Follow User" and the header icon are UI, Phase 2):
+//! Switching it on: `[plugins.follow_user] enabled = true`. Picking the user (the header icon is
+//! UI, task P.18):
+//! - the user menu's "Follow / Unfollow User" (task P.18, [`MenuKind::User`]): the script's
+//!   `toggleFollow`, so it follows that user (and joins them at once when `executeOnFollow` is
+//!   on), or unfollows them when they are the one followed. A menu entry's label is fixed, so
+//!   the one entry does both and a notification says which it did; the script's two labels and
+//!   icons are not ported;
 //! - setting `followUserId` (a user id), or
 //! - `/phoecord follow <user>` (an id or a mention; sets the target, and joins them at once when
 //!   `executeOnFollow` is on), `/phoecord follow` with no user (the header icon's click: join the
 //!   followed user's channel now), `/phoecord unfollow` (the right-click). The command's choice
-//!   lives in memory and wins over the setting until the proxy restarts.
+//!   (and the menu's) lives in memory and wins over the setting until the proxy restarts.
 //!
 //! Settings (`[plugins.follow_user]`, the script's names and defaults): `executeOnFollow` (`true`),
 //! `onlyManualTrigger` (`false`), `followLeave` (`false`), `autoMoveBack` (`false`),
 //! `followUserId` (`""`), `channelFull` (`true`).
 //!
-//! Not ported: the context menu item, the header icon and tooltip, toasts as on-screen toasts
-//! (UI, Phase 2); the CONNECT and MOVE_MEMBERS permission checks (the host exposes no
-//! permissions: CONNECT is assumed, MOVE_MEMBERS is assumed missing); the choice made with the
-//! command is not written back to `followUserId`. The commands
+//! Not ported: the header icon and tooltip (P.18, not located yet), toasts as on-screen toasts;
+//! the CONNECT and MOVE_MEMBERS permission checks (the host exposes no permissions: CONNECT is
+//! assumed, MOVE_MEMBERS is assumed missing); the choice made with the command or the menu is
+//! not written back to `followUserId` (a plugin cannot write its own settings). The commands
 //! queue their op 4 themselves and it goes out at once.
 
 use crate::commands::{Args, FnCmd, Subcommand};
