@@ -44,6 +44,7 @@ pub mod fake_nitro;
 pub mod fake_nitro_view;
 pub mod fake_profile_themes;
 pub mod favorite_anything;
+pub mod fix_codeblock_gap;
 pub mod fix_embeds;
 pub mod fix_images_quality;
 pub mod fix_spotify_embeds;
@@ -1330,6 +1331,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(quick_delete::QuickDelete::new()),
         Box::new(hide_composer_buttons::HideComposerButtons::new()),
         Box::new(client_theme::ClientTheme::new()),
+        Box::new(fix_codeblock_gap::FixCodeblockGap::new()),
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),
         Box::new(collapse_channels::CollapseChannels::new()),
         Box::new(send_and_forget::SendAndForget::new()),
