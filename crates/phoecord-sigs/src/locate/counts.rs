@@ -3,7 +3,7 @@
 use crate::{
     Found,
     index::{Func, Index, Isa, Op, Reg, Value, flow},
-    locate::{entry_hookable, stack_arity},
+    locate::{CodePatch, entry_hookable, stack_arity},
     one,
 };
 
@@ -29,6 +29,37 @@ pub struct PendingCounts {
     /// `u32 f(&Store)`, the message requests the DM list's Message Requests
     /// row and the Home button's count show.
     pub message_requests: usize,
+}
+
+/// `xor eax, eax; ret; nop`: a `u32` count that answers 0. Four bytes, so the writer stores them
+/// in one go.
+#[cfg(desktop_locators)]
+const ZERO_X86: [u8; 4] = [0x31, 0xC0, 0xC3, 0x90];
+
+/// The patch that makes the friend requests count answer 0 at its entry (NoPendingCount).
+///
+/// The DM list's Friends row and badge, the inbox's Friends tab and, on the builds where the Home
+/// button's count and badge call it (2498: both do), the Home button's count all read this one
+/// function; the badge's count argument is its result. Builds where the Home count inlines the
+/// friend requests are refused: patching only the function would leave the Home count.
+pub fn friend_requests_patch(ix: &Index<'_>) -> Found<CodePatch> {
+    let found = pending_counts(ix)?;
+    for (what, home) in [
+        ("Home count", home_count(ix, found.friend_requests)?),
+        ("Home badge", home_badge(ix, found.friend_requests)?),
+    ] {
+        if home.friend_requests != FriendRequests::Called {
+            return Err(format!(
+                "the {what} does not call the friend requests count; patching it would leave it"
+            ));
+        }
+    }
+    match ix.isa {
+        #[cfg(desktop_locators)]
+        Isa::X86_64 { .. } => CodePatch::at(ix, found.friend_requests, &ZERO_X86),
+        Isa::Aarch64 => Err("pending counts are patched on x86-64 only".into()),
+        Isa::Thumb2 => Err("Desktop Phoenix has no Thumb-2 build".into()),
+    }
 }
 
 /// The DM list draws both badges through one builder, each call just after the

@@ -11,6 +11,7 @@
 //! | AlwaysExpandRoles | (enabled) | the profile popout's role list draws every role, with no "View All Roles" button (two patches, written together) |
 //! | DisableCallIdle | `dmCall` | the solo DM call's 3-minute disconnect timer ends its future at once |
 //! | DisableCallIdle | `guildAfk` | the server AFK move and disconnect timers end their futures at once (two patches) |
+//! | NoPendingCount | `hideFriendRequestsCount` | the friend requests count answers 0: the DM list's Friends row and badge, the inbox's Friends tab and the Home button's count and badge |
 //! | SendAndForget | (enabled) | after a forward to one channel or DM, the function that opens it returns at once |
 //!
 //! The rule is the AOB table's, "exactly one match or off": a switch whose locator missed is off,
@@ -38,6 +39,8 @@ pub const COMPOSER_ID: &str = "hide_composer_buttons";
 pub const ROLES_ID: &str = "always_expand_roles";
 /// DisableCallIdle's table in `config.toml`.
 pub const CALL_IDLE_ID: &str = "disable_call_idle";
+/// NoPendingCount's table in `config.toml`.
+pub const PENDING_ID: &str = "no_pending_count";
 /// MoreQuickReactions' table in `config.toml`.
 pub const REACTIONS_ID: &str = "more_quick_reactions";
 /// How many quick reactions MoreQuickReactions shows when `reactionCount` is not set (Vencord's
@@ -63,13 +66,15 @@ pub enum Switch {
     CallIdleDm,
     /// DisableCallIdle `guildAfk`: no move or disconnect by a server's AFK timeout.
     CallIdleAfk,
+    /// NoPendingCount `hideFriendRequestsCount`: no count for incoming friend requests.
+    NoFriendCount,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
 }
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 7] = [
+    pub const SWITCHES: [Switch; 8] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
@@ -77,6 +82,7 @@ impl Switch {
         Switch::ExpandRoles,
         Switch::CallIdleDm,
         Switch::CallIdleAfk,
+        Switch::NoFriendCount,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -88,6 +94,7 @@ impl Switch {
             Switch::StayAfterForward => FORWARD_ID,
             Switch::ExpandRoles => ROLES_ID,
             Switch::CallIdleDm | Switch::CallIdleAfk => CALL_IDLE_ID,
+            Switch::NoFriendCount => PENDING_ID,
         }
     }
 
@@ -101,6 +108,7 @@ impl Switch {
             Switch::StayAfterForward | Switch::ExpandRoles => "enabled",
             Switch::CallIdleDm => "dmCall",
             Switch::CallIdleAfk => "guildAfk",
+            Switch::NoFriendCount => "hideFriendRequestsCount",
         }
     }
 
@@ -129,6 +137,7 @@ impl Switch {
                 return Err("a switch of two patches".into());
             }
             Switch::CallIdleDm => &tweaks.call_idle_dm,
+            Switch::NoFriendCount => &tweaks.no_friend_count,
             Switch::SpotifyAutoPause => &tweaks.spotify_auto_pause,
             Switch::SpotifyIdleActivity => &tweaks.spotify_idle_activity,
             Switch::ComposerGift => &tweaks.composer_gift,
@@ -445,6 +454,22 @@ enabled = true"
         t.call_idle_afk = Ok([ready, ready]);
         assert_eq!(Switch::CallIdleAfk.patches(&t), Ok(vec![ready, ready]));
         assert_eq!(check(&ready, &[0x48, 0x89, 0x5c, 0x24]), Ok(true));
+    }
+
+    #[test]
+    fn no_pending_count_is_one_switch_on_by_default() {
+        let on = |extra: &str| {
+            wanted(&config(&format!(
+                "[plugins.no_pending_count]\nenabled = true\n{extra}"
+            )))
+        };
+        assert_eq!(on(""), vec![Switch::NoFriendCount]);
+        assert!(on("hideFriendRequestsCount = false").is_empty());
+        let mut t = Tweaks::missed("not found");
+        assert!(Switch::NoFriendCount.patches(&t).is_err());
+        let zero = patch(&[0x48, 0x89, 0x5c, 0x24], &[0x31, 0xc0, 0xc3, 0x90]);
+        t.no_friend_count = Ok(zero);
+        assert_eq!(Switch::NoFriendCount.patches(&t), Ok(vec![zero]));
     }
 
     #[test]

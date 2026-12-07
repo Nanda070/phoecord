@@ -171,6 +171,9 @@ pub struct Tweaks {
     /// DisableCallIdle `guildAfk`: the entries of the server AFK move and disconnect timers'
     /// `poll`s, made to end their futures at once, in that order.
     pub call_idle_afk: Found<[Patch; 2]>,
+    /// NoPendingCount `hideFriendRequestsCount`: the entry of the friend requests count, made to
+    /// answer 0.
+    pub no_friend_count: Found<Patch>,
 }
 
 /// The names [`Tweaks::report`] prints, in its order.
@@ -183,6 +186,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "expand_roles",
     "call_idle_dm",
     "call_idle_afk",
+    "no_friend_count",
 ];
 
 impl Tweaks {
@@ -197,12 +201,15 @@ impl Tweaks {
             expand_roles: Err(why.to_owned()),
             call_idle_dm: Err(why.to_owned()),
             call_idle_afk: Err(why.to_owned()),
+            no_friend_count: Err(why.to_owned()),
         }
     }
 
     /// Runs every tweak's locator on `ix`; `rva` turns an address into an RVA.
     fn locate(ix: &Index<'_>, rva: impl Fn(usize) -> usize + Copy) -> Tweaks {
-        use crate::locate::{call_idle, composer, forward, profile_roles, reactions, spotify};
+        use crate::locate::{
+            call_idle, composer, counts, forward, profile_roles, reactions, spotify,
+        };
         Tweaks {
             spotify_auto_pause: spotify::auto_pause(ix).map(|p| Patch::of(p, rva)),
             spotify_idle_activity: spotify::idle_activity(ix).map(|p| Patch::of(p, rva)),
@@ -212,6 +219,7 @@ impl Tweaks {
             expand_roles: profile_roles::expand_roles(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             call_idle_dm: call_idle::dm_idle_patch(ix).map(|p| Patch::of(p, rva)),
             call_idle_afk: call_idle::guild_afk_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
+            no_friend_count: counts::friend_requests_patch(ix).map(|p| Patch::of(p, rva)),
         }
     }
 
@@ -260,6 +268,7 @@ impl Tweaks {
             ("expand_roles", pair(&self.expand_roles)),
             ("call_idle_dm", patch(&self.call_idle_dm)),
             ("call_idle_afk", pair(&self.call_idle_afk)),
+            ("no_friend_count", patch(&self.no_friend_count)),
         ]
     }
 }

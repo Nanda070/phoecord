@@ -66,6 +66,7 @@ pub mod new_guild_settings;
 pub mod no_accidental_calls;
 pub mod no_blocked_messages;
 pub mod no_f1;
+pub mod no_pending_count;
 pub mod no_profile_themes;
 pub mod no_reply_mention;
 pub mod no_track;
@@ -834,6 +835,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/spotify_tweaks.ftl"),
     ),
     (
+        "no_pending_count",
+        "en",
+        include_str!("../i18n/en/no_pending_count.ftl"),
+    ),
+    (
+        "no_pending_count",
+        "ru",
+        include_str!("../i18n/ru/no_pending_count.ftl"),
+    ),
+    (
         "disable_call_idle",
         "en",
         include_str!("../i18n/en/disable_call_idle.ftl"),
@@ -1063,6 +1074,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(always_expand_roles::AlwaysExpandRoles::new()),
         Box::new(no_f1::NoF1::new()),
         Box::new(disable_call_idle::DisableCallIdle::new()),
+        Box::new(no_pending_count::NoPendingCount::new()),
         Box::new(more_quick_reactions::MoreQuickReactions::new()),
         Box::new(spotify_tweaks::SpotifyTweaks::new()),
         Box::new(quest_master),

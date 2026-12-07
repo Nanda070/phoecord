@@ -237,6 +237,7 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `src/more_quick_reactions.rs` | MoreQuickReactions (2.4.23): the switch and `reactionCount` (5, clamped to 1–20) of the loader's hover bar patch (`hooks::tweaks`) | Reacts to no traffic; read at client start |
 | `src/always_expand_roles.rs` | AlwaysExpandRoles (3.2.3): the switch of the loader's two role-list patches (`hooks::tweaks`); no traffic |
 | `src/no_f1.rs` | NoF1 (2.4.27): the switch of the key hook in `phoecord-loader/src/hooks/shortcut.rs`, which drops F1 (`take_f1`) | Reacts to no traffic; restart needed |
+| `src/no_pending_count.rs` | NoPendingCount (3.2.3): the switch of the loader's friend requests count patch (`hideFriendRequestsCount`; `hooks::tweaks`, `locate::counts::friend_requests_patch`); no traffic |
 | `src/disable_call_idle.rs` | DisableCallIdle (3.2.5): the switch of the loader's call-idle patches (`dmCall`, `guildAfk`; `hooks::tweaks`); no traffic |
 | `src/send_and_forget.rs` | SendAndForget (2.4.23): the switch of the loader's forward patch (`hooks::tweaks`): a forward to one channel no longer opens it | No settings; reacts to no traffic; read at client start |
 | `src/hide_composer_buttons.rs` | HideComposerButtons (2.4.23): the switch and `gift` (on) of the loader's chat bar patch (`hooks::tweaks`): the branch past the Nitro gift button always jumps | Reacts to no traffic; read at client start; the reused plugin's `voice` switch is phone-only |
