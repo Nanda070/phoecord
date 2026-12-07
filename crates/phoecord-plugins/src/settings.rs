@@ -92,6 +92,7 @@ pub const KNOWN: &[&str] = &[
     "font_changer",
     "more_quick_reactions",
     "hide_composer_buttons",
+    "client_theme",
     "call_timer",
 ];
 
@@ -1759,6 +1760,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingKind::Bool,
             Val::Bool(true),
             "setting-hide-composer-gift",
+        )],
+        "client_theme" => vec![SettingSpec::new(
+            "color",
+            SettingKind::Text,
+            Val::Str(crate::client_theme::DEFAULT_COLOR.into()),
+            "setting-client-theme-color",
         )],
         _ => Vec::new(),
     }
