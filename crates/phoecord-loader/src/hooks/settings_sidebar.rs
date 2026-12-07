@@ -323,12 +323,23 @@ impl Sidebar {
         selected: Option<PhoeCordPage>,
     ) -> Result<(), SidebarError> {
         // Everything is read and checked before anything is written or called.
+        trace(|| format!("list {list:#x}: cap/ptr/len {}", words(list, 3)));
         let rows = self.page_rows(mem, list)?;
+        trace(|| {
+            format!(
+                "{} client rows; row vtable {:#x}: {}; captures layout {:?}",
+                rows.len(),
+                self.row_vtable,
+                words(self.row_vtable, 6),
+                self.captures
+            )
+        });
         let donor = rows
             .iter()
             .find(|row| looks_like_captures(mem, row.captures, &self.captures))
             .ok_or(SidebarError::NoPageRow)?;
         let (captures, donor_icon) = (donor.captures, donor.icon);
+        trace(|| format!("donor captures {captures:#x}: {}", words(captures, 12)));
         for row in &rows {
             let table = &self.wrappers[0];
             // SAFETY: the row is an item of the client's list, which is the client's to change
@@ -354,8 +365,17 @@ impl Sidebar {
                 .write(name)
         };
         for item in [&mut divider, &mut heading] {
+            trace(|| {
+                format!(
+                    "push {:#x} (list {}) item {}",
+                    self.functions.push as usize,
+                    words(list, 3),
+                    words(item.address(), 4)
+                )
+            });
             // SAFETY: forwarded from the caller's contract; each item is moved once.
             unsafe { (self.functions.push)(list, item.address()) };
+            trace(|| format!("pushed: list {}", words(list, 3)));
         }
         for page in PhoeCordPage::ALL {
             let icon = rows
@@ -381,9 +401,18 @@ impl Sidebar {
                     .add(ROW_VTABLE)
                     .cast::<usize>()
                     .write((&raw const *table) as usize);
+                trace(|| {
+                    format!(
+                        "push page {} item {}; vtable word {}",
+                        page.number(),
+                        words(item.address(), 4),
+                        words(item.address() + ROW_VTABLE, 1)
+                    )
+                });
                 (self.functions.push)(list, item.address());
             }
         }
+        trace(|| "section added".to_owned());
         Ok(())
     }
 
@@ -449,9 +478,29 @@ impl Sidebar {
         // SAFETY: forwarded from the caller's contract. Each destination is as large as what is
         // written and aligned to 8 or more. The copy's counts pass to the box the builder makes.
         unsafe {
+            trace(|| {
+                format!(
+                    "clone_context {:#x} (to, {captures:#x})",
+                    self.functions.clone_context as usize
+                )
+            });
             (self.functions.clone_context)(to, captures);
+            trace(|| {
+                format!(
+                    "clone_weak {:#x}: weak {}",
+                    self.functions.clone_weak as usize,
+                    words(captures + layout.weak, 2)
+                )
+            });
             (self.functions.clone_weak)(to + layout.weak, captures + layout.weak);
             copy.0[layout.page] = CARRIER;
+            trace(|| {
+                format!(
+                    "row {:#x}: copy {}",
+                    self.functions.row as usize,
+                    words(to, 12)
+                )
+            });
             (self.functions.row)(
                 item.address(),
                 (&raw mut id) as usize,
@@ -462,6 +511,7 @@ impl Sidebar {
                 copy.0.as_ptr() as usize,
             );
         }
+        trace(|| format!("row built: item {}", words(item.address(), 22)));
         item
     }
 }
@@ -654,9 +704,32 @@ unsafe extern "C" fn entry() {
 
 static ENTERED: AtomicBool = AtomicBool::new(false);
 
+/// The log of the live trace (`PHOECORD_DIAG_TRACE` set): every call and pointer the section
+/// uses is written just before it is used, so a crash leaves the last thing tried.
+static TRACE: OnceLock<LogFn> = OnceLock::new();
+
+fn trace(line: impl FnOnce() -> String) {
+    if let Some(log) = TRACE.get() {
+        log(&format!("settings trace: {}", line()));
+    }
+}
+
+fn words(at: usize, count: usize) -> String {
+    (0..count)
+        .map(|i| match ProcessMemory.word(at + i * 8) {
+            Some(w) => format!("{w:#x}"),
+            None => "??".to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Called with the sidebar's finished list, before the original takes it.
 extern "C" fn on_entry(list: usize) {
     let Some(state) = STATE.get() else { return };
+    if std::env::var_os("PHOECORD_DIAG_TRACE").is_some() {
+        let _ = TRACE.set(state.log.clone());
+    }
     if !ENTERED.swap(true, Ordering::Relaxed) {
         (state.log)("settings sidebar: list hook entered (first call, before the original)");
     }

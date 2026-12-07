@@ -218,14 +218,16 @@ server_menu_push          = { aob = "E8 ?? ?? ?? ?? 90 48 8D 75 B0 48 C7 06 04 0
 server_menu_after_anchor  = { aob = "90 48 8D 75 B0 48 C7 06 04 00 00 00 4C 8D BD ?? ?? ?? ?? B9 10 02 00 00" }
 
 # Settings: PhoeCord's sidebar section (2.3.24). `settings_sidebar_clone_context` copies the sidebar's
-# context, which has one more `Arc` field than on 0.1.0.2208 (+0x28).
+# context, which has one more `Arc` field than on 0.1.0.2208 (+0x28); its entry is the `push rsi` before
+# the 2208 pattern (the loader calls the function, so the match starts at its entry: without the `56`
+# the call lands after the push and the final `pop rsi; ret` returned into garbage, live 2026-12-07).
 settings_header           = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CE 4C 89 C7 48 89 D3 48 89 CE 44 8A BA BC 05 00 00" }
 settings_title            = { aob = "56 48 83 EC 50 48 89 CE 0F B6 C2 48 8D 0D ?? ?? ?? ?? 48 63 04 81 48 01 C8 FF E0 48 8D 05 ?? ?? ?? ?? 48 8D 4C 24 30 48 89 01 48 C7 41 08 08 00 00 00 48 C7 41 10 01 00 00 00 48 83 61 18 00 48 89 4C 24 20 48 8D 15 ?? ?? ?? ?? 49 B9 BE 2E DF FA A9 40 C0 48 41 B8 16 00 00 00 E9" }
 settings_sidebar_list     = { aob = "55 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 45 28 FE FF FF FF 4C 89 C3 48 89 CE 48 8B 0A 48 8B 42 10" }
 settings_sidebar_row      = { aob = "55 41 57 41 56 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 66 45 89 CE 4C 89 45 70" }
 settings_sidebar_row_vtable= { aob = "0F 11 43 38 48 8B 4D 50 48 89 4B 48 48 89 43 50 48 8D 05 ?? ?? ?? ?? 48 89 43 58", rip = 19 }
 settings_sidebar_push     = { aob = "C7 85 ?? ?? ?? ?? 07 00 00 00 C6 85 ?? ?? ?? ?? 01 48 8D 8D ?? ?? ?? ?? 48 8D 95 ?? ?? ?? ?? E8 ?? ?? ?? ?? 90 48 8D 05 ?? ?? ?? ??", rip = 32 }
-settings_sidebar_clone_context= { aob = "83 3A 01 75 12 48 8B 42 08 F0 48 FF 00 41 B8 01 00 00 00 7F 0F EB 4D 48 8B 42 08 F0 48 FF 00 7E 43 45 31 C0 4C 8B 4A 20" }
+settings_sidebar_clone_context= { aob = "56 83 3A 01 75 12 48 8B 42 08 F0 48 FF 00 41 B8 01 00 00 00 7F 0F EB 4D 48 8B 42 08 F0 48 FF 00 7E 43 45 31 C0 4C 8B 4A 20" }
 # The clone of a `Weak` is unchanged since 0.1.0.2208.
 settings_sidebar_clone_weak= { aob = "F2 0F 10 02 48 8B 42 08 48 83 F8 FF 74 07 F0 48 FF 40 08 7E 13 0F 13 01 0F 10 42 10 0F 11 41 10 48 89 41 08 48 89 C8 C3 0F 0B" }
 

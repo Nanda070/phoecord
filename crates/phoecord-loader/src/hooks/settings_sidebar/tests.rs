@@ -367,3 +367,20 @@ fn a_row_vtable_of_the_other_builds_closure_size_is_refused() {
     };
     assert!(matches!(refused, Err(SidebarError::OtherVtable)));
 }
+
+/// The loader calls `clone_context` as a function, so its match must start at the function's
+/// entry. On 0.1.0.2498 the function opens with `push rsi` (`56`) before the code 0.1.0.2208's
+/// match starts at; a match without it makes the call land after the push, and the closing
+/// `pop rsi; ret` returns into garbage (a jump to address 1, live 2026-12-07).
+#[test]
+fn clone_context_matches_at_its_entry_on_both_builds() {
+    let table: toml::Table = toml::from_str(crate::signatures::BUILTIN).expect("the table parses");
+    let aob = |build: &str| {
+        table["build"][build]["settings_sidebar_clone_context"]["aob"]
+            .as_str()
+            .expect("an aob")
+            .to_owned()
+    };
+    assert!(aob("0.1.0.2208").starts_with("83 3A 01"));
+    assert!(aob("0.1.0.2498").starts_with("56 83 3A 01"));
+}

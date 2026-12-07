@@ -835,16 +835,6 @@ fn install_settings_page(
     #[cfg(target_arch = "x86_64")]
     {
         use crate::hooks::{element, settings_page, settings_sidebar, settings_title, switch};
-        // Opening the client's settings with PhoeCord's sidebar section jumped to address 1 on
-        // 0.1.0.2498 (live, 2026-12-07, right after the list hook's first call; the item size, row
-        // layout and list function equal 0.1.0.2208's, so the cause is not read yet): the section
-        // stays off there until it is found (2.5.1).
-        if v.file_version.as_deref() == Some("0.1.0.2498") {
-            log.log(
-                "settings page: off (the sidebar section crashed the client on 0.1.0.2498, 2.5.1)",
-            );
-            return false;
-        }
         let found = match find_settings_page(text, v) {
             Ok(f) => f,
             Err(e) => {
