@@ -41,6 +41,8 @@ pub const ROLES_ID: &str = "always_expand_roles";
 pub const CALL_IDLE_ID: &str = "disable_call_idle";
 /// NoPendingCount's table in `config.toml`.
 pub const PENDING_ID: &str = "no_pending_count";
+/// NoAnimations' table in `config.toml`.
+pub const ANIMATIONS_ID: &str = "no_animations";
 /// MoreQuickReactions' table in `config.toml`.
 pub const REACTIONS_ID: &str = "more_quick_reactions";
 /// How many quick reactions MoreQuickReactions shows when `reactionCount` is not set (Vencord's
@@ -68,13 +70,15 @@ pub enum Switch {
     CallIdleAfk,
     /// NoPendingCount `hideFriendRequestsCount`: no count for incoming friend requests.
     NoFriendCount,
+    /// NoAnimations `messageFade`: new and deleted messages show at once.
+    NoMessageFade,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
 }
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 8] = [
+    pub const SWITCHES: [Switch; 9] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
@@ -83,6 +87,7 @@ impl Switch {
         Switch::CallIdleDm,
         Switch::CallIdleAfk,
         Switch::NoFriendCount,
+        Switch::NoMessageFade,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -95,6 +100,7 @@ impl Switch {
             Switch::ExpandRoles => ROLES_ID,
             Switch::CallIdleDm | Switch::CallIdleAfk => CALL_IDLE_ID,
             Switch::NoFriendCount => PENDING_ID,
+            Switch::NoMessageFade => ANIMATIONS_ID,
         }
     }
 
@@ -109,6 +115,7 @@ impl Switch {
             Switch::CallIdleDm => "dmCall",
             Switch::CallIdleAfk => "guildAfk",
             Switch::NoFriendCount => "hideFriendRequestsCount",
+            Switch::NoMessageFade => "messageFade",
         }
     }
 
@@ -119,6 +126,7 @@ impl Switch {
         let pair = match self {
             Switch::ExpandRoles => Some(&tweaks.expand_roles),
             Switch::CallIdleAfk => Some(&tweaks.call_idle_afk),
+            Switch::NoMessageFade => Some(&tweaks.no_message_fade),
             _ => None,
         };
         if let Some(pair) = pair {
@@ -133,7 +141,7 @@ impl Switch {
     /// The patch of a one-patch switch, as the locators found it on this build.
     fn patch(self, tweaks: &Tweaks) -> Result<Patch, String> {
         let found = match self {
-            Switch::ExpandRoles | Switch::CallIdleAfk => {
+            Switch::ExpandRoles | Switch::CallIdleAfk | Switch::NoMessageFade => {
                 return Err("a switch of two patches".into());
             }
             Switch::CallIdleDm => &tweaks.call_idle_dm,
@@ -454,6 +462,24 @@ enabled = true"
         t.call_idle_afk = Ok([ready, ready]);
         assert_eq!(Switch::CallIdleAfk.patches(&t), Ok(vec![ready, ready]));
         assert_eq!(check(&ready, &[0x48, 0x89, 0x5c, 0x24]), Ok(true));
+    }
+
+    #[test]
+    fn no_animations_is_one_switch_of_two_patches_on_by_default() {
+        let on = |extra: &str| {
+            wanted(&config(&format!(
+                "[plugins.no_animations]
+enabled = true
+{extra}"
+            )))
+        };
+        assert_eq!(on(""), vec![Switch::NoMessageFade]);
+        assert!(on("messageFade = false").is_empty());
+        let mut t = Tweaks::missed("not found");
+        assert!(Switch::NoMessageFade.patches(&t).is_err());
+        let site = patch(&[0xE8, 1, 2, 3], &[0xB0, 0x01, 0xEB, 0x01]);
+        t.no_message_fade = Ok([site, site]);
+        assert_eq!(Switch::NoMessageFade.patches(&t), Ok(vec![site, site]));
     }
 
     #[test]

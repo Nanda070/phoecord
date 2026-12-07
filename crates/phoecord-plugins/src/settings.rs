@@ -75,6 +75,7 @@ pub const KNOWN: &[&str] = &[
     "disable_call_idle",
     "no_f1",
     "no_pending_count",
+    "no_animations",
     "more_quick_reactions",
     "hide_composer_buttons",
     "call_timer",
@@ -1458,6 +1459,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-spotify-keep-activity",
             ),
         ],
+        "no_animations" => vec![SettingSpec::new(
+            "messageFade",
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-no-animations-message-fade",
+        )],
         "no_pending_count" => vec![SettingSpec::new(
             "hideFriendRequestsCount",
             SettingKind::Bool,
