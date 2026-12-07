@@ -25,7 +25,10 @@
 use crate::commands::{Invocation, Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::state::dispatch_data;
 use phoecord_core::plugin::HostResponse;
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::{
+    ButtonTone, CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal,
+    ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
@@ -43,6 +46,21 @@ const FRIEND: i64 = 1;
 const BLOCKED: i64 = 2;
 /// Our nonces start with this, so the client's own op 8 answers are left alone.
 const NONCE_PREFIX: &str = "phoecord-serverinfo-";
+/// The server menu entry, and the window it opens.
+const MENU: &str = "server_info";
+const WINDOW: &str = "server_info";
+/// The window's buttons: one per tab, as Vencord's tab bar, then Close.
+const TAB_INFO: &str = "tab_info";
+const TAB_FRIENDS: &str = "tab_friends";
+const TAB_BLOCKED: &str = "tab_blocked";
+const TAB_IGNORED: &str = "tab_ignored";
+const CLOSE: &str = "close";
+const CDN: &str = "https://cdn.discordapp.com";
+/// The server icon's side and the banner's size in the window, in pixels.
+const ICON_SIDE: u32 = 128;
+const BANNER: (u32, u32) = (600, 240);
+/// The longest list text a tab shows (the modal's own limit is `phoecord_core::modal::MAX_TEXT`).
+const MAX_LIST_TEXT: usize = 3900;
 
 #[derive(Default)]
 struct Relations {
@@ -51,12 +69,78 @@ struct Relations {
     ignored: HashSet<u64>,
 }
 
+/// Where the answer to a lookup goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    /// The command's: a local message in this channel.
+    Channel(u64),
+    /// The window's: its tabs, when it is still open on this lookup.
+    Window,
+}
+
 struct Pending {
-    channel: u64,
+    target: Target,
     asked: Vec<u64>,
     found: HashSet<u64>,
+    /// The name of each member found (`global_name`, else `username`).
+    names: HashMap<u64, String>,
     chunks_seen: i64,
     order: u64,
+}
+
+/// A tab of the window, as Vencord's tab bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tab {
+    Info,
+    Friends,
+    Blocked,
+    Ignored,
+}
+
+impl Tab {
+    const ALL: [Tab; 4] = [Tab::Info, Tab::Friends, Tab::Blocked, Tab::Ignored];
+
+    fn button(self) -> &'static str {
+        match self {
+            Tab::Info => TAB_INFO,
+            Tab::Friends => TAB_FRIENDS,
+            Tab::Blocked => TAB_BLOCKED,
+            Tab::Ignored => TAB_IGNORED,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Tab::Info => "server_info-tab-info",
+            Tab::Friends => "server_info-tab-friends",
+            Tab::Blocked => "server_info-tab-blocked",
+            Tab::Ignored => "server_info-tab-ignored",
+        }
+    }
+
+    fn from_button(action: &str) -> Option<Tab> {
+        Tab::ALL.into_iter().find(|t| t.button() == action)
+    }
+}
+
+/// What the window's lookup found: names, and the members of each relationship list in the
+/// order they were asked for (friends, blocked, ignored).
+#[derive(Debug, Default)]
+struct Found {
+    names: HashMap<u64, String>,
+    lists: [Vec<u64>; 3],
+}
+
+/// The open window.
+struct Window {
+    facts: Facts,
+    tab: Tab,
+    /// The lookup it waits for; `None` when none was needed.
+    nonce: Option<String>,
+    /// `None` while the lookup is out.
+    found: Option<Found>,
+    /// More than [`MAX_IDS`] users were to be looked up: the lists hold the first ones only.
+    cut: bool,
 }
 
 #[derive(Default)]
@@ -64,6 +148,61 @@ struct State {
     rel: Relations,
     pending: HashMap<String, Pending>,
     counter: u64,
+    window: Option<Window>,
+}
+
+/// A user's name as Vencord shows it: the display name, else the username.
+fn display_name(user: &Val) -> Option<String> {
+    ["global_name", "username"]
+        .into_iter()
+        .find_map(|k| user.str_at(&[k]).filter(|s| !s.is_empty()))
+        .map(str::to_string)
+}
+
+/// Send one op 8 for `ids` in `guild` and remember where its answer goes; its nonce.
+fn send_lookup(
+    st: &mut State,
+    host: &mut dyn Host,
+    guild: u64,
+    ids: Vec<u64>,
+    target: Target,
+) -> String {
+    st.counter += 1;
+    let nonce = format!("{NONCE_PREFIX}{}", st.counter);
+    let mut d = Val::map();
+    d.set("guild_id", Val::Str(guild.to_string()));
+    d.set(
+        "user_ids",
+        Val::List(ids.iter().map(|i| Val::Str(i.to_string())).collect()),
+    );
+    d.set("presences", Val::Bool(false));
+    d.set("nonce", Val::Str(nonce.clone()));
+    let mut frame = Val::map();
+    frame.set("op", Val::Int(8));
+    frame.set("d", d);
+    host.emit_send(8, frame);
+    if st.pending.len() >= MAX_PENDING
+        && let Some(oldest) = st
+            .pending
+            .iter()
+            .min_by_key(|(_, p)| p.order)
+            .map(|(k, _)| k.clone())
+    {
+        st.pending.remove(&oldest);
+    }
+    let order = st.counter;
+    st.pending.insert(
+        nonce.clone(),
+        Pending {
+            target,
+            asked: ids,
+            found: HashSet::new(),
+            names: HashMap::new(),
+            chunks_seen: 0,
+            order,
+        },
+    );
+    nonce
 }
 
 fn relationship_user(r: &Val) -> Option<u64> {
@@ -145,6 +284,7 @@ impl ServerInfo {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("ServerInfo".into());
+                m.menu = vec![MenuEntry::new(MENU, "menu-server-info").in_menu(MenuKind::Server)];
                 m
             },
             kept: Kept::default(),
@@ -164,40 +304,7 @@ impl ServerInfo {
         };
         let cut = ids.len() > MAX_IDS;
         ids.truncate(MAX_IDS);
-        st.counter += 1;
-        let nonce = format!("{NONCE_PREFIX}{}", st.counter);
-        let mut d = Val::map();
-        d.set("guild_id", Val::Str(guild.to_string()));
-        d.set(
-            "user_ids",
-            Val::List(ids.iter().map(|i| Val::Str(i.to_string())).collect()),
-        );
-        d.set("presences", Val::Bool(false));
-        d.set("nonce", Val::Str(nonce.clone()));
-        let mut frame = Val::map();
-        frame.set("op", Val::Int(8));
-        frame.set("d", d);
-        host.emit_send(8, frame);
-        if st.pending.len() >= MAX_PENDING
-            && let Some(oldest) = st
-                .pending
-                .iter()
-                .min_by_key(|(_, p)| p.order)
-                .map(|(k, _)| k.clone())
-        {
-            st.pending.remove(&oldest);
-        }
-        let order = st.counter;
-        st.pending.insert(
-            nonce,
-            Pending {
-                channel,
-                asked: ids,
-                found: HashSet::new(),
-                chunks_seen: 0,
-                order,
-            },
-        );
+        send_lookup(&mut st, host, guild, ids, Target::Channel(channel));
         let key = if cut {
             "server_info-relations-asked-cut"
         } else {
@@ -219,6 +326,9 @@ impl ServerInfo {
         for m in d.get("members").map(Val::as_list).unwrap_or_default() {
             if let Some(id) = m.id_at(&["user", "id"]) {
                 p.found.insert(id);
+                if let Some(name) = m.get("user").and_then(display_name) {
+                    p.names.insert(id, name);
+                }
             }
         }
         p.chunks_seen += 1;
@@ -227,27 +337,127 @@ impl ServerInfo {
             return true;
         }
         let p = st.pending.remove(nonce).expect("present above");
-        let list = |set: &HashSet<u64>| {
-            let ids: Vec<String> = p
-                .asked
+        let members = |set: &HashSet<u64>| -> Vec<u64> {
+            p.asked
                 .iter()
+                .copied()
                 .filter(|i| set.contains(i) && p.found.contains(i))
-                .map(|i| format!("<@{i}>"))
-                .collect();
-            if ids.is_empty() {
-                "-".to_string()
-            } else {
-                ids.join(", ")
+                .collect()
+        };
+        let lists = [
+            members(&st.rel.friends),
+            members(&st.rel.blocked),
+            members(&st.rel.ignored),
+        ];
+        match p.target {
+            Target::Channel(channel) => {
+                let list = |ids: &[u64]| {
+                    if ids.is_empty() {
+                        "-".to_string()
+                    } else {
+                        let v: Vec<String> = ids.iter().map(|i| format!("<@{i}>")).collect();
+                        v.join(", ")
+                    }
+                };
+                let text = [
+                    host.t("server_info-friends", &[("value", &list(&lists[0]))]),
+                    host.t("server_info-blocked", &[("value", &list(&lists[1]))]),
+                    host.t("server_info-ignored", &[("value", &list(&lists[2]))]),
+                ]
+                .join("\n");
+                host.emit_dispatch(crate::commands::local_message(channel, &text));
+            }
+            Target::Window => {
+                let Some(w) = st
+                    .window
+                    .as_mut()
+                    .filter(|w| w.nonce.as_deref() == Some(nonce))
+                else {
+                    return true;
+                };
+                w.found = Some(Found {
+                    names: p.names,
+                    lists,
+                });
+                let modal = window(host, w);
+                drop(st);
+                if let Err(e) = host.open_modal(modal) {
+                    host.log(&format!("server_info: no window ({e})"));
+                }
+            }
+        }
+        true
+    }
+
+    /// The server menu's "Server Info": the facts, then the window on its first tab, and the
+    /// lookup its other tabs and the owner's name wait for.
+    fn open_window(&self, host: &mut dyn Host, guild: u64) {
+        let facts = match facts(host, guild) {
+            Ok(f) => f,
+            Err(e) => {
+                let body = host.t("server_info-failed", &[("error", &e)]);
+                host.notify("ServerInfo", &body);
+                return;
             }
         };
-        let text = [
-            host.t("server_info-friends", &[("value", &list(&st.rel.friends))]),
-            host.t("server_info-blocked", &[("value", &list(&st.rel.blocked))]),
-            host.t("server_info-ignored", &[("value", &list(&st.rel.ignored))]),
-        ]
-        .join("\n");
-        host.emit_dispatch(crate::commands::local_message(p.channel, &text));
-        true
+        let mut st = self.state.lock().unwrap();
+        // The owner first, so the first tab always gets a name; then the three lists.
+        let mut ask: Vec<u64> = facts.owner.into_iter().collect();
+        for id in st.rel.ids() {
+            if !ask.contains(&id) {
+                ask.push(id);
+            }
+        }
+        let cut = ask.len() > MAX_IDS;
+        ask.truncate(MAX_IDS);
+        let (nonce, found) = if ask.is_empty() {
+            (None, Some(Found::default()))
+        } else {
+            let n = send_lookup(&mut st, host, guild, ask, Target::Window);
+            (Some(n), None)
+        };
+        let w = Window {
+            facts,
+            tab: Tab::Info,
+            nonce,
+            found,
+            cut,
+        };
+        let modal = window(host, &w);
+        st.window = Some(w);
+        drop(st);
+        if let Err(e) = host.open_modal(modal) {
+            // No window on this host: the facts as a notification.
+            host.log(&format!("server_info: no window ({e})"));
+            let st = self.state.lock().unwrap();
+            let body = st
+                .window
+                .as_ref()
+                .map(|w| info_lines(host, w).join("\n"))
+                .unwrap_or_default();
+            let title = st
+                .window
+                .as_ref()
+                .map(|w| w.facts.title())
+                .unwrap_or_default();
+            drop(st);
+            self.state.lock().unwrap().window = None;
+            host.notify(&title, &body);
+        }
+    }
+
+    /// A tab button: the window again, on that tab.
+    fn switch_tab(&self, host: &mut dyn Host, tab: Tab) {
+        let mut st = self.state.lock().unwrap();
+        let Some(w) = st.window.as_mut() else {
+            return;
+        };
+        w.tab = tab;
+        let modal = window(host, w);
+        drop(st);
+        if let Err(e) = host.open_modal(modal) {
+            host.log(&format!("server_info: no window ({e})"));
+        }
     }
 
     /// `/phoecord serverinfo`.
@@ -424,6 +634,111 @@ fn run(host: &mut dyn Host, inv: &Invocation) -> (String, Option<u64>) {
     (out, Some(guild))
 }
 
+/// A server picture on Discord's CDN: animated ones (`a_`) as GIF, the rest as PNG.
+fn cdn_picture(kind: &str, guild: u64, hash: &str, size: u32) -> String {
+    let ext = if hash.starts_with("a_") { "gif" } else { "png" };
+    format!("{CDN}/{kind}/{guild}/{hash}.{ext}?size={size}")
+}
+
+/// The field lines of the first tab, times in UTC and the owner by name once it is known.
+fn info_lines(host: &dyn Host, w: &Window) -> Vec<String> {
+    let f = &w.facts;
+    let owner = match (f.owner, &w.found) {
+        (None, _) => "?".to_string(),
+        (Some(id), Some(found)) => found
+            .names
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| id.to_string()),
+        (Some(_), None) => host.t("server_info-loading", &[]),
+    };
+    let ms = |secs: i64| crate::rmcord::utc_text(secs.saturating_mul(1000));
+    let created = ms(i64::try_from(created_at(f.guild)).unwrap_or(i64::MAX / 1000));
+    let joined = f.joined.map_or_else(|| "-".to_string(), ms);
+    field_lines(host, f, &owner, &created, &joined)
+}
+
+/// The window as it stands: Vencord's modal with its tab bar as buttons.
+fn window(host: &dyn Host, w: &Window) -> Modal {
+    let f = &w.facts;
+    let mut m = Modal::new(WINDOW, f.title());
+    match w.tab {
+        Tab::Info => {
+            if let Some(icon) = &f.icon {
+                m = m.image(
+                    cdn_picture("icons", f.guild, icon, 512),
+                    ICON_SIDE,
+                    ICON_SIDE,
+                );
+            }
+            if let Some(banner) = &f.banner {
+                m = m.image(
+                    cdn_picture("banners", f.guild, banner, 1024),
+                    BANNER.0,
+                    BANNER.1,
+                );
+            }
+            if let Some(d) = &f.description {
+                m = m.with(ModalItem::Muted(d.clone()));
+            }
+            for line in info_lines(host, w) {
+                m = m.text(line);
+            }
+        }
+        tab => match &w.found {
+            None => m = m.with(ModalItem::Muted(host.t("server_info-loading", &[]))),
+            Some(found) => {
+                let ids = &found.lists[tab as usize - 1];
+                if ids.is_empty() {
+                    m = m.with(ModalItem::Muted(host.t("server_info-window-none", &[])));
+                } else {
+                    let mut text = String::new();
+                    for id in ids {
+                        let name = found
+                            .names
+                            .get(id)
+                            .cloned()
+                            .unwrap_or_else(|| id.to_string());
+                        if text.chars().count() + name.chars().count() + 1 > MAX_LIST_TEXT {
+                            text.push_str("\n…");
+                            break;
+                        }
+                        if !text.is_empty() {
+                            text.push('\n');
+                        }
+                        text.push_str(&name);
+                    }
+                    m = m.text(text);
+                }
+                if w.cut {
+                    let max = MAX_IDS.to_string();
+                    m = m.with(ModalItem::Muted(
+                        host.t("server_info-window-cut", &[("max", &max)]),
+                    ));
+                }
+            }
+        },
+    }
+    for tab in Tab::ALL {
+        let mut label = host.t(tab.label(), &[]);
+        if tab != Tab::Info
+            && let Some(found) = &w.found
+        {
+            label.push_str(&format!(" ({})", found.lists[tab as usize - 1].len()));
+        }
+        let tone = if tab == w.tab {
+            ButtonTone::Primary
+        } else {
+            ButtonTone::Plain
+        };
+        m = m.button(ModalButton::new(tab.button(), label).tone(tone).keep_open());
+    }
+    m.button(ModalButton::new(
+        CLOSE,
+        host.t("server_info-window-close", &[]),
+    ))
+}
+
 impl Plugin for ServerInfo {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -440,6 +755,10 @@ impl Plugin for ServerInfo {
                     | "RELATIONSHIP_REMOVE"
                     | "GUILD_MEMBERS_CHUNK"
             ),
+            EventKind::Ui { name } => matches!(
+                *name,
+                "server_menu_action" | "modal_action" | "modal_closed"
+            ),
             _ => false,
         }
     }
@@ -449,6 +768,36 @@ impl Plugin for ServerInfo {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        match event {
+            Event::Ui(UiEvent::ServerMenuAction {
+                entry: MENU,
+                guild_id,
+            }) => {
+                self.open_window(host, guild_id);
+                return Verdict::Pass;
+            }
+            Event::Ui(UiEvent::ModalAction {
+                modal: WINDOW,
+                action,
+            }) => {
+                if let Some(tab) = Tab::from_button(action) {
+                    self.switch_tab(host, tab);
+                }
+                return Verdict::Pass;
+            }
+            Event::Ui(UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason,
+            }) => {
+                // A window replaced by its next tab is not the user closing it.
+                if reason != CloseReason::Replaced {
+                    self.state.lock().unwrap().window = None;
+                }
+                return Verdict::Pass;
+            }
+            Event::Ui(_) => return Verdict::Pass,
+            _ => {}
+        }
         if let Event::Dispatch { name, payload, .. } = event {
             let d = dispatch_data(payload);
             if name == "GUILD_MEMBERS_CHUNK" {
