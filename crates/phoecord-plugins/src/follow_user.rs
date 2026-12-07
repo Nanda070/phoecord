@@ -32,10 +32,14 @@
 
 use crate::commands::{Args, FnCmd, Subcommand};
 use crate::state::{Shared, VoiceChange, VoiceStates, is_one_of};
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
+};
 use std::collections::HashMap;
 
 const PLUGIN_ID: &str = "follow_user";
+/// The user menu's entry (task P.18): follow this user, or stop when they are the one followed.
+const MENU_FOLLOW: &str = "follow_user";
 /// Gateway op 4: voice state update.
 const VOICE_STATE_UPDATE: i64 = 4;
 /// Dispatches that carry a channel's `user_limit`.
@@ -170,6 +174,24 @@ impl State {
         }
     }
 
+    /// The script's `toggleFollow(userId)`, from the user menu: the user followed now, or
+    /// unfollowed when they already were. The answer as a notification, since the entry's label
+    /// cannot say which it will do.
+    fn toggle(&mut self, host: &mut dyn Host, user: u64) {
+        if self.followed(&*host) == Some(user) {
+            self.target = Some(String::new());
+            let body = host.t("follow_user-menu-unfollowed", &[]);
+            host.notify("FollowUser", &body);
+            return;
+        }
+        self.target = Some(user.to_string());
+        let body = host.t("follow_user-menu-following", &[]);
+        host.notify("FollowUser", &body);
+        if flag(&*host, "executeOnFollow", true) {
+            self.trigger_now(host);
+        }
+    }
+
     /// `triggerFollow()` with its default: the followed user's current channel.
     fn trigger_now(&mut self, host: &mut dyn Host) {
         if let Some(f) = self.followed(&*host) {
@@ -242,6 +264,8 @@ impl FollowUser {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("FollowUser".into());
+                m.menu =
+                    vec![MenuEntry::new(MENU_FOLLOW, "menu-follow-user").in_menu(MenuKind::User)];
                 m
             },
             state: Shared::default(),
@@ -317,6 +341,7 @@ impl Plugin for FollowUser {
         match event {
             EventKind::Dispatch { name } => wanted(name),
             EventKind::Send { op } => *op == VOICE_STATE_UPDATE,
+            EventKind::Ui { name } => *name == "user_menu_action",
             _ => false,
         }
     }
@@ -336,6 +361,11 @@ impl Plugin for FollowUser {
                     st.voice_change(host, change);
                 }
             }
+            Event::Ui(UiEvent::UserMenuAction {
+                entry: MENU_FOLLOW,
+                user_id,
+                ..
+            }) => self.state.lock().toggle(host, user_id),
             Event::Send {
                 op: VOICE_STATE_UPDATE,
                 payload,
