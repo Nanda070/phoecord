@@ -104,6 +104,7 @@ pub mod state;
 pub mod text_replace;
 pub mod translate;
 pub mod typing_indicator;
+pub mod typing_tweaks;
 pub mod unindent;
 pub mod unsuppress_embeds;
 pub mod user_messages_pronouns;
@@ -512,6 +513,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "expression_manager",
         "ru",
         include_str!("../i18n/ru/expression_manager.ftl"),
+    ),
+    (
+        "typing_tweaks",
+        "en",
+        include_str!("../i18n/en/typing_tweaks.ftl"),
+    ),
+    (
+        "typing_tweaks",
+        "ru",
+        include_str!("../i18n/ru/typing_tweaks.ftl"),
     ),
     ("dearrow", "en", include_str!("../i18n/en/dearrow.ftl")),
     ("dearrow", "ru", include_str!("../i18n/ru/dearrow.ftl")),
@@ -1011,6 +1022,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(show_hidden_things),
         Box::new(experiments),
         Box::new(expression_manager::ExpressionManager::new()),
+        Box::new(typing_tweaks::TypingTweaks::new()),
         Box::new(fake_deafen),
         Box::new(favorite_anything),
         Box::new(follow_user),

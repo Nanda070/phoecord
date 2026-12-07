@@ -3441,6 +3441,78 @@ fn install_list_order(
     }
 }
 
+/// TypingTweaks' typing line (2.3.15): registered only when `typing_tweaks` is on at start and
+/// the element functions (with their layout, to hide the client's line) and the text function are
+/// found. The avatars need the image functions too.
+#[cfg(target_arch = "x86_64")]
+fn typing_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::typing;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("typing_tweaks") {
+        return;
+    }
+    let found = match scan.element_builders() {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("typing line: off ({e})")),
+    };
+    let text = match scan.element_text() {
+        Ok(text) => text,
+        Err(e) => return log.log(&format!("typing line: off ({e})")),
+    };
+    let styling = match scan
+        .element_styling()
+        .and_then(|styling| Ok((styling, scan.element_layout()?)))
+    {
+        Ok((styling, _)) => styling,
+        Err(e) => return log.log(&format!("typing line: off, no style ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let mut builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(crate::hooks::element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    let images = match located_images(scan, base) {
+        Ok(images) => {
+            builders = builders.with_images(images);
+            true
+        }
+        Err(e) => {
+            log.log(&format!("typing line: no avatars ({e})"));
+            false
+        }
+    };
+    log.log("typing line: TypingTweaks on");
+    // SAFETY: the builders are the client's own, and `add` puts the hook on `TypingIndicator`'s
+    // render only.
+    unsafe {
+        typing::add(
+            hooks,
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            images,
+            typing::plugin_line,
+        );
+    }
+}
+
 /// The chat bar (2.4.11, 2.3.15): Translate's button when `translate` is on at start, and the
 /// buttons plugins declare in `MenuKind::ChatBar`; registered when the element functions (with
 /// their layout, to pin and colour) and the click functions are found.
@@ -4102,6 +4174,7 @@ fn install_view_wraps(
             name_icons_surface(&mut hooks, &scan, base, log);
             dm_pin_surface(&mut hooks, &scan, base, log);
             chat_bar_surface(&mut hooks, &scan, base, log);
+            typing_surface(&mut hooks, &scan, base, log);
         }
         if all.is_ok() {
             avatar_surface(&mut hooks, &scan, base, log);

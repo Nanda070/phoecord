@@ -55,6 +55,9 @@ window_chrome_render      = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 E
 # at `+0xb40` of the list's state (unmasked for the same reason).
 rail_items_clone          = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC B8 00 00 00 48 8D AC 24 80 00 00 00 48 C7 45 30 FE FF FF FF 4C 89 C6 48 89 D3 48 89 4D 10 6A 08 5A 6A 48 41 58 48 89 F1 E8 ?? ?? ?? ??" }
 dm_list_ids               = { aob = "48 83 EC 28 48 81 C1 40 0B 00 00 E8 ?? ?? ?? ?? 48 8B 40 20 48 85 C0 74 0E" }
+# `chat::typing::TypingIndicator`'s render (2.3.15): the head reads the view's two flags at
+# +0x408/+0x409. Unique on 0.1.0.2208 (RVA 0x5914e8b), hit live by the 2.3.15 probe.
+typing_render             = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 80 00 00 00 0F 29 BD ?? ?? ?? ?? 0F 29 B5 ?? ?? ?? ?? 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4C 89 85 ?? ?? ?? ?? 48 89 D3 8A 82 09 04 00 00 0A 82 08 04 00 00" }
 # The profile view's render function (2.3.14), checked with `phoecord check` on 0.1.0.2208.
 profile_render            = { aob = "55 41 57 41 56 41 55 41 54 56 57 53 48 81 EC ?? ?? ?? ?? 48 8D AC 24 80 00 00 00 48 C7 85 ?? ?? ?? ?? FE FF FF FF 4D 89 CF 4D 89 C4 49 89 D6 48 89 CB C6 82 ?? ?? ?? ?? 00 80 BA ?? ?? ?? ?? 00 0F 85 ?? ?? ?? ?? 4C 89 F1 4C 89 FA E8 ?? ?? ?? ?? 3C 02" }
 # GPUI's div(), the push of a child onto a Div and Div's into_any_element (2.3.14), checked with

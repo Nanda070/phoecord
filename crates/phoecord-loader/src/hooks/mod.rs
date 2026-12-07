@@ -122,6 +122,9 @@ pub mod toolbox;
 /// The 2.4.23 plugins' one-instruction client patches, found structurally (SpotifyTweaks, ...).
 pub mod tweaks;
 pub mod view_layout;
+/// TypingTweaks' typing line, drawn with the UI kit (task 2.3.15).
+#[cfg(feature = "dll")]
+pub mod typing;
 pub mod view_wrap;
 #[cfg(windows)]
 pub mod volume;
