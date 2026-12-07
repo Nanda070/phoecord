@@ -48,6 +48,7 @@ pub const KNOWN: &[&str] = &[
     "send_timestamps",
     "silent_delete",
     "silent_message_toggle",
+    "typing_tweaks",
     "translate",
     "valid_reply",
     "valid_user",
@@ -1381,6 +1382,26 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-usrbg-nitro-first",
         )],
+        "typing_tweaks" => vec![
+            SettingSpec::new(
+                "showAvatars",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-show-avatars",
+            ),
+            SettingSpec::new(
+                "showRoleColors",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-show-role-colors",
+            ),
+            SettingSpec::new(
+                "alternativeFormatting",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-alternative-formatting",
+            ),
+        ],
         "expression_manager" => vec![SettingSpec::new(
             "editAndDelete",
             SettingKind::Bool,

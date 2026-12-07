@@ -106,6 +106,8 @@ struct Member {
 
 struct State {
     users: Bounded<u64, User>,
+    /// Each user's avatar hash, for the typing line's avatars (TypingTweaks, 2.3.15).
+    avatars: Bounded<u64, String>,
     members: Bounded<(u64, u64), Member>,
     servers: HashMap<u64, Server>,
     /// The nicknames ShowMeYourName wrote into the traffic, by [`ours`]: not the users' own.
@@ -118,6 +120,7 @@ impl Default for State {
     fn default() -> Self {
         State {
             users: Bounded::new(USERS),
+            avatars: Bounded::new(USERS),
             members: Bounded::new(MEMBERS),
             servers: HashMap::new(),
             ours: Bounded::new(USERS),
@@ -136,6 +139,14 @@ impl State {
             .str_at(&["global_name"])
             .filter(|s| !s.is_empty())
             .map(str::to_string);
+        match u.str_at(&["avatar"]).filter(|h| plausible_hash(h)) {
+            Some(hash) => self.avatars.insert(id, hash.to_string()),
+            // `null`: the default avatar. A user object without the field says nothing.
+            None if u.get("avatar").is_some() => {
+                self.avatars.remove(&id);
+            }
+            None => {}
+        }
         self.users.insert(
             id,
             User {
@@ -342,6 +353,12 @@ impl Names {
         Some(Who { user: own, nick })
     }
 
+    /// `user`'s avatar hash (`a_` first when animated); `None` for the default avatar or a user
+    /// never seen.
+    pub fn avatar(&self, user: u64) -> Option<String> {
+        self.lock().avatars.get(&user).cloned()
+    }
+
     /// The colour of `user`'s highest role on `guild` that has one, as `0xRRGGBB`; `None` when
     /// none of their roles has a colour, or their roles are not known.
     pub fn role_color(&self, guild: u64, user: u64) -> Option<u32> {
@@ -415,6 +432,13 @@ fn ours(nick: &str) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     nick.hash(&mut h);
     h.finish()
+}
+
+/// An avatar hash as Discord writes one: 32 hex digits, `a_` first when animated. Anything else
+/// is never put into a CDN address.
+fn plausible_hash(hash: &str) -> bool {
+    let hex = hash.strip_prefix("a_").unwrap_or(hash);
+    hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// The model the built-in name plugins fill, which the loader's name surfaces read.
@@ -513,6 +537,25 @@ mod tests {
         );
         assert_eq!(names.who(Some(G), ALICE).unwrap().shown(), "alice");
         assert_eq!(names.who(Some(G), BOB).unwrap().shown(), "B");
+    }
+
+    #[test]
+    fn an_avatar_hash_is_kept_only_when_it_looks_like_one() {
+        let names = Names::default();
+        let hash = "0123456789abcdef0123456789abcdef";
+        let user = |avatar: &str| {
+            j(&format!(
+                r#"{{"guild_id":"{G}","author":{{"id":"{ALICE}","username":"alice","avatar":{avatar}}}}}"#
+            ))
+        };
+        names.observe("MESSAGE_CREATE", &user(&format!(r#""a_{hash}""#)));
+        assert_eq!(names.avatar(ALICE), Some(format!("a_{hash}")));
+        names.observe("MESSAGE_CREATE", &user(r#""../../evil""#));
+        assert_eq!(names.avatar(ALICE), None, "not a hash: dropped, never kept");
+        names.observe("MESSAGE_CREATE", &user(&format!(r#""{hash}""#)));
+        names.observe("MESSAGE_CREATE", &user("null"));
+        assert_eq!(names.avatar(ALICE), None, "null is the default avatar");
+        assert_eq!(names.avatar(BOB), None);
     }
 
     #[test]

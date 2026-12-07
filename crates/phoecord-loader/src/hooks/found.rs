@@ -511,10 +511,12 @@ pub enum View {
     /// locator is the closure of GPUI's cached component path, which has a render's signature
     /// (`out`, the component's cell, window, cx) and writes an `AnyElement` to `out`.
     Avatar,
+    /// `chat::typing::TypingIndicator`, the "… is typing" line under the chat input (2.3.15).
+    Typing,
 }
 
 impl View {
-    pub const ALL: [View; 20] = [
+    pub const ALL: [View; 21] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -535,6 +537,7 @@ impl View {
         View::MessageRow,
         View::LayerHost,
         View::Avatar,
+        View::Typing,
     ];
 
     /// The name of the signature that finds this view's render function.
@@ -560,6 +563,7 @@ impl View {
             View::MessageRow => "message_row_render",
             View::LayerHost => "layer_host_render",
             View::Avatar => "avatar_render",
+            View::Typing => "typing_render",
         }
     }
 }
