@@ -4,6 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- 2.4.15: ClientTheme (built-in plugin `client_theme`, off by default, Vencord's `color`, default `313338`): the client's grey palette tokens take the colour's hue and saturation and keep their own lightness offset from the chat background, as Vencord does with Discord's neutral shades; the loader recolours the client's own colour table in the structural theme hook (2.4.20), under `theme.toml`'s `[colors]`, and follows the switch and the colour in `config.toml` while the client runs. The fallback palette accessor (2.3.1) does not tint. Tested on stand-ins; the live run is 2.5.1.
+- 2.4.15: FixCodeblockGap (built-in plugin `fix_codeblock_gap`, off by default): no empty line under a code block. Phoenix parses markdown natively, so the line break after each closing fence is taken out of the content of new, edited and forwarded messages and of loaded history, the blocks found as Discord's rule finds them. Tested on stand-ins; the live run is 2.5.1.
+
 ### Changed
 
 - 2.3.18 (ImageZoom): on Phoenix 0.1.0.2498 the hook in Discord's own picture viewer is on. A live probe (v7) confirmed that the viewer keeps a zoom set from outside and where the mouse is, so with `saveZoomValues` a picture now opens at the zoom you last left with the viewer's button or Ctrl+wheel. The wheel zoom and the lens still need parts Phoenix does not give PhoeCord yet. No Plugin API change. Not run live (2.5.1).
