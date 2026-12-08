@@ -599,6 +599,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/typing_tweaks.ftl"),
     ),
+    (
+        "typing_indicator",
+        "en",
+        include_str!("../i18n/en/typing_indicator.ftl"),
+    ),
+    (
+        "typing_indicator",
+        "ru",
+        include_str!("../i18n/ru/typing_indicator.ftl"),
+    ),
     ("dearrow", "en", include_str!("../i18n/en/dearrow.ftl")),
     ("dearrow", "ru", include_str!("../i18n/ru/dearrow.ftl")),
     (
@@ -1008,7 +1018,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         platform_indicators::shared_presences(),
     );
     let platform_indicators_command = platform_indicators.command();
-    let typing_indicator = typing_indicator::TypingIndicator::new();
+    let typing_indicator = typing_indicator::TypingIndicator::builtin();
     let typing_indicator_command = typing_indicator.command();
     let user_voice_show = user_voice_show::UserVoiceShow::builtin();
     let user_voice_show_command = user_voice_show.command();
