@@ -249,6 +249,7 @@ pub fn desktop_notify(title: &str, body: &str) {
 type Notifier = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 /// A `Host::speak` request, played in order on [`speak_thread`].
+#[cfg(any(windows, target_os = "macos"))]
 struct SpeakRequest {
     text: String,
     voice: Option<String>,
@@ -260,6 +261,7 @@ struct SpeakRequest {
 /// `tts` crate's backends (WinRT on Windows, AVFoundation on macOS) are not meant to be driven
 /// from a fresh thread on every call, so every [`desktop_speak`] call is handed to this one
 /// thread's queue instead of spawning its own (unlike [`desktop_notify`], which is fire-and-forget).
+#[cfg(any(windows, target_os = "macos"))]
 fn speak_thread() -> &'static std::sync::mpsc::Sender<SpeakRequest> {
     static SENDER: OnceLock<std::sync::mpsc::Sender<SpeakRequest>> = OnceLock::new();
     SENDER.get_or_init(|| {
@@ -298,10 +300,16 @@ fn speak_thread() -> &'static std::sync::mpsc::Sender<SpeakRequest> {
 
 /// [`Host::speak`]'s default engine: queued on [`speak_thread`], so joins and leaves announced in
 /// a busy voice channel are spoken one after another instead of overlapping.
-pub fn desktop_speak(text: &str, voice: Option<&str>, rate: f64, volume: f64) {
+#[cfg(any(windows, target_os = "macos"))]
+pub fn desktop_speak(
+    text: &str,
+    voice: Option<&str>,
+    rate: f64,
+    volume: f64,
+) -> Result<(), String> {
     tracing::info!("speak: {text}");
     if std::env::var_os("PHOECORD_NO_SPEAK").is_some() {
-        return;
+        return Ok(());
     }
     let req = SpeakRequest {
         text: text.to_string(),
@@ -309,12 +317,31 @@ pub fn desktop_speak(text: &str, voice: Option<&str>, rate: f64, volume: f64) {
         rate,
         volume,
     };
-    if speak_thread().send(req).is_err() {
-        tracing::warn!("speech failed: the speech thread is gone");
-    }
+    speak_thread()
+        .send(req)
+        .map_err(|_| "speech failed: the speech thread is gone".to_string())
 }
 
-type Speaker = Box<dyn Fn(&str, Option<&str>, f64, f64) + Send + Sync>;
+/// [`Host::speak`]'s default engine on platforms without a backend wired up. The `tts` crate's
+/// Linux backend needs the speech-dispatcher C headers on the build machine, which our Linux
+/// CI image and most Linux dev boxes don't have, so this build has no TTS engine at all there:
+/// log once (not once per announcement, which a busy voice channel would spam) and fail.
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn desktop_speak(
+    text: &str,
+    _voice: Option<&str>,
+    _rate: f64,
+    _volume: f64,
+) -> Result<(), String> {
+    static WARNED: std::sync::Once = std::sync::Once::new();
+    WARNED.call_once(|| {
+        tracing::warn!("speech failed: no text-to-speech engine on this platform");
+    });
+    let _ = text;
+    Err("no TTS engine on this platform".into())
+}
+
+type Speaker = Box<dyn Fn(&str, Option<&str>, f64, f64) -> Result<(), String> + Send + Sync>;
 
 /// Discord API calls (`Host::rest`, `Host::rest_files`) one plugin may make per
 /// [`PLUGIN_REST_WINDOW`]: the same 1 a second on average, with room for a short burst.
@@ -661,8 +688,7 @@ impl Host for ProxyHost<'_> {
         if !ok {
             return Err("rate limited: at most 20 speak calls a minute per plugin".into());
         }
-        (self.shared.speaker)(text, voice, rate, volume);
-        Ok(())
+        (self.shared.speaker)(text, voice, rate, volume)
     }
 
     fn log(&mut self, message: &str) {
@@ -1235,7 +1261,8 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
                     voice.map(str::to_string),
                     rate,
                     volume,
-                ))
+                ));
+                Ok(())
             }),
         );
         let cfg = Config::default();

@@ -16,14 +16,19 @@ phoecord-plugin-runtime.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
 notify-rust = "4"
-# Host::speak (task P.24): WinRT on Windows, AVFoundation on macOS, speech-dispatcher on Linux
-# (absent there, desktop_speak logs and does nothing).
-tts = "0.26"
 serde = { workspace = true }
 serde_json.workspace = true
 toml = "1"
 tracing.workspace = true
 tokio = { version = "1", features = ["sync"] }
+
+# Host::speak (task P.24): WinRT on Windows, AVFoundation on macOS. On Linux this would be
+# speech-dispatcher, but speech-dispatcher-sys's build script needs the speech-dispatcher
+# C headers installed on the build machine (not present on our Linux CI image, and not
+# something we want to require of every Linux dev/CI box just to build this crate), so on
+# Linux desktop_speak logs once and returns Err instead of linking that backend.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tts = "0.26"
 
 [dev-dependencies]
 phoecord-plugins.workspace = true
