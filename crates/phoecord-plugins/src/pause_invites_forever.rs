@@ -1,12 +1,18 @@
-//! PauseInvitesForever: pause invites to a server indefinitely (data part).
+//! PauseInvitesForever: pause invites to a server indefinitely.
 //!
 //! Ported from Vencord `src/plugins/pauseInvitesForever/index.tsx` (GPL-3.0-or-later, Copyright
 //! (c) 2023 Vendicated and contributors; authors Dolfies, amia). Vencord adds a "Pause
 //! Indefinitely" link to the invites dialog. It reads the guild's `features`, adds
-//! `INVITES_DISABLED`, and sends `PATCH /guilds/{id}` with the whole list. Here the same two calls
-//! are made by a command, because the dialog is client UI (Phase 2).
+//! `INVITES_DISABLED`, and sends `PATCH /guilds/{id}` with the whole list.
 //!
-//! `/phoecord pauseinvites guild:<id or name> [action:pause|resume|status]`:
+//! **The window** (task P.19). Phoenix's invites dialog is not located, so the link lives in a
+//! window: "Pause Invites" in a server's menu ([`MenuKind::Server`]) reads the server and shows
+//! whether its invites are open or paused, with "Pause Indefinitely" (or "Resume Invites", the
+//! dialog's own switch back) and Close. The click makes the same two calls; the outcome is a
+//! notification. Where no window can be drawn, the state comes as a notification.
+//!
+//! `/phoecord pauseinvites guild:<id or name> [action:pause|resume|status]`, the same from the
+//! chat:
 //! - `pause` (the default): `GET /guilds/{id}`, then `PATCH /guilds/{id}` with `INVITES_DISABLED`
 //!   added to the features.
 //! - `resume`: the same, with `INVITES_DISABLED` removed (Vencord only pauses; the Discord dialog
@@ -14,10 +20,12 @@
 //! - `status`: only reads.
 //!
 //! `guild` is a server id or a part of the server name (taken from the gateway). Nothing is sent
-//! unless you run the command; Discord refuses with 403 when you lack the Manage Server
-//! permission, and the reply says so. Only the plugin being on enables the command.
+//! unless you run the command or press the window's button; Discord refuses with 403 when you
+//! lack the Manage Server permission, and the answer says so. Only the plugin being on enables
+//! the command and the menu entry.
 //!
-//! Not ported: the link in the dialog and its permission check (Phase 2; here Discord decides).
+//! Not ported: the link in the client's own invites dialog (not located) and Vencord's
+//! permission check before showing it (the window shows for every server; Discord decides).
 
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::{Guilds, Shared, dispatch_data, is_one_of};
