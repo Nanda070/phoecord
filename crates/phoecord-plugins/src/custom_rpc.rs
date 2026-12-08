@@ -305,11 +305,17 @@ fn preview(host: &dyn Host, a: Option<&Val>, now: i64) -> Modal {
                 m = m.text(d);
             }
             let party = a.at(&["party", "size"]).map(Val::as_list).and_then(|p| {
-                Some((p.first()?.as_i64()?.to_string(), p.get(1)?.as_i64()?.to_string()))
+                Some((
+                    p.first()?.as_i64()?.to_string(),
+                    p.get(1)?.as_i64()?.to_string(),
+                ))
             });
             let state = a.str_at(&["state"]).map(str::to_string);
             let party = party.map(|(size, max)| {
-                host.t("custom_rpc-preview-party", &[("size", &size), ("max", &max)])
+                host.t(
+                    "custom_rpc-preview-party",
+                    &[("size", &size), ("max", &max)],
+                )
             });
             match (state, party) {
                 (Some(s), Some(p)) => m = m.text(format!("{s} {p}")),
@@ -359,7 +365,10 @@ fn preview(host: &dyn Host, a: Option<&Val>, now: i64) -> Modal {
                 .tone(ButtonTone::Primary)
                 .keep_open(),
         )
-        .button(ModalButton::new(CLOSE, host.t("custom_rpc-preview-close", &[])))
+        .button(ModalButton::new(
+            CLOSE,
+            host.t("custom_rpc-preview-close", &[]),
+        ))
 }
 
 /// The preview's lines without the hint, for a host that draws no windows.
@@ -616,5 +625,173 @@ mod tests {
         assert_eq!(send(&p, &mut h, PRESENCE).0, Verdict::Pass);
         let fresh = CustomRpc::new();
         assert!(fresh.refresh(&mut h).contains("No presence"));
+    }
+
+    fn ui(p: &CustomRpc, h: &mut Rec, event: UiEvent<'_>) {
+        assert_eq!(p.on_event(h, Event::Ui(event)), Verdict::Pass);
+    }
+
+    fn texts(m: &Modal) -> Vec<String> {
+        m.body
+            .iter()
+            .filter_map(|i| match i {
+                ModalItem::Text(t) | ModalItem::Muted(t) | ModalItem::Alert(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn full() -> Rec {
+        let mut h = Rec::default()
+            .with("appID", str("123"))
+            .with("appName", str("My Game"))
+            .with("type", Val::Int(3))
+            .with("details", str("In a match"))
+            .with("state", str("Ranked"))
+            .with("timestampMode", Val::Int(3))
+            .with("startTime", Val::Int(1000))
+            .with("imageBig", str("cover"))
+            .with("imageBigTooltip", str("Big"))
+            .with("imageSmall", str("https://x/small.png"))
+            .with("buttonOneText", str("Site"))
+            .with("buttonOneURL", str("https://example.org"))
+            .with("partySize", Val::Int(1))
+            .with("partyMaxSize", Val::Int(4))
+            .answer(
+                "GET",
+                "/oauth2/applications/123/assets",
+                200,
+                r#"[{"id":"555","name":"cover"}]"#,
+            )
+            .answer(
+                "POST",
+                "/applications/123/external-assets",
+                200,
+                r#"[{"external_asset_path":"external/small"}]"#,
+            );
+        h.draws_modals = true;
+        h
+    }
+
+    #[test]
+    fn button_is_declared_under_home() {
+        let p = CustomRpc::new();
+        assert!(
+            p.manifest()
+                .menu
+                .iter()
+                .any(|e| e.id == BUTTON && e.menu == MenuKind::ServerList)
+        );
+        assert!(p.wants(&EventKind::Ui {
+            name: "server_list_action"
+        }));
+    }
+
+    #[test]
+    fn preview_shows_the_built_activity() {
+        let p = CustomRpc::new();
+        let mut h = full();
+        ui(&p, &mut h, UiEvent::ServerListAction { entry: BUTTON });
+        let m = &h.modals[0];
+        assert!(m.check().is_ok());
+        assert_eq!(m.title, "Custom Rich Presence preview");
+        let images: Vec<(&str, u32)> = m
+            .body
+            .iter()
+            .filter_map(|i| match i {
+                ModalItem::Image { url, width, .. } => Some((url.as_str(), *width)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            images,
+            [
+                ("https://cdn.discordapp.com/app-assets/123/555.png", 96),
+                ("https://media.discordapp.net/external/small", 32)
+            ]
+        );
+        let t = texts(m);
+        assert_eq!(t[0], "Watching My Game");
+        assert_eq!(t[1], "In a match");
+        assert_eq!(t[2], "Ranked (1 of 4)");
+        assert!(t[3].ends_with(" elapsed"), "{t:?}");
+        assert!(t.contains(&"Large image tooltip: Big".to_string()));
+        assert!(t.contains(&"Button \"Site\": https://example.org".to_string()));
+        // Nothing is sent by looking.
+        assert!(h.sent.is_empty());
+        assert_eq!(m.buttons.len(), 2);
+    }
+
+    #[test]
+    fn show_now_resends_and_redraws() {
+        let p = CustomRpc::new();
+        let mut h = full();
+        send(&p, &mut h, PRESENCE);
+        ui(&p, &mut h, UiEvent::ServerListAction { entry: BUTTON });
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action: SHOW,
+            },
+        );
+        assert_eq!(h.sent.len(), 1);
+        assert_eq!(h.notes.last().unwrap().1, "Custom Rich Presence updated.");
+        assert_eq!(h.modals.len(), 2);
+        // Close and other windows' clicks do nothing.
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action: CLOSE,
+            },
+        );
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalAction {
+                modal: "other",
+                action: SHOW,
+            },
+        );
+        assert_eq!(h.sent.len(), 1);
+    }
+
+    #[test]
+    fn preview_off_and_without_windows() {
+        let p = CustomRpc::new();
+        let mut h = Rec::default();
+        h.draws_modals = true;
+        ui(&p, &mut h, UiEvent::ServerListAction { entry: BUTTON });
+        assert!(
+            matches!(&h.modals[0].body[0], ModalItem::Alert(t) if t.starts_with("Nothing is shown"))
+        );
+        let mut h = full();
+        h.draws_modals = false;
+        ui(&p, &mut h, UiEvent::ServerListAction { entry: BUTTON });
+        let note = &h.notes[0].1;
+        assert!(note.starts_with("Watching My Game\nIn a match"), "{note}");
+        assert!(!note.contains("Show now"));
+    }
+
+    #[test]
+    fn end_time_counts_down_and_russian() {
+        let mut a = j(
+            r#"{"name":"X","type":2,"application_id":"0","timestamps":{"start":1,"end":3723000}}"#,
+        );
+        let h = Rec {
+            lang: "ru",
+            ..Rec::default()
+        };
+        let t = texts(&preview(&h, Some(&a), 0));
+        assert_eq!(t[0], "Слушает X");
+        assert_eq!(t[1], "осталось 1:02:03");
+        a.set("timestamps", j(r#"{"start":0}"#));
+        let t = texts(&preview(&Rec::default(), Some(&a), 125_000));
+        assert_eq!(t[1], "2:05 elapsed");
+        assert_eq!(image_url("1", "abc"), None);
+        assert_eq!(image_url("1", "mp:"), None);
     }
 }
