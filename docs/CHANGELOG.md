@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-08
+
+Phoenix's own restart keeps PhoeCord, and PhoeCord's pages in Discord's settings look like Vencord's. Ctrl+R (or any restart Phoenix asks for) used to come back without the loader, with the access screen and without PhoeCord; it now goes through `phoecord launch`. A plugin's settings open every time, in a modal like Vencord's; the Plugins page is one scrolling list of equal cards, two to a row; plugins that apply only at start ask to restart Discord. Not yet run on Phoenix (task 2.5.1).
+
 ### Fixed
 
 - Phoenix's own restart (Ctrl+R, or a restart it asks for) no longer drops PhoeCord. Phoenix restarts through a PowerShell script that starts its exe again, so the new process came back without the loader: the access screen ("This app isn't available for your account") returned and PhoeCord's pages, buttons and, on the proxy transport, the proxy were gone. The loader now starts `phoecord launch --channel phoenix` in that script's place, without a window, as "Restart Discord" in PhoeCord's settings does; it waits for the old process, then starts Phoenix with the loader. Only in a Phoenix started by `phoecord launch`. Not yet run on Phoenix (2.5.1).
