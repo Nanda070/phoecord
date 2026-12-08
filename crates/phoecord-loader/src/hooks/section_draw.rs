@@ -79,6 +79,20 @@ pub const PLUGIN_CARD_HEIGHT: f32 = 96.0;
 /// A quick action tile's width, a fraction of the row (Vencord's three to a row on its settings
 /// page).
 const TILE_WIDTH: f32 = 0.31;
+/// A quick action tile's least height: one line of label, or two, in the same tile.
+const TILE_HEIGHT: f32 = 52.0;
+/// The banner's colours: a soft rose (Vencord's is lilac), and the dark text on it.
+const BANNER_BACKGROUND: u32 = 0xF2B5BE;
+const BANNER_TEXT: u32 = 0x3B1420;
+/// The banner's least height, its buttons' least width and the mascot's circle.
+const BANNER_HEIGHT: f32 = 128.0;
+const BANNER_BUTTON_WIDTH: f32 = 170.0;
+const MASCOT_SIZE: f32 = 96.0;
+/// The mascot's flame, its lighter heart and its face.
+const FLAME: u32 = 0xE0485F;
+const FLAME_LIGHT: u32 = 0xFFC6A8;
+const FACE: u32 = 0x3A0F1E;
+const BLUSH: u32 = 0xFF8FA3;
 /// The space between the two cells of a [`Node::Columns`] row.
 const CELL_GAP: f32 = 12.0;
 /// The modal's panel width; narrower where the pane is.
@@ -139,6 +153,39 @@ fn button_style(tone: ButtonTone) -> Style {
         text_color: text,
         text_size: Some(14.0),
         radius: Some(4.0),
+        ..Style::default()
+    }
+}
+
+/// A small rounded label or button: a tag, a link in a modal's header.
+fn pill_style() -> Style {
+    Style {
+        padding: Some(Edges::xy(10.0, 3.0)),
+        radius: Some(12.0),
+        border: Some(Border {
+            width: 1.0,
+            color: Hsla::rgb(GREY, 0.5),
+        }),
+        text_size: Some(12.0),
+        ..Style::default()
+    }
+}
+
+/// A block placed at `top`/`left` in its parent, `w` by `h`, with `style`'s looks.
+fn at(top: f32, left: f32, w: f32, h: f32, style: Style) -> Style {
+    Style {
+        inset: Some([Some(top), None, None, Some(left)]),
+        width: Some(Length::Px(w)),
+        height: Some(Length::Px(h)),
+        ..style
+    }
+}
+
+/// A filled shape: `color` at `alpha`, all corners `radius`.
+fn shape(color: u32, alpha: f32, radius: f32) -> Style {
+    Style {
+        background: Some(Hsla::rgb(color, alpha)),
+        radius: Some(radius),
         ..Style::default()
     }
 }
@@ -213,6 +260,7 @@ impl Draw<'_> {
             Some(Modal {
                 title,
                 close,
+                links,
                 children,
             }),
         ) = split_modal(nodes)
@@ -239,7 +287,20 @@ impl Draw<'_> {
                 gap: Some(8.0),
                 ..Style::default()
             };
-            let header: Vec<Child> = title.into_iter().chain(x).collect();
+            // Vencord's website and source icons sit before the X.
+            let mut ends = Vec::with_capacity(links.len() + 1);
+            for link in links {
+                ends.extend(self.button(&link.label, pill_style(), &link.press));
+            }
+            ends.extend(x);
+            let ends_style = Style {
+                flex: Some(Direction::Row),
+                align: Some(Align::Center),
+                gap: Some(6.0),
+                ..Style::default()
+            };
+            let ends = self.block(ends_style, None, &ends);
+            let header: Vec<Child> = title.into_iter().chain(ends).collect();
             let header = self.block(header_style, None, &header);
             let body = self.nodes(children);
             let body_style = Style {
@@ -369,6 +430,204 @@ impl Draw<'_> {
             };
             let children: Vec<Child> = header.into_iter().chain(description).chain(alert).collect();
             self.block(style, None, &children)
+        }
+    }
+
+    /// Vencord's "Support the Project" card: a coloured banner, scattered hearts and bubbles behind
+    /// the text, its buttons of one size, and PhoeCord's mascot in a white circle on the right.
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    unsafe fn banner(&mut self, title: &str, body: &str, buttons: &[Button]) -> Option<Child> {
+        // SAFETY (every call below): forwarded from the caller's contract.
+        unsafe {
+            // The decoration, drawn first so the text is over it: bubbles and hearts, white and
+            // faint, as Vencord's flowers.
+            let mut decor = Vec::new();
+            for &(top, left, size) in &[
+                (-14.0, 40.0, 46.0),
+                (70.0, -10.0, 34.0),
+                (8.0, 210.0, 18.0),
+                (96.0, 300.0, 40.0),
+                (-20.0, 380.0, 30.0),
+                (60.0, 460.0, 16.0),
+            ] {
+                decor.extend(self.block(
+                    at(top, left, size, size, shape(WHITE, 0.22, size / 2.0)),
+                    None,
+                    &[],
+                ));
+            }
+            for &(top, left, size) in &[
+                (18.0, 150.0, 22.0),
+                (88.0, 120.0, 16.0),
+                (30.0, 330.0, 26.0),
+                (100.0, 420.0, 18.0),
+                (4.0, 500.0, 14.0),
+            ] {
+                let heart = Style {
+                    inset: Some([Some(top), None, None, Some(left)]),
+                    text_size: Some(size),
+                    text_color: Some(Hsla::rgb(WHITE, 0.45)),
+                    ..Style::default()
+                };
+                decor.extend(self.text("♥", heart));
+            }
+
+            let title = self.text(title, text_style(Some(16.0), Some(BANNER_TEXT)));
+            let body = self.text(body, text_style(Some(13.0), Some(BANNER_TEXT)));
+            let mut row_children = Vec::with_capacity(buttons.len());
+            for (i, b) in buttons.iter().enumerate() {
+                let style = Style {
+                    min_width: Some(Length::Px(BANNER_BUTTON_WIDTH)),
+                    padding: Some(Edges::xy(14.0, 7.0)),
+                    background: Some(Hsla::rgb(WHITE, if i == 0 { 1.0 } else { 0.55 })),
+                    text_color: Some(Hsla::rgb(BANNER_TEXT, 1.0)),
+                    text_size: Some(14.0),
+                    radius: Some(6.0),
+                    align: Some(Align::Center),
+                    justify: Some(Justify::Center),
+                    flex: Some(Direction::Row),
+                    ..Style::default()
+                };
+                let label = if i == 0 {
+                    format!("♡  {}", b.label)
+                } else {
+                    b.label.clone()
+                };
+                row_children.extend(self.button(&label, style, &b.press));
+            }
+            let buttons = self.block(row(8.0), None, &row_children);
+            let words: Vec<Child> = title.into_iter().chain(body).chain(buttons).collect();
+            let words_style = Style {
+                grow: Some(1.0),
+                shrink: Some(1.0),
+                min_width: Some(Length::Px(0.0)),
+                ..column(8.0)
+            };
+            let words = self.block(words_style, None, &words);
+            let mascot = self.mascot();
+            let content_style = Style {
+                flex: Some(Direction::Row),
+                align: Some(Align::Center),
+                gap: Some(16.0),
+                ..Style::default()
+            };
+            let content: Vec<Child> = words.into_iter().chain(mascot).collect();
+            let content = self.block(content_style, None, &content);
+
+            let style = Style {
+                padding: Some(Edges::xy(20.0, 16.0)),
+                background: Some(Hsla::rgb(BANNER_BACKGROUND, 1.0)),
+                radius: Some(10.0),
+                min_height: Some(Length::Px(BANNER_HEIGHT)),
+                justify: Some(Justify::Center),
+                // Cuts the decoration off at the banner's edge.
+                scroll_y: true,
+                ..column(0.0)
+            };
+            let children: Vec<Child> = decor.into_iter().chain(content).collect();
+            self.block(style, None, &children)
+        }
+    }
+
+    /// PhoeCord's mascot, a little flame with a face, in a white circle: built from blocks, since
+    /// the client draws no picture of PhoeCord's on 0.1.0.2498 (`element_image_into_any`).
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    unsafe fn mascot(&mut self) -> Option<Child> {
+        // SAFETY (every call below): forwarded from the caller's contract.
+        unsafe {
+            let mut parts = Vec::new();
+            // The flame: a drop with its point up and to the left, and its lighter heart.
+            let flame = Style {
+                corners: Some([3.0, 30.0, 30.0, 30.0]),
+                ..at(16.0, 18.0, 60.0, 60.0, shape(FLAME, 1.0, 0.0))
+            };
+            parts.extend(self.block(flame, None, &[]));
+            let heart = Style {
+                corners: Some([2.0, 14.0, 14.0, 14.0]),
+                ..at(50.0, 44.0, 26.0, 24.0, shape(FLAME_LIGHT, 0.9, 0.0))
+            };
+            parts.extend(self.block(heart, None, &[]));
+            // The face: eyes with a shine, cheeks, a smile.
+            for left in [34.0, 54.0] {
+                parts.extend(self.block(
+                    at(40.0, left, 8.0, 10.0, shape(FACE, 1.0, 4.0)),
+                    None,
+                    &[],
+                ));
+                parts.extend(self.block(
+                    at(41.0, left + 4.0, 3.0, 3.0, shape(WHITE, 1.0, 1.5)),
+                    None,
+                    &[],
+                ));
+            }
+            for left in [27.0, 61.0] {
+                parts.extend(self.block(
+                    at(52.0, left, 9.0, 5.0, shape(BLUSH, 0.85, 2.5)),
+                    None,
+                    &[],
+                ));
+            }
+            let smile = Style {
+                corners: Some([0.0, 0.0, 5.0, 5.0]),
+                ..at(53.0, 44.0, 10.0, 5.0, shape(FACE, 1.0, 0.0))
+            };
+            parts.extend(self.block(smile, None, &[]));
+            let circle = Style {
+                width: Some(Length::Px(MASCOT_SIZE)),
+                height: Some(Length::Px(MASCOT_SIZE)),
+                min_width: Some(Length::Px(MASCOT_SIZE)),
+                shrink: Some(0.0),
+                ..shape(WHITE, 1.0, MASCOT_SIZE / 2.0)
+            };
+            self.block(circle, None, &parts)
+        }
+    }
+
+    /// An author: a round badge with the first letter of the name, in a colour of its own, and
+    /// the name.
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    unsafe fn person(&mut self, name: &str) -> Option<Child> {
+        const COLOURS: [u32; 6] = [0x5865F2, 0xEB459E, 0x57F287, 0xFEE75C, 0xED4245, 0x3BA55C];
+        let hash = name
+            .bytes()
+            .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b.into()));
+        let colour = COLOURS[hash as usize % COLOURS.len()];
+        let initial: String = name
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().collect())
+            .unwrap_or_default();
+        // SAFETY (every call below): forwarded from the caller's contract.
+        unsafe {
+            let letter = Child::Text(intern(&initial)?);
+            let badge = Style {
+                width: Some(Length::Px(24.0)),
+                height: Some(Length::Px(24.0)),
+                align: Some(Align::Center),
+                justify: Some(Justify::Center),
+                text_color: Some(Hsla::rgb(WHITE, 1.0)),
+                text_size: Some(12.0),
+                ..Style {
+                    flex: Some(Direction::Row),
+                    ..shape(colour, 1.0, 12.0)
+                }
+            };
+            let badge = self.block(badge, None, &[letter]);
+            let name = self.text(name, text_style(Some(13.0), None));
+            let style = Style {
+                flex: Some(Direction::Row),
+                align: Some(Align::Center),
+                gap: Some(6.0),
+                ..Style::default()
+            };
+            let both: Vec<Child> = badge.into_iter().chain(name).collect();
+            self.block(style, None, &both)
         }
     }
 
@@ -530,20 +789,48 @@ impl Draw<'_> {
             // Drawn over the page by `modal`, never in it.
             Node::Modal(_) => None,
             Node::Tiles(tiles) => {
+                // One size for all, as Vencord's: a third of the row each, one height (the row
+                // stretches them to the tallest), the label in the middle.
                 let style = Style {
                     width: Some(Length::Fraction(TILE_WIDTH)),
                     min_width: Some(Length::Px(0.0)),
-                    padding: Some(Edges::xy(12.0, 10.0)),
+                    min_height: Some(Length::Px(TILE_HEIGHT)),
+                    padding: Some(Edges::xy(12.0, 8.0)),
                     background: Some(Hsla::rgb(GREY, 0.15)),
                     radius: Some(6.0),
                     text_size: Some(14.0),
-                    ..Style::default()
+                    align: Some(Align::Center),
+                    justify: Some(Justify::Center),
+                    ..column(0.0)
                 };
                 let mut children = Vec::with_capacity(tiles.len());
                 for tile in tiles {
                     children.extend(unsafe { self.button(&tile.label, style, &tile.press) });
                 }
-                unsafe { self.block(row(8.0), None, &children) }
+                let tiles_row = Style {
+                    align: Some(Align::Stretch),
+                    ..row(8.0)
+                };
+                unsafe { self.block(tiles_row, None, &children) }
+            }
+            Node::Banner {
+                title,
+                body,
+                buttons,
+            } => unsafe { self.banner(title, body, buttons) },
+            Node::Chips(chips) => {
+                let mut children = Vec::with_capacity(chips.len());
+                for chip in chips {
+                    children.extend(unsafe { self.text(chip, pill_style()) });
+                }
+                unsafe { self.block(row(6.0), None, &children) }
+            }
+            Node::People(people) => {
+                let mut children = Vec::with_capacity(people.len());
+                for name in people {
+                    children.extend(unsafe { self.person(name) });
+                }
+                unsafe { self.block(row(10.0), None, &children) }
             }
             Node::Buttons(buttons) => {
                 let mut children = Vec::with_capacity(buttons.len());
@@ -733,6 +1020,7 @@ mod tests {
             Node::Modal(Modal {
                 title: "ClearURLs".into(),
                 close: Press::Close,
+                links: vec![button("Vencord", Press::Link("https://vencord.dev".into()))],
                 children: vec![Node::Text("the whole description".into())],
             }),
         ];
@@ -776,7 +1064,7 @@ mod tests {
         assert!(modal.is_some());
         assert_eq!(
             texts(&elements::take()),
-            ["ClearURLs", "✕", "the whole description"]
+            ["ClearURLs", "✕", "Vencord", "the whole description"]
         );
         let close = presses.key(&Press::Close);
         assert_eq!(presses.get(close), Some(&Press::Close));

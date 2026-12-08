@@ -315,6 +315,9 @@ mod tests {
                     enabled: true,
                     crashed: Some("crashed".into()),
                     rights: vec!["send".into(), "kv".into()],
+                    authors: Vec::new(),
+                    vencord: None,
+                    layers: Vec::new(),
                     controls: vec![
                         control("all", SettingKind::Bool, Val::Bool(false), Stored::Invalid),
                         mode,

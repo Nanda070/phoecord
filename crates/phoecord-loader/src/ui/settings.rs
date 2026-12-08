@@ -50,6 +50,12 @@ pub struct Row {
     /// the host's full trust).
     pub rights: Vec<String>,
     pub controls: Vec<Control>,
+    /// Who made it, one name each (the byline joins them).
+    pub authors: Vec<String>,
+    /// Its name among Vencord's plugins, for a link to Vencord's page of it.
+    pub vencord: Option<String>,
+    /// What it touches: the network, the client's screen, its theme.
+    pub layers: Vec<phoecord_core::Layer>,
 }
 
 /// One setting, ready to draw.
@@ -191,6 +197,9 @@ fn row(src: &Source<'_>, m: &Manifest, is_package: bool) -> Row {
         Vec::new()
     };
     Row {
+        authors: m.authors.clone(),
+        vencord: m.vencord.clone(),
+        layers: m.layers.clone(),
         id: m.id.clone(),
         name: m.name.clone(),
         description: m.description.clone(),

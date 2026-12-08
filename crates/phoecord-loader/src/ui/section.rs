@@ -63,6 +63,12 @@ pub const KEYS: &[&str] = &[
     "phoenix-plugins-manage-cog",
     "phoenix-plugins-filters",
     "phoenix-plugins-settings-none",
+    "phoenix-plugins-authors",
+    "phoenix-plugins-tag-network",
+    "phoenix-plugins-tag-ui",
+    "phoenix-plugins-tag-theme",
+    "phoenix-plugins-link-vencord",
+    "phoenix-plugins-link-source",
     "phoenix-backup-contents",
     "phoenix-backup-contents-plugins",
     "phoenix-backup-contents-theme",
@@ -157,6 +163,8 @@ pub struct PluginTile {
 pub struct Modal {
     pub title: String,
     pub close: Press,
+    /// Small buttons beside the title, before the X (Vencord's website and source icons).
+    pub links: Vec<Button>,
     pub children: Vec<Node>,
 }
 
@@ -207,6 +215,16 @@ pub enum Node {
     Plugin(PluginTile),
     /// Drawn over the page; only as a page's last node.
     Modal(Modal),
+    /// Vencord's "Support the Project" card: a coloured banner with its mascot.
+    Banner {
+        title: String,
+        body: String,
+        buttons: Vec<Button>,
+    },
+    /// Small labels side by side (a plugin's kinds, as Vencord's tags).
+    Chips(Vec<String>),
+    /// People, each with a round badge of their initial (a plugin's authors).
+    People(Vec<String>),
 }
 
 /// What the user clicked. A switch also says the state it now shows.
@@ -249,12 +267,22 @@ pub enum Press {
     No,
     /// Closes the notice.
     Dismiss,
+    /// NoTrack on or off, from PhoeCord's page.
+    Analytics,
+    /// Automatic updates on or off.
+    AutoUpdate,
+    /// `[phoenix] transport`, by its name.
+    Transport(String),
+    /// Opens a link in the browser.
+    Link(String),
 }
 
 /// What the host has to do for a click.
 #[derive(Clone, Debug)]
 pub enum Effect {
     Quick(QuickAction),
+    /// Open this `https://` link.
+    Link(String),
     Own(phoecord_page::Edit),
     Plugin(settings::Edit),
     /// An option picked: the host knows the options ([`choose`]).
@@ -369,6 +397,15 @@ impl State {
                 Effect::Own(phoecord_page::Edit::Language(language.clone()))
             }
             Press::FullReady => Effect::Own(phoecord_page::Edit::FullReady(on)),
+            Press::Analytics => Effect::Own(phoecord_page::Edit::Analytics(on)),
+            Press::AutoUpdate => Effect::Own(phoecord_page::Edit::AutoUpdate(on)),
+            Press::Transport(name) => Effect::Own(phoecord_page::Edit::Transport(
+                phoecord_page::TRANSPORTS
+                    .iter()
+                    .map(|(t, _)| *t)
+                    .find(|t| t.name() == name)?,
+            )),
+            Press::Link(url) => Effect::Link(url.clone()),
             Press::Filter(filter) => {
                 self.view.filter = *filter;
                 self.open = None;
@@ -551,6 +588,7 @@ fn confirm_modal(
     Node::Modal(Modal {
         title,
         close: Press::Close,
+        links: Vec::new(),
         children,
     })
 }
@@ -602,25 +640,22 @@ pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
     let mut out = top(state, page.title, page.subtitle, ui);
 
     // Vencord's "Support the Project" card: what PhoeCord is and where to help.
-    out.push(toned(
-        CardTone::Active,
-        vec![
-            Node::Heading(plain("phoenix-pc-banner-title")),
-            Node::Text(plain("phoenix-pc-banner-body")),
-            Node::Buttons(vec![
-                button(
-                    plain("phoenix-pc-star"),
-                    ButtonTone::Primary,
-                    Press::Quick(QuickAction::Star),
-                ),
-                button(
-                    plain("phoenix-pc-community"),
-                    ButtonTone::Plain,
-                    Press::Quick(QuickAction::Community),
-                ),
-            ]),
+    out.push(Node::Banner {
+        title: plain("phoenix-pc-banner-title"),
+        body: plain("phoenix-pc-banner-body"),
+        buttons: vec![
+            button(
+                plain("phoenix-pc-star"),
+                ButtonTone::Primary,
+                Press::Quick(QuickAction::Star),
+            ),
+            button(
+                plain("phoenix-pc-community"),
+                ButtonTone::Plain,
+                Press::Quick(QuickAction::Community),
+            ),
         ],
-    ));
+    });
 
     let actions = page
         .actions
@@ -640,7 +675,11 @@ pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
             phoecord_page::Input::Switch { on } => out.push(Node::Switch {
                 label: field.label,
                 on,
-                press: Press::FullReady,
+                press: match field.setting {
+                    phoecord_page::Setting::Analytics => Press::Analytics,
+                    phoecord_page::Setting::AutoUpdate => Press::AutoUpdate,
+                    _ => Press::FullReady,
+                },
             }),
             phoecord_page::Input::Choice { options, selected } => {
                 out.push(Node::Text(field.label));
@@ -650,8 +689,11 @@ pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
                     } else {
                         ButtonTone::Plain
                     };
-                    let language = (!value.is_empty()).then_some(value);
-                    button(label, tone, Press::Language(language))
+                    let press = match field.setting {
+                        phoecord_page::Setting::Transport => Press::Transport(value),
+                        _ => Press::Language((!value.is_empty()).then_some(value)),
+                    };
+                    button(label, tone, press)
                 });
                 out.push(Node::Buttons(buttons.collect()));
             }
@@ -792,7 +834,27 @@ fn plugin_modal(
 fn settings_modal(dialog: Dialog, remove_label: &str, ui: Ui<'_>) -> Node {
     let plain = |key: &str| ui(key, &[]);
     let mut children = vec![Node::Text(dialog.description.clone())];
+    // Vencord's tags: what the plugin touches.
+    let tags: Vec<String> = dialog
+        .layers
+        .iter()
+        .filter_map(|l| {
+            Some(plain(match l {
+                phoecord_core::Layer::Network => "phoenix-plugins-tag-network",
+                phoecord_core::Layer::Ui => "phoenix-plugins-tag-ui",
+                phoecord_core::Layer::Theme => "phoenix-plugins-tag-theme",
+                _ => return None,
+            }))
+        })
+        .collect();
+    if !tags.is_empty() {
+        children.push(Node::Chips(tags));
+    }
     children.push(Node::Muted(dialog.byline.clone()));
+    if !dialog.authors.is_empty() {
+        children.push(Node::Heading(plain("phoenix-plugins-authors")));
+        children.push(Node::People(dialog.authors.clone()));
+    }
     children.extend(dialog.crashed.clone().map(Node::Alert));
     if !dialog.rights.is_empty() {
         children.push(Node::Muted(format!(
@@ -887,9 +949,31 @@ fn settings_modal(dialog: Dialog, remove_label: &str, ui: Ui<'_>) -> Node {
             },
         )]));
     }
+    // Vencord's website and source icons, as labelled buttons: Vencord's page of the plugin it
+    // ports, and the source of a built-in one in PhoeCord's repository.
+    let mut links = Vec::new();
+    if let Some(name) = &dialog.vencord {
+        links.push(button(
+            plain("phoenix-plugins-link-vencord"),
+            ButtonTone::Plain,
+            Press::Link(format!("https://vencord.dev/plugins/{name}")),
+        ));
+    }
+    if !dialog.package {
+        links.push(button(
+            plain("phoenix-plugins-link-source"),
+            ButtonTone::Plain,
+            Press::Link(format!(
+                "{}/blob/main/crates/phoecord-plugins/src/{}.rs",
+                phoecord_page::SOURCE_URL.trim_end_matches('/'),
+                dialog.id
+            )),
+        ));
+    }
     Node::Modal(Modal {
         title: dialog.name,
         close: Press::Close,
+        links,
         children,
     })
 }
@@ -1001,8 +1085,10 @@ pub fn presses(nodes: &[Node]) -> Vec<&Press> {
             Node::Plugin(tile) => out.extend([&tile.enable, &tile.open]),
             Node::Modal(modal) => {
                 out.push(&modal.close);
+                out.extend(modal.links.iter().map(|b| &b.press));
                 out.extend(presses(&modal.children));
             }
+            Node::Banner { buttons, .. } => out.extend(buttons.iter().map(|b| &b.press)),
             _ => {}
         }
     }

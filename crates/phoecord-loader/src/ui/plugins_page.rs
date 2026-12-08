@@ -167,6 +167,9 @@ pub struct Dialog {
     pub rights: Vec<String>,
     /// Empty for a plugin with no settings.
     pub fields: Vec<Field>,
+    pub authors: Vec<String>,
+    pub vencord: Option<String>,
+    pub layers: Vec<phoecord_core::Layer>,
 }
 
 /// One setting of the dialog.
@@ -185,6 +188,9 @@ pub struct Field {
 pub fn dialog(src: &Source<'_>, id: &str) -> Option<Dialog> {
     let (row, package) = rows(src).find(|(r, _)| r.id == id)?;
     Some(Dialog {
+        authors: row.authors,
+        vencord: row.vencord,
+        layers: row.layers,
         description: row.description,
         byline: row.byline,
         crashed: row.crashed,

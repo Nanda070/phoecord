@@ -82,8 +82,18 @@ fn words(nodes: &[Node]) -> Vec<String> {
             }
             Node::Modal(modal) => {
                 out.push(modal.title.clone());
+                out.extend(modal.links.iter().map(|b| b.label.clone()));
                 out.extend(words(&modal.children));
             }
+            Node::Banner {
+                title,
+                body,
+                buttons,
+            } => {
+                out.extend([title.clone(), body.clone()]);
+                out.extend(buttons.iter().map(|b| b.label.clone()));
+            }
+            Node::Chips(items) | Node::People(items) => out.extend(items.iter().cloned()),
             Node::Swatches(_) => {}
         }
     }
