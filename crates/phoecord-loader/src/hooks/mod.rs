@@ -139,6 +139,7 @@ pub mod tweaks;
 /// TypingTweaks' typing line, drawn with the UI kit (task 2.3.15).
 #[cfg(feature = "dll")]
 pub mod typing;
+pub mod typing_row;
 pub mod view_layout;
 pub mod view_wrap;
 /// UserVoiceShow's speaker icon on the DM list (task P.82).

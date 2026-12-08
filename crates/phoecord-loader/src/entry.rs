@@ -3853,6 +3853,99 @@ fn typing_surface(
     }
 }
 
+/// TypingIndicator's dots and avatars on the channel rows (P.80): registered only when
+/// `typing_indicator` is on at start and the element functions (with their layout, to pin) and
+/// the frame functions (to redraw rows as typing starts and stops) are found. The avatars need
+/// the image functions too. The open channel comes from `shortcut_surface`'s tracker.
+#[cfg(target_arch = "x86_64")]
+fn typing_row_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::{frames, typing, typing_row};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("typing_indicator") {
+        return;
+    }
+    let found = match scan.element_builders() {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("typing rows: off ({e})")),
+    };
+    let styling = match scan
+        .element_styling()
+        .and_then(|styling| Ok((styling, scan.element_layout()?)))
+    {
+        Ok((styling, _)) => styling,
+        Err(e) => return log.log(&format!("typing rows: off, no style ({e})")),
+    };
+    let requests = match scan.frame_requests() {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("typing rows: off, no frames ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let mut builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+        .with_styling(crate::hooks::element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    let images = match located_images(scan, base) {
+        Ok(images) => {
+            builders = builders.with_images(images);
+            true
+        }
+        Err(e) => {
+            log.log(&format!("typing rows: no avatars ({e})"));
+            false
+        }
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image.
+    let frames = unsafe {
+        frames::Frames::at(
+            base + requests.rva as usize,
+            base + requests.target.notify_rva as usize,
+            requests.target.callbacks,
+        )
+    };
+    frames::set_ticker(frames, typing_row::TICK, typing_row::tick);
+    let rows = phoecord_plugins::typing_indicator::shared_rows();
+    // Switched off mid-run: the plugin no longer hears messages, so nothing is shown.
+    let enabled = || {
+        crate::start::running()
+            .map(|t| t.engine().cfg().is_enabled("typing_indicator"))
+            .unwrap_or(true)
+    };
+    log.log("typing rows: TypingIndicator on");
+    // SAFETY: the builders are the client's own, and `add` puts the hook on `ChannelRowView`'s
+    // render only.
+    unsafe {
+        typing_row::add(
+            hooks,
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            images,
+            Box::new(move |channel| {
+                if !enabled() {
+                    return None;
+                }
+                rows.indicator(channel, typing::shown_channel())
+            }),
+        );
+    }
+}
+
 /// Plugin keys in the chat (2.3.15): the channel tracker on the typing indicator and the key hook,
 /// installed from the first draw of the chat input. Always registered: a key no running plugin
 /// declares is never taken.
@@ -4687,6 +4780,7 @@ fn install_view_wraps(
             dm_pin_surface(&mut hooks, &scan, base, log);
             chat_bar_surface(&mut hooks, &scan, base, log);
             typing_surface(&mut hooks, &scan, base, log);
+            typing_row_surface(&mut hooks, &scan, base, log);
         }
         shortcut_surface(&mut hooks, log);
         if all.is_ok() {
