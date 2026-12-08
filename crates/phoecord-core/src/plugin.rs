@@ -873,6 +873,23 @@ pub trait Host {
         let _ = (command, message_id);
         Err("Host::message_command is not supported by this host".into())
     }
+    /// Speak `text` aloud with the local text-to-speech engine (task P.24), queued after
+    /// anything this plugin is already speaking. `voice` picks one of the engine's installed
+    /// voices by name (`None`: the engine's own default); `rate` and `volume` are multipliers on
+    /// the engine's normal rate and full volume (`1.0`: unchanged, as Vencord's own `rate` and
+    /// `volume` settings default to). Only a host with a working TTS engine speaks; any other,
+    /// or a system with none installed, answers `Err`. Added to v1 as an additive method; the
+    /// default (a host without one) returns `Err`.
+    fn speak(
+        &mut self,
+        text: &str,
+        voice: Option<&str>,
+        rate: f64,
+        volume: f64,
+    ) -> Result<(), String> {
+        let _ = (text, voice, rate, volume);
+        Err("Host::speak is not supported by this host".into())
+    }
 }
 
 /// The host side of [`Host`] that only the plugin chain uses: plugins get `&mut dyn Host` and
