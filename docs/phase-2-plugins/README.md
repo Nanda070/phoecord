@@ -50,7 +50,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.18** | FollowUser | the user menu entry and the header icon (the data and `/phoecord follow` are done) | menu, header | ctyzc | v1.0 | PLUGINS.md | ⏳ |
 | **P.19** | PauseInvitesForever | the link in the invite dialog (the data and `/phoecord pauseinvites` are done) | invite dialog | ctyzc | v1.0 | PLUGINS.md | ✅ |
 | **P.20** | BetterRoleContext | the role menu entries (the code is done; the role menu is not located) | role menu | ctyzc | v1.0 | PLUGINS.md | ✅ |
-| **P.21** | CustomRPC | the settings page and the preview (the RPC and `/phoecord rpc` are done) | settings | ctyzc | v1.0 | PLUGINS.md | ⏳ |
+| **P.21** | CustomRPC | the settings page and the preview (the RPC and `/phoecord rpc` are done) | settings | ctyzc | v1.0 | PLUGINS.md | ✅ |
 | **P.22** | Experiments | the developer menu and the settings page (the data is done) | settings | ctyzc | v1.0 | PLUGINS.md | ⏳ |
 | **P.23** | BetterSessions | the names, badge and icons in the sessions list (alerts and `/phoecord sessions` are done) | settings | ctyzc | v1.0 | PLUGINS.md | ✅ |
 | **P.24** | VcNarrator | speech (TTS) and the test button (the notifications are done) | voice | buslan | v1.0 | PLUGINS.md | ✅ |
