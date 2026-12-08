@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- TypingIndicator (P.80): while someone types in a channel, its row in the channel list shows their avatars (up to three) and three moving dots, but not for the open channel or for yourself. Settings as Vencord's: `includeCurrentChannel` (off by default here), `includeMutedChannels`, `includeIgnoredUsers`, `includeBlockedUsers`, `indicatorMode` (`both`, `dots`, `avatars`). Turning the plugin on needs a restart. Not yet run on Phoenix (2.5.1).
+
 ## [0.9.5] - 2026-12-08
 
 PhoeCord's pages in Discord's settings, fixed after 0.9.4: the plugin cards are two to a row in equal halves and nothing is cut off, a plugin's settings and info open again (in sight, near the top), and PhoeCord's page opens with a Vencord-style banner. On Windows, PhoeCord started from its shortcut or at sign-in no longer leaves a console window open. Not yet run on Phoenix (task 2.5.1).
