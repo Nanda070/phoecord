@@ -4,6 +4,15 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- PhoeCord's page in Discord's settings has more settings, as Vencord's: "Block Discord's analytics" (NoTrack on or off), "Install PhoeCord's updates automatically" (`[update] auto`, as the installer window's switch) and "How PhoeCord reaches Discord" (automatic, through the proxy, inside Discord: `[phoenix] transport`, from the next start).
+- A plugin's settings window shows Vencord's tags (network, on screen, theme), its authors with round initial badges, and links to the plugin's page on vencord.dev and to its source.
+
+### Changed
+
+- The banner on PhoeCord's page looks like Vencord's "Support the Project" card: a rose card with bubbles and hearts, two buttons of one size, and PhoeCord's mascot, a little flame with a face, in a white circle. The quick action tiles are all of one size.
+
 ## [0.9.5] - 2026-12-08
 
 PhoeCord's pages in Discord's settings, fixed after 0.9.4: the plugin cards are two to a row in equal halves and nothing is cut off, a plugin's settings and info open again (in sight, near the top), and PhoeCord's page opens with a Vencord-style banner. On Windows, PhoeCord started from its shortcut or at sign-in no longer leaves a console window open. Not yet run on Phoenix (task 2.5.1).
