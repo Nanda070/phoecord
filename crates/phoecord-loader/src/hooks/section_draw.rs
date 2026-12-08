@@ -81,9 +81,16 @@ pub const PLUGIN_CARD_HEIGHT: f32 = 96.0;
 const TILE_WIDTH: f32 = 0.31;
 /// A quick action tile's least height: one line of label, or two, in the same tile.
 const TILE_HEIGHT: f32 = 52.0;
-/// The banner's colours: a soft rose (Vencord's is lilac), and the dark text on it.
-const BANNER_BACKGROUND: u32 = 0xF2B5BE;
-const BANNER_TEXT: u32 = 0x3B1420;
+/// The banner's tint: rose glass (Vencord's card is lilac), light text on it, and the dark ink of
+/// its white button.
+const BANNER_BACKGROUND: u32 = 0xF07A90;
+const BANNER_TEXT: u32 = 0xFFF1F3;
+const BANNER_INK: u32 = 0x3B1420;
+/// Rounder, as Apple's: cards, the banner, the modal, and pills for buttons and tags.
+const RADIUS: f32 = 14.0;
+const BANNER_RADIUS: f32 = 18.0;
+const MODAL_RADIUS: f32 = 20.0;
+const PILL: f32 = 999.0;
 /// The banner's least height, its buttons' least width and the mascot's circle.
 const BANNER_HEIGHT: f32 = 128.0;
 const BANNER_BUTTON_WIDTH: f32 = 170.0;
@@ -123,9 +130,11 @@ fn row(gap: f32) -> Style {
 
 fn card_style(tone: CardTone) -> Style {
     let (border, background) = match tone {
-        CardTone::Plain => (Hsla::rgb(GREY, 0.3), Hsla::rgb(GREY, 0.08)),
-        CardTone::Warning => (Hsla::rgb(AMBER, 0.8), Hsla::rgb(AMBER, 0.1)),
-        CardTone::Active => (Hsla::rgb(BLURPLE, 1.0), Hsla::rgb(BLURPLE, 0.12)),
+        // Tinted glass: a faint fill of the tone and a hairline of it, over the client's own
+        // background, so a light theme and a dark one both show through.
+        CardTone::Plain => (Hsla::rgb(GREY, 0.18), Hsla::rgb(GREY, 0.07)),
+        CardTone::Warning => (Hsla::rgb(AMBER, 0.45), Hsla::rgb(AMBER, 0.1)),
+        CardTone::Active => (Hsla::rgb(BLURPLE, 0.45), Hsla::rgb(BLURPLE, 0.14)),
     };
     Style {
         padding: Some(Edges::all(12.0)),
@@ -134,7 +143,7 @@ fn card_style(tone: CardTone) -> Style {
             color: border,
         }),
         background: Some(background),
-        radius: Some(8.0),
+        radius: Some(RADIUS),
         ..column(6.0)
     }
 }
@@ -145,14 +154,14 @@ fn button_style(tone: ButtonTone) -> Style {
             (Hsla::rgb(BLURPLE, 1.0), Some(Hsla::rgb(WHITE, 1.0)))
         }
         ButtonTone::Danger => (Hsla::rgb(RED, 1.0), Some(Hsla::rgb(WHITE, 1.0))),
-        ButtonTone::Plain => (Hsla::rgb(GREY, 0.25), None),
+        ButtonTone::Plain => (Hsla::rgb(GREY, 0.18), None),
     };
     Style {
-        padding: Some(Edges::xy(12.0, 6.0)),
+        padding: Some(Edges::xy(16.0, 7.0)),
         background: Some(background),
         text_color: text,
         text_size: Some(14.0),
-        radius: Some(4.0),
+        radius: Some(PILL),
         ..Style::default()
     }
 }
@@ -161,11 +170,8 @@ fn button_style(tone: ButtonTone) -> Style {
 fn pill_style() -> Style {
     Style {
         padding: Some(Edges::xy(10.0, 3.0)),
-        radius: Some(12.0),
-        border: Some(Border {
-            width: 1.0,
-            color: Hsla::rgb(GREY, 0.5),
-        }),
+        radius: Some(PILL),
+        background: Some(Hsla::rgb(GREY, 0.16)),
         text_size: Some(12.0),
         ..Style::default()
     }
@@ -273,8 +279,9 @@ impl Draw<'_> {
             let x = self.button(
                 "✕",
                 Style {
-                    padding: Some(Edges::xy(8.0, 4.0)),
-                    radius: Some(4.0),
+                    padding: Some(Edges::xy(9.0, 4.0)),
+                    radius: Some(PILL),
+                    background: Some(Hsla::rgb(GREY, 0.16)),
                     text_size: Some(16.0),
                     ..Style::default()
                 },
@@ -315,12 +322,12 @@ impl Draw<'_> {
                 min_width: Some(Length::Px(0.0)),
                 shrink: Some(1.0),
                 padding: Some(Edges::all(20.0)),
-                background: Some(Hsla::rgb(PANEL_BACKGROUND, 1.0)),
+                background: Some(Hsla::rgb(PANEL_BACKGROUND, 0.94)),
                 border: Some(Border {
                     width: 1.0,
-                    color: Hsla::rgb(GREY, 0.4),
+                    color: Hsla::rgb(WHITE, 0.12),
                 }),
-                radius: Some(8.0),
+                radius: Some(MODAL_RADIUS),
                 text_color: Some(Hsla::rgb(PANEL_TEXT, 1.0)),
                 blocks_hits: true,
                 ..column(14.0)
@@ -334,7 +341,7 @@ impl Draw<'_> {
                 width: Some(Length::Fraction(1.0)),
                 min_height: Some(Length::Fraction(1.0)),
                 padding: Some(Edges::xy(16.0, 24.0)),
-                background: Some(Hsla::rgb(0x000000, 0.45)),
+                background: Some(Hsla::rgb(0x000000, 0.35)),
                 align: Some(Align::Center),
                 justify: Some(Justify::Start),
                 blocks_hits: true,
@@ -400,7 +407,7 @@ impl Draw<'_> {
             let switch = switch.and_then(|s| self.block(grow, None, &[s]));
             let icon_style = Style {
                 padding: Some(Edges::xy(6.0, 2.0)),
-                radius: Some(4.0),
+                radius: Some(PILL),
                 text_size: Some(18.0),
                 text_color: Some(Hsla::rgb(MUTED_TEXT, 1.0)),
                 ..Style::default()
@@ -481,10 +488,13 @@ impl Draw<'_> {
                 let style = Style {
                     min_width: Some(Length::Px(BANNER_BUTTON_WIDTH)),
                     padding: Some(Edges::xy(14.0, 7.0)),
-                    background: Some(Hsla::rgb(WHITE, if i == 0 { 1.0 } else { 0.55 })),
-                    text_color: Some(Hsla::rgb(BANNER_TEXT, 1.0)),
+                    background: Some(Hsla::rgb(WHITE, if i == 0 { 0.92 } else { 0.16 })),
+                    text_color: Some(Hsla::rgb(
+                        if i == 0 { BANNER_INK } else { BANNER_TEXT },
+                        1.0,
+                    )),
                     text_size: Some(14.0),
-                    radius: Some(6.0),
+                    radius: Some(PILL),
                     align: Some(Align::Center),
                     justify: Some(Justify::Center),
                     flex: Some(Direction::Row),
@@ -518,8 +528,12 @@ impl Draw<'_> {
 
             let style = Style {
                 padding: Some(Edges::xy(20.0, 16.0)),
-                background: Some(Hsla::rgb(BANNER_BACKGROUND, 1.0)),
-                radius: Some(10.0),
+                background: Some(Hsla::rgb(BANNER_BACKGROUND, 0.30)),
+                border: Some(Border {
+                    width: 1.0,
+                    color: Hsla::rgb(BANNER_BACKGROUND, 0.55),
+                }),
+                radius: Some(BANNER_RADIUS),
                 min_height: Some(Length::Px(BANNER_HEIGHT)),
                 justify: Some(Justify::Center),
                 // Cuts the decoration off at the banner's edge.
@@ -581,7 +595,7 @@ impl Draw<'_> {
                 height: Some(Length::Px(MASCOT_SIZE)),
                 min_width: Some(Length::Px(MASCOT_SIZE)),
                 shrink: Some(0.0),
-                ..shape(WHITE, 1.0, MASCOT_SIZE / 2.0)
+                ..shape(WHITE, 0.9, MASCOT_SIZE / 2.0)
             };
             self.block(circle, None, &parts)
         }
@@ -774,8 +788,8 @@ impl Draw<'_> {
                 }
                 let style = Style {
                     padding: Some(Edges::xy(10.0, 6.0)),
-                    background: Some(Hsla::rgb(GREY, 0.15)),
-                    radius: Some(4.0),
+                    background: Some(Hsla::rgb(GREY, 0.12)),
+                    radius: Some(10.0),
                     ..Style::default()
                 };
                 unsafe { self.text(shown, style) }
@@ -796,8 +810,12 @@ impl Draw<'_> {
                     min_width: Some(Length::Px(0.0)),
                     min_height: Some(Length::Px(TILE_HEIGHT)),
                     padding: Some(Edges::xy(12.0, 8.0)),
-                    background: Some(Hsla::rgb(GREY, 0.15)),
-                    radius: Some(6.0),
+                    background: Some(Hsla::rgb(GREY, 0.10)),
+                    border: Some(Border {
+                        width: 1.0,
+                        color: Hsla::rgb(GREY, 0.16),
+                    }),
+                    radius: Some(RADIUS),
                     text_size: Some(14.0),
                     align: Some(Align::Center),
                     justify: Some(Justify::Center),
