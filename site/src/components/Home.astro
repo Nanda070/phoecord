@@ -3,6 +3,7 @@ import { t, DISCORD, type Lang } from "../i18n";
 import { loadPlugins } from "../lib/plugins";
 import { getRelease } from "../lib/release";
 import PluginCard from "./PluginCard.astro";
+import Fig from "./Fig.astro";
 
 interface Props { lang: Lang }
 const { lang } = Astro.props;
@@ -16,53 +17,57 @@ const highlights = HIGHLIGHTS.map((n) => plugins.find((p) => p.name === n)).filt
 ---
 <section class="hero">
   <div class="wrap hero-grid">
-    <div class="hero-text">
-      <span class="pill">{s.hero.tag}</span>
-      <h1>{s.hero.title1}<br /><span class="grad">{s.hero.title2}</span></h1>
+    <div>
+      <p class="kicker">{s.hero.tag}</p>
+      <h1><span>{s.hero.title1}</span><span class="l2">{s.hero.title2}</span></h1>
       <p class="lead">{s.hero.lead}</p>
-      <div class="hero-actions">
-        <a class="btn btn-primary" href={s.prefix + "/download"}>{s.hero.download}</a>
-        <a class="btn btn-ghost" href={s.prefix + "/plugins"}>{s.hero.plugins}</a>
+      <div class="actions">
+        <a
+          class="btn btn-primary"
+          id="hero-download"
+          href={s.prefix + "/download"}
+          data-windows={s.hero.downloadFor.windows}
+          data-macos={s.hero.downloadFor.macos}
+          data-linux={s.hero.downloadFor.linux}
+        >{s.hero.download}</a>
+        <a class="btn btn-ghost" href={s.prefix + "/about"}>{s.hero.about}</a>
       </div>
-      {release.tag && <p class="hero-version">{s.hero.version}: <a href={release.url}>{release.tag}</a></p>}
+      <div class="ledger">
+        <p><b>{ready}</b><span>{s.stats.ready}</span></p>
+        <p><b>{planned}+</b><span>{s.stats.planned}</span></p>
+        <p class="sys"><b>{s.stats.systems}</b>{release.tag && <span>{s.hero.version}: <a href={release.url}>{release.tag}</a></span>}</p>
+      </div>
     </div>
-    <div class="hero-art" aria-hidden="true">
-      <img class="hero-logo" src="/favicon.svg" alt="" width="200" height="200" />
-    </div>
+    <Fig lang={lang} />
   </div>
 </section>
 
-<div class="wrap">
-  <div class="stats">
-    <div class="stat"><b class="grad">{ready}</b><span>{s.stats.ready}</span></div>
-    <div class="stat"><b class="grad">{planned}+</b><span>{s.stats.planned}</span></div>
-    <div class="stat"><b class="grad">3</b><span>{s.stats.systems}</span></div>
-  </div>
+<hr class="divider" />
 
+<div class="wrap home-rest">
   <section class="section">
-    <h2>{s.features.title}</h2>
-    <div class="cards">
-      {s.features.items.map((f) => (
-        <div class="card">
-          <div class="icon" aria-hidden="true">{f.icon}</div>
-          <h3>{f.title}</h3>
-          <p>{f.text}</p>
-        </div>
-      ))}
+    <div class="sec-head">
+      <h2>{s.highlights.title}</h2>
+      <a href={s.prefix + "/plugins"}>{s.highlights.all} →</a>
     </div>
-  </section>
-
-  <section class="section">
-    <h2>{s.highlights.title}</h2>
     <div class="plugin-grid">
       {highlights.map((p) => <PluginCard plugin={p} lang={lang} />)}
     </div>
-    <p class="center"><a class="btn btn-ghost" href={s.prefix + "/plugins"}>{s.highlights.all} →</a></p>
   </section>
 
   <section class="community">
-    <h2>{s.community.title}</h2>
-    <p>{s.community.text}</p>
-    <a class="btn btn-discord" href={DISCORD} rel="noopener">{s.community.button}</a>
+    <div>
+      <h2>{s.community.title}</h2>
+      <p>{s.community.text}</p>
+    </div>
+    <a class="btn btn-light" href={DISCORD} rel="noopener">{s.community.button}</a>
   </section>
 </div>
+
+<script>
+  // Obsidian's idea: name the visitor's system on the button. Without JS it stays "Download".
+  const a = document.getElementById("hero-download");
+  const ua = navigator.userAgent;
+  const os = /Windows/i.test(ua) ? "windows" : /Mac/i.test(ua) && !/iPhone|iPad/i.test(ua) ? "macos" : /Linux|X11/i.test(ua) && !/Android/i.test(ua) ? "linux" : null;
+  if (a && os && a.dataset[os]) a.textContent = a.dataset[os]!;
+</script>

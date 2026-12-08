@@ -113,12 +113,10 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .lead { max-width: 33em; margin: 24px 0 32px; color: var(--muted); font-size: 19.5px; line-height: 1.65; }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; }
 .ledger { display: flex; flex-wrap: wrap; gap: 20px 36px; margin: 44px 0 0; padding: 22px 0 0; border-top: 1px solid var(--line); }
-.ledger div { display: flex; flex-direction: column; }
-.ledger dt { order: 2; color: var(--muted); font-size: 15.5px; }
-.ledger dd { order: 1; margin: 0; font: 600 32.2px/1.1 var(--font); letter-spacing: -.02em; }
-.ledger .sys { justify-content: flex-start; }
-.ledger .sys dd { font: 500 17.2px/1.5 var(--font); letter-spacing: 0; padding-top: 6px; }
-.ledger .release dd { font: 500 17.2px/1.5 var(--font); letter-spacing: 0; padding-top: 6px; }
+.ledger p { display: flex; flex-direction: column; margin: 0; }
+.ledger b { font: 600 32.2px/1.1 var(--font); letter-spacing: -.02em; }
+.ledger span { color: var(--muted); font-size: 15.5px; }
+.ledger .sys b { padding-top: 6px; font: 500 17.2px/1.5 var(--font); letter-spacing: 0; }
 .divider { height: 1px; margin: 0; border: 0; background: var(--line); }
 
 /* ---------- fig. 1: the proxy at work ---------- */
@@ -143,7 +141,10 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .verdict span { color: var(--text); font-weight: 600; }
 .node { position: relative; z-index: 1; justify-self: center; display: grid; place-items: center; width: 50px; height: 50px; border-radius: 15px; background: var(--bg); border: 1px solid color-mix(in srgb, var(--flame-2) 50%, transparent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--flame-1) 8%, transparent), 0 0 34px -4px var(--flame-glow); }
 .node img { width: 32px; height: 32px; border-radius: 9px; }
-.spark { position: absolute; top: calc(50% - 4px); left: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--flame-3); box-shadow: 0 0 12px var(--flame-1); opacity: 0; pointer-events: none; }
+.spark { position: absolute; top: calc(50% - 4px); left: 4px; right: 4px; height: 8px; opacity: 0; pointer-events: none; }
+/* The spark is a lane-wide strip with its dot at the right end, so translateX(%) moves the dot
+ * along the whole lane with transform alone. */
+.spark::after { content: ""; position: absolute; right: 0; top: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--flame-3); box-shadow: 0 0 12px var(--flame-1); }
 .wire-foot { margin: 14px 0 0; color: var(--muted); font-size: 15px; }
 
 /* ---------- Sections ---------- */
@@ -385,8 +386,9 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 @keyframes lit { from { opacity: 0; transform: translateX(-8px); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes drop-in { from { opacity: 0; transform: translateY(-4px); } }
-@keyframes travel { 0% { opacity: 0; transform: translateX(0); } 10% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; transform: translateX(var(--run)); } }
-@keyframes travel-drop { 0% { opacity: 0; transform: translateX(0) scale(1); } 10% { opacity: 1; } 50% { opacity: 1; transform: translateX(var(--half)) scale(1); } 62% { opacity: 0; transform: translateX(var(--half)) scale(2.4); } 100% { opacity: 0; transform: translateX(var(--half)) scale(2.4); } }
+@keyframes travel { 0% { opacity: 0; transform: translateX(calc(8px - 100%)); } 10% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; transform: translateX(0); } }
+@keyframes travel-drop { 0% { opacity: 0; transform: translateX(calc(8px - 100%)); } 10% { opacity: 1; } 50%, 100% { transform: translateX(calc(4px - 50%)); } 50% { opacity: 1; } 62%, 100% { opacity: 0; } }
+@keyframes burst { 0%, 50% { transform: scale(1); } 62%, 100% { transform: scale(2.4); } }
 @keyframes progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes nav-solid { from { background-color: transparent; border-bottom-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; } }
 
@@ -403,9 +405,9 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 
   /* fig. 1 (desktop): a spark per lane, 250 ms apart. Pass and rewrite reach Discord and their
    * result slides in; a drop bursts at the PhoeCord node. The spark moves by transform only. */
-  .lane { --run: calc(var(--lane-w, 600px) - 18px); --half: calc(var(--lane-w, 600px) / 2 - 8px); }
   .hero .lane .spark { animation: travel 1.6s var(--ease-io) both; }
   .hero .lane[data-v="drop"] .spark { animation-name: travel-drop; }
+  .hero .lane[data-v="drop"] .spark::after { animation: burst 1.6s var(--ease-io) both; animation-delay: inherit; }
   .hero .lane .res { animation: lit .35s var(--ease-out) both; }
   .hero .lane:nth-child(1) .res { animation-delay: 1.45s; }
   .hero .lane:nth-child(2) .spark { animation-delay: .25s; }
@@ -480,7 +482,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .lead { margin: 18px 0 26px; font-size: 18.4px; }
   .actions .btn { flex: 1 1 100%; }
   .ledger { gap: 16px 24px; }
-  .ledger dd { font-size: 25.3px; }
+  .ledger b { font-size: 25.3px; }
   .ledger .sys { flex-basis: 100%; }
   /* Home on phones: the hero and its two buttons; fig. 1 lives in /about, the Discord block in the footer. */
   .home .wire, .home .divider, .home .home-rest { display: none; }
