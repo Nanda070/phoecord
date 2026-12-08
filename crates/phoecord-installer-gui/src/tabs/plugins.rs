@@ -169,7 +169,7 @@ impl App {
         for (i, r) in packages.iter().enumerate() {
             self.plugin_row(ui, r, i);
         }
-        // Only `--demo` has built-ins here: the real ones are managed inside Discord.
+        // The built-in plugins, after the packages.
         if !self.builtin.is_empty() {
             ui.add_space(theme::S5);
             self.section_title(ui, &self.tr.t("gui-plugins-builtin"), builtin.len());

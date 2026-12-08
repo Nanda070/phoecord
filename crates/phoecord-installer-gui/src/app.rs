@@ -206,13 +206,10 @@ impl App {
         let onboarding =
             crate::onboarding::needed(&paths.data).then_some(crate::onboarding::WELCOME);
         let store = Store::new(&paths.data, &paths.config);
-        // Built-in plugins are managed inside Discord (owner, PR #66 review); the window shows
-        // them only in `--demo`, for screenshots, until that in-client tab exists.
-        let chain = phoecord_plugin_runtime::Chain::new(if mode.demo {
-            phoecord_plugins::builtin()
-        } else {
-            Vec::new()
-        });
+        // Built-in plugins are listed here too, with their switches (owner, 2026-12-08): the
+        // in-client settings page is not on every Phoenix build, and a switch only writes
+        // `config.toml`, which the proxy and the loader pick up live.
+        let chain = phoecord_plugin_runtime::Chain::new(phoecord_plugins::builtin());
         let builtin = chain.manifests();
         let gateway = builtin
             .iter()
