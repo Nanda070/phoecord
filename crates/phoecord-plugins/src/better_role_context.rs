@@ -498,4 +498,243 @@ mod tests {
         );
         assert_eq!(host.notes[0].0, "Copy Role Color");
     }
+
+    const GUILD: u64 = 10;
+
+    /// The plugin with server 10's roles from `READY`: `@everyone`, Mod (red, an icon, highest),
+    /// Member (no colour).
+    fn plugin() -> BetterRoleContext {
+        let p = BetterRoleContext::new();
+        let mut ready = j(r#"{"op":0,"t":"READY","d":{"guilds":[{"id":"10","roles":[
+            {"id":"10","name":"@everyone","position":0},
+            {"id":"301","name":"Member","color":0,"position":1},
+            {"id":"300","name":"Mod","color":15158332,"icon":"abc","position":2}]}]}}"#);
+        p.on_event(
+            &mut Rec::default(),
+            Event::Dispatch {
+                name: "READY",
+                payload: &mut ready,
+                extra: &mut Vec::new(),
+            },
+        );
+        p
+    }
+
+    fn host(roles: &str) -> Rec {
+        let mut h = Rec::default().answer(
+            "GET",
+            "/users/7/profile?guild_id=10",
+            200,
+            &format!(
+                r#"{{"user":{{"id":"7","username":"bob","global_name":"Bob"}},"guild_member":{{"roles":{roles}}}}}"#
+            ),
+        );
+        h.draws_modals = true;
+        h
+    }
+
+    fn open(p: &BetterRoleContext, h: &mut Rec, guild_id: Option<u64>) {
+        p.on_event(
+            h,
+            Event::Ui(UiEvent::UserMenuAction {
+                entry: MENU_ROLES,
+                user_id: 7,
+                guild_id,
+                channel_id: None,
+            }),
+        );
+    }
+
+    fn press(p: &BetterRoleContext, h: &mut Rec, action: &str) {
+        p.on_event(
+            h,
+            Event::Ui(UiEvent::ModalAction {
+                modal: WINDOW,
+                action,
+            }),
+        );
+    }
+
+    fn texts(m: &Modal) -> Vec<String> {
+        m.body
+            .iter()
+            .map(|i| match i {
+                ModalItem::Text(t) | ModalItem::Muted(t) => t.clone(),
+                ModalItem::Image { url, .. } => format!("image {url}"),
+                _ => String::new(),
+            })
+            .collect()
+    }
+
+    fn button_ids(m: &Modal) -> Vec<&str> {
+        m.buttons.iter().map(|b| b.id.as_str()).collect()
+    }
+
+    #[test]
+    fn the_entry_is_in_the_user_menu() {
+        let p = BetterRoleContext::new();
+        let menu: Vec<(&str, MenuKind)> = p
+            .manifest()
+            .menu
+            .iter()
+            .map(|e| (e.id.as_str(), e.menu))
+            .collect();
+        assert_eq!(menu, [(MENU_ROLES, MenuKind::User)]);
+        assert!(p.wants(&EventKind::Ui {
+            name: "user_menu_action"
+        }));
+        assert!(p.wants(&EventKind::Dispatch {
+            name: "GUILD_ROLE_UPDATE"
+        }));
+    }
+
+    #[test]
+    fn the_window_shows_the_highest_role_with_its_entries_and_pages_through() {
+        let p = plugin();
+        let mut h = host(r#"["301","300","999"]"#);
+        open(&p, &mut h, Some(GUILD));
+        assert_eq!(h.rest_calls[0].0, "GET /users/7/profile?guild_id=10");
+        let m = &h.modals[0];
+        assert_eq!(m.title, "Bob's roles (1 of 2)");
+        assert_eq!(
+            texts(m),
+            [
+                "image https://cdn.discordapp.com/role-icons/300/abc.png?size=128",
+                "Mod",
+                "Colour: #e74c3c",
+                "ID: 300",
+            ]
+        );
+        assert_eq!(
+            button_ids(m),
+            [
+                "copy_role_color",
+                "view_role_icon",
+                "copy_role_id",
+                PREVIOUS,
+                NEXT,
+                CLOSE
+            ]
+        );
+        // A role entry runs on the shown role and leaves the window as it is.
+        press(&p, &mut h, "copy_role_id");
+        assert_eq!(h.notes.last().map(|(_, b)| b.as_str()), Some("300"));
+        assert_eq!(h.modals.len(), 1);
+        press(&p, &mut h, NEXT);
+        let m = h.modals.last().unwrap();
+        assert_eq!(m.title, "Bob's roles (2 of 2)");
+        assert_eq!(texts(m), ["Member", "Colour: none", "ID: 301"]);
+        assert_eq!(button_ids(m), ["copy_role_id", PREVIOUS, NEXT, CLOSE]);
+        // Around the end.
+        press(&p, &mut h, NEXT);
+        assert_eq!(h.modals.last().unwrap().title, "Bob's roles (1 of 2)");
+        press(&p, &mut h, PREVIOUS);
+        assert_eq!(h.modals.last().unwrap().title, "Bob's roles (2 of 2)");
+    }
+
+    #[test]
+    fn roles_follow_the_role_events() {
+        let p = plugin();
+        let dispatch = |name: &str, d: &str| {
+            let mut f = j(&format!(r#"{{"op":0,"t":"{name}","d":{d}}}"#));
+            p.on_event(
+                &mut Rec::default(),
+                Event::Dispatch {
+                    name,
+                    payload: &mut f,
+                    extra: &mut Vec::new(),
+                },
+            );
+        };
+        dispatch(
+            "GUILD_ROLE_UPDATE",
+            r#"{"guild_id":"10","role":{"id":"301","name":"Regular","color":255,"position":3}}"#,
+        );
+        dispatch("GUILD_ROLE_DELETE", r#"{"guild_id":"10","role_id":"300"}"#);
+        let mut h = host(r#"["300","301"]"#);
+        open(&p, &mut h, Some(GUILD));
+        let m = &h.modals[0];
+        assert_eq!(m.title, "Bob's roles (1 of 1)");
+        assert_eq!(texts(m), ["Regular", "Colour: #0000ff", "ID: 301"]);
+        assert_eq!(
+            button_ids(m),
+            ["copy_role_color", "copy_role_id", CLOSE],
+            "one role: no paging"
+        );
+    }
+
+    #[test]
+    fn a_close_forgets_the_window_but_a_replacement_does_not() {
+        let p = plugin();
+        let mut h = host(r#"["300","301"]"#);
+        open(&p, &mut h, Some(GUILD));
+        let close = |h: &mut Rec, reason| {
+            p.on_event(
+                h,
+                Event::Ui(UiEvent::ModalClosed {
+                    modal: WINDOW,
+                    reason,
+                }),
+            );
+        };
+        close(&mut h, CloseReason::Replaced);
+        press(&p, &mut h, NEXT);
+        assert_eq!(h.modals.len(), 2);
+        close(&mut h, CloseReason::Escape);
+        press(&p, &mut h, NEXT);
+        assert_eq!(h.modals.len(), 2, "no window, nothing drawn");
+    }
+
+    #[test]
+    fn what_cannot_be_shown_is_a_notification() {
+        let p = plugin();
+        // Not in a server.
+        let mut h = host("[]");
+        open(&p, &mut h, None);
+        // No roles.
+        open(&p, &mut h, Some(GUILD));
+        // The profile refused.
+        let mut refused = Rec {
+            draws_modals: true,
+            ..Rec::default()
+        };
+        open(&p, &mut refused, Some(GUILD));
+        let notes: Vec<&str> = h
+            .notes
+            .iter()
+            .chain(&refused.notes)
+            .map(|(_, b)| b.as_str())
+            .collect();
+        assert_eq!(
+            notes,
+            [
+                "Open it on a member in a server.",
+                "Bob has no roles here.",
+                "Discord refused: HTTP 404",
+            ]
+        );
+        assert!(h.modals.is_empty());
+        // No window on this host: the list instead.
+        let mut plain = host(r#"["300","301"]"#);
+        plain.draws_modals = false;
+        open(&p, &mut plain, Some(GUILD));
+        assert_eq!(
+            plain.notes,
+            [(
+                "Member Roles".into(),
+                "Mod (#e74c3c, 300)\nMember (301)".into()
+            )]
+        );
+    }
+
+    #[test]
+    fn the_window_speaks_russian() {
+        let p = plugin();
+        let mut h = host(r#"["300"]"#);
+        h.lang = "ru";
+        open(&p, &mut h, Some(GUILD));
+        let m = &h.modals[0];
+        assert_eq!(m.title, "Роли Bob (1 из 1)");
+        assert_eq!(m.buttons[0].label, "Копировать цвет роли");
+    }
 }
