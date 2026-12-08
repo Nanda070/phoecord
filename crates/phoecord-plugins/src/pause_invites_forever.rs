@@ -466,4 +466,173 @@ mod tests {
                 .contains("Manage Server")
         );
     }
+
+    fn ui(p: &PauseInvitesForever, h: &mut Rec, event: UiEvent<'_>) {
+        p.on_event(h, Event::Ui(event));
+    }
+
+    fn open(p: &PauseInvitesForever, h: &mut Rec) {
+        ui(
+            p,
+            h,
+            UiEvent::ServerMenuAction {
+                entry: MENU,
+                guild_id: 7,
+            },
+        );
+    }
+
+    fn press(p: &PauseInvitesForever, h: &mut Rec, action: &str) {
+        ui(
+            p,
+            h,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action,
+            },
+        );
+    }
+
+    fn drawing(paused: bool) -> Rec {
+        let mut h = Rec::default()
+            .answer("GET", "/guilds/7", 200, if paused { PAUSED } else { OPEN })
+            .answer("PATCH", "/guilds/7", 200, "{}");
+        h.draws_modals = true;
+        h
+    }
+
+    #[test]
+    fn the_entry_is_in_the_server_menu() {
+        let p = PauseInvitesForever::new();
+        let menu: Vec<(&str, MenuKind)> = p
+            .manifest()
+            .menu
+            .iter()
+            .map(|e| (e.id.as_str(), e.menu))
+            .collect();
+        assert_eq!(menu, [(MENU, MenuKind::Server)]);
+        assert!(p.wants(&EventKind::Ui {
+            name: "server_menu_action"
+        }));
+    }
+
+    #[test]
+    fn open_invites_offer_pause_indefinitely_and_the_click_pauses() {
+        let p = PauseInvitesForever::new();
+        let mut h = drawing(false);
+        open(&p, &mut h);
+        let m = &h.modals[0];
+        assert_eq!(m.title, "Club");
+        assert_eq!(
+            m.body[0],
+            ModalItem::Text("Invites to this server are open.".into())
+        );
+        let buttons: Vec<(&str, ButtonTone)> =
+            m.buttons.iter().map(|b| (b.id.as_str(), b.tone)).collect();
+        assert_eq!(
+            buttons,
+            [(PAUSE, ButtonTone::Danger), (CLOSE, ButtonTone::Plain)]
+        );
+        assert_eq!(h.rest_calls.len(), 1, "opening only reads");
+        press(&p, &mut h, PAUSE);
+        let (call, body) = h.rest_calls.last().unwrap();
+        assert_eq!(call, "PATCH /guilds/7");
+        let f: Vec<_> = body
+            .as_ref()
+            .unwrap()
+            .get("features")
+            .unwrap()
+            .as_list()
+            .iter()
+            .filter_map(Val::as_str)
+            .collect();
+        assert_eq!(f, ["COMMUNITY", "NEWS", "INVITES_DISABLED"]);
+        assert_eq!(
+            h.notes,
+            [(
+                "Pause Invites".into(),
+                "Invites are now paused indefinitely.".into()
+            )]
+        );
+        // The window is used up: a second press sends nothing.
+        let calls = h.rest_calls.len();
+        press(&p, &mut h, PAUSE);
+        assert_eq!(h.rest_calls.len(), calls);
+    }
+
+    #[test]
+    fn paused_invites_offer_resume() {
+        let p = PauseInvitesForever::new();
+        let mut h = drawing(true);
+        open(&p, &mut h);
+        let m = &h.modals[0];
+        assert_eq!(
+            m.body[0],
+            ModalItem::Text("Invites to this server are paused.".into())
+        );
+        assert_eq!(m.buttons[0].id, RESUME);
+        press(&p, &mut h, RESUME);
+        let body = h.rest_calls.last().unwrap().1.clone().unwrap();
+        assert_eq!(body.get("features").unwrap().as_list().len(), 1);
+        assert_eq!(h.notes[0].1, "Invites are open again.");
+    }
+
+    #[test]
+    fn closing_the_window_sends_nothing() {
+        let p = PauseInvitesForever::new();
+        let mut h = drawing(false);
+        open(&p, &mut h);
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason: phoecord_core::CloseReason::Escape,
+            },
+        );
+        press(&p, &mut h, PAUSE);
+        assert_eq!(h.rest_calls.len(), 1);
+        assert!(h.notes.is_empty());
+    }
+
+    #[test]
+    fn refusals_and_no_window_are_notifications() {
+        let p = PauseInvitesForever::new();
+        let mut h = Rec {
+            draws_modals: true,
+            ..Rec::default()
+        }
+        .answer("GET", "/guilds/7", 403, "{}");
+        open(&p, &mut h);
+        assert!(h.modals.is_empty());
+        assert_eq!(
+            h.notes[0].1,
+            "Discord refused: you need the Manage Server permission."
+        );
+        // The PATCH refused.
+        let mut h = drawing(false).answer("PATCH", "/guilds/7", 403, "{}");
+        open(&p, &mut h);
+        press(&p, &mut h, PAUSE);
+        assert_eq!(
+            h.notes[0].1,
+            "Discord refused: you need the Manage Server permission."
+        );
+        // No window: the state instead.
+        let mut h = drawing(true);
+        h.draws_modals = false;
+        open(&p, &mut h);
+        assert_eq!(
+            h.notes,
+            [("Club".into(), "Invites to this server are paused.".into())]
+        );
+    }
+
+    #[test]
+    fn the_window_speaks_russian() {
+        let p = PauseInvitesForever::new();
+        let mut h = drawing(false);
+        h.lang = "ru";
+        open(&p, &mut h);
+        assert_eq!(h.modals[0].buttons[0].label, "Приостановить бессрочно");
+    }
 }
