@@ -1061,15 +1061,22 @@ phoenix-backup-err-config = The settings could not be saved: { $why }
 
 # Phoenix: PhoeCord's settings pages as drawn (task 2.3.24)
 phoenix-section-ok = OK
-phoenix-section-previous = Previous
-phoenix-section-next = Next
-phoenix-section-page = Page { $page } of { $pages }
 phoenix-section-read-only = Text, numbers and lists are only shown here for now: change them in config.toml.
 phoenix-section-empty = (empty)
 phoenix-section-loading = Loading the list of plugins…
 phoenix-section-more = …and { $count } more
 phoenix-section-restart-title = Restart Discord now?
 phoenix-section-restart-body = Discord closes at once and starts again with PhoeCord.
+phoenix-section-restart-plugin = { $name } changes only after Discord restarts. Restart now?
+phoenix-section-restart-later = Later
+phoenix-section-restart-note = Turning it on or off applies after Discord restarts.
+phoenix-section-warning = Warning
+phoenix-section-local-themes = Local themes
+phoenix-plugins-manage = Plugin management
+phoenix-plugins-manage-icons = Press the cog or the info icon to learn more about a plugin.
+phoenix-plugins-manage-cog = Plugins with a cog have settings you can change.
+phoenix-plugins-filters = Filters
+phoenix-plugins-settings-none = This plugin has no settings.
 phoenix-section-removed = { $name } is removed.
 phoenix-section-theme-imported = The theme is imported as { $id }.
 phoenix-section-theme-skipped = CSS variables that did not carry over: { $count }.

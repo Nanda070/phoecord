@@ -818,10 +818,18 @@ fn settings_host_of_process() -> Result<std::sync::Arc<crate::hooks::settings_ho
         // once asked. Nothing happens for a surface that is not drawn.
         crate::hooks::toolbox::redraw(app);
         crate::hooks::account::redraw(app);
+        crate::hooks::settings_page::redraw(app);
     });
-    // The buttons of PhoeCord's pages (2.3.24): a click on a block says only its key.
+    // The buttons of PhoeCord's pages (2.3.24): a click on a block says only its key. The
+    // settings view is not rendered again by itself (0.9.3, the every-other-click report): the
+    // click marks it dirty.
     let buttons = host.clone();
-    crate::hooks::click::set_handler(move |key| buttons.section_press(key, true));
+    crate::hooks::click::set_handler(move |key| {
+        buttons.section_press(key, true);
+        if let Some((_, app)) = crate::hooks::click::last_context() {
+            crate::hooks::settings_page::redraw(app);
+        }
+    });
     Ok(host.clone())
 }
 
@@ -1014,11 +1022,31 @@ fn install_settings_page(
                 builders
             }
         };
+        // Asking for frames lets a page's modal see Escape and notice the settings closed; the
+        // notify function it sets up redraws the page after a click (0.9.3).
+        let frames = match scan.frame_requests() {
+            // SAFETY: each address is the unique match of that function's locator in this image.
+            Ok(found) => Some(unsafe {
+                crate::hooks::frames::Frames::at(
+                    abs(found.rva),
+                    abs(found.target.notify_rva),
+                    found.target.callbacks,
+                )
+            }),
+            Err(e) => {
+                log.log(&format!(
+                    "settings page: no frame requests ({e}): a click redraws only through the client"
+                ));
+                None
+            }
+        };
         let page = settings_page::Page {
             fields: std::sync::Mutex::default(),
             builders,
             switches,
             host: host.clone(),
+            frames,
+            escape: crate::hooks::modal::escape_down,
         };
         // SAFETY: each address is the unique match of its signature in this image, and the
         // vtable is the one the row builder loads.

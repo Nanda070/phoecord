@@ -284,6 +284,21 @@ impl Host {
         lock(&self.cache).items = None;
     }
 
+    /// Whether a modal is open on the page: a plugin's or a confirm step.
+    pub fn modal_open(&self) -> bool {
+        lock(&self.state).modal_open()
+    }
+
+    /// Closes the page's modal (Escape, or the page gone from the screen while one was open);
+    /// whether one was.
+    pub fn close_modal(&self) -> bool {
+        let closed = lock(&self.state).escape();
+        if closed {
+            lock(&self.cache).section = None;
+        }
+        closed
+    }
+
     /// Text was typed into the field `id` of a page. Called on the client's UI thread, after the
     /// page was drawn.
     pub fn section_typed(self: &Arc<Host>, id: &FieldId, text: &str) {

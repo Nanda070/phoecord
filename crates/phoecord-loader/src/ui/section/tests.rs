@@ -72,9 +72,18 @@ fn words(nodes: &[Node]) -> Vec<String> {
             | Node::NoInput(t)
             | Node::Alert(t) => out.push(t.clone()),
             Node::Switch { label, .. } => out.push(label.clone()),
-            Node::Buttons(b) => out.extend(b.iter().map(|b| b.label.clone())),
+            Node::Buttons(b) | Node::Tiles(b) => out.extend(b.iter().map(|b| b.label.clone())),
             Node::Field { value, shown, .. } => out.extend([value.clone(), shown.clone()]),
             Node::Card { children, .. } | Node::Columns(children) => out.extend(words(children)),
+            Node::Plugin(tile) => {
+                out.push(tile.name.clone());
+                out.push(tile.description.clone());
+                out.extend(tile.alert.clone());
+            }
+            Node::Modal(modal) => {
+                out.push(modal.title.clone());
+                out.extend(words(&modal.children));
+            }
             Node::Swatches(_) => {}
         }
     }
@@ -90,6 +99,18 @@ fn assert_unique(nodes: &[Node]) {
     let all = presses(nodes);
     let distinct: HashSet<&&Press> = all.iter().collect();
     assert_eq!(distinct.len(), all.len(), "{all:?}");
+}
+
+/// The page's modal: its last node, and the only one.
+fn modal_of(nodes: &[Node]) -> Option<&Modal> {
+    let modals = nodes.iter().filter(|n| matches!(n, Node::Modal(_))).count();
+    let (_, modal) = split_modal(nodes);
+    assert_eq!(
+        modals,
+        usize::from(modal.is_some()),
+        "a modal only at the end"
+    );
+    modal
 }
 
 fn flag(plugin: &str, key: &str) -> Press {
@@ -132,7 +153,9 @@ fn restart_asks_first_and_yes_restarts() {
     assert!(state.press(&Press::AskRestart, true).is_none());
     let page = phoecord(&state, &Config::default(), &ui);
     assert_unique(&page);
-    assert!(has(&page, &Press::Yes) && has(&page, &Press::No));
+    let modal = modal_of(&page).expect("asked in a modal");
+    assert_eq!(modal.title, "phoenix-section-restart-title");
+    assert!(has(&page, &Press::Yes) && has(&page, &Press::No) && has(&page, &Press::Close));
     assert!(matches!(
         state.press(&Press::Yes, true),
         Some(Effect::Quick(QuickAction::RestartDiscord))
@@ -168,11 +191,13 @@ fn switches_become_edits_with_the_state_they_show() {
 }
 
 #[test]
-fn the_plugin_list_is_two_columns_filtered_and_paged() {
+fn the_plugin_list_is_one_list_of_equal_cards_two_to_a_row_and_filtered() {
     let mut state = State::default();
     let config = Config::default();
-    let page = list(&state, &config, PER_PAGE);
+    // More than the 12 a page of 0.9.2 held: one list, no pages.
+    let page = list(&state, &config, 30);
     assert_unique(&page);
+    assert!(modal_of(&page).is_none());
     assert!(has(&page, &Press::Install));
     for filter in Filter::ALL {
         assert!(has(&page, &Press::Filter(filter)));
@@ -188,27 +213,46 @@ fn the_plugin_list_is_two_columns_filtered_and_paged() {
         )),
         "the search's place, drawing nothing yet"
     );
-    let columns: Vec<usize> = page
+    let rows: Vec<&Vec<Node>> = page
         .iter()
         .filter_map(|n| match n {
-            Node::Columns(c) => Some(c.len()),
+            Node::Columns(c) => Some(c),
             _ => None,
         })
         .collect();
-    assert_eq!(columns, [2; PER_PAGE / 2]);
-    assert!(has(&page, &Press::Show(1)) && !has(&page, &Press::Show(0)));
-
-    state.press(&Press::Show(1), true);
-    let second = list(&state, &config, PER_PAGE);
-    assert!(has(&second, &Press::Show(0)) && !has(&second, &Press::Show(2)));
-    // Past the end (plugins went away): the last page.
-    state.shown = 9;
-    assert!(has(&list(&state, &config, PER_PAGE), &Press::Show(0)));
+    assert_eq!(rows.len(), 16, "32 plugins, two to a row");
+    assert!(rows.iter().all(|r| r.len() == 2));
+    let tiles: Vec<&PluginTile> = rows
+        .iter()
+        .flat_map(|r| r.iter())
+        .map(|n| match n {
+            Node::Plugin(tile) => tile,
+            other => panic!("not a plugin card: {other:?}"),
+        })
+        .collect();
+    // Packages first, then by name; the cog where there are settings, the info icon elsewhere.
+    assert_eq!(tiles[0].name, "Hello");
+    assert_eq!(tiles[0].icon, CardIcon::Info);
+    assert_eq!(tiles[1].icon, CardIcon::Settings);
+    assert_eq!(tiles[1].open, Press::Cog("every_kind".into()));
+    assert_eq!(tiles[1].enable, Press::Enable("every_kind".into()));
 
     state.press(&Press::Filter(Filter::On), true);
-    assert_eq!(state.shown, 0);
-    let on = list(&state, &config, PER_PAGE);
+    let on = list(&state, &config, 30);
     assert!(words(&on).contains(&"phoenix-settings-no-match".to_string()));
+}
+
+#[test]
+fn a_long_description_is_cut_to_two_lines_on_the_card_and_whole_in_the_modal() {
+    let long = "word ".repeat(60);
+    let cut = clamp(&long, CARD_DESCRIPTION);
+    assert!(cut.chars().count() <= CARD_DESCRIPTION, "{cut}");
+    assert!(cut.ends_with("word…"), "cut at a space: {cut}");
+    assert_eq!(clamp("  short  ", CARD_DESCRIPTION), "short");
+    let one_word = "x".repeat(200);
+    assert_eq!(clamp(&one_word, 10).chars().count(), 10);
+    // Characters, not bytes.
+    assert_eq!(clamp(&"я".repeat(200), 10).chars().count(), 10);
 }
 
 #[test]
@@ -230,7 +274,7 @@ fn the_search_text_filters_once_something_can_type_it() {
 }
 
 #[test]
-fn a_cog_opens_every_setting_with_its_control_and_closes_again() {
+fn a_cog_opens_the_plugins_modal_every_time_and_x_or_escape_close_it() {
     let mut state = State::default();
     let mut config = Config::default();
     let table = config.plugins.entry("every_kind".into()).or_default();
@@ -238,14 +282,22 @@ fn a_cog_opens_every_setting_with_its_control_and_closes_again() {
     table.insert("count".into(), "soon".into());
     let closed = list(&state, &config, 0);
     assert!(!has(&closed, &flag("every_kind", "flag")));
-    assert!(
-        !has(&closed, &Press::Cog("hello_wasm".into())),
-        "no settings"
-    );
+    assert!(modal_of(&closed).is_none());
 
-    state.press(&Press::Cog("every_kind".into()), true);
+    let cog = Press::Cog("every_kind".into());
+    state.press(&cog, true);
     let open = list(&state, &config, 0);
     assert_unique(&open);
+    let modal = modal_of(&open).expect("the plugin's modal");
+    assert_eq!(
+        (modal.title.as_str(), &modal.close),
+        ("Every", &Press::Close)
+    );
+    assert!(words(&modal.children).contains(&"Has every control".to_string()));
+    assert!(
+        has(&modal.children, &flag("every_kind", "flag")),
+        "the settings are in the modal"
+    );
     assert!(has(&open, &flag("every_kind", "flag")));
     for index in 0..2 {
         assert!(has(
@@ -275,8 +327,55 @@ fn a_cog_opens_every_setting_with_its_control_and_closes_again() {
     };
     assert!(has(&open, &reset("count")) && !has(&open, &reset("name")));
 
-    state.press(&Press::Cog("every_kind".into()), true);
-    assert!(state.open.is_none());
+    // 0.9.2 toggled: a second click closed what the first opened.
+    state.press(&cog, true);
+    assert_eq!(state.open.as_deref(), Some("every_kind"), "still open");
+    state.press(&Press::Close, true);
+    assert!(state.open.is_none() && !state.modal_open());
+    state.press(&cog, true);
+    assert!(state.escape() && !state.modal_open(), "Escape closes it");
+    assert!(!state.escape(), "nothing left to close");
+}
+
+#[test]
+fn a_plugin_without_settings_opens_an_info_modal() {
+    let mut state = State::default();
+    state.press(&Press::Cog("p00".into()), true);
+    let page = list(&state, &Config::default(), 1);
+    let modal = modal_of(&page).expect("info modal");
+    assert_eq!(modal.title, "Plugin 00");
+    assert!(words(&modal.children).contains(&"phoenix-plugins-settings-none".to_string()));
+}
+
+#[test]
+fn a_plugin_read_at_start_asks_to_restart_when_switched() {
+    let mut state = State::default();
+    let at_start = crate::ui::restart::AT_START[0];
+    assert!(matches!(
+        state.press(&Press::Enable(at_start.into()), true),
+        Some(Effect::Plugin(settings::Edit::Enable { on: true, .. }))
+    ));
+    assert!(matches!(&state.pending, Some(Pending::Restart { plugin: Some(p) }) if p == at_start));
+    let page = list(&state, &Config::default(), 0);
+    let modal = modal_of(&page).expect("the restart modal");
+    assert_eq!(modal.title, "phoenix-section-restart-title");
+    assert!(
+        words(&modal.children)
+            .iter()
+            .any(|w| w.starts_with("phoenix-section-restart-plugin")),
+        "{modal:?}"
+    );
+    // Later: nothing restarts.
+    assert!(state.press(&Press::No, true).is_none());
+    assert!(!state.modal_open());
+    state.press(&Press::Enable(at_start.into()), false);
+    assert!(matches!(
+        state.press(&Press::Yes, true),
+        Some(Effect::Quick(QuickAction::RestartDiscord))
+    ));
+    // A plugin switched live asks nothing.
+    state.press(&Press::Enable("fake_deafen".into()), true);
+    assert!(state.pending.is_none());
 }
 
 #[test]
@@ -330,30 +429,42 @@ fn a_picked_option_and_typed_text_become_checked_edits() {
 }
 
 #[test]
-fn removing_a_package_asks_under_its_card() {
+fn removing_a_package_asks_from_its_modal_and_no_goes_back_to_it() {
     let mut state = State::default();
     let ask = Press::AskRemove {
         id: "hello_wasm".into(),
         name: "Hello".into(),
     };
+    assert!(
+        !has(&list(&state, &Config::default(), 0), &ask),
+        "only in the modal"
+    );
+    state.press(&Press::Cog("every_kind".into()), true);
+    let builtin = list(&state, &Config::default(), 0);
+    assert!(
+        !builtin
+            .iter()
+            .any(|n| format!("{n:?}").contains("AskRemove")),
+        "built-in"
+    );
+    state.press(&Press::Cog("hello_wasm".into()), true);
     let page = list(&state, &Config::default(), 0);
-    assert!(has(&page, &ask));
-    assert!(!has(
-        &page,
-        &Press::AskRemove {
-            id: "every_kind".into(),
-            name: "Every".into()
-        }
-    ));
+    assert!(has(&modal_of(&page).unwrap().children, &ask));
     assert!(state.press(&ask, true).is_none());
     let asked = list(&state, &Config::default(), 0);
     assert_unique(&asked);
-    assert!(has(&asked, &Press::Yes));
-    assert!(words(&asked).contains(&"gui-remove-title[name=Hello]".to_string()));
+    let modal = modal_of(&asked).unwrap();
+    assert!(has(&modal.children, &Press::Yes));
+    assert_eq!(modal.title, "gui-remove-title[name=Hello]");
+    // No: back to the plugin's modal.
+    state.press(&Press::No, true);
+    assert_eq!(state.open.as_deref(), Some("hello_wasm"));
+    state.press(&ask, true);
     assert!(matches!(
         state.press(&Press::Yes, true),
         Some(Effect::Remove { id, .. }) if id == "hello_wasm"
     ));
+    assert!(!state.modal_open(), "the removed package's modal is gone");
 }
 
 #[test]
@@ -419,7 +530,16 @@ fn the_themes_page_marks_the_active_one_and_a_card_applies_another() {
     }
     assert!(has(&page, &Press::Theme("light".into())));
     assert!(!has(&page, &Press::Theme("dark".into())), "already applied");
-    assert!(page.iter().any(|n| matches!(
+    let cards: Vec<&Node> = page
+        .iter()
+        .filter_map(|n| match n {
+            Node::Columns(c) => Some(c),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(cards.len(), 2, "two to a row");
+    assert!(cards.iter().any(|n| matches!(
         n,
         Node::Card {
             tone: CardTone::Active,
@@ -457,7 +577,10 @@ fn a_restore_shows_its_report_and_writes_only_after_yes() {
     state.pending = Some(Pending::Restore(Box::new(plan)));
     let asked = backup(&state, &ui);
     assert_unique(&asked);
-    assert!(has(&asked, &Press::Yes));
+    assert!(has(
+        &modal_of(&asked).expect("in a modal").children,
+        &Press::Yes
+    ));
     let all = words(&asked);
     assert!(
         all.contains(&"phoenix-section-more[count=12]".to_string()),

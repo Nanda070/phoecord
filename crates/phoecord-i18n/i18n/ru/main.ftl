@@ -1068,15 +1068,22 @@ phoenix-backup-err-config = Не удалось сохранить настро�
 
 # Phoenix: как нарисованы страницы настроек PhoeCord (задача 2.3.24)
 phoenix-section-ok = Понятно
-phoenix-section-previous = Назад
-phoenix-section-next = Дальше
-phoenix-section-page = Страница { $page } из { $pages }
 phoenix-section-read-only = Текст, числа и списки здесь пока только показываются: меняйте их в config.toml.
 phoenix-section-empty = (пусто)
 phoenix-section-loading = Загружается список плагинов…
 phoenix-section-more = …и ещё { $count }
 phoenix-section-restart-title = Перезапустить Discord сейчас?
 phoenix-section-restart-body = Discord сразу закроется и запустится снова с PhoeCord.
+phoenix-section-restart-plugin = { $name } заработает только после перезапуска Discord. Перезапустить сейчас?
+phoenix-section-restart-later = Позже
+phoenix-section-restart-note = Включение и выключение вступает в силу после перезапуска Discord.
+phoenix-section-warning = Внимание
+phoenix-section-local-themes = Локальные темы
+phoenix-plugins-manage = Управление плагинами
+phoenix-plugins-manage-icons = Нажмите на шестерёнку или значок информации, чтобы узнать о плагине больше.
+phoenix-plugins-manage-cog = У плагинов с шестерёнкой есть настройки.
+phoenix-plugins-filters = Фильтры
+phoenix-plugins-settings-none = У этого плагина нет настроек.
 phoenix-section-removed = Пакет { $name } удалён.
 phoenix-section-theme-imported = Тема импортирована под именем { $id }.
 phoenix-section-theme-skipped = Не перенесено CSS-переменных: { $count }.

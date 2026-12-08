@@ -1,20 +1,29 @@
 //! PhoeCord's settings pages as the client's elements (task 2.3.24): the [`Node`]s of
 //! [`crate::ui::section`] drawn with PhoeCord's own `div`s ([`Builders::block`]: layout, colours,
 //! a click) and the client's switch rows ([`crate::hooks::switch`]), after Vencord's pages:
-//! cards with padding, a border and rounded corners, buttons as filled blocks.
+//! cards with padding, a border and rounded corners, buttons as filled blocks, the plugin cards
+//! all of one size ([`PLUGIN_CARD_HEIGHT`]) two to a row, and a page's modal ([`Draw::modal`]) as
+//! a dimming scrim with a centred panel, which the caller puts over the page.
+//!
+//! The page is as high as the pane that holds it and scrolls by itself ([`PAGE_SCROLL`]), so a
+//! modal covering it stays in sight wherever the list was scrolled to. Where the pane gives no
+//! height the page is as long as its content and the pane scrolls it, as in 0.9.2.
 //!
 //! Without the style functions the blocks are unstyled and still clickable. The colours are
 //! greys with an alpha, so they sit on a light theme as on a dark one; text without a colour of
-//! its own takes the client's. A [`Node::Field`] is drawn as its text: there is no text input.
+//! its own takes the client's. A [`Node::Field`] is the client's text input where it is located,
+//! else its text.
 //!
-//! **Not run on Phoenix** (2.5.1): none of this has been seen painted.
+//! **Not run on Phoenix** (2.5.1): the 0.9.3 layout has not been seen painted.
 
 use super::abi::Memory;
 use super::element::{Block, Builders, Child, Click, intern};
 use super::input::{self, Fields};
-use super::style::{Align, Border, Direction, Edges, Hsla, Length, Style};
+use super::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
 use super::switch::Switches;
-use crate::ui::section::{Button, ButtonTone, CardTone, FieldId, Node, Press};
+use crate::ui::section::{
+    Button, ButtonTone, CardTone, FieldId, Modal, Node, PluginTile, Press, split_modal,
+};
 use std::collections::HashMap;
 
 /// The numbers the pages' clicks report: one for each distinct [`Press`], kept for the life of
@@ -60,6 +69,23 @@ const GREY: u32 = 0x808080;
 const MUTED_TEXT: u32 = 0x949BA4;
 const ALERT_TEXT: u32 = 0xE5A50A;
 const WHITE: u32 = 0xFFFFFF;
+/// The modal's panel, as the plugins' modals have it (`hooks::modal`).
+const PANEL_BACKGROUND: u32 = 0x313338;
+const PANEL_TEXT: u32 = 0xDBDEE1;
+
+/// Every plugin card's height: the name and switch, two lines of description and the padding,
+/// as Vencord's equal cards. What does not fit is cut off.
+pub const PLUGIN_CARD_HEIGHT: f32 = 96.0;
+/// A quick action tile's width (Vencord's three to a row on its settings page).
+const TILE_WIDTH: f32 = 196.0;
+/// The modal's panel width and the most of the page's height it takes; a longer body scrolls.
+const MODAL_WIDTH: f32 = 520.0;
+const MODAL_MAX_HEIGHT: f32 = 0.85;
+/// The element ids the page's and the modal body's scrolling keep their offset under.
+pub const PAGE_SCROLL: &str = "phoecord-page-scroll";
+const MODAL_BODY: &str = "phoecord-page-modal-body";
+/// The scrim's id: the X has the same key, so it needs another id.
+const SCRIM: &str = "phoecord-page-scrim";
 
 fn column(gap: f32) -> Style {
     Style {
@@ -143,21 +169,213 @@ pub struct Draw<'a> {
 }
 
 impl Draw<'_> {
-    /// The page: one column holding `nodes`.
+    /// The page: a column as high as the pane holding one scrolling column with `nodes`, less
+    /// a modal at their end ([`Draw::modal`] draws that).
     ///
     /// # Safety
     /// The builders' and switches' functions must be the client's own, and the call made on its
     /// UI thread inside a draw; the result must be used once, in that draw.
     pub unsafe fn page(&mut self, nodes: &[Node]) -> Option<Child> {
-        let style = Style {
+        let (nodes, _) = split_modal(nodes);
+        let list = Style {
             padding: Some(Edges::xy(0.0, 8.0)),
             width: Some(Length::Fraction(1.0)),
+            grow: Some(1.0),
+            shrink: Some(1.0),
+            min_height: Some(Length::Px(0.0)),
+            scroll_y: true,
             ..column(12.0)
+        };
+        let root = Style {
+            width: Some(Length::Fraction(1.0)),
+            height: Some(Length::Fraction(1.0)),
+            ..column(0.0)
         };
         // SAFETY: forwarded from the caller's contract.
         unsafe {
             let children = self.nodes(nodes);
+            let list = self.named(list, PAGE_SCROLL, &children)?;
+            self.block(root, None, &[list])
+        }
+    }
+
+    /// The modal at the end of `nodes`, if there is one: a scrim as large as what it is put over
+    /// (a click on it closes the modal) with the panel in its middle: the title and the X, then
+    /// the body, which scrolls when the panel would be too high.
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    pub unsafe fn modal(&mut self, nodes: &[Node]) -> Option<Child> {
+        let (
+            _,
+            Some(Modal {
+                title,
+                close,
+                children,
+            }),
+        ) = split_modal(nodes)
+        else {
+            return None;
+        };
+        // SAFETY (every call below): forwarded from the caller's contract.
+        unsafe {
+            let title = self.text(title, text_style(Some(20.0), None));
+            let x = self.button(
+                "✕",
+                Style {
+                    padding: Some(Edges::xy(8.0, 4.0)),
+                    radius: Some(4.0),
+                    text_size: Some(16.0),
+                    ..Style::default()
+                },
+                close,
+            );
+            let header_style = Style {
+                flex: Some(Direction::Row),
+                align: Some(Align::Center),
+                justify: Some(Justify::SpaceBetween),
+                gap: Some(8.0),
+                ..Style::default()
+            };
+            let header: Vec<Child> = title.into_iter().chain(x).collect();
+            let header = self.block(header_style, None, &header);
+            let body = self.nodes(children);
+            let body_style = Style {
+                min_height: Some(Length::Px(0.0)),
+                shrink: Some(1.0),
+                scroll_y: true,
+                ..column(12.0)
+            };
+            let body = self.named(body_style, MODAL_BODY, &body);
+            let panel = Style {
+                width: Some(Length::Px(MODAL_WIDTH)),
+                max_height: Some(Length::Fraction(MODAL_MAX_HEIGHT)),
+                padding: Some(Edges::all(20.0)),
+                background: Some(Hsla::rgb(PANEL_BACKGROUND, 1.0)),
+                border: Some(Border {
+                    width: 1.0,
+                    color: Hsla::rgb(GREY, 0.4),
+                }),
+                radius: Some(8.0),
+                text_color: Some(Hsla::rgb(PANEL_TEXT, 1.0)),
+                blocks_hits: true,
+                ..column(14.0)
+            };
+            let parts: Vec<Child> = header.into_iter().chain(body).collect();
+            let panel = self.block(panel, None, &parts)?;
+            let shade = Style {
+                width: Some(Length::Fraction(1.0)),
+                height: Some(Length::Fraction(1.0)),
+                background: Some(Hsla::rgb(0x000000, 0.7)),
+                align: Some(Align::Center),
+                justify: Some(Justify::Center),
+                blocks_hits: true,
+                ..column(0.0)
+            };
+            let key = self.presses.key(close);
+            let block = Block {
+                style: shade,
+                click: Some(Click { id: SCRIM, key }),
+                children: &[panel],
+                ..Block::default()
+            };
+            self.builders.block(&block).ok().map(|built| built.element)
+        }
+    }
+
+    /// A block that keeps its scroll offset under `id`.
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    unsafe fn named(
+        &mut self,
+        style: Style,
+        id: &'static str,
+        children: &[Child],
+    ) -> Option<Child> {
+        let block = Block {
+            style,
+            children,
+            id: Some(id),
+            ..Block::default()
+        };
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { self.builders.block(&block) }
+            .ok()
+            .map(|built| built.element)
+    }
+
+    /// A button: `label` in a block of `style` that reports `press`.
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    unsafe fn button(&mut self, label: &str, style: Style, press: &Press) -> Option<Child> {
+        let text = Child::Text(intern(label)?);
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { self.block(style, Some(press), &[text]) }
+    }
+
+    /// A plugin's card: the switch row with its name and the icon beside it, the description
+    /// under them; always [`PLUGIN_CARD_HEIGHT`] high.
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    unsafe fn plugin(&mut self, tile: &PluginTile) -> Option<Child> {
+        // SAFETY (every call below): forwarded from the caller's contract.
+        unsafe {
+            let switch = self.switch(&tile.name, tile.on, &tile.enable);
+            let grow = Style {
+                grow: Some(1.0),
+                shrink: Some(1.0),
+                ..Style::default()
+            };
+            let switch = switch.and_then(|s| self.block(grow, None, &[s]));
+            let icon_style = Style {
+                padding: Some(Edges::xy(6.0, 2.0)),
+                radius: Some(4.0),
+                text_size: Some(18.0),
+                text_color: Some(Hsla::rgb(MUTED_TEXT, 1.0)),
+                ..Style::default()
+            };
+            let icon = self.button(tile.icon.glyph(), icon_style, &tile.open);
+            let header_style = Style {
+                flex: Some(Direction::Row),
+                align: Some(Align::Center),
+                gap: Some(6.0),
+                ..Style::default()
+            };
+            let header: Vec<Child> = switch.into_iter().chain(icon).collect();
+            let header = self.block(header_style, None, &header);
+            let description =
+                self.text(&tile.description, text_style(Some(13.0), Some(MUTED_TEXT)));
+            let alert = match &tile.alert {
+                Some(alert) => self.text(alert, text_style(Some(13.0), Some(ALERT_TEXT))),
+                None => None,
+            };
+            let style = Style {
+                height: Some(Length::Px(PLUGIN_CARD_HEIGHT)),
+                // Cut off what does not fit: no id, so it does not scroll.
+                scroll_y: true,
+                ..card_style(CardTone::Plain)
+            };
+            let children: Vec<Child> = header.into_iter().chain(description).chain(alert).collect();
             self.block(style, None, &children)
+        }
+    }
+
+    /// The client's switch row reporting `press`.
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    unsafe fn switch(&mut self, label: &str, on: bool, press: &Press) -> Option<Child> {
+        let key = self.presses.key(press);
+        let id = intern(&format!("phoecord-s{key}"))?;
+        let label = intern(label)?;
+        // SAFETY: forwarded from the caller's contract.
+        unsafe {
+            self.switches
+                .element(id, label, on, SWITCH_KEYS + key)
+                .map(Child::Ready)
         }
     }
 
@@ -273,15 +491,24 @@ impl Draw<'_> {
                 self.text(t, text_style(Some(13.0), Some(MUTED_TEXT)))
             },
             Node::NoInput(_) => None,
-            Node::Switch { label, on, press } => {
-                let key = self.presses.key(press);
-                let id = intern(&format!("phoecord-s{key}"))?;
-                let label = intern(label)?;
-                unsafe {
-                    self.switches
-                        .element(id, label, *on, SWITCH_KEYS + key)
-                        .map(Child::Ready)
+            Node::Switch { label, on, press } => unsafe { self.switch(label, *on, press) },
+            Node::Plugin(tile) => unsafe { self.plugin(tile) },
+            // Drawn over the page by `modal`, never in it.
+            Node::Modal(_) => None,
+            Node::Tiles(tiles) => {
+                let style = Style {
+                    width: Some(Length::Px(TILE_WIDTH)),
+                    padding: Some(Edges::xy(12.0, 10.0)),
+                    background: Some(Hsla::rgb(GREY, 0.15)),
+                    radius: Some(6.0),
+                    text_size: Some(14.0),
+                    ..Style::default()
+                };
+                let mut children = Vec::with_capacity(tiles.len());
+                for tile in tiles {
+                    children.extend(unsafe { self.button(&tile.label, style, &tile.press) });
                 }
+                unsafe { self.block(row(8.0), None, &children) }
             }
             Node::Buttons(buttons) => {
                 let mut children = Vec::with_capacity(buttons.len());

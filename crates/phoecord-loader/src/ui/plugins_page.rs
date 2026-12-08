@@ -1,6 +1,6 @@
 //! The **Plugins** page of PhoeCord's settings section (task 2.3.24) as plain data: search and a
-//! filter over the plugin cards, the dialog a card's cog opens with an editor for each setting,
-//! and removing a package behind a confirm step.
+//! filter over the plugin cards, the modal a card's cog or info icon opens (the plugin, and an
+//! editor for each setting), and removing a package behind a confirm step.
 //!
 //! The rows, controls and the edits written to `config.toml` are 2.3.3's ([`super::settings`]):
 //! this module arranges them as the new page and adds what the user types before it is an edit
@@ -152,11 +152,20 @@ pub fn page(src: &Source<'_>, view: &View) -> Page {
     }
 }
 
-/// What a card's cog opens: every setting of one plugin.
+/// What a card's cog or info icon opens (a modal since 0.9.3, as Vencord's `PluginModal`): the
+/// plugin as its card has it, and every setting of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dialog {
     pub id: String,
     pub name: String,
+    /// All of it: the card cuts it.
+    pub description: String,
+    pub byline: String,
+    pub crashed: Option<String>,
+    /// An installed WASM package: the modal can remove it.
+    pub package: bool,
+    pub rights: Vec<String>,
+    /// Empty for a plugin with no settings.
     pub fields: Vec<Field>,
 }
 
@@ -171,13 +180,16 @@ pub struct Field {
     pub draft: Draft,
 }
 
-/// The settings dialog of plugin `id`; `None` for an unknown plugin or one with no settings.
+/// The modal of plugin `id`; `None` for an unknown plugin. One with no settings has one too, as
+/// Vencord's info icon opens.
 pub fn dialog(src: &Source<'_>, id: &str) -> Option<Dialog> {
-    let (row, _) = rows(src).find(|(r, _)| r.id == id)?;
-    if row.controls.is_empty() {
-        return None;
-    }
+    let (row, package) = rows(src).find(|(r, _)| r.id == id)?;
     Some(Dialog {
+        description: row.description,
+        byline: row.byline,
+        crashed: row.crashed,
+        package,
+        rights: row.rights,
         fields: row
             .controls
             .into_iter()
@@ -423,12 +435,19 @@ mod tests {
     }
 
     #[test]
-    fn only_a_plugin_with_settings_has_a_cog() {
+    fn only_a_plugin_with_settings_has_a_cog_and_every_one_a_modal() {
         let c = Config::default();
         let p = with_source(&c, |s| page(s, &View::default()));
         let cog: Vec<bool> = p.cards.iter().map(|c| c.has_settings).collect();
         assert_eq!(cog, [false, true, false]);
-        assert!(with_source(&c, |s| dialog(s, "quiet")).is_none());
+        let quiet = with_source(&c, |s| dialog(s, "quiet")).expect("an info modal");
+        assert!(quiet.fields.is_empty() && !quiet.package);
+        assert_eq!(quiet.description, "Says nothing");
+        assert!(
+            with_source(&c, |s| dialog(s, "hello_wasm"))
+                .unwrap()
+                .package
+        );
         assert!(with_source(&c, |s| dialog(s, "ghost")).is_none());
         let d = with_source(&c, |s| dialog(s, "every_kind")).unwrap();
         assert_eq!(d.fields.len(), 6, "every setting");
