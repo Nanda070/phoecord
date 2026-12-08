@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Changed
 
 - The banner on PhoeCord's page looks like Vencord's "Support the Project" card: a rose card with bubbles and hearts, two buttons of one size, and PhoeCord's mascot, a little flame with a face, in a white circle. The quick action tiles are all of one size.
+- P.82: UserVoiceShow on screen: with `user_voice_show` on, a 🔊 is pinned on the one-to-one DM of someone in voice in the DM list (group DMs get none), and a user's profile popout and panel have a "Voice" section saying the channel they are in, or that they are in a call (not clickable). Not run on Phoenix.
 
 ## [0.9.5] - 2026-12-08
 
