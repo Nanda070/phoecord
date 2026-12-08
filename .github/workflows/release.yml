@@ -7,11 +7,20 @@ name: Release
 # signed releases as an automatic update (2.4.5). No code signing; CI uses only GITHUB_TOKEN and never
 # sees the signing key.
 # `workflow_dispatch` with dry_run builds and checksums but publishes nothing.
+# A push to main (code, not docs or the site) runs the same build without publishing: it keeps the
+# Rust caches of the `binaries` and `installers` jobs warm on main, where a tag run can restore them
+# (a tag cannot read another tag's or a PR's cache), so a release no longer compiles from scratch.
 # Tags are pushed by the owner only (docs/GOVERNANCE.md, "Releases"). A tag with `-` is a prerelease.
 
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    # Path filters apply to the branch push only; a tag always runs.
+    paths-ignore:
+      - "docs/**"
+      - "site/**"
+      - "**/*.md"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -24,7 +33,8 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  # A newer push to main replaces the older warm-up build; a tag run is never cancelled.
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
   CARGO_TERM_COLOR: always
