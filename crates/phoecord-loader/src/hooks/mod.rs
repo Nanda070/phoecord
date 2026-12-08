@@ -147,6 +147,8 @@ pub mod voice_dm;
 /// UserVoiceShow's speaker icon on the member list (task 2.4.27).
 #[cfg(feature = "dll")]
 pub mod voice_row;
+/// CallTimer's hover card on a voice user's row (task P.25).
+pub mod voice_user_card;
 #[cfg(windows)]
 pub mod volume;
 

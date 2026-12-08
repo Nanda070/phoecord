@@ -16,8 +16,8 @@
 //! For the hover card on a voice user it also notes since when everyone else has been in their
 //! channel ([`Call::in_channel`]). The gateway does not say when a user joined, so the time
 //! counts from the first change seen: someone a `GUILD_CREATE` or `READY` already lists has no
-//! time until they move or rejoin. The card is not on screen yet: the voice user row is not
-//! located in the client (task P.25).
+//! time until they move or rejoin. The loader draws the card over the voice user's row
+//! (`hooks::voice_user_card`, task P.25; not run on Phoenix).
 //!
 //! Only this client's own call counts: a voice state of yours whose `session_id` is not the
 //! gateway session of this client (`READY`'s) is another device's (a phone), and is ignored. A
@@ -87,6 +87,11 @@ impl Call {
     pub fn in_channel(&self, user: u64) -> Option<Duration> {
         let (_, since) = *self.users().get(&user)?;
         since.map(|since| since.elapsed())
+    }
+
+    /// The voice channel `user` was last seen in.
+    pub fn channel_of(&self, user: u64) -> Option<u64> {
+        self.users().get(&user).map(|&(channel, _)| channel)
     }
 
     /// One user's voice state. `live` is a `VOICE_STATE_UPDATE`; a listed state says where a
@@ -455,6 +460,7 @@ mod tests {
             r#"{"user_id":"8","channel_id":"20","self_mute":true}"#,
         );
         assert!(call.in_channel(8).is_none());
+        assert_eq!(call.channel_of(8), Some(20));
         // A move is a join that was seen, and a later listing keeps its time.
         dispatch(
             &p,

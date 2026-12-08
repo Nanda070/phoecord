@@ -2987,6 +2987,76 @@ fn call_timer_surface(
     hooks.add(crate::found::View::AccountPanel, hook);
 }
 
+/// CallTimer's hover card on a voice user's row (P.25): placed only when `[plugins.call_timer]`
+/// is enabled at start and the row builder and the functions the card is drawn with are found.
+#[cfg(target_arch = "x86_64")]
+fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) {
+    use crate::hooks::{element, voice_user_card};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let Some(format) = crate::ui::call_timer::wanted(&config) else {
+        return;
+    };
+    let found = scan.voice_user_row().and_then(|row| {
+        scan.element_layout()?;
+        Ok((
+            row,
+            scan.element_builders()?,
+            scan.element_text()?,
+            scan.element_styling()?,
+        ))
+    });
+    let (row, builders, text, styling) = match found {
+        Ok(found) => found,
+        Err(e) => {
+            log.log(&format!("call timer: no hover card ({e})"));
+            return;
+        }
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and
+    // the style's layout was located in it.
+    let builders = unsafe {
+        element::Builders::at(
+            base + builders.rva as usize,
+            base + builders.target.push_child_rva as usize,
+            base + builders.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    let probe = std::env::var_os(voice_user_card::PROBE_VAR).is_some_and(|v| v == "1");
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    let Ok(mut set) = crate::hook::global().lock() else {
+        log.log("call timer: no hover card (hook set poisoned)");
+        return;
+    };
+    // SAFETY: the target is the unique match of its locator in this image, the builders are
+    // the client's own.
+    let placed = unsafe {
+        voice_user_card::prepare(
+            &mut set,
+            base + row.rva as usize,
+            builders,
+            format,
+            probe,
+            out,
+        )
+    }
+    .and_then(|()| set.install_all());
+    match placed {
+        Ok(()) if probe => log.log("call timer: hover card on, argument log on"),
+        Ok(()) => log.log("call timer: hover card on"),
+        Err(e) => log.log(&format!("call timer: no hover card ({e})")),
+    }
+}
+
 /// The Spotify player's card on the account panel (2.3.17): registered only when
 /// `[plugins.spotify_controls]` is enabled at start and the functions it draws with are found.
 /// The cover and the frame functions are optional: without them the card has no picture and the
@@ -4630,6 +4700,8 @@ fn install_view_wraps(
             call_timer_surface(&mut hooks, &scan, base, log);
             spotify_player_surface(&mut hooks, &scan, base, log);
         }
+        // Not a view: its own inline hook.
+        voice_user_card_surface(&scan, base, log);
         let rail_wanted = rail_wanted();
         if hooks.is_empty() && !rail_wanted {
             return false;
