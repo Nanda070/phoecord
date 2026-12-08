@@ -17,17 +17,38 @@
 //! is an asset name of the app or a link), `buttonOneText`, `buttonOneURL`, `buttonTwoText`,
 //! `buttonTwoURL`, `partySize`, `partyMaxSize`.
 //!
-//! Not ported: the settings page with its preview, and the patch that shows your own buttons.
+//! The settings are on PhoeCord's settings tab (2.4.2, every key above). The preview (P.21):
+//! the client's settings page is not located, so the preview Vencord draws under its settings is
+//! a window of its own, opened by a "Rich Presence" button under Home in the server list
+//! (`MenuKind::ServerList`, entry [`BUTTON`]). It shows the activity the settings build now: the
+//! kind and name, the images (asset ids as Discord's image links), details, state and party, the
+//! elapsed or remaining time, the image tooltips and the buttons with their links; Show now does
+//! what `/phoecord rpc` does and says so.
+//!
+//! Not ported: the preview inside the client's settings page (not located), drawn the way the
+//! client draws an activity card, and the patch that shows your own buttons.
 
 use crate::commands::{Kept, Subcommand, invocation, is_interaction, kept_answer};
 use crate::presence::{self, Owned, STREAMING};
 use crate::state::Shared;
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::{
+    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton,
+    ModalItem, Plugin, UiEvent, Val, Verdict,
+};
 use std::collections::HashMap;
 
 const PLUGIN_ID: &str = "custom_rpc";
 /// Activity flag `INSTANCE`, as Vencord sets.
 const INSTANCE: i64 = 1;
+/// The button under Home in the server list.
+const BUTTON: &str = "rpc_preview";
+/// The preview window.
+const WINDOW: &str = "rpc_preview";
+const SHOW: &str = "show";
+const CLOSE: &str = "close";
+/// Sides of the preview's images, as the client's activity card draws them.
+const LARGE_SIDE: u32 = 96;
+const SMALL_SIDE: u32 = 32;
 
 #[derive(Default)]
 struct State {
@@ -56,6 +77,9 @@ impl CustomRpc {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("CustomRPC".into());
+                m.menu = vec![
+                    MenuEntry::new(BUTTON, "server-list-rpc-preview").in_menu(MenuKind::ServerList),
+                ];
                 m
             },
             kept: Kept::default(),
@@ -231,7 +255,157 @@ fn build(host: &mut dyn Host, st: &mut State) -> Option<Val> {
     Some(a)
 }
 
+/// An image link for a Rich Presence asset id: `mp:<path>` is a Discord media proxy path, digits
+/// are an asset of the application.
+fn image_url(app: &str, id: &str) -> Option<String> {
+    if let Some(path) = id.strip_prefix("mp:") {
+        return (!path.is_empty()).then(|| format!("https://media.discordapp.net/{path}"));
+    }
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| format!("https://cdn.discordapp.com/app-assets/{app}/{id}.png"))
+}
+
+/// `1:02:03`, or `2:03` under an hour.
+fn clock(ms: i64) -> String {
+    let secs = ms.max(0) / 1000;
+    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+/// The preview window for activity `a` (`None`: nothing is shown) at `now` (Unix ms).
+fn preview(host: &dyn Host, a: Option<&Val>, now: i64) -> Modal {
+    let mut m = Modal::new(WINDOW, host.t("custom_rpc-preview-title", &[]));
+    match a {
+        None => m = m.with(ModalItem::Alert(host.t("custom_rpc-preview-off", &[]))),
+        Some(a) => {
+            let name = a.str_at(&["name"]).unwrap_or_default();
+            let kind = a.get("type").and_then(Val::as_i64).unwrap_or(0);
+            let key = match kind {
+                1 => "custom_rpc-preview-streaming",
+                2 => "custom_rpc-preview-listening",
+                3 => "custom_rpc-preview-watching",
+                5 => "custom_rpc-preview-competing",
+                _ => "custom_rpc-preview-playing",
+            };
+            m = m.text(host.t(key, &[("name", name)]));
+            let app = a.str_at(&["application_id"]).unwrap_or("0");
+            for (size, side) in [("large", LARGE_SIDE), ("small", SMALL_SIDE)] {
+                if let Some(url) = a
+                    .str_at(&["assets", &format!("{size}_image")])
+                    .and_then(|id| image_url(app, id))
+                {
+                    m = m.image(url, side, side);
+                }
+            }
+            if let Some(d) = a.str_at(&["details"]) {
+                m = m.text(d);
+            }
+            let party = a.at(&["party", "size"]).map(Val::as_list).and_then(|p| {
+                Some((p.first()?.as_i64()?.to_string(), p.get(1)?.as_i64()?.to_string()))
+            });
+            let state = a.str_at(&["state"]).map(str::to_string);
+            let party = party.map(|(size, max)| {
+                host.t("custom_rpc-preview-party", &[("size", &size), ("max", &max)])
+            });
+            match (state, party) {
+                (Some(s), Some(p)) => m = m.text(format!("{s} {p}")),
+                (Some(s), None) | (None, Some(s)) => m = m.text(s),
+                (None, None) => {}
+            }
+            if let Some(end) = a.at(&["timestamps", "end"]).and_then(Val::as_i64) {
+                let left = clock(end - now);
+                m = m.with(ModalItem::Muted(
+                    host.t("custom_rpc-preview-left", &[("time", &left)]),
+                ));
+            } else if let Some(start) = a.at(&["timestamps", "start"]).and_then(Val::as_i64) {
+                let gone = clock(now - start);
+                m = m.with(ModalItem::Muted(
+                    host.t("custom_rpc-preview-elapsed", &[("time", &gone)]),
+                ));
+            }
+            if let Some(url) = a.str_at(&["url"]) {
+                m = m.with(ModalItem::Muted(url.to_string()));
+            }
+            for (size, key) in [
+                ("large", "custom_rpc-preview-large-tooltip"),
+                ("small", "custom_rpc-preview-small-tooltip"),
+            ] {
+                if let Some(t) = a.str_at(&["assets", &format!("{size}_text")]) {
+                    m = m.with(ModalItem::Muted(host.t(key, &[("text", t)])));
+                }
+            }
+            let labels = a.get("buttons").map(Val::as_list).unwrap_or(&[]);
+            let urls = a
+                .at(&["metadata", "button_urls"])
+                .map(Val::as_list)
+                .unwrap_or(&[]);
+            for (i, label) in labels.iter().enumerate() {
+                let label = label.as_str().unwrap_or_default();
+                let url = urls.get(i).and_then(Val::as_str).unwrap_or("");
+                m = m.with(ModalItem::Muted(host.t(
+                    "custom_rpc-preview-button",
+                    &[("label", label), ("url", url)],
+                )));
+            }
+        }
+    }
+    m.with(ModalItem::Muted(host.t("custom_rpc-preview-hint", &[])))
+        .button(
+            ModalButton::new(SHOW, host.t("custom_rpc-preview-show", &[]))
+                .tone(ButtonTone::Primary)
+                .keep_open(),
+        )
+        .button(ModalButton::new(CLOSE, host.t("custom_rpc-preview-close", &[])))
+}
+
+/// The preview's lines without the hint, for a host that draws no windows.
+fn as_text(m: &Modal) -> String {
+    let mut lines: Vec<&str> = m
+        .body
+        .iter()
+        .filter_map(|i| match i {
+            ModalItem::Text(t) | ModalItem::Muted(t) | ModalItem::Alert(t) => Some(t.as_str()),
+            _ => None,
+        })
+        .collect();
+    lines.pop();
+    lines.join("\n")
+}
+
 impl CustomRpc {
+    /// Draw the preview with the current settings; where the host draws no windows, its text
+    /// comes as a notification.
+    fn show_preview(&self, host: &mut dyn Host) {
+        let activity = {
+            let mut st = self.state.lock();
+            build(host, &mut st)
+        };
+        let modal = preview(host, activity.as_ref(), now_ms());
+        let text = as_text(&modal);
+        if host.open_modal(modal).is_err() {
+            host.notify("CustomRPC", &text);
+        }
+    }
+
+    fn on_ui(&self, host: &mut dyn Host, ui: UiEvent<'_>) {
+        match ui {
+            UiEvent::ServerListAction { entry: BUTTON } => self.show_preview(host),
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action: SHOW,
+            } => {
+                let body = self.refresh(host);
+                host.notify("CustomRPC", &body);
+                self.show_preview(host);
+            }
+            _ => {}
+        }
+    }
+
     fn on_presence(&self, host: &mut dyn Host, p: &mut Val) -> bool {
         let mut st = self.state.lock();
         st.owned.current = build(host, &mut st);
@@ -269,6 +443,7 @@ impl Plugin for CustomRpc {
         match event {
             EventKind::Send { op } => presence::carries_presence(*op),
             EventKind::RestRequest { method, route } => is_interaction(method, route),
+            EventKind::Ui { name } => matches!(*name, "server_list_action" | "modal_action"),
             _ => false,
         }
     }
@@ -279,6 +454,10 @@ impl Plugin for CustomRpc {
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
+            Event::Ui(ui) => {
+                self.on_ui(host, ui);
+                Verdict::Pass
+            }
             Event::Send { op, payload } if presence::carries_presence(op) => {
                 let changed =
                     presence::presence_mut(payload).is_some_and(|p| self.on_presence(host, p));
