@@ -47,6 +47,22 @@ pub fn releases_url() -> String {
     format!("https://api.github.com/repos/{path}/releases?per_page=20")
 }
 
+/// The repository's own pages (`https://github.com/<owner>/<repo>`), the fallback when the API
+/// refuses the release list (GitHub's 60 requests an hour per IP without a token answer 403, often
+/// on a shared or VPN address): `releases/latest/download/…` is not rate-limited. `None` when
+/// `PHOECORD_UPDATE_URL` points at a local mirror.
+pub fn site_url() -> Option<String> {
+    if std::env::var_os("PHOECORD_UPDATE_URL").is_some() {
+        return None;
+    }
+    let repo = env!("CARGO_PKG_REPOSITORY").trim_end_matches('/');
+    Some(if repo.starts_with("https://github.com/") {
+        repo.to_string()
+    } else {
+        "https://github.com/nanda070/phoecord".to_string()
+    })
+}
+
 /// The version of this build.
 pub fn current_version() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).expect("the crate version is semver")
@@ -400,6 +416,8 @@ pub struct Updater<'a> {
     /// `std::env::consts::ARCH`.
     pub arch: String,
     pub url: String,
+    /// [`site_url`]: where to find the latest release when the API list fails.
+    pub site: Option<String>,
     /// `minisign.pub` text; [`UPDATE_KEY`] outside tests.
     pub key: String,
     pub fetch: &'a dyn Fetch,
@@ -414,6 +432,7 @@ impl<'a> Updater<'a> {
             kind: detect(Os::current(), exe, &|p| p.exists()),
             arch: std::env::consts::ARCH.to_string(),
             url: releases_url(),
+            site: site_url(),
             key: UPDATE_KEY.to_string(),
             fetch,
         }
@@ -473,8 +492,20 @@ impl<'a> Updater<'a> {
     }
 
     fn check_now(&self, s: &mut State) -> Result<Checked> {
-        let list = self.fetch.get(&self.url, LIST_LIMIT)?;
-        let releases = parse_releases(&list)?;
+        let releases = match self
+            .fetch
+            .get(&self.url, LIST_LIMIT)
+            .and_then(|list| parse_releases(&list))
+        {
+            Ok(r) => r,
+            Err(api) => match &self.site {
+                Some(site) => vec![
+                    self.latest_from_site(site)
+                        .map_err(|e| anyhow!("{api:#}; the releases page: {e:#}"))?,
+                ],
+                None => return Err(api),
+            },
+        };
         let Some(rel) = newest_after(&releases, &self.current) else {
             return Ok(Checked::UpToDate);
         };
@@ -535,6 +566,40 @@ impl<'a> Updater<'a> {
         };
         s.pending = Some(p.clone());
         Ok(Checked::Ready(p))
+    }
+
+    /// The latest published release, read from the repository's pages instead of the API: its
+    /// version is the trusted comment of `releases/latest/download/SHA256SUMS.minisig`, and the
+    /// files are named from it. Nothing here is trusted yet: [`Self::check_now`] checks the
+    /// signature (and that its comment is this version) before any file is used, as for the API.
+    fn latest_from_site(&self, site: &str) -> Result<Release> {
+        let sig = self.fetch.get(
+            &format!("{site}/releases/latest/download/{SUMS_SIG}"),
+            SIG_LIMIT,
+        )?;
+        let sig = std::str::from_utf8(&sig).map_err(|_| Refused::BadSignature)?;
+        let sig = minisign_verify::Signature::decode(sig).map_err(|_| Refused::BadSignature)?;
+        let comment = sig.trusted_comment().trim_end();
+        let version = comment
+            .strip_prefix("phoecord ")
+            .filter(|v| !v.contains('-'))
+            .and_then(|v| Version::parse(v).ok())
+            .ok_or_else(|| Refused::WrongRelease(comment.to_string()))?;
+        let tag = format!("v{version}");
+        let file = |name: &str| Asset {
+            name: name.to_string(),
+            url: format!("{site}/releases/download/{tag}/{name}"),
+        };
+        let mut assets = vec![file(SUMS), file(SUMS_SIG)];
+        if let Some(name) = asset_name(&self.kind, &version, &self.arch) {
+            assets.push(file(&name));
+        }
+        Ok(Release {
+            page: format!("{site}/releases/tag/{tag}"),
+            tag,
+            version,
+            assets,
+        })
     }
 
     fn is_newer(&self, version: &str) -> bool {
@@ -952,6 +1017,7 @@ mod tests {
             kind,
             arch: "x86_64".into(),
             url: LIST.into(),
+            site: None,
             key: owner().public(),
             fetch,
         }
@@ -1081,6 +1147,80 @@ mod tests {
             minisign_verify::PublicKey::decode(UPDATE_KEY)
                 .expect("update-key.pub is a minisign key");
         }
+    }
+
+    const SITE: &str = "https://gh.test/o/r";
+
+    /// GitHub's pages without its API: release 0.6.0 signed with `key` under `comment`.
+    fn pages_only(key: &TestKey, comment: &str) -> FakeFetch {
+        let name = "PhoeCord_0.6.0_x64-setup.exe";
+        let sums = format!("{}  {name}\n", sha256_hex(b"setup"));
+        let sig = key.sign(sums.as_bytes(), comment);
+        let mut f = FakeFetch::default();
+        f.bodies.insert(
+            format!("{SITE}/releases/latest/download/{SUMS_SIG}"),
+            sig.clone(),
+        );
+        let dl = format!("{SITE}/releases/download/v0.6.0");
+        f.bodies.insert(format!("{dl}/{SUMS}"), sums.into_bytes());
+        f.bodies.insert(format!("{dl}/{SUMS_SIG}"), sig);
+        f.bodies.insert(format!("{dl}/{name}"), b"setup".to_vec());
+        f
+    }
+
+    #[test]
+    fn a_refused_release_list_falls_back_to_the_releases_page() {
+        let t = tempfile::tempdir().unwrap();
+        let f = pages_only(&owner(), "phoecord 0.6.0");
+        let mut u = updater(t.path(), Kind::Nsis, &f);
+        u.site = Some(SITE.into());
+        match u.check(1, true).unwrap() {
+            Checked::Ready(p) => {
+                assert_eq!(p.version, "0.6.0");
+                assert_eq!(p.file, "PhoeCord_0.6.0_x64-setup.exe");
+                assert_eq!(p.page, format!("{SITE}/releases/tag/v0.6.0"));
+            }
+            other => panic!("expected a download, got {other:?}"),
+        }
+        assert_eq!(f.asked.borrow()[0], LIST, "the API is still asked first");
+        assert!(u.state().error.is_none());
+    }
+
+    #[test]
+    fn the_releases_page_is_checked_like_the_api() {
+        let t = tempfile::tempdir().unwrap();
+        // Signed with another key: refused before the setup is downloaded.
+        let f = pages_only(&TestKey::new(9), "phoecord 0.6.0");
+        let mut u = updater(t.path(), Kind::Nsis, &f);
+        u.site = Some(SITE.into());
+        assert_eq!(
+            refused(u.check(1, true).unwrap_err()),
+            Refused::BadSignature
+        );
+        assert!(!f.asked.borrow().iter().any(|a| a.ends_with(".exe")));
+
+        // A prerelease is never taken from the page either.
+        let f = pages_only(&owner(), "phoecord 0.7.0-rc.1");
+        let mut u = updater(t.path(), Kind::Nsis, &f);
+        u.site = Some(SITE.into());
+        let e = format!("{:#}", u.check(1, true).unwrap_err());
+        assert!(e.contains("no route to https://api.test/releases"), "{e}");
+        assert!(e.contains("the releases page"), "{e}");
+
+        // An older release on the page is no update.
+        let mut u = updater(t.path(), Kind::Nsis, &f);
+        u.site = Some(SITE.into());
+        u.current = Version::new(0, 6, 0);
+        let f = pages_only(&owner(), "phoecord 0.6.0");
+        u.fetch = &f;
+        assert!(matches!(u.check(1, true).unwrap(), Checked::UpToDate));
+
+        // With no page to fall back on (a local mirror), the API's error is the answer.
+        let f = FakeFetch::default();
+        let e = updater(t.path(), Kind::Nsis, &f)
+            .check(1, true)
+            .unwrap_err();
+        assert_eq!(format!("{e:#}"), "no route to https://api.test/releases");
     }
 
     #[test]
