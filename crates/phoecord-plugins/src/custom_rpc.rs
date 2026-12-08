@@ -762,8 +762,10 @@ mod tests {
     #[test]
     fn preview_off_and_without_windows() {
         let p = CustomRpc::new();
-        let mut h = Rec::default();
-        h.draws_modals = true;
+        let mut h = Rec {
+            draws_modals: true,
+            ..Rec::default()
+        };
         ui(&p, &mut h, UiEvent::ServerListAction { entry: BUTTON });
         assert!(
             matches!(&h.modals[0].body[0], ModalItem::Alert(t) if t.starts_with("Nothing is shown"))
