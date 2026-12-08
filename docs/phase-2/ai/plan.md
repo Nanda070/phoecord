@@ -741,6 +741,14 @@ Plugins and on-screen parts ported from existing code under EUPL-1.2 (its licenc
 
 **Done when:** each item works in an in-process launch on Phoenix (tests on stand-ins, its locators found on 0.1.0.2498 with `phoecord check` / `phoecord sigs`), its row in `docs/PLUGINS.md` is updated, strings in English and Russian; the live runs are 2.5.1.
 
+### 2.4.28. Gateway dispatches to the loader on the proxy transport (ken; ruling 2026-12-08)
+
+On Phoenix 0.1.0.2498 the in-process transport cannot start: it is all or nothing per launch (`Plan::all_in_process`, `crates/phoecord-loader/src/plan.rs`), and REST answers are streamed on that build, so `http_poll` stays off and `InProcessTransport::new` logs `this build lacks an entry point in memory; nothing hooked`. The launch then runs on the proxy transport, where the gateway dispatches reach the proxy's plugin chain only. Nothing in `Discord.exe` sees a dispatch, so every on-screen part fed by them has no data on 2498: BlurNSFW, MessageLogger's rows, the media probe of `phoecord-recon` #10, and the rest of what `docs/PLUGINS.md` marks "in an in-process launch on Phoenix". Found by buslan's two runs of jinjer's media probe (`phoecord-recon` #10, 2026-12-08).
+
+**Scope:** on the proxy transport, install the gateway inflate hook (`hooks::gateway_recv`, located by `gateway_inflate`) read-only, so the loader's own engine (the UI side of the plugins that are on) is handed each dispatch the client decodes, without changing, dropping or sending anything: the network stays on the proxy, which keeps running the chain on the wire. Plugins that act on the wire must not act twice (the loader's copy only feeds the UI state). The same for 0.1.0.2208. Log lines in `docs/RUNBOOK.md`.
+
+**Done when:** on a proxy launch the loader's plugins see `MESSAGE_CREATE` and the other dispatches they want (tests on stand-ins; a `loader.log` line that says the read-only gateway hook is in), nothing is sent or changed twice, the media probe's `messages-with-media-known` rises on 0.1.0.2498 (live run, 2.5.1 if it cannot be run before), and `docs/PLUGINS.md`'s "in-process only" notes are updated where the parts now work on the proxy transport too.
+
 ## Stage 2.5. Checks after the release
 
 ### 2.5.1. Every check, after the release (Nanda, ken, buslan, matvee, jinjer)
