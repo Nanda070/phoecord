@@ -268,6 +268,30 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-image-big-tooltip",
             ),
             SettingSpec::new(
+                "imageBigURL",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-image-big-u-r-l",
+            ),
+            SettingSpec::new(
+                "imageSmall",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-image-small",
+            ),
+            SettingSpec::new(
+                "imageSmallTooltip",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-image-small-tooltip",
+            ),
+            SettingSpec::new(
+                "imageSmallURL",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-image-small-u-r-l",
+            ),
+            SettingSpec::new(
                 "buttonOneText",
                 SettingKind::Text,
                 Val::Str("".into()),
