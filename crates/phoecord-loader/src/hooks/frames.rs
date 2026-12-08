@@ -109,6 +109,94 @@ static POLL_VTABLE: VTable = VTable {
     call_once: on_poll,
 };
 
+/// The same box with [`on_tick`] as its `call_once` (P.80): a chain that goes on for as long as
+/// the window runs frame callbacks.
+#[cfg(all(windows, target_arch = "x86_64"))]
+static TICK_VTABLE: VTable = VTable {
+    drop_in_place: AtomicUsize::new(0),
+    size: CLOSURE_SIZE,
+    align: 8,
+    call_once: on_tick,
+};
+
+/// What [`start_ticker`]'s chain runs, and how often.
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+struct Ticker {
+    frames: Frames,
+    every: Duration,
+    /// Told the client's `&mut App` outside a draw.
+    run: fn(usize),
+}
+
+static TICKER: std::sync::OnceLock<Ticker> = std::sync::OnceLock::new();
+
+/// Puts the ticker's box on `window`'s list, due at `due` ([`now_ms`]).
+///
+/// # Safety
+/// As [`Frames::push`].
+#[cfg(all(windows, target_arch = "x86_64"))]
+unsafe fn push_tick(ticker: &Ticker, window: usize, due: u32) -> bool {
+    // SAFETY: the caller's contract.
+    let pushed = unsafe {
+        ticker.frames.push(
+            &crate::hooks::detour::ProcessMemory,
+            window,
+            0,
+            &TICK_VTABLE,
+        )
+    };
+    if let Ok(data) = pushed {
+        // SAFETY: the box the client has just made: 16 bytes, the word then our `u32`.
+        unsafe { ((data + 8) as *mut u32).write(due) };
+    }
+    pushed.is_ok()
+}
+
+/// The ticker's callback: runs [`Ticker::run`] once the box's time has come, and goes on the
+/// list again either way.
+#[cfg(all(windows, target_arch = "x86_64"))]
+unsafe extern "C-unwind" fn on_tick(data: usize, window: usize, app: usize) {
+    // SAFETY: as `on_next_frame`: the box `push_tick` gave the client, a `u32` of ours after its
+    // first word.
+    let mut due = unsafe { ((data + 8) as *const u32).read() };
+    let Some(ticker) = TICKER.get() else { return };
+    if has_come(now_ms(), due) {
+        (ticker.run)(app);
+        due = now_ms().wrapping_add(ticker.every.as_millis() as u32);
+    }
+    // SAFETY: the client's UI thread, after its draw, with its own window; the list is checked
+    // for a borrow before the push.
+    unsafe { push_tick(ticker, window, due) };
+}
+
+/// Sets what [`start_ticker`] runs. The first one set stays.
+pub fn set_ticker(frames: Frames, every: Duration, run: fn(usize)) {
+    let _ = TICKER.set(Ticker { frames, every, run });
+}
+
+/// Starts a chain on `window`'s frames that runs [`set_ticker`]'s function. The chain ends when
+/// the window goes or a push is refused, so whoever needs it starts it again once it stops being
+/// run. `false` when no ticker is set or nothing was pushed.
+///
+/// # Safety
+/// On the client's UI thread with its own window.
+pub unsafe fn start_ticker(window: usize) -> bool {
+    let Some(ticker) = TICKER.get() else {
+        return false;
+    };
+    // The process memory reader exists on Windows x64 only, where the client runs.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        // SAFETY: the caller's contract.
+        unsafe { push_tick(ticker, window, now_ms()) }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (ticker, window);
+        false
+    }
+}
+
 /// What [`poll`] asks each frame, and the frames it asks with.
 #[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 struct Poller {

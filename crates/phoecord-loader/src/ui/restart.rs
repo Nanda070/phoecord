@@ -47,6 +47,7 @@ pub const AT_START: &[&str] = &[
     "pin_dms",
     "better_folders",
     "typing_tweaks",
+    "typing_indicator",
     "no_f1",
     "view_icons",
     "message_click_actions",
