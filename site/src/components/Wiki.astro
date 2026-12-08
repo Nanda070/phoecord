@@ -10,6 +10,7 @@ const s = t(lang);
 const p = s.wikiPage;
 const groups = WIKI[lang];
 ---
+<div class="read-progress" aria-hidden="true"></div>
 <div class="wrap wiki">
   <aside class="wiki-toc" aria-label={p.contents}>
     <p class="toc-title">{p.contents}</p>
@@ -28,6 +29,20 @@ const groups = WIKI[lang];
       <h1>{p.title}</h1>
       <p class="doc-lead">{p.lead}</p>
     </header>
+
+    <details class="toc-fold">
+      <summary>{p.contents}</summary>
+      <nav class="toc-body" aria-label={p.contents}>
+        {groups.map((g) => (
+      <div class="toc-group">
+        <p class="toc-group-title">{g.title}</p>
+        <ul>
+          {g.sections.map((sec) => <li><a href={`#${sec.id}`}>{sec.title}</a></li>)}
+        </ul>
+      </div>
+    ))}
+      </nav>
+    </details>
 
     {groups.map((g) => (
       <>
