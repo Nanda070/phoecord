@@ -21,18 +21,46 @@
 //! The first check with an empty kv store only records the sessions (Vencord alerts about every
 //! session then; a burst of alerts on first start is not useful here).
 //!
-//! Not ported: the rename button and custom session names, the "NEW" badge and the platform
-//! icons in the devices settings page (Phase 2 UI hooks).
+//! The sessions window (P.23). The devices page of the client's settings is not located yet, so
+//! the list Vencord draws there is a window of its own, opened by a "Sessions" button under Home
+//! in the server list (`MenuKind::ServerList`, entry [`BUTTON`]). It lists every session with a
+//! platform mark (a desktop, phone or browser glyph), the custom name or `os · platform`, the
+//! location and the exact last-used time; a session first seen since the window was last closed
+//! carries the `NEW` badge (Vencord clears its badge when the settings page closes, the same
+//! here: the ids wait in the kv store under `unseen_sessions`). Previous and Next pick a session,
+//! and Save name stores what the field holds as its name (`session_names` in the kv store; an
+//! empty field removes the name). `/phoecord sessions` shows the names too.
+//!
+//! Left out: the badge, icons and rename button inside the client's own devices page (needs the
+//! page's render located), and real platform icons (the window draws text, so a glyph stands in).
 
 use crate::commands::{FnCmd, Subcommand};
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::collections::HashSet;
-use std::sync::Arc;
+use phoecord_core::{
+    ButtonTone, CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal,
+    ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
+};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const PLUGIN_ID: &str = "better_sessions";
 const KV_KNOWN: &str = "known_sessions";
+/// Ids first seen since the sessions window was last closed: they carry the `NEW` badge there.
+const KV_UNSEEN: &str = "unseen_sessions";
+/// Custom session names, `{id_hash: name}`.
+const KV_NAMES: &str = "session_names";
+/// The button under Home in the server list.
+const BUTTON: &str = "sessions";
+/// The sessions window.
+const WINDOW: &str = "sessions";
+const FIELD_NAME: &str = "name";
+const PREVIOUS: &str = "previous";
+const NEXT: &str = "next";
+const SAVE: &str = "save";
+const CLOSE: &str = "close";
+/// Sessions listed at once; the page follows the picked session.
+const PAGE: usize = 10;
 /// Vencord's default `checkInterval`, minutes.
 const DEFAULT_INTERVAL_MIN: u64 = 20;
 
@@ -40,6 +68,17 @@ pub struct BetterSessions {
     manifest: Manifest,
     /// Unix milliseconds of the last check, 0 for never.
     last_check: Arc<AtomicU64>,
+    /// The sessions window while it is open.
+    window: Mutex<Option<Window>>,
+}
+
+/// What the sessions window shows.
+struct Window {
+    sessions: Vec<Session>,
+    /// The picked session, an index into `sessions`.
+    at: usize,
+    /// What the name field held at the last click (a field left empty sends nothing).
+    typed: Option<String>,
 }
 
 impl BetterSessions {
@@ -54,9 +93,12 @@ impl BetterSessions {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("BetterSessions".into());
+                m.menu =
+                    vec![MenuEntry::new(BUTTON, "server-list-sessions").in_menu(MenuKind::ServerList)];
                 m
             },
             last_check: Arc::new(AtomicU64::new(0)),
+            window: Mutex::new(None),
         }
     }
 
@@ -148,8 +190,8 @@ fn parse_sessions(body: &Val) -> Vec<Session> {
         .collect()
 }
 
-fn load_known(host: &dyn Host) -> Option<HashSet<String>> {
-    match host.kv_get(KV_KNOWN)? {
+fn load_set(host: &dyn Host, key: &str) -> Option<HashSet<String>> {
+    match host.kv_get(key)? {
         Val::List(l) => Some(
             l.iter()
                 .filter_map(|v| v.as_str().map(str::to_string))
@@ -157,6 +199,36 @@ fn load_known(host: &dyn Host) -> Option<HashSet<String>> {
         ),
         _ => None,
     }
+}
+
+fn save_set(host: &mut dyn Host, key: &str, set: &HashSet<String>) {
+    let mut ids: Vec<&String> = set.iter().collect();
+    ids.sort();
+    host.kv_set(key, Val::List(ids.into_iter().map(|s| Val::Str(s.clone())).collect()));
+}
+
+fn load_names(host: &dyn Host) -> HashMap<String, String> {
+    match host.kv_get(KV_NAMES) {
+        Some(Val::Map(pairs)) => pairs
+            .iter()
+            .filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string())))
+            .collect(),
+        _ => HashMap::new(),
+    }
+}
+
+fn save_names(host: &mut dyn Host, names: &HashMap<String, String>) {
+    let mut pairs: Vec<(&String, &String)> = names.iter().collect();
+    pairs.sort();
+    host.kv_set(
+        KV_NAMES,
+        Val::Map(
+            pairs
+                .into_iter()
+                .map(|(k, v)| (Val::Str(k.clone()), Val::Str(v.clone())))
+                .collect(),
+        ),
+    );
 }
 
 /// Fetch the sessions, compare them with the remembered ones and remember the current set.
@@ -167,7 +239,7 @@ fn check(host: &mut dyn Host) -> Result<Report, String> {
     }
     let body = r.body.ok_or("empty answer")?;
     let sessions = parse_sessions(&body);
-    let known = load_known(host);
+    let known = load_set(host, KV_KNOWN);
     let first_run = known.is_none();
     let new = match &known {
         Some(k) => sessions
@@ -177,6 +249,11 @@ fn check(host: &mut dyn Host) -> Result<Report, String> {
             .collect(),
         None => HashSet::new(),
     };
+    if !new.is_empty() {
+        let mut unseen = load_set(host, KV_UNSEEN).unwrap_or_default();
+        unseen.extend(new.iter().cloned());
+        save_set(host, KV_UNSEEN, &unseen);
+    }
     // Like Vencord: an empty list never wipes the memory.
     if !sessions.is_empty() {
         host.kv_set(
@@ -215,10 +292,98 @@ fn describe(s: &Session) -> String {
     format!("{} \u{b7} {} \u{b7} {}", s.os, s.platform, s.location)
 }
 
+/// The session with its custom name in front, when it has one.
+fn describe_named(s: &Session, names: &HashMap<String, String>) -> String {
+    match names.get(&s.id) {
+        Some(name) => format!("{name} ({})", describe(s)),
+        None => describe(s),
+    }
+}
+
+/// A glyph for the platform, standing in for Vencord's icons: phone, browser or desktop.
+fn mark(s: &Session) -> &'static str {
+    let os = s.os.to_ascii_lowercase();
+    let platform = s.platform.to_ascii_lowercase();
+    if ["android", "ios"].iter().any(|p| os.contains(p)) {
+        "\u{1f4f1}"
+    } else if ["chrome", "firefox", "safari", "edge", "opera", "brave", "web", "browser"]
+        .iter()
+        .any(|p| platform.contains(p))
+    {
+        "\u{1f310}"
+    } else if s.os == "unknown" && s.platform == "unknown" {
+        "\u{2754}"
+    } else {
+        "\u{1f5a5}"
+    }
+}
+
+/// The name the window shows: the custom one, or `os · platform`.
+fn title_of(s: &Session, names: &HashMap<String, String>) -> String {
+    names
+        .get(&s.id)
+        .cloned()
+        .unwrap_or_else(|| format!("{} \u{b7} {}", s.os, s.platform))
+}
+
+fn draw(host: &dyn Host, w: &Window) -> Modal {
+    let names = load_names(host);
+    let unseen = load_set(host, KV_UNSEEN).unwrap_or_default();
+    let count = w.sessions.len().to_string();
+    let mut modal = Modal::new(
+        WINDOW,
+        host.t("sessions-window-title", &[("count", &count)]),
+    );
+    let start = w.at / PAGE * PAGE;
+    let end = (start + PAGE).min(w.sessions.len());
+    for (i, s) in w.sessions.iter().enumerate().take(end).skip(start) {
+        let pick = if i == w.at { "\u{25b8} " } else { "" };
+        let line = format!("{pick}{} {}", mark(s), title_of(s, &names));
+        modal = modal.with(if unseen.contains(&s.id) {
+            ModalItem::Alert(format!("{line}  {}", host.t("sessions-new-tag", &[])))
+        } else {
+            ModalItem::Text(line)
+        });
+        let detail = host.t(
+            "sessions-window-detail",
+            &[
+                ("os", &s.os),
+                ("platform", &s.platform),
+                ("location", &s.location),
+                ("time", &exact_time(&s.last_used)),
+            ],
+        );
+        modal = modal.with(ModalItem::Muted(detail));
+    }
+    if w.sessions.len() > PAGE {
+        let (from, to) = ((start + 1).to_string(), end.to_string());
+        modal = modal.with(ModalItem::Muted(host.t(
+            "sessions-window-page",
+            &[("from", &from), ("to", &to), ("count", &count)],
+        )));
+    }
+    let picked = &w.sessions[w.at];
+    modal
+        .with(ModalItem::Muted(host.t(
+            "sessions-window-picked",
+            &[("name", &title_of(picked, &names))],
+        )))
+        .field(FIELD_NAME, host.t("sessions-window-name-field", &[]))
+        .button(ModalButton::new(PREVIOUS, host.t("sessions-window-previous", &[])).keep_open())
+        .button(ModalButton::new(NEXT, host.t("sessions-window-next", &[])).keep_open())
+        .button(
+            ModalButton::new(SAVE, host.t("sessions-window-save", &[]))
+                .tone(ButtonTone::Primary)
+                .keep_open(),
+        )
+        .button(ModalButton::new(CLOSE, host.t("sessions-window-close", &[])))
+}
+
 fn render(host: &dyn Host, r: &Report) -> String {
     if r.sessions.is_empty() {
         return host.t("sessions-none", &[]);
     }
+    let names = load_names(host);
     let count = r.sessions.len().to_string();
     let mut out = format!("**{}**", host.t("sessions-header", &[("count", &count)]));
     if r.first_run {
@@ -233,7 +398,7 @@ fn render(host: &dyn Host, r: &Report) -> String {
         let line = host.t(
             "sessions-line",
             &[
-                ("session", &describe(s)),
+                ("session", &describe_named(s, &names)),
                 ("time", &exact_time(&s.last_used)),
             ],
         );
@@ -249,13 +414,96 @@ fn notify_new(host: &mut dyn Host, r: &Report) {
     }
 }
 
+impl BetterSessions {
+    fn window(&self) -> std::sync::MutexGuard<'_, Option<Window>> {
+        self.window.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The Sessions button: check now and open the window (the list as a notification where the
+    /// host draws no windows).
+    fn open(&self, host: &mut dyn Host) {
+        self.last_check.store(now_ms(), Ordering::Relaxed);
+        let report = match check(host) {
+            Ok(r) => r,
+            Err(e) => {
+                let body = host.t("sessions-error", &[("error", &e)]);
+                host.notify("BetterSessions", &body);
+                return;
+            }
+        };
+        if report.sessions.is_empty() {
+            let body = host.t("sessions-none", &[]);
+            host.notify("BetterSessions", &body);
+            return;
+        }
+        let w = Window {
+            sessions: report.sessions.clone(),
+            at: 0,
+            typed: None,
+        };
+        if host.open_modal(draw(host, &w)).is_ok() {
+            *self.window() = Some(w);
+        } else {
+            let body = render(host, &report);
+            host.notify("BetterSessions", &body);
+        }
+    }
+
+    fn press(&self, host: &mut dyn Host, action: &str) {
+        let mut guard = self.window();
+        let Some(w) = guard.as_mut() else {
+            return;
+        };
+        let typed = w.typed.take();
+        let len = w.sessions.len();
+        match action {
+            PREVIOUS => w.at = (w.at + len - 1) % len,
+            NEXT => w.at = (w.at + 1) % len,
+            SAVE => {
+                let mut names = load_names(host);
+                let id = w.sessions[w.at].id.clone();
+                match typed {
+                    Some(name) => names.insert(id, name),
+                    None => names.remove(&id),
+                };
+                save_names(host, &names);
+            }
+            _ => return,
+        }
+        let _ = host.open_modal(draw(host, w));
+    }
+
+    /// The window is gone: its sessions are seen, so their badges go.
+    fn closed(&self, host: &mut dyn Host) {
+        let Some(w) = self.window().take() else {
+            return;
+        };
+        if let Some(mut unseen) = load_set(host, KV_UNSEEN) {
+            let before = unseen.len();
+            for s in &w.sessions {
+                unseen.remove(&s.id);
+            }
+            if unseen.len() != before {
+                save_set(host, KV_UNSEEN, &unseen);
+            }
+        }
+    }
+}
+
 impl Plugin for BetterSessions {
     fn manifest(&self) -> &Manifest {
         &self.manifest
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::Dispatch { name } if matches!(*name, "READY" | "MESSAGE_CREATE"))
+        match event {
+            EventKind::Dispatch { name } => matches!(*name, "READY" | "MESSAGE_CREATE"),
+            EventKind::Ui { name } => matches!(
+                *name,
+                "server_list_action" | "modal_field" | "modal_action" | "modal_closed"
+            ),
+            _ => false,
+        }
     }
 
     fn wants_gateway(&self) -> bool {
@@ -263,6 +511,31 @@ impl Plugin for BetterSessions {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::Ui(ui) = event {
+            match ui {
+                UiEvent::ServerListAction { entry: BUTTON } => self.open(host),
+                UiEvent::ModalField {
+                    modal: WINDOW,
+                    field: FIELD_NAME,
+                    value,
+                } => {
+                    if let Some(w) = self.window().as_mut() {
+                        let v = value.trim();
+                        w.typed = (!v.is_empty()).then(|| v.to_string());
+                    }
+                }
+                UiEvent::ModalAction {
+                    modal: WINDOW,
+                    action,
+                } => self.press(host, action),
+                UiEvent::ModalClosed {
+                    modal: WINDOW,
+                    reason,
+                } if reason != CloseReason::Replaced => self.closed(host),
+                _ => {}
+            }
+            return Verdict::Pass;
+        }
         let Event::Dispatch { name, .. } = event else {
             return Verdict::Pass;
         };
