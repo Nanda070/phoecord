@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-08
+
+PhoeCord on Phoenix 0.1.0.2498 and a batch of on-screen plugins. The hooks have a table and per-build layouts for 0.1.0.2498, so PhoeCord's page in Discord's settings, the context menus and most on-screen plugins come back on that build (some view hooks and PhoeCord's own settings section stay off there, task 2.5.1). The installer window lists the built-in plugins with their switches again. New on Phoenix: chat bar buttons (SpoilerMode, QuickReply, TypingTweaks, ExpressionManager), buttons under Home (ReadAllNotificationsButton, ServerListIndicators), SpotifyControls, MessageClickActions' edit and reply, ShowConnections, ServerInfo's window, BiggerStreamPreview, USRBG and Decor, and new plugins (AlwaysAnimate, DirectFileDownload, OpenInApp, ReplaceGoogleSearch, BetterGifAltText, HideMedia, ImageFilename, NoF1, GifNames, NoAnimations, FontChanger, NotificationVolume, UserVoiceShow's icon, NoPendingCount, DisableCallIdle, AlwaysExpandRoles). Most are not yet run live on Phoenix (task 2.5.1).
+
 ### Added
 
 - P.46: AlwaysAnimate (built-in plugin `always_animate`, off by default; Vencord: AlwaysAnimate): in an in-process launch on Phoenix, animated avatars, profile banners and group chat icons move all the time, not only on hover. The picture URL hook (2.3.8) now also detours the avatar and channel icon builders and passes them, and the banner builder, a copy of their options with the "animation allowed" byte set; the client's own data is never written. Server icons, status emojis, gradient roles and nameplates are not covered. Restart needed. Tested on stand-ins (the Windows code type-checked); not run on Phoenix.
