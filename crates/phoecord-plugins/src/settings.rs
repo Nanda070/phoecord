@@ -85,6 +85,7 @@ pub const KNOWN: &[&str] = &[
     "no_pending_count",
     "no_animations",
     "notification_volume",
+    "fix_spotify_embeds",
     "font_changer",
     "more_quick_reactions",
     "hide_composer_buttons",
@@ -1651,6 +1652,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-font-changer-mono",
             ),
         ],
+        "fix_spotify_embeds" => vec![SettingSpec::new(
+            "volume",
+            SettingKind::Number,
+            Val::Int(10),
+            "setting-fix-spotify-embeds-volume",
+        )],
         "notification_volume" => vec![SettingSpec::new(
             "volume",
             SettingKind::Number,

@@ -42,6 +42,7 @@ Ctrl+R keeps PhoeCord for real: Phoenix 0.1.0.2498 restarts through its own `--p
 
 ### Added
 
+- P.50 FixSpotifyEmbeds (built-in plugin `fix_spotify_embeds`, off by default; Vencord: FixSpotifyEmbeds; setting `volume`, 0 to 100 percent, default 10): Spotify embeds play at that volume instead of very loud, through a frame script on the shared mechanism (`Manifest::frames`) that runs in `open.spotify.com/embed/` pages. A change needs a client restart and reaches the next embed. Not yet run on Phoenix (2.5.1).
 - PhoeCord's page in Discord's settings has more settings, as Vencord's: "Block Discord's analytics" (NoTrack on or off), "Install PhoeCord's updates automatically" (`[update] auto`, as the installer window's switch) and "How PhoeCord reaches Discord" (automatic, through the proxy, inside Discord: `[phoenix] transport`, from the next start).
 - Plugin API (additive): `Manifest::frames`, a list of `FrameScript`s (an `https` origin, a path prefix, a script, and the bool or number settings it gets). Built-in plugins only; a WASM package cannot declare one.
 - Frame scripts (loader, Phoenix on Windows): the scripts of the built-in plugins that are on run in the client's embedded web pages (YouTube, Spotify and other embeds, through WebView2), each only in its own origin and path, with its settings as a frozen object; nothing is hooked when no plugin that is on has one. The shared mechanism for BetterYouTubeEmbeds (P.48) and FixSpotifyEmbeds (P.50), which follow in their own PRs. Not yet run on Phoenix (2.5.1).

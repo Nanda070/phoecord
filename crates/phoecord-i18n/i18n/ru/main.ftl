@@ -230,6 +230,7 @@ plugin-desc-no_f1 = F1 больше не открывает справку Disco
 plugin-desc-no_pending_count = Скрывать число входящих заявок в друзья (Phoenix)
 plugin-desc-no_animations = Новые и удалённые сообщения появляются и исчезают сразу, без затухания (Phoenix)
 plugin-desc-notification_volume = Уведомления, звонки и другие звуки приложения играют тише (Phoenix)
+plugin-desc-fix_spotify_embeds = Задаёт громкость встроенных плееров Spotify, которые играют очень громко (Phoenix)
 plugin-desc-font_changer = Заменяет шрифты Discord установленными (Phoenix)
 plugin-desc-disable_call_idle = Не даёт Discord выходить из звонка в личных сообщениях через 3 минуты в одиночестве и перемещать или отключать неактивных участников по тайм-ауту AFK (Phoenix)
 plugin-desc-more_quick_reactions = Больше часто используемых эмодзи на панели при наведении на сообщение (Phoenix)

@@ -83,7 +83,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | FavoriteEmojiFirst | Favourite emoji first in autocomplete | 🎨 UI | v1.0 | 2 |
 | FixCodeblockGap | Remove the gap under code blocks | 🖌️ Theme | v1.0 | 2.4.15 |
 | FixImagesQuality | Load images at original resolution | 🌐 Network | v1.0 | done: `originalImagesInChat` (image attachments, network layer); the default mode in-process on Phoenix (task 2.3.9, UI hook; not the image viewer); the live run is 2.5.1 (closed when the code is in, ruling 2026-12-04) |
-| FixSpotifyEmbeds | Volume for Spotify embeds | 🎨 UI | 1.x | 3.2.2; will be a frame script (`Manifest::frames`, loader `hooks/frame_scripts.rs`), P.50 |
+| FixSpotifyEmbeds | Volume for Spotify embeds | 🎨 UI | 1.x | done: P.50 (`fix_spotify_embeds`), a frame script (`Manifest::frames`, loader `hooks/frame_scripts.rs`) in `open.spotify.com/embed/` that sets each audio element's volume to `volume` percent (0 to 100, default 10) before it plays; a change reaches the next embed after a client restart; not run on Phoenix (2.5.1) |
 | ForceOwnerCrown | Owner crown on large servers | 🎨 UI | v1.0 | ✅ 2.3.13 (`force_owner_crown`, `hooks::name_icons`): 👑 pinned at the bottom-right of the server owner's row in the member list; the server is the one whose member list the client asks for (op 14, op 37 naming one server, or a `SYNC`); the live run is 2.5.1 |
 | FriendInvites | Friend invite links via commands | 🌐 Network | v1.0 | done — `/phoecord create-friend-invite`, `view-friend-invites`, `revoke-friend-invites` |
 | FullSearchContext | Full context menus on search results | 🎨 UI | 1.x | 3.2.6 |

@@ -44,6 +44,7 @@ pub mod fake_profile_themes;
 pub mod favorite_anything;
 pub mod fix_embeds;
 pub mod fix_images_quality;
+pub mod fix_spotify_embeds;
 pub mod follow_user;
 pub mod font_changer;
 pub mod force_owner_crown;
@@ -1013,6 +1014,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/font_changer.ftl"),
     ),
     (
+        "fix_spotify_embeds",
+        "en",
+        include_str!("../i18n/en/fix_spotify_embeds.ftl"),
+    ),
+    (
+        "fix_spotify_embeds",
+        "ru",
+        include_str!("../i18n/ru/fix_spotify_embeds.ftl"),
+    ),
+    (
         "notification_volume",
         "en",
         include_str!("../i18n/en/notification_volume.ftl"),
@@ -1282,6 +1293,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(no_animations::NoAnimations::new()),
         Box::new(font_changer::FontChanger::new()),
         Box::new(notification_volume::NotificationVolume::new()),
+        Box::new(fix_spotify_embeds::FixSpotifyEmbeds::new()),
         Box::new(no_pending_count::NoPendingCount::new()),
         Box::new(more_quick_reactions::MoreQuickReactions::new()),
         Box::new(spotify_tweaks::SpotifyTweaks::new()),
