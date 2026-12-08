@@ -293,8 +293,8 @@ fn after_render(state: &State, sret: usize, this: usize, window: usize, cx: usiz
     }
 }
 
-/// What PhoeCord's page `which` holds: one element, the whole page, and the modal to put over
-/// it, if one is open.
+/// What PhoeCord's page `which` holds: one element, the whole page, or, when a modal is open, no
+/// page and the modal to show in its place.
 ///
 /// # Safety
 /// As [`Draw::page`]: on the client's UI thread inside a draw; each element is used once.
@@ -326,10 +326,15 @@ pub unsafe fn draw_phoecord_page(
                     typed: Vec::new(),
                 }),
         };
+        // The modal is shown alone (`show`): with one open the page is not built, since an
+        // element built and never shown would never be dropped.
         // SAFETY: forwarded from the caller's contract.
-        let children: Vec<Child> = unsafe { draw.page(&nodes) }.into_iter().collect();
-        // SAFETY: as above.
         let modal = unsafe { draw.modal(&nodes) };
+        let children: Vec<Child> = match modal {
+            Some(_) => Vec::new(),
+            // SAFETY: as above.
+            None => unsafe { draw.page(&nodes) }.into_iter().collect(),
+        };
         let typed = draw.input.take().map(|i| i.typed).unwrap_or_default();
         (children, modal, typed)
     };
@@ -369,6 +374,13 @@ unsafe fn show(
     // SAFETY: forwarded from the caller's contract; the children are appended once, right here.
     unsafe {
         let (children, modal) = draw_phoecord_page(which, page, mem, at);
+        // An open modal is shown in the page's place. Drawn over a long page that the pane
+        // scrolls, its panel sat in the middle of the page, out of sight (0.9.4 on 0.1.0.2498: a
+        // dimmed pane and nothing in it); alone, the page is short and the pane is at its top.
+        let children = match modal {
+            Some(modal) => vec![modal],
+            None => children,
+        };
         match children.as_slice() {
             // The page in the client's element's place, with nothing around it, so it can be
             // as high as the pane. The client's element is left to the frame's arena.
@@ -377,10 +389,6 @@ unsafe fn show(
                 replace_with_empty_div(&page.builders, out);
                 page.builders.append(mem, out, &children)?;
             }
-        }
-        // Over the page, as high as the pane, so in sight wherever the list is scrolled.
-        if let Some(modal) = modal {
-            page.builders.cover(mem, out, &[modal])?;
         }
     }
     Ok(true)
@@ -642,7 +650,7 @@ mod tests {
     }
 
     #[test]
-    fn an_open_modal_is_drawn_over_the_page_and_closed_by_its_x() {
+    fn an_open_modal_is_shown_in_the_pages_place_and_closed_by_its_x() {
         let dir = tempfile::tempdir().unwrap();
         let page = Page {
             host: host_in(dir.path()),
@@ -678,12 +686,19 @@ mod tests {
                 .collect::<Vec<String>>()
         };
         let texts = draw(&page);
-        let x = texts.iter().position(|t| t == "✕").expect("the modal's X");
-        let quick = texts.iter().position(|t| t == "Quick actions").unwrap();
-        assert!(quick < x, "the page first, the modal over it: {texts:?}");
+        assert!(texts.contains(&"✕".to_string()), "the modal's X: {texts:?}");
+        assert!(
+            !texts.contains(&"Quick actions".to_string()),
+            "the modal is shown in the page's place, the page is not built: {texts:?}"
+        );
         click(&page.host, &Press::Close);
         assert!(!page.host.modal_open());
-        assert!(!draw(&page).contains(&"✕".to_string()));
+        let texts = draw(&page);
+        assert!(!texts.contains(&"✕".to_string()));
+        assert!(
+            texts.contains(&"Quick actions".to_string()),
+            "the page again: {texts:?}"
+        );
     }
 
     #[test]
