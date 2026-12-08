@@ -642,6 +642,51 @@ mod tests {
     }
 
     #[test]
+    fn an_open_modal_is_drawn_over_the_page_and_closed_by_its_x() {
+        let dir = tempfile::tempdir().unwrap();
+        let page = Page {
+            host: host_in(dir.path()),
+            ..page()
+        };
+        let selection = Selection::new();
+        selection.select(Some(PhoeCordPage::Main));
+        click(&page.host, &Press::AskRestart);
+        assert!(page.host.modal_open());
+        let draw = |page: &Page| {
+            let mut out = ORIGINAL;
+            elements::take();
+            // SAFETY: the builders are the stand-ins and `out` is four writable words.
+            let shown = unsafe {
+                show(
+                    page,
+                    &selection,
+                    &ProcessMemory,
+                    (&raw mut out) as usize,
+                    0xA,
+                    CARRIER,
+                    None,
+                )
+            };
+            assert_eq!(shown, Ok(true));
+            assert_ne!(out, ORIGINAL);
+            elements::take()
+                .into_iter()
+                .filter_map(|c| match c {
+                    Call::Text { text, .. } => Some(text),
+                    _ => None,
+                })
+                .collect::<Vec<String>>()
+        };
+        let texts = draw(&page);
+        let x = texts.iter().position(|t| t == "✕").expect("the modal's X");
+        let quick = texts.iter().position(|t| t == "Quick actions").unwrap();
+        assert!(quick < x, "the page first, the modal over it: {texts:?}");
+        click(&page.host, &Press::Close);
+        assert!(!page.host.modal_open());
+        assert!(!draw(&page).contains(&"✕".to_string()));
+    }
+
+    #[test]
     fn escape_closes_a_modal_when_pressed_not_while_held() {
         let mut watch = Watch::default();
         let t = Instant::now();

@@ -660,6 +660,73 @@ mod tests {
     }
 
     #[test]
+    fn a_plugin_card_is_one_height_and_the_modal_is_drawn_apart_from_the_page() {
+        use crate::ui::section::{CardIcon, Modal, PluginTile};
+        let nodes = vec![
+            Node::Title("Plugins".into()),
+            Node::Columns(vec![Node::Plugin(PluginTile {
+                name: "ClearURLs".into(),
+                on: false,
+                enable: Press::Enable("clear_urls".into()),
+                icon: CardIcon::Settings,
+                open: Press::Cog("clear_urls".into()),
+                description: "Removes tracking".into(),
+                alert: None,
+            })]),
+            Node::Modal(Modal {
+                title: "ClearURLs".into(),
+                close: Press::Close,
+                children: vec![Node::Text("the whole description".into())],
+            }),
+        ];
+        let builders = elements::BUILDERS;
+        let mut presses = Presses::default();
+        elements::take();
+        elements::take_looks();
+        switches::take();
+        let mut draw = Draw {
+            builders: &builders,
+            switches: &switches::SWITCHES,
+            presses: &mut presses,
+            input: None,
+        };
+        // SAFETY: the builders and switches are the stand-ins.
+        let page = unsafe { draw.page(&nodes) };
+        assert!(page.is_some());
+        let page_texts = texts(&elements::take());
+        assert_eq!(page_texts, ["Plugins", "⚙", "Removes tracking"]);
+        let rows = switches::take();
+        assert_eq!((rows.len(), rows[0].label.as_str()), (1, "ClearURLs"));
+        let heights: Vec<f32> = elements::take_looks()
+            .iter()
+            .filter(|l| l.layout.height.0 != elements::Layout::default().height.0)
+            .map(|l| l.layout.height.1)
+            .collect();
+        assert!(
+            heights.contains(&PLUGIN_CARD_HEIGHT),
+            "the card's fixed height: {heights:?}"
+        );
+        // SAFETY: as above.
+        let modal = unsafe { draw.modal(&nodes) };
+        assert!(modal.is_some());
+        assert_eq!(
+            texts(&elements::take()),
+            ["ClearURLs", "✕", "the whole description"]
+        );
+        let close = presses.key(&Press::Close);
+        assert_eq!(presses.get(close), Some(&Press::Close));
+        // A page without a modal at its end has none to draw.
+        let mut draw = Draw {
+            builders: &builders,
+            switches: &switches::SWITCHES,
+            presses: &mut presses,
+            input: None,
+        };
+        // SAFETY: as above.
+        assert!(unsafe { draw.modal(&nodes[..2]) }.is_none());
+    }
+
+    #[test]
     fn every_node_is_drawn_and_each_clickable_one_gets_its_own_key() {
         let nodes = vec![
             Node::Title("Title".into()),
