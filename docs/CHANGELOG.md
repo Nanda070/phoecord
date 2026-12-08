@@ -7,7 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - PhoeCord's page in Discord's settings has more settings, as Vencord's: "Block Discord's analytics" (NoTrack on or off), "Install PhoeCord's updates automatically" (`[update] auto`, as the installer window's switch) and "How PhoeCord reaches Discord" (automatic, through the proxy, inside Discord: `[phoenix] transport`, from the next start).
-- A plugin's settings window shows Vencord's tags (network, on screen, theme), its authors with round initial badges, and links to the plugin's page on vencord.dev and to its source.
+- A plugin's settings window shows Vencord's tags (network, on screen, theme), its authors with round initial badges, and links to the plugin's page on phoecord.dev and to its source.
 
 ### Changed
 

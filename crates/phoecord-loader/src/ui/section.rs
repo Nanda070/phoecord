@@ -67,7 +67,8 @@ pub const KEYS: &[&str] = &[
     "phoenix-plugins-tag-network",
     "phoenix-plugins-tag-ui",
     "phoenix-plugins-tag-theme",
-    "phoenix-plugins-link-vencord",
+    "phoenix-plugins-link-page",
+    "phoenix-site-base",
     "phoenix-plugins-link-source",
     "phoenix-backup-contents",
     "phoenix-backup-contents-plugins",
@@ -829,6 +830,21 @@ fn plugin_modal(
     Some(settings_modal(dialog, remove_label, ui))
 }
 
+/// A plugin's name as the site's URL segment, as the site's `slugOf`: runs of anything but ASCII
+/// letters and digits become one `-`, none at the ends (`WebRichPresence (arRPC)` →
+/// `WebRichPresence-arRPC`).
+pub fn site_slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_end_matches('-').to_string()
+}
+
 /// A plugin's modal, after Vencord's `PluginModal`: what it does and who made it, then its
 /// settings, then removing a package.
 fn settings_modal(dialog: Dialog, remove_label: &str, ui: Ui<'_>) -> Node {
@@ -949,17 +965,21 @@ fn settings_modal(dialog: Dialog, remove_label: &str, ui: Ui<'_>) -> Node {
             },
         )]));
     }
-    // Vencord's website and source icons, as labelled buttons: Vencord's page of the plugin it
-    // ports, and the source of a built-in one in PhoeCord's repository.
+    // Vencord's website and source icons, as labelled buttons: the plugin's page on PhoeCord's
+    // own site (named as in `docs/PLUGINS.md`: Vencord's name for a port, else its own), and the
+    // source of a built-in one in PhoeCord's repository.
     let mut links = Vec::new();
-    if let Some(name) = &dialog.vencord {
-        links.push(button(
-            plain("phoenix-plugins-link-vencord"),
-            ButtonTone::Plain,
-            Press::Link(format!("https://vencord.dev/plugins/{name}")),
-        ));
-    }
     if !dialog.package {
+        let name = dialog.vencord.as_deref().unwrap_or(&dialog.name);
+        links.push(button(
+            plain("phoenix-plugins-link-page"),
+            ButtonTone::Plain,
+            Press::Link(format!(
+                "{}/plugins/{}/",
+                plain("phoenix-site-base"),
+                site_slug(name)
+            )),
+        ));
         links.push(button(
             plain("phoenix-plugins-link-source"),
             ButtonTone::Plain,

@@ -613,3 +613,13 @@ fn every_string_of_the_drawing_is_in_english_and_russian() {
         }
     }
 }
+
+#[test]
+fn a_plugins_site_page_is_named_as_the_site_names_it() {
+    assert_eq!(site_slug("ClearURLs"), "ClearURLs");
+    assert_eq!(
+        site_slug("WebRichPresence (arRPC)"),
+        "WebRichPresence-arRPC"
+    );
+    assert_eq!(site_slug("  a -- b  "), "a-b");
+}
