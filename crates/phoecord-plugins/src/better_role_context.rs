@@ -15,9 +15,35 @@
 //! list, which a plugin cannot open on Phoenix.
 
 use crate::outside;
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use crate::state::{dispatch_data, is_one_of};
+use phoecord_core::plugin::HostResponse;
+use phoecord_core::{
+    ButtonTone, CloseReason, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal,
+    ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
+};
+use std::collections::HashMap;
+use std::sync::Mutex;
 
 const PLUGIN_ID: &str = "better_role_context";
+/// The user menu's entry (task P.20): the member's roles, one at a time, with the role menu's
+/// entries as buttons.
+const MENU_ROLES: &str = "member_roles";
+const WINDOW: &str = "member_roles";
+const PREVIOUS: &str = "previous";
+const NEXT: &str = "next";
+const CLOSE: &str = "close";
+/// A role icon's side in the window, in pixels.
+const ICON_SIDE: u32 = 64;
+/// The dispatches the server roles are kept from.
+const EVENTS: &[&str] = &[
+    "READY",
+    "GUILD_CREATE",
+    "GUILD_UPDATE",
+    "GUILD_DELETE",
+    "GUILD_ROLE_CREATE",
+    "GUILD_ROLE_UPDATE",
+    "GUILD_ROLE_DELETE",
+];
 
 /// The formats `roleIconFileFormat` offers, the first being the default.
 pub const ICON_FORMATS: [&str; 3] = ["png", "webp", "jpg"];
@@ -32,6 +58,21 @@ pub enum Entry {
 }
 
 impl Entry {
+    const ALL: [Entry; 3] = [Entry::CopyColor, Entry::ViewIcon, Entry::CopyId];
+
+    /// The window button's id.
+    fn button(self) -> &'static str {
+        match self {
+            Entry::CopyColor => "copy_role_color",
+            Entry::ViewIcon => "view_role_icon",
+            Entry::CopyId => "copy_role_id",
+        }
+    }
+
+    fn from_button(action: &str) -> Option<Entry> {
+        Entry::ALL.into_iter().find(|e| e.button() == action)
+    }
+
     /// The label's key in the plugin's strings.
     pub fn label(self) -> &'static str {
         match self {
@@ -106,8 +147,163 @@ pub fn run(host: &mut dyn Host, entry: Entry, role: &Val) {
     }
 }
 
+/// Each server's roles as Discord sends them, by id; `@everyone` included.
+#[derive(Default)]
+struct Roles(HashMap<u64, HashMap<u64, Val>>);
+
+impl Roles {
+    fn guild(&mut self, g: &Val) {
+        let (Some(id), Some(roles)) = (g.id_at(&["id"]), g.get("roles")) else {
+            return;
+        };
+        let kept = self.0.entry(id).or_default();
+        kept.clear();
+        for r in roles.as_list() {
+            if let Some(role) = r.id_at(&["id"]) {
+                kept.insert(role, r.clone());
+            }
+        }
+    }
+
+    fn observe(&mut self, name: &str, d: &Val) {
+        match name {
+            "READY" => {
+                self.0.clear();
+                for g in d.get("guilds").map(Val::as_list).unwrap_or_default() {
+                    self.guild(g);
+                }
+            }
+            "GUILD_CREATE" | "GUILD_UPDATE" => self.guild(d),
+            "GUILD_DELETE" => {
+                // `unavailable: true` is an outage, not a leave.
+                if d.get("unavailable").and_then(Val::as_bool) != Some(true)
+                    && let Some(id) = d.id_at(&["id"])
+                {
+                    self.0.remove(&id);
+                }
+            }
+            "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => {
+                if let (Some(guild), Some(role)) = (d.id_at(&["guild_id"]), d.get("role"))
+                    && let Some(id) = role.id_at(&["id"])
+                {
+                    self.0.entry(guild).or_default().insert(id, role.clone());
+                }
+            }
+            "GUILD_ROLE_DELETE" => {
+                if let (Some(guild), Some(role)) = (d.id_at(&["guild_id"]), d.id_at(&["role_id"]))
+                    && let Some(roles) = self.0.get_mut(&guild)
+                {
+                    roles.remove(&role);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `ids`' roles in `guild` that are known, highest first, without `@everyone`.
+    fn of(&self, guild: u64, ids: &[u64]) -> Vec<Val> {
+        let Some(roles) = self.0.get(&guild) else {
+            return Vec::new();
+        };
+        let mut out: Vec<Val> = ids
+            .iter()
+            .filter(|&&id| id != guild)
+            .filter_map(|id| roles.get(id).cloned())
+            .collect();
+        let position = |r: &Val| r.get("position").and_then(Val::as_i64).unwrap_or(0);
+        out.sort_by_key(|r| std::cmp::Reverse(position(r)));
+        out
+    }
+}
+
+/// The open window: a member's roles and the one shown.
+struct Window {
+    name: String,
+    roles: Vec<Val>,
+    at: usize,
+}
+
+#[derive(Default)]
+struct State {
+    roles: Roles,
+    window: Option<Window>,
+}
+
+/// The window on its role: the role's name, colour, icon and id, Vencord's role menu entries
+/// that apply to it as buttons, then Previous, Next and Close.
+fn window(host: &dyn Host, w: &Window) -> Modal {
+    let role = &w.roles[w.at];
+    let at = (w.at + 1).to_string();
+    let count = w.roles.len().to_string();
+    let title = host.t(
+        "member_roles-title",
+        &[("name", &w.name), ("at", &at), ("count", &count)],
+    );
+    let mut m = Modal::new(WINDOW, title);
+    if let Some(url) = icon_url(role, "png") {
+        m = m.image(format!("{url}?size=128"), ICON_SIDE, ICON_SIDE);
+    }
+    let name = role.str_at(&["name"]).unwrap_or("?").to_string();
+    m = m.text(name);
+    let colour = color_string(role).unwrap_or_else(|| host.t("member_roles-no-colour", &[]));
+    m = m.with(ModalItem::Muted(
+        host.t("member_roles-colour", &[("value", &colour)]),
+    ));
+    let id = role
+        .id_at(&["id"])
+        .map(|i| i.to_string())
+        .unwrap_or_default();
+    m = m.with(ModalItem::Muted(
+        host.t("member_roles-id", &[("value", &id)]),
+    ));
+    for entry in entries(role) {
+        m = m.button(
+            ModalButton::new(entry.button(), host.t(entry.label(), &[]))
+                .tone(ButtonTone::Primary)
+                .keep_open(),
+        );
+    }
+    if w.roles.len() > 1 {
+        m = m
+            .button(ModalButton::new(PREVIOUS, host.t("member_roles-previous", &[])).keep_open())
+            .button(ModalButton::new(NEXT, host.t("member_roles-next", &[])).keep_open());
+    }
+    m.button(ModalButton::new(CLOSE, host.t("member_roles-close", &[])))
+}
+
+/// A member's role ids and their name, from the profile the client also asks for.
+fn member_roles(host: &mut dyn Host, guild: u64, user: u64) -> Result<(Vec<u64>, String), String> {
+    let route = format!("/users/{user}/profile?guild_id={guild}");
+    let body = match host.rest("GET", &route, None)? {
+        HostResponse {
+            status: 200..=299,
+            body,
+            ..
+        } => body.unwrap_or(Val::Null),
+        HostResponse { status, .. } => return Err(format!("HTTP {status}")),
+    };
+    let roles = body
+        .at(&["guild_member", "roles"])
+        .map(|r| r.as_list().iter().filter_map(Val::snowflake).collect())
+        .unwrap_or_default();
+    let name = ["nick", "global_name", "username"]
+        .into_iter()
+        .find_map(|k| {
+            let path: &[&str] = if k == "nick" {
+                &["guild_member", "nick"]
+            } else {
+                &["user", k]
+            };
+            body.str_at(path).filter(|s| !s.is_empty())
+        })
+        .unwrap_or("?")
+        .to_string();
+    Ok((roles, name))
+}
+
 pub struct BetterRoleContext {
     manifest: Manifest,
+    state: Mutex<State>,
 }
 
 impl BetterRoleContext {
@@ -120,7 +316,86 @@ impl BetterRoleContext {
         );
         m.authors = vec!["Ven".into(), "goodbee".into(), "nightmaresan".into()];
         m.vencord = Some("BetterRoleContext".into());
-        BetterRoleContext { manifest: m }
+        m.menu = vec![MenuEntry::new(MENU_ROLES, "menu-member-roles").in_menu(MenuKind::User)];
+        BetterRoleContext {
+            manifest: m,
+            state: Mutex::new(State::default()),
+        }
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The user menu's "Member Roles": the window on the member's highest role.
+    fn open(&self, host: &mut dyn Host, guild: Option<u64>, user: u64) {
+        let title = host.t("menu-member-roles", &[]);
+        let Some(guild) = guild else {
+            let body = host.t("member_roles-not-in-server", &[]);
+            return host.notify(&title, &body);
+        };
+        let (ids, name) = match member_roles(host, guild, user) {
+            Ok(found) => found,
+            Err(e) => {
+                let body = host.t("member_roles-failed", &[("error", &e)]);
+                return host.notify(&title, &body);
+            }
+        };
+        let roles = self.state().roles.of(guild, &ids);
+        if roles.is_empty() {
+            let body = host.t("member_roles-none", &[("name", &name)]);
+            return host.notify(&title, &body);
+        }
+        let w = Window { name, roles, at: 0 };
+        self.show(host, w);
+    }
+
+    /// Draws `w` (replacing the open window) and keeps it; without a window, the role list as a
+    /// notification.
+    fn show(&self, host: &mut dyn Host, w: Window) {
+        let modal = window(host, &w);
+        match host.open_modal(modal) {
+            Ok(()) => self.state().window = Some(w),
+            Err(e) => {
+                host.log(&format!("better_role_context: no window ({e})"));
+                let lines: Vec<String> = w
+                    .roles
+                    .iter()
+                    .map(|r| {
+                        let name = r.str_at(&["name"]).unwrap_or("?");
+                        let id = r.id_at(&["id"]).unwrap_or(0);
+                        match color_string(r) {
+                            Some(c) => format!("{name} ({c}, {id})"),
+                            None => format!("{name} ({id})"),
+                        }
+                    })
+                    .collect();
+                let title = host.t("menu-member-roles", &[]);
+                host.notify(&title, &lines.join("\n"));
+            }
+        }
+    }
+
+    /// A button of the open window.
+    fn action(&self, host: &mut dyn Host, action: &str) {
+        let Some(mut w) = self.state().window.take() else {
+            return;
+        };
+        if let Some(entry) = Entry::from_button(action) {
+            let role = w.roles[w.at].clone();
+            self.state().window = Some(w);
+            return run(host, entry, &role);
+        }
+        let n = w.roles.len();
+        match action {
+            PREVIOUS => w.at = (w.at + n - 1) % n,
+            NEXT => w.at = (w.at + 1) % n,
+            _ => {
+                self.state().window = Some(w);
+                return;
+            }
+        }
+        self.show(host, w);
     }
 }
 
@@ -135,12 +410,38 @@ impl Plugin for BetterRoleContext {
         &self.manifest
     }
 
-    /// No role menu on Phoenix yet: nothing to react to.
-    fn wants(&self, _: &EventKind) -> bool {
-        false
+    fn wants(&self, event: &EventKind) -> bool {
+        match event {
+            EventKind::Dispatch { name } => is_one_of(name, EVENTS),
+            EventKind::Ui { name } => {
+                matches!(*name, "user_menu_action" | "modal_action" | "modal_closed")
+            }
+            _ => false,
+        }
     }
 
-    fn on_event(&self, _: &mut dyn Host, _: Event<'_>) -> Verdict {
+    fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        match event {
+            Event::Dispatch { name, payload, .. } if is_one_of(name, EVENTS) => {
+                self.state().roles.observe(name, dispatch_data(payload));
+            }
+            Event::Ui(UiEvent::UserMenuAction {
+                entry: MENU_ROLES,
+                user_id,
+                guild_id,
+                ..
+            }) => self.open(host, guild_id, user_id),
+            Event::Ui(UiEvent::ModalAction {
+                modal: WINDOW,
+                action,
+            }) => self.action(host, action),
+            // A window replaced by the next role is not the user closing it.
+            Event::Ui(UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason,
+            }) if reason != CloseReason::Replaced => self.state().window = None,
+            _ => {}
+        }
         Verdict::Pass
     }
 }
@@ -196,8 +497,5 @@ mod tests {
             ]
         );
         assert_eq!(host.notes[0].0, "Copy Role Color");
-        assert!(!BetterRoleContext::new().wants(&EventKind::Ui {
-            name: "menu_action"
-        }));
     }
 }
