@@ -534,6 +534,22 @@ Section Install
   ; PhoeCord: the loader goes into its own folder, never next to phoecord.exe, where the DLL
   ; search order would load it into PhoeCord's own programs (ruling Q3).
   CreateDirectory "$INSTDIR\loader"
+  ; A running Discord Phoenix has the loader mapped, so the file cannot be overwritten ("cannot
+  ; open the file for writing"). Windows lets a mapped DLL be renamed: the old one moves aside
+  ; under a temporary name, the running client keeps it until it exits, and the new one is used
+  ; from the next start. Leftovers of earlier updates go first; those still mapped stay, and are
+  ; deleted at the next reboot.
+  Delete "$INSTDIR\loader\*.tmp"
+  ${If} ${FileExists} "$INSTDIR\loader\version.dll"
+    ClearErrors
+    Delete "$INSTDIR\loader\version.dll"
+    ${If} ${Errors}
+      GetTempFileName $R1 "$INSTDIR\loader"
+      Delete $R1
+      Rename "$INSTDIR\loader\version.dll" $R1
+      Delete /REBOOTOK $R1
+    ${EndIf}
+  ${EndIf}
   File "/oname=loader\version.dll" "${PHOECORDLOADERSRC}"
 
   ; Create resources directory structure
