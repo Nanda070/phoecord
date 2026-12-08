@@ -174,6 +174,8 @@ struct Report {
 fn run() {
     let log = Logger::from_env();
     #[cfg(target_arch = "x86_64")]
+    configure_restart(&log);
+    #[cfg(target_arch = "x86_64")]
     configure_full_ready(&log);
     #[cfg(target_arch = "x86_64")]
     configure_access_gate(&log);
@@ -441,6 +443,37 @@ fn configure_access_gate(log: &Logger) {
             "access_gate: {} not readable ({e:#}); on by default",
             paths.config.display()
         )),
+    }
+}
+
+/// Phoenix's own restart (Ctrl+R) through `phoecord launch` (`hooks::restart`), so the new process
+/// gets the loader again. Only in a client a `phoecord launch` started and said where it is.
+#[cfg(target_arch = "x86_64")]
+fn configure_restart(log: &Logger) {
+    let Some(launcher) = std::env::var_os(crate::choice::ENV_LAUNCHER)
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_file())
+    else {
+        return log.log("restart: off (not started by phoecord launch)");
+    };
+    let proxy =
+        crate::choice::Launched::from_env().is_some_and(|l| l.mode == crate::choice::Mode::Proxy);
+    let installed = match crate::hook::global().lock() {
+        Ok(mut set) => crate::hooks::restart::prepare(
+            &mut set,
+            launcher.clone(),
+            proxy,
+            crate::log::default_log_path(),
+        )
+        .and_then(|()| set.install_all().map_err(|e| e.to_string())),
+        Err(_) => Err("hook set poisoned".into()),
+    };
+    match installed {
+        Ok(()) => log.log(&format!(
+            "restart: Phoenix's own restart goes through {}",
+            launcher.display()
+        )),
+        Err(e) => log.log(&format!("restart: off ({e})")),
     }
 }
 

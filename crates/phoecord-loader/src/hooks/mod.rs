@@ -102,6 +102,9 @@ pub mod overlay;
 /// What stands at a function's entry beside a mod that patched it (task 2.3.24).
 pub mod patched_entry;
 pub mod profile;
+/// Phoenix's own restart (Ctrl+R) goes through `phoecord launch`, so it keeps PhoeCord.
+#[cfg(windows)]
+pub mod restart;
 /// MessageLogger's and Translate's message row, drawn with the UI kit (task 2.4.9).
 #[cfg(feature = "dll")]
 pub mod row_ui;
