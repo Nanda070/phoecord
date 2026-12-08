@@ -1088,6 +1088,8 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
     let voice_messages_command = voice_messages.command();
     let review_db = review_db::ReviewDb::new();
     let review_db_command = review_db.command();
+    let vc_narrator = vc_narrator::VcNarrator::new();
+    let vc_narrator_command = vc_narrator.command();
     let translate = translate::Translate::with_model(translate::shared_translations());
     let translate_commands = translate.commands();
     let plugins: Vec<Box<dyn Plugin>> = vec![
@@ -1151,7 +1153,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         )),
         Box::new(typing_indicator),
         Box::new(user_voice_show),
-        Box::new(vc_narrator::VcNarrator::new()),
+        Box::new(vc_narrator),
         Box::new(member_count),
         Box::new(keyword_notify),
         Box::new(better_sessions),
@@ -1303,6 +1305,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
     }
     commands = commands.with(review_db_command);
     commands = commands.with(voice_messages_command);
+    commands = commands.with(vc_narrator_command);
     plugins.push(Box::new(commands));
     plugins
 }
