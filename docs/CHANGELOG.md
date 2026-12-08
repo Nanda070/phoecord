@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-08
+
+PhoeCord's pages in Discord's settings, fixed after 0.9.4: the plugin cards are two to a row in equal halves and nothing is cut off, a plugin's settings and info open again (in sight, near the top), and PhoeCord's page opens with a Vencord-style banner. On Windows, PhoeCord started from its shortcut or at sign-in no longer leaves a console window open. Not yet run on Phoenix (task 2.5.1).
+
 ### Fixed
 
 - PhoeCord's pages in Discord's settings (Phoenix, after 0.9.4): the Plugins page's cards are two to a row in exactly equal halves (a long name no longer widens its card, and the right column no longer runs past the pane's edge), and a long description makes its row higher instead of being cut off. A plugin's settings or info, which only dimmed the pane on 0.1.0.2498, now opens: the modal is shown in the page's place with its panel near the top, so it is in sight however far the list was scrolled. Not yet run on Phoenix (2.5.1).
