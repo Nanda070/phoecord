@@ -1168,6 +1168,25 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-say-own-name",
             ),
             SettingSpec::new(
+                "voice",
+                SettingKind::Text,
+                Val::Str(String::new()),
+                "setting-voice",
+            ),
+            SettingSpec::new("rate", SettingKind::Number, Val::Float(1.0), "setting-rate"),
+            SettingSpec::new(
+                "volume",
+                SettingKind::Number,
+                Val::Float(1.0),
+                "setting-volume",
+            ),
+            SettingSpec::new(
+                "latin_only",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-latin-only",
+            ),
+            SettingSpec::new(
                 "join_message",
                 SettingKind::Text,
                 Val::Str("{{USER}} joined".into()),
