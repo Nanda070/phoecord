@@ -16,6 +16,9 @@ phoecord-plugin-runtime.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
 notify-rust = "4"
+# Host::speak (task P.24): WinRT on Windows, AVFoundation on macOS, speech-dispatcher on Linux
+# (absent there, desktop_speak logs and does nothing).
+tts = "0.26"
 serde = { workspace = true }
 serde_json.workspace = true
 toml = "1"
