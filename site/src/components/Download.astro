@@ -34,14 +34,14 @@ const r = await getRelease();
       <a class="btn btn-ghost" href={r.assets.rpm}>{s.os.linux.rpm}</a>
     </div>
   </div>
-  <p class="meta">
+  <p class="dl-meta">
     {r.tag && <>{s.release} <a href={r.url}>{r.tag}</a> · </>}
     <a href={r.url}>{s.allFiles}</a> · {s.verify}
   </p>
 
   <section class="section">
     <h2>{s.stepsTitle}</h2>
-    <ol class="steps">
+    <ol class="seq">
       {s.steps.map((step) => <li>{step}</li>)}
     </ol>
   </section>
