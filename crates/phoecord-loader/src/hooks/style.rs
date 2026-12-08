@@ -160,6 +160,12 @@ pub struct Style {
     pub scroll_y: bool,
     pub background: Option<Hsla>,
     pub border: Option<Border>,
+    /// Each corner on its own (top left, top right, bottom right, bottom left), in pixels; over
+    /// [`Style::radius`] where both are given.
+    pub corners: Option<[f32; 4]>,
+    /// Placed out of the flow, at these insets (top, right, bottom, left; `None` leaves an edge
+    /// unset) from its parent: `position: absolute`. Drawn over the siblings before it.
+    pub inset: Option<[Option<f32>; 4]>,
     /// All four corners, in pixels.
     pub radius: Option<f32>,
     /// Inherited by the text inside.
@@ -211,6 +217,13 @@ const MAX_HEIGHT: usize = 0x210;
 /// `min_size.width`: the word before `min_size.height`, as `size.width` is before `size.height`
 /// (`size` at 0x1e8, `min_size` at 0x1f8, `max_size` at 0x208, each `{ width, height }`).
 const MIN_WIDTH: usize = 0x1f8;
+/// `position`, one byte (`Position::Absolute` = [`ABSOLUTE`]), and the insets before `size`
+/// (GPUI's `Edges`: top, right, bottom, left), as `hooks::element` pins a `Div` with them.
+const POSITION: usize = 0x275;
+const ABSOLUTE: u8 = 1;
+/// `position` unset: not [`NO_ENUM`] (`hooks::element`'s `NO_POSITION`).
+const NO_POSITION: u8 = 2;
+const INSETS: [usize; 4] = [0x1c8, 0x1d0, 0x1d8, 0x1e0];
 const MARGIN: [usize; 4] = [0x218, 0x220, 0x228, 0x230];
 /// `overflow.y` (`overflow.x` is the byte before), one byte, `Overflow::Scroll` = [`SCROLL`]
 /// (found live with the heights above).
@@ -329,6 +342,17 @@ impl Style {
             let sides = MARGIN.into_iter().zip(margin.sides());
             fields.extend(sides.map(|(at, px)| length(at, Length::Px(px))));
         }
+        if let Some(inset) = self.inset {
+            fields.push(Field {
+                tag: POSITION,
+                unset: Tag::Byte(NO_POSITION),
+                at: POSITION,
+                bytes: vec![ABSOLUTE],
+            });
+            for (at, edge) in INSETS.into_iter().zip(inset) {
+                fields.extend(edge.map(|px| length(at, Length::Px(px))));
+            }
+        }
         fields.extend(self.width.map(|w| length(WIDTH, w)));
         fields.extend(self.min_width.map(|w| length(MIN_WIDTH, w)));
         fields.extend(self.min_height.map(|h| length(MIN_HEIGHT, h)));
@@ -357,6 +381,12 @@ impl Style {
         }
         if let Some(radius) = self.radius {
             fields.extend(RADII.map(|at| words(at, NO_ABSOLUTE, PIXELS, &[radius])));
+        }
+        if let Some(corners) = self.corners {
+            // GPUI's `Corners`: top left, top right, bottom right, bottom left.
+            for (at, px) in RADII.into_iter().zip(corners) {
+                fields.push(words(at, NO_ABSOLUTE, PIXELS, &[px]));
+            }
         }
         fields.extend(
             self.text_color
@@ -428,6 +458,7 @@ pub(crate) mod stand_in {
         }
         for offset in MARGIN
             .into_iter()
+            .chain(INSETS)
             .chain([WIDTH, HEIGHT, MIN_WIDTH, MIN_HEIGHT, MAX_HEIGHT])
         {
             word(offset, NO_LENGTH);
@@ -435,6 +466,8 @@ pub(crate) mod stand_in {
         for offset in BORDER_WIDTHS.into_iter().chain(RADII).chain([FONT_SIZE]) {
             word(offset, NO_ABSOLUTE);
         }
+        // SAFETY: as above.
+        unsafe { at.add(POSITION).write(NO_POSITION) };
         word(BACKGROUND_SPACE, NO_BACKGROUND);
         word(STRIKE, NO_STRIKE);
         for offset in [WRAP, DISPLAY, DIRECTION, ALIGN, JUSTIFY, CURSOR, OVERFLOW_Y] {
@@ -474,6 +507,8 @@ mod tests {
             a: 0.4,
         };
         Style {
+            corners: None,
+            inset: None,
             flex: Some(Direction::Column),
             wrap: true,
             align: Some(Align::Center),
@@ -559,6 +594,31 @@ mod tests {
             [0.1, 0.2, 0.3, 0.4]
         );
         assert!(style.0[0x168..0x198].iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn an_absolute_block_and_its_own_corners() {
+        let mut style = fresh();
+        let s = Style {
+            inset: Some([Some(4.0), None, None, Some(-8.0)]),
+            corners: Some([2.0, 30.0, 30.0, 30.0]),
+            ..Style::default()
+        };
+        // SAFETY: a fresh refinement of `SIZE` bytes.
+        assert!(unsafe { write(style.0.as_mut_ptr(), &s) });
+        assert_eq!(style.0[POSITION], ABSOLUTE);
+        assert_eq!((word(&style, 0x1c8), float(&style, 0x1cc)), (0, 4.0));
+        assert_eq!(word(&style, 0x1d0), NO_LENGTH, "the right edge stays unset");
+        assert_eq!((word(&style, 0x1e0), float(&style, 0x1e4)), (0, -8.0));
+        assert_eq!(
+            RADII.map(|at| float(&style, at + 4)),
+            [2.0, 30.0, 30.0, 30.0]
+        );
+        // A position the client set already is left alone, and so is the rest of the style.
+        let mut taken = fresh();
+        taken.0[POSITION] = 0;
+        // SAFETY: as above.
+        assert!(!unsafe { write(taken.0.as_mut_ptr(), &s) });
     }
 
     #[test]
