@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Changed
 
 - The banner on PhoeCord's page looks like Vencord's "Support the Project" card: a rose card with bubbles and hearts, two buttons of one size, and PhoeCord's mascot, a little flame with a face, in a white circle. The quick action tiles are all of one size.
+
 ### Fixed
 
 - Ctrl+R in Phoenix now really keeps PhoeCord (0.9.4's fix missed it live): Phoenix 0.1.0.2498 restarts by starting its own exe as `--phoenix-relaunch <pid>`, which the loader now replaces with `phoecord launch`, and it watches every way a process is started (`CreateProcessInternalW`). Checked live on 0.1.0.2498: the restarted Phoenix has the loader, the access screen's bypass and the proxy.
