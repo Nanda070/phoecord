@@ -212,7 +212,7 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `src/fake_nitro_view.rs` | FakeNitro's on-screen data (2.4.9): `View` / `shared_view`: your real tier and, by message id, the `Transformed` links to draw as emoji or stickers, filled by `fake_nitro` | Ranges are bytes of the message's own text |
 | `src/typing_indicator.rs` | TypingIndicator: TYPING_START per channel with 10 s expiry; `/phoecord typing` | Read-only: always returns `Pass` |
 | `src/user_voice_show.rs` | UserVoiceShow: voice states by server and channel; `/phoecord voice`; `shared_voice` for the on-screen parts: the member list's icon (`phoecord-loader/src/hooks/voice_row.rs`, 2.4.27), the DM list's (`hooks/voice_dm.rs`, one-to-one DMs only) and the profile's section (`ui/profile.rs`, P.82) | Read-only: always returns `Pass` |
-| `src/vc_narrator.rs` | VcNarrator: `notify` on joins, leaves, moves, mute/deafen in your voice channel; Vencord message templates | Read-only: always returns `Pass` |
+| `src/vc_narrator.rs` | VcNarrator: `notify` and `speak` (local TTS, task P.24) on joins, leaves, moves, mute/deafen in your voice channel; Vencord message templates; `/phoecord vcnarrator` speaks a sample | Read-only: always returns `Pass` |
 | `src/member_count.rs` | MemberCount: total, online and voice counts per server; `/phoecord members` | Read-only: always returns `Pass` |
 | `src/better_sessions.rs` | BetterSessions: `GET /auth/sessions` on READY, command and an interval checked on traffic; known ids in kv; `/phoecord sessions` | Read-only: always returns `Pass` |
 | `src/implicit_relationships.rs` | ImplicitRelationships: `GET /users/@me/affinities/users` minus relationships; `/phoecord implicit` | Read-only: always returns `Pass` |
