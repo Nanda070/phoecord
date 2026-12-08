@@ -28,3 +28,22 @@ setting-button-two-text = Second button text
 setting-button-two-u-r-l = Second button link
 setting-party-size = Party size
 setting-party-max-size = Party maximum size
+
+# The Rich Presence button under Home and its preview window (P.21)
+server-list-rpc-preview = Rich Presence
+custom_rpc-preview-title = Custom Rich Presence preview
+custom_rpc-preview-off = Nothing is shown: set the application name, and keep "Show the custom activity" on.
+custom_rpc-preview-playing = Playing { $name }
+custom_rpc-preview-streaming = Streaming { $name }
+custom_rpc-preview-listening = Listening to { $name }
+custom_rpc-preview-watching = Watching { $name }
+custom_rpc-preview-competing = Competing in { $name }
+custom_rpc-preview-party = ({ $size } of { $max })
+custom_rpc-preview-elapsed = { $time } elapsed
+custom_rpc-preview-left = { $time } left
+custom_rpc-preview-large-tooltip = Large image tooltip: { $text }
+custom_rpc-preview-small-tooltip = Small image tooltip: { $text }
+custom_rpc-preview-button = Button "{ $label }": { $url }
+custom_rpc-preview-hint = Change it on PhoeCord's settings tab, then press Show now.
+custom_rpc-preview-show = Show now
+custom_rpc-preview-close = Close

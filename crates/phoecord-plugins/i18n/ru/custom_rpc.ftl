@@ -28,3 +28,22 @@ setting-button-two-text = Текст второй кнопки
 setting-button-two-u-r-l = Ссылка второй кнопки
 setting-party-size = Размер группы
 setting-party-max-size = Максимум группы
+
+# The Rich Presence button under Home and its preview window (P.21)
+server-list-rpc-preview = Rich Presence
+custom_rpc-preview-title = Предпросмотр своей Rich Presence
+custom_rpc-preview-off = Ничего не показывается: укажите название приложения и не выключайте «Показывать свою активность».
+custom_rpc-preview-playing = Играет в { $name }
+custom_rpc-preview-streaming = Стримит { $name }
+custom_rpc-preview-listening = Слушает { $name }
+custom_rpc-preview-watching = Смотрит { $name }
+custom_rpc-preview-competing = Соревнуется в { $name }
+custom_rpc-preview-party = ({ $size } из { $max })
+custom_rpc-preview-elapsed = прошло { $time }
+custom_rpc-preview-left = осталось { $time }
+custom_rpc-preview-large-tooltip = Подсказка большой картинки: { $text }
+custom_rpc-preview-small-tooltip = Подсказка маленькой картинки: { $text }
+custom_rpc-preview-button = Кнопка «{ $label }»: { $url }
+custom_rpc-preview-hint = Измените её на вкладке настроек PhoeCord и нажмите «Показать сейчас».
+custom_rpc-preview-show = Показать сейчас
+custom_rpc-preview-close = Закрыть
