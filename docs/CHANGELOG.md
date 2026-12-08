@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-08
+
+Ctrl+R keeps PhoeCord for real: Phoenix 0.1.0.2498 restarts through its own `--phoenix-relaunch` helper, which the loader now replaces with `phoecord launch` (checked live). PhoeCord's settings pages get an Apple-style look (tinted glass, rounder cards, pill buttons), a banner with PhoeCord's mascot, more settings (Discord's analytics, automatic updates, how PhoeCord connects) and a richer plugin window (tags, authors, links to phoecord.dev and the source).
+
 ### Added
 
 - PhoeCord's page in Discord's settings has more settings, as Vencord's: "Block Discord's analytics" (NoTrack on or off), "Install PhoeCord's updates automatically" (`[update] auto`, as the installer window's switch) and "How PhoeCord reaches Discord" (automatic, through the proxy, inside Discord: `[phoenix] transport`, from the next start).
