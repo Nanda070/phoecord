@@ -10,3 +10,15 @@ sessions-error = Не удалось прочитать ваши сеансы: {
 # Settings tab labels (2.4.2)
 setting-background-check = Проверять новые сеансы в фоне
 setting-check-interval = Интервал проверки, минуты
+
+# The Sessions button under Home and its window (P.23)
+server-list-sessions = Сеансы
+sessions-window-title = Ваши сеансы ({ $count })
+sessions-window-detail = { $os } · { $platform } · { $location } · последний вход: { $time }
+sessions-window-page = Показаны { $from }–{ $to } из { $count }
+sessions-window-picked = Выбран: { $name }
+sessions-window-name-field = Новое имя выбранного сеанса (пустое поле удаляет имя)
+sessions-window-previous = Назад
+sessions-window-next = Далее
+sessions-window-save = Сохранить имя
+sessions-window-close = Закрыть
