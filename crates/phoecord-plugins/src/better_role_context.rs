@@ -8,11 +8,21 @@
 //! the right permissions, "Edit Role" and "View Role Members".
 //!
 //! Here (task 2.4.14) the actions are the functions below ([`entries`], [`run`]), run on a role
-//! as Discord sends it (`id`, `color` or `colors.primary_color`, `icon`). Phoenix has no role
-//! menu: task 2.3.11's menus are the message, user, channel and server ones, so no entry is shown
-//! yet and the plugin reacts to nothing; the setting is kept for when one exists. Not ported:
-//! "Edit Role" and "View Role Members", which open Discord's own server settings and member
-//! list, which a plugin cannot open on Phoenix.
+//! as Discord sends it (`id`, `color` or `colors.primary_color`, `icon`).
+//!
+//! **The window** (task P.20). Phoenix's role menu is not located (2.3.11's menus are the
+//! message, user, channel and server ones), so the role menu's entries live in a window: "Member
+//! Roles" in a member's menu ([`MenuKind::User`], in a server) shows their roles one at a time,
+//! highest first: the role's icon, name, colour and id, then the entries that apply to it
+//! (Vencord's order) as buttons, and Previous / Next when there are several. The server's roles
+//! are kept from `READY`, `GUILD_CREATE`, `GUILD_UPDATE` and the `GUILD_ROLE_*` events; the
+//! member's role ids come from `GET /users/{id}/profile?guild_id=…`, the call the client makes
+//! for a profile. Where no window can be drawn, the roles come as a notification.
+//!
+//! Not ported: the entries in the client's own role menu (a role pill in the profile or the
+//! member list), until that menu is located: then a role [`MenuKind`] can call [`run`] directly;
+//! "Edit Role" and "View Role Members", which open Discord's own server settings and member list,
+//! which a plugin cannot open on Phoenix.
 
 use crate::outside;
 use crate::state::{dispatch_data, is_one_of};
