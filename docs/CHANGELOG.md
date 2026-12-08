@@ -4,6 +4,12 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Automatic updates: when GitHub's API refuses the release list (403 or 429: its limit of 60 requests an hour per IP address without a token, often hit on a shared or VPN address), the updater reads the latest release from the repository's own release page instead (`releases/latest/download/SHA256SUMS.minisig`, whose signed comment names the version) and downloads from there. The owner's signature and every file's hash are checked as before.
+- The Windows setup no longer stops with "cannot open the file for writing" on `loaderersion.dll` while Discord Phoenix runs with PhoeCord: the loaded file is moved aside under a temporary name (Windows allows renaming a loaded DLL), the new loader is written, and Phoenix uses it from its next start. Old copies are removed by the next setup or at the next reboot.
+- After `scripts/sign-release.ps1` publishes a release, it starts the site's rebuild, so the download buttons on phoecord.dev point at the new release at once instead of after the next daily build. The site's FAQ names 0.9.2.
+
 ## [0.9.2] - 2026-12-08
 
 PhoeCord on Phoenix 0.1.0.2498 and a batch of on-screen plugins. The hooks have a table and per-build layouts for 0.1.0.2498, so PhoeCord's page in Discord's settings, the context menus and most on-screen plugins come back on that build (some view hooks and PhoeCord's own settings section stay off there, task 2.5.1). The installer window lists the built-in plugins with their switches again. New on Phoenix: chat bar buttons (SpoilerMode, QuickReply, TypingTweaks, ExpressionManager), buttons under Home (ReadAllNotificationsButton, ServerListIndicators), SpotifyControls, MessageClickActions' edit and reply, ShowConnections, ServerInfo's window, BiggerStreamPreview, USRBG and Decor, and new plugins (AlwaysAnimate, DirectFileDownload, OpenInApp, ReplaceGoogleSearch, BetterGifAltText, HideMedia, ImageFilename, NoF1, GifNames, NoAnimations, FontChanger, NotificationVolume, UserVoiceShow's icon, NoPendingCount, DisableCallIdle, AlwaysExpandRoles). Most are not yet run live on Phoenix (task 2.5.1).

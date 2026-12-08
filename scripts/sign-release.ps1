@@ -82,3 +82,8 @@ gh release edit $Tag --draft=false
 if ($LASTEXITCODE -ne 0) { throw 'publishing failed; the signature is uploaded, publish the draft by hand' }
 Remove-Item -Recurse -Force $dir
 Write-Host "$Tag signed and published"
+# The site's download buttons come from the latest release at build time (pages.yml); rebuild it
+# now instead of waiting for the daily run. A failure here leaves the release published.
+gh workflow run pages.yml --ref main
+if ($LASTEXITCODE -ne 0) { Write-Warning 'could not start the site rebuild: run the Website workflow by hand' }
+else { Write-Host 'site rebuild started (Website workflow)' }
