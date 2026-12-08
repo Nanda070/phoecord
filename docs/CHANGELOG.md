@@ -7,7 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Automatic updates: when GitHub's API refuses the release list (403 or 429: its limit of 60 requests an hour per IP address without a token, often hit on a shared or VPN address), the updater reads the latest release from the repository's own release page instead (`releases/latest/download/SHA256SUMS.minisig`, whose signed comment names the version) and downloads from there. The owner's signature and every file's hash are checked as before.
-- The Windows setup no longer stops with "cannot open the file for writing" on `loaderersion.dll` while Discord Phoenix runs with PhoeCord: the loaded file is moved aside under a temporary name (Windows allows renaming a loaded DLL), the new loader is written, and Phoenix uses it from its next start. Old copies are removed by the next setup or at the next reboot.
+- The Windows setup no longer stops with "cannot open the file for writing" on `loader\version.dll` while Discord Phoenix runs with PhoeCord: the loaded file is moved aside under a temporary name (Windows allows renaming a loaded DLL), the new loader is written, and Phoenix uses it from its next start. Old copies are removed by the next setup or at the next reboot.
 - After `scripts/sign-release.ps1` publishes a release, it starts the site's rebuild, so the download buttons on phoecord.dev point at the new release at once instead of after the next daily build. The site's FAQ names 0.9.2.
 
 ## [0.9.2] - 2026-12-08
