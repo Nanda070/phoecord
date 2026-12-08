@@ -225,6 +225,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/ignore_activities.ftl"),
     ),
+    (
+        "pause_invites_forever",
+        "en",
+        include_str!("../i18n/en/pause_invites_forever.ftl"),
+    ),
+    (
+        "pause_invites_forever",
+        "ru",
+        include_str!("../i18n/ru/pause_invites_forever.ftl"),
+    ),
     ("petpet", "en", include_str!("../i18n/en/petpet.ftl")),
     ("petpet", "ru", include_str!("../i18n/ru/petpet.ftl")),
     (
