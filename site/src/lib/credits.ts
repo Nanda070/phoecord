@@ -90,6 +90,16 @@ export const TEAM: Member[] = [
     links: [{ label: "GitHub", href: gh("Jinjer07") }],
   },
   {
+    name: "ctyzc",
+    role: { en: "Developer", ru: "Developer" },
+    area: {
+      en: "The website and its redesign, plugin windows and menus inside Phoenix.",
+      ru: "Сайт и его редизайн, окна и меню плагинов внутри Phoenix.",
+    },
+    handle: "ctyzc",
+    links: [{ label: "GitHub", href: gh("ctyzc") }],
+  },
+  {
     name: "Mark",
     role: { en: "Creative vision", ru: "Идейный вдохновитель" },
     area: {
