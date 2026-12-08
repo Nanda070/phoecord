@@ -53,8 +53,8 @@ fn card_style() -> Style {
 }
 
 /// The hover card of a voice user (task P.25): over the row's element at `out`, while it is
-/// hovered, how long that user has been in the channel. Nothing calls it yet: the render that
-/// draws a voice user's row, and where that row keeps the user's id, are not located.
+/// hovered, how long that user has been in the channel. Called by
+/// [`crate::hooks::voice_user_card`].
 ///
 /// # Safety
 /// As [`hover_card::show`].
