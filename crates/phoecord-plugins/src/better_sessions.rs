@@ -40,8 +40,8 @@ use phoecord_core::{
     ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
 };
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const PLUGIN_ID: &str = "better_sessions";
@@ -93,8 +93,9 @@ impl BetterSessions {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("BetterSessions".into());
-                m.menu =
-                    vec![MenuEntry::new(BUTTON, "server-list-sessions").in_menu(MenuKind::ServerList)];
+                m.menu = vec![
+                    MenuEntry::new(BUTTON, "server-list-sessions").in_menu(MenuKind::ServerList),
+                ];
                 m
             },
             last_check: Arc::new(AtomicU64::new(0)),
@@ -204,7 +205,10 @@ fn load_set(host: &dyn Host, key: &str) -> Option<HashSet<String>> {
 fn save_set(host: &mut dyn Host, key: &str, set: &HashSet<String>) {
     let mut ids: Vec<&String> = set.iter().collect();
     ids.sort();
-    host.kv_set(key, Val::List(ids.into_iter().map(|s| Val::Str(s.clone())).collect()));
+    host.kv_set(
+        key,
+        Val::List(ids.into_iter().map(|s| Val::Str(s.clone())).collect()),
+    );
 }
 
 fn load_names(host: &dyn Host) -> HashMap<String, String> {
@@ -306,9 +310,11 @@ fn mark(s: &Session) -> &'static str {
     let platform = s.platform.to_ascii_lowercase();
     if ["android", "ios"].iter().any(|p| os.contains(p)) {
         "\u{1f4f1}"
-    } else if ["chrome", "firefox", "safari", "edge", "opera", "brave", "web", "browser"]
-        .iter()
-        .any(|p| platform.contains(p))
+    } else if [
+        "chrome", "firefox", "safari", "edge", "opera", "brave", "web", "browser",
+    ]
+    .iter()
+    .any(|p| platform.contains(p))
     {
         "\u{1f310}"
     } else if s.os == "unknown" && s.platform == "unknown" {
@@ -376,7 +382,10 @@ fn draw(host: &dyn Host, w: &Window) -> Modal {
                 .tone(ButtonTone::Primary)
                 .keep_open(),
         )
-        .button(ModalButton::new(CLOSE, host.t("sessions-window-close", &[])))
+        .button(ModalButton::new(
+            CLOSE,
+            host.t("sessions-window-close", &[]),
+        ))
 }
 
 fn render(host: &dyn Host, r: &Report) -> String {
@@ -686,5 +695,237 @@ mod tests {
         );
         assert_eq!(exact_time(""), "unknown");
         assert_eq!(exact_time("garbage"), "garbage");
+    }
+
+    fn ui(p: &BetterSessions, h: &mut Rec, event: UiEvent<'_>) {
+        assert_eq!(p.on_event(h, Event::Ui(event)), Verdict::Pass);
+    }
+
+    fn texts(m: &phoecord_core::Modal) -> Vec<String> {
+        m.body
+            .iter()
+            .filter_map(|i| match i {
+                ModalItem::Text(t) | ModalItem::Muted(t) | ModalItem::Alert(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn opened(kv: Option<HashMap<String, Val>>) -> (BetterSessions, Rec) {
+        let p = BetterSessions::new();
+        let mut h = Rec::default().answer("GET", "/auth/sessions", 200, TWO);
+        h.draws_modals = true;
+        if let Some(kv) = kv {
+            h.kv = kv;
+        }
+        ui(&p, &mut h, UiEvent::ServerListAction { entry: BUTTON });
+        (p, h)
+    }
+
+    #[test]
+    fn button_is_declared_under_home() {
+        let p = BetterSessions::new();
+        assert!(
+            p.manifest()
+                .menu
+                .iter()
+                .any(|e| e.id == BUTTON && e.menu == MenuKind::ServerList)
+        );
+        assert!(p.wants(&EventKind::Ui {
+            name: "server_list_action"
+        }));
+    }
+
+    #[test]
+    fn window_lists_sessions_with_marks_and_times() {
+        let (_, h) = opened(None);
+        assert_eq!(h.modals.len(), 1);
+        let m = &h.modals[0];
+        assert_eq!(m.title, "Your sessions (2)");
+        let t = texts(m);
+        assert_eq!(t[0], "\u{25b8} \u{1f5a5} Windows \u{b7} Discord Client");
+        assert!(t[1].contains("Almaty, Kazakhstan \u{b7} last used 2026-11-24 10:00:00 UTC"));
+        assert_eq!(t[2], "\u{1f4f1} Android \u{b7} Discord Android");
+        assert!(
+            m.body
+                .iter()
+                .any(|i| matches!(i, ModalItem::Field { id, .. } if id == FIELD_NAME))
+        );
+        assert_eq!(m.buttons.len(), 4);
+        // First run: everything recorded as known, nothing new.
+        assert!(!m.body.iter().any(|i| matches!(i, ModalItem::Alert(_))));
+    }
+
+    #[test]
+    fn new_badge_stays_until_the_window_closes() {
+        let mut kv = HashMap::new();
+        kv.insert(KV_KNOWN.into(), Val::List(vec![Val::Str("b".into())]));
+        // A background check sees "a" first: it is not new to the window's own check any more.
+        let p = BetterSessions::new();
+        let mut h = Rec::default().answer("GET", "/auth/sessions", 200, TWO);
+        h.kv = kv;
+        p.on_event(
+            &mut h,
+            Event::Dispatch {
+                name: "READY",
+                payload: &mut j(r#"{"d":{}}"#),
+                extra: &mut Vec::new(),
+            },
+        );
+        assert_eq!(h.notes.len(), 1);
+        let (p, mut h) = opened(Some(h.kv.clone()));
+        let m = &h.modals[0];
+        assert!(matches!(&m.body[0], ModalItem::Alert(t) if t.ends_with("NEW")));
+        // Replaced (a redraw) keeps the badge; a real close clears it.
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason: CloseReason::Replaced,
+            },
+        );
+        assert!(load_set(&h, KV_UNSEEN).unwrap().contains("a"));
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason: CloseReason::Escape,
+            },
+        );
+        assert!(load_set(&h, KV_UNSEEN).unwrap().is_empty());
+        h.modals.clear();
+        ui(&p, &mut h, UiEvent::ServerListAction { entry: BUTTON });
+        assert!(
+            !h.modals[0]
+                .body
+                .iter()
+                .any(|i| matches!(i, ModalItem::Alert(_)))
+        );
+    }
+
+    #[test]
+    fn rename_picks_saves_and_clears() {
+        let (p, mut h) = opened(None);
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action: NEXT,
+            },
+        );
+        assert!(texts(h.modals.last().unwrap())[2].starts_with("\u{25b8} "));
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalField {
+                modal: WINDOW,
+                field: FIELD_NAME,
+                value: "  My phone ",
+            },
+        );
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action: SAVE,
+            },
+        );
+        assert_eq!(
+            load_names(&h).get("b").map(String::as_str),
+            Some("My phone")
+        );
+        assert_eq!(
+            texts(h.modals.last().unwrap())[2],
+            "\u{25b8} \u{1f4f1} My phone"
+        );
+        // The command shows the name too.
+        let out = p.command().run(&mut h, &Args { options: vec![] });
+        assert!(
+            out.contains("My phone (Android \u{b7} Discord Android \u{b7} Astana)"),
+            "{out}"
+        );
+        // Save with the field empty removes it; a typed value is not kept for the next click.
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action: SAVE,
+            },
+        );
+        assert!(load_names(&h).is_empty());
+        // Previous wraps round.
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action: PREVIOUS,
+            },
+        );
+        assert!(texts(h.modals.last().unwrap())[0].starts_with("\u{25b8} "));
+    }
+
+    #[test]
+    fn no_window_host_and_failures_notify() {
+        let p = BetterSessions::new();
+        let mut h = Rec::default().answer("GET", "/auth/sessions", 200, TWO);
+        ui(&p, &mut h, UiEvent::ServerListAction { entry: BUTTON });
+        assert!(h.modals.is_empty());
+        assert!(h.notes[0].1.contains("2 sessions"));
+        let mut h = Rec::default().answer("GET", "/auth/sessions", 500, "{}");
+        h.draws_modals = true;
+        ui(&p, &mut h, UiEvent::ServerListAction { entry: BUTTON });
+        assert!(h.notes[0].1.contains("500"));
+        // Clicks with no window open do nothing.
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action: SAVE,
+            },
+        );
+        assert!(h.modals.is_empty() && h.kv.get(KV_NAMES).is_none());
+    }
+
+    #[test]
+    fn long_lists_page_with_the_pick() {
+        let many: Vec<String> = (0..13)
+            .map(|i| format!(r#"{{"id_hash":"s{i}","approx_last_used_time":"","client_info":{{"os":"Linux","platform":"Firefox","location":"x"}}}}"#))
+            .collect();
+        let body = format!(r#"{{"user_sessions":[{}]}}"#, many.join(","));
+        let p = BetterSessions::new();
+        let mut h = Rec::default().answer("GET", "/auth/sessions", 200, &body);
+        h.draws_modals = true;
+        ui(&p, &mut h, UiEvent::ServerListAction { entry: BUTTON });
+        let t = texts(&h.modals[0]);
+        assert!(t.contains(&"Showing 1–10 of 13".to_string()));
+        assert!(t[0].contains("\u{1f310}"));
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action: PREVIOUS,
+            },
+        );
+        let m = h.modals.last().unwrap();
+        assert!(m.check().is_ok());
+        assert!(texts(m).contains(&"Showing 11–13 of 13".to_string()));
+    }
+
+    #[test]
+    fn russian_window() {
+        let p = BetterSessions::new();
+        let mut h = Rec::default().answer("GET", "/auth/sessions", 200, TWO);
+        h.draws_modals = true;
+        h.lang = "ru";
+        ui(&p, &mut h, UiEvent::ServerListAction { entry: BUTTON });
+        assert_eq!(h.modals[0].title, "Ваши сеансы (2)");
     }
 }
