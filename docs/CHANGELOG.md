@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- P.24 VcNarrator (built-in plugin `vc_narrator`, off by default; settings `voice`, `rate`, `volume`, `latin_only`; Vencord: VcNarrator): joins, leaves, moves, mutes and deafens in your own voice channel are now spoken through the host's own text-to-speech engine (`Host::speak`, an additive Plugin API change), queued one after another so a busy channel does not overlap itself; the desktop notification already sent for each announcement stays, as a fallback for a host without a working engine. `rate` and `volume` are multipliers on the engine's own normal rate and full volume (`1.0` unchanged); `latin_only` drops everything outside ASCII from an announcement an engine cannot read, unless that would leave nothing to say. `phoecord-transport`'s default engine is the `tts` crate: WinRT on Windows, AVFoundation on macOS; no backend on Linux (speech-dispatcher's build needs headers our Linux CI/dev boxes don't have), where each call is logged once and `Host::speak` returns `Err`. `/phoecord vcnarrator` is the "test" button: it speaks a sample join announcement built from the current templates and settings. Tested on stand-ins; the live run (actually audible speech on each OS) is 2.5.1.
+
 ## [0.9.5] - 2026-12-08
 
 PhoeCord's pages in Discord's settings, fixed after 0.9.4: the plugin cards are two to a row in equal halves and nothing is cut off, a plugin's settings and info open again (in sight, near the top), and PhoeCord's page opens with a Vencord-style banner. On Windows, PhoeCord started from its shortcut or at sign-in no longer leaves a console window open. Not yet run on Phoenix (task 2.5.1).
