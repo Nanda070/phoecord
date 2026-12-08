@@ -860,6 +860,7 @@ phoenix-profile-connections = Интеграции
 phoenix-profile-verified = Подтверждён
 phoenix-profile-voice = Голосовой канал
 phoenix-profile-voice-in = В канале { $channel }
+phoenix-profile-voice-call = В звонке
 phoenix-profile-platforms = Где в сети
 phoenix-profile-platform-desktop = Компьютер
 phoenix-profile-platform-mobile = Телефон

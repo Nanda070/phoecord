@@ -19,8 +19,9 @@
 //!    lines are unstyled and nothing can be clicked.
 //! 2. **Some facts:** [`Seen`] keeps the linked accounts of the client's own profile answers and
 //!    the server a profile was asked for; platforms, pictures, permissions and reviews (2.4.23)
-//!    come from the plugins' shared models ([`Models`]). Voice and group DMs live in the plugins'
-//!    private state, which the Plugin API does not expose.
+//!    come from the plugins' shared models ([`Models`]). Where the user is in voice is
+//!    UserVoiceShow's (P.82); group DMs live in the plugin's private state, which the Plugin API
+//!    does not expose.
 //! 3. **The popout and the full-profile modal:** whether they are the same view with the same
 //!    layout is not checked; the popout has no located render function of its own.
 
@@ -34,6 +35,7 @@ use phoecord_plugins::review_db::{Reviews, shared_reviews};
 use phoecord_plugins::show_connections::{
     Model as ConnectionModel, profile_url, service, shared_options,
 };
+use phoecord_plugins::user_voice_show::{Voice as VoiceModel, shared_voice};
 use phoecord_plugins::view_icons::{Icons, shared_icons};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -152,6 +154,7 @@ pub const KEYS: &[&str] = &[
     "phoenix-profile-verified",
     "phoenix-profile-voice",
     "phoenix-profile-voice-in",
+    "phoenix-profile-voice-call",
     "phoenix-profile-platforms",
     "phoenix-profile-platform-desktop",
     "phoenix-profile-platform-mobile",
@@ -203,6 +206,8 @@ pub struct Models {
     pub permissions: Arc<Permissions>,
     pub reviews: Arc<Reviews>,
     pub connections: Arc<ConnectionModel>,
+    /// Who is in voice (UserVoiceShow, P.82).
+    pub voice: VoiceModel,
 }
 
 impl Models {
@@ -214,11 +219,21 @@ impl Models {
             permissions: shared_permissions(),
             reviews: shared_reviews(),
             connections: shared_options(),
+            voice: shared_voice(),
         }
     }
 
     /// Adds to `facts` what the models know about `user`, in the server `facts.guild`.
     pub fn fill(&self, facts: &mut Facts, user: u64) {
+        facts.voice = self.voice.channel_of(user).map(|channel_id| Voice {
+            channel_id,
+            // Empty for a call, which has no server channel to name.
+            label: if self.voice.in_call(user) {
+                String::new()
+            } else {
+                self.voice.label(channel_id)
+            },
+        });
         if !facts.connections.is_empty() {
             facts.connection_options = self.connections.options();
         }
@@ -477,7 +492,15 @@ fn voice_rows(voice: Option<&Voice>, ui: Ui<'_>) -> Vec<Row> {
     voice
         .into_iter()
         .map(|v| Row {
-            text: ui("phoenix-profile-voice-in", &[("channel", &v.label)]),
+            text: format!(
+                "{} {}",
+                crate::hooks::voice_row::ICON,
+                if v.label.is_empty() {
+                    ui("phoenix-profile-voice-call", &[])
+                } else {
+                    ui("phoenix-profile-voice-in", &[("channel", &v.label)])
+                }
+            ),
             detail: None,
             action: Some(Action::OpenChannel(v.channel_id)),
         })
@@ -715,6 +738,37 @@ mod tests {
     }
 
     #[test]
+    fn the_voice_model_fills_a_channel_or_a_call() {
+        let models = Models::default();
+        let see = |name: &str, d: &str| {
+            let d = Val::from_json(serde_json::from_str(d).unwrap());
+            models.voice.observe(name, &d);
+        };
+        see(
+            "GUILD_CREATE",
+            r#"{"id":"3","name":"Guild","channels":[{"id":"5","name":"talk","type":2}],
+               "voice_states":[{"user_id":"7","channel_id":"5"}]}"#,
+        );
+        see("VOICE_STATE_UPDATE", r#"{"user_id":"8","channel_id":"40"}"#);
+        let voice = |user| {
+            let mut facts = Facts::default();
+            models.fill(&mut facts, user);
+            facts.voice
+        };
+        let expect = |channel_id, label: &str| {
+            Some(Voice {
+                channel_id,
+                label: label.into(),
+            })
+        };
+        assert_eq!(voice(7), expect(5, "Guild / #talk"));
+        assert_eq!(voice(8), expect(40, ""));
+        assert_eq!(voice(9), None);
+        let rows = voice_rows(voice(8).as_ref(), &|key, _| key.to_string());
+        assert_eq!(rows[0].text, "🔊 phoenix-profile-voice-call");
+    }
+
+    #[test]
     fn the_review_model_fills_the_reviews() {
         use phoecord_plugins::review_db::ProfileReview;
         let models = Models::default();
@@ -827,7 +881,7 @@ mod tests {
                     Some(Action::OpenUrl("https://github.com/octocat".into()))
                 )],
                 vec![row(
-                    "phoenix-profile-voice-in channel=Guild / #talk",
+                    "🔊 phoenix-profile-voice-in channel=Guild / #talk",
                     None,
                     Some(Action::OpenChannel(5))
                 )],
@@ -873,14 +927,14 @@ mod tests {
             section(
                 "Voice",
                 vec![
-                    row("In #talk", None, Some(Action::OpenChannel(5))),
+                    row("🔊 In #talk", None, Some(Action::OpenChannel(5))),
                     row("View", None, link()),
                 ],
             ),
         ]);
         assert_eq!(
             out,
-            ["Connections", "octocat · GitHub", "Voice", "In #talk"]
+            ["Connections", "octocat · GitHub", "Voice", "🔊 In #talk"]
         );
     }
 
