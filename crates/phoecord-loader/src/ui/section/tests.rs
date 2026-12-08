@@ -132,6 +132,8 @@ fn the_phoecord_page_has_actions_choices_the_switch_and_the_proxy_as_text() {
     for press in [
         Press::Quick(QuickAction::OpenSettingsFolder),
         Press::Quick(QuickAction::SourceCode),
+        Press::Quick(QuickAction::Star),
+        Press::Quick(QuickAction::Community),
         Press::AskRestart,
         Press::Language(None),
         Press::Language(Some("ru".into())),

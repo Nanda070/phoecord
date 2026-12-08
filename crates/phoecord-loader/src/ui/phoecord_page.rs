@@ -18,6 +18,9 @@ use std::path::Path;
 /// Where PhoeCord's source code is.
 pub const SOURCE_URL: &str = env!("CARGO_PKG_REPOSITORY");
 
+/// The community Discord (the README's invite), from the page's banner.
+pub const COMMUNITY_URL: &str = "https://discord.gg/dV3pVd2aDY";
+
 /// The languages PhoeCord has strings for, each named in itself.
 pub const LANGUAGES: &[(&str, &str)] = &[("en", "English"), ("ru", "Русский")];
 
@@ -29,6 +32,10 @@ pub const KEYS: &[&str] = &[
     "phoenix-pc-open-folder",
     "phoenix-pc-restart",
     "phoenix-pc-source",
+    "phoenix-pc-banner-title",
+    "phoenix-pc-banner-body",
+    "phoenix-pc-star",
+    "phoenix-pc-community",
     "phoenix-pc-settings",
     "phoenix-pc-language",
     "phoenix-pc-language-system",
@@ -49,6 +56,10 @@ pub enum QuickAction {
     OpenSettingsFolder,
     RestartDiscord,
     SourceCode,
+    /// The repository, from the banner's "Star on GitHub" (its own press: the tile is another).
+    Star,
+    /// The community Discord, from the banner only (not one of [`QuickAction::ALL`]'s tiles).
+    Community,
 }
 
 impl QuickAction {
@@ -63,6 +74,8 @@ impl QuickAction {
             QuickAction::OpenSettingsFolder => "phoenix-pc-open-folder",
             QuickAction::RestartDiscord => "phoenix-pc-restart",
             QuickAction::SourceCode => "phoenix-pc-source",
+            QuickAction::Star => "phoenix-pc-star",
+            QuickAction::Community => "phoenix-pc-community",
         }
     }
 }
@@ -100,7 +113,12 @@ pub fn run(action: QuickAction, paths: &Paths, system: &dyn System) -> Result<()
             system.open(folder.as_os_str()).map_err(ActionError::Open)
         }
         QuickAction::RestartDiscord => system.restart_client().map_err(ActionError::Restart),
-        QuickAction::SourceCode => system.open(SOURCE_URL.as_ref()).map_err(ActionError::Open),
+        QuickAction::SourceCode | QuickAction::Star => {
+            system.open(SOURCE_URL.as_ref()).map_err(ActionError::Open)
+        }
+        QuickAction::Community => system
+            .open(COMMUNITY_URL.as_ref())
+            .map_err(ActionError::Open),
     }
 }
 

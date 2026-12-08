@@ -594,12 +594,33 @@ fn top(state: &State, title: String, subtitle: String, ui: Ui<'_>) -> Vec<Node> 
     out
 }
 
-/// The PhoeCord page, after Vencord's: the quick actions as tiles in a card, then the settings
-/// as plain rows (a switch, or a label and its choices), each with its note under it.
+/// The PhoeCord page, after Vencord's: the support banner, the quick actions as tiles in a card,
+/// then the settings as plain rows (a switch, or a label and its choices), each with its note under it.
 pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
     let plain = |key: &str| ui(key, &[]);
     let page = phoecord_page::page(config, &plain);
     let mut out = top(state, page.title, page.subtitle, ui);
+
+    // Vencord's "Support the Project" card: what PhoeCord is and where to help.
+    out.push(toned(
+        CardTone::Active,
+        vec![
+            Node::Heading(plain("phoenix-pc-banner-title")),
+            Node::Text(plain("phoenix-pc-banner-body")),
+            Node::Buttons(vec![
+                button(
+                    plain("phoenix-pc-star"),
+                    ButtonTone::Primary,
+                    Press::Quick(QuickAction::Star),
+                ),
+                button(
+                    plain("phoenix-pc-community"),
+                    ButtonTone::Plain,
+                    Press::Quick(QuickAction::Community),
+                ),
+            ]),
+        ],
+    ));
 
     let actions = page
         .actions
