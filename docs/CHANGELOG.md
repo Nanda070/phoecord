@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: starting PhoeCord from the "Discord Phoenix (PhoeCord)" shortcut, at sign-in (autostart) or by a double click no longer leaves a console window open. `run` and `launch` start again without a window and write their output to `phoecord.log` in PhoeCord's data folder; from a terminal they print there as before.
+
 ## [0.9.4] - 2026-12-08
 
 Phoenix's own restart keeps PhoeCord, and PhoeCord's pages in Discord's settings look like Vencord's. Ctrl+R (or any restart Phoenix asks for) used to come back without the loader, with the access screen and without PhoeCord; it now goes through `phoecord launch`. A plugin's settings open every time, in a modal like Vencord's; the Plugins page is one scrolling list of equal cards, two to a row; plugins that apply only at start ask to restart Discord. Not yet run on Phoenix (task 2.5.1).

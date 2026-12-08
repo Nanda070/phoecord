@@ -4,6 +4,7 @@
 
 mod catalog;
 mod check;
+mod detach;
 mod dev;
 mod help;
 mod log;
@@ -288,6 +289,11 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
         println!("{}", l10n.t("cli-intro").trim_end());
         return Ok(());
     };
+    // A shortcut, autostart or double click gives `run` and `launch` a console window of their own:
+    // they start again without one (`detach`).
+    if matches!(cmd, Cmd::Run | Cmd::Launch { .. }) && detach::relaunch_hidden(&paths.data) {
+        return Ok(());
+    }
     match cmd {
         Cmd::Run => runtime()?.block_on(run(paths, None, l10n, lang_flag(resolved))),
         Cmd::Launch {
