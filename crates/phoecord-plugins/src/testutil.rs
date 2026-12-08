@@ -93,6 +93,10 @@ pub struct Rec {
     pub settings: HashMap<String, Val>,
     pub kv: HashMap<String, Val>,
     pub notes: Vec<(String, String)>,
+    /// Every `speak` call as `(text, voice, rate, volume)`.
+    pub spoken: Vec<(String, Option<String>, f64, f64)>,
+    /// Why `speak` refuses, when it does.
+    pub speak_refused: Option<String>,
     pub logs: Vec<String>,
     pub sent: Vec<(i64, Val)>,
     pub dispatched: Vec<Val>,
@@ -192,6 +196,20 @@ impl Host for Rec {
     }
     fn notify(&mut self, title: &str, body: &str) {
         self.notes.push((title.into(), body.into()));
+    }
+    fn speak(
+        &mut self,
+        text: &str,
+        voice: Option<&str>,
+        rate: f64,
+        volume: f64,
+    ) -> Result<(), String> {
+        if let Some(why) = &self.speak_refused {
+            return Err(why.clone());
+        }
+        self.spoken
+            .push((text.into(), voice.map(str::to_string), rate, volume));
+        Ok(())
     }
     fn log(&mut self, message: &str) {
         self.logs.push(message.into());
