@@ -379,3 +379,158 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 .cr-note a { color: var(--muted); }
 .cr-group { margin-top: 30px; }
 .cr-group-title { margin: 0 0 4px; color: var(--muted); font-weight: 600; font-size: 15px; }
+
+/* ---------- Motion: CSS only, one orchestrated moment (the hero and fig. 1) ---------- */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes lit { from { opacity: 0; transform: translateX(-8px); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes drop-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes travel { 0% { opacity: 0; transform: translateX(0); } 10% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; transform: translateX(var(--run)); } }
+@keyframes travel-drop { 0% { opacity: 0; transform: translateX(0) scale(1); } 10% { opacity: 1; } 50% { opacity: 1; transform: translateX(var(--half)) scale(1); } 62% { opacity: 0; transform: translateX(var(--half)) scale(2.4); } 100% { opacity: 0; transform: translateX(var(--half)) scale(2.4); } }
+@keyframes progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes nav-solid { from { background-color: transparent; border-bottom-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .2s; animation-timing-function: ease-out; }
+
+  /* Hero entrance: once per load, 80 ms stagger. */
+  .hero h1 span, .hero .lead, .hero .actions, .hero .ledger { animation: rise .7s var(--ease-out) both; }
+  .hero h1 .l2 { animation-delay: .08s; }
+  .hero .lead { animation-delay: .16s; }
+  .hero .actions { animation-delay: .24s; }
+  .hero .ledger { animation-delay: .32s; }
+
+  /* fig. 1 (desktop): a spark per lane, 250 ms apart. Pass and rewrite reach Discord and their
+   * result slides in; a drop bursts at the PhoeCord node. The spark moves by transform only. */
+  .lane { --run: calc(var(--lane-w, 600px) - 18px); --half: calc(var(--lane-w, 600px) / 2 - 8px); }
+  .hero .lane .spark { animation: travel 1.6s var(--ease-io) both; }
+  .hero .lane[data-v="drop"] .spark { animation-name: travel-drop; }
+  .hero .lane .res { animation: lit .35s var(--ease-out) both; }
+  .hero .lane:nth-child(1) .res { animation-delay: 1.45s; }
+  .hero .lane:nth-child(2) .spark { animation-delay: .25s; }
+  .hero .lane:nth-child(2) .res { animation-delay: 1.7s; }
+  .hero .lane:nth-child(3) .spark { animation-delay: .5s; }
+  .hero .lane:nth-child(3) .res { animation-delay: 1.3s; }
+  .hero .lane:nth-child(4) .spark { animation-delay: .75s; }
+  .hero .lane:nth-child(4) .res { animation-delay: 1.55s; }
+
+  /* Hover lifts and <details> content. */
+  .menu[open] .menu-panel, .fbtn[open] + .fpanel, .faq-item[open] .faq-a { animation: drop-in .2s var(--ease-out) both; }
+  .plugin.back-in { animation: fade .12s ease-out both; }
+
+  @supports (animation-timeline: view()) {
+    /* /about: each step rises in as it scrolls into view; fig. 1's stacked cards on phones too. */
+    .step, .step .lane { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 60%; }
+  }
+  @supports (animation-timeline: scroll()) {
+    /* The header gets its border and blur after the first pixels of scroll. */
+    .nav { animation: nav-solid linear both; animation-timeline: scroll(root); animation-range: 0 48px; }
+    .read-progress { display: block; position: fixed; left: 0; right: 0; top: 64px; z-index: 19; height: 2px; background: var(--flame); transform-origin: 0 50%; animation: progress linear both; animation-timeline: scroll(root); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition-property: opacity, color, background-color, border-color !important; transition-duration: .15s !important; }
+  .plugin:hover, .plugin:focus-within, .btn:hover { transform: none; }
+}
+
+/* ---------- Tablet: 640–1023 px ---------- */
+@media (max-width: 1023px) {
+  .links, .nav-inner > .lang { display: none; }
+  .menu { display: block; margin-left: auto; }
+  .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 44px; }
+  .plugin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .catalogue { grid-template-columns: minmax(0, 1fr); }
+  .side { display: none; }
+  .mfilters { display: block; position: sticky; top: 64px; z-index: 5; margin: 0 -24px 24px; padding: 12px 24px; background: var(--glass-strong); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+  .os-grid { grid-template-columns: minmax(0, 1fr); }
+  .wiki { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .wiki-toc { display: none; }
+  .toc-fold { display: block; margin-bottom: 8px; border: 1px solid var(--line); border-radius: var(--r-tile); background: var(--surface); }
+  .toc-fold summary { padding: 14px 18px; font-weight: 600; cursor: pointer; }
+  .toc-fold .toc-body { padding: 0 18px 8px; max-height: 60vh; overflow: auto; }
+  .wiki-sec h2 .anchor { display: none; }
+}
+
+/* ---------- Phone: below 640 px ---------- */
+@media (max-width: 639px) {
+  .wrap { width: calc(100% - 32px); }
+  body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .nav-inner { gap: 12px; }
+  .brand span { display: none; }
+  /* The tab bar replaces the Menu; EN/RU and Discord stay in the header. */
+  .menu { display: none; }
+  .nav-inner > .lang { display: flex; margin-left: auto; }
+  .tabbar {
+    display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line);
+    background: var(--glass-strong); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    view-transition-name: site-tabbar;
+  }
+  .tabbar a { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0 5px; color: var(--muted); font: 600 13px var(--font); }
+  .tabbar svg { width: 24px; height: 24px; }
+  .tabbar a[aria-current="page"] { color: var(--text); }
+  .tabbar a[aria-current="page"] svg { color: var(--flame-1); }
+  .tabbar a[aria-current="page"]::before { content: ""; position: absolute; top: -7px; left: 30%; right: 30%; height: 2px; border-radius: 2px; background: var(--flame); }
+
+  .hero { padding: 48px 0 40px; }
+  .hero h1 { font-size: 46px; }
+  .hero h1:lang(ru) { font-size: 40px; }
+  .lead { margin: 18px 0 26px; font-size: 18.4px; }
+  .actions .btn { flex: 1 1 100%; }
+  .ledger { gap: 16px 24px; }
+  .ledger dd { font-size: 25.3px; }
+  .ledger .sys { flex-basis: 100%; }
+  /* Home on phones: the hero and its two buttons; fig. 1 lives in /about, the Discord block in the footer. */
+  .home .wire, .home .divider, .home .home-rest { display: none; }
+  .home .hero { padding-bottom: 28px; }
+  .foot-discord { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; padding: 20px; border-radius: 16px; background: var(--discord); }
+  .foot-discord p { margin: 0; max-width: none; color: var(--on-discord-muted); }
+  .footer { margin-top: 56px; }
+  .footer-inner { flex-direction: column; }
+
+  /* fig. 1 stacked: one card per request along a vertical wire. */
+  .wire { padding: 16px 16px 14px; border-radius: 18px; }
+  .wire-head { display: none; }
+  .lane { grid-template-columns: 40px minmax(0, 1fr); grid-template-areas: "node src" "node res"; gap: 8px 14px; align-items: start; min-height: 0; padding: 14px 0; }
+  .lane::before { left: 19px; right: auto; top: 14px; bottom: 14px; width: 1px; height: auto; background: repeating-linear-gradient(180deg, var(--rim) 0 5px, transparent 5px 10px); }
+  .lane > .pkt { grid-area: src; }
+  .node { grid-area: node; align-self: center; width: 40px; height: 40px; border-radius: 12px; }
+  .node img { width: 26px; height: 26px; }
+  .res { grid-area: res; justify-self: start; flex-direction: column-reverse; align-items: flex-start; text-align: left; }
+  .verdict { justify-content: flex-start; }
+  .spark { display: none; }
+
+  .section { padding-top: 72px; }
+  .sec-head { flex-direction: column; align-items: start; gap: 8px; margin-bottom: 24px; }
+  .plugin-grid, .catalogue .plugin-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .plugin { min-height: 0; }
+  .community { grid-template-columns: minmax(0, 1fr); padding: 32px 24px; margin-top: 72px; }
+  .community::after { right: -160px; top: auto; bottom: -200px; }
+  .page-head { padding: 36px 0 20px; }
+  .page-head h1 { font-size: 41.4px; }
+  .page-head h1:lang(ru), .doc-hero h1:lang(ru), .cr-hero h1:lang(ru) { font-size: 34.5px; }
+  .mfilters { margin: 0 -16px 20px; padding: 10px 16px; }
+
+  .step { grid-template-columns: 44px minmax(0, 1fr); gap: 4px 14px; padding: 20px 18px; }
+  .step::before { width: 36px; height: 36px; border-radius: 11px; font-size: 17px; }
+  .step h2 { font-size: 21px; }
+  .step .wire { display: block; grid-column: 1 / -1; }
+
+  .two { grid-template-columns: minmax(0, 1fr); }
+  .os { padding: 22px; }
+  .os .btn { width: 100%; }
+  .cr-hero { padding: 32px 24px; }
+  .cr-name { font-size: 30px; }
+  .read-progress { top: 64px; }
+
+  /* The plugin's settings table as stacked rows. */
+  .settings-table thead { display: none; }
+  .settings-table, .settings-table tbody, .settings-table tr, .settings-table td { display: block; }
+  .settings-table tr { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .settings-table tr:last-child { border-bottom: 0; }
+  .settings-table td { padding: 2px 0; border: 0; }
+  .settings-table td:first-child { font-weight: 600; }
+  .settings-table td[data-label]:not(:first-child)::before { content: attr(data-label) ": "; color: var(--muted); }
+}
