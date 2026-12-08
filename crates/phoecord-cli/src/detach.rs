@@ -9,20 +9,26 @@
 //! stay where they are, so their output is seen as before. The installer window and Phoenix's own
 //! restart already start them without a console.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(windows, test))]
+use std::path::PathBuf;
 
 /// Set on the copy started without a window.
+#[cfg(windows)]
 pub const ENV: &str = "PHOECORD_DETACHED";
 /// Where the copy without a window writes what it would have printed.
+#[cfg(any(windows, test))]
 pub const LOG: &str = "phoecord.log";
 
 /// Whether this process should start again without a window: it has a console that no other
 /// process uses, and it is not that copy already.
+#[cfg(any(windows, test))]
 pub fn wanted(console_processes: Option<u32>, already: bool) -> bool {
     !already && console_processes == Some(1)
 }
 
 /// The log file of the copy without a window.
+#[cfg(any(windows, test))]
 pub fn log_path(data: &Path) -> PathBuf {
     data.join(LOG)
 }
