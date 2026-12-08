@@ -15,11 +15,11 @@ const filterLink = (key: string, value: string) => `${list}?${new URLSearchParam
 const note = inline(absoluteLinks(plugin.note, `${REPO}/blob/main/docs`));
 // The catalogue filters by the four kinds of plugin; ♻️ and ⛔ rows have no type chip.
 const filterable = plugin.layer !== "na" && plugin.layer !== "replaced";
-const typeText = `${s.layerIcon[plugin.layer]} ${plugin.layer === "na" ? s.status.na : s.layer[plugin.layer]}`;
+const typeText = plugin.layer === "na" ? s.status.na : s.layer[plugin.layer];
 const own = settingsOf(plugin.name);
 const settings = own?.settings ?? [];
 ---
-<article class="wrap plugin-page">
+<article class="wrap plugin-page" data-type={plugin.layer}>
   <a class="back" href={list}>← {p.back}</a>
   <h1>{plugin.name}</h1>
   <p class="lead">{plugin.description}</p>
@@ -27,7 +27,7 @@ const settings = own?.settings ?? [];
   <dl class="facts">
     <div class="fact">
       <dt>{p.status}</dt>
-      <dd><a href={filterLink("status", plugin.status === "replaced" ? "na" : plugin.status)}><span class={`tag ${plugin.status}`}>{s.status[plugin.status]}</span></a></dd>
+      <dd><a href={filterLink("status", plugin.status === "replaced" ? "na" : plugin.status)}><span class={`st ${plugin.status}`}>{s.status[plugin.status]}</span></a></dd>
     </div>
     <div class="fact">
       <dt>{p.type}</dt>
@@ -65,15 +65,15 @@ const settings = own?.settings ?? [];
       <h2>{p.settings}</h2>
       <p class="muted">{p.settingsLead} <code>[plugins.{own.id}]</code>.</p>
       <div class="wiki-table">
-        <table>
+        <table class="settings-table">
           <thead><tr><th>{p.setting}</th><th>{p.key}</th><th>{p.kind}</th><th>{p.default}</th></tr></thead>
           <tbody>
             {settings.map((st) => (
               <tr>
-                <td>{labelOf(own.id, st.label, lang)}</td>
-                <td><code>{st.key}</code></td>
-                <td>{p.kinds[st.kind]}{st.options.length > 0 && <>: {st.options.map((o, i) => <>{i > 0 && ", "}<code>{o}</code></>)}</>}</td>
-                <td>{st.default === null ? <span class="muted">{p.computed}</span> : <code>{st.default}</code>}</td>
+                <td data-label={p.setting}>{labelOf(own.id, st.label, lang)}</td>
+                <td data-label={p.key}><code>{st.key}</code></td>
+                <td data-label={p.kind}>{p.kinds[st.kind]}{st.options.length > 0 && <>: {st.options.map((o, i) => <>{i > 0 && ", "}<code>{o}</code></>)}</>}</td>
+                <td data-label={p.default}>{st.default === null ? <span class="muted">{p.computed}</span> : <code>{st.default}</code>}</td>
               </tr>
             ))}
           </tbody>
