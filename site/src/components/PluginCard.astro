@@ -6,6 +6,7 @@ interface Props { plugin: Plugin; lang: Lang }
 const { plugin, lang } = Astro.props;
 const s = t(lang).pluginsPage;
 const href = `${t(lang).prefix}/plugins/${plugin.slug}`;
+const typed = plugin.layer !== "na" && plugin.layer !== "replaced";
 ---
 <article
   class="plugin"
@@ -16,9 +17,9 @@ const href = `${t(lang).prefix}/plugins/${plugin.slug}`;
 >
   <h3><a class="plugin-link" href={href}>{plugin.name}</a></h3>
   <p>{plugin.description}</p>
-  <div class="tags">
-    <span class={`tag ${plugin.status}`}>{s.status[plugin.status]}</span>
-    {plugin.layer !== "na" && plugin.layer !== "replaced" && <span class="tag">{s.layer[plugin.layer]}</span>}
-    {plugin.target !== "—" && <span class="tag">{plugin.target}</span>}
+  <div class="meta">
+    <span class={`st ${plugin.status}`}>{s.status[plugin.status]}</span>
+    {typed && <span>{s.layer[plugin.layer]}</span>}
+    {plugin.target !== "—" && <span>{plugin.target}</span>}
   </div>
 </article>
