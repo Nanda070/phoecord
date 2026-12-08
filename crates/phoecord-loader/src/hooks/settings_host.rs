@@ -318,6 +318,13 @@ impl Host {
                     self.tell(true, vec![e.text(&|key| tr.t(key))]);
                 }
             }
+            Effect::Link(url) => {
+                use crate::ui::system::System as _;
+                if let Err(e) = Desktop.open(std::ffi::OsStr::new(&url)) {
+                    let tr = self.strings();
+                    self.tell(true, vec![format!("{} ({e})", tr.t("phoenix-pc-err-open"))]);
+                }
+            }
             Effect::Own(edit) => {
                 let saved = match &self.plugins {
                     Plugins::Engine(engine) => phoecord_page::engine_commit(engine, &edit),
