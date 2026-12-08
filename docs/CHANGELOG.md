@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
-- CallTimer notes since when each voice user has been in their channel, and has the hover card that will show it (task P.25). The card is not on screen yet: the voice user's row is not located in the client.
+- CallTimer's hover card: hovering a user under a voice channel shows how long they have been there, counted from the first join PhoeCord saw (task P.25; Phoenix 0.1.0.2498, in-process). Not yet run on Phoenix (2.5.1).
 
 ## [0.9.5] - 2026-12-08
 
