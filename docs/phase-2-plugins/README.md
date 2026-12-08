@@ -57,7 +57,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.25** | CallTimer | the hover card on a voice user (the timer is done) | voice | buslan | v1.0 | PLUGINS.md | ⏳ |
 | **P.80** | TypingIndicator | the icon or dots in the channel list while someone types (the data and `/phoecord typing` are done); needs a GPUI decoration on the channel row | channel list | buslan | v1.0 | 2.4.27 | ⏳ |
 | **P.81** | MemberCount | the online and total counts in the server tooltip and lists (the data and `/phoecord members` are done); needs a GPUI tooltip layer | server rail tooltip, member list | buslan | v1.0 | 2.4.27 | ⏳ |
-| **P.82** | UserVoiceShow | the voice icon in the DM list and the profile popout (the member list icon is done, 2.4.27) | DM list, profile popout | buslan | v1.0 | 2.4.27 | ⏳ |
+| **P.82** | UserVoiceShow | the voice icon in the DM list and the profile popout (the member list icon is done, 2.4.27) | DM list, profile popout | buslan | v1.0 | 2.4.27 | ✅ |
 | **P.26** | AddAttachments | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.27** | BetterGifPicker | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.28** | BetterUploadButton | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |

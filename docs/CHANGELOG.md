@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- P.82: UserVoiceShow on screen: with `user_voice_show` on, a 🔊 is pinned on the one-to-one DM of someone in voice in the DM list (group DMs get none), and a user's profile popout and panel have a "Voice" section saying the channel they are in, or that they are in a call (not clickable). Not run on Phoenix.
+
 ## [0.9.5] - 2026-12-08
 
 PhoeCord's pages in Discord's settings, fixed after 0.9.4: the plugin cards are two to a row in equal halves and nothing is cut off, a plugin's settings and info open again (in sight, near the top), and PhoeCord's page opens with a Vencord-style banner. On Windows, PhoeCord started from its shortcut or at sign-in no longer leaves a console window open. Not yet run on Phoenix (task 2.5.1).
