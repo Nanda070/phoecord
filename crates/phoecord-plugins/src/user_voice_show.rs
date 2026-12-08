@@ -10,16 +10,18 @@
 //! with people in it, or where one user is (`user` is a mention, an id or part of a name).
 //!
 //! The member list (2.4.27): a speaker icon next to the name of everyone in voice
-//! (`phoecord_loader::hooks::voice_row`, on the member row, from [`shared_voice`]).
+//! (`phoecord_loader::hooks::voice_row`, on the member row, from [`shared_voice`]). The DM list
+//! (P.82): the same icon on the one-to-one DM of someone in voice (`hooks::voice_dm`). The profile
+//! popout and panel (P.82): a "Voice" section with the channel (`ui::profile`).
 //!
-//! Not ported: the icon in the DM list, the user popout and the profile section, and the settings
-//! `showInUserProfile`, `showVoiceChannelSectionHeader` (Phase 2, on-screen part). Voice states of servers the proxy
-//! has not seen a `GUILD_CREATE` for are not listed.
+//! Not ported: Vencord's settings (`showInUserProfile`, `showVoiceChannelSectionHeader` and the
+//! rest) and a click that joins or opens the channel. Voice states of servers the proxy has not
+//! seen a `GUILD_CREATE` for are not listed, nor are people already in a DM call at connect time.
 
 use crate::commands::{Args, FnCmd, Subcommand};
 use crate::state::{Guilds, Shared, Users, VoiceStates, dispatch_data, is_one_of};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 const PLUGIN_ID: &str = "user_voice_show";
 
@@ -28,10 +30,13 @@ struct State {
     guilds: Guilds,
     voice: VoiceStates,
     users: Users,
+    /// One-to-one DM channel -> the other user, for the DM list's icon.
+    dms: HashMap<u64, u64>,
 }
 
 impl State {
     fn observe(&mut self, name: &str, d: &Val) {
+        self.observe_dms(name, d);
         if is_one_of(name, Guilds::EVENTS) {
             self.guilds.observe(name, d);
         }
@@ -40,6 +45,37 @@ impl State {
         }
         if is_one_of(name, VoiceStates::EVENTS) {
             self.voice.observe(name, d);
+        }
+    }
+
+    fn observe_dms(&mut self, name: &str, d: &Val) {
+        match name {
+            "READY" => {
+                for c in d.get("private_channels").map(Val::as_list).unwrap_or(&[]) {
+                    self.add_dm(c);
+                }
+            }
+            "CHANNEL_CREATE" | "CHANNEL_UPDATE" => self.add_dm(d),
+            "CHANNEL_DELETE" => {
+                if let Some(id) = d.id_at(&["id"]) {
+                    self.dms.remove(&id);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Keeps a one-to-one DM (type 1); group DMs get no icon, as in Vencord.
+    fn add_dm(&mut self, c: &Val) {
+        if c.get("type").and_then(Val::as_i64) != Some(1) {
+            return;
+        }
+        let other = c
+            .get("recipient_ids")
+            .and_then(|ids| ids.as_list().first().and_then(Val::snowflake))
+            .or_else(|| c.get("recipients")?.as_list().first()?.id_at(&["id"]));
+        if let (Some(id), Some(other)) = (c.id_at(&["id"]), other) {
+            self.dms.insert(id, other);
         }
     }
 
@@ -113,14 +149,33 @@ impl State {
     }
 }
 
-/// Who is in voice, for the loader's icon on the member list (2.4.27).
-#[derive(Clone)]
+/// Who is in voice, for the loader's icons (member list 2.4.27; DM list and profile, P.82).
+#[derive(Clone, Default)]
 pub struct Voice(Shared<State>);
 
 impl Voice {
     /// The channel `user` is in voice in, if any.
     pub fn channel_of(&self, user: u64) -> Option<u64> {
         self.0.lock().voice.channel_of(user)
+    }
+
+    /// Whether the other user of the one-to-one DM `channel` is in voice.
+    pub fn dm_in_voice(&self, channel: u64) -> bool {
+        let state = self.0.lock();
+        state
+            .dms
+            .get(&channel)
+            .is_some_and(|&user| state.voice.channel_of(user).is_some())
+    }
+
+    /// Whether `user` is in a DM or group call, which has no server channel to name.
+    pub fn in_call(&self, user: u64) -> bool {
+        self.0.lock().voice.in_guild(0).contains(&user)
+    }
+
+    /// Feeds one dispatch, for a stand-in test of a surface that reads this.
+    pub fn observe(&self, name: &str, d: &Val) {
+        self.0.lock().observe(name, d);
     }
 
     /// `Server / #channel` for the icon's meaning, or `#channel`.
@@ -297,6 +352,36 @@ mod tests {
         );
         let all = cmd.run(&mut h, &args(None));
         assert!(all.contains("Alpha / #Lounge (2): <@7>, bob"), "{all}");
+    }
+
+    #[test]
+    fn follows_one_to_one_dms_for_the_dm_list() {
+        let voice = Voice::default();
+        voice.observe(
+            "READY",
+            &j(
+                r#"{"private_channels":[{"id":"100","type":1,"recipient_ids":["7"]},
+               {"id":"101","type":3,"recipient_ids":["7","8"]}]}"#,
+            ),
+        );
+        voice.observe(
+            "CHANNEL_CREATE",
+            &j(r#"{"id":"102","type":1,"recipients":[{"id":"8","username":"bob"}]}"#),
+        );
+        assert!(!voice.dm_in_voice(100), "nobody is in voice yet");
+        for user in ["7", "8"] {
+            voice.observe(
+                "VOICE_STATE_UPDATE",
+                &j(&format!(
+                    r#"{{"guild_id":"1","user_id":"{user}","channel_id":"12"}}"#
+                )),
+            );
+        }
+        assert!(voice.dm_in_voice(100));
+        assert!(voice.dm_in_voice(102));
+        assert!(!voice.dm_in_voice(101), "a group DM gets no icon");
+        voice.observe("CHANNEL_DELETE", &j(r#"{"id":"102","type":1}"#));
+        assert!(!voice.dm_in_voice(102));
     }
 
     #[test]
