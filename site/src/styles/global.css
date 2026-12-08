@@ -418,7 +418,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .hero .lane:nth-child(4) .res { animation-delay: 1.55s; }
 
   /* Hover lifts and <details> content. */
-  .menu[open] .menu-panel, .fbtn[open] + .fpanel, .faq-item[open] .faq-a { animation: drop-in .2s var(--ease-out) both; }
+  .menu[open] .menu-panel, .fpanel:not([hidden]), .faq-item[open] .faq-a { animation: drop-in .2s var(--ease-out) both; }
   .plugin.back-in { animation: fade .12s ease-out both; }
 
   @supports (animation-timeline: view()) {
