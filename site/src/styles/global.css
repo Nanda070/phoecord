@@ -460,7 +460,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .wrap { width: calc(100% - 32px); }
   body { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   .nav-inner { gap: 12px; }
-  .brand span { display: none; }
+  .nav .brand span { display: none; }
   /* The tab bar replaces the Menu; EN/RU and Discord stay in the header. */
   .menu { display: none; }
   .nav-inner > .lang { display: flex; margin-left: auto; }
