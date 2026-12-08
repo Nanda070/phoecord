@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-08
+
+Fixes for updating. Automatic updates keep working when GitHub's API refuses the release list (its hourly limit per IP address, often hit on a shared or VPN address): the latest release is read from its release page instead, with the same signature and hash checks. The Windows setup no longer stops on the loader file while Discord Phoenix runs. The site rebuilds right after a release.
+
 ### Fixed
 
 - Automatic updates: when GitHub's API refuses the release list (403 or 429: its limit of 60 requests an hour per IP address without a token, often hit on a shared or VPN address), the updater reads the latest release from the repository's own release page instead (`releases/latest/download/SHA256SUMS.minisig`, whose signed comment names the version) and downloads from there. The owner's signature and every file's hash are checked as before.
