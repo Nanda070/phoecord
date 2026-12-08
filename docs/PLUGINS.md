@@ -8,7 +8,7 @@ Visual plugins and panels are in scope, not only network ones: every 🎨 plugin
 
 **On by default:** `no_track` only, as in Vencord. Everything else is off until the user turns it on.
 
-**Language:** a plugin's notifications and `/phoecord` answers speak the user's language (English or Russian) through `Host::t` and the plugin's own `.ftl` bundle; how a plugin adds strings is in [`PORTING_PLUGINS.md`](PORTING_PLUGINS.md) §3.3. Translated so far: the `/phoecord` command itself (`plugins`, `toggle`, the "plugin is off" answer), RelationshipNotifier, BetterSessions (alert and `/phoecord sessions`) and VcNarrator (notification title; the message templates are the user's). The other plugins' `/phoecord` answers stay English: translating them is not planned (owner's ruling, 2026-11-25).
+**Language:** a plugin's notifications and `/phoecord` answers speak the user's language (English or Russian) through `Host::t` and the plugin's own `.ftl` bundle; how a plugin adds strings is in [`PORTING_PLUGINS.md`](PORTING_PLUGINS.md) §3.3. Translated so far: the `/phoecord` command itself (`plugins`, `toggle`, the "plugin is off" answer), RelationshipNotifier, BetterSessions (alert, `/phoecord sessions` and the sessions window) and VcNarrator (notification title; the message templates are the user's). The other plugins' `/phoecord` answers stay English: translating them is not planned (owner's ruling, 2026-11-25).
 
 | Layer | What it means | When | Count |
 |:---|:---|:---|---:|
@@ -48,7 +48,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | BetterRoleContext | Copy colour, edit role, view icon in role menus | 🎨 UI | v1.0 | partial: 2.4.14: code done (`better_role_context`): "Copy Role Color" (`#rrggbb`), "View Role Icon" (in the `roleIconFileFormat` format, png by default) and "Copy Role ID" run on a role as Discord sends it; P.20: "Member Roles" in a member's menu (in a server) opens a window with their roles one at a time (icon, name, colour, id), highest first, with those three entries as buttons and Previous / Next, since Phoenix's role menu is not located; roles kept from the gateway, the member's from their profile; not checked live; not ported: the entries in the client's own role menu (not located), "Edit Role" and "View Role Members" (Discord's own server settings and member list, which a plugin cannot open on Phoenix); the live run is 2.5.1 |
 | BetterRoleDot | Copy role colour on click; dot and colour together | 🎨 UI | 1.x | 3.2.3 |
 | BetterSearch | Extra message search options | 🎨 UI | 1.x | 3.2.6 |
-| BetterSessions | Exact timestamps and names for sessions, new-session alerts | 🌐 + 🎨 | v1.0 | done: data — new-session alerts, `/phoecord sessions` / 2 (names, badge, icons) |
+| BetterSessions | Exact timestamps and names for sessions, new-session alerts | 🌐 + 🎨 | v1.0 | done: data — new-session alerts, `/phoecord sessions`; P.23: a "Sessions" button under Home opens a window with every session (platform glyph, custom name, location, exact time, "NEW" badge until the window closes) and renames the picked one, since Phoenix's devices page is not located; not checked live; not ported: the badge, icons and rename button inside the client's own devices page, real platform icons |
 | BetterSettings | Faster settings menu | 🎨 UI | 1.x | 3.2.6 |
 | BetterUploadButton | Single-click upload, right-click menu | 🎨 UI | 1.x | 3.2.1 |
 | BetterYouTubeEmbeds | No ads and no UMG blocks in YouTube embeds | 🎨 UI | 1.x | 3.2.2 |
