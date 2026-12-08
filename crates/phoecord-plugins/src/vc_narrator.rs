@@ -3,23 +3,35 @@
 //! Ported from Vencord `src/plugins/vcNarrator/index.tsx` (GPL-3.0-or-later, Copyright (c) 2023
 //! Vendicated and contributors; authors Ven). Vencord speaks "X joined", "X left", "X moved to Y"
 //! (and mute/deafen changes) for the voice channel you are in, using the system's text to speech.
-//! The proxy has no text to speech: here each message is sent as a desktop notification
-//! (`Host::notify`) instead, so nothing is spoken. Traffic is never changed.
+//! Each message is also sent as a desktop notification (`Host::notify`), which Vencord does not
+//! do, kept here for a host without a working TTS engine. Traffic is never changed.
 //!
 //! Switching it on: `[plugins.vc_narrator] enabled = true`, or `/phoecord toggle vc_narrator`.
 //! Only changes in the voice channel you are currently in are announced, plus your own moves
 //! when `say_own_name` is on.
 //!
 //! Settings (`[plugins.vc_narrator]`, Vencord's names in snake_case): `say_own_name` (default
-//! `false`: ignore yourself), `join_message` (`{{USER}} joined`), `leave_message`
-//! (`{{USER}} left`), `move_message` (`{{USER}} moved to {{CHANNEL}}`), `mute_message`
-//! (`{{USER}} muted`), `unmute_message` (`{{USER}} unmuted`), `deafen_message`
-//! (`{{USER}} deafened`), `undeafen_message` (`{{USER}} undeafened`). An empty message turns that
-//! announcement off. `{{USER}}` and `{{CHANNEL}}` are replaced by the name and the channel.
+//! `false`: ignore yourself), `voice` (engine voice name, default empty: the engine's own
+//! default), `rate` (default `1.0`, a multiplier on the engine's normal speaking rate), `volume`
+//! (default `1.0`, a multiplier on full volume), `latin_only` (default `false`: drop everything
+//! outside ASCII from the spoken announcement, for an engine that cannot read the rest of a
+//! name), `join_message` (`{{USER}} joined`), `leave_message` (`{{USER}} left`), `move_message`
+//! (`{{USER}} moved to {{CHANNEL}}`), `mute_message` (`{{USER}} muted`), `unmute_message`
+//! (`{{USER}} unmuted`), `deafen_message` (`{{USER}} deafened`), `undeafen_message`
+//! (`{{USER}} undeafened`). An empty message turns that announcement off. `{{USER}}` and
+//! `{{CHANNEL}}` are replaced by the name and the channel.
 //!
-//! Not ported: speech itself and its settings `voice`, `volume`, `rate`, `latinOnly`, and the
-//! "test" button (Phase 2 or never; the proxy cannot speak).
+//! Speech itself is `Host::speak` (task P.24, this plugin's own additive Plugin API change),
+//! queued on the host's own TTS engine (`phoecord-transport`: the `tts` crate, WinRT on Windows,
+//! AVFoundation on macOS, speech-dispatcher on Linux — absent there, each call is logged and
+//! does nothing, so the notification above is the only announcement). Vencord's Web Speech API
+//! `rate` (0.1-10) and `volume` (0-1) do not share one scale with every native engine, so here
+//! they are multipliers on the engine's own normal rate and full volume instead (`1.0`:
+//! unchanged); `latin_only` is applied to the whole rendered announcement, not only the name.
+//! `/phoecord vcnarrator` is the "test" button: it speaks (and shows) a sample join
+//! announcement with the current settings and templates.
 
+use crate::commands::{Args, FnCmd, Subcommand};
 use crate::state::{Guilds, Shared, Users, VoiceChange, VoiceStates, dispatch_data, is_one_of};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::HashMap;
@@ -51,6 +63,65 @@ fn render(template: &str, user: &str, channel: &str) -> String {
         .replace("{{CHANNEL}}", channel)
         .trim()
         .to_string()
+}
+
+/// A `Number` setting as `f64` (`rate`, `volume`): `Int`, `Big` or `Float`, else `default`.
+fn setting_f64(host: &dyn Host, key: &str, default: f64) -> f64 {
+    match host.setting(key) {
+        Some(Val::Int(n)) => n as f64,
+        Some(Val::Big(n)) => n as f64,
+        Some(Val::Float(f)) => f,
+        _ => default,
+    }
+}
+
+/// `latin_only`: everything outside ASCII dropped, so an engine that cannot read the rest of a
+/// name is not asked to; the text as it was if that would leave nothing to say.
+fn latinize(text: &str) -> String {
+    let cleaned: String = text.chars().filter(char::is_ascii).collect();
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() {
+        text.to_string()
+    } else {
+        cleaned.to_string()
+    }
+}
+
+/// `voice`, `rate` and `volume` for `Host::speak`, read once per event.
+struct Voice {
+    name: Option<String>,
+    rate: f64,
+    volume: f64,
+    latin_only: bool,
+}
+
+impl Voice {
+    fn read(host: &dyn Host) -> Voice {
+        Voice {
+            name: host
+                .setting("voice")
+                .and_then(|v| v.as_str().map(str::to_string))
+                .filter(|s| !s.is_empty()),
+            rate: setting_f64(host, "rate", 1.0),
+            volume: setting_f64(host, "volume", 1.0),
+            latin_only: host.setting("latin_only").and_then(|v| v.as_bool()) == Some(true),
+        }
+    }
+
+    /// Speak `text` (after `latin_only`), logging the error rather than failing the plugin.
+    fn speak(&self, host: &mut dyn Host, text: &str) {
+        let text = if self.latin_only {
+            latinize(text)
+        } else {
+            text.to_string()
+        };
+        if text.is_empty() {
+            return;
+        }
+        if let Err(e) = host.speak(&text, self.name.as_deref(), self.rate, self.volume) {
+            host.log(&format!("vc_narrator: speak failed: {e}"));
+        }
+    }
 }
 
 /// `self_mute || mute`, `self_deaf || deaf`.
@@ -181,6 +252,38 @@ impl VcNarrator {
             state: Shared::default(),
         }
     }
+
+    /// The `/phoecord vcnarrator` command, Vencord's "Test" button: speaks (and shows) a sample
+    /// join announcement built from the current templates and settings. Register it with
+    /// `Commands::with`.
+    pub fn command(&self) -> Box<dyn Subcommand> {
+        FnCmd::new(
+            PLUGIN_ID,
+            "vcnarrator",
+            "Speak a sample announcement to try the voice, rate and volume",
+            |host, _: &Args| {
+                let text = render(
+                    &setting_text(host, "join_message", "{{USER}} joined"),
+                    "Vencord",
+                    "General",
+                );
+                if text.is_empty() {
+                    return host.t("test-empty", &[]);
+                }
+                let voice = Voice::read(&*host);
+                let spoken = if voice.latin_only {
+                    latinize(&text)
+                } else {
+                    text.clone()
+                };
+                match host.speak(&spoken, voice.name.as_deref(), voice.rate, voice.volume) {
+                    Ok(()) => host.t("test-said", &[("text", &text)]),
+                    Err(e) => host.t("test-failed", &[("error", &e)]),
+                }
+            },
+        )
+        .boxed()
+    }
 }
 
 impl Default for VcNarrator {
@@ -235,8 +338,10 @@ impl Plugin for VcNarrator {
         };
         if !messages.is_empty() {
             let title = host.t("title", &[]);
+            let voice = Voice::read(&*host);
             for m in messages {
                 host.notify(&title, &m);
+                voice.speak(host, &m);
             }
         }
         Verdict::Pass
@@ -463,5 +568,114 @@ mod tests {
             );
         }
         assert!(h.notes.is_empty());
+    }
+
+    #[test]
+    fn speaks_every_announcement_alongside_the_notification() {
+        let (chain, mut h) = setup();
+        feed(
+            &chain,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            &vs("5", r#""20""#, ""),
+        );
+        assert_eq!(h.notes, [("Voice".to_string(), "u5 joined".to_string())]);
+        assert_eq!(
+            h.spoken,
+            [("u5 joined".to_string(), None, 1.0, 1.0)],
+            "default voice, rate and volume"
+        );
+    }
+
+    #[test]
+    fn voice_rate_and_volume_settings_reach_speak() {
+        let (chain, h) = setup();
+        let mut h = h
+            .with("voice", Val::Str("Zira".into()))
+            .with("rate", Val::Float(1.5))
+            .with("volume", Val::Int(0));
+        feed(
+            &chain,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            &vs("5", r#""20""#, ""),
+        );
+        assert_eq!(
+            h.spoken,
+            [("u5 joined".to_string(), Some("Zira".to_string()), 1.5, 0.0)]
+        );
+    }
+
+    #[test]
+    fn latin_only_drops_non_ascii_but_never_says_nothing() {
+        let (chain, h) = setup();
+        let mut h = h.with("latin_only", Val::Bool(true));
+        feed(
+            &chain,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"guild_id":"10","user_id":"9","channel_id":"20",
+               "member":{"user":{"id":"9","username":"Привет"}}}"#,
+        );
+        // The notification keeps the real name; only speech is restricted to ASCII.
+        assert_eq!(h.notes.last().unwrap().1, "Привет joined");
+        assert_eq!(h.spoken.last().unwrap().0, "joined");
+        // A message that would turn fully non-Latin (a bare `{{USER}}` template, a Cyrillic-only
+        // name) would otherwise say nothing: the original text is kept instead of silence.
+        let mut h = Rec {
+            self_id: Some(1),
+            ..Rec::default()
+        }
+        .with("latin_only", Val::Bool(true))
+        .with("join_message", Val::Str("{{USER}}".into()));
+        feed(
+            &chain,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"guild_id":"10","user_id":"99","channel_id":"20",
+               "member":{"user":{"id":"99","username":"Гость"}}}"#,
+        );
+        assert_eq!(h.spoken.last().unwrap().0, "Гость");
+    }
+
+    #[test]
+    fn speak_failures_are_logged_not_fatal() {
+        let (chain, mut h) = setup();
+        h.speak_refused = Some("no engine".into());
+        feed(
+            &chain,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            &vs("5", r#""20""#, ""),
+        );
+        assert_eq!(h.notes.len(), 1, "the notification still went out");
+        assert!(h.spoken.is_empty());
+        assert!(
+            h.logs.iter().any(|l| l.contains("speak failed")),
+            "{:?}",
+            h.logs
+        );
+    }
+
+    #[test]
+    fn the_test_command_speaks_a_sample_from_the_current_templates() {
+        let cmd = VcNarrator::new().command();
+        assert_eq!(cmd.name(), "vcnarrator");
+        let mut h = Rec::default();
+        let out = cmd.run(&mut h, &Args { options: vec![] });
+        assert!(out.contains("Vencord joined"), "{out}");
+        assert_eq!(h.spoken, [("Vencord joined".to_string(), None, 1.0, 1.0)]);
+        // An empty template says nothing, and the command says so instead of speaking.
+        let mut h = Rec::default().with("join_message", Val::Str(String::new()));
+        let out = cmd.run(&mut h, &Args { options: vec![] });
+        assert!(h.spoken.is_empty());
+        assert!(!out.is_empty());
+        // A speak failure is shown, not swallowed (unlike the dispatch handler's own log-only path).
+        let mut h = Rec {
+            speak_refused: Some("no engine".into()),
+            ..Rec::default()
+        };
+        let out = cmd.run(&mut h, &Args { options: vec![] });
+        assert!(out.contains("no engine"), "{out}");
     }
 }
