@@ -389,6 +389,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         patched |= install_collapse_channels(log);
         patched |= install_sound_volume(log);
         patched |= install_font_changer(log);
+        patched |= install_frame_scripts(log);
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
@@ -1422,6 +1423,35 @@ fn install_font_changer(log: &Logger) -> bool {
                 false
             }
         }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// The frame scripts of the built-in plugins that are on: added to every web view the client
+/// creates. Returns whether the hook is in place or waits for the WebView2 runtime to load.
+fn install_frame_scripts(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::frame_scripts;
+        use phoecord_transport::config::{Config, Paths};
+        let paths = Paths::resolve();
+        let Ok(cfg) = Config::load(&paths.config) else {
+            return false;
+        };
+        let manifests: Vec<phoecord_core::Manifest> = phoecord_plugins::builtin()
+            .iter()
+            .filter(|p| !p.manifest().frames.is_empty())
+            .map(|p| p.manifest().clone())
+            .collect();
+        let (ready, refused) = frame_scripts::wanted(&cfg, &manifests);
+        for why in refused {
+            log.log(&format!("frame_scripts: refused ({why})"));
+        }
+        frame_scripts::install(&ready, &|line| log.log(line))
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {

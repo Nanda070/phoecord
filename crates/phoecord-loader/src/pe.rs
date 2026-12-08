@@ -204,6 +204,44 @@ impl<'a> Pe<'a> {
         Ok(out)
     }
 
+    /// RVA of the code a named export points at: `Ok(None)` when there is no such export, or
+    /// when it is forwarded to another module (its RVA falls inside the export directory).
+    pub fn export_rva(&self, name: &str) -> Result<Option<u32>, PeError> {
+        let (rva, size) = self.export_dir;
+        if rva == 0 {
+            return Ok(None);
+        }
+        let e = self.rva_to_offset(rva).ok_or(PeError("bad export rva"))?;
+        let functions = u32_at(self.data, e + 20)?;
+        let count = u32_at(self.data, e + 24)? as usize;
+        let funcs = self
+            .rva_to_offset(u32_at(self.data, e + 28)?)
+            .ok_or(PeError("bad functions rva"))?;
+        let names = self
+            .rva_to_offset(u32_at(self.data, e + 32)?)
+            .ok_or(PeError("bad names rva"))?;
+        let ords = self
+            .rva_to_offset(u32_at(self.data, e + 36)?)
+            .ok_or(PeError("bad ordinals rva"))?;
+        for i in 0..count {
+            let n = self
+                .rva_to_offset(u32_at(self.data, names + i * 4)?)
+                .ok_or(PeError("bad name rva"))?;
+            let tail = self.data.get(n..).ok_or(PeError("truncated"))?;
+            if tail.get(..name.len()) != Some(name.as_bytes()) || tail.get(name.len()) != Some(&0) {
+                continue;
+            }
+            let ord = u16_at(self.data, ords + i * 2)?;
+            if u32::from(ord) >= functions {
+                return Err(PeError("bad export ordinal"));
+            }
+            let code = u32_at(self.data, funcs + usize::from(ord) * 4)?;
+            let forwarded = code >= rva && code - rva < size;
+            return Ok((!forwarded && code != 0).then_some(code));
+        }
+        Ok(None)
+    }
+
     /// File version `a.b.c.d` from the first `RT_VERSION` resource, if present.
     pub fn file_version(&self) -> Option<String> {
         let (rva, size) = self.resource_dir;
@@ -284,6 +322,7 @@ pub(crate) mod testutil {
             let ords = names + 4 * n;
             let mut sp = ords + 2 * n;
             edata.resize(40 + 10 * n, 0);
+            put32(&mut edata, 20, n as u32);
             put32(&mut edata, 24, n as u32);
             put32(&mut edata, 28, funcs as u32);
             put32(&mut edata, 32, names as u32);
@@ -382,6 +421,11 @@ mod tests {
         let pe = Pe::parse(&bytes).unwrap();
         assert_eq!(pe.section_bytes(".text").unwrap(), &[1, 2, 3, 4]);
         assert_eq!(pe.export_names().unwrap(), ["Alpha", "Beta"]);
+        assert_eq!(pe.export_rva("Beta"), Ok(Some(0x200)));
+        assert_eq!(pe.export_rva("Bet"), Ok(None));
+        assert_eq!(pe.export_rva("Betas"), Ok(None));
+        let none = build_pe(&[1], &[], None);
+        assert_eq!(Pe::parse(&none).unwrap().export_rva("Beta"), Ok(None));
         assert_eq!(pe.file_version().as_deref(), Some("1.2.345.6"));
     }
 

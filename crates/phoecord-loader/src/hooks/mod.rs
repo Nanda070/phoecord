@@ -54,6 +54,9 @@ pub mod detour;
 pub mod early;
 pub mod element;
 pub mod font;
+/// Plugins' scripts in the client's embedded web pages, through WebView2.
+#[cfg(feature = "dll")]
+pub mod frame_scripts;
 /// Asking the client for one more frame, for motion (task 2.4.9).
 pub mod frames;
 #[cfg(all(windows, target_arch = "x86_64"))]

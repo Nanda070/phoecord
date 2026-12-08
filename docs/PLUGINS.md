@@ -51,7 +51,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | BetterSessions | Exact timestamps and names for sessions, new-session alerts | 🌐 + 🎨 | v1.0 | done: data — new-session alerts, `/phoecord sessions`; P.23: a "Sessions" button under Home opens a window with every session (platform glyph, custom name, location, exact time, "NEW" badge until the window closes) and renames the picked one, since Phoenix's devices page is not located; not checked live; not ported: the badge, icons and rename button inside the client's own devices page, real platform icons |
 | BetterSettings | Faster settings menu | 🎨 UI | 1.x | 3.2.6 |
 | BetterUploadButton | Single-click upload, right-click menu | 🎨 UI | 1.x | 3.2.1 |
-| BetterYouTubeEmbeds | No ads and no UMG blocks in YouTube embeds | 🎨 UI | 1.x | 3.2.2 |
+| BetterYouTubeEmbeds | No ads and no UMG blocks in YouTube embeds | 🎨 UI | 1.x | 3.2.2; will be a frame script (`Manifest::frames`, loader `hooks/frame_scripts.rs`), P.48 |
 | BiggerStreamPreview | Bigger stream previews | 🎨 UI | v1.0 | done: "View Stream Preview" in a user's menu opens the preview in a window (2.3.18; no stream menu entry; not run on Phoenix) |
 | BlurNSFW | Blur NSFW attachments until hovered | 🎨 UI | v1.0 | done: in-process on Phoenix the row of a message with a picture or video in an NSFW channel is nearly invisible until hovered (2.3.18; `ignoredChannels`) / 2 (blurring the picture itself; `blurAmount`) |
 | CallTimer | Timer in voice calls | 🎨 UI | v1.0 | done: 2.3.16: a timer above the account panel in an in-process launch on Phoenix (`[plugins.call_timer]`, off by default; not checked live) ; the hover card on a voice user (P.25, in-process, 0.1.0.2498; not run on Phoenix) / 2 (other transports) |
@@ -83,7 +83,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | FavoriteEmojiFirst | Favourite emoji first in autocomplete | 🎨 UI | v1.0 | 2 |
 | FixCodeblockGap | Remove the gap under code blocks | 🖌️ Theme | v1.0 | 2.4.15 |
 | FixImagesQuality | Load images at original resolution | 🌐 Network | v1.0 | done: `originalImagesInChat` (image attachments, network layer); the default mode in-process on Phoenix (task 2.3.9, UI hook; not the image viewer); the live run is 2.5.1 (closed when the code is in, ruling 2026-12-04) |
-| FixSpotifyEmbeds | Volume for Spotify embeds | 🎨 UI | 1.x | 3.2.2 |
+| FixSpotifyEmbeds | Volume for Spotify embeds | 🎨 UI | 1.x | 3.2.2; will be a frame script (`Manifest::frames`, loader `hooks/frame_scripts.rs`), P.50 |
 | ForceOwnerCrown | Owner crown on large servers | 🎨 UI | v1.0 | ✅ 2.3.13 (`force_owner_crown`, `hooks::name_icons`): 👑 pinned at the bottom-right of the server owner's row in the member list; the server is the one whose member list the client asks for (op 14, op 37 naming one server, or a `SYNC`); the live run is 2.5.1 |
 | FriendInvites | Friend invite links via commands | 🌐 Network | v1.0 | done — `/phoecord create-friend-invite`, `view-friend-invites`, `revoke-friend-invites` |
 | FullSearchContext | Full context menus on search results | 🎨 UI | 1.x | 3.2.6 |

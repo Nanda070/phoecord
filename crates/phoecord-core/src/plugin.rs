@@ -14,7 +14,7 @@
 //! [`API_VERSION`] `1` is frozen (task 2.4.3). From here on only additive changes are made
 //! without a major bump: a new [`Event`], [`EventKind`], [`UiEvent`], [`Verdict`] or [`Layer`]
 //! variant (all `#[non_exhaustive]`, so code outside this crate matches them with a `_` arm), a new
-//! field of [`Manifest`], [`MenuEntry`], [`SettingSpec`] or [`HostResponse`] (`#[non_exhaustive]`, built through
+//! field of [`Manifest`], [`MenuEntry`], [`SettingSpec`], [`FrameScript`] or [`HostResponse`] (`#[non_exhaustive]`, built through
 //! their `new` constructors), a new [`Host`] method with a default, and a new dispatch name such
 //! as [`TIMER_EVENT`]. Renaming, removing or changing any of them is a major bump.
 //!
@@ -93,6 +93,10 @@ pub struct Manifest {
     /// Only a description: values still come from [`Host::setting`], and a key missing here is
     /// still read. WASM packages declare them as `[[setting]]` in `plugin.toml`.
     pub settings: Vec<SettingSpec>,
+    /// Scripts the host runs in embedded web pages (WebView2 frames such as a YouTube or Spotify
+    /// embed), each guarded to its own origin and path. Built-in plugins only: WASM packages
+    /// cannot declare them, and a frame script never talks back to the plugin.
+    pub frames: Vec<FrameScript>,
 }
 
 impl Manifest {
@@ -116,7 +120,110 @@ impl Manifest {
             fetch: Vec::new(),
             menu: Vec::new(),
             settings: Vec::new(),
+            frames: Vec::new(),
         }
+    }
+}
+
+/// A script the host runs in embedded web pages, declared in [`Manifest::frames`].
+///
+/// The host adds it, through WebView2's `AddScriptToExecuteOnDocumentCreated`, to every web view
+/// the client creates while the plugin is on, wrapped so that it runs only in a document whose
+/// `location.origin` is [`FrameScript::origin`] and whose `location.pathname` starts with
+/// [`FrameScript::path`]. It runs before the page's own scripts, in the top document and in
+/// child frames.
+///
+/// The script sees one variable of the host's, `settings`: a frozen object with the current value
+/// of each key in [`FrameScript::settings`], read when the web view is created (so a change
+/// reaches the next embed, not one already open). Only [`SettingKind::Bool`] and
+/// [`SettingKind::Number`] settings may be handed over, so nothing the user typed is ever written
+/// into a page's script.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FrameScript {
+    /// `https://` and a lower-case host name, no port, no path: `https://www.youtube.com`.
+    pub origin: String,
+    /// The start of the page's path, beginning with `/`: `/embed/`.
+    pub path: String,
+    /// The script itself, the body of a function the host calls with `settings`.
+    pub source: String,
+    /// Keys of [`Manifest::settings`] the script gets in `settings`.
+    pub settings: Vec<String>,
+}
+
+impl FrameScript {
+    pub fn new(
+        origin: impl Into<String>,
+        path: impl Into<String>,
+        source: impl Into<String>,
+    ) -> FrameScript {
+        FrameScript {
+            origin: origin.into(),
+            path: path.into(),
+            source: source.into(),
+            settings: Vec::new(),
+        }
+    }
+
+    /// The same script, handed these settings.
+    pub fn with_settings<S: Into<String>>(
+        mut self,
+        keys: impl IntoIterator<Item = S>,
+    ) -> FrameScript {
+        self.settings = keys.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Why this script is refused (`None` when it is fine): the origin must be `https://` and a
+    /// plain host name, the path a plain prefix starting with `/`, the source not empty, and each
+    /// setting a bool or number one of `specs` (named once).
+    pub fn problem(&self, specs: &[SettingSpec]) -> Option<String> {
+        let host = self.origin.strip_prefix("https://").unwrap_or("");
+        let host_ok = !host.is_empty()
+            && host.split('.').all(|label| {
+                !label.is_empty()
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            });
+        if !host_ok {
+            return Some(format!(
+                "frame origin {:?} is not https:// and a host name",
+                self.origin
+            ));
+        }
+        let path_ok = self.path.starts_with('/')
+            && self
+                .path
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"/-_.~".contains(&b));
+        if !path_ok {
+            return Some(format!("frame path {:?} is not a plain path", self.path));
+        }
+        if self.source.trim().is_empty() {
+            return Some(format!("frame script for {} is empty", self.origin));
+        }
+        for (i, key) in self.settings.iter().enumerate() {
+            if self.settings[..i].contains(key) {
+                return Some(format!("frame script names setting {key:?} twice"));
+            }
+            match specs.iter().find(|s| &s.key == key) {
+                None => return Some(format!("frame script names unknown setting {key:?}")),
+                Some(s) if !matches!(s.kind, SettingKind::Bool | SettingKind::Number) => {
+                    return Some(format!(
+                        "frame script setting {key:?} is a {}, not a bool or number",
+                        s.kind.name()
+                    ));
+                }
+                Some(s) if s.problem().is_some() => {
+                    return Some(format!("frame script setting {key:?} is broken"));
+                }
+                Some(_) => {}
+            }
+        }
+        None
     }
 }
 
@@ -1312,5 +1419,36 @@ mod tests {
         }
         assert_eq!(SettingKind::from_name("slider"), None);
         assert!(Manifest::new("p", "P", "0", "").settings.is_empty());
+    }
+
+    #[test]
+    fn frame_scripts_are_checked() {
+        let specs = [
+            SettingSpec::new("on", SettingKind::Bool, Val::Bool(true), "s-on"),
+            SettingSpec::new("n", SettingKind::Number, Val::Int(10), "s-n"),
+            SettingSpec::new("t", SettingKind::Text, Val::Str(String::new()), "s-t"),
+        ];
+        let ok = FrameScript::new("https://www.youtube.com", "/embed/", "go();")
+            .with_settings(["on", "n"]);
+        assert_eq!(ok.problem(&specs), None);
+        assert!(Manifest::new("p", "P", "0", "").frames.is_empty());
+        let bad = [
+            FrameScript::new("http://www.youtube.com", "/", "x"),
+            FrameScript::new("https://www.youtube.com:443", "/", "x"),
+            FrameScript::new("https://WWW.youtube.com", "/", "x"),
+            FrameScript::new("https://", "/", "x"),
+            FrameScript::new("https://a..b", "/", "x"),
+            FrameScript::new("https://-a.b", "/", "x"),
+            FrameScript::new("https://a.b/", "/", "x"),
+            FrameScript::new("https://a.b", "embed/", "x"),
+            FrameScript::new("https://a.b", "/e\"", "x"),
+            FrameScript::new("https://a.b", "/", " "),
+            FrameScript::new("https://a.b", "/", "x").with_settings(["t"]),
+            FrameScript::new("https://a.b", "/", "x").with_settings(["gone"]),
+            FrameScript::new("https://a.b", "/", "x").with_settings(["on", "on"]),
+        ];
+        for f in &bad {
+            assert!(f.problem(&specs).is_some(), "{f:?}");
+        }
     }
 }

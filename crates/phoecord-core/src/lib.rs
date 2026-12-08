@@ -13,8 +13,8 @@ pub use modal::{
     ButtonTone, CloseReason, MAX_IMAGE_SIDE, Modal, ModalButton, ModalError, ModalItem,
 };
 pub use plugin::{
-    ChainHost, Event, EventKind, FilePart, Host, HostResponse, LOCAL_DELETE_EVENT, Layer, Manifest,
-    MenuEntry, MenuKind, MessageCommand, Plugin, SettingKind, SettingSpec, TIMER_EVENT, UiEvent,
-    Verdict,
+    ChainHost, Event, EventKind, FilePart, FrameScript, Host, HostResponse, LOCAL_DELETE_EVENT,
+    Layer, Manifest, MenuEntry, MenuKind, MessageCommand, Plugin, SettingKind, SettingSpec,
+    TIMER_EVENT, UiEvent, Verdict,
 };
 pub use val::Val;
