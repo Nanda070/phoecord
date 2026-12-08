@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Phoenix's own restart (Ctrl+R, or a restart it asks for) no longer drops PhoeCord. Phoenix restarts through a PowerShell script that starts its exe again, so the new process came back without the loader: the access screen ("This app isn't available for your account") returned and PhoeCord's pages, buttons and, on the proxy transport, the proxy were gone. The loader now starts `phoecord launch --channel phoenix` in that script's place, without a window, as "Restart Discord" in PhoeCord's settings does; it waits for the old process, then starts Phoenix with the loader. Only in a Phoenix started by `phoecord launch`. Not yet run on Phoenix (2.5.1).
+
 ## [0.9.3] - 2026-12-08
 
 Fixes for updating. Automatic updates keep working when GitHub's API refuses the release list (its hourly limit per IP address, often hit on a shared or VPN address): the latest release is read from its release page instead, with the same signature and hash checks. The Windows setup no longer stops on the loader file while Discord Phoenix runs. The site rebuilds right after a release.
@@ -13,9 +17,6 @@ Fixes for updating. Automatic updates keep working when GitHub's API refuses the
 - Automatic updates: when GitHub's API refuses the release list (403 or 429: its limit of 60 requests an hour per IP address without a token, often hit on a shared or VPN address), the updater reads the latest release from the repository's own release page instead (`releases/latest/download/SHA256SUMS.minisig`, whose signed comment names the version) and downloads from there. The owner's signature and every file's hash are checked as before.
 - The Windows setup no longer stops with "cannot open the file for writing" on `loader\version.dll` while Discord Phoenix runs with PhoeCord: the loaded file is moved aside under a temporary name (Windows allows renaming a loaded DLL), the new loader is written, and Phoenix uses it from its next start. Old copies are removed by the next setup or at the next reboot.
 - After `scripts/sign-release.ps1` publishes a release, it starts the site's rebuild, so the download buttons on phoecord.dev point at the new release at once instead of after the next daily build. The site's FAQ names 0.9.2.
-### Fixed
-
-- Phoenix's own restart (Ctrl+R, or a restart it asks for) no longer drops PhoeCord. Phoenix restarts through a PowerShell script that starts its exe again, so the new process came back without the loader: the access screen ("This app isn't available for your account") returned and PhoeCord's pages, buttons and, on the proxy transport, the proxy were gone. The loader now starts `phoecord launch --channel phoenix` in that script's place, without a window, as "Restart Discord" in PhoeCord's settings does; it waits for the old process, then starts Phoenix with the loader. Only in a Phoenix started by `phoecord launch`. Not yet run on Phoenix (2.5.1).
 
 ## [0.9.2] - 2026-12-08
 
