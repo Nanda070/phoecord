@@ -11,7 +11,7 @@ const en = {
   title: "PhoeCord: plugins for Discord's native client",
   description:
     "PhoeCord brings Vencord-style plugins to Discord's native Phoenix client and to today's Discord. Free, open source, GPL-3.0.",
-  nav: { home: "Home", plugins: "Plugins", download: "Download", wiki: "Wiki", faq: "FAQ", credits: "Credits", source: "Source", discord: "Discord" },
+  nav: { home: "Home", plugins: "Plugins", download: "Download", wiki: "Wiki", faq: "FAQ", credits: "Credits", source: "Source", discord: "Discord", about: "About", menu: "Menu", main: "Main" },
   switchLang: "Русский",
   hero: {
     tag: "For Discord's new native client",
@@ -19,20 +19,36 @@ const en = {
     title2: "rewired.",
     lead: "PhoeCord adds plugins and themes to Discord Phoenix and to the Discord you use today. No telemetry, no account, nothing patched that an update can brick.",
     download: "Download",
-    plugins: "Browse plugins",
+    downloadFor: { windows: "Download for Windows", macos: "Download for macOS", linux: "Download for Linux" },
+    about: "About",
     version: "Latest release",
   },
   stats: { ready: "plugins working today", planned: "more on the way", systems: "Windows · macOS · Linux" },
-  features: {
-    title: "Built to survive updates",
-    items: [
-      { icon: "🌐", title: "Network first", text: "Most plugins run in a local proxy that rewrites Discord's traffic. A client update cannot break them." },
-      { icon: "🎨", title: "UI when it can", text: "A small in-process loader adds themes, a settings tab and on-screen extras. If an update moves things, only the UI turns off." },
-      { icon: "🧩", title: "Sandboxed plugins", text: "Third-party plugins are WASM packages with declared rights. Install them without rebuilding, remove them with one command." },
-      { icon: "🔒", title: "Yours only", text: "The certificate is generated on your machine, limited to Discord's domains and never leaves it. No telemetry, ever." },
-      { icon: "🔄", title: "Updates itself", text: "Installed copies pick up signed releases on their own and verify every file before installing." },
-      { icon: "🗂️", title: "Bring your setup", text: "Plugin names match Vencord's, so your settings import one to one, and Vencord themes convert with one command." },
+  fig: {
+    you: "You",
+    discord: "Discord",
+    caption: "fig. 1: what the local proxy does with four real requests. Most plugins work here, so a client update cannot break them.",
+    verdict: { pass: "pass", rewrite: "rewrite", drop: "drop" },
+    lanes: [
+      { request: "POST /channels/…/messages", body: "gg, see you at 8", verdict: "pass", result: "gg, see you at 8", plugin: "ClearURLs", note: "nothing to clean" },
+      { request: "POST /channels/…/messages", body: "youtu.be/abc?si=XYZ", verdict: "rewrite", result: "youtu.be/abc", plugin: "ClearURLs", note: "tracking removed" },
+      { request: "POST /science", body: "analytics event", verdict: "drop", result: "POST /science", plugin: "NoTrack", note: "answered locally" },
+      { request: "POST /channels/…/typing", body: "you are typing", verdict: "drop", result: "POST /channels/…/typing", plugin: "SilentTyping", note: "answered locally" },
+    ] as { request: string; body: string; verdict: "pass" | "rewrite" | "drop"; result: string; plugin: string; note: string }[],
+  },
+  about: {
+    title: "About PhoeCord",
+    lead: "What PhoeCord is and how it works, in six steps. The details are in the wiki.",
+    steps: [
+      { net: true, title: "It sits between Discord and the internet", text: "PhoeCord runs a small proxy on your computer. Discord sends its requests through it, the way a browser goes through a proxy at work or at school." },
+      { net: false, title: "It only looks at Discord", text: "To read that traffic, PhoeCord makes its own certificate on your computer. It works only for Discord's addresses, never leaves your machine and comes off with one click. No telemetry, no account." },
+      { net: true, title: "Plugins work on each request", text: "Most plugins live in the proxy. They let a request through, rewrite it, or answer it on the spot so Discord never sees it. A Discord update does not break them, because the requests stay the same." },
+      { net: false, title: "On Phoenix it also changes what you see", text: "On Discord's new native client a small loader adds themes, a settings tab and extras on the screen. If an update moves things, only these extras switch off. The plugins in the proxy keep working." },
+      { net: false, title: "Other people's plugins run in a sandbox", text: "Plugins from other authors are WASM packages that say up front what they may do. You add one without rebuilding anything and remove it with one command." },
+      { net: false, title: "It stays up to date and brings your setup", text: "PhoeCord installs signed updates on its own and checks every file first. Plugin names match Vencord's, so your settings carry over one to one, and Vencord themes convert with one command." },
     ],
+    more: "Want the details? The wiki explains each part.",
+    wiki: "Read the wiki",
   },
   highlights: { title: "Popular plugins", all: "See all plugins" },
   community: {
@@ -65,6 +81,10 @@ const en = {
     release: { "v1.0": "v1.0", "1.x": "1.x", none: "No release" },
     releaseHint: { "v1.0": "Ships in v1.0.", "1.x": "After v1.0, before parity with Vencord.", none: "Not planned for any release." },
     filters: { status: "Status", release: "Release", type: "Type" },
+    filtersButton: "Filters",
+    counts: { total: "plugins", ready: "ready", planned: "planned" },
+    legendTitle: "The stripe on a card",
+    legend: { network: "Works in the local proxy", ui: "Needs the in-process loader", theme: "Done by the theme engine" },
     page: {
       back: "All plugins",
       type: "Type",
@@ -146,7 +166,7 @@ const ru: typeof en = {
   title: "PhoeCord: плагины для нативного клиента Discord",
   description:
     "PhoeCord добавляет плагины в стиле Vencord в нативный клиент Discord Phoenix и в нынешний Discord. Бесплатно, открытый код, GPL-3.0.",
-  nav: { home: "Главная", plugins: "Плагины", download: "Скачать", wiki: "Вики", faq: "FAQ", credits: "Авторы", source: "Код", discord: "Discord" },
+  nav: { home: "Главная", plugins: "Плагины", download: "Скачать", wiki: "Вики", faq: "FAQ", credits: "Авторы", source: "Код", discord: "Discord", about: "О программе", menu: "Меню", main: "Основное" },
   switchLang: "English",
   hero: {
     tag: "Для нового нативного клиента Discord",
@@ -154,20 +174,36 @@ const ru: typeof en = {
     title2: "по-вашему.",
     lead: "PhoeCord добавляет плагины и темы в Discord Phoenix и в Discord, которым вы пользуетесь сейчас. Без телеметрии, без аккаунта и без патчей, которые сломает обновление.",
     download: "Скачать",
-    plugins: "Все плагины",
+    downloadFor: { windows: "Скачать для Windows", macos: "Скачать для macOS", linux: "Скачать для Linux" },
+    about: "О программе",
     version: "Последний релиз",
   },
   stats: { ready: "плагинов работают уже сейчас", planned: "ещё в работе", systems: "Windows · macOS · Linux" },
-  features: {
-    title: "Переживает обновления",
-    items: [
-      { icon: "🌐", title: "Сначала сеть", text: "Большинство плагинов работают в локальном прокси, который переписывает трафик Discord. Обновление клиента их не ломает." },
-      { icon: "🎨", title: "Интерфейс, где можно", text: "Небольшой загрузчик внутри клиента добавляет темы, вкладку настроек и элементы на экране. Если обновление что-то сдвинет, отключится только интерфейс." },
-      { icon: "🧩", title: "Плагины в песочнице", text: "Сторонние плагины — это WASM-пакеты с заявленными правами. Ставятся без пересборки, удаляются одной командой." },
-      { icon: "🔒", title: "Только ваше", text: "Сертификат создаётся на вашем компьютере, работает только для доменов Discord и никуда не уходит. Никакой телеметрии." },
-      { icon: "🔄", title: "Обновляется сам", text: "Установленная копия сама получает подписанные релизы и проверяет каждый файл перед установкой." },
-      { icon: "🗂️", title: "Переезд без потерь", text: "Названия плагинов совпадают с Vencord, поэтому настройки переносятся один в один, а темы Vencord конвертируются одной командой." },
+  fig: {
+    you: "Вы",
+    discord: "Discord",
+    caption: "рис. 1: что локальный прокси делает с четырьмя настоящими запросами. Большинство плагинов работают здесь, поэтому обновление клиента их не ломает.",
+    verdict: { pass: "пропущено", rewrite: "переписано", drop: "отброшено" },
+    lanes: [
+      { request: "POST /channels/…/messages", body: "gg, в 8 встречаемся", verdict: "pass", result: "gg, в 8 встречаемся", plugin: "ClearURLs", note: "чистить нечего" },
+      { request: "POST /channels/…/messages", body: "youtu.be/abc?si=XYZ", verdict: "rewrite", result: "youtu.be/abc", plugin: "ClearURLs", note: "трекинг убран" },
+      { request: "POST /science", body: "событие аналитики", verdict: "drop", result: "POST /science", plugin: "NoTrack", note: "ответ дан локально" },
+      { request: "POST /channels/…/typing", body: "вы печатаете", verdict: "drop", result: "POST /channels/…/typing", plugin: "SilentTyping", note: "ответ дан локально" },
     ],
+  },
+  about: {
+    title: "О программе",
+    lead: "Что такое PhoeCord и как он работает, в шести шагах. Подробности в вики.",
+    steps: [
+      { net: true, title: "Он стоит между Discord и интернетом", text: "PhoeCord запускает на вашем компьютере небольшой прокси. Discord отправляет запросы через него, как браузер на работе или в школе ходит через прокси." },
+      { net: false, title: "Он смотрит только на Discord", text: "Чтобы читать этот трафик, PhoeCord создаёт свой сертификат на вашем компьютере. Он работает только для адресов Discord, никуда не уходит и удаляется одним нажатием. Без телеметрии и без аккаунта." },
+      { net: true, title: "Плагины работают с каждым запросом", text: "Большинство плагинов живут в прокси. Они пропускают запрос, переписывают его или сразу отвечают сами, и Discord его не видит. Обновление Discord их не ломает: запросы остаются теми же." },
+      { net: false, title: "В Phoenix он меняет и то, что вы видите", text: "В новом нативном клиенте Discord небольшой загрузчик добавляет темы, вкладку настроек и элементы на экране. Если обновление что-то сдвинет, отключатся только они. Плагины в прокси продолжат работать." },
+      { net: false, title: "Чужие плагины работают в песочнице", text: "Плагины других авторов — это WASM-пакеты, которые заранее говорят, что им можно. Плагин ставится без пересборки и удаляется одной командой." },
+      { net: false, title: "Он сам обновляется и переносит ваши настройки", text: "PhoeCord сам ставит подписанные обновления и сначала проверяет каждый файл. Названия плагинов совпадают с Vencord, поэтому настройки переносятся один в один, а темы Vencord конвертируются одной командой." },
+    ],
+    more: "Нужны подробности? В вики разобрана каждая часть.",
+    wiki: "Открыть вики",
   },
   highlights: { title: "Популярные плагины", all: "Все плагины" },
   community: {
@@ -200,6 +236,10 @@ const ru: typeof en = {
     release: { "v1.0": "v1.0", "1.x": "1.x", none: "Без релиза" },
     releaseHint: { "v1.0": "Входит в v1.0.", "1.x": "После v1.0, до паритета с Vencord.", none: "Не запланирован ни в один релиз." },
     filters: { status: "Статус", release: "Релиз", type: "Тип" },
+    filtersButton: "Фильтры",
+    counts: { total: "плагинов", ready: "готовы", planned: "в планах" },
+    legendTitle: "Полоса на карточке",
+    legend: { network: "Работает в локальном прокси", ui: "Нужен загрузчик внутри клиента", theme: "Делается движком тем" },
     page: {
       back: "Все плагины",
       type: "Тип",
