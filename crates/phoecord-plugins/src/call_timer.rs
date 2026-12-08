@@ -11,8 +11,13 @@
 //! already. Moving to another channel starts the timer again, as Vencord's does. A UI hook in
 //! the same process (Phoenix, task 2.3.16) draws the time on the account panel and asks for a
 //! frame every second; it reads `format` from `config.toml` itself (a change needs a restart).
-//! There is no hover card: the gateway does not say how long other users have been connected.
 //! Through the proxy nothing reads the note.
+//!
+//! For the hover card on a voice user it also notes since when everyone else has been in their
+//! channel ([`Call::in_channel`]). The gateway does not say when a user joined, so the time
+//! counts from the first change seen: someone a `GUILD_CREATE` or `READY` already lists has no
+//! time until they move or rejoin. The card is not on screen yet: the voice user row is not
+//! located in the client (task P.25).
 //!
 //! Only this client's own call counts: a voice state of yours whose `session_id` is not the
 //! gateway session of this client (`READY`'s) is another device's (a phone), and is ignored. A
@@ -22,18 +27,34 @@
 //! A timer that is not running when PhoeCord starts begins when it next learns of a connection;
 //! being in a call at start is only noticed through a state that lists you.
 
+use crate::state::Bounded;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 const PLUGIN_ID: &str = "call_timer";
+/// The most voice users noted at once; the oldest notes are dropped first.
+const MAX_USERS: usize = 20_000;
 
-/// Since when you are connected, and to which channel.
-#[derive(Default)]
+/// A user's channel and, when the join was seen, since when.
+type Stay = (u64, Option<Instant>);
+
+/// Since when you are connected, and to which channel; and the same for everyone seen in voice.
 pub struct Call {
     connected: Mutex<Option<(u64, Instant)>>,
     /// This client's gateway session, from `READY`; `None` before one.
     session: Mutex<Option<String>>,
+    users: Mutex<Bounded<u64, Stay>>,
+}
+
+impl Default for Call {
+    fn default() -> Call {
+        Call {
+            connected: Mutex::default(),
+            session: Mutex::default(),
+            users: Mutex::new(Bounded::new(MAX_USERS)),
+        }
+    }
 }
 
 impl Call {
@@ -57,10 +78,44 @@ impl Call {
         }
     }
 
-    /// Forgets the call: you left it, or the plugin was switched off (a timer that nobody ends
-    /// would count forever).
-    pub fn leave(&self) {
+    fn users(&self) -> MutexGuard<'_, Bounded<u64, Stay>> {
+        self.users.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// How long `user` has been in their voice channel; `None` when they are in none, or the
+    /// join was not seen.
+    pub fn in_channel(&self, user: u64) -> Option<Duration> {
+        let (_, since) = *self.users().get(&user)?;
+        since.map(|since| since.elapsed())
+    }
+
+    /// One user's voice state. `live` is a `VOICE_STATE_UPDATE`; a listed state says where a
+    /// user is, not since when.
+    fn note(&self, user: u64, channel: Option<u64>, live: bool) {
+        let mut users = self.users();
+        match channel {
+            Some(channel) => {
+                if users.get(&user).is_none_or(|&(known, _)| known != channel) {
+                    users.insert(user, (channel, live.then(Instant::now)));
+                }
+            }
+            None if live => {
+                users.remove(&user);
+            }
+            None => {}
+        }
+    }
+
+    /// You left the call.
+    fn end(&self) {
         *self.lock() = None;
+    }
+
+    /// Forgets every note: the plugin was switched off (a timer that nobody ends would count
+    /// forever), or the gateway session is a new one.
+    pub fn leave(&self) {
+        self.end();
+        self.users().clear();
     }
 
     /// A new gateway session: nothing known about the old one is true.
@@ -108,6 +163,9 @@ impl CallTimer {
     /// One voice state. `leaving` says that a state without a channel means you left: a state
     /// listed in a `GUILD_CREATE` only ever names channels.
     fn state(&self, host: &dyn Host, state: &Val, leaving: bool) {
+        if let Some(user) = state.id_at(&["user_id"]) {
+            self.call.note(user, state.id_at(&["channel_id"]), leaving);
+        }
         let Some(me) = host.self_id() else {
             return;
         };
@@ -122,7 +180,7 @@ impl CallTimer {
         }
         match state.id_at(&["channel_id"]) {
             Some(channel) => self.call.join(channel),
-            None if leaving => self.call.leave(),
+            None if leaving => self.call.end(),
             None => {}
         }
     }
@@ -378,6 +436,71 @@ mod tests {
             r#"{"guilds":[{"id":"1","voice_states":[{"user_id":"7","channel_id":"5","session_id":"s3"}]}]}"#,
         );
         assert!(call.elapsed().is_some());
+    }
+
+    #[test]
+    fn another_user_is_timed_from_the_join_that_was_seen() {
+        let (p, call, mut h) = plugin();
+        // Listed as already there: where, but not since when; a mute does not start a time.
+        dispatch(
+            &p,
+            &mut h,
+            "GUILD_CREATE",
+            r#"{"id":"1","voice_states":[{"user_id":"8","channel_id":"20"}]}"#,
+        );
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"8","channel_id":"20","self_mute":true}"#,
+        );
+        assert!(call.in_channel(8).is_none());
+        // A move is a join that was seen, and a later listing keeps its time.
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"8","channel_id":"21"}"#,
+        );
+        assert!(call.in_channel(8).is_some());
+        let long_ago = Instant::now()
+            .checked_sub(Duration::from_secs(600))
+            .expect("a clock that has run for ten minutes");
+        call.users().insert(8, (21, Some(long_ago)));
+        dispatch(
+            &p,
+            &mut h,
+            "GUILD_CREATE",
+            r#"{"id":"1","voice_states":[{"user_id":"8","channel_id":"21"}]}"#,
+        );
+        assert!(call.in_channel(8).unwrap() >= Duration::from_secs(600));
+        // Your leaving the call is not theirs.
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":null}"#,
+        );
+        assert!(call.in_channel(8).is_some());
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"8","channel_id":null}"#,
+        );
+        assert!(call.in_channel(8).is_none());
+    }
+
+    #[test]
+    fn a_new_session_or_a_switched_off_plugin_forgets_the_others() {
+        let (p, call, mut h) = plugin();
+        let join = r#"{"user_id":"8","channel_id":"20"}"#;
+        dispatch(&p, &mut h, "VOICE_STATE_UPDATE", join);
+        dispatch(&p, &mut h, "READY", r#"{"session_id":"s2","guilds":[]}"#);
+        assert!(call.in_channel(8).is_none());
+        dispatch(&p, &mut h, "VOICE_STATE_UPDATE", join);
+        call.leave();
+        assert!(call.in_channel(8).is_none());
     }
 
     #[test]
