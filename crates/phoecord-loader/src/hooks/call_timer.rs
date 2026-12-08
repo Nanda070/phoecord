@@ -17,14 +17,67 @@
 
 use crate::hooks::abi::Memory;
 use crate::hooks::account::{PANEL_HEIGHT, PANEL_INSET, PANEL_WIDTH};
-use crate::hooks::element::{Block, Builders, Child, Placement, holds_element};
+use crate::hooks::element::{Block, Builders, Child, ElementError, Placement, holds_element};
 use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
+use crate::hooks::hover_card::{self, Card};
 use crate::hooks::style::{Align, Direction, Hsla, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
 use crate::ui::call_timer::{Format, pieces};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
+
+/// The hover group of the card on a voice user's row.
+pub const CARD_GROUP: &str = "phoecord-call-card";
+
+/// The card sits inside the row, at its right edge.
+const CARD_AT: Placement = Placement {
+    top: 4.0,
+    right: 8.0,
+    from_bottom: false,
+    from_left: false,
+};
+
+fn card_style() -> Style {
+    Style {
+        flex: Some(Direction::Row),
+        align: Some(Align::Center),
+        height: Some(Length::Px(20.0)),
+        padding: Some(crate::hooks::style::Edges::xy(6.0, 0.0)),
+        background: Some(Hsla::rgb(0x11_12_14, 1.0)),
+        radius: Some(4.0),
+        text_size: Some(12.0),
+        text_color: Some(Hsla::rgb(0xdb_de_e1, 1.0)),
+        ..Style::default()
+    }
+}
+
+/// The hover card of a voice user (task P.25): over the row's element at `out`, while it is
+/// hovered, how long that user has been in the channel. Nothing calls it yet: the render that
+/// draws a voice user's row, and where that row keeps the user's id, are not located.
+///
+/// # Safety
+/// As [`hover_card::show`].
+pub unsafe fn user_card(
+    builders: &Builders,
+    mem: &dyn Memory,
+    out: usize,
+    elapsed: Duration,
+    format: Format,
+) -> Result<bool, ElementError> {
+    let children: Vec<Child> = pieces(elapsed.as_secs(), format)
+        .into_iter()
+        .map(Child::Text)
+        .collect();
+    let card = Card {
+        group: CARD_GROUP,
+        style: card_style(),
+        children: &children,
+        at: CARD_AT,
+    };
+    // SAFETY: forwarded from the caller's contract.
+    unsafe { hover_card::show(builders, mem, out, &card) }
+}
 
 /// How long you have been in a call; `None` when you are in none.
 pub trait Elapsed: Send + Sync + 'static {
@@ -263,6 +316,31 @@ mod tests {
         assert_eq!(texts(), ["1", ":", "01", ":", "02"]);
         assert_ne!(out, [0x11, 0x22, 0x33, 0]);
         assert!(lines.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_voice_users_card_shows_their_time_only_while_hovered() {
+        let mut out = [0x11u64, 0x22, 0x33, 0];
+        let at = (&raw mut out) as usize;
+        stand_in::take();
+        stand_in::take_looks();
+        // SAFETY: the stand-in builders over this test's buffer.
+        let drawn = unsafe {
+            user_card(
+                &stand_in::BUILDERS,
+                &Out(at),
+                at,
+                Duration::from_secs(65),
+                Format::Stopwatch,
+            )
+        };
+        assert_eq!(drawn, Ok(true));
+        assert_eq!(texts(), ["01", ":", "05"]);
+        assert!(
+            stand_in::take_looks()
+                .iter()
+                .any(|l| l.group_hover == Some((CARD_GROUP.to_string(), Some(1.0))))
+        );
     }
 
     #[test]
