@@ -54,8 +54,8 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.22** | Experiments | the developer menu and the settings page (the data is done) | settings | ctyzc | v1.0 | PLUGINS.md | ⏳ |
 | **P.23** | BetterSessions | the names, badge and icons in the sessions list (alerts and `/phoecord sessions` are done) | settings | ctyzc | v1.0 | PLUGINS.md | ⏳ |
 | **P.24** | VcNarrator | speech (TTS) and the test button (the notifications are done) | voice | buslan | v1.0 | PLUGINS.md | ✅ |
-| **P.25** | CallTimer | the hover card on a voice user (the timer is done) | voice | buslan | v1.0 | PLUGINS.md | ⏳ |
-| **P.80** | TypingIndicator | the icon or dots in the channel list while someone types (the data and `/phoecord typing` are done); needs a GPUI decoration on the channel row | channel list | buslan | v1.0 | 2.4.27 | ✅ in review: avatars and dots on the channel row; live run in 2.5.1 |
+| **P.25** | CallTimer | the hover card on a voice user (the timer is done) | voice | buslan | v1.0 | PLUGINS.md | ✅ merged in 0.9.6 (#372): join times and the hover card on a voice user's row; live run in 2.5.1 |
+| **P.80** | TypingIndicator | the icon or dots in the channel list while someone types (the data and `/phoecord typing` are done); needs a GPUI decoration on the channel row | channel list | buslan | v1.0 | 2.4.27 | ✅ merged in 0.9.6 (#376): avatars and dots on the channel row; live run in 2.5.1 |
 | **P.81** | MemberCount | the online and total counts in the server tooltip and lists (the data and `/phoecord members` are done); needs a GPUI tooltip layer | server rail tooltip, member list | buslan | v1.0 | 2.4.27 | ⏳ |
 | **P.82** | UserVoiceShow | the voice icon in the DM list and the profile popout (the member list icon is done, 2.4.27) | DM list, profile popout | buslan | v1.0 | 2.4.27 | ✅ |
 | **P.26** | AddAttachments | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |

@@ -4,19 +4,23 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-08
+
+Ctrl+R keeps PhoeCord for real: Phoenix 0.1.0.2498 restarts through its own `--phoenix-relaunch` helper, which the loader now replaces with `phoecord launch` (checked live). PhoeCord's settings pages get an Apple-style look (tinted glass, rounder cards, pill buttons), a banner with PhoeCord's mascot, more settings (Discord's analytics, automatic updates, how PhoeCord connects) and a richer plugin window (tags, authors, links to phoecord.dev and the source). From buslan: VcNarrator speaks (P.24), CallTimer's hover card on a voice user (P.25), TypingIndicator on the channel list (P.80) and UserVoiceShow on the DM list and the profile (P.82). Most on-screen parts are not yet run live on Phoenix (task 2.5.1).
+
 ### Added
 
 - PhoeCord's page in Discord's settings has more settings, as Vencord's: "Block Discord's analytics" (NoTrack on or off), "Install PhoeCord's updates automatically" (`[update] auto`, as the installer window's switch) and "How PhoeCord reaches Discord" (automatic, through the proxy, inside Discord: `[phoenix] transport`, from the next start).
 - A plugin's settings window shows Vencord's tags (network, on screen, theme), its authors with round initial badges, and links to the plugin's page on phoecord.dev and to its source.
-
-### Changed
-
-- The banner on PhoeCord's page looks like Vencord's "Support the Project" card: a rose card with bubbles and hearts, two buttons of one size, and PhoeCord's mascot, a little flame with a face, in a white circle. The quick action tiles are all of one size.
 - P.82: UserVoiceShow on screen: with `user_voice_show` on, a 🔊 is pinned on the one-to-one DM of someone in voice in the DM list (group DMs get none), and a user's profile popout and panel have a "Voice" section saying the channel they are in, or that they are in a call (not clickable). Not run on Phoenix.
 - CallTimer notes since when each voice user has been in their channel, and has the hover card that will show it (task P.25). The card is not on screen yet: the voice user's row is not located in the client.
 - CallTimer's hover card: hovering a user under a voice channel shows how long they have been there, counted from the first join PhoeCord saw (task P.25; Phoenix 0.1.0.2498, in-process). Not yet run on Phoenix (2.5.1).
 - P.24 VcNarrator (built-in plugin `vc_narrator`, off by default; settings `voice`, `rate`, `volume`, `latin_only`; Vencord: VcNarrator): joins, leaves, moves, mutes and deafens in your own voice channel are now spoken through the host's own text-to-speech engine (`Host::speak`, an additive Plugin API change), queued one after another so a busy channel does not overlap itself; the desktop notification already sent for each announcement stays, as a fallback for a host without a working engine. `rate` and `volume` are multipliers on the engine's own normal rate and full volume (`1.0` unchanged); `latin_only` drops everything outside ASCII from an announcement an engine cannot read, unless that would leave nothing to say. `phoecord-transport`'s default engine is the `tts` crate: WinRT on Windows, AVFoundation on macOS; no backend on Linux (speech-dispatcher's build needs headers our Linux CI/dev boxes don't have), where each call is logged once and `Host::speak` returns `Err`. `/phoecord vcnarrator` is the "test" button: it speaks a sample join announcement built from the current templates and settings. Tested on stand-ins; the live run (actually audible speech on each OS) is 2.5.1.
 - TypingIndicator (P.80): while someone types in a channel, its row in the channel list shows their avatars (up to three) and three moving dots, but not for the open channel or for yourself. Settings as Vencord's: `includeCurrentChannel` (off by default here), `includeMutedChannels`, `includeIgnoredUsers`, `includeBlockedUsers`, `indicatorMode` (`both`, `dots`, `avatars`). Turning the plugin on needs a restart. Not yet run on Phoenix (2.5.1).
+
+### Changed
+
+- The banner on PhoeCord's page looks like Vencord's "Support the Project" card: a rose card with bubbles and hearts, two buttons of one size, and PhoeCord's mascot, a little flame with a face, in a white circle. The quick action tiles are all of one size.
 
 ### Fixed
 
