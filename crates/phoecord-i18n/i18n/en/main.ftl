@@ -226,6 +226,7 @@ plugin-desc-no_pending_count = Hide the count of incoming friend requests (Phoen
 plugin-desc-no_animations = Show new and deleted messages at once, with no fade (Phoenix)
 plugin-desc-notification_volume = Play notification, call and other app sounds quieter (Phoenix)
 plugin-desc-fix_spotify_embeds = Set the volume of Spotify embeds, which play very loud (Phoenix)
+plugin-desc-better_youtube_embeds = Block ads in YouTube embeds and bypass blocks on them (Phoenix)
 plugin-desc-font_changer = Swap Discord's fonts for installed ones (Phoenix)
 plugin-desc-disable_call_idle = Stop Discord leaving a DM call after 3 minutes alone and moving or disconnecting idle members for server AFK (Phoenix)
 plugin-desc-more_quick_reactions = More of your most used emojis in the message hover bar (Phoenix)
