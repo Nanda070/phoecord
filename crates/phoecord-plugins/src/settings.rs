@@ -54,6 +54,7 @@ pub const KNOWN: &[&str] = &[
     "silent_delete",
     "silent_message_toggle",
     "typing_tweaks",
+    "typing_indicator",
     "quick_reply",
     "translate",
     "valid_reply",
@@ -1477,6 +1478,42 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-should-mention",
         )],
+        "typing_indicator" => vec![
+            SettingSpec::new(
+                "includeCurrentChannel",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-typing-include-current",
+            ),
+            SettingSpec::new(
+                "includeMutedChannels",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-typing-include-muted",
+            ),
+            SettingSpec::new(
+                "includeIgnoredUsers",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-typing-include-ignored",
+            ),
+            SettingSpec::new(
+                "includeBlockedUsers",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-typing-include-blocked",
+            ),
+            SettingSpec::choice(
+                "indicatorMode",
+                vec![
+                    Val::Str("both".into()),
+                    Val::Str("dots".into()),
+                    Val::Str("avatars".into()),
+                ],
+                Val::Str("both".into()),
+                "setting-typing-indicator-mode",
+            ),
+        ],
         "typing_tweaks" => vec![
             SettingSpec::new(
                 "showAvatars",
