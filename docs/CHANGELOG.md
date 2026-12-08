@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Changed
+
+- Website (phoecord.dev) redesigned (3.3.2): the installer's palette (read from its `theme.rs` when the site is built) and the logo's flame, the Onest font (self-hosted, no third-party requests), a hero with fig. 1, a live diagram of what the local proxy does with four real requests, and a new About page (`/about`, `/ru/about`) that explains PhoeCord in six steps. The catalogue has a filter sidebar with counts on desktop and a sticky search bar with Filters on phones; phones get a bottom tab bar (Home, Plugins, Download, Wiki), and the wiki a reading-progress line. Motion is CSS only and stops under reduced motion. All texts in English and Russian.
+
 ## [0.9.7] - 2026-12-09
 
 A large batch of plugins from ctyzc and Jinjer07. New on Phoenix: windows for Experiments, BetterRoleContext, PauseInvitesForever, BetterSessions and CustomRPC's preview; FollowUser, RevealAllSpoilers, CopyEmojiMarkdown, CopyFileContents and JumpToTop from the menus; PreviewMessage from the chat bar; OnePingPerDM, SortFriendRequests and BetterSearch. Frame scripts let plugins run in the client's embedded web pages: BetterYouTubeEmbeds and FixSpotifyEmbeds use them. UnlockedAvatarZoom raises the avatar crop slider's maximum, and ImageZoom gets its settings for the client's own viewer (its hook stays off until it is checked live). Most of this is not yet run live on Phoenix (task 2.5.1).
