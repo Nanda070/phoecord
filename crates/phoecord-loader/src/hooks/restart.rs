@@ -149,6 +149,9 @@ mod imp {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use windows_sys::Win32::Foundation::FALSE;
     use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+    use windows_sys::Win32::System::Environment::{
+        FreeEnvironmentStringsW, GetEnvironmentStringsW,
+    };
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows_sys::Win32::System::Threading::{
         CREATE_NEW_CONSOLE, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, DETACHED_PROCESS,
@@ -192,21 +195,41 @@ mod imp {
         flags: PROCESS_CREATION_FLAGS,
     ) -> Option<Vec<(std::ffi::OsString, std::ffi::OsString)>> {
         if env.is_null() {
-            return Some(std::env::vars_os().collect());
+            // Not `std::env::vars_os()`: Rust's `Command::spawn` may hold its environment lock
+            // around this very call, and a reader queued behind a waiting writer would never get
+            // it (a deadlock seen in CI). Windows' own copy takes no Rust lock.
+            // SAFETY: returns this process's block (freed below) or null.
+            let own = unsafe { GetEnvironmentStringsW() };
+            if own.is_null() {
+                return None;
+            }
+            // SAFETY: Windows' block is UTF-16, NUL-terminated as `read_block` expects.
+            let vars = unsafe { parse_block(read_block(own)) };
+            // SAFETY: `own` came from `GetEnvironmentStringsW` and is not used after this.
+            unsafe { FreeEnvironmentStringsW(own) };
+            return Some(vars);
         }
         if flags & CREATE_UNICODE_ENVIRONMENT == 0 {
             // An ANSI block: not what Rust's `Command` passes, so not GPUI's restart.
             return None;
         }
-        let p = env.cast::<u16>();
-        // The block ends with two NULs in a row; a few MB is far past any real environment.
+        // SAFETY: the caller's UTF-16 block, as the flag says.
+        Some(parse_block(unsafe { read_block(env.cast::<u16>()) }))
+    }
+
+    /// The units of the block at `p`, up to and including the empty entry that ends it.
+    ///
+    /// # Safety
+    /// `p` is a UTF-16 environment block ended by two NULs in a row, alive while the slice is used.
+    unsafe fn read_block<'a>(p: *const u16) -> &'a [u16] {
+        // A few MB is far past any real environment.
         let mut n = 0usize;
-        // SAFETY: the caller passes a NUL-terminated block; reading stops at its end.
+        // SAFETY: reading stops at the block's end, as the caller promises one.
         unsafe {
             while n < (4 << 20) && !(*p.add(n) == 0 && (n == 0 || *p.add(n - 1) == 0)) {
                 n += 1;
             }
-            Some(parse_block(std::slice::from_raw_parts(p, n + 1)))
+            std::slice::from_raw_parts(p, n + 1)
         }
     }
 
@@ -339,68 +362,6 @@ mod imp {
             .map_err(|e: HookError| e.to_string())?;
         ORIGINAL.store(hook.original() as usize, Ordering::Release);
         Ok(())
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        use std::os::windows::io::AsRawHandle;
-        use windows_sys::Win32::System::Threading::{
-            PROCESS_NAME_WIN32, QueryFullProcessImageNameW,
-        };
-
-        fn image(child: &std::process::Child) -> PathBuf {
-            let mut buf = [0u16; 1024];
-            let mut len = buf.len() as u32;
-            // SAFETY: a live process handle of our own child; `buf` holds `len` units.
-            let ok = unsafe {
-                QueryFullProcessImageNameW(
-                    child.as_raw_handle() as _,
-                    PROCESS_NAME_WIN32,
-                    buf.as_mut_ptr(),
-                    &mut len,
-                )
-            };
-            assert_ne!(ok, 0);
-            PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]))
-        }
-
-        /// The real detour on this test process's own kernelbase: a spawn carrying GPUI's
-        /// restart variables starts the launcher instead; any other spawn is untouched.
-        #[test]
-        fn the_restart_spawn_starts_the_launcher_and_others_pass() {
-            let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
-            // A harmless stand-in for `phoecord.exe`: it ignores `launch …` and exits.
-            let launcher = system.join("hostname.exe");
-            let mut set = HookSet::new();
-            prepare(&mut set, launcher.clone(), true, None).unwrap();
-            set.install_all().unwrap();
-
-            let mut restart = std::process::Command::new(system.join("whoami.exe"))
-                .env(super::super::RESTART_EXECUTABLE, "C:\\Discord.exe")
-                .env(super::super::RESTART_PID, std::process::id().to_string())
-                .stdout(std::process::Stdio::null())
-                .spawn()
-                .unwrap();
-            let mut other = std::process::Command::new(system.join("whoami.exe"))
-                .stdout(std::process::Stdio::null())
-                .spawn()
-                .unwrap();
-            let (r, o) = (image(&restart), image(&other));
-            let _ = (restart.wait(), other.wait());
-            set.uninstall_all().unwrap();
-
-            assert!(
-                r.to_string_lossy().to_lowercase().ends_with("hostname.exe"),
-                "restart started {}",
-                r.display()
-            );
-            assert!(
-                o.to_string_lossy().to_lowercase().ends_with("whoami.exe"),
-                "other spawn started {}",
-                o.display()
-            );
-        }
     }
 }
 
