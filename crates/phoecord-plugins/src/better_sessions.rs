@@ -890,7 +890,7 @@ mod tests {
                 action: SAVE,
             },
         );
-        assert!(h.modals.is_empty() && h.kv.get(KV_NAMES).is_none());
+        assert!(h.modals.is_empty() && !h.kv.contains_key(KV_NAMES));
     }
 
     #[test]
