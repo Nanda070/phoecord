@@ -102,7 +102,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.25. CallTimer (owner: buslan; v1.0)
 
-**Left:** the hover card on a voice user (the timer is done). Written: the join times (`Call::in_channel`), the hover layer (`hooks::hover_card`) and the card (`hooks::call_timer::user_card`). Missing, on 0.1.0.2208 or 0.1.0.2498: the function that draws a voice user's row under a voice channel (a view of its own, or part of `ChannelRowView` or the channel list), where its element is in the output, and where it keeps the user's id. **Where:** voice. **From:** PLUGINS.md.
+**Left:** the hover card on a voice user (the timer is done). Written (static on 0.1.0.2498): the join times, `hooks::hover_card` and `hooks::voice_user_card` on the row builder; the live run is 2.5.1. **Where:** voice. **From:** PLUGINS.md.
 
 ### P.26. AddAttachments (owner: not assigned; 1.x)
 

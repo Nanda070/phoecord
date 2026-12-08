@@ -14,6 +14,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - The banner on PhoeCord's page looks like Vencord's "Support the Project" card: a rose card with bubbles and hearts, two buttons of one size, and PhoeCord's mascot, a little flame with a face, in a white circle. The quick action tiles are all of one size.
 - P.82: UserVoiceShow on screen: with `user_voice_show` on, a 🔊 is pinned on the one-to-one DM of someone in voice in the DM list (group DMs get none), and a user's profile popout and panel have a "Voice" section saying the channel they are in, or that they are in a call (not clickable). Not run on Phoenix.
 - CallTimer notes since when each voice user has been in their channel, and has the hover card that will show it (task P.25). The card is not on screen yet: the voice user's row is not located in the client.
+- CallTimer's hover card: hovering a user under a voice channel shows how long they have been there, counted from the first join PhoeCord saw (task P.25; Phoenix 0.1.0.2498, in-process). Not yet run on Phoenix (2.5.1).
 
 ## [0.9.5] - 2026-12-08
 
