@@ -451,13 +451,13 @@ impl Draw<'_> {
             // The decoration, drawn first so the text is over it: bubbles and hearts, white and
             // faint, as Vencord's flowers.
             let mut decor = Vec::new();
+            // Only at the corners and around the mascot, never over the text or the buttons
+            // (0.9.5's first look had a bubble on "Community Discord").
             for &(top, left, size) in &[
-                (-14.0, 40.0, 46.0),
-                (70.0, -10.0, 34.0),
-                (8.0, 210.0, 18.0),
-                (96.0, 300.0, 40.0),
-                (-20.0, 380.0, 30.0),
-                (60.0, 460.0, 16.0),
+                (-22.0, -18.0, 48.0),
+                (-26.0, 470.0, 44.0),
+                (96.0, 600.0, 46.0),
+                (104.0, 455.0, 20.0),
             ] {
                 decor.extend(self.block(
                     at(top, left, size, size, shape(WHITE, 0.22, size / 2.0)),
@@ -465,13 +465,9 @@ impl Draw<'_> {
                     &[],
                 ));
             }
-            for &(top, left, size) in &[
-                (18.0, 150.0, 22.0),
-                (88.0, 120.0, 16.0),
-                (30.0, 330.0, 26.0),
-                (100.0, 420.0, 18.0),
-                (4.0, 500.0, 14.0),
-            ] {
+            for &(top, left, size) in
+                &[(8.0, 462.0, 16.0), (70.0, 478.0, 13.0), (10.0, 612.0, 14.0)]
+            {
                 let heart = Style {
                     inset: Some([Some(top), None, None, Some(left)]),
                     text_size: Some(size),
@@ -560,9 +556,10 @@ impl Draw<'_> {
                 ..at(16.0, 18.0, 60.0, 60.0, shape(FLAME, 1.0, 0.0))
             };
             parts.extend(self.block(flame, None, &[]));
+            // A lighter belly at the bottom of the flame, under the smile.
             let heart = Style {
-                corners: Some([2.0, 14.0, 14.0, 14.0]),
-                ..at(50.0, 44.0, 26.0, 24.0, shape(FLAME_LIGHT, 0.9, 0.0))
+                corners: Some([10.0, 10.0, 14.0, 14.0]),
+                ..at(62.0, 30.0, 38.0, 13.0, shape(FLAME_LIGHT, 0.9, 0.0))
             };
             parts.extend(self.block(heart, None, &[]));
             // The face: eyes with a shine, cheeks, a smile.
