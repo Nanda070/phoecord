@@ -73,14 +73,16 @@ const WHITE: u32 = 0xFFFFFF;
 const PANEL_BACKGROUND: u32 = 0x313338;
 const PANEL_TEXT: u32 = 0xDBDEE1;
 
-/// Every plugin card's height: the name and switch, two lines of description and the padding,
-/// as Vencord's equal cards. What does not fit is cut off.
+/// Every plugin card's least height: the name and switch, two lines of description and the
+/// padding, as Vencord's equal cards. A longer description makes its row higher, never cut off.
 pub const PLUGIN_CARD_HEIGHT: f32 = 96.0;
-/// A quick action tile's width (Vencord's three to a row on its settings page).
-const TILE_WIDTH: f32 = 196.0;
-/// The modal's panel width and the most of the page's height it takes; a longer body scrolls.
-const MODAL_WIDTH: f32 = 520.0;
-const MODAL_MAX_HEIGHT: f32 = 0.85;
+/// A quick action tile's width, a fraction of the row (Vencord's three to a row on its settings
+/// page).
+const TILE_WIDTH: f32 = 0.31;
+/// The space between the two cells of a [`Node::Columns`] row.
+const CELL_GAP: f32 = 12.0;
+/// The modal's panel width; narrower where the pane is.
+const MODAL_WIDTH: f32 = 560.0;
 /// The element ids the page's and the modal body's scrolling keep their offset under.
 pub const PAGE_SCROLL: &str = "phoecord-page-scroll";
 const MODAL_BODY: &str = "phoecord-page-modal-body";
@@ -199,9 +201,9 @@ impl Draw<'_> {
         }
     }
 
-    /// The modal at the end of `nodes`, if there is one: a scrim as large as what it is put over
-    /// (a click on it closes the modal) with the panel in its middle: the title and the X, then
-    /// the body, which scrolls when the panel would be too high.
+    /// The modal at the end of `nodes`, if there is one: a dimmed area as large as the page (a
+    /// click on it closes the modal) with the panel near its top: the title and the X, then the
+    /// body. The caller shows it in the page's place, so the pane scrolls back to it.
     ///
     /// # Safety
     /// As [`Draw::page`].
@@ -249,7 +251,8 @@ impl Draw<'_> {
             let body = self.named(body_style, MODAL_BODY, &body);
             let panel = Style {
                 width: Some(Length::Px(MODAL_WIDTH)),
-                max_height: Some(Length::Fraction(MODAL_MAX_HEIGHT)),
+                min_width: Some(Length::Px(0.0)),
+                shrink: Some(1.0),
                 padding: Some(Edges::all(20.0)),
                 background: Some(Hsla::rgb(PANEL_BACKGROUND, 1.0)),
                 border: Some(Border {
@@ -263,12 +266,16 @@ impl Draw<'_> {
             };
             let parts: Vec<Child> = header.into_iter().chain(body).collect();
             let panel = self.block(panel, None, &parts)?;
+            // The panel near the top of what the modal is drawn as, never in the middle: on a
+            // pane that scrolls the page itself, the middle of a long page is out of sight (0.9.4,
+            // a dimmed pane and no panel).
             let shade = Style {
                 width: Some(Length::Fraction(1.0)),
-                height: Some(Length::Fraction(1.0)),
-                background: Some(Hsla::rgb(0x000000, 0.7)),
+                min_height: Some(Length::Fraction(1.0)),
+                padding: Some(Edges::xy(16.0, 24.0)),
+                background: Some(Hsla::rgb(0x000000, 0.45)),
                 align: Some(Align::Center),
-                justify: Some(Justify::Center),
+                justify: Some(Justify::Start),
                 blocks_hits: true,
                 ..column(0.0)
             };
@@ -316,7 +323,7 @@ impl Draw<'_> {
     }
 
     /// A plugin's card: the switch row with its name and the icon beside it, the description
-    /// under them; always [`PLUGIN_CARD_HEIGHT`] high.
+    /// under them; at least [`PLUGIN_CARD_HEIGHT`] high, as high as its row.
     ///
     /// # Safety
     /// As [`Draw::page`].
@@ -352,10 +359,12 @@ impl Draw<'_> {
                 Some(alert) => self.text(alert, text_style(Some(13.0), Some(ALERT_TEXT))),
                 None => None,
             };
+            // At least one height for all; a longer description makes its whole row higher (the
+            // row stretches both cells), so nothing is cut off.
             let style = Style {
-                height: Some(Length::Px(PLUGIN_CARD_HEIGHT)),
-                // Cut off what does not fit: no id, so it does not scroll.
-                scroll_y: true,
+                min_height: Some(Length::Px(PLUGIN_CARD_HEIGHT)),
+                min_width: Some(Length::Px(0.0)),
+                grow: Some(1.0),
                 ..card_style(CardTone::Plain)
             };
             let children: Vec<Child> = header.into_iter().chain(description).chain(alert).collect();
@@ -451,6 +460,31 @@ impl Draw<'_> {
 
     /// # Safety
     /// As [`Draw::page`].
+    /// A node in a cell of [`Node::Columns`]: a card grows to the cell's height, so the two cards
+    /// of a row are of one height.
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    unsafe fn cell(&mut self, node: &Node) -> Option<Child> {
+        // SAFETY (both calls): forwarded from the caller's contract.
+        match node {
+            Node::Card {
+                tone,
+                press,
+                children,
+            } => {
+                let children = unsafe { self.nodes(children) };
+                let style = Style {
+                    grow: Some(1.0),
+                    min_width: Some(Length::Px(0.0)),
+                    ..card_style(*tone)
+                };
+                unsafe { self.block(style, press.as_ref(), &children) }
+            }
+            other => unsafe { self.node(other) },
+        }
+    }
+
     unsafe fn nodes(&mut self, nodes: &[Node]) -> Vec<Child> {
         // SAFETY: forwarded from the caller's contract.
         nodes
@@ -497,7 +531,8 @@ impl Draw<'_> {
             Node::Modal(_) => None,
             Node::Tiles(tiles) => {
                 let style = Style {
-                    width: Some(Length::Px(TILE_WIDTH)),
+                    width: Some(Length::Fraction(TILE_WIDTH)),
+                    min_width: Some(Length::Px(0.0)),
                     padding: Some(Edges::xy(12.0, 10.0)),
                     background: Some(Hsla::rgb(GREY, 0.15)),
                     radius: Some(6.0),
@@ -551,19 +586,35 @@ impl Draw<'_> {
                 unsafe { self.block(card_style(*tone), press.as_ref(), &children) }
             }
             Node::Columns(cards) => {
-                let half = Style {
-                    width: Some(Length::Fraction(0.5)),
-                    shrink: Some(1.0),
-                    ..column(0.0)
-                };
+                // Two cells of exactly half the row each, whatever they hold: `min_width: 0`
+                // keeps a long name or description from widening its cell, and the space between
+                // them is padding inside the cells, not a gap added to 100 %. The row stretches
+                // both cells to the higher one, and a card grows to its cell.
                 let mut halves = Vec::with_capacity(cards.len());
-                for card in cards {
-                    let inside = unsafe { self.node(card) }?;
+                for (i, card) in cards.iter().enumerate() {
+                    let inside = unsafe { self.cell(card) }?;
+                    let half = Style {
+                        width: Some(Length::Fraction(0.5)),
+                        min_width: Some(Length::Px(0.0)),
+                        shrink: Some(0.0),
+                        padding: Some(if i == 0 {
+                            Edges {
+                                right: CELL_GAP / 2.0,
+                                ..Edges::all(0.0)
+                            }
+                        } else {
+                            Edges {
+                                left: CELL_GAP / 2.0,
+                                ..Edges::all(0.0)
+                            }
+                        }),
+                        ..column(0.0)
+                    };
                     halves.extend(unsafe { self.block(half, None, &[inside]) });
                 }
                 let both = Style {
                     flex: Some(Direction::Row),
-                    gap: Some(12.0),
+                    width: Some(Length::Fraction(1.0)),
                     ..Style::default()
                 };
                 unsafe { self.block(both, None, &halves) }
@@ -660,19 +711,25 @@ mod tests {
     }
 
     #[test]
-    fn a_plugin_card_is_one_height_and_the_modal_is_drawn_apart_from_the_page() {
+    fn plugin_cards_split_the_row_in_halves_and_the_modal_is_drawn_apart_from_the_page() {
         use crate::ui::section::{CardIcon, Modal, PluginTile};
-        let nodes = vec![
-            Node::Title("Plugins".into()),
-            Node::Columns(vec![Node::Plugin(PluginTile {
-                name: "ClearURLs".into(),
+        let tile = |name: &str, id: &str| {
+            Node::Plugin(PluginTile {
+                name: name.into(),
                 on: false,
-                enable: Press::Enable("clear_urls".into()),
+                enable: Press::Enable(id.into()),
                 icon: CardIcon::Settings,
-                open: Press::Cog("clear_urls".into()),
+                open: Press::Cog(id.into()),
                 description: "Removes tracking".into(),
                 alert: None,
-            })]),
+            })
+        };
+        let nodes = vec![
+            Node::Title("Plugins".into()),
+            Node::Columns(vec![
+                tile("ClearURLs", "clear_urls"),
+                tile("AVeryLongPluginNameThatWouldWidenItsCell", "long"),
+            ]),
             Node::Modal(Modal {
                 title: "ClearURLs".into(),
                 close: Press::Close,
@@ -694,17 +751,25 @@ mod tests {
         let page = unsafe { draw.page(&nodes) };
         assert!(page.is_some());
         let page_texts = texts(&elements::take());
-        assert_eq!(page_texts, ["Plugins", "⚙", "Removes tracking"]);
+        assert_eq!(
+            page_texts,
+            ["Plugins", "⚙", "Removes tracking", "⚙", "Removes tracking"]
+        );
         let rows = switches::take();
-        assert_eq!((rows.len(), rows[0].label.as_str()), (1, "ClearURLs"));
-        let heights: Vec<f32> = elements::take_looks()
-            .iter()
-            .filter(|l| l.layout.height.0 != elements::Layout::default().height.0)
-            .map(|l| l.layout.height.1)
-            .collect();
+        assert_eq!((rows.len(), rows[0].label.as_str()), (2, "ClearURLs"));
+        let looks = elements::take_looks();
+        let fraction = |v: f32| looks.iter().filter(|l| l.layout.width == (2, v)).count();
+        assert_eq!(
+            fraction(0.5),
+            2,
+            "both cells are half the row, whatever their names"
+        );
+        // No card has a fixed height any more: a long description makes its row higher.
         assert!(
-            heights.contains(&PLUGIN_CARD_HEIGHT),
-            "the card's fixed height: {heights:?}"
+            !looks
+                .iter()
+                .any(|l| l.layout.height.1 == PLUGIN_CARD_HEIGHT && l.layout.height.0 != u32::MAX),
+            "a card with a fixed height cuts its text off"
         );
         // SAFETY: as above.
         let modal = unsafe { draw.modal(&nodes) };
