@@ -139,6 +139,9 @@ pub mod tweaks;
 pub mod typing;
 pub mod view_layout;
 pub mod view_wrap;
+/// UserVoiceShow's speaker icon on the DM list (task P.82).
+#[cfg(feature = "dll")]
+pub mod voice_dm;
 /// UserVoiceShow's speaker icon on the member list (task 2.4.27).
 #[cfg(feature = "dll")]
 pub mod voice_row;

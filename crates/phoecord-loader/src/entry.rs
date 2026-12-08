@@ -3451,7 +3451,7 @@ fn name_icons_surface(
     }
 }
 
-/// UserVoiceShow's speaker icon in the member list (2.4.27), registered when `user_voice_show` is on at start and the element functions (with their layout, to pin) are found.
+/// UserVoiceShow's speaker icon in the member list (2.4.27) and the DM list (P.82), registered when `user_voice_show` is on at start and the element functions (with their layout, to pin) are found.
 #[cfg(target_arch = "x86_64")]
 fn voice_row_surface(
     hooks: &mut crate::hooks::view_wrap::ViewHooks,
@@ -3508,6 +3508,20 @@ fn voice_row_surface(
             Box::new({
                 let voice = phoecord_plugins::user_voice_show::shared_voice();
                 move |user| voice.channel_of(user).is_some()
+            }),
+        );
+    }
+    log.log("voice icon: speaker in the DM list on");
+    // SAFETY: the builders are the client's own, and `add` puts the hook on `DmRowView`'s render
+    // only.
+    unsafe {
+        crate::hooks::voice_dm::add(
+            hooks,
+            crate::hooks::detour::ProcessMemory,
+            builders,
+            Box::new({
+                let voice = phoecord_plugins::user_voice_show::shared_voice();
+                move |channel| voice.dm_in_voice(channel)
             }),
         );
     }
