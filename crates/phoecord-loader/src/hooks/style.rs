@@ -149,6 +149,9 @@ pub struct Style {
     pub margin: Option<Edges>,
     pub width: Option<Length>,
     pub height: Option<Length>,
+    /// The least width: `Px(0.0)` lets a flex item narrower than its content, so cells of one
+    /// row keep the width they are given whatever they hold.
+    pub min_width: Option<Length>,
     /// The least and the most height (2.4.10: a modal's panel and its scrolling body).
     pub min_height: Option<Length>,
     pub max_height: Option<Length>,
@@ -205,6 +208,9 @@ const HEIGHT: usize = 0x1f0;
 /// other).
 const MIN_HEIGHT: usize = 0x200;
 const MAX_HEIGHT: usize = 0x210;
+/// `min_size.width`: the word before `min_size.height`, as `size.width` is before `size.height`
+/// (`size` at 0x1e8, `min_size` at 0x1f8, `max_size` at 0x208, each `{ width, height }`).
+const MIN_WIDTH: usize = 0x1f8;
 const MARGIN: [usize; 4] = [0x218, 0x220, 0x228, 0x230];
 /// `overflow.y` (`overflow.x` is the byte before), one byte, `Overflow::Scroll` = [`SCROLL`]
 /// (found live with the heights above).
@@ -324,6 +330,7 @@ impl Style {
             fields.extend(sides.map(|(at, px)| length(at, Length::Px(px))));
         }
         fields.extend(self.width.map(|w| length(WIDTH, w)));
+        fields.extend(self.min_width.map(|w| length(MIN_WIDTH, w)));
         fields.extend(self.min_height.map(|h| length(MIN_HEIGHT, h)));
         fields.extend(self.max_height.map(|h| length(MAX_HEIGHT, h)));
         if self.scroll_y {
@@ -421,7 +428,7 @@ pub(crate) mod stand_in {
         }
         for offset in MARGIN
             .into_iter()
-            .chain([WIDTH, HEIGHT, MIN_HEIGHT, MAX_HEIGHT])
+            .chain([WIDTH, HEIGHT, MIN_WIDTH, MIN_HEIGHT, MAX_HEIGHT])
         {
             word(offset, NO_LENGTH);
         }
@@ -483,6 +490,7 @@ mod tests {
             margin: Some(Edges::xy(5.0, 6.0)),
             width: Some(Length::Fraction(1.0)),
             height: Some(Length::Auto),
+            min_width: Some(Length::Px(0.0)),
             min_height: Some(Length::Px(0.0)),
             max_height: Some(Length::Fraction(0.9)),
             scroll_y: true,
@@ -520,6 +528,7 @@ mod tests {
             (0x220, 0, 5.0),
             (WIDTH, 2, 1.0),
             (HEIGHT, u32::MAX, 0.0),
+            (MIN_WIDTH, 0, 0.0),
             (MIN_HEIGHT, 0, 0.0),
             (MAX_HEIGHT, 2, 0.9),
             (0x110, 0, 1.5),
