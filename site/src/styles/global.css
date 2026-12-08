@@ -75,6 +75,7 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .menu-panel a { padding: 10px 12px; border-radius: 9px; color: var(--muted); font-weight: 500; }
 .menu-panel a:hover, .menu-panel a[aria-current="page"] { background: var(--raised); color: var(--text); }
 .menu-panel .lang { margin: 8px 4px 4px; align-self: start; justify-self: start; }
+.menu-panel .lang a { padding: 4px 8px; border-radius: 6px; }
 
 /* Bottom tab bar: phones only, as the installer's rail below SIDEBAR_BREAK. */
 .tabbar { display: none; }
