@@ -21,14 +21,26 @@
 
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::{Guilds, Shared, dispatch_data, is_one_of};
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::{
+    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton,
+    ModalItem, Plugin, UiEvent, Val, Verdict,
+};
+use std::sync::Mutex;
 
 const PLUGIN_ID: &str = "pause_invites_forever";
 const FEATURE: &str = "INVITES_DISABLED";
+/// The server menu's entry (task P.19), and the window it opens.
+const MENU: &str = "pause_invites";
+const WINDOW: &str = "pause_invites";
+const PAUSE: &str = "pause";
+const RESUME: &str = "resume";
+const CLOSE: &str = "close";
 
 pub struct PauseInvitesForever {
     manifest: Manifest,
     guilds: Shared<Guilds>,
+    /// The server the open window is about.
+    window: Mutex<Option<u64>>,
 }
 
 impl PauseInvitesForever {
@@ -43,10 +55,72 @@ impl PauseInvitesForever {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("PauseInvitesForever".into());
+                m.menu = vec![MenuEntry::new(MENU, "menu-pause-invites").in_menu(MenuKind::Server)];
                 m
             },
             guilds: Shared::default(),
+            window: Mutex::new(None),
         }
+    }
+
+    fn window(&self) -> std::sync::MutexGuard<'_, Option<u64>> {
+        self.window.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The server menu's entry: the window with the invites' state and the one change that
+    /// applies (Vencord's "Pause Indefinitely" link, or the dialog's switch to turn them back on).
+    fn open(&self, host: &mut dyn Host, guild: u64) {
+        let title = host.t("menu-pause-invites", &[]);
+        let (name, paused) = match read(host, guild) {
+            Ok(Read { name, paused, .. }) => (name, paused),
+            Err(e) => {
+                let body = ui_text(host, &e);
+                return host.notify(&title, &body);
+            }
+        };
+        let name = name.unwrap_or_else(|| guild.to_string());
+        let (state, change) = if paused {
+            (
+                "pause_invites-state-paused",
+                ModalButton::new(RESUME, host.t("pause_invites-resume", &[]))
+                    .tone(ButtonTone::Primary),
+            )
+        } else {
+            (
+                "pause_invites-state-open",
+                ModalButton::new(PAUSE, host.t("pause_invites-pause", &[]))
+                    .tone(ButtonTone::Danger),
+            )
+        };
+        let modal = Modal::new(WINDOW, name.clone())
+            .text(host.t(state, &[]))
+            .with(ModalItem::Muted(host.t("pause_invites-explain", &[])))
+            .button(change)
+            .button(ModalButton::new(CLOSE, host.t("pause_invites-close", &[])));
+        match host.open_modal(modal) {
+            Ok(()) => *self.window() = Some(guild),
+            Err(e) => {
+                host.log(&format!("pause_invites_forever: no window ({e})"));
+                let body = host.t(state, &[]);
+                host.notify(&name, &body);
+            }
+        }
+    }
+
+    /// A button of the window: the change, and its outcome as a notification.
+    fn press(&self, host: &mut dyn Host, action: &str) {
+        let Some(guild) = self.window().take() else {
+            return;
+        };
+        let want = match action {
+            PAUSE => true,
+            RESUME => false,
+            _ => return,
+        };
+        let outcome = change(host, guild, Some(want));
+        let title = host.t("menu-pause-invites", &[]);
+        let body = ui_text(host, &outcome);
+        host.notify(&title, &body);
     }
 
     /// `/phoecord pauseinvites`. Register it with `Commands::with`.
@@ -122,17 +196,37 @@ fn describe(status: u16) -> String {
     }
 }
 
-fn run(host: &mut dyn Host, id: u64, action: &str) -> String {
-    if !matches!(action, "pause" | "resume" | "status") {
-        return format!("Unknown action `{action}`. Use `pause`, `resume` or `status`.");
-    }
-    let route = format!("/guilds/{id}");
-    let got = match host.rest("GET", &route, None) {
+/// What a read or a change of the server's invites came to.
+#[derive(Clone, Debug, PartialEq)]
+enum Outcome {
+    /// Only read (`status`).
+    Status { name: Option<String>, paused: bool },
+    /// Already as asked: nothing was sent.
+    Already { name: Option<String>, paused: bool },
+    /// Changed to `paused`.
+    Changed { name: Option<String>, paused: bool },
+    /// Discord answered this status.
+    Refused(u16),
+    /// The read failed before Discord answered.
+    ReadFailed(String),
+    /// The change failed before Discord answered.
+    WriteFailed(String),
+}
+
+/// The server's name, features and whether its invites are paused.
+struct Read {
+    name: Option<String>,
+    features: Vec<Val>,
+    paused: bool,
+}
+
+fn read(host: &mut dyn Host, id: u64) -> Result<Read, Outcome> {
+    let got = match host.rest("GET", &format!("/guilds/{id}"), None) {
         Ok(r) if r.status == 200 => r,
-        Ok(r) => return describe(r.status),
-        Err(e) => return format!("Could not read the server: {e}"),
+        Ok(r) => return Err(Outcome::Refused(r.status)),
+        Err(e) => return Err(Outcome::ReadFailed(e)),
     };
-    let mut features: Vec<Val> = got
+    let features: Vec<Val> = got
         .body
         .as_ref()
         .and_then(|b| b.get("features"))
@@ -143,25 +237,30 @@ fn run(host: &mut dyn Host, id: u64, action: &str) -> String {
         .body
         .as_ref()
         .and_then(|b| b.str_at(&["name"]))
-        .unwrap_or("the server")
-        .to_string();
-    let want = match action {
-        "status" => {
-            return if paused {
-                format!("Invites to {name} are paused.")
-            } else {
-                format!("Invites to {name} are open.")
-            };
-        }
-        "pause" => true,
-        _ => false,
+        .map(str::to_string);
+    Ok(Read {
+        name,
+        features,
+        paused,
+    })
+}
+
+/// Reads the server, then pauses (`Some(true)`) or resumes (`Some(false)`) its invites, or only
+/// reads (`None`).
+fn change(host: &mut dyn Host, id: u64, want: Option<bool>) -> Outcome {
+    let Read {
+        name,
+        mut features,
+        paused,
+    } = match read(host, id) {
+        Ok(r) => r,
+        Err(e) => return e,
+    };
+    let Some(want) = want else {
+        return Outcome::Status { name, paused };
     };
     if want == paused {
-        return if paused {
-            format!("Invites to {name} were already paused.")
-        } else {
-            format!("Invites to {name} were already open.")
-        };
+        return Outcome::Already { name, paused };
     }
     if want {
         features.push(Val::Str(FEATURE.into()));
@@ -170,16 +269,57 @@ fn run(host: &mut dyn Host, id: u64, action: &str) -> String {
     }
     let mut body = Val::map();
     body.set("features", Val::List(features));
-    match host.rest("PATCH", &route, Some(&body)) {
-        Ok(r) if (200..300).contains(&r.status) => {
-            if want {
-                format!("Invites to {name} are now paused indefinitely.")
-            } else {
-                format!("Invites to {name} are open again.")
-            }
+    match host.rest("PATCH", &format!("/guilds/{id}"), Some(&body)) {
+        Ok(r) if (200..300).contains(&r.status) => Outcome::Changed { name, paused: want },
+        Ok(r) => Outcome::Refused(r.status),
+        Err(e) => Outcome::WriteFailed(e),
+    }
+}
+
+/// The command's answer (English, as the other plugins' `/phoecord` answers).
+fn run(host: &mut dyn Host, id: u64, action: &str) -> String {
+    let want = match action {
+        "status" => None,
+        "pause" => Some(true),
+        "resume" => Some(false),
+        _ => return format!("Unknown action `{action}`. Use `pause`, `resume` or `status`."),
+    };
+    let named = |n: &Option<String>| n.clone().unwrap_or_else(|| "the server".into());
+    match change(host, id, want) {
+        Outcome::Status { name, paused: true } => {
+            format!("Invites to {} are paused.", named(&name))
         }
-        Ok(r) => describe(r.status),
-        Err(e) => format!("Could not change the server: {e}"),
+        Outcome::Status { name, .. } => format!("Invites to {} are open.", named(&name)),
+        Outcome::Already { name, paused: true } => {
+            format!("Invites to {} were already paused.", named(&name))
+        }
+        Outcome::Already { name, .. } => format!("Invites to {} were already open.", named(&name)),
+        Outcome::Changed { name, paused: true } => {
+            format!("Invites to {} are now paused indefinitely.", named(&name))
+        }
+        Outcome::Changed { name, .. } => format!("Invites to {} are open again.", named(&name)),
+        Outcome::Refused(status) => describe(status),
+        Outcome::ReadFailed(e) => format!("Could not read the server: {e}"),
+        Outcome::WriteFailed(e) => format!("Could not change the server: {e}"),
+    }
+}
+
+/// The window's notification for `outcome`, in the user's language.
+fn ui_text(host: &dyn Host, outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Changed { paused: true, .. } | Outcome::Already { paused: true, .. } => {
+            host.t("pause_invites-paused", &[])
+        }
+        Outcome::Changed { .. } | Outcome::Already { .. } => host.t("pause_invites-resumed", &[]),
+        Outcome::Status { paused: true, .. } => host.t("pause_invites-state-paused", &[]),
+        Outcome::Status { .. } => host.t("pause_invites-state-open", &[]),
+        Outcome::Refused(403) => host.t("pause_invites-no-permission", &[]),
+        Outcome::Refused(status) => {
+            host.t("pause_invites-refused", &[("status", &status.to_string())])
+        }
+        Outcome::ReadFailed(e) | Outcome::WriteFailed(e) => {
+            host.t("pause_invites-failed", &[("error", e)])
+        }
     }
 }
 
@@ -189,16 +329,35 @@ impl Plugin for PauseInvitesForever {
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::Dispatch { name } if is_one_of(name, Guilds::EVENTS))
+        match event {
+            EventKind::Dispatch { name } => is_one_of(name, Guilds::EVENTS),
+            EventKind::Ui { name } => matches!(
+                *name,
+                "server_menu_action" | "modal_action" | "modal_closed"
+            ),
+            _ => false,
+        }
     }
 
     fn wants_gateway(&self) -> bool {
         true
     }
 
-    fn on_event(&self, _host: &mut dyn Host, event: Event<'_>) -> Verdict {
-        if let Event::Dispatch { name, payload, .. } = event {
-            self.guilds.lock().observe(name, dispatch_data(payload));
+    fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        match event {
+            Event::Dispatch { name, payload, .. } => {
+                self.guilds.lock().observe(name, dispatch_data(payload));
+            }
+            Event::Ui(UiEvent::ServerMenuAction {
+                entry: MENU,
+                guild_id,
+            }) => self.open(host, guild_id),
+            Event::Ui(UiEvent::ModalAction {
+                modal: WINDOW,
+                action,
+            }) => self.press(host, action),
+            Event::Ui(UiEvent::ModalClosed { modal: WINDOW, .. }) => *self.window() = None,
+            _ => {}
         }
         Verdict::Pass
     }
