@@ -88,6 +88,7 @@ pub mod picture_overrides;
 pub mod pin_dms;
 pub mod platform_indicators;
 pub mod presence;
+pub mod preview_message;
 pub mod quest_master;
 pub mod quick_delete;
 pub mod quick_reply;
@@ -342,6 +343,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "image_filename",
         "ru",
         include_str!("../i18n/ru/image_filename.ftl"),
+    ),
+    (
+        "preview_message",
+        "en",
+        include_str!("../i18n/en/preview_message.ftl"),
+    ),
+    (
+        "preview_message",
+        "ru",
+        include_str!("../i18n/ru/preview_message.ftl"),
     ),
     (
         "hide_media",
@@ -1153,6 +1164,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(better_role_context::BetterRoleContext::new()),
         Box::new(image_filename::ImageFilename::new()),
         Box::new(hide_media::HideMedia::new()),
+        Box::new(preview_message::PreviewMessage::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(open_in_app::OpenInApp::new()),
