@@ -130,3 +130,12 @@ Fixed in code and unit-tested; the two new signatures resolve on 0.1.0.2498 with
 | 5. Filter dropdown, favourite stars | fixed, live check pending |
 | 6. Modal and filter list animations, hover | fixed, live check pending |
 | 7. Restart card instead of a modal, the page does not move; Filter by Tags | fixed, live check pending |
+
+## Owner's live findings, 2026-12-09: lists and voice (0.1.0.2498, proxy transport)
+
+| Plugin | Cause | State |
+|:---|:---|:---|
+| PinDMs | no `dm_list_ids` signature for 2498; the user menu gives no channel id; the pins reached the loader only at start | fixed in code, **not yet checked live** |
+| BetterFolders | the rail hook has no signature on 2498; the order comes from the settings rewrite (P.5) only | count log added, **not yet checked live** |
+| UserVoiceShow | did not show on 2498 | archived (owner), see #448 |
+| DisableCallIdle | not found: both patches apply and cover the only client timers (disassembly) | **not checked live**: needs 4 minutes alone in a DM call and a server AFK timeout |
