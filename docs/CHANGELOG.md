@@ -35,6 +35,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - P.75: BetterSearch (built-in plugin `better_search`, off by default; Vencord: BetterSearch): ten message search filters the client does not offer can be typed into the search box: `includeNsfw:`, `repliedToMessageId:`, `repliedToUserId:`, `mentionsRoleId:`, `mentionEveryone:`, `embedType:`, `embedProvider:`, `commandId:`, `commandName:` and `slop:`. The plugin takes them out of the search text and asks Discord with them as query parameters (`include_nsfw`, `replied_to_user_id`, …); a value Vencord would refuse stays text. The filters are not in the search box's autocomplete. Tested on stand-ins; the live run is 2.5.1.
+
+### Added
+
 - P.48 BetterYouTubeEmbeds (built-in plugin `better_youtube_embeds`, off by default; settings `blockAds`, `fixBlockedEmbeds`, both on; Vencord: BetterYouTubeEmbeds): a frame script for the `/embed/` pages of `www.youtube.com` and `www.youtube-nocookie.com`. `blockAds` drops `adPlacements`, `playerAds` and `adSlots` from `/youtubei/v1/player` responses; `fixBlockedEmbeds` moves an embed the owner blocked for Discord (`EMBEDDER_IDENTITY_DENIED`, `emb_err_woyt`) to `youtube-nocookie.com`. Adapted from Vencord's plugin (GPL-3.0-or-later; authors coolelectronics, ImLvna, Ven). Restart needed (the loader reads frame scripts at start); a setting change reaches the next embed. Not run on Phoenix.
 
 ### Added
