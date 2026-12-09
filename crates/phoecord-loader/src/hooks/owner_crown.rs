@@ -8,8 +8,8 @@
 //! a member at +0, the flag at +3, the user id at +0x10), the fourth starts with a copy of the
 //! view's first fields (1 at +0, the server id at +8).
 //!
-//! Who owns the server comes from the plugin's model in this process, or, on the proxy transport,
-//! from the proxy (`owner.get`), asked off the UI thread ([`crate::hooks::ask`]).
+//! Who owns the server comes from the plugin's model in this process, which the observer engine
+//! fills behind a proxy (task 2.4.28).
 
 const ITEM_MEMBER: u8 = 1;
 const ITEM_OWNER: usize = 3;
