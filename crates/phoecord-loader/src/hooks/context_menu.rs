@@ -94,6 +94,8 @@ struct Menu {
     helper: usize,
     after_anchor: usize,
     closure: Option<ClosureIds>,
+    /// The push helper PhoeCord's records are appended with.
+    append: usize,
 }
 
 struct State {
@@ -234,10 +236,17 @@ pub unsafe fn prepare(
     let mut user_builder = None;
     let mut hide = None;
     for t in targets {
-        let index = match helpers.iter().position(|h| *h == t.push) {
+        // The detour goes on the function the anchor's call enters. 2498's user menu adds its
+        // anchor item ("Block") with a `Vec::extend` of the same `(vec, _)` shape, not with the
+        // push helper, so the helper's detour would never see that return address.
+        let watched = match t.kind {
+            MenuKind::User => called_before(&ProcessMemory, t.after_anchor).unwrap_or(t.push),
+            _ => t.push,
+        };
+        let index = match helpers.iter().position(|h| *h == watched) {
             Some(i) => i,
             None if helpers.len() < MAX_HELPERS => {
-                helpers.push(t.push);
+                helpers.push(watched);
                 helpers.len() - 1
             }
             None => {
@@ -264,6 +273,7 @@ pub unsafe fn prepare(
             kind: t.kind,
             helper: index,
             after_anchor: t.after_anchor,
+            append: t.push,
             closure,
         });
     }
@@ -475,6 +485,16 @@ extern "C" fn on_build(ctx: usize, pair: usize) {
     );
 }
 
+/// The target of the `call rel32` that returns to `ret`, if that is what precedes it.
+fn called_before(mem: &dyn Memory, ret: usize) -> Option<usize> {
+    let mut b = [0u8; 5];
+    if !mem.read(ret.checked_sub(5)?, &mut b) || b[0] != 0xE8 {
+        return None;
+    }
+    let rel = i32::from_le_bytes([b[1], b[2], b[3], b[4]]);
+    ret.checked_add_signed(rel as isize)
+}
+
 /// After helper copy `helper` appended a record to `vec`, called from `ret`.
 extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
     let Some(state) = STATE.get() else { return };
@@ -636,17 +656,11 @@ fn append(state: &State, menu: &Menu, vec: usize) {
     if let Ok(mut current) = state.current.lock() {
         current[kind_index(menu.kind)] = Some(click);
     }
-    let Some((_, original)) = helper(menu.helper) else {
-        return;
-    };
-    let original = original.load(Ordering::Acquire);
-    if original == 0 {
-        return;
-    }
-    // SAFETY: `original` is the relocated append helper `push(vec: &mut Vec<Item>, item: *const
-    // Item)`, which copies `item_size` bytes from `item` (growing the Vec through the client's
-    // allocator first when it is full). `vec` is the Vec it was just called with, on this thread.
-    let push: unsafe extern "C" fn(usize, *const u8) = unsafe { std::mem::transmute(original) };
+    // SAFETY: `menu.append` is the append helper `push(vec: &mut Vec<Item>, item: *const Item)`,
+    // which copies `item_size` bytes from `item` (growing the Vec through the client's allocator
+    // first when it is full); when it is detoured, a call from here matches no anchor and passes
+    // through. `vec` is the Vec the anchor's call was just entered with, on this thread.
+    let push: unsafe extern "C" fn(usize, *const u8) = unsafe { std::mem::transmute(menu.append) };
     let mut n = 0;
     for slot in shown.iter().filter(|s| s.menu == menu.kind) {
         let record = layout::build_record(
@@ -830,8 +844,22 @@ mod tests {
             kind: MenuKind::User,
             helper: 0,
             after_anchor: 0,
+            append: 0,
             closure: None,
         }
+    }
+
+    #[test]
+    fn the_anchor_call_gives_the_function_to_watch() {
+        // `call +0x10` then the anchor.
+        let code = [0xE8u8, 0x10, 0, 0, 0, 0x90];
+        let ret = code.as_ptr() as usize + 5;
+        assert_eq!(called_before(&ProcessMemory, ret), Some(ret + 0x10));
+        let other = [0x90u8; 8];
+        assert_eq!(
+            called_before(&ProcessMemory, other.as_ptr() as usize + 5),
+            None
+        );
     }
 
     /// The user menu on 0.1.0.2498 has no closure to read: its builder's `rdx` and `r9` hold the
