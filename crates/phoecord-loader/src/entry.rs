@@ -2503,35 +2503,17 @@ fn profile_surface(
         None => client.with_fetch(Box::new(fetch_profile)),
     };
     // Inside the profile's frames, so a popout holds the sections; else after the view.
-    let card = match client.kit_builders() {
-        // SAFETY: `scan.text` is the image's code at its address, and `kit` is made of the
-        // client's own functions, `into_any_rva` being its `into_any`.
-        Some(kit) => unsafe {
-            crate::hooks::profile::install_card(
-                hooks,
-                scan.text,
-                base + scan.text_rva as usize,
-                base + found.target.into_any_rva as usize,
-                kit,
-            )
-        },
-        None => Err("no UI kit".into()),
-    };
-    let client = match card {
-        Ok(frames) => {
-            log.log(&format!(
-                "profile surface: sections go into the profile's frames ({frames} calls)"
-            ));
-            client.into_card()
-        }
-        Err(why) => {
-            log.log(&format!(
-                "profile surface: sections go after the view ({why})"
-            ));
-            client
-        }
-    };
-    profile::register(hooks, client);
+    // SAFETY: `scan.text` is the image's code at its address, `into_any_rva` the client's
+    // `into_any_element`, and `client` was made with the client's own functions.
+    unsafe {
+        crate::hooks::profile::install_card(
+            hooks,
+            scan.text,
+            base + scan.text_rva as usize,
+            base + found.target.into_any_rva as usize,
+            client,
+        );
+    }
 }
 
 /// Asks the proxy for `user`'s profile answer and keeps it for the profile surface.
