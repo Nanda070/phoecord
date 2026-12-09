@@ -36,6 +36,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - Phoenix on the proxy transport: "Copy Emoji Markdown" and the other copy, open-link and save entries only showed a notification; `phoecord launch` now does them. "Copy Emoji Markdown" says "No emojis in this message" when there are none.
 - PermissionsViewer: its menu entries are labelled "View Permissions".
+- The user menu's PhoeCord entries ("View Permissions" and the rest) show for accounts and servers made before 2020; they were refused as unreadable ids on 0.1.0.2498.
 - Phoenix on the proxy transport (every launch on 0.1.0.2498): a plugin's window never opened, so "Channel Permissions", "Server Permissions", the "Sessions" button and the other entries that open one did nothing. The proxy now hands the window to the loader over the loader pipe, which draws it and sends the clicks back. Not yet checked live.
 - ForceOwnerCrown: no crown on Phoenix. The client leaves its member row's "is owner" flag 0; PhoeCord now sets it for the server's owner, so Phoenix draws its own golden crown after the badges.
 - ShowTimeoutDuration alone now turns the message row on, and on the proxy transport the loader asks the proxy about the authors of history messages.

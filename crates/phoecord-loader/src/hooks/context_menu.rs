@@ -444,7 +444,7 @@ extern "C" fn on_user(user: u64, guild: u64) {
 /// Keeps the ids of the user menu being built; one that is not a snowflake (a DM has no server,
 /// a pointer is not an id) is stored as none.
 fn remember_user(user: u64, guild: u64) {
-    let ok = layout::plausible_snowflake;
+    let ok = layout::plausible_user_id;
     USER.store(if ok(user) { user } else { 0 }, Ordering::Relaxed);
     USER_GUILD.store(if ok(guild) { guild } else { 0 }, Ordering::Relaxed);
 }
@@ -859,5 +859,17 @@ mod tests {
         );
         remember_user(0x1234, guild);
         assert_eq!(click_of(&user_menu(), &[]), None, "a pointer is not an id");
+        // Accounts and servers made in 2017 and 2018: the check for message ids (2020 on) would
+        // refuse them, and the member's menu then gets no entry.
+        let (old_user, old_guild) = (63_072_000_000_u64 << 22, 94_608_000_000_u64 << 22);
+        remember_user(old_user, old_guild);
+        assert_eq!(
+            click_of(&user_menu(), &[]),
+            Some(MenuClick::User {
+                user_id: old_user,
+                guild_id: Some(old_guild),
+                channel_id: None
+            })
+        );
     }
 }
