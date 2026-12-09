@@ -78,6 +78,7 @@ pub mod no_profile_themes;
 pub mod no_reply_mention;
 pub mod no_track;
 pub mod notification_volume;
+pub mod one_ping_per_dm;
 pub mod open_in_app;
 pub mod outside;
 pub mod override_forum_defaults;
@@ -342,6 +343,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "image_filename",
         "ru",
         include_str!("../i18n/ru/image_filename.ftl"),
+    ),
+    (
+        "one_ping_per_dm",
+        "en",
+        include_str!("../i18n/en/one_ping_per_dm.ftl"),
+    ),
+    (
+        "one_ping_per_dm",
+        "ru",
+        include_str!("../i18n/ru/one_ping_per_dm.ftl"),
     ),
     (
         "hide_media",
@@ -1153,6 +1164,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(better_role_context::BetterRoleContext::new()),
         Box::new(image_filename::ImageFilename::new()),
         Box::new(hide_media::HideMedia::new()),
+        Box::new(one_ping_per_dm::OnePingPerDm::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(open_in_app::OpenInApp::new()),

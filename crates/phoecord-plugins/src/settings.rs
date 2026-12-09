@@ -15,6 +15,7 @@ pub const KNOWN: &[&str] = &[
     "expression_manager",
     "better_role_context",
     "image_filename",
+    "one_ping_per_dm",
     "replace_google_search",
     "open_in_app",
     "permissions_viewer",
@@ -1242,6 +1243,30 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Number,
                 Val::Int(2),
                 "setting-wait-seconds",
+            ),
+        ],
+        "one_ping_per_dm" => vec![
+            SettingSpec::choice(
+                "channelToAffect",
+                vec![
+                    Val::Str("both_dms".into()),
+                    Val::Str("user_dm".into()),
+                    Val::Str("group_dm".into()),
+                ],
+                Val::Str("both_dms".into()),
+                "setting-channel-to-affect",
+            ),
+            SettingSpec::new(
+                "allowMentions",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-allow-mentions",
+            ),
+            SettingSpec::new(
+                "allowEveryone",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-allow-everyone",
             ),
         ],
         "image_filename" => vec![SettingSpec::new(
