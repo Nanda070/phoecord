@@ -40,14 +40,36 @@ pub fn quick_reaction_take(ix: &Index<'_>) -> Found<usize> {
         return crate::one("quick reaction take", &direct);
     }
     // Newer builds call the builder two calls down from the chat state.
-    let deeper = ix
-        .source("chat/state.rs")
-        .iter()
-        .flat_map(Func::calls)
-        .filter_map(|callee| ix.func(callee).ok())
-        .flat_map(|func| func.calls())
-        .collect();
-    crate::one("quick reaction take", &takes(deeper))
+    let deeper = takes(
+        ix.source("chat/state.rs")
+            .iter()
+            .flat_map(Func::calls)
+            .filter_map(|callee| ix.func(callee).ok())
+            .flat_map(|func| func.calls())
+            .collect(),
+    );
+    if !deeper.is_empty() {
+        return crate::one("quick reaction take", &deeper);
+    }
+    // 2.0.3 calls it from neither. The builder loads its three defaults' `&str` table.
+    crate::one("quick reaction take", &takes(defaults_loaders(ix)))
+}
+
+/// The functions loading the default quick reactions' `&str` table, which starts with "100"
+/// (found where the blob has it before "thumbsup") and an 8-byte name.
+fn defaults_loaders(ix: &Index<'_>) -> Vec<usize> {
+    const DEFAULTS: &[u8] = b"100thumbsup";
+    let image = ix.image;
+    ix.text(DEFAULTS)
+        .into_iter()
+        .flat_map(|hit| image.pointers_to(hit))
+        .filter(|&slot| {
+            // ("100", 3), ("laughing", 8), then a 15-byte name.
+            image.read_usize(slot + 8) == Some(3) && image.read_usize(slot + 24) == Some(8)
+        })
+        .flat_map(|slot| ix.loads_of(slot..slot + 1))
+        .filter_map(|(site, _)| ix.function(site).map(|func| func.start))
+        .collect()
 }
 
 /// The count the take's code bytes hold.

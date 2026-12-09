@@ -476,20 +476,7 @@ fn separator_tag(ix: &Index<'_>, vec_push: &Func<'_>, layout: &MenuLayout) -> Op
 ///   [with_icon(icon)] -> [with_color(2)] -> push`, and each
 ///   `MenuItem::new::<F>` reaches an `Action` core a few small calls down.
 #[cfg(desktop_locators)]
-#[expect(clippy::too_many_lines, reason = "one pass per located part")]
 pub fn message_context_menu(ix: &Index<'_>) -> Found<MessageMenu> {
-    const HEAD: usize = 64;
-    const ANCHOR: usize = 40;
-    const CHECK: usize = 32;
-    const SMALL: usize = 0x400;
-    const DEPTH: usize = 3;
-    let input = ix.isa.slot_arg(0).ok_or("ISA has no input register")?;
-    let (Some(first), Some(second)) = (ix.isa.arg(0), ix.isa.arg(1)) else {
-        return Err("ISA has no argument registers".to_owned());
-    };
-    let (Some(value), Some(len)) = (ix.isa.slot_arg(1), ix.isa.slot_arg(2)) else {
-        return Err("ISA has no setter argument registers".to_owned());
-    };
     let sites = ix
         .text(b"MessageContextMenu")
         .into_iter()
@@ -503,7 +490,53 @@ pub fn message_context_menu(ix: &Index<'_>) -> Found<MessageMenu> {
         .collect::<Vec<_>>();
     builders.sort_unstable();
     builders.dedup();
-    let build = ix.func(one("MessageContextMenu builder", &builders)?)?;
+    // 2.0.3 also loads the name in two small functions that list component names: the builder
+    // is the one loader that decodes as one.
+    let mut decoded = Vec::new();
+    let mut why = Vec::new();
+    for &start in &builders {
+        match message_menu_at(ix, start) {
+            Ok(menu) => decoded.push(menu),
+            Err(err) => why.push(format!("{start:#x}: {err}")),
+        }
+    }
+    match decoded.len() {
+        1 => Ok(decoded.remove(0)),
+        0 if builders.len() == 1 => Err(why.remove(0)),
+        0 => Err(format!(
+            "MessageContextMenu builder matched {} times, none decodes: {}",
+            builders.len(),
+            why.join("; ")
+        )),
+        n => Err(format!(
+            "{n} MessageContextMenu loaders decode as the builder"
+        )),
+    }
+}
+
+#[cfg(desktop_locators)]
+#[expect(clippy::too_many_lines, reason = "one pass per located part")]
+fn message_menu_at(ix: &Index<'_>, start: usize) -> Found<MessageMenu> {
+    const HEAD: usize = 64;
+    const ANCHOR: usize = 40;
+    const CHECK: usize = 32;
+    const SMALL: usize = 0x400;
+    const DEPTH: usize = 3;
+    let input = ix.isa.slot_arg(0).ok_or("ISA has no input register")?;
+    let (Some(first), Some(second)) = (ix.isa.arg(0), ix.isa.arg(1)) else {
+        return Err("ISA has no argument registers".to_owned());
+    };
+    let (Some(value), Some(len)) = (ix.isa.slot_arg(1), ix.isa.slot_arg(2)) else {
+        return Err("ISA has no setter argument registers".to_owned());
+    };
+    let build = ix.func(start)?;
+    let sites = ix
+        .text(b"MessageContextMenu")
+        .into_iter()
+        .flat_map(|hit| ix.loads_of(hit..hit + 1))
+        .map(|(site, _)| site)
+        .filter(|site| (build.start..build.end).contains(site))
+        .collect::<Vec<_>>();
     let steps = build.flat_steps();
 
     let head = &steps[..steps.len().min(HEAD)];

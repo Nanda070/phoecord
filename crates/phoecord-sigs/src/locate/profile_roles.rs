@@ -15,6 +15,10 @@ use crate::{
 /// steps before the second read on Windows, 1 on Linux x86-64 and 4 on macOS,
 /// and Linux arm64 moves the offset 4 steps before its read.
 const NEAR: usize = 6;
+/// The roles toggle's element id, loaded right after the second read.
+const TOGGLE_ID: &[u8] = b"pb-roles-toggle-ix";
+/// How far before the toggle's id the first read sits: 0x17f bytes in 2498, 0x19c in 2.0.3.
+const WINDOW: usize = 0x400;
 
 /// Two patches that draw every role and leave out the toggle under them.
 ///
@@ -25,7 +29,19 @@ const NEAR: usize = 6;
 /// patch always takes.
 pub fn expand_roles(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
     let func = ix.literal(b"Collapse Roles").one("profile roles")?;
-    let steps = func.steps();
+    let mut steps = func.steps();
+    // 2.0.3 inlines the role list into the whole profile body, which reads other bytes twice
+    // too. The second read sits right before the toggle's id is loaded: keep the steps up to it.
+    let toggle = ix
+        .text(TOGGLE_ID)
+        .into_iter()
+        .flat_map(|hit| ix.loads_of(hit..hit + 1))
+        .map(|(site, _)| site)
+        .filter(|site| (func.start..func.end).contains(site))
+        .min();
+    if let Some(toggle) = toggle {
+        steps.retain(|step| (toggle.saturating_sub(WINDOW)..toggle).contains(&step.at));
+    }
     let reads = steps
         .iter()
         .enumerate()

@@ -493,6 +493,25 @@ fn leaf_push(ix: &Index<'_>, steps: &[Step], site: usize, new: usize) -> Option<
     None
 }
 
+/// Whether `func` is a small `alloc_or_oom(size)` with alignment 8: its out-of-memory path
+/// passes 8 as the first argument of `handle_alloc_error`.
+fn aligns_8(ix: &Index<'_>, func: usize) -> bool {
+    const SMALL: usize = 0x40;
+    let Some(first) = ix.isa.arg(0) else {
+        return false;
+    };
+    ix.func(func).is_ok_and(|func| {
+        func.size() <= SMALL
+            && func.steps().iter().any(|step| {
+                step.op
+                    == Op::Imm {
+                        reg: first,
+                        value: 8,
+                    }
+            })
+    })
+}
+
 /// The leaf's size: `push_svg` boxes it, allocating it with an alignment of 8,
 /// itself or in the first function it calls, or in any it calls when
 /// `outlined`.
@@ -524,13 +543,14 @@ fn leaf_size(ix: &Index<'_>, push: usize, color: usize, outlined: bool) -> Found
                 .iter()
                 .zip(&regs)
                 .filter_map(|(step, regs)| {
-                    if !matches!(step.op, Op::Call(_)) {
+                    let Op::Call(callee) = step.op else {
                         return None;
-                    }
-                    let ((Val::Imm(8), Val::Imm(size)) | (Val::Imm(size), Val::Imm(8))) =
-                        (regs[usize::from(first)], regs[usize::from(second)])
-                    else {
-                        return None;
+                    };
+                    let size = match (regs[usize::from(first)], regs[usize::from(second)]) {
+                        (Val::Imm(8), Val::Imm(size)) | (Val::Imm(size), Val::Imm(8)) => size,
+                        // 2.0.3 boxes through `alloc_or_oom(size)`, align 8 fixed.
+                        (Val::Imm(size), _) if aligns_8(ix, callee) => size,
+                        _ => return None,
                     };
                     usize::try_from(size)
                         .ok()

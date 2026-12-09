@@ -1915,6 +1915,10 @@ pub struct EmojiCheck {
     pub func: usize,
     /// `EmojiContext.intention`, 3 (`CHAT`) for the message box.
     pub intention: usize,
+    /// Whether the check is inlined into `func` (2.0.3) rather than being it: `func` is then
+    /// the address of its `mov al, 3`, and no entry hook can answer for it.
+    #[serde(default)]
+    pub inlined: bool,
 }
 
 /// Every build opens it `intention = ctx.intention; if intention | 2 == 14
@@ -1945,7 +1949,14 @@ pub fn emoji_check(ix: &Index<'_>) -> Found<EmojiCheck> {
                 && ops.clone().any(|op| op == Op::Ret)
                 && ops.clone().any(|op| matches!(op, Op::Branch(_)))
         });
-    let func = checks.one("emoji check")?;
+    let func = match checks.one("emoji check") {
+        Ok(func) => func,
+        #[cfg(desktop_locators)]
+        Err(err) if matches!(ix.isa, Isa::X86_64 { .. }) => {
+            return inlined_emoji_check(ix).map_err(|inlined| format!("{err}; {inlined}"));
+        }
+        Err(err) => return Err(err),
+    };
     let head = func.head(FRAME + 1);
     let Some(Op::Load { offset, .. }) = head.get(x86_frame(ix, &head)).map(|step| step.op) else {
         return Err(format!("emoji check at {func:?} reads no context byte"));
@@ -1954,6 +1965,58 @@ pub fn emoji_check(ix: &Index<'_>) -> Found<EmojiCheck> {
         func: func.start,
         intention: usize::try_from(offset)
             .map_err(|_| format!("emoji check at {func:?} reads a negative offset"))?,
+        inlined: false,
+    })
+}
+
+#[cfg(desktop_locators)]
+/// The check inlined into its caller, as 2.0.3 builds it: a context byte loaded, `mov al, 3`,
+/// the byte `| 2` compared with 14 and a branch, in a few instructions.
+fn inlined_emoji_check(ix: &Index<'_>) -> Found<EmojiCheck> {
+    const SHAPES: [crate::pattern::Pattern; 4] = [
+        crate::pattern::Pattern::new("B0 03 ?? ?? ?? 83 ?? 02 83 ?? 0E"),
+        crate::pattern::Pattern::new("B0 03 ?? ?? ?? ?? 83 ?? 02 ?? 83 ?? 0E"),
+        crate::pattern::Pattern::new("B0 03 ?? ?? ?? ?? 83 ?? 02 83 ?? 0E"),
+        crate::pattern::Pattern::new("B0 03 ?? ?? ?? 83 ?? 02 ?? 83 ?? 0E"),
+    ];
+    const BEFORE: usize = 4;
+    let mut found = SHAPES
+        .into_iter()
+        .flat_map(|shape| ix.image.scan(shape))
+        .filter_map(|site| {
+            let steps = ix.function(site)?.steps();
+            let at = steps.iter().position(|step| step.at == site)?;
+            if !matches!(steps[at].op, Op::Imm { value: 3, .. }) {
+                return None;
+            }
+            let compare = steps[at + 1..]
+                .iter()
+                .take(3)
+                .position(|step| matches!(step.op, Op::Cmp { value: 14, .. }))?
+                + at
+                + 1;
+            if !matches!(steps.get(compare + 1)?.op, Op::Branch(_)) {
+                return None;
+            }
+            steps[at.saturating_sub(BEFORE)..at]
+                .iter()
+                .rev()
+                .find_map(|step| match step.op {
+                    Op::Load {
+                        size: 1, offset, ..
+                    } => usize::try_from(offset).ok(),
+                    _ => None,
+                })
+                .map(|intention| (site, intention))
+        })
+        .collect::<Vec<_>>();
+    found.sort_unstable();
+    found.dedup();
+    let (site, intention) = crate::one("inlined emoji check", &found)?;
+    Ok(EmojiCheck {
+        func: site,
+        intention,
+        inlined: true,
     })
 }
 
