@@ -333,6 +333,22 @@ mod tests {
     }
 
     #[test]
+    fn every_engine_of_the_dropdown_has_a_name_in_both_languages() {
+        for ftl in [
+            include_str!("../i18n/en/replace_google_search.ftl"),
+            include_str!("../i18n/ru/replace_google_search.ftl"),
+        ] {
+            for engine in [OFF, CUSTOM]
+                .into_iter()
+                .chain(ENGINES.iter().map(|(n, _)| *n))
+            {
+                let key = format!("setting-replacement-engine-option-{engine} = ");
+                assert!(ftl.lines().any(|l| l.starts_with(&key)), "{key}");
+            }
+        }
+    }
+
+    #[test]
     fn the_window_searches_the_text_or_the_part_typed() {
         let p = ReplaceGoogleSearch::new();
         let mut host = host_with("hello world", true);
