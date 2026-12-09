@@ -10,7 +10,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.2. MutualGroupDMs (owner: ken; v1.0)
 
-**Left:** the profile tab (the data and `/phoecord mutualgdms` are done). **Where:** profile. **From:** PLUGINS.md.
+**Left:** a live check (2.5.1); click-to-open (no hook opens a channel) and the group icons (#438) left out. Done: the profile section from the plugin's shared model, under "N Mutual Groups". **Where:** profile. **From:** PLUGINS.md.
 
 ### P.3. ShowHiddenThings (owner: ken; v1.0)
 

@@ -6,7 +6,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-09.12.2026. 82 tasks, 34 done (merged; each one's live run on Phoenix is in 2.5.1). **ctyzc** 15 of 15 (P.17–P.23, P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75), **jinjer** 10 of 13 (P.46–P.52, P.54–P.56; open: P.15, P.16, P.53), **buslan** 4 of 5 (P.24, P.25, P.80, P.82; open: P.81), **ken** 0 of 4 (P.1–P.4), **meeeooooowwwwwww** 5 of 6 (P.6–P.8, P.10, P.14; open: P.5), **matvee** 0 of 4 (P.9, P.11–P.13); 35 not assigned yet. The v1.0 release does not wait for them: each ships in the next release after it lands (ruling 2026-12-07).
+09.12.2026. 82 tasks, 35 done (merged; each one's live run on Phoenix is in 2.5.1). **ctyzc** 15 of 15 (P.17–P.23, P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75), **jinjer** 10 of 13 (P.46–P.52, P.54–P.56; open: P.15, P.16, P.53), **buslan** 4 of 5 (P.24, P.25, P.80, P.82; open: P.81), **ken** 1 of 4 (P.2; open: P.1, P.3, P.4), **meeeooooowwwwwww** 5 of 6 (P.6–P.8, P.10, P.14; open: P.5), **matvee** 0 of 4 (P.9, P.11–P.13); 35 not assigned yet. The v1.0 release does not wait for them: each ships in the next release after it lands (ruling 2026-12-07).
 
 ## Who does what
 
@@ -31,7 +31,7 @@ Every task here is independent: no task waits on another task, on another develo
 | Task | Plugin | What is left | Where | Owner | Release | From | Status |
 |:--|:--|:--|:--|:--|:--|:--|:--|
 | **P.1** | PermissionsViewer / ViewIcons | the click on the profile banner and on group DM icons, the button beside the client's own role pills, the popout's sort-order switch (needs a way for a plugin to write its own setting: a Plugin API change, Nanda's review) | profile | ken | v1.0 | 2.4.16 | ⏳ |
-| **P.2** | MutualGroupDMs | the profile tab (the data and `/phoecord mutualgdms` are done) | profile | ken | v1.0 | PLUGINS.md | ⏳ |
+| **P.2** | MutualGroupDMs | a live check (2.5.1): the "N Mutual Groups" section on the profile; left out: click-to-open (no hook opens a channel) and the group icons (#438) | profile | ken | v1.0 | PLUGINS.md | ✅ |
 | **P.3** | ShowHiddenThings | the icons and the moderator view (the data is done) | profile, member list | ken | v1.0 | PLUGINS.md | ⏳ |
 | **P.4** | ImplicitRelationships | the Friends tab (the data and `/phoecord implicit` are done) | Friends page | ken | v1.0 | PLUGINS.md | ⏳ |
 | **P.5** | BetterFolders | adding entries to the DM list (2.3.19's "adds"; own RE and a live run). The folder order a drag may save is done in the plugin (open PR): the client is given its settings with the folders first and the settings PATCH gets the account's own mix back; its live check (and dropping the description's warning) is 2.5.1 | server rail, DM list | meeeooooowwwwwww | v1.0 | 2.4.24 | ⏳ |
