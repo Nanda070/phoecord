@@ -57,6 +57,7 @@ pub mod ignore_activities;
 pub mod image_filename;
 pub mod image_zoom;
 pub mod implicit_relationships;
+pub mod jump_to_top;
 pub mod keyword_notify;
 pub mod local_dev_badges;
 pub mod member_count;
@@ -342,6 +343,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "image_filename",
         "ru",
         include_str!("../i18n/ru/image_filename.ftl"),
+    ),
+    (
+        "jump_to_top",
+        "en",
+        include_str!("../i18n/en/jump_to_top.ftl"),
+    ),
+    (
+        "jump_to_top",
+        "ru",
+        include_str!("../i18n/ru/jump_to_top.ftl"),
     ),
     (
         "hide_media",
@@ -1153,6 +1164,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(better_role_context::BetterRoleContext::new()),
         Box::new(image_filename::ImageFilename::new()),
         Box::new(hide_media::HideMedia::new()),
+        Box::new(jump_to_top::JumpToTop::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(open_in_app::OpenInApp::new()),
