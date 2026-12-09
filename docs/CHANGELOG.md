@@ -9,11 +9,29 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - 2.4.15: ClientTheme (built-in plugin `client_theme`, off by default, Vencord's `color`, default `313338`): the client's grey palette tokens take the colour's hue and saturation and keep their own lightness offset from the chat background, as Vencord does with Discord's neutral shades; the loader recolours the client's own colour table in the structural theme hook (2.4.20), under `theme.toml`'s `[colors]`, and follows the switch and the colour in `config.toml` while the client runs. The fallback palette accessor (2.3.1) does not tint. Tested on stand-ins; the live run is 2.5.1.
 - 2.4.15: FixCodeblockGap (built-in plugin `fix_codeblock_gap`, off by default): no empty line under a code block. Phoenix parses markdown natively, so the line break after each closing fence is taken out of the content of new, edited and forwarded messages and of loaded history, the blocks found as Discord's rule finds them. Tested on stand-ins; the live run is 2.5.1.
 - 2.4.15: NoMosaic (built-in plugin `no_mosaic`, off by default, needs a client restart): a message's pictures one under another, each at its own size, instead of the grid. A new structural locator `mosaic` finds the client's media mosaic function, its child function and the model's item list (0.1.0.2208 and 0.1.0.2498); the loader's detour calls it once per item and stacks the results with the client's own `child`. Run on 0.1.0.2498. Vencord's `inlineVideo` is kept but does nothing yet; the full-width choice is not ported.
+
+### Added
+
 - P.8: AntiRickroll warns under the message. A message with a known rickroll link, or one matching your `customLinks` / `customVideoIds`, gets Vencord's red line ("This link is a known rickroll." or "...matching one of your filters for rickrolls.") with a **Details** link; **Rickroll Check** in the message menu opens the same window: the link, why it matched, Close. Phoenix's own link click has no hook, so the window stands in for a dialog on the click.
+
+### Added
+
 - P.10: UserMessagesPronouns shows the pronouns in the message header, right after the author's name ("Bob • he/him"), as Vencord does, instead of a line under the message. PhoeCord finds the name's element in the row by the names the author may be shown under, so no build address is needed; where it is not found, the line under the message stays.
+
+### Added
+
 - P.6: MessageLinkEmbeds draws the linked message under the message, as Vencord does: where it is ("Server · #channel" or "Direct Message"), the author's avatar, name and time, the text and the pictures. Vencord's `messageBackgroundColor` and `automodEmbeds` settings work. Where PhoeCord does not draw the message rows, the plugin still adds its rich embed.
+
+### Added
+
 - P.7: WhoReacted shows who reacted: under a message, each reaction with the avatars of up to five people and "+N" for the rest, as Vencord's avatars next to the count. They are fetched only for the messages on screen, a few at a time, and follow reactions added or removed live.
+
+### Added
+
 - P.5: BetterFolders keeps the account's own order. Dragging servers or folders while it is on no longer saves the order with all folders on top; the account keeps its own mix, with what you moved. Not checked on Phoenix yet, so the warning stays in its description.
+
+### Added
+
 - P.14: VoiceMessages records. Type `/phoecord voicemessage` without a link: a window opens where you record from your microphone, see how long it is, and send it to the channel as a voice message with its waveform, like on mobile. Escape throws it away. Works when PhoeCord runs inside Phoenix.
 
 ### Changed
