@@ -326,6 +326,78 @@ pub fn injected(
     })
 }
 
+/// Why a launch is gate-only (2.4.30).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GateOnlyWhy {
+    /// `--gate-only`, `[phoenix] gate_only = "on"`, or the gate-only start this one restarts.
+    Asked,
+    /// `[phoenix] gate_only = "auto"` and no signature table names this build (its version).
+    Unchecked(String),
+}
+
+/// Gate-only launches (2.4.30): the access gate's bypass and no other hook.
+pub mod gate_only {
+    use super::{Client, GateOnlyWhy, Injected};
+    use phoecord_loader::signatures::SignatureSet;
+    use std::path::{Path, PathBuf};
+
+    /// [`GateOnlyWhy::Unchecked`] when no signature table, compiled in or in `signatures`, names
+    /// the build of `exe`: its hooks would stay off or miss. A build whose version cannot be read
+    /// is unchecked too.
+    #[must_use]
+    pub fn unchecked_build(exe: &Path, signatures: Option<&Path>) -> Option<GateOnlyWhy> {
+        let version = crate::pe_version::file_version(exe);
+        let (set, _) = SignatureSet::load_with_builtin(signatures.filter(|d| d.is_dir()));
+        match version {
+            Some(v) if has_table(&set, &v) => None,
+            Some(v) => Some(GateOnlyWhy::Unchecked(v)),
+            None => Some(GateOnlyWhy::Unchecked("?".into())),
+        }
+    }
+
+    /// Whether `set` holds a table for `version`, plain or with a `.text` hash suffix.
+    fn has_table(set: &SignatureSet, version: &str) -> bool {
+        set.builds()
+            .any(|(key, count)| count > 0 && key.split('+').next() == Some(version))
+    }
+
+    /// The injected start: no proxy, no transport mode, the loader told to hook the gate only.
+    /// The user's other DLLs (`also`) are still loaded after it: they are not PhoeCord's.
+    #[must_use]
+    pub fn injected(client: &Client, dll: PathBuf, also: &[PathBuf]) -> Injected {
+        Injected {
+            exe: client.exe.clone(),
+            args: Vec::new(),
+            env: vec![(
+                phoecord_loader::choice::ENV_GATE_ONLY.to_string(),
+                "1".to_string(),
+            )],
+            dll,
+            also: also.to_vec(),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_build_with_a_table_is_checked_and_one_without_is_not() {
+            let set = SignatureSet::parse(
+                "[build.\"0.1.0.2498\"]
+a = { aob = \"90 90\" }
+[build.\"2.0.3.0+abcdef12\"]
+b = { aob = \"90\" }
+",
+            )
+            .unwrap();
+            assert!(has_table(&set, "0.1.0.2498"));
+            assert!(has_table(&set, "2.0.3.0"));
+            assert!(!has_table(&set, "2.0.101081.0"));
+        }
+    }
+}
+
 /// Starts `start` suspended, injects its loader and lets it run (`phoecord_loader::inject`, 2.1.7);
 /// returns the process id. The target's current folder is the exe's own, as Phoenix's shortcut
 /// starts it.
