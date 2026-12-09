@@ -23,6 +23,9 @@
 pub const RAIL_ITEM: usize = 0x48;
 /// The most rail items or DMs reordered; a longer list is left as it is.
 pub const MAX_ENTRIES: usize = 4096;
+/// Where 0.1.0.2208's `DmRowView` holds its channel id (live runs 9 and 12). Only UserVoiceShow's
+/// icon (archived) still reads it.
+pub const DM_ROW_CHANNEL: usize = 0x60;
 /// How much of a `DmRowView` is searched for a pinned channel id. Where the id sits differs
 /// between builds (`+0x60` on 0.1.0.2208, not read there by 0.1.0.2498's render), and a channel
 /// id is no other value a row holds. 0.1.0.2498's render reads the row up to here.

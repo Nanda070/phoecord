@@ -47,7 +47,7 @@ use crate::hooks::element::{Builders, Composed, Placement};
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::kit::{Node, Size, Tone};
-use crate::ui::lists::{DM_ROW_STATE, On, dm_mark};
+use crate::ui::lists::{DM_ROW_CHANNEL, DM_ROW_STATE, On, dm_mark};
 use phoecord_plugins::pin_dms::Pins;
 use std::sync::Arc;
 
@@ -63,6 +63,12 @@ const AT: Placement = Placement {
     from_bottom: false,
     from_left: false,
 };
+
+/// The DM row's channel id at 0.1.0.2208's offset, if it reads.
+pub fn dm_row_channel(mem: &dyn Memory, state: usize) -> Option<u64> {
+    let at = state.checked_add(DM_ROW_CHANNEL)?;
+    mem.word(at).map(|w| w as u64).filter(|&id| id != 0)
+}
 
 /// The pinned channel id the DM row's state holds, if any.
 pub fn pinned_row(mem: &dyn Memory, state: usize, pinned: &[u64]) -> Option<u64> {
