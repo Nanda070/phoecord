@@ -19,3 +19,6 @@ perm-no-window = Окну прав нужен PhoeCord внутри Phoenix.
 # Кнопка ролей и значки ролей (2.4.16)
 window-role-details = Подробно о ролях
 window-member-roles = Права: { $name }
+# Переключатель порядка (P.1)
+window-sort-highest = Порядок: старшая роль
+window-sort-lowest = Порядок: младшая роль

@@ -19,3 +19,6 @@ perm-no-window = The permissions window needs PhoeCord inside Phoenix.
 # The roles button and role icons (2.4.16)
 window-role-details = Role Details
 window-member-roles = { $name } Permissions
+# The sort-order switch (P.1)
+window-sort-highest = Sort: Highest Role
+window-sort-lowest = Sort: Lowest Role
