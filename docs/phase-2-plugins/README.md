@@ -80,9 +80,9 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.45** | SuperReactionTweaks | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.46** | AlwaysAnimate | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.47** | BetterGifAltText | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
-| **P.48** | BetterYouTubeEmbeds | the plugin's frame script and settings (the shared frame scripts mechanism, `Manifest::frames`, is in; ruling 2026-12-08) | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ in review: frame script for YouTube and youtube-nocookie `/embed/` pages, `blockAds` and `fixBlockedEmbeds`; live run in 2.5.1 |
+| **P.48** | BetterYouTubeEmbeds | the plugin's frame script and settings (the shared frame scripts mechanism, `Manifest::frames`, is in; ruling 2026-12-08) | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ merged (#399, 2026-12-09): frame script for YouTube and youtube-nocookie `/embed/` pages, `blockAds` and `fixBlockedEmbeds`; live run in 2.5.1 |
 | **P.49** | DirectFileDownload | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
-| **P.50** | FixSpotifyEmbeds | the plugin's frame script and setting (the shared frame scripts mechanism, `Manifest::frames`, is in; ruling 2026-12-08) | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ in review: `fix_spotify_embeds`, a frame script with `volume`; the live run on Phoenix is 2.5.1 |
+| **P.50** | FixSpotifyEmbeds | the plugin's frame script and setting (the shared frame scripts mechanism, `Manifest::frames`, is in; ruling 2026-12-08) | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ merged (#399, 2026-12-09): `fix_spotify_embeds`, a frame script with `volume`; the live run on Phoenix is 2.5.1 |
 | **P.51** | HideMedia | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.52** | ImageFilename | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.53** | ImageLink | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ⏳ |
