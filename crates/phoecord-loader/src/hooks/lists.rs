@@ -244,35 +244,50 @@ mod install {
             let mut set = crate::hook::global()
                 .lock()
                 .map_err(|_| "the hook set is poisoned")?;
-            let mut placed = Vec::new();
-            let mut names = Vec::new();
-            if let Ok(found) = scan.rail_items_clone() {
-                // SAFETY: the unique match of the `rail_items_clone` locator in this image, the
-                // entry of that `to_vec` (pushes, `sub rsp`, `lea rbp`: no RIP-relative operand).
-                unsafe { prepare_rail_order(&mut set, base + found.rva as usize) }
-                    .map_err(|e| e.to_string())?;
-                placed.extend(
-                    early::placed_by(scan, RAIL_ITEMS_CLONE).map(|p| (RAIL_ITEMS_CLONE, p)),
-                );
-                names.push("rail");
+            // Whatever goes wrong below, the set is left as it was: a hook prepared here and not
+            // installed would be prepared again by the worker on the same target.
+            let before = set.len();
+            let result = place_early(&mut set, base, scan);
+            if let Err(e) = &result
+                && let Err(undo) = set.roll_back(before)
+            {
+                return Err(format!("{e}; and not rolled back ({undo})"));
             }
-            if let Ok(found) = scan.dm_list_ids() {
-                // SAFETY: the unique match of the `dm_list_ids` locator in this image, the entry
-                // of that function (`sub rsp`, `add rcx`, then a call: relocatable).
-                unsafe { prepare_dm_order(&mut set, base + found.rva as usize) }
-                    .map_err(|e| e.to_string())?;
-                placed.extend(early::placed_by(scan, DM_LIST_IDS).map(|p| (DM_LIST_IDS, p)));
-                names.push("DM list");
-            }
-            if names.is_empty() {
-                return Err("neither locator matched".into());
-            }
-            set.install_all().map_err(|e| e.to_string())?;
-            EARLY_RAIL.store(names.contains(&"rail"), Ordering::Release);
-            EARLY_DM.store(names.contains(&"DM list"), Ordering::Release);
-            let _ = PLACED.set(placed);
-            Ok(names.join(" and "))
+            result
         })
+    }
+
+    fn place_early(
+        set: &mut HookSet,
+        base: usize,
+        scan: &crate::hooks::found::Scan<'_>,
+    ) -> Result<String, String> {
+        let mut placed = Vec::new();
+        let mut names = Vec::new();
+        if let Ok(found) = scan.rail_items_clone() {
+            // SAFETY: the unique match of the `rail_items_clone` locator in this image, the
+            // entry of that `to_vec` (pushes, `sub rsp`, `lea rbp`: no RIP-relative operand).
+            unsafe { prepare_rail_order(set, base + found.rva as usize) }
+                .map_err(|e| e.to_string())?;
+            placed.extend(early::placed_by(scan, RAIL_ITEMS_CLONE).map(|p| (RAIL_ITEMS_CLONE, p)));
+            names.push("rail");
+        }
+        if let Ok(found) = scan.dm_list_ids() {
+            // SAFETY: the unique match of the `dm_list_ids` locator in this image, the entry
+            // of that function (`sub rsp`, `add rcx`, then a call: relocatable).
+            unsafe { prepare_dm_order(set, base + found.rva as usize) }
+                .map_err(|e| e.to_string())?;
+            placed.extend(early::placed_by(scan, DM_LIST_IDS).map(|p| (DM_LIST_IDS, p)));
+            names.push("DM list");
+        }
+        if names.is_empty() {
+            return Err("neither locator matched".into());
+        }
+        set.install_all().map_err(|e| e.to_string())?;
+        EARLY_RAIL.store(names.contains(&"rail"), Ordering::Release);
+        EARLY_DM.store(names.contains(&"DM list"), Ordering::Release);
+        let _ = PLACED.set(placed);
+        Ok(names.join(" and "))
     }
 
     /// Whether the rail's detour went in from `DllMain`.
