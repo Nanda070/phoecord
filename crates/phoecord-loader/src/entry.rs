@@ -2502,30 +2502,36 @@ fn profile_surface(
         Some(_) => client,
         None => client.with_fetch(Box::new(fetch_profile)),
     };
-    // Inside the profile's card, so a popout holds the sections; else after the view.
-    let render = scan.view_render(crate::found::View::Profile);
-    let card = match render {
-        // SAFETY: each address is the unique match of that function's locator in this image.
-        Ok(render) => unsafe {
+    // Inside the profile's frames, so a popout holds the sections; else after the view.
+    let card = match client.kit_builders() {
+        // SAFETY: `scan.text` is the image's code at its address, and `kit` is made of the
+        // client's own functions, `into_any_rva` being its `into_any`.
+        Some(kit) => unsafe {
             crate::hooks::profile::install_card(
                 hooks,
-                base + render.rva as usize,
+                scan.text,
+                base + scan.text_rva as usize,
                 base + found.target.into_any_rva as usize,
-                client,
+                kit,
             )
         },
-        Err(e) => Err(Box::new((client, e.to_string()))),
+        None => Err("no UI kit".into()),
     };
-    match card {
-        Ok(()) => log.log("profile surface: sections go into the profile card"),
-        Err(failed) => {
-            let (client, why) = *failed;
+    let client = match card {
+        Ok(frames) => {
+            log.log(&format!(
+                "profile surface: sections go into the profile's frames ({frames} calls)"
+            ));
+            client.into_card()
+        }
+        Err(why) => {
             log.log(&format!(
                 "profile surface: sections go after the view ({why})"
             ));
-            profile::register(hooks, client);
+            client
         }
-    }
+    };
+    profile::register(hooks, client);
 }
 
 /// Asks the proxy for `user`'s profile answer and keeps it for the profile surface.

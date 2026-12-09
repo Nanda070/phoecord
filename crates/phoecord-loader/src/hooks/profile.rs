@@ -15,10 +15,11 @@
 //!   in-process launch PermissionsViewer's roles button and ViewIcons' picture buttons run the
 //!   plugins' user menu entries ([`KitShared::set_menu`], 2.4.16), so their windows open.
 //!
-//! * **Where:** `ProfileView`'s render builds its card as a `div` and turns it into an element
-//!   with one call; [`install_card`] redirects that call, and the sections are pushed into the
-//!   card. Without it they follow the whole view, which on a popout is outside the popout (seen
-//!   live on 0.1.0.2498).
+//! * **Where:** the popout and the panel beside a DM are drawn by a component that renders after
+//!   `ProfileView`, and builds each of its frames as a `div`. [`install_card`] redirects the calls
+//!   that turn those frames into elements: the view's render leaves the sections ready, and the
+//!   frame takes them. Without it they follow the whole view, which on a popout is outside the
+//!   popout (seen live on 0.1.0.2498).
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
@@ -28,14 +29,15 @@ use crate::hooks::element::{Builders, Child, ElementError, Two, intern};
 use crate::hooks::guard::LogFn;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::log::Logger;
-use crate::ui::kit::{Surface, Tone};
-use crate::ui::profile::{Facts, Models, ProfileClient, ProfileHook, Section, Seen, lines};
+use crate::ui::kit::{Node, Surface, Tone};
+use crate::ui::profile::{Facts, Models, ProfileClient, Section, Seen, lines};
 use crate::ui::profile_ui::{self, ProfileAction, ProfileState};
 use phoecord_i18n::{Args, Localizer};
 use phoecord_transport::config::Config;
 use phoecord_transport::menu::MenuClick;
-use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::cell::RefCell;
+use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -114,93 +116,162 @@ fn ask(asked: &mut Option<Asked>, now: Instant, known: bool) -> (bool, bool) {
 }
 
 thread_local! {
-    /// The `ProfileView` render running on this thread whose card is not yet an element.
-    static CARD: Cell<Option<RenderCall>> = const { Cell::new(None) };
+    /// The sections of the last profile view rendered on this thread, until a frame takes them.
+    static PENDING: RefCell<Option<Node>> = const { RefCell::new(None) };
 }
 
-/// What draws into the card: the profile hook, given the card as the render's `out`.
-static CARD_HOOK: OnceLock<Box<dyn ViewHook>> = OnceLock::new();
-/// The client's `into_any_element`, which the redirected call was for.
-static CARD_INTO_ANY: AtomicUsize = AtomicUsize::new(0);
-/// How far into the render the card's call is looked for. On 0.1.0.2498 it is at `+0x97e` of a
-/// render of `0xa8a` bytes.
-const CARD_SCAN: usize = 0x1000;
+/// What the redirected calls draw with and then call.
+static CARD: OnceLock<Card> = OnceLock::new();
 
-/// Marks the render the redirected call belongs to.
-struct CardMark;
+struct Card {
+    builders: Builders,
+    /// The client's `into_any_element`, which the redirected calls were for.
+    into_any: Two,
+    /// Each said once.
+    drawn: AtomicBool,
+    failed: AtomicBool,
+}
 
-impl ViewHook for CardMark {
-    fn before(&self, call: &RenderCall) {
-        CARD.set(Some(*call));
+/// The string each frame is named by, next to the call that turns it into an element
+/// (0.1.0.2498: `panel-frame` `0xd8` bytes before it, `popout-frame` `0x134`).
+const FRAMES: [&[u8]; 2] = [b"panel-frame", b"popout-frame"];
+/// How far before the call the frame's name is looked for.
+const NAMED_WITHIN: usize = 0x200;
+/// More call sites than this are not the frames'.
+const MOST_SITES: usize = 4;
+
+/// Drops what an earlier render left untaken.
+struct CardClear;
+
+impl ViewHook for CardClear {
+    fn before(&self, _call: &RenderCall) {
+        PENDING.take();
     }
-
-    fn after(&self, _call: &RenderCall) {
-        CARD.set(None);
-    }
 }
 
-/// Where in `code`, which starts at address `at`, the first `call rel32` to `target` is.
-fn find_call(code: &[u8], at: usize, target: usize) -> Option<usize> {
-    code.windows(5).enumerate().find_map(|(i, w)| {
-        let rel = i32::from_le_bytes([w[1], w[2], w[3], w[4]]);
-        let to = (at + i + 5).wrapping_add_signed(rel as isize);
-        (w[0] == 0xE8 && to == target).then_some(at + i)
-    })
+/// The address a `call rel32` or a `lea reg, [rip + rel32]` ending at `end` points to.
+fn relative(end: usize, rel: &[u8]) -> usize {
+    let rel = i32::from_le_bytes([rel[0], rel[1], rel[2], rel[3]]);
+    end.wrapping_add_signed(rel as isize)
 }
 
-/// What the redirected call runs: the card gets the sections, then becomes an element.
-///
-/// # Safety
-/// Called only from the call [`install_card`] redirected, with that call's arguments.
-unsafe extern "C-unwind" fn card_into_any(out: usize, div: usize) {
-    if let Some(call) = CARD.take()
-        && let Some(hook) = CARD_HOOK.get()
-    {
-        let card = RenderCall { out: div, ..call };
-        // A panic must not unwind into the client's render.
-        let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook.after(&card)));
-        if drawn.is_err() {
-            Logger::from_env().log("profile surface: a draw into the card failed");
+/// The calls to `into_any` in `code` (which starts at address `at`) that turn a profile's frame
+/// into an element: those with a `lea` of a frame's name before them, with no other such call in
+/// between. `named` says whether the string at an address starts with the name.
+fn frame_calls(
+    code: &[u8],
+    at: usize,
+    into_any: usize,
+    named: &dyn Fn(usize, &[u8]) -> bool,
+) -> Vec<usize> {
+    let calls: Vec<usize> = code
+        .windows(5)
+        .enumerate()
+        .filter(|(i, w)| w[0] == 0xE8 && relative(at + i + 5, &w[1..]) == into_any)
+        .map(|(i, _)| i)
+        .collect();
+    let mut found = Vec::new();
+    let mut previous = 0;
+    for call in calls {
+        let from = call.saturating_sub(NAMED_WITHIN).max(previous);
+        previous = call + 5;
+        let names_a_frame = code[from..call].windows(7).enumerate().any(|(i, w)| {
+            // `lea r64, [rip + rel32]`
+            matches!(w[0], 0x48 | 0x4C) && w[1] == 0x8D && w[2] & 0xC7 == 0x05 && {
+                let target = relative(at + from + i + 7, &w[3..]);
+                FRAMES.iter().any(|name| named(target, name))
+            }
+        });
+        if names_a_frame {
+            found.push(at + call);
         }
     }
-    // SAFETY: `install_card` stored the function the call was for before redirecting it.
-    let into_any: Two = unsafe { std::mem::transmute(CARD_INTO_ANY.load(Ordering::Acquire)) };
-    // SAFETY: the client's own call, with its arguments.
-    unsafe { into_any(out, div) }
+    found
 }
 
-/// Puts the surface inside the profile's card: redirects the render's `into_any_element` call
-/// and registers on the view the mark that says whose card it is. When the call cannot be found
-/// or redirected, the client is given back with the reason, and nothing is changed.
+/// What a redirected call runs: the frame gets the sections, then becomes an element.
 ///
 /// # Safety
-/// `render` must be the entry of `ProfileView`'s render and `into_any` the entry of the client's
-/// `into_any_element` of a `div`, both in this process.
-pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
-    hooks: &mut ViewHooks,
-    render: usize,
-    into_any: usize,
-    client: PhoenixProfile<M>,
-) -> Result<(), Box<(PhoenixProfile<M>, String)>> {
-    let mut code = vec![0u8; CARD_SCAN];
-    if !ProcessMemory.read(render, &mut code) {
-        return Err(Box::new((
-            client,
-            "the render's code cannot be read".into(),
-        )));
-    }
-    let Some(site) = find_call(&code, render, into_any) else {
-        return Err(Box::new((client, "the card's call is not found".into())));
+/// Called only from a call [`install_card`] redirected, with that call's arguments.
+unsafe extern "C-unwind" fn card_into_any(out: usize, div: usize) {
+    let Some(card) = CARD.get() else {
+        // Not reached: `CARD` is set before the first call is redirected.
+        return;
     };
-    CARD_INTO_ANY.store(into_any, Ordering::Release);
-    // SAFETY: `site` is a `call rel32` to `into_any`, and `card_into_any` has its signature.
-    if let Err(e) = unsafe { redirect_call(site, card_into_any as *const () as usize) } {
-        return Err(Box::new((client, e.to_string())));
+    if let Some(sections) = PENDING.take() {
+        // A panic must not unwind into the client's render.
+        let drawn = std::panic::catch_unwind(AssertUnwindSafe(|| {
+            let draw = crate::hooks::kit_draw::KitDraw {
+                builders: &card.builders,
+                key_base: PROFILE_KEYS,
+            };
+            // SAFETY: the builders are the client's own, and this runs on the UI thread inside
+            // the draw that is making the frame; `div` is that frame, not yet an element.
+            unsafe {
+                draw.draw(&sections)
+                    .is_some_and(|child| card.builders.push_into(div, child).is_ok())
+            }
+        }));
+        let (said, line) = match drawn {
+            Ok(true) => (
+                &card.drawn,
+                "profile surface: sections pushed into a profile frame",
+            ),
+            _ => (
+                &card.failed,
+                "profile surface: the sections could not be drawn into a profile frame",
+            ),
+        };
+        if !said.swap(true, Ordering::AcqRel) {
+            Logger::from_env().log(line);
+        }
     }
-    // Until both are set the redirected call only passes on.
-    let _ = CARD_HOOK.set(Box::new(ProfileHook(client.into_card())));
-    hooks.add(View::Profile, CardMark);
-    Ok(())
+    // SAFETY: the client's own call, with its arguments.
+    unsafe { (card.into_any)(out, div) }
+}
+
+/// Puts the surface inside the profile's frames: redirects the calls that turn them into
+/// elements, and says how many. When they cannot be found nothing is changed.
+///
+/// # Safety
+/// `code` must be the client's code at address `at`, and `builders` the client's own functions,
+/// `into_any` being the address of `builders.into_any`.
+pub unsafe fn install_card(
+    hooks: &mut ViewHooks,
+    code: &[u8],
+    at: usize,
+    into_any: usize,
+    builders: Builders,
+) -> Result<usize, String> {
+    let named = |address: usize, name: &[u8]| {
+        let mut read = [0u8; 16];
+        ProcessMemory.read(address, &mut read[..name.len()]) && read.starts_with(name)
+    };
+    let sites = frame_calls(code, at, into_any, &named);
+    if sites.is_empty() || sites.len() > MOST_SITES {
+        return Err(format!("{} calls look like a profile's frame", sites.len()));
+    }
+    let card = Card {
+        builders,
+        into_any: builders.into_any,
+        drawn: AtomicBool::new(false),
+        failed: AtomicBool::new(false),
+    };
+    CARD.set(card)
+        .map_err(|_| "already installed".to_string())?;
+    let mut redirected = 0;
+    for site in sites {
+        // SAFETY: `site` is a `call rel32` to `into_any`, and `card_into_any` has its signature.
+        match unsafe { redirect_call(site, card_into_any as *const () as usize) } {
+            Ok(_) => redirected += 1,
+            Err(e) => Logger::from_env().log(&format!("profile surface: a frame is left ({e})")),
+        }
+    }
+    if redirected == 0 {
+        return Err("no frame's call could be redirected".into());
+    }
+    hooks.add(View::Profile, CardClear);
+    Ok(redirected)
 }
 
 /// The profile surface's view of the running client.
@@ -220,8 +291,10 @@ pub struct PhoenixProfile<M> {
     /// On the proxy transport: where the answers come from.
     fetch: Option<ProfileFetch>,
     asked: Mutex<std::collections::HashMap<u64, Option<Asked>>>,
-    /// [`RenderCall::out`] is the card's `div`, not the render's element.
+    /// The sections go into the frames ([`install_card`]), not after the view.
     card: bool,
+    /// The first sections left for a frame were reported.
+    ready_said: AtomicBool,
 }
 
 /// What the profile draws with the UI kit.
@@ -359,11 +432,17 @@ impl<M: Memory + Send + Sync + 'static> PhoenixProfile<M> {
             fetch: None,
             asked: Mutex::default(),
             card: false,
+            ready_said: AtomicBool::new(false),
         }
     }
 
-    /// Draws into a card ([`install_card`]) from now on.
-    fn into_card(mut self) -> PhoenixProfile<M> {
+    /// The UI kit's builders, when the surface draws with the kit.
+    pub fn kit_builders(&self) -> Option<Builders> {
+        self.kit.as_ref().map(|k| k.builders)
+    }
+
+    /// Leaves the sections for the frames ([`install_card`]) from now on.
+    pub fn into_card(mut self) -> PhoenixProfile<M> {
         self.card = true;
         self
     }
@@ -496,35 +575,33 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
             let nodes = profile_ui::nodes(user, facts, sections, state, &mut ctx);
             (nodes, motions.moving(now))
         };
-        let draw = crate::hooks::kit_draw::KitDraw {
-            builders: &kit.builders,
-            key_base: PROFILE_KEYS,
-        };
-        let mut all = crate::ui::kit::Node::column(12.0, nodes);
+        let mut all = Node::column(12.0, nodes);
         if self.card {
-            // The card's own padding does not reach what is added after its parts.
+            // The frame's own padding does not reach what is added after its parts.
             all = all.surface(Surface::Card(Tone::Muted)).fill();
-        }
-        // SAFETY: `new`'s contract: the builders are the client's own, and this runs from the
-        // wrap of `ProfileView`'s render, right after it, on the UI thread.
-        let Some(child) = (unsafe { draw.draw(&all) }) else {
-            return;
-        };
-        // SAFETY: as above; in a card `out` is its `div`, still being built.
-        let added = unsafe {
-            if self.card {
-                kit.builders.push_into(call.out, child)
-            } else {
-                kit.builders.append(&self.memory, call.out, &[child])
+            PENDING.set(Some(all));
+            if !self.ready_said.swap(true, Ordering::AcqRel) {
+                (self.log)("profile surface: sections ready for a profile frame");
             }
-        };
-        if let Err(e) = added {
-            self.turn_off(match e {
-                ElementError::Unreadable => "the render's output cannot be read",
-                ElementError::NotAnElement => "the render's output is not an element",
-                ElementError::NoText => "the client's text element is not found",
-            });
-            return;
+        } else {
+            let draw = crate::hooks::kit_draw::KitDraw {
+                builders: &kit.builders,
+                key_base: PROFILE_KEYS,
+            };
+            // SAFETY: `new`'s contract: the builders are the client's own, and this runs from
+            // the wrap of `ProfileView`'s render, right after it, on the UI thread.
+            let Some(child) = (unsafe { draw.draw(&all) }) else {
+                return;
+            };
+            // SAFETY: as above.
+            if let Err(e) = unsafe { kit.builders.append(&self.memory, call.out, &[child]) } {
+                self.turn_off(match e {
+                    ElementError::Unreadable => "the render's output cannot be read",
+                    ElementError::NotAnElement => "the render's output is not an element",
+                    ElementError::NoText => "the client's text element is not found",
+                });
+                return;
+            }
         }
         if moving && let Some(frames) = kit.frames {
             // SAFETY: the client's own functions, with this render's window and context.
@@ -540,17 +617,8 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
             .map(Child::Text)
             .collect();
         // SAFETY: `new`'s contract: the builders are the client's own, and this runs from the
-        // wrap of `ProfileView`'s render or its card's call, on the UI thread.
-        let added = unsafe {
-            if self.card {
-                children
-                    .iter()
-                    .try_for_each(|child| self.builders.push_into(call.out, *child))
-            } else {
-                self.builders.append(&self.memory, call.out, &children)
-            }
-        };
-        if let Err(e) = added {
+        // wrap of `ProfileView`'s render, right after it, on the UI thread.
+        if let Err(e) = unsafe { self.builders.append(&self.memory, call.out, &children) } {
             self.turn_off(match e {
                 ElementError::Unreadable => "the render's output cannot be read",
                 ElementError::NotAnElement => "the render's output is not an element",
@@ -563,8 +631,8 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hooks::element::{CHILDREN, stand_in};
-    use crate::ui::profile::Row;
+    use crate::hooks::element::stand_in;
+    use crate::ui::profile::{ProfileHook, Row};
 
     const NOW: u64 = 1_800_000_000_000;
     const USER: u64 = 715_548_813_896_581_222;
@@ -639,58 +707,38 @@ mod tests {
     }
 
     #[test]
-    fn the_cards_call_is_the_first_call_to_into_any() {
-        let at = 0x1000usize;
-        let call = |from: usize, to: usize| {
-            let mut bytes = vec![0xE8];
-            bytes.extend(((to as i64 - (from as i64 + 5)) as i32).to_le_bytes());
-            bytes
+    fn the_frames_calls_are_those_named_just_before() {
+        const AT: usize = 0x1000;
+        const INTO_ANY: usize = 0x200;
+        let mut code = Vec::new();
+        let mut put = |prefix: &[u8], len: usize, to: usize| {
+            let start = code.len();
+            code.extend_from_slice(prefix);
+            let rel = to as i64 - (AT + start + len) as i64;
+            code.extend((rel as i32).to_le_bytes());
+            AT + start
         };
-        let mut code = vec![0x90u8; 3];
-        code.extend(call(at + 3, 0x40_0000));
-        code.extend(call(at + 8, 0x200));
-        code.extend(call(at + 13, 0x200));
-        assert_eq!(find_call(&code, at, 0x200), Some(at + 8));
-        assert_eq!(find_call(&code, at, 0x40_0000), Some(at + 3));
-        assert_eq!(find_call(&code, at, 0x300), None);
+        let lea = [0x4C, 0x8D, 0x05];
+        // The panel's frame, an unnamed call after it, then the popout's.
+        put(&lea, 7, 0x9000);
+        let panel = put(&[0xE8], 5, INTO_ANY);
+        put(&[0xE8], 5, INTO_ANY);
+        put(&lea, 7, 0x9100);
+        put(&[0xE8], 5, 0x300);
+        let popout = put(&[0xE8], 5, INTO_ANY);
+        let named = |address: usize, name: &[u8]| {
+            (address, name) == (0x9000, b"panel-frame".as_slice())
+                || (address, name) == (0x9100, b"popout-frame".as_slice())
+        };
+        assert_eq!(frame_calls(&code, AT, INTO_ANY, &named), [panel, popout]);
+        assert_eq!(frame_calls(&code, AT, 0x400, &named), [0usize; 0]);
     }
 
     #[test]
-    fn in_a_card_the_sections_are_pushed_into_its_div_before_it_becomes_an_element() {
-        use stand_in::Call;
-        thread_local! {
-            static MADE: std::cell::RefCell<Vec<(usize, usize)>> = const {
-                std::cell::RefCell::new(Vec::new())
-            };
-        }
-        unsafe extern "C-unwind" fn made(out: usize, div: usize) {
-            MADE.with(|m| m.borrow_mut().push((out, div)));
-        }
-        CARD_INTO_ANY.store(made as *const () as usize, Ordering::Release);
-        let log = Arc::default();
-        let client = surface(Some(USER), 0, &log).into_card();
-        assert!(CARD_HOOK.set(Box::new(ProfileHook(client))).is_ok());
-        stand_in::take();
-        // Outside a profile's render the call only passes on.
-        // SAFETY: the stand-ins read nothing through these addresses.
-        unsafe { card_into_any(0x100, 0x2000) };
-        assert!(stand_in::take().is_empty());
-        CardMark.before(&call(0x100));
-        // SAFETY: as above.
-        unsafe { card_into_any(0x100, 0x2000) };
-        let pushed: Vec<usize> = stand_in::take()
-            .iter()
-            .filter_map(|c| match c {
-                Call::Push { children, .. } => Some(*children),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(pushed, [0x2000 + CHILDREN; 2]);
-        CardMark.after(&call(0x100));
-        assert_eq!(
-            MADE.with(|m| m.borrow().clone()),
-            [(0x100, 0x2000), (0x100, 0x2000)]
-        );
+    fn a_render_drops_the_sections_no_frame_took() {
+        PENDING.set(Some(Node::column(0.0, Vec::new())));
+        CardClear.before(&call(0));
+        assert!(PENDING.take().is_none());
     }
 
     #[test]
