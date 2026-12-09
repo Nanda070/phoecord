@@ -194,6 +194,11 @@ pub const HIDDEN_WHEN_DELETED: &[&str] = &[
     "reminder",
 ];
 
+/// The user menu's entries drawn in the normal colour, by the element ids of the client's own
+/// records. PhoeCord's entries copy one of these where the menu has it: a copy of the anchor
+/// ("Block") is drawn red.
+pub const PLAIN_USER_ENTRIES: &[&str] = &["close-dm", "message-user", "user-profile"];
+
 /// The element id of a record, when it is an inline one of valid UTF-8.
 pub fn record_id(record: &[u8]) -> Option<&str> {
     let len = record[ELEMENT_ID] as usize;

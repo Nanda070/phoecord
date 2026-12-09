@@ -36,6 +36,7 @@ use super::guard::{Breaker, LogFn};
 use crate::hook::{HookError, HookSet};
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::MenuKind;
+use phoecord_plugins::pin_dms;
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -620,6 +621,20 @@ fn click_of(menu: &Menu, template: &[u8]) -> Option<MenuClick> {
     }
 }
 
+/// Whether `slot` belongs in the menu of `click`: PinDMs shows "Pin DM" or "Unpin DM".
+fn offered(slot: &Slot, click: &MenuClick) -> bool {
+    match click {
+        MenuClick::User {
+            user_id,
+            guild_id,
+            channel_id,
+        } if slot.plugin == pin_dms::PLUGIN_ID => {
+            pin_dms::shared_pins().shows(&slot.entry, *user_id, *guild_id, *channel_id)
+        }
+        _ => true,
+    }
+}
+
 fn append(state: &State, menu: &Menu, vec: usize) {
     // A frame never waits for `refresh`: with the list being replaced, this frame shows none.
     let Ok(shown) = state.shown.try_read() else {
@@ -661,10 +676,26 @@ fn append(state: &State, menu: &Menu, vec: usize) {
     // first when it is full); when it is detoured, a call from here matches no anchor and passes
     // through. `vec` is the Vec the anchor's call was just entered with, on this thread.
     let push: unsafe extern "C" fn(usize, *const u8) = unsafe { std::mem::transmute(menu.append) };
+    // The ids come from the anchor's record; the look from a plain entry, where there is one.
+    let mut plain = [0u8; ITEM_MAX];
+    let plain = &mut plain[..size];
+    let look: &[u8] = if menu.kind == MenuKind::User
+        && (0..len.min(64)).any(|i| {
+            mem.read(ptr + i * size, plain)
+                && layout::record_id(plain)
+                    .is_some_and(|id| layout::PLAIN_USER_ENTRIES.contains(&id))
+        }) {
+        plain
+    } else {
+        template
+    };
     let mut n = 0;
-    for slot in shown.iter().filter(|s| s.menu == menu.kind) {
+    for slot in shown
+        .iter()
+        .filter(|s| s.menu == menu.kind && offered(s, &click))
+    {
         let record = layout::build_record(
-            template,
+            look,
             slot.rc,
             state.vtable,
             slot.label.as_ptr() as usize,

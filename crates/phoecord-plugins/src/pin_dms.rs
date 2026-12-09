@@ -13,10 +13,11 @@
 //! their name. Not ported: Vencord's own section header, categories and collapsing; a pinned DM
 //! the client does not list (closed) is not added, since Phoenix draws such a row empty.
 
-use crate::state::{Bounded, dispatch_data};
+use crate::state::dispatch_data;
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
 };
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 pub const PLUGIN_ID: &str = "pin_dms";
@@ -42,6 +43,10 @@ struct State {
 #[derive(Default)]
 pub struct Pins {
     state: Mutex<State>,
+    /// The one-to-one DM of each user, from `READY` and `CHANNEL_CREATE`: Phoenix 0.1.0.2498's
+    /// user menu gives the user but no channel. In the loader the read-only engine fills it, so
+    /// the menu hook can tell which entry to show.
+    dms: Mutex<HashMap<u64, u64>>,
 }
 
 impl Pins {
@@ -52,6 +57,31 @@ impl Pins {
     /// The pinned channels, first pinned first.
     pub fn pinned(&self) -> Vec<u64> {
         self.lock().ids.clone()
+    }
+
+    fn dms(&self) -> MutexGuard<'_, HashMap<u64, u64>> {
+        self.dms.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn see_dm(&self, user: u64, channel: u64) {
+        let mut dms = self.dms();
+        if dms.len() < MAX_DMS || dms.contains_key(&user) {
+            dms.insert(user, channel);
+        }
+    }
+
+    /// The one-to-one DM with `user`, if one was seen.
+    pub fn dm_of(&self, user: u64) -> Option<u64> {
+        self.dms().get(&user).copied()
+    }
+
+    /// Whether the user menu shows `entry` of this plugin: only outside a server, and "Pin DM"
+    /// or "Unpin DM" by whether the DM is pinned. A DM not known yet reads as not pinned; the
+    /// click then looks it up.
+    pub fn shows(&self, entry: &str, user: u64, guild: Option<u64>, channel: Option<u64>) -> bool {
+        let channel = channel.or_else(|| self.dm_of(user));
+        let pinned = channel.is_some_and(|c| self.is_pinned(c));
+        guild.is_none() && (entry == MENU_UNPIN) == pinned
     }
 
     /// Takes the store's pins again: the loader's list hooks run in the client's process and the
@@ -140,9 +170,6 @@ fn ids_of(v: &Val) -> Vec<u64> {
 pub struct PinDms {
     manifest: Manifest,
     pins: Arc<Pins>,
-    /// The one-to-one DM of each user, from `READY` and `CHANNEL_CREATE`: Phoenix 0.1.0.2498's
-    /// user menu gives the user but no channel.
-    dms: Mutex<Bounded<u64, u64>>,
 }
 
 impl PinDms {
@@ -164,11 +191,7 @@ impl PinDms {
             MenuEntry::new(MENU_PIN, "menu-pin-dm").in_menu(MenuKind::User),
             MenuEntry::new(MENU_UNPIN, "menu-unpin-dm").in_menu(MenuKind::User),
         ];
-        PinDms {
-            manifest: m,
-            pins,
-            dms: Mutex::new(Bounded::new(MAX_DMS)),
-        }
+        PinDms { manifest: m, pins }
     }
 
     /// Remembers `channel` if it is a one-to-one DM.
@@ -181,19 +204,28 @@ impl PinDms {
             .and_then(|ids| ids.as_list().first().and_then(Val::snowflake))
             .or_else(|| channel.get("recipients")?.as_list().first()?.id_at(&["id"]));
         if let (Some(id), Some(user)) = (channel.id_at(&["id"]), other) {
-            self.dms
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(user, id);
+            self.pins.see_dm(user, id);
         }
     }
 
-    fn dm_of(&self, user: u64) -> Option<u64> {
-        self.dms
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&user)
-            .copied()
+    /// The one-to-one DM with `user`: the one seen, else asked of the client's own DM list.
+    fn find_dm(&self, host: &mut dyn Host, user: u64) -> Option<u64> {
+        if let Some(channel) = self.pins.dm_of(user) {
+            return Some(channel);
+        }
+        match host.rest("GET", "/users/@me/channels", None) {
+            Ok(answer) => {
+                for c in answer.body.as_ref().map(Val::as_list).unwrap_or_default() {
+                    self.see_channel(c);
+                }
+            }
+            Err(e) => host.log(&format!("pin_dms: the DM list was not read ({e})")),
+        }
+        let found = self.pins.dm_of(user);
+        if found.is_none() {
+            host.log("pin_dms: no one-to-one DM with the user of the menu");
+        }
+        found
     }
 
     /// Reads the pins from the store (or Vencord's setting) once.
@@ -249,6 +281,11 @@ impl Plugin for PinDms {
                 {
                     self.see_channel(c);
                 }
+                // A count only: how a live run tells whether the DMs arrived.
+                let known = self.pins.dms().len();
+                host.log(&format!(
+                    "pin_dms: {known} one-to-one DM(s) known after READY"
+                ));
             } else {
                 self.see_channel(data);
             }
@@ -267,7 +304,10 @@ impl Plugin for PinDms {
             return Verdict::Pass;
         }
         // A DM's menu: no server, and the channel it was opened in, else the user's DM.
-        let channel = channel_id.or_else(|| self.dm_of(user_id));
+        let channel = match (guild_id, channel_id) {
+            (None, None) => self.find_dm(host, user_id),
+            _ => channel_id,
+        };
         let (None, Some(channel)) = (guild_id, channel) else {
             let (title, body) = if entry == MENU_PIN {
                 ("menu-pin-dm", "pin-dms-not-a-dm")
@@ -381,8 +421,13 @@ mod tests {
                 extra: &mut Vec::new(),
             },
         );
+        assert!(pins.shows(MENU_PIN, 7, None, None));
+        assert!(!pins.shows(MENU_UNPIN, 7, None, None));
         click(&p, &mut h, MENU_PIN, None, None);
         assert_eq!(pins.pinned(), [30], "user 7's DM");
+        assert!(!pins.shows(MENU_PIN, 7, None, None));
+        assert!(pins.shows(MENU_UNPIN, 7, None, None));
+        assert!(!pins.shows(MENU_PIN, 8, Some(5), None), "not on a server");
         // A user with no one-to-one DM seen: told why.
         let mut created = j(r#"{"d":{"id":"40","type":1,"recipients":[{"id":"9"}]}}"#);
         p.on_event(
@@ -393,8 +438,8 @@ mod tests {
                 extra: &mut Vec::new(),
             },
         );
-        assert_eq!(p.dm_of(9), Some(40));
-        assert_eq!(p.dm_of(8), None, "a group is not a one-to-one DM");
+        assert_eq!(pins.dm_of(9), Some(40));
+        assert_eq!(pins.dm_of(8), None, "a group is not a one-to-one DM");
     }
 
     #[test]

@@ -407,10 +407,11 @@ impl Engine {
             dropped.is_some()
         };
         let settings = cfg.is_enabled("better_folders") && full_ready::ask_settings(payload);
+        let dms = cfg.is_enabled("pin_dms") && full_ready::ask_private_channels(payload);
         let mut host = ProxyHost::new(&self.shared, &cfg);
         let outcome = self.chain.send(&mut host, op, payload);
         SendResult {
-            changed: full || settings || outcome == Outcome::Changed,
+            changed: full || settings || dms || outcome == Outcome::Changed,
             drop: matches!(outcome, Outcome::Dropped { .. } | Outcome::Replied { .. }),
             sends: host.sends,
             locals: host.locals,

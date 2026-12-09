@@ -16,6 +16,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Settings pages: the modal fades and grows in and out, the filter list slides in, buttons and cards answer the pointer.
 - PinDMs on Phoenix 0.1.0.2498: pinned DMs go to the top of the DM list again (a signature for the DM list's ids), "Pin DM" finds the user's DM though the user menu gives no channel there, and through the proxy a new pin reaches the client within a second (it needed a restart). Categories and the section header are not ported.
 - BetterFolders on Phoenix: with it on, the proxy asks the gateway for the account settings (Phoenix kept its cached copy, so `READY` had no server folders and nothing moved). It also logs how many folders and loose servers the settings held and whether the order changed. Not checked live yet.
+- PinDMs: the user menu shows one entry, "Pin DM" or "Unpin DM", and none on a server; with PinDMs on the proxy asks the gateway for every DM channel, so the entry knows the user's DM. PhoeCord's entries in the user menu are drawn in the normal colour, not the red of "Block". Not checked live yet.
 - Plugin entries (PinDMs' "Pin DM" among them) show in the user menu on Phoenix 0.1.0.2498 again; the DM row's 📌 is found by the pinned id, not at a fixed offset. Not checked live yet.
 
 ### Removed
