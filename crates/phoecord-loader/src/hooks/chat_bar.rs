@@ -34,6 +34,7 @@ use crate::hooks::element::{Builders, Composed, Placement};
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::menu_sink::MenuSink;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
+use crate::ui::chat_buttons::{self, ChatButton};
 use crate::ui::kit::{Node, Press, Tone};
 use phoecord_core::MenuKind;
 use phoecord_transport::menu::MenuClick;
@@ -58,6 +59,9 @@ const REFRESH: Duration = Duration::from_secs(3);
 
 /// How long a click's flipped state is shown before the plugin's own is read again.
 const SHOWN_FOR: Duration = Duration::from_secs(2);
+
+/// Translate's button as "Manage plugin UI elements" knows it.
+const TRANSLATE: (&str, &str) = ("translate", "auto");
 
 /// Pixels between the buttons.
 const GAP: f32 = 6.0;
@@ -127,7 +131,7 @@ pub fn row(
     children.extend(
         buttons
             .iter()
-            .filter(|(i, _, _)| *i < MAX_BUTTONS)
+            .take(MAX_BUTTONS)
             .map(|(i, b, on)| plugin_button(*i, b, *on)),
     );
     match children.len() {
@@ -137,12 +141,12 @@ pub fn row(
     }
 }
 
-/// The plugin buttons among a sink's menu entries, in order, at most [`MAX_BUTTONS`].
+/// The plugin buttons among a sink's menu entries, in order. [`row`] shows [`MAX_BUTTONS`] of
+/// those not switched off.
 pub fn buttons_of(items: Vec<crate::hooks::menu_sink::Item>) -> Vec<Button> {
     items
         .into_iter()
         .filter(|i| MenuKind::from_name(&i.menu) == Some(MenuKind::ChatBar))
-        .take(MAX_BUTTONS)
         .map(|i| Button {
             plugin: i.plugin,
             entry: i.entry,
@@ -223,6 +227,19 @@ impl ChatBar {
     pub fn refresh(&self) {
         let Some(sink) = &self.sink else { return };
         let buttons = buttons_of(sink.items());
+        let translate = self.translate.as_ref().map(|_| ChatButton {
+            id: chat_buttons::id(TRANSLATE.0, TRANSLATE.1),
+            label: "🌐 Translate".into(),
+        });
+        chat_buttons::offer(
+            translate
+                .into_iter()
+                .chain(buttons.iter().map(|b| ChatButton {
+                    id: chat_buttons::id(&b.plugin, &b.entry),
+                    label: b.label.clone(),
+                }))
+                .collect(),
+        );
         *self.buttons.write().unwrap_or_else(PoisonError::into_inner) = buttons;
     }
 
@@ -257,12 +274,19 @@ impl ChatBar {
     /// The row as it should look now; `None` when there is nothing to show. A frame never waits
     /// for a refresh: with the list being replaced, it shows no plugin buttons.
     pub fn now(&self, label: &str) -> Option<Node> {
-        let translate = self.translate.as_ref().map(|t| ((t.on)(), label));
+        let translate = self
+            .translate
+            .as_ref()
+            .filter(|_| !chat_buttons::hidden(&chat_buttons::id(TRANSLATE.0, TRANSLATE.1)))
+            .map(|t| ((t.on)(), label));
         let buttons: Vec<(usize, Button, Option<bool>)> = match self.buttons.try_read() {
             Ok(list) => list
                 .iter()
                 .enumerate()
                 .filter_map(|(i, b)| {
+                    if chat_buttons::hidden(&chat_buttons::id(&b.plugin, &b.entry)) {
+                        return None;
+                    }
                     let mut b = b.clone();
                     match (self.texts)(&b.plugin, &b.entry) {
                         Some(None) => return None,
@@ -443,6 +467,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_button_switched_off_leaves_the_row_and_the_rest_move_up() {
+        let items = (0..=MAX_BUTTONS)
+            .map(|i| item("hides", &format!("e{i}"), &format!("L{i}"), "chat_bar"))
+            .collect();
+        let (bar, _rx) = plugin_bar(items, Arc::default());
+        let shows = |label: &str| format!("{:?}", bar.now("t")).contains(&format!("\"{label}\""));
+        assert!(shows("L0") && !shows(&format!("L{MAX_BUTTONS}")));
+        chat_buttons::hide([chat_buttons::id("hides", "e0")].into());
+        assert!(!shows("L0") && shows(&format!("L{MAX_BUTTONS}")));
+        chat_buttons::hide(Default::default());
+    }
+
     fn switch() -> (Arc<AtomicBool>, Translate) {
         let state = Arc::new(AtomicBool::new(false));
         let (read, write) = (state.clone(), state.clone());
@@ -538,7 +575,18 @@ mod tests {
         ];
         items.extend((0..10).map(|i| item("many", &i.to_string(), "M", "chat_bar")));
         let buttons = buttons_of(items);
-        assert_eq!(buttons.len(), MAX_BUTTONS);
+        // All of them: the row shows the first few of those not switched off.
+        assert_eq!(buttons.len(), 11);
+        let numbered: Vec<_> = buttons
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, b)| (i, b, None))
+            .collect();
+        let Some(Node::Box(stack)) = row(None, &numbered) else {
+            panic!("a row");
+        };
+        assert_eq!(stack.children.len(), MAX_BUTTONS);
         assert_eq!(
             buttons[0],
             Button {

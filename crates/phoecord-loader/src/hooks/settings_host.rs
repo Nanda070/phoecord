@@ -26,6 +26,7 @@ use crate::hooks::guard::LogFn;
 use crate::hooks::section_draw::{Presses, SWITCH_KEYS};
 use crate::hooks::settings_sidebar::Labels;
 use crate::ipc::{Msg, PluginInfo};
+use crate::ui::chat_buttons;
 use crate::ui::plugin_marks::{self, Marks};
 use crate::ui::section::{self, Effect, FieldId, Node, Pending, SectionPage, State};
 use crate::ui::settings::{self, EditError, Page};
@@ -301,6 +302,13 @@ impl Host {
         if let Some((marks, new)) = marks {
             state.view.favorites = marks.favorites;
             state.view.new = new;
+            state.buttons = chat_buttons::offered()
+                .into_iter()
+                .map(|b| {
+                    let shown = !marks.hidden_buttons.contains(&b.id);
+                    (b, shown)
+                })
+                .collect();
         }
         match which {
             SectionPage::PhoeCord => section::phoecord(&state, &config, &ui),
@@ -413,6 +421,23 @@ impl Host {
                 marks.toggle(&id);
                 if let Err(e) = marks.save(&path) {
                     (self.log)(&format!("settings page: favourite not kept ({e})"));
+                }
+            }
+            Effect::ShowButton { id, shown } => {
+                self.marks();
+                let path = plugin_marks::path(&self.paths.data);
+                let mut marks = lock(&self.marks);
+                let Some((marks, _)) = marks.as_mut() else {
+                    return;
+                };
+                if shown {
+                    marks.hidden_buttons.remove(&id);
+                } else {
+                    marks.hidden_buttons.insert(id);
+                }
+                chat_buttons::hide(marks.hidden_buttons.clone());
+                if let Err(e) = marks.save(&path) {
+                    (self.log)(&format!("settings page: hidden button not kept ({e})"));
                 }
             }
             Effect::Remove { id, name } => self.background(move |host| host.remove(&id, &name)),

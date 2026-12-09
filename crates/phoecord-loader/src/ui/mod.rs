@@ -39,6 +39,8 @@ pub mod avatar_zoom;
 pub mod backup;
 #[cfg(feature = "dll")]
 pub mod call_timer;
+/// The chat bar buttons plugins add, and which are switched off.
+pub mod chat_buttons;
 pub mod clipboard;
 pub mod clock;
 pub mod context_menu;

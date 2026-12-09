@@ -680,3 +680,35 @@ fn a_plugins_site_page_is_named_as_the_site_names_it() {
     );
     assert_eq!(site_slug("  a -- b  "), "a-b");
 }
+
+#[test]
+fn manage_ui_elements_opens_a_switch_for_each_button() {
+    let config = Config::default();
+    let mut state = State {
+        buttons: vec![(
+            ChatButton {
+                id: "silent/toggle".into(),
+                label: "Silent".into(),
+            },
+            false,
+        )],
+        ..State::default()
+    };
+    assert!(state.press(&Press::ManageButtons, true).is_none());
+    assert!(state.modal_open());
+    let page = list(&state, &config, 1);
+    let modal = modal_of(&page).expect("a modal");
+    assert!(modal.children.contains(&Node::Switch {
+        label: "Silent".into(),
+        on: false,
+        press: Press::ShowButton("silent/toggle".into()),
+    }));
+    let effect = state.press(&Press::ShowButton("silent/toggle".into()), true);
+    assert!(matches!(
+        effect,
+        Some(Effect::ShowButton { shown: true, .. })
+    ));
+    assert!(state.modal_open(), "a switch leaves the modal open");
+    assert!(state.press(&Press::Close, true).is_none());
+    assert!(!state.modal_open());
+}

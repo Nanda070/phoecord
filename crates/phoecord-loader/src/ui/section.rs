@@ -21,6 +21,7 @@
 //! it is drawn as its value, and the search not at all. What is typed goes to [`State::typed`].
 
 use super::backup::{self, Plan};
+use super::chat_buttons::ChatButton;
 use super::packages::Ui;
 use super::phoecord_page::{self, QuickAction};
 use super::plugins_page::{self, Card, Dialog, Filter};
@@ -63,6 +64,9 @@ pub const KEYS: &[&str] = &[
     "phoenix-plugins-manage-icons",
     "phoenix-plugins-manage-cog",
     "phoenix-plugins-filters",
+    "phoenix-plugins-ui-elements",
+    "phoenix-plugins-ui-elements-about",
+    "phoenix-plugins-ui-elements-none",
     "phoenix-plugins-settings-none",
     "phoenix-plugins-authors",
     "phoenix-plugins-tag-network",
@@ -265,6 +269,10 @@ pub enum Press {
     FilterMenu,
     /// A plugin card's star.
     Favorite(String),
+    /// "Manage plugin UI elements": opens its modal.
+    ManageButtons,
+    /// A switch of that modal: shows or hides the chat bar button of this id.
+    ShowButton(String),
     /// A plugin card's cog or info icon: opens the plugin's modal.
     Cog(String),
     /// The modal's X, a click outside it.
@@ -330,6 +338,11 @@ pub enum Effect {
     Install,
     /// A favourite added or taken away: the host keeps them.
     Favorite(String),
+    /// A chat bar button switched on or off: the host keeps which are off.
+    ShowButton {
+        id: String,
+        shown: bool,
+    },
     Remove {
         id: String,
         name: String,
@@ -373,6 +386,10 @@ pub struct State {
     pub restart: std::collections::BTreeSet<String>,
     /// The plugin whose modal is open.
     pub open: Option<String>,
+    /// The "Manage plugin UI elements" modal is open.
+    pub buttons_open: bool,
+    /// The chat bar buttons that modal lists, each with whether it is shown.
+    pub buttons: Vec<(ChatButton, bool)>,
     pub pending: Option<Pending>,
     pub notice: Option<Notice>,
 }
@@ -384,6 +401,7 @@ impl State {
             self.pending = None;
             self.notice = None;
             self.open = None;
+            self.buttons_open = false;
             self.filter_open = false;
             self.tags_open = false;
         }
@@ -396,13 +414,14 @@ impl State {
 
     /// Whether a modal is open: a plugin's, or a confirm step.
     pub fn modal_open(&self) -> bool {
-        self.open.is_some() || self.pending.is_some()
+        self.open.is_some() || self.buttons_open || self.pending.is_some()
     }
 
     /// Escape, or the page left while a modal was open: closes it. Whether one was.
     pub fn escape(&mut self) -> bool {
         let was = self.modal_open();
         self.open = None;
+        self.buttons_open = false;
         self.pending = None;
         was
     }
@@ -451,6 +470,15 @@ impl State {
                 return None;
             }
             Press::Favorite(id) => Effect::Favorite(id.clone()),
+            Press::ManageButtons => {
+                self.open = None;
+                self.buttons_open = true;
+                return None;
+            }
+            Press::ShowButton(id) => Effect::ShowButton {
+                id: id.clone(),
+                shown: on,
+            },
             Press::RestartNow => Effect::Quick(QuickAction::RestartDiscord),
             Press::Quick(action) => Effect::Quick(*action),
             Press::AskRestart => {
@@ -483,6 +511,7 @@ impl State {
             }
             Press::Close => {
                 self.open = None;
+                self.buttons_open = false;
                 return None;
             }
             Press::Enable(plugin) => {
@@ -656,6 +685,26 @@ fn confirm_modal(
     })
 }
 
+/// Vencord's "Manage plugin UI elements": a switch for each chat bar button.
+fn buttons_modal(buttons: &[(ChatButton, bool)], ui: Ui<'_>) -> Node {
+    let plain = |key: &str| ui(key, &[]);
+    let mut children = vec![Node::Muted(plain("phoenix-plugins-ui-elements-about"))];
+    if buttons.is_empty() {
+        children.push(Node::Text(plain("phoenix-plugins-ui-elements-none")));
+    }
+    children.extend(buttons.iter().map(|(b, shown)| Node::Switch {
+        label: b.label.clone(),
+        on: *shown,
+        press: Press::ShowButton(b.id.clone()),
+    }));
+    Node::Modal(Modal {
+        title: plain("phoenix-plugins-ui-elements"),
+        close: Press::Close,
+        links: Vec::new(),
+        children,
+    })
+}
+
 /// The restart step of the restart action.
 fn restart_modal(ui: Ui<'_>) -> Node {
     let plain = |key: &str| ui(key, &[]);
@@ -799,11 +848,14 @@ pub fn plugins(state: &State, src: &Source<'_>, loaded: bool, ui: Ui<'_>) -> Vec
         Node::Heading(plain("phoenix-plugins-manage")),
         Node::Muted(plain("phoenix-plugins-manage-icons")),
         Node::Muted(plain("phoenix-plugins-manage-cog")),
-        Node::Buttons(vec![button(
-            page.install_label,
-            ButtonTone::Primary,
-            Press::Install,
-        )]),
+        Node::Buttons(vec![
+            button(page.install_label, ButtonTone::Primary, Press::Install),
+            button(
+                plain("phoenix-plugins-ui-elements"),
+                ButtonTone::Plain,
+                Press::ManageButtons,
+            ),
+        ]),
     ]));
     out.push(Node::Heading(plain("phoenix-plugins-filters")));
     // The search goes here, above the filter.
@@ -869,6 +921,9 @@ pub fn plugins(state: &State, src: &Source<'_>, loaded: bool, ui: Ui<'_>) -> Vec
         out.extend(pairs(page.cards.iter().map(plugin_tile).collect()));
     }
     out.extend(plugin_modal(state, src, &page.remove_label, ui));
+    if state.buttons_open {
+        out.push(buttons_modal(&state.buttons, ui));
+    }
     out
 }
 

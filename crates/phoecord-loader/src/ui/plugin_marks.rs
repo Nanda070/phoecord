@@ -15,6 +15,8 @@ pub struct Marks {
     pub favorites: BTreeSet<String>,
     /// The ids there were at the last visit; empty before the first one.
     pub seen: BTreeSet<String>,
+    /// The chat bar buttons switched off ([`super::chat_buttons::id`]).
+    pub hidden_buttons: BTreeSet<String>,
 }
 
 pub fn path(data: &Path) -> PathBuf {
