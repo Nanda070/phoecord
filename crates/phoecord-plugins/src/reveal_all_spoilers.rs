@@ -38,16 +38,16 @@ fn code_ranges(text: &str) -> Vec<(usize, usize)> {
     let mut i = 0;
     while i < text.len() {
         let rest = &text[i..];
-        if rest.starts_with("```") {
-            match rest[3..].find("```") {
+        if let Some(body) = rest.strip_prefix("```") {
+            match body.find("```") {
                 Some(end) => {
                     out.push((i, i + 3 + end + 3));
                     i += 3 + end + 3;
                 }
                 None => i += 3,
             }
-        } else if rest.starts_with('`') {
-            match rest[1..].find('`') {
+        } else if let Some(body) = rest.strip_prefix('`') {
+            match body.find('`') {
                 Some(end) => {
                     out.push((i, i + 1 + end + 1));
                     i += 1 + end + 1;
@@ -309,8 +309,10 @@ mod tests {
     }
 
     fn host() -> Rec {
-        let mut host = Rec::default();
-        host.self_id = Some(ME);
+        let mut host = Rec {
+            self_id: Some(ME),
+            ..Rec::default()
+        };
         host.channel_guilds.insert(CHANNEL, 5);
         host
     }
