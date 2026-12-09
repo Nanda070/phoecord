@@ -468,6 +468,95 @@ impl Experiments {
     }
 }
 
+impl Experiments {
+    /// Draw the window at its filter and page; where the host draws no windows, the
+    /// `/phoecord experiments` answer for the filter comes as a notification.
+    fn show(&self, host: &mut dyn Host) {
+        let staff = staff_on(host);
+        let mut st = self.state.lock();
+        let modal = window(host, &mut st, staff);
+        if host.open_modal(modal).is_err() {
+            let filter = st.window.filter.clone();
+            let text = st.render(Some(&filter), staff);
+            drop(st);
+            host.notify("Experiments", &text);
+        }
+    }
+
+    /// Ask Discord for the assignments again, as the client does; the answer is read the same
+    /// way as the client's own.
+    fn refresh(&self, host: &mut dyn Host) {
+        let note = match host.rest("GET", EXPERIMENTS_ROUTE, None) {
+            Ok(HostResponse {
+                status: 200,
+                body: Some(body),
+                ..
+            }) => {
+                let user = body.get("assignments").map(Val::as_list).unwrap_or(&[]);
+                let guild = body
+                    .get("guild_experiments")
+                    .map(Val::as_list)
+                    .unwrap_or(&[]);
+                self.state.lock().learn(user, guild);
+                host.t("experiments-window-refreshed", &[])
+            }
+            Ok(r) => host.t(
+                "experiments-window-refresh-failed",
+                &[("error", &format!("HTTP {}", r.status))],
+            ),
+            Err(e) => host.t("experiments-window-refresh-failed", &[("error", &e)]),
+        };
+        self.state.lock().window.note = Some(note);
+    }
+
+    fn on_ui(&self, host: &mut dyn Host, ui: UiEvent<'_>) {
+        match ui {
+            UiEvent::ServerListAction { entry: BUTTON } => {
+                {
+                    let mut st = self.state.lock();
+                    st.window.typed = None;
+                    st.window.note = None;
+                }
+                self.show(host);
+            }
+            UiEvent::ModalField {
+                modal: WINDOW,
+                field: FIELD,
+                value,
+            } => self.state.lock().window.typed = Some(value.trim().to_lowercase()),
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action,
+            } => {
+                {
+                    let mut st = self.state.lock();
+                    let typed = st.window.typed.take();
+                    let w = &mut st.window;
+                    match action {
+                        // An empty field sends nothing: Search then shows everything.
+                        SEARCH => {
+                            w.filter = typed.unwrap_or_default();
+                            w.page = 0;
+                        }
+                        PREVIOUS => w.page = w.page.saturating_sub(1),
+                        NEXT => w.page += 1,
+                        REFRESH => {}
+                        _ => return,
+                    }
+                }
+                if action == REFRESH {
+                    self.refresh(host);
+                }
+                self.show(host);
+            }
+            UiEvent::ModalClosed { modal: WINDOW, .. } => {
+                self.state.lock().window.typed = None;
+            }
+            _ => {}
+        }
+    }
+}
+
 impl Default for Experiments {
     fn default() -> Self {
         Self::new()
@@ -483,6 +572,10 @@ impl Plugin for Experiments {
         match event {
             EventKind::Dispatch { name } => is_one_of(name, EVENTS),
             EventKind::RestResponse { method, route } => is_experiments_route(method, route),
+            EventKind::Ui { name } => matches!(
+                *name,
+                "server_list_action" | "modal_field" | "modal_action" | "modal_closed"
+            ),
             _ => false,
         }
     }
@@ -493,6 +586,10 @@ impl Plugin for Experiments {
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
+            Event::Ui(ui) => {
+                self.on_ui(host, ui);
+                Verdict::Pass
+            }
             Event::Dispatch { name, payload, .. } if is_one_of(name, EVENTS) => {
                 let Some(d) = payload.get_mut("d") else {
                     return Verdict::Pass;
