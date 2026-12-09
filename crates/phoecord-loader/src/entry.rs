@@ -2977,10 +2977,13 @@ fn modal_surface(
     }
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    // On the proxy transport the plugins run in the proxy: what the user does with their
+    // windows goes back over the pipe, and their windows come in over it.
     let deliver: modal::Deliver = std::sync::Arc::new(|said| match crate::start::running() {
         Some(transport) => transport.modal_said(said),
-        None => Logger::from_env().log("modal: no transport to tell the plugin"),
+        None => relay_said(said),
     });
+    relay_windows();
     let memory = || crate::hooks::detour::ProcessMemory;
     let modals = crate::ui::modal::shared();
     // SAFETY: the builders are the client's own, and the client is only given to the view-render
@@ -5268,6 +5271,65 @@ fn install_view_wraps(
     {
         let _ = (log, sigs, text, v);
         false
+    }
+}
+
+/// Sends the proxy what the user did with its plugins' windows, off the UI thread.
+#[cfg(target_arch = "x86_64")]
+fn relay_said(said: Vec<crate::ui::modal::Outgoing>) {
+    let spawned = std::thread::Builder::new()
+        .name("phoecord-modal-relay".into())
+        .spawn(move || {
+            let msgs: Vec<Msg> = said
+                .iter()
+                .filter_map(|one| ipc::modal_event(one.plugin(), &one.event()))
+                .collect();
+            let sent = pipe::current_pipe_name().and_then(|name| pipe::send_all(&name, &msgs));
+            if let Err(e) = sent {
+                Logger::from_env().log(&format!("modal: the proxy was not told ({e})"));
+            }
+        });
+    if let Err(e) = spawned {
+        Logger::from_env().log(&format!("modal: no thread to tell the proxy ({e})"));
+    }
+}
+
+/// Takes the windows the proxy's plugins open and close (`modal.poll`) and gives them to the
+/// modal surface. Ends when this process turns out to run the plugins itself.
+#[cfg(target_arch = "x86_64")]
+fn relay_windows() {
+    use phoecord_transport::modal::ModalSink;
+    let Ok(name) = pipe::current_pipe_name() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("phoecord-modal-poll".into())
+        .spawn(move || {
+            let sink = crate::ui::modal::SharedSink;
+            let mut id = 0;
+            while crate::start::running().is_none() {
+                id += 1;
+                match pipe::request(&name, &Msg::ModalPoll { id }) {
+                    Ok(Msg::ModalOp {
+                        op: Some(ipc::ModalOp::Open { plugin, modal }),
+                        ..
+                    }) => {
+                        if let Err(e) = sink.open(&plugin, modal.into()) {
+                            Logger::from_env().log(&format!("modal: {plugin}: {e}"));
+                        }
+                    }
+                    Ok(Msg::ModalOp {
+                        op: Some(ipc::ModalOp::Close { plugin, modal }),
+                        ..
+                    }) => sink.close(&plugin, &modal),
+                    Ok(_) => {}
+                    // No proxy (yet): ask again later.
+                    Err(_) => std::thread::sleep(Duration::from_secs(2)),
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        Logger::from_env().log(&format!("modal: no thread for the proxy's windows ({e})"));
     }
 }
 
