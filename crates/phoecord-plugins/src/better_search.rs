@@ -209,3 +209,104 @@ impl Plugin for BetterSearch {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::Rec;
+
+    const USER: &str = "123456789012345678";
+
+    #[test]
+    fn query_keys_are_vencords() {
+        assert_eq!(query_key("repliedToUserId"), "replied_to_user_id");
+        assert_eq!(query_key("includeNsfw"), "include_nsfw");
+        assert_eq!(query_key("slop"), "slop");
+    }
+
+    #[test]
+    fn filters_leave_the_text_and_bad_values_stay_text() {
+        let (text, params) = extract(&format!(
+            "hello repliedToUserId:{USER} INCLUDENSFW: true embedType:gif slop:101 world"
+        ));
+        assert_eq!(text, "hello slop:101 world");
+        assert_eq!(
+            params,
+            [
+                ("replied_to_user_id".to_string(), USER.to_string()),
+                ("include_nsfw".to_string(), "true".to_string()),
+                ("embed_type".to_string(), "gif".to_string()),
+            ]
+        );
+        assert_eq!(extract("mentionEveryone:TRUE").1[0].1, "false");
+        assert_eq!(extract("commandId:12").1, []);
+        assert_eq!(extract("slop:05").1, []);
+        assert_eq!(extract("slop:0").1[0].1, "0");
+        assert_eq!(extract("plain words").1, []);
+    }
+
+    #[test]
+    fn the_route_gets_the_parameters_and_keeps_the_others() {
+        let route = format!(
+            "/guilds/1/messages/search?author_id=2&author_id=3&content=cats%20repliedToUserId%3A{USER}"
+        );
+        assert_eq!(
+            rewrite(&route).as_deref(),
+            Some(
+                format!(
+                    "/guilds/1/messages/search?author_id=2&author_id=3&content=cats&replied_to_user_id={USER}"
+                )
+                .as_str()
+            )
+        );
+        assert_eq!(
+            rewrite("/channels/5/messages/search?content=slop%3A3").as_deref(),
+            Some("/channels/5/messages/search?slop=3")
+        );
+        assert_eq!(rewrite("/guilds/1/messages/search?content=cats"), None);
+        assert_eq!(rewrite("/guilds/1/messages/search?author_id=2"), None);
+        assert_eq!(rewrite("/channels/5/messages?content=slop%3A3"), None);
+    }
+
+    #[test]
+    fn the_client_gets_discords_answer_to_the_better_search() {
+        let better = "/channels/5/messages/search?slop=3";
+        let mut host = Rec::default().answer("GET", better, 200, r#"{"total_results":1}"#);
+        let p = BetterSearch::new();
+        let route = "/channels/5/messages/search?content=slop%3A3";
+        assert!(p.wants(&EventKind::RestRequest {
+            method: "GET",
+            route
+        }));
+        let v = p.on_event(
+            &mut host,
+            Event::RestRequest {
+                method: "GET",
+                route,
+                body: None,
+            },
+        );
+        match v {
+            Verdict::Reply {
+                status: 200,
+                body: Some(b),
+            } => {
+                assert_eq!(
+                    b.get("total_results").and_then(phoecord_core::Val::as_i64),
+                    Some(1)
+                )
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(host.rest_calls[0].0, format!("GET {better}"));
+        let plain = p.on_event(
+            &mut host,
+            Event::RestRequest {
+                method: "GET",
+                route: "/channels/5/messages/search?content=cats",
+                body: None,
+            },
+        );
+        assert_eq!(plain, Verdict::Pass);
+    }
+}
