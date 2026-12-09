@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-09
+
+A large batch of plugins from ctyzc and Jinjer07. New on Phoenix: windows for Experiments, BetterRoleContext, PauseInvitesForever, BetterSessions and CustomRPC's preview; FollowUser, RevealAllSpoilers, CopyEmojiMarkdown, CopyFileContents and JumpToTop from the menus; PreviewMessage from the chat bar; OnePingPerDM, SortFriendRequests and BetterSearch. Frame scripts let plugins run in the client's embedded web pages: BetterYouTubeEmbeds and FixSpotifyEmbeds use them. UnlockedAvatarZoom raises the avatar crop slider's maximum, and ImageZoom gets its settings for the client's own viewer (its hook stays off until it is checked live). Most of this is not yet run live on Phoenix (task 2.5.1).
+
 ### Added
 
 - Plugin API (additive): `Manifest::frames`, a list of `FrameScript`s (an `https` origin, a path prefix, a script, and the bool or number settings it gets). Built-in plugins only; a WASM package cannot declare one.
