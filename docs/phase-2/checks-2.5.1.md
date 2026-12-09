@@ -93,3 +93,13 @@ PhoeCord 0.9.7 built from `main` at `79fbb912`, the fresh loader copied over `ve
 7. `element_image_into_any` has no signature for 0.1.0.2498, so the chat background and the avatars in the typing rows stay off (check 15).
 
 Bug 2 is closed by check 15 (it came from the missing table). Still not run: check 7 and the checks that need a write (SilentTyping, ClearURLs, MessageClickActions); the Install tab; bugs 1–3 as written.
+
+## Owner's live run of the enabled plugins, 2026-12-09 (0.1.0.2498, proxy transport): menu plugins
+
+| Plugin | Seen | Cause | State as of 2026-12-09 |
+|:---|:---|:---|:---|
+| PermissionsViewer | "Channel Permissions" did nothing; no "View Permissions" | `loader.log` shows the click reached the plugin; the proxy had no window to open (`Host::open_modal` refused) | Windows relayed to the loader (#425), entries renamed; not rechecked |
+| VoiceChatUtilities | No entry in the voice channel menu | No menu entry existed | "Voice Tools" added; not rechecked |
+| CopyEmojiMarkdown | The entry copied nothing | `phoecord.exe` set no clipboard writer, link opener or downloader for the plugins it runs | Set by `shell::register_outside`; not rechecked |
+| rmcord | No button | The title bar button was never ported | "Delete My Messages" in the channel menu, with a confirmation; not rechecked |
+
