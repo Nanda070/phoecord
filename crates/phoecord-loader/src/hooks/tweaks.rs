@@ -268,6 +268,97 @@ pub fn check(patch: &Patch, live: &[u8]) -> Result<bool, TweakError> {
     Ok(true)
 }
 
+/// The most lines one call-idle timer writes in a run.
+const IDLE_LINES: u32 = 20;
+
+/// The line for the `nth` run (from 0) of the call-idle timer at `index`: 0 is the DM call's,
+/// 1 and 2 are the server AFK's. `None` once it has written [`IDLE_LINES`].
+pub fn idle_line(index: usize, nth: u32) -> Option<String> {
+    let timer = ["dmCall", "guildAfk 1", "guildAfk 2"].get(index)?;
+    (nth < IDLE_LINES).then(|| {
+        format!(
+            "disable_call_idle: the {timer} timer ran and was ended without acting (run {})",
+            nth + 1
+        )
+    })
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use idle::trace;
+
+/// DisableCallIdle's timers, detoured rather than patched so that each run is logged
+/// (2026-12-10: the plugin was seen not to work, and a patch cannot say whether the client ever
+/// runs the timer). The detour answers what the patch answers, 0, and never calls the original.
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod idle {
+    use super::{Switch, check, idle_line};
+    use crate::hook::HookSet;
+    use phoecord_sigs::targets::Patch;
+    use std::ops::Range;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static RUNS: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+
+    extern "C" fn ended<const I: usize>() -> u64 {
+        let nth = RUNS[I].fetch_add(1, Ordering::Relaxed);
+        let _ = std::panic::catch_unwind(|| {
+            if let Some(line) = idle_line(I, nth) {
+                crate::log::Logger::from_env().log(&line);
+            }
+        });
+        0
+    }
+
+    /// Detours the timers of a call-idle switch. `false` when it is another switch or a detour
+    /// could not go in, and then the caller patches as before; no detour stays half way.
+    ///
+    /// # Safety
+    /// As [`super::apply`], for each of `patches`.
+    pub unsafe fn trace(
+        switch: Switch,
+        image: Range<usize>,
+        base: usize,
+        patches: &[Patch],
+    ) -> bool {
+        let first = match switch {
+            Switch::CallIdleDm => 0,
+            Switch::CallIdleAfk => 1,
+            _ => return false,
+        };
+        let detours: [extern "C" fn() -> u64; 3] = [ended::<0>, ended::<1>, ended::<2>];
+        let Ok(mut set) = crate::hook::global().lock() else {
+            return false;
+        };
+        let had = set.len();
+        let added = patches
+            .iter()
+            .zip(&detours[first..])
+            .all(|(patch, &detour)| {
+                let Some(at) = base
+                    .checked_add(patch.site)
+                    .filter(|&at| at >= image.start && at.saturating_add(patch.len) <= image.end)
+                else {
+                    return false;
+                };
+                // SAFETY: inside the mapped image (checked above).
+                let live = unsafe { std::slice::from_raw_parts(at as *const u8, patch.len) };
+                // SAFETY: the entry of the function the locators found, its bytes as read; the
+                // detour takes nothing and answers in `rax`, as the patch does.
+                check(patch, live) == Ok(true)
+                    && unsafe { set.add(at as *const (), detour as *const ()) }.is_ok()
+            });
+        if added && install(&set) {
+            return true;
+        }
+        let _ = set.roll_back(had);
+        false
+    }
+
+    fn install(set: &HookSet) -> bool {
+        set.install_all().is_ok()
+    }
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use write::apply;
 
@@ -360,6 +451,14 @@ mod tests {
         p.shipped[..shipped.len()].copy_from_slice(shipped);
         p.patched[..patched.len()].copy_from_slice(patched);
         p
+    }
+
+    #[test]
+    fn a_call_idle_timer_is_logged_a_bounded_number_of_times() {
+        assert!(idle_line(0, 0).unwrap().contains("dmCall"));
+        assert!(idle_line(2, 1).unwrap().contains("guildAfk 2"));
+        assert_eq!(idle_line(0, IDLE_LINES), None);
+        assert_eq!(idle_line(3, 0), None);
     }
 
     #[test]

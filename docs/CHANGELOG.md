@@ -6,6 +6,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- DisableCallIdle writes a loader log line each time one of its three timers runs (a diagnostic:
+  it was reported not to work).
 - Plugins that cannot work are archived instead of deleted: not listed in the settings, `phoecord plugins` or the site, no commands or hooks, and `enabled = true` in the config is ignored with one log line. UserVoiceShow is the first (it did not work on Phoenix 0.1.0.2498).
 ### Fixed
 

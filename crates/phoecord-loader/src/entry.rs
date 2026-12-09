@@ -1337,6 +1337,10 @@ fn install_tweaks(log: &Logger) -> bool {
         let mut on = false;
         for s in wanted {
             let applied = s.patches(found).and_then(|patches| {
+                // SAFETY: as below, `patches` are what the locators found on this build.
+                if unsafe { tweaks::trace(s, image.clone(), base, &patches) } {
+                    return Ok(patches);
+                }
                 for patch in &patches {
                     // SAFETY: `image` is the host exe's mapped range from `base`, and `patch` is
                     // what the structural locators found on this build; `apply` checks the
