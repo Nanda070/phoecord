@@ -30,7 +30,7 @@ Every task here is independent: no task waits on another task, on another develo
 
 | Task | Plugin | What is left | Where | Owner | Release | From | Status |
 |:--|:--|:--|:--|:--|:--|:--|:--|
-| **P.1** | PermissionsViewer / ViewIcons | the click on the profile banner and on group DM icons, the button beside the client's own role pills, the popout's sort-order switch (needs a way for a plugin to write its own setting: a Plugin API change, Nanda's review) | profile | ken | v1.0 | 2.4.16 | ⏳ |
+| **P.1** | PermissionsViewer / ViewIcons | the click on the profile banner and on group DM icons, the button beside the client's own role pills (all three need RE on 0.1.0.2498); done: the popout's sort-order switch, with the additive `Host::set_setting` | profile | ken | v1.0 | 2.4.16 | ⏳ |
 | **P.2** | MutualGroupDMs | a live check (2.5.1): the "N Mutual Groups" section on the profile; left out: click-to-open (no hook opens a channel) and the group icons (#438) | profile | ken | v1.0 | PLUGINS.md | ✅ |
 | **P.3** | ShowHiddenThings | the icons and the moderator view (the data is done) | profile, member list | ken | v1.0 | PLUGINS.md | ⏳ |
 | **P.4** | ImplicitRelationships | the Friends tab (the data and `/phoecord implicit` are done) | Friends page | ken | v1.0 | PLUGINS.md | ⏳ |
