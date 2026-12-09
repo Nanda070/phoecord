@@ -6,14 +6,14 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-07.12.2026. 25 tasks aimed at v1.0 (P.1–P.25), assigned (ruling 2026-12-07), and three more from 2.4.27 (P.80–P.82, buslan); the v1.0 release does not wait for them: each ships in the next release after it lands (ruling 2026-12-07); 54 tasks after v1.0 (P.26–P.79, from stage 3.2, the `1.x` plugins): P.46–P.56 (media) to jinjer, the rest not assigned yet. None started.
+09.12.2026. 82 tasks, 29 done (merged; each one's live run on Phoenix is in 2.5.1). **ctyzc** 15 of 15 (P.17–P.23, P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75), **jinjer** 10 of 13 (P.46–P.52, P.54–P.56; open: P.15, P.16, P.53), **buslan** 4 of 5 (P.24, P.25, P.80, P.82; open: P.81), **ken** 0 of 4 (P.1–P.4), **meeeooooowwwwwww** 0 of 6 (P.5–P.8, P.10, P.14), **matvee** 0 of 4 (P.9, P.11–P.13); 35 not assigned yet. The v1.0 release does not wait for them: each ships in the next release after it lands (ruling 2026-12-07).
 
 ## Who does what
 
 | | ken | meeeooooowwwwwww | matvee | jinjer | ctyzc | buslan |
 |:--|:--|:--|:--|:--|:--|:--|
 | Area | profile, Friends | message rows, chat input, rail and DM list | code-block colours, pickers, uploads | media | menus, windows, settings pages | voice; channel list, tooltips, voice icons |
-| Tasks | P.1, P.2, P.3, P.4 | P.5, P.6, P.7, P.8, P.10, P.14 | P.9, P.11, P.12, P.13 | P.15, P.16; after v1.0: P.46–P.56 | P.17, P.18, P.19, P.20, P.21, P.22, P.23 | P.24, P.25, P.80, P.81, P.82 |
+| Tasks | P.1, P.2, P.3, P.4 | P.5, P.6, P.7, P.8, P.10, P.14 | P.9, P.11, P.12, P.13 | P.15, P.16; after v1.0: P.46–P.56 | P.17, P.18, P.19, P.20, P.21, P.22, P.23; after v1.0, taken by ctyzc: P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75 | P.24, P.25, P.80, P.81, P.82 |
 
 Every developer does the RE for his own tasks in his own Ghidra (rulings 2026-11-29, 2026-11-30, 2026-12-03, 2026-12-05; ctyzc since 2026-12-07), with write access to `phoecord-recon`.
 
