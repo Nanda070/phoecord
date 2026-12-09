@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- P.65: OnePingPerDM (built-in plugin `one_ping_per_dm`, off by default; settings `channelToAffect`, `allowMentions`, `allowEveryone`; Vencord: OnePingPerDM): once a DM or group DM has an unread message, its next messages reach the client marked silent (Discord's `SUPPRESS_NOTIFICATIONS` flag), so they neither ping nor notify until you read the DM (the client acks it, another session does, or you write in it). DMs already unread at start are known from `READY`. Only the client's copy changes; mobile pushes are Discord's and stay as they are. Tested on stand-ins; the live run is 2.5.1.
+
 ## [0.9.6] - 2026-12-08
 
 Ctrl+R keeps PhoeCord for real: Phoenix 0.1.0.2498 restarts through its own `--phoenix-relaunch` helper, which the loader now replaces with `phoecord launch` (checked live). PhoeCord's settings pages get an Apple-style look (tinted glass, rounder cards, pill buttons), a banner with PhoeCord's mascot, more settings (Discord's analytics, automatic updates, how PhoeCord connects) and a richer plugin window (tags, authors, links to phoecord.dev and the source). From buslan: VcNarrator speaks (P.24), CallTimer's hover card on a voice user (P.25), TypingIndicator on the channel list (P.80) and UserVoiceShow on the DM list and the profile (P.82). Most on-screen parts are not yet run live on Phoenix (task 2.5.1).
