@@ -1067,6 +1067,7 @@ fn install_settings_page(
             host: host.clone(),
             frames,
             escape: crate::hooks::modal::escape_down,
+            viewport: crate::hooks::modal::client_height,
         };
         // SAFETY: each address is the unique match of its signature in this image, and the
         // vtable is the one the row builder loads.

@@ -138,6 +138,8 @@ pub struct Page {
     pub frames: Option<Frames>,
     /// Whether Escape is down in the client's window now.
     pub escape: fn() -> bool,
+    /// The client window's height in logical pixels now.
+    pub viewport: fn() -> Option<f32>,
 }
 
 /// # Safety
@@ -329,7 +331,7 @@ pub unsafe fn draw_phoecord_page(
         // The modal is shown alone (`show`): with one open the page is not built, since an
         // element built and never shown would never be dropped.
         // SAFETY: forwarded from the caller's contract.
-        let modal = unsafe { draw.modal(&nodes) };
+        let modal = unsafe { draw.modal(&nodes, (page.viewport)()) };
         let children: Vec<Child> = match modal {
             Some(_) => Vec::new(),
             // SAFETY: as above.
@@ -496,6 +498,7 @@ mod tests {
             host: Host::new(Plugins::Proxy("no-such-pipe".into()), paths, log),
             frames: None,
             escape: || false,
+            viewport: || None,
         }
     }
 

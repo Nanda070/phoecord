@@ -671,6 +671,38 @@ pub fn escape_down() -> bool {
     }
 }
 
+/// The height of the client's window in logical pixels (its client area over the DPI scale),
+/// while the window in front is this process's.
+#[cfg(windows)]
+pub fn client_height() -> Option<f32> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClientRect, GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    // SAFETY: plain queries; the out parameters are locals.
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_null() {
+            return None;
+        }
+        let mut process = 0u32;
+        GetWindowThreadProcessId(window, &mut process);
+        let mut rect: RECT = std::mem::zeroed();
+        if process != GetCurrentProcessId() || GetClientRect(window, &mut rect) == 0 {
+            return None;
+        }
+        let dpi = GetDpiForWindow(window).max(96);
+        Some((rect.bottom - rect.top) as f32 * 96.0 / dpi as f32)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn client_height() -> Option<f32> {
+    None
+}
+
 #[cfg(not(windows))]
 pub fn escape_down() -> bool {
     false

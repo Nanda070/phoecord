@@ -104,6 +104,18 @@ const BLUSH: u32 = 0xFF8FA3;
 const CELL_GAP: f32 = 12.0;
 /// The modal's panel width; narrower where the pane is.
 const MODAL_WIDTH: f32 = 560.0;
+/// What the window shows besides the panel: the title bar, the pane's header and the space
+/// above and below the panel.
+const MODAL_MARGIN: f32 = 160.0;
+/// The panel's most height when the window cannot be asked, and its least on a small one.
+const MODAL_HEIGHT: f32 = 520.0;
+const MODAL_LEAST: f32 = 260.0;
+
+/// The most height of the modal's panel in a window `viewport` logical pixels high: what does
+/// not fit scrolls in the body, so the header stays in sight.
+pub fn modal_max_height(viewport: Option<f32>) -> f32 {
+    viewport.map_or(MODAL_HEIGHT, |h| (h - MODAL_MARGIN).max(MODAL_LEAST))
+}
 /// The element ids the page's and the modal body's scrolling keep their offset under.
 pub const PAGE_SCROLL: &str = "phoecord-page-scroll";
 const MODAL_BODY: &str = "phoecord-page-modal-body";
@@ -254,13 +266,14 @@ impl Draw<'_> {
         }
     }
 
-    /// The modal at the end of `nodes`, if there is one: a dimmed area as large as the page (a
-    /// click on it closes the modal) with the panel near its top: the title and the X, then the
-    /// body. The caller shows it in the page's place, so the pane scrolls back to it.
+    /// The modal at the end of `nodes`, if there is one: an unpainted area as large as it can
+    /// be (a click on it closes the modal) with the panel near its top: the title and the X,
+    /// then the body. The caller shows it in the page's place. The panel is at most as high as
+    /// a window `viewport` pixels high allows; its body scrolls.
     ///
     /// # Safety
     /// As [`Draw::page`].
-    pub unsafe fn modal(&mut self, nodes: &[Node]) -> Option<Child> {
+    pub unsafe fn modal(&mut self, nodes: &[Node], viewport: Option<f32>) -> Option<Child> {
         let (
             _,
             Some(Modal {
@@ -288,6 +301,7 @@ impl Draw<'_> {
                 close,
             );
             let header_style = Style {
+                shrink: Some(0.0),
                 flex: Some(Direction::Row),
                 align: Some(Align::Center),
                 justify: Some(Justify::SpaceBetween),
@@ -320,6 +334,7 @@ impl Draw<'_> {
             let panel = Style {
                 width: Some(Length::Px(MODAL_WIDTH)),
                 min_width: Some(Length::Px(0.0)),
+                max_height: Some(Length::Px(modal_max_height(viewport))),
                 shrink: Some(1.0),
                 padding: Some(Edges::all(20.0)),
                 background: Some(Hsla::rgb(PANEL_BACKGROUND, 0.94)),
@@ -341,7 +356,6 @@ impl Draw<'_> {
                 width: Some(Length::Fraction(1.0)),
                 min_height: Some(Length::Fraction(1.0)),
                 padding: Some(Edges::xy(16.0, 24.0)),
-                background: Some(Hsla::rgb(0x000000, 0.35)),
                 align: Some(Align::Center),
                 justify: Some(Justify::Start),
                 blocks_hits: true,
@@ -1075,7 +1089,7 @@ mod tests {
             "a card with a fixed height cuts its text off"
         );
         // SAFETY: as above.
-        let modal = unsafe { draw.modal(&nodes) };
+        let modal = unsafe { draw.modal(&nodes, Some(900.0)) };
         assert!(modal.is_some());
         assert_eq!(
             texts(&elements::take()),
@@ -1091,7 +1105,14 @@ mod tests {
             input: None,
         };
         // SAFETY: as above.
-        assert!(unsafe { draw.modal(&nodes[..2]) }.is_none());
+        assert!(unsafe { draw.modal(&nodes[..2], None) }.is_none());
+    }
+
+    #[test]
+    fn the_modals_panel_fits_the_window() {
+        assert_eq!(modal_max_height(Some(900.0)), 900.0 - MODAL_MARGIN);
+        assert_eq!(modal_max_height(Some(300.0)), MODAL_LEAST);
+        assert_eq!(modal_max_height(None), MODAL_HEIGHT);
     }
 
     #[test]
