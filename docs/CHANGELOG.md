@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- P.43: RevealAllSpoilers (built-in plugin `reveal_all_spoilers`, off by default; Vencord: RevealAllSpoilers): "Reveal All Spoilers" in the message menu uncovers every spoiler of the message (Vencord's Ctrl-click on a spoiler), and in the channel menu every spoiler of the channel's last 50 messages (Vencord's Ctrl+Shift-click). The client is sent the messages again without the `||` bars of their text (code is left as it is) and without the spoiler cover of their attachments, forwarded messages too; nothing is sent to Discord and, as in Vencord, the reveal lasts until the client loads the message again. Your own messages stay covered, so an edit cannot save them uncovered. Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
+
 ## [0.9.6] - 2026-12-08
 
 Ctrl+R keeps PhoeCord for real: Phoenix 0.1.0.2498 restarts through its own `--phoenix-relaunch` helper, which the loader now replaces with `phoecord launch` (checked live). PhoeCord's settings pages get an Apple-style look (tinted glass, rounder cards, pill buttons), a banner with PhoeCord's mascot, more settings (Discord's analytics, automatic updates, how PhoeCord connects) and a richer plugin window (tags, authors, links to phoecord.dev and the source). From buslan: VcNarrator speaks (P.24), CallTimer's hover card on a voice user (P.25), TypingIndicator on the channel list (P.80) and UserVoiceShow on the DM list and the profile (P.82). Most on-screen parts are not yet run live on Phoenix (task 2.5.1).
