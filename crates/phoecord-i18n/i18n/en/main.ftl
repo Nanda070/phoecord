@@ -988,6 +988,25 @@ phoenix-row-sent = sent { $time }
 phoenix-row-reply-time = replying to the message from { $time }
 phoenix-row-timeout = { $time } timeout remaining
 phoenix-row-code-more = … { $count } more lines
+phoenix-row-link-dm = Direct Message
+phoenix-row-link-server = Server
+phoenix-row-link-channel = Server · #{ $channel }
+phoenix-row-link-server-channel = { $server } · #{ $channel }
+phoenix-row-link-no-files = [no content, { $files ->
+        [one] { $files } attachment
+       *[other] { $files } attachments
+    }]
+phoenix-row-link-no-embeds = [no content, { $embeds ->
+        [one] { $embeds } embed
+       *[other] { $embeds } embeds
+    }]
+phoenix-row-link-no-both = [no content, { $files ->
+        [one] { $files } attachment
+       *[other] { $files } attachments
+    } and { $embeds ->
+        [one] { $embeds } embed
+       *[other] { $embeds } embeds
+    }]
 
 # Phoenix: PhoeCord's settings section, the PhoeCord page (task 2.3.24)
 phoenix-pc-title = PhoeCord
