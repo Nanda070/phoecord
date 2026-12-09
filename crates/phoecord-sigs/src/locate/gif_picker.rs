@@ -104,10 +104,36 @@ fn search_bar(ix: &Index<'_>, render: &Func<'_>) -> Found<(usize, bool)> {
 }
 
 pub fn gif_picker(ix: &Index<'_>) -> Found<GifPicker> {
-    let render = ix.literal(b"gif-search").one("GIF picker render")?;
-    let (search_bar, steps) = search_bar(ix, &render)?;
+    // 2.0.3 adds ids starting `gif-search-` (back, play, hover, preview) and a category view
+    // that loads the search and page ids too. Each loader of both is tried; the favorites
+    // search key picks between those that decode.
+    let renders = ix
+        .literal(b"gif-search")
+        .and(&ix.literal(b"gif-picker-page"));
+    let mut why = Vec::new();
+    let mut found = Vec::new();
+    for render in renders.iter() {
+        match picker_at(ix, render) {
+            Ok(picker) => found.push(picker),
+            Err(err) => why.push(format!("{:#x}: {err}", render.start)),
+        }
+    }
+    if found.len() > 1 {
+        let favorites = ix.literal(b"SEARCH_FAVORITE_GIFS");
+        found.retain(|picker| favorites.iter().any(|func| func.start == picker.render));
+    }
+    match found.len() {
+        1 => Ok(found.remove(0)),
+        0 if renders.is_empty() => Err("GIF picker render matched 0 times".to_owned()),
+        0 => Err(why.join("; ")),
+        n => Err(format!("GIF picker render matched {n} times")),
+    }
+}
+
+fn picker_at(ix: &Index<'_>, render: &Func<'_>) -> Found<GifPicker> {
+    let (search_bar, steps) = search_bar(ix, render)?;
     let header_row = if steps {
-        Some(header_row(ix, &render, search_bar)?)
+        Some(header_row(ix, render, search_bar)?)
     } else {
         None
     };

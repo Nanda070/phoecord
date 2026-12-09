@@ -149,6 +149,13 @@ impl GatewayRegistry {
     /// through the hidden return pointer. Its niche moves between builds, and
     /// an `Ok` Phoenix reads as `Err` crashes it.
     pub fn ok_word(&self, image: &Image<'_>, isa: Isa) -> Found<u64> {
+        self.ok_word_or(image, isa, None)
+    }
+
+    /// [`Self::ok_word`], with the `Ok` tag read another way (the gateway sender's, from
+    /// [`crate::locate::gateway::send`]) settling a close vote: 2.0.3's handlers split 51 to 32,
+    /// as more of them return a niche-less error.
+    pub fn ok_word_or(&self, image: &Image<'_>, isa: Isa, hint: Option<u64>) -> Found<u64> {
         let functions = image.functions();
         let mut votes = BTreeMap::<u64, usize>::new();
         let handlers = self
@@ -179,6 +186,7 @@ impl GatewayRegistry {
         ranked.sort_by_key(|&(_, count)| std::cmp::Reverse(count));
         match ranked[..] {
             [] => Err("no handler stores a constant result".to_owned()),
+            [(word, count), (_, next), ..] if count > next && hint == Some(word) => Ok(word),
             [(word, count), (other, next), ..] if count < 2 * next => Err(format!(
                 "handler results split between {word:#x} ({count}) and {other:#x} ({next})"
             )),

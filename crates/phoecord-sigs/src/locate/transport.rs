@@ -221,11 +221,12 @@ pub fn frame_requests(ix: &Index<'_>, alloc: usize) -> Found<FrameRequests> {
         .into_iter()
         .filter(|&callee| {
             ix.func(callee).is_ok_and(|func| {
-                let head = func.head(16);
-                head.windows(2).any(|pair| {
+                let head = func.head(HEAD_NOTIFY);
+                let reshuffles = head.windows(2).any(|pair| {
                     pair[0].op == Op::Move { dst: R9, src: R8 }
                         && pair[1].op == Op::Move { dst: R8, src: RDX }
-                })
+                });
+                reshuffles || spills_ids(&head)
             })
         })
         .collect::<Vec<_>>();
@@ -235,6 +236,34 @@ pub fn frame_requests(ix: &Index<'_>, alloc: usize) -> Found<FrameRequests> {
         callbacks,
         closure_vtable,
         notify,
+    })
+}
+
+/// The steps `App::notify` is told by from its head.
+const HEAD_NOTIFY: usize = 20;
+
+/// Whether `head` stores the `u32` in `edx` and another `u32` right after it in one frame:
+/// `App::notify`'s entity index and version. 2.0.3 no longer reshuffles them into `r8d` and
+/// `r9d` first, but still spills both.
+fn spills_ids(head: &[crate::index::Step]) -> bool {
+    head.iter().any(|step| {
+        let Op::Store {
+            value: crate::index::Value::Reg(RDX),
+            base,
+            offset,
+            size: 4,
+        } = step.op
+        else {
+            return false;
+        };
+        head.iter().any(|other| {
+            matches!(other.op, Op::Store {
+                value: crate::index::Value::Reg(value),
+                base: b,
+                offset: next,
+                size: 4,
+            } if b == base && next == offset + 4 && value != RDX)
+        })
     })
 }
 

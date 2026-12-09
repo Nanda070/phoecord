@@ -21,6 +21,8 @@ pub fn desktop(image: &Image<'_>, ix: &Index<'_>) -> (Vec<Line>, Targets) {
     let at = |addr: usize| format!("{addr:#x}");
     let macho = false;
     let registry = ix.registry();
+    let gateway_send = locate::gateway::send(ix);
+    let ok_hint = gateway_send.as_ref().ok().map(|gw| gw.ok_tag);
     report(
         "gateway registry",
         registry
@@ -33,7 +35,7 @@ pub fn desktop(image: &Image<'_>, ix: &Index<'_>) -> (Vec<Line>, Targets) {
         registry
             .as_ref()
             .map_err(Clone::clone)
-            .and_then(|registry| registry.ok_word(image, ix.isa))
+            .and_then(|registry| registry.ok_word_or(image, ix.isa, ok_hint))
             .map(|word| format!("{word:#x}")),
     );
     let abi = x86::Abi::of(image);
@@ -62,7 +64,7 @@ pub fn desktop(image: &Image<'_>, ix: &Index<'_>) -> (Vec<Line>, Targets) {
     );
     report(
         "gateway send",
-        locate::gateway::send(ix).map(|gw| {
+        gateway_send.as_ref().map_err(Clone::clone).map(|gw| {
             format!(
                 "{} ({} slots, ok {:#x})",
                 at(gw.start_send_fn),

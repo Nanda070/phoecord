@@ -334,9 +334,9 @@ fn into_any(ix: &Index<'_>, type_name: &[u8]) -> Found<(usize, usize)> {
     let label = std::str::from_utf8(type_name).unwrap_or("into_any");
     let length = ix.isa.arg(2).ok_or("no argument registers")?;
     let mut found = Vec::new();
-    for func in ix
-        .text(type_name)
-        .into_iter()
+    for func in super::fields::renamed(type_name)
+        .iter()
+        .flat_map(|name| ix.text(name))
         .flat_map(|hit| ix.loaders(hit..hit + 1))
     {
         if func.size() >= 0x100 || found.iter().any(|&(start, _)| start == func.start) {

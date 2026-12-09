@@ -53,6 +53,20 @@ pub fn settings_label(ix: &Index<'_>) -> Found<SettingsLabel> {
             }
         }
     }
+    found.sort_unstable();
+    found.dedup();
+    // 2.0.3 has a second function loading a `PHOENIX` id and a `Phoenix` name. COFF and Mach-O
+    // builds pack the page's name and id together: when more than one loader is left, keep those.
+    if found.len() > 1 {
+        let packed = found
+            .iter()
+            .copied()
+            .filter(|&(name, id, ..)| name + NAME.len() == id)
+            .collect::<Vec<_>>();
+        if !packed.is_empty() {
+            found = packed;
+        }
+    }
     let (name, id, suffix, func) = only(found, "settings label loader")?;
     Ok(SettingsLabel {
         name,
@@ -92,12 +106,14 @@ impl VisibilityGuard {
 pub fn settings_visibility(ix: &Index<'_>) -> Found<Vec<VisibilityGuard>> {
     const HEAD: usize = 12;
     const OPENS: usize = 4;
+    /// How far into a sidebar callee the guard may sit: 14 steps in 2.0.3.
+    const DEEP: usize = 32;
     const TABLE: usize = 8;
     // macOS's `push rbp; mov rbp, rsp`.
     const FRAME: usize = 2;
 
-    let guard = |head: &[Step]| {
-        (1..OPENS.min(head.len().saturating_sub(1))).find_map(|at| {
+    let guard = |head: &[Step], opens: usize| {
+        (1..opens.min(head.len().saturating_sub(1))).find_map(|at| {
             let Op::Cmp { reg, value: 15 } = head[at].op else {
                 return None;
             };
@@ -125,9 +141,35 @@ pub fn settings_visibility(ix: &Index<'_>) -> Found<Vec<VisibilityGuard>> {
         .into_iter()
         .filter_map(|func| {
             let head = func.head(FRAME + HEAD);
-            guard(&head[x86_frame(ix, &head)..])
+            guard(&head[x86_frame(ix, &head)..], OPENS)
         })
         .collect::<Vec<_>>();
+    let found = if found.is_empty() {
+        // 2.0.3 tests a flag argument first, so the guard sits past the opening. Its copies are
+        // callees of the functions that also name the pages (the sidebar and its rows).
+        let mut callees = settings_label(ix)
+            .and_then(|label| ix.func(label.func))
+            .map(|label| {
+                label
+                    .callers()
+                    .iter()
+                    .flat_map(Func::calls)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        callees.sort_unstable();
+        callees.dedup();
+        let mut deep = callees
+            .into_iter()
+            .filter_map(|callee| ix.func(callee).ok())
+            .filter_map(|func| guard(&func.head(DEEP), DEEP))
+            .collect::<Vec<_>>();
+        deep.sort_unstable_by_key(|guard| guard.cmp);
+        deep.dedup_by_key(|guard| guard.cmp);
+        deep
+    } else {
+        found
+    };
     match found.len() {
         1..=4 => Ok(found),
         count => Err(format!("settings visibility guard matched {count} times")),
