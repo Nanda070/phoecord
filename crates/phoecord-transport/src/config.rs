@@ -187,7 +187,28 @@ impl Config {
     pub fn load(path: &Path) -> Result<Config> {
         let text =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+        let config: Config =
+            toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        config.warn_archived();
+        Ok(config)
+    }
+
+    /// Says once for each archived plugin the file switches on that it stays off (the config is
+    /// read again every second).
+    fn warn_archived(&self) {
+        static SAID: std::sync::Mutex<Vec<&str>> = std::sync::Mutex::new(Vec::new());
+        for &(id, why) in phoecord_core::archived::ARCHIVED {
+            let on = self
+                .plugins
+                .get(id)
+                .and_then(|t| t.get("enabled"))
+                .and_then(|v| v.as_bool());
+            let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+            if on == Some(true) && !said.contains(&id) {
+                said.push(id);
+                tracing::warn!("{id} is archived and stays off: {why}");
+            }
+        }
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -206,7 +227,11 @@ impl Config {
     }
 
     /// Whether a plugin runs: its `enabled` key, else the default (only [`DEFAULT_ON`] are on).
+    /// An archived plugin ([`phoecord_core::archived`]) never runs.
     pub fn is_enabled(&self, id: &str) -> bool {
+        if phoecord_core::archived::reason(id).is_some() {
+            return false;
+        }
         self.plugins
             .get(id)
             .and_then(|t| t.get("enabled"))
@@ -255,6 +280,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn an_archived_plugin_never_runs() {
+        let mut config = Config::default();
+        config.set_enabled("user_voice_show", true).unwrap();
+        assert!(!config.is_enabled("user_voice_show"));
     }
 
     #[test]

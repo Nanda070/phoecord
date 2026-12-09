@@ -65,7 +65,9 @@ Related: [`ARCHITECTURE.md`](ARCHITECTURE.md) explains how the layers work; [`PL
 | File | What | Easy to break |
 |:---|:---|:---|
 | `src/lib.rs` | Re-exports `Val` and the Plugin API types | Anything re-exported here is public API for plugins |
+| `src/archived.rs` | `ARCHIVED`: the built-in plugins that cannot work now, each with a one-line reason; left out of `builtin()` and its commands, never enabled by the config | To archive a plugin: add it here and move its `docs/PLUGINS.md` row to "Archived" |
 | `src/val.rs` | `Val`: one value type for JSON and ETF; keeps atoms, big ints, binaries, so ETF round-trips unchanged | Changing a variant changes how every Gateway frame re-encodes |
+| `src/archived.rs` | `ARCHIVED`: the built-in plugins that cannot work now, each with a one-line reason; left out of `builtin()` and its commands, never enabled by the config | To archive a plugin: add it here and move its `docs/PLUGINS.md` row to "Archived" |
 | `src/etf.rs` | Erlang External Term Format decode/encode (the desktop client's Gateway encoding) | Compressed terms (tag 80) need `flate2` |
 | `src/route.rs` | `route_of` (`/api/v9/x` → `/x`), `message_route_channel`, `split_query` and `query_pairs` (for `Host::request_query`) | Plugins match on the normalized route |
 | `src/plugin.rs` | Plugin API v1 (frozen, 2.4.3): `API_VERSION`, `TIMER_EVENT`, `LOCAL_DELETE_EVENT`, `Layer`, `Manifest`, `FrameScript` (`Manifest::frames`: scripts for embedded web pages, checked by `FrameScript::problem`), `MenuEntry`, `Event`, `UiEvent`, `EventKind`, `Verdict`, `Host`, `ChainHost`, `HostResponse`, `FilePart`, `Plugin` | **The contract.** Changes need an `api` PR and the owner's review; only additive changes (ARCHITECTURE.md, "Plugin API v1") |

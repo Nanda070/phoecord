@@ -57,6 +57,10 @@ pub trait Subcommand: Send + Sync {
     fn options(&self) -> Vec<CommandOption> {
         Vec::new()
     }
+    /// The plugin the command belongs to; empty for the framework's own.
+    fn plugin_id(&self) -> &str {
+        ""
+    }
     /// Run it; the returned text is shown to the user as a local message.
     fn run(&self, host: &mut dyn Host, args: &Args) -> String;
 }
@@ -112,6 +116,10 @@ impl FnCmd {
 }
 
 impl Subcommand for FnCmd {
+    fn plugin_id(&self) -> &str {
+        self.plugin_id
+    }
+
     fn name(&self) -> &str {
         self.name
     }
@@ -266,9 +274,11 @@ impl Commands {
             .with(Box::new(ToggleCmd { plugins }))
     }
 
-    /// Register one more `/phoecord <name>` command.
+    /// Register one more `/phoecord <name>` command; an archived plugin's is left out.
     pub fn with(mut self, sub: Box<dyn Subcommand>) -> Commands {
-        self.subs.push(sub);
+        if phoecord_core::archived::reason(sub.plugin_id()).is_none() {
+            self.subs.push(sub);
+        }
         self
     }
 

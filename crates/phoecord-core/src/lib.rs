@@ -3,6 +3,7 @@
 //! Every other crate depends on this one and on nothing else of ours. It must stay small, free of
 //! I/O and stable: third-party plugins are built against the API defined in [`plugin`].
 
+pub mod archived;
 pub mod etf;
 pub mod modal;
 pub mod plugin;

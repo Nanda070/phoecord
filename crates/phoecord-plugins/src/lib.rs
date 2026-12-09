@@ -152,6 +152,26 @@ pub mod volume_booster;
 pub mod who_reacted;
 
 #[cfg(test)]
+mod archived_tests {
+    use phoecord_core::archived::ARCHIVED;
+
+    #[test]
+    fn an_archived_plugin_is_not_built_in() {
+        let built: Vec<String> = super::builtin()
+            .iter()
+            .map(|p| p.manifest().id.clone())
+            .collect();
+        for (id, why) in ARCHIVED {
+            assert!(!built.iter().any(|b| b == id), "{id} is listed");
+            assert!(
+                !why.is_empty() && !why.contains(char::is_control),
+                "{id}: one line"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
 mod testutil;
 
 /// The built-in plugins' own strings as `(plugin id, language, Fluent text)`: one file per plugin
@@ -1487,7 +1507,12 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(custom_commands),
     ];
     // The settings tab's description of each plugin's settings (2.4.2, item e).
-    let mut plugins: Vec<Box<dyn Plugin>> = plugins.into_iter().map(with_settings).collect();
+    // Archived plugins are left out: not listed, no menu entries, no hooks (`is_enabled`).
+    let mut plugins: Vec<Box<dyn Plugin>> = plugins
+        .into_iter()
+        .filter(|p| phoecord_core::archived::reason(&p.manifest().id).is_none())
+        .map(with_settings)
+        .collect();
     // `/phoecord plugins` lists everything above and the commands plugin itself. Register more
     // `/phoecord` subcommands here with `Commands::with`.
     let commands = commands::Commands::empty();
@@ -1599,6 +1624,9 @@ mod tests {
     fn the_observer_allowlist_is_sound() {
         let plugins = super::builtin();
         for id in super::OBSERVER_PLUGINS {
+            if phoecord_core::archived::reason(id).is_some() {
+                continue;
+            }
             let p = plugins
                 .iter()
                 .find(|p| p.manifest().id == *id)

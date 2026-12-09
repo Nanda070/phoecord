@@ -187,7 +187,6 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | UnlockedAvatarZoom | More zoom when cropping avatars | 🎨 UI | 1.x | 3.2.2; P.56: the crop slider's maximum patched by the loader (`ui/avatar_zoom.rs`, `hooks/volume.rs`), 0.1.0.2498 only, not run on Phoenix |
 | UnsuppressEmbeds | Unsuppress embeds | 🌐 + 🎨 | v1.0 | done: data — `/phoecord unsuppress`; message menu entry `toggle_embeds` in Phoenix's message menu (2.3.5, checked live 2026-11-27) |
 | UserMessagesPronouns | Pronouns in chat | 🎨 UI | v1.0 | done: 2.4.13: `pronounsFormat` and `showSelf`; P.10: "• pronouns" right after the author's name in the message header (the name's element found by its text; a muted line under the message until that worked); pronouns are learned from the profiles the client loads, none is fetched, so an author shows after their profile was opened; the live run: 2.5.1; 2.4.28: also on the proxy transport, but profiles are REST answers the observer does not see, so no pronouns show there yet |
-| UserVoiceShow | Show who is in voice | 🌐 + 🎨 | v1.0 | done: data — `/phoecord voice`; the 🔊 on the member list, 2.4.27, and on one-to-one DMs in the DM list, P.82; a "Voice" section on the profile popout and panel, P.82 (none of it run on Phoenix); 2.4.28: also on the proxy transport (the observer feeds the voice states) |
 | USRBG | Community banners without Nitro | 🌐 Network | 1.x | done (3.2.7, ctyzc): `usrbg` downloads the list from `usrbg.is-hardly.online` (on `READY`, every 6 h; third-party server, off by default) and, in an in-process launch on Phoenix, gives a listed user without a banner a stand-in banner hash in `GET /users/{id}/profile`; the picture URL hook (2.3.8) serves the USRBG picture; `nitroFirst`; nothing is downloaded without the hook's banner detour, and banners named in `[plugins.picture_hook]` are left alone; not checked live (2.5.1) / not ported: `voiceBackground` (voice tile backgrounds) *(2)* |
 | ValidReply | Fix 'message could not be loaded' in replies | 🌐 Network | v1.0 | done: missing `referenced_message` filled from the page or one lookup |
 | ValidUser | Fix @unknown-user mentions | 🌐 Network | v1.0 | done: users mentioned in the text, an embed or a component and unknown are looked up (`GET /users/{id}`) and added to the message; embeds and components: fixed 2026-12-09, live check pending |
@@ -257,6 +256,14 @@ Desktop plugins outside Vencord's official list, agreed for 2.4.23 (ruling 2026-
 | ScrollSpeedFix | Fix a scroll-wheel speed bug | ⛔ N/A | — | the reused plugin's own code refuses to run outside Linux (a Wayland/X11 wheel-step bug); Desktop Phoenix on Windows and macOS has no such bug to fix; Linux only |
 | FavoriteAnything | Favorite a channel, server or user from its menu | 🌐 + 🎨 | — | done: data — "Toggle Favorite" in the channel, server and user menus, `/phoecord favorites`; not ported: a message's own menu, a star shown on the channel list itself (needs a render hook past this task) |
 | CollapseChannels | Keep the channel column at a fixed, narrow width | 🎨 UI | — | done: the channel column's width function replaced as a whole (not a one-instruction patch), structural locator, found on 0.1.0.2208 and 0.1.0.2498 offline; a restart applies a change; no in-app toggle (the reused plugin's own button is not ported); not run on Phoenix (2.5.1) |
+
+## Archived
+
+Plugins that cannot work now (owner's ruling, 2026-12-09): not listed in PhoeCord or on the site and impossible to switch on, with their code kept and tested for later (`phoecord_core::archived`). The totals above still count them.
+
+| Plugin | Description | Layer | v1.0 | Why it is archived, and what it had |
+|:---|:---|:---|:---|:---|
+| UserVoiceShow | Show who is in voice | 🌐 + 🎨 | — | It did not show who is in voice on Phoenix 0.1.0.2498 (owner's live check, 2026-12-09). Had: data — `/phoecord voice`; the 🔊 on the member list, 2.4.27, and on one-to-one DMs in the DM list, P.82; a "Voice" section on the profile popout and panel, P.82 (none of it run on Phoenix); 2.4.28: also on the proxy transport (the observer feeds the voice states) |
 
 ## How to read "Where"
 

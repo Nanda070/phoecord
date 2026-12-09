@@ -80,7 +80,10 @@ mod tests {
             .map(|p| p.manifest().id.clone())
             .collect();
         for (i, id) in AT_START.iter().enumerate() {
-            assert!(ids.iter().any(|b| b == id), "{id} is not a built-in plugin");
+            // An archived plugin stays listed here for the day it comes back.
+            let known =
+                ids.iter().any(|b| b == id) || phoecord_core::archived::reason(id).is_some();
+            assert!(known, "{id} is not a built-in plugin");
             assert!(!AT_START[..i].contains(id), "{id} twice");
         }
     }
