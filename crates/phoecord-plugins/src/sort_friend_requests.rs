@@ -200,3 +200,114 @@ impl Plugin for SortFriendRequests {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{Rec, j};
+
+    const LIST: &str = r#"[
+        {"id":"1","type":1,"user":{"username":"friend"}},
+        {"id":"2","type":3,"since":"2026-01-02T10:00:00.000000+00:00","user":{"username":"old","global_name":"Old One"}},
+        {"id":"3","type":4,"since":"2026-03-01T10:00:00.000000+00:00","user":{"username":"sent"}},
+        {"id":"4","type":3,"since":"2026-02-15T10:00:00.000000+00:00","user":{"username":"new"}},
+        {"id":"5","type":2,"user":{"username":"blocked"}}]"#;
+
+    fn ids(list: &[Val]) -> Vec<u64> {
+        list.iter().filter_map(|r| r.id_at(&["id"])).collect()
+    }
+
+    #[test]
+    fn requests_go_last_newest_first_and_the_rest_keep_their_order() {
+        let mut list = j(LIST).as_list().to_vec();
+        assert!(sort(&mut list));
+        assert_eq!(ids(&list), [1, 5, 3, 4, 2]);
+        assert!(!sort(&mut list));
+    }
+
+    #[test]
+    fn ready_and_the_relationships_page_are_sorted() {
+        let p = SortFriendRequests::new();
+        let mut host = Rec::default();
+        let mut payload = j(&format!(
+            r#"{{"op":0,"t":"READY","d":{{"relationships":{LIST}}}}}"#
+        ));
+        let v = p.on_event(
+            &mut host,
+            Event::Dispatch {
+                name: "READY",
+                payload: &mut payload,
+                extra: &mut Vec::new(),
+            },
+        );
+        assert_eq!(v, Verdict::Changed);
+        assert_eq!(
+            ids(payload.at(&["d", "relationships"]).unwrap().as_list()),
+            [1, 5, 3, 4, 2]
+        );
+        let mut body = j(LIST);
+        let v = p.on_event(
+            &mut host,
+            Event::RestResponse {
+                method: "GET",
+                route: ROUTE,
+                status: 200,
+                body: &mut body,
+            },
+        );
+        assert_eq!(v, Verdict::Changed);
+        assert!(p.wants(&EventKind::RestResponse {
+            method: "GET",
+            route: ROUTE
+        }));
+        assert!(!p.wants(&EventKind::RestResponse {
+            method: "GET",
+            route: "/users/@me"
+        }));
+    }
+
+    fn press(host: &mut Rec) {
+        SortFriendRequests::new()
+            .on_event(host, Event::Ui(UiEvent::ServerListAction { entry: BUTTON }));
+    }
+
+    #[test]
+    fn the_window_lists_incoming_then_outgoing_with_dates_when_asked() {
+        let mut host = Rec {
+            draws_modals: true,
+            ..Rec::default()
+        }
+        .answer("GET", ROUTE, 200, LIST)
+        .with("showDates", Val::Bool(true));
+        press(&mut host);
+        let body = &host.modals[0].body;
+        assert_eq!(body[0], ModalItem::Muted("Incoming (2)".into()));
+        assert_eq!(
+            body[1],
+            ModalItem::Text("2026-02-15  new\n2026-01-02  Old One (@old)".into())
+        );
+        assert_eq!(body[2], ModalItem::Muted("Outgoing (1)".into()));
+        assert_eq!(body[3], ModalItem::Text("2026-03-01  sent".into()));
+
+        let mut plain = Rec::default().answer("GET", ROUTE, 200, LIST);
+        press(&mut plain);
+        assert!(
+            plain.notes[0]
+                .1
+                .starts_with("Incoming (2)\nnew\nOld One (@old)")
+        );
+    }
+
+    #[test]
+    fn no_requests_and_a_failed_load_are_said() {
+        let mut none = Rec::default().answer("GET", ROUTE, 200, r#"[{"id":"1","type":1}]"#);
+        press(&mut none);
+        assert_eq!(none.notes[0].1, "You have no pending friend requests.");
+        let mut failed = Rec::default().answer("GET", ROUTE, 500, "{}");
+        press(&mut failed);
+        assert_eq!(
+            failed.notes[0].1,
+            "Your friend requests could not be loaded."
+        );
+    }
+}
