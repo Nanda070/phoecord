@@ -237,6 +237,45 @@ fn chosen_marker(data_dir: &Path, version: &str) -> PathBuf {
     staging_dir(data_dir).join(format!("{version}.chosen"))
 }
 
+/// The files Phoenix 0.1.0.x reads from `%LOCALAPPDATA%\DiscordPhoenix` that 2.0.x moves to
+/// `%APPDATA%\DiscordPhoenix` on its first start.
+const MOVED_FILES: [&str; 2] = ["accounts.json", "session.json"];
+/// What 2.0.x leaves in the local folder once it moved them.
+const MOVED_MARK: &str = ".roaming-moved";
+
+/// Puts back what a Discord 2.0.x build moved out of Phoenix's local data folder (2.4.30).
+///
+/// On its first start 2.0.x moves `accounts.json` and `session.json` from
+/// `%LOCALAPPDATA%\DiscordPhoenix` (`local`) to `%APPDATA%\DiscordPhoenix` (`roaming`) and marks
+/// `local` with `.roaming-moved`; 0.1.0.2498 then finds no account and starts signed out (live,
+/// 2026-12-09). Before an older build starts, each moved file missing in `local` is copied back
+/// from `roaming` (the roaming copy stays, for 2.0.x). Returns the files put back.
+pub fn restore_moved_data(local: &Path, roaming: &Path) -> io::Result<Vec<String>> {
+    let moved = local.join(MOVED_MARK).is_file();
+    let mut restored = Vec::new();
+    for name in MOVED_FILES {
+        let (here, there) = (local.join(name), roaming.join(name));
+        if here.is_file() || !there.is_file() {
+            continue;
+        }
+        // Without the mark only the accounts file says it was moved; a lone session file is
+        // left alone.
+        if !moved && name != MOVED_FILES[0] {
+            continue;
+        }
+        fs::create_dir_all(local)?;
+        fs::copy(&there, &here)?;
+        restored.push(name.to_string());
+    }
+    Ok(restored)
+}
+
+/// Whether `version` is a Phoenix 0.x build, which keeps its account in the local data folder.
+#[must_use]
+pub fn keeps_local_data(version: &str) -> bool {
+    supported::parts(version).is_some_and(|p| p.first() == Some(&0))
+}
+
 /// The manifest from [`supported::MANIFEST_URL`], else the compiled-in one with why.
 pub fn manifest(http: &dyn Http) -> (Manifest, Option<String>) {
     let fetched = http
@@ -1148,6 +1187,42 @@ mod tests {
         assert!(!app.join("DiscordDevelopment.exe").exists());
         assert!(!app.join(PACKAGING).exists());
         assert_eq!(client(&app), Some(app.join("Discord.exe")));
+    }
+
+    #[test]
+    fn what_2_0_moved_to_roaming_is_put_back_for_an_older_build() {
+        let t = tempfile::tempdir().unwrap();
+        let (local, roaming) = (t.path().join("local"), t.path().join("roaming"));
+        fs::create_dir_all(&local).unwrap();
+        fs::create_dir_all(&roaming).unwrap();
+        // Nothing moved: nothing to do.
+        assert!(restore_moved_data(&local, &roaming).unwrap().is_empty());
+        // 2.0.x moved both and left its mark.
+        fs::write(roaming.join("accounts.json"), b"{\"a\":1}").unwrap();
+        fs::write(roaming.join("session.json"), b"{\"s\":1}").unwrap();
+        fs::write(local.join(MOVED_MARK), b"1").unwrap();
+        assert_eq!(
+            restore_moved_data(&local, &roaming).unwrap(),
+            ["accounts.json", "session.json"]
+        );
+        assert_eq!(fs::read(local.join("accounts.json")).unwrap(), b"{\"a\":1}");
+        assert!(
+            roaming.join("accounts.json").is_file(),
+            "the roaming copy stays"
+        );
+        // Already back: left alone, never overwritten.
+        fs::write(local.join("accounts.json"), b"local").unwrap();
+        assert!(restore_moved_data(&local, &roaming).unwrap().is_empty());
+        assert_eq!(fs::read(local.join("accounts.json")).unwrap(), b"local");
+        // No mark: only a missing accounts file is taken back.
+        let local2 = t.path().join("local2");
+        fs::create_dir_all(&local2).unwrap();
+        assert_eq!(
+            restore_moved_data(&local2, &roaming).unwrap(),
+            ["accounts.json"]
+        );
+        assert!(keeps_local_data("0.1.0.2498"));
+        assert!(!keeps_local_data("2.0.101081"));
     }
 
     #[test]
