@@ -4,7 +4,8 @@
 //!
 //! - **ReplyTimestamp**: "replying to the message from 12:30" under a reply, in Vencord's two
 //!   forms (the time alone when both messages are from the same day, else the day and the time).
-//! - **UserMessagesPronouns**: "• he/him" after the author's name in Vencord; here a muted line.
+//! - **UserMessagesPronouns**: "• he/him" after the author's name in Vencord; the row hook puts
+//!   it there (P.10, `hooks::header_name`), and this muted line is drawn only until that worked.
 //! - **ShowTimeoutDuration**: the time left of the author's timeout, counting down, in red; with
 //!   `displayStyle` `tooltip` only while the row is hovered.
 //! - **ShikiCodeblocks**: the message's code blocks again, coloured with the theme's palette, in

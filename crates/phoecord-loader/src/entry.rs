@@ -4633,6 +4633,9 @@ fn row_ui_surface(
         },
         if frames.is_some() { "on" } else { "off" },
     ));
+    // UserMessagesPronouns' pronouns after the name in the header (P.10) tell the header's
+    // elements by their vtables, which are in the image.
+    row_ui::set_image(base, image_len() as usize);
     // SAFETY: the builders and frames are the client's own, and `add` puts the hook on
     // `RowView`'s render only.
     unsafe {
