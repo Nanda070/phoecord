@@ -796,9 +796,17 @@ fn with_build_env(
     client: &phoecord_installer::discover::Client,
 ) -> ClientStart {
     let vars = build_env(build.as_deref(), cfg.phoenix.separate_data, &client.root);
-    // Said in the launch log, so a run shows what the client was given.
-    for (var, value) in vars.iter().filter(|(v, _)| v.starts_with("LIBDISCORD_")) {
-        println!("Discord Phoenix: {var}={value}");
+    // Said in the launch log, so a run shows what the client was given and why.
+    if let Some(build) = build {
+        if cfg.phoenix.separate_data {
+            for (var, value) in vars.iter().filter(|(v, _)| v.starts_with("LIBDISCORD_")) {
+                println!("Discord Phoenix: {var}={value}");
+            }
+        } else {
+            println!(
+                "Discord Phoenix: build {build} shares the installed build's data ([phoenix] separate_data = false)"
+            );
+        }
     }
     match &mut start {
         ClientStart::Injected(s) | ClientStart::InProcess(s) => s.env.extend(vars),

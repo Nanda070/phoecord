@@ -435,6 +435,9 @@ mod tests {
         assert_eq!(c.phoenix.transport, PhoenixTransport::Auto);
         assert!(c.phoenix.full_ready, "on unless set");
         assert!(c.phoenix.access_gate, "on unless set");
+        assert!(c.phoenix.separate_data, "on unless set");
+        assert_eq!(c.phoenix.gate_only, GateOnly::Auto);
+        assert_eq!(c.phoenix.build, None);
         let off: Config = toml::from_str(
             "[phoenix]
 full_ready = false
