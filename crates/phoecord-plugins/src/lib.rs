@@ -80,6 +80,7 @@ pub mod no_profile_themes;
 pub mod no_reply_mention;
 pub mod no_track;
 pub mod notification_volume;
+pub mod one_ping_per_dm;
 pub mod open_in_app;
 pub mod outside;
 pub mod override_forum_defaults;
@@ -385,6 +386,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "copy_file_contents",
         "ru",
         include_str!("../i18n/ru/copy_file_contents.ftl"),
+    ),
+    (
+"one_ping_per_dm",
+        "en",
+        include_str!("../i18n/en/one_ping_per_dm.ftl"),
+    ),
+    (
+        "one_ping_per_dm",
+        "ru",
+        include_str!("../i18n/ru/one_ping_per_dm.ftl"),
     ),
     (
         "hide_media",
@@ -1199,6 +1210,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(reveal_all_spoilers::RevealAllSpoilers::new()),
 Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
 Box::new(copy_file_contents::CopyFileContents::new()),
+Box::new(one_ping_per_dm::OnePingPerDm::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(open_in_app::OpenInApp::new()),

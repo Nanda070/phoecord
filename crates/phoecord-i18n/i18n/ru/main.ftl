@@ -156,6 +156,7 @@ plugin-desc-hide_media = Скрытие вложений и встраивани
 plugin-desc-reveal_all_spoilers = Раскрытие всех спойлеров сообщения или последних сообщений канала из их меню
 plugin-desc-copy_emoji_markdown = Копирование своих эмодзи сообщения в виде разметки из его меню
 plugin-desc-copy_file_contents = Копирование текста текстового файла из сообщения через его меню
+plugin-desc-one_ping_per_dm = Только первое непрочитанное сообщение в ЛС издаёт звук, пока вы его не прочтёте
 plugin-desc-better_gif_alt_text = Альт-текст GIF-вложений из имени файла
 plugin-desc-replace_google_search = Поиск текста сообщения в выбранном поисковике
 plugin-desc-open_in_app = Открытие ссылок Spotify, Steam, Epic Games, Tidal и Apple Music из сообщения в их приложениях
