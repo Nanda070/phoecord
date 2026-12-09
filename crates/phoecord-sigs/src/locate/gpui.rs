@@ -502,11 +502,32 @@ fn button_row(
                 && super::gpui_layout::handler_store(ix, callee).is_some()
         })
         .ok_or("Button::on_click not found before ActionRow")?;
-    let div_into_any = *after_btn
-        .get(row_at + 1)
+    let div_into_any = call_after(&tester, anchor, action_row)
+        .or_else(|| after_btn.get(row_at + 1).copied())
         .ok_or("Div::into_any_element not found after ActionRow")?;
 
     Ok((button_new, action_row, button_on_click, div_into_any))
+}
+
+/// The first call `func` makes after its first call of `callee` past `from`, following a jump
+/// straight after that call: 2.0.3 jumps from each button's branch to one shared tail.
+fn call_after(func: &Func<'_>, from: usize, callee: usize) -> Option<usize> {
+    const REACH: usize = 24;
+    let steps = func.steps();
+    let at = steps
+        .iter()
+        .position(|step| step.at > from && step.op == Op::Call(callee))?;
+    let mut next = at + 1;
+    for _ in 0..REACH {
+        match steps.get(next)?.op {
+            Op::Call(target) => return Some(target),
+            Op::Jump(target) if (func.start..func.end).contains(&target) => {
+                next = steps.iter().position(|step| step.at == target)?;
+            }
+            _ => next += 1,
+        }
+    }
+    None
 }
 
 const fn pick_addr(op: Op) -> Option<usize> {
