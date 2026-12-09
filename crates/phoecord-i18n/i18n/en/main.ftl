@@ -878,7 +878,11 @@ phoenix-profile-platform-web = Web
 phoenix-profile-status-online = Online
 phoenix-profile-status-idle = Idle
 phoenix-profile-status-dnd = Do Not Disturb
-phoenix-profile-groups = Mutual group DMs
+phoenix-profile-groups =
+    { $count ->
+        [one] { $count } Mutual Group
+       *[other] { $count } Mutual Groups
+    }
 phoenix-profile-group-members = Members: { $count }
 phoenix-profile-reviews = Reviews
 phoenix-profile-reviews-none = No reviews yet.

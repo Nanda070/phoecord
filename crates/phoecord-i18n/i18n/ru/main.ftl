@@ -883,7 +883,12 @@ phoenix-profile-platform-web = Браузер
 phoenix-profile-status-online = В сети
 phoenix-profile-status-idle = Не активен
 phoenix-profile-status-dnd = Не беспокоить
-phoenix-profile-groups = Общие группы
+phoenix-profile-groups =
+    { $count ->
+        [one] { $count } общая группа
+        [few] { $count } общие группы
+       *[many] { $count } общих групп
+    }
 phoenix-profile-group-members = Участников: { $count }
 phoenix-profile-reviews = Отзывы
 phoenix-profile-reviews-none = Отзывов пока нет.

@@ -272,7 +272,11 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
     fn text(&self, key: &str, args: &[(&str, &str)]) -> String {
         let mut values = Args::new();
         for (name, value) in args {
-            values.set(name.to_string(), value.to_string());
+            // A count is a number, so the string picks its plural form.
+            match (*name, value.parse::<u32>()) {
+                ("count", Ok(n)) => values.set(name.to_string(), n),
+                _ => values.set(name.to_string(), value.to_string()),
+            }
         }
         self.strings.t_args(key, &values)
     }
