@@ -146,6 +146,24 @@ mod tests {
     }
 
     #[test]
+    fn unpinning_hands_back_the_clients_list_and_keeps_the_old_copy_alive() {
+        let ids = [1, 2, 3];
+        let mut cache = DmCache::default();
+        let pinned = [3];
+        let old = cache
+            .answer(&ids, 1, |ids| dm_order(ids, &pinned, BOTH))
+            .unwrap()
+            .as_ptr();
+        assert_eq!(cache.answer(&ids, 2, |ids| dm_order(ids, &[], BOTH)), None);
+        assert!(
+            cache.out.iter().any(|b| b.as_ptr() == old),
+            "a caller may still be reading it"
+        );
+        let again = cache.answer(&ids, 3, |ids| dm_order(ids, &pinned, BOTH));
+        assert_eq!(again, Some(&[3, 1, 2][..]));
+    }
+
+    #[test]
     fn the_rail_shows_folders_first_and_moves_whole_items() {
         let items: Vec<u8> = [server(1), folder(2), server(3), folder(4)].concat();
         let out = rail_order(&items, BOTH).unwrap();

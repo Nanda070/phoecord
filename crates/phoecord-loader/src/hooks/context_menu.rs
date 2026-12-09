@@ -765,7 +765,7 @@ extern "C" fn noop_drop(_value: usize) {}
 
 /// The handler's call slots: `Fn(&ClickEvent, &mut Window, &mut App)` with `self` (the value in
 /// PhoeCord's `RcBox`: the slot index) first.
-extern "C" fn on_click(value: *const u64, _event: usize, window: usize, app: usize) {
+extern "C" fn on_click(value: *const u64, _event: usize, window: usize, _app: usize) {
     let Some(state) = STATE.get() else { return };
     state.breaker.guard(
         &state.log,
@@ -792,19 +792,17 @@ extern "C" fn on_click(value: *const u64, _event: usize, window: usize, app: usi
                     "context menu: a click without the menu's ids; not sent".into()
                 });
             };
-            // PinDMs: the pin applies here at once and the DM list is drawn again; the plugin
-            // (in the proxy) writes the store a moment later.
+            // PinDMs: the pin applies to PhoeCord's own pins here, so the client's next draw of
+            // the DM list has it; the plugin (in the proxy) writes the store a moment later.
+            // Nothing of the client's is touched from this handler (it crashed, 2026-12-10).
             if let MenuClick::User {
                 user_id,
                 guild_id,
                 channel_id,
             } = click
                 && slot.plugin == pin_dms::PLUGIN_ID
-                && pin_dms::shared_pins().click_now(&slot.entry, user_id, guild_id, channel_id)
             {
-                // SAFETY: a click handler runs on the client's UI thread, outside a draw, with
-                // its own app.
-                unsafe { crate::hooks::lists::redraw(app) };
+                pin_dms::shared_pins().click_now(&slot.entry, user_id, guild_id, channel_id);
             }
             let sink = state.sink.clone();
             let _ = std::thread::Builder::new()

@@ -50,24 +50,6 @@ use crate::ui::kit::{Node, Size, Tone};
 use crate::ui::lists::{DM_ROW_CHANNEL, DM_ROW_STATE, On, dm_mark};
 use phoecord_plugins::pin_dms::Pins;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-/// The entity of the DM row drawn last, 0 before the first.
-static DM_ROW: AtomicU64 = AtomicU64::new(0);
-
-/// Asks the client to draw the DM list again, so a pin made in a menu moves its row at once:
-/// marking one row dirty draws the list above it too. Nothing happens before a row was drawn.
-///
-/// # Safety
-/// `app` is the client's `&mut App`, on its UI thread, and no draw is running.
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub unsafe fn redraw(app: usize) {
-    let entity = DM_ROW.load(Ordering::Acquire);
-    if entity != 0 {
-        // SAFETY: the caller's contract; the id is one the client gave a render.
-        unsafe { crate::hooks::frames::notify(app, entity) };
-    }
-}
 
 /// Where the element sits in what `DmRowView`'s render leaves in `out`: `+0x40`, as for the
 /// member row (`hooks::member_row::MEMBER_ELEMENT`, live) and the root view. All three renders
@@ -125,9 +107,6 @@ impl<M: Memory + Send + Sync + 'static> DmPinHook<M> {
 
 impl<M: Memory + Send + Sync + 'static> ViewHook for DmPinHook<M> {
     fn after(&self, call: &RenderCall) {
-        if let Some(entity) = crate::hooks::frames::entity_of(&self.memory, call.cx) {
-            DM_ROW.store(entity, Ordering::Release);
-        }
         let pinned = self.pins.pinned();
         let Some(channel) = pinned_row(&self.memory, call.state, &pinned) else {
             return;
