@@ -749,4 +749,296 @@ mod tests {
             name: "MESSAGE_CREATE"
         }));
     }
+
+    fn ui(p: &Experiments, h: &mut Rec, event: UiEvent<'_>) {
+        assert_eq!(p.on_event(h, Event::Ui(event)), Verdict::Pass);
+    }
+
+    fn press(p: &Experiments, h: &mut Rec, action: &str) {
+        ui(
+            p,
+            h,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action,
+            },
+        );
+    }
+
+    fn open(p: &Experiments, h: &mut Rec) {
+        ui(p, h, UiEvent::ServerListAction { entry: BUTTON });
+    }
+
+    fn texts(m: &Modal) -> Vec<String> {
+        m.body
+            .iter()
+            .filter_map(|i| match i {
+                ModalItem::Text(t) | ModalItem::Muted(t) | ModalItem::Alert(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn button_ids(m: &Modal) -> Vec<&str> {
+        m.buttons.iter().map(|b| b.id.as_str()).collect()
+    }
+
+    fn drawing() -> Rec {
+        Rec {
+            draws_modals: true,
+            ..Rec::default()
+        }
+    }
+
+    #[test]
+    fn button_is_declared_under_home() {
+        let p = Experiments::new();
+        assert!(
+            p.manifest()
+                .menu
+                .iter()
+                .any(|e| e.id == BUTTON && e.menu == MenuKind::ServerList)
+        );
+        for name in [
+            "server_list_action",
+            "modal_field",
+            "modal_action",
+            "modal_closed",
+        ] {
+            assert!(p.wants(&EventKind::Ui { name }), "{name}");
+        }
+    }
+
+    #[test]
+    fn window_shows_the_warning_counts_and_list() {
+        let (chain, probe) = pair();
+        let mut h = drawing();
+        ready(&chain, &mut h);
+        open(&probe, &mut h);
+        let m = &h.modals[0];
+        assert!(m.check().is_ok());
+        assert_eq!(m.title, "Experiments");
+        assert!(
+            matches!(&m.body[0], ModalItem::Alert(t) if t.starts_with("Experiments are Discord features"))
+        );
+        let t = texts(m);
+        assert!(
+            t.contains(&"2 for you (1 overridden), 2 for servers".to_string()),
+            "{t:?}"
+        );
+        assert!(t.contains(&"Staff flag: not set.".to_string()));
+        assert!(
+            t.contains(&"For you: 2354: bucket 1, population 0".to_string()),
+            "{t:?}"
+        );
+        assert!(t.contains(&"For you: 777: bucket 2, population 1, override 4".to_string()));
+        assert!(t.contains(&"For servers: 2021-03_thing: revision 7, populations: 1".to_string()));
+        assert!(t.contains(&"For servers: 222: revision 1, populations: 0".to_string()));
+        // One page: no paging buttons; nothing about the staff switch while it is off.
+        assert_eq!(button_ids(m), [SEARCH, REFRESH, CLOSE]);
+        assert!(!t.iter().any(|l| l.contains("riskiest")));
+        assert!(
+            m.body
+                .iter()
+                .any(|i| matches!(i, ModalItem::Field { id, .. } if id == FIELD))
+        );
+        // Looking changes nothing and asks Discord nothing.
+        assert!(h.rest_calls.is_empty() && h.sent.is_empty());
+    }
+
+    #[test]
+    fn staff_switch_is_warned_about_in_the_window() {
+        let (chain, probe) = pair();
+        let mut h = drawing().with("enableIsStaff", Val::Bool(true));
+        ready(&chain, &mut h);
+        open(&probe, &mut h);
+        let m = &h.modals[0];
+        assert!(matches!(&m.body[1], ModalItem::Alert(t) if t.contains("riskiest")));
+        assert!(
+            texts(m)
+                .contains(&"Staff flag: set by PhoeCord (\"Act as Discord staff\").".to_string())
+        );
+    }
+
+    #[test]
+    fn search_filters_and_an_empty_search_clears() {
+        let (chain, probe) = pair();
+        let mut h = drawing();
+        ready(&chain, &mut h);
+        open(&probe, &mut h);
+        ui(
+            &probe,
+            &mut h,
+            UiEvent::ModalField {
+                modal: WINDOW,
+                field: FIELD,
+                value: " 2021 ",
+            },
+        );
+        press(&probe, &mut h, SEARCH);
+        let t = texts(h.modals.last().unwrap());
+        assert!(t.contains(&"Filter: 2021".to_string()));
+        assert!(t.iter().any(|l| l.contains("2021-03_thing")));
+        assert!(!t.iter().any(|l| l.contains("777")));
+        // The filter stays for the next opening.
+        open(&probe, &mut h);
+        assert!(texts(h.modals.last().unwrap()).contains(&"Filter: 2021".to_string()));
+        ui(
+            &probe,
+            &mut h,
+            UiEvent::ModalField {
+                modal: WINDOW,
+                field: FIELD,
+                value: "nothing-like-this",
+            },
+        );
+        press(&probe, &mut h, SEARCH);
+        assert!(
+            texts(h.modals.last().unwrap())
+                .contains(&"No experiment matches the filter.".to_string())
+        );
+        // Search with the field left empty: everything again.
+        press(&probe, &mut h, SEARCH);
+        let t = texts(h.modals.last().unwrap());
+        assert!(!t.iter().any(|l| l.starts_with("Filter:")));
+        assert!(t.iter().any(|l| l.contains("777")));
+        // Something typed, then the window closed: not used by the next Search.
+        ui(
+            &probe,
+            &mut h,
+            UiEvent::ModalField {
+                modal: WINDOW,
+                field: FIELD,
+                value: "777",
+            },
+        );
+        ui(
+            &probe,
+            &mut h,
+            UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason: phoecord_core::CloseReason::Escape,
+            },
+        );
+        press(&probe, &mut h, SEARCH);
+        assert!(
+            texts(h.modals.last().unwrap())
+                .iter()
+                .any(|l| l.contains("2354"))
+        );
+    }
+
+    #[test]
+    fn many_experiments_page_through() {
+        let p = Experiments::new();
+        let user: Vec<Val> = (0..40)
+            .map(|i| Val::List(vec![Val::Int(1000 + i), Val::Int(1), Val::Int(0)]))
+            .collect();
+        p.state.lock().learn(&user, &[]);
+        let mut h = drawing();
+        open(&p, &mut h);
+        let m = h.modals.last().unwrap();
+        assert_eq!(button_ids(m), [SEARCH, PREVIOUS, NEXT, REFRESH, CLOSE]);
+        let t = texts(m);
+        assert!(t.contains(&"Page 1 of 3".to_string()));
+        assert!(t.iter().any(|l| l.starts_with("For you: 1014:")));
+        assert!(!t.iter().any(|l| l.starts_with("For you: 1015:")));
+        press(&p, &mut h, NEXT);
+        press(&p, &mut h, NEXT);
+        press(&p, &mut h, NEXT);
+        let t = texts(h.modals.last().unwrap());
+        assert!(t.contains(&"Page 3 of 3".to_string()), "{t:?}");
+        assert!(t.iter().any(|l| l.starts_with("For you: 1039:")));
+        press(&p, &mut h, PREVIOUS);
+        assert!(texts(h.modals.last().unwrap()).contains(&"Page 2 of 3".to_string()));
+        // A Search goes back to the first page.
+        press(&p, &mut h, SEARCH);
+        assert!(texts(h.modals.last().unwrap()).contains(&"Page 1 of 3".to_string()));
+        // Close and other windows' clicks draw nothing.
+        let n = h.modals.len();
+        press(&p, &mut h, CLOSE);
+        ui(
+            &p,
+            &mut h,
+            UiEvent::ModalAction {
+                modal: "other",
+                action: NEXT,
+            },
+        );
+        assert_eq!(h.modals.len(), n);
+    }
+
+    #[test]
+    fn refresh_asks_discord_and_says_how_it_went() {
+        let p = Experiments::new();
+        let mut h = drawing().answer(
+            "GET",
+            EXPERIMENTS_ROUTE,
+            200,
+            r#"{"assignments":[[10,1,3,-1,0,5,0,0]],
+                "guild_experiments":[{"hash_key":"2022-01_x","revision":2,"populations":[[]]}]}"#,
+        );
+        open(&p, &mut h);
+        assert!(
+            texts(&h.modals[0]).contains(
+                &"No experiments yet. Press Refresh to ask Discord for them.".to_string()
+            )
+        );
+        press(&p, &mut h, REFRESH);
+        assert_eq!(h.rest_calls[0].0, format!("GET {EXPERIMENTS_ROUTE}"));
+        let t = texts(h.modals.last().unwrap());
+        assert!(t.contains(&"Updated from Discord.".to_string()), "{t:?}");
+        assert!(t.contains(&"For you: 10: bucket 3, population 0".to_string()));
+        assert!(t.contains(&"For servers: 2022-01_x: revision 2, populations: 1".to_string()));
+        // The note is shown once.
+        press(&p, &mut h, SEARCH);
+        assert!(!texts(h.modals.last().unwrap()).contains(&"Updated from Discord.".to_string()));
+        // An error answer keeps what was known.
+        let mut h2 = drawing();
+        h2.rest_answers = std::mem::take(&mut h.rest_answers);
+        h2.rest_answers.clear();
+        press(&p, &mut h2, REFRESH);
+        let t = texts(h2.modals.last().unwrap());
+        assert!(
+            t.contains(&"Could not ask Discord: HTTP 404".to_string()),
+            "{t:?}"
+        );
+        assert!(t.iter().any(|l| l.starts_with("For you: 10:")));
+    }
+
+    #[test]
+    fn without_windows_the_answer_comes_as_a_notification() {
+        let (chain, probe) = pair();
+        let mut h = Rec::default();
+        ready(&chain, &mut h);
+        open(&probe, &mut h);
+        assert!(h.modals.is_empty());
+        let (title, body) = &h.notes[0];
+        assert_eq!(title, "Experiments");
+        assert!(
+            body.contains("2 for you (1 overridden), 2 for servers"),
+            "{body}"
+        );
+    }
+
+    #[test]
+    fn window_in_russian() {
+        let (chain, probe) = pair();
+        let mut h = Rec {
+            draws_modals: true,
+            lang: "ru",
+            ..Rec::default()
+        };
+        ready(&chain, &mut h);
+        open(&probe, &mut h);
+        let m = &h.modals[0];
+        assert_eq!(m.title, "Эксперименты");
+        let t = texts(m);
+        assert!(
+            t.contains(&"Для вас: 2 (переопределено: 1), для серверов: 2".to_string()),
+            "{t:?}"
+        );
+        assert!(t.contains(&"Для вас: 777: группа 2, популяция 1, переопределение 4".to_string()));
+        assert_eq!(m.buttons[0].label, "Найти");
+    }
 }
