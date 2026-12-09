@@ -44,10 +44,15 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
                 if is_child() {
                     return TRUE;
                 }
+                // Gate-only (2.4.30): the access gate's hook and nothing else, for a build
+                // PhoeCord was not checked on (`choice::ENV_GATE_ONLY`).
+                let gate_only = crate::choice::gate_only_from_env();
                 // `full_ready` (2.2.7): `IDENTIFY` leaves before the worker could hook it, so this
                 // one hook goes in now, before the client's code runs (no logging here).
                 #[cfg(target_arch = "x86_64")]
-                crate::hooks::client_state::early_install();
+                if !gate_only {
+                    crate::hooks::client_state::early_install();
+                }
                 // `access_gate` (2.4.26): searches live (no signature table entry involved,
                 // `hooks::access_gate`'s module doc); installed early so it is in before the
                 // client's own sign-in path runs, the same reasoning as `client_state` above.
@@ -55,11 +60,15 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
                 crate::hooks::access_gate::early_install();
                 // 2.2.4: every outgoing frame, `IDENTIFY` too, in an in-process launch.
                 #[cfg(target_arch = "x86_64")]
-                crate::hooks::gateway_send_text::early_install();
+                if !gate_only {
+                    crate::hooks::gateway_send_text::early_install();
+                }
                 // 2.3.19: the rail builds its rows from the first frames; the list detours pass
                 // through until the worker turns them on.
                 #[cfg(target_arch = "x86_64")]
-                crate::hooks::lists::early_install();
+                if !gate_only {
+                    crate::hooks::lists::early_install();
+                }
                 let h = CreateThread(
                     std::ptr::null(),
                     0,
@@ -196,6 +205,14 @@ fn run() {
     // was live-verified on, module doc).
     #[cfg(target_arch = "x86_64")]
     report_access_gate(&log);
+    if crate::choice::gate_only_from_env() {
+        // Gate-only (2.4.30): the access gate and Phoenix's own restart through `phoecord
+        // launch` (so the next start is gate-only too); no other hook, no plugins, no transport.
+        return log.log(&format!(
+            "phoecord-loader {} gate-only: the access gate is the only hook",
+            env!("CARGO_PKG_VERSION")
+        ));
+    }
     if let Some(r) = analyze(&log) {
         report_to_proxy(&log, r);
     }

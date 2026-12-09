@@ -83,6 +83,10 @@ pub fn localize(mut cmd: Command, l: &Localizer) -> Command {
                         }))
                     } else if id == "transport" {
                         a.help(l.t("cli-arg-transport"))
+                    } else if id == "gate_only" {
+                        a.help(l.t("cli-arg-gate-only"))
+                    } else if id == "full" {
+                        a.help(l.t("cli-arg-full"))
                     } else if id == "loader" {
                         a.help(l.t("cli-arg-setup-loader"))
                     } else {

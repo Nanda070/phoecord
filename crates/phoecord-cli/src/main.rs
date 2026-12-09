@@ -91,6 +91,8 @@ struct Launch {
     transport: Option<PhoenixTransport>,
     /// `--also-inject`; empty: `[phoenix] also_inject` from the config.
     also_inject: Vec<std::path::PathBuf>,
+    /// `--gate-only` (`Some(true)`) or `--full` (`Some(false)`); `None`: `[phoenix] gate_only`.
+    gate_only: Option<bool>,
 }
 
 #[derive(Subcommand)]
@@ -115,6 +117,12 @@ enum Cmd {
         /// a mod you run alongside, such as Sunbird's phoenix.dll. Replaces `[phoenix] also_inject`.
         #[arg(long, value_name = "DLL", conflicts_with = "command")]
         also_inject: Vec<std::path::PathBuf>,
+        /// Start Discord Phoenix with the access gate's bypass only: no other hook, no plugins.
+        #[arg(long, conflicts_with_all = ["command", "full"])]
+        gate_only: bool,
+        /// Start Discord Phoenix with every hook even on a build PhoeCord has no table for.
+        #[arg(long, conflicts_with = "command")]
+        full: bool,
         /// First wait for this process to end: how the loader restarts the client it is in.
         #[arg(long, value_name = "PID", hide = true)]
         after_exit: Option<u32>,
@@ -301,6 +309,8 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
             channel,
             transport,
             also_inject,
+            gate_only,
+            full,
             after_exit,
         } => {
             if let Some(pid) = after_exit {
@@ -311,6 +321,11 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
                 channel: channel.map(Into::into),
                 transport: transport.map(Into::into),
                 also_inject,
+                gate_only: match (gate_only, full) {
+                    (true, _) => Some(true),
+                    (_, true) => Some(false),
+                    _ => None,
+                },
             };
             runtime()?.block_on(run(paths, Some(launch), l10n, lang_flag(resolved)))
         }
@@ -735,6 +750,9 @@ fn client_start(
     let signatures = cfg!(windows)
         .then(|| std::env::var_os("LOCALAPPDATA"))
         .and_then(phoecord_loader::signatures::default_dir);
+    if let Some(start) = gate_only_start(l, cfg, &client, &loader, signatures.as_deref(), l10n)? {
+        return Ok(start);
+    }
     let cache = paths.data.join(phoenix::CACHE_FILE);
     let inputs = phoenix::Inputs {
         os: env.os,
@@ -777,6 +795,56 @@ fn client_start(
             }
         },
     )
+}
+
+/// Gate-only (2.4.30): the start of a Phoenix that gets the access gate's bypass and nothing
+/// else, when `--gate-only`, a gate-only start before this one (Phoenix's own restart passes
+/// [`phoecord_loader::choice::ENV_GATE_ONLY`] on), `[phoenix] gate_only = "on"`, or `"auto"` on a
+/// build no signature table names. `None`: a full start. `--full` and `"off"` never go gate-only.
+fn gate_only_start(
+    l: &Launch,
+    cfg: &Config,
+    client: &phoecord_installer::discover::Client,
+    loader: &Path,
+    signatures: Option<&Path>,
+    l10n: &Localizer,
+) -> Result<Option<ClientStart>> {
+    use phoecord_installer::phoenix::{GateOnlyWhy, gate_only};
+    use phoecord_proxy::config::GateOnly;
+    let why = match (l.gate_only, cfg.phoenix.gate_only) {
+        (Some(false), _) | (None, GateOnly::Off) => None,
+        (Some(true), _) => Some(GateOnlyWhy::Asked),
+        _ if phoecord_loader::choice::gate_only_from_env() => Some(GateOnlyWhy::Asked),
+        (None, GateOnly::On) => Some(GateOnlyWhy::Asked),
+        (None, GateOnly::Auto) => gate_only::unchecked_build(&client.exe, signatures),
+    };
+    let Some(why) = why else { return Ok(None) };
+    let line = match &why {
+        GateOnlyWhy::Asked => l10n.t("cli-phoenix-gate-only"),
+        GateOnlyWhy::Unchecked(version) => tf(
+            l10n,
+            "cli-phoenix-gate-only-unchecked",
+            &[("version", version)],
+        ),
+    };
+    println!("{line}");
+    if !loader.is_file() {
+        anyhow::bail!(tf(
+            l10n,
+            "cli-err-in-process-no-loader",
+            &[("path", &loader.display().to_string())]
+        ));
+    }
+    let also = if l.also_inject.is_empty() {
+        &cfg.phoenix.also_inject
+    } else {
+        &l.also_inject
+    };
+    Ok(Some(ClientStart::InProcess(gate_only::injected(
+        client,
+        loader.to_path_buf(),
+        also,
+    ))))
 }
 
 /// Installs the supported Discord build the PhoeCord app downloaded (2.4.22) before Phoenix
@@ -1329,6 +1397,7 @@ mod tests {
             channel: Some(phoecord_installer::Channel::Stable),
             transport: Some(PhoenixTransport::InProcess),
             also_inject: Vec::new(),
+            gate_only: None,
         };
         let e = match client_start(&launch, &Config::default(), &paths, "127.0.0.1:1", &l10n) {
             Err(e) => e,

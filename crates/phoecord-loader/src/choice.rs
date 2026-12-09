@@ -44,8 +44,24 @@ pub const ENV_SIGNATURES_HASH: &str = "PHOECORD_SIGNATURES_HASH";
 /// The `phoecord` program that started this client, so the settings page's "Restart Discord"
 /// can start it again with the loader (2.3.24).
 pub const ENV_LAUNCHER: &str = "PHOECORD_LAUNCHER";
+/// Gate-only (2.4.30): `1` when the launcher wants the access gate's bypass and nothing else,
+/// as on a Discord build PhoeCord was not checked on. Phoenix's own restart passes it on to the
+/// next launch, since the restarted `phoecord launch` inherits this process's environment.
+pub const ENV_GATE_ONLY: &str = "PHOECORD_GATE_ONLY";
 /// The cache's file name in PhoeCord's data folder.
 pub const CACHE_FILE: &str = "phoenix-check.json";
+
+/// Whether `value`, [`ENV_GATE_ONLY`]'s, asks for gate-only.
+#[must_use]
+pub fn gate_only_value(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "1")
+}
+
+/// Whether this process was launched gate-only ([`ENV_GATE_ONLY`]).
+#[must_use]
+pub fn gate_only_from_env() -> bool {
+    gate_only_value(std::env::var(ENV_GATE_ONLY).ok().as_deref())
+}
 
 /// Where a Phoenix launch's network traffic goes. All or nothing per launch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

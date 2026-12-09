@@ -105,6 +105,28 @@ impl App {
             });
         });
 
+        // Gate-only (2.4.30): Discord Phoenix with the access gate's bypass and nothing else.
+        let t = self.tr.t("gui-settings-gate-only");
+        let h = self.tr.t("gui-settings-gate-only-hint");
+        self.setting(ui, &t, &h, |app, ui| {
+            use phoecord_proxy::config::GateOnly;
+            let opts = [
+                (GateOnly::Auto, app.tr.t("gui-settings-gate-only-auto")),
+                (GateOnly::On, app.tr.t("gui-settings-gate-only-on")),
+                (GateOnly::Off, app.tr.t("gui-settings-gate-only-off")),
+            ];
+            let cur = app.config.phoenix.gate_only;
+            let idx = opts.iter().position(|(v, _)| *v == cur).unwrap_or(0);
+            let labels: Vec<String> = opts.iter().map(|o| o.1.clone()).collect();
+            if let Some(i) = widgets::tabs(ui, Id::new("gate-only-seg"), &labels, idx, 16.0) {
+                let v = opts[i].0;
+                if let Err(e) = app.save_config(|c| c.phoenix.gate_only = v) {
+                    let t = app.tr.f("gui-pkg-err-io", &[("why", &e)]);
+                    app.toast(ui.ctx(), t, Tone::Danger);
+                }
+            }
+        });
+
         // PDSTheme's UI sounds in the themes tab (3.1.2).
         let t = self.tr.t("gui-settings-sounds");
         let h = self.tr.t("gui-settings-sounds-hint");

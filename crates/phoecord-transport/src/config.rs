@@ -107,6 +107,21 @@ pub struct Phoenix {
     /// default, like `full_ready`. The owner lifted `docs/phase-2/AGENTS.md`'s "no access-gate
     /// bypass" rule for this task specifically (ledger, 2026-12-05).
     pub access_gate: bool,
+    /// Gate-only (2.4.30): start Phoenix with the access gate's bypass and no other hook, no
+    /// plugins and no proxy. `auto` (the default) does so on a Discord build PhoeCord has no
+    /// signature table for, where its other hooks would stay off or miss; `on` always, `off` never.
+    /// `phoecord launch --gate-only` and `--full` override it for one launch.
+    pub gate_only: GateOnly,
+}
+
+/// `[phoenix] gate_only`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GateOnly {
+    #[default]
+    Auto,
+    On,
+    Off,
 }
 
 impl Default for Phoenix {
@@ -116,6 +131,7 @@ impl Default for Phoenix {
             also_inject: Vec::new(),
             full_ready: true,
             access_gate: true,
+            gate_only: GateOnly::Auto,
         }
     }
 }
