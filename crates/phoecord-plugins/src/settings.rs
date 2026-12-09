@@ -602,6 +602,22 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Int(20),
                 "setting-max-per-minute",
             ),
+            SettingSpec::new(
+                "messageBackgroundColor",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-message-background",
+            ),
+            SettingSpec::choice(
+                "automodEmbeds",
+                vec![
+                    Val::Str("never".into()),
+                    Val::Str("prefer".into()),
+                    Val::Str("always".into()),
+                ],
+                Val::Str("never".into()),
+                "setting-automod-embeds",
+            ),
         ],
         "message_logger" => vec![
             SettingSpec::choice(
