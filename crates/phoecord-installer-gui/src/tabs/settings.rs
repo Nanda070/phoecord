@@ -256,7 +256,7 @@ impl App {
     }
 
     /// Change and save `config.toml` (the proxy picks it up live).
-    fn save_config(&mut self, f: impl FnOnce(&mut Config)) -> Result<(), String> {
+    pub(crate) fn save_config(&mut self, f: impl FnOnce(&mut Config)) -> Result<(), String> {
         let mut c = Config::load_or_init(&self.store.config).map_err(|e| format!("{e:#}"))?;
         f(&mut c);
         c.save(&self.store.config).map_err(|e| format!("{e:#}"))?;

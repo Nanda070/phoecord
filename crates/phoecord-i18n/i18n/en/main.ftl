@@ -781,6 +781,16 @@ gui-update-manual = PhoeCord { $version } is out. See Settings.
 
 ## The supported Discord build (2.4.22)
 gui-dbuild-back = Go back to { $version }
+gui-dbuild-latest-kept = kept on this PC
+gui-dbuild-here-title = Builds on this PC
+gui-dbuild-here-hint = Each build is kept in its own folder and they share your sign-in and settings. "Open Discord" and phoecord launch start the default one; Start opens any of them (close the running one first).
+gui-dbuild-here-installed = Installed: { $version }
+gui-dbuild-here-beside = Kept beside it: { $version }
+gui-dbuild-here-start = Start
+gui-dbuild-here-default = default
+gui-dbuild-here-make-default = Use by default
+gui-dbuild-here-remove = Remove
+gui-dbuild-here-error = Could not change the builds: { $why }
 gui-dbuild-latest-title = Other Discord builds
 gui-dbuild-latest-hint = The newest Discord Phoenix on each of Discord's channels, straight from Discord. A build PhoeCord has no table for yet opens gate-only: the access screen is bypassed, plugins stay off.
 gui-dbuild-latest-row = { $channel }: { $version } ({ $mb } MB)
@@ -832,6 +842,9 @@ gui-dbuild-err-other = The download could not be prepared: { $why }
 gui-dbuild-err-install = The downloaded build could not be installed: { $why }
 # Phoenix transport choice (task 2.2.8): `phoecord launch --channel phoenix [--transport ...]`
 cli-arg-transport = How Discord Phoenix carries its traffic: auto (default: in-process when the check finds every hook, else through the proxy), proxy or in-process; overrides [phoenix] transport in config.toml
+cli-arg-build = Which Discord Phoenix build to start: installed, or a version the app keeps beside it (overrides [phoenix] build in config.toml)
+cli-phoenix-build = Discord Phoenix: starting build { $version }, kept beside the installed one
+cli-phoenix-build-missing = Discord Phoenix: build { $version } is not kept beside the installed one (any more); starting the installed build
 cli-arg-gate-only = Start Discord Phoenix with the access gate's bypass only: no other hook, no plugins, no proxy (also chosen by itself on a Discord build PhoeCord has no signature table for)
 cli-arg-full = Start Discord Phoenix with every hook, even on a Discord build PhoeCord has no signature table for
 cli-phoenix-data-restored = Discord Phoenix: put back { $files } that a Discord 2.0.x build had moved to %APPDATA%\DiscordPhoenix, so this build starts signed in

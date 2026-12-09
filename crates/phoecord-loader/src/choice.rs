@@ -48,6 +48,9 @@ pub const ENV_LAUNCHER: &str = "PHOECORD_LAUNCHER";
 /// as on a Discord build PhoeCord was not checked on. Phoenix's own restart passes it on to the
 /// next launch, since the restarted `phoecord launch` inherits this process's environment.
 pub const ENV_GATE_ONLY: &str = "PHOECORD_GATE_ONLY";
+/// The Phoenix build a launch started (2.4.30): `installed`, or a version kept beside it.
+/// Phoenix's own restart passes it on, so Ctrl+R starts the same build again.
+pub const ENV_BUILD: &str = "PHOECORD_BUILD";
 /// The cache's file name in PhoeCord's data folder.
 pub const CACHE_FILE: &str = "phoenix-check.json";
 

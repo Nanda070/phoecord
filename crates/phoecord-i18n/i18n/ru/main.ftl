@@ -786,6 +786,16 @@ gui-update-manual = Вышел PhoeCord { $version }. Подробнее в на
 
 ## The supported Discord build (2.4.22)
 gui-dbuild-back = Вернуться на { $version }
+gui-dbuild-latest-kept = хранится на этом ПК
+gui-dbuild-here-title = Сборки на этом ПК
+gui-dbuild-here-hint = Каждая сборка лежит в своей папке, вход и настройки у них общие. «Открыть Discord» и phoecord launch запускают сборку по умолчанию; «Запустить» открывает любую (сначала закройте запущенную).
+gui-dbuild-here-installed = Установлена: { $version }
+gui-dbuild-here-beside = Рядом с ней: { $version }
+gui-dbuild-here-start = Запустить
+gui-dbuild-here-default = по умолчанию
+gui-dbuild-here-make-default = Сделать основной
+gui-dbuild-here-remove = Удалить
+gui-dbuild-here-error = Не удалось изменить сборки: { $why }
 gui-dbuild-latest-title = Другие сборки Discord
 gui-dbuild-latest-hint = Самый новый Discord Phoenix в каждом канале Discord, прямо от Discord. Сборка, для которой у PhoeCord ещё нет таблицы, открывается только с обходом: экран доступа пропускается, плагины выключены.
 gui-dbuild-latest-row = { $channel }: { $version } ({ $mb } МБ)
@@ -837,6 +847,9 @@ gui-dbuild-err-other = Не удалось подготовить загрузк
 gui-dbuild-err-install = Не удалось установить загруженную сборку: { $why }
 # Phoenix transport choice (task 2.2.8): `phoecord launch --channel phoenix [--transport ...]`
 cli-arg-transport = Как Discord Phoenix передаёт трафик: auto (по умолчанию: внутри процесса, если проверка нашла все хуки, иначе через прокси), proxy или in-process; важнее, чем [phoenix] transport в config.toml
+cli-arg-build = Какую сборку Discord Phoenix запустить: installed или версию, которую приложение хранит рядом с ней (важнее, чем [phoenix] build в config.toml)
+cli-phoenix-build = Discord Phoenix: запускается сборка { $version }, хранящаяся рядом с установленной
+cli-phoenix-build-missing = Discord Phoenix: сборки { $version } рядом с установленной нет (больше нет); запускается установленная
 cli-arg-gate-only = Запустить Discord Phoenix только с обходом access gate: без других хуков, плагинов и прокси (выбирается и сам, если для сборки Discord у PhoeCord нет таблицы сигнатур)
 cli-arg-full = Запустить Discord Phoenix со всеми хуками, даже на сборке Discord, для которой у PhoeCord нет таблицы сигнатур
 cli-phoenix-data-restored = Discord Phoenix: возвращены { $files }, которые сборка Discord 2.0.x перенесла в %APPDATA%\DiscordPhoenix, чтобы эта сборка запустилась с входом
