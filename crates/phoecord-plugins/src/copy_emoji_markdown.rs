@@ -15,9 +15,7 @@
 //! expression picker's menu (not located).
 
 use phoecord_core::plugin::HostResponse;
-use phoecord_core::{
-    Event, EventKind, Host, Manifest, MenuEntry, Plugin, UiEvent, Val, Verdict,
-};
+use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, Plugin, UiEvent, Val, Verdict};
 
 use crate::outside;
 
@@ -66,7 +64,9 @@ pub fn customs_in(text: &str) -> Vec<Custom> {
         };
         if let Some((name, id)) = body.split_once(':')
             && !name.is_empty()
-            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'~')
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'~')
             && let Ok(id) = id.parse::<u64>()
         {
             out.push(Custom {
@@ -101,17 +101,17 @@ pub fn markdown_of(message: &Val, unicode: bool) -> Vec<String> {
         add(c.markdown());
     }
     for r in message.get("reactions").map(Val::as_list).unwrap_or(&[]) {
-        let Some(emoji) = r.get("emoji") else { continue };
+        let Some(emoji) = r.get("emoji") else {
+            continue;
+        };
         let name = emoji.str_at(&["name"]).unwrap_or("");
         match emoji.id_at(&["id"]) {
-            Some(id) if !name.is_empty() => add(
-                Custom {
-                    name: name.to_string(),
-                    id,
-                    animated: emoji.get("animated").and_then(Val::as_bool) == Some(true),
-                }
-                .markdown(),
-            ),
+            Some(id) if !name.is_empty() => add(Custom {
+                name: name.to_string(),
+                id,
+                animated: emoji.get("animated").and_then(Val::as_bool) == Some(true),
+            }
+            .markdown()),
             None if unicode && !name.is_empty() => add(name.to_string()),
             _ => {}
         }
@@ -208,5 +208,97 @@ impl Plugin for CopyEmojiMarkdown {
             self.copy(host, channel_id, message_id);
         }
         Verdict::Pass
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::Rec;
+
+    const ROUTE: &str = "/channels/10/messages?limit=1&around=20";
+
+    #[test]
+    fn markdown_is_written_as_vencord_writes_it() {
+        let c = Custom {
+            name: "blobcatcozy~1".into(),
+            id: 1026533070955872337,
+            animated: false,
+        };
+        assert_eq!(c.markdown(), "<:blobcatcozy:1026533070955872337>");
+        let a = Custom {
+            name: "party".into(),
+            id: 5,
+            animated: true,
+        };
+        assert_eq!(a.markdown(), "<a:party:5>");
+        assert_eq!(trim_repeat("name~x"), "name~x");
+    }
+
+    #[test]
+    fn custom_emojis_are_found_in_text() {
+        let found = customs_in("hi <:a:1> <@123> <a:b_2:2> <:bad name:3> <t:1700000000:R> <:c:x>");
+        let names: Vec<_> = found
+            .iter()
+            .map(|c| (c.name.as_str(), c.id, c.animated))
+            .collect();
+        assert_eq!(names, [("a", 1, false), ("b_2", 2, true)]);
+    }
+
+    #[test]
+    fn text_reactions_and_forwards_each_once() {
+        let m = crate::testutil::j(
+            r#"{"content":"<:a:1> <:a:1>","reactions":[
+                {"emoji":{"id":"1","name":"a"}},
+                {"emoji":{"id":"7","name":"spin","animated":true}},
+                {"emoji":{"id":null,"name":"👽"}}],
+              "message_snapshots":[{"message":{"content":"<:f:9>"}}]}"#,
+        );
+        assert_eq!(
+            markdown_of(&m, true),
+            ["<:a:1>", "<a:spin:7>", "👽", "<:f:9>"]
+        );
+        assert_eq!(markdown_of(&m, false), ["<:a:1>", "<a:spin:7>", "<:f:9>"]);
+    }
+
+    fn click(host: &mut Rec) {
+        CopyEmojiMarkdown::new().on_event(
+            host,
+            Event::Ui(UiEvent::MenuAction {
+                entry: MENU_COPY,
+                channel_id: 10,
+                message_id: 20,
+            }),
+        );
+    }
+
+    #[test]
+    fn the_entry_shows_the_markdown_without_a_copier_and_says_what_is_missing() {
+        let mut host = Rec::default().answer(
+            "GET",
+            ROUTE,
+            200,
+            r#"[{"id":"20","content":"<:a:1> and <a:b:2>"}]"#,
+        );
+        click(&mut host);
+        assert_eq!(
+            host.notes,
+            [("Copy Emoji Markdown".into(), "<:a:1> <a:b:2>".into())]
+        );
+
+        let mut none = Rec::default().answer("GET", ROUTE, 200, r#"[{"id":"20","content":"hi"}]"#);
+        click(&mut none);
+        assert_eq!(none.notes[0].1, "This message has no custom emojis.");
+
+        let mut gone = Rec::default().answer("GET", ROUTE, 403, "{}");
+        click(&mut gone);
+        assert_eq!(gone.notes[0].1, "The message could not be loaded.");
+    }
+
+    #[test]
+    fn the_setting_is_described_with_vencords_default() {
+        let specs = crate::settings::specs(PLUGIN_ID);
+        assert_eq!(specs[0].key, "copyUnicode");
+        assert_eq!(specs[0].default, Val::Bool(true));
     }
 }
