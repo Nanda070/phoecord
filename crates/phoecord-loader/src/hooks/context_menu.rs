@@ -821,20 +821,20 @@ extern "C" fn on_click(value: *const u64, _event: usize, window: usize, _app: us
 ///
 /// # Safety
 /// `site` must be a `call rel32` instruction in the client's code.
-unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, HookError> {
+pub(crate) unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, HookError> {
     use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
     use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut code = [0u8; 5];
     if !ProcessMemory.read(site, &mut code) || code[0] != 0xE8 {
         return Err(HookError::Detour(format!(
-            "message_menu_build_call is not a call rel32 ({code:02x?})"
+            "the call to redirect is not a call rel32 ({code:02x?})"
         )));
     }
     let rel = i32::from_le_bytes([code[1], code[2], code[3], code[4]]);
     let old = (site as i64 + 5 + rel as i64) as usize;
     let stub = alloc_near(site)
-        .ok_or_else(|| HookError::Detour("no memory within reach of the build call".into()))?;
+        .ok_or_else(|| HookError::Detour("no memory within reach of the call".into()))?;
     // `jmp qword ptr [rip + 0]` followed by the absolute address.
     let mut bytes = [0u8; 14];
     bytes[..6].copy_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]);
@@ -867,7 +867,7 @@ unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, HookError> {
     })?;
     if !patched {
         return Err(HookError::Detour(
-            "the build call could not be made writable".into(),
+            "the call could not be made writable".into(),
         ));
     }
     Ok(old)

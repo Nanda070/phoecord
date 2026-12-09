@@ -2502,7 +2502,30 @@ fn profile_surface(
         Some(_) => client,
         None => client.with_fetch(Box::new(fetch_profile)),
     };
-    profile::register(hooks, client);
+    // Inside the profile's card, so a popout holds the sections; else after the view.
+    let render = scan.view_render(crate::found::View::Profile);
+    let card = match render {
+        // SAFETY: each address is the unique match of that function's locator in this image.
+        Ok(render) => unsafe {
+            crate::hooks::profile::install_card(
+                hooks,
+                base + render.rva as usize,
+                base + found.target.into_any_rva as usize,
+                client,
+            )
+        },
+        Err(e) => Err(Box::new((client, e.to_string()))),
+    };
+    match card {
+        Ok(()) => log.log("profile surface: sections go into the profile card"),
+        Err(failed) => {
+            let (client, why) = *failed;
+            log.log(&format!(
+                "profile surface: sections go after the view ({why})"
+            ));
+            profile::register(hooks, client);
+        }
+    }
 }
 
 /// Asks the proxy for `user`'s profile answer and keeps it for the profile surface.

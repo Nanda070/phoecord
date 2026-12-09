@@ -808,6 +808,20 @@ impl Builders {
         unsafe { self.mark(mem, out, &marking) }
     }
 
+    /// Pushes `child` onto the children of the `Div` at `div`, which is not yet an element: it is
+    /// drawn inside that `div`, after what it already holds.
+    ///
+    /// # Safety
+    /// As [`Builders::append`], with `div` a live `Div` of the render that is running.
+    pub unsafe fn push_into(&self, div: usize, child: Child) -> Result<(), ElementError> {
+        // SAFETY: forwarded from the caller's contract; the push consumes the element made here.
+        unsafe {
+            let mut element = self.make(child)?;
+            (self.push_child)(div + CHILDREN, address(&mut element));
+        }
+        Ok(())
+    }
+
     /// [`Builders::append`] of the lines, with the client's element struck through and the hover
     /// lines hidden as [`Marking`] says. With nothing to add or to strike nothing happens. On an
     /// error no client function has been called.
