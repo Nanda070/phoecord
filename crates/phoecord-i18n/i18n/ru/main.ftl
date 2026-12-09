@@ -997,6 +997,9 @@ phoenix-row-sent = отправлено { $time }
 # Phoenix: плагины строки сообщения (задача 2.4.13)
 phoenix-row-reply-time = ответ на сообщение от { $time }
 phoenix-row-timeout = до конца тайм-аута: { $time }
+phoenix-row-rickroll-known = ⚠️ Эта ссылка — известный рикролл.
+phoenix-row-rickroll-custom = ⚠️ Эта ссылка подходит под один из ваших фильтров рикроллов.
+phoenix-row-rickroll-details = Подробнее
 phoenix-row-code-more = … ещё строк: { $count }
 
 # Phoenix: раздел настроек PhoeCord, страница PhoeCord (задача 2.3.24)

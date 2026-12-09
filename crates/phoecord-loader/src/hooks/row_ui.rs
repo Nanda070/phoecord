@@ -27,6 +27,7 @@ use crate::ui::motion::Motions;
 use crate::ui::row_extras::{self, Extras};
 use crate::ui::row_ui::{self, Ctx, ROW_GROUP, Row, RowAction, RowSettings, RowState};
 use phoecord_i18n::Localizer;
+use phoecord_plugins::anti_rickroll::Rickroll;
 use phoecord_plugins::fake_nitro_view::Transformed;
 use phoecord_plugins::message_logger::Mark;
 use phoecord_plugins::translate::MessageTranslation;
@@ -59,6 +60,10 @@ pub trait RowSource: Send + Sync + 'static {
     fn fake_nitro(&self, _id: u64) -> Option<Transformed> {
         None
     }
+    /// Its rickroll link, as AntiRickroll found it.
+    fn rickroll(&self, _id: u64) -> Option<Rickroll> {
+        None
+    }
     /// What the message-row plugins of task 2.4.13 keep about it, `now_ms` being now in
     /// milliseconds since the Unix epoch.
     fn extras(&self, _id: u64, _now_ms: i64) -> Extras {
@@ -84,6 +89,10 @@ impl RowSource for Plugins {
 
     fn fake_nitro(&self, id: u64) -> Option<Transformed> {
         phoecord_plugins::fake_nitro_view::shared_view().message(id)
+    }
+
+    fn rickroll(&self, id: u64) -> Option<Rickroll> {
+        phoecord_plugins::anti_rickroll::rickroll_of(id)
     }
 
     fn extras(&self, id: u64, now_ms: i64) -> Extras {
@@ -203,6 +212,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         let mark = self.source.mark(id);
         let translation = self.source.translation(id);
         let fake = self.source.fake_nitro(id);
+        let rickroll = self.source.rickroll(id);
         let now_ms = clock::now() * 1000;
         let extras = self.source.extras(id, now_ms);
         let channel = self
@@ -236,6 +246,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
                 translation: translation.as_ref(),
                 channel,
                 fake: fake.as_ref(),
+                rickroll: rickroll.as_ref(),
             };
             let mut plan = row_ui::plan(&row, &self.settings, state, &mut ctx);
             if !extras.is_empty() {
@@ -293,6 +304,9 @@ pub struct RowClicks {
     /// the UI thread, so it must hand the work to another thread.
     translate: Box<dyn Fn(u64, u64) + Send + Sync>,
     dismiss: Box<dyn Fn(u64) + Send + Sync>,
+    /// Opens AntiRickroll's window for a message (channel, message); called on the UI thread,
+    /// so it must hand the work to another thread.
+    rickroll: Box<dyn Fn(u64, u64) + Send + Sync>,
 }
 
 impl RowClicks {
@@ -305,7 +319,14 @@ impl RowClicks {
             shared,
             translate: Box::new(translate),
             dismiss: Box::new(dismiss),
+            rickroll: Box::new(|_, _| {}),
         }
+    }
+
+    /// Where the "Details" link under a rickroll goes (channel, message).
+    pub fn with_rickroll(mut self, open: impl Fn(u64, u64) + Send + Sync + 'static) -> RowClicks {
+        self.rickroll = Box::new(open);
+        self
     }
 
     /// The click of `key` (less [`ROW_KEYS`]). Returns the view entity to notify, if the message
@@ -318,17 +339,20 @@ impl RowClicks {
                 RowAction::History(id) => inner.state.toggle_history(id),
                 RowAction::Reveal(id) => inner.state.toggle_revealed(id),
                 RowAction::Dismiss(id) => inner.motions.forget("tr", id),
-                RowAction::Translate { .. } => {}
+                RowAction::Translate { .. } | RowAction::Rickroll { .. } => {}
             }
             let id = match action {
                 RowAction::History(id) | RowAction::Reveal(id) | RowAction::Dismiss(id) => id,
-                RowAction::Translate { message, .. } => message,
+                RowAction::Translate { message, .. } | RowAction::Rickroll { message, .. } => {
+                    message
+                }
             };
             (action, inner.entities.get(&id).copied())
         };
         match action {
             RowAction::Dismiss(id) => (self.dismiss)(id),
             RowAction::Translate { message, channel } => (self.translate)(channel, message),
+            RowAction::Rickroll { message, channel } => (self.rickroll)(channel, message),
             RowAction::History(_) | RowAction::Reveal(_) => {}
         }
         entity
@@ -487,5 +511,25 @@ mod tests {
         assert_eq!(clicks.press(key), None, "never drawn: nothing to notify");
         assert!(shared.lock().state.open_history_contains(ID));
         assert_eq!(clicks.press(usize::MAX), None);
+    }
+
+    /// P.8: the "Details" link under a rickroll opens AntiRickroll's window for that message.
+    #[test]
+    fn a_rickroll_details_click_goes_to_the_plugin() {
+        let shared = Shared::new(false);
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let seen = opened.clone();
+        let clicks = RowClicks::new(
+            shared.clone(),
+            |_, _| panic!("not a translate click"),
+            |_| panic!("not a dismiss click"),
+        )
+        .with_rickroll(move |channel, message| seen.lock().unwrap().push((channel, message)));
+        let key = shared.lock().actions.key(&RowAction::Rickroll {
+            message: ID,
+            channel: 9,
+        });
+        clicks.press(key);
+        assert_eq!(*opened.lock().unwrap(), [(9, ID)]);
     }
 }

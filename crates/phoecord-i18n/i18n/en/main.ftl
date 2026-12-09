@@ -990,6 +990,9 @@ phoenix-row-sent = sent { $time }
 # Phoenix: the message-row plugins (task 2.4.13)
 phoenix-row-reply-time = replying to the message from { $time }
 phoenix-row-timeout = { $time } timeout remaining
+phoenix-row-rickroll-known = ⚠️ This link is a known rickroll.
+phoenix-row-rickroll-custom = ⚠️ This link is matching one of your filters for rickrolls.
+phoenix-row-rickroll-details = Details
 phoenix-row-code-more = … { $count } more lines
 
 # Phoenix: PhoeCord's settings section, the PhoeCord page (task 2.3.24)

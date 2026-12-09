@@ -4601,7 +4601,25 @@ fn row_ui_surface(
                 });
             },
             |message| phoecord_plugins::translate::shared_translations().dismiss(message),
-        );
+        )
+        .with_rickroll(|channel, message| {
+            // The plugin opens its window: never on the UI thread (P.8).
+            std::thread::spawn(move || {
+                if let Some(transport) = crate::start::running() {
+                    let click = phoecord_transport::menu::MenuClick::Message {
+                        channel_id: channel,
+                        message_id: message,
+                    };
+                    let (plugin, entry) = (
+                        phoecord_plugins::anti_rickroll::PLUGIN_ID,
+                        phoecord_plugins::anti_rickroll::MENU_CHECK,
+                    );
+                    if let Err(e) = transport.menu_action(plugin, entry, click) {
+                        Logger::from_env().log(&format!("message rows: rickroll: {e}"));
+                    }
+                }
+            });
+        });
         if !clicks.route() {
             log.log("message rows: clicks not routed");
         }
