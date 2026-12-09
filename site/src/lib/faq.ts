@@ -152,7 +152,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Why is a plugin marked Planned or Partial?",
-          a: "The network side of many plugins is done; their on-screen parts arrive on Phoenix one by one (0.8.0 brought the first ones, 0.9.0 made them work on Phoenix and added plugin windows, 0.9.1 added lists, a call timer, the themes editor and more plugins and made PhoeCord survive Phoenix updates, 0.9.2 brought Phoenix 0.1.0.2498, chat bar buttons, SpotifyControls and a batch of new plugins; the rest come before 1.0). \"Ready\" works today, \"Partial\" works in part (the plugin's page says what is missing), \"Planned\" is not built yet.",
+          a: "The network side of many plugins is done; their on-screen parts arrive on Phoenix one by one (0.8.0 brought the first ones, 0.9.0 made them work on Phoenix and added plugin windows, 0.9.1 added lists, a call timer, the themes editor and more plugins and made PhoeCord survive Phoenix updates, 0.9.2 brought Phoenix 0.1.0.2498, chat bar buttons, SpotifyControls and a batch of new plugins, 0.9.6 settings pages in Vencord's layout and a restart that keeps PhoeCord, 0.9.7 plugin windows from the menus and frame scripts for embeds; the rest come before 1.0). \"Ready\" works today, \"Partial\" works in part (the plugin's page says what is missing), \"Planned\" is not built yet.",
         },
         {
           q: "Can I use it with a VPN, zapret or behind a proxy?",
@@ -161,6 +161,18 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "Does it work together with other mods?",
           a: "On Phoenix it can load another mod's DLL next to its own loader: `phoecord launch --channel phoenix --also-inject <DLL>` (repeatable) or `[phoenix] also_inject` in `config.toml`.",
+        },
+        {
+          q: "I use the Sunbird patch. Do I still need it?",
+          a: "No. Since 0.9.1 PhoeCord gets past Phoenix's \"This app isn't available for your account\" screen by itself, so you do not need Sunbird to open Phoenix. Start Phoenix from PhoeCord: the PhoeCord window or the \"Discord Phoenix (PhoeCord)\" shortcut, not Sunbird's or Discord's own shortcut (those start Phoenix without PhoeCord). If you still want something else of Sunbird's, load its DLL next to PhoeCord's loader with `phoecord launch --channel phoenix --also-inject <path to its DLL>`.",
+        },
+        {
+          q: "PhoeCord says my Discord build is outdated (Older). How do I fix it?",
+          a: "Open the PhoeCord app, tab **Install**, row **Discord build**. It shows the build you have and the one PhoeCord supports. Press **Download Discord <version>**: it downloads Discord's own package of that build and checks its size and SHA-256. Then press **Install now** while Discord is closed (or just start Discord through PhoeCord next time: it installs it first). Your account and settings stay; only the app files are replaced.",
+        },
+        {
+          q: "\"No Discord in …\" when I choose a folder.",
+          a: "**Choose folder…** wants the folder Discord itself is installed in. For Phoenix that is `%LOCALAPPDATA%\\DiscordPhoenix` (its `app` folder works too); a Sunbird folder or a download folder is not Discord, so PhoeCord says it finds none. You normally do not need **Choose folder…** at all: PhoeCord finds Phoenix, Stable, PTB and Canary in their usual places by itself. Use it only for a Discord installed somewhere else.",
         },
         {
           q: "What languages does it speak?",
@@ -191,6 +203,22 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "Plugins broke after a Discord update.",
           a: "Run `phoecord selftest` (it checks REST and Gateway against the real Discord with no login). Network plugins rarely break; if the client's build is unknown, only the UI layer turns off and the log says it is \"waiting for a signature update\". That is expected degradation, not a bug. Update PhoeCord: new signatures arrive with signed updates.",
+        },
+        {
+          q: "Phoenix shows \"This app isn't available for your account\".",
+          a: "Phoenix was started without PhoeCord. Close it and start it from the PhoeCord window or the \"Discord Phoenix (PhoeCord)\" shortcut. If it happened after Ctrl+R (Phoenix's own restart), update to 0.9.6 or newer: since then a restart goes through PhoeCord.",
+        },
+        {
+          q: "A console window stays open while PhoeCord runs.",
+          a: "Update to 0.9.5 or newer: started from its shortcut or at sign-in, PhoeCord now runs without a window and writes its output to `phoecord.log` in its data folder (`phoecord paths` shows where).",
+        },
+        {
+          q: "The automatic update fails with \"http status: 403\".",
+          a: "GitHub limits how often one internet address may ask for the release list, and a shared or VPN address runs out quickly. Since 0.9.3 PhoeCord then reads the newest release from GitHub's release page instead. If you are on 0.9.2 or older, install the newest version once by hand from the [download page](/download); later updates work on their own.",
+        },
+        {
+          q: "The setup says it cannot open `version.dll` for writing.",
+          a: "Discord Phoenix was running with PhoeCord's loader. Close Discord completely (also from the tray) and press **Retry**. Since 0.9.3 the setup moves the file in use aside by itself, and Phoenix picks up the new loader at its next start.",
         },
         {
           q: "The loader disappeared after a Discord update (Windows).",
@@ -390,7 +418,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Почему плагин помечен «В планах» или «Частично»?",
-          a: "Сетевая часть многих плагинов готова, а экранные части приходят в Phoenix по одной (первые — в 0.8.0, в 0.9.0 они заработали в Phoenix и появились окна плагинов, в 0.9.1 добавлены списки, таймер звонка, редактор тем и новые плагины и PhoeCord научился переживать обновления Phoenix, в 0.9.2 — поддержка Phoenix 0.1.0.2498, кнопки в поле ввода, SpotifyControls и пачка новых плагинов, остальные — до 1.0). «Готов» работает уже сегодня, «Частично» работает не целиком (на странице плагина сказано, чего не хватает), «В планах» ещё не сделан.",
+          a: "Сетевая часть многих плагинов готова, а экранные части приходят в Phoenix по одной (первые — в 0.8.0, в 0.9.0 они заработали в Phoenix и появились окна плагинов, в 0.9.1 добавлены списки, таймер звонка, редактор тем и новые плагины и PhoeCord научился переживать обновления Phoenix, в 0.9.2 — поддержка Phoenix 0.1.0.2498, кнопки в поле ввода, SpotifyControls и пачка новых плагинов, в 0.9.6 — страницы настроек в духе Vencord и перезапуск без потери PhoeCord, в 0.9.7 — окна плагинов из меню и frame scripts для встроенных плееров, остальные — до 1.0). «Готов» работает уже сегодня, «Частично» работает не целиком (на странице плагина сказано, чего не хватает), «В планах» ещё не сделан.",
         },
         {
           q: "Работает ли с VPN, zapret или за прокси?",
@@ -399,6 +427,18 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "Работает ли вместе с другими модами?",
           a: "В Phoenix он может загрузить DLL другого мода рядом со своим загрузчиком: `phoecord launch --channel phoenix --also-inject <DLL>` (можно повторять) или `[phoenix] also_inject` в `config.toml`.",
+        },
+        {
+          q: "Я пользуюсь патчем Sunbird. Он мне ещё нужен?",
+          a: "Нет. С версии 0.9.1 PhoeCord сам проходит экран Phoenix «This app isn't available for your account», так что для запуска Phoenix Sunbird не нужен. Запускайте Phoenix из PhoeCord: из окна PhoeCord или ярлыком «Discord Phoenix (PhoeCord)», а не ярлыком Sunbird или самого Discord (они запускают Phoenix без PhoeCord). Если вам нужно что-то ещё из Sunbird, загрузите его DLL рядом с загрузчиком PhoeCord: `phoecord launch --channel phoenix --also-inject <путь к его DLL>`.",
+        },
+        {
+          q: "PhoeCord пишет, что моя сборка Discord устарела («Старее»). Что делать?",
+          a: "Откройте приложение PhoeCord, вкладка **Установка**, строка **Сборка Discord**. Там видно вашу сборку и ту, что поддерживает PhoeCord. Нажмите **Скачать Discord <версия>**: скачается собственный пакет Discord этой сборки, PhoeCord сверит его размер и SHA-256. Затем нажмите **Установить сейчас**, пока Discord закрыт (или просто запустите Discord через PhoeCord в следующий раз: он сначала установит сборку). Аккаунт и настройки остаются, меняются только файлы приложения.",
+        },
+        {
+          q: "«В … нет Discord», когда я выбираю папку.",
+          a: "**Выбрать папку…** ждёт папку, где установлен сам Discord. Для Phoenix это `%LOCALAPPDATA%\\DiscordPhoenix` (подойдёт и её папка `app`); папка Sunbird или загрузок — не Discord, поэтому PhoeCord его там не находит. Обычно **Выбрать папку…** вообще не нужна: PhoeCord сам находит Phoenix, Stable, PTB и Canary в их обычных местах. Она нужна только для Discord, установленного в другом месте.",
         },
         {
           q: "На каких языках он работает?",
@@ -429,6 +469,22 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "Плагины сломались после обновления Discord.",
           a: "Выполните `phoecord selftest` (он проверяет REST и Gateway на настоящем Discord без входа в аккаунт). Сетевые плагины ломаются редко; если сборка клиента неизвестна, отключается только UI-слой, а лог пишет «waiting for a signature update». Это ожидаемая деградация, а не баг. Обновите PhoeCord: новые сигнатуры приходят с подписанными обновлениями.",
+        },
+        {
+          q: "Phoenix показывает «This app isn't available for your account».",
+          a: "Phoenix запущен без PhoeCord. Закройте его и запустите из окна PhoeCord или ярлыком «Discord Phoenix (PhoeCord)». Если это случилось после Ctrl+R (собственного перезапуска Phoenix), обновитесь до 0.9.6 или новее: с тех пор перезапуск идёт через PhoeCord.",
+        },
+        {
+          q: "Пока работает PhoeCord, открыто окно консоли.",
+          a: "Обновитесь до 0.9.5 или новее: запущенный ярлыком или при входе в систему, PhoeCord теперь работает без окна и пишет вывод в `phoecord.log` в своей папке данных (`phoecord paths` покажет, где она).",
+        },
+        {
+          q: "Автообновление падает с «http status: 403».",
+          a: "GitHub ограничивает, как часто один адрес в интернете может запрашивать список релизов, и общий адрес или VPN быстро упирается в предел. С версии 0.9.3 PhoeCord тогда берёт новый релиз со страницы релизов GitHub. Если у вас 0.9.2 или старше, один раз поставьте новую версию вручную со [страницы загрузки](/ru/download); дальше обновления пойдут сами.",
+        },
+        {
+          q: "Установщик пишет, что не может открыть `version.dll` для записи.",
+          a: "Был запущен Discord Phoenix с загрузчиком PhoeCord. Полностью закройте Discord (и в трее тоже) и нажмите **Повтор**. С версии 0.9.3 установщик сам убирает занятый файл в сторону, а Phoenix подхватывает новый загрузчик при следующем запуске.",
         },
         {
           q: "Загрузчик пропал после обновления Discord (Windows).",

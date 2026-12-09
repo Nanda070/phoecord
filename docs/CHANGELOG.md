@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- The site's FAQ and wiki (English and Russian) answer the questions people ask on Discord: Sunbird is not needed (PhoeCord gets past Phoenix's access screen itself), how to update an **Older** Discord build from the app, why **Choose folder…** says "No Discord" for Sunbird's folder, the access screen after a start without PhoeCord, the console window, the 403 on updates and the locked `version.dll` in the setup.
 - Website (phoecord.dev) redesigned (3.3.2): the installer's palette (read from its `theme.rs` when the site is built) and the logo's flame, the Onest font (self-hosted, no third-party requests), a hero with fig. 1, a live diagram of what the local proxy does with four real requests, and a new About page (`/about`, `/ru/about`) that explains PhoeCord in six steps. The catalogue has a filter sidebar with counts on desktop and a sticky search bar with Filters on phones; phones get a bottom tab bar (Home, Plugins, Download, Wiki), and the wiki a reading-progress line. Motion is CSS only and stops under reduced motion. All texts in English and Russian.
 
 ## [0.9.7] - 2026-12-09
