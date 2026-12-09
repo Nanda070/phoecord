@@ -6,7 +6,7 @@
 //! simulated (a few seconds of progress, then "staged"), so the row can be looked at anywhere.
 
 use crate::backend::{Backend, Msg};
-use phoecord_installer::discord_build::{self, Applied, Error, HttpRange, Progress};
+use phoecord_installer::discord_build::{self, Applied, Error, HttpRange, Progress, Release};
 use phoecord_loader::supported::{Distro, Manifest};
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -25,6 +25,8 @@ pub enum Event {
         manifest: Manifest,
         staged: Option<String>,
         partial: u64,
+        /// The newest build on each of Discord's channels (2.4.30), or why it was not read.
+        latest: Vec<(Release, Result<Distro, String>)>,
     },
     Progress(Progress),
     /// The download ended: the staged version, or why not.
@@ -94,6 +96,8 @@ pub struct State {
     pub manifest: Option<Manifest>,
     /// Bytes of an earlier, unfinished download of the supported build.
     pub partial: u64,
+    /// The newest build on each of Discord's channels (2.4.30), for the build picker.
+    pub latest: Vec<(Release, Result<Distro, String>)>,
     /// `--dry-run`: the Windows entries stand in on any OS, so the row can be looked at.
     dry: bool,
     cancel: Arc<AtomicBool>,
@@ -108,6 +112,24 @@ pub fn hooks_complete(version: &str) -> bool {
             .unwrap_or_default()
     });
     set.missing_for(version).is_some_and(|m| m.is_empty())
+}
+
+/// Whether PhoeCord has a signature table for `version` (2.4.30): a build without one starts
+/// gate-only (`[phoenix] gate_only = "auto"`).
+pub fn has_table(version: &str) -> bool {
+    static SET: std::sync::OnceLock<phoecord_loader::signatures::SignatureSet> =
+        std::sync::OnceLock::new();
+    let set = SET.get_or_init(|| {
+        phoecord_loader::signatures::SignatureSet::parse(phoecord_loader::signatures::BUILTIN)
+            .unwrap_or_default()
+    });
+    set.builds().any(|(key, count)| {
+        count > 0
+            && key
+                .split('+')
+                .next()
+                .is_some_and(|k| discord_build::same_build(k, version))
+    })
 }
 
 /// How the installed build compares with the supported one.
@@ -186,10 +208,26 @@ impl State {
             let partial = manifest
                 .distro()
                 .map_or(0, |d| discord_build::partial_bytes(&data, &d.version));
+            // Stable has no Phoenix yet (Discord's API answers 500 for it): left out quietly.
+            let latest = if mode.is_dry() || !cfg!(windows) {
+                Vec::new()
+            } else {
+                Release::ALL
+                    .into_iter()
+                    .map(|r| {
+                        (
+                            r,
+                            discord_build::latest(&HttpRange, r).map_err(|e| format!("{e:#}")),
+                        )
+                    })
+                    .filter(|(r, l)| *r != Release::Stable || l.is_ok())
+                    .collect()
+            };
             Some(Msg::DiscordBuild(Event::Checked {
                 manifest,
                 staged,
                 partial,
+                latest,
             }))
         });
     }
@@ -199,6 +237,12 @@ impl State {
         let Some(distro) = self.distro().cloned() else {
             return;
         };
+        self.download_distro(backend, distro, false);
+    }
+
+    /// Download and stage `distro`. `chosen` (the build picker, 2.4.30): it then goes in over any
+    /// installed build, a newer one too.
+    pub fn download_distro(&mut self, backend: &Backend, distro: Distro, chosen: bool) {
         if self.busy() {
             return;
         }
@@ -226,6 +270,13 @@ impl State {
                 )
                 .map(|_| distro.version.clone())
                 .map_err(Fail::from)
+                .and_then(|v| {
+                    if chosen {
+                        discord_build::mark_chosen(&mode.paths().data, &v)
+                            .map_err(|e| Fail::Other(e.to_string()))?;
+                    }
+                    Ok(v)
+                })
             };
             Some(Msg::DiscordBuild(Event::Staged(r)))
         });
@@ -264,9 +315,11 @@ impl State {
                 manifest,
                 staged,
                 partial,
+                latest,
             } => {
                 self.manifest = Some(manifest);
                 self.partial = partial;
+                self.latest = latest;
                 self.step = match staged {
                     Some(version) => Step::Staged {
                         version,
@@ -362,6 +415,7 @@ mod tests {
                 manifest: m,
                 staged: None,
                 partial: 0,
+                latest: Vec::new(),
             },
             0.0,
         );
@@ -384,6 +438,12 @@ mod tests {
                 "no table for the listed build {v}"
             );
         }
+    }
+
+    #[test]
+    fn the_supported_build_has_a_table_and_a_new_one_does_not() {
+        assert!(has_table("0.1.0.2498"));
+        assert!(!has_table("2.0.101081"));
     }
 
     #[test]

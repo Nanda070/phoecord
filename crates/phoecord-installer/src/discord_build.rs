@@ -46,9 +46,15 @@ pub const DIR: &str = "discord";
 /// What an old file is renamed to while the new one is moved in.
 const OLD_SUFFIX: &str = ".phoecord-old";
 
-/// Phoenix's executable names: build 2498's package 2.0.1 ships `Discord.exe`; later packages may
-/// name it `DiscordDevelopment.exe` and say so in `discord-packaging.json`.
-const CLIENTS: [&str; 2] = ["Discord.exe", "DiscordDevelopment.exe"];
+/// Phoenix's executable names: build 2498's package 2.0.1 ships `Discord.exe`; later packages
+/// name it after their channel (`DiscordDevelopment.exe`, `DiscordPTB.exe`, `DiscordCanary.exe`)
+/// and say so in `discord-packaging.json`, which is read first.
+const CLIENTS: [&str; 4] = [
+    "Discord.exe",
+    "DiscordDevelopment.exe",
+    "DiscordPTB.exe",
+    "DiscordCanary.exe",
+];
 
 /// The network: a small GET and a byte range. HTTPS only in the real one.
 pub trait Http: Sync {
@@ -56,6 +62,10 @@ pub trait Http: Sync {
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>>;
     /// Bytes `start..=end` of `url`.
     fn range(&self, url: &str, start: u64, end: u64) -> Result<Vec<u8>>;
+    /// The length of `url`'s body, without its bytes (Discord's channel manifests name no size).
+    fn size(&self, url: &str) -> Result<u64> {
+        bail!("{url}: no size");
+    }
 }
 
 /// The real network, through the same client as PhoeCord's own updates: `https://` only, no
@@ -106,6 +116,123 @@ impl Http for HttpRange {
             .read_to_vec()
             .map_err(|e| anyhow!("{e}"))
     }
+
+    fn size(&self, url: &str) -> Result<u64> {
+        if !supported::url_allowed(url) {
+            bail!("not Discord's download host: {url}");
+        }
+        let resp = HttpRange::agent(0)
+            .head(url)
+            .call()
+            .map_err(|e| anyhow!("{url}: {e}"))?;
+        resp.headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse().ok())
+            .ok_or_else(|| anyhow!("{url}: no Content-Length"))
+    }
+}
+
+/// One of Discord's release channels, as its Phoenix manifest API names them (2.4.30).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Release {
+    Stable,
+    Ptb,
+    Canary,
+    Development,
+}
+
+impl Release {
+    /// In the order the app lists them.
+    pub const ALL: [Release; 4] = [
+        Release::Stable,
+        Release::Ptb,
+        Release::Canary,
+        Release::Development,
+    ];
+
+    /// The `channel` parameter of the manifest API.
+    #[must_use]
+    pub const fn api_name(self) -> &'static str {
+        match self {
+            Release::Stable => "stable",
+            Release::Ptb => "ptb",
+            Release::Canary => "canary",
+            Release::Development => "development",
+        }
+    }
+}
+
+/// Discord's own manifest of the newest Phoenix on `release` for this system's CPU, the one its
+/// installer reads (Sunbird's installer reads it too).
+#[must_use]
+pub fn latest_url(release: Release) -> String {
+    let arch = if std::env::consts::ARCH == "aarch64" {
+        "arm64"
+    } else {
+        "x64"
+    };
+    format!(
+        "https://discord.com/api/updates/distributions/phoenix/manifests/latest?channel={}&platform=win&arch={arch}",
+        release.api_name()
+    )
+}
+
+/// The newest Phoenix package on `release`, checked like a `discord.json` entry. Its version is
+/// the host version (`2.0.101081`), which the client's file version repeats.
+pub fn latest(http: &dyn Http, release: Release) -> Result<Distro> {
+    #[derive(serde::Deserialize)]
+    struct Full {
+        host_version: Vec<u32>,
+        url: String,
+        package_sha256: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Latest {
+        full: Full,
+    }
+    let url = latest_url(release);
+    let body = http.get(&url, supported::MAX_MANIFEST)?;
+    let latest: Latest = serde_json::from_slice(&body).map_err(|e| anyhow!("{url}: {e}"))?;
+    let version = latest
+        .full
+        .host_version
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(".");
+    let size = http.size(&latest.full.url)?;
+    let distro = Distro {
+        version,
+        url: latest.full.url,
+        sha256: latest.full.package_sha256.to_ascii_lowercase(),
+        size,
+    };
+    distro.check().map_err(|e| anyhow!("{e}"))?;
+    Ok(distro)
+}
+
+/// Whether two dotted versions name one build: `2.0.101081` and `2.0.101081.0` do.
+#[must_use]
+pub fn same_build(a: &str, b: &str) -> bool {
+    let trim = |v: &str| {
+        let mut p = supported::parts(v)?;
+        while p.len() > 1 && p.last() == Some(&0) {
+            p.pop();
+        }
+        Some(p)
+    };
+    matches!((trim(a), trim(b)), (Some(a), Some(b)) if a == b)
+}
+
+/// Marks the staged `version` as picked by the user (2.4.30): [`apply`] then installs it even
+/// over a newer build, so the supported build can be gone back to.
+pub fn mark_chosen(data_dir: &Path, version: &str) -> io::Result<()> {
+    fs::write(chosen_marker(data_dir, version), b"")
+}
+
+fn chosen_marker(data_dir: &Path, version: &str) -> PathBuf {
+    staging_dir(data_dir).join(format!("{version}.chosen"))
 }
 
 /// The manifest from [`supported::MANIFEST_URL`], else the compiled-in one with why.
@@ -475,22 +602,28 @@ pub fn apply(data_dir: &Path, app: &Path) -> Result<Applied> {
     // error the caller must see, not silent success, and the staged download (hundreds of MB)
     // stays on disk for the next try instead of being thrown away over what may be a transient
     // read failure.
+    // A build the user picked (2.4.30) goes in over any other one, older too.
+    let chosen = chosen_marker(data_dir, &version).is_file();
     let newer = match &old {
         None => true,
         Some(exe) => {
-            let installed = pe_version::file_version(exe)
-                .and_then(|v| supported::parts(&v))
-                .ok_or_else(|| {
-                    anyhow!(
-                        "the installed Discord build's version could not be read; kept the \
-                         staged {version} build to try again"
-                    )
-                })?;
-            installed < wanted
+            let text = pe_version::file_version(exe);
+            let installed = text.as_deref().and_then(supported::parts).ok_or_else(|| {
+                anyhow!(
+                    "the installed Discord build's version could not be read; kept the \
+                     staged {version} build to try again"
+                )
+            })?;
+            if chosen {
+                !text.is_some_and(|t| same_build(&t, &version))
+            } else {
+                installed < wanted
+            }
         }
     };
     if !newer {
         let _ = fs::remove_dir_all(&staged);
+        let _ = fs::remove_file(chosen_marker(data_dir, &version));
         return Ok(Applied::Kept(version));
     }
     swap(&staged, app)?;
@@ -501,6 +634,7 @@ pub fn apply(data_dir: &Path, app: &Path) -> Result<Applied> {
         let _ = fs::remove_file(old);
     }
     let _ = fs::remove_dir_all(&staged);
+    let _ = fs::remove_file(chosen_marker(data_dir, &version));
     Ok(Applied::Installed(version))
 }
 
@@ -908,6 +1042,65 @@ mod tests {
         ));
         fs::write(&pkg, b"not brotli at all").unwrap();
         assert!(unpack(&pkg, &t.path().join("o2"), &AtomicBool::new(false)).is_err());
+    }
+
+    /// Discord's channel manifest, then the package's size from a `HEAD`.
+    struct Channels;
+
+    impl Http for Channels {
+        fn get(&self, url: &str, _: u64) -> Result<Vec<u8>> {
+            assert!(url.contains("channel=ptb"), "{url}");
+            Ok(br#"{"modules": {}, "full": {"host_version": [2, 0, 101230], "package_sha256": "B3C4C723AE8AF2EE2953B791CA6095632BD11C987277C5092A2F986667AE2499", "url": "https://ptb.dl2.discordapp.net/distro/phoenix/ptb/win/x64/2.0.101230/full.distro"}, "deltas": [], "required_modules": []}"#.to_vec())
+        }
+        fn range(&self, _: &str, _: u64, _: u64) -> Result<Vec<u8>> {
+            bail!("not used")
+        }
+        fn size(&self, url: &str) -> Result<u64> {
+            assert!(url.ends_with("/2.0.101230/full.distro"));
+            Ok(211_075_734)
+        }
+    }
+
+    #[test]
+    fn the_latest_build_of_a_channel_is_read_from_discords_manifest() {
+        let d = latest(&Channels, Release::Ptb).unwrap();
+        assert_eq!(d.version, "2.0.101230");
+        assert_eq!(d.size, 211_075_734);
+        assert_eq!(
+            d.sha256,
+            "b3c4c723ae8af2ee2953b791ca6095632bd11c987277c5092a2f986667ae2499"
+        );
+        assert!(latest_url(Release::Development).contains("channel=development&platform=win"));
+    }
+
+    #[test]
+    fn one_build_with_or_without_a_trailing_zero() {
+        assert!(same_build("2.0.101081", "2.0.101081.0"));
+        assert!(same_build("0.1.0.2498", "0.1.0.2498"));
+        assert!(!same_build("2.0.101081", "2.0.101230"));
+        assert!(!same_build("x", "x"));
+    }
+
+    #[test]
+    fn a_chosen_older_build_goes_in_over_a_newer_one() {
+        let t = tempfile::tempdir().unwrap();
+        let data = t.path().join("data");
+        let app = t.path().join("app");
+        fs::create_dir_all(&app).unwrap();
+        let old_exe = pe_version::fake_pe(Some((0, 1, 0, 2498)));
+        let pkg = package(&[("files/Discord.exe", &old_exe)]);
+        let d = distro(&pkg);
+        let no = AtomicBool::new(false);
+        let newer = pe_version::fake_pe(Some((2, 0, 3, 0)));
+        fs::write(app.join("Discord.exe"), &newer).unwrap();
+        stage(&Fake::new(pkg), &d, &data, &no, Duration::ZERO, &mut |_| {}).unwrap();
+        mark_chosen(&data, "0.1.0.2498").unwrap();
+        assert_eq!(
+            apply(&data, &app).unwrap(),
+            Applied::Installed("0.1.0.2498".into())
+        );
+        assert_eq!(fs::read(app.join("Discord.exe")).unwrap(), old_exe);
+        assert!(!chosen_marker(&data, "0.1.0.2498").exists());
     }
 
     #[test]
