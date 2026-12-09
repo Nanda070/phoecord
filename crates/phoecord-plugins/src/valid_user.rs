@@ -410,6 +410,29 @@ mod tests {
         assert_eq!(m.str_at(&["username"]), Some("zed"));
     }
 
+    /// The recorded Phoenix frame (`tests/fixtures`, scrubbed), with a mention put into its
+    /// embed as a webhook's would be: not in the content, not in `mentions`.
+    #[test]
+    fn a_recorded_frame_with_an_unknown_mention_in_its_embed_is_fixed() {
+        use phoecord_plugin_runtime::{Chain, Outcome};
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/phoenix/MESSAGE_CREATE.json"
+        );
+        let mut frame = j(&std::fs::read_to_string(path).unwrap());
+        let d = frame.get_mut("d").unwrap();
+        let embeds = d.get_mut("embeds").and_then(Val::as_list_mut).unwrap();
+        embeds[0].set("description", Val::Str("joined <@55>".into()));
+        let chain = Chain::new(vec![Box::new(ValidUser::new())]);
+        let mut h = Rec::default().answer("GET", "/users/55", 200, USER);
+        let out = chain.dispatch(&mut h, "MESSAGE_CREATE", &mut frame, &mut Vec::new());
+        assert_eq!(out, Outcome::Changed);
+        let mentions = frame.at(&["d", "mentions"]).unwrap().as_list();
+        assert_eq!(mentions.len(), 1);
+        assert_eq!(mentions[0].str_at(&["username"]), Some("zed"));
+        assert_eq!(h.logs, ["looked up unknown user 55"]);
+    }
+
     #[test]
     fn users_seen_in_a_real_gateway_frame_cost_no_lookup() {
         use phoecord_plugin_runtime::{Chain, Outcome};
