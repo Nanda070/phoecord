@@ -644,6 +644,11 @@ impl Builders {
         }
     }
 
+    /// Whether a new text field holds its value ([`Inputs::holds_value`]).
+    pub fn fields_hold_values(&self) -> bool {
+        self.inputs.is_some_and(|inputs| inputs.holds_value())
+    }
+
     /// The text field `key` of `fields`, holding `value` when it is new, as a child for a
     /// [`Block`]; `on_change` is told the text when the user changed it ([`Inputs::draw`], which
     /// says what `value` must be). `None` without [`Builders::with_inputs`] or when the field
@@ -651,6 +656,7 @@ impl Builders {
     ///
     /// # Safety
     /// As [`Inputs::draw`].
+    #[allow(clippy::too_many_arguments)]
     pub unsafe fn text_input(
         &self,
         mem: &dyn Memory,
@@ -658,11 +664,13 @@ impl Builders {
         at: Draw,
         key: usize,
         value: &str,
+        placeholder: &str,
         on_change: impl FnOnce(&str),
     ) -> Option<Child> {
         let inputs = self.inputs?;
         // SAFETY: forwarded from the caller's contract.
-        unsafe { inputs.draw(mem, fields, at, key, value, on_change) }.map(Child::Ready)
+        unsafe { inputs.draw(mem, fields, at, key, value, placeholder, on_change) }
+            .map(Child::Ready)
     }
 
     /// These builders, also able to lay out and colour a [`Builders::block`]. It also needs
@@ -2425,11 +2433,11 @@ mod tests {
         // SAFETY: the builders are the stand-ins.
         unsafe {
             assert_eq!(
-                plain.text_input(&All, &mut fields, at, 1, "a", |_| {}),
+                plain.text_input(&All, &mut fields, at, 1, "a", "", |_| {}),
                 None
             );
             assert_eq!(
-                stand_in::BUILDERS.text_input(&All, &mut fields, at, 1, "a", |_| {}),
+                stand_in::BUILDERS.text_input(&All, &mut fields, at, 1, "a", "", |_| {}),
                 Some(Child::Ready([0x1B, 1, 0x3B, 0]))
             );
         }

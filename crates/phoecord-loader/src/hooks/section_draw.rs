@@ -856,7 +856,9 @@ impl Draw<'_> {
     ///
     /// # Safety
     /// As [`Draw::page`].
-    unsafe fn input_field(&mut self, id: &FieldId, value: &str) -> Option<Child> {
+    unsafe fn input_field(&mut self, id: &FieldId, value: &str, shown: &str) -> Option<Child> {
+        // What the field says while it is empty: that there is no value, or that it is hidden.
+        let placeholder = if value.is_empty() { shown } else { "" };
         let key = self.presses.field_key(id);
         let input = self.input.as_mut()?;
         let mut said = None;
@@ -868,6 +870,7 @@ impl Draw<'_> {
                 input.at,
                 key,
                 value,
+                placeholder,
                 |text| said = Some(text.to_string()),
             )
         };
@@ -926,8 +929,11 @@ impl Draw<'_> {
             Node::Muted(t) => unsafe { self.text(t, text_style(Some(13.0), Some(MUTED_TEXT))) },
             Node::Alert(t) => unsafe { self.text(t, text_style(None, Some(ALERT_TEXT))) },
             Node::Field { id, value, shown } => {
-                if let Some(field) = unsafe { self.input_field(id, value) } {
-                    // A new field starts empty: what it holds is said above it.
+                if let Some(field) = unsafe { self.input_field(id, value, shown) } {
+                    if self.builders.fields_hold_values() {
+                        return Some(field);
+                    }
+                    // The search bar starts empty: what it holds is said above it.
                     let now = unsafe { self.text(shown, text_style(Some(13.0), Some(MUTED_TEXT))) };
                     let children: Vec<Child> = now.into_iter().chain([field]).collect();
                     return unsafe { self.block(column(4.0), None, &children) };

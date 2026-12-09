@@ -495,9 +495,15 @@ unsafe fn field(
         (Some(inputs), Some(key)) => {
             let mut said = None;
             let field = unsafe {
-                builders.text_input(mem, &mut *inputs.fields, inputs.at, key, typed, |text| {
-                    said = Some(text.to_string())
-                })
+                builders.text_input(
+                    mem,
+                    &mut *inputs.fields,
+                    inputs.at,
+                    key,
+                    typed,
+                    "",
+                    |text| said = Some(text.to_string()),
+                )
             };
             if let Some(text) = said {
                 inputs.typed.push((id.to_string(), text));

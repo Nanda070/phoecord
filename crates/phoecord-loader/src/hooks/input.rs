@@ -1,9 +1,9 @@
 //! The client's text field on PhoeCord's pages (task 2.3.24): the state of a field, Mana's
 //! `FieldState` (built on the client's rich-text state), drawn by the hosted search bar, from the
 //! static pass on Phoenix `0.1.0.2208` and the first live runs (private recon note
-//! `gpui-primitives-2.3.24-2026-12-01.md`). It looks like a search field, magnifier and all,
-//! whatever it is used for: Mana's plain text field is not located. The search bar reads its
-//! entity as a `FieldState`; handing it anything else is the panic of the first three runs
+//! `gpui-primitives-2.3.24-2026-12-01.md`). On `0.1.0.2208` it is the search bar, magnifier and
+//! all; on `0.1.0.2498` it is Mana's plain `TextInput`. Both read their entity as a
+//! `FieldState`; handing them anything else is the panic of the first three runs
 //! ("cannot read mana_gpui::field_state::FieldState while it is already being updated" also means
 //! "is another type").
 //!
@@ -14,11 +14,13 @@
 //! 2. reads the text (`Entity::read`, then `FieldState::value`, the text it last committed) and,
 //!    when it is not what the last draw saw, calls `on_change`. A keystroke redraws the window,
 //!    so this is the change event;
-//! 3. builds a new search bar over the state and turns it into an element.
+//! 3. builds a new element over the state and turns it into an `AnyElement`.
 //!
-//! **A new field is empty, whatever the value given:** a way to set the text of a `FieldState`
-//! is not located. A value the caller changes on its own (a reset, an import) makes a new, empty
-//! state. Old states are never released (releasing an entity is not located), which is why
+//! **The value:** on `0.1.0.2498` a new state is given it through `FieldState`'s
+//! `pending_value`, which `TextInput` applies when it draws (`phoecord-sigs`' `text_fields`),
+//! and the placeholder is the element's own. Until the state has been read with some text, an
+//! empty read is not a change: the value may not be applied yet. On `0.1.0.2208` a new field is
+//! empty. A value the caller changes on its own (a reset, an import) makes a new state. Old states are never released (releasing an entity is not located), which is why
 //! [`Fields`] makes at most [`STATES`] of them.
 //!
 //! **Not run on Phoenix with a `FieldState`.** Not confirmed: that the state can be made during
@@ -30,8 +32,15 @@ use crate::hooks::abi::Memory;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering, fence};
 
-/// The most bytes of search bar any checked build's constructor writes: the buffer's size.
-const BAR_MAX: usize = 0xf0;
+/// The most bytes of element any checked build's constructor writes: the buffer's size.
+const BAR_MAX: usize = 0x2f8;
+/// `TextInput`'s size (0.1.0.2498). Its constructor takes the same two arguments as the search
+/// bar's, and it has no id to set.
+const TEXT_INPUT_LEN: usize = 0x2f8;
+/// In a `TextInput`: its placeholder, an `Option<SharedString>`.
+const PLACEHOLDER: usize = 0x1e0;
+/// In a `FieldState`: `pending_value`, an `Option<SharedString>`.
+const PENDING_VALUE: usize = 0x40;
 
 /// Size of the search bar the client's constructor writes, per build: its last store is at
 /// `+0xe0` (a byte) on 0.1.0.2208, whose `into_any` copies `0xe8` bytes of it, and at `+0xe8` on
@@ -40,7 +49,7 @@ const BAR_MAX: usize = 0xf0;
 pub fn bar_len_for_build(file_version: Option<&str>) -> Option<usize> {
     match file_version? {
         "0.1.0.2208" => Some(0xe8),
-        "0.1.0.2498" => Some(0xf0),
+        "0.1.0.2498" => Some(TEXT_INPUT_LEN),
         _ => None,
     }
 }
@@ -123,6 +132,8 @@ struct Field {
     text: String,
     /// The value the last draw was given.
     given: String,
+    /// The state was given a value and has not been read with any text since.
+    awaiting: bool,
 }
 
 /// The states of a page's fields, by the page's own keys. Used on the client's UI thread only.
@@ -164,7 +175,13 @@ impl Inputs {
         }
     }
 
-    /// The field `key` as an `AnyElement`, holding `value` when it is new. `on_change` is told
+    /// Whether a new field holds the value it is given (and takes a placeholder).
+    pub fn holds_value(&self) -> bool {
+        self.bar_len == TEXT_INPUT_LEN
+    }
+
+    /// The field `key` as an `AnyElement`, holding `value` when it is new and
+    /// [`Inputs::holds_value`], with `placeholder` shown while it is empty. `on_change` is told
     /// the text when it is not what the last draw saw. `value` is what the caller keeps: give back
     /// what `on_change` said, as it said it, or the unchanged old value to refuse it. Any other
     /// value replaces the field's text (and its cursor).
@@ -176,6 +193,7 @@ impl Inputs {
     /// The functions are the client's own; `at` is of the draw now running on the client's UI
     /// thread, and `fields` has been used with this client only. The element is used once, in
     /// this draw.
+    #[allow(clippy::too_many_arguments)]
     pub unsafe fn draw(
         &self,
         mem: &dyn Memory,
@@ -183,6 +201,7 @@ impl Inputs {
         at: Draw,
         key: usize,
         value: &str,
+        placeholder: &str,
         on_change: impl FnOnce(&str),
     ) -> Option<[usize; 4]> {
         if value.len() > TEXT_LIMIT || at.app == 0 || at.window == 0 || self.bar_len > BAR_MAX {
@@ -200,15 +219,22 @@ impl Inputs {
             unsafe { (self.new)(address(&mut entity), at.app, at.window) };
             fields.made += 1;
             // SAFETY: as above; the entity has just been made.
-            let text = unsafe { self.text(mem, &entity, at.app) }?;
+            let mut text = unsafe { self.text(mem, &entity, at.app) }?;
+            let awaiting = self.holds_value() && !value.is_empty();
+            if awaiting {
+                // SAFETY: as above; the new state has no pending value to drop.
+                unsafe { self.set_value(&entity, at.app, value) }?;
+                value.clone_into(&mut text);
+            }
             fields.fields.insert(
                 key,
                 Field {
                     entity,
                     window: at.window,
-                    // A new field is empty; that is no change by the user.
+                    // What a new field holds is no change by the user.
                     text,
                     given: value.to_string(),
+                    awaiting,
                 },
             );
         }
@@ -217,7 +243,11 @@ impl Inputs {
             // SAFETY: as above; the field's entity is held for good.
             let text = unsafe { self.text(mem, &field.entity, at.app) }?;
             value.clone_into(&mut field.given);
-            if text != field.text {
+            // An empty read before the value is applied is not the user clearing it.
+            if !(field.awaiting && text.is_empty()) {
+                field.awaiting = false;
+            }
+            if !field.awaiting && text != field.text {
                 field.text = text;
                 on_change(&field.text);
             }
@@ -230,18 +260,54 @@ impl Inputs {
         // with a name that is `'static`.
         unsafe {
             (self.bar)(address(&mut bar), address(&mut { field.entity }));
-            if bar.0[BAR_ID] != 0xff {
-                return None;
+            // The search bar is named, as the client names its own; `TextInput` is not.
+            if self.bar_len != TEXT_INPUT_LEN {
+                if bar.0[BAR_ID] != 0xff {
+                    return None;
+                }
+                bar.0[BAR_ID] = NAME;
+                bar.0
+                    .as_mut_ptr()
+                    .add(BAR_ID + 8)
+                    .cast::<crate::hooks::element::SharedString>()
+                    .write(crate::hooks::element::SharedString::of(id));
             }
-            bar.0[BAR_ID] = NAME;
-            bar.0
-                .as_mut_ptr()
-                .add(BAR_ID + 8)
-                .cast::<crate::hooks::element::SharedString>()
-                .write(crate::hooks::element::SharedString::of(id));
+            if self.holds_value()
+                && !placeholder.is_empty()
+                && bar.0[PLACEHOLDER] == 0xff
+                && let Some(text) = crate::hooks::element::intern(placeholder)
+            {
+                bar.0
+                    .as_mut_ptr()
+                    .add(PLACEHOLDER)
+                    .cast::<crate::hooks::element::SharedString>()
+                    .write_unaligned(crate::hooks::element::SharedString::of(text));
+            }
             (self.into_any)(address(&mut element), address(&mut bar));
         }
         Some(element.0)
+    }
+
+    /// Gives the new state `entity` the text `value`, which `TextInput` applies when it draws.
+    ///
+    /// # Safety
+    /// As [`Inputs::draw`], on a build where [`Inputs::holds_value`]; `entity` was just made.
+    unsafe fn set_value(&self, entity: &Entity, app: usize, value: &str) -> Option<()> {
+        let mut entity = *entity;
+        // SAFETY: the caller's contract.
+        let state = unsafe { (self.read)(address(&mut entity), app) };
+        if state == 0 {
+            return None;
+        }
+        // The client keeps the pointer, so the text is never freed; [`STATES`] bounds how many.
+        let text: &'static str = Box::leak(Box::from(value));
+        // SAFETY: the state is a live `FieldState` whose `pending_value` is `None` while new,
+        // which owns nothing.
+        unsafe {
+            ((state + PENDING_VALUE) as *mut crate::hooks::element::SharedString)
+                .write_unaligned(crate::hooks::element::SharedString::of(text));
+        }
+        Some(())
     }
 
     /// The text of the state `entity`.
@@ -445,7 +511,7 @@ mod tests {
         let mut told = None;
         // SAFETY: the functions are the stand-ins.
         let element = unsafe {
-            INPUTS.draw(&All, fields, at, 1, value, |text| {
+            INPUTS.draw(&All, fields, at, 1, value, "", |text| {
                 told = Some(text.to_string());
             })
         };
@@ -510,10 +576,10 @@ mod tests {
     #[test]
     fn the_search_bar_is_sized_per_build_and_never_over_the_buffer() {
         assert_eq!(bar_len_for_build(Some("0.1.0.2208")), Some(0xe8));
-        assert_eq!(bar_len_for_build(Some("0.1.0.2498")), Some(0xf0));
+        assert_eq!(bar_len_for_build(Some("0.1.0.2498")), Some(0x2f8));
         assert_eq!(bar_len_for_build(Some("0.1.0.9999")), None);
         assert_eq!(bar_len_for_build(None), None);
-        const { assert!(0xf0 <= BAR_MAX) };
+        const { assert!(TEXT_INPUT_LEN <= BAR_MAX) };
         // A build whose bar is larger than the buffer draws nothing rather than overflow it.
         let mut fields = Fields::default();
         let too_big = Inputs {
@@ -521,16 +587,102 @@ mod tests {
             ..INPUTS
         };
         // SAFETY: the stand-ins are the "client"; a draw with this build's `AT`.
-        let drawn = unsafe { too_big.draw(&All, &mut fields, AT, 1, "", |_| ()) };
+        let drawn = unsafe { too_big.draw(&All, &mut fields, AT, 1, "", "", |_| ()) };
         assert!(drawn.is_none());
-        // 0.1.0.2498's size draws.
-        let on_2498 = Inputs {
-            bar_len: 0xf0,
-            ..INPUTS
-        };
-        // SAFETY: as above.
-        let mut fields = Fields::default();
-        let drawn = unsafe { on_2498.draw(&All, &mut fields, AT, 1, "", |_| ()) };
-        assert!(drawn.is_some());
+    }
+
+    mod text_input {
+        use super::*;
+        use std::cell::RefCell;
+
+        thread_local! {
+            /// Each state: room for a `FieldState` up to past `pending_value`.
+            static STATES_2498: RefCell<Vec<&'static mut [u64; 16]>> = RefCell::default();
+            static COMMITTED: RefCell<String> = RefCell::default();
+            static SHOWN: RefCell<String> = RefCell::default();
+        }
+
+        unsafe extern "C-unwind" fn read(_: usize, _: usize) -> usize {
+            let state: &'static mut [u64; 16] = Box::leak(Box::new([u64::MAX; 16]));
+            STATES_2498.with(|s| {
+                let mut s = s.borrow_mut();
+                if s.is_empty() {
+                    s.push(state);
+                }
+                s[0].as_ptr() as usize
+            })
+        }
+
+        unsafe extern "C-unwind" fn value(out: usize, _: usize) {
+            let text = COMMITTED.with(|c| c.borrow().clone());
+            let mut bytes = [0u8; 24];
+            bytes[0] = text.len() as u8;
+            bytes[1..1 + text.len()].copy_from_slice(text.as_bytes());
+            // SAFETY: the code under test passes 24 bytes.
+            unsafe { (out as *mut [u8; 24]).write(bytes) };
+        }
+
+        unsafe extern "C-unwind" fn bar(out: usize, _: usize) {
+            // SAFETY: a slot of `BAR_MAX` bytes.
+            unsafe { (out as *mut u8).write_bytes(0xff, BAR_MAX) };
+        }
+
+        unsafe extern "C-unwind" fn into_any(out: usize, bar: usize) {
+            // SAFETY: a bar `bar` wrote, four words, and a `'static` placeholder if set.
+            unsafe {
+                if *((bar + PLACEHOLDER) as *const u8) == 0x18 {
+                    let text = ((bar + PLACEHOLDER + 8) as *const usize).read_unaligned();
+                    let len = ((bar + PLACEHOLDER + 16) as *const usize).read_unaligned();
+                    let text = std::slice::from_raw_parts(text as *const u8, len);
+                    SHOWN.with(|s| *s.borrow_mut() = String::from_utf8_lossy(text).into_owned());
+                }
+                (out as *mut [usize; 4]).write([0x1B, 1, 0x3B, 0]);
+            }
+        }
+
+        fn pending() -> String {
+            STATES_2498.with(|s| {
+                let at = s.borrow()[0].as_ptr() as usize + PENDING_VALUE;
+                // SAFETY: the string `set_value` wrote.
+                unsafe {
+                    let text = ((at + 8) as *const usize).read();
+                    let len = ((at + 16) as *const usize).read();
+                    let text = std::slice::from_raw_parts(text as *const u8, len);
+                    String::from_utf8_lossy(text).into_owned()
+                }
+            })
+        }
+
+        #[test]
+        fn a_new_field_is_given_its_value_and_an_early_empty_read_changes_nothing() {
+            let inputs = Inputs {
+                read,
+                value,
+                bar,
+                into_any,
+                bar_len: TEXT_INPUT_LEN,
+                ..INPUTS
+            };
+            let mut fields = Fields::default();
+            let mut draw = |value: &str, placeholder: &str| {
+                let mut told = None;
+                // SAFETY: the stand-ins.
+                let drawn = unsafe {
+                    inputs.draw(&All, &mut fields, AT, 1, value, placeholder, |text| {
+                        told = Some(text.to_string());
+                    })
+                };
+                assert!(drawn.is_some());
+                told
+            };
+            assert_eq!(draw("abc", "(empty)"), None);
+            assert_eq!(pending(), "abc");
+            assert_eq!(SHOWN.with(|s| s.borrow().clone()), "(empty)");
+            assert_eq!(draw("abc", ""), None, "not applied yet: not cleared");
+            COMMITTED.with(|c| *c.borrow_mut() = "abc".into());
+            assert_eq!(draw("abc", ""), None);
+            COMMITTED.with(|c| c.borrow_mut().clear());
+            assert_eq!(draw("abc", ""), Some(String::new()), "the user cleared it");
+        }
     }
 }
