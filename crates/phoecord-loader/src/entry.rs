@@ -3476,105 +3476,6 @@ fn spotify_player_surface(
     hooks.add(crate::found::View::AccountPanel, hook);
 }
 
-/// FakeDeafen's button over the account panel: registered only when `[plugins.fake_deafen]` is
-/// enabled at start (`showButton = false` hides it) and the functions it draws with are found.
-/// Its click, and one `off` now, go to the plugin as its channel-menu entries.
-#[cfg(target_arch = "x86_64")]
-fn deafen_surface(
-    hooks: &mut crate::hooks::view_wrap::ViewHooks,
-    scan: &crate::hooks::found::Scan<'_>,
-    base: usize,
-    log: &Logger,
-) {
-    use crate::hooks::{deafen, element};
-    use phoecord_transport::config::{Config, Paths};
-    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    let shown = config
-        .plugins
-        .get("fake_deafen")
-        .and_then(|t| t.get("showButton"))
-        .and_then(toml::Value::as_bool)
-        != Some(false);
-    if !config.is_enabled("fake_deafen") || !shown {
-        return;
-    }
-    let found = scan
-        .element_builders()
-        .and_then(|b| {
-            Ok((
-                b,
-                scan.element_text()?,
-                scan.element_styling()?,
-                scan.element_clicks()?,
-            ))
-        })
-        .and_then(|all| {
-            scan.element_layout()?;
-            Ok(all)
-        });
-    let (builders, text, styling, clicks) = match found {
-        Ok(found) => found,
-        Err(e) => {
-            log.log(&format!("fake deafen button: off ({e})"));
-            return;
-        }
-    };
-    // SAFETY: each address is the unique match of that function's locator in this image, and
-    // the style's layout was located in it.
-    let builders = unsafe {
-        element::Builders::at(
-            base + builders.rva as usize,
-            base + builders.target.push_child_rva as usize,
-            base + builders.target.into_any_rva as usize,
-        )
-        .with_text(base + text.rva as usize)
-        .with_styling(element::Styling::at(
-            base + styling.rva as usize,
-            base + styling.target.interactivity_rva as usize,
-            base + styling.target.default_style_rva as usize,
-            base + styling.target.alloc_rva as usize,
-        ))
-        .with_layout()
-        .with_clicks(crate::hooks::click::Clicks::at(
-            base + clicks.target.interactivity_rva as usize,
-            base + clicks.target.alloc_rva as usize,
-        ))
-    };
-    let send = |entry: &'static str| {
-        // Never on the UI thread: the proxy is another process.
-        std::thread::spawn(move || {
-            let click = phoecord_transport::menu::MenuClick::Channel {
-                channel_id: 0,
-                guild_id: None,
-            };
-            let sent = match crate::start::running() {
-                Some(t) => t.menu_action("fake_deafen", entry, click),
-                None => pipe::current_pipe_name()
-                    .and_then(|name| {
-                        let msg = ipc::menu_action("fake_deafen", entry, &ipc_click(click));
-                        pipe::send_all(&name, &[msg])
-                    })
-                    .map_err(|e| e.to_string()),
-            };
-            if let Err(e) = sent {
-                Logger::from_env().log(&format!("fake deafen button: {entry} not sent ({e})"));
-            }
-        });
-    };
-    if !deafen::route(send) {
-        log.log("fake deafen button: off (clicks not routed)");
-        return;
-    }
-    send("off");
-    let out: crate::hooks::guard::LogFn =
-        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
-    // SAFETY: the functions are the client's own, and the hook goes on `PanelView`'s render only.
-    let hook =
-        unsafe { deafen::DeafenButton::new(crate::hooks::detour::ProcessMemory, builders, out) };
-    hooks.add(crate::found::View::AccountPanel, hook);
-    log.log("fake deafen button: on");
-}
-
 /// The toolbox over the title bar (2.3.23): registered only when `[plugins.toolbox]` names a
 /// plugin at start and every function it is built and pinned with is found.
 #[cfg(target_arch = "x86_64")]
@@ -5359,7 +5260,6 @@ fn install_view_wraps(
             // the panel's fields, only what the render leaves in `out`.
             call_timer_surface(&mut hooks, &scan, base, log);
             spotify_player_surface(&mut hooks, &scan, base, log);
-            deafen_surface(&mut hooks, &scan, base, log);
         }
         // Not a view: its own inline hook.
         voice_user_card_surface(&scan, base, log);
@@ -5507,9 +5407,6 @@ impl crate::hooks::context_menu::MenuSink for IpcMenu {
     }
 
     fn click(&self, plugin: &str, entry: &str, click: phoecord_transport::menu::MenuClick) {
-        if plugin == "fake_deafen" {
-            crate::hooks::deafen::note(entry);
-        }
         let msg = ipc::menu_action(plugin, entry, &ipc_click(click));
         if let Err(e) = pipe::send_all(&self.0, &[msg]) {
             Logger::from_env().log(&format!("message menu: click not sent to the proxy ({e})"));
@@ -5620,9 +5517,6 @@ impl crate::hooks::context_menu::MenuSink for InProcessMenu {
     }
 
     fn click(&self, plugin: &str, entry: &str, click: phoecord_transport::menu::MenuClick) {
-        if plugin == "fake_deafen" {
-            crate::hooks::deafen::note(entry);
-        }
         if let Err(e) = self.0.menu_action(plugin, entry, click) {
             Logger::from_env().log(&format!("message menu: {e}"));
         }

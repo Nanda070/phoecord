@@ -303,6 +303,10 @@ impl Commands {
             ("name", s(COMMAND_NAME)),
             ("description", s("PhoeCord: plugins and settings")),
             ("dm_permission", Val::Bool(true)),
+            // Without these a DM's picker, fed only by the user's own command list, drops it.
+            ("integration_types", ints(&[0, 1])),
+            ("contexts", ints(&[0, 1, 2])),
+            ("global_popularity_rank", Val::Int(1)),
             ("nsfw", Val::Bool(false)),
             (
                 "options",
@@ -319,6 +323,7 @@ impl Commands {
             ("icon", Val::Null),
             ("description", s("PhoeCord, local to your client")),
             ("bot_id", s(APP_ID)),
+            ("flags", Val::Int(0)),
         ])
     }
 
@@ -490,6 +495,10 @@ fn text(v: &Val) -> Option<String> {
         Val::Bin(b) | Val::Charlist(b) => Some(String::from_utf8_lossy(b).into_owned()),
         v => v.as_str().map(str::to_string),
     }
+}
+
+fn ints(v: &[i64]) -> Val {
+    Val::List(v.iter().copied().map(Val::Int).collect())
 }
 
 fn s(v: &str) -> Val {

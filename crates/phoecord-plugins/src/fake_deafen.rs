@@ -21,11 +21,12 @@
 //! (`emit_send` from a REST event goes out immediately). It carries your real state; the op 4
 //! handler below sees it like any other send and puts the fake on top while the switch is on.
 //!
-//! The switch is also two entries of a channel's context menu ("Fake deafen: on" and "off"),
-//! and a 🕶 button over the account panel that sends the same clicks
-//! (`phoecord_loader::hooks::deafen`; `showButton` hides it).
+//! The switch is also a 🕶 button on the chat bar (it flips and says the new state in a
+//! notification) and two entries of a channel's context menu ("Fake deafen: on" and "off").
 //!
-//! Not ported: the keybind and `enableKeybind`.
+//! Not ported: the script's place for the button (the account panel, left of the microphone:
+//! nothing PhoeCord pins over that panel shows on 0.1.0.2498), its lit state, `showButton`, the
+//! keybind and `enableKeybind`.
 
 use crate::commands::{Args, FnCmd, Subcommand};
 use crate::state::Shared;
@@ -34,7 +35,8 @@ use phoecord_core::{
 };
 
 const PLUGIN_ID: &str = "fake_deafen";
-/// The channel menu's entries (the account panel's button sends them too).
+/// The chat bar button and the channel menu's entries.
+const BUTTON: &str = "toggle";
 pub const MENU_ON: &str = "on";
 pub const MENU_OFF: &str = "off";
 /// Gateway op 4: voice state update.
@@ -74,6 +76,7 @@ impl FakeDeafen {
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("FakeDeafen".into());
                 m.menu = vec![
+                    MenuEntry::new(BUTTON, "button").in_menu(MenuKind::ChatBar),
                     MenuEntry::new(MENU_ON, "menu-on").in_menu(MenuKind::Channel),
                     MenuEntry::new(MENU_OFF, "menu-off").in_menu(MenuKind::Channel),
                 ];
@@ -207,7 +210,9 @@ impl Plugin for FakeDeafen {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Send { op } => *op == VOICE_STATE_UPDATE,
-            EventKind::Ui { name } => *name == "channel_menu_action",
+            EventKind::Ui { name } => {
+                matches!(*name, "channel_menu_action" | "chat_bar_action")
+            }
             _ => false,
         }
     }
@@ -241,6 +246,21 @@ impl Plugin for FakeDeafen {
                 if entry == MENU_ON || entry == MENU_OFF {
                     switch(&self.state, host, entry == MENU_ON);
                 }
+                Verdict::Pass
+            }
+            Event::Ui(UiEvent::ChatBarAction { entry: BUTTON }) => {
+                let want = !self.state.lock().enabled;
+                switch(&self.state, host, want);
+                let title = host.t("button", &[]);
+                let body = host.t(
+                    if want {
+                        "fake_deafen-on"
+                    } else {
+                        "fake_deafen-off"
+                    },
+                    &[],
+                );
+                host.notify(&title, &body);
                 Verdict::Pass
             }
             _ => Verdict::Pass,
@@ -377,6 +397,14 @@ mod tests {
             Some(&Val::Bool(true))
         );
         click(&mut h, MENU_OFF);
+        assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Untouched);
+        let flip = |h: &mut Rec| {
+            let event = UiEvent::ChatBarAction { entry: BUTTON };
+            assert!(chain.ui_to(h, PLUGIN_ID, event).is_some());
+        };
+        flip(&mut h);
+        assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Changed);
+        flip(&mut h);
         assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Untouched);
     }
 
