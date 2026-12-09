@@ -112,3 +112,17 @@ Bug 2 is closed by check 15 (it came from the missing table). Still not run: che
 | rmcord | No button | The title bar button was never ported | "Delete My Messages" in the channel menu, with a confirmation; fixed, live check pending |
 
 A first recheck on 2026-12-09 at 22:06 saw "View Permissions", "Voice Tools" and "Delete My Messages" in a text channel's menu and the click reach the plugin; no window was drawn, because the loader did not register its modal surface behind a proxy (fixed in #425 afterwards). Not rechecked since.
+
+## Live checks pending: settings UI (2026-12-09, PR #433)
+
+Fixed in code and unit-tested; the two new signatures resolve on 0.1.0.2498 with `phoecord check`. Nothing below was seen on screen.
+
+| Item | Status |
+|---|---|
+| 1. No painted box behind a settings modal | fixed, live check pending |
+| 2. A tall modal fits the window, its body scrolls under the header | fixed, live check pending |
+| 3. Text settings are a plain field holding the value, with `(empty)` or the mask as placeholder | fixed, live check pending |
+| 4. Choice settings read as words, translated | fixed, live check pending |
+| 5. Filter dropdown, favourite stars | fixed, live check pending |
+| 6. Modal and filter list animations, hover | fixed, live check pending |
+| 7. Restart card instead of a modal, the page does not move; Filter by Tags | fixed, live check pending |
