@@ -70,6 +70,8 @@ pub mod gateway_send_text;
 pub mod hover_card;
 /// A picture from an `https` URL, built by the client's own functions (task 2.4.12).
 pub mod image;
+/// ImageZoom on the client's own media viewer (task 2.3.18): its zoom read and written.
+pub mod image_zoom;
 /// The UI kit's nodes as the client's elements (task 2.4.9).
 pub mod kit_draw;
 /// What a menu hook shows and where its clicks go, on every target (`context_menu`, `chat_bar`, `shortcut`).
