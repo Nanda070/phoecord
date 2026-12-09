@@ -242,6 +242,10 @@ fn chosen_marker(data_dir: &Path, version: &str) -> PathBuf {
 const MOVED_FILES: [&str; 2] = ["accounts.json", "session.json"];
 /// What 2.0.x leaves in the local folder once it moved them.
 const MOVED_MARK: &str = ".roaming-moved";
+/// 0.1.0.x's UI and voice preferences (zoom, sidebar width, volume, …) in the local folder, and
+/// where 2.0.x moves the keys it takes (live, 2026-12-09).
+const LOCAL_PREFS: &str = "device_prefs.json";
+const ROAMING_PREFS: &str = "roaming_prefs.json";
 
 /// Puts back what a Discord 2.0.x build moved out of Phoenix's local data folder (2.4.30).
 ///
@@ -267,7 +271,47 @@ pub fn restore_moved_data(local: &Path, roaming: &Path) -> io::Result<Vec<String
         fs::copy(&there, &here)?;
         restored.push(name.to_string());
     }
+    let keys = merge_moved_prefs(&local.join(LOCAL_PREFS), &roaming.join(ROAMING_PREFS))?;
+    if keys > 0 {
+        restored.push(format!("{LOCAL_PREFS} ({keys} settings)"));
+    }
     Ok(restored)
+}
+
+/// Copies each top-level key of the roaming preferences that the local ones lack back into the
+/// local file, never overwriting a key the local file has: the zoom, sidebar width and voice
+/// settings 2.0.x moved out. Returns how many keys went back; a file that is not a JSON object is
+/// left alone.
+fn merge_moved_prefs(local: &Path, roaming: &Path) -> io::Result<usize> {
+    let Ok(bytes) = fs::read(roaming) else {
+        return Ok(0);
+    };
+    let Ok(serde_json::Value::Object(moved)) = serde_json::from_slice(&bytes) else {
+        return Ok(0);
+    };
+    let mut prefs = match fs::read(local) {
+        Ok(b) => match serde_json::from_slice(&b) {
+            Ok(serde_json::Value::Object(map)) => map,
+            _ => return Ok(0),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => serde_json::Map::new(),
+        Err(e) => return Err(e),
+    };
+    let mut added = 0;
+    for (key, value) in moved {
+        if !prefs.contains_key(&key) {
+            prefs.insert(key, value);
+            added += 1;
+        }
+    }
+    if added > 0 {
+        let text = serde_json::to_vec_pretty(&serde_json::Value::Object(prefs))
+            .map_err(io::Error::other)?;
+        let tmp = local.with_extension("json.phoecord-tmp");
+        fs::write(&tmp, text)?;
+        fs::rename(&tmp, local)?;
+    }
+    Ok(added)
 }
 
 /// Whether `version` is a Phoenix 0.x build, which keeps its account in the local data folder.
@@ -1221,6 +1265,22 @@ mod tests {
             restore_moved_data(&local2, &roaming).unwrap(),
             ["accounts.json"]
         );
+        // The moved preferences: missing keys back, kept ones untouched.
+        fs::write(local.join(LOCAL_PREFS), br#"{"desktop.chat_bar": true}"#).unwrap();
+        fs::write(
+            roaming.join(ROAMING_PREFS),
+            br#"{"desktop.appearance.zoom": 0.8, "desktop.chat_bar": false}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            restore_moved_data(&local, &roaming).unwrap(),
+            ["device_prefs.json (1 settings)"]
+        );
+        let prefs: serde_json::Value =
+            serde_json::from_slice(&fs::read(local.join(LOCAL_PREFS)).unwrap()).unwrap();
+        assert_eq!(prefs["desktop.appearance.zoom"], 0.8);
+        assert_eq!(prefs["desktop.chat_bar"], true);
+        assert!(restore_moved_data(&local, &roaming).unwrap().is_empty());
         assert!(keeps_local_data("0.1.0.2498"));
         assert!(!keeps_local_data("2.0.101081"));
     }
