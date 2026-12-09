@@ -1166,6 +1166,7 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 ///   client sees the lines the proxy's copy wrote, so the observer's copy (`builtin_observer`)
 ///   recovers the real nickname from each such line and rewrites nothing.
 /// - `pin_dms`: the pinned direct messages, read once from `kv.json` on `READY` (the list order).
+/// - `mutual_group_dms`: your group DMs and their members (the profile's mutual groups, P.2).
 ///
 /// Left out on purpose:
 /// - `message_logger`: the proxy rewrites `MESSAGE_DELETE` into a marked `MESSAGE_UPDATE`, so a
@@ -1190,6 +1191,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "show_timeout_duration",
     "user_messages_pronouns",
     "pin_dms",
+    "mutual_group_dms",
 ];
 
 pub fn builtin() -> Vec<Box<dyn Plugin>> {
