@@ -66,6 +66,7 @@ pub const KNOWN: &[&str] = &[
     "voice_chat_utilities",
     "volume_booster",
     "unlocked_avatar_zoom",
+"image_zoom",
     "voice_download",
     "blur_nsfw",
     "call_timer",
@@ -899,6 +900,47 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Bool,
                 Val::Bool(false),
                 "setting-smyn-display-names",
+            ),
+        ],
+        // Read by the loader's viewer hook (2.3.18, `ui::image_zoom`); Vencord's names and
+        // defaults.
+        "image_zoom" => vec![
+            SettingSpec::new(
+                "saveZoomValues",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-save-zoom-values",
+            ),
+            SettingSpec::new(
+                "invertScroll",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-invert-scroll",
+            ),
+            SettingSpec::new(
+                "nearestNeighbour",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-nearest-neighbour",
+            ),
+            SettingSpec::new(
+                "square",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-square",
+            ),
+            SettingSpec::new("zoom", SettingKind::Number, Val::Float(2.0), "setting-zoom"),
+            SettingSpec::new(
+                "size",
+                SettingKind::Number,
+                Val::Float(100.0),
+                "setting-size",
+            ),
+            SettingSpec::new(
+                "zoomSpeed",
+                SettingKind::Number,
+                Val::Float(0.5),
+                "setting-zoom-speed",
             ),
         ],
         "volume_booster" => vec![SettingSpec::new(

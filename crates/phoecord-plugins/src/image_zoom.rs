@@ -1,17 +1,24 @@
 //! ImageZoom: zoom an image of a message (Vencord: ImageZoom).
 //!
 //! Vencord's plugin zooms the image in the client's own viewer: the wheel changes the zoom, the
-//! mouse moves a lens over it (settings: zoom, size, speed, nearest neighbour). Phoenix's viewer
-//! cannot be reached from a plugin (no wheel or mouse listener, no way to scale the client's
-//! element), so here (task 2.3.18) "Zoom image" is an entry of the message menu that opens the
-//! image in a window ([`Host::open_modal`]) with "−", "+" and "Reset" buttons that stay open: each
-//! press opens the window again, with the same id, at the next step of [`ZOOMS`]. A picture
-//! larger than the window scrolls in it. Where no window can be drawn (through the proxy), the
-//! image's link is opened or shown.
+//! mouse moves a lens over it (settings: zoom, size, speed, nearest neighbour). On Phoenix this
+//! plugin has two ways in (task 2.3.18):
+//!
+//! - **the client's own viewer**, on 0.1.0.2498: the loader hooks `Viewer`'s render and reads
+//!   and writes its zoom (`phoecord_loader::ui::image_zoom` decides, `hooks::image_zoom`
+//!   applies), with this plugin's settings (Vencord's names, [`crate::settings`]). It stays off
+//!   until a probe confirms a zoom written from outside is taken; the wheel, a held button and
+//!   the lens have no event source or element yet, so only `saveZoomValues` (a new opening starts
+//!   at the last zoom) can act. See that module for what is not wired and why;
+//! - **this menu window**, kept as the fallback for every build and transport: "Zoom image" is
+//!   an entry of the message menu that opens the image in a window ([`Host::open_modal`]) with
+//!   "−", "+" and "Reset" buttons that stay open: each press opens the window again, with the
+//!   same id, at the next step of [`ZOOMS`]. A picture larger than the window scrolls in it.
+//!   Where no window can be drawn (through the proxy), the image's link is opened or shown.
 //!
 //! The image is the message's first ([`crate::reverse_image_search::image_of`]); one without a
-//! size from Discord is not zoomed (the window needs to know it). Not ported: the lens, the wheel
-//! and the settings.
+//! size from Discord is not zoomed (the window needs to know it). The window has no lens, no
+//! wheel and does not read the settings.
 
 use crate::outside;
 use crate::reverse_image_search::{Image, image_of};
