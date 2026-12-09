@@ -160,15 +160,6 @@ fn detect_in_memory() -> Result<(version::ClientVersion, &'static [u8]), String>
 unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
     // A panic must never unwind into the client's process.
     let _ = panic::catch_unwind(run);
-    // 2.3.19: the lists' early order runs only once the worker confirmed it on this build; any
-    // way out of `run` that did not (an unknown build, an early return, a panic) turns it off.
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    let _ = panic::catch_unwind(|| {
-        if crate::hooks::lists::settle() {
-            Logger::from_env()
-                .log("lists: early order off (the worker did not confirm it on this build)");
-        }
-    });
     0
 }
 
@@ -400,7 +391,6 @@ fn analyze(log: &Logger) -> Option<Report> {
         patched |= install_sound_volume(log);
         patched |= install_font_changer(log);
         patched |= install_frame_scripts(log);
-        patched |= install_no_mosaic(log);
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
@@ -673,8 +663,6 @@ fn install_context_menus(
                 phoecord_plugins::outside::set_app_opener(crate::hooks::profile::open_app_url);
                 // P.49: DirectFileDownload saves attachments to the Downloads folder.
                 phoecord_plugins::outside::set_downloader(crate::download::start);
-                // 2.3.18: PictureInPicture plays a video in a window of PhoeCord's own.
-                phoecord_plugins::outside::set_player(crate::video_window::open);
                 std::sync::Arc::new(InProcessMenu(t))
             }
             None => match pipe::current_pipe_name() {
@@ -1581,73 +1569,6 @@ fn install_collapse_channels(log: &Logger) -> bool {
         }
     }
     #[cfg(not(target_arch = "x86_64"))]
-    {
-        let _ = log;
-        false
-    }
-}
-
-/// NoMosaic (2.4.15), if the user switched it on, from the structural `mosaic` target. Returns
-/// whether it is in place.
-fn install_no_mosaic(log: &Logger) -> bool {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    {
-        use crate::hooks::no_mosaic;
-        use phoecord_transport::config::{Config, Paths};
-        let id = no_mosaic::ID;
-        let paths = Paths::resolve();
-        if !paths.config.is_file() {
-            return false;
-        }
-        if !Config::load(&paths.config).is_ok_and(|cfg| no_mosaic::wanted(&cfg)) {
-            return false;
-        }
-        let Some(found) = structural().map(|s| &s.targets.mosaic) else {
-            log.log(&format!("{id}: off (no structural locators on this build)"));
-            return false;
-        };
-        let m = match found {
-            Ok(v) => *v,
-            Err(e) => {
-                log.log(&format!("{id}: off ({e})"));
-                return false;
-            }
-        };
-        let layout = no_mosaic::Layout {
-            items_ptr: m.items_ptr,
-            items_len: m.items_len,
-            stride: m.stride,
-        };
-        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
-        // process.
-        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
-        let installed = match crate::hook::global().lock() {
-            // SAFETY: the mosaic function and its child function are the unique matches of the
-            // structural locator in this image, and the layout is what it read for them.
-            Ok(mut set) => {
-                unsafe { no_mosaic::prepare(&mut set, base + m.func, base + m.child, layout) }
-                    .and_then(|()| set.install_all())
-            }
-            Err(_) => {
-                log.log(&format!("{id}: off (hook set poisoned)"));
-                return false;
-            }
-        };
-        match installed {
-            Ok(()) => {
-                log.log(&format!(
-                    "{id}: patched (items +{:#x}/+{:#x}, stride {:#x})",
-                    m.items_ptr, m.items_len, m.stride
-                ));
-                true
-            }
-            Err(e) => {
-                log.log(&format!("{id}: not installed ({e})"));
-                false
-            }
-        }
-    }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
         let _ = log;
         false
@@ -3824,29 +3745,6 @@ fn lists_on() -> crate::ui::lists::On {
     }
 }
 
-/// PinDMs' saved pins, read when the list hooks go in (2.4.25): in an in-process launch `READY`
-/// goes past before the plugin sees any event, so without this the pinned DMs would move up only
-/// after the first menu click. The plugin's own first read is then skipped.
-#[cfg(target_arch = "x86_64")]
-fn seed_pins(log: &Logger) {
-    use phoecord_plugins::pin_dms::{KV_PINNED, PLUGIN_ID, SETTING_PINNED, shared_pins};
-    use phoecord_transport::config::{Config, Paths};
-    let paths = Paths::resolve();
-    let kv = phoecord_transport::host::KvStore::new(paths.data.join("plugins"))
-        .get(PLUGIN_ID, KV_PINNED);
-    let setting = Config::load(&paths.config).ok().and_then(|cfg| {
-        let v = cfg.plugins.get(PLUGIN_ID)?.get(SETTING_PINNED)?;
-        Some(phoecord_core::Val::from_json(serde_json::to_value(v).ok()?))
-    });
-    let pins = shared_pins();
-    if pins.load_saved(kv, setting) {
-        log.log(&format!(
-            "pin_dms: {} saved pin(s) read",
-            pins.pinned().len()
-        ));
-    }
-}
-
 /// PinDMs' pin on a DM row (2.3.19). Registered only when `pin_dms` is on at start and the
 /// element functions (with their layout, to pin) are found.
 #[cfg(target_arch = "x86_64")]
@@ -3928,9 +3826,6 @@ fn install_list_order(
         let on = lists_on();
         if !on.pin_dms && !on.better_folders {
             return false;
-        }
-        if on.pin_dms {
-            seed_pins(log);
         }
         let scan = crate::hooks::found::Scan {
             sigs,
@@ -4603,25 +4498,7 @@ fn row_ui_surface(
                 });
             },
             |message| phoecord_plugins::translate::shared_translations().dismiss(message),
-        )
-        .with_rickroll(|channel, message| {
-            // The plugin opens its window: never on the UI thread (P.8).
-            std::thread::spawn(move || {
-                if let Some(transport) = crate::start::running() {
-                    let click = phoecord_transport::menu::MenuClick::Message {
-                        channel_id: channel,
-                        message_id: message,
-                    };
-                    let (plugin, entry) = (
-                        phoecord_plugins::anti_rickroll::PLUGIN_ID,
-                        phoecord_plugins::anti_rickroll::MENU_CHECK,
-                    );
-                    if let Err(e) = transport.menu_action(plugin, entry, click) {
-                        Logger::from_env().log(&format!("message rows: rickroll: {e}"));
-                    }
-                }
-            });
-        });
+        );
         if !clicks.route() {
             log.log("message rows: clicks not routed");
         }
@@ -4635,9 +4512,6 @@ fn row_ui_surface(
         },
         if frames.is_some() { "on" } else { "off" },
     ));
-    // UserMessagesPronouns' pronouns after the name in the header (P.10) tell the header's
-    // elements by their vtables, which are in the image.
-    row_ui::set_image(base, image_len() as usize);
     // SAFETY: the builders and frames are the client's own, and `add` puts the hook on
     // `RowView`'s render only.
     unsafe {
@@ -4684,7 +4558,7 @@ fn install_theme(log: &Logger) -> bool {
             log.log(&format!("{ID}: shipped themes not written ({e})"));
         }
         let path = crate::theme::user_theme_path(&paths.config);
-        let mut theme = match crate::theme::Theme::at_start(&path) {
+        let theme = match crate::theme::Theme::at_start(&path) {
             Ok((theme, problems)) => {
                 for p in problems {
                     log.log(&format!(
@@ -4701,7 +4575,6 @@ fn install_theme(log: &Logger) -> bool {
                 return false;
             }
         };
-        theme.tint = client_tint(&paths.config, log);
         if !path.is_file() {
             log.log(&format!(
                 "{ID}: no {} yet; the client keeps its own colours until a theme is picked",
@@ -4739,7 +4612,7 @@ fn install_theme(log: &Logger) -> bool {
         apply_background(&theme, log);
         let background = BACKGROUND_ON.load(std::sync::atomic::Ordering::Relaxed);
         if palette || remap || background {
-            watch_theme(path, paths.config.clone(), theme);
+            watch_theme(path);
         }
         palette || remap
     }
@@ -4774,13 +4647,6 @@ fn install_palette(
         None => log.log(&format!("{ID}: no structural locators on this build")),
     }
     log.log(&format!("{ID}: falling back to the palette accessor"));
-    if theme.tint.is_some() {
-        log.log(&format!(
-            "{}: off (the palette accessor does not recolour the client's own colours; the \
-             structural theme hook does)",
-            phoecord_plugins::client_theme::PLUGIN_ID
-        ));
-    }
     install_palette_accessor(log, image, base, theme)
 }
 
@@ -4963,87 +4829,33 @@ fn install_colour_remap(
 
 /// The live reload of `theme.toml` (2.3.1): a thread of our own polls the file and hands every
 /// change to the theme hook, which applies it at the next overlay render (the structural hook,
-/// 2.4.20) or the accessor's next call (its fallback). It also watches `config.toml` for
-/// ClientTheme's switch and colour (2.4.15), which go with the file's theme.
+/// 2.4.20) or the accessor's next call (its fallback). The themes picker polls the same watcher
+/// right after it writes the file ([`crate::theme::RELOAD`]), so the theme just picked is the one
+/// its click's frame draws, not the one picked before it.
 #[cfg(all(windows, target_arch = "x86_64"))]
-fn watch_theme(path: std::path::PathBuf, config: std::path::PathBuf, theme: crate::theme::Theme) {
-    use crate::hooks::colour_remap::set_remap;
-    use crate::hooks::theme::{ID, set_theme};
-    use crate::theme::{Change, POLL_INTERVAL, Theme, ThemeWatcher};
-    let mut watcher = ThemeWatcher::new(&path);
+fn watch_theme(path: std::path::PathBuf) {
+    use crate::hooks::theme::ID;
+    use crate::theme::{POLL_INTERVAL, ThemeWatcher};
+    use std::sync::{Arc, Mutex, PoisonError};
+    let watcher = Arc::new(Mutex::new(ThemeWatcher::new(&path)));
     // The file as `install_theme` just loaded it: only later changes count.
-    let _ = watcher.poll();
-    let stamp = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let _ = watcher
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .poll();
+    let picker = watcher.clone();
+    crate::theme::RELOAD.set(Box::new(move || {
+        let mut watcher = picker.lock().unwrap_or_else(PoisonError::into_inner);
+        poll_theme(&mut watcher, &Logger::from_env());
+    }));
     let spawned = std::thread::Builder::new()
         .name("phoecord-theme".into())
         .spawn(move || {
             let log = Logger::from_env();
-            let mut theme = theme;
-            let mut config_seen = stamp(&config);
             loop {
                 std::thread::sleep(POLL_INTERVAL);
-                let mut changed = false;
-                match watcher.poll() {
-                    None => {}
-                    Some(Change::Loaded(Ok((loaded, problems)))) => {
-                        for p in problems {
-                            log.log(&format!(
-                                "{ID}: {}: {}: {}",
-                                path.display(),
-                                p.key,
-                                p.reason
-                            ));
-                        }
-                        theme = Theme {
-                            tint: theme.tint,
-                            ..loaded
-                        };
-                        changed = true;
-                        log.log(&format!(
-                            "{ID}: \"{}\" loaded ({} palette colours, {} [remap] entries)",
-                            theme.name,
-                            theme.colors.len(),
-                            theme.remap.len()
-                        ));
-                    }
-                    Some(Change::Loaded(Err(e))) => {
-                        log.log(&format!(
-                            "{ID}: {}: {e} (the current theme stays)",
-                            path.display()
-                        ));
-                    }
-                    Some(Change::Removed) => {
-                        theme = Theme {
-                            tint: theme.tint,
-                            ..Theme::default()
-                        };
-                        changed = true;
-                        log.log(&format!(
-                            "{ID}: {} removed: the client's own colours",
-                            path.display()
-                        ));
-                    }
-                }
-                // ClientTheme's switch and colour live in `config.toml` (2.4.15).
-                let seen = stamp(&config);
-                if seen != config_seen {
-                    config_seen = seen;
-                    let tint = client_tint(&config, &log);
-                    if tint != theme.tint {
-                        theme.tint = tint;
-                        changed = true;
-                    }
-                }
-                if changed {
-                    match crate::hooks::mana_theme::set_theme(&theme) {
-                        Some(unknown) => log_unknown_tokens(&log, &unknown),
-                        None => {
-                            set_theme(&theme);
-                        }
-                    }
-                    set_remap(&theme.remap);
-                    apply_background(&theme, &log);
-                }
+                let mut watcher = watcher.lock().unwrap_or_else(PoisonError::into_inner);
+                poll_theme(&mut watcher, &log);
             }
         });
     if let Err(e) = spawned {
@@ -5051,30 +4863,58 @@ fn watch_theme(path: std::path::PathBuf, config: std::path::PathBuf, theme: crat
     }
 }
 
-/// ClientTheme's colour (2.4.15) when the plugin is on: its `color` setting, or Vencord's default
-/// when that is not six hex digits (logged).
-fn client_tint(config: &std::path::Path, log: &Logger) -> Option<crate::theme::tint::Tint> {
-    use crate::theme::tint::{DEFAULT_COLOR, Tint};
-    use phoecord_plugins::client_theme::PLUGIN_ID;
-    use phoecord_transport::config::Config;
-    let cfg = Config::load(config).ok()?;
-    if !cfg.is_enabled(PLUGIN_ID) {
-        return None;
+/// Looks at the theme file once and applies what changed: by the live reload's thread, and by the
+/// themes picker on the client's UI thread.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn poll_theme(watcher: &mut crate::theme::ThemeWatcher, log: &Logger) {
+    use crate::hooks::colour_remap::set_remap;
+    use crate::hooks::theme::{ID, set_theme};
+    use crate::theme::{Change, Remap, Theme};
+    let path = watcher.path().to_path_buf();
+    match watcher.poll() {
+        None => {}
+        Some(Change::Loaded(Ok((theme, problems)))) => {
+            for p in problems {
+                log.log(&format!(
+                    "{ID}: {}: {}: {}",
+                    path.display(),
+                    p.key,
+                    p.reason
+                ));
+            }
+            match crate::hooks::mana_theme::set_theme(&theme) {
+                Some(unknown) => log_unknown_tokens(log, &unknown),
+                None => {
+                    set_theme(&theme);
+                }
+            }
+            set_remap(&theme.remap);
+            apply_background(&theme, log);
+            log.log(&format!(
+                "{ID}: \"{}\" loaded ({} palette colours, {} [remap] entries)",
+                theme.name,
+                theme.colors.len(),
+                theme.remap.len()
+            ));
+        }
+        Some(Change::Loaded(Err(e))) => {
+            log.log(&format!(
+                "{ID}: {}: {e} (the current theme stays)",
+                path.display()
+            ));
+        }
+        Some(Change::Removed) => {
+            if crate::hooks::mana_theme::set_theme(&Theme::default()).is_none() {
+                set_theme(&Theme::default());
+            }
+            set_remap(&Remap::default());
+            apply_background(&Theme::default(), log);
+            log.log(&format!(
+                "{ID}: {} removed: the client's own colours",
+                path.display()
+            ));
+        }
     }
-    let text = cfg
-        .plugins
-        .get(PLUGIN_ID)
-        .and_then(|t| t.get("color"))
-        .and_then(|v| v.as_str())
-        .unwrap_or(DEFAULT_COLOR);
-    let tint = Tint::parse(text);
-    match tint {
-        Some(_) => log.log(&format!("{PLUGIN_ID}: colour {text}")),
-        None => log.log(&format!(
-            "{PLUGIN_ID}: colour {text:?} is not six hex digits; {DEFAULT_COLOR} instead"
-        )),
-    }
-    tint.or_else(|| Tint::parse(DEFAULT_COLOR))
 }
 
 /// The view-render wrap: one detour for each view a surface hooks, each located on its own.
@@ -5194,7 +5034,6 @@ fn install_view_wraps(
                 if on.contains(&View::MessageRow.signature()) {
                     phoecord_plugins::message_logger::shared_marks().show_in_rows();
                     phoecord_plugins::translate::shared_translations().show_in_rows();
-                    phoecord_plugins::message_link_embeds::shared_previews().show_in_rows();
                     if ROW_IMAGES.load(std::sync::atomic::Ordering::Relaxed) {
                         phoecord_plugins::fake_nitro_view::shared_view().show_images();
                     }
