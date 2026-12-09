@@ -322,7 +322,7 @@ fn after_render(state: &State, sret: usize, this: usize, window: usize, cx: usiz
             {
                 (state.log)("settings page: the modal did not join the dismiss stack");
             }
-            // While something moves: the next frame of it. While a modal is open and Escape has to
+            // While something moves or the page waits for an answer: the next frame. While a modal is open and Escape has to
             // be polled: every frame, so it is seen and a gap means the page was gone.
             let moving = state
                 .page
@@ -331,7 +331,7 @@ fn after_render(state: &State, sret: usize, this: usize, window: usize, cx: usiz
                 .unwrap_or_else(PoisonError::into_inner)
                 .moving();
             let polls = polls_modal(true, state.page.dismiss.is_some());
-            if (moving || (polls && state.page.host.modal_open()))
+            if (moving || state.page.host.stale() || (polls && state.page.host.modal_open()))
                 && let Some(frames) = &state.page.frames
             {
                 // SAFETY: this render is running on the client's UI thread with its own window
@@ -659,6 +659,22 @@ mod tests {
     fn click(host: &Arc<Host>, press: &Press) {
         let key = host.presses().key(press);
         host.section_press(key, true);
+    }
+
+    #[test]
+    fn the_page_is_stale_until_what_it_waits_for_is_drawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = host_in(dir.path());
+        host.section(SectionPage::PhoeCord);
+        // The proxy is not there, so its thread ends without an answer.
+        let until = Instant::now() + Duration::from_secs(20);
+        while host.stale() {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        click(&host, &Press::Language(Some("ru".into())));
+        // The click drops the page: the next draw builds it again.
+        assert!(host.stale());
     }
 
     #[test]

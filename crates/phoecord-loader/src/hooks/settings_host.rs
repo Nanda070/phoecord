@@ -38,7 +38,7 @@ use phoecord_transport::Engine;
 use phoecord_transport::config::{Config, Paths};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -80,6 +80,8 @@ pub struct Host {
     presses: Mutex<Presses>,
     /// A thread with a dialog or slow work is running.
     busy: AtomicBool,
+    /// Threads whose answer the page waits for: the proxy's plugin list and background work.
+    working: AtomicUsize,
     /// Whether the title bar's toolbox is open (2.3.23).
     toolbox: AtomicBool,
 }
@@ -100,6 +102,7 @@ impl Host {
             state: Mutex::default(),
             presses: Mutex::default(),
             busy: AtomicBool::new(false),
+            working: AtomicUsize::new(0),
             toolbox: AtomicBool::new(false),
         })
     }
@@ -194,6 +197,7 @@ impl Host {
             cache.asked = Some(Instant::now());
         }
         let (host, pipe) = (self.clone(), pipe.clone());
+        self.working.fetch_add(1, Ordering::AcqRel);
         std::thread::spawn(move || {
             let last = |m: &Msg| !matches!(m, Msg::PluginsList { more: true, .. });
             match crate::pipe::request_until(&pipe, &Msg::PluginsGet { id: 1 }, last) {
@@ -209,12 +213,22 @@ impl Host {
                     let mut cache = lock(&host.cache);
                     cache.infos = Some(Arc::new(infos));
                     cache.items = None;
+                    cache.section = None;
                 }
                 Err(e) => (host.log)(&format!(
                     "settings page: no plugin list from the proxy ({e})"
                 )),
             }
+            host.working.fetch_sub(1, Ordering::AcqRel);
         });
+    }
+
+    /// Whether the page drawn last may be out of date: an answer is still to come, or one came
+    /// since. The client does not render the view again by itself, so the draw asks for the next
+    /// frame while this holds.
+    pub fn stale(&self) -> bool {
+        // In this order: a thread drops the page before it counts itself out.
+        self.working.load(Ordering::Acquire) != 0 || lock(&self.cache).section.is_none()
     }
 
     /// The next [`Host::items`] and [`Host::section`] build their pages again, and the proxy is
@@ -240,8 +254,14 @@ impl Host {
         {
             return nodes.clone();
         }
+        let infos = lock(&self.cache).infos.clone();
         let nodes = Arc::new(self.lay_out(which));
-        lock(&self.cache).section = Some((Instant::now(), which, nodes.clone()));
+        let mut cache = lock(&self.cache);
+        // A list that arrived meanwhile is not in these nodes: they are not kept.
+        if cache.infos.as_ref().map(Arc::as_ptr) == infos.as_ref().map(Arc::as_ptr) {
+            cache.section = Some((Instant::now(), which, nodes.clone()));
+        }
+        drop(cache);
         nodes
     }
 
@@ -466,10 +486,12 @@ impl Host {
             return;
         }
         let host = self.clone();
+        self.working.fetch_add(1, Ordering::AcqRel);
         std::thread::spawn(move || {
             work(&host);
             host.busy.store(false, Ordering::Release);
             host.forget();
+            host.working.fetch_sub(1, Ordering::AcqRel);
         });
     }
 
