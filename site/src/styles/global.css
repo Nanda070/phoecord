@@ -84,7 +84,8 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .footer { margin-top: 110px; padding: 44px 0 52px; border-top: 1px solid var(--line); background: var(--surface); }
 .footer-inner { display: flex; justify-content: space-between; gap: 32px; }
 .footer p { margin: 12px 0 0; max-width: 520px; color: var(--muted); font-size: 15.5px; }
-.footer-links { display: flex; flex-direction: column; gap: 10px; min-width: 160px; }
+/* Two short columns, so the footer stays low (four links each). */
+.footer-links { display: grid; grid-template-columns: repeat(2, max-content); grid-template-rows: repeat(4, auto); grid-auto-flow: column; gap: 10px 48px; align-content: start; }
 .footer-links a { color: var(--muted); }
 .footer-links a:hover { color: var(--text); }
 /* The home's Discord block moves here on phones. */
