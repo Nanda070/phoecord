@@ -40,6 +40,22 @@ Write down right away: when it started (UTC), Discord client and version, PhoeCo
 | `phoecord dev console` cannot attach | "No dev token": the proxy is not running (start `phoecord run`). "refused the dev token": the proxy was restarted after the console opened; open it again. The console shows only events a plugin runs, and `replay` only events seen while it was attached |
 | A WASM plugin is disabled | (1.3) It hit a time or memory limit or panicked: the log names the plugin |
 
+## 2a. Known issues of the client
+
+| Symptom | What to do |
+|:---|:---|
+| Phoenix 0.1.0.2498: a click (left or right) on a member-list row opens no profile and no menu | It is the client's, not PhoeCord's: seen with `--gate-only` too, where the access gate is the only hook. Use a message author or a DM instead |
+
+## 2b. Is it a PhoeCord hook? `PHOECORD_SKIP`
+
+A debug switch: it leaves parts of the loader out of one launch. Quit Phoenix and `phoecord`, then:
+
+```powershell
+$env:PHOECORD_SKIP="observer,patches"; phoecord launch --channel phoenix
+```
+
+Names, comma-separated: the view renders (`app_render`, `profile_render`, `message_row_render`, `member_row_render`, `dm_row_render`, `composer_render`, `typing_render`, `account_panel_render`, `server_list`), `observer`, `context_menu`, `patches` (the other hooks and byte patches), `voice_card`, `owner_crown`. `loader.log` says `PHOECORD_SKIP: leaving out …`. Skip everything first; if the problem stays, it is not one of these. Otherwise halve the list until one name is left. Remove the variable afterwards (`Remove-Item Env:PHOECORD_SKIP`).
+
 ## 3. After a Discord update
 
 | Symptom | What to do |

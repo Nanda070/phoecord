@@ -95,6 +95,10 @@ PhoeCord 0.9.7 built from `main` at `79fbb912`, the fresh loader copied over `ve
 - 6. `loader.log`: `client build: version 0.1.0.2498 .text sha256 150b5198… (detected in 430 ms)`, `using signature table 0.1.0.2498`; `launch.log`, same pid: `loader connected: build 0.1.0.2498, hash 150b5198…, UI layer on (loader 0.9.7, ...)`. Both say the UI layer is on: bug 2 does not reproduce with the table.
 - 10. `launched with transport proxy`, `network: through the proxy for this launch`, `ipc: reported to the proxy (attempt 1)`, loader 0.9.7. UI hooks still off: `view wrap: without the avatar and the text fields (layouts of build 0.1.0.2498 not adapted yet (2.5.1))`, and, from one missing locator `element_image_into_any` (no signature for 2498): `background: off (...)` and `typing rows: no avatars (...)`.
 
+## Member-list clicks on 0.1.0.2498 (2026-12-09) — the client's own
+
+A left or right click on a member-list row does nothing; clicks on message authors and DM rows work. Same with ForceOwnerCrown off, with `PHOECORD_SKIP` naming every part, and with `--gate-only` (the access gate is the only hook), so it is not PhoeCord's. Known issue in RUNBOOK 2a. Phoenix without the loader cannot be tried: the access screen blocks it.
+
 ## Found in batch 2
 5. `phoecord setup --channel phoenix --loader` reports `no app-x.y.z build` for Phoenix's flat layout, although Phoenix gets its loader injected by `phoecord launch` (#434).
 6. `settings_page`'s modal test read English text while the page follows the system language, so `check.ps1` failed on a Russian UI (#431).
