@@ -126,12 +126,6 @@ static USER_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static LOGGED: AtomicU32 = AtomicU32::new(0);
 /// Menus (by [`kind_index`]) whose first append was logged.
 static APPENDED: AtomicU32 = AtomicU32::new(0);
-/// The user menu builder's entry (0: not hooked), and the places in it a server member's menu
-/// already logged an item from.
-static USER_ENTRY: AtomicUsize = AtomicUsize::new(0);
-static MEMBER_ITEMS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-/// The builder has a few dozen item pushes; more than this is not worth a log.
-const MAX_MEMBER_ITEMS: usize = 48;
 
 const LOG_FIRST_BUILD: u32 = 1;
 const LOG_NO_TARGET: u32 = 2;
@@ -304,7 +298,6 @@ pub unsafe fn prepare(
         // relocatable instructions first; the detour passes every argument register on.
         let hook = unsafe { set.add(entry as *const (), user_entry as *const ()) }?;
         USER_ORIGINAL.store(hook.original() as usize, Ordering::Release);
-        USER_ENTRY.store(entry, Ordering::Release);
     }
     if let Some(site) = build_call {
         // SAFETY: forwarded from the caller's contract for the build call.
@@ -493,11 +486,6 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
     if hidden {
         return;
     }
-    state.breaker.guard(
-        &state.log,
-        || (),
-        || log_member_item(state, helper as usize, vec, ret),
-    );
     let Some(menu) = state
         .menus
         .iter()
@@ -508,55 +496,6 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
     state
         .breaker
         .guard(&state.log, || (), || append(state, menu, vec));
-}
-
-/// Logs, once per call site, what the client puts into a server member's menu: no PhoeCord entry
-/// shows there yet, and these lines are what its anchor is picked from.
-fn log_member_item(state: &State, helper: usize, vec: usize, ret: usize) {
-    if USER_GUILD.load(Ordering::Relaxed) == 0
-        || !state
-            .menus
-            .iter()
-            .any(|m| m.kind == MenuKind::User && m.helper == helper)
-    {
-        return;
-    }
-    let Some(rva) = rva_in(ret, USER_ENTRY.load(Ordering::Acquire)) else {
-        return;
-    };
-    if !MEMBER_ITEMS
-        .lock()
-        .is_ok_and(|mut seen| first_time(&mut seen, ret))
-    {
-        return;
-    }
-    let mem = ProcessMemory;
-    let (Some(ptr), Some(len)) = (mem.word(vec + 8), mem.word(vec + 0x10)) else {
-        return;
-    };
-    let Some(at) = len.checked_sub(1).map(|last| ptr + last * state.item_size) else {
-        return;
-    };
-    let mut id = [0u8; 16];
-    let id = if mem.read(at + layout::ELEMENT_ID, &mut id) {
-        let n = usize::from(id[0]).min(layout::ID_MAX);
-        String::from_utf8_lossy(&id[1..=n]).into_owned()
-    } else {
-        String::new()
-    };
-    (state.log)(&format!(
-        "context menu: member menu item from rva {rva:#x}: label '{}', id '{id}', section of {len}",
-        record_label(at).unwrap_or_default()
-    ));
-}
-
-/// Whether `site` is new to `seen`, which takes it while there is room.
-fn first_time(seen: &mut Vec<usize>, site: usize) -> bool {
-    if seen.len() >= MAX_MEMBER_ITEMS || seen.contains(&site) {
-        return false;
-    }
-    seen.push(site);
-    true
 }
 
 /// When the message menu's build function just appended to `vec` one of the actions a deleted
@@ -602,24 +541,17 @@ fn hide_deleted(state: &State, helper: usize, vec: usize, ret: usize) -> bool {
 /// Whether `ret` is inside the message menu's build function (the helper is shared with other
 /// menus and lists), by the image's unwind table.
 fn in_builder(ret: usize) -> bool {
-    rva_in(ret, BUILDER.load(Ordering::Acquire)).is_some()
-}
-
-/// The RVA of `ret` when it is inside the function that starts at `start`, by the image's unwind
-/// table.
-fn rva_in(ret: usize, start: usize) -> Option<u32> {
     use windows_sys::Win32::System::Diagnostics::Debug::RtlLookupFunctionEntry;
-    if start == 0 {
-        return None;
+    let builder = BUILDER.load(Ordering::Acquire);
+    if builder == 0 {
+        return false;
     }
     let mut base = 0u64;
     // SAFETY: a lookup in the loaded modules' function tables; `ret` is an address in the client's
     // code, `base` receives the module's base, no history table.
     let entry = unsafe { RtlLookupFunctionEntry(ret as u64, &mut base, std::ptr::null_mut()) };
     // SAFETY: a non-null result points at the module's `RUNTIME_FUNCTION` for `ret`.
-    let inside =
-        !entry.is_null() && base as usize + unsafe { (*entry).BeginAddress } as usize == start;
-    inside.then(|| (ret - base as usize) as u32)
+    !entry.is_null() && base as usize + unsafe { (*entry).BeginAddress } as usize == builder
 }
 
 /// The ids of `menu` from its anchor record (`template`), as the click its entries will send.
@@ -892,18 +824,6 @@ fn alloc_near(near: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_member_menu_call_site_is_logged_once_and_the_list_is_bounded() {
-        let mut seen = Vec::new();
-        assert!(first_time(&mut seen, 7));
-        assert!(!first_time(&mut seen, 7));
-        for site in 100..100 + MAX_MEMBER_ITEMS {
-            first_time(&mut seen, site);
-        }
-        assert_eq!(seen.len(), MAX_MEMBER_ITEMS);
-        assert!(!first_time(&mut seen, 8));
-    }
 
     fn user_menu() -> Menu {
         Menu {
