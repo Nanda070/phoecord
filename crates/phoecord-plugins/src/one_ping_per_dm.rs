@@ -261,3 +261,170 @@ impl Plugin for OnePingPerDm {
         Verdict::Pass
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{Rec, j};
+
+    const ME: u64 = 1;
+    const FRIEND: u64 = 2;
+
+    fn host() -> Rec {
+        Rec {
+            self_id: Some(ME),
+            ..Rec::default()
+        }
+    }
+
+    fn dispatch(p: &OnePingPerDm, host: &mut Rec, name: &str, d: &str) -> (Verdict, Val) {
+        let mut payload = j(&format!(r#"{{"op":0,"t":"{name}","d":{d}}}"#));
+        let mut extra = Vec::new();
+        let v = p.on_event(
+            host,
+            Event::Dispatch {
+                name,
+                payload: &mut payload,
+                extra: &mut extra,
+            },
+        );
+        (v, payload)
+    }
+
+    fn message(id: u64, channel: u64, kind: i64, author: u64) -> String {
+        format!(
+            r#"{{"id":"{id}","channel_id":"{channel}","channel_type":{kind},"author":{{"id":"{author}"}},"content":"hi","flags":0,"mentions":[]}}"#
+        )
+    }
+
+    fn quiet(payload: &Val) -> bool {
+        payload
+            .at(&["d", "flags"])
+            .and_then(Val::as_i64)
+            .unwrap_or(0)
+            & SUPPRESS_NOTIFICATIONS
+            != 0
+    }
+
+    fn ack(p: &OnePingPerDm, host: &mut Rec, route: &str) {
+        p.on_event(
+            host,
+            Event::RestRequest {
+                method: "POST",
+                route,
+                body: None,
+            },
+        );
+    }
+
+    #[test]
+    fn only_the_first_unread_message_pings_until_the_dm_is_read() {
+        let p = OnePingPerDm::new();
+        let mut h = host();
+        let (v, first) = dispatch(&p, &mut h, "MESSAGE_CREATE", &message(10, 5, DM, FRIEND));
+        assert_eq!(v, Verdict::Pass);
+        assert!(!quiet(&first));
+        let (v, second) = dispatch(&p, &mut h, "MESSAGE_CREATE", &message(11, 5, DM, FRIEND));
+        assert_eq!(v, Verdict::Changed);
+        assert!(quiet(&second));
+        // Another DM has its own first ping.
+        let (_, other) = dispatch(&p, &mut h, "MESSAGE_CREATE", &message(12, 6, DM, FRIEND));
+        assert!(!quiet(&other));
+        // The client reads DM 5: the next message pings again.
+        ack(&p, &mut h, "/channels/5/messages/11/ack");
+        let (_, again) = dispatch(&p, &mut h, "MESSAGE_CREATE", &message(13, 5, DM, FRIEND));
+        assert!(!quiet(&again));
+        // A MESSAGE_ACK from another session, and writing in the DM, read it too.
+        dispatch(
+            &p,
+            &mut h,
+            "MESSAGE_ACK",
+            r#"{"channel_id":"5","message_id":"13"}"#,
+        );
+        let (_, after_ack) = dispatch(&p, &mut h, "MESSAGE_CREATE", &message(14, 5, DM, FRIEND));
+        assert!(!quiet(&after_ack));
+        dispatch(&p, &mut h, "MESSAGE_CREATE", &message(15, 5, DM, ME));
+        let (_, after_mine) = dispatch(&p, &mut h, "MESSAGE_CREATE", &message(16, 5, DM, FRIEND));
+        assert!(!quiet(&after_mine));
+    }
+
+    #[test]
+    fn servers_and_unaffected_dm_kinds_keep_their_pings() {
+        let p = OnePingPerDm::new();
+        let mut h = host();
+        let guild = r#"{"id":"1","channel_id":"7","guild_id":"3","author":{"id":"2"},"flags":0}"#;
+        dispatch(&p, &mut h, "MESSAGE_CREATE", guild);
+        let (v, _) = dispatch(&p, &mut h, "MESSAGE_CREATE", guild);
+        assert_eq!(v, Verdict::Pass);
+
+        let mut users_only = host().with("channelToAffect", Val::Str("user_dm".into()));
+        dispatch(
+            &p,
+            &mut users_only,
+            "MESSAGE_CREATE",
+            &message(1, 8, GROUP_DM, FRIEND),
+        );
+        let (_, group) = dispatch(
+            &p,
+            &mut users_only,
+            "MESSAGE_CREATE",
+            &message(2, 8, GROUP_DM, FRIEND),
+        );
+        assert!(!quiet(&group));
+    }
+
+    #[test]
+    fn mentions_and_everyone_ping_when_allowed() {
+        let p = OnePingPerDm::new();
+        let mut h = host()
+            .with("allowMentions", Val::Bool(true))
+            .with("allowEveryone", Val::Bool(true));
+        dispatch(
+            &p,
+            &mut h,
+            "MESSAGE_CREATE",
+            &message(1, 9, GROUP_DM, FRIEND),
+        );
+        let mention = r#"{"id":"2","channel_id":"9","channel_type":3,"author":{"id":"2"},"flags":0,"mentions":[{"id":"1"}]}"#;
+        let (_, m) = dispatch(&p, &mut h, "MESSAGE_CREATE", mention);
+        assert!(!quiet(&m));
+        let everyone = r#"{"id":"3","channel_id":"9","channel_type":3,"author":{"id":"2"},"flags":0,"mention_everyone":true}"#;
+        let (_, e) = dispatch(&p, &mut h, "MESSAGE_CREATE", everyone);
+        assert!(!quiet(&e));
+        let (_, plain) = dispatch(
+            &p,
+            &mut h,
+            "MESSAGE_CREATE",
+            &message(4, 9, GROUP_DM, FRIEND),
+        );
+        assert!(quiet(&plain));
+    }
+
+    #[test]
+    fn ready_knows_the_dms_already_unread_and_their_kind() {
+        let p = OnePingPerDm::new();
+        let mut h = host();
+        dispatch(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"private_channels":[{"id":"5","type":1,"last_message_id":"30"},{"id":"6","type":1,"last_message_id":"20"}],
+                "read_state":{"entries":[{"id":"5","last_message_id":"25"},{"id":"6","last_message_id":"20"}]}}"#,
+        );
+        // DM 5 is unread: its next message (no `channel_type`) is quiet; DM 6 was read.
+        let no_type = |id: u64, channel: u64| {
+            format!(r#"{{"id":"{id}","channel_id":"{channel}","author":{{"id":"2"}},"flags":0}}"#)
+        };
+        let (_, five) = dispatch(&p, &mut h, "MESSAGE_CREATE", &no_type(31, 5));
+        assert!(quiet(&five));
+        let (_, six) = dispatch(&p, &mut h, "MESSAGE_CREATE", &no_type(21, 6));
+        assert!(!quiet(&six));
+    }
+
+    #[test]
+    fn only_post_acks_are_acks() {
+        assert_eq!(acked_channel("POST", "/channels/5/messages/9/ack"), Some(5));
+        assert_eq!(acked_channel("GET", "/channels/5/messages/9/ack"), None);
+        assert_eq!(acked_channel("POST", "/channels/5/messages"), None);
+    }
+}
