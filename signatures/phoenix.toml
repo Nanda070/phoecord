@@ -370,3 +370,9 @@ avatar_crop_zoom_slider_call = { aob = "4D 68 0F 10 01 0F 10 49 10 0F 11 4D F8 0
 # avatar and image twins `avatar_render`, `element_image_into_any` (byte-identical copies); those hooks
 # stay off on 2498 (phoecord-recon/re-2-4-21-leftovers-2026-12-06.md). The gateway and HTTP hooks come
 # from the structural locators (`phoecord check`), not from this table.
+
+# PinDMs' DM order on 2498 (found from the `dm-item` strings of `ui/sidebar/dms.rs`): the same
+# function as 2208's `dm_list_ids`, `(state, cx) -> &[u64]`, now reading the selectors model through
+# two state words at +0x830/+0x834. Same result (`Arc+0x18`/`+0x20`, empty `(8, 0)`); unique in
+# `.text` of 0.1.0.2498, its callers are the DM list's row and count code.
+dm_list_ids               = { aob = "56 57 48 83 EC 48 48 8D 42 28 8B 91 30 08 00 00 44 8B 81 34 08 00 00 48 89 C1 E8 ?? ?? ?? ?? 48 85 C0 74 ??" }

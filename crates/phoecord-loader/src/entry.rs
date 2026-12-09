@@ -3963,6 +3963,25 @@ fn seed_pins(log: &Logger) {
     }
 }
 
+/// Re-reads PinDMs' pins every second: through the proxy the "Pin DM" click is handled in the
+/// proxy's process, which writes the store this process's list hooks read.
+#[cfg(target_arch = "x86_64")]
+fn watch_pins() {
+    use phoecord_plugins::pin_dms::{KV_PINNED, PLUGIN_ID, shared_pins};
+    use phoecord_transport::config::Paths;
+    let dir = Paths::resolve().data.join("plugins");
+    let _ = std::thread::Builder::new()
+        .name("phoecord-pins".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let kv =
+                    phoecord_transport::host::KvStore::new(dir.clone()).get(PLUGIN_ID, KV_PINNED);
+                shared_pins().refresh(kv);
+            }
+        });
+}
+
 /// PinDMs' pin on a DM row (2.3.19). Registered only when `pin_dms` is on at start and the
 /// element functions (with their layout, to pin) are found.
 #[cfg(target_arch = "x86_64")]
@@ -4128,6 +4147,9 @@ fn install_list_order(
             } else {
                 "rail, from its next change"
             });
+        }
+        if dm {
+            watch_pins();
         }
         log.log(&format!("lists: order on ({})", names.join(", ")));
         true

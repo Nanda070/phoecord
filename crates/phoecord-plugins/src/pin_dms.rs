@@ -13,6 +13,7 @@
 //! their name. Not ported: Vencord's own section header, categories and collapsing; a pinned DM
 //! the client does not list (closed) is not added, since Phoenix draws such a row empty.
 
+use crate::state::{Bounded, dispatch_data};
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
 };
@@ -27,6 +28,8 @@ pub const KV_PINNED: &str = "pinned";
 pub const SETTING_PINNED: &str = "pinnedDMs";
 /// The most channels pinned.
 const MAX_PINNED: usize = 100;
+/// The most one-to-one DMs remembered.
+const MAX_DMS: usize = 5000;
 
 #[derive(Default)]
 struct State {
@@ -49,6 +52,15 @@ impl Pins {
     /// The pinned channels, first pinned first.
     pub fn pinned(&self) -> Vec<u64> {
         self.lock().ids.clone()
+    }
+
+    /// Takes the store's pins again: the loader's list hooks run in the client's process and the
+    /// menu click in the proxy's, so the loader re-reads the store the click wrote. A store that
+    /// has no pins (or did not parse while it was written) changes nothing.
+    pub fn refresh(&self, kv: Option<Val>) {
+        if let Some(kv) = kv {
+            self.set(ids_of(&kv));
+        }
     }
 
     pub fn is_pinned(&self, channel: u64) -> bool {
@@ -128,6 +140,9 @@ fn ids_of(v: &Val) -> Vec<u64> {
 pub struct PinDms {
     manifest: Manifest,
     pins: Arc<Pins>,
+    /// The one-to-one DM of each user, from `READY` and `CHANNEL_CREATE`: Phoenix 0.1.0.2498's
+    /// user menu gives the user but no channel.
+    dms: Mutex<Bounded<u64, u64>>,
 }
 
 impl PinDms {
@@ -149,7 +164,36 @@ impl PinDms {
             MenuEntry::new(MENU_PIN, "menu-pin-dm").in_menu(MenuKind::User),
             MenuEntry::new(MENU_UNPIN, "menu-unpin-dm").in_menu(MenuKind::User),
         ];
-        PinDms { manifest: m, pins }
+        PinDms {
+            manifest: m,
+            pins,
+            dms: Mutex::new(Bounded::new(MAX_DMS)),
+        }
+    }
+
+    /// Remembers `channel` if it is a one-to-one DM.
+    fn see_channel(&self, channel: &Val) {
+        if channel.get("type").and_then(Val::as_i64) != Some(1) {
+            return;
+        }
+        let other = channel
+            .get("recipient_ids")
+            .and_then(|ids| ids.as_list().first().and_then(Val::snowflake))
+            .or_else(|| channel.get("recipients")?.as_list().first()?.id_at(&["id"]));
+        if let (Some(id), Some(user)) = (channel.id_at(&["id"]), other) {
+            self.dms
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(user, id);
+        }
+    }
+
+    fn dm_of(&self, user: u64) -> Option<u64> {
+        self.dms
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&user)
+            .copied()
     }
 
     /// Reads the pins from the store (or Vencord's setting) once.
@@ -182,7 +226,7 @@ impl Plugin for PinDms {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             // The first event of a session: the pins are read then.
-            EventKind::Dispatch { name } => *name == "READY",
+            EventKind::Dispatch { name } => matches!(*name, "READY" | "CHANNEL_CREATE"),
             EventKind::Ui { name } => *name == "user_menu_action",
             _ => false,
         }
@@ -195,11 +239,26 @@ impl Plugin for PinDms {
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         self.load(host);
+        if let Event::Dispatch { name, payload, .. } = &event {
+            let data = dispatch_data(payload);
+            if *name == "READY" {
+                for c in data
+                    .get("private_channels")
+                    .map(Val::as_list)
+                    .unwrap_or_default()
+                {
+                    self.see_channel(c);
+                }
+            } else {
+                self.see_channel(data);
+            }
+            return Verdict::Pass;
+        }
         let Event::Ui(UiEvent::UserMenuAction {
             entry,
+            user_id,
             guild_id,
             channel_id,
-            ..
         }) = event
         else {
             return Verdict::Pass;
@@ -207,8 +266,9 @@ impl Plugin for PinDms {
         if entry != MENU_PIN && entry != MENU_UNPIN {
             return Verdict::Pass;
         }
-        // A DM's menu: no server, and the channel it was opened in.
-        let (None, Some(channel)) = (guild_id, channel_id) else {
+        // A DM's menu: no server, and the channel it was opened in, else the user's DM.
+        let channel = channel_id.or_else(|| self.dm_of(user_id));
+        let (None, Some(channel)) = (guild_id, channel) else {
             let (title, body) = if entry == MENU_PIN {
                 ("menu-pin-dm", "pin-dms-not-a-dm")
             } else {
@@ -303,6 +363,50 @@ mod tests {
         click(&p, &mut h, "copy_user_url", None, Some(30));
         assert!(pins.pinned().is_empty());
         assert_eq!(h.notes.len(), 2);
+    }
+
+    #[test]
+    fn a_user_menu_without_a_channel_pins_the_users_dm() {
+        let pins = Arc::new(Pins::default());
+        let p = PinDms::with_model(pins.clone());
+        let mut h = Rec::default();
+        let mut ready = j(r#"{"d":{"private_channels":[
+            {"id":"30","type":1,"recipient_ids":["7"]},
+            {"id":"31","type":3,"recipient_ids":["8"]}]}}"#);
+        p.on_event(
+            &mut h,
+            Event::Dispatch {
+                name: "READY",
+                payload: &mut ready,
+                extra: &mut Vec::new(),
+            },
+        );
+        click(&p, &mut h, MENU_PIN, None, None);
+        assert_eq!(pins.pinned(), [30], "user 7's DM");
+        // A user with no one-to-one DM seen: told why.
+        let mut created = j(r#"{"d":{"id":"40","type":1,"recipients":[{"id":"9"}]}}"#);
+        p.on_event(
+            &mut h,
+            Event::Dispatch {
+                name: "CHANNEL_CREATE",
+                payload: &mut created,
+                extra: &mut Vec::new(),
+            },
+        );
+        assert_eq!(p.dm_of(9), Some(40));
+        assert_eq!(p.dm_of(8), None, "a group is not a one-to-one DM");
+    }
+
+    #[test]
+    fn a_refresh_takes_the_stores_pins_and_ignores_none() {
+        let pins = Pins::default();
+        pins.refresh(Some(j(r#"["5"]"#)));
+        assert_eq!(pins.pinned(), [5]);
+        let v = pins.version();
+        pins.refresh(None);
+        assert_eq!((pins.pinned(), pins.version()), (vec![5], v));
+        pins.refresh(Some(j("[]")));
+        assert!(pins.pinned().is_empty());
     }
 
     #[test]
