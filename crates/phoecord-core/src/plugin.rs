@@ -1098,6 +1098,11 @@ pub trait Plugin: Send + Sync {
     fn wants_gateway(&self) -> bool {
         false
     }
+    /// The label key menu entry `entry` shows now, for a label that follows the plugin's state.
+    /// Asked each time the entries are listed. Default: `None`, the key [`MenuEntry`] declares.
+    fn menu_label(&self, _entry: &str) -> Option<&'static str> {
+        None
+    }
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict;
 }
 

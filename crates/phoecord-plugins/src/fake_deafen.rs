@@ -22,7 +22,7 @@
 //! handler below sees it like any other send and puts the fake on top while the switch is on.
 //!
 //! The switch is also a 🕶 button on the chat bar (it flips and says the new state in a
-//! notification) and two entries of a channel's context menu ("Fake deafen: on" and "off").
+//! notification) and one entry of a channel's context menu that turns it on or off, labelled by what it does.
 //!
 //! Not ported: the script's place for the button (the account panel, left of the microphone:
 //! nothing PhoeCord pins over that panel shows on 0.1.0.2498), its lit state, `showButton`, the
@@ -37,8 +37,8 @@ use phoecord_core::{
 const PLUGIN_ID: &str = "fake_deafen";
 /// The chat bar button and the channel menu's entries.
 const BUTTON: &str = "toggle";
-pub const MENU_ON: &str = "on";
-pub const MENU_OFF: &str = "off";
+/// The channel menu's one entry; its label says what a click does.
+const MENU: &str = "switch";
 /// Gateway op 4: voice state update.
 const VOICE_STATE_UPDATE: i64 = 4;
 
@@ -77,8 +77,7 @@ impl FakeDeafen {
                 m.vencord = Some("FakeDeafen".into());
                 m.menu = vec![
                     MenuEntry::new(BUTTON, "button").in_menu(MenuKind::ChatBar),
-                    MenuEntry::new(MENU_ON, "menu-on").in_menu(MenuKind::Channel),
-                    MenuEntry::new(MENU_OFF, "menu-off").in_menu(MenuKind::Channel),
+                    MenuEntry::new(MENU, "menu-on").in_menu(MenuKind::Channel),
                 ];
                 m
             },
@@ -221,6 +220,10 @@ impl Plugin for FakeDeafen {
         true
     }
 
+    fn menu_label(&self, entry: &str) -> Option<&'static str> {
+        (entry == MENU && self.state.lock().enabled).then_some("menu-off")
+    }
+
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::Send {
@@ -242,24 +245,16 @@ impl Plugin for FakeDeafen {
                     Verdict::Pass
                 }
             }
-            Event::Ui(UiEvent::ChannelMenuAction { entry, .. }) => {
-                if entry == MENU_ON || entry == MENU_OFF {
-                    switch(&self.state, host, entry == MENU_ON);
-                }
+            Event::Ui(UiEvent::ChannelMenuAction { entry: MENU, .. }) => {
+                let want = !self.state.lock().enabled;
+                switch(&self.state, host, want);
                 Verdict::Pass
             }
             Event::Ui(UiEvent::ChatBarAction { entry: BUTTON }) => {
                 let want = !self.state.lock().enabled;
                 switch(&self.state, host, want);
                 let title = host.t("button", &[]);
-                let body = host.t(
-                    if want {
-                        "fake_deafen-on"
-                    } else {
-                        "fake_deafen-off"
-                    },
-                    &[],
-                );
+                let body = host.t(if want { "button-on" } else { "button-off" }, &[]);
                 host.notify(&title, &body);
                 Verdict::Pass
             }
@@ -390,13 +385,17 @@ mod tests {
             };
             assert!(chain.ui_to(h, PLUGIN_ID, event).is_some());
         };
-        click(&mut h, MENU_ON);
+        let label = || chain.menu_label(PLUGIN_ID, MENU);
+        assert_eq!(label(), None);
+        click(&mut h, MENU);
+        assert_eq!(label(), Some("menu-off"));
         assert_eq!(h.sent.len(), 1);
         assert_eq!(
             op4(&chain, &mut h, REAL).1.at(&["d", "self_deaf"]),
             Some(&Val::Bool(true))
         );
-        click(&mut h, MENU_OFF);
+        click(&mut h, MENU);
+        assert_eq!(label(), None);
         assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Untouched);
         let flip = |h: &mut Rec| {
             let event = UiEvent::ChatBarAction { entry: BUTTON };
@@ -406,6 +405,22 @@ mod tests {
         assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Changed);
         flip(&mut h);
         assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Untouched);
+    }
+
+    #[test]
+    fn its_own_catalogs_have_every_label_and_notification() {
+        // Strings are looked up per plugin: the command's live in `commands.ftl`, not here.
+        for ftl in [
+            include_str!("../i18n/en/fake_deafen.ftl"),
+            include_str!("../i18n/ru/fake_deafen.ftl"),
+        ] {
+            for key in ["button", "button-on", "button-off", "menu-on", "menu-off"] {
+                assert!(
+                    ftl.lines().any(|l| l.starts_with(&format!("{key} = "))),
+                    "{key}"
+                );
+            }
+        }
     }
 
     #[test]

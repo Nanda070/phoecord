@@ -127,7 +127,11 @@ impl Engine {
                 m.menu
                     .into_iter()
                     .map(|e| MenuItem {
-                        label: self.shared.strings.t(&plugin, &lang, &e.label, &[]),
+                        label: {
+                            let now = self.chain.menu_label(&plugin, &e.id);
+                            let key = now.unwrap_or(&e.label);
+                            self.shared.strings.t(&plugin, &lang, key, &[])
+                        },
                         plugin: plugin.clone(),
                         entry: e.id,
                         menu: e.menu.name().to_string(),

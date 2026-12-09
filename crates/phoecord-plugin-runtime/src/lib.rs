@@ -145,6 +145,14 @@ impl Chain {
         self.all().iter().map(|p| p.manifest().clone()).collect()
     }
 
+    /// [`Plugin::menu_label`] of the plugin with this id.
+    pub fn menu_label(&self, id: &str, entry: &str) -> Option<&'static str> {
+        self.all()
+            .iter()
+            .find(|p| p.manifest().id == id)
+            .and_then(|p| p.menu_label(entry))
+    }
+
     /// Replace the set of enabled plugin ids (called on every config reload).
     pub fn set_enabled(&self, ids: impl IntoIterator<Item = String>) {
         *self.enabled.write().unwrap() = Some(ids.into_iter().collect());
