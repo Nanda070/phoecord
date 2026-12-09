@@ -130,6 +130,7 @@ pub mod translate;
 pub mod typing_indicator;
 pub mod typing_tweaks;
 pub mod unindent;
+pub mod unlocked_avatar_zoom;
 pub mod unsuppress_embeds;
 pub mod user_messages_pronouns;
 pub mod user_voice_show;
@@ -577,6 +578,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "show_me_your_name",
         "ru",
         include_str!("../i18n/ru/show_me_your_name.ftl"),
+    ),
+    (
+        "unlocked_avatar_zoom",
+        "en",
+        include_str!("../i18n/en/unlocked_avatar_zoom.ftl"),
+    ),
+    (
+        "unlocked_avatar_zoom",
+        "ru",
+        include_str!("../i18n/ru/unlocked_avatar_zoom.ftl"),
     ),
     (
         "volume_booster",
@@ -1306,6 +1317,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(notification_volume::NotificationVolume::new()),
         Box::new(fix_spotify_embeds::FixSpotifyEmbeds::new()),
 Box::new(better_youtube_embeds::BetterYouTubeEmbeds::new()),
+Box::new(unlocked_avatar_zoom::UnlockedAvatarZoom::new()),
         Box::new(no_pending_count::NoPendingCount::new()),
         Box::new(more_quick_reactions::MoreQuickReactions::new()),
         Box::new(spotify_tweaks::SpotifyTweaks::new()),

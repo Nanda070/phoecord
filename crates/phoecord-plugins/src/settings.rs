@@ -65,6 +65,7 @@ pub const KNOWN: &[&str] = &[
     "vc_narrator",
     "voice_chat_utilities",
     "volume_booster",
+    "unlocked_avatar_zoom",
     "voice_download",
     "blur_nsfw",
     "call_timer",
@@ -905,6 +906,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingKind::Number,
             Val::Int(2),
             "setting-multiplier",
+        )],
+        "unlocked_avatar_zoom" => vec![SettingSpec::new(
+            "zoomMultiplier",
+            SettingKind::Number,
+            Val::Int(4),
+            "setting-zoomMultiplier",
         )],
         "new_guild_settings" => vec![
             SettingSpec::new("guild", SettingKind::Bool, Val::Bool(true), "setting-guild"),

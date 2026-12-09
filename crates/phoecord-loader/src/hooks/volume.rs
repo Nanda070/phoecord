@@ -25,7 +25,8 @@ pub enum PatchError {
     OutOfImage,
     /// Not the expected instruction.
     UnexpectedCode,
-    /// The instruction does not load the client's ceiling from inside the image.
+    /// The instruction does not load the expected value (the client's ceiling) from inside the
+    /// image.
     UnexpectedCeiling,
     /// No free memory within reach of the instruction.
     NoMemoryNear,
@@ -38,7 +39,7 @@ impl fmt::Display for PatchError {
         f.write_str(match self {
             PatchError::OutOfImage => "the address is outside the image",
             PatchError::UnexpectedCode => "the code there is not the expected instruction",
-            PatchError::UnexpectedCeiling => "the load there is not of the 200 % ceiling",
+            PatchError::UnexpectedCeiling => "the load there is not of the expected value",
             PatchError::NoMemoryNear => "no free memory near the code",
             PatchError::Protect => "the page protection could not be changed",
         })
@@ -113,6 +114,7 @@ pub struct Lifted {
 }
 
 /// Points the operand of the instruction at address `at`, which starts with `opcode`, to `slot`.
+/// The instruction must read the client's 200 % ceiling.
 ///
 /// # Safety
 /// `image` must be a module image mapped and readable in this process for its whole length, and
@@ -122,6 +124,22 @@ pub unsafe fn lift(
     image: Range<usize>,
     at: usize,
     opcode: [u8; 4],
+    slot: &Slot,
+) -> Result<Lifted, PatchError> {
+    // SAFETY: forwarded from the caller's contract.
+    unsafe { lift_value(image, at, opcode, NATIVE_CEILING, slot) }
+}
+
+/// [`lift`] for an instruction that must read exactly `expected` (UnlockedAvatarZoom's `2.0`,
+/// P.56); the same checks, the same contract.
+///
+/// # Safety
+/// As [`lift`].
+pub unsafe fn lift_value(
+    image: Range<usize>,
+    at: usize,
+    opcode: [u8; 4],
+    expected: f32,
     slot: &Slot,
 ) -> Result<Lifted, PatchError> {
     let inside = |a: usize, len: usize| {
@@ -140,7 +158,7 @@ pub unsafe fn lift(
         .ok_or(PatchError::UnexpectedCeiling)?;
     // SAFETY: the constant lies inside the readable image (checked above).
     let value = unsafe { (constant as *const f32).read_unaligned() };
-    if value.to_bits() != NATIVE_CEILING.to_bits() {
+    if value.to_bits() != expected.to_bits() {
         return Err(PatchError::UnexpectedCeiling);
     }
     let new = voice::displacement(at, slot.0).ok_or(PatchError::NoMemoryNear)?;
@@ -274,6 +292,23 @@ mod tests {
         // SAFETY: as above.
         unsafe { lifted.restore() }.unwrap();
         assert_eq!(call(page), 200.0);
+    }
+
+    #[test]
+    fn another_expected_value_is_lifted_too() {
+        let (page, load) = stand_in(2.0);
+        let slot = Slot::near(page, 4.0).unwrap();
+        let image = page..page + 0x1000;
+        // SAFETY: the stand-in page is the image; only this thread calls it.
+        unsafe {
+            // Not the volume ceiling.
+            let refused = lift(image.clone(), load, LOAD, &slot);
+            assert_eq!(refused.unwrap_err(), PatchError::UnexpectedCeiling);
+            let lifted = lift_value(image, load, LOAD, 2.0, &slot).unwrap();
+            assert_eq!(call(page), 4.0);
+            lifted.restore().unwrap();
+        }
+        assert_eq!(call(page), 2.0);
     }
 
     #[test]

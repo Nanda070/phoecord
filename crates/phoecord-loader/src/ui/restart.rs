@@ -37,6 +37,7 @@ pub const AT_START: &[&str] = &[
     super::call_timer::ID,
     super::spotify_player::ID,
     super::voice::ID,
+    super::avatar_zoom::ID,
     "message_logger",
     "translate",
     "blur_nsfw",

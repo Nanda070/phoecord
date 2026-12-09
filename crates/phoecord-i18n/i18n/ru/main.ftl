@@ -237,6 +237,7 @@ plugin-desc-disable_call_idle = Не даёт Discord выходить из зв
 plugin-desc-more_quick_reactions = Больше часто используемых эмодзи на панели при наведении на сообщение (Phoenix)
 plugin-desc-spotify_tweaks = Spotify не встаёт на паузу, пока вы говорите в голосовом канале, и активность не пропадает в режиме «Неактивен» (Phoenix)
 plugin-desc-spotify_controls = Показывает трек Spotify, который вы слушаете, над панелью аккаунта (Phoenix)
+plugin-desc-unlocked_avatar_zoom = Сильнее приближать картинку в окне обрезки аватара (Phoenix, нужен перезапуск)
 
 # CLI: log
 cli-log-empty = пока ничего не записано ({ $path })

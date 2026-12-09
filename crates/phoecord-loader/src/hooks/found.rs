@@ -471,6 +471,18 @@ pub struct VolumeLoad {
     pub site: VolumeSite,
 }
 
+/// The signature of the avatar crop window's zoom slider (UnlockedAvatarZoom, P.56): the end of
+/// the code that builds the slider, up to its call of the generic range constructor.
+pub const AVATAR_CROP_ZOOM: &str = "avatar_crop_zoom_slider_call";
+/// How far into that match the maximum's load starts (`movss xmm2, [rip+disp32]`, eight bytes
+/// before the call; the minimum's `movss xmm1` is the eight bytes before it).
+pub const AVATAR_CROP_ZOOM_OFFSET: u32 = 40;
+
+/// The load of the crop slider's maximum, the shared `2.0` (0.1.0.2498 only: phoecord-recon
+/// `re-2-3-18-viewer-2498-2026-12-08.md` §7).
+#[derive(Debug, PartialEq, Eq)]
+pub struct AvatarCropZoom;
+
 /// A view whose render function the UI surfaces of 2.3.15–2.3.23 hook.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
@@ -1157,6 +1169,20 @@ impl Scan<'_> {
         Ok(Found {
             rva,
             target: VolumeLoad { site },
+        })
+    }
+
+    /// The load of the avatar crop slider's maximum ([`AvatarCropZoom`]).
+    pub fn avatar_crop_zoom(&self) -> Result<Found<AvatarCropZoom>, LocatorError> {
+        let rva = self
+            .rva(AVATAR_CROP_ZOOM)?
+            .saturating_add(AVATAR_CROP_ZOOM_OFFSET);
+        if rva >= self.image_len {
+            return Err(LocatorError::OutOfImage(AVATAR_CROP_ZOOM, rva));
+        }
+        Ok(Found {
+            rva,
+            target: AvatarCropZoom,
         })
     }
 
@@ -2303,6 +2329,67 @@ mod volume_tests {
         assert_eq!(locate(&text[..23], ""), refused);
         text[19] = 0xE9;
         assert_eq!(locate(&text, ""), refused);
+    }
+}
+
+#[cfg(test)]
+mod avatar_crop_zoom_tests {
+    use super::*;
+    use crate::signatures::SignatureSet;
+
+    fn version(build: &str) -> crate::version::ClientVersion {
+        crate::version::ClientVersion {
+            file_version: Some(build.into()),
+            text_hash: "00".into(),
+            text_rva: 0x1000,
+            text_len: 0,
+        }
+    }
+
+    #[test]
+    fn the_maximum_load_is_found_in_2498s_table_only() {
+        let set = SignatureSet::parse(crate::signatures::BUILTIN).unwrap();
+        let (_, sigs) = set.select(&version("0.1.0.2498")).unwrap();
+        let sig = sigs.iter().find(|s| s.name == AVATAR_CROP_ZOOM).unwrap();
+        // The 49 bytes probe v6 logged before and at the call (buslan, 2026-12-09).
+        #[rustfmt::skip]
+        let code: [u8; 49] = [
+            0x4D, 0x68,
+            0x0F, 0x10, 0x01,
+            0x0F, 0x10, 0x49, 0x10,
+            0x0F, 0x11, 0x4D, 0xF8,
+            0x0F, 0x11, 0x45, 0xE8,
+            0x48, 0x8B, 0x85, 0x88, 0x00, 0x00, 0x00,
+            0x48, 0x89, 0x45, 0xE0,
+            0xF3, 0x0F, 0x10, 0x1B,
+            0xF3, 0x0F, 0x10, 0x0D, 0xD7, 0xDE, 0xA9, 0x10,
+            0xF3, 0x0F, 0x10, 0x15, 0xB3, 0xE1, 0xA9, 0x10,
+            0xE8,
+        ];
+        let mut text = vec![0xCC; 0x20];
+        text.extend_from_slice(&code);
+        text.extend_from_slice(&[0, 0, 0, 0]);
+        let scan = Scan {
+            sigs,
+            text: &text,
+            text_rva: 0x1000,
+            image_len: 0x2000,
+            structural: None,
+            build: "0.1.0.2498",
+        };
+        let at = scan.avatar_crop_zoom().unwrap().rva;
+        assert_eq!(at, 0x1000 + 0x20 + AVATAR_CROP_ZOOM_OFFSET);
+        let at = (at - 0x1000) as usize;
+        // `movss xmm2` (the maximum), after `movss xmm1` (the minimum).
+        assert_eq!(text[at..at + 4], [0xF3, 0x0F, 0x10, 0x15]);
+        assert_eq!(text[at - 8..at - 4], [0xF3, 0x0F, 0x10, 0x0D]);
+        // The 100..300 site of the scan has a `lea` between its loads: not matched.
+        let mut other = text.clone();
+        other.splice(0x20 + 32..0x20 + 32, [0x48, 0x8D, 0x4D, 0xA0]);
+        assert!(sig.resolve(&other, 0x1000).is_err());
+        // 2208 has no entry: the plugin stays off there.
+        let (_, sigs) = set.select(&version("0.1.0.2208")).unwrap();
+        assert!(!sigs.iter().any(|s| s.name == AVATAR_CROP_ZOOM));
     }
 }
 

@@ -232,6 +232,7 @@ plugin-desc-disable_call_idle = Stop Discord leaving a DM call after 3 minutes a
 plugin-desc-more_quick_reactions = More of your most used emojis in the message hover bar (Phoenix)
 plugin-desc-spotify_tweaks = Keep Spotify playing while you talk in voice and its activity while you are idle (Phoenix)
 plugin-desc-spotify_controls = Shows the Spotify track you are playing above the account panel (Phoenix)
+plugin-desc-unlocked_avatar_zoom = Zoom further in the avatar crop window (Phoenix, restart needed)
 
 # CLI: log
 cli-log-empty = nothing logged yet ({ $path })

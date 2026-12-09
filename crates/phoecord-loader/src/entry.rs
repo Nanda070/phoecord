@@ -379,6 +379,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         patched |= install_emoji_command_patch(log, sigs, text, &v);
         patched |= install_list_order(log, sigs, text, &v);
         patched |= install_volume_booster(log, sigs, text, &v);
+        patched |= install_avatar_zoom(log, sigs, text, &v);
         patched |= install_picture_hook(log, sigs, text, &v);
         patched |= install_attachment_size(log, sigs, text, &v);
         patched |= install_view_wraps(log, sigs, text, &v);
@@ -2163,6 +2164,112 @@ fn install_volume_booster(
             on.join(", ")
         ));
         true
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = (log, sigs, text, v);
+        false
+    }
+}
+
+/// UnlockedAvatarZoom (P.56), if the user switched it on: the avatar crop slider's maximum load
+/// reads PhoeCord's own value. Returns whether it did.
+fn install_avatar_zoom(
+    log: &Logger,
+    sigs: &[signatures::Signature],
+    text: &[u8],
+    v: &version::ClientVersion,
+) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use crate::hooks::volume;
+        use crate::ui::avatar_zoom::{self as zoom, ID};
+        use phoecord_transport::config::{Config, Paths};
+        let paths = Paths::resolve();
+        if !paths.config.is_file() {
+            return false;
+        }
+        let max = match Config::load(&paths.config) {
+            Ok(cfg) => zoom::max_zoom(&cfg),
+            Err(e) => {
+                log.log(&format!(
+                    "{ID}: off ({} not readable: {e:#})",
+                    paths.config.display()
+                ));
+                return false;
+            }
+        };
+        let Some(max) = max else {
+            return false;
+        };
+        if let Err(e) = build_checked(v) {
+            log.log(&format!("{ID}: off ({e})"));
+            return false;
+        }
+        let image_len = image_len();
+        let scan = crate::hooks::found::Scan {
+            sigs,
+            text,
+            text_rva: v.text_rva,
+            image_len,
+            structural: structural(),
+            build: v.file_version.as_deref().unwrap_or(""),
+        };
+        let rva = match scan.avatar_crop_zoom() {
+            Ok(found) => found.rva,
+            Err(e) => {
+                log.log(&format!("{ID}: off ({e})"));
+                return false;
+            }
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let image = base..base + image_len as usize;
+        let at = base + rva as usize;
+        // The minimum's load, right before, must read the client's `1.0` too: two checked
+        // values for a signature not yet run against the whole `.text`.
+        let min_ok = at
+            .checked_sub(crate::ui::voice::INSTRUCTION_LEN)
+            .filter(|&m| m >= image.start)
+            .and_then(|m| {
+                // SAFETY: `m..m + 8` lies inside the mapped image (checked: `m` is in it and
+                // `at`, eight bytes on, is a located instruction inside it).
+                let code = unsafe { (m as *const [u8; 8]).read_unaligned() };
+                crate::ui::voice::loaded_from(code, zoom::MIN_LOAD, m)
+            })
+            .filter(|&c| image.contains(&c) && c + size_of::<f32>() <= image.end)
+            // SAFETY: the literal lies inside the mapped image (checked above).
+            .is_some_and(|c| {
+                unsafe { (c as *const f32).read_unaligned() }.to_bits()
+                    == zoom::NATIVE_MIN.to_bits()
+            });
+        if !min_ok {
+            log.log(&format!(
+                "{ID}: off (the load before the maximum is not of the 1.0 minimum)"
+            ));
+            return false;
+        }
+        let slot = match volume::Slot::near(base, max) {
+            Ok(slot) => slot,
+            Err(e) => {
+                log.log(&format!("{ID}: off ({e})"));
+                return false;
+            }
+        };
+        // SAFETY: the host image is mapped for the life of the process; `at` is the unique match
+        // of its locator, and the client has not run it yet. The patch stays for the life of the
+        // process.
+        match unsafe { volume::lift_value(image, at, zoom::MAX_LOAD, zoom::NATIVE_MAX, &slot) } {
+            Ok(_) => {
+                log.log(&format!("{ID}: crop zoom up to {max}x"));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{ID}: off ({e})"));
+                false
+            }
+        }
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
