@@ -889,6 +889,37 @@ mod tests {
     }
 
     #[test]
+    fn the_users_own_index_gets_the_fields_a_dm_picker_filters_on() {
+        let p = plugin();
+        let mut h = TestHost::default();
+        let mut body = j(r#"{"application_commands":[],"applications":[],"version":"1"}"#);
+        let v = p.on_event(
+            &mut h,
+            Event::RestResponse {
+                method: "GET",
+                route: "/users/@me/application-command-index",
+                status: 200,
+                body: &mut body,
+            },
+        );
+        assert_eq!(v, Verdict::Changed);
+        let cmd = &body.get("application_commands").unwrap().as_list()[0];
+        let ints = |key: &str| {
+            cmd.get(key)
+                .unwrap()
+                .as_list()
+                .iter()
+                .filter_map(Val::as_i64)
+                .collect::<Vec<_>>()
+        };
+        // 0, 1, 2: in a server, a DM with the app, other DMs; installed for a server or a user.
+        assert_eq!(ints("contexts"), [0, 1, 2]);
+        assert_eq!(ints("integration_types"), [0, 1]);
+        let app = &body.get("applications").unwrap().as_list()[0];
+        assert_eq!(app.str_at(&["id"]), Some(APP_ID));
+    }
+
+    #[test]
     fn index_without_a_command_list_is_left_alone() {
         let p = plugin();
         let mut h = TestHost::default();
