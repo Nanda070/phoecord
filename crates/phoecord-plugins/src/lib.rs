@@ -95,6 +95,7 @@ pub mod read_all_notifications;
 pub mod relationship_notifier;
 pub mod replace_google_search;
 pub mod reply_timestamp;
+pub mod reveal_all_spoilers;
 pub mod reverse_image_search;
 pub mod review_db;
 pub mod rmcord;
@@ -352,6 +353,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "image_filename",
         "ru",
         include_str!("../i18n/ru/image_filename.ftl"),
+    ),
+    (
+        "reveal_all_spoilers",
+        "en",
+        include_str!("../i18n/en/reveal_all_spoilers.ftl"),
+    ),
+    (
+        "reveal_all_spoilers",
+        "ru",
+        include_str!("../i18n/ru/reveal_all_spoilers.ftl"),
     ),
     (
         "hide_media",
@@ -1163,6 +1174,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(better_role_context::BetterRoleContext::new()),
         Box::new(image_filename::ImageFilename::new()),
         Box::new(hide_media::HideMedia::new()),
+        Box::new(reveal_all_spoilers::RevealAllSpoilers::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(open_in_app::OpenInApp::new()),

@@ -148,6 +148,7 @@ plugin-desc-image_zoom = Zoom an image of a message in a window (+ / − / reset
 plugin-desc-better_role_context = Copy a role's colour or id and view its icon (no role menu on Phoenix yet)
 plugin-desc-image_filename = Show the file names of a message's images
 plugin-desc-hide_media = Hide a message's attachments and embeds from its menu
+plugin-desc-reveal_all_spoilers = Reveal every spoiler of a message or of a channel's last messages from their menu
 plugin-desc-better_gif_alt_text = Alt text of GIF attachments from their file name
 plugin-desc-replace_google_search = Search a message's text with the engine you choose
 plugin-desc-open_in_app = Open a message's Spotify, Steam, Epic Games, Tidal or Apple Music link in its app
