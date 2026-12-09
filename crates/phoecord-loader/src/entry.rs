@@ -5192,6 +5192,7 @@ fn install_view_wraps(
                 if on.contains(&View::MessageRow.signature()) {
                     phoecord_plugins::message_logger::shared_marks().show_in_rows();
                     phoecord_plugins::translate::shared_translations().show_in_rows();
+                    phoecord_plugins::message_link_embeds::shared_previews().show_in_rows();
                     if ROW_IMAGES.load(std::sync::atomic::Ordering::Relaxed) {
                         phoecord_plugins::fake_nitro_view::shared_view().show_images();
                     }

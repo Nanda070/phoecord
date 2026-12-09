@@ -8,6 +8,10 @@
 //!   it there (P.10, `hooks::header_name`), and this muted line is drawn only until that worked.
 //! - **ShowTimeoutDuration**: the time left of the author's timeout, counting down, in red; with
 //!   `displayStyle` `tooltip` only while the row is hovered.
+//! - **MessageLinkEmbeds** (P.6): a preview of each linked message, as Vencord's accessory: the
+//!   place ("Server · #channel", "Direct Message"), the author's avatar, name and time, the text
+//!   (or "[no content, …]") and the pictures; the automod look leaves the avatar out, and
+//!   `messageBackgroundColor` puts the linked message on a panel of its own.
 //! - **ShikiCodeblocks**: the message's code blocks again, coloured with the theme's palette, in
 //!   a card (the client's own block stays above it: it cannot be replaced from here).
 //!
@@ -19,6 +23,7 @@ use super::kit::{Hover, Node, Size, Surface, Tone};
 use super::motion::Motions;
 use super::row_ui::{ROW_GROUP, RowPlan};
 use phoecord_i18n::{Args, Localizer};
+use phoecord_plugins::message_link_embeds::{Place, Preview};
 use phoecord_plugins::reply_timestamp::Reply;
 use phoecord_plugins::shiki_codeblocks::{Block, Kind, Look, MAX_LINES, Palette, highlight};
 use phoecord_plugins::show_timeout_duration::Timeout;
@@ -29,6 +34,13 @@ pub const KEYS: &[&str] = &[
     "phoenix-row-reply-time",
     "phoenix-row-timeout",
     "phoenix-row-code-more",
+    "phoenix-row-link-dm",
+    "phoenix-row-link-server",
+    "phoenix-row-link-channel",
+    "phoenix-row-link-server-channel",
+    "phoenix-row-link-no-files",
+    "phoenix-row-link-no-embeds",
+    "phoenix-row-link-no-both",
 ];
 
 /// What the four plugins keep about one message.
@@ -38,6 +50,8 @@ pub struct Extras {
     pub timeout: Option<Timeout>,
     pub pronouns: Option<String>,
     pub code: Option<(Vec<Block>, Look)>,
+    /// MessageLinkEmbeds' previews, one per linked message.
+    pub links: Vec<Preview>,
 }
 
 impl Extras {
@@ -46,6 +60,7 @@ impl Extras {
             && self.timeout.is_none()
             && self.pronouns.is_none()
             && self.code.is_none()
+            && self.links.is_empty()
     }
 }
 
@@ -179,6 +194,9 @@ pub fn add(
         // The time left changes by the second: keep asking for frames while it is drawn.
         motions.hold(now + TICK);
     }
+    for preview in &extras.links {
+        plan.below.push(link_preview(preview, tr, now_ms, offset));
+    }
     if let Some((blocks, look)) = &extras.code {
         for block in blocks {
             let node = block_node(block, look, &look.palette);
@@ -200,6 +218,89 @@ pub fn add(
             });
         }
     }
+}
+
+/// The avatar's side in a preview, in pixels.
+const AVATAR: f32 = 32.0;
+
+/// Where a preview's message is, as its header says.
+fn place(tr: &Localizer, place: &Place) -> String {
+    let mut args = Args::new();
+    let key = match place {
+        Place::DirectMessage => "phoenix-row-link-dm",
+        Place::Server { guild, channel } => {
+            if let Some(g) = guild {
+                args.set("server", g.clone());
+            }
+            if let Some(c) = channel {
+                args.set("channel", c.clone());
+            }
+            match (guild, channel) {
+                (Some(_), Some(_)) => "phoenix-row-link-server-channel",
+                (None, Some(_)) => "phoenix-row-link-channel",
+                (_, None) => "phoenix-row-link-server",
+            }
+        }
+    };
+    tr.t_args(key, &args)
+}
+
+/// Vencord's `noContent`: what a message with no text holds.
+fn no_content(tr: &Localizer, files: usize, embeds: usize) -> Option<String> {
+    let mut args = Args::new();
+    args.set("files", files as i64);
+    args.set("embeds", embeds as i64);
+    let key = match (files, embeds) {
+        (0, 0) => return None,
+        (_, 0) => "phoenix-row-link-no-files",
+        (0, _) => "phoenix-row-link-no-embeds",
+        _ => "phoenix-row-link-no-both",
+    };
+    Some(tr.t_args(key, &args))
+}
+
+/// One linked message under the row.
+fn link_preview(preview: &Preview, tr: &Localizer, now_ms: i64, offset: i64) -> Node {
+    let mut name = vec![Node::text(preview.author.clone(), Tone::Text, Size::Small)];
+    if let Some(time) = preview.time.as_deref().and_then(clock::parse) {
+        name.push(Node::text(
+            clock::short(time, now_ms / 1000, offset),
+            Tone::Muted,
+            Size::Caption,
+        ));
+    }
+    let mut body = vec![Node::row(6.0, name)];
+    if !preview.text.is_empty() {
+        body.push(Node::text(preview.text.clone(), Tone::Text, Size::Small));
+    } else if let Some(text) = no_content(tr, preview.attachments, preview.embeds) {
+        body.push(Node::text(text, Tone::Muted, Size::Small));
+    }
+    body.extend(
+        preview
+            .pictures
+            .iter()
+            .map(|p| Node::image(p.url.clone(), p.width as f32, p.height as f32)),
+    );
+    let body = Node::column(2.0, body);
+    let mut message = if preview.compact {
+        body
+    } else {
+        Node::row(
+            8.0,
+            vec![Node::image(preview.avatar.clone(), AVATAR, AVATAR), body],
+        )
+    };
+    if preview.background {
+        message = message.surface(Surface::Card(Tone::Muted));
+    }
+    Node::column(
+        6.0,
+        vec![
+            Node::text(place(tr, &preview.place), Tone::Muted, Size::Caption),
+            message,
+        ],
+    )
+    .surface(Surface::Quote(Tone::Muted))
 }
 
 /// How many of a block's lines [`MAX_LINES`] cuts off.
@@ -263,6 +364,7 @@ mod tests {
             }),
             pronouns: Some("he/him".into()),
             code: None,
+            links: Vec::new(),
         };
         let mut motions = Motions::new(true);
         let plan = plan_of(&extras, 1_796_385_660_000, &mut motions);
@@ -364,5 +466,114 @@ mod tests {
         let inner = plan.below[0].boxed().unwrap().children[0].boxed().unwrap();
         assert_eq!(inner.surface, Surface::Plain);
         assert_eq!(inner.children.len(), MAX_LINES);
+    }
+
+    fn preview(compact: bool, background: bool) -> Preview {
+        use phoecord_plugins::message_link_embeds::Picture;
+        Preview {
+            url: "https://discord.com/channels/1/2/3".into(),
+            place: Place::Server {
+                guild: Some("Dev".into()),
+                channel: Some("general".into()),
+            },
+            author: "Zed".into(),
+            avatar: "https://cdn.discordapp.com/avatars/5/abc.png?size=64".into(),
+            time: Some("2026-12-04T12:00:00Z".into()),
+            text: "hello world".into(),
+            attachments: 1,
+            embeds: 0,
+            pictures: vec![Picture {
+                url: "https://media/x.png".into(),
+                width: 400,
+                height: 200,
+            }],
+            compact,
+            background,
+        }
+    }
+
+    #[test]
+    fn a_linked_message_is_drawn_as_vencords_preview() {
+        let extras = Extras {
+            links: vec![preview(false, false)],
+            ..Extras::default()
+        };
+        assert!(!extras.is_empty());
+        let mut motions = Motions::new(false);
+        let plan = plan_of(&extras, 1_796_385_660_000, &mut motions);
+        assert_eq!(plan.below.len(), 1);
+        let card = plan.below[0].boxed().unwrap();
+        assert_eq!(card.surface, Surface::Quote(Tone::Muted));
+        assert_eq!(
+            plan.below[0].texts(),
+            ["Dev · #general", "Zed", "12:00", "hello world"]
+        );
+        // The avatar, then the picture.
+        let images = |n: &Node| -> Vec<(String, f32)> {
+            fn walk(n: &Node, out: &mut Vec<(String, f32)>) {
+                match n {
+                    Node::Image { url, width, .. } => out.push((url.clone(), *width)),
+                    Node::Box(b) => b.children.iter().for_each(|c| walk(c, out)),
+                    Node::Text { .. } => {}
+                }
+            }
+            let mut out = Vec::new();
+            walk(n, &mut out);
+            out
+        };
+        assert_eq!(
+            images(&plan.below[0]),
+            [
+                (
+                    "https://cdn.discordapp.com/avatars/5/abc.png?size=64".into(),
+                    32.0
+                ),
+                ("https://media/x.png".into(), 400.0)
+            ]
+        );
+        // The automod look has no avatar; the panel setting puts the message on a card.
+        let extras = Extras {
+            links: vec![preview(true, true)],
+            ..Extras::default()
+        };
+        let plan = plan_of(&extras, 1_796_385_660_000, &mut motions);
+        assert_eq!(images(&plan.below[0]).len(), 1);
+        let message = plan.below[0].boxed().unwrap().children[1].boxed().unwrap();
+        assert_eq!(message.surface, Surface::Card(Tone::Muted));
+    }
+
+    #[test]
+    fn a_linked_message_without_text_says_what_it_holds_in_both_languages() {
+        let en = Localizer::new("en");
+        let ru = Localizer::new("ru");
+        assert_eq!(no_content(&en, 0, 0), None);
+        assert_eq!(no_content(&en, 1, 0).unwrap(), "[no content, 1 attachment]");
+        assert_eq!(no_content(&en, 0, 2).unwrap(), "[no content, 2 embeds]");
+        assert_eq!(
+            no_content(&en, 2, 1).unwrap(),
+            "[no content, 2 attachments and 1 embed]"
+        );
+        assert_eq!(no_content(&ru, 3, 0).unwrap(), "[без текста, вложений: 3]");
+        assert_eq!(place(&en, &Place::DirectMessage), "Direct Message");
+        assert_eq!(
+            place(
+                &en,
+                &Place::Server {
+                    guild: None,
+                    channel: Some("general".into())
+                }
+            ),
+            "Server · #general"
+        );
+        assert_eq!(
+            place(
+                &ru,
+                &Place::Server {
+                    guild: None,
+                    channel: None
+                }
+            ),
+            "Сервер"
+        );
     }
 }

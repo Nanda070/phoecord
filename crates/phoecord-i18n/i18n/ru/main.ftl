@@ -1001,6 +1001,13 @@ phoenix-row-rickroll-known = ⚠️ Эта ссылка — известный �
 phoenix-row-rickroll-custom = ⚠️ Эта ссылка подходит под один из ваших фильтров рикроллов.
 phoenix-row-rickroll-details = Подробнее
 phoenix-row-code-more = … ещё строк: { $count }
+phoenix-row-link-dm = Личные сообщения
+phoenix-row-link-server = Сервер
+phoenix-row-link-channel = Сервер · #{ $channel }
+phoenix-row-link-server-channel = { $server } · #{ $channel }
+phoenix-row-link-no-files = [без текста, вложений: { $files }]
+phoenix-row-link-no-embeds = [без текста, встраиваний: { $embeds }]
+phoenix-row-link-no-both = [без текста, вложений: { $files }, встраиваний: { $embeds }]
 
 # Phoenix: раздел настроек PhoeCord, страница PhoeCord (задача 2.3.24)
 phoenix-pc-title = PhoeCord

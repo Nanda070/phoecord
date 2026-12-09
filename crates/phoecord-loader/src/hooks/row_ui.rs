@@ -114,6 +114,7 @@ impl RowSource for Plugins {
                 .of_message(id, now_ms),
             pronouns: phoecord_plugins::user_messages_pronouns::shared_pronouns().of_message(id),
             code: phoecord_plugins::shiki_codeblocks::shared_code().of_message(id),
+            links: phoecord_plugins::message_link_embeds::shared_previews().of_message(id),
         }
     }
 
