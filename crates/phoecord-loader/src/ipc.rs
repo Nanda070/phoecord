@@ -23,6 +23,8 @@
 //! | `modal.op` | proxy → loader | `id`, `op?` ([`ModalOp`]: a plugin's window opened or closed) |
 //! | `timeout.get` | loader → proxy | `id`, `message` |
 //! | `timeout.value` | proxy → loader | `id`, `until_ms?`, `hover_only` |
+//! | `account.get` | loader → proxy | `id` |
+//! | `account.value` | proxy → loader | `id`, `user_id?` |
 //! | `plugins.list` | proxy → loader | `id`, `plugins` ([`PluginInfo`]), `more` (another `plugins.list` with this `id` follows) |
 //!
 //! A line longer than [`MAX_LINE`] bytes, invalid JSON, an unknown `type` or another `v` is an
@@ -110,6 +112,16 @@ pub enum Msg {
         until_ms: Option<i64>,
         #[serde(default)]
         hover_only: bool,
+    },
+    /// Ask whose account this is: the observer can miss the `READY` that says so.
+    #[serde(rename = "account.get")]
+    AccountGet { id: u64 },
+    /// The proxy's answer to `account.get`; no `user_id` before it has seen the `READY`.
+    #[serde(rename = "account.value")]
+    AccountValue {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user_id: Option<u64>,
     },
     /// Ask for every plugin the settings tab lists (2.3.3, on the proxy transport, where the
     /// loader has no engine of its own).

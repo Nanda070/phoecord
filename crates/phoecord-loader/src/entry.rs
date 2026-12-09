@@ -5862,6 +5862,7 @@ fn install_gateway_observer(log: &Logger, found: &crate::hooks::found::HookPlan)
         };
         match prepared.and_then(|()| set.install_all()) {
             Ok(()) => {
+                learn_account(engine.clone());
                 crate::start::set_observer(engine);
                 log.log(
                     "gateway observer: read-only gateway inflate hook installed; the loader's plugins see dispatches, the proxy keeps the wire",
@@ -5874,6 +5875,39 @@ fn install_gateway_observer(log: &Logger, found: &crate::hooks::found::HookPlan)
     {
         let _ = found;
         log.log("gateway observer: off (not on this architecture)");
+    }
+}
+
+/// Keeps the observer's account id as the proxy has it: the launch's `READY` can pass before the
+/// read-only hook is in, and without the id no voice state is known to be this account's.
+#[cfg(target_arch = "x86_64")]
+fn learn_account(engine: std::sync::Arc<phoecord_transport::Engine>) {
+    let spawned = std::thread::Builder::new()
+        .name("phoecord-account".into())
+        .spawn(move || {
+            let mut said = false;
+            loop {
+                let answer = pipe::current_pipe_name()
+                    .and_then(|name| pipe::request(&name, &Msg::AccountGet { id: 1 }));
+                let found = match answer {
+                    Ok(Msg::AccountValue {
+                        user_id: Some(id), ..
+                    }) => engine.shared.account.lock().is_ok_and(|mut account| {
+                        account.user_id = Some(id);
+                        true
+                    }),
+                    _ => false,
+                };
+                if found && !said {
+                    said = true;
+                    Logger::from_env().log("gateway observer: account id from the proxy");
+                }
+                // Often until it is known, then now and then: another account may log in.
+                std::thread::sleep(Duration::from_secs(if found { 30 } else { 2 }));
+            }
+        });
+    if let Err(e) = spawned {
+        Logger::from_env().log(&format!("gateway observer: no account thread ({e})"));
     }
 }
 

@@ -379,6 +379,10 @@ fn switch_state(plugin: &str, entry: &str) -> Option<bool> {
 }
 
 impl ipc::UiHost for Proxy {
+    fn account_id(&self) -> Option<u64> {
+        self.engine.shared.account.lock().ok()?.user_id
+    }
+
     fn menu_items(&self) -> Vec<phoecord_loader::ipc::MenuItem> {
         self.engine
             .menu_items()

@@ -27,6 +27,9 @@ const ARG5_AT: usize = 0x48;
 const ARG6_WORDS: usize = 5;
 /// The most users the argument log names.
 pub const PROBE_MAX: usize = 100;
+/// The most rows logged without the probe.
+#[cfg(all(windows, target_arch = "x86_64"))]
+const ROW_LINES: usize = 20;
 
 /// The row's user, from the flag and the fourth argument.
 pub fn row_user(flag: usize, key: usize) -> Option<u64> {
@@ -118,8 +121,8 @@ mod install {
         builders: Builders,
         format: Format,
         log: LogFn,
-        /// Whether the first call and the first card were logged.
-        called: AtomicBool,
+        /// The rows already logged: (user, whether seen in voice).
+        rows: Mutex<HashSet<(u64, bool)>>,
         drawn: AtomicBool,
         /// The ids already logged; `None` when the argument log is off.
         probed: Option<Mutex<HashSet<usize>>>,
@@ -145,7 +148,7 @@ mod install {
             builders,
             format,
             log,
-            called: AtomicBool::new(false),
+            rows: Mutex::default(),
             drawn: AtomicBool::new(false),
             probed: probe.then(Mutex::default),
         });
@@ -203,14 +206,20 @@ mod install {
         let Some(state) = STATE.get() else {
             return;
         };
-        if !state.called.swap(true, Ordering::AcqRel) {
-            let known = row_user(flag, key)
-                .map(|user| phoecord_plugins::call_timer::shared_call().channel_of(user));
-            (state.log)(&format!(
-                "call timer: voice row built, user argument: {}, seen in voice: {}",
-                known.is_some(),
-                known.flatten().is_some()
-            ));
+        if let Some(user) = row_user(flag, key) {
+            // The rows of the first users, once before and once after they are seen in voice.
+            let seen = phoecord_plugins::call_timer::shared_call()
+                .channel_of(user)
+                .is_some();
+            let mut rows = state.rows.lock().unwrap_or_else(PoisonError::into_inner);
+            if rows.len() < ROW_LINES && rows.insert((user, seen)) {
+                let yours = crate::start::observer()
+                    .and_then(|e| e.shared.account.lock().ok().and_then(|a| a.user_id))
+                    == Some(user);
+                (state.log)(&format!(
+                    "call timer: voice row built, seen in voice: {seen}, yours: {yours}"
+                ));
+            }
         }
         // Switched off while running: the plugin no longer hears who leaves.
         let enabled = crate::start::engine()

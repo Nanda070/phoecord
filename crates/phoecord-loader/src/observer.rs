@@ -153,6 +153,19 @@ impl ObserverSink {
         // A `d` that is not JSON, or a plugin that fails, only means this one event taught the
         // observer nothing.
         let _ = gateway::dispatch(&self.engine, name, d);
+        if name == "READY"
+            && let Some(watch) = &self.watch
+        {
+            let known = self
+                .engine
+                .shared
+                .account
+                .lock()
+                .is_ok_and(|a| a.user_id.is_some());
+            (watch.log)(&format!(
+                "gateway observer: READY seen, account known: {known}"
+            ));
+        }
         if name == "VOICE_STATE_UPDATE"
             && let Some(watch) = &self.watch
             && self.voice_logged.fetch_add(1, Ordering::Relaxed) < VOICE_LINES
