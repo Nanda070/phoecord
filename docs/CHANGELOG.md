@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- P.60: JumpToTop (built-in plugin `jump_to_top`, off by default; Vencord: JumpToTop): a "Jump to Top" button over the chat input (for the channel last typed in or opened) and in the channel menu shows, in that channel, a local message only you see with the link to the channel's first message; clicking it is the client's own jump. The header button and a jump without the click are not there yet (the header toolbar and the client's jump are not reachable). Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
+
 ## [0.9.6] - 2026-12-08
 
 Ctrl+R keeps PhoeCord for real: Phoenix 0.1.0.2498 restarts through its own `--phoenix-relaunch` helper, which the loader now replaces with `phoecord launch` (checked live). PhoeCord's settings pages get an Apple-style look (tinted glass, rounder cards, pill buttons), a banner with PhoeCord's mascot, more settings (Discord's analytics, automatic updates, how PhoeCord connects) and a richer plugin window (tags, authors, links to phoecord.dev and the source). From buslan: VcNarrator speaks (P.24), CallTimer's hover card on a voice user (P.25), TypingIndicator on the channel list (P.80) and UserVoiceShow on the DM list and the profile (P.82). Most on-screen parts are not yet run live on Phoenix (task 2.5.1).
