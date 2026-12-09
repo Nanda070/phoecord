@@ -12,9 +12,14 @@
 //! left alone ([`Outcome::Foreign`]). `uninstall` removes every logged copy (old app folders
 //! included) that still holds our bytes, and nothing else.
 //!
+//! Desktop Phoenix is flat (no `app-x.y.z`) and gets the loader injected by `phoecord launch`
+//! (2.2.8), so nothing is copied or recorded for it: [`install_loader`] only checks that the DLL
+//! to inject is there.
+//!
 //! The user's choice itself is logged as [`Step::LoaderWanted`]; without it [`ensure_loader`] does
 //! nothing.
 
+use crate::Channel;
 use crate::discover::{Client, newest_app_dir};
 use crate::log::{Entry, InstallLog, Step};
 use crate::system::{Env, Os};
@@ -39,6 +44,10 @@ pub enum Outcome {
     SourceMissing { source: PathBuf },
     /// `client_dir` holds no `app-x.y.z` build to put the DLL in.
     NoBuild { client_dir: PathBuf },
+    /// Desktop Phoenix: nothing to copy, `phoecord launch` injects `source`.
+    InjectedAtLaunch { source: PathBuf },
+    /// Desktop Phoenix, and there is no DLL to inject at either place [`default_source`] looks.
+    NothingToInject { beside: PathBuf, installed: PathBuf },
     /// The copy failed (for example the folder is not writable, or Discord holds the old file open).
     Failed(String),
 }
@@ -113,12 +122,29 @@ pub fn install_loader(
     if env.os != Os::Windows {
         return Ok(Outcome::Unsupported(env.os));
     }
+    if client.channel == Channel::Phoenix {
+        return Ok(injected_at_launch(env, source));
+    }
     let dir = client_dir(client);
     log.record(Step::LoaderWanted {
         channel: client.channel.name().to_string(),
         client_dir: dir.clone(),
     })?;
     place(log, &dir, source)
+}
+
+/// What `setup --loader` says for Desktop Phoenix, with `source` from [`default_source`].
+fn injected_at_launch(env: &Env, source: &Path) -> Outcome {
+    if source.is_file() {
+        return Outcome::InjectedAtLaunch {
+            source: source.to_path_buf(),
+        };
+    }
+    let dir = env.proxy_exe.parent().unwrap_or(Path::new(""));
+    Outcome::NothingToInject {
+        beside: dir.join(DLL_NAME),
+        installed: dir.join(DLL_DIR).join(DLL_NAME),
+    }
 }
 
 /// Put the loader back where it is missing: for every client the user opted in for, copy `source`
@@ -143,6 +169,8 @@ pub fn ensure_loader(env: &Env, source: &Path) -> Vec<Reconciled> {
             channel,
             client_dir,
         } = &e.step
+            // An earlier version recorded Phoenix too; there is nothing to copy there.
+            && channel != Channel::Phoenix.name()
             && !wanted.iter().any(|(_, d)| d == client_dir)
         {
             wanted.push((channel.clone(), client_dir.clone()));
@@ -559,5 +587,47 @@ mod tests {
         // Next to the binary wins (the archive, a build from source).
         std::fs::write(dir.join(DLL_NAME), b"beside").unwrap();
         assert_eq!(default_source(&env), dir.join(DLL_NAME));
+    }
+
+    #[test]
+    fn phoenix_gets_no_copy_and_the_dll_to_inject_is_checked() {
+        let w = World::new(Os::Windows);
+        let log = InstallLog::in_dir(&w.env.data_dir);
+        let root = w._t.path().join("appdata/Local/DiscordPhoenix/app");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut phoenix = w.client();
+        phoenix.channel = Channel::Phoenix;
+        phoenix.root = root.clone();
+        let o = install_loader(&w.env, &log, &phoenix, &w.source).unwrap();
+        assert_eq!(
+            o,
+            Outcome::InjectedAtLaunch {
+                source: w.source.clone()
+            }
+        );
+        assert!(!root.join(DLL_NAME).exists(), "nothing copied");
+        assert!(
+            ensure_loader(&w.env, &w.source).is_empty(),
+            "nothing recorded"
+        );
+        std::fs::remove_file(&w.source).unwrap();
+        let o = install_loader(&w.env, &log, &phoenix, &w.source).unwrap();
+        let Outcome::NothingToInject { beside, installed } = o else {
+            panic!("{o:?}");
+        };
+        assert_eq!(beside, w.source);
+        assert!(installed.ends_with(Path::new(DLL_DIR).join(DLL_NAME)));
+    }
+
+    #[test]
+    fn a_phoenix_choice_recorded_earlier_is_passed_over() {
+        let w = World::new(Os::Windows);
+        InstallLog::in_dir(&w.env.data_dir)
+            .record(Step::LoaderWanted {
+                channel: Channel::Phoenix.name().to_string(),
+                client_dir: w._t.path().join("appdata/Local/DiscordPhoenix/app"),
+            })
+            .unwrap();
+        assert!(ensure_loader(&w.env, &w.source).is_empty());
     }
 }

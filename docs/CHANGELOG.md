@@ -33,6 +33,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- `phoecord setup --loader` for Discord Phoenix no longer reports a missing `app-x.y.z` build: it copies nothing, says `phoecord launch` injects the loader, and checks the DLL is there (#434).
 - Phoenix on the proxy transport: "Copy Emoji Markdown" and the other copy, open-link and save entries only showed a notification; `phoecord launch` now does them. "Copy Emoji Markdown" says "No emojis in this message" when there are none.
 - PermissionsViewer: its menu entries are labelled "View Permissions".
 - Phoenix on the proxy transport (every launch on 0.1.0.2498): a plugin's window never opened, so "Channel Permissions", "Server Permissions", the "Sessions" button and the other entries that open one did nothing. The proxy now hands the window to the loader over the loader pipe, which draws it and sends the clicks back. Not yet checked live.

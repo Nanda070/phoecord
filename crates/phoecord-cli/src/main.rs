@@ -464,6 +464,17 @@ fn loader_line(
     use phoecord_installer::loader::Outcome;
     let (key, path) = match outcome {
         Outcome::Unsupported(_) => return l10n.t("cli-loader-unsupported"),
+        Outcome::InjectedAtLaunch { source } => ("cli-loader-injected", source),
+        Outcome::NothingToInject { beside, installed } => {
+            return tf(
+                l10n,
+                "cli-loader-nothing-to-inject",
+                &[
+                    ("beside", &beside.display().to_string()),
+                    ("installed", &installed.display().to_string()),
+                ],
+            );
+        }
         Outcome::Installed { path } => ("cli-loader-installed", path),
         Outcome::UpToDate { path } => ("cli-loader-up-to-date", path),
         Outcome::Foreign { path } => ("cli-loader-foreign", path),
