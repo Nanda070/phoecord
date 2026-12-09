@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- P.5: BetterFolders keeps the account's own order. Dragging servers or folders while it is on no longer saves the order with all folders on top; the account keeps its own mix, with what you moved. Not checked on Phoenix yet, so the warning stays in its description.
+
 ### Changed
 
 - 2.3.18 (ImageZoom): on Phoenix 0.1.0.2498 the hook in Discord's own picture viewer is on. A live probe (v7) confirmed that the viewer keeps a zoom set from outside and where the mouse is, so with `saveZoomValues` a picture now opens at the zoom you last left with the viewer's button or Ctrl+wheel. The wheel zoom and the lens still need parts Phoenix does not give PhoeCord yet. No Plugin API change. Not run live (2.5.1).

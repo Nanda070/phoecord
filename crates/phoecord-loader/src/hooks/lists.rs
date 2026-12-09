@@ -17,7 +17,10 @@
 //! signatures and turns them on ([`enable`]). Through the proxy they are placed by the worker and
 //! the rail's order shows from its next change. Dragging a server while the rail is reordered
 //! may save the order as shown to the account (seen live), so BetterFolders is off by default
-//! and its description says so.
+//! and its description says so. Since P.5 the plugin also gives the client its settings with
+//! the folders first and puts the account's own mix back into the settings PATCH
+//! (`phoecord_plugins::better_folders`), so this reorder finds nothing to move; the warning
+//! stays until that is checked live (2.5.1).
 //!
 //! # The DM list
 //!
