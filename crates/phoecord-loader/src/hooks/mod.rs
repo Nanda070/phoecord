@@ -83,6 +83,9 @@ pub mod sound_volume;
 /// SpotifyControls' now-playing card over the account panel (task 2.3.17).
 pub mod spotify_player;
 pub use crate::found;
+/// FakeDeafen's button over the account panel (Vencord userplugin: FakeDeafen).
+#[cfg(feature = "dll")]
+pub mod deafen;
 /// Env switches to find which half of the settings section a crash needs (task 2.3.24).
 pub mod diag;
 pub mod gateway;

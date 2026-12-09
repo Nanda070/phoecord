@@ -21,14 +21,22 @@
 //! (`emit_send` from a REST event goes out immediately). It carries your real state; the op 4
 //! handler below sees it like any other send and puts the fake on top while the switch is on.
 //!
-//! Not ported: the button and its icon, `showButton`, the keybind and `enableKeybind` (UI,
-//! Phase 2).
+//! The switch is also two entries of a channel's context menu ("Fake deafen: on" and "off"),
+//! and a 🕶 button over the account panel that sends the same clicks
+//! (`phoecord_loader::hooks::deafen`; `showButton` hides it).
+//!
+//! Not ported: the keybind and `enableKeybind`.
 
 use crate::commands::{Args, FnCmd, Subcommand};
 use crate::state::Shared;
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
+};
 
 const PLUGIN_ID: &str = "fake_deafen";
+/// The channel menu's entries (the account panel's button sends them too).
+pub const MENU_ON: &str = "on";
+pub const MENU_OFF: &str = "off";
 /// Gateway op 4: voice state update.
 const VOICE_STATE_UPDATE: i64 = 4;
 
@@ -65,6 +73,10 @@ impl FakeDeafen {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("FakeDeafen".into());
+                m.menu = vec![
+                    MenuEntry::new(MENU_ON, "menu-on").in_menu(MenuKind::Channel),
+                    MenuEntry::new(MENU_OFF, "menu-off").in_menu(MenuKind::Channel),
+                ];
                 m
             },
             state: Shared::default(),
@@ -80,31 +92,20 @@ impl FakeDeafen {
             "fakedeafen",
             "Look deafened to others while you still hear",
             move |host, args: &Args| {
-                let mut st = state.lock();
+                let enabled = state.lock().enabled;
                 let want = match args
                     .get("state")
                     .map(|s| s.trim().to_ascii_lowercase())
                     .as_deref()
                 {
-                    None | Some("") => !st.enabled,
+                    None | Some("") => !enabled,
                     Some("on" | "true" | "1" | "yes") => true,
                     Some("off" | "false" | "0" | "no") => false,
                     Some(other) => {
                         return host.t("fake_deafen-unknown-state", &[("state", other)]);
                     }
                 };
-                st.enabled = want;
-                // The script's `refresh_voice_state`; the Send handler adds the fake when on.
-                let refresh = st.refresh_payload(&*host);
-                drop(st);
-                if let Some(d) = refresh {
-                    host.emit_send(VOICE_STATE_UPDATE, d);
-                    host.log(if want {
-                        "voice state updated to fake deafen"
-                    } else {
-                        "voice state updated to normal"
-                    });
-                }
+                switch(&state, host, want);
                 host.t(
                     if want {
                         "fake_deafen-on"
@@ -117,6 +118,24 @@ impl FakeDeafen {
         )
         .option("state", "on or off; leave empty to flip", false)
         .boxed()
+    }
+}
+
+/// Sets the script's switch and sends the current voice state again, so it shows at once.
+fn switch(state: &Shared<State>, host: &mut dyn Host, want: bool) {
+    let refresh = {
+        let mut st = state.lock();
+        st.enabled = want;
+        // The script's `refresh_voice_state`; the Send handler adds the fake when on.
+        st.refresh_payload(&*host)
+    };
+    if let Some(d) = refresh {
+        host.emit_send(VOICE_STATE_UPDATE, d);
+        host.log(if want {
+            "voice state updated to fake deafen"
+        } else {
+            "voice state updated to normal"
+        });
     }
 }
 
@@ -188,6 +207,7 @@ impl Plugin for FakeDeafen {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Send { op } => *op == VOICE_STATE_UPDATE,
+            EventKind::Ui { name } => *name == "channel_menu_action",
             _ => false,
         }
     }
@@ -216,6 +236,12 @@ impl Plugin for FakeDeafen {
                 } else {
                     Verdict::Pass
                 }
+            }
+            Event::Ui(UiEvent::ChannelMenuAction { entry, .. }) => {
+                if entry == MENU_ON || entry == MENU_OFF {
+                    switch(&self.state, host, entry == MENU_ON);
+                }
+                Verdict::Pass
             }
             _ => Verdict::Pass,
         }
@@ -329,6 +355,29 @@ mod tests {
         let mut off = j(r#"{"op":4,"d":{}}"#);
         off.set("d", h.sent[1].1.clone());
         assert_eq!(chain.send(&mut h, 4, &mut off), Outcome::Untouched);
+    }
+
+    #[test]
+    fn the_channel_menu_flips_it_and_refreshes_the_voice_state() {
+        let (chain, _cmd) = setup();
+        let mut h = Rec::default();
+        op4(&chain, &mut h, REAL);
+        let click = |h: &mut Rec, entry| {
+            let event = UiEvent::ChannelMenuAction {
+                entry,
+                channel_id: 20,
+                guild_id: Some(9),
+            };
+            assert!(chain.ui_to(h, PLUGIN_ID, event).is_some());
+        };
+        click(&mut h, MENU_ON);
+        assert_eq!(h.sent.len(), 1);
+        assert_eq!(
+            op4(&chain, &mut h, REAL).1.at(&["d", "self_deaf"]),
+            Some(&Val::Bool(true))
+        );
+        click(&mut h, MENU_OFF);
+        assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Untouched);
     }
 
     #[test]
