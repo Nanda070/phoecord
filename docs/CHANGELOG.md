@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- P.10: UserMessagesPronouns shows the pronouns in the message header, right after the author's name ("Bob • he/him"), as Vencord does, instead of a line under the message. PhoeCord finds the name's element in the row by the names the author may be shown under, so no build address is needed; where it is not found, the line under the message stays.
+
 ### Changed
 
 - 2.3.18 (ImageZoom): on Phoenix 0.1.0.2498 the hook in Discord's own picture viewer is on. A live probe (v7) confirmed that the viewer keeps a zoom set from outside and where the mouse is, so with `saveZoomValues` a picture now opens at the zoom you last left with the viewer's button or Ctrl+wheel. The wheel zoom and the lens still need parts Phoenix does not give PhoeCord yet. No Plugin API change. Not run live (2.5.1).
