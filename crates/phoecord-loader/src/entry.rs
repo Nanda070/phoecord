@@ -3822,6 +3822,29 @@ fn lists_on() -> crate::ui::lists::On {
     }
 }
 
+/// PinDMs' saved pins, read when the list hooks go in (2.4.25): in an in-process launch `READY`
+/// goes past before the plugin sees any event, so without this the pinned DMs would move up only
+/// after the first menu click. The plugin's own first read is then skipped.
+#[cfg(target_arch = "x86_64")]
+fn seed_pins(log: &Logger) {
+    use phoecord_plugins::pin_dms::{KV_PINNED, PLUGIN_ID, SETTING_PINNED, shared_pins};
+    use phoecord_transport::config::{Config, Paths};
+    let paths = Paths::resolve();
+    let kv = phoecord_transport::host::KvStore::new(paths.data.join("plugins"))
+        .get(PLUGIN_ID, KV_PINNED);
+    let setting = Config::load(&paths.config).ok().and_then(|cfg| {
+        let v = cfg.plugins.get(PLUGIN_ID)?.get(SETTING_PINNED)?;
+        Some(phoecord_core::Val::from_json(serde_json::to_value(v).ok()?))
+    });
+    let pins = shared_pins();
+    if pins.load_saved(kv, setting) {
+        log.log(&format!(
+            "pin_dms: {} saved pin(s) read",
+            pins.pinned().len()
+        ));
+    }
+}
+
 /// PinDMs' pin on a DM row (2.3.19). Registered only when `pin_dms` is on at start and the
 /// element functions (with their layout, to pin) are found.
 #[cfg(target_arch = "x86_64")]
@@ -3903,6 +3926,9 @@ fn install_list_order(
         let on = lists_on();
         if !on.pin_dms && !on.better_folders {
             return false;
+        }
+        if on.pin_dms {
+            seed_pins(log);
         }
         let scan = crate::hooks::found::Scan {
             sigs,
