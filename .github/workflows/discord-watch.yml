@@ -1,0 +1,105 @@
+name: Discord build watch
+
+# Task 2.4.30: once a day, ask Discord's own Phoenix manifest API for the newest build on each
+# channel and run `phoecord sigs` on any build not checked before. Opens or updates an issue
+# "Discord build <version>: N/110 locators"; when every locator is found and the build has a
+# signature table, opens a PR pointing `signatures/discord.json` at it. Builds already checked are
+# remembered in the Actions cache, so a quiet day costs one manifest request per channel.
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: discord-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install brotli
+
+      - name: Builds checked before
+        uses: actions/cache/restore@v4
+        with:
+          path: watch/checked
+          key: discord-watch-${{ github.run_id }}
+          restore-keys: discord-watch-
+
+      - name: New builds
+        id: new
+        run: |
+          mkdir -p watch/checked
+          python -I scripts/discord_watch.py new --checked watch/checked --work watch/work > watch/new.json
+          cat watch/new.json
+          echo "count=$(python -c 'import json;print(len(json.load(open("watch/new.json"))))')" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.new.outputs.count != '0'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.new.outputs.count != '0'
+      - name: Build phoecord
+        if: steps.new.outputs.count != '0'
+        run: cargo build --release -p phoecord-cli
+
+      - name: Check each new build
+        if: steps.new.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'EOF'
+          import json, os, subprocess, pathlib, re
+
+          def run(*cmd, **kw):
+              return subprocess.run(cmd, text=True, capture_output=True, **kw)
+
+          for b in json.load(open("watch/new.json")):
+              version, channels = b["version"], ", ".join(b["channels"])
+              out = pathlib.Path(f"watch/sigs-{version}.txt")
+              sigs = run("target/release/phoecord", "sigs", b["exe"], env={**os.environ, "NO_COLOR": "1"})
+              out.write_text(sigs.stdout + sigs.stderr)
+              report = json.loads(run("python", "-I", "scripts/discord_watch.py", "report", str(out), version, channels).stdout)
+              # One issue per build: update the open one with this title prefix, else open one.
+              listed = json.loads(run("gh", "issue", "list", "--state", "open", "--search",
+                                      f'"Discord build {version}:" in:title', "--json", "number,title").stdout or "[]")
+              same = [i for i in listed if i["title"].startswith(f"Discord build {version}:")]
+              if same:
+                  n = str(same[0]["number"])
+                  run("gh", "issue", "edit", n, "--title", report["title"], "--body", report["body"], check=True)
+              else:
+                  run("gh", "issue", "create", "--title", report["title"], "--body", report["body"], check=True)
+              has_table = re.search(r'^\[build\."' + re.escape(version) + r'(\.0)?(\+[0-9a-f]+)?"\]',
+                                    pathlib.Path("signatures/phoenix.toml").read_text(), re.M)
+              if report["all"] and has_table:
+                  branch = f"discord-watch/{version}"
+                  run("git", "checkout", "-B", branch, "origin/main", check=True)
+                  run("python", "-I", "scripts/discord_watch.py", "bump", version, b["channels"][0], check=True)
+                  run("git", "-c", "user.name=github-actions[bot]",
+                      "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                      "commit", "-am", f"chore(signatures): support Discord {version}", check=True)
+                  run("git", "push", "-f", "origin", branch, check=True)
+                  run("gh", "pr", "create", "--head", branch, "--title", f"Support Discord {version}",
+                      "--body", f"The build watch found every locator on {version} ({channels}) and a "
+                                f"signature table for it: `signatures/discord.json` now points at it.")
+                  run("git", "checkout", "-", check=True)
+              pathlib.Path("watch/checked").mkdir(parents=True, exist_ok=True)
+              pathlib.Path(f"watch/checked/{version}").touch()
+          EOF
+
+      - name: Remember the checked builds
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: watch/checked
+          key: discord-watch-${{ github.run_id }}
