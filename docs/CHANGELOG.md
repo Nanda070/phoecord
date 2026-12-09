@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- P.30: CopyEmojiMarkdown (built-in plugin `copy_emoji_markdown`, off by default; setting `copyUnicode`; Vencord: CopyEmojiMarkdown): "Copy Emoji Markdown" in the message menu copies the markdown of every custom emoji of the message (`<:name:id>`, `<a:name:id>` when animated; text, reactions, then forwarded messages, each once), with `copyUnicode` also its reactions' default emojis as characters. The entry in the emoji picker's menu is not there yet (that menu is not located). Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
+
 ## [0.9.6] - 2026-12-08
 
 Ctrl+R keeps PhoeCord for real: Phoenix 0.1.0.2498 restarts through its own `--phoenix-relaunch` helper, which the loader now replaces with `phoecord launch` (checked live). PhoeCord's settings pages get an Apple-style look (tinted glass, rounder cards, pill buttons), a banner with PhoeCord's mascot, more settings (Discord's analytics, automatic updates, how PhoeCord connects) and a richer plugin window (tags, authors, links to phoecord.dev and the source). From buslan: VcNarrator speaks (P.24), CallTimer's hover card on a voice user (P.25), TypingIndicator on the channel list (P.80) and UserVoiceShow on the DM list and the profile (P.82). Most on-screen parts are not yet run live on Phoenix (task 2.5.1).
