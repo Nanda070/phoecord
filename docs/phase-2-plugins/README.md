@@ -107,7 +107,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.72** | SoundboardToVoice | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
 | **P.73** | StreamerModeOnStream | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
 | **P.74** | VoiceChatDoubleClick | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
-| **P.75** | BetterSearch | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
+| **P.75** | BetterSearch | everything | search, settings, the rest | ctyzc | 1.x | 3.2.6 | ⏳ |
 | **P.76** | BetterSettings | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
 | **P.77** | FullSearchContext | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
 | **P.78** | LoadingQuotes | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |

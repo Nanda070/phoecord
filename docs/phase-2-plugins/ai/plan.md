@@ -300,7 +300,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** voice, calls, sounds. **From:** 3.2.5.
 
-### P.75. BetterSearch (owner: not assigned; 1.x)
+### P.75. BetterSearch (owner: ctyzc; 1.x)
 
 **Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
 
