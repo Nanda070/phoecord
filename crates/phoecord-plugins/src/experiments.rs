@@ -31,7 +31,10 @@
 
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::{Shared, is_one_of};
-use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, Val, Verdict};
+use phoecord_core::{
+    ButtonTone, Event, EventKind, Host, HostResponse, Manifest, MenuEntry, MenuKind, Modal,
+    ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
+};
 
 const PLUGIN_ID: &str = "experiments";
 /// Most assignments of each kind kept.
@@ -44,6 +47,19 @@ const EVENTS: &[&str] = &["READY", "USER_UPDATE"];
 
 /// The button under Home in the server list.
 const BUTTON: &str = "experiments";
+/// The Experiments window.
+const WINDOW: &str = "experiments";
+/// Its filter field.
+const FIELD: &str = "filter";
+const SEARCH: &str = "search";
+const PREVIOUS: &str = "previous";
+const NEXT: &str = "next";
+const REFRESH: &str = "refresh";
+const CLOSE: &str = "close";
+/// Experiments listed on one page of the window.
+const PAGE: usize = 15;
+/// What the client asks for the assignments.
+const EXPERIMENTS_ROUTE: &str = "/experiments?with_guild_experiments=true";
 
 #[derive(Clone, Debug, PartialEq)]
 struct UserExp {
@@ -69,6 +85,26 @@ struct State {
     forced: bool,
     user: Vec<UserExp>,
     guild: Vec<GuildExp>,
+    window: Window,
+}
+
+/// Where the Experiments window is.
+#[derive(Default)]
+struct Window {
+    /// The filter in use (lower case; empty: everything).
+    filter: String,
+    /// What was typed in the filter field before the click being handled.
+    typed: Option<String>,
+    /// The page shown, from 0.
+    page: usize,
+    /// The answer of the last Refresh, shown once.
+    note: Option<String>,
+}
+
+/// One experiment in the window's list.
+enum Entry<'a> {
+    User(&'a UserExp),
+    Guild(&'a GuildExp),
 }
 
 fn int_at(l: &[Val], i: usize) -> Option<i64> {
@@ -236,6 +272,152 @@ impl State {
         }
         out
     }
+}
+
+impl State {
+    /// The experiments whose id or name contains `filter` (lower case; empty: all of them), the
+    /// ones for you first.
+    fn entries(&self, filter: &str) -> Vec<Entry<'_>> {
+        let hit = |s: &str| filter.is_empty() || s.to_lowercase().contains(filter);
+        self.user
+            .iter()
+            .filter(|e| hit(&e.hash.to_string()))
+            .map(Entry::User)
+            .chain(self.guild.iter().filter(|e| hit(&e.key)).map(Entry::Guild))
+            .collect()
+    }
+}
+
+/// An optional number as a window string, or nothing.
+fn part(host: &dyn Host, key: &str, arg: &str, v: Option<i64>) -> Option<String> {
+    v.map(|n| host.t(key, &[(arg, &n.to_string())]))
+}
+
+/// One line of the window's list: what the experiment is for and its id, then what is known.
+fn entry_line(host: &dyn Host, e: &Entry<'_>) -> String {
+    let (head, parts): (String, Vec<Option<String>>) = match e {
+        Entry::User(u) => (
+            host.t("experiments-window-user", &[("id", &u.hash.to_string())]),
+            vec![
+                part(host, "experiments-window-bucket", "bucket", u.bucket),
+                part(
+                    host,
+                    "experiments-window-population",
+                    "population",
+                    u.population,
+                ),
+                part(
+                    host,
+                    "experiments-window-override",
+                    "override",
+                    u.override_bucket.filter(|o| *o >= 0),
+                ),
+            ],
+        ),
+        Entry::Guild(g) => (
+            host.t("experiments-window-server", &[("key", &g.key)]),
+            vec![
+                part(host, "experiments-window-revision", "revision", g.revision),
+                g.revision.map(|_| {
+                    host.t(
+                        "experiments-window-populations",
+                        &[("count", &g.populations.to_string())],
+                    )
+                }),
+            ],
+        ),
+    };
+    let parts: Vec<String> = parts.into_iter().flatten().collect();
+    if parts.is_empty() {
+        head
+    } else {
+        format!("{head}: {}", parts.join(", "))
+    }
+}
+
+/// The Experiments window for `st`, at its filter and page (the page is clamped here).
+fn window(host: &dyn Host, st: &mut State, staff_rewrite: bool) -> Modal {
+    let mut m = Modal::new(WINDOW, host.t("experiments-window-title", &[]))
+        .with(ModalItem::Alert(host.t("experiments-window-warning", &[])));
+    if staff_rewrite {
+        m = m.with(ModalItem::Alert(host.t("experiments-window-staff-on", &[])));
+    }
+    if let Some(note) = st.window.note.take() {
+        m = m.with(ModalItem::Muted(note));
+    }
+    let overridden = st
+        .user
+        .iter()
+        .filter(|e| e.override_bucket.is_some_and(|o| o >= 0))
+        .count();
+    m = m.text(host.t(
+        "experiments-window-counts",
+        &[
+            ("user", &st.user.len().to_string()),
+            ("overridden", &overridden.to_string()),
+            ("guild", &st.guild.len().to_string()),
+        ],
+    ));
+    let staff = match st.user_flags {
+        Some(fl) if fl & STAFF != 0 && st.forced => "experiments-window-staff-forced",
+        Some(fl) if fl & STAFF != 0 => "experiments-window-staff-set",
+        Some(_) => "experiments-window-staff-unset",
+        None => "experiments-window-staff-unknown",
+    };
+    m = m.with(ModalItem::Muted(host.t(staff, &[])));
+    let filter = st.window.filter.clone();
+    if !filter.is_empty() {
+        m = m.with(ModalItem::Muted(
+            host.t("experiments-window-filter", &[("filter", &filter)]),
+        ));
+    }
+    let entries = st.entries(&filter);
+    let pages = entries.len().div_ceil(PAGE).max(1);
+    let page = st.window.page.min(pages - 1);
+    if entries.is_empty() {
+        let key = if filter.is_empty() {
+            "experiments-window-empty"
+        } else {
+            "experiments-window-no-match"
+        };
+        m = m.with(ModalItem::Muted(host.t(key, &[])));
+    }
+    for e in entries.iter().skip(page * PAGE).take(PAGE) {
+        m = m.text(entry_line(host, e));
+    }
+    if pages > 1 {
+        m = m.with(ModalItem::Muted(host.t(
+            "experiments-window-page",
+            &[
+                ("page", &(page + 1).to_string()),
+                ("pages", &pages.to_string()),
+            ],
+        )));
+    }
+    st.window.page = page;
+    m = m
+        .with(ModalItem::Field {
+            id: FIELD.into(),
+            label: host.t("experiments-window-field", &[]),
+        })
+        .with(ModalItem::Muted(host.t("experiments-window-hint", &[])))
+        .button(
+            ModalButton::new(SEARCH, host.t("experiments-window-search", &[]))
+                .tone(ButtonTone::Primary)
+                .keep_open(),
+        );
+    if pages > 1 {
+        m = m
+            .button(
+                ModalButton::new(PREVIOUS, host.t("experiments-window-previous", &[])).keep_open(),
+            )
+            .button(ModalButton::new(NEXT, host.t("experiments-window-next", &[])).keep_open());
+    }
+    m.button(ModalButton::new(REFRESH, host.t("experiments-window-refresh", &[])).keep_open())
+        .button(ModalButton::new(
+            CLOSE,
+            host.t("experiments-window-close", &[]),
+        ))
 }
 
 fn is_experiments_route(method: &str, route: &str) -> bool {
