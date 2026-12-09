@@ -151,3 +151,12 @@ The owner found these broken in a live test.
 | Experiments | the same | settings page seen working |
 | SilentMessageToggle | text pill; its state lives in the proxy and did not reach the loader | bell toggling seen; new position and tooltip pending |
 | HideComposerButtons `gift` | no fault found in the patch; a change applies after a restart | seen: no gift button in a DM |
+
+## Owner's live run, 2026-12-09: profile and server plugins (0.1.0.2498, proxy transport)
+
+| Plugin | Found | Cause | Fix | Checked live after the fix |
+|---|---|---|---|---|
+| ShowConnections | no icons on profiles | the loader had no profile data on the proxy transport; no image element on this build | `profile.get` from the loader; named buttons | not yet |
+| GlobalBadges | no badges on profiles | as above, and the client cannot draw another host's badge picture | badge names on the profile | not yet |
+| ViewIcons | nothing visible | the proxy's plugins had no window and no link opener | window with the link and "Open in Browser" | not yet |
+| ServerInfo | nothing visible | the proxy's plugins had no window | the proxy's window relay | not yet |
