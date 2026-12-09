@@ -161,7 +161,7 @@ impl BetterFolders {
     }
 
     /// The base64 settings in `value` given to the client: folders first. Whether it changed.
-    fn coming_in(&self, value: &mut Val) -> bool {
+    fn coming_in(&self, host: &mut dyn Host, value: &mut Val) -> bool {
         let Some(settings) = value.as_str().and_then(base64::decode) else {
             return false;
         };
@@ -169,6 +169,13 @@ impl BetterFolders {
             return false;
         };
         if let Some(kinds) = seen {
+            // Counts only: how a live run tells "no folders" from "not applied".
+            let folders = kinds.iter().filter(|&&k| k == Entry::Folder).count();
+            host.log(&format!(
+                "better_folders: {folders} folder(s), {} loose server(s), moved: {}",
+                kinds.len() - folders,
+                new != settings
+            ));
             *self.account() = Some(kinds);
         }
         if new == settings {
@@ -231,7 +238,7 @@ impl Plugin for BetterFolders {
         true
     }
 
-    fn on_event(&self, _: &mut dyn Host, event: Event<'_>) -> Verdict {
+    fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
             Event::RestRequest {
                 method: "PATCH",
@@ -243,7 +250,10 @@ impl Plugin for BetterFolders {
                 route: ROUTE,
                 status: 200..=299,
                 body,
-            } => verdict(body.get_mut("settings").is_some_and(|s| self.coming_in(s))),
+            } => verdict(
+                body.get_mut("settings")
+                    .is_some_and(|s| self.coming_in(host, s)),
+            ),
             Event::Dispatch { name, payload, .. } => {
                 let data = dispatch_data_mut(payload);
                 let settings = match name {
@@ -255,7 +265,7 @@ impl Plugin for BetterFolders {
                         .and_then(|s| s.get_mut("proto")),
                     _ => None,
                 };
-                verdict(settings.is_some_and(|s| self.coming_in(s)))
+                verdict(settings.is_some_and(|s| self.coming_in(host, s)))
             }
             _ => Verdict::Pass,
         }
