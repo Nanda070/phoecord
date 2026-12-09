@@ -50,6 +50,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - #438: pictures on Phoenix 0.1.0.2498 (the chat background, the typing line's avatars, PhoeCord's own images). The image element's `into_any_element` had no signature there: its frame grew since 0.1.0.2208. A new structural locator, `image element`, finds it by the type name it loads (`mana_gpui::media::layout_image::ImageElement`), on 2498 and on 2.0.x, and the loader takes it first; 2498's table gets the signature too. Not run live yet.
 - 2.4.30: Discord 2.0.x support, part 1. `phoecord sigs` finds 99 of 110 structural locators on Phoenix 2.0.3 (66 before) and still 110 of 110 on 0.1.0.2498: Discord renamed the crate `mana_html` to `leyline`, dropped the tester sign-in buttons, copied panic strings into every code unit and inlined several functions; each locator now has a route that survives those. The newest builds' real numbers are read (2.0.101081, which the fixed version field cuts to 2.0.35545), and `DiscordPTB.exe` / `DiscordCanary.exe` are known executable names.
+- Plugins that cannot work are archived instead of deleted: not listed in the settings, `phoecord plugins` or the site, no commands or hooks, and `enabled = true` in the config is ignored with one log line. UserVoiceShow is the first (it did not work on Phoenix 0.1.0.2498).
+### Fixed
+
+- ShowConnections and GlobalBadges show on profiles on Phoenix 0.1.0.2498 (proxy transport): the loader now asks the proxy for the profile answer (`profile.get`). The client cannot draw images there, so linked accounts and badges are named buttons; a click opens the account's page or the badge's picture, or copies the name where there is no page.
+- ViewIcons' window shows the picture's link, since the picture itself cannot be drawn on 0.1.0.2498.
 
 ### Added
 
