@@ -7,6 +7,9 @@
 //! - **UserMessagesPronouns**: "• he/him" after the author's name in Vencord; here a muted line.
 //! - **ShowTimeoutDuration**: the time left of the author's timeout, counting down, in red; with
 //!   `displayStyle` `tooltip` only while the row is hovered.
+//! - **WhoReacted** (P.7): under the message, each reaction's emoji with the avatars of up to
+//!   five who reacted and "+N" (the client's own reaction pills cannot be reached); while the
+//!   reactors it asked for are on their way the row asks for frames, so they show when they come.
 //! - **ShikiCodeblocks**: the message's code blocks again, coloured with the theme's palette, in
 //!   a card (the client's own block stays above it: it cannot be replaced from here).
 //!
@@ -21,6 +24,7 @@ use phoecord_i18n::{Args, Localizer};
 use phoecord_plugins::reply_timestamp::Reply;
 use phoecord_plugins::shiki_codeblocks::{Block, Kind, Look, MAX_LINES, Palette, highlight};
 use phoecord_plugins::show_timeout_duration::Timeout;
+use phoecord_plugins::who_reacted::Shown;
 use std::time::{Duration, Instant};
 
 /// The keys of these lines' strings, so a test can check both languages have them.
@@ -37,6 +41,8 @@ pub struct Extras {
     pub timeout: Option<Timeout>,
     pub pronouns: Option<String>,
     pub code: Option<(Vec<Block>, Look)>,
+    /// WhoReacted: the reactions with their avatars, and whether more are on their way.
+    pub reactions: Option<(Vec<Shown>, bool)>,
 }
 
 impl Extras {
@@ -45,6 +51,7 @@ impl Extras {
             && self.timeout.is_none()
             && self.pronouns.is_none()
             && self.code.is_none()
+            && self.reactions.is_none()
     }
 }
 
@@ -178,6 +185,14 @@ pub fn add(
         // The time left changes by the second: keep asking for frames while it is drawn.
         motions.hold(now + TICK);
     }
+    if let Some((shown, waiting)) = &extras.reactions {
+        if !shown.is_empty() {
+            plan.below.push(reactions_node(shown));
+        }
+        if *waiting {
+            motions.hold(now + WAITING);
+        }
+    }
     if let Some((blocks, look)) = &extras.code {
         for block in blocks {
             let node = block_node(block, look, &look.palette);
@@ -199,6 +214,34 @@ pub fn add(
             });
         }
     }
+}
+
+/// An avatar's or a custom emoji's side under a reaction, in pixels.
+const FACE: f32 = 16.0;
+/// How long a row keeps asking for frames after a draw while reactors are on their way.
+const WAITING: Duration = Duration::from_millis(250);
+
+/// The reactions with who reacted, as one wrapping row of pills.
+fn reactions_node(shown: &[Shown]) -> Node {
+    let pills = shown
+        .iter()
+        .map(|s| {
+            let mut parts = vec![match s.emoji.image() {
+                Some(url) => Node::image(url, FACE, FACE),
+                None => Node::text(s.emoji.name.clone(), Tone::Text, Size::Small),
+            }];
+            parts.extend(s.avatars.iter().map(|a| Node::image(a.clone(), FACE, FACE)));
+            if s.more > 0 {
+                parts.push(Node::text(
+                    format!("+{}", s.more),
+                    Tone::Muted,
+                    Size::Caption,
+                ));
+            }
+            Node::row(3.0, parts).surface(Surface::Pill(Tone::Muted))
+        })
+        .collect();
+    Node::row(6.0, pills).wrap_children()
 }
 
 /// How many of a block's lines [`MAX_LINES`] cuts off.
@@ -262,6 +305,7 @@ mod tests {
             }),
             pronouns: Some("he/him".into()),
             code: None,
+            reactions: None,
         };
         let mut motions = Motions::new(true);
         let plan = plan_of(&extras, 1_796_385_660_000, &mut motions);
@@ -363,5 +407,66 @@ mod tests {
         let inner = plan.below[0].boxed().unwrap().children[0].boxed().unwrap();
         assert_eq!(inner.surface, Surface::Plain);
         assert_eq!(inner.children.len(), MAX_LINES);
+    }
+
+    #[test]
+    fn who_reacted_shows_the_emoji_the_avatars_and_the_rest() {
+        use phoecord_plugins::who_reacted::Emoji;
+        let face = |n: u8| format!("https://cdn.discordapp.com/embed/avatars/{n}.png");
+        let extras = Extras {
+            reactions: Some((
+                vec![
+                    Shown {
+                        emoji: Emoji {
+                            name: "👍".into(),
+                            id: None,
+                            animated: false,
+                        },
+                        count: 7,
+                        avatars: (0..5).map(face).collect(),
+                        more: 2,
+                    },
+                    Shown {
+                        emoji: Emoji {
+                            name: "party".into(),
+                            id: Some(555),
+                            animated: false,
+                        },
+                        count: 1,
+                        avatars: vec![face(1)],
+                        more: 0,
+                    },
+                ],
+                false,
+            )),
+            ..Extras::default()
+        };
+        let mut motions = Motions::new(true);
+        let plan = plan_of(&extras, 0, &mut motions);
+        assert_eq!(plan.below.len(), 1);
+        assert_eq!(plan.below[0].texts(), ["👍", "+2"]);
+        let row = plan.below[0].boxed().unwrap();
+        assert!(row.wrap);
+        let pills: Vec<usize> = row
+            .children
+            .iter()
+            .map(|p| p.boxed().unwrap().children.len())
+            .collect();
+        assert_eq!(
+            pills,
+            [7, 2],
+            "emoji, five avatars, +2; custom emoji and one avatar"
+        );
+        assert!(!motions.moving(Instant::now()));
+        // Still waiting: nothing drawn yet, but frames are asked for.
+        let extras = Extras {
+            reactions: Some((Vec::new(), true)),
+            ..Extras::default()
+        };
+        let now = Instant::now();
+        let mut motions = Motions::new(true);
+        let plan = plan_of(&extras, 0, &mut motions);
+        assert!(plan.below.is_empty());
+        assert!(motions.moving(now));
     }
 }

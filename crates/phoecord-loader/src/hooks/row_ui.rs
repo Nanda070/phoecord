@@ -93,6 +93,7 @@ impl RowSource for Plugins {
                 .of_message(id, now_ms),
             pronouns: phoecord_plugins::user_messages_pronouns::shared_pronouns().of_message(id),
             code: phoecord_plugins::shiki_codeblocks::shared_code().of_message(id),
+            reactions: phoecord_plugins::who_reacted::shared_reactors().show(id),
         }
     }
 }
