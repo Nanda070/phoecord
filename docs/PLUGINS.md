@@ -47,7 +47,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | BetterGifPicker | Open the GIF picker on favourites | 🎨 UI | 1.x | 3.2.1 |
 | BetterRoleContext | Copy colour, edit role, view icon in role menus | 🎨 UI | v1.0 | partial: 2.4.14: code done (`better_role_context`): "Copy Role Color" (`#rrggbb`), "View Role Icon" (in the `roleIconFileFormat` format, png by default) and "Copy Role ID" run on a role as Discord sends it; no entry is shown, because Phoenix has no role menu (2.3.11's menus are message, user, channel and server); not ported: "Edit Role" and "View Role Members", which open Discord's own server settings and member list, which a plugin cannot open on Phoenix; the live run is 2.5.1 |
 | BetterRoleDot | Copy role colour on click; dot and colour together | 🎨 UI | 1.x | 3.2.3 |
-| BetterSearch | Extra message search options | 🎨 UI | 1.x | 3.2.6 |
+| BetterSearch | Extra message search options | 🎨 UI | 1.x | ✅ P.75 (`better_search`): Vencord's ten extra filters (`includeNsfw:`, `repliedToMessageId:`, `repliedToUserId:`, `mentionsRoleId:`, `mentionEveryone:`, `embedType:`, `embedProvider:`, `commandId:`, `commandName:`, `slop:`) typed in the search box go to Discord as their query parameters (the plugin rewrites the search call). Not ported: the filters in the search box's autocomplete (the client's search parser is not reached); the live run is 2.5.1 |
 | BetterSessions | Exact timestamps and names for sessions, new-session alerts | 🌐 + 🎨 | v1.0 | done: data — new-session alerts, `/phoecord sessions` / 2 (names, badge, icons) |
 | BetterSettings | Faster settings menu | 🎨 UI | 1.x | 3.2.6 |
 | BetterUploadButton | Single-click upload, right-click menu | 🎨 UI | 1.x | 3.2.1 |
