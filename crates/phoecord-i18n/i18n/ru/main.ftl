@@ -154,6 +154,7 @@ plugin-desc-better_role_context = Копирование цвета и ID рол
 plugin-desc-image_filename = Показ имён файлов изображений из сообщения
 plugin-desc-hide_media = Скрытие вложений и встраиваний сообщения из его меню
 plugin-desc-reveal_all_spoilers = Раскрытие всех спойлеров сообщения или последних сообщений канала из их меню
+plugin-desc-copy_emoji_markdown = Копирование своих эмодзи сообщения в виде разметки из его меню
 plugin-desc-better_gif_alt_text = Альт-текст GIF-вложений из имени файла
 plugin-desc-replace_google_search = Поиск текста сообщения в выбранном поисковике
 plugin-desc-open_in_app = Открытие ссылок Spotify, Steam, Epic Games, Tidal и Apple Music из сообщения в их приложениях

@@ -15,6 +15,7 @@ pub const KNOWN: &[&str] = &[
     "expression_manager",
     "better_role_context",
     "image_filename",
+    "copy_emoji_markdown",
     "replace_google_search",
     "open_in_app",
     "permissions_viewer",
@@ -1268,6 +1269,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-wait-seconds",
             ),
         ],
+        "copy_emoji_markdown" => vec![SettingSpec::new(
+            "copyUnicode",
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-copy-unicode",
+        )],
         "image_filename" => vec![SettingSpec::new(
             "showFullUrl",
             SettingKind::Bool,
