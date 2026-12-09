@@ -3248,7 +3248,8 @@ fn ask_proxy_for_timeouts() {
         Ok(asked) => row_ui::set_remote_timeouts(Box::new(move |message| {
             let on = crate::start::observer()
                 .is_some_and(|e| e.cfg().is_enabled("show_timeout_duration"));
-            on.then(|| asked.get(message, Instant::now()))?
+            let limit = Duration::from_millis(20);
+            on.then(|| asked.get_waiting(message, Instant::now(), limit))?
         })),
         Err(e) => Logger::from_env().log(&format!("message rows: no timeout thread ({e})")),
     }

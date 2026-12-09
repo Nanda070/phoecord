@@ -5,21 +5,27 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The most keys kept; past it the answers start over.
 const MAX_KEYS: usize = 10_000;
+/// How long [`Asked::get_waiting`] stops waiting after a wait that ran out.
+const PAUSE: Duration = Duration::from_secs(5);
 
 /// What is known about each key asked for.
 pub struct Asked<K, V> {
-    /// Per key: the answer, if there is one, and when it was last asked.
-    known: Mutex<HashMap<K, (Option<V>, Instant)>>,
+    /// Per key: the answer, if there is one, when it was last asked and whether it ever was
+    /// answered.
+    known: Mutex<HashMap<K, (Option<V>, Instant, bool)>>,
     ask: Mutex<Sender<K>>,
     /// How old an answer gets before it is asked again.
     stale: Duration,
     /// How soon a key with no answer is asked about again.
     retry: Duration,
+    answered: Condvar,
+    /// No waiting before this: the proxy was too slow.
+    paused: Mutex<Option<Instant>>,
 }
 
 impl<K: Copy + Eq + Hash, V: Copy> Asked<K, V> {
@@ -31,6 +37,8 @@ impl<K: Copy + Eq + Hash, V: Copy> Asked<K, V> {
             ask: Mutex::new(ask),
             stale,
             retry,
+            answered: Condvar::new(),
+            paused: Mutex::new(None),
         };
         (store, asked)
     }
@@ -38,22 +46,23 @@ impl<K: Copy + Eq + Hash, V: Copy> Asked<K, V> {
     /// The last answer for `key`; asks again when there is none or it is old.
     pub fn get(&self, key: K, now: Instant) -> Option<V> {
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
-        let (answer, due) = match known.get(&key) {
-            Some(&(answer, asked)) => {
+        let (answer, due, answered) = match known.get(&key) {
+            Some(&(answer, asked, answered)) => {
                 let wait = if answer.is_some() {
                     self.stale
                 } else {
                     self.retry
                 };
-                (answer, now.saturating_duration_since(asked) >= wait)
+                let due = now.saturating_duration_since(asked) >= wait;
+                (answer, due, answered)
             }
-            None => (None, true),
+            None => (None, true, false),
         };
         if due {
             if known.len() >= MAX_KEYS {
                 known.clear();
             }
-            known.insert(key, (answer, now));
+            known.insert(key, (answer, now, answered));
             let ask = self.ask.lock().unwrap_or_else(PoisonError::into_inner);
             // A closed channel only means nobody answers.
             let _ = ask.send(key);
@@ -61,11 +70,40 @@ impl<K: Copy + Eq + Hash, V: Copy> Asked<K, V> {
         answer
     }
 
+    /// [`Asked::get`], waiting up to `limit` for the first answer about `key`: for what must be
+    /// there the first time it is drawn (a message row's height is measured once). A wait that
+    /// runs out stops the waiting for a while, so a stuck proxy costs one `limit`, not one a row.
+    pub fn get_waiting(&self, key: K, now: Instant, limit: Duration) -> Option<V> {
+        let first = !self
+            .known
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(&key);
+        let answer = self.get(key, now);
+        let mut paused = self.paused.lock().unwrap_or_else(PoisonError::into_inner);
+        if !first || paused.is_some_and(|until| now < until) {
+            return answer;
+        }
+        // `get` left the entry with the time of this question; an answer marks it.
+        let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        let (known, waited) = self
+            .answered
+            .wait_timeout_while(known, limit, |known| {
+                !known.get(&key).is_some_and(|entry| entry.2)
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        if waited.timed_out() {
+            *paused = Some(now + PAUSE);
+        }
+        known.get(&key).and_then(|entry| entry.0)
+    }
+
     /// Keeps an answer; `None` forgets the last one.
     pub fn answer(&self, key: K, answer: Option<V>) {
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
-        let asked = known.get(&key).map_or_else(Instant::now, |&(_, at)| at);
-        known.insert(key, (answer, asked));
+        let asked = known.get(&key).map_or_else(Instant::now, |&(_, at, _)| at);
+        known.insert(key, (answer, asked, true));
+        self.answered.notify_all();
     }
 }
 
@@ -118,5 +156,19 @@ mod tests {
         assert_eq!(asked.try_iter().count(), 1);
         store.answer(1, None);
         assert_eq!(store.get(1, start + RETRY + STALE), None);
+    }
+
+    #[test]
+    fn the_first_question_waits_for_its_answer_and_gives_up_in_time() {
+        let limit = Duration::from_secs(5);
+        let store = spawn("ask-test", STALE, RETRY, |key: u64| Some(Some(key * 2))).unwrap();
+        assert_eq!(store.get_waiting(3, Instant::now(), limit), Some(6));
+        // Nobody answers: one wait runs out, and the next key is not waited for.
+        let (stuck, _asked) = Asked::<u64, u64>::new(STALE, RETRY);
+        let short = Duration::from_millis(10);
+        let start = Instant::now();
+        assert_eq!(stuck.get_waiting(1, start, short), None);
+        assert_eq!(stuck.get_waiting(2, start, limit), None);
+        assert!(start.elapsed() < limit);
     }
 }
