@@ -14,6 +14,7 @@ use super::packages::{self, RemoveConfirm};
 use super::settings::{self, Control, Edit, EditError, Row, Source, Stored};
 use phoecord_catalog::store::{Error, Store};
 use phoecord_core::{SettingKind, Val};
+use std::collections::BTreeSet;
 
 /// The keys of the page's own strings, so a test can check both languages have them. The cards
 /// and the dialog also use [`settings::KEYS`].
@@ -24,6 +25,10 @@ pub const KEYS: &[&str] = &[
     "phoenix-plugins-filter-all",
     "phoenix-plugins-filter-on",
     "phoenix-plugins-filter-off",
+    "phoenix-plugins-filter-favorites",
+    "phoenix-plugins-filter-new",
+    "phoenix-plugins-filter-user",
+    "phoenix-plugins-filter-api",
     "phoenix-plugins-settings",
     "phoenix-plugins-remove",
     "phoenix-plugins-add-item",
@@ -31,39 +36,67 @@ pub const KEYS: &[&str] = &[
     "phoenix-settings-install",
 ];
 
+/// Vencord's filter of the plugin list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Filter {
     #[default]
     All,
+    Favorites,
     On,
     Off,
+    /// Added since the page was last visited ([`super::plugin_marks`]).
+    New,
+    /// Installed packages.
+    User,
+    /// Plugins other plugins build on, which Vencord names `…API`.
+    Api,
 }
 
 impl Filter {
-    pub const ALL: [Filter; 3] = [Filter::All, Filter::On, Filter::Off];
+    pub const ALL: [Filter; 7] = [
+        Filter::All,
+        Filter::Favorites,
+        Filter::On,
+        Filter::Off,
+        Filter::New,
+        Filter::User,
+        Filter::Api,
+    ];
 
     fn key(self) -> &'static str {
         match self {
             Filter::All => "phoenix-plugins-filter-all",
+            Filter::Favorites => "phoenix-plugins-filter-favorites",
             Filter::On => "phoenix-plugins-filter-on",
             Filter::Off => "phoenix-plugins-filter-off",
+            Filter::New => "phoenix-plugins-filter-new",
+            Filter::User => "phoenix-plugins-filter-user",
+            Filter::Api => "phoenix-plugins-filter-api",
         }
     }
 
-    pub fn keeps(self, enabled: bool) -> bool {
+    /// Whether the list shows the plugin of `row`, a `package` or built in.
+    fn keeps(self, row: &Row, package: bool, view: &View) -> bool {
         match self {
             Filter::All => true,
-            Filter::On => enabled,
-            Filter::Off => !enabled,
+            Filter::Favorites => view.favorites.contains(&row.id),
+            Filter::On => row.enabled,
+            Filter::Off => !row.enabled,
+            Filter::New => view.new.contains(&row.id),
+            Filter::User => package,
+            Filter::Api => row.name.ends_with("API"),
         }
     }
 }
 
-/// What the user has typed and picked at the top of the page.
+/// What the user has typed and picked at the top of the page, and what the page knows of the
+/// plugins from [`super::plugin_marks`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct View {
     pub query: String,
     pub filter: Filter,
+    pub favorites: BTreeSet<String>,
+    pub new: BTreeSet<String>,
 }
 
 /// One plugin's card.
@@ -81,6 +114,7 @@ pub struct Card {
     pub rights: Vec<String>,
     /// Whether the card has a cog.
     pub has_settings: bool,
+    pub favorite: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -125,8 +159,9 @@ fn rows(src: &Source<'_>) -> impl Iterator<Item = (Row, bool)> {
 pub fn page(src: &Source<'_>, view: &View) -> Page {
     let ui = src.ui;
     let cards: Vec<Card> = rows(src)
-        .filter(|(r, _)| matches(r, &view.query) && view.filter.keeps(r.enabled))
+        .filter(|(r, package)| matches(r, &view.query) && view.filter.keeps(r, *package, view))
         .map(|(r, package)| Card {
+            favorite: view.favorites.contains(&r.id),
             has_settings: !r.controls.is_empty(),
             package,
             id: r.id,
@@ -401,6 +436,7 @@ mod tests {
         let view = View {
             query: query.into(),
             filter,
+            ..View::default()
         };
         with_source(config, |s| page(s, &view))
             .cards
@@ -424,7 +460,7 @@ mod tests {
                 s,
                 &View {
                     query: "zzz".into(),
-                    filter: Filter::All,
+                    ..View::default()
                 },
             )
         });
@@ -438,6 +474,34 @@ mod tests {
         assert_eq!(ids(&c, "", Filter::On), ["quiet"]);
         assert_eq!(ids(&c, "", Filter::Off), ["hello_wasm", "every_kind"]);
         assert!(ids(&c, "every", Filter::On).is_empty());
+    }
+
+    #[test]
+    fn each_filter_keeps_its_own_plugins() {
+        let c = Config::default();
+        let view = |filter| View {
+            filter,
+            favorites: ["quiet".to_string()].into(),
+            new: ["every_kind".to_string()].into(),
+            ..View::default()
+        };
+        let ids = |filter| -> Vec<String> {
+            with_source(&c, |s| page(s, &view(filter)))
+                .cards
+                .into_iter()
+                .map(|c| c.id)
+                .collect()
+        };
+        assert_eq!(ids(Filter::Favorites), ["quiet"]);
+        assert_eq!(ids(Filter::New), ["every_kind"]);
+        assert_eq!(ids(Filter::User), ["hello_wasm"]);
+        assert!(ids(Filter::Api).is_empty(), "no API plugin among these");
+        let stars: Vec<bool> = with_source(&c, |s| page(s, &view(Filter::All)))
+            .cards
+            .iter()
+            .map(|c| c.favorite)
+            .collect();
+        assert_eq!(stars, [false, false, true]);
     }
 
     #[test]

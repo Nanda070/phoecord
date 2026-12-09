@@ -433,7 +433,16 @@ impl Draw<'_> {
                 gap: Some(6.0),
                 ..Style::default()
             };
-            let header: Vec<Child> = switch.into_iter().chain(icon).collect();
+            let star_style = Style {
+                text_color: Some(match tile.favorite {
+                    true => Hsla::rgb(AMBER, 1.0),
+                    false => Hsla::rgb(MUTED_TEXT, 1.0),
+                }),
+                ..icon_style
+            };
+            let star = if tile.favorite { "★" } else { "☆" };
+            let star = self.button(star, star_style, &tile.star);
+            let header: Vec<Child> = switch.into_iter().chain(star).chain(icon).collect();
             let header = self.block(header_style, None, &header);
             let description =
                 self.text(&tile.description, text_style(Some(13.0), Some(MUTED_TEXT)));
@@ -609,6 +618,77 @@ impl Draw<'_> {
                 ..shape(WHITE, 0.9, MASCOT_SIZE / 2.0)
             };
             self.block(circle, None, &parts)
+        }
+    }
+
+    /// Vencord's filter: a bar with the picked option and an arrow, and under it, when open,
+    /// every option, the picked one ticked.
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    unsafe fn dropdown(
+        &mut self,
+        label: &str,
+        open: bool,
+        toggle: &Press,
+        options: &[Button],
+    ) -> Option<Child> {
+        // SAFETY (every call below): forwarded from the caller's contract.
+        unsafe {
+            let row = Style {
+                flex: Some(Direction::Row),
+                align: Some(Align::Center),
+                justify: Some(Justify::SpaceBetween),
+                padding: Some(Edges::xy(12.0, 8.0)),
+                text_size: Some(14.0),
+                radius: Some(10.0),
+                pointer: true,
+                ..Style::default()
+            };
+            let bar = Style {
+                background: Some(Hsla::rgb(GREY, 0.12)),
+                border: Some(Border {
+                    width: 1.0,
+                    color: Hsla::rgb(if open { BLURPLE } else { GREY }, 0.5),
+                }),
+                ..row
+            };
+            let name = self.text(label, Style::default());
+            let arrow = self.text(
+                if open { "▴" } else { "▾" },
+                text_style(None, Some(MUTED_TEXT)),
+            );
+            let bar_children: Vec<Child> = name.into_iter().chain(arrow).collect();
+            let bar = self.block(bar, Some(toggle), &bar_children);
+            let list = if open {
+                let mut items = Vec::with_capacity(options.len());
+                for option in options {
+                    let picked = option.tone == ButtonTone::Selected;
+                    let name = self.text(&option.label, Style::default());
+                    let tick = self.text(if picked { "✓" } else { " " }, Style::default());
+                    let children: Vec<Child> = name.into_iter().chain(tick).collect();
+                    let style = Style {
+                        background: picked.then(|| Hsla::rgb(GREY, 0.14)),
+                        ..row
+                    };
+                    items.extend(self.block(style, Some(&option.press), &children));
+                }
+                let list = Style {
+                    padding: Some(Edges::all(4.0)),
+                    background: Some(Hsla::rgb(GREY, 0.07)),
+                    border: Some(Border {
+                        width: 1.0,
+                        color: Hsla::rgb(GREY, 0.18),
+                    }),
+                    radius: Some(RADIUS),
+                    ..column(2.0)
+                };
+                self.block(list, None, &items)
+            } else {
+                None
+            };
+            let children: Vec<Child> = bar.into_iter().chain(list).collect();
+            self.block(column(4.0), None, &children)
         }
     }
 
@@ -847,6 +927,12 @@ impl Draw<'_> {
                 body,
                 buttons,
             } => unsafe { self.banner(title, body, buttons) },
+            Node::Dropdown {
+                label,
+                open,
+                toggle,
+                options,
+            } => unsafe { self.dropdown(label, *open, toggle, options) },
             Node::Chips(chips) => {
                 let mut children = Vec::with_capacity(chips.len());
                 for chip in chips {
@@ -1034,6 +1120,8 @@ mod tests {
                 name: name.into(),
                 on: false,
                 enable: Press::Enable(id.into()),
+                favorite: false,
+                star: Press::Favorite(id.into()),
                 icon: CardIcon::Settings,
                 open: Press::Cog(id.into()),
                 description: "Removes tracking".into(),
@@ -1070,7 +1158,15 @@ mod tests {
         let page_texts = texts(&elements::take());
         assert_eq!(
             page_texts,
-            ["Plugins", "⚙", "Removes tracking", "⚙", "Removes tracking"]
+            [
+                "Plugins",
+                "⚙",
+                "☆",
+                "Removes tracking",
+                "⚙",
+                "☆",
+                "Removes tracking"
+            ]
         );
         let rows = switches::take();
         assert_eq!((rows.len(), rows[0].label.as_str()), (2, "ClearURLs"));

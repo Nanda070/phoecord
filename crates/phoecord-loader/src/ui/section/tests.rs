@@ -94,6 +94,17 @@ fn words(nodes: &[Node]) -> Vec<String> {
                 out.extend(buttons.iter().map(|b| b.label.clone()));
             }
             Node::Chips(items) | Node::People(items) => out.extend(items.iter().cloned()),
+            Node::Dropdown {
+                label,
+                options,
+                open,
+                ..
+            } => {
+                out.push(label.clone());
+                if *open {
+                    out.extend(options.iter().map(|b| b.label.clone()));
+                }
+            }
             Node::Swatches(_) => {}
         }
     }
@@ -211,9 +222,15 @@ fn the_plugin_list_is_one_list_of_equal_cards_two_to_a_row_and_filtered() {
     assert_unique(&page);
     assert!(modal_of(&page).is_none());
     assert!(has(&page, &Press::Install));
+    // The filter's list opens from its bar, and picking one closes it.
+    assert!(!has(&page, &Press::Filter(Filter::Favorites)));
+    state.press(&Press::FilterMenu, true);
+    let open = list(&state, &config, 30);
     for filter in Filter::ALL {
-        assert!(has(&page, &Press::Filter(filter)));
+        assert!(has(&open, &Press::Filter(filter)));
     }
+    state.press(&Press::Filter(Filter::All), true);
+    assert!(!state.filter_open);
     assert!(
         page.iter().any(|n| matches!(
             n,

@@ -149,6 +149,9 @@ pub struct PluginTile {
     pub on: bool,
     /// The switch.
     pub enable: Press,
+    pub favorite: bool,
+    /// The star beside the name.
+    pub star: Press,
     pub icon: CardIcon,
     /// The icon: opens the modal.
     pub open: Press,
@@ -224,6 +227,14 @@ pub enum Node {
     },
     /// Small labels side by side (a plugin's kinds, as Vencord's tags).
     Chips(Vec<String>),
+    /// Vencord's filter dropdown: the picked option on a bar that opens the list under it.
+    Dropdown {
+        label: String,
+        open: bool,
+        toggle: Press,
+        /// The options; the picked one is [`ButtonTone::Selected`].
+        options: Vec<Button>,
+    },
     /// People, each with a round badge of their initial (a plugin's authors).
     People(Vec<String>),
 }
@@ -236,6 +247,10 @@ pub enum Press {
     Language(Option<String>),
     FullReady,
     Filter(Filter),
+    /// The filter's bar: opens or closes its list.
+    FilterMenu,
+    /// A plugin card's star.
+    Favorite(String),
     /// A plugin card's cog or info icon: opens the plugin's modal.
     Cog(String),
     /// The modal's X, a click outside it.
@@ -299,6 +314,8 @@ pub enum Effect {
         text: String,
     },
     Install,
+    /// A favourite added or taken away: the host keeps them.
+    Favorite(String),
     Remove {
         id: String,
         name: String,
@@ -336,6 +353,8 @@ pub struct Notice {
 pub struct State {
     page: Option<SectionPage>,
     pub view: plugins_page::View,
+    /// The filter's list is open.
+    pub filter_open: bool,
     /// The plugin whose modal is open.
     pub open: Option<String>,
     pub pending: Option<Pending>,
@@ -349,6 +368,7 @@ impl State {
             self.pending = None;
             self.notice = None;
             self.open = None;
+            self.filter_open = false;
         }
     }
 
@@ -388,7 +408,15 @@ impl State {
             self.pending = None;
         }
         self.notice = None;
+        if !matches!(press, Press::FilterMenu) {
+            self.filter_open = false;
+        }
         Some(match press {
+            Press::FilterMenu => {
+                self.filter_open = !self.filter_open;
+                return None;
+            }
+            Press::Favorite(id) => Effect::Favorite(id.clone()),
             Press::Quick(action) => Effect::Quick(*action),
             Press::AskRestart => {
                 self.pending = Some(Pending::Restart { plugin: None });
@@ -746,15 +774,26 @@ pub fn plugins(state: &State, src: &Source<'_>, loaded: bool, ui: Ui<'_>) -> Vec
         value: state.view.query.clone(),
         shown: String::new(),
     });
-    let filters = page.filters.into_iter().map(|(filter, label)| {
-        let tone = if filter == state.view.filter {
-            ButtonTone::Selected
-        } else {
-            ButtonTone::Plain
-        };
-        button(label, tone, Press::Filter(filter))
+    let mut picked = String::new();
+    let options = page
+        .filters
+        .into_iter()
+        .map(|(filter, label)| {
+            let tone = if filter == state.view.filter {
+                picked.clone_from(&label);
+                ButtonTone::Selected
+            } else {
+                ButtonTone::Plain
+            };
+            button(label, tone, Press::Filter(filter))
+        })
+        .collect();
+    out.push(Node::Dropdown {
+        label: picked,
+        open: state.filter_open,
+        toggle: Press::FilterMenu,
+        options,
     });
-    out.push(Node::Buttons(filters.collect()));
     out.push(Node::Heading(plain("phoenix-plugins-title")));
     if !loaded {
         out.push(Node::Muted(plain("phoenix-section-loading")));
@@ -780,6 +819,8 @@ fn plugin_tile(c: &Card) -> Node {
         name: c.name.clone(),
         on: c.enabled,
         enable: Press::Enable(c.id.clone()),
+        favorite: c.favorite,
+        star: Press::Favorite(c.id.clone()),
         icon: if c.has_settings {
             CardIcon::Settings
         } else {
@@ -1102,7 +1143,18 @@ pub fn presses(nodes: &[Node]) -> Vec<&Press> {
                 out.extend(presses(children));
             }
             Node::Columns(children) => out.extend(presses(children)),
-            Node::Plugin(tile) => out.extend([&tile.enable, &tile.open]),
+            Node::Plugin(tile) => out.extend([&tile.enable, &tile.star, &tile.open]),
+            Node::Dropdown {
+                toggle,
+                options,
+                open,
+                ..
+            } => {
+                out.push(toggle);
+                if *open {
+                    out.extend(options.iter().map(|b| &b.press));
+                }
+            }
             Node::Modal(modal) => {
                 out.push(&modal.close);
                 out.extend(modal.links.iter().map(|b| &b.press));

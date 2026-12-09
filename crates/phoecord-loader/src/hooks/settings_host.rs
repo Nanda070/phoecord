@@ -26,6 +26,7 @@ use crate::hooks::guard::LogFn;
 use crate::hooks::section_draw::{Presses, SWITCH_KEYS};
 use crate::hooks::settings_sidebar::Labels;
 use crate::ipc::{Msg, PluginInfo};
+use crate::ui::plugin_marks::{self, Marks};
 use crate::ui::section::{self, Effect, FieldId, Node, Pending, SectionPage, State};
 use crate::ui::settings::{self, EditError, Page};
 use crate::ui::settings_view::{self, Action, Actions, Item};
@@ -35,6 +36,7 @@ use phoecord_core::Manifest;
 use phoecord_i18n::Localizer;
 use phoecord_transport::Engine;
 use phoecord_transport::config::{Config, Paths};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -70,6 +72,9 @@ pub struct Host {
     log: LogFn,
     cache: Mutex<Cache>,
     actions: Mutex<Actions>,
+    /// The plugins' favourites and what was seen, read from their file once; the second part
+    /// is what this run found new.
+    marks: Mutex<Option<(Marks, BTreeSet<String>)>>,
     /// What PhoeCord's pages remember between draws.
     state: Mutex<State>,
     presses: Mutex<Presses>,
@@ -91,6 +96,7 @@ impl Host {
             log,
             cache: Mutex::default(),
             actions: Mutex::default(),
+            marks: Mutex::default(),
             state: Mutex::default(),
             presses: Mutex::default(),
             busy: AtomicBool::new(false),
@@ -239,7 +245,32 @@ impl Host {
         nodes
     }
 
+    /// The marks, with the visit counted the first time the plugins are known.
+    fn marks(&self) -> (Marks, BTreeSet<String>) {
+        let mut marks = lock(&self.marks);
+        if let Some(marks) = marks.as_ref() {
+            return marks.clone();
+        }
+        let ids: Vec<String> =
+            self.with_source(|src| src.manifests.iter().map(|m| m.id.clone()).collect());
+        let path = plugin_marks::path(&self.paths.data);
+        let mut read = Marks::load(&path);
+        if ids.is_empty() {
+            // The proxy has not answered: counted when it has.
+            return (read, BTreeSet::new());
+        }
+        let new = read.visit(ids.iter().map(String::as_str));
+        if let Err(e) = read.save(&path) {
+            (self.log)(&format!(
+                "settings page: {} not written ({e})",
+                path.display()
+            ));
+        }
+        marks.insert((read, new)).clone()
+    }
+
     fn lay_out(&self, which: SectionPage) -> Vec<Node> {
+        let marks = (which == SectionPage::Plugins).then(|| self.marks());
         let config = self.config();
         let lang = settings::language(&config);
         let tr = Localizer::new(&lang);
@@ -247,6 +278,10 @@ impl Host {
         let infos = lock(&self.cache).infos.clone();
         let mut state = lock(&self.state);
         state.enter(which);
+        if let Some((marks, new)) = marks {
+            state.view.favorites = marks.favorites;
+            state.view.new = new;
+        }
         match which {
             SectionPage::PhoeCord => section::phoecord(&state, &config, &ui),
             SectionPage::Plugins => match &self.plugins {
@@ -348,6 +383,18 @@ impl Host {
                 self.save(edit);
             }
             Effect::Install => self.background(|host| host.install()),
+            Effect::Favorite(id) => {
+                self.marks();
+                let path = plugin_marks::path(&self.paths.data);
+                let mut marks = lock(&self.marks);
+                let Some((marks, _)) = marks.as_mut() else {
+                    return;
+                };
+                marks.toggle(&id);
+                if let Err(e) = marks.save(&path) {
+                    (self.log)(&format!("settings page: favourite not kept ({e})"));
+                }
+            }
             Effect::Remove { id, name } => self.background(move |host| host.remove(&id, &name)),
             Effect::SelectTheme(id) => {
                 match themes::select(&self.themes_dir(), &id, &self.theme_file()) {
