@@ -98,8 +98,9 @@ Bug 2 is closed by check 15 (it came from the missing table). Still not run: che
 
 | Plugin | Seen | Cause | State as of 2026-12-09 |
 |:---|:---|:---|:---|
-| PermissionsViewer | "Channel Permissions" did nothing; no "View Permissions" | `loader.log` shows the click reached the plugin; the proxy had no window to open (`Host::open_modal` refused) | Windows relayed to the loader (#425), entries renamed; not rechecked |
-| VoiceChatUtilities | No entry in the voice channel menu | No menu entry existed | "Voice Tools" added; not rechecked |
-| CopyEmojiMarkdown | The entry copied nothing | `phoecord.exe` set no clipboard writer, link opener or downloader for the plugins it runs | Set by `shell::register_outside`; not rechecked |
-| rmcord | No button | The title bar button was never ported | "Delete My Messages" in the channel menu, with a confirmation; not rechecked |
+| PermissionsViewer | "Channel Permissions" did nothing; no "View Permissions" | `loader.log` shows the click reached the plugin; the proxy had no window to open (`Host::open_modal` refused) | Windows relayed to the loader (#425), entries renamed; fixed, live check pending |
+| VoiceChatUtilities | No entry in the voice channel menu | No menu entry existed | "Voice Tools" added; fixed, live check pending |
+| CopyEmojiMarkdown | The entry copied nothing | `phoecord.exe` set no clipboard writer, link opener or downloader for the plugins it runs | Set by `shell::register_outside`; fixed, live check pending |
+| rmcord | No button | The title bar button was never ported | "Delete My Messages" in the channel menu, with a confirmation; fixed, live check pending |
 
+A first recheck on 2026-12-09 at 22:06 saw "View Permissions", "Voice Tools" and "Delete My Messages" in a text channel's menu and the click reach the plugin; no window was drawn, because the loader did not register its modal surface behind a proxy (fixed in #425 afterwards). Not rechecked since.
