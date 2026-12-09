@@ -4386,7 +4386,13 @@ fn image_zoom_surface(
 /// The built-in plugins that put a button under Home in the server list (`MenuKind::ServerList`,
 /// 2.4.24): the rail is wrapped only while one is on at start.
 #[cfg(target_arch = "x86_64")]
-const RAIL_PLUGINS: &[&str] = &["read_all_notifications_button", "server_list_indicators"];
+const RAIL_PLUGINS: &[&str] = &[
+    "better_sessions",
+    "custom_rpc",
+    "experiments",
+    "read_all_notifications_button",
+    "server_list_indicators",
+];
 
 /// Whether a plugin that wants buttons in the server list is on at start.
 #[cfg(target_arch = "x86_64")]

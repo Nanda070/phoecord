@@ -24,6 +24,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Removed
 
 - UserVoiceShow (`user_voice_show`), with `/phoecord voice`, the 🔊 on the member list and one-to-one DMs and the profile's Voice section: it did not work on Phoenix 0.1.0.2498 and the owner asked for it to be deleted (2026-12-09).
+- Plugin windows open under `phoecord launch` (the proxy transport, which 0.1.0.2498 uses): `Host::open_modal` failed there, so the Sessions and Experiments buttons under Home did nothing. The loader now takes the proxy's modals over the loader pipe and sends the clicks back.
+- The buttons under Home are compact pills that fit the server list, with shorter labels, and no longer blink when the loader fails to ask for them; the list is wrapped when any plugin with such a button is on.
+- SilentMessageToggle's chat input button is the client's own bell (a red slashed bell when on) instead of a text pill, and shows its state under `phoecord launch`.
 
 ### Added
 
