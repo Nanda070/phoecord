@@ -84,6 +84,10 @@ pub type ProfileFetch = Box<dyn Fn(u64) + Send + Sync>;
 /// How long one open profile goes on asking for its answer, and how often.
 const ASK_FOR: Duration = Duration::from_secs(5);
 const ASK_AGAIN: Duration = Duration::from_millis(500);
+/// When a user whose answer never came is asked for again, and one whose answer is held is
+/// refreshed: a profile left open is drawn over and over.
+const RETRY_AFTER: Duration = Duration::from_secs(30);
+const REFRESH_AFTER: Duration = Duration::from_secs(300);
 
 /// When a user's answer was first and last asked for.
 #[derive(Clone, Copy)]
@@ -93,11 +97,12 @@ struct Asked {
 }
 
 /// Whether a view of a user whose answer was asked for at `asked` goes on waiting for it (so
-/// the view is drawn again), and whether to ask again now. A view opened long after the last
-/// ask starts over, so a profile reopened later is refreshed.
+/// the view is drawn again), and whether to ask again now. A held answer is asked for again only
+/// after [`REFRESH_AFTER`].
 fn ask(asked: &mut Option<Asked>, now: Instant, known: bool) -> (bool, bool) {
+    let stale = if known { REFRESH_AFTER } else { RETRY_AFTER };
     let a = match asked {
-        Some(a) if now.duration_since(a.last) < ASK_FOR => a,
+        Some(a) if now.duration_since(a.last) < stale => a,
         _ => {
             *asked = Some(Asked {
                 first: now,
@@ -950,7 +955,11 @@ mod tests {
         assert_eq!(ask(&mut asked, at(700), true), (false, false));
         assert_eq!(ask(&mut asked, at(4_900), false), (true, true));
         assert_eq!(ask(&mut asked, at(5_100), false), (false, false));
-        // Reopened later: asked again, and a known one is not waited for.
-        assert_eq!(ask(&mut asked, at(60_000), true), (false, true));
+        // A held answer is left alone while the profile is redrawn, and refreshed much later.
+        assert_eq!(ask(&mut asked, at(60_000), true), (false, false));
+        assert_eq!(ask(&mut asked, at(310_000), true), (false, true));
+        // One that never came is tried again after a while.
+        assert_eq!(ask(&mut asked, at(320_000), false), (false, false));
+        assert_eq!(ask(&mut asked, at(341_000), false), (true, true));
     }
 }
