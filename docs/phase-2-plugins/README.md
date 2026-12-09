@@ -73,7 +73,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.38** | NoMiddleClickPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.39** | NoServerEmojis | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.40** | NoTypingAnimation | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
-| **P.41** | PreviewMessage | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.41** | PreviewMessage | everything | chat input, message rows, reactions, pickers | ctyzc | 1.x | 3.2.1 | ⏳ |
 | **P.42** | QuickMention | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.43** | RevealAllSpoilers | everything | chat input, message rows, reactions, pickers | ctyzc | 1.x | 3.2.1 | ✅ |
 | **P.44** | StickerPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
