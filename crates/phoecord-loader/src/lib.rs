@@ -75,5 +75,8 @@ pub mod start;
 pub mod entry;
 #[cfg(all(windows, feature = "dll"))]
 pub mod hook;
+/// The microphone VoiceMessages records from (P.14).
+#[cfg(all(windows, feature = "dll"))]
+pub mod microphone;
 #[cfg(all(windows, feature = "dll"))]
 pub mod proxy_dll;
