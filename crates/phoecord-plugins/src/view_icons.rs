@@ -42,8 +42,8 @@
 use crate::state::{Bounded, Members, dispatch_data, is_one_of, patch_text};
 use phoecord_core::route::query_pairs;
 use phoecord_core::{
-    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton, Plugin,
-    UiEvent, Val, Verdict,
+    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton,
+    ModalItem, Plugin, UiEvent, Val, Verdict,
 };
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -576,6 +576,8 @@ fn window(host: &dyn Host, kind: Kind, picture: &Picture) -> Modal {
     };
     Modal::new(WINDOW, host.t(title, &[]))
         .image(picture.url.clone(), width, height)
+        // A client with no image element (Phoenix 0.1.0.2498) shows the link instead.
+        .with(ModalItem::Muted(picture.original.clone()))
         .button(
             ModalButton::new(WINDOW_OPEN, host.t("window-open-browser", &[]))
                 .tone(ButtonTone::Primary)
@@ -1247,6 +1249,9 @@ mod tests {
             "{url}"
         );
         assert_eq!((*width, *height), WINDOW_BANNER);
+        // The link is there as text, for a client that cannot draw the picture.
+        assert!(matches!(&modal.body[1], phoecord_core::ModalItem::Muted(t)
+            if t.starts_with(&format!("{CDN}/banners/11/ban.webp?size=4096"))));
         let ids: Vec<&str> = modal.buttons.iter().map(|b| b.id.as_str()).collect();
         assert_eq!(ids, [WINDOW_OPEN, WINDOW_CLOSE]);
         // "Open in Browser" opens the full-size link (counted by its own guild: tests run at once).
