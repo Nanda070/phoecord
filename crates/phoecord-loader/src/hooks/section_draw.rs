@@ -125,6 +125,15 @@ const MODAL_LEAST: f32 = 260.0;
 pub fn modal_max_height(viewport: Option<f32>) -> f32 {
     viewport.map_or(MODAL_HEIGHT, |h| (h - MODAL_MARGIN).max(MODAL_LEAST))
 }
+/// The padding above and below the panel, inside the shade.
+const SHADE_PADDING: f32 = 24.0;
+
+/// The least height of the area that closes the modal on a click: about the window's. A share
+/// of the pane is not enough: where the pane gives no height it comes to nothing, the area ends
+/// with the panel, and a click below it reaches no element of PhoeCord's.
+pub fn shade_min_height(viewport: Option<f32>) -> f32 {
+    modal_max_height(viewport) + 2.0 * SHADE_PADDING
+}
 /// The element ids the page's and the modal body's scrolling keep their offset under.
 pub const PAGE_SCROLL: &str = "phoecord-page-scroll";
 /// The least a fading element shows.
@@ -428,8 +437,8 @@ impl Draw<'_> {
             // a dimmed pane and no panel).
             let shade = Style {
                 width: Some(Length::Fraction(1.0)),
-                min_height: Some(Length::Fraction(1.0)),
-                padding: Some(Edges::xy(16.0, 24.0)),
+                min_height: Some(Length::Px(shade_min_height(viewport))),
+                padding: Some(Edges::xy(16.0, SHADE_PADDING)),
                 align: Some(Align::Center),
                 justify: Some(Justify::Start),
                 blocks_hits: true,
@@ -1367,6 +1376,10 @@ mod tests {
         assert_eq!(modal_max_height(Some(900.0)), 900.0 - MODAL_MARGIN);
         assert_eq!(modal_max_height(Some(300.0)), MODAL_LEAST);
         assert_eq!(modal_max_height(None), MODAL_HEIGHT);
+        // The area that closes on a click reaches past the tallest panel, in any window.
+        for viewport in [None, Some(300.0), Some(900.0)] {
+            assert!(shade_min_height(viewport) > modal_max_height(viewport));
+        }
     }
 
     #[test]
