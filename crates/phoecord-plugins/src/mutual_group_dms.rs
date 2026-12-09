@@ -16,12 +16,15 @@
 //! name. A group DM with no name of its own is shown by its members' names (from `state::Users`,
 //! or `<@id>` for people not seen yet), as Vencord does.
 //!
-//! Not ported: the profile tab, the "N Mutual Groups" label and click-to-open (Phase 2 UI hooks).
+//! The profile section (P.2): the loader's profile reads [`shared_groups`], the model this plugin
+//! fills, through [`Groups::mutual`]; its heading is Vencord's "N Mutual Groups" tab label.
+//! Not ported: click-to-open (no hook opens a channel) and the group icons.
 
 use crate::commands::{FnCmd, Subcommand};
-use crate::state::{Shared, Users, is_one_of};
+use crate::state::{Users, is_one_of};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 const PLUGIN_ID: &str = "mutual_group_dms";
 /// Channel type of a group DM.
@@ -174,13 +177,58 @@ fn parse_user(arg: &str) -> Option<u64> {
     t.parse().ok()
 }
 
+/// A group DM shared with a user, as a UI shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MutualGroup {
+    pub channel_id: u64,
+    /// Its name, or its members' names when it has none (Vencord's fallback).
+    pub title: String,
+    /// Members, you included.
+    pub members: usize,
+}
+
+/// Your group DMs: the model a UI reads.
+#[derive(Default)]
+pub struct Groups(Mutex<State>);
+
+impl Groups {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The group DMs you share with `user`, oldest first (by channel id).
+    pub fn mutual(&self, user: u64) -> Vec<MutualGroup> {
+        let st = self.lock();
+        st.groups
+            .iter()
+            .filter(|(_, g)| g.recipients.contains(&user))
+            .map(|(id, g)| MutualGroup {
+                channel_id: *id,
+                title: st.title(g),
+                members: g.recipients.len() + 1,
+            })
+            .collect()
+    }
+}
+
+/// The model the built-in plugin fills, which a UI hook in the same process reads.
+pub fn shared_groups() -> Arc<Groups> {
+    static SHARED: OnceLock<Arc<Groups>> = OnceLock::new();
+    SHARED.get_or_init(Arc::default).clone()
+}
+
 pub struct MutualGroupDms {
     manifest: Manifest,
-    state: Shared<State>,
+    state: Arc<Groups>,
 }
 
 impl MutualGroupDms {
     pub fn new() -> MutualGroupDms {
+        MutualGroupDms::with_model(Arc::default())
+    }
+
+    /// The plugin, keeping what it learns in `model`.
+    pub fn with_model(model: Arc<Groups>) -> MutualGroupDms {
         MutualGroupDms {
             manifest: {
                 let mut m = Manifest::new(
@@ -193,7 +241,7 @@ impl MutualGroupDms {
                 m.vencord = Some("MutualGroupDMs".into());
                 m
             },
-            state: Shared::new(State::default()),
+            state: model,
         }
     }
 
@@ -208,24 +256,19 @@ impl MutualGroupDms {
                 let Some(user) = args.get("user").and_then(parse_user) else {
                     return "Give a user id or mention, e.g. `/phoecord mutualgdms 123456789`.".into();
                 };
+                let mutual = state.mutual(user);
                 let st = state.lock();
                 let mut out = String::new();
-                let mutual: Vec<(&u64, &Group)> = st
-                    .groups
-                    .iter()
-                    .filter(|(_, g)| g.recipients.contains(&user))
-                    .collect();
                 out.push_str(&format!(
                     "{} Mutual Group{} with {}",
                     if mutual.is_empty() { "No".to_string() } else { mutual.len().to_string() },
                     if mutual.len() == 1 { "" } else { "s" },
                     st.users.display(user)
                 ));
-                for (id, g) in mutual.iter().take(SHOW) {
+                for g in mutual.iter().take(SHOW) {
                     out.push_str(&format!(
-                        "\n- {} ({} members, channel {id})",
-                        st.title(g),
-                        g.recipients.len() + 1
+                        "\n- {} ({} members, channel {})",
+                        g.title, g.members, g.channel_id
                     ));
                 }
                 if mutual.len() > SHOW {
@@ -371,6 +414,32 @@ mod tests {
             },
         );
         assert!(out.contains("is off"));
+    }
+
+    #[test]
+    fn the_shared_model_lists_a_users_groups_for_the_profile() {
+        let model = Arc::new(Groups::default());
+        let p = MutualGroupDms::with_model(model.clone());
+        feed(&p, "READY", READY);
+        assert_eq!(
+            model.mutual(5),
+            vec![
+                MutualGroup {
+                    channel_id: 100,
+                    title: "Raid night".into(),
+                    members: 3,
+                },
+                MutualGroup {
+                    channel_id: 101,
+                    title: "ann, Bob".into(),
+                    members: 3,
+                },
+            ]
+        );
+        assert_eq!(model.mutual(7).len(), 1);
+        assert!(model.mutual(999).is_empty());
+        feed(&p, "CHANNEL_DELETE", r#"{"d":{"id":"100","type":3}}"#);
+        assert_eq!(model.mutual(6), Vec::new());
     }
 
     #[test]
