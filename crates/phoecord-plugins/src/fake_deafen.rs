@@ -21,23 +21,25 @@
 //! (`emit_send` from a REST event goes out immediately). It carries your real state; the op 4
 //! handler below sees it like any other send and puts the fake on top while the switch is on.
 //!
-//! The switch is also a 🕶 button on the chat bar (it flips and says the new state in a
-//! notification) and one entry of a channel's context menu that turns it on or off, labelled by what it does.
+//! The switch is also one entry of a channel's context menu, labelled by what it does, and a 🕶
+//! icon in the chat bar next to the client's own, red while on, with that label as its tooltip
+//! (`showButton = false` hides it). Vencord has it on the account panel, whose layout cannot be
+//! read on 0.1.0.2498.
 //!
-//! Not ported: the script's place for the button (the account panel, left of the microphone:
-//! nothing PhoeCord pins over that panel shows on 0.1.0.2498), its lit state, `showButton`, the
-//! keybind and `enableKeybind`.
+//! Not ported: the keybind and `enableKeybind`.
 
 use crate::commands::{Args, FnCmd, Subcommand};
 use crate::state::Shared;
 use phoecord_core::{
     Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 const PLUGIN_ID: &str = "fake_deafen";
-/// The chat bar button and the channel menu's entries.
-const BUTTON: &str = "toggle";
-/// The channel menu's one entry; its label says what a click does.
+/// The chat bar button's entry id.
+pub const BUTTON: &str = "toggle";
+/// The channel menu's one entry; its label says what a click does, as the button's tooltip.
 const MENU: &str = "switch";
 /// Gateway op 4: voice state update.
 const VOICE_STATE_UPDATE: i64 = 4;
@@ -49,6 +51,12 @@ struct Real {
     self_mute: bool,
     self_deaf: bool,
     self_video: bool,
+}
+
+/// The switch, for the chat bar's button to read (the proxy tells a loader behind it).
+pub fn shared_on() -> Arc<AtomicBool> {
+    static SHARED: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+    SHARED.get_or_init(Arc::default).clone()
 }
 
 #[derive(Default)]
@@ -76,7 +84,7 @@ impl FakeDeafen {
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("FakeDeafen".into());
                 m.menu = vec![
-                    MenuEntry::new(BUTTON, "button").in_menu(MenuKind::ChatBar),
+                    MenuEntry::new(BUTTON, "menu-on").in_menu(MenuKind::ChatBar),
                     MenuEntry::new(MENU, "menu-on").in_menu(MenuKind::Channel),
                 ];
                 m
@@ -131,6 +139,8 @@ fn switch(state: &Shared<State>, host: &mut dyn Host, want: bool) {
         // The script's `refresh_voice_state`; the Send handler adds the fake when on.
         st.refresh_payload(&*host)
     };
+    shared_on().store(want, Ordering::Relaxed);
+    host.log(if want { "switched on" } else { "switched off" });
     if let Some(d) = refresh {
         host.emit_send(VOICE_STATE_UPDATE, d);
         host.log(if want {
@@ -221,7 +231,7 @@ impl Plugin for FakeDeafen {
     }
 
     fn menu_label(&self, entry: &str) -> Option<&'static str> {
-        (entry == MENU && self.state.lock().enabled).then_some("menu-off")
+        (matches!(entry, MENU | BUTTON) && self.state.lock().enabled).then_some("menu-off")
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
@@ -245,17 +255,12 @@ impl Plugin for FakeDeafen {
                     Verdict::Pass
                 }
             }
-            Event::Ui(UiEvent::ChannelMenuAction { entry: MENU, .. }) => {
+            Event::Ui(
+                UiEvent::ChannelMenuAction { entry: MENU, .. }
+                | UiEvent::ChatBarAction { entry: BUTTON },
+            ) => {
                 let want = !self.state.lock().enabled;
                 switch(&self.state, host, want);
-                Verdict::Pass
-            }
-            Event::Ui(UiEvent::ChatBarAction { entry: BUTTON }) => {
-                let want = !self.state.lock().enabled;
-                switch(&self.state, host, want);
-                let title = host.t("button", &[]);
-                let body = host.t(if want { "button-on" } else { "button-off" }, &[]);
-                host.notify(&title, &body);
                 Verdict::Pass
             }
             _ => Verdict::Pass,
@@ -402,19 +407,20 @@ mod tests {
             assert!(chain.ui_to(h, PLUGIN_ID, event).is_some());
         };
         flip(&mut h);
+        assert_eq!(chain.menu_label(PLUGIN_ID, BUTTON), Some("menu-off"));
         assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Changed);
         flip(&mut h);
         assert_eq!(op4(&chain, &mut h, REAL).0, Outcome::Untouched);
     }
 
     #[test]
-    fn its_own_catalogs_have_every_label_and_notification() {
+    fn its_own_catalogs_have_every_menu_label() {
         // Strings are looked up per plugin: the command's live in `commands.ftl`, not here.
         for ftl in [
             include_str!("../i18n/en/fake_deafen.ftl"),
             include_str!("../i18n/ru/fake_deafen.ftl"),
         ] {
-            for key in ["button", "button-on", "button-off", "menu-on", "menu-off"] {
+            for key in ["menu-on", "menu-off"] {
                 assert!(
                     ftl.lines().any(|l| l.starts_with(&format!("{key} = "))),
                     "{key}"

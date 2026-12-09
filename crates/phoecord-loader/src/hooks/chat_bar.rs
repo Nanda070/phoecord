@@ -123,6 +123,8 @@ pub struct Button {
 
 /// SilentMessageToggle's plugin id: its button is an icon, as in Vencord.
 const SILENT: &str = "silent_message_toggle";
+/// FakeDeafen's plugin id: an icon too, filled red while on.
+const DEAFEN: &str = "fake_deafen";
 /// The client's own input icons' colour, and the red of a silent send.
 const ICON_GREY: u32 = 0x00b5_bac1;
 const ICON_RED: u32 = 0x00f2_3f43;
@@ -133,6 +135,17 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
         id: format!("chat-bar-{}-{}", b.plugin, b.entry),
         key: KEY_PLUGIN + index,
     };
+    if b.plugin == DEAFEN {
+        let surface = if on == Some(true) {
+            crate::ui::kit::Surface::IconSwitch(Tone::Danger)
+        } else {
+            crate::ui::kit::Surface::IconButton
+        };
+        let glyph = Node::text("\u{1F576}", Tone::Text, crate::ui::kit::Size::Body);
+        return Node::stack(crate::ui::kit::Axis::Row, 0.0, vec![glyph])
+            .surface(surface)
+            .press(press);
+    }
     if b.plugin != SILENT {
         return Node::button(b.label.clone(), tone(on), press);
     }
@@ -205,6 +218,14 @@ pub type States = Box<dyn Fn(&str, &str) -> Option<bool> + Send + Sync>;
 /// `Some(None)` to hide it, `Some(Some(text))` for that text (QuickReply's "↩ name", 2.3.15).
 /// Called on the UI thread for every draw, so it must not block.
 pub type Texts = Box<dyn Fn(&str, &str) -> Option<Option<String>> + Send + Sync>;
+
+/// An icon button of the bar, drawn on its own with a tooltip.
+pub struct Icon {
+    pub node: Node,
+    /// `None` for the bell, whose tooltips the hook holds.
+    pub tip: Option<String>,
+    pub on: bool,
+}
 
 /// A click's flipped state, shown until the plugin's own catches up.
 #[derive(Clone, Copy, Debug)]
@@ -320,18 +341,25 @@ impl ChatBar {
             .map(|t| ((t.on)(), label))
     }
 
-    /// [`ChatBar::now`] with SilentMessageToggle's button apart, as it stands next to the
-    /// client's icons and has a tooltip: that button and its state, then the row of the others.
-    pub fn split(&self, label: &str) -> (Option<(Node, bool)>, Option<Node>) {
-        let (bell, rest): (Vec<_>, Vec<_>) = self
+    /// [`ChatBar::now`] with the icon buttons apart, as they stand next to the client's icons and
+    /// have tooltips: each as `(plugin button, its label, on)`, then the row of the others.
+    pub fn split(&self, label: &str) -> (Vec<Icon>, Option<Node>) {
+        let (mut icons, rest): (Vec<_>, Vec<_>) = self
             .buttons_now()
             .into_iter()
-            .take(MAX_BUTTONS)
-            .partition(|(_, b, _)| b.plugin == SILENT);
-        let bell = bell
-            .first()
-            .map(|(i, b, on)| (plugin_button(*i, b, *on), *on == Some(true)));
-        (bell, row(self.translate_now(label), &rest))
+            .partition(|(i, b, _)| (b.plugin == SILENT || b.plugin == DEAFEN) && *i < MAX_BUTTONS);
+        // The bell stays nearest the client's icons.
+        icons.sort_by_key(|(_, b, _)| b.plugin != SILENT);
+        let icons = icons
+            .into_iter()
+            .map(|(i, b, on)| Icon {
+                node: plugin_button(i, &b, on),
+                // The bell's own label is not a tooltip; the hook has its two.
+                tip: (b.plugin != SILENT).then_some(b.label),
+                on: on == Some(true),
+            })
+            .collect();
+        (icons, row(self.translate_now(label), &rest))
     }
 
     fn buttons_now(&self) -> Vec<(usize, Button, Option<bool>)> {
@@ -378,6 +406,10 @@ impl ChatBar {
                     at: Instant::now(),
                 });
             }
+            crate::log::Logger::from_env().log(&format!(
+                "chat bar: click {} {}",
+                button.plugin, button.entry
+            ));
             // The plugin may take its time (kv store, IPC): never on the UI thread.
             let _ = std::thread::Builder::new()
                 .name("phoecord-chat-bar-click".into())
@@ -444,11 +476,15 @@ impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
             builders: &self.builders,
             key_base: CHAT_BAR_KEYS,
         };
-        let (bell, rest) = self.bar.split(&self.label);
+        let (icons, rest) = self.bar.split(&self.label);
         let mut at = at;
-        if let Some((node, silent)) = bell {
+        for icon in icons {
             // SAFETY: forwarded from the caller's contract.
-            if let Some(element) = unsafe { kit.draw(&node) } {
+            if let Some(element) = unsafe { kit.draw(&icon.node) } {
+                let tip = icon
+                    .tip
+                    .as_deref()
+                    .unwrap_or(&self.tips[usize::from(icon.on)]);
                 // SAFETY: as above; the element is used once.
                 let element = unsafe {
                     hover_card::tipped(
@@ -456,8 +492,8 @@ impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
                         &self.memory,
                         element,
                         &Tip {
-                            group: "phoecord-silent-tip",
-                            text: &self.tips[usize::from(silent)],
+                            group: "phoecord-chat-bar-tip",
+                            text: tip,
                             width: TIP_WIDTH,
                             top: -34.0,
                         },
@@ -586,9 +622,14 @@ mod tests {
         // switched-off buttons is the process's own.
         let items = vec![item(SILENT, "toggle", "Silent", "chat_bar")];
         let (silent, _rx) = plugin_bar(items, Arc::default());
-        assert!(silent.split("t").0.is_some());
+        assert_eq!(silent.split("t").0.len(), 1);
         chat_buttons::hide([chat_buttons::id(SILENT, "toggle")].into());
-        assert!(silent.split("t").0.is_none());
+        assert!(silent.split("t").0.is_empty());
+        let items = vec![item(DEAFEN, "toggle", "Deafen", "chat_bar")];
+        let (deafen, _rx) = plugin_bar(items, Arc::default());
+        assert_eq!(deafen.split("t").0.len(), 1);
+        chat_buttons::hide(["fake_deafen/toggle".to_string()].into());
+        assert!(deafen.split("t").0.is_empty());
         chat_buttons::hide(Default::default());
     }
 
@@ -824,12 +865,41 @@ mod tests {
             Arc::new(AtomicBool::new(false)),
         );
         let (bell, rest) = bar.split("Translate");
-        let (bell, silent) = bell.expect("the bell");
-        assert!(!silent);
+        let [
+            Icon {
+                node: bell,
+                tip: None,
+                on: false,
+            },
+        ] = &bell[..]
+        else {
+            panic!("the bell");
+        };
         assert!(rest.is_some());
         let shown = format!("{bell:?}");
         assert!(shown.contains("icons/Bell.svg"), "{shown}");
         assert!(!shown.contains("Silent\""), "{shown}");
+    }
+
+    #[test]
+    fn fake_deafen_is_an_icon_with_its_label_as_tooltip_red_only_while_on() {
+        for on in [false, true] {
+            let button = Button {
+                plugin: DEAFEN.into(),
+                entry: "toggle".into(),
+                label: "Turn it".into(),
+            };
+            let shown = format!("{:?}", plugin_button(0, &button, Some(on)));
+            assert!(!shown.contains("Turn it"), "{shown}");
+            assert_eq!(shown.contains("Danger"), on, "{shown}");
+        }
+        let (bar, _clicks) = plugin_bar(
+            vec![item(DEAFEN, "toggle", "Turn it", "chat_bar")],
+            Arc::new(AtomicBool::new(false)),
+        );
+        let (icons, rest) = bar.split("Translate");
+        assert_eq!(icons[0].tip.as_deref(), Some("Turn it"));
+        assert!(rest.is_none(), "it is not in the row too");
     }
 
     #[test]

@@ -369,10 +369,13 @@ impl Proxy {
 
 /// Whether a chat bar switch is on: its plugin runs here, so the loader can only be told.
 fn switch_state(plugin: &str, entry: &str) -> Option<bool> {
-    use phoecord_plugins::{silent_message_toggle as silent, spoiler_mode as spoiler};
+    use phoecord_plugins::{
+        fake_deafen as deafen, silent_message_toggle as silent, spoiler_mode as spoiler,
+    };
     let armed = match (plugin, entry) {
         ("silent_message_toggle", silent::BUTTON) => silent::shared_armed(),
         ("spoiler_mode", spoiler::BUTTON) => spoiler::shared_armed(),
+        ("fake_deafen", deafen::BUTTON) => deafen::shared_on(),
         _ => return None,
     };
     Some(armed.load(std::sync::atomic::Ordering::Relaxed))

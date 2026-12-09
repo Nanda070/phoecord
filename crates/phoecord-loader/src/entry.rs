@@ -4645,6 +4645,14 @@ fn chat_bar_surface(
     // The states the loader can read: the built-in plugins' own, in this process.
     let silent = phoecord_plugins::silent_message_toggle::shared_armed();
     let spoiler = phoecord_plugins::spoiler_mode::shared_armed();
+    let deafen = phoecord_plugins::fake_deafen::shared_on();
+    // `showButton = false` hides FakeDeafen's button, as in the userplugin.
+    let deafen_hidden = config
+        .plugins
+        .get("fake_deafen")
+        .and_then(|t| t.get("showButton"))
+        .and_then(toml::Value::as_bool)
+        == Some(false);
     let states: chat_bar::States = Box::new(move |plugin, entry| {
         let on =
             |flag: &std::sync::atomic::AtomicBool| flag.load(std::sync::atomic::Ordering::Relaxed);
@@ -4653,12 +4661,16 @@ fn chat_bar_surface(
                 Some(on(&silent))
             }
             ("spoiler_mode", phoecord_plugins::spoiler_mode::BUTTON) => Some(on(&spoiler)),
+            ("fake_deafen", phoecord_plugins::fake_deafen::BUTTON) => Some(on(&deafen)),
             _ => None,
         }
     });
     // QuickReply's button shows the message picked ("↩ name") and is hidden while none is.
     let reply = phoecord_plugins::quick_reply::shared_reply();
     let texts: chat_bar::Texts = Box::new(move |plugin, entry| {
+        if deafen_hidden && plugin == "fake_deafen" {
+            return Some(None);
+        }
         (plugin == "quick_reply" && entry == phoecord_plugins::quick_reply::CANCEL)
             .then(|| reply.label())
     });
@@ -5542,6 +5554,7 @@ impl crate::hooks::context_menu::MenuSink for IpcMenu {
                                     phoecord_plugins::silent_message_toggle::shared_armed()
                                 }
                                 "spoiler_mode" => phoecord_plugins::spoiler_mode::shared_armed(),
+                                "fake_deafen" => phoecord_plugins::fake_deafen::shared_on(),
                                 _ => return,
                             };
                             flag.store(on, std::sync::atomic::Ordering::Relaxed);
