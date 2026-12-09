@@ -13,11 +13,12 @@ const MAX_KEYS: usize = 10_000;
 /// How long [`Asked::get_waiting`] stops waiting after a wait that ran out.
 const PAUSE: Duration = Duration::from_secs(5);
 
+/// The answer, if there is one, when it was last asked and whether it ever was answered.
+type Entry<V> = (Option<V>, Instant, bool);
+
 /// What is known about each key asked for.
 pub struct Asked<K, V> {
-    /// Per key: the answer, if there is one, when it was last asked and whether it ever was
-    /// answered.
-    known: Mutex<HashMap<K, (Option<V>, Instant, bool)>>,
+    known: Mutex<HashMap<K, Entry<V>>>,
     ask: Mutex<Sender<K>>,
     /// How old an answer gets before it is asked again.
     stale: Duration,
