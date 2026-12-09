@@ -100,7 +100,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.65** | OnePingPerDM | everything | rail, channel and member lists, roles, friends | ctyzc | 1.x | 3.2.3 | ✅ |
 | **P.66** | PermissionFreeWill | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
 | **P.67** | PlainFolderIcon | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
-| **P.68** | SortFriendRequests | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.68** | SortFriendRequests | everything | rail, channel and member lists, roles, friends | ctyzc | 1.x | 3.2.3 | ⏳ |
 | **P.69** | AccountPanelServerProfile | everything | account panel, profiles | — | 1.x | 3.2.4 | ⏳ |
 | **P.70** | BetterActivities | everything | account panel, profiles | — | 1.x | 3.2.4 | ⏳ |
 | **P.71** | SecretRingToneEnabler | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
