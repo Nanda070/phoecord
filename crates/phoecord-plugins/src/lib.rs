@@ -1237,7 +1237,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let better_sessions_command = better_sessions.command();
     let implicit_relationships = implicit_relationships::ImplicitRelationships::new();
     let implicit_relationships_command = implicit_relationships.command();
-    let mutual_group_dms = mutual_group_dms::MutualGroupDms::new();
+    let mutual_group_dms =
+        mutual_group_dms::MutualGroupDms::with_model(mutual_group_dms::shared_groups());
     let mutual_group_dms_command = mutual_group_dms.command();
     let who_reacted = who_reacted::WhoReacted::new();
     let who_reacted_command = who_reacted.command();
