@@ -777,6 +777,21 @@ impl Host for ProxyHost<'_> {
         self.shared.persist_enabled(id, on)
     }
 
+    fn set_setting(&mut self, key: &str, value: Val) -> Result<(), String> {
+        if self.shared.read_only {
+            return Err("this host is read-only: no setting can be written".into());
+        }
+        let value = crate::config::toml_of(&value)
+            .ok_or_else(|| format!("{key}: not a value a setting can hold"))?;
+        let plugin = self.plugin.clone();
+        self.shared
+            .persist(|cfg| {
+                cfg.set_plugin_setting(&plugin, key, value)
+                    .map_err(|e| format!("{e:#}"))
+            })
+            .map(drop)
+    }
+
     fn guild_emojis(&self, guild_id: u64) -> Vec<u64> {
         let a = self.shared.account.lock().unwrap();
         let mut v: Vec<u64> = a
@@ -953,6 +968,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn a_plugin_writes_its_own_setting_and_nothing_else() {
+        let dir = temp("set-setting");
+        let mut shared = Shared::new(dir.join("plugins"));
+        shared.config_path = dir.join("config.toml");
+        let cfg = Config::default();
+        let mut h = ProxyHost::new(&shared, &cfg);
+        h.begin_plugin("permissions_viewer");
+        h.set_setting("permissionsSortOrder", Val::Int(1)).unwrap();
+        let saved = Config::load(&shared.config_path).unwrap();
+        assert_eq!(
+            saved.plugins["permissions_viewer"].get("permissionsSortOrder"),
+            Some(&toml::Value::Integer(1))
+        );
+        // Only its own table: the others are as they were.
+        let mut others = saved.plugins.clone();
+        others.remove("permissions_viewer");
+        let mut defaults = Config::default().plugins;
+        defaults.remove("permissions_viewer");
+        assert_eq!(others, defaults);
+        // Not a setting, or not a setting's shape: refused, the file stays.
+        assert!(h.set_setting("enabled", Val::Bool(false)).is_err());
+        assert!(h.set_setting("bad key", Val::Int(1)).is_err());
+        assert!(h.set_setting("x", Val::Null).is_err());
+        let again = Config::load(&shared.config_path).unwrap();
+        assert_eq!(again.plugins, saved.plugins);
+        // A read-only host (the loader's observer) writes nothing.
+        let observer = Shared::read_only(dir.join("plugins"));
+        let mut h = ProxyHost::new(&observer, &cfg);
+        h.begin_plugin("permissions_viewer");
+        assert!(h.set_setting("permissionsSortOrder", Val::Int(0)).is_err());
     }
 
     #[test]

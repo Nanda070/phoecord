@@ -250,10 +250,43 @@ impl Config {
         Ok(())
     }
 
+    /// Sets one of plugin `id`'s own settings, `key` = `value`, as its settings tab would.
+    /// `enabled` is not a setting: [`Config::set_enabled`] switches a plugin.
+    pub fn set_plugin_setting(&mut self, id: &str, key: &str, value: toml::Value) -> Result<()> {
+        let plain =
+            |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !plain(id) {
+            bail!("invalid plugin id {id:?}");
+        }
+        if !plain(key) || key == "enabled" {
+            bail!("invalid setting key {key:?}");
+        }
+        self.plugins
+            .entry(id.to_string())
+            .or_default()
+            .insert(key.to_string(), value);
+        Ok(())
+    }
+
     pub fn intercepts(&self, host: &str) -> bool {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
         self.intercept.iter().any(|p| host_matches(p, &host))
     }
+}
+
+/// A setting value as TOML; `None` for shapes a setting never has (a map, `null`, a float that
+/// is not finite, an integer past `i64`).
+pub fn toml_of(v: &phoecord_core::Val) -> Option<toml::Value> {
+    use phoecord_core::Val;
+    Some(match v {
+        Val::Bool(b) => toml::Value::Boolean(*b),
+        Val::Int(i) => toml::Value::Integer(*i),
+        Val::Big(i) => toml::Value::Integer(i64::try_from(*i).ok()?),
+        Val::Float(f) if f.is_finite() => toml::Value::Float(*f),
+        Val::Str(s) => toml::Value::String(s.clone()),
+        Val::List(items) => toml::Value::Array(items.iter().map(toml_of).collect::<Option<_>>()?),
+        _ => return None,
+    })
 }
 
 /// `discord.com`, `*.discord.com` (subdomains only) or `gateway-*.discord.gg` (one label wildcard).

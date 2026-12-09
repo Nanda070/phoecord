@@ -912,6 +912,15 @@ pub trait Host {
         let _ = (id, on);
         Err("Host::set_plugin_enabled is not supported by this host".into())
     }
+    /// Write one of this plugin's own settings to the config file, as its settings tab would
+    /// (a switch in the plugin's own window, e.g. PermissionsViewer's sort order). The value is
+    /// one a setting may hold (a bool, number, string or list of them); `enabled` is not a
+    /// setting. [`Host::setting`] reads the new value once the config is applied again (within
+    /// seconds), so the plugin keeps what it wrote meanwhile.
+    fn set_setting(&mut self, key: &str, value: Val) -> Result<(), String> {
+        let _ = (key, value);
+        Err("Host::set_setting is not supported by this host".into())
+    }
     /// Append one line to `data/plugins/<id>/<file>` (JSON lines logs). `file` is a bare file name.
     fn append_data(&mut self, file: &str, line: &str) -> Result<(), String> {
         let _ = (file, line);

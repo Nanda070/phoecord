@@ -384,15 +384,7 @@ fn spec_of<'m>(m: Option<&'m Manifest>, key: &str) -> Result<&'m SettingSpec, Ed
 
 /// A setting value as TOML; `None` for shapes a setting never has.
 pub(crate) fn to_toml(v: &Val) -> Option<toml::Value> {
-    Some(match v {
-        Val::Bool(b) => toml::Value::Boolean(*b),
-        Val::Int(i) => toml::Value::Integer(*i),
-        Val::Big(i) => toml::Value::Integer(i64::try_from(*i).ok()?),
-        Val::Float(f) if f.is_finite() => toml::Value::Float(*f),
-        Val::Str(s) => toml::Value::String(s.clone()),
-        Val::List(items) => toml::Value::Array(items.iter().map(to_toml).collect::<Option<_>>()?),
-        _ => return None,
-    })
+    phoecord_transport::config::toml_of(v)
 }
 
 /// `edit` written to `config.toml` through `persist` (the engine's config lock, a fresh read of
