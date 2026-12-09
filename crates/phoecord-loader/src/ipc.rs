@@ -245,6 +245,9 @@ pub struct MenuItem {
     /// `chat_bar` (a chat bar button, no ids).
     #[serde(default = "message_menu")]
     pub menu: String,
+    /// A switch's button: whether it is on (absent for other entries).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<bool>,
 }
 
 fn message_menu() -> String {
@@ -787,6 +790,7 @@ mod tests {
                     entry: "view_raw".into(),
                     label: "Исходник".into(),
                     menu: "message".into(),
+                    on: None,
                 }],
             },
         ]

@@ -57,8 +57,9 @@ pub const MAX_BUTTONS: usize = 4;
 /// How often the plugin buttons are asked for.
 const REFRESH: Duration = Duration::from_secs(3);
 
-/// How long a click's flipped state is shown before the plugin's own is read again.
-const SHOWN_FOR: Duration = Duration::from_secs(2);
+/// How long a click's flipped state is shown before the plugin's own is read again: longer than
+/// [`REFRESH`], which brings the state of a plugin that runs in the proxy.
+const SHOWN_FOR: Duration = Duration::from_secs(4);
 
 /// Translate's button as "Manage plugin UI elements" knows it.
 const TRANSLATE: (&str, &str) = ("translate", "auto");
@@ -108,16 +109,35 @@ pub struct Button {
     pub label: String,
 }
 
+/// SilentMessageToggle's plugin id: its button is an icon, as in Vencord.
+const SILENT: &str = "silent_message_toggle";
+/// The client's own input icons' colour, and the red of a silent send.
+const ICON_GREY: u32 = 0x00b5_bac1;
+const ICON_RED: u32 = 0x00f2_3f43;
+
 /// The `index`th plugin button (of the shown ones), in the state `on`.
 pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
-    Node::button(
-        b.label.clone(),
-        tone(on),
-        Press {
-            id: format!("chat-bar-{}-{}", b.plugin, b.entry),
-            key: KEY_PLUGIN + index,
+    let press = Press {
+        id: format!("chat-bar-{}-{}", b.plugin, b.entry),
+        key: KEY_PLUGIN + index,
+    };
+    if b.plugin != SILENT {
+        return Node::button(b.label.clone(), tone(on), press);
+    }
+    let silent = on == Some(true);
+    let icon = Node::Icon {
+        path: if silent {
+            "icons/BellSlash.svg"
+        } else {
+            "icons/Bell.svg"
         },
-    )
+        size: 20.0,
+        color: if silent { ICON_RED } else { ICON_GREY },
+        text: b.label.clone(),
+    };
+    Node::stack(crate::ui::kit::Axis::Row, 0.0, vec![icon])
+        .surface(crate::ui::kit::Surface::IconButton)
+        .press(press)
 }
 
 /// The whole row: Translate's button (with its state and label) first, then the plugin buttons
@@ -226,7 +246,10 @@ impl ChatBar {
     /// Asks the sink for the plugin buttons. May block (IPC): never on the UI thread.
     pub fn refresh(&self) {
         let Some(sink) = &self.sink else { return };
-        let buttons = buttons_of(sink.items());
+        let Some(items) = sink.try_items() else {
+            return;
+        };
+                let buttons = buttons_of(items);
         let translate = self.translate.as_ref().map(|_| ChatButton {
             id: chat_buttons::id(TRANSLATE.0, TRANSLATE.1),
             label: "🌐 Translate".into(),

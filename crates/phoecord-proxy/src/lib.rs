@@ -367,12 +367,24 @@ impl Proxy {
     }
 }
 
+/// Whether a chat bar switch is on: its plugin runs here, so the loader can only be told.
+fn switch_state(plugin: &str, entry: &str) -> Option<bool> {
+    use phoecord_plugins::{silent_message_toggle as silent, spoiler_mode as spoiler};
+    let armed = match (plugin, entry) {
+        ("silent_message_toggle", silent::BUTTON) => silent::shared_armed(),
+        ("spoiler_mode", spoiler::BUTTON) => spoiler::shared_armed(),
+        _ => return None,
+    };
+    Some(armed.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 impl ipc::UiHost for Proxy {
     fn menu_items(&self) -> Vec<phoecord_loader::ipc::MenuItem> {
         self.engine
             .menu_items()
             .into_iter()
             .map(|m| phoecord_loader::ipc::MenuItem {
+                on: switch_state(&m.plugin, &m.entry),
                 plugin: m.plugin,
                 entry: m.entry,
                 label: m.label,

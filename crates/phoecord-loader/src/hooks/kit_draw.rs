@@ -7,8 +7,8 @@
 //! **Not run on Phoenix** (2.5.1): none of this has been seen painted.
 
 use super::element::{Block, Builders, Child, Click, Hover as BlockHover, intern};
-use super::style::{Align, Border, Direction, Edges, Hsla, Length, Style};
-use crate::ui::kit::{Axis, Boxed, Hover, Node, Size, Surface, Tone};
+use super::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
+use crate::ui::kit::{Axis, Boxed, CHIP_WIDTH, Hover, ICON_BUTTON, Node, Size, Surface, Tone};
 
 /// How opaque each surface's tint is.
 const CARD_FILL: f32 = 0.06;
@@ -71,6 +71,29 @@ pub fn surface_style(surface: Surface, axis: Axis, gap: f32) -> Style {
             text_color: ink(tone),
             radius: Some(4.0),
             pointer: true,
+            ..base
+        },
+        Surface::Chip => Style {
+            width: Some(Length::Px(CHIP_WIDTH)),
+            padding: Some(Edges::xy(2.0, 3.0)),
+            justify: Some(Justify::Center),
+            background: tint(Tone::Muted, BUTTON_FILL),
+            radius: Some(8.0),
+            pointer: true,
+            ..base
+        },
+        Surface::IconButton => Style {
+            width: Some(Length::Px(ICON_BUTTON)),
+            height: Some(Length::Px(ICON_BUTTON)),
+            align: Some(Align::Center),
+            justify: Some(Justify::Center),
+            radius: Some(4.0),
+            shrink: Some(0.0),
+            pointer: true,
+            ..base
+        },
+        Surface::Centered => Style {
+            align: Some(Align::Center),
             ..base
         },
         Surface::Link(tone) => Style {
@@ -158,6 +181,24 @@ impl KitDraw<'_> {
             Node::Image { url, width, height } => {
                 // SAFETY: forwarded from the caller's contract.
                 unsafe { self.builders.image(url, *width, *height) }
+            }
+            Node::Icon {
+                path,
+                size,
+                color,
+                text,
+            } => {
+                // SAFETY: forwarded from the caller's contract.
+                unsafe { self.builders.icon(path, *size, *color) }.or_else(|| {
+                    // SAFETY: as above.
+                    unsafe {
+                        self.draw(&Node::Text {
+                            text: text.clone(),
+                            tone: Tone::Muted,
+                            size: Size::Caption,
+                        })
+                    }
+                })
             }
             Node::Box(b) => {
                 let mut children = Vec::with_capacity(b.children.len() + 1);

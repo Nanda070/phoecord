@@ -10,7 +10,7 @@ use crate::{
 const BUNDLED_SVG: &[u8] = b"features_ui/platform-spotify.svg";
 
 /// GPUI's `Svg` element builders.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SvgBuilders {
     /// `svg()`: `(sret, &caller_location) -> Svg`.
     pub new: usize,

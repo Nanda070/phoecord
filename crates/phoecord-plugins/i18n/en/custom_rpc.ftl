@@ -39,7 +39,7 @@ setting-party-size = Party size
 setting-party-max-size = Party maximum size
 
 # The Rich Presence button under Home and its preview window (P.21)
-server-list-rpc-preview = Rich Presence
+server-list-rpc-preview = RPC
 custom_rpc-preview-title = Custom Rich Presence preview
 custom_rpc-preview-off = Nothing is shown: set the application name, and keep "Show the custom activity" on.
 custom_rpc-preview-playing = Playing { $name }

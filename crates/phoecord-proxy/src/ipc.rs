@@ -405,6 +405,7 @@ mod tests {
                 entry: "view_raw".into(),
                 label: "View Raw".into(),
                 menu: "message".into(),
+                on: None,
             }]
         }
         fn menu_action(&self, plugin: &str, entry: &str, c: &ipc::Click) -> Result<(), String> {

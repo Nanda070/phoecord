@@ -558,7 +558,7 @@ mod tests {
                 match n {
                     Node::Image { url, width, .. } => out.push((url.clone(), *width)),
                     Node::Box(b) => b.children.iter().for_each(|c| walk(c, out)),
-                    Node::Text { .. } => {}
+                    Node::Text { .. } | Node::Icon { .. } => {}
                 }
             }
             let mut out = Vec::new();

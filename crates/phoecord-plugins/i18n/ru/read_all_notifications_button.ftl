@@ -1,4 +1,4 @@
 # Settings tab labels (2.4.2)
 setting-max-channels = Каналов за запрос
 # Server list button (2.4.24)
-server-list-read-all = Прочитать всё
+server-list-read-all = Прочесть

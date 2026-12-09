@@ -139,7 +139,29 @@ pub struct Builders {
     pub inputs: Option<Inputs>,
     /// What [`Builders::image`] builds pictures with (2.4.12); `None` when not located.
     pub images: Option<crate::hooks::image::Images>,
+    /// What [`Builders::icon`] builds the client's bundled icons with; `None` when not located.
+    pub icons: Option<Icons>,
 }
+
+/// The client's `Svg` element builders (`phoecord_sigs::locate::svg`), as functions of this
+/// process.
+#[derive(Clone, Copy)]
+pub struct Icons {
+    /// `svg()`: `(out, location)`.
+    pub new: Two,
+    /// `Svg::path`: `(out, svg, ptr, len)`.
+    pub path: unsafe extern "C-unwind" fn(usize, usize, *const u8, usize),
+    /// `Svg::into_any_element`: `(out, svg)`.
+    pub into_any: Two,
+    /// Where `Svg` keeps its boxed `StyleRefinement`.
+    pub style_box: usize,
+    /// `Svg`'s size.
+    pub size: usize,
+}
+
+/// Room for an `Svg` (its size is below `0x1000`).
+#[repr(C, align(16))]
+struct SvgSlot([u8; 0x1000]);
 
 /// A `div` of PhoeCord's own ([`Builders::block`]).
 #[derive(Clone, Copy, Debug, Default)]
@@ -613,6 +635,7 @@ impl Builders {
             clicks: None,
             inputs: None,
             images: None,
+            icons: None,
         }
     }
 
@@ -635,6 +658,55 @@ impl Builders {
         let size = crate::hooks::image::Size::Pixels { width, height };
         // SAFETY: forwarded from the caller's contract.
         unsafe { images.image(url, size) }.map(|image| image.element)
+    }
+
+    /// These builders, also able to make a [`Builders::icon`].
+    pub fn with_icons(self, icons: Icons) -> Builders {
+        Builders {
+            icons: Some(icons),
+            ..self
+        }
+    }
+
+    /// The client's bundled icon at `path` (`icons/Bell.svg`), `size` pixels square, in `color`
+    /// (`0xRRGGBB`); `None` without the `Svg` builders.
+    ///
+    /// # Safety
+    /// As [`Builders::image`].
+    pub unsafe fn icon(&self, path: &'static str, size: f32, color: u32) -> Option<Child> {
+        let icons = self.icons?;
+        if icons.size > 0x1000 || icons.style_box + 8 > icons.size {
+            return None;
+        }
+        let location = (&raw const LOCATION) as usize;
+        let mut first = Box::new(SvgSlot([0; 0x1000]));
+        let mut second = Box::new(SvgSlot([0; 0x1000]));
+        let mut element = AnySlot([0; 4]);
+        let style = Style {
+            width: Some(style::Length::Px(size)),
+            height: Some(style::Length::Px(size)),
+            shrink: Some(0.0),
+            text_color: Some(style::Hsla::rgb(color, 1.0)),
+            ..Style::default()
+        };
+        // SAFETY: the caller's contract; each `Svg` is moved once, and its boxed style (set up
+        // by `svg()`) is written before it becomes an element.
+        unsafe {
+            (icons.new)(address(&mut first.0), location);
+            (icons.path)(
+                address(&mut second.0),
+                address(&mut first.0),
+                path.as_ptr(),
+                path.len(),
+            );
+            let boxed = *((address(&mut second.0) + icons.style_box) as *const usize);
+            if boxed < 0x10000 {
+                return None;
+            }
+            style::write(boxed as *mut u8, &style);
+            (icons.into_any)(address(&mut element), address(&mut second.0));
+        }
+        Some(Child::Ready(element.0))
     }
 
     pub fn with_inputs(self, inputs: Inputs) -> Builders {
@@ -1658,6 +1730,7 @@ pub(crate) mod stand_in {
         clicks: Some(CLICKS),
         inputs: Some(crate::hooks::input::stand_in::INPUTS),
         images: None,
+        icons: None,
     };
 
     /// The calls of one append onto the element `original`, checked; panics when they differ.
@@ -2428,6 +2501,7 @@ mod tests {
         let plain = Builders {
             inputs: None,
             images: None,
+            icons: None,
             ..stand_in::BUILDERS
         };
         // SAFETY: the builders are the stand-ins.

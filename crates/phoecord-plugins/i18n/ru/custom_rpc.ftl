@@ -39,7 +39,7 @@ setting-party-size = Размер группы
 setting-party-max-size = Максимум группы
 
 # The Rich Presence button under Home and its preview window (P.21)
-server-list-rpc-preview = Rich Presence
+server-list-rpc-preview = RPC
 custom_rpc-preview-title = Предпросмотр своей Rich Presence
 custom_rpc-preview-off = Ничего не показывается: укажите название приложения и не выключайте «Показывать свою активность».
 custom_rpc-preview-playing = Играет в { $name }

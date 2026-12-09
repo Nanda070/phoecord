@@ -20,6 +20,11 @@ pub struct Item {
 pub trait MenuSink: Send + Sync {
     /// The entries of the plugins that run now. May block (IPC); called on a background thread.
     fn items(&self) -> Vec<Item>;
+    /// [`MenuSink::items`], `None` when they could not be asked for, so a surface can keep what
+    /// it shows.
+    fn try_items(&self) -> Option<Vec<Item>> {
+        Some(self.items())
+    }
     /// A click on `plugin`'s `entry`, with the ids of its menu. Called on a thread of its own.
     fn click(&self, plugin: &str, entry: &str, click: MenuClick);
 }

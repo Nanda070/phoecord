@@ -4568,6 +4568,14 @@ fn chat_bar_surface(
             base + clicks.target.alloc_rva as usize,
         ))
     };
+    // The silent toggle's bell is the client's own icon; without it the button keeps its text.
+    let builders = match located_icons(base) {
+        Ok(icons) => builders.with_icons(icons),
+        Err(e) => {
+            log.log(&format!("chat bar: no icons ({e})"));
+            builders
+        }
+    };
     let translations = phoecord_plugins::translate::shared_translations();
     let shown = translations.clone();
     let translate = config.is_enabled("translate").then(|| chat_bar::Translate {
@@ -5471,17 +5479,36 @@ struct IpcMenu(String);
 #[cfg(target_arch = "x86_64")]
 impl crate::hooks::context_menu::MenuSink for IpcMenu {
     fn items(&self) -> Vec<crate::hooks::context_menu::Item> {
+        self.try_items().unwrap_or_default()
+    }
+
+    fn try_items(&self) -> Option<Vec<crate::hooks::context_menu::Item>> {
         match pipe::request(&self.0, &Msg::MenuGet { id: 1 }) {
-            Ok(Msg::MenuItems { items, .. }) => items
-                .into_iter()
-                .map(|i| crate::hooks::context_menu::Item {
-                    plugin: i.plugin,
-                    entry: i.entry,
-                    label: i.label,
-                    menu: i.menu,
-                })
-                .collect(),
-            _ => Vec::new(),
+            Ok(Msg::MenuItems { items, .. }) => Some(
+                items
+                    .into_iter()
+                    .inspect(|i| {
+                        // The switches run in the proxy: keep what the bar reads in step.
+                        if let Some(on) = i.on {
+                            let flag = match i.plugin.as_str() {
+                                "silent_message_toggle" => {
+                                    phoecord_plugins::silent_message_toggle::shared_armed()
+                                }
+                                "spoiler_mode" => phoecord_plugins::spoiler_mode::shared_armed(),
+                                _ => return,
+                            };
+                            flag.store(on, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    })
+                    .map(|i| crate::hooks::context_menu::Item {
+                        plugin: i.plugin,
+                        entry: i.entry,
+                        label: i.label,
+                        menu: i.menu,
+                    })
+                    .collect(),
+            ),
+            _ => None,
         }
     }
 
@@ -5566,6 +5593,10 @@ impl LazyMenu {
 impl crate::hooks::context_menu::MenuSink for LazyMenu {
     fn items(&self) -> Vec<crate::hooks::context_menu::Item> {
         LazyMenu::sink().map(|s| s.items()).unwrap_or_default()
+    }
+
+    fn try_items(&self) -> Option<Vec<crate::hooks::context_menu::Item>> {
+        LazyMenu::sink()?.try_items()
     }
 
     fn click(&self, plugin: &str, entry: &str, click: phoecord_transport::menu::MenuClick) {
@@ -5801,6 +5832,32 @@ fn install_gateway_observer(log: &Logger, found: &crate::hooks::found::HookPlan)
 
 /// Whether the message rows got the image functions: FakeNitro's pictures are drawn.
 static ROW_IMAGES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The client's `Svg` builders, for the icon buttons.
+#[cfg(target_arch = "x86_64")]
+fn located_icons(base: usize) -> Result<crate::hooks::element::Icons, String> {
+    use crate::hooks::element::{Icons, Two};
+    let found = structural()
+        .ok_or("no structural locators")?
+        .targets
+        .tweaks
+        .svg
+        .as_ref()
+        .map_err(Clone::clone)?;
+    // SAFETY: each address is the structural locator's match for that function in this image.
+    Ok(unsafe {
+        Icons {
+            new: std::mem::transmute::<usize, Two>(base + found.new),
+            path: std::mem::transmute::<
+                usize,
+                unsafe extern "C-unwind" fn(usize, usize, *const u8, usize),
+            >(base + found.path),
+            into_any: std::mem::transmute::<usize, Two>(base + found.into_any),
+            style_box: found.style_box,
+            size: found.size,
+        }
+    })
+}
 
 /// The client's image functions (2.4.12), for the surfaces that draw pictures.
 fn located_images(
