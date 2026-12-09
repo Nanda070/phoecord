@@ -14,7 +14,8 @@
 //! What can be done there: reorder, in both lists. Adding is not: a DM row for a channel the
 //! client dropped (a closed DM) is drawn empty and opens nothing, and a second rail entry for a
 //! server flickers and opens nothing (live runs 9 and 12). Decorations: a pin after the name of a
-//! pinned DM ([`dm_mark`]); the DM row holds its channel id at [`DM_ROW_CHANNEL`].
+//! pinned DM ([`dm_mark`]); the DM row's state holds its
+//! channel id ([`DM_ROW_STATE`]).
 //!
 //! A plugin counts when it was on at start ([`On`]); PinDMs' pins are read live.
 
@@ -22,9 +23,10 @@
 pub const RAIL_ITEM: usize = 0x48;
 /// The most rail items or DMs reordered; a longer list is left as it is.
 pub const MAX_ENTRIES: usize = 4096;
-/// In a `DmRowView`: the row's DM channel id (live runs 9 and 12: every value read there is one
-/// of the list's ids, but for the ids the probe itself added).
-pub const DM_ROW_CHANNEL: usize = 0x60;
+/// How much of a `DmRowView` is searched for a pinned channel id. Where the id sits differs
+/// between builds (`+0x60` on 0.1.0.2208, not read there by 0.1.0.2498's render), and a channel
+/// id is no other value a row holds. 0.1.0.2498's render reads the row up to here.
+pub const DM_ROW_STATE: usize = 0x1b0;
 
 /// Which list plugins were on at start.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

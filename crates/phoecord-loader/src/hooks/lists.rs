@@ -33,8 +33,8 @@
 //! # The pin
 //!
 //! On the view-render wrap of `DmRowView` ([`crate::found::View::DmRow`]): a pinned DM's row gets
-//! a pin glyph pinned at its right. The row's channel id is at
-//! [`crate::ui::lists::DM_ROW_CHANNEL`]; its element at [`DM_ELEMENT`].
+//! a pin glyph pinned at its right. The row is pinned when a pinned channel id is among the
+//! words of its state ([`crate::ui::lists::DM_ROW_STATE`]); its element is at [`DM_ELEMENT`].
 //!
 //! Each detour catches a panic and then leaves the client's own answer. Checked live on
 //! 0.1.0.2208 (in-process, test account): the rail's folders first from the first frame, "Pin
@@ -47,7 +47,7 @@ use crate::hooks::element::{Builders, Composed, Placement};
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::kit::{Node, Size, Tone};
-use crate::ui::lists::{DM_ROW_CHANNEL, On, dm_mark};
+use crate::ui::lists::{DM_ROW_STATE, On, dm_mark};
 use phoecord_plugins::pin_dms::Pins;
 use std::sync::Arc;
 
@@ -64,10 +64,16 @@ const AT: Placement = Placement {
     from_left: false,
 };
 
-/// The DM row's channel id, if it reads.
-pub fn dm_row_channel(mem: &dyn Memory, state: usize) -> Option<u64> {
-    let at = state.checked_add(DM_ROW_CHANNEL)?;
-    mem.word(at).map(|w| w as u64).filter(|&id| id != 0)
+/// The pinned channel id the DM row's state holds, if any.
+pub fn pinned_row(mem: &dyn Memory, state: usize, pinned: &[u64]) -> Option<u64> {
+    if pinned.is_empty() {
+        return None;
+    }
+    (0..DM_ROW_STATE)
+        .step_by(8)
+        .filter_map(|off| mem.word(state.checked_add(off)?))
+        .map(|w| w as u64)
+        .find(|id| *id != 0 && pinned.contains(id))
 }
 
 /// PinDMs' pin on a DM row.
@@ -95,10 +101,11 @@ impl<M: Memory + Send + Sync + 'static> DmPinHook<M> {
 
 impl<M: Memory + Send + Sync + 'static> ViewHook for DmPinHook<M> {
     fn after(&self, call: &RenderCall) {
-        let Some(channel) = dm_row_channel(&self.memory, call.state) else {
+        let pinned = self.pins.pinned();
+        let Some(channel) = pinned_row(&self.memory, call.state, &pinned) else {
             return;
         };
-        let Some(glyph) = dm_mark(channel, &self.pins.pinned(), self.on) else {
+        let Some(glyph) = dm_mark(channel, &pinned, self.on) else {
             return;
         };
         let kit = KitDraw {
@@ -574,7 +581,7 @@ mod tests {
         out[WORDS..].copy_from_slice(&ORIGINAL);
         let at = (&raw mut out) as usize;
         let mut words = Words::default();
-        words.0.insert(STATE + DM_ROW_CHANNEL, channel);
+        words.0.insert(STATE + 0x60, channel);
         for (i, w) in out.into_iter().enumerate() {
             words.0.insert(at + i * 8, w);
         }
