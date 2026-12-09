@@ -2522,6 +2522,14 @@ fn fetch_profile(user: u64) {
             }) = pipe::request(&name, &Msg::ProfileGet { id: 1, user })
             {
                 crate::hooks::profile::observe_response("GET", &url, 200, body.as_bytes());
+                // Counts only: whose profile it is stays out of the log.
+                let (accounts, badges) = serde_json::from_str(&body).map_or((0, 0), |v| {
+                    let facts = crate::ui::profile::Facts::from_profile(&phoecord_core::Val::from_json(v));
+                    (facts.connections.len(), facts.badges.len())
+                });
+                Logger::from_env().log(&format!(
+                    "profile surface: an answer from the proxy ({accounts} linked accounts, {badges} badges)"
+                ));
             }
         });
     if let Err(e) = spawned {

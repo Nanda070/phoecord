@@ -156,7 +156,7 @@ The owner found these broken in a live test.
 
 | Plugin | Found | Cause | Fix | Checked live after the fix |
 |---|---|---|---|---|
-| ShowConnections | no icons on profiles | the loader had no profile data on the proxy transport; no image element on this build | `profile.get` from the loader; named buttons | not yet |
-| GlobalBadges | no badges on profiles | as above, and the client cannot draw another host's badge picture | badge names on the profile | not yet |
-| ViewIcons | nothing visible | the proxy's plugins had no window and no link opener | window with the link and "Open in Browser" | not yet |
-| ServerInfo | nothing visible | the proxy's plugins had no window | the proxy's window relay | not yet |
+| ShowConnections | no icons on profiles | the loader had no profile data on the proxy transport; no image element on this build | `profile.get` from the loader; named buttons | fixed, live check pending |
+| GlobalBadges | no badges on profiles | as above, and the client cannot draw another host's badge picture | badge names on the profile | fixed, live check pending |
+| ViewIcons | nothing visible | the proxy's plugins had no window and no link opener | window with the link and "Open in Browser" | fixed, live check pending |
+| ServerInfo | nothing visible | the proxy's plugins had no window | the proxy's window relay | fixed, live check pending |

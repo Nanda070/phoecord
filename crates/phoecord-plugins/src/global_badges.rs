@@ -259,6 +259,7 @@ impl GlobalBadges {
         if users.is_empty() {
             return self.schedule(host, RETRY_MS);
         }
+        host.log(&format!("badge list: {} users with badges", users.len()));
         self.state.lock().users = users;
         self.schedule(host, REFRESH_MS);
     }
