@@ -65,7 +65,111 @@ impl App {
                 );
                 ui.add_space(theme::S3);
                 self.discord_build_body(ui, phoenix, verdict, &step, supported.as_deref());
+                if matches!(step, Step::Idle | Step::Failed(_) | Step::InstallFailed(_)) {
+                    self.discord_build_picker(ui, phoenix, verdict, supported.as_deref());
+                }
             });
+    }
+
+    /// The build picker (2.4.30): going back to the supported build from a newer one, and the
+    /// newest build on each of Discord's channels, each marked with whether PhoeCord has a
+    /// signature table for it (else it starts gate-only).
+    fn discord_build_picker(
+        &mut self,
+        ui: &mut egui::Ui,
+        phoenix: &Client,
+        verdict: Verdict,
+        supported: Option<&str>,
+    ) {
+        let installed = phoenix.version.clone();
+        let mut pick = None;
+        if verdict == Verdict::Newer
+            && let (Some(s), Some(d)) = (supported, self.discord.distro().cloned())
+        {
+            ui.add_space(theme::S3);
+            let label = self.tr.f("gui-dbuild-back", &[("version", s)]);
+            if button_row(
+                ui,
+                vec![Button::new(&label, Kind::Ghost).icon(icon::ARROW_COUNTER_CLOCKWISE)],
+            ) == Some(0)
+            {
+                pick = Some(d);
+            }
+        }
+        let latest = self.discord.latest.clone();
+        if latest.is_empty() {
+            if let Some(d) = pick {
+                self.discord.download_distro(&self.backend, d, true);
+            }
+            return;
+        }
+        ui.add_space(theme::S4);
+        widgets::text(
+            ui,
+            self.tr.t("gui-dbuild-latest-title"),
+            theme::semibold(theme::T_CAPTION),
+            color::TEXT,
+        );
+        widgets::caption(ui, self.tr.t("gui-dbuild-latest-hint"));
+        ui.add_space(theme::S2);
+        for (release, found) in &latest {
+            let channel = self
+                .tr
+                .t(&format!("gui-dbuild-channel-{}", release.api_name()));
+            ui.horizontal(|ui| match found {
+                Ok(d) => {
+                    let is_installed = installed.as_deref().is_some_and(|i| {
+                        phoecord_installer::discord_build::same_build(i, &d.version)
+                    });
+                    widgets::body(
+                        ui,
+                        self.tr.f(
+                            "gui-dbuild-latest-row",
+                            &[
+                                ("channel", &channel),
+                                ("version", &d.version),
+                                ("mb", &format!("{:.0}", d.size as f64 / MB)),
+                            ],
+                        ),
+                    );
+                    let (key, tone) = if crate::discord_build::has_table(&d.version) {
+                        ("gui-dbuild-latest-supported", Tone::Ok)
+                    } else {
+                        ("gui-dbuild-latest-gate-only", Tone::Warn)
+                    };
+                    widgets::pill(
+                        ui,
+                        Id::new(("dbuild-latest", release.api_name())),
+                        &self.tr.t(key),
+                        tone,
+                    );
+                    if is_installed {
+                        widgets::caption(ui, self.tr.t("gui-dbuild-latest-installed"));
+                    } else {
+                        let label = self.tr.t("gui-dbuild-latest-install");
+                        if Button::new(&label, Kind::Ghost)
+                            .icon(icon::DOWNLOAD_SIMPLE)
+                            .show(ui)
+                            .clicked()
+                        {
+                            pick = Some(d.clone());
+                        }
+                    }
+                }
+                Err(why) => {
+                    widgets::caption(
+                        ui,
+                        self.tr.f(
+                            "gui-dbuild-latest-failed",
+                            &[("channel", &channel), ("why", why)],
+                        ),
+                    );
+                }
+            });
+        }
+        if let Some(d) = pick {
+            self.discord.download_distro(&self.backend, d, true);
+        }
     }
 
     fn discord_build_body(
