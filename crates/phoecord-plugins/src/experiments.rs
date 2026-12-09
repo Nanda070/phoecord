@@ -31,7 +31,7 @@
 
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::{Shared, is_one_of};
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, Val, Verdict};
 
 const PLUGIN_ID: &str = "experiments";
 /// Most assignments of each kind kept.
@@ -41,6 +41,9 @@ const LIST_LIMIT: usize = 30;
 const STAFF: i64 = 1;
 
 const EVENTS: &[&str] = &["READY", "USER_UPDATE"];
+
+/// The button under Home in the server list.
+const BUTTON: &str = "experiments";
 
 #[derive(Clone, Debug, PartialEq)]
 struct UserExp {
@@ -260,6 +263,9 @@ impl Experiments {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("Experiments".into());
+                m.menu = vec![
+                    MenuEntry::new(BUTTON, "server-list-experiments").in_menu(MenuKind::ServerList),
+                ];
                 m
             },
             state: Shared::default(),
