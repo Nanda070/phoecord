@@ -531,8 +531,9 @@ fn timestamp() -> String {
     )
 }
 
-/// `GET /channels/{id}/application-commands/search`, `GET /channels/{id}/application-command-index`
-/// and `GET /guilds/{id}/application-command-index`: the answers that list commands.
+/// `GET /channels/{id}/application-commands/search`, `GET /channels/{id}/application-command-index`,
+/// `GET /guilds/{id}/application-command-index` and `GET /users/@me/application-command-index`
+/// (the only one Phoenix asks for in a DM): the answers that list commands.
 fn is_command_list(method: &str, route: &str) -> bool {
     let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
     method == "GET"
@@ -540,6 +541,7 @@ fn is_command_list(method: &str, route: &str) -> bool {
             seg.as_slice(),
             ["channels", _, "application-commands", "search"]
                 | ["channels" | "guilds", _, "application-command-index"]
+                | ["users", "@me", "application-command-index"]
         )
 }
 
@@ -832,6 +834,10 @@ mod tests {
         assert!(is_command_list(
             "GET",
             "/guilds/1/application-command-index"
+        ));
+        assert!(is_command_list(
+            "GET",
+            "/users/@me/application-command-index"
         ));
         assert!(!is_command_list(
             "POST",
