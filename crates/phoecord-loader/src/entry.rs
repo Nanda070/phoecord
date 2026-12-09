@@ -2497,7 +2497,38 @@ fn profile_surface(
         Some(kit) => client.with_kit(kit),
         None => client,
     };
+    // On the proxy transport the client's profile answers never pass through the loader.
+    let client = match crate::start::running() {
+        Some(_) => client,
+        None => client.with_fetch(Box::new(fetch_profile)),
+    };
     profile::register(hooks, client);
+}
+
+/// Asks the proxy for `user`'s profile answer and keeps it for the profile surface.
+#[cfg(target_arch = "x86_64")]
+fn fetch_profile(user: u64) {
+    // A pipe request blocks: never on the UI thread.
+    let spawned = std::thread::Builder::new()
+        .name("phoecord-profile-get".into())
+        .spawn(move || {
+            let Ok(name) = pipe::current_pipe_name() else {
+                return;
+            };
+            if let Ok(Msg::ProfileData {
+                url: Some(url),
+                body: Some(body),
+                ..
+            }) = pipe::request(&name, &Msg::ProfileGet { id: 1, user })
+            {
+                crate::hooks::profile::observe_response("GET", &url, 200, body.as_bytes());
+            }
+        });
+    if let Err(e) = spawned {
+        Logger::from_env().log(&format!(
+            "profile surface: no thread to ask the proxy ({e})"
+        ));
+    }
 }
 
 /// The profile's UI kit (2.4.9): with the style functions and their layout; buttons when the

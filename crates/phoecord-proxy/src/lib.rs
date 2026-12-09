@@ -16,6 +16,7 @@ pub mod live;
 pub mod modal_relay;
 pub mod multipart;
 pub mod process;
+pub mod profile_cache;
 pub mod record;
 pub mod rest;
 pub mod server;

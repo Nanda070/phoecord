@@ -934,6 +934,7 @@ phoenix-profile-group-members = Участников: { $count }
 phoenix-profile-reviews = Отзывы
 phoenix-profile-reviews-none = Отзывов пока нет.
 phoenix-profile-pictures = Изображения
+phoenix-profile-badges = Значки
 phoenix-profile-view-avatar = Открыть аватар
 phoenix-profile-view-banner = Открыть баннер
 

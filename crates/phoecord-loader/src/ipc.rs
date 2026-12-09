@@ -20,6 +20,8 @@
 //! | `menu.items` | proxy → loader | `id`, `items` ([`MenuItem`]: `plugin`, `entry`, `label`) |
 //! | `plugins.get` | loader → proxy | `id` |
 //! | `modal.poll` | loader → proxy | `id`; the proxy answers when it has something, or after a while |
+//! | `profile.get` | loader → proxy | `id`, `user` |
+//! | `profile.data` | proxy → loader | `id`, `url?`, `body?` (JSON text) |
 //! | `modal.op` | proxy → loader | `id`, `op?` ([`ModalOp`]: a plugin's window opened or closed) |
 //! | `timeout.get` | loader → proxy | `id`, `message` |
 //! | `timeout.value` | proxy → loader | `id`, `until_ms?`, `hover_only` |
@@ -122,6 +124,20 @@ pub enum Msg {
         id: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         user_id: Option<u64>,
+    },
+    /// Ask for the profile answer of a user the client got: on the proxy transport only the
+    /// proxy sees it, and the loader's profile sections are made from it.
+    #[serde(rename = "profile.get")]
+    ProfileGet { id: u64, user: u64 },
+    /// The proxy's answer to `profile.get`: the request's URL and the parts of the answer the
+    /// sections use (as the plugins left them); absent when no answer is kept for that user.
+    #[serde(rename = "profile.data")]
+    ProfileData {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<String>,
     },
     /// Ask for every plugin the settings tab lists (2.3.3, on the proxy transport, where the
     /// loader has no engine of its own).

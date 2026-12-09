@@ -53,6 +53,7 @@ pub const AT_START: &[&str] = &[
     "view_icons",
     "message_click_actions",
     "show_connections",
+    "global_badges",
     "mutual_group_dms",
     "review_db",
     "permissions_viewer",

@@ -262,11 +262,18 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     break format!("write failed: {e}");
                 }
             }
+            Msg::ProfileGet { id, user } => {
+                let (url, body) = crate::profile_cache::get(user).unzip();
+                if let Err(e) = reply_to(&mut writer, &Msg::ProfileData { id, url, body }) {
+                    break format!("write failed: {e}");
+                }
+            }
             Msg::MenuItems { .. }
             | Msg::PluginsList { .. }
             | Msg::AccountValue { .. }
             | Msg::ModalOp { .. }
-            | Msg::TimeoutValue { .. } => {
+            | Msg::TimeoutValue { .. }
+            | Msg::ProfileData { .. } => {
                 break "dropped: a reply sent to the proxy".to_string();
             }
             Msg::PluginsGet { id } => {

@@ -123,6 +123,8 @@ pub struct Ctx<'a> {
     pub clickable: bool,
     /// Plugins' menu entries can be run from a click (an in-process launch).
     pub menus: bool,
+    /// The client's image element can be built; without it pictures and icons are named instead.
+    pub images: bool,
 }
 
 impl Ctx<'_> {
@@ -180,6 +182,7 @@ pub fn nodes(
             "permissions_viewer" => permissions(user, facts, section, state, ctx),
             "view_icons" => pictures(user, facts, section, ctx),
             "show_connections" => connections(user, facts, section, ctx),
+            "global_badges" => badges(user, section, ctx),
             _ => rows(section),
         };
         if body.is_empty() {
@@ -309,6 +312,9 @@ fn pictures(user: u64, facts: &Facts, section: &Section, ctx: &mut Ctx<'_>) -> V
 /// none; a service without a mark gets a badge with its first letter. Vencord's tooltip (name,
 /// verified mark) has no counterpart in the kit.
 fn connections(user: u64, facts: &Facts, section: &Section, ctx: &mut Ctx<'_>) -> Vec<Node> {
+    if !ctx.images {
+        return named_connections(user, facts, section, ctx);
+    }
     let options = facts.connection_options;
     let size = options.icon_size as f32;
     let icons: Vec<Node> = facts
@@ -347,6 +353,55 @@ fn connections(user: u64, facts: &Facts, section: &Section, ctx: &mut Ctx<'_>) -
         return icons;
     }
     vec![Node::row(options.spacing.px(), icons).wrap_children()]
+}
+
+/// The accounts as named buttons, `Service: name`, for a client with no image element.
+fn named_connections(user: u64, facts: &Facts, section: &Section, ctx: &mut Ctx<'_>) -> Vec<Node> {
+    let buttons: Vec<Node> = facts
+        .connections
+        .iter()
+        .zip(&section.rows)
+        .enumerate()
+        .map(|(i, (account, row))| {
+            let service =
+                show_connections::service(&account.kind).map_or(account.kind.as_str(), |s| s.name);
+            let mark = if account.verified { " ✓" } else { "" };
+            let label = format!("{service}: {}{mark}", account.name);
+            let action = match &row.action {
+                Some(Action::OpenUrl(url)) => Some(ProfileAction::OpenUrl(url.clone())),
+                Some(Action::CopyText(text)) => Some(ProfileAction::CopyText(text.clone())),
+                _ => None,
+            };
+            match action {
+                Some(action) if ctx.clickable => {
+                    let press = ctx.press(format!("pc-pf-conn-{user}-{i}"), action);
+                    Node::button(label, Tone::Accent, press)
+                }
+                _ => Node::pill(label, Tone::Muted),
+            }
+        })
+        .collect();
+    vec![Node::row(6.0, buttons).wrap_children()]
+}
+
+/// GlobalBadges: each badge's name; a click opens its picture.
+fn badges(user: u64, section: &Section, ctx: &mut Ctx<'_>) -> Vec<Node> {
+    let buttons: Vec<Node> = section
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(i, row)| match &row.action {
+            Some(Action::OpenUrl(url)) if ctx.clickable => {
+                let press = ctx.press(
+                    format!("pc-pf-badge-{user}-{i}"),
+                    ProfileAction::OpenUrl(url.clone()),
+                );
+                Node::button(row.text.clone(), Tone::Accent, press)
+            }
+            _ => Node::pill(row.text.clone(), Tone::Muted),
+        })
+        .collect();
+    vec![Node::row(6.0, buttons).wrap_children()]
 }
 
 fn rows(section: &Section) -> Vec<Node> {
@@ -389,6 +444,7 @@ mod tests {
             ui: &keys,
             clickable: true,
             menus: f.menus,
+            images: true,
         };
         nodes(7, facts, &all, state, &mut ctx)
     }
@@ -518,6 +574,7 @@ mod tests {
             ui: &keys,
             clickable: false,
             menus: false,
+            images: true,
         };
         let out = nodes(7, &facts, &all, &ProfileState::default(), &mut ctx);
         assert_eq!(icon_row(&out).len(), 1);
@@ -767,5 +824,46 @@ mod tests {
                 assert!(tr.try_t(key).is_some(), "{lang}: {key}");
             }
         }
+    }
+
+    #[test]
+    fn without_the_image_element_accounts_and_badges_are_named_buttons() {
+        let facts = Facts {
+            connections: vec![account("github", "1", "octocat")],
+            badges: vec![crate::ui::profile::Badge {
+                name: "Vencord Contributor".into(),
+                link: "https://badges.vencord.dev/a.png".into(),
+            }],
+            ..Facts::default()
+        };
+        let mut f = fixture(false);
+        let all = sections(&facts, &keys, &|_| true);
+        let mut ctx = Ctx {
+            motions: &mut f.motions,
+            actions: &mut f.actions,
+            now: Instant::now(),
+            ui: &keys,
+            clickable: true,
+            menus: false,
+            images: false,
+        };
+        let out = nodes(7, &facts, &all, &ProfileState::default(), &mut ctx);
+        let texts: Vec<_> = out.iter().flat_map(Node::texts).collect();
+        assert!(texts.contains(&"GitHub: octocat"), "{texts:?}");
+        assert!(texts.contains(&"Vencord Contributor"), "{texts:?}");
+        let actions: Vec<_> = out
+            .iter()
+            .flat_map(Node::presses)
+            .map(|p| f.actions.get(p.key).cloned())
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                Some(ProfileAction::OpenUrl(
+                    "https://badges.vencord.dev/a.png".into()
+                )),
+                Some(ProfileAction::OpenUrl("https://github.com/octocat".into())),
+            ]
+        );
     }
 }

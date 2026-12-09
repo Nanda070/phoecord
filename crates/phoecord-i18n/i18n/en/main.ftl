@@ -928,6 +928,7 @@ phoenix-profile-group-members = Members: { $count }
 phoenix-profile-reviews = Reviews
 phoenix-profile-reviews-none = No reviews yet.
 phoenix-profile-pictures = Pictures
+phoenix-profile-badges = Badges
 phoenix-profile-view-avatar = View avatar
 phoenix-profile-view-banner = View banner
 

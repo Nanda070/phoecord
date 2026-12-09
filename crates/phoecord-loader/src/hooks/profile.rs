@@ -28,7 +28,7 @@ use phoecord_transport::config::Config;
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Offset in `ProfileView` (render's `self`, [`RenderCall::state`]) of the viewed user's id, a
 /// `u64`. Phoenix 0.1.0.2208: on the panel beside a DM the id is at `0x260` and four more
@@ -66,6 +66,44 @@ pub fn observe_response(method: &str, url: &str, status: u16, body: &[u8]) {
     }
 }
 
+/// Asks for the profile answer of a user and keeps it in [`seen`]: on the proxy transport the
+/// client's answers go through the proxy, so the loader never sees them itself. Called on the UI
+/// thread: it must hand the work to another thread.
+pub type ProfileFetch = Box<dyn Fn(u64) + Send + Sync>;
+
+/// How long one open profile goes on asking for its answer, and how often.
+const ASK_FOR: Duration = Duration::from_secs(5);
+const ASK_AGAIN: Duration = Duration::from_millis(500);
+
+/// When a user's answer was first and last asked for.
+#[derive(Clone, Copy)]
+struct Asked {
+    first: Instant,
+    last: Instant,
+}
+
+/// Whether a view of a user whose answer was asked for at `asked` goes on waiting for it (so
+/// the view is drawn again), and whether to ask again now. A view opened long after the last
+/// ask starts over, so a profile reopened later is refreshed.
+fn ask(asked: &mut Option<Asked>, now: Instant, known: bool) -> (bool, bool) {
+    let a = match asked {
+        Some(a) if now.duration_since(a.last) < ASK_FOR => a,
+        _ => {
+            *asked = Some(Asked {
+                first: now,
+                last: now,
+            });
+            return (!known, true);
+        }
+    };
+    let waiting = !known && now.duration_since(a.first) < ASK_FOR;
+    let again = waiting && now.duration_since(a.last) >= ASK_AGAIN;
+    if again {
+        a.last = now;
+    }
+    (waiting, again)
+}
+
 /// The profile surface's view of the running client.
 pub struct PhoenixProfile<M> {
     memory: M,
@@ -80,6 +118,9 @@ pub struct PhoenixProfile<M> {
     no_id_said: AtomicBool,
     /// The UI kit's drawing (2.4.9), when the style functions are found.
     kit: Option<Kit>,
+    /// On the proxy transport: where the answers come from.
+    fetch: Option<ProfileFetch>,
+    asked: Mutex<std::collections::HashMap<u64, Option<Asked>>>,
 }
 
 /// What the profile draws with the UI kit.
@@ -214,7 +255,15 @@ impl<M: Memory + Send + Sync + 'static> PhoenixProfile<M> {
             off: AtomicBool::new(false),
             no_id_said: AtomicBool::new(false),
             kit: None,
+            fetch: None,
+            asked: Mutex::default(),
         }
+    }
+
+    /// Asks `fetch` for the answers [`seen`] does not hold.
+    pub fn with_fetch(mut self, fetch: ProfileFetch) -> PhoenixProfile<M> {
+        self.fetch = Some(fetch);
+        self
     }
 
     /// Draws with the UI kit from now on.
@@ -259,12 +308,30 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
             }
             return None;
         }
-        let mut facts = self
+        let seen = self
             .seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .facts(id)
-            .unwrap_or_default();
+            .facts(id);
+        if let Some(fetch) = &self.fetch {
+            let (waiting, again) = ask(
+                self.asked
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .entry(id)
+                    .or_default(),
+                Instant::now(),
+                seen.is_some(),
+            );
+            if again {
+                fetch(id);
+            }
+            if waiting && let Some(frames) = self.kit.as_ref().and_then(|k| k.frames) {
+                // SAFETY: the client's own functions, with this render's window and context.
+                let _ = unsafe { frames.request(&self.memory, call.window, call.cx) };
+            }
+        }
+        let mut facts = seen.unwrap_or_default();
         self.models.fill(&mut facts, id);
         (facts != Facts::default()).then_some(facts)
     }
@@ -316,6 +383,7 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
                 ui: &ui,
                 clickable: kit.builders.clicks.is_some(),
                 menus: kit.shared.has_menu(),
+                images: kit.builders.images.is_some(),
             };
             let nodes = profile_ui::nodes(user, facts, sections, state, &mut ctx);
             (nodes, motions.moving(now))
@@ -625,5 +693,20 @@ mod tests {
         assert!(!may_open_app("spotify:"));
         assert!(!may_open_app("steam://open url"));
         assert!(!may_open_app("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn an_unknown_profile_is_asked_for_again_for_a_while_then_afresh_on_a_later_open() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut asked = None;
+        assert_eq!(ask(&mut asked, at(0), false), (true, true));
+        assert_eq!(ask(&mut asked, at(100), false), (true, false));
+        assert_eq!(ask(&mut asked, at(600), false), (true, true));
+        assert_eq!(ask(&mut asked, at(700), true), (false, false));
+        assert_eq!(ask(&mut asked, at(4_900), false), (true, true));
+        assert_eq!(ask(&mut asked, at(5_100), false), (false, false));
+        // Reopened later: asked again, and a known one is not waited for.
+        assert_eq!(ask(&mut asked, at(60_000), true), (false, true));
     }
 }
