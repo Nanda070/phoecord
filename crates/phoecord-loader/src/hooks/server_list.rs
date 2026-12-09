@@ -22,11 +22,13 @@
 #![cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 
 use crate::hooks::abi::Memory;
-use crate::hooks::element::{Builders, Composed};
+use crate::hooks::element::{Block, Builders, Child, Composed};
 use crate::hooks::frames::Frames;
-use crate::hooks::kit_draw::KitDraw;
+use crate::hooks::hover_card::{self, Tip};
+use crate::hooks::kit_draw::{KitDraw, surface_style};
 use crate::hooks::menu_sink::{Item, MenuSink};
-use crate::ui::kit::{Axis, Hover, Node, Press, Size, Surface, Tone};
+use crate::hooks::style::{Length, Style};
+use crate::ui::kit::{Axis, Node, Press, Size, Surface, Tone};
 use phoecord_core::MenuKind;
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -79,21 +81,25 @@ pub type Texts = Box<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
 /// ReadAllNotificationsButton: a round icon button, as Vencord's sits among the servers.
 const READ_ALL: &str = "read_all_notifications_button";
 
-/// The hover group of Read All and its tooltip.
+/// The hover group of Read All's tooltip.
 const TIP_GROUP: &str = "phoecord-rail-tip";
+/// The tooltip's width: within the server list's.
+const TIP_WIDTH: f32 = 64.0;
 
-/// The `index`th button as a kit node: Read All as a round icon with its name under it while the
-/// pointer is over it, any other as a small pill that fits the list's width.
-pub fn node(index: usize, b: &Button) -> Node {
+/// The `index`th button as a kit node, and the name its tooltip shows: Read All as a round icon
+/// (named over it while the pointer is on it), any other as a small pill that fits the list's
+/// width.
+pub fn node(index: usize, b: &Button) -> (Node, Option<String>) {
     let press = Press {
         id: format!("server-list-{}-{}", b.plugin, b.entry),
         key: index,
     };
     if b.plugin != READ_ALL {
         let text = Node::text(b.label.clone(), Tone::Text, Size::Caption);
-        return Node::stack(Axis::Row, 0.0, vec![text])
+        let pill = Node::stack(Axis::Row, 0.0, vec![text])
             .surface(Surface::Chip)
             .press(press);
+        return (pill, None);
     }
     let icon = Node::Icon {
         path: "icons/DoubleCheckmark.svg",
@@ -104,19 +110,7 @@ pub fn node(index: usize, b: &Button) -> Node {
     let button = Node::stack(Axis::Row, 0.0, vec![icon])
         .surface(Surface::RailIcon)
         .press(press);
-    // Inside the button's own entry: what sticks out of it is painted over by the list's next
-    // row or the channel column. Its room is kept, so nothing moves on hover.
-    let tip = Node::row(
-        0.0,
-        vec![Node::text(b.label.clone(), Tone::Text, Size::Caption)],
-    )
-    .hover(Hover::Reveal {
-        group: TIP_GROUP,
-        until: 0.0,
-    });
-    Node::column(2.0, vec![button, tip])
-        .surface(Surface::Centered)
-        .hover(Hover::Group(TIP_GROUP))
+    (button, Some(b.label.clone()))
 }
 
 /// What the buttons read and do.
@@ -184,7 +178,7 @@ impl RailButtons {
     }
 
     /// The buttons now; a frame never waits for a refresh.
-    pub fn now(&self) -> Vec<Node> {
+    pub fn now(&self) -> Vec<(Node, Option<String>)> {
         // The writer only swaps the list in, so a frame's wait is nothing.
         self.buttons
             .read()
@@ -280,9 +274,45 @@ pub unsafe fn decorate(
         builders,
         key_base: RAIL_KEYS,
     };
-    let column = Node::column(4.0, nodes).surface(Surface::Centered).fill();
-    // SAFETY: forwarded from the caller's contract.
-    let children: Vec<_> = unsafe { kit.draw(&column) }.into_iter().collect();
+    let mut drawn = Vec::with_capacity(nodes.len());
+    for (node, name) in &nodes {
+        // SAFETY: forwarded from the caller's contract.
+        let Some(element) = (unsafe { kit.draw(node) }) else {
+            continue;
+        };
+        drawn.push(match name {
+            // Over the button, on what is painted before it: what follows would cover a tooltip
+            // under it, and room kept for one would move the servers.
+            // SAFETY: as above; the element is used once.
+            Some(text) => unsafe {
+                hover_card::tipped(
+                    builders,
+                    memory,
+                    element,
+                    &Tip {
+                        group: TIP_GROUP,
+                        text,
+                        width: TIP_WIDTH,
+                        top: -26.0,
+                    },
+                )
+            },
+            None => element,
+        });
+    }
+    let column = Block {
+        style: Style {
+            width: Some(Length::Fraction(1.0)),
+            ..surface_style(Surface::Centered, Axis::Column, 4.0)
+        },
+        children: &drawn,
+        ..Block::default()
+    };
+    // SAFETY: as above.
+    let children: Vec<Child> = unsafe { builders.block(&column) }
+        .map(|built| built.element)
+        .into_iter()
+        .collect();
     let composed = Composed {
         below: &children,
         ..Composed::default()

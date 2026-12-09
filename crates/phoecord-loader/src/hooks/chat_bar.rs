@@ -30,11 +30,10 @@
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
-use crate::hooks::element::{Block, Builders, Child, Composed, Placement, intern};
-use crate::hooks::hover_card::{self, Card};
+use crate::hooks::element::{Builders, Child, Composed, Placement};
+use crate::hooks::hover_card::{self, Tip};
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::menu_sink::MenuSink;
-use crate::hooks::style::{Direction, Edges, Hsla, Justify, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::chat_buttons::{self, ChatButton};
 use crate::ui::kit::{ICON_BUTTON, Node, Press, Tone};
@@ -451,7 +450,19 @@ impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
             // SAFETY: forwarded from the caller's contract.
             if let Some(element) = unsafe { kit.draw(&node) } {
                 // SAFETY: as above; the element is used once.
-                let element = unsafe { self.with_tip(element, &self.tips[usize::from(silent)]) };
+                let element = unsafe {
+                    hover_card::tipped(
+                        &self.builders,
+                        &self.memory,
+                        element,
+                        &Tip {
+                            group: "phoecord-silent-tip",
+                            text: &self.tips[usize::from(silent)],
+                            width: TIP_WIDTH,
+                            top: -34.0,
+                        },
+                    )
+                };
                 // SAFETY: as above.
                 unsafe { self.pin_one(out, element, at) };
                 at.right += ICON_BUTTON + GAP;
@@ -476,69 +487,6 @@ impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
         };
         // SAFETY: the caller's contract. A refusal leaves the chat input as the client drew it.
         let _ = unsafe { self.builders.compose(&self.memory, out, &composed) };
-    }
-
-    /// `element` with `tip` shown above it while the pointer is over it; as it was where that
-    /// cannot be done.
-    ///
-    /// # Safety
-    /// As [`ViewHook::after`] of this hook; `element` is used here only.
-    unsafe fn with_tip(&self, element: Child, tip: &str) -> Child {
-        let (Child::Ready(mut words), Some(tip)) = (element, intern(tip).filter(|t| !t.is_empty()))
-        else {
-            return element;
-        };
-        let text = [Child::Text(tip)];
-        let card = Card {
-            group: "phoecord-silent-tip",
-            style: Style {
-                width: Some(Length::Px(TIP_WIDTH)),
-                padding: Some(Edges::xy(8.0, 4.0)),
-                justify: Some(Justify::Center),
-                flex: Some(Direction::Row),
-                background: Some(Hsla::rgb(0x0011_1214, 1.0)),
-                text_color: Some(Hsla::rgb(0x00db_dee1, 1.0)),
-                text_size: Some(13.0),
-                radius: Some(6.0),
-                ..Style::default()
-            },
-            children: &text,
-            at: Placement {
-                top: -34.0,
-                // Centred over the button.
-                right: (ICON_BUTTON - TIP_WIDTH) / 2.0,
-                from_bottom: false,
-                from_left: false,
-            },
-        };
-        // SAFETY: the caller's contract; `words` is the element just built.
-        let shown = unsafe {
-            hover_card::show(
-                &self.builders,
-                &self.memory,
-                words.as_mut_ptr() as usize,
-                &card,
-            )
-        };
-        if !matches!(shown, Ok(true)) {
-            return Child::Ready(words);
-        }
-        // The card's root is as wide as its slot: give it the button's.
-        let inner = [Child::Ready(words)];
-        let block = Block {
-            style: Style {
-                width: Some(Length::Px(ICON_BUTTON)),
-                height: Some(Length::Px(ICON_BUTTON)),
-                ..Style::default()
-            },
-            children: &inner,
-            ..Block::default()
-        };
-        // SAFETY: as above; `words` is moved into the block.
-        match unsafe { self.builders.block(&block) } {
-            Ok(built) => built.element,
-            Err(_) => Child::Ready(words),
-        }
     }
 }
 

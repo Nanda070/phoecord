@@ -11,8 +11,10 @@
 use crate::hooks::abi::Memory;
 use crate::hooks::element::{
     Block, Builders, Child, Composed, ElementError, Hover as BlockHover, Placement, holds_element,
+    intern,
 };
-use crate::hooks::style::Style;
+use crate::hooks::style::{Direction, Edges, Hsla, Justify, Length, Style};
+use crate::ui::kit::ICON_BUTTON;
 
 /// What is shown over the element.
 #[derive(Clone, Copy, Debug)]
@@ -69,6 +71,79 @@ pub unsafe fn show(
                 ..Composed::default()
             },
         )
+    }
+}
+
+/// A control's name over it while the pointer is on it.
+#[derive(Clone, Copy, Debug)]
+pub struct Tip<'a> {
+    /// The hover group, one per surface.
+    pub group: &'static str,
+    pub text: &'a str,
+    pub width: f32,
+    /// Where it sits, from the control's top edge (negative: above it).
+    pub top: f32,
+}
+
+/// `element`, a control [`ICON_BUTTON`] px square, with `tip` over it while the pointer is on
+/// it; as it was where that cannot be done. The tip takes no room, so nothing around moves.
+///
+/// # Safety
+/// As [`show`]; `element` is used here only.
+pub unsafe fn tipped(
+    builders: &Builders,
+    mem: &dyn Memory,
+    element: Child,
+    tip: &Tip<'_>,
+) -> Child {
+    let (Child::Ready(mut words), Some(text)) =
+        (element, intern(tip.text).filter(|t| !t.is_empty()))
+    else {
+        return element;
+    };
+    let text = [Child::Text(text)];
+    let card = Card {
+        group: tip.group,
+        style: Style {
+            width: Some(Length::Px(tip.width)),
+            padding: Some(Edges::xy(4.0, 3.0)),
+            justify: Some(Justify::Center),
+            flex: Some(Direction::Row),
+            background: Some(Hsla::rgb(0x0011_1214, 1.0)),
+            text_color: Some(Hsla::rgb(0x00db_dee1, 1.0)),
+            text_size: Some(12.0),
+            radius: Some(6.0),
+            ..Style::default()
+        },
+        children: &text,
+        at: Placement {
+            top: tip.top,
+            // Centred over the control.
+            right: (ICON_BUTTON - tip.width) / 2.0,
+            from_bottom: false,
+            from_left: false,
+        },
+    };
+    // SAFETY: the caller's contract; `words` is the element just built.
+    let shown = unsafe { show(builders, mem, words.as_mut_ptr() as usize, &card) };
+    if !matches!(shown, Ok(true)) {
+        return Child::Ready(words);
+    }
+    // The card's root is as wide as its slot: give it the control's.
+    let inner = [Child::Ready(words)];
+    let block = Block {
+        style: Style {
+            width: Some(Length::Px(ICON_BUTTON)),
+            height: Some(Length::Px(ICON_BUTTON)),
+            ..Style::default()
+        },
+        children: &inner,
+        ..Block::default()
+    };
+    // SAFETY: as above; `words` is moved into the block.
+    match unsafe { builders.block(&block) } {
+        Ok(built) => built.element,
+        Err(_) => Child::Ready(words),
     }
 }
 
