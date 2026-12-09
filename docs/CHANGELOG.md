@@ -46,6 +46,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - 2.4.30: going back to 0.1.0.2498 after a 2.0.x build ran keeps you signed in. 2.0.x moves the account files to `%APPDATA%\DiscordPhoenix` on its first start; `phoecord launch` puts them back before a 0.x build starts.
 
 ### Fixed
+- CallTimer: no hover time on voice rows, as the row's user was read from the argument that holds the guild id.
 
 - #438: pictures on Phoenix 0.1.0.2498 (the chat background, the typing line's avatars, PhoeCord's own images). The image element's `into_any_element` had no signature there: its frame grew since 0.1.0.2208. A new structural locator, `image element`, finds it by the type name it loads (`mana_gpui::media::layout_image::ImageElement`), on 2498 and on 2.0.x, and the loader takes it first; 2498's table gets the signature too. Not run live yet.
 - 2.4.30: Discord 2.0.x support, part 1. `phoecord sigs` finds 99 of 110 structural locators on Phoenix 2.0.3 (66 before) and still 110 of 110 on 0.1.0.2498: Discord renamed the crate `mana_html` to `leyline`, dropped the tester sign-in buttons, copied panic strings into every code unit and inlined several functions; each locator now has a route that survives those. The newest builds' real numbers are read (2.0.101081, which the fixed version field cuts to 2.0.35545), and `DiscordPTB.exe` / `DiscordCanary.exe` are known executable names.

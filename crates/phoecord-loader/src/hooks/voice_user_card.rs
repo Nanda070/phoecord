@@ -4,14 +4,15 @@
 //! ([`crate::hooks::call_timer::user_card`]) over the element the builder wrote, which is the
 //! whole of `out`.
 //!
-//! The third argument is a flag and, when it is set, the fourth is taken to be the row's user id.
-//! A card is drawn only for an id the `call_timer` plugin has a join time for, so a fourth
-//! argument that is something else draws nothing.
+//! The row's user id is the word at `+0x48` of the struct the fifth argument points at: the
+//! builder reads it there first and looks the member up by it. The third argument is a flag and,
+//! when it is set, the fourth is the **guild** id (the first version took it for the user, so no
+//! row ever matched: seen live on 0.1.0.2498). A card is drawn only for an id the `call_timer`
+//! plugin has a join time for, so a word that is something else draws nothing.
 //!
-//! **Static on 0.1.0.2498; not run on Phoenix** (2.5.1): that the fourth argument is the user id,
-//! that the card takes on the builder's `out`, and whether its time moves while the pointer rests
-//! (nothing here asks for a frame). With `PHOECORD_RE_VOICE_ROW=1` the hook also logs what it
-//! was called with ([`probe_line`]), which is how the first of those is checked.
+//! **Static on 0.1.0.2498** (2.5.1): the argument roles, that the card takes on the builder's
+//! `out`, and whether its time moves while the pointer rests (nothing here asks for a frame).
+//! With `PHOECORD_RE_VOICE_ROW=1` the hook also logs what it was called with ([`probe_line`]).
 
 use crate::hooks::abi::Memory;
 use crate::hooks::call_timer::user_card;
@@ -21,7 +22,7 @@ use std::time::Duration;
 
 /// The environment variable that turns the argument log on.
 pub const PROBE_VAR: &str = "PHOECORD_RE_VOICE_ROW";
-/// The word read behind the fifth argument.
+/// Where the struct behind the fifth argument holds the row's user id.
 const ARG5_AT: usize = 0x48;
 /// The words of the sixth argument's struct.
 const ARG6_WORDS: usize = 5;
@@ -31,9 +32,10 @@ pub const PROBE_MAX: usize = 100;
 #[cfg(all(windows, target_arch = "x86_64"))]
 const ROW_LINES: usize = 20;
 
-/// The row's user, from the flag and the fourth argument.
-pub fn row_user(flag: usize, key: usize) -> Option<u64> {
-    ((flag & 0xff) != 0 && key != 0).then_some(key as u64)
+/// The row's user, from the fifth argument. Read it before the builder runs.
+pub fn row_user(mem: &dyn Memory, arg5: usize) -> Option<u64> {
+    let id = mem.word(arg5.checked_add(ARG5_AT)?)? as u64;
+    (id != 0).then_some(id)
 }
 
 /// Draws the card over the row at `out` when `elapsed` knows the row's user.
@@ -45,20 +47,20 @@ pub unsafe fn decorate(
     builders: &Builders,
     mem: &dyn Memory,
     out: usize,
-    (flag, key): (usize, usize),
+    user: Option<u64>,
     elapsed: impl Fn(u64) -> Option<Duration>,
     format: Format,
 ) {
-    let Some(time) = row_user(flag, key).and_then(elapsed) else {
+    let Some(time) = user.and_then(elapsed) else {
         return;
     };
     // SAFETY: forwarded. A refusal leaves the row as the client drew it.
     let _ = unsafe { user_card(builders, mem, out, time, format) };
 }
 
-/// One line of the argument log: the flag, the fourth argument, whether the plugin has seen that
-/// id in a voice channel (and which), the word at the fifth argument's `+0x48` and the sixth
-/// argument's first words.
+/// One line of the argument log: the flag, the fourth argument, the user id behind the fifth,
+/// whether the plugin has seen that user in a voice channel (and which) and the sixth argument's
+/// first words.
 pub fn probe_line(
     mem: &dyn Memory,
     flag: usize,
@@ -79,7 +81,7 @@ pub fn probe_line(
         None => "no".into(),
     };
     format!(
-        "voice row probe: r8={} r9={key} in_voice={seen} arg5+0x48={} arg6=[{}]",
+        "voice row probe: r8={} r9={key} arg5+0x48={} in_voice={seen} arg6=[{}]",
         flag & 0xff,
         word(arg5.checked_add(ARG5_AT)),
         words.join(" ")
@@ -175,13 +177,17 @@ mod install {
         a12: usize,
     ) -> usize {
         // Before the call: the builder may consume what the arguments point at.
-        let _ = std::panic::catch_unwind(|| probe(flag, key, a5, a6));
+        let user = std::panic::catch_unwind(|| {
+            probe(flag, key, a5, a6);
+            row_user(&ProcessMemory, a5)
+        })
+        .unwrap_or(None);
         // SAFETY: the trampoline stored before install, called with the arguments given here.
         let returned = unsafe {
             let original: RowFn = std::mem::transmute(ORIGINAL.load(Ordering::Acquire));
             original(out, a2, flag, key, a5, a6, a7, a8, a9, a10, a11, a12)
         };
-        let _ = std::panic::catch_unwind(|| card(out, flag, key));
+        let _ = std::panic::catch_unwind(|| card(out, user));
         returned
     }
 
@@ -194,19 +200,20 @@ mod install {
         };
         {
             let mut probed = probed.lock().unwrap_or_else(PoisonError::into_inner);
-            if probed.len() >= PROBE_MAX || !probed.insert(key) {
+            if probed.len() >= PROBE_MAX || !probed.insert(arg5) {
                 return;
             }
         }
-        let channel = phoecord_plugins::call_timer::shared_call().channel_of(key as u64);
+        let channel = row_user(&ProcessMemory, arg5)
+            .and_then(|user| phoecord_plugins::call_timer::shared_call().channel_of(user));
         (state.log)(&probe_line(&ProcessMemory, flag, key, arg5, arg6, channel));
     }
 
-    fn card(out: usize, flag: usize, key: usize) {
+    fn card(out: usize, user: Option<u64>) {
         let Some(state) = STATE.get() else {
             return;
         };
-        if let Some(user) = row_user(flag, key) {
+        if let Some(user) = user {
             // The rows of the first users, once before and once after they are seen in voice.
             let seen = phoecord_plugins::call_timer::shared_call()
                 .channel_of(user)
@@ -229,9 +236,7 @@ mod install {
             return;
         }
         let call = phoecord_plugins::call_timer::shared_call();
-        if row_user(flag, key)
-            .and_then(|u| call.in_channel(u))
-            .is_some()
+        if user.and_then(|u| call.in_channel(u)).is_some()
             && !state.drawn.swap(true, Ordering::AcqRel)
         {
             (state.log)("call timer: drawing a hover card");
@@ -243,7 +248,7 @@ mod install {
                 &state.builders,
                 &ProcessMemory,
                 out,
-                (flag, key),
+                user,
                 |user| call.in_channel(user),
                 state.format,
             )
@@ -273,7 +278,7 @@ mod tests {
         }
     }
 
-    fn run(flag: usize, key: u64) -> ([u64; 4], Vec<stand_in::Call>) {
+    fn run(user: Option<u64>) -> ([u64; 4], Vec<stand_in::Call>) {
         let mut out = ORIGINAL;
         let at = (&raw mut out) as usize;
         let mut words = Words::default();
@@ -287,7 +292,7 @@ mod tests {
                 &stand_in::BUILDERS,
                 &words,
                 at,
-                (flag, key as usize),
+                user,
                 |user| (user == USER).then(|| Duration::from_secs(65)),
                 Format::Stopwatch,
             )
@@ -296,9 +301,19 @@ mod tests {
     }
 
     #[test]
+    fn the_user_is_read_behind_the_fifth_argument() {
+        let mut words = Words::default();
+        words.0.insert(0x1000 + 0x48, USER);
+        words.0.insert(0x2000 + 0x48, 0);
+        assert_eq!(row_user(&words, 0x1000), Some(USER));
+        for unread in [0, 0x2000, usize::MAX] {
+            assert_eq!(row_user(&words, unread), None, "{unread:#x}");
+        }
+    }
+
+    #[test]
     fn the_row_of_a_user_with_a_time_gets_the_card_over_its_whole_element() {
-        // The flag is a byte: what is above it in the register does not matter.
-        let (out, calls) = run(0xff00 | 1, USER);
+        let (out, calls) = run(Some(USER));
         assert_ne!(out, ORIGINAL);
         assert!(
             calls
@@ -308,10 +323,10 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_built_without_the_flag_or_a_known_user() {
-        for (flag, key) in [(0, USER), (0x100, USER), (1, 0), (1, USER + 1)] {
-            let (out, calls) = run(flag, key);
-            assert_eq!(out, ORIGINAL, "{flag} {key}");
+    fn nothing_is_built_without_a_known_user() {
+        for user in [None, Some(USER + 1)] {
+            let (out, calls) = run(user);
+            assert_eq!(out, ORIGINAL, "{user:?}");
             assert!(calls.is_empty());
         }
     }
@@ -323,9 +338,9 @@ mod tests {
         words.0.insert(0x2000, 7);
         assert_eq!(
             probe_line(&words, 1, 42, 0x1000, 0x2000, Some(9)),
-            "voice row probe: r8=1 r9=42 in_voice=yes channel=9 arg5+0x48=0xabc \
+            "voice row probe: r8=1 r9=42 arg5+0x48=0xabc in_voice=yes channel=9 \
              arg6=[0x7 ? ? ? ?]"
         );
-        assert!(probe_line(&words, 1, 42, 0, 0, None).contains("in_voice=no arg5+0x48=?"));
+        assert!(probe_line(&words, 1, 42, 0, 0, None).contains("arg5+0x48=? in_voice=no"));
     }
 }
