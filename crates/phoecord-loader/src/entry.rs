@@ -855,12 +855,18 @@ fn settings_host_of_process() -> Result<std::sync::Arc<crate::hooks::settings_ho
     let buttons = host.clone();
     crate::hooks::click::set_handler(move |key| {
         // Which click arrived, for the live checks (names of buttons and plugins, no values).
-        if let Some(press) = buttons.presses().get(key) {
+        let press = buttons.presses().get(key).cloned();
+        if let Some(press) = &press {
             Logger::from_env().log(&format!("settings page: click {press:?}"));
         }
         buttons.section_press(key, true);
         if let Some((_, app)) = crate::hooks::click::last_context() {
             crate::hooks::settings_page::redraw(app);
+            if matches!(press, Some(crate::ui::section::Press::ShowButton(_))) {
+                // SAFETY: a click runs on the UI thread with the client's own app, outside a
+                // draw.
+                unsafe { crate::hooks::chat_bar::redraw(app) };
+            }
         }
     });
     Ok(host.clone())

@@ -62,6 +62,22 @@ const REFRESH: Duration = Duration::from_secs(3);
 /// [`REFRESH`], which brings the state of a plugin that runs in the proxy.
 const SHOWN_FOR: Duration = Duration::from_secs(4);
 
+/// The entity of the composer drawn last; 0 before.
+static COMPOSER: AtomicU64 = AtomicU64::new(0);
+
+/// Renders the chat bar's view again, after a button was switched on or off elsewhere: the
+/// client keeps the composer as drawn until something in it changes.
+///
+/// # Safety
+/// `app` is the client's `&mut App`, on its UI thread, and no draw is running.
+pub unsafe fn redraw(app: usize) {
+    let entity = COMPOSER.load(Ordering::Acquire);
+    if entity != 0 && app != 0 {
+        // SAFETY: the caller's contract; an id the client gave the composer's render.
+        unsafe { crate::hooks::frames::notify(app, entity) };
+    }
+}
+
 /// Translate's button as "Manage plugin UI elements" knows it.
 const TRANSLATE: (&str, &str) = ("translate", "auto");
 
@@ -497,6 +513,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for ChatBarHook<M> {
         }
         if let Some(entity) = crate::hooks::frames::entity_of(&self.memory, call.cx) {
             self.bar.entity.store(entity, Ordering::Release);
+            COMPOSER.store(entity, Ordering::Release);
         }
         let at = placement(GIFT_HIDDEN.load(Ordering::Relaxed));
         // SAFETY: what `new` requires of the builders and of when this runs.
