@@ -14,6 +14,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - P.6: MessageLinkEmbeds draws the linked message under the message, as Vencord does: where it is ("Server · #channel" or "Direct Message"), the author's avatar, name and time, the text and the pictures. Vencord's `messageBackgroundColor` and `automodEmbeds` settings work. Where PhoeCord does not draw the message rows, the plugin still adds its rich embed.
 - P.7: WhoReacted shows who reacted: under a message, each reaction with the avatars of up to five people and "+N" for the rest, as Vencord's avatars next to the count. They are fetched only for the messages on screen, a few at a time, and follow reactions added or removed live.
 - P.5: BetterFolders keeps the account's own order. Dragging servers or folders while it is on no longer saves the order with all folders on top; the account keeps its own mix, with what you moved. Not checked on Phoenix yet, so the warning stays in its description.
+- P.14: VoiceMessages records. Type `/phoecord voicemessage` without a link: a window opens where you record from your microphone, see how long it is, and send it to the channel as a voice message with its waveform, like on mobile. Escape throws it away. Works when PhoeCord runs inside Phoenix.
 
 ### Changed
 
