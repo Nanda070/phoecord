@@ -4105,6 +4105,41 @@ fn shortcut_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logger
     shortcut::add(hooks, keys, |line: &str| Logger::from_env().log(line));
 }
 
+/// ImageZoom on the client's media viewer (2.3.18): registered on `Viewer`'s render only when
+/// `image_zoom` is on at start, the build is checked and its viewer layout has something the
+/// callback may do (`hooks::image_zoom::wanted`: today the zoom write, off until a probe confirms
+/// it). The message menu's zoom window stays the plugin's other way in, on every build.
+#[cfg(target_arch = "x86_64")]
+fn image_zoom_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    v: &version::ClientVersion,
+    log: &Logger,
+) {
+    use crate::hooks::image_zoom;
+    use crate::ui::image_zoom::Settings;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let Some(settings) = Settings::from_config(&config) else {
+        return;
+    };
+    if let Err(e) = build_checked(v) {
+        return log.log(&format!("image zoom: viewer off ({e})"));
+    }
+    let Some(layout) = image_zoom::for_build(v.file_version.as_deref()) else {
+        return log.log("image zoom: viewer off (no viewer layout for this build, 2.5.1)");
+    };
+    if !image_zoom::wanted(&layout) {
+        return log.log("image zoom: viewer off (the zoom write is not confirmed yet)");
+    }
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    hooks.add(
+        crate::found::View::MediaViewer,
+        image_zoom::ViewerZoom::new(crate::hooks::detour::ProcessMemory, layout, settings, out),
+    );
+    log.log("image zoom: on the media viewer");
+}
+
 /// The built-in plugins that put a button under Home in the server list (`MenuKind::ServerList`,
 /// 2.4.24): the rail is wrapped only while one is on at start.
 #[cfg(target_arch = "x86_64")]
@@ -4919,6 +4954,7 @@ fn install_view_wraps(
             typing_surface(&mut hooks, &scan, base, log);
             typing_row_surface(&mut hooks, &scan, base, log);
         }
+        image_zoom_surface(&mut hooks, v, log);
         shortcut_surface(&mut hooks, log);
         if all.is_ok() {
             avatar_surface(&mut hooks, &scan, base, log);
