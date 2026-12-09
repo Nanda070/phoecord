@@ -788,23 +788,23 @@ fn pick_build(
 }
 
 /// Tells the started client which build it is, so Phoenix's restart starts it again, and gives a
-/// build kept beside the installed one its own data folder when `[phoenix] separate_data` is on.
+/// build kept beside the installed one its own data folder unless `[phoenix] share_data` is on.
 fn with_build_env(
     mut start: ClientStart,
     build: &Option<String>,
     cfg: &Config,
     client: &phoecord_installer::discover::Client,
 ) -> ClientStart {
-    let vars = build_env(build.as_deref(), cfg.phoenix.separate_data, &client.root);
+    let vars = build_env(build.as_deref(), !cfg.phoenix.share_data, &client.root);
     // Said in the launch log, so a run shows what the client was given and why.
     if let Some(build) = build {
-        if cfg.phoenix.separate_data {
+        if !cfg.phoenix.share_data {
             for (var, value) in vars.iter().filter(|(v, _)| v.starts_with("LIBDISCORD_")) {
                 println!("Discord Phoenix: {var}={value}");
             }
         } else {
             println!(
-                "Discord Phoenix: build {build} shares the installed build's data ([phoenix] separate_data = false)"
+                "Discord Phoenix: build {build} shares the installed build's data ([phoenix] share_data = true)"
             );
         }
     }

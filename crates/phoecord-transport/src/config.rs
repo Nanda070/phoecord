@@ -118,13 +118,14 @@ pub struct Phoenix {
     /// for one launch. A version no longer there starts the installed build.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build: Option<String>,
-    /// Give each build kept beside the installed one its own data folders (2.4.30):
-    /// `LIBDISCORD_DATA_DIR` = `<build>\data\local` and `LIBDISCORD_ROAMING_DIR` =
-    /// `<build>\data\roaming`, never the installed build's `%LOCALAPPDATA%` and `%APPDATA%`
-    /// `DiscordPhoenix`. On by default: a 2.0.x build moves the installed 0.1.0.2498's account
-    /// files on its first start (live, 2026-12-09), so sharing signs 2498 out. You sign in once in
-    /// each kept build. `false` shares the installed build's folders.
-    pub separate_data: bool,
+    /// Let builds kept beside the installed one share its data folders (2.4.30). Off by
+    /// default: each kept build runs with `LIBDISCORD_DATA_DIR` = `<build>\data\local` and
+    /// `LIBDISCORD_ROAMING_DIR` = `<build>\data\roaming` and signs in once there, because a 2.0.x
+    /// build moves the installed 0.1.0.2498's account files on its first start (live,
+    /// 2026-12-09). Written only when on, so a config the app saves never turns sharing on, and
+    /// the `separate_data = false` that builds before this one wrote is ignored.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub share_data: bool,
 }
 
 /// `[phoenix] gate_only`.
@@ -146,7 +147,7 @@ impl Default for Phoenix {
             access_gate: true,
             gate_only: GateOnly::Auto,
             build: None,
-            separate_data: true,
+            share_data: false,
         }
     }
 }
@@ -435,7 +436,23 @@ mod tests {
         assert_eq!(c.phoenix.transport, PhoenixTransport::Auto);
         assert!(c.phoenix.full_ready, "on unless set");
         assert!(c.phoenix.access_gate, "on unless set");
-        assert!(c.phoenix.separate_data, "on unless set");
+        assert!(!c.phoenix.share_data, "off unless set");
+        // What builds before 2.4.30's fix wrote is ignored, and an off switch is never written.
+        let old: Config = toml::from_str(
+            "[phoenix]
+separate_data = false
+",
+        )
+        .unwrap();
+        assert!(!old.phoenix.share_data);
+        assert!(!toml::to_string(&old).unwrap().contains("share_data"));
+        let on: Config = toml::from_str(
+            "[phoenix]
+share_data = true
+",
+        )
+        .unwrap();
+        assert!(toml::to_string(&on).unwrap().contains("share_data = true"));
         assert_eq!(c.phoenix.gate_only, GateOnly::Auto);
         assert_eq!(c.phoenix.build, None);
         let off: Config = toml::from_str(
