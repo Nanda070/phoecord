@@ -848,6 +848,11 @@ fn settings_host_of_process() -> Result<std::sync::Arc<crate::hooks::settings_ho
         crate::hooks::toolbox::redraw(app);
         crate::hooks::account::redraw(app);
         crate::hooks::settings_page::redraw(app);
+        // "Manage plugin UI elements" is a window of switch rows, and the composer is kept as
+        // drawn until something in it changes.
+        // SAFETY: a switch's click runs on the UI thread with the client's own app, outside a
+        // draw.
+        unsafe { crate::hooks::chat_bar::redraw(app) };
     });
     // The buttons of PhoeCord's pages (2.3.24): a click on a block says only its key. The
     // settings view is not rendered again by itself (0.9.3, the every-other-click report): the
@@ -855,18 +860,12 @@ fn settings_host_of_process() -> Result<std::sync::Arc<crate::hooks::settings_ho
     let buttons = host.clone();
     crate::hooks::click::set_handler(move |key| {
         // Which click arrived, for the live checks (names of buttons and plugins, no values).
-        let press = buttons.presses().get(key).cloned();
-        if let Some(press) = &press {
+        if let Some(press) = buttons.presses().get(key) {
             Logger::from_env().log(&format!("settings page: click {press:?}"));
         }
         buttons.section_press(key, true);
         if let Some((_, app)) = crate::hooks::click::last_context() {
             crate::hooks::settings_page::redraw(app);
-            if matches!(press, Some(crate::ui::section::Press::ShowButton(_))) {
-                // SAFETY: a click runs on the UI thread with the client's own app, outside a
-                // draw.
-                unsafe { crate::hooks::chat_bar::redraw(app) };
-            }
         }
     });
     Ok(host.clone())
