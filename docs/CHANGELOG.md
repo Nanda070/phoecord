@@ -48,6 +48,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - 2.4.25 (review of #293, PinDMs and BetterFolders): after a restart in an in-process launch the pinned DMs are first at once, not only after the first menu click (the loader reads the saved pins when its list hook goes in). With PinDMs on and no pin out of place, the DM list no longer keeps one more empty copy for every list change. The lists' early order, turned on from the client's start, is turned off when the worker cannot confirm it on this build (an unknown build, a failed install); a failed early placement leaves no half-prepared hook behind. The DM list's exit stub has unwind info. "Unpin DM" opened outside a DM says so in its own words. `rail_items_clone`'s signature is masked on its stack size and frame slot.
+- Themes picker (settings → PhoeCord → Themes, and a theme's entry in the settings menu): the theme you pick now shows at once. Before, the file the picker wrote was read up to two seconds later and nothing asked for a new frame, so the theme went in at the next redraw, usually your next click, and Discord showed the theme picked before the one you just chose. A backup restore that brings a theme back shows it at once too. Not run live on Phoenix (2.5.1).
 
 ## [0.9.7] - 2026-12-09
 
