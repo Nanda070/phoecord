@@ -1,0 +1,211 @@
+//! BetterSearch: message search options the client does not offer (Vencord: BetterSearch).
+//!
+//! Ported from Vencord `src/plugins/betterSearch/index.ts` (GPL-3.0-or-later, Copyright (c) 2026
+//! Vendicated and contributors; author theo). Vencord teaches the client's search box ten more
+//! filters that Discord's search API takes but the client never sends: `includeNsfw:`,
+//! `repliedToMessageId:`, `repliedToUserId:`, `mentionsRoleId:`, `mentionEveryone:`,
+//! `embedType:`, `embedProvider:`, `commandId:`, `commandName:` and `slop:`; each becomes its
+//! query parameter (`include_nsfw`, `replied_to_message_id`, …).
+//!
+//! Here (task P.75) Phoenix's search parser is not reachable, so the plugin works on the request:
+//! a filter typed in the search box reaches the search call as text (`content=`); the plugin takes
+//! the filters it knows out of that text (the key in any case, its value right after the colon or
+//! after a space, checked as Vencord checks it), asks Discord with them as query parameters
+//! instead, and gives the client Discord's answer. A value Vencord would not take stays text. Not
+//! ported: the filters in the search box's autocomplete.
+
+use phoecord_core::plugin::HostResponse;
+use phoecord_core::route::{query_pairs, split_query};
+use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
+
+use crate::outside::encode_uri_component;
+
+const PLUGIN_ID: &str = "better_search";
+
+/// What a filter's value must look like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Answer {
+    /// `true` or `false` (any case); only `true` is true, as Vencord's `parseBoolean`.
+    Bool,
+    /// A snowflake: 17 to 20 digits.
+    Id,
+    /// Any word.
+    Word,
+    /// 0 to 100.
+    Slop,
+}
+
+/// Vencord's `customFilters`: the key typed in the box and its value's shape.
+const FILTERS: [(&str, Answer); 10] = [
+    ("includeNsfw", Answer::Bool),
+    ("repliedToMessageId", Answer::Id),
+    ("repliedToUserId", Answer::Id),
+    ("mentionsRoleId", Answer::Id),
+    ("mentionEveryone", Answer::Bool),
+    ("embedType", Answer::Word),
+    ("embedProvider", Answer::Word),
+    ("commandId", Answer::Id),
+    ("commandName", Answer::Word),
+    ("slop", Answer::Slop),
+];
+
+/// Vencord's `queryKey`: `repliedToUserId` → `replied_to_user_id`.
+pub fn query_key(key: &str) -> String {
+    let mut out = String::with_capacity(key.len() + 4);
+    for c in key.chars() {
+        if c.is_ascii_uppercase() {
+            out.push('_');
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The value Vencord's filter would send for `raw`, or `None` when its regex does not match.
+fn parse(answer: Answer, raw: &str) -> Option<String> {
+    match answer {
+        Answer::Bool => {
+            let lower = raw.to_ascii_lowercase();
+            (lower == "true" || lower == "false").then(|| (raw == "true").to_string())
+        }
+        Answer::Id => ((17..=20).contains(&raw.len()) && raw.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| raw.to_string()),
+        Answer::Word => (!raw.is_empty()).then(|| raw.to_string()),
+        Answer::Slop => raw
+            .parse::<u8>()
+            .ok()
+            .filter(|n| *n <= 100 && (raw == "0" || !raw.starts_with('0')))
+            .map(|n| n.to_string()),
+    }
+}
+
+/// Takes the known filters out of the search text: what is left of the text, and the query
+/// parameters they become, in the order typed.
+pub fn extract(text: &str) -> (String, Vec<(String, String)>) {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut kept: Vec<&str> = Vec::new();
+    let mut params = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let word = words[i];
+        let found = FILTERS.iter().find_map(|(key, answer)| {
+            let head = word.get(..key.len() + 1)?;
+            head.eq_ignore_ascii_case(&format!("{key}:"))
+                .then(|| (*key, *answer, &word[key.len() + 1..]))
+        });
+        if let Some((key, answer, rest)) = found {
+            // The value is right after the colon, or (Vencord's `^\s*`) the next word.
+            let (raw, used) = if rest.is_empty() {
+                (words.get(i + 1).copied().unwrap_or(""), 2)
+            } else {
+                (rest, 1)
+            };
+            if let Some(value) = parse(answer, raw) {
+                params.push((query_key(key), value));
+                i += used;
+                continue;
+            }
+        }
+        kept.push(word);
+        i += 1;
+    }
+    (kept.join(" "), params)
+}
+
+/// Whether `route` (no query) is a message search: `/guilds/{id}/messages/search` or
+/// `/channels/{id}/messages/search`.
+pub fn is_search(path: &str) -> bool {
+    let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
+    matches!(
+        parts.as_slice(),
+        ["guilds" | "channels", id, "messages", "search"] if id.bytes().all(|b| b.is_ascii_digit())
+    )
+}
+
+/// The search `route` with its filters as query parameters, or `None` when it has none.
+pub fn rewrite(route: &str) -> Option<String> {
+    let (path, query) = split_query(route);
+    if !is_search(path) {
+        return None;
+    }
+    let query = query?;
+    let content = query_pairs(query)
+        .into_iter()
+        .find(|(k, _)| k == "content")
+        .map(|(_, v)| v)?;
+    let (text, params) = extract(&content);
+    if params.is_empty() {
+        return None;
+    }
+    // The other parameters stay as the client wrote them (some repeat, e.g. `author_id`).
+    let mut pairs: Vec<String> = query
+        .split('&')
+        .filter(|p| !p.is_empty() && !p.starts_with("content="))
+        .map(str::to_string)
+        .collect();
+    if !text.is_empty() {
+        pairs.push(format!("content={}", encode_uri_component(&text)));
+    }
+    for (k, v) in params {
+        pairs.push(format!("{k}={}", encode_uri_component(&v)));
+    }
+    Some(format!("{path}?{}", pairs.join("&")))
+}
+
+pub struct BetterSearch {
+    manifest: Manifest,
+}
+
+impl BetterSearch {
+    pub fn new() -> BetterSearch {
+        let mut m = Manifest::new(
+            PLUGIN_ID,
+            "BetterSearch",
+            env!("CARGO_PKG_VERSION"),
+            "Allows you to use channel message search options that aren't normally available",
+        );
+        m.authors = vec!["theo".into()];
+        m.vencord = Some("BetterSearch".into());
+        BetterSearch { manifest: m }
+    }
+}
+
+impl Default for BetterSearch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Plugin for BetterSearch {
+    fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    fn wants(&self, event: &EventKind) -> bool {
+        matches!(event, EventKind::RestRequest { method, route }
+            if *method == "GET" && is_search(split_query(route).0))
+    }
+
+    fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        let Event::RestRequest {
+            method: "GET",
+            route,
+            ..
+        } = event
+        else {
+            return Verdict::Pass;
+        };
+        let Some(better) = rewrite(route) else {
+            return Verdict::Pass;
+        };
+        match host.rest("GET", &better, None) {
+            Ok(HostResponse { status, body, .. }) => Verdict::Reply { status, body },
+            Err(e) => {
+                host.log(&format!("better_search: {e}; the search goes as typed"));
+                Verdict::Pass
+            }
+        }
+    }
+}
