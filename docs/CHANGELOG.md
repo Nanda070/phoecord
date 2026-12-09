@@ -47,6 +47,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- #438: pictures on Phoenix 0.1.0.2498 (the chat background, the typing line's avatars, PhoeCord's own images). The image element's `into_any_element` had no signature there: its frame grew since 0.1.0.2208. A new structural locator, `image element`, finds it by the type name it loads (`mana_gpui::media::layout_image::ImageElement`), on 2498 and on 2.0.x, and the loader takes it first; 2498's table gets the signature too. Not run live yet.
 - 2.4.30: Discord 2.0.x support, part 1. `phoecord sigs` finds 99 of 110 structural locators on Phoenix 2.0.3 (66 before) and still 110 of 110 on 0.1.0.2498: Discord renamed the crate `mana_html` to `leyline`, dropped the tester sign-in buttons, copied panic strings into every code unit and inlined several functions; each locator now has a route that survives those. The newest builds' real numbers are read (2.0.101081, which the fixed version field cuts to 2.0.35545), and `DiscordPTB.exe` / `DiscordCanary.exe` are known executable names.
 
 ### Added

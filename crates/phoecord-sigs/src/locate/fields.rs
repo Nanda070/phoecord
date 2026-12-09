@@ -663,6 +663,11 @@ pub(crate) fn renamed(type_name: &[u8]) -> Vec<Vec<u8>> {
     names
 }
 
+/// [`into_any`] for another module's type name.
+pub(crate) fn type_into_any(ix: &Index<'_>, type_name: &[u8]) -> Found<(usize, usize)> {
+    into_any(ix, type_name)
+}
+
 /// `<T as IntoElement>::into_any_element`, the one small loader of the name
 /// `T` that copies `T` once (its size in the third argument right before a
 /// `memcpy` call, through the GOT on Linux), and that size.

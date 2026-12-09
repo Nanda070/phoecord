@@ -123,6 +123,10 @@ pub struct Targets {
     /// The message's media mosaic (`locate::mosaic::mosaic`), `func` and `child` as RVAs;
     /// NoMosaic (2.4.15) detours `func`. Kept apart from [`Targets::report`] like `tweaks`.
     pub mosaic: Found<Mosaic>,
+    /// The image element's `into_any_element` (`locate::image::image_into_any`, #438) as an RVA,
+    /// and the element's size: the loader's `element_image_into_any` in place of a per-build
+    /// signature, taken only when the size is the one the loader builds.
+    pub image_into_any: Found<(usize, usize)>,
 }
 
 /// The server list's entry function and render, with where its list state sits (RVAs and field
@@ -356,6 +360,7 @@ impl Targets {
                     user_menu: Err(not_x86()),
                     rail: Err(not_x86()),
                     mosaic: Err(not_x86()),
+                    image_into_any: Err(not_x86()),
                 };
             }
         };
@@ -441,6 +446,8 @@ impl Targets {
                 child: rva(m.child),
                 ..m
             }),
+            image_into_any: crate::locate::image::image_into_any(ix)
+                .map(|(f, size)| (rva(f), size)),
         }
     }
 
