@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- P.14: VoiceMessages records. Type `/phoecord voicemessage` without a link: a window opens where you record from your microphone, see how long it is, and send it to the channel as a voice message with its waveform, like on mobile. Escape throws it away. Works when PhoeCord runs inside Phoenix.
+
 ### Changed
 
 - 2.3.18 (ImageZoom): on Phoenix 0.1.0.2498 the hook in Discord's own picture viewer is on. A live probe (v7) confirmed that the viewer keeps a zoom set from outside and where the mouse is, so with `saveZoomValues` a picture now opens at the zoom you last left with the viewer's button or Ctrl+wheel. The wheel zoom and the lens still need parts Phoenix does not give PhoeCord yet. No Plugin API change. Not run live (2.5.1).

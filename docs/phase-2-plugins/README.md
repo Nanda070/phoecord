@@ -6,7 +6,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-09.12.2026. 82 tasks, 29 done (merged; each one's live run on Phoenix is in 2.5.1). **ctyzc** 15 of 15 (P.17–P.23, P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75), **jinjer** 10 of 13 (P.46–P.52, P.54–P.56; open: P.15, P.16, P.53), **buslan** 4 of 5 (P.24, P.25, P.80, P.82; open: P.81), **ken** 0 of 4 (P.1–P.4), **meeeooooowwwwwww** 0 of 6 (P.5–P.8, P.10, P.14), **matvee** 0 of 4 (P.9, P.11–P.13); 35 not assigned yet. The v1.0 release does not wait for them: each ships in the next release after it lands (ruling 2026-12-07).
+09.12.2026. 82 tasks, 30 done (merged; each one's live run on Phoenix is in 2.5.1). **ctyzc** 15 of 15 (P.17–P.23, P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75), **jinjer** 10 of 13 (P.46–P.52, P.54–P.56; open: P.15, P.16, P.53), **buslan** 4 of 5 (P.24, P.25, P.80, P.82; open: P.81), **ken** 0 of 4 (P.1–P.4), **meeeooooowwwwwww** 1 of 6 (P.14; open: P.5–P.8, P.10), **matvee** 0 of 4 (P.9, P.11–P.13); 35 not assigned yet. The v1.0 release does not wait for them: each ships in the next release after it lands (ruling 2026-12-07).
 
 ## Who does what
 
@@ -43,7 +43,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.11** | FavoriteEmojiFirst | everything | emoji picker, autocomplete | matvee | v1.0 | PLUGINS.md | ⏳ |
 | **P.12** | GifProviderSwitcher | the selector in the GIF picker (the provider switch is done) | GIF picker | matvee | v1.0 | PLUGINS.md | ⏳ |
 | **P.13** | AnonymiseFileNames | the per-file toggle button (the cloud uploads part is done) | upload | matvee | v1.0 | PLUGINS.md | ⏳ |
-| **P.14** | VoiceMessages | recording in the client (`/phoecord voicemessage` is done) | chat input | meeeooooowwwwwww | v1.0 | PLUGINS.md | ⏳ |
+| **P.14** | VoiceMessages | a live check (2.5.1): record from the window `/phoecord voicemessage` opens, the voice message plays in Discord with its waveform; Vencord's button in the chat input left out (the chat input is not hooked) | chat input | meeeooooowwwwwww | v1.0 | PLUGINS.md | ✅ |
 | **P.15** | BlurNSFW | a real blur of the picture (today the row is dimmed) | media | jinjer | v1.0 | PLUGINS.md | ⏳ |
 | **P.16** | VoiceDownload | a button on the voice message player (today a message menu entry) | media player | jinjer | v1.0 | PLUGINS.md | ⏳ |
 | **P.17** | ServerInfo | the server menu entry and its window (the data and `/phoecord serverinfo` are done) | menu, window | ctyzc | v1.0 | PLUGINS.md | ✅ |
