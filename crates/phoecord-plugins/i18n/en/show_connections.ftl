@@ -1,2 +1,5 @@
 setting-icon-size = Icon size (px)
-setting-icon-spacing = Icon margin: 0 Compact, 1 Cozy, 2 Roomy
+setting-icon-spacing = Icon margin
+setting-icon-spacing-option-0 = Compact
+setting-icon-spacing-option-1 = Cozy
+setting-icon-spacing-option-2 = Roomy

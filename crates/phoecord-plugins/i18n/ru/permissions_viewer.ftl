@@ -1,4 +1,6 @@
-setting-permissions-sort-order = Какую роль называть для права: 0 — высшую, 1 — низшую
+setting-permissions-sort-order = Какую роль называть для права
+setting-permissions-sort-order-option-0 = Высшую
+setting-permissions-sort-order-option-1 = Низшую
 
 # Windows (2.4.10)
 menu-user-permissions = Права

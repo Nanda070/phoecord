@@ -158,6 +158,43 @@ pub struct SettingInfo {
     pub options: Vec<Value>,
     /// The label, translated.
     pub label: String,
+    /// A choice's options as they read, translated, one for each of `options`; empty from an
+    /// older proxy.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub option_labels: Vec<String>,
+}
+
+/// The string key naming option `value` of the setting labelled `label`: `<label>-option-<value>`,
+/// with a link cut to its file's name and what a Fluent identifier cannot hold turned into `-`.
+pub fn option_key(label: &str, value: &str) -> String {
+    let value: String = short_value(value)
+        .chars()
+        .map(|c| match c {
+            c if c.is_ascii_alphanumeric() || c == '_' => c,
+            _ => '-',
+        })
+        .collect();
+    format!("{label}-option-{value}")
+}
+
+/// An option as it reads without a label: a link's file name without `.json`, else the value.
+fn short_value(value: &str) -> &str {
+    match value.rsplit_once('/') {
+        Some((_, name)) if value.starts_with("https://") => name.trim_end_matches(".json"),
+        _ => value,
+    }
+}
+
+/// The text of one option of the setting labelled `label`: the plugin's own string
+/// ([`option_key`]) as `t` gives it (the key itself when it has none), else the value.
+pub fn option_text(t: &dyn Fn(&str) -> String, label: &str, value: &str) -> String {
+    let key = option_key(label, value);
+    let text = t(&key);
+    if text == key {
+        short_value(value).to_string()
+    } else {
+        text
+    }
 }
 
 /// `plugins` as `plugins.list` replies to request `id`, each line at most [`MAX_LINE`] bytes. A
@@ -635,6 +672,7 @@ mod tests {
             crashed: false,
             rights: vec![],
             settings: vec![SettingInfo {
+                option_labels: Vec::new(),
                 key: "on".into(),
                 kind: "bool".into(),
                 default: Value::Bool(true),
@@ -642,6 +680,15 @@ mod tests {
                 label: "On".into(),
             }],
         }
+    }
+
+    #[test]
+    fn an_option_without_a_label_reads_as_its_value_and_a_link_as_its_file() {
+        let none = |key: &str| key.to_string();
+        let link = "https://cdn.example/themes/dark-plus.json";
+        assert_eq!(option_text(&none, "setting-shiki-theme", link), "dark-plus");
+        assert_eq!(option_text(&none, "s", "fxtwitter.com"), "fxtwitter.com");
+        assert_eq!(option_key("s", "fxtwitter.com"), "s-option-fxtwitter-com");
     }
 
     #[test]

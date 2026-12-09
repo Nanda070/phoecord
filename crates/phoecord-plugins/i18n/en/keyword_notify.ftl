@@ -10,4 +10,6 @@ keyword_notify-none = No keyword matches yet.
 setting-keyword-notify-keywords = Keywords (one per entry; /regex/flags for a regex)
 setting-keyword-notify-whole-words = Whole words only
 setting-keyword-notify-scope = Servers to watch
+setting-keyword-notify-scope-option-picked = Picked servers
+setting-keyword-notify-scope-option-all = All servers
 setting-keyword-notify-servers = Picked servers (ids)

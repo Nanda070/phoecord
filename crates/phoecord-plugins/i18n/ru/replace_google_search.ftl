@@ -5,3 +5,5 @@ search-text-none = В этом сообщении нет текста для п�
 setting-custom-engine-name = Название своего поисковика
 setting-custom-engine-url = Адрес своего поисковика
 setting-replacement-engine = Сразу искать в выбранном поисковике вместо окна
+setting-replacement-engine-option-off = Меню
+setting-replacement-engine-option-custom = Свой

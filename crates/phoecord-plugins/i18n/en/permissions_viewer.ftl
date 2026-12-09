@@ -1,4 +1,6 @@
-setting-permissions-sort-order = Role named for a permission: 0 highest, 1 lowest
+setting-permissions-sort-order = Role named for a permission
+setting-permissions-sort-order-option-0 = Highest
+setting-permissions-sort-order-option-1 = Lowest
 
 # Windows (2.4.10)
 menu-user-permissions = Permissions

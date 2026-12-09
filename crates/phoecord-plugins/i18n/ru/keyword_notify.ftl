@@ -10,4 +10,6 @@ keyword_notify-none = Совпадений пока нет.
 setting-keyword-notify-keywords = Ключевые слова (по одному; /regex/флаги для регулярного выражения)
 setting-keyword-notify-whole-words = Только целые слова
 setting-keyword-notify-scope = Какие серверы смотреть
+setting-keyword-notify-scope-option-picked = Выбранные
+setting-keyword-notify-scope-option-all = Все
 setting-keyword-notify-servers = Выбранные серверы (id)

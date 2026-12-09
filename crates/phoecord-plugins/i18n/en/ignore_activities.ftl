@@ -8,6 +8,8 @@ ignore_activities-need-id = Give an application id or a game name, see `/phoecor
 
 # Settings tab labels (2.4.2)
 setting-list-mode = How the id list works
+setting-list-mode-option-whitelist = Whitelist
+setting-list-mode-option-blacklist = Blacklist
 setting-ids-list = Application ids, comma-separated
 setting-ignore-playing = Ignore every game
 setting-ignore-streaming = Ignore every stream

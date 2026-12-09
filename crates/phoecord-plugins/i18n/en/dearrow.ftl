@@ -1,3 +1,6 @@
 # Settings tab labels (2.4.2)
 setting-dearrow-by-default = Replace YouTube titles and thumbnails by default
-setting-replace-elements = Replace: 1 titles and thumbnails, 2 thumbnails only, 3 titles only
+setting-replace-elements = Replace
+setting-replace-elements-option-1 = Titles and thumbnails
+setting-replace-elements-option-2 = Thumbnails only
+setting-replace-elements-option-3 = Titles only

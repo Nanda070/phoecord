@@ -15,6 +15,7 @@
 //!
 //! Installing and removing WASM packages from the tab is in [`super::packages`].
 
+use crate::ipc::{option_key, option_text};
 use phoecord_core::{Manifest, SettingKind, SettingSpec, Val};
 use phoecord_transport::config::Config;
 
@@ -242,7 +243,10 @@ fn control(src: &Source<'_>, plugin: &str, spec: &SettingSpec) -> Control {
         options: spec
             .options
             .iter()
-            .map(|o| (o.clone(), input_text(o)))
+            .map(|o| {
+                let t = |key: &str| (src.plugin_t)(plugin, key);
+                (o.clone(), option_text(&t, &spec.label, &input_text(o)))
+            })
             .collect(),
         default: spec.default.clone(),
         value,
@@ -554,8 +558,21 @@ pub fn with_ipc_source<R>(
     let tr = phoecord_i18n::Localizer::new(lang);
     let ui = |key: &str| tr.t(key);
     let rights = |id: &str| rights.get(id).cloned().unwrap_or_default();
-    // The labels came translated.
-    let plugin_t = |_: &str, label: &str| label.to_string();
+    // The labels came translated; the options' ones are looked up by the key the page asks.
+    let mut options = std::collections::HashMap::new();
+    for i in infos {
+        for setting in &i.settings {
+            for (value, text) in setting.options.iter().zip(&setting.option_labels) {
+                let key = option_key(&setting.label, &input_text(&Val::from_json(value.clone())));
+                options.insert((i.id.as_str(), key), text.as_str());
+            }
+        }
+    }
+    let plugin_t = |plugin: &str, label: &str| {
+        options
+            .get(&(plugin, label.to_string()))
+            .map_or_else(|| label.to_string(), |text| text.to_string())
+    };
     f(&Source {
         manifests: &manifests,
         packages: &packages,
@@ -780,8 +797,14 @@ mod tests {
         assert_eq!(
             t[0].options,
             [
-                (Val::Str("en".into()), "en".to_string()),
-                (Val::Str("ru".into()), "ru".to_string())
+                (
+                    Val::Str("en".into()),
+                    "translate:s-target-option-en".to_string()
+                ),
+                (
+                    Val::Str("ru".into()),
+                    "translate:s-target-option-ru".to_string()
+                )
             ]
         );
         assert_eq!(t[1].text, "3");
@@ -1079,6 +1102,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn every_choice_of_a_built_in_reads_as_words_in_both_languages() {
+        // A bare number or an upper-case constant as a pill's text says nothing to the user.
+        let strings = phoecord_i18n::PluginStrings::new();
+        for (plugin, lang, ftl) in phoecord_plugins::I18N {
+            strings.set(plugin, lang, ftl);
+        }
+        for lang in ["en", "ru"] {
+            for plugin in phoecord_plugins::builtin() {
+                let m = plugin.manifest();
+                for spec in m.settings.iter().filter(|s| s.kind == SettingKind::Choice) {
+                    for option in &spec.options {
+                        let value = input_text(option);
+                        if value.parse::<i64>().is_err() {
+                            continue;
+                        }
+                        let key = option_key(&spec.label, &value);
+                        let text = strings.t(&m.id, lang, &key, &[]);
+                        // `imgSize` and the like are numbers that mean what they say.
+                        if spec.label != "setting-img-size" {
+                            assert_ne!(text, key, "{lang}: {}: {key} missing", m.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn infos() -> Vec<crate::ipc::PluginInfo> {
         use crate::ipc::{PluginInfo, SettingInfo};
         use serde_json::json;
@@ -1094,6 +1145,7 @@ mod tests {
                 rights: vec![],
                 settings: vec![
                     SettingInfo {
+                        option_labels: Vec::new(),
                         key: "target".into(),
                         kind: "choice".into(),
                         default: json!("en"),
@@ -1101,6 +1153,7 @@ mod tests {
                         label: "Target language".into(),
                     },
                     SettingInfo {
+                        option_labels: Vec::new(),
                         key: "future".into(),
                         kind: "colour".into(),
                         default: json!("#fff"),

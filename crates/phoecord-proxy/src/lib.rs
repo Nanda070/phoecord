@@ -424,6 +424,18 @@ impl ipc::UiHost for Proxy {
                             default: s.default.to_json(),
                             options: s.options.iter().map(|o| o.to_json()).collect(),
                             label: self.engine.plugin_text(&m.id, &s.label),
+                            option_labels: s
+                                .options
+                                .iter()
+                                .map(|o| {
+                                    let t = |key: &str| self.engine.plugin_text(&m.id, key);
+                                    let value = match o {
+                                        phoecord_core::Val::Str(v) => v.clone(),
+                                        other => other.to_json().to_string(),
+                                    };
+                                    phoecord_loader::ipc::option_text(&t, &s.label, &value)
+                                })
+                                .collect(),
                         })
                         .collect(),
                     package,

@@ -5,3 +5,5 @@ search-text-none = This message has no text to search.
 setting-custom-engine-name = Name of the custom search engine
 setting-custom-engine-url = The URL of your Engine
 setting-replacement-engine = Replace with a specific search engine instead of adding a menu
+setting-replacement-engine-option-off = Add a menu
+setting-replacement-engine-option-custom = Custom
