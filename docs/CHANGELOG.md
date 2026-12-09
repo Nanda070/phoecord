@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- P.68: SortFriendRequests (built-in plugin `sort_friend_requests`, off by default; setting `showDates`; Vencord: SortFriendRequests): the relationships the client is sent (`READY`, `GET /users/@me/relationships`) come with the incoming and outgoing friend requests last, newest first, and a "Friend Requests" button under Home opens a window with the incoming and the outgoing requests, newest first, each with its date when `showDates` is on. The date on the client's own Friends rows is not there yet (the page is not located). Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
+
 ## [0.9.6] - 2026-12-08
 
 Ctrl+R keeps PhoeCord for real: Phoenix 0.1.0.2498 restarts through its own `--phoenix-relaunch` helper, which the loader now replaces with `phoecord launch` (checked live). PhoeCord's settings pages get an Apple-style look (tinted glass, rounder cards, pill buttons), a banner with PhoeCord's mascot, more settings (Discord's analytics, automatic updates, how PhoeCord connects) and a richer plugin window (tags, authors, links to phoecord.dev and the source). From buslan: VcNarrator speaks (P.24), CallTimer's hover card on a voice user (P.25), TypingIndicator on the channel list (P.80) and UserVoiceShow on the DM list and the profile (P.82). Most on-screen parts are not yet run live on Phoenix (task 2.5.1).
