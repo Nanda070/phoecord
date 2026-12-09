@@ -22,8 +22,13 @@
 //! is logged and the job goes on with the next member, as the script's other requests had already
 //! gone out.
 //!
-//! Switching it on: `[plugins.voice_chat_utilities] enabled = true`. The context menu is UI
-//! (Phase 2); until then it is `/phoecord vcu <action> <channel> [target]`:
+//! The channel menu has "Voice Tools": a window with Disconnect, Mute, Unmute, Deafen, Undeafen
+//! and Move all (the latter a window of the server's other voice channels). Phoenix's menu records
+//! have no submenu, so a window stands for Vencord's "Voice Tools ›". The entry is on every
+//! channel; on a channel that is not voice or stage it says so.
+//!
+//! Switching it on: `[plugins.voice_chat_utilities] enabled = true`. The same actions are also
+//! `/phoecord vcu <action> <channel> [target]`:
 //! - `action`: `disconnect`, `mute`, `unmute`, `deafen`, `undeafen`, `move` (needs `target`, a
 //!   voice channel of the same guild), `stop` (cancel every running job), `status`.
 //! - `channel`, `target`: a channel id or a `<#id>` mention.
@@ -36,16 +41,27 @@
 //! own `vcu` subcommand (it must sit before the command plugin in the chain), does the work as
 //! itself, and the subcommand only hands back the text.
 //!
-//! Not ported: the context menu itself (UI, Phase 2). The script sends all its requests at once
+//! Not ported: the submenu look. The script sends all its requests at once
 //! and only awaits them one after another, so its waits never delayed a request; here each wait
 //! delays the next PATCH, as asked for the port. The member order is by user id, not the order
 //! the client's store happened to hold them.
 
 use crate::commands::{Args, FnCmd, Subcommand};
 use crate::state::{Guilds, Shared, VoiceStates, is_one_of};
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, TIMER_EVENT, Val, Verdict};
+use phoecord_core::modal::MAX_PARTS;
+use phoecord_core::{
+    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton, Plugin,
+    TIMER_EVENT, UiEvent, Val, Verdict,
+};
 
 const PLUGIN_ID: &str = "voice_chat_utilities";
+/// The channel menu entry and the ids of its two windows.
+const MENU_TOOLS: &str = "voice_tools";
+const TOOLS_WINDOW: &str = "tools";
+const MOVE_WINDOW: &str = "move";
+const CLOSE: &str = "close";
+/// The "Move all" button, which opens the list of target channels.
+const MOVE_PICK: &str = "move-pick";
 /// Shortest timer the host accepts.
 const MIN_MS: u64 = 50;
 /// Discord channel types the script's menu is shown for: voice and stage.
@@ -123,6 +139,8 @@ struct State {
     next_id: u64,
     /// The text for the subcommand to show, set when the interaction is read.
     reply: Option<String>,
+    /// The voice channel of the open window.
+    window: Option<u64>,
 }
 
 pub struct VoiceChatUtilities {
@@ -347,6 +365,112 @@ impl State {
         )
     }
 
+    /// The channel menu entry: the tools of a voice channel, or why there are none.
+    fn open_tools(&mut self, host: &mut dyn Host, channel: u64) {
+        let title = host.t("menu-voice-tools", &[]);
+        if self.guild_of(&*host, channel).is_none() || !self.check_voice(channel) {
+            let body = host.t("voice_chat_utilities-not-voice-menu", &[]);
+            return host.notify(&title, &body);
+        }
+        let name = self.guilds.channel(channel).map(|c| c.name.clone());
+        let heading = match name {
+            Some(n) => format!("{title} — {n}"),
+            None => title.clone(),
+        };
+        let others = self
+            .voice
+            .in_channel(channel)
+            .into_iter()
+            .filter(|u| Some(*u) != host.self_id())
+            .count();
+        let mut modal = Modal::new(TOOLS_WINDOW, heading).text(host.t(
+            "voice_chat_utilities-window-count",
+            &[("count", &others.to_string())],
+        ));
+        for action in [
+            Action::Disconnect,
+            Action::Mute,
+            Action::Unmute,
+            Action::Deafen,
+            Action::Undeafen,
+        ] {
+            let key = format!("voice_chat_utilities-button-{}", action.name());
+            let tone = if action == Action::Disconnect {
+                ButtonTone::Danger
+            } else {
+                ButtonTone::Plain
+            };
+            modal = modal.button(ModalButton::new(action.name(), host.t(&key, &[])).tone(tone));
+        }
+        modal = modal
+            .button(ModalButton::new(
+                MOVE_PICK,
+                host.t("voice_chat_utilities-button-move", &[]),
+            ))
+            .button(ModalButton::new(
+                CLOSE,
+                host.t("voice_chat_utilities-window-close", &[]),
+            ));
+        self.window = Some(channel);
+        self.show(host, modal);
+    }
+
+    /// "Move all": the guild's other voice channels, one button each.
+    fn open_move(&mut self, host: &mut dyn Host, channel: u64) {
+        let Some(guild) = self.guild_of(&*host, channel) else {
+            return;
+        };
+        let title = host.t("voice_chat_utilities-button-move", &[]);
+        let mut modal = Modal::new(MOVE_WINDOW, title);
+        let targets: Vec<(u64, String)> = self
+            .guilds
+            .channels_of(guild)
+            .into_iter()
+            .filter(|c| c.id != channel && VOICE_KINDS.contains(&c.kind))
+            .map(|c| (c.id, c.name.clone()))
+            .take(MAX_PARTS - 1)
+            .collect();
+        if targets.is_empty() {
+            modal = modal.text(host.t("voice_chat_utilities-no-target", &[]));
+        }
+        for (id, name) in targets {
+            modal = modal.button(ModalButton::new(id.to_string(), name));
+        }
+        let modal = modal.button(ModalButton::new(
+            CLOSE,
+            host.t("voice_chat_utilities-window-close", &[]),
+        ));
+        self.show(host, modal);
+    }
+
+    fn show(&mut self, host: &mut dyn Host, modal: Modal) {
+        if let Err(e) = host.open_modal(modal) {
+            host.log(&format!("voice_chat_utilities: no window ({e})"));
+        }
+    }
+
+    /// A button of a window: an action on the window's channel.
+    fn pressed(&mut self, host: &mut dyn Host, modal: &str, action: &str) {
+        let Some(channel) = self.window else { return };
+        let mut options = vec![("channel".to_string(), channel.to_string())];
+        let action = match (modal, action) {
+            (_, CLOSE) => return,
+            (TOOLS_WINDOW, MOVE_PICK) => return self.open_move(host, channel),
+            (TOOLS_WINDOW, name) => match Action::parse(name) {
+                Some(a) => a,
+                None => return,
+            },
+            (MOVE_WINDOW, target) => {
+                options.push(("target".to_string(), target.to_string()));
+                Action::Move
+            }
+            _ => return,
+        };
+        let said = self.start(host, &Args { options }, action);
+        let title = host.t("menu-voice-tools", &[]);
+        host.notify(&title, &said);
+    }
+
     fn stop(&mut self, host: &mut dyn Host) -> String {
         let n = self.jobs.len();
         for j in self.jobs.drain(..) {
@@ -389,6 +513,8 @@ impl VoiceChatUtilities {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("VoiceChatUtilities".into());
+                m.menu =
+                    vec![MenuEntry::new(MENU_TOOLS, "menu-voice-tools").in_menu(MenuKind::Channel)];
                 m
             },
             state: Shared::default(),
@@ -498,6 +624,7 @@ impl Plugin for VoiceChatUtilities {
         match event {
             EventKind::RestRequest { method, route } => is_interaction(method, route),
             EventKind::Dispatch { name } => wanted(name),
+            EventKind::Ui { name } => matches!(*name, "channel_menu_action" | "modal_action"),
             _ => false,
         }
     }
@@ -523,6 +650,17 @@ impl Plugin for VoiceChatUtilities {
                 st.reply = Some(reply);
             }
             return Verdict::Pass;
+        }
+        match &event {
+            Event::Ui(UiEvent::ChannelMenuAction {
+                entry: MENU_TOOLS,
+                channel_id,
+                ..
+            }) => self.state.lock().open_tools(host, *channel_id),
+            Event::Ui(UiEvent::ModalAction { modal, action }) => {
+                self.state.lock().pressed(host, modal, action)
+            }
+            _ => {}
         }
         if let Event::Dispatch { name, payload, .. } = event {
             // A gateway frame is `{"op","t","d"}`; accept a bare `d` too.
@@ -605,6 +743,39 @@ mod tests {
     fn tick(chain: &Chain, h: &mut Rec, tag: &str) {
         let mut f = Rec::timer_frame(tag);
         chain.dispatch(h, TIMER_EVENT, &mut f, &mut Vec::new());
+    }
+
+    #[test]
+    fn the_menu_entry_opens_the_tools_and_its_buttons_act() {
+        let (chain, mut h, _) = setup();
+        h.draws_modals = true;
+        let click = |chain: &Chain, h: &mut Rec, channel_id| {
+            let event = UiEvent::ChannelMenuAction {
+                entry: MENU_TOOLS,
+                channel_id,
+                guild_id: Some(GUILD),
+            };
+            chain.ui_to(h, PLUGIN_ID, event);
+        };
+        click(&chain, &mut h, 300);
+        assert!(h.modals.is_empty(), "a text channel has no tools");
+        click(&chain, &mut h, SRC);
+        assert_eq!(h.modals.last().map(|m| m.id.as_str()), Some(TOOLS_WINDOW));
+        let press = |chain: &Chain, h: &mut Rec, modal, action| {
+            chain.ui_to(h, PLUGIN_ID, UiEvent::ModalAction { modal, action });
+        };
+        press(&chain, &mut h, TOOLS_WINDOW, MOVE_PICK);
+        let buttons: Vec<_> = h
+            .modals
+            .last()
+            .unwrap()
+            .buttons
+            .iter()
+            .map(|b| b.id.clone())
+            .collect();
+        assert_eq!(buttons, [DST.to_string(), CLOSE.to_string()]);
+        press(&chain, &mut h, MOVE_WINDOW, "200");
+        assert_eq!(h.rest_calls[0].0, "PATCH /guilds/9/members/1");
     }
 
     #[test]
