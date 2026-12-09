@@ -67,7 +67,8 @@ pub mod net;
 pub mod download;
 
 /// PictureInPicture's window: a message's video in a small window over the others (2.3.18).
-#[cfg(feature = "dll")]
+/// In the DLL for the in-process transport, and with `player` in the CLI for the proxy's.
+#[cfg(any(feature = "dll", feature = "player"))]
 pub mod video_window;
 
 /// Starting the in-process transport in a launch that chose it: the engine from `config.toml`,

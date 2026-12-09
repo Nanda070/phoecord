@@ -82,6 +82,9 @@ dll = [
     "dep:phoecord-catalog",
     "dep:ureq",
 ]
+# PictureInPicture's window (`video_window`, 2.3.18) without the DLL: the CLI's proxy opens it
+# when the client's menu runs on the proxy transport.
+player = ["dep:phoecord-plugins", "dep:phoecord-transport"]
 
 [dev-dependencies]
 phoecord-plugin-runtime.workspace = true

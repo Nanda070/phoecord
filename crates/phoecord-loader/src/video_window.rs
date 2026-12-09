@@ -22,6 +22,11 @@
 //! the video at its beginning: the client's own player is not paused and its position is not
 //! read (neither is located).
 //!
+//! Two processes open it: the loader inside the client on the in-process transport
+//! (`entry.rs`), and `phoecord.exe` on the proxy transport, where the client's message menu runs
+//! plugins in the proxy (`phoecord-cli`'s `main.rs`, the `player` feature). In the second the
+//! client's copy of the runtime DLL is not loaded, so the registry or the folder finds it.
+//!
 //! **Not run on Phoenix** (2.5.1).
 
 use phoecord_plugins::outside::Video;
