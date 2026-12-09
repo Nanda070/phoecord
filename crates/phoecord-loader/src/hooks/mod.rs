@@ -85,6 +85,8 @@ pub mod spotify_player;
 pub use crate::found;
 /// Env switches to find which half of the settings section a crash needs (task 2.3.24).
 pub mod diag;
+/// Joining the client's dismiss stack, so Escape closes a modal alone (task 2.3.24).
+pub mod dismiss;
 pub mod gateway;
 pub mod guard;
 pub mod http;

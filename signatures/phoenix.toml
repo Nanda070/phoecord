@@ -278,6 +278,10 @@ element_layout            = { aob = "48 83 EC 28 48 89 C8 0F 57 C0 0F 11 44 24 1
 element_click             = { aob = "48 8B 83 F8 02 00 00 48 89 45 ?? 0F 10 83 E8 02 00 00 0F 29 45 ?? 48 C7 83 E8 02 00 00 00 00 00 00 48 C7 83 F0 02 00 00 08 00 00 00 48 C7 83 F8 02 00 00 00 00 00 00" }
 element_id                = { aob = "48 8B 93 88 00 00 00 80 BA 90 03 00 00 FF 74 ?? 48 81 C2 90 03 00 00 48 8D 4D ?? E8 ?? ?? ?? ??" }
 element_style_default     = { aob = "B9 80 02 00 00 BA 08 00 00 00 E8 ?? ?? ?? ?? 48 85 C0 0F 84 ?? ?? ?? ?? 48 89 85 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ??", rip = 39 }
+# The client's dismiss stack (settings UI fixes, 2026-12-09), so Escape closes PhoeCord's modal
+# and not User Settings: the builder of an entry, found by its one call, and the registrar.
+dismiss_build             = { aob = "40 6A 17 41 58 41 B1 0F E8 ?? ?? ?? ??", rip = 9 }
+dismiss_register          = { aob = "48 83 EC 68 48 89 C8 4C 89 44 24 28 48 89 54 24 20 48 8D 4C 24 38 48 89 C2 45 31 C0 E8 ?? ?? ??" }
 # On this build the field is Mana's plain `TextInput` (`TextInput::new` over the same `FieldState`
 # and its `into_any_element`), not the search bar with its magnifier (settings UI fixes, 2026-12-09).
 element_input_new         = { aob = "55 41 57 41 56 56 57 53 48 83 EC 48 48 8D 6C 24 40 48 C7 45 00 FE FF FF FF 4C 89 CB 4D 89 C6 48 89 D7 48 89 CE 49 8B 11 4C 8D 7D E0 4C 89 F9 E8 ?? ?? ?? ?? 90 48 89 D9", rip = 48 }

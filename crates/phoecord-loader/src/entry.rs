@@ -845,6 +845,10 @@ fn settings_host_of_process() -> Result<std::sync::Arc<crate::hooks::settings_ho
     // click marks it dirty.
     let buttons = host.clone();
     crate::hooks::click::set_handler(move |key| {
+        // Which click arrived, for the live checks (names of buttons and plugins, no values).
+        if let Some(press) = buttons.presses().get(key) {
+            Logger::from_env().log(&format!("settings page: click {press:?}"));
+        }
         buttons.section_press(key, true);
         if let Some((_, app)) = crate::hooks::click::last_context() {
             crate::hooks::settings_page::redraw(app);
@@ -1062,6 +1066,26 @@ fn install_settings_page(
         };
         let transitions =
             std::sync::Mutex::new(crate::ui::transitions::Transitions::new(frames.is_some()));
+        // The modal joins the client's dismiss stack, so Escape closes it alone.
+        let dismiss = match scan.dismiss_stack() {
+            // SAFETY: each address is the unique match of its signature in this image.
+            Ok((build, register)) => unsafe {
+                crate::hooks::dismiss::Dismiss::at(
+                    &crate::hooks::detour::ProcessMemory,
+                    abs(build),
+                    abs(register),
+                    settings_page::on_dismiss,
+                )
+            },
+            Err(e) => {
+                log.log(&format!("settings page: no dismiss stack ({e})"));
+                None
+            }
+        };
+        log.log(&format!(
+            "settings page: dismiss stack {}",
+            if dismiss.is_some() { "on" } else { "off" }
+        ));
         let page = settings_page::Page {
             fields: std::sync::Mutex::default(),
             builders,
@@ -1069,6 +1093,7 @@ fn install_settings_page(
             host: host.clone(),
             frames,
             escape: crate::hooks::modal::escape_down,
+            dismiss,
             viewport: crate::hooks::modal::client_height,
             transitions,
         };

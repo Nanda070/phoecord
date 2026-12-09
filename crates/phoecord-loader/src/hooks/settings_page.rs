@@ -34,6 +34,7 @@
 
 use super::abi::Memory;
 use super::detour::ProcessMemory;
+use super::dismiss::Dismiss;
 use super::element::{ANY_ELEMENT_WORDS, Builders, Child, ElementError, holds_element};
 use super::frames::{self, Frames};
 use super::guard::{Breaker, LogFn};
@@ -66,6 +67,25 @@ pub fn redraw(app: usize) {
         // draw; the id is one the client gave the settings render.
         unsafe { frames::notify(app, entity) };
     }
+}
+
+/// The dismiss stack's closure: Escape with a modal of the page on top.
+///
+/// # Safety
+/// Called by the client alone, on its UI thread, with its own `&mut App`.
+pub unsafe extern "C-unwind" fn on_dismiss(_closure: usize, _window: usize, app: usize) {
+    let Some(state) = STATE.get() else { return };
+    state.breaker.guard(
+        &state.log,
+        || (),
+        || {
+            // An entry lives until the next frame, so this may find no modal open.
+            if state.page.host.close_modal() {
+                (state.log)("settings page: Escape closed the modal");
+                redraw(app);
+            }
+        },
+    );
 }
 
 /// What the page's modal remembers between renders.
@@ -139,6 +159,9 @@ pub struct Page {
     pub frames: Option<Frames>,
     /// Whether Escape is down in the client's window now.
     pub escape: fn() -> bool,
+    /// The client's dismiss stack: an open modal joins it, and Escape closes the modal alone.
+    /// Without it [`Page::escape`] is watched, and the client's own Escape acts as well.
+    pub dismiss: Option<Dismiss>,
     /// The client window's height in logical pixels now.
     pub viewport: fn() -> Option<f32>,
     /// The modal's and the filter list's transitions; they run only with [`Page::frames`].
@@ -263,7 +286,7 @@ fn after_render(state: &State, sret: usize, this: usize, window: usize, cx: usiz
         let page = &state.page;
         let mut watch = state.watch.lock().unwrap_or_else(PoisonError::into_inner);
         let open = page.host.modal_open();
-        let escape = open && (page.escape)();
+        let escape = open && page.dismiss.is_none() && (page.escape)();
         if closes_modal(
             &mut watch,
             open,
@@ -282,6 +305,15 @@ fn after_render(state: &State, sret: usize, this: usize, window: usize, cx: usiz
         Ok(true) => {
             if !LOGGED.swap(true, Ordering::Relaxed) {
                 (state.log)("settings page: PhoeCord's page drawn");
+            }
+            if state.page.host.modal_open()
+                && let (Some(dismiss), Some(at)) = (&state.page.dismiss, at)
+                // SAFETY: this render is running on the client's UI thread with its own
+                // window and app.
+                && !unsafe { dismiss.register(at.window, at.app) }
+                && super::dismiss::FAILED.set(()).is_ok()
+            {
+                (state.log)("settings page: the modal did not join the dismiss stack");
             }
             // While a modal is open: the next frame, so Escape is seen and a gap means the page
             // was gone. While something moves: the next frame of it.
@@ -532,6 +564,7 @@ mod tests {
             host: Host::new(Plugins::Proxy("no-such-pipe".into()), paths, log),
             frames: None,
             escape: || false,
+            dismiss: None,
             viewport: || None,
             transitions: Mutex::default(),
         }

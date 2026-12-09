@@ -186,6 +186,8 @@ pub const SIDEBAR_CLONE_WEAK: &str = "settings_sidebar_clone_weak";
 pub const ELEMENT_LAYOUT: &str = "element_layout";
 pub const ELEMENT_CLICK: &str = "element_click";
 pub const ELEMENT_ID: &str = "element_id";
+pub const DISMISS_BUILD: &str = "dismiss_build";
+pub const DISMISS_REGISTER: &str = "dismiss_register";
 pub const ELEMENT_INPUT_NEW: &str = "element_input_new";
 pub const ELEMENT_INPUT_READ: &str = "element_input_read";
 pub const ELEMENT_INPUT_VALUE: &str = "element_input_value";
@@ -1148,6 +1150,11 @@ impl Scan<'_> {
                 }
             }
         }
+    }
+
+    /// The builder of a dismiss stack entry, and the registrar.
+    pub fn dismiss_stack(&self) -> Result<(u32, u32), LocatorError> {
+        Ok((self.rva(DISMISS_BUILD)?, self.rva(DISMISS_REGISTER)?))
     }
 
     /// All of the text field, or none: a state that cannot be read, or text that cannot be
