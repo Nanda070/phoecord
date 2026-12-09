@@ -745,6 +745,7 @@ fn client_start(
         let clients = phoecord_installer::discover::discover_with(&cfg.clients);
         client = phoecord_installer::launch::choose(&clients, l.channel)?;
     }
+    restore_moved_data(&client, l10n);
     let env = phoecord_installer::system::Env::system()?;
     let loader = phoecord_installer::loader::default_source(&env);
     let signatures = cfg!(windows)
@@ -795,6 +796,43 @@ fn client_start(
             }
         },
     )
+}
+
+/// Before a Phoenix 0.x build starts, puts back the account files a Discord 2.0.x build moved
+/// from `%LOCALAPPDATA%\DiscordPhoenix` to `%APPDATA%\DiscordPhoenix` (2.4.30): without them
+/// 0.1.0.2498 starts signed out. A failure is printed and the launch goes on.
+fn restore_moved_data(client: &phoecord_installer::discover::Client, l10n: &Localizer) {
+    use phoecord_installer::discord_build::{keeps_local_data, restore_moved_data};
+    if !cfg!(windows) || !client.version.as_deref().is_some_and(keeps_local_data) {
+        return;
+    }
+    let (Some(local), Some(roaming)) = (
+        std::env::var_os("LOCALAPPDATA"),
+        std::env::var_os("APPDATA"),
+    ) else {
+        return;
+    };
+    let local = Path::new(&local).join("DiscordPhoenix");
+    let roaming = Path::new(&roaming).join("DiscordPhoenix");
+    match restore_moved_data(&local, &roaming) {
+        Ok(files) if files.is_empty() => {}
+        Ok(files) => println!(
+            "{}",
+            tf(
+                l10n,
+                "cli-phoenix-data-restored",
+                &[("files", &files.join(", "))]
+            )
+        ),
+        Err(e) => eprintln!(
+            "{}",
+            tf(
+                l10n,
+                "cli-phoenix-data-restore-failed",
+                &[("why", &e.to_string())]
+            )
+        ),
+    }
 }
 
 /// Gate-only (2.4.30): the start of a Phoenix that gets the access gate's bypass and nothing
