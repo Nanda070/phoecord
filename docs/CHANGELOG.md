@@ -29,7 +29,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - SilentMessageToggle's chat input button is the client's own bell (a red slashed bell when on) instead of a text pill, and shows its state under `phoecord launch`.
 - Experiments and BetterSessions are pages in PhoeCord's section of Discord's settings (listed while the plugin is on), as Vencord keeps them in the settings, instead of buttons under Home. New plugin menu kind `settings_page` (event `ui:settings_page_action`). Live check pending.
 - ReadAllNotificationsButton is one round button with the client's double checkmark under Home; it no longer blinks when the loader fails to ask for it. Live check pending.
-- SilentMessageToggle's chat input button is the client's own bell (a red slashed bell when on) instead of a text pill, and shows its state under `phoecord launch`. It sits next to the GIF button, in the gift button's slot when that is hidden; the new position's live check is pending.
+- SilentMessageToggle's chat input button is the client's own bell (a red slashed bell when on) instead of a text pill, and shows its state under `phoecord launch`. It sits next to the GIF button, in the gift button's slot when that is hidden; It is an icon only, with an "Enable/Disable Silent Message" tooltip on hover. The new position's and the tooltip's live check is pending.
 
 ### Added
 

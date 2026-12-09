@@ -30,12 +30,14 @@
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
-use crate::hooks::element::{Builders, Composed, Placement};
+use crate::hooks::element::{Block, Builders, Child, Composed, Placement, intern};
+use crate::hooks::hover_card::{self, Card};
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::menu_sink::MenuSink;
+use crate::hooks::style::{Direction, Edges, Hsla, Justify, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::chat_buttons::{self, ChatButton};
-use crate::ui::kit::{Node, Press, Tone};
+use crate::ui::kit::{ICON_BUTTON, Node, Press, Tone};
 use phoecord_core::MenuKind;
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -66,6 +68,9 @@ const TRANSLATE: (&str, &str) = ("translate", "auto");
 
 /// Pixels between the buttons.
 const GAP: f32 = 6.0;
+
+/// The bell's tooltip.
+const TIP_WIDTH: f32 = 176.0;
 
 /// HideComposerButtons left the gift button out: the buttons move into its slot.
 pub static GIFT_HIDDEN: AtomicBool = AtomicBool::new(false);
@@ -141,7 +146,8 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
         },
         size: 18.0,
         color: if silent { ICON_RED } else { ICON_GREY },
-        text: b.label.clone(),
+        // Never the plugin's label: without the client's icons it is still a lone bell.
+        text: if silent { "\u{1F515}" } else { "\u{1F514}" }.into(),
     };
     Node::stack(crate::ui::kit::Axis::Row, 0.0, vec![icon])
         .surface(crate::ui::kit::Surface::IconButton)
@@ -257,7 +263,7 @@ impl ChatBar {
         let Some(items) = sink.try_items() else {
             return;
         };
-                let buttons = buttons_of(items);
+        let buttons = buttons_of(items);
         let translate = self.translate.as_ref().map(|_| ChatButton {
             id: chat_buttons::id(TRANSLATE.0, TRANSLATE.1),
             label: "🌐 Translate".into(),
@@ -305,12 +311,32 @@ impl ChatBar {
     /// The row as it should look now; `None` when there is nothing to show. A frame never waits
     /// for a refresh: with the list being replaced, it shows no plugin buttons.
     pub fn now(&self, label: &str) -> Option<Node> {
-        let translate = self
-            .translate
+        row(self.translate_now(label), &self.buttons_now())
+    }
+
+    fn translate_now<'a>(&self, label: &'a str) -> Option<(bool, &'a str)> {
+        self.translate
             .as_ref()
             .filter(|_| !chat_buttons::hidden(&chat_buttons::id(TRANSLATE.0, TRANSLATE.1)))
-            .map(|t| ((t.on)(), label));
-        let buttons: Vec<(usize, Button, Option<bool>)> = match self.buttons.try_read() {
+            .map(|t| ((t.on)(), label))
+    }
+
+    /// [`ChatBar::now`] with SilentMessageToggle's button apart, as it stands next to the
+    /// client's icons and has a tooltip: that button and its state, then the row of the others.
+    pub fn split(&self, label: &str) -> (Option<(Node, bool)>, Option<Node>) {
+        let (bell, rest): (Vec<_>, Vec<_>) = self
+            .buttons_now()
+            .into_iter()
+            .take(MAX_BUTTONS)
+            .partition(|(_, b, _)| b.plugin == SILENT);
+        let bell = bell
+            .first()
+            .map(|(i, b, on)| (plugin_button(*i, b, *on), *on == Some(true)));
+        (bell, row(self.translate_now(label), &rest))
+    }
+
+    fn buttons_now(&self) -> Vec<(usize, Button, Option<bool>)> {
+        match self.buttons.try_read() {
             Ok(list) => list
                 .iter()
                 .enumerate()
@@ -329,8 +355,7 @@ impl ChatBar {
                 })
                 .collect(),
             Err(_) => Vec::new(),
-        };
-        row(translate, &buttons)
+        }
     }
 
     /// The click of `key` (less [`CHAT_BAR_KEYS`]); the entity to notify.
@@ -385,6 +410,8 @@ pub struct ChatBarHook<M> {
     builders: Builders,
     bar: Arc<ChatBar>,
     label: String,
+    /// The bell's tooltip while a send is not silent, and while it is.
+    tips: [String; 2],
 }
 
 impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
@@ -398,6 +425,119 @@ impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
             builders,
             bar,
             label,
+            tips: Default::default(),
+        }
+    }
+
+    /// With the bell's tooltips: "enable" and "disable".
+    pub fn with_tips(mut self, tips: [String; 2]) -> Self {
+        self.tips = tips;
+        self
+    }
+
+    /// Draws the bell, its tooltip and the other buttons and pins them over the composer at
+    /// `at`: the bell nearest the client's icons, the rest left of it.
+    ///
+    /// # Safety
+    /// As [`ViewHook::after`] of this hook.
+    unsafe fn pin(&self, out: usize, at: Placement) {
+        let kit = KitDraw {
+            builders: &self.builders,
+            key_base: CHAT_BAR_KEYS,
+        };
+        let (bell, rest) = self.bar.split(&self.label);
+        let mut at = at;
+        if let Some((node, silent)) = bell {
+            // SAFETY: forwarded from the caller's contract.
+            if let Some(element) = unsafe { kit.draw(&node) } {
+                // SAFETY: as above; the element is used once.
+                let element = unsafe { self.with_tip(element, &self.tips[usize::from(silent)]) };
+                // SAFETY: as above.
+                unsafe { self.pin_one(out, element, at) };
+                at.right += ICON_BUTTON + GAP;
+            }
+        }
+        if let Some(node) = rest {
+            // SAFETY: as above.
+            if let Some(element) = unsafe { kit.draw(&node) } {
+                // SAFETY: as above.
+                unsafe { self.pin_one(out, element, at) };
+            }
+        }
+    }
+
+    /// # Safety
+    /// As [`ViewHook::after`] of this hook; `element` is used here only.
+    unsafe fn pin_one(&self, out: usize, element: Child, at: Placement) {
+        let children = [element];
+        let composed = Composed {
+            pinned: Some((&children, at)),
+            ..Composed::default()
+        };
+        // SAFETY: the caller's contract. A refusal leaves the chat input as the client drew it.
+        let _ = unsafe { self.builders.compose(&self.memory, out, &composed) };
+    }
+
+    /// `element` with `tip` shown above it while the pointer is over it; as it was where that
+    /// cannot be done.
+    ///
+    /// # Safety
+    /// As [`ViewHook::after`] of this hook; `element` is used here only.
+    unsafe fn with_tip(&self, element: Child, tip: &str) -> Child {
+        let (Child::Ready(mut words), Some(tip)) = (element, intern(tip).filter(|t| !t.is_empty()))
+        else {
+            return element;
+        };
+        let text = [Child::Text(tip)];
+        let card = Card {
+            group: "phoecord-silent-tip",
+            style: Style {
+                width: Some(Length::Px(TIP_WIDTH)),
+                padding: Some(Edges::xy(8.0, 4.0)),
+                justify: Some(Justify::Center),
+                flex: Some(Direction::Row),
+                background: Some(Hsla::rgb(0x0011_1214, 1.0)),
+                text_color: Some(Hsla::rgb(0x00db_dee1, 1.0)),
+                text_size: Some(13.0),
+                radius: Some(6.0),
+                ..Style::default()
+            },
+            children: &text,
+            at: Placement {
+                top: -34.0,
+                // Centred over the button.
+                right: (ICON_BUTTON - TIP_WIDTH) / 2.0,
+                from_bottom: false,
+                from_left: false,
+            },
+        };
+        // SAFETY: the caller's contract; `words` is the element just built.
+        let shown = unsafe {
+            hover_card::show(
+                &self.builders,
+                &self.memory,
+                words.as_mut_ptr() as usize,
+                &card,
+            )
+        };
+        if !matches!(shown, Ok(true)) {
+            return Child::Ready(words);
+        }
+        // The card's root is as wide as its slot: give it the button's.
+        let inner = [Child::Ready(words)];
+        let block = Block {
+            style: Style {
+                width: Some(Length::Px(ICON_BUTTON)),
+                height: Some(Length::Px(ICON_BUTTON)),
+                ..Style::default()
+            },
+            children: &inner,
+            ..Block::default()
+        };
+        // SAFETY: as above; `words` is moved into the block.
+        match unsafe { self.builders.block(&block) } {
+            Ok(built) => built.element,
+            Err(_) => Child::Ready(words),
         }
     }
 }
@@ -410,24 +550,9 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for ChatBarHook<M> {
         if let Some(entity) = crate::hooks::frames::entity_of(&self.memory, call.cx) {
             self.bar.entity.store(entity, Ordering::Release);
         }
-        let Some(node) = self.bar.now(&self.label) else {
-            return;
-        };
-        let kit = KitDraw {
-            builders: &self.builders,
-            key_base: CHAT_BAR_KEYS,
-        };
+        let at = placement(GIFT_HIDDEN.load(Ordering::Relaxed));
         // SAFETY: what `new` requires of the builders and of when this runs.
-        let Some(pinned) = (unsafe { kit.draw(&node) }) else {
-            return;
-        };
-        let children = [pinned];
-        let composed = Composed {
-            pinned: Some((&children, placement(GIFT_HIDDEN.load(Ordering::Relaxed)))),
-            ..Composed::default()
-        };
-        // SAFETY: as above. A refusal leaves the chat input as the client drew it.
-        let _ = unsafe { self.builders.compose(&self.memory, call.out, &composed) };
+        unsafe { self.pin(call.out, at) };
     }
 }
 
@@ -441,9 +566,10 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static>(
     builders: Builders,
     bar: Arc<ChatBar>,
     label: String,
+    tips: [String; 2],
 ) {
     // SAFETY: forwarded from the caller's contract.
-    let hook = unsafe { ChatBarHook::new(memory, builders, bar, label) };
+    let hook = unsafe { ChatBarHook::new(memory, builders, bar, label) }.with_tips(tips);
     hooks.add(View::Composer, hook);
 }
 
@@ -508,6 +634,13 @@ mod tests {
         assert!(shows("L0") && !shows(&format!("L{MAX_BUTTONS}")));
         chat_buttons::hide([chat_buttons::id("hides", "e0")].into());
         assert!(!shows("L0") && shows(&format!("L{MAX_BUTTONS}")));
+        // The silent bell, drawn apart, is switched off the same way. One test, as the list of
+        // switched-off buttons is the process's own.
+        let items = vec![item(SILENT, "toggle", "Silent", "chat_bar")];
+        let (silent, _rx) = plugin_bar(items, Arc::default());
+        assert!(silent.split("t").0.is_some());
+        chat_buttons::hide([chat_buttons::id(SILENT, "toggle")].into());
+        assert!(silent.split("t").0.is_none());
         chat_buttons::hide(Default::default());
     }
 
@@ -727,9 +860,28 @@ mod tests {
                 stand_in::BUILDERS,
                 bar,
                 "Translate".into(),
+                Default::default(),
             )
         };
         assert_eq!(hooks.views(), [View::Composer]);
+    }
+
+    #[test]
+    fn the_silent_toggle_is_a_bell_apart_without_its_label() {
+        let (bar, _clicks) = plugin_bar(
+            vec![
+                item(SILENT, "toggle", "Silent", "chat_bar"),
+                item("silent", "toggle", "Other", "chat_bar"),
+            ],
+            Arc::new(AtomicBool::new(false)),
+        );
+        let (bell, rest) = bar.split("Translate");
+        let (bell, silent) = bell.expect("the bell");
+        assert!(!silent);
+        assert!(rest.is_some());
+        let shown = format!("{bell:?}");
+        assert!(shown.contains("icons/Bell.svg"), "{shown}");
+        assert!(!shown.contains("Silent\""), "{shown}");
     }
 
     #[test]

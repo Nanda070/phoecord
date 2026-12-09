@@ -995,6 +995,8 @@ phoenix-translate-from = Переведено с языка: { $language }
 phoenix-translate-failed = Не удалось перевести: { $error }
 phoenix-translate-dismiss = Скрыть
 phoenix-translate-button = Перевести
+phoenix-chatbar-silent-enable = Включить тихое сообщение
+phoenix-chatbar-silent-disable = Выключить тихое сообщение
 # Phoenix: MessageLogger on the message row (task 2.4.9)
 phoenix-row-history = История ({ $count })
 phoenix-row-hide-history = Скрыть историю

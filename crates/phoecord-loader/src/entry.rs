@@ -4659,7 +4659,12 @@ fn chat_bar_surface(
         log.log("chat bar: no thread for the plugin buttons; Translate's button only");
     }
     let lang = crate::ui::settings::language(&config);
-    let label = phoecord_i18n::Localizer::new(&lang).t("phoenix-translate-button");
+    let strings = phoecord_i18n::Localizer::new(&lang);
+    let label = strings.t("phoenix-translate-button");
+    let tips = [
+        strings.t("phoenix-chatbar-silent-enable"),
+        strings.t("phoenix-chatbar-silent-disable"),
+    ];
     log.log(if with_translate {
         "chat bar: on (translate button, plugin buttons)"
     } else {
@@ -4674,6 +4679,7 @@ fn chat_bar_surface(
             builders,
             bar,
             label,
+            tips,
         );
     }
 }
