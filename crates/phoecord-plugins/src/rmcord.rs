@@ -16,7 +16,10 @@
 //! between search pages is intentional (the search index needs time to catch up after deletions).
 //!
 //! Switching it on: `[plugins.rmcord] enabled = true` (off by default). The script has no
-//! settings. The panel's controls are the `/phoecord rmcord` command (`action` picks the control):
+//! settings. The script's title bar button is not ported (Phoenix's title bar buttons are not
+//! hooked): the channel menu has "Delete My Messages", which asks before it starts (this channel,
+//! no filters) and shows the run's status with Stop while one runs. The panel's other controls are
+//! the `/phoecord rmcord` command (`action` picks the control):
 //! - `start`: delete in `channels` (ids, comma or space separated) with the filters `from` and `to`
 //!   (a date, `YYYY-MM-DDTHH:MM` in your local time or `YYYY-MM-DD`), `types` (a list of text,
 //!   image, video, link, embed, sound, file, sticker; default all), `regex` and `mode` (`include`
@@ -53,7 +56,10 @@
 
 use crate::commands::{Args, FnCmd, Subcommand};
 use crate::state::{Guilds, Shared, Users, is_one_of};
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, TIMER_EVENT, Val, Verdict};
+use phoecord_core::{
+    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Modal, ModalButton, Plugin,
+    TIMER_EVENT, UiEvent, Val, Verdict,
+};
 use regex::Regex;
 use std::collections::{HashMap, VecDeque};
 use std::sync::OnceLock;
@@ -62,6 +68,13 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 const PLUGIN_ID: &str = "rmcord";
 const STEP: &str = "step";
 const SCHED: &str = "sched";
+/// The channel menu entry and its windows.
+const MENU_DELETE: &str = "delete_mine";
+const CONFIRM_WINDOW: &str = "confirm";
+const RUN_WINDOW: &str = "run";
+const CONFIRM: &str = "delete";
+const STOP: &str = "stop";
+const CLOSE: &str = "close";
 const SEARCH_DELAY: f64 = 10_000.0;
 const DELETE_DELAY: f64 = 600.0;
 const MAX_RETRY: u32 = 3;
@@ -504,6 +517,8 @@ struct State {
     sched: Option<Sched>,
     /// What the `/phoecord rmcord` command should show for the interaction just handled.
     reply: Option<String>,
+    /// The channel the confirmation window asks about.
+    confirm: Option<u64>,
 }
 
 impl State {
@@ -1000,6 +1015,70 @@ fn delete_done(host: &mut dyn Host, job: &mut Job, msg: &Val, ok: bool, archived
 }
 
 // ---------------------------------------------------------------------------------------------
+// The channel menu
+// ---------------------------------------------------------------------------------------------
+
+fn show(host: &mut dyn Host, modal: Modal) {
+    if let Err(e) = host.open_modal(modal) {
+        host.log(&format!("rmcord: no window ({e})"));
+        let title = host.t("menu-rmcord-delete", &[]);
+        let body = host.t("rmcord-no-window", &[]);
+        host.notify(&title, &body);
+    }
+}
+
+/// The menu entry: a run's status with Stop, else the question before deleting. Nothing is
+/// deleted without the confirmation.
+fn menu_clicked(host: &mut dyn Host, st: &mut State, channel: u64) {
+    let title = host.t("menu-rmcord-delete", &[]);
+    if st.job.as_ref().is_some_and(Job::running) {
+        let status = status_reply(&*host, st);
+        let modal = Modal::new(RUN_WINDOW, title)
+            .text(status)
+            .button(
+                ModalButton::new(STOP, host.t("rmcord-window-stop", &[])).tone(ButtonTone::Danger),
+            )
+            .button(ModalButton::new(CLOSE, host.t("rmcord-window-close", &[])));
+        return show(host, modal);
+    }
+    let label = lookup(&*host, (&st.guilds, &st.users, &st.dms), channel)
+        .map_or_else(|| channel.to_string(), |(_, label)| label);
+    st.confirm = Some(channel);
+    let modal = Modal::new(CONFIRM_WINDOW, title)
+        .text(host.t("rmcord-confirm", &[("channel", &label)]))
+        .with(phoecord_core::ModalItem::Alert(
+            host.t("rmcord-warning", &[]),
+        ))
+        .button(
+            ModalButton::new(CONFIRM, host.t("rmcord-window-delete", &[])).tone(ButtonTone::Danger),
+        )
+        .button(ModalButton::new(CLOSE, host.t("rmcord-window-cancel", &[])));
+    show(host, modal);
+}
+
+fn pressed(host: &mut dyn Host, st: &mut State, modal: &str, action: &str) {
+    let title = host.t("menu-rmcord-delete", &[]);
+    match (modal, action) {
+        (RUN_WINDOW, STOP) => {
+            let said = handle(host, st, &[("action".into(), "stop".into())]);
+            host.notify(&title, &said);
+        }
+        (CONFIRM_WINDOW, CONFIRM) => {
+            let Some(channel) = st.confirm.take() else {
+                return;
+            };
+            let options = [
+                ("action".to_string(), "start".to_string()),
+                ("channels".to_string(), channel.to_string()),
+            ];
+            let said = handle(host, st, &options);
+            host.notify(&title, &said);
+        }
+        _ => st.confirm = None,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The scheduled run
 // ---------------------------------------------------------------------------------------------
 
@@ -1363,6 +1442,9 @@ impl Rmcord {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("rmcord".into());
+                m.menu = vec![
+                    MenuEntry::new(MENU_DELETE, "menu-rmcord-delete").in_menu(MenuKind::Channel),
+                ];
                 m
             },
             state: Shared::new(State::default()),
@@ -1443,6 +1525,7 @@ impl Plugin for Rmcord {
         match event {
             EventKind::RestRequest { method, route } => is_interaction(method, route),
             EventKind::Dispatch { name } => *name == TIMER_EVENT || is_one_of(name, EVENTS),
+            EventKind::Ui { name } => matches!(*name, "channel_menu_action" | "modal_action"),
             _ => false,
         }
     }
@@ -1484,6 +1567,18 @@ impl Plugin for Rmcord {
                     let d = payload.get("d").unwrap_or(&*payload);
                     self.state.lock().observe(name, d);
                 }
+                Verdict::Pass
+            }
+            Event::Ui(UiEvent::ChannelMenuAction {
+                entry: MENU_DELETE,
+                channel_id,
+                ..
+            }) => {
+                menu_clicked(host, &mut self.state.lock(), channel_id);
+                Verdict::Pass
+            }
+            Event::Ui(UiEvent::ModalAction { modal, action }) => {
+                pressed(host, &mut self.state.lock(), modal, action);
                 Verdict::Pass
             }
             _ => Verdict::Pass,
@@ -1577,6 +1672,32 @@ mod tests {
     fn answer(h: Rec, key: &str, status: u16, body: &str) -> Rec {
         let (m, r) = key.split_once(' ').unwrap();
         h.answer(m, r, status, body)
+    }
+
+    #[test]
+    fn the_menu_entry_asks_before_deleting() {
+        let p = plugin();
+        let mut h = host();
+        h.draws_modals = true;
+        let click = UiEvent::ChannelMenuAction {
+            entry: MENU_DELETE,
+            channel_id: 9,
+            guild_id: Some(7),
+        };
+        p.on_event(&mut h, Event::Ui(click));
+        assert_eq!(h.modals.last().map(|m| m.id.as_str()), Some(CONFIRM_WINDOW));
+        assert!(h.rest_calls.is_empty(), "nothing before the confirmation");
+        let press = UiEvent::ModalAction {
+            modal: CONFIRM_WINDOW,
+            action: CONFIRM,
+        };
+        p.on_event(&mut h, Event::Ui(press));
+        tick(&p, &mut h, STEP);
+        assert!(
+            h.rest_calls[0]
+                .0
+                .starts_with("GET /guilds/7/messages/search")
+        );
     }
 
     #[test]

@@ -170,7 +170,8 @@ impl CopyEmojiMarkdown {
             return;
         };
         let found = markdown_of(&message, unicode);
-        if found.is_empty() {
+        // A message with no custom emoji has nothing worth copying, whatever its reactions.
+        if !found.iter().any(|m| m.starts_with('<')) {
             let body = host.t("copy-emoji-none", &[]);
             host.notify(&title, &body);
             return;
@@ -288,7 +289,7 @@ mod tests {
 
         let mut none = Rec::default().answer("GET", ROUTE, 200, r#"[{"id":"20","content":"hi"}]"#);
         click(&mut none);
-        assert_eq!(none.notes[0].1, "This message has no custom emojis.");
+        assert_eq!(none.notes[0].1, "No emojis in this message");
 
         let mut gone = Rec::default().answer("GET", ROUTE, 403, "{}");
         click(&mut gone);

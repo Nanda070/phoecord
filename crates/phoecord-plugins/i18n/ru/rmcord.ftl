@@ -54,3 +54,12 @@ rmcord-log-stopped = Остановлено пользователем.
 rmcord-log-done = Готово!
 rmcord-log-deleted = Удалено в { $channel } ({ $when }): { $content }
 rmcord-log-failed = Не удалось в { $channel } ({ $when }): { $content }
+
+# Пункт меню канала и его окна
+menu-rmcord-delete = Удалить мои сообщения
+rmcord-confirm = Удалить все ваши сообщения в { $channel }? Отменить это нельзя.
+rmcord-window-delete = Удалить
+rmcord-window-cancel = Отмена
+rmcord-window-stop = Остановить
+rmcord-window-close = Закрыть
+rmcord-no-window = Окно показать не удалось, поэтому ничего не удалено.

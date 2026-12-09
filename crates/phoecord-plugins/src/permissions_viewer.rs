@@ -1030,9 +1030,9 @@ impl PermissionsViewer {
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("PermissionsViewer".into());
         m.menu = vec![
-            MenuEntry::new(MENU_USER, "menu-user-permissions").in_menu(MenuKind::User),
-            MenuEntry::new(MENU_SERVER, "menu-server-permissions").in_menu(MenuKind::Server),
-            MenuEntry::new(MENU_CHANNEL, "menu-channel-permissions").in_menu(MenuKind::Channel),
+            MenuEntry::new(MENU_USER, "menu-view-permissions").in_menu(MenuKind::User),
+            MenuEntry::new(MENU_SERVER, "menu-view-permissions").in_menu(MenuKind::Server),
+            MenuEntry::new(MENU_CHANNEL, "menu-view-permissions").in_menu(MenuKind::Channel),
         ];
         PermissionsViewer {
             manifest: m,

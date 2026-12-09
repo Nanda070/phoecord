@@ -4,6 +4,7 @@ setting-permissions-sort-order = Какую роль называть для п�
 menu-user-permissions = Права
 menu-server-permissions = Права сервера
 menu-channel-permissions = Права канала
+menu-view-permissions = Посмотреть права
 window-owner = Владелец сервера
 window-unknown = Неизвестно ({ $id })
 window-more = и ещё { $count }

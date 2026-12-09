@@ -4,6 +4,7 @@ setting-permissions-sort-order = Role named for a permission: 0 highest, 1 lowes
 menu-user-permissions = Permissions
 menu-server-permissions = Server Permissions
 menu-channel-permissions = Channel Permissions
+menu-view-permissions = View Permissions
 window-owner = Server owner
 window-unknown = Unknown ({ $id })
 window-more = and { $count } more

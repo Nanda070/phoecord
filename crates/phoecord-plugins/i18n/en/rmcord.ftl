@@ -54,3 +54,12 @@ rmcord-log-stopped = Stopped by user.
 rmcord-log-done = All done!
 rmcord-log-deleted = Deleted in { $channel } ({ $when }): { $content }
 rmcord-log-failed = Failed in { $channel } ({ $when }): { $content }
+
+# The channel menu entry and its windows
+menu-rmcord-delete = Delete My Messages
+rmcord-confirm = Delete all your messages in { $channel }? This cannot be undone.
+rmcord-window-delete = Delete
+rmcord-window-cancel = Cancel
+rmcord-window-stop = Stop
+rmcord-window-close = Close
+rmcord-no-window = The window could not be shown, so nothing was deleted.
