@@ -44,7 +44,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.12** | GifProviderSwitcher | the selector in the GIF picker (the provider switch is done) | GIF picker | matvee | v1.0 | PLUGINS.md | ⏳ |
 | **P.13** | AnonymiseFileNames | the per-file toggle button (the cloud uploads part is done) | upload | matvee | v1.0 | PLUGINS.md | ⏳ |
 | **P.14** | VoiceMessages | a live check (2.5.1): record from the window `/phoecord voicemessage` opens, the voice message plays in Discord with its waveform; Vencord's button in the chat input left out (the chat input is not hooked) | chat input | meeeooooowwwwwww | v1.0 | PLUGINS.md | ✅ |
-| **P.15** | BlurNSFW | a real blur of the picture (today the row is dimmed) | media | jinjer | v1.0 | PLUGINS.md | ⏳ |
+| **P.15** | BlurNSFW | a live check (2.5.1): the client loading the blurred previews from `127.0.0.1` through the proxy; videos stay unblurred and a picture does not clear on hover | media | jinjer | v1.0 | PLUGINS.md | 🔍 |
 | **P.16** | VoiceDownload | a button on the voice message player (today a message menu entry) | media player | jinjer | v1.0 | PLUGINS.md | ⏳ |
 | **P.17** | ServerInfo | the server menu entry and its window (the data and `/phoecord serverinfo` are done) | menu, window | ctyzc | v1.0 | PLUGINS.md | ✅ |
 | **P.18** | FollowUser | the user menu entry and the header icon (the data and `/phoecord follow` are done) | menu, header | ctyzc | v1.0 | PLUGINS.md | ✅ |

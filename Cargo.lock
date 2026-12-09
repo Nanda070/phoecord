@@ -3934,6 +3934,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "image",
  "notify-rust",
  "phoecord-core",
  "phoecord-i18n",

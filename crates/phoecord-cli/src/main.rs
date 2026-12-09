@@ -595,6 +595,10 @@ async fn run(
     let listener = server::bind(&listen)
         .await
         .with_context(|| tf(l10n, "cli-err-listen", &[("listen", &listen)]))?;
+    // BlurNSFW points pictures at blurred copies on this listener (P.15); it serves loopback only.
+    if let Ok(addr) = listener.local_addr() {
+        phoecord_plugins::blur_nsfw::set_blur_base(format!("http://127.0.0.1:{}", addr.port()));
+    }
     tracing::info!(
         "{}",
         tf(

@@ -30,6 +30,8 @@ tracing.workspace = true
 bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 http-body-util = "0.1"
+# BlurNSFW's blurred pictures (P.15).
+image = { workspace = true, features = ["webp"] }
 hyper = { version = "1", features = ["server", "client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 notify-rust = "4"

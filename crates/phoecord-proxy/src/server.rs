@@ -65,6 +65,18 @@ async fn front(
     if req.uri().authority().is_none() && crate::dev::is_dev_path(req.uri().path()) {
         return Ok(crate::dev::handle(app, req, peer).await);
     }
+    // BlurNSFW's blurred pictures (P.15), asked for directly or through this proxy as an
+    // `http://127.0.0.1:<port>/…` link.
+    if req.method() == Method::GET
+        && crate::blur::is_blur_path(req.uri().path())
+        && req
+            .uri()
+            .host()
+            .is_none_or(|h| h == "127.0.0.1" || h == "localhost")
+    {
+        let query = req.uri().query().unwrap_or_default().to_string();
+        return Ok(crate::blur::handle(app, &query).await);
+    }
     if req.method() == Method::GET
         && req.uri().authority().is_none()
         && req.uri().path() == IDENTITY_PATH

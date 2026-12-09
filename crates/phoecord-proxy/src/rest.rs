@@ -141,7 +141,7 @@ impl Upstream {
         Ok(sender)
     }
 
-    async fn send(&self, req: Request<Body>) -> Result<Response<Incoming>> {
+    pub(crate) async fn send(&self, req: Request<Body>) -> Result<Response<Incoming>> {
         let mut guard = self.sender.lock().await;
         if guard.as_ref().is_none_or(|s| s.is_closed()) {
             *guard = Some(self.connect().await?);

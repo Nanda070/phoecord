@@ -13,15 +13,106 @@
 //! cannot blur, and it has no handle on a single picture, so the whole row is dimmed and there
 //! is no `blurAmount`.
 //!
+//! **P.15, a real blur of the pictures.** On the proxy transport the proxy's copy of the plugin
+//! also points each such picture's preview (an attachment's `proxy_url`, an embed image's or
+//! thumbnail's) at the proxy's own [`BLUR_PATH`], which fetches it from Discord and serves it
+//! blurred by `blurAmount` (`phoecord-proxy`'s `blur.rs`). The full picture (`url`) is left, so
+//! the client's viewer shows it sharp. It needs the proxy's address ([`set_blur_base`], set by
+//! `phoecord launch`); the loader's read-only copy never has one and changes nothing. Videos are
+//! not blurred, and a picture does not clear on hover.
+//!
 //! A change of `ignoredChannels` applies to messages seen after it; turning the plugin off
-//! leaves the rows already noted hidden until Phoenix restarts. Through the proxy nothing reads
-//! the notes.
+//! leaves the rows already noted hidden until Phoenix restarts. Behind the proxy the loader's
+//! read-only observer (2.4.28) keeps its own notes for the row hook.
 
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 const PLUGIN_ID: &str = "blur_nsfw";
+/// The proxy's path for a blurred picture: `?src=<the picture's link>&r=<radius>`.
+pub const BLUR_PATH: &str = "/__phoecord/blur";
+/// Vencord's `blurAmount` default, and the most the proxy blurs by.
+pub const BLUR_AMOUNT: i64 = 10;
+pub const MAX_BLUR: i64 = 50;
+
+static BLUR_BASE: OnceLock<String> = OnceLock::new();
+
+/// The proxy's own address, `http://127.0.0.1:<port>`, set once by the proxy's launch: only
+/// then are pictures pointed at blurred copies.
+pub fn set_blur_base(base: String) {
+    let _ = BLUR_BASE.set(base.trim_end_matches('/').to_string());
+}
+
+/// Whether `url` is a picture on Discord's hosts the proxy may fetch and blur: `https` on
+/// `cdn.discordapp.com`, `media.discordapp.net` or the embed proxy `images-ext-N.discordapp.net`.
+pub fn blurrable(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let ext = host
+        .strip_prefix("images-ext-")
+        .and_then(|h| h.strip_suffix(".discordapp.net"))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    (ext || host == "cdn.discordapp.com" || host == "media.discordapp.net")
+        && !url.bytes().any(|b| b.is_ascii_control() || b == b' ')
+}
+
+/// The blurred copy of `src` at the proxy `base`.
+pub fn blur_url(base: &str, src: &str, radius: i64) -> String {
+    format!(
+        "{base}{BLUR_PATH}?src={}&r={}",
+        crate::outside::encode_uri_component(src),
+        radius.clamp(1, MAX_BLUR)
+    )
+}
+
+/// Points `item`'s `proxy_url` (else its `url`, which the client then shows) at its blurred copy;
+/// whether it changed.
+fn veil_one(item: &mut Val, base: &str, radius: i64) -> bool {
+    let key = if item.at(&["proxy_url"]).is_some() {
+        "proxy_url"
+    } else {
+        "url"
+    };
+    let Some(src) = item
+        .str_at(&[key])
+        .filter(|u| blurrable(u))
+        .map(str::to_string)
+    else {
+        return false;
+    };
+    item.set(key, Val::Str(blur_url(base, &src, radius)));
+    true
+}
+
+/// Points the previews of `message`'s pictures (attachments that are images, embeds' images and
+/// thumbnails) at blurred copies; videos are left. Whether anything changed.
+pub fn veil(message: &mut Val, base: &str, radius: i64) -> bool {
+    let mut changed = false;
+    if let Some(list) = message.get_mut("attachments").and_then(Val::as_list_mut) {
+        for a in list.iter_mut() {
+            let picture = match a.str_at(&["content_type"]) {
+                Some(kind) => kind.starts_with("image/"),
+                None => a.at(&["width"]).is_some(),
+            };
+            if picture {
+                changed |= veil_one(a, base, radius);
+            }
+        }
+    }
+    if let Some(list) = message.get_mut("embeds").and_then(Val::as_list_mut) {
+        for e in list.iter_mut() {
+            for key in ["image", "thumbnail"] {
+                if let Some(pic) = e.get_mut(key) {
+                    changed |= veil_one(pic, base, radius);
+                }
+            }
+        }
+    }
+    changed
+}
 /// The most message ids kept; the oldest go first.
 const MAX_MESSAGES: usize = 20_000;
 /// The channel types of threads, which are NSFW when their channel is.
@@ -166,20 +257,40 @@ impl BlurNsfw {
 
     /// Notes or forgets one message. `whole` says every field is there; an edit may carry only
     /// some, and then an absent field says nothing.
-    fn see(&self, host: &dyn Host, message: &Val, whole: bool) {
+    /// Notes `message` if it is to be hidden; whether it is.
+    fn see(&self, host: &dyn Host, message: &Val, whole: bool) -> bool {
         let (Some(id), Some(channel)) = (message.id_at(&["id"]), message.id_at(&["channel_id"]))
         else {
-            return;
+            return false;
         };
         if has_media(message) {
             if self.hides(host, channel) {
                 self.blurred.insert(id);
+                return true;
             }
         } else if whole
             || (message.at(&["attachments"]).is_some() && message.at(&["embeds"]).is_some())
         {
             self.blurred.remove(id);
         }
+        false
+    }
+
+    /// Notes `message` and, in the proxy, points its pictures at blurred copies (P.15).
+    fn see_and_veil(&self, host: &dyn Host, message: &mut Val, whole: bool) -> bool {
+        if !self.see(host, message, whole) {
+            return false;
+        }
+        let Some(base) = BLUR_BASE.get() else {
+            return false;
+        };
+        let radius = match host.setting("blurAmount") {
+            Some(Val::Int(n)) => n,
+            Some(Val::Float(f)) if f.is_finite() => f.round() as i64,
+            _ => BLUR_AMOUNT,
+        };
+        let radius = radius.clamp(1, MAX_BLUR);
+        veil(message, base, radius)
     }
 }
 
@@ -258,11 +369,24 @@ impl Plugin for BlurNsfw {
                 body,
                 ..
             } if is_history(method, route) => {
-                for message in body.as_list() {
-                    self.see(host, message, true);
+                let changed = body.as_list_mut().is_some_and(|list| {
+                    list.iter_mut()
+                        .fold(false, |c, m| self.see_and_veil(host, m, true) | c)
+                });
+                if changed {
+                    return Verdict::Changed;
                 }
             }
             Event::Dispatch { name, payload, .. } => {
+                if matches!(name, "MESSAGE_CREATE" | "MESSAGE_UPDATE") {
+                    let Some(d) = payload.get_mut("d") else {
+                        return Verdict::Pass;
+                    };
+                    if self.see_and_veil(host, d, name == "MESSAGE_CREATE") {
+                        return Verdict::Changed;
+                    }
+                    return Verdict::Pass;
+                }
                 let Some(d) = payload.get("d") else {
                     return Verdict::Pass;
                 };
@@ -276,8 +400,6 @@ impl Plugin for BlurNsfw {
                     "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "THREAD_CREATE" | "THREAD_UPDATE" => {
                         self.learn(d)
                     }
-                    "MESSAGE_CREATE" => self.see(host, d, true),
-                    "MESSAGE_UPDATE" => self.see(host, d, false),
                     _ => {}
                 }
             }
@@ -435,5 +557,78 @@ mod tests {
         store.remove(3);
         assert!(!store.contains(3));
         assert_eq!(store.lock().order.len(), MAX_MESSAGES - 1);
+    }
+}
+
+#[cfg(test)]
+mod veil_tests {
+    use super::*;
+
+    fn j(s: &str) -> Val {
+        Val::from_json(serde_json::from_str(s).unwrap())
+    }
+
+    #[test]
+    fn only_https_pictures_on_discords_hosts_are_blurrable() {
+        assert!(blurrable(
+            "https://cdn.discordapp.com/attachments/1/2/a.png"
+        ));
+        assert!(blurrable(
+            "https://media.discordapp.net/attachments/1/2/a.png?w=10"
+        ));
+        assert!(blurrable(
+            "https://images-ext-1.discordapp.net/external/x/https/e.com/a.png"
+        ));
+        assert!(!blurrable("http://cdn.discordapp.com/a.png"));
+        assert!(!blurrable("https://images-ext-x.discordapp.net/a.png"));
+        assert!(!blurrable("https://example.com/a.png"));
+        assert!(!blurrable("https://cdn.discordapp.com.evil.com/a.png"));
+        assert!(!blurrable("https://cdn.discordapp.com/a b.png"));
+    }
+
+    #[test]
+    fn the_blur_link_encodes_the_source_and_bounds_the_radius() {
+        assert_eq!(
+            blur_url(
+                "http://127.0.0.1:1",
+                "https://cdn.discordapp.com/a.png?x=1&y=2",
+                99
+            ),
+            "http://127.0.0.1:1/__phoecord/blur?src=https%3A%2F%2Fcdn.discordapp.com%2Fa.png%3Fx%3D1%26y%3D2&r=50"
+        );
+    }
+
+    #[test]
+    fn pictures_are_veiled_and_videos_and_the_full_link_are_left() {
+        let mut m = j(r#"{"attachments":[
+            {"content_type":"image/png","url":"https://cdn.discordapp.com/a.png","proxy_url":"https://media.discordapp.net/a.png"},
+            {"content_type":"video/mp4","url":"https://cdn.discordapp.com/v.mp4","proxy_url":"https://media.discordapp.net/v.mp4"}],
+            "embeds":[{"thumbnail":{"url":"https://e.com/t.png","proxy_url":"https://images-ext-1.discordapp.net/t.png"}}]}"#);
+        assert!(veil(&mut m, "http://127.0.0.1:1", 10));
+        let a = &m.at(&["attachments"]).unwrap().as_list()[0];
+        assert!(
+            a.str_at(&["proxy_url"])
+                .unwrap()
+                .starts_with("http://127.0.0.1:1/__phoecord/blur?src=https%3A%2F%2Fmedia")
+        );
+        assert_eq!(a.str_at(&["url"]), Some("https://cdn.discordapp.com/a.png"));
+        let v = &m.at(&["attachments"]).unwrap().as_list()[1];
+        assert_eq!(
+            v.str_at(&["proxy_url"]),
+            Some("https://media.discordapp.net/v.mp4")
+        );
+        let t = &m.at(&["embeds"]).unwrap().as_list()[0];
+        assert!(
+            t.str_at(&["thumbnail", "proxy_url"])
+                .unwrap()
+                .contains("images-ext-1")
+        );
+        assert!(
+            t.str_at(&["thumbnail", "proxy_url"])
+                .unwrap()
+                .starts_with("http://127.0.0.1:1/")
+        );
+        // A second pass changes nothing: the local link is not blurrable.
+        assert!(!veil(&mut m, "http://127.0.0.1:1", 10));
     }
 }

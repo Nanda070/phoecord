@@ -811,12 +811,21 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             "setting-call-timer-format",
         )],
         // The loader's key (2.3.16): the plugin itself caps what is synced.
-        "blur_nsfw" => vec![SettingSpec::new(
-            "ignoredChannels",
-            SettingKind::Text,
-            Val::Str("".into()),
-            "setting-blur-ignored-channels",
-        )],
+        "blur_nsfw" => vec![
+            SettingSpec::new(
+                "ignoredChannels",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-blur-ignored-channels",
+            ),
+            // P.15: how strongly the proxy blurs a picture (Vencord's default and slider top).
+            SettingSpec::new(
+                "blurAmount",
+                SettingKind::Number,
+                Val::Int(crate::blur_nsfw::BLUR_AMOUNT),
+                "setting-blur-amount",
+            ),
+        ],
         "message_click_actions" => vec![
             SettingSpec::new(
                 "enableDeleteOnClick",
