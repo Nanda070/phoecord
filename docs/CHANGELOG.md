@@ -7,6 +7,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Changed
 
 - Plugins that cannot work are archived instead of deleted: not listed in the settings, `phoecord plugins` or the site, no commands or hooks, and `enabled = true` in the config is ignored with one log line. UserVoiceShow is the first (it did not work on Phoenix 0.1.0.2498).
+### Fixed
+
+- Settings pages (Phoenix): no dark box behind a modal; a tall modal fits the window and scrolls under its header; choice settings read as words, translated (English and Russian), not as numbers or raw values; text settings are a plain text field that holds the current value, not the search bar (0.1.0.2498).
+- Plugins page: the filter is Vencord's dropdown (Show All, Show Favorites, Show Enabled, Show Disabled, Show New, Show UserPlugins, Show API Plugins) with a favourite star on each card, kept in `plugins-page.toml`.
+- Settings pages: the modal fades and grows in and out, the filter list slides in, buttons and cards answer the pointer.
 
 ### Added
 
