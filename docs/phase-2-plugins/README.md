@@ -6,7 +6,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-09.12.2026. 82 tasks, 30 done (merged; each one's live run on Phoenix is in 2.5.1). **ctyzc** 15 of 15 (P.17–P.23, P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75), **jinjer** 10 of 13 (P.46–P.52, P.54–P.56; open: P.15, P.16, P.53), **buslan** 4 of 5 (P.24, P.25, P.80, P.82; open: P.81), **ken** 0 of 4 (P.1–P.4), **meeeooooowwwwwww** 1 of 6 (P.8; open: P.5–P.7, P.10, P.14), **matvee** 0 of 4 (P.9, P.11–P.13); 35 not assigned yet. The v1.0 release does not wait for them: each ships in the next release after it lands (ruling 2026-12-07).
+09.12.2026. 82 tasks, 30 done (merged; each one's live run on Phoenix is in 2.5.1). **ctyzc** 15 of 15 (P.17–P.23, P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75), **jinjer** 10 of 13 (P.46–P.52, P.54–P.56; open: P.15, P.16, P.53), **buslan** 4 of 5 (P.24, P.25, P.80, P.82; open: P.81), **ken** 0 of 4 (P.1–P.4), **meeeooooowwwwwww** 1 of 6 (P.10; open: P.5–P.8, P.14), **matvee** 0 of 4 (P.9, P.11–P.13); 35 not assigned yet. The v1.0 release does not wait for them: each ships in the next release after it lands (ruling 2026-12-07).
 
 ## Who does what
 
@@ -37,9 +37,9 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.5** | BetterFolders | the folder order a drag may save (restore the client's own order, e.g. through the settings PATCH), and adding entries to the DM list (2.3.19's "adds") | server rail, DM list | meeeooooowwwwwww | v1.0 | 2.4.24 | ⏳ |
 | **P.6** | MessageLinkEmbeds | the embed of a linked message in the chat (the data is done) | message row | meeeooooowwwwwww | v1.0 | PLUGINS.md | ⏳ |
 | **P.7** | WhoReacted | the avatars of who reacted (the data is done) | message row, reactions | meeeooooowwwwwww | v1.0 | PLUGINS.md | ⏳ |
-| **P.8** | AntiRickroll | a live check (2.5.1): the warning line and its "Details" link under a message with a rickroll link, the "Rickroll Check" window from the message menu; a click on the link itself has no hook (the dialog is the window) | message row | meeeooooowwwwwww | v1.0 | PLUGINS.md | ✅ |
+| **P.8** | AntiRickroll | the warning under the message and the click dialog (the data is done) | message row | meeeooooowwwwwww | v1.0 | PLUGINS.md | ⏳ |
 | **P.9** | ShikiCodeblocks | the colours inside the client's own code block (today a line under the message) | message row | matvee | v1.0 | PLUGINS.md | ⏳ |
-| **P.10** | UserMessagesPronouns | the pronouns in the message header (today a line under the message) | message header | meeeooooowwwwwww | v1.0 | PLUGINS.md | ⏳ |
+| **P.10** | UserMessagesPronouns | a live check (2.5.1, with the row UI on the build run): "• pronouns" right after the author's name in the header, the line under the message gone, the first placement in the log; the name's element is found by its text, not by an address | message header | meeeooooowwwwwww | v1.0 | PLUGINS.md | ✅ |
 | **P.11** | FavoriteEmojiFirst | everything | emoji picker, autocomplete | matvee | v1.0 | PLUGINS.md | ⏳ |
 | **P.12** | GifProviderSwitcher | the selector in the GIF picker (the provider switch is done) | GIF picker | matvee | v1.0 | PLUGINS.md | ⏳ |
 | **P.13** | AnonymiseFileNames | the per-file toggle button (the cloud uploads part is done) | upload | matvee | v1.0 | PLUGINS.md | ⏳ |
