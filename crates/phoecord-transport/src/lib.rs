@@ -406,10 +406,11 @@ impl Engine {
             }
             dropped.is_some()
         };
+        let settings = cfg.is_enabled("better_folders") && full_ready::ask_settings(payload);
         let mut host = ProxyHost::new(&self.shared, &cfg);
         let outcome = self.chain.send(&mut host, op, payload);
         SendResult {
-            changed: full || outcome == Outcome::Changed,
+            changed: full || settings || outcome == Outcome::Changed,
             drop: matches!(outcome, Outcome::Dropped { .. } | Outcome::Replied { .. }),
             sends: host.sends,
             locals: host.locals,
