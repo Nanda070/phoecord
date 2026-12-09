@@ -115,7 +115,9 @@ fn uncover_own(message: &mut Val) -> bool {
     if let Some(text) = message.str_at(&["content"]) {
         let plain = uncover(text);
         if plain != text {
-            let plain = message.get("content").map_or(Val::Null, |v| v.str_like(&plain));
+            let plain = message
+                .get("content")
+                .map_or(Val::Null, |v| v.str_like(&plain));
             message.set("content", plain);
             changed = true;
         }
@@ -266,5 +268,150 @@ impl Plugin for RevealAllSpoilers {
             _ => {}
         }
         Verdict::Pass
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{Rec, j};
+
+    const CHANNEL: u64 = 10;
+    const ID: u64 = 20;
+    const ME: u64 = 99;
+
+    #[test]
+    fn bars_are_dropped_in_pairs_and_code_is_left_alone() {
+        assert_eq!(uncover("a ||b|| c ||d||"), "a b c d");
+        assert_eq!(uncover("||only one"), "||only one");
+        assert_eq!(uncover("||a|| and ||b"), "a and ||b");
+        assert_eq!(uncover("`||x||` ||y||"), "`||x||` y");
+        assert_eq!(uncover("```\n||x||\n``` ||y||"), "```\n||x||\n``` y");
+        assert_eq!(uncover("||привет|| мир"), "привет мир");
+        assert_eq!(uncover("no spoilers"), "no spoilers");
+    }
+
+    #[test]
+    fn attachments_and_forwards_are_uncovered() {
+        let mut m = j(r#"{"id":"20","content":"||hi||",
+            "attachments":[{"filename":"SPOILER_cat.png","flags":8},{"filename":"dog.png","flags":0}],
+            "message_snapshots":[{"message":{"content":"x ||y||","attachments":[]}}]}"#);
+        assert!(reveal(&mut m));
+        assert_eq!(m.str_at(&["content"]), Some("hi"));
+        let atts = m.get("attachments").unwrap().as_list();
+        assert_eq!(atts[0].str_at(&["filename"]), Some("cat.png"));
+        assert_eq!(atts[0].get("flags").and_then(Val::as_i64), Some(0));
+        assert_eq!(atts[1].str_at(&["filename"]), Some("dog.png"));
+        let snap = &m.get("message_snapshots").unwrap().as_list()[0];
+        assert_eq!(snap.str_at(&["message", "content"]), Some("x y"));
+        let mut plain = j(r#"{"id":"1","content":"nothing","attachments":[{"filename":"a.png"}]}"#);
+        assert!(!reveal(&mut plain));
+    }
+
+    fn host() -> Rec {
+        let mut host = Rec::default();
+        host.self_id = Some(ME);
+        host.channel_guilds.insert(CHANNEL, 5);
+        host
+    }
+
+    fn click_message(host: &mut Rec) {
+        RevealAllSpoilers::new().on_event(
+            host,
+            Event::Ui(UiEvent::MenuAction {
+                entry: MENU_MESSAGE,
+                channel_id: CHANNEL,
+                message_id: ID,
+            }),
+        );
+    }
+
+    fn click_channel(host: &mut Rec) {
+        RevealAllSpoilers::new().on_event(
+            host,
+            Event::Ui(UiEvent::ChannelMenuAction {
+                entry: MENU_CHANNEL,
+                channel_id: CHANNEL,
+                guild_id: Some(5),
+            }),
+        );
+    }
+
+    #[test]
+    fn the_message_entry_sends_the_uncovered_message_to_the_client_only() {
+        let mut host = host().answer(
+            "GET",
+            "/channels/10/messages?limit=1&around=20",
+            200,
+            r#"[{"id":"20","channel_id":"10","author":{"id":"1"},"content":"see ||this||"}]"#,
+        );
+        click_message(&mut host);
+        assert_eq!(host.dispatched.len(), 1);
+        let frame = &host.dispatched[0];
+        assert_eq!(frame.str_at(&["t"]), Some("MESSAGE_UPDATE"));
+        assert_eq!(frame.str_at(&["d", "content"]), Some("see this"));
+        assert_eq!(frame.str_at(&["d", "guild_id"]), Some("5"));
+        assert!(host.notes.is_empty());
+        assert!(
+            host.rest_calls
+                .iter()
+                .all(|(call, _)| call.starts_with("GET "))
+        );
+    }
+
+    #[test]
+    fn nothing_to_reveal_own_messages_and_missing_ones_are_said() {
+        let mut none = host().answer(
+            "GET",
+            "/channels/10/messages?limit=1&around=20",
+            200,
+            r#"[{"id":"20","author":{"id":"1"},"content":"plain"}]"#,
+        );
+        click_message(&mut none);
+        assert!(none.dispatched.is_empty());
+        assert_eq!(none.notes[0].1, "This message has no spoilers to reveal.");
+
+        let mut mine = host().answer(
+            "GET",
+            "/channels/10/messages?limit=1&around=20",
+            200,
+            r#"[{"id":"20","author":{"id":"99"},"content":"||mine||"}]"#,
+        );
+        click_message(&mut mine);
+        assert!(mine.dispatched.is_empty());
+
+        let mut gone = host().answer("GET", "/channels/10/messages?limit=1&around=20", 404, "{}");
+        click_message(&mut gone);
+        assert_eq!(gone.notes[0].1, "The message could not be loaded.");
+    }
+
+    #[test]
+    fn the_channel_entry_reveals_each_message_with_spoilers() {
+        let mut each = host().answer(
+            "GET",
+            "/channels/10/messages?limit=50",
+            200,
+            r#"[{"id":"3","author":{"id":"1"},"content":"||a||"},
+                {"id":"2","author":{"id":"1"},"content":"b"},
+                {"id":"1","author":{"id":"1"},"content":"","attachments":[{"filename":"SPOILER_x.png","flags":8}]}]"#,
+        );
+        click_channel(&mut each);
+        let ids: Vec<_> = each
+            .dispatched
+            .iter()
+            .map(|f| f.str_at(&["d", "id"]).unwrap_or(""))
+            .collect();
+        assert_eq!(ids, ["3", "1"]);
+        let mut quiet = host().answer(
+            "GET",
+            "/channels/10/messages?limit=50",
+            200,
+            r#"[{"id":"2","author":{"id":"1"},"content":"b"}]"#,
+        );
+        click_channel(&mut quiet);
+        assert_eq!(
+            quiet.notes[0].1,
+            "The last messages of this channel have no spoilers to reveal."
+        );
     }
 }
