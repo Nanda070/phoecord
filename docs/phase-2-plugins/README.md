@@ -63,7 +63,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.28** | BetterUploadButton | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.29** | CharacterCounter | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.30** | CopyEmojiMarkdown | everything | chat input, message rows, reactions, pickers | ctyzc | 1.x | 3.2.1 | ✅ |
-| **P.31** | CopyFileContents | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.31** | CopyFileContents | everything | chat input, message rows, reactions, pickers | ctyzc | 1.x | 3.2.1 | ⏳ |
 | **P.32** | DontRoundMyTimestamps | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.33** | GifPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.34** | GreetStickerPicker | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
