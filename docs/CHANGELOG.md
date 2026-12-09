@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - P.8: AntiRickroll warns under the message. A message with a known rickroll link, or one matching your `customLinks` / `customVideoIds`, gets Vencord's red line ("This link is a known rickroll." or "...matching one of your filters for rickrolls.") with a **Details** link; **Rickroll Check** in the message menu opens the same window: the link, why it matched, Close. Phoenix's own link click has no hook, so the window stands in for a dialog on the click.
 - P.10: UserMessagesPronouns shows the pronouns in the message header, right after the author's name ("Bob • he/him"), as Vencord does, instead of a line under the message. PhoeCord finds the name's element in the row by the names the author may be shown under, so no build address is needed; where it is not found, the line under the message stays.
 - P.6: MessageLinkEmbeds draws the linked message under the message, as Vencord does: where it is ("Server · #channel" or "Direct Message"), the author's avatar, name and time, the text and the pictures. Vencord's `messageBackgroundColor` and `automodEmbeds` settings work. Where PhoeCord does not draw the message rows, the plugin still adds its rich embed.
+- P.7: WhoReacted shows who reacted: under a message, each reaction with the avatars of up to five people and "+N" for the rest, as Vencord's avatars next to the count. They are fetched only for the messages on screen, a few at a time, and follow reactions added or removed live.
 
 ### Changed
 
