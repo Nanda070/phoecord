@@ -635,6 +635,28 @@ fn offered(slot: &Slot, click: &MenuClick) -> bool {
     }
 }
 
+/// Says what PinDMs' entry in the user menu went by, once for each change (a menu is built on
+/// every frame).
+fn log_pin_menu(state: &State, click: &MenuClick) {
+    static SAID: Mutex<Option<(u64, Option<u64>, bool)>> = Mutex::new(None);
+    let MenuClick::User {
+        user_id,
+        guild_id: None,
+        channel_id,
+    } = *click
+    else {
+        return;
+    };
+    let (channel, pinned) = pin_dms::shared_pins().menu_state(user_id, channel_id);
+    let now = Some((user_id, channel, pinned));
+    let Ok(mut said) = SAID.lock() else { return };
+    if *said != now {
+        *said = now;
+        let channel = channel.map_or_else(|| "an unknown DM".to_string(), |c| c.to_string());
+        (state.log)(&format!("pin_dms: menu for {channel}: pinned={pinned}"));
+    }
+}
+
 fn append(state: &State, menu: &Menu, vec: usize) {
     // A frame never waits for `refresh`: with the list being replaced, this frame shows none.
     let Ok(shown) = state.shown.try_read() else {
@@ -689,6 +711,9 @@ fn append(state: &State, menu: &Menu, vec: usize) {
     } else {
         template
     };
+    if shown.iter().any(|s| s.plugin == pin_dms::PLUGIN_ID) {
+        log_pin_menu(state, &click);
+    }
     let mut n = 0;
     for slot in shown
         .iter()

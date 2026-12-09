@@ -130,13 +130,17 @@ impl Pins {
         self.dms().get(&user).copied()
     }
 
+    /// What the menu of `user` goes by: the DM, if known, and whether it is pinned.
+    pub fn menu_state(&self, user: u64, channel: Option<u64>) -> (Option<u64>, bool) {
+        let channel = channel.or_else(|| self.dm_of(user));
+        (channel, channel.is_some_and(|c| self.is_pinned(c)))
+    }
+
     /// Whether the user menu shows `entry` of this plugin: only outside a server, and "Pin DM"
     /// or "Unpin DM" by whether the DM is pinned. A DM not known yet reads as not pinned; the
     /// click then looks it up.
     pub fn shows(&self, entry: &str, user: u64, guild: Option<u64>, channel: Option<u64>) -> bool {
-        let channel = channel.or_else(|| self.dm_of(user));
-        let pinned = channel.is_some_and(|c| self.is_pinned(c));
-        guild.is_none() && (entry == MENU_UNPIN) == pinned
+        guild.is_none() && (entry == MENU_UNPIN) == self.menu_state(user, channel).1
     }
 
     /// Takes the store's pins again: the loader's list hooks run in the client's process and the
@@ -378,6 +382,8 @@ impl Plugin for PinDms {
             return Verdict::Pass;
         };
         host.kv_set(KV_DMS, self.pins.dms_value());
+        let verb = if entry == MENU_PIN { "pin" } else { "unpin" };
+        host.log(&format!("pin_dms: {verb} {channel}"));
         let ids = self.pins.after_click(entry, channel);
         self.save(host, ids);
         Verdict::Pass
