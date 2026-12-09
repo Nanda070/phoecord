@@ -19,7 +19,6 @@ use crate::{
         op,
     },
     locate::{arg_offset, copies, regs_of, seeded_steps},
-    one,
 };
 
 /// Unique error string inside `ReqwestTransport::send` when handed a mobile
@@ -96,15 +95,32 @@ pub fn http_transport(ix: &Index<'_>) -> Found<HttpTransport> {
     if image.pointer_width != 8 {
         return Err("not a 64-bit image".to_owned());
     }
-    let anchor = one("transport anchor", &ix.text(HOST_FILE_ANCHOR))?;
-    let send = ix
-        .loaders(anchor..anchor + 1)
-        .one("transport anchor load")?;
-    let request = request_layout(ix, &send.flat_steps())?;
-    let send_slots = vtable_slots(image, send.start, 1..=0x2000);
-    if send_slots.is_empty() {
-        return Err("no Transport vtable holds ReqwestTransport::send".to_owned());
+    // Build 2498 keeps the anchor once. 2.0.3 copies the panic message into every codegen unit
+    // that inlines the check (21 copies), so the loader alone no longer picks `send`: the one
+    // loader a `dyn Transport` vtable holds as its first method does.
+    let hits = ix.text(HOST_FILE_ANCHOR);
+    if hits.is_empty() {
+        return Err("transport anchor matched 0 times".to_owned());
     }
+    let mut sends = hits
+        .iter()
+        .flat_map(|&hit| ix.loaders(hit..hit + 1).iter().copied().collect::<Vec<_>>())
+        .filter(|func| image.is_function(func.start))
+        .map(|func| (func, vtable_slots(image, func.start, 1..=0x2000)))
+        .filter(|(_, slots)| !slots.is_empty())
+        .collect::<Vec<_>>();
+    sends.dedup_by_key(|(func, _)| func.start);
+    let (send, send_slots) = match sends.len() {
+        1 => sends.remove(0),
+        0 => {
+            return Err(format!(
+                "transport anchor matched {} times, no Transport vtable holds a loader",
+                hits.len()
+            ));
+        }
+        n => return Err(format!("{n} Transport vtables hold an anchor loader")),
+    };
+    let request = request_layout(ix, &send.flat_steps())?;
     let (vtable, poll_fn, boxer) = poll_vtable(ix, &send)?;
     let mut poll_slots = vtable_slots(image, poll_fn, 0x100..=0x4000);
     if !poll_slots.contains(&(vtable + 24)) {

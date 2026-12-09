@@ -323,36 +323,26 @@ pub fn gpui(ix: &Index<'_>) -> Found<Gpui> {
         .first()
         .ok_or("alloc_or_oom not found in Switch::on_change")?;
 
-    let (tester, anchor, _) = anchored(ix, b"tester-updates-sign-in")?;
-    let after_btn = tester
-        .calls_at()
-        .into_iter()
-        .filter(|&(site, _)| site > anchor)
-        .map(|(_, callee)| callee)
-        .collect::<Vec<usize>>();
-    let button_new = *after_btn.first().ok_or("Button::new not found")?;
-    let opens_row = |callee: usize| {
-        ix.func(callee).is_ok_and(|func| {
-            let inner = func.calls();
-            inner.first() == Some(&div_new) && inner.iter().take(4).any(|&call| call == div_flex)
-        })
+    // The updates page's sign-in buttons: build 2498 has the tester one, 2.0.3 dropped it and
+    // keeps the Phoenix one, which 2498 has as well. Every anchor found must agree.
+    let mut rows = Vec::new();
+    let mut why = Vec::new();
+    for needle in BUTTON_ANCHORS {
+        match button_row(ix, needle, div_new, div_flex) {
+            Ok(row) => rows.push(row),
+            Err(err) => why.push(format!("{}: {err}", String::from_utf8_lossy(needle))),
+        }
+    }
+    // The `on_click` monomorphizations differ; their handler slots and sizes must not.
+    let key = |&(new, row, click, into): &(usize, usize, usize, usize)| {
+        (new, row, into, super::gpui_layout::handler_store(ix, click))
     };
-    let row_at = after_btn
-        .iter()
-        .skip(1)
-        .position(|&callee| opens_row(callee))
-        .ok_or("ActionRow no longer calls div_new and flex first")?
-        + 1;
-    let action_row = after_btn[row_at];
-    let button_on_click = *after_btn[..row_at]
-        .iter()
-        .rfind(|&&callee| {
-            ix.function(callee).is_some_and(|func| func.size() > GLUE) && !ix.is_block_copy(callee)
-        })
-        .ok_or("Button::on_click not found before ActionRow")?;
-    let div_into_any = *after_btn
-        .get(row_at + 1)
-        .ok_or("Div::into_any_element not found after ActionRow")?;
+    if rows.windows(2).any(|pair| key(&pair[0]) != key(&pair[1])) {
+        return Err(format!("the button anchors disagree: {rows:x?}"));
+    }
+    let Some(&(button_new, action_row, button_on_click, div_into_any)) = rows.first() else {
+        return Err(why.join("; "));
+    };
 
     let row = ix.func(action_row)?.calls();
     let second = row[1..]
@@ -467,6 +457,56 @@ pub fn gpui(ix: &Index<'_>) -> Found<Gpui> {
         switch_on_change,
         button_on_click,
     })
+}
+
+/// The sign-in buttons of the updates settings page, each built `Button::new(id)`, then its
+/// setters, then `ActionRow`. Either one is enough.
+const BUTTON_ANCHORS: [&[u8]; 2] = [b"tester-updates-sign-in", b"phoenix-updates-sign-in"];
+
+/// `(Button::new, ActionRow, Button::on_click, Div::into_any_element)`, read off the calls after
+/// the button id `needle` is loaded.
+fn button_row(
+    ix: &Index<'_>,
+    needle: &[u8],
+    div_new: usize,
+    div_flex: usize,
+) -> Found<(usize, usize, usize, usize)> {
+    let (tester, anchor, _) = anchored(ix, needle)?;
+    let after_btn = tester
+        .calls_at()
+        .into_iter()
+        .filter(|&(site, _)| site > anchor)
+        .map(|(_, callee)| callee)
+        .collect::<Vec<usize>>();
+    let button_new = *after_btn.first().ok_or("Button::new not found")?;
+    let opens_row = |callee: usize| {
+        ix.func(callee).is_ok_and(|func| {
+            let inner = func.calls();
+            inner.first() == Some(&div_new) && inner.iter().take(4).any(|&call| call == div_flex)
+        })
+    };
+    let row_at = after_btn
+        .iter()
+        .skip(1)
+        .position(|&callee| opens_row(callee))
+        .ok_or("ActionRow no longer calls div_new and flex first")?
+        + 1;
+    let action_row = after_btn[row_at];
+    // Each button sets its own closure, so `on_click` is a different monomorphization per
+    // button: the setter storing an `Rc` handler and its vtable. The last such before `ActionRow`.
+    let button_on_click = *after_btn[..row_at]
+        .iter()
+        .rfind(|&&callee| {
+            ix.function(callee).is_some_and(|func| func.size() > GLUE)
+                && !ix.is_block_copy(callee)
+                && super::gpui_layout::handler_store(ix, callee).is_some()
+        })
+        .ok_or("Button::on_click not found before ActionRow")?;
+    let div_into_any = *after_btn
+        .get(row_at + 1)
+        .ok_or("Div::into_any_element not found after ActionRow")?;
+
+    Ok((button_new, action_row, button_on_click, div_into_any))
 }
 
 const fn pick_addr(op: Op) -> Option<usize> {
