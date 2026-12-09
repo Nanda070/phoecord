@@ -105,6 +105,11 @@ fn words(nodes: &[Node]) -> Vec<String> {
                     out.extend(options.iter().map(|b| b.label.clone()));
                 }
             }
+            Node::Restart {
+                title,
+                body,
+                button,
+            } => out.extend([title.clone(), body.clone(), button.label.clone()]),
             Node::Swatches(_) => {}
         }
     }
@@ -245,7 +250,8 @@ fn the_plugin_list_is_one_list_of_equal_cards_two_to_a_row_and_filtered() {
     let rows: Vec<&Vec<Node>> = page
         .iter()
         .filter_map(|n| match n {
-            Node::Columns(c) => Some(c),
+            // The two filter dropdowns are a row of their own.
+            Node::Columns(c) if matches!(c.first(), Some(Node::Plugin(_))) => Some(c),
             _ => None,
         })
         .collect();
@@ -377,34 +383,58 @@ fn a_plugin_without_settings_opens_an_info_modal() {
 }
 
 #[test]
-fn a_plugin_read_at_start_asks_to_restart_when_switched() {
+fn a_plugin_read_at_start_shows_the_restart_card_and_no_modal() {
     let mut state = State::default();
+    let config = Config::default();
     let at_start = crate::ui::restart::AT_START[0];
+    let card = |state: &State| has(&list(state, &config, 0), &Press::RestartNow);
     assert!(matches!(
         state.press(&Press::Enable(at_start.into()), true),
         Some(Effect::Plugin(settings::Edit::Enable { on: true, .. }))
     ));
-    assert!(matches!(&state.pending, Some(Pending::Restart { plugin: Some(p) }) if p == at_start));
-    let page = list(&state, &Config::default(), 0);
-    let modal = modal_of(&page).expect("the restart modal");
-    assert_eq!(modal.title, "phoenix-section-restart-title");
-    assert!(
-        words(&modal.children)
-            .iter()
-            .any(|w| w.starts_with("phoenix-section-restart-plugin")),
-        "{modal:?}"
-    );
-    // Later: nothing restarts.
-    assert!(state.press(&Press::No, true).is_none());
-    assert!(!state.modal_open());
-    state.press(&Press::Enable(at_start.into()), false);
+    assert!(!state.modal_open(), "nothing is popped in the user's face");
+    let page = list(&state, &config, 0);
+    assert!(words(&page).contains(&"phoenix-section-restart-required".to_string()));
+    assert_unique(&page);
+    // Other clicks and another page leave it.
+    state.press(&Press::Filter(Filter::On), true);
+    state.enter(SectionPage::Themes);
+    state.enter(SectionPage::Plugins);
+    assert!(card(&state));
     assert!(matches!(
-        state.press(&Press::Yes, true),
+        state.press(&Press::RestartNow, true),
         Some(Effect::Quick(QuickAction::RestartDiscord))
     ));
+    // Switched back, nothing is waiting.
+    state.press(&Press::Enable(at_start.into()), false);
+    assert!(!card(&state));
     // A plugin switched live asks nothing.
     state.press(&Press::Enable("fake_deafen".into()), true);
-    assert!(state.pending.is_none());
+    assert!(!card(&state));
+}
+
+#[test]
+fn the_tags_filter_picks_several_and_stays_open_while_picking() {
+    use phoecord_core::Layer;
+    let mut state = State::default();
+    let config = Config::default();
+    let names = |state: &State| {
+        let page = list(state, &config, 1);
+        words(&page).contains(&"Plugin 00".to_string())
+    };
+    assert!(names(&state));
+    state.press(&Press::TagMenu, true);
+    state.press(&Press::Tag(Layer::Network), true);
+    assert!(
+        state.tags_open && names(&state),
+        "every test plugin is a network one"
+    );
+    state.press(&Press::Tag(Layer::Theme), true);
+    assert!(!names(&state), "it has to have every picked tag");
+    state.press(&Press::Tag(Layer::Theme), true);
+    assert!(names(&state));
+    state.press(&Press::FilterMenu, true);
+    assert!(!state.tags_open && state.filter_open);
 }
 
 #[test]

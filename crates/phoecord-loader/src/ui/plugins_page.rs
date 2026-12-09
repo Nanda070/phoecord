@@ -13,7 +13,7 @@
 use super::packages::{self, RemoveConfirm};
 use super::settings::{self, Control, Edit, EditError, Row, Source, Stored};
 use phoecord_catalog::store::{Error, Store};
-use phoecord_core::{SettingKind, Val};
+use phoecord_core::{Layer, SettingKind, Val};
 use std::collections::BTreeSet;
 
 /// The keys of the page's own strings, so a test can check both languages have them. The cards
@@ -29,6 +29,7 @@ pub const KEYS: &[&str] = &[
     "phoenix-plugins-filter-new",
     "phoenix-plugins-filter-user",
     "phoenix-plugins-filter-api",
+    "phoenix-plugins-filter-tags",
     "phoenix-plugins-settings",
     "phoenix-plugins-remove",
     "phoenix-plugins-add-item",
@@ -97,7 +98,16 @@ pub struct View {
     pub filter: Filter,
     pub favorites: BTreeSet<String>,
     pub new: BTreeSet<String>,
+    /// The picked tags: a plugin is shown when it has every one of them.
+    pub tags: Vec<Layer>,
 }
+
+/// The tags a plugin can be filtered by, with their names.
+pub const TAGS: [(Layer, &str); 3] = [
+    (Layer::Network, "phoenix-plugins-tag-network"),
+    (Layer::Ui, "phoenix-plugins-tag-ui"),
+    (Layer::Theme, "phoenix-plugins-tag-theme"),
+];
 
 /// One plugin's card.
 #[derive(Clone, Debug, PartialEq)]
@@ -159,7 +169,11 @@ fn rows(src: &Source<'_>) -> impl Iterator<Item = (Row, bool)> {
 pub fn page(src: &Source<'_>, view: &View) -> Page {
     let ui = src.ui;
     let cards: Vec<Card> = rows(src)
-        .filter(|(r, package)| matches(r, &view.query) && view.filter.keeps(r, *package, view))
+        .filter(|(r, package)| {
+            matches(r, &view.query)
+                && view.filter.keeps(r, *package, view)
+                && view.tags.iter().all(|t| r.layers.contains(t))
+        })
         .map(|(r, package)| Card {
             favorite: view.favorites.contains(&r.id),
             has_settings: !r.controls.is_empty(),

@@ -126,6 +126,9 @@ pub fn modal_max_height(viewport: Option<f32>) -> f32 {
 }
 /// The element ids the page's and the modal body's scrolling keep their offset under.
 pub const PAGE_SCROLL: &str = "phoecord-page-scroll";
+/// The restart card's button and border, as Vencord's warm ones.
+const RESTART_BUTTON: u32 = 0xE8C39E;
+const RESTART_BORDER: u32 = 0xE0A458;
 const MODAL_BODY: &str = "phoecord-page-modal-body";
 /// The scrim's id: the X has the same key, so it needs another id.
 const SCRIM: &str = "phoecord-page-scrim";
@@ -287,7 +290,17 @@ impl Draw<'_> {
         unsafe {
             let children = self.nodes(nodes);
             let list = self.named(list, PAGE_SCROLL, &children)?;
-            self.block(root, None, &[list])
+            // Over the page's top edge and out of the flow: nothing moves when it appears.
+            let card = nodes.iter().find_map(|node| match node {
+                Node::Restart {
+                    title,
+                    body,
+                    button,
+                } => self.restart(title, body, button),
+                _ => None,
+            });
+            let parts: Vec<Child> = [list].into_iter().chain(card).collect();
+            self.block(root, None, &parts)
         }
     }
 
@@ -403,6 +416,47 @@ impl Draw<'_> {
                 ..Block::default()
             };
             self.builders.block(&block).ok().map(|built| built.element)
+        }
+    }
+
+    /// Vencord's restart card: amber border, title, line, and a button as wide as the card.
+    ///
+    /// # Safety
+    /// As [`Draw::page`].
+    unsafe fn restart(&mut self, title: &str, body: &str, button: &Button) -> Option<Child> {
+        // SAFETY (every call below): forwarded from the caller's contract.
+        unsafe {
+            let title = self.text(title, text_style(Some(16.0), None));
+            let body = self.text(body, text_style(Some(13.0), None));
+            let go = self.button(
+                &button.label,
+                Style {
+                    width: Some(Length::Fraction(1.0)),
+                    padding: Some(Edges::xy(12.0, 6.0)),
+                    radius: Some(RADIUS),
+                    background: Some(Hsla::rgb(RESTART_BUTTON, 1.0)),
+                    text_color: Some(Hsla::rgb(WHITE, 1.0)),
+                    justify: Some(Justify::Center),
+                    align: Some(Align::Center),
+                    ..column(0.0)
+                },
+                &button.press,
+            );
+            let parts: Vec<Child> = title.into_iter().chain(body).chain(go).collect();
+            let style = Style {
+                inset: Some([Some(0.0), Some(0.0), None, Some(0.0)]),
+                padding: Some(Edges::all(14.0)),
+                background: Some(Hsla::rgb(PANEL_BACKGROUND, 1.0)),
+                border: Some(Border {
+                    width: 1.0,
+                    color: Hsla::rgb(RESTART_BORDER, 0.7),
+                }),
+                radius: Some(RADIUS),
+                text_color: Some(Hsla::rgb(PANEL_TEXT, 1.0)),
+                blocks_hits: true,
+                ..column(6.0)
+            };
+            self.block(style, None, &parts)
         }
     }
 
@@ -952,7 +1006,8 @@ impl Draw<'_> {
             Node::NoInput(_) => None,
             Node::Switch { label, on, press } => unsafe { self.switch(label, *on, press) },
             Node::Plugin(tile) => unsafe { self.plugin(tile) },
-            // Drawn over the page by `modal`, never in it.
+            // Drawn over the page by `page` and `modal`, never in it.
+            Node::Restart { .. } => None,
             Node::Modal(_) => None,
             Node::Tiles(tiles) => {
                 // One size for all, as Vencord's: a third of the row each, one height (the row

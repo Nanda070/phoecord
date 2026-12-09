@@ -28,6 +28,7 @@ use super::restart;
 use super::settings::{self, Source, Stored};
 use super::themes_page;
 use crate::theme::Hsla;
+use phoecord_core::Layer;
 use phoecord_core::{SettingKind, Val};
 use phoecord_transport::config::Config;
 
@@ -48,8 +49,8 @@ pub const KEYS: &[&str] = &[
     "phoenix-section-more",
     "phoenix-section-restart-title",
     "phoenix-section-restart-body",
-    "phoenix-section-restart-plugin",
-    "phoenix-section-restart-later",
+    "phoenix-section-restart-required",
+    "phoenix-section-restart-apply",
     "phoenix-section-restart-note",
     "phoenix-section-removed",
     "phoenix-section-theme-imported",
@@ -217,6 +218,13 @@ pub enum Node {
     Columns(Vec<Node>),
     /// A plugin's card of the list.
     Plugin(PluginTile),
+    /// Vencord's "Restart required!" card: drawn over the top of the page, so that it comes and
+    /// goes without moving what the user is looking at.
+    Restart {
+        title: String,
+        body: String,
+        button: Button,
+    },
     /// Drawn over the page; only as a page's last node.
     Modal(Modal),
     /// Vencord's "Support the Project" card: a coloured banner with its mascot.
@@ -244,6 +252,12 @@ pub enum Node {
 pub enum Press {
     Quick(QuickAction),
     AskRestart,
+    /// The restart card's button: restarts at once, as Vencord's does.
+    RestartNow,
+    /// The tags filter's bar: opens or closes its list.
+    TagMenu,
+    /// A tag of that list: picks it or puts it back.
+    Tag(Layer),
     Language(Option<String>),
     FullReady,
     Filter(Filter),
@@ -331,9 +345,7 @@ pub enum Effect {
 #[derive(Clone, Debug)]
 pub enum Pending {
     /// Restart Discord; `plugin` is the id of the plugin whose switch asks for it.
-    Restart {
-        plugin: Option<String>,
-    },
+    Restart,
     Remove {
         id: String,
         name: String,
@@ -355,6 +367,10 @@ pub struct State {
     pub view: plugins_page::View,
     /// The filter's list is open.
     pub filter_open: bool,
+    /// The tags filter's list is open.
+    pub tags_open: bool,
+    /// The plugins switched since Discord started whose switch takes effect at the next start.
+    pub restart: std::collections::BTreeSet<String>,
     /// The plugin whose modal is open.
     pub open: Option<String>,
     pub pending: Option<Pending>,
@@ -369,6 +385,7 @@ impl State {
             self.notice = None;
             self.open = None;
             self.filter_open = false;
+            self.tags_open = false;
         }
     }
 
@@ -411,15 +428,33 @@ impl State {
         if !matches!(press, Press::FilterMenu) {
             self.filter_open = false;
         }
+        // The tags list stays open while tags are picked in it.
+        if !matches!(press, Press::TagMenu | Press::Tag(_)) {
+            self.tags_open = false;
+        }
         Some(match press {
             Press::FilterMenu => {
                 self.filter_open = !self.filter_open;
                 return None;
             }
+            Press::TagMenu => {
+                self.tags_open = !self.tags_open;
+                return None;
+            }
+            Press::Tag(tag) => {
+                match self.view.tags.iter().position(|t| t == tag) {
+                    Some(at) => {
+                        self.view.tags.remove(at);
+                    }
+                    None => self.view.tags.push(*tag),
+                }
+                return None;
+            }
             Press::Favorite(id) => Effect::Favorite(id.clone()),
+            Press::RestartNow => Effect::Quick(QuickAction::RestartDiscord),
             Press::Quick(action) => Effect::Quick(*action),
             Press::AskRestart => {
-                self.pending = Some(Pending::Restart { plugin: None });
+                self.pending = Some(Pending::Restart);
                 return None;
             }
             Press::Language(language) => {
@@ -451,10 +486,9 @@ impl State {
                 return None;
             }
             Press::Enable(plugin) => {
-                if restart::needs_restart(plugin) {
-                    self.pending = Some(Pending::Restart {
-                        plugin: Some(plugin.clone()),
-                    });
+                // Switched back, it is as Discord started with it.
+                if restart::needs_restart(plugin) && !self.restart.remove(plugin) {
+                    self.restart.insert(plugin.clone());
                 }
                 Effect::Plugin(settings::Edit::Enable {
                     plugin: plugin.clone(),
@@ -484,7 +518,7 @@ impl State {
             Press::Export => Effect::Export,
             Press::Import => Effect::PickBackup,
             Press::Yes => match self.pending.take()? {
-                Pending::Restart { .. } => Effect::Quick(QuickAction::RestartDiscord),
+                Pending::Restart => Effect::Quick(QuickAction::RestartDiscord),
                 Pending::Remove { id, name } => {
                     self.open = None;
                     Effect::Remove { id, name }
@@ -622,21 +656,14 @@ fn confirm_modal(
     })
 }
 
-/// The restart step, for the restart action or for the plugin named `plugin`.
-fn restart_modal(plugin: Option<&str>, ui: Ui<'_>) -> Node {
+/// The restart step of the restart action.
+fn restart_modal(ui: Ui<'_>) -> Node {
     let plain = |key: &str| ui(key, &[]);
-    let (body, no) = match plugin {
-        Some(name) => (
-            ui("phoenix-section-restart-plugin", &[("name", name)]),
-            plain("phoenix-section-restart-later"),
-        ),
-        None => (plain("phoenix-section-restart-body"), plain("gui-cancel")),
-    };
     confirm_modal(
         plain("phoenix-section-restart-title"),
-        vec![body],
+        vec![plain("phoenix-section-restart-body")],
         plain("phoenix-pc-restart"),
-        no,
+        plain("gui-cancel"),
         ButtonTone::Danger,
     )
 }
@@ -746,8 +773,8 @@ pub fn phoecord(state: &State, config: &Config, ui: Ui<'_>) -> Vec<Node> {
         out.extend(field.restart_note.map(Node::Muted));
         out.extend(field.warning.map(Node::Alert));
     }
-    if let Some(Pending::Restart { .. }) = state.pending {
-        out.push(restart_modal(None, ui));
+    if let Some(Pending::Restart) = state.pending {
+        out.push(restart_modal(ui));
     }
     out
 }
@@ -757,6 +784,17 @@ pub fn plugins(state: &State, src: &Source<'_>, loaded: bool, ui: Ui<'_>) -> Vec
     let plain = |key: &str| ui(key, &[]);
     let page = plugins_page::page(src, &state.view);
     let mut out = top(state, page.title, page.subtitle, ui);
+    if !state.restart.is_empty() {
+        out.push(Node::Restart {
+            title: plain("phoenix-section-restart-required"),
+            body: plain("phoenix-section-restart-apply"),
+            button: Button {
+                label: plain("phoenix-pc-restart"),
+                tone: ButtonTone::Primary,
+                press: Press::RestartNow,
+            },
+        });
+    }
     out.push(card(vec![
         Node::Heading(plain("phoenix-plugins-manage")),
         Node::Muted(plain("phoenix-plugins-manage-icons")),
@@ -788,12 +826,38 @@ pub fn plugins(state: &State, src: &Source<'_>, loaded: bool, ui: Ui<'_>) -> Vec
             button(label, tone, Press::Filter(filter))
         })
         .collect();
-    out.push(Node::Dropdown {
-        label: picked,
-        open: state.filter_open,
-        toggle: Press::FilterMenu,
-        options,
-    });
+    let mut tags = Vec::new();
+    let tag_options = plugins_page::TAGS
+        .iter()
+        .map(|(tag, key)| {
+            let label = plain(key);
+            let tone = if state.view.tags.contains(tag) {
+                tags.push(label.clone());
+                ButtonTone::Selected
+            } else {
+                ButtonTone::Plain
+            };
+            button(label, tone, Press::Tag(*tag))
+        })
+        .collect();
+    out.push(Node::Columns(vec![
+        Node::Dropdown {
+            label: picked,
+            open: state.filter_open,
+            toggle: Press::FilterMenu,
+            options,
+        },
+        Node::Dropdown {
+            label: if tags.is_empty() {
+                plain("phoenix-plugins-filter-tags")
+            } else {
+                tags.join(", ")
+            },
+            open: state.tags_open,
+            toggle: Press::TagMenu,
+            options: tag_options,
+        },
+    ]));
     out.push(Node::Heading(plain("phoenix-plugins-title")));
     if !loaded {
         out.push(Node::Muted(plain("phoenix-section-loading")));
@@ -804,13 +868,7 @@ pub fn plugins(state: &State, src: &Source<'_>, loaded: bool, ui: Ui<'_>) -> Vec
     } else {
         out.extend(pairs(page.cards.iter().map(plugin_tile).collect()));
     }
-    out.extend(plugin_modal(
-        state,
-        src,
-        &page.cards,
-        &page.remove_label,
-        ui,
-    ));
+    out.extend(plugin_modal(state, src, &page.remove_label, ui));
     out
 }
 
@@ -834,26 +892,9 @@ fn plugin_tile(c: &Card) -> Node {
 
 /// The modal of the Plugins page, if one is open: a confirm step first, else the open plugin's.
 /// A plugin left out by the search or the filter keeps its modal.
-fn plugin_modal(
-    state: &State,
-    src: &Source<'_>,
-    shown: &[Card],
-    remove_label: &str,
-    ui: Ui<'_>,
-) -> Option<Node> {
-    let name_of = |id: &str| {
-        shown
-            .iter()
-            .find(|c| c.id == id)
-            .map(|c| c.name.clone())
-            .or_else(|| plugins_page::dialog(src, id).map(|d| d.name))
-            .unwrap_or_else(|| id.to_string())
-    };
+fn plugin_modal(state: &State, src: &Source<'_>, remove_label: &str, ui: Ui<'_>) -> Option<Node> {
     match &state.pending {
-        Some(Pending::Restart { plugin }) => {
-            let name = plugin.as_deref().map(name_of);
-            return Some(restart_modal(Some(name.as_deref().unwrap_or("")), ui));
-        }
+        Some(Pending::Restart) => return Some(restart_modal(ui)),
         Some(Pending::Remove { id, name }) => {
             let confirm = super::packages::remove_confirm(id, name, ui);
             return Some(confirm_modal(
@@ -1161,6 +1202,7 @@ pub fn presses(nodes: &[Node]) -> Vec<&Press> {
                 out.extend(presses(&modal.children));
             }
             Node::Banner { buttons, .. } => out.extend(buttons.iter().map(|b| &b.press)),
+            Node::Restart { button, .. } => out.push(&button.press),
             _ => {}
         }
     }
