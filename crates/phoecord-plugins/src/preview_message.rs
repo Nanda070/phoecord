@@ -186,3 +186,118 @@ impl Plugin for PreviewMessage {
         Verdict::Pass
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{Rec, j};
+
+    fn ui(p: &PreviewMessage, host: &mut Rec, e: UiEvent<'_>) {
+        p.on_event(host, Event::Ui(e));
+    }
+
+    fn typed(p: &PreviewMessage, host: &mut Rec, channel: u64) {
+        let route = format!("/channels/{channel}/typing");
+        p.on_event(
+            host,
+            Event::RestRequest {
+                method: "POST",
+                route: &route,
+                body: None,
+            },
+        );
+    }
+
+    fn ready(p: &PreviewMessage, host: &mut Rec) {
+        let mut payload =
+            j(r#"{"op":0,"t":"READY","d":{"user":{"id":"1","username":"me","global_name":"Me"}}}"#);
+        p.on_event(
+            host,
+            Event::Dispatch {
+                name: "READY",
+                payload: &mut payload,
+                extra: &mut Vec::new(),
+            },
+        );
+    }
+
+    fn preview_with(p: &PreviewMessage, host: &mut Rec, text: &str) {
+        ui(
+            p,
+            host,
+            UiEvent::ModalField {
+                modal: WINDOW,
+                field: FIELD,
+                value: text,
+            },
+        );
+        ui(
+            p,
+            host,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action: PREVIEW,
+            },
+        );
+    }
+
+    #[test]
+    fn the_channels_written_in_or_opened_are_known() {
+        assert_eq!(channel_of("POST", "/channels/5/typing"), Some(5));
+        assert_eq!(channel_of("GET", "/channels/6/messages?limit=50"), Some(6));
+        assert_eq!(channel_of("POST", "/channels/6/messages"), None);
+        assert_eq!(channel_of("GET", "/users/@me"), None);
+    }
+
+    #[test]
+    fn the_button_opens_the_window_and_preview_shows_a_local_message_from_you() {
+        let p = PreviewMessage::new();
+        let mut host = Rec {
+            draws_modals: true,
+            ..Rec::default()
+        };
+        host.channel_guilds.insert(5, 9);
+        ready(&p, &mut host);
+        typed(&p, &mut host, 5);
+        ui(&p, &mut host, UiEvent::ChatBarAction { entry: BUTTON });
+        assert_eq!(host.modals[0].id, WINDOW);
+        preview_with(&p, &mut host, "**bold** <:e:1>");
+        let frame = &host.dispatched[0];
+        assert_eq!(frame.str_at(&["t"]), Some("MESSAGE_CREATE"));
+        assert_eq!(frame.str_at(&["d", "content"]), Some("**bold** <:e:1>"));
+        assert_eq!(frame.str_at(&["d", "channel_id"]), Some("5"));
+        assert_eq!(frame.str_at(&["d", "guild_id"]), Some("9"));
+        assert_eq!(frame.str_at(&["d", "author", "username"]), Some("me"));
+        assert_eq!(
+            frame.at(&["d", "flags"]).and_then(Val::as_i64),
+            Some(1 << 6)
+        );
+        assert!(host.rest_calls.is_empty());
+    }
+
+    #[test]
+    fn an_empty_field_or_no_channel_is_said() {
+        let p = PreviewMessage::new();
+        let mut host = Rec::default();
+        preview_with(&p, &mut host, "hi");
+        assert!(host.dispatched.is_empty());
+        assert!(host.notes[0].1.starts_with("Open a channel"));
+        typed(&p, &mut host, 5);
+        // The last press's text is forgotten: an empty field sends no `ModalField`.
+        ui(
+            &p,
+            &mut host,
+            UiEvent::ModalAction {
+                modal: WINDOW,
+                action: PREVIEW,
+            },
+        );
+        assert_eq!(host.notes[1].1, "Type the message to preview first.");
+        // No window on this host.
+        ui(&p, &mut host, UiEvent::ChatBarAction { entry: BUTTON });
+        assert_eq!(
+            host.notes[2].1,
+            "This build cannot open the preview window."
+        );
+    }
+}
