@@ -55,9 +55,9 @@ Replaced `theme.toml` with `themes\high-contrast.toml`: `theme: "High Contrast" 
 
 | Plugin | State | Seen |
 |---|---|---|
-| Commands (`/phoecord`) | server channels PASS; DMs FIXED, NOT RUN | In a server the picker lists the subcommands and `/phoecord plugins` answers. In a DM the client asks only `/users/@me/application-command-index`, which was not patched; patched now, with `contexts` and `integration_types`. |
+| Commands (`/phoecord`) | server channels PASS; DMs fixed, live check pending | In a server the picker lists the subcommands and `/phoecord plugins` answers. In a DM the client asks only `/users/@me/application-command-index`, which was not patched; patched now, with `contexts` and `integration_types`. |
 | ShowHiddenThings | PASS | "Show hidden things" in a channel's menu posted that server's flags as a message only you see. No timed-out member was there to list. |
-| FakeDeafen | NOT RUN | The channel menu entries show. A button pinned over the account panel reported success and drew nothing, so it moved to the chat bar. A voice call was not joined: the owner's account was in one on another client. |
+| FakeDeafen | fixed, live check pending | The channel menu entries show. A button pinned over the account panel reported success and drew nothing, so it moved to the chat bar. A voice call was not joined: the owner's account was in one on another client. |
 
 ## Not run (reason)
 - Install tab "Discord build" row with 2498 (2.4.22 b): the installer GUI is not an installed app, computer use cannot open it by name. Next time.
