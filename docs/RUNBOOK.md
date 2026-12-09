@@ -71,6 +71,16 @@ Names, comma-separated: the view renders (`app_render`, `profile_render`, `messa
 | "Discord build" row: download fails | No connection: "Try again" resumes from `<data>/discord/<version>.distro.part`. Hash mismatch: the file was deleted, try again; if it repeats, the manifest's SHA-256 or Discord's file changed, so check `signatures/discord.json` against Discord's updater. Disk full: the package plus its files need about four times its size. "Discord is running": close Discord (and its tray icon) and press "Install now", or open Discord through PhoeCord. A staged build that never goes in: delete `<data>/discord/` |
 | Client crashes on start with the loader installed | Remove the loader (`phoecord-installer`, "Uninstall") and file a bug with the client version: a hook is wrong |
 
+## 3h. A new Discord build
+
+Discord ships new Phoenix builds on its own channels (PTB, Canary, Development; Stable has none yet). What a user sees, and what to do:
+
+- **It opens gate-only.** On a build PhoeCord has no signature table for, `phoecord launch` prints "build … has no PhoeCord signature table yet, so it starts gate-only": the access screen is bypassed, plugins are off. That is expected, not a fault. `--full` (or Settings › Gate-only start › Never) tries every hook anyway; a hook that misses stays off.
+- **Going back.** The app's Install tab, Discord build card: "Go back to <supported>" downloads and installs the supported build over the newer one (Discord must be closed). The card also lists the newest build of each channel, from Discord's own manifest API (`https://discord.com/api/updates/distributions/phoenix/manifests/latest?channel=<c>&platform=win&arch=<x64|arm64>`).
+- **The build watch.** `.github/workflows/discord-watch.yml` runs daily (and by hand from the Actions tab): it reads the manifest of every channel, skips builds it checked before (kept in the Actions cache), downloads a new one, checks its SHA-256 and runs `phoecord sigs` on it. It opens or updates the issue "Discord build <version>: N/110 locators" with the misses. When all are found and `signatures/phoenix.toml` has a table for the build, it opens a PR pointing `signatures/discord.json` at it (no release needed: the app reads that file from `main`).
+- **A red watch issue.** Nothing breaks for users: that build starts gate-only. Take the missed locators to `phoecord sigs` on the exe (the issue says which build) next to 0.1.0.2498's, fix each with a second route (ARCHITECTURE, "Surviving a new Discord build"), then write the build's signature table and per-build layouts. Close the issue when `phoecord sigs` finds them all.
+- **Checking a build by hand.** Unpack its `full.distro` (a brotli tar; the client is `files/<runtime_executable>` from `files/discord-packaging.json`) and run `phoecord sigs <exe>`: every structural locator, found or missed with why.
+
 ## 3b. Starting Discord through PhoeCord
 
 - Discord restarts in a loop or never finishes "Starting" after `setup`: the CA PhoeCord signs with is not trusted (`run` and `launch` print a warning). Run `phoecord trust`, then restart Discord.

@@ -254,6 +254,25 @@ Process: Ghidra/IDA + the open GPUI (Zed) sources → find the function → make
 
 **Where tables come from (2.2.10, ruling 2026-11-27).** The tables are public: `signatures/phoenix.toml` is compiled into the loader and `phoecord` (`signatures::BUILTIN`) and reaches users with PhoeCord's signed updates. `%LOCALAPPDATA%\PhoeCord\signatures` is read on top: a table there replaces the compiled-in one of the same build key (a hot-fix, `phoecord signatures install`). The loader, `phoecord check` and the Phoenix launch choice all read them through `SignatureSet::load_with_builtin`.
 
+### Surviving a new Discord build (2.4.30)
+
+What broke from 0.1.0.2498 to Discord 2.0.x, and the second route each chain got, so one lost anchor costs one locator, not a subtree:
+
+| Chain | What broke | Second route |
+|:---|:---|:---|
+| HTTP transport → `http_send`/`poll`, allocator, `frame_schedule`, `app_notify` | the anchor string is copied into 21 code units | the one loader a `dyn Transport` vtable holds as its first method |
+| GPUI builders → layouts, styles, modal, overlay, clickable, folder grid | the tester sign-in button is gone | the Phoenix sign-in button; `on_click` told by its `Rc` handler store; the call after `ActionRow` followed through a jump |
+| `mana_html::…` type names (text fields, modal) | the crate is renamed `leyline` | `fields::renamed` tries every known name |
+| `App::notify` | no argument reshuffle | its two `u32` arguments spilled side by side |
+| handler `Ok` word | a 51/32 vote | the gateway sender's own `Ok` tag settles it |
+| settings label, visibility guard | a second `PHOENIX` loader; the guard past a flag test | packed name and id; the sidebar's callees scanned deeper |
+| forward switch, emoji check | inlined | the inlined check is matched in place |
+| quick reactions | no longer under the chat list | the default reactions' `&str` table |
+| message menu, GIF picker | more loaders of the anchor | every loader tried, the one that decodes kept; a second string |
+| view renders (AOB table today) | one AOB per view, per build | type name → the `Entity::update` closure's vtable → its wrapper's call before `into_any` (mapped by hand on 2498 and 2.0.3, not wired yet) |
+
+**Single points of failure left.** Each of these still rests on one anchor: the access gate (`desktop_access_gate_blocked`, Sunbird's shape; gate-only depends on it), `client_state` (`ClientStateguild_versions`), the gateway registry walk, `ManaTheme`'s type name, the settings section (`account-loading`, which 2.0.101081 already lacks), the message header (`header-app-tag` template), the member row (`member-{}-{}`), the DM row (`dm-name-bounds`), and the ~80 AOB entries of `signatures/phoenix.toml` with the loader's per-build layout tables (`switch`, `settings_page`, `settings_sidebar`, `view_layout`, `context_menu`, `image_zoom`, `input`, `behaviour`), which every build needs anew. When the structural locators miss, the launcher starts the build **gate-only** (`[phoenix] gate_only = "auto"`): the access bypass alone, so a new Discord build always opens. The daily build watch (`.github/workflows/discord-watch.yml`) runs `phoecord sigs` on Discord's newest build of each channel and opens an issue with the misses.
+
 ### Hooks and themes
 
 - **Hooks**: inline detours (`retour` or our own trampoline), installed with threads suspended, removed on unload.
