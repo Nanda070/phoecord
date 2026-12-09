@@ -16,8 +16,8 @@ pub const KNOWN: &[&str] = &[
     "better_role_context",
     "image_filename",
     "copy_emoji_markdown",
-"one_ping_per_dm",
-"sort_friend_requests",
+    "one_ping_per_dm",
+    "sort_friend_requests",
     "replace_google_search",
     "open_in_app",
     "permissions_viewer",
@@ -1277,7 +1277,7 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-copy-unicode",
         )],
-"one_ping_per_dm" => vec![
+        "one_ping_per_dm" => vec![
             SettingSpec::choice(
                 "channelToAffect",
                 vec![
@@ -1301,7 +1301,7 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-allow-everyone",
             ),
         ],
-"sort_friend_requests" => vec![SettingSpec::new(
+        "sort_friend_requests" => vec![SettingSpec::new(
             "showDates",
             SettingKind::Bool,
             Val::Bool(false),

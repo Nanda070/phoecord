@@ -26,7 +26,7 @@ pub mod clear_urls;
 pub mod collapse_channels;
 pub mod commands;
 pub mod copy_emoji_markdown;
-copy_file_contents;
+pub mod copy_file_contents;
 pub mod copy_user_urls;
 pub mod custom_commands;
 pub mod custom_idle;
@@ -371,7 +371,7 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/reveal_all_spoilers.ftl"),
     ),
     (
-"copy_emoji_markdown",
+        "copy_emoji_markdown",
         "en",
         include_str!("../i18n/en/copy_emoji_markdown.ftl"),
     ),
@@ -381,7 +381,7 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/copy_emoji_markdown.ftl"),
     ),
     (
-"copy_file_contents",
+        "copy_file_contents",
         "en",
         include_str!("../i18n/en/copy_file_contents.ftl"),
     ),
@@ -391,7 +391,7 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/copy_file_contents.ftl"),
     ),
     (
-"one_ping_per_dm",
+        "one_ping_per_dm",
         "en",
         include_str!("../i18n/en/one_ping_per_dm.ftl"),
     ),
@@ -401,7 +401,7 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/one_ping_per_dm.ftl"),
     ),
     (
-"sort_friend_requests",
+        "sort_friend_requests",
         "en",
         include_str!("../i18n/en/sort_friend_requests.ftl"),
     ),
@@ -411,7 +411,7 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/sort_friend_requests.ftl"),
     ),
     (
-"preview_message",
+        "preview_message",
         "en",
         include_str!("../i18n/en/preview_message.ftl"),
     ),
@@ -1231,12 +1231,12 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(image_filename::ImageFilename::new()),
         Box::new(hide_media::HideMedia::new()),
         Box::new(reveal_all_spoilers::RevealAllSpoilers::new()),
-Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
-Box::new(copy_file_contents::CopyFileContents::new()),
-Box::new(one_ping_per_dm::OnePingPerDm::new()),
-Box::new(sort_friend_requests::SortFriendRequests::new()),
-Box::new(preview_message::PreviewMessage::new()),
-Box::new(better_search::BetterSearch::new()),
+        Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
+        Box::new(copy_file_contents::CopyFileContents::new()),
+        Box::new(one_ping_per_dm::OnePingPerDm::new()),
+        Box::new(sort_friend_requests::SortFriendRequests::new()),
+        Box::new(preview_message::PreviewMessage::new()),
+        Box::new(better_search::BetterSearch::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(open_in_app::OpenInApp::new()),

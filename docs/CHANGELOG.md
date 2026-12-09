@@ -7,12 +7,33 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - P.22: Experiments has a window. Phoenix's settings page and toolbar are not located, so an "Experiments" button under Home in the server list opens a window of your experiment assignments: a warning first (and a second one while `enableIsStaff` is on), the counts, whether your account has the staff flag and who set it, then the assignments, 15 to a page, with a filter (part of an id or name), Previous and Next, and Refresh (asks Discord for `GET /experiments` again, as the client does). Nothing is changed by looking. The `enableIsStaff` label on PhoeCord's settings tab now says it risks a ban. Not ported: Discord's developer menu in the toolbar (`toolbarDevMenu`). Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
+
+### Added
+
 - P.43: RevealAllSpoilers (built-in plugin `reveal_all_spoilers`, off by default; Vencord: RevealAllSpoilers): "Reveal All Spoilers" in the message menu uncovers every spoiler of the message (Vencord's Ctrl-click on a spoiler), and in the channel menu every spoiler of the channel's last 50 messages (Vencord's Ctrl+Shift-click). The client is sent the messages again without the `||` bars of their text (code is left as it is) and without the spoiler cover of their attachments, forwarded messages too; nothing is sent to Discord and, as in Vencord, the reveal lasts until the client loads the message again. Your own messages stay covered, so an edit cannot save them uncovered. Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
+
+### Added
+
 - P.30: CopyEmojiMarkdown (built-in plugin `copy_emoji_markdown`, off by default; setting `copyUnicode`; Vencord: CopyEmojiMarkdown): "Copy Emoji Markdown" in the message menu copies the markdown of every custom emoji of the message (`<:name:id>`, `<a:name:id>` when animated; text, reactions, then forwarded messages, each once), with `copyUnicode` also its reactions' default emojis as characters. The entry in the emoji picker's menu is not there yet (that menu is not located). Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
+
+### Added
+
 - P.31: CopyFileContents (built-in plugin `copy_file_contents`, off by default; Vencord: CopyFileContents): "Copy File Contents" in the message menu copies the text of the message's text file (a `text/*` type, JSON, XML or a known text extension), fetched from Discord's CDN; with several text files a window shows a button per file. A file over 1 MiB is not copied ("File too large to copy"). The button on the client's own file preview is not there yet (the preview is not located). Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
+
+### Added
+
 - P.65: OnePingPerDM (built-in plugin `one_ping_per_dm`, off by default; settings `channelToAffect`, `allowMentions`, `allowEveryone`; Vencord: OnePingPerDM): once a DM or group DM has an unread message, its next messages reach the client marked silent (Discord's `SUPPRESS_NOTIFICATIONS` flag), so they neither ping nor notify until you read the DM (the client acks it, another session does, or you write in it). DMs already unread at start are known from `READY`. Only the client's copy changes; mobile pushes are Discord's and stay as they are. Tested on stand-ins; the live run is 2.5.1.
+
+### Added
+
 - P.68: SortFriendRequests (built-in plugin `sort_friend_requests`, off by default; setting `showDates`; Vencord: SortFriendRequests): the relationships the client is sent (`READY`, `GET /users/@me/relationships`) come with the incoming and outgoing friend requests last, newest first, and a "Friend Requests" button under Home opens a window with the incoming and the outgoing requests, newest first, each with its date when `showDates` is on. The date on the client's own Friends rows is not there yet (the page is not located). Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
+
+### Added
+
 - P.41: PreviewMessage (built-in plugin `preview_message`, off by default; Vencord: PreviewMessage): a "Preview Message" button over the chat input opens a window with a field; paste or type the message there and "Preview" shows it in the channel you last typed in or opened as a local message from you, only you see it and nothing is sent. The window stays open to try again. Reading the draft directly is not possible yet (the client's draft is not reachable). Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
+
+### Added
+
 - P.75: BetterSearch (built-in plugin `better_search`, off by default; Vencord: BetterSearch): ten message search filters the client does not offer can be typed into the search box: `includeNsfw:`, `repliedToMessageId:`, `repliedToUserId:`, `mentionsRoleId:`, `mentionEveryone:`, `embedType:`, `embedProvider:`, `commandId:`, `commandName:` and `slop:`. The plugin takes them out of the search text and asks Discord with them as query parameters (`include_nsfw`, `replied_to_user_id`, …); a value Vencord would refuse stays text. The filters are not in the search box's autocomplete. Tested on stand-ins; the live run is 2.5.1.
 
 ## [0.9.6] - 2026-12-08
@@ -32,7 +53,6 @@ Ctrl+R keeps PhoeCord for real: Phoenix 0.1.0.2498 restarts through its own `--p
 - P.19: PauseInvitesForever's "Pause Indefinitely" in a window. Phoenix's invites dialog is not located, so "Pause Invites" in a server's menu shows whether its invites are open or paused and offers "Pause Indefinitely" (or "Resume Invites"), making the same calls as `/phoecord pauseinvites`; the outcome is a notification, and Discord refuses without the Manage Server permission. Strings in English and Russian (new `i18n/{en,ru}/pause_invites_forever.ftl`), tested on stand-ins; the live run is 2.5.1.
 - P.23: BetterSessions' sessions list in a window. Phoenix's devices page is not located, so a "Sessions" button under Home in the server list opens a window listing every session with a platform mark (desktop, phone or browser glyph), its name, location and exact last-used time; sessions first seen since the window was last closed carry the "NEW" badge, and Previous / Next / Save name give the picked session a custom name (kept in the plugin's store, also shown by `/phoecord sessions`). Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
 - P.21: CustomRPC's preview and the rest of its settings. The settings tab now also lists the large image link and the small image, its tooltip and link. Phoenix's settings page is not located, so a "Rich Presence" button under Home in the server list opens a preview window of the activity the settings build (kind and name, the images, details, state and party, elapsed or remaining time, tooltips, buttons with links); "Show now" does what `/phoecord rpc` does. Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
-- P.18 (part): FollowUser's user menu entry. "Follow / Unfollow User" in a user's menu follows that user into voice channels (joining them at once with `executeOnFollow`), or stops following them when they are the one followed; a notification says which, because a menu entry's label is fixed. The choice lives until the proxy restarts, as the command's does. Strings in English and Russian, tested on stand-ins; the header icon and the live run (2.5.1) are still to come.
 - P.18: FollowUser's user menu entry. "Follow / Unfollow User" in a user's menu follows that user into voice channels (joining them at once with `executeOnFollow`), or stops following them when they are the one followed; a notification says which, because a menu entry's label is fixed. The choice lives until the proxy restarts, as the command's does. Strings in English and Russian, tested on stand-ins; the live run is 2.5.1. The header icon is left out: the channel header's icon row is not located.
 
 ### Changed
