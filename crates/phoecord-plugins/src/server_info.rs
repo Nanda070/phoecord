@@ -147,6 +147,9 @@ struct Found {
 /// The open window.
 struct Window {
     facts: Facts,
+    /// The owner's name from their profile, asked when the window opens, so it does not wait on
+    /// the member lookup.
+    owner_name: Option<String>,
     tab: Tab,
     /// The lookup it waits for; `None` when none was needed.
     nonce: Option<String>,
@@ -346,6 +349,11 @@ impl ServerInfo {
         }
         p.chunks_seen += 1;
         let count = d.at(&["chunk_count"]).and_then(Val::as_i64).unwrap_or(1);
+        host.log(&format!(
+            "server_info: members chunk {}/{count}, {} found",
+            p.chunks_seen,
+            p.found.len()
+        ));
         if p.chunks_seen < count {
             return true;
         }
@@ -413,6 +421,16 @@ impl ServerInfo {
                 return;
             }
         };
+        let owner_name =
+            facts
+                .owner
+                .and_then(|id| match get(host, &format!("/users/{id}/profile")) {
+                    Ok(profile) => display_name(profile.get("user")?),
+                    Err(e) => {
+                        host.log(&format!("server_info: the owner's profile ({e})"));
+                        None
+                    }
+                });
         let mut st = self.state.lock().unwrap();
         // The owner first, so the first tab always gets a name; then the three lists.
         let mut ask: Vec<u64> = facts.owner.into_iter().collect();
@@ -426,11 +444,13 @@ impl ServerInfo {
         let (nonce, found) = if ask.is_empty() {
             (None, Some(Found::default()))
         } else {
+            host.log(&format!("server_info: looking up {} members", ask.len()));
             let n = send_lookup(&mut st, host, guild, ask, Target::Window);
             (Some(n), None)
         };
         let w = Window {
             facts,
+            owner_name,
             tab: Tab::Info,
             nonce,
             found,
@@ -658,6 +678,7 @@ fn info_lines(host: &dyn Host, w: &Window) -> Vec<String> {
     let f = &w.facts;
     let owner = match (f.owner, &w.found) {
         (None, _) => "?".to_string(),
+        _ if w.owner_name.is_some() => w.owner_name.clone().unwrap_or_default(),
         (Some(id), Some(found)) => found
             .names
             .get(&id)
@@ -1073,6 +1094,22 @@ Ignored Users: <@31>"
             name: "server_menu_action"
         }));
         assert_eq!(Rec::default().t("menu-server-info", &[]), "Server Info");
+    }
+
+    #[test]
+    fn the_owner_is_named_from_their_profile_without_waiting_for_the_member_lookup() {
+        let p = ServerInfo::new();
+        let mut host = server_77().answer(
+            "GET",
+            "/users/5/profile",
+            200,
+            r#"{"user":{"id":"5","username":"boss","global_name":"The Boss"}}"#,
+        );
+        p.open_window(&mut host, 77);
+        let st = p.state.lock().unwrap();
+        let lines = texts(&window(&host, st.window.as_ref().unwrap()));
+        assert!(lines.iter().any(|l| l.contains("The Boss")), "{lines:?}");
+        assert!(!lines.iter().any(|l| l.contains("Loading")), "{lines:?}");
     }
 
     #[test]
