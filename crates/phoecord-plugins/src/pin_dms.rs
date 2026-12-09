@@ -25,6 +25,9 @@ const MENU_PIN: &str = "pin_dm";
 const MENU_UNPIN: &str = "unpin_dm";
 /// The key/value store's key of the pinned channels, a list of ids as strings.
 pub const KV_PINNED: &str = "pinned";
+/// The store's key of each user's one-to-one DM, a list of `"user:channel"`: the loader's menu
+/// reads it to tell "Pin DM" from "Unpin DM".
+pub const KV_DMS: &str = "dms";
 /// Vencord's older setting: the pinned channel ids, comma separated.
 pub const SETTING_PINNED: &str = "pinnedDMs";
 /// The most channels pinned.
@@ -68,6 +71,58 @@ impl Pins {
         if dms.len() < MAX_DMS || dms.contains_key(&user) {
             dms.insert(user, channel);
         }
+    }
+
+    /// Takes the store's DMs ([`KV_DMS`]) too: the loader's own engine may not have seen them.
+    pub fn refresh_dms(&self, kv: Option<Val>) {
+        for item in kv.as_ref().map(Val::as_list).unwrap_or_default() {
+            let ids = item.as_str().and_then(|s| s.split_once(':'));
+            if let Some((Ok(user), Ok(channel))) = ids.map(|(u, c)| (u.parse(), c.parse())) {
+                self.see_dm(user, channel);
+            }
+        }
+    }
+
+    fn dms_value(&self) -> Val {
+        let mut dms: Vec<(u64, u64)> = self.dms().iter().map(|(&u, &c)| (u, c)).collect();
+        dms.sort_unstable();
+        Val::List(
+            dms.iter()
+                .map(|(u, c)| Val::Str(format!("{u}:{c}")))
+                .collect(),
+        )
+    }
+
+    /// The pins after a click of `entry` on `channel`.
+    fn after_click(&self, entry: &str, channel: u64) -> Vec<u64> {
+        let mut ids = self.pinned();
+        if entry != MENU_PIN {
+            ids.retain(|&id| id != channel);
+        } else if !ids.contains(&channel) && ids.len() < MAX_PINNED {
+            ids.push(channel);
+        }
+        ids
+    }
+
+    /// A click in the user menu, applied in the loader at once so the list can be drawn again
+    /// before the plugin (in the proxy) has written the store. Whether the pins changed.
+    pub fn click_now(
+        &self,
+        entry: &str,
+        user: u64,
+        guild: Option<u64>,
+        channel: Option<u64>,
+    ) -> bool {
+        let Some(channel) = channel.or_else(|| self.dm_of(user)) else {
+            return false;
+        };
+        if guild.is_some() || (entry != MENU_PIN && entry != MENU_UNPIN) {
+            return false;
+        }
+        let before = self.version();
+        let ids = self.after_click(entry, channel);
+        self.set(ids);
+        self.version() != before
     }
 
     /// The one-to-one DM with `user`, if one was seen.
@@ -286,8 +341,12 @@ impl Plugin for PinDms {
                 host.log(&format!(
                     "pin_dms: {known} one-to-one DM(s) known after READY"
                 ));
+                host.kv_set(KV_DMS, self.pins.dms_value());
             } else {
                 self.see_channel(data);
+                if data.get("type").and_then(Val::as_i64) == Some(1) {
+                    host.kv_set(KV_DMS, self.pins.dms_value());
+                }
             }
             return Verdict::Pass;
         }
@@ -318,14 +377,8 @@ impl Plugin for PinDms {
             host.notify(&title, &body);
             return Verdict::Pass;
         };
-        let mut ids = self.pins.pinned();
-        if entry == MENU_PIN {
-            if !ids.contains(&channel) && ids.len() < MAX_PINNED {
-                ids.push(channel);
-            }
-        } else {
-            ids.retain(|&id| id != channel);
-        }
+        host.kv_set(KV_DMS, self.pins.dms_value());
+        let ids = self.pins.after_click(entry, channel);
         self.save(host, ids);
         Verdict::Pass
     }
@@ -440,6 +493,22 @@ mod tests {
         );
         assert_eq!(pins.dm_of(9), Some(40));
         assert_eq!(pins.dm_of(8), None, "a group is not a one-to-one DM");
+    }
+
+    #[test]
+    fn the_loader_learns_the_dms_from_the_store_and_applies_a_click() {
+        let proxy = Arc::new(Pins::default());
+        proxy.see_dm(7, 30);
+        let loader = Pins::default();
+        assert!(!loader.click_now(MENU_PIN, 7, None, None), "DM unknown");
+        loader.refresh_dms(Some(proxy.dms_value()));
+        assert_eq!(loader.dm_of(7), Some(30));
+        assert!(!loader.click_now(MENU_PIN, 7, Some(5), None), "on a server");
+        assert!(loader.click_now(MENU_PIN, 7, None, None));
+        assert!(loader.shows(MENU_UNPIN, 7, None, None));
+        assert!(!loader.click_now(MENU_PIN, 7, None, None), "already");
+        assert!(loader.click_now(MENU_UNPIN, 7, None, None));
+        assert!(loader.pinned().is_empty());
     }
 
     #[test]

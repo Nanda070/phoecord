@@ -3975,9 +3975,9 @@ fn watch_pins() {
         .spawn(move || {
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
-                let kv =
-                    phoecord_transport::host::KvStore::new(dir.clone()).get(PLUGIN_ID, KV_PINNED);
-                shared_pins().refresh(kv);
+                let mut store = phoecord_transport::host::KvStore::new(dir.clone());
+                shared_pins().refresh(store.get(PLUGIN_ID, KV_PINNED));
+                shared_pins().refresh_dms(store.get(PLUGIN_ID, phoecord_plugins::pin_dms::KV_DMS));
             }
         });
 }
