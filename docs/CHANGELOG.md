@@ -33,6 +33,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - P.14: VoiceMessages records. Type `/phoecord voicemessage` without a link: a window opens where you record from your microphone, see how long it is, and send it to the channel as a voice message with its waveform, like on mobile. Escape throws it away. Works when PhoeCord runs inside Phoenix.
+- 2.3.18: PictureInPicture (built-in plugin `picture_in_picture`, off by default; setting `loop`, on; Vencord: PictureInPicture): "Picture in Picture" in the message menu plays the message's first video (an attachment, or a GIF or video embed through Discord's media proxy) in a small window over the others, which you can move and resize, with the usual video controls. Phoenix draws its videos itself, so instead of the browser's picture-in-picture the loader opens a window of its own with the WebView2 runtime Phoenix already uses (its own data folder, only Discord's video hosts). The video starts from the beginning and Discord's own player keeps playing; there is no button on the video yet. Through the proxy, or without WebView2, the video's link opens in the browser. Strings in English and Russian, tested on stand-ins; not run on Phoenix (2.5.1).
 
 ### Changed
 

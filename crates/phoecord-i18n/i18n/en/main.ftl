@@ -145,6 +145,7 @@ plugin-desc-view_icons = Full-size links to avatars, banners and server icons
 plugin-desc-copy_user_urls = "Copy User URL" in a user's context menu
 plugin-desc-reverse_image_search = Search a message's image with a reverse image search engine
 plugin-desc-image_zoom = Zoom an image of a message in a window (+ / − / reset)
+plugin-desc-picture_in_picture = Play a video of a message in a small window over the others (Phoenix)
 plugin-desc-better_role_context = Copy a role's colour or id and view its icon (no role menu on Phoenix yet)
 plugin-desc-image_filename = Show the file names of a message's images
 plugin-desc-hide_media = Hide a message's attachments and embeds from its menu

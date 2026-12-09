@@ -67,6 +67,7 @@ pub const KNOWN: &[&str] = &[
     "volume_booster",
     "unlocked_avatar_zoom",
     "image_zoom",
+    "picture_in_picture",
     "voice_download",
     "blur_nsfw",
     "call_timer",
@@ -961,6 +962,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-zoom-speed",
             ),
         ],
+        "picture_in_picture" => vec![SettingSpec::new(
+            "loop",
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-loop",
+        )],
         "volume_booster" => vec![SettingSpec::new(
             "multiplier",
             SettingKind::Number,

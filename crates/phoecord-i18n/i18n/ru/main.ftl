@@ -150,6 +150,7 @@ plugin-desc-view_icons = Ссылки на аватары, баннеры и з�
 plugin-desc-copy_user_urls = «Копировать ссылку на пользователя» в контекстном меню пользователя
 plugin-desc-reverse_image_search = Поиск изображения из сообщения в поисковиках по картинкам
 plugin-desc-image_zoom = Увеличение изображения из сообщения в окне (+ / − / сброс)
+plugin-desc-picture_in_picture = Воспроизводит видео из сообщения в маленьком окне поверх остальных (Phoenix)
 plugin-desc-better_role_context = Копирование цвета и ID роли, просмотр её значка (в Phoenix пока нет меню ролей)
 plugin-desc-image_filename = Показ имён файлов изображений из сообщения
 plugin-desc-hide_media = Скрытие вложений и встраиваний сообщения из его меню

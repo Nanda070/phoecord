@@ -673,6 +673,8 @@ fn install_context_menus(
                 phoecord_plugins::outside::set_app_opener(crate::hooks::profile::open_app_url);
                 // P.49: DirectFileDownload saves attachments to the Downloads folder.
                 phoecord_plugins::outside::set_downloader(crate::download::start);
+                // 2.3.18: PictureInPicture plays a video in a window of PhoeCord's own.
+                phoecord_plugins::outside::set_player(crate::video_window::open);
                 std::sync::Arc::new(InProcessMenu(t))
             }
             None => match pipe::current_pipe_name() {
