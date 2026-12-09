@@ -160,6 +160,15 @@ fn detect_in_memory() -> Result<(version::ClientVersion, &'static [u8]), String>
 unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
     // A panic must never unwind into the client's process.
     let _ = panic::catch_unwind(run);
+    // 2.3.19: the lists' early order runs only once the worker confirmed it on this build; any
+    // way out of `run` that did not (an unknown build, an early return, a panic) turns it off.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let _ = panic::catch_unwind(|| {
+        if crate::hooks::lists::settle() {
+            Logger::from_env()
+                .log("lists: early order off (the worker did not confirm it on this build)");
+        }
+    });
     0
 }
 

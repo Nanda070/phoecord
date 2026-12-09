@@ -140,7 +140,7 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static>(
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use install::{
     early_dm, early_install, early_rail, early_status, enable, prepare_dm_order,
-    prepare_rail_order, same_as_placed,
+    prepare_rail_order, same_as_placed, settle,
 };
 
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -179,12 +179,31 @@ mod install {
         }
     }
 
-    /// Sets which lists are reordered, exactly: the early install turns on the ones the config
-    /// asks for, and the worker confirms them or turns one off (its signature is not this
-    /// build's), once it has checked where the detours are.
-    pub fn enable(on: On) {
+    /// Whether the worker has set [`ON`] through [`enable`] after checking the build.
+    static CONFIRMED: AtomicBool = AtomicBool::new(false);
+
+    pub(super) fn set_on(on: On) {
         let bits = u8::from(on.pin_dms) | (u8::from(on.better_folders) << 1);
         ON.store(bits, Ordering::Relaxed);
+    }
+
+    /// Sets which lists are reordered, exactly, once the worker has checked where the detours
+    /// are: it confirms the ones the early install turned on or turns one off (its signature is
+    /// not this build's).
+    pub fn enable(on: On) {
+        set_on(on);
+        CONFIRMED.store(true, Ordering::Release);
+    }
+
+    /// Called when the worker is done, whichever way it went: an early order the worker never
+    /// confirmed (an unknown build, a client it could not read, a failed install, a panic) is
+    /// turned off. Returns whether it turned one off.
+    pub fn settle() -> bool {
+        if CONFIRMED.load(Ordering::Acquire) || ON.load(Ordering::Relaxed) == 0 {
+            return false;
+        }
+        set_on(On::default());
+        true
     }
 
     /// Places both detours from `DllMain` in an in-process launch and turns on the lists the
@@ -204,7 +223,8 @@ mod install {
         }
         let line = match std::panic::catch_unwind(try_early) {
             Ok(Ok(placed)) => {
-                enable(On {
+                // Not confirmed yet: [`settle`] turns it off if the worker never does.
+                set_on(On {
                     pin_dms: on.pin_dms && early_dm(),
                     better_folders: on.better_folders && early_rail(),
                 });
@@ -548,5 +568,18 @@ mod tests {
             assert_eq!(out, ORIGINAL);
             assert!(glyphs.is_empty());
         }
+    }
+
+    /// 2.4.25: an order the early install turned on stays on only once the worker confirmed it.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn an_early_order_the_worker_never_confirmed_is_turned_off() {
+        use super::install::{enable, set_on, settle};
+        set_on(PINS);
+        assert!(settle(), "not confirmed: turned off");
+        assert!(!settle(), "already off");
+        enable(PINS);
+        assert!(!settle(), "confirmed: kept");
+        enable(On::default());
     }
 }
