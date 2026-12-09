@@ -209,8 +209,12 @@ impl Plugin for PinDms {
         }
         // A DM's menu: no server, and the channel it was opened in.
         let (None, Some(channel)) = (guild_id, channel_id) else {
-            let title = host.t("menu-pin-dm", &[]);
-            let body = host.t("pin-dms-not-a-dm", &[]);
+            let (title, body) = if entry == MENU_PIN {
+                ("menu-pin-dm", "pin-dms-not-a-dm")
+            } else {
+                ("menu-unpin-dm", "pin-dms-not-a-dm-unpin")
+            };
+            let (title, body) = (host.t(title, &[]), host.t(body, &[]));
             host.notify(&title, &body);
             return Verdict::Pass;
         };
@@ -289,6 +293,13 @@ mod tests {
         click(&p, &mut h, MENU_PIN, None, None);
         assert!(pins.pinned().is_empty());
         assert_eq!(h.notes.len(), 2, "told why");
+        click(&p, &mut h, MENU_UNPIN, Some(5), Some(30));
+        assert_eq!(
+            h.notes[2].0,
+            h.t("menu-unpin-dm", &[]),
+            "titled by the entry clicked"
+        );
+        h.notes.truncate(2);
         click(&p, &mut h, "copy_user_url", None, Some(30));
         assert!(pins.pinned().is_empty());
         assert_eq!(h.notes.len(), 2);
