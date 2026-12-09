@@ -114,10 +114,15 @@ mod install {
         usize,
     ) -> usize;
 
+    /// How long a user has been in their channel, asked of the proxy.
+    pub type Remote = Box<dyn Fn(u64) -> Option<Duration> + Send + Sync>;
+
     struct State {
         builders: Builders,
         format: Format,
         log: LogFn,
+        /// What the proxy knows, where the plugin runs there.
+        remote: Remote,
         /// The ids already logged; `None` when the argument log is off.
         probed: Option<Mutex<HashSet<usize>>>,
     }
@@ -137,11 +142,13 @@ mod install {
         format: Format,
         probe: bool,
         log: LogFn,
+        remote: Remote,
     ) -> Result<(), HookError> {
         let _ = STATE.set(State {
             builders,
             format,
             log,
+            remote,
             probed: probe.then(Mutex::default),
         });
         // SAFETY: forwarded from the caller's contract; `row` has the ABI of the function it
@@ -214,7 +221,7 @@ mod install {
                 &ProcessMemory,
                 out,
                 (flag, key),
-                |user| call.in_channel(user),
+                |user| call.in_channel(user).or_else(|| (state.remote)(user)),
                 state.format,
             )
         };

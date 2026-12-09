@@ -231,13 +231,50 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     break format!("write failed: {e}");
                 }
             }
+            Msg::OwnerGet { id, guild } => {
+                let owner = phoecord_plugins::names::shared_names().owner(guild);
+                if let Err(e) = reply_to(&mut writer, &Msg::OwnerValue { id, owner }) {
+                    break format!("write failed: {e}");
+                }
+            }
+            Msg::CallGet { id, user } => {
+                let call = phoecord_plugins::call_timer::shared_call();
+                let elapsed = match user {
+                    Some(user) => call.in_channel(user),
+                    None => call.elapsed(),
+                };
+                let elapsed_ms = elapsed.map(|d| d.as_millis() as u64);
+                if let Err(e) = reply_to(&mut writer, &Msg::CallValue { id, elapsed_ms }) {
+                    break format!("write failed: {e}");
+                }
+            }
+            Msg::TimeoutGet { id, message } => {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as i64);
+                let timeout = phoecord_plugins::show_timeout_duration::shared_timeouts()
+                    .of_message(message, now_ms);
+                let reply = Msg::TimeoutValue {
+                    id,
+                    until_ms: timeout.map(|t| t.until_ms),
+                    hover_only: timeout.is_some_and(|t| t.hover_only),
+                };
+                if let Err(e) = reply_to(&mut writer, &reply) {
+                    break format!("write failed: {e}");
+                }
+            }
             Msg::ModalPoll { id } => {
                 let op = crate::modal_relay::shared().next(crate::modal_relay::WAIT);
                 if let Err(e) = reply_to(&mut writer, &Msg::ModalOp { id, op }) {
                     break format!("write failed: {e}");
                 }
             }
-            Msg::MenuItems { .. } | Msg::PluginsList { .. } | Msg::ModalOp { .. } => {
+            Msg::MenuItems { .. }
+            | Msg::PluginsList { .. }
+            | Msg::ModalOp { .. }
+            | Msg::OwnerValue { .. }
+            | Msg::CallValue { .. }
+            | Msg::TimeoutValue { .. } => {
                 break "dropped: a reply sent to the proxy".to_string();
             }
             Msg::PluginsGet { id } => {

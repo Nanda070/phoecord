@@ -3196,6 +3196,8 @@ fn call_timer_surface(
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
     let call = phoecord_plugins::call_timer::shared_call();
+    // On the proxy transport the plugin runs in the proxy and `call` stays empty.
+    let proxy = proxy_calls();
     // Switched off mid-call (the settings page, `/phoecord`): the plugin no longer hears the call
     // end, so the note is cleared here and the row goes with it.
     let enabled = || {
@@ -3211,7 +3213,10 @@ fn call_timer_surface(
             frames,
             move || {
                 if enabled() {
-                    call.elapsed()
+                    call.elapsed().or_else(|| {
+                        let since = proxy.as_ref()?.get(None, Instant::now())?;
+                        Some(since.elapsed())
+                    })
                 } else {
                     call.leave();
                     None
@@ -3222,6 +3227,110 @@ fn call_timer_surface(
         )
     };
     hooks.add(crate::found::View::AccountPanel, hook);
+}
+
+/// One question to the proxy; `None` when it cannot be reached.
+#[cfg(target_arch = "x86_64")]
+fn pipe_ask(msg: &Msg) -> Option<Msg> {
+    pipe::request(&pipe::current_pipe_name().ok()?, msg).ok()
+}
+
+/// [`crate::hooks::ask::spawn`], logging a thread that cannot start.
+#[cfg(target_arch = "x86_64")]
+fn ask_proxy<K, V>(
+    name: &str,
+    stale: Duration,
+    retry: Duration,
+    fetch: impl Fn(K) -> Option<Option<V>> + Send + 'static,
+) -> Option<std::sync::Arc<crate::hooks::ask::Asked<K, V>>>
+where
+    K: Copy + Eq + std::hash::Hash + Send + 'static,
+    V: Copy + Send + 'static,
+{
+    crate::hooks::ask::spawn(name, stale, retry, fetch)
+        .map_err(|e| Logger::from_env().log(&format!("{name}: not started ({e})")))
+        .ok()
+}
+
+#[cfg(target_arch = "x86_64")]
+type Calls = std::sync::Arc<crate::hooks::ask::Asked<Option<u64>, Instant>>;
+
+/// Since when each user (`None`: you) has been in a voice channel, as the proxy knows it. Your
+/// own is asked about every second from the start: nothing is drawn, and so nothing asks, until
+/// there is a call.
+#[cfg(target_arch = "x86_64")]
+fn proxy_calls() -> Option<Calls> {
+    static CALLS: std::sync::OnceLock<Option<Calls>> = std::sync::OnceLock::new();
+    let second = Duration::from_secs(1);
+    CALLS
+        .get_or_init(|| {
+            let calls = ask_proxy("phoecord-call-ask", second, second, |user| match pipe_ask(
+                &Msg::CallGet { id: 1, user },
+            )? {
+                Msg::CallValue { elapsed_ms, .. } => Some(
+                    elapsed_ms.and_then(|ms| Instant::now().checked_sub(Duration::from_millis(ms))),
+                ),
+                _ => None,
+            })?;
+            let own = calls.clone();
+            let _ = std::thread::Builder::new()
+                .name("phoecord-call-tick".into())
+                .spawn(move || {
+                    while crate::start::running().is_none() {
+                        own.get(None, Instant::now());
+                        std::thread::sleep(second);
+                    }
+                });
+            Some(calls)
+        })
+        .clone()
+}
+
+/// ForceOwnerCrown on the client's own crown: sets the "is owner" flag of the owner's member row
+/// before the row is built ([`crate::hooks::owner_crown`]). Whether the hook is in.
+#[cfg(target_arch = "x86_64")]
+fn owner_crown_hook(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) -> bool {
+    use crate::hooks::owner_crown;
+    let row = match scan.member_row_build() {
+        Ok(row) => row,
+        Err(e) => {
+            log.log(&format!("owner crown: no native crown ({e})"));
+            return false;
+        }
+    };
+    let asked = ask_proxy(
+        "phoecord-owner-ask",
+        Duration::from_secs(60),
+        Duration::from_secs(5),
+        |guild| match pipe_ask(&Msg::OwnerGet { id: 1, guild })? {
+            Msg::OwnerValue { owner, .. } => Some(owner),
+            _ => None,
+        },
+    );
+    // In process the plugin's own model knows; on the proxy it is empty and the proxy is asked.
+    let owner = move |guild| {
+        phoecord_plugins::names::shared_names()
+            .owner(guild)
+            .or_else(|| asked.as_ref()?.get(guild, Instant::now()))
+    };
+    let Ok(mut set) = crate::hook::global().lock() else {
+        log.log("owner crown: no native crown (hook set poisoned)");
+        return false;
+    };
+    // SAFETY: the target is the unique match of its locator in this image.
+    let placed =
+        unsafe { owner_crown::prepare(&mut set, base + row.rva as usize, Box::new(owner)) }
+            .and_then(|()| set.install_all());
+    match placed {
+        Ok(()) => {
+            log.log("owner crown: on the client's own crown");
+            true
+        }
+        Err(e) => {
+            log.log(&format!("owner crown: no native crown ({e})"));
+            false
+        }
+    }
 }
 
 /// CallTimer's hover card on a voice user's row (P.25): placed only when `[plugins.call_timer]`
@@ -3274,6 +3383,7 @@ fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, lo
         log.log("call timer: no hover card (hook set poisoned)");
         return;
     };
+    let proxy = proxy_calls();
     // SAFETY: the target is the unique match of its locator in this image, the builders are
     // the client's own.
     let placed = unsafe {
@@ -3284,6 +3394,10 @@ fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, lo
             format,
             probe,
             out,
+            Box::new(move |user| {
+                let since = proxy.as_ref()?.get(Some(user), Instant::now())?;
+                Some(since.elapsed())
+            }),
         )
     }
     .and_then(|()| set.install_all());
@@ -3545,7 +3659,9 @@ fn message_row_surface(
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
     let veil = config.is_enabled("blur_nsfw");
-    if !config.is_enabled("message_logger") && !config.is_enabled("translate") && !veil {
+    let timeouts = config.is_enabled("show_timeout_duration");
+    if !config.is_enabled("message_logger") && !config.is_enabled("translate") && !veil && !timeouts
+    {
         return;
     }
     let found = match scan.element_builders() {
@@ -3708,8 +3824,9 @@ fn name_icons_surface(
         show_me_your_name: config.is_enabled("show_me_your_name"),
         force_owner_crown: config.is_enabled("force_owner_crown"),
     };
-    // The crown is the only mark drawn there yet.
-    if !on.force_owner_crown {
+    // The crown is the only mark drawn there yet. Where the row builder is found, the client
+    // draws its own crown and nothing is pinned.
+    if !on.force_owner_crown || owner_crown_hook(scan, base, log) {
         return;
     }
     let found = match scan.element_builders() {

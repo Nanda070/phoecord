@@ -21,6 +21,12 @@
 //! | `plugins.get` | loader → proxy | `id` |
 //! | `modal.poll` | loader → proxy | `id`; the proxy answers when it has something, or after a while |
 //! | `modal.op` | proxy → loader | `id`, `op?` ([`ModalOp`]: a plugin's window opened or closed) |
+//! | `owner.get` | loader → proxy | `id`, `guild` |
+//! | `owner.value` | proxy → loader | `id`, `owner?` (a user id) |
+//! | `call.get` | loader → proxy | `id`, `user?` |
+//! | `call.value` | proxy → loader | `id`, `elapsed_ms?` |
+//! | `timeout.get` | loader → proxy | `id`, `message` |
+//! | `timeout.value` | proxy → loader | `id`, `until_ms?`, `hover_only` |
 //! | `plugins.list` | proxy → loader | `id`, `plugins` ([`PluginInfo`]), `more` (another `plugins.list` with this `id` follows) |
 //!
 //! A line longer than [`MAX_LINE`] bytes, invalid JSON, an unknown `type` or another `v` is an
@@ -96,6 +102,43 @@ pub enum Msg {
         id: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         op: Option<ModalOp>,
+    },
+    /// Ask who owns a server: on the proxy transport only the proxy's plugins see the gateway
+    /// (ForceOwnerCrown).
+    #[serde(rename = "owner.get")]
+    OwnerGet { id: u64, guild: u64 },
+    /// The proxy's answer to `owner.get`; no `owner` when it does not know.
+    #[serde(rename = "owner.value")]
+    OwnerValue {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<u64>,
+    },
+    /// Ask since when `user` (absent: you) has been in a voice channel (CallTimer).
+    #[serde(rename = "call.get")]
+    CallGet {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user: Option<u64>,
+    },
+    /// The proxy's answer to `call.get`; no `elapsed_ms` when there is no such call.
+    #[serde(rename = "call.value")]
+    CallValue {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        elapsed_ms: Option<u64>,
+    },
+    /// Ask about the timeout of a message's author (ShowTimeoutDuration).
+    #[serde(rename = "timeout.get")]
+    TimeoutGet { id: u64, message: u64 },
+    /// The proxy's answer to `timeout.get`; no `until_ms` when the author has no running timeout.
+    #[serde(rename = "timeout.value")]
+    TimeoutValue {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until_ms: Option<i64>,
+        #[serde(default)]
+        hover_only: bool,
     },
     /// Ask for every plugin the settings tab lists (2.3.3, on the proxy transport, where the
     /// loader has no engine of its own).
