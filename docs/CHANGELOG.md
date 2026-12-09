@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - Settings pages (Phoenix): no dark box behind a modal; a tall modal fits the window and scrolls under its header; choice settings read as words, translated (English and Russian), not as numbers or raw values; text settings are a plain text field that holds the current value, not the search bar (0.1.0.2498).
 - Plugins page: the filter is Vencord's dropdown (Show All, Show Favorites, Show Enabled, Show Disabled, Show New, Show UserPlugins, Show API Plugins) with a favourite star on each card, kept in `plugins-page.toml`.
+- Plugins page, after Vencord: switching a plugin read at start shows a "Restart required!" card over the top of the page instead of a modal, so the page stays where it was scrolled to; a second filter, Filter by Tags (what a plugin touches).
 - Settings pages: the modal fades and grows in and out, the filter list slides in, buttons and cards answer the pointer.
 
 ### Added
