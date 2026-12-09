@@ -72,6 +72,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Website (phoecord.dev) redesigned (3.3.2): the installer's palette (read from its `theme.rs` when the site is built) and the logo's flame, the Onest font (self-hosted, no third-party requests), a hero with fig. 1, a live diagram of what the local proxy does with four real requests, and a new About page (`/about`, `/ru/about`) that explains PhoeCord in six steps. The catalogue has a filter sidebar with counts on desktop and a sticky search bar with Filters on phones; phones get a bottom tab bar (Home, Plugins, Download, Wiki), and the wiki a reading-progress line. Motion is CSS only and stops under reduced motion. All texts in English and Russian.
 
 ### Fixed
+- CallTimer: the account panel is now looked at once a second, so the time appears when the news of a join arrives after the panel was drawn (one likely cause of the empty first live run; not checked live). The loader logs the voice states it sees, the panel's row and the voice row hook.
 
 - `phoecord setup --loader` for Discord Phoenix no longer reports a missing `app-x.y.z` build: it copies nothing, says `phoecord launch` injects the loader, and checks the DLL is there (#434).
 - Phoenix on the proxy transport: "Copy Emoji Markdown" and the other copy, open-link and save entries only showed a notification; `phoecord launch` now does them. "Copy Emoji Markdown" says "No emojis in this message" when there are none.

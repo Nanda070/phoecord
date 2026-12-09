@@ -24,7 +24,7 @@ use crate::hooks::hover_card::{self, Card};
 use crate::hooks::style::{Align, Direction, Hsla, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
 use crate::ui::call_timer::{Format, pieces};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::time::Duration;
 
 /// The hover group of the card on a voice user's row.
@@ -102,6 +102,8 @@ pub struct CallTimerHook<M, E> {
     unasked: AtomicBool,
     /// When the next frame is due ([`now_ms`]); 0 when none is pending.
     due: AtomicU32,
+    /// What the panel's last render was logged as: 0 nothing yet, 1 no call, 2 the row.
+    logged: AtomicU8,
 }
 
 impl<M: Memory + Send + Sync + 'static, E: Elapsed> CallTimerHook<M, E> {
@@ -126,6 +128,7 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> CallTimerHook<M, E> {
             off: AtomicBool::new(false),
             unasked: AtomicBool::new(false),
             due: AtomicU32::new(0),
+            logged: AtomicU8::new(0),
         }
     }
 
@@ -165,6 +168,10 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> ViewHook for CallTimerHook<M
             return;
         }
         let Some(elapsed) = self.elapsed.elapsed() else {
+            self.note(1, "call timer: panel drawn, no call known");
+            // The client does not draw the panel again when the news of a join arrives, so it
+            // is asked to look once a second.
+            self.ask_for_next_second(call, Duration::ZERO);
             return;
         };
         // Checked before anything is built: an element made for nothing would never be dropped.
@@ -208,11 +215,19 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> ViewHook for CallTimerHook<M
                 return;
             }
         }
+        self.note(2, "call timer: panel drawn with the call's row");
         self.ask_for_next_second(call, elapsed);
     }
 }
 
 impl<M: Memory + Send + Sync + 'static, E: Elapsed> CallTimerHook<M, E> {
+    /// Logs `line` when the render changes from what was logged last.
+    fn note(&self, what: u8, line: &str) {
+        if self.logged.swap(what, Ordering::AcqRel) != what {
+            (self.log)(line);
+        }
+    }
+
     /// Asks for this view to be rendered at the next whole second of the call, unless a request
     /// made earlier has not come due yet (renders for other reasons must not pile requests up).
     fn ask_for_next_second(&self, call: &RenderCall, elapsed: Duration) {
@@ -315,7 +330,10 @@ mod tests {
         hook.after(&call(at));
         assert_eq!(texts(), ["1", ":", "01", ":", "02"]);
         assert_ne!(out, [0x11, 0x22, 0x33, 0]);
-        assert!(lines.lock().unwrap().is_empty());
+        assert_eq!(
+            *lines.lock().unwrap(),
+            ["call timer: panel drawn with the call's row"]
+        );
     }
 
     #[test]
@@ -350,9 +368,13 @@ mod tests {
         let (hook, lines) = hook(at, stand_in::BUILDERS, None);
         stand_in::take();
         hook.after(&call(at));
+        hook.after(&call(at));
         assert!(stand_in::take().is_empty());
         assert_eq!(out, [0x11, 0x22, 0x33, 0]);
-        assert!(lines.lock().unwrap().is_empty());
+        assert_eq!(
+            *lines.lock().unwrap(),
+            ["call timer: panel drawn, no call known"]
+        );
     }
 
     #[test]

@@ -93,7 +93,7 @@ mod install {
     use crate::hooks::detour::ProcessMemory;
     use crate::hooks::guard::LogFn;
     use std::collections::HashSet;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Mutex, OnceLock, PoisonError};
 
     /// Windows x64: the row builder takes four registers and at least five stack words. Twelve
@@ -118,6 +118,9 @@ mod install {
         builders: Builders,
         format: Format,
         log: LogFn,
+        /// Whether the first call and the first card were logged.
+        called: AtomicBool,
+        drawn: AtomicBool,
         /// The ids already logged; `None` when the argument log is off.
         probed: Option<Mutex<HashSet<usize>>>,
     }
@@ -142,6 +145,8 @@ mod install {
             builders,
             format,
             log,
+            called: AtomicBool::new(false),
+            drawn: AtomicBool::new(false),
             probed: probe.then(Mutex::default),
         });
         // SAFETY: forwarded from the caller's contract; `row` has the ABI of the function it
@@ -198,6 +203,15 @@ mod install {
         let Some(state) = STATE.get() else {
             return;
         };
+        if !state.called.swap(true, Ordering::AcqRel) {
+            let known = row_user(flag, key)
+                .map(|user| phoecord_plugins::call_timer::shared_call().channel_of(user));
+            (state.log)(&format!(
+                "call timer: voice row built, user argument: {}, seen in voice: {}",
+                known.is_some(),
+                known.flatten().is_some()
+            ));
+        }
         // Switched off while running: the plugin no longer hears who leaves.
         let enabled = crate::start::engine()
             .map(|e| e.cfg().is_enabled(crate::ui::call_timer::ID))
@@ -206,6 +220,13 @@ mod install {
             return;
         }
         let call = phoecord_plugins::call_timer::shared_call();
+        if row_user(flag, key)
+            .and_then(|u| call.in_channel(u))
+            .is_some()
+            && !state.drawn.swap(true, Ordering::AcqRel)
+        {
+            (state.log)("call timer: drawing a hover card");
+        }
         // SAFETY: `prepare`'s contract: the builders are the client's own, and the original has
         // just written the row's element to `out`, on this thread.
         unsafe {

@@ -13,6 +13,7 @@ use crate::hooks::guard::LogFn;
 use phoecord_core::Val;
 use phoecord_transport::{Engine, config::Config};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -45,6 +46,25 @@ struct WatchState {
 pub struct ObserverSink {
     engine: Arc<Engine>,
     watch: Option<Watch>,
+    /// Voice states logged so far.
+    voice_logged: AtomicU32,
+}
+
+/// The most voice states a launch logs.
+const VOICE_LINES: u32 = 20;
+
+/// What a `VOICE_STATE_UPDATE` told the observer, without ids: whether it is this account's and
+/// whether it names a channel, and whether CallTimer counts a call after it (CallTimer drew
+/// nothing in the first live run).
+fn voice_line(me: Option<u64>, d: &[u8], timing: bool) -> String {
+    let d: serde_json::Value = serde_json::from_slice(d).unwrap_or_default();
+    let user = d["user_id"].as_str().and_then(|id| id.parse::<u64>().ok());
+    format!(
+        "gateway observer: voice state, account known: {}, yours: {}, in a channel: {}, call timer running: {timing}",
+        me.is_some(),
+        me.is_some() && me == user,
+        d["channel_id"].is_string()
+    )
 }
 
 impl ObserverSink {
@@ -53,6 +73,7 @@ impl ObserverSink {
         ObserverSink {
             engine,
             watch: None,
+            voice_logged: AtomicU32::new(0),
         }
     }
 
@@ -62,6 +83,7 @@ impl ObserverSink {
         let seen = stamp(&config);
         ObserverSink {
             engine,
+            voice_logged: AtomicU32::new(0),
             watch: Some(Watch {
                 path: config,
                 log,
@@ -131,6 +153,22 @@ impl ObserverSink {
         // A `d` that is not JSON, or a plugin that fails, only means this one event taught the
         // observer nothing.
         let _ = gateway::dispatch(&self.engine, name, d);
+        if name == "VOICE_STATE_UPDATE"
+            && let Some(watch) = &self.watch
+            && self.voice_logged.fetch_add(1, Ordering::Relaxed) < VOICE_LINES
+        {
+            let me = self
+                .engine
+                .shared
+                .account
+                .lock()
+                .ok()
+                .and_then(|a| a.user_id);
+            let timing = phoecord_plugins::call_timer::shared_call()
+                .elapsed()
+                .is_some();
+            (watch.log)(&voice_line(me, d, timing));
+        }
         (GatewayAction::Pass, Vec::new(), Vec::new())
     }
 }
@@ -198,6 +236,15 @@ mod tests {
             only,
         );
         (ObserverSink::new(Arc::new(engine)), seen)
+    }
+
+    #[test]
+    fn a_voice_state_is_logged_without_its_ids() {
+        let line = voice_line(Some(7), br#"{"user_id":"7","channel_id":"20"}"#, true);
+        assert!(line.contains("yours: true, in a channel: true, call timer running: true"));
+        assert!(!line.contains("20"));
+        let unknown = voice_line(None, br#"{"user_id":"7","channel_id":null}"#, false);
+        assert!(unknown.contains("account known: false, yours: false, in a channel: false"));
     }
 
     #[test]
