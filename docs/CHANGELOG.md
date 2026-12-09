@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- P.7: WhoReacted shows who reacted: under a message, each reaction with the avatars of up to five people and "+N" for the rest, as Vencord's avatars next to the count. They are fetched only for the messages on screen, a few at a time, and follow reactions added or removed live.
+
 ### Changed
 
 - 2.3.18 (ImageZoom): on Phoenix 0.1.0.2498 the hook in Discord's own picture viewer is on. A live probe (v7) confirmed that the viewer keeps a zoom set from outside and where the mouse is, so with `saveZoomValues` a picture now opens at the zoom you last left with the viewer's button or Ctrl+wheel. The wheel zoom and the lens still need parts Phoenix does not give PhoeCord yet. No Plugin API change. Not run live (2.5.1).
