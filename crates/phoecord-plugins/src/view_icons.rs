@@ -23,6 +23,7 @@
 //! through the opener a UI in the same process registers ([`set_opener`]: the browser, as the
 //! profile's buttons do); with none, or when the opener refuses, the link is shown as a
 //! notification. A picture nothing was heard about yet gives a notification saying so.
+//! On the proxy transport `phoecord launch` sets the openers (`phoecord-loader`, `shell`).
 //!
 //! Image window (task 2.4.10): where the host draws modals (an in-process launch on Phoenix) a
 //! menu entry opens the picture in one, with "Open in Browser" (the full-size link, through the

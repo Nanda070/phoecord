@@ -68,13 +68,17 @@ pub mod observer;
 pub mod net;
 
 /// Saving an attachment to the Downloads folder (P.49, DirectFileDownload).
-#[cfg(feature = "dll")]
+#[cfg(any(feature = "dll", feature = "player"))]
 pub mod download;
 
 /// PictureInPicture's window: a message's video in a small window over the others (2.3.18).
 /// In the DLL for the in-process transport, and with `player` in the CLI for the proxy's.
 #[cfg(any(feature = "dll", feature = "player"))]
 pub mod video_window;
+
+/// Links, apps, the clipboard and the rest of what a menu entry does outside the client.
+#[cfg(any(feature = "dll", feature = "player"))]
+pub mod shell;
 
 /// Starting the in-process transport in a launch that chose it: the engine from `config.toml`,
 /// the transport, the clock and the `send` detour (task 2.2.7).

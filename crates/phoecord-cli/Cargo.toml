@@ -21,7 +21,7 @@ phoecord-plugin-runtime.workspace = true
 phoecord-plugins.workspace = true
 serde_json.workspace = true
 phoecord-installer = { path = "../phoecord-installer" }
-# The launcher-injection module (2.1.7) and PictureInPicture's window (2.3.18); without the DLL
+# The launcher-injection module (2.1.7) and what menu entries do outside the client; without the DLL
 # itself.
 phoecord-loader = { path = "../phoecord-loader", default-features = false, features = ["player"] }
 # The structural locators, reading exes from disk (`phoecord sigs`, 2.4.22).

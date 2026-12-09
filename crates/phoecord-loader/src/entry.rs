@@ -680,19 +680,7 @@ fn install_context_menus(
         let names = names.join(", ");
         let sink: std::sync::Arc<dyn MenuSink> = match crate::start::running() {
             Some(t) => {
-                // ViewIcons' menu entries open their picture in the browser, as the profile's
-                // buttons do; through the proxy they show the link as a notification instead.
-                phoecord_plugins::view_icons::set_opener(crate::hooks::profile::open_url);
-                // The 2.4.14 entries: links open in the browser, texts go to the clipboard.
-                phoecord_plugins::outside::set_opener(crate::hooks::profile::open_url);
-                phoecord_plugins::outside::set_copier(crate::ui::clipboard::copy_text);
-                // P.54: OpenInApp's app links go through an opener of their own, so the shared
-                // one keeps to `https`.
-                phoecord_plugins::outside::set_app_opener(crate::hooks::profile::open_app_url);
-                // P.49: DirectFileDownload saves attachments to the Downloads folder.
-                phoecord_plugins::outside::set_downloader(crate::download::start);
-                // 2.3.18: PictureInPicture plays a video in a window of PhoeCord's own.
-                phoecord_plugins::outside::set_player(crate::video_window::open);
+                crate::shell::register_outside();
                 std::sync::Arc::new(InProcessMenu(t))
             }
             None => match pipe::current_pipe_name() {
