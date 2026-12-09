@@ -15,6 +15,7 @@ pub mod auto_dnd_while_playing;
 pub mod better_folders;
 pub mod better_gif_alt_text;
 pub mod better_role_context;
+pub mod better_search;
 pub mod better_sessions;
 pub mod bigger_stream_preview;
 pub mod block_keywords;
@@ -1235,6 +1236,7 @@ Box::new(copy_file_contents::CopyFileContents::new()),
 Box::new(one_ping_per_dm::OnePingPerDm::new()),
 Box::new(sort_friend_requests::SortFriendRequests::new()),
 Box::new(preview_message::PreviewMessage::new()),
+Box::new(better_search::BetterSearch::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(open_in_app::OpenInApp::new()),
