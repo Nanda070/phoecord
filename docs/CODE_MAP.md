@@ -1,6 +1,6 @@
 # Code map: which file does what
 
-Checked against code: `a965f75`, 23.11.2026. Whoever re-checks this document (or a section of it) against the code updates this line (rule in `AGENTS.md`).
+Checked against code: every source file has a row (2026-12-09, script); the rows themselves were last read against the code on 23.11.2026 (`a965f75`). Whoever re-checks this document (or a section of it) against the code updates this line (rule in `AGENTS.md`).
 
 A reference to the repository: which file holds what, why it exists and what is easy to break in it. Also every config key, environment variable and on-disk file the app uses. This is a living document and describes the `main` branch.
 
@@ -86,6 +86,7 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `src/timers.rs` | `Timers`: the store of plugin timers from `Host::schedule` (50 ms min, 24 h max, 64 per plugin, memory only), `timer_payload` | The clock is the transport's: it calls `next_due` / `take_due` and `Engine::fire_timer` |
 | `../phoecord-proxy/tests/gateway_fixtures.rs` | Sends every fixture through the codec (`etf` and `json`, `zlib-stream` and `zstd-stream`, one context per connection) and checks the shapes of the 2.1.10 events | The `etf` frames are re-encoded from the JSON fixtures; no recorded frame is stored |
 | `tests/phoenix_fixtures.rs` | Loads `tests/fixtures/phoenix/*.json`, checks the shapes recorded in 2.1.4 (partial `READY`) and runs each through `Engine::on_dispatch` with MessageLogger and PlatformIndicators | Reads the files by path from the crate folder; a re-recorded fixture must keep `data_mode: "partial"` |
+| `src/message_command.rs` | The client's own message commands for plugins (task 2.4.18): the way from `Host::message_command` to the client. | |
 
 ### `phoecord-proxy`
 
@@ -279,6 +280,10 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `src/fake_nitro.rs` | FakeNitro (emoji): rewrites unusable emoji in outgoing messages as CDN links; `premium_type` 2 in `READY` only for tier 0 | Learns the real tier from `READY`; needs Ctrl+R after enabling |
 | `src/message_logger.rs` | MessageLogger: LRU cache of messages, deletes turned into marked updates, edit history, `messages.jsonl` via `Host::append_data`; `Marks` / `shared_marks`: which messages it shows as deleted or edited (`Mark`: each `Version` with its time, removed `Attachment`s, the channel), kept after the cache drops them, read by the loader's row hook; after `Marks::show_in_rows` (the hook is on in this process) the messages' text is no longer marked; its two menu entries clear a message's or a channel's log | Ids may be JSON strings or ETF ints |
 | `src/commands.rs` | `/phoecord plugins` and `toggle`: injects the command into search/index answers, answers `POST /interactions` locally; `Subcommand` trait; `invocation` / `kept_answer` for plugins that do a command's work as themselves; `snowflake_arg`, `message_ref` | Command shapes not yet checked on a live client |
+| `src/expression_manager.rs` | ExpressionManager: clone, rename and delete custom emoji (Vencord: ExpressionManager). Ported from Vencord `src/plugins/expressionManager/` (GPL-3.0-or-later, Copyright (c) 2022 Vendicated and contributors; authors Ven, Nuckyz, scattagain, sadan). | |
+| `src/quest_master/*.rs` | QuestMaster: auto-complete Discord Quests (owner's userplugin `QuestMaster`). Ported from the owner's userplugin `QuestMaster` (https://github.com/Nanda070/vencord-plugins/tree/main/plugins/QuestMaster, GPL-3.0-or-later, Copyright (c) 2026 Nandak070), modified for PhoeCord 2026-11-25. | |
+| `src/quick_reply.rs` | QuickReply: reply to a message with the keyboard (Vencord: QuickReply). Ported from Vencord `src/plugins/quickReply/index.ts` (GPL-3.0-or-later, Copyright (c) 2022 Vendicated and contributors; authors obscurity, Ven, pylix). | |
+| `src/typing_tweaks.rs` | TypingTweaks: avatars and role colours in the typing line (Vencord: TypingTweaks). Ported from Vencord `src/plugins/typingTweaks/index.tsx` (GPL-3.0-or-later, Copyright (c) 2022 Vendicated and contributors; author zt). | |
 
 ### `phoecord-loader`
 
@@ -426,6 +431,15 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `src/choice.rs` | Phoenix transport choice shared by launcher and loader (2.2.8): `Mode` (`in-process` / `proxy`), the environment the launcher sets (`ENV_MODE`, `ENV_CACHE`, `ENV_SIGNATURES_HASH`) and `Launched::from_env`, `CheckCache` (`phoenix-check.json`: verdicts keyed by `.text` hash + signature folder hash, newest 8 builds, an `ExeStamp` so an unchanged exe is not re-hashed), `mark_failed` | Two seams not called yet: `Launched::from_env` (2.2.7 decides whether to install the network hooks from it) and `mark_failed` (written from the loader when a hook fails in an in-process session); a broken cache file reads as empty |
 | `src/inject.rs` | `spawn_suspended`, `spawn_suspended_with_env` (this process's environment plus extra variables, `CREATE_UNICODE_ENVIRONMENT`), `queue_load_library`, `resume` (2.1.7): `CreateProcess` suspended, `QueueUserAPC` to `LoadLibraryW` on the target's own main thread, `ResumeThread` — how Phoenix is reached, since it imports no DLL this loader can sideload | The remote allocation for the DLL path is never freed (freeing before the APC runs would be a use-after-free in the target); `default-features = false` is all `phoecord-cli` needs |
 | `examples/host.rs` | Throwaway exe that loads `version.dll` from its folder for manual checks | |
+| `src/hooks/font.rs` | FontChanger (2.4.27): Discord's own font families swapped for installed ones. GPUI's `TextSystem::resolve_font(&self, font: &Font) -> FontId` is detoured (found by `phoecord_sigs::locate::resolve_font`). | |
+| `src/hooks/input.rs` | The client's text field on PhoeCord's pages (task 2.3.24): the state of a field, Mana's `FieldState` (built on the client's rich-text state), drawn by the hosted search bar, from the static pass on Phoenix `0.1.0.2208` and the first live runs (private recon note `gpui-primitives-2.3.24-2026-12-01.md`). | |
+| `src/hooks/menu_sink.rs` | What the menu hooks show and where their clicks go: shared by the context menus (Windows x64 only), the chat bar's buttons and the chat's plugin keys (`hooks::chat_bar`, `hooks::shortcut`), so it builds on every target. | |
+| `src/hooks/message_click.rs` | MessageClickActions' click on a message row (task 2.4.18), on the view-render wrap of 2.3.10. Vencord's plugin listens to a click on any message and to Backspace. | |
+| `src/hooks/message_command.rs` | The client's own "Reply" and "Edit Message" commands for MessageClickActions (task 2.4.18). Phoenix runs both from the message's context menu and the row's hover buttons through one click handler each (found structurally, `phoecord_sigs::locate::chat::pane_commands`): | |
+| `src/hooks/settings_sidebar/stand_in.rs` | The client's sidebar functions, its list and its page rows' vtable, as far as PhoeCord touches them. | |
+| `src/hooks/shortcut.rs` | Plugin keys in the chat (task 2.3.15): the entries plugins declare with `MenuKind::Shortcut` (QuickReply's Ctrl+Up and Ctrl+Down), pressed while Phoenix shows a channel. | |
+| `src/hooks/sound_volume.rs` | NotificationVolume (2.4.27): the app's own sounds (notification, call, UI) play quieter. Phoenix plays them through one function that takes the sound's volume as an `f32` (the fourth argument, in `xmm3` on Win64) and puts it in the command it sends to the audio thread. | |
+| `src/hooks/typing.rs` | TypingTweaks' typing line (task 2.3.15), on the view-render wrap of 2.3.10: after `chat::typing::TypingIndicator`'s render, the client's "… is typing" is replaced with the line the plugin builds: each typer's avatar and name in their role colour. | |
 
 ### `phoecord-installer`
 
@@ -462,6 +476,7 @@ Plugin packages and the community catalog (1.3.11), shared by the CLI and the in
 | `src/index.rs` | `Index` / `Entry` of `catalog/plugins.json`: parsing, validation (`parse_strict` is the CI check), `Mark` (`.catalog.json` next to a catalog-installed package), `updates`, `is_newer` | A hand-installed package has no mark and is never offered a catalog update |
 | `src/catalog.rs` | `fetch_index`, `download_entry` (SHA-256 must equal the entry's), `stage_entry` (the staged package must have the entry's id and version and no right the entry lacks); URL from `PHOECORD_CATALOG_URL` or the `main` branch on GitHub; tests run a local HTTP fixture | Hash check comes before unpacking; `stage_entry` discards the staging folder on any mismatch |
 | `src/net.rs` | One size-capped GET: HTTPS only, plain `http://` only to 127.0.0.1 / `[::1]` / `localhost` (no redirects then) | `user@host` tricks must not pass `is_loopback_http` |
+| `src/lib.rs` | Plugin packages and the community catalog, shared by `phoecord` (CLI) and the installer window. - [`store`]: stage a package into `plugins-staging/`, check it, commit it into `plugins/<id>`, remove it (what the window's Plugins tab always did; it moved here so the CLI can use it). - [`index`]: the catalog file `catalog/plugins.json`: parsing, validation, update detection. - [`catalog`]: fetching the index and a hash-checked download of an entry. - [`asks`]: a package's events and rights in words, for every confirm dialog. | |
 
 ### `phoecord-installer-gui`
 
@@ -498,6 +513,8 @@ The installer window (stage 1.4.3). Every change to the machine goes through `ph
 | `assets/installer/nsis/Russian.nsh` | Russian strings for cargo-packager's own NSIS pages (`custom-language-file` in `Cargo.toml`) | UTF-8 with BOM; keys must match cargo-packager's `English.nsh` for the pinned version |
 | `build.rs` (here and in `phoecord-cli`) | Embeds `assets/icon/icon.ico` and version info in the Windows `.exe` files (`winresource`) | Taskbar, Explorer and Settings > Apps read the icon from the exe; `with_icon` covers only the title bar |
 | `assets/fonts/Onest-*.ttf` | Onest 400/500/600, static instances of the variable font | SIL OFL 1.1, `LICENSES/OFL-onest.txt` |
+| `src/pds/*.rs` | The theme core (task 3.1.1): PDSTheme's projects, CSS generator, presets and palette randomizer in Rust, for the setup's themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3). | |
+| `src/text.rs` | Localized strings for the window: `gui-*` messages in `phoecord-i18n` (English source, Russian translation). The language follows `language` in `config.toml`, else the OS. | |
 
 ### `phoecord-sigs`
 
@@ -514,6 +531,9 @@ The structural locators (2.4.22): Phoenix's functions, vtables and field offsets
 | `src/check.rs` | `check::desktop`: every desktop locator plus `Targets`, as `phoecord sigs` prints them | |
 | `src/file.rs` (feature `file`) | Executables from disk through `object` | The loader builds without it |
 | `tests/real_builds.rs` | Every desktop locator on the exes `PHOECORD_PHOENIX_EXE` names (separated like `PATH`); passes without reading anything when unset | Never commit a client binary for it |
+| `src/lib.rs` | The crate root: Phoenix's functions, vtables and field offsets found from code flow (strings, call graph, constants, field offsets) instead of one build's bytes. `index::Index` decodes every function of an `image::Image` once and builds the call and address-load tables the `locate` modules query; an image is a file (feature `file`) or, in the loader, a view over its own mapped sections. No `unsafe`. | |
+| `src/index/*.rs` | One query interface over every Discord binary. Desktop Phoenix on Windows, Linux and macOS is one Rust tree, and so are the Android and iOS hosts. | |
+| `src/locate/favorite_media/flow.rs` | Where values reach a function's calls under Win64 and System V: its own arguments, fields of them, frame slots, addresses and constants, followed through registers, spills and pushes. | |
 
 ### `phoecord-i18n`
 
@@ -550,6 +570,7 @@ The structural locators (2.4.22): Phoenix's functions, vtables and field offsets
 | `scripts/new-update-key.ps1` | Owner only, once: makes the minisign release key; the public key goes to `crates/phoecord-installer/update-key.pub` (committed, compiled into the updater), the secret key stays offline (`%USERPROFILE%\.minisign\phoecord-update.key` by default) | Refuses to replace an existing key: a new key cuts installed copies off automatic updates |
 | `scripts/sign-release.ps1` | Owner only, per release: checks every file of the draft release against `SHA256SUMS`, signs it (`minisign -t "phoecord <version>"`), verifies with `update-key.pub`, uploads `SHA256SUMS.minisig`, publishes | The trusted comment must equal `update::trusted_comment` |
 | `scripts/check_i18n.py` | Every key of `crates/*/i18n/en/*.ftl` exists in the `ru` file with the same variables; exit 1 otherwise |
+| `scripts/make_connection_icons.py` | Makes crates/phoecord-plugins/assets/connections/<slug>.png (task 2.4.17). ShowConnections draws one icon per linked account. The icons are the marks of Simple Icons (https://github.com/simple-icons/simple-icons, CC0-1.0), pinned to TAG below, drawn in white on a transparent background at SIZE x SIZE pixels. |
 | `scripts/scrub_fixture.py` | Rewrites a decoded Gateway event into a `tests/fixtures/` entry with no real data (task 2.1.10): every string/snowflake replaced, keys/nesting/types and the envelope (`op`/`t`/`s`/`type`) kept; millisecond timestamps, dated seconds, date fractions, colours, counts and account facts fixed, one linked service kept; `--trim N` cuts lists and id maps first; presence statuses and `data_mode` kept; `--dir` scrubs a whole recording with one in-memory map, refuses to write if a real id or name got through and lists the kept strings; `--map` for single files; `--self-test` | Not wired into `check.ps1`; run by hand when adding a fixture |
 | `scripts/pds_fixtures.py` | Writes the theme core's expected files (`crates/phoecord-installer-gui/tests/pds/expected/`) with PDSTheme's own Python: `python3 -I scripts/pds_fixtures.py <PDSTheme checkout at ef6e60d>`; stand-ins for the few PySide6 names PDSTheme's backend imports, so only the standard library is needed | Not wired into `check.sh`; rerun after changing an input |
 | `examples/plugins/clear_urls/` | The first third-party plugin example: `clear_urls` as a WASM package (`plugin.toml` id `clear_urls_wasm`, `wit-bindgen`), its own cargo workspace, excluded from the main one; README shows build and install |
