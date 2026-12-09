@@ -115,6 +115,7 @@ pub mod show_timeout_duration;
 pub mod silent_delete;
 pub mod silent_message_toggle;
 pub mod silent_typing;
+pub mod sort_friend_requests;
 pub mod spoiler_mode;
 pub mod spotify_controls;
 pub mod spotify_share_commands;
@@ -396,6 +397,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "one_ping_per_dm",
         "ru",
         include_str!("../i18n/ru/one_ping_per_dm.ftl"),
+    ),
+    (
+"sort_friend_requests",
+        "en",
+        include_str!("../i18n/en/sort_friend_requests.ftl"),
+    ),
+    (
+        "sort_friend_requests",
+        "ru",
+        include_str!("../i18n/ru/sort_friend_requests.ftl"),
     ),
     (
         "hide_media",
@@ -1211,6 +1222,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
 Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
 Box::new(copy_file_contents::CopyFileContents::new()),
 Box::new(one_ping_per_dm::OnePingPerDm::new()),
+Box::new(sort_friend_requests::SortFriendRequests::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(open_in_app::OpenInApp::new()),

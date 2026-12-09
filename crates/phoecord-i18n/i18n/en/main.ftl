@@ -152,6 +152,7 @@ plugin-desc-reveal_all_spoilers = Reveal every spoiler of a message or of a chan
 plugin-desc-copy_emoji_markdown = Copy the custom emojis of a message as markdown from its menu
 plugin-desc-copy_file_contents = Copy the text of a message's text file from its menu
 plugin-desc-one_ping_per_dm = Only the first unread message of a DM pings until you read it
+plugin-desc-sort_friend_requests = Friend requests newest first, and a window that lists them with their dates
 plugin-desc-better_gif_alt_text = Alt text of GIF attachments from their file name
 plugin-desc-replace_google_search = Search a message's text with the engine you choose
 plugin-desc-open_in_app = Open a message's Spotify, Steam, Epic Games, Tidal or Apple Music link in its app

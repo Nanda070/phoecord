@@ -126,7 +126,8 @@ impl SortFriendRequests {
             }
             let n = rows.len().to_string();
             let heading = host.t(head, &[("count", &n)]);
-            let mut text: Vec<String> = rows.iter().take(MAX_ROWS).map(|r| line(r, dates)).collect();
+            let mut text: Vec<String> =
+                rows.iter().take(MAX_ROWS).map(|r| line(r, dates)).collect();
             if rows.len() > MAX_ROWS {
                 let more = (rows.len() - MAX_ROWS).to_string();
                 text.push(host.t("friend-requests-more", &[("count", &more)]));
