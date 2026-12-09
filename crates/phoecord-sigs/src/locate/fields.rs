@@ -651,14 +651,26 @@ fn pick_set_value(
     Ok(first)
 }
 
+/// `type_name` under each name its crate has shipped as: 2.0.3 renamed `mana_html` to `leyline`.
+pub(crate) fn renamed(type_name: &[u8]) -> Vec<Vec<u8>> {
+    const RENAMES: [(&[u8], &[u8]); 1] = [(b"mana_html::", b"leyline::")];
+    let mut names = vec![type_name.to_vec()];
+    for (old, new) in RENAMES {
+        if let Some(rest) = type_name.strip_prefix(old) {
+            names.push([new, rest].concat());
+        }
+    }
+    names
+}
+
 /// `<T as IntoElement>::into_any_element`, the one small loader of the name
 /// `T` that copies `T` once (its size in the third argument right before a
 /// `memcpy` call, through the GOT on Linux), and that size.
 fn into_any(ix: &Index<'_>, type_name: &[u8]) -> Found<(usize, usize)> {
     let len = ix.isa.arg(2).ok_or("no third argument register")?;
-    let found = ix
-        .text(type_name)
-        .into_iter()
+    let found = renamed(type_name)
+        .iter()
+        .flat_map(|name| ix.text(name))
         .flat_map(|hit| ix.loaders(hit..hit + 1))
         .filter(|func| func.size() <= 0x100)
         .filter_map(|func| {
