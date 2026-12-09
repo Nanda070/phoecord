@@ -118,6 +118,13 @@ fn closes_modal(
     open && (pressed || (asks_frames && gone))
 }
 
+/// Whether an open modal is rendered every frame: only to poll Escape, so not with the dismiss
+/// stack. A modal that was redrawn all the time got no click (the live run of 2026-12-09: the X
+/// and a click outside did nothing, while the page's own clicks arrived).
+fn polls_modal(frames: bool, dismiss: bool) -> bool {
+    frames && !dismiss
+}
+
 /// Where the section's view keeps the client's page byte: `+0x61f` on 0.1.0.2208, `+0x5bc` on
 /// 0.1.0.2498 (read from the render's own `cmp byte [r15+..], 0x19` and jump table on both; the
 /// developer page, `page = 16`, is the one with the `set-devmode` row in both).
@@ -291,7 +298,7 @@ fn after_render(state: &State, sret: usize, this: usize, window: usize, cx: usiz
             &mut watch,
             open,
             escape,
-            page.frames.is_some(),
+            polls_modal(page.frames.is_some(), page.dismiss.is_some()),
             Instant::now(),
         ) {
             page.host.close_modal();
@@ -315,15 +322,16 @@ fn after_render(state: &State, sret: usize, this: usize, window: usize, cx: usiz
             {
                 (state.log)("settings page: the modal did not join the dismiss stack");
             }
-            // While a modal is open: the next frame, so Escape is seen and a gap means the page
-            // was gone. While something moves: the next frame of it.
+            // While something moves: the next frame of it. While a modal is open and Escape has to
+            // be polled: every frame, so it is seen and a gap means the page was gone.
             let moving = state
                 .page
                 .transitions
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .moving();
-            if (moving || state.page.host.modal_open())
+            let polls = polls_modal(true, state.page.dismiss.is_some());
+            if (moving || (polls && state.page.host.modal_open()))
                 && let Some(frames) = &state.page.frames
             {
                 // SAFETY: this render is running on the client's UI thread with its own window
@@ -524,6 +532,13 @@ mod tests {
                 .map(|bytes| buf.copy_from_slice(bytes))
                 .is_some()
         }
+    }
+
+    #[test]
+    fn only_a_modal_that_polls_escape_is_redrawn_all_the_time() {
+        assert!(polls_modal(true, false));
+        assert!(!polls_modal(true, true));
+        assert!(!polls_modal(false, false));
     }
 
     #[test]
