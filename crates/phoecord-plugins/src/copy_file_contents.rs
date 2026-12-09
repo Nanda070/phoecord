@@ -60,7 +60,12 @@ pub struct TextFile {
 /// Whether an attachment of this type and name is a text file.
 pub fn is_text(content_type: Option<&str>, name: &str) -> bool {
     if let Some(t) = content_type {
-        let t = t.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        let t = t
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
         if t.starts_with("text/") || TEXT_TYPES.contains(&t.as_str()) {
             return true;
         }
@@ -186,8 +191,8 @@ impl CopyFileContents {
             [one] => self.copy(host, one),
             several => {
                 let title = host.t("menu-copy-file-contents", &[]);
-                let mut window = Modal::new(WINDOW, title)
-                    .with(ModalItem::Muted(host.t("copy-file-pick", &[])));
+                let mut window =
+                    Modal::new(WINDOW, title).with(ModalItem::Muted(host.t("copy-file-pick", &[])));
                 for (i, f) in several.iter().enumerate() {
                     window = window.button(
                         ModalButton::new(format!("{BUTTON}{i}"), f.name.clone()).keep_open(),
@@ -247,5 +252,145 @@ impl Plugin for CopyFileContents {
             _ => {}
         }
         Verdict::Pass
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::Rec;
+
+    const ROUTE: &str = "/channels/10/messages?limit=1&around=20";
+    const TXT: &str = "https://cdn.discordapp.com/attachments/10/1/notes.txt?ex=1";
+    const RS: &str = "https://cdn.discordapp.com/attachments/10/2/main.rs?ex=1";
+
+    fn text_answer(text: &str) -> HostResponse {
+        let mut r = HostResponse::new(200);
+        r.text = Some(text.into());
+        r
+    }
+
+    fn host(message: &str, draws: bool) -> Rec {
+        let mut host = Rec {
+            draws_modals: draws,
+            ..Rec::default()
+        }
+        .answer("GET", ROUTE, 200, &format!("[{message}]"));
+        host.fetch_answers
+            .insert(format!("GET {TXT}"), text_answer("hello\nworld"));
+        host.fetch_answers
+            .insert(format!("GET {RS}"), text_answer("fn main() {}"));
+        host
+    }
+
+    fn click(p: &CopyFileContents, host: &mut Rec) {
+        p.on_event(
+            host,
+            Event::Ui(UiEvent::MenuAction {
+                entry: MENU_COPY,
+                channel_id: 10,
+                message_id: 20,
+            }),
+        );
+    }
+
+    const ONE: &str = r#"{"id":"20","attachments":[
+        {"filename":"cat.png","url":"https://cdn.discordapp.com/a.png","content_type":"image/png"},
+        {"filename":"notes.txt","url":"https://cdn.discordapp.com/attachments/10/1/notes.txt?ex=1","content_type":"text/plain; charset=utf-8","size":11}]}"#;
+    const TWO: &str = r#"{"id":"20","attachments":[
+        {"filename":"notes.txt","url":"https://cdn.discordapp.com/attachments/10/1/notes.txt?ex=1","size":11},
+        {"filename":"main.rs","url":"https://cdn.discordapp.com/attachments/10/2/main.rs?ex=1","size":12}]}"#;
+
+    #[test]
+    fn text_files_are_told_by_type_or_extension() {
+        assert!(is_text(Some("text/markdown"), "x"));
+        assert!(is_text(Some("application/json"), "x"));
+        assert!(is_text(None, "Main.RS"));
+        assert!(!is_text(Some("image/png"), "a.png"));
+        assert!(!is_text(None, "archive.zip"));
+        assert!(!is_text(None, "noextension"));
+    }
+
+    #[test]
+    fn one_text_file_is_fetched_and_its_text_given() {
+        let mut rec = host(ONE, false);
+        click(&CopyFileContents::new(), &mut rec);
+        assert_eq!(rec.fetch_calls.len(), 1);
+        assert_eq!(rec.fetch_calls[0].0, format!("GET {TXT}"));
+        // No copier in tests: the text is shown instead.
+        assert_eq!(
+            rec.notes,
+            [("Copy File Contents".into(), "hello\nworld".into())]
+        );
+    }
+
+    #[test]
+    fn several_files_open_a_window_whose_buttons_copy_each() {
+        let p = CopyFileContents::new();
+        let mut rec = host(TWO, true);
+        click(&p, &mut rec);
+        assert!(rec.fetch_calls.is_empty());
+        let labels: Vec<_> = rec.modals[0]
+            .buttons
+            .iter()
+            .map(|b| b.label.as_str())
+            .collect();
+        assert_eq!(labels, ["notes.txt", "main.rs"]);
+        p.on_event(
+            &mut rec,
+            Event::Ui(UiEvent::ModalAction {
+                modal: WINDOW,
+                action: "file-1",
+            }),
+        );
+        assert_eq!(rec.notes[0].1, "fn main() {}");
+        p.on_event(
+            &mut rec,
+            Event::Ui(UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason: phoecord_core::CloseReason::Escape,
+            }),
+        );
+        p.on_event(
+            &mut rec,
+            Event::Ui(UiEvent::ModalAction {
+                modal: WINDOW,
+                action: "file-0",
+            }),
+        );
+        assert_eq!(rec.notes.len(), 1);
+    }
+
+    #[test]
+    fn without_a_window_the_first_file_is_copied() {
+        let mut rec = host(TWO, false);
+        click(&CopyFileContents::new(), &mut rec);
+        assert_eq!(rec.notes[0].1, "hello\nworld");
+    }
+
+    #[test]
+    fn large_missing_and_failed_files_are_said() {
+        let big = r#"{"id":"20","attachments":[{"filename":"big.log","url":"https://cdn.discordapp.com/b.log","size":5000000}]}"#;
+        let mut large = host(big, false);
+        click(&CopyFileContents::new(), &mut large);
+        assert!(large.fetch_calls.is_empty());
+        assert!(large.notes[0].1.contains("File too large to copy"));
+
+        let gone = r#"{"id":"20","attachments":[{"filename":"x.txt","url":"https://cdn.discordapp.com/x.txt","size":3}]}"#;
+        let mut failed = host(gone, false);
+        click(&CopyFileContents::new(), &mut failed);
+        assert!(failed.notes[0].1.contains("could not be loaded"));
+
+        let mut none = host(r#"{"id":"20","content":"hi"}"#, false);
+        click(&CopyFileContents::new(), &mut none);
+        assert_eq!(none.notes[0].1, "This message has no text files.");
+    }
+
+    #[test]
+    fn a_json_file_comes_back_as_json_text() {
+        let mut r = HostResponse::new(200);
+        r.body = Some(crate::testutil::j(r#"{"a":1}"#));
+        assert_eq!(text_of(r).as_deref(), Some("{\n  \"a\": 1\n}"));
+        assert_eq!(text_of(HostResponse::new(404)), None);
     }
 }
