@@ -15,7 +15,9 @@ pub mod auto_dnd_while_playing;
 pub mod better_folders;
 pub mod better_gif_alt_text;
 pub mod better_role_context;
+pub mod better_search;
 pub mod better_sessions;
+pub mod better_youtube_embeds;
 pub mod bigger_stream_preview;
 pub mod block_keywords;
 pub mod blur_nsfw;
@@ -24,6 +26,8 @@ pub mod call_timer;
 pub mod clear_urls;
 pub mod collapse_channels;
 pub mod commands;
+pub mod copy_emoji_markdown;
+pub mod copy_file_contents;
 pub mod copy_user_urls;
 pub mod custom_commands;
 pub mod custom_idle;
@@ -41,6 +45,7 @@ pub mod fake_profile_themes;
 pub mod favorite_anything;
 pub mod fix_embeds;
 pub mod fix_images_quality;
+pub mod fix_spotify_embeds;
 pub mod follow_user;
 pub mod font_changer;
 pub mod force_owner_crown;
@@ -79,6 +84,7 @@ pub mod no_profile_themes;
 pub mod no_reply_mention;
 pub mod no_track;
 pub mod notification_volume;
+pub mod one_ping_per_dm;
 pub mod open_in_app;
 pub mod outside;
 pub mod override_forum_defaults;
@@ -89,6 +95,7 @@ pub mod picture_overrides;
 pub mod pin_dms;
 pub mod platform_indicators;
 pub mod presence;
+pub mod preview_message;
 pub mod quest_master;
 pub mod quick_delete;
 pub mod quick_reply;
@@ -96,6 +103,7 @@ pub mod read_all_notifications;
 pub mod relationship_notifier;
 pub mod replace_google_search;
 pub mod reply_timestamp;
+pub mod reveal_all_spoilers;
 pub mod reverse_image_search;
 pub mod review_db;
 pub mod rmcord;
@@ -112,6 +120,7 @@ pub mod show_timeout_duration;
 pub mod silent_delete;
 pub mod silent_message_toggle;
 pub mod silent_typing;
+pub mod sort_friend_requests;
 pub mod spoiler_mode;
 pub mod spotify_controls;
 pub mod spotify_share_commands;
@@ -122,6 +131,7 @@ pub mod translate;
 pub mod typing_indicator;
 pub mod typing_tweaks;
 pub mod unindent;
+pub mod unlocked_avatar_zoom;
 pub mod unsuppress_embeds;
 pub mod user_messages_pronouns;
 pub mod user_voice_show;
@@ -225,6 +235,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ignore_activities",
         "ru",
         include_str!("../i18n/ru/ignore_activities.ftl"),
+    ),
+    (
+        "pause_invites_forever",
+        "en",
+        include_str!("../i18n/en/pause_invites_forever.ftl"),
+    ),
+    (
+        "pause_invites_forever",
+        "ru",
+        include_str!("../i18n/ru/pause_invites_forever.ftl"),
     ),
     ("petpet", "en", include_str!("../i18n/en/petpet.ftl")),
     ("petpet", "ru", include_str!("../i18n/ru/petpet.ftl")),
@@ -343,6 +363,66 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "image_filename",
         "ru",
         include_str!("../i18n/ru/image_filename.ftl"),
+    ),
+    (
+        "reveal_all_spoilers",
+        "en",
+        include_str!("../i18n/en/reveal_all_spoilers.ftl"),
+    ),
+    (
+        "reveal_all_spoilers",
+        "ru",
+        include_str!("../i18n/ru/reveal_all_spoilers.ftl"),
+    ),
+    (
+        "copy_emoji_markdown",
+        "en",
+        include_str!("../i18n/en/copy_emoji_markdown.ftl"),
+    ),
+    (
+        "copy_emoji_markdown",
+        "ru",
+        include_str!("../i18n/ru/copy_emoji_markdown.ftl"),
+    ),
+    (
+        "copy_file_contents",
+        "en",
+        include_str!("../i18n/en/copy_file_contents.ftl"),
+    ),
+    (
+        "copy_file_contents",
+        "ru",
+        include_str!("../i18n/ru/copy_file_contents.ftl"),
+    ),
+    (
+        "one_ping_per_dm",
+        "en",
+        include_str!("../i18n/en/one_ping_per_dm.ftl"),
+    ),
+    (
+        "one_ping_per_dm",
+        "ru",
+        include_str!("../i18n/ru/one_ping_per_dm.ftl"),
+    ),
+    (
+        "sort_friend_requests",
+        "en",
+        include_str!("../i18n/en/sort_friend_requests.ftl"),
+    ),
+    (
+        "sort_friend_requests",
+        "ru",
+        include_str!("../i18n/ru/sort_friend_requests.ftl"),
+    ),
+    (
+        "preview_message",
+        "en",
+        include_str!("../i18n/en/preview_message.ftl"),
+    ),
+    (
+        "preview_message",
+        "ru",
+        include_str!("../i18n/ru/preview_message.ftl"),
     ),
     (
         "jump_to_top",
@@ -509,6 +589,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "show_me_your_name",
         "ru",
         include_str!("../i18n/ru/show_me_your_name.ftl"),
+    ),
+    (
+        "unlocked_avatar_zoom",
+        "en",
+        include_str!("../i18n/en/unlocked_avatar_zoom.ftl"),
+    ),
+    (
+        "unlocked_avatar_zoom",
+        "ru",
+        include_str!("../i18n/ru/unlocked_avatar_zoom.ftl"),
     ),
     (
         "volume_booster",
@@ -947,6 +1037,26 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/font_changer.ftl"),
     ),
     (
+        "fix_spotify_embeds",
+        "en",
+        include_str!("../i18n/en/fix_spotify_embeds.ftl"),
+    ),
+    (
+        "fix_spotify_embeds",
+        "ru",
+        include_str!("../i18n/ru/fix_spotify_embeds.ftl"),
+    ),
+    (
+        "better_youtube_embeds",
+        "en",
+        include_str!("../i18n/en/better_youtube_embeds.ftl"),
+    ),
+    (
+        "better_youtube_embeds",
+        "ru",
+        include_str!("../i18n/ru/better_youtube_embeds.ftl"),
+    ),
+    (
         "notification_volume",
         "en",
         include_str!("../i18n/en/notification_volume.ftl"),
@@ -1164,6 +1274,13 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(better_role_context::BetterRoleContext::new()),
         Box::new(image_filename::ImageFilename::new()),
         Box::new(hide_media::HideMedia::new()),
+        Box::new(reveal_all_spoilers::RevealAllSpoilers::new()),
+        Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
+        Box::new(copy_file_contents::CopyFileContents::new()),
+        Box::new(one_ping_per_dm::OnePingPerDm::new()),
+        Box::new(sort_friend_requests::SortFriendRequests::new()),
+        Box::new(preview_message::PreviewMessage::new()),
+        Box::new(better_search::BetterSearch::new()),
         Box::new(jump_to_top::JumpToTop::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
@@ -1210,6 +1327,9 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(no_animations::NoAnimations::new()),
         Box::new(font_changer::FontChanger::new()),
         Box::new(notification_volume::NotificationVolume::new()),
+        Box::new(fix_spotify_embeds::FixSpotifyEmbeds::new()),
+        Box::new(better_youtube_embeds::BetterYouTubeEmbeds::new()),
+        Box::new(unlocked_avatar_zoom::UnlockedAvatarZoom::new()),
         Box::new(no_pending_count::NoPendingCount::new()),
         Box::new(more_quick_reactions::MoreQuickReactions::new()),
         Box::new(spotify_tweaks::SpotifyTweaks::new()),

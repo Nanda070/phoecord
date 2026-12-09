@@ -47,6 +47,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - 2.3.18 (ImageZoom): Vencord's settings in the settings tab (`saveZoomValues`, `invertScroll`, `nearestNeighbour`, `square`, `zoom`, `size`, `zoomSpeed`, same names and defaults), and the groundwork for zooming in Discord's own picture viewer on Phoenix 0.1.0.2498: the loader decides the wheel zoom and the lens from them and can read and write the viewer's zoom. It stays off for now: whether the viewer takes a zoom written from outside, and where the mouse is, are not confirmed yet; the wheel and the lens also need parts Phoenix does not give PhoeCord yet. "Zoom image" in the message menu keeps working as before. No Plugin API change. Not run on Phoenix (2.5.1).
+
+### Added
+
 - P.60: JumpToTop (built-in plugin `jump_to_top`, off by default; Vencord: JumpToTop): a "Jump to Top" button over the chat input (for the channel last typed in or opened) and in the channel menu shows, in that channel, a local message only you see with the link to the channel's first message; clicking it is the client's own jump. The header button and a jump without the click are not there yet (the header toolbar and the client's jump are not reachable). Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
 
 ## [0.9.6] - 2026-12-08
