@@ -54,6 +54,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - ShowConnections and GlobalBadges show on profiles on Phoenix 0.1.0.2498 (proxy transport): the loader now asks the proxy for the profile answer (`profile.get`). The client cannot draw images there, so linked accounts and badges are named buttons; a click opens the account's page or the badge's picture, or copies the name where there is no page.
+- Profile sections (connections, badges) are drawn inside the profile popout and panel, not below the window.
+- ServerInfo names the server's owner from their profile, without waiting for the member lookup.
 - ViewIcons' window shows the picture's link, since the picture itself cannot be drawn on 0.1.0.2498.
 
 ### Added
