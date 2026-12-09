@@ -119,6 +119,12 @@ pub struct Structural {
     pub targets: Targets,
 }
 
+/// The image element's size the loader builds (`hooks::image::IMAGE_SIZE`, #438): the
+/// structural `element_image_into_any` is taken only for an element of this size.
+const IMAGE_ELEMENT_SIZE: usize = 0x320;
+#[cfg(feature = "dll")]
+const _: () = assert!(IMAGE_ELEMENT_SIZE == crate::hooks::image::IMAGE_SIZE);
+
 impl Structural {
     /// The RVA a signature name stands for, when the structural locators know that name:
     /// `Some(Ok)` found, `Some(Err)` missed (the caller falls back to the AOB table), `None` a
@@ -152,6 +158,13 @@ impl Structural {
             f::BYTES_STATIC => t.bytes_static.clone(),
             f::CLIENT_STATE => t.client_state.clone(),
             f::USER_BUILDER => t.user_menu.clone(),
+            // #438: no per-build signature on 0.1.0.2498.
+            f::ELEMENT_IMAGE_INTO_ANY => {
+                t.image_into_any.clone().and_then(|(rva, size)| match size {
+                    IMAGE_ELEMENT_SIZE => Ok(rva),
+                    _ => Err(format!("the image element is {size:#x} bytes")),
+                })
+            }
             _ => return None,
         };
         Some(found.and_then(|rva| {
@@ -360,6 +373,7 @@ mod tests {
             user_menu: miss(),
             rail: miss(),
             mosaic: miss(),
+            image_into_any: miss(),
         }
     }
 

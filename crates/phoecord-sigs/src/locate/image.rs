@@ -317,6 +317,17 @@ fn img_new(ix: &Index<'_>, interactivity: usize) -> Found<(usize, Vec<usize>)> {
         .ok_or_else(|| "no element builder takes asset paths".to_owned())
 }
 
+/// The type name the image element's `into_any_element` loads (#438).
+const IMAGE_ELEMENT: &[u8] = b"mana_gpui::media::layout_image::ImageElement";
+
+/// `<ImageElement as IntoElement>::into_any_element` and the element's size (#438): the one
+/// small loader of the element's type name that copies it once. The AOB of 0.1.0.2208 stopped
+/// matching on 0.1.0.2498 when the function's frame grew (`sub rsp, 0x600` to `0x6a0`); the type
+/// name and the copy did not change (0x320 bytes on 2498 and 2.0.3).
+pub fn image_into_any(ix: &Index<'_>) -> Found<(usize, usize)> {
+    super::fields::type_into_any(ix, IMAGE_ELEMENT)
+}
+
 #[cfg(test)]
 mod tests {
     use crate::arm64::Insn;

@@ -531,6 +531,15 @@ pub const LOCATORS: &[Locator] = &[
     },
     #[cfg(desktop_locators)]
     Locator {
+        name: "image element",
+        families: DESKTOP,
+        run: |ix| {
+            image::image_into_any(ix)
+                .map(|(func, size)| format!("into_any {func:#x}, {size:#x} bytes"))
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
         name: "asset loader",
         families: DESKTOP,
         run: |ix| svg::asset_load(ix).map(|func| format!("{func:#x}")),
