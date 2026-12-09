@@ -60,7 +60,7 @@ pub const AT_START: &[&str] = &[
     "server_list_indicators",
     // Frame scripts, read when the loader starts (`hooks::frame_scripts`).
     "fix_spotify_embeds",
-Scripts of embedded pages, added when the loader starts (`hooks::frame_scripts`).
+    // Scripts of embedded pages, added when the loader starts (`hooks::frame_scripts`).
     "better_youtube_embeds",
 ];
 

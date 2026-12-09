@@ -66,7 +66,7 @@ pub const KNOWN: &[&str] = &[
     "voice_chat_utilities",
     "volume_booster",
     "unlocked_avatar_zoom",
-"image_zoom",
+    "image_zoom",
     "voice_download",
     "blur_nsfw",
     "call_timer",
@@ -88,7 +88,7 @@ pub const KNOWN: &[&str] = &[
     "no_animations",
     "notification_volume",
     "fix_spotify_embeds",
-"better_youtube_embeds",
+    "better_youtube_embeds",
     "font_changer",
     "more_quick_reactions",
     "hide_composer_buttons",
@@ -1708,7 +1708,7 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Int(10),
             "setting-fix-spotify-embeds-volume",
         )],
-"better_youtube_embeds" => vec![
+        "better_youtube_embeds" => vec![
             SettingSpec::new(
                 "fixBlockedEmbeds",
                 SettingKind::Bool,
