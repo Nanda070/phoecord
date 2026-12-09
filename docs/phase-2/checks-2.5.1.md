@@ -135,7 +135,7 @@ Fixed in code and unit-tested; the two new signatures resolve on 0.1.0.2498 with
 
 | Plugin | Cause | State |
 |:---|:---|:---|
-| PinDMs | no `dm_list_ids` signature for 2498; the user menu gives no channel id; the pins reached the loader only at start | fixed in code, **not yet checked live** |
-| BetterFolders | the rail hook has no signature on 2498; the order comes from the settings rewrite (P.5) only | count log added, **not yet checked live** |
+| PinDMs | no `dm_list_ids` signature for 2498; the user menu gives no channel id and its anchor is added by another function; the pins reached the loader only at start; the 📌 read a moved offset | DM order and live re-pin **passed**; "Pin DM" in the menu and the 📌 fixed, **live check pending** |
+| BetterFolders | the rail hook has no signature on 2498, and `READY` held no folders (Phoenix tells the gateway which settings it has cached) | fixed (the proxy resets that version in `IDENTIFY`), **live check pending** |
 | UserVoiceShow | did not show on 2498 | archived (owner), see #448 |
 | DisableCallIdle | not found: both patches apply and cover the only client timers (disassembly) | **not checked live**: needs 4 minutes alone in a DM call and a server AFK timeout |
