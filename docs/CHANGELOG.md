@@ -14,6 +14,12 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Settings pages: on 0.1.0.2498 Escape closes only the open modal, not the whole Settings window; clicks on PhoeCord's buttons are logged by name in `loader.log`.
 - Plugins page, after Vencord: switching a plugin read at start shows a "Restart required!" card over the top of the page instead of a modal, so the page stays where it was scrolled to; a second filter, Filter by Tags (what a plugin touches).
 - Settings pages: the modal fades and grows in and out, the filter list slides in, buttons and cards answer the pointer.
+- PinDMs on Phoenix 0.1.0.2498: pinned DMs go to the top of the DM list again (a signature for the DM list's ids), "Pin DM" finds the user's DM though the user menu gives no channel there, and through the proxy a new pin reaches the client within a second (it needed a restart). Categories and the section header are not ported.
+- BetterFolders logs how many folders and loose servers the settings held and whether the order changed.
+
+### Removed
+
+- UserVoiceShow (`user_voice_show`), with `/phoecord voice`, the 🔊 on the member list and one-to-one DMs and the profile's Voice section: it did not work on Phoenix 0.1.0.2498 and the owner asked for it to be deleted (2026-12-09).
 
 ### Added
 
