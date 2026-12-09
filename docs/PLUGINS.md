@@ -62,7 +62,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | ConsoleJanitor | Silence console noise | ⛔ N/A | — | web console only |
 | ConsoleShortcuts | Console aliases | ⛔ N/A | — | web console only |
 | CopyEmojiMarkdown | Copy emoji as markdown | 🎨 UI | 1.x | partial: P.30 (`copy_emoji_markdown`): "Copy Emoji Markdown" in the message menu copies the custom emojis of the message as `<:name:id>` / `<a:name:id>` (text, reactions, forwarded messages; `copyUnicode` adds the reactions' default emojis as characters) / not ported: the entry in the expression picker's own emoji menu (not located); the live run is 2.5.1 |
-| CopyFileContents | Copy text attachment contents | 🎨 UI | 1.x | 3.2.1 |
+| CopyFileContents | Copy text attachment contents | 🎨 UI | 1.x | partial: P.31 (`copy_file_contents`): "Copy File Contents" in the message menu copies the text of the message's text file from Discord's CDN, a window with a button per file when there are several; over 1 MiB it says "File too large to copy" (the plugin's own limit) / not ported: the button on the client's text file preview (not located); the live run is 2.5.1 |
 | CopyUserURLs | Copy user URL from the context menu | 🎨 UI | v1.0 | ✅ 2.4.14 (`copy_user_urls`): "Copy User URL" in the user menu copies `<https://discord.com/users/{id}>` to the clipboard (shown as a notification through the proxy); the live run is 2.5.1 |
 | CrashHandler | Recover from crashes | ♻️ Replaced | — | loader degradation (ARCHITECTURE.md) |
 | CustomCommands | Your own slash commands and tags | 🌐 Network | v1.0 | done — `/phoecord tags`, `/phoecord tag` |
