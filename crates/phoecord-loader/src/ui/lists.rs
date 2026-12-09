@@ -108,7 +108,11 @@ impl DmCache {
         if !same {
             self.input = ids.to_vec();
             self.version = version;
-            match reorder(ids) {
+            // The client indexes the slice with its own row count, so a copy of another length
+            // is never handed out.
+            let new = reorder(ids);
+            debug_assert!(new.as_ref().is_none_or(|n| n.len() == ids.len()));
+            match new.filter(|n| n.len() == ids.len()) {
                 Some(new) => self.out.push(new.into_boxed_slice()),
                 // Nothing to change: no copy is current (an empty one marks that, once), the old
                 // ones stay alive.
@@ -143,6 +147,18 @@ mod tests {
         let mut item = vec![n; RAIL_ITEM];
         item[0] = 0x10;
         item
+    }
+
+    #[test]
+    fn unpinning_with_an_empty_cache_or_list_hands_back_the_clients_own() {
+        let mut cache = DmCache::default();
+        assert_eq!(cache.answer(&[], 1, |ids| dm_order(ids, &[], BOTH)), None);
+        assert_eq!(
+            cache.answer(&[1, 2], 2, |ids| dm_order(ids, &[], BOTH)),
+            None
+        );
+        let mut fresh = DmCache::default();
+        assert_eq!(fresh.answer(&[], 0, |ids| dm_order(ids, &[], BOTH)), None);
     }
 
     #[test]

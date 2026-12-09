@@ -518,6 +518,19 @@ mod tests {
     }
 
     #[test]
+    fn unpinning_the_only_pinned_dm_leaves_none() {
+        let pins = Pins::default();
+        pins.see_dm(7, 30);
+        assert!(pins.click_now(MENU_PIN, 7, None, None));
+        let v = pins.version();
+        assert!(pins.click_now(MENU_UNPIN, 7, None, None));
+        assert!(pins.pinned().is_empty());
+        assert!(pins.version() > v);
+        assert_eq!(order(&[10, 30], &pins.pinned()), None);
+        assert!(!pins.click_now(MENU_UNPIN, 7, None, None), "twice");
+    }
+
+    #[test]
     fn a_refresh_takes_the_stores_pins_and_ignores_none() {
         let pins = Pins::default();
         pins.refresh(Some(j(r#"["5"]"#)));
