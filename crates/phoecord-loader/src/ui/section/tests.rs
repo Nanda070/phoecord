@@ -433,8 +433,18 @@ fn the_tags_filter_picks_several_and_stays_open_while_picking() {
     assert!(!names(&state), "it has to have every picked tag");
     state.press(&Press::Tag(Layer::Theme), true);
     assert!(names(&state));
+    let open = |state: &State| {
+        list(state, &config, 1)
+            .iter()
+            .any(|n| has_dropdown(n, true))
+    };
+    // The dropdowns share a row: an open one is still found, so its list is faded in.
+    assert!(open(&state), "tags");
     state.press(&Press::FilterMenu, true);
     assert!(!state.tags_open && state.filter_open);
+    assert!(open(&state), "filter");
+    state.press(&Press::FilterMenu, true);
+    assert!(!open(&state));
 }
 
 #[test]

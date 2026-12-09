@@ -22,7 +22,8 @@ use super::input::{self, Fields};
 use super::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
 use super::switch::Switches;
 use crate::ui::section::{
-    Button, ButtonTone, CardTone, FieldId, Modal, Node, PluginTile, Press, split_modal,
+    Button, ButtonTone, CardTone, FieldId, Modal, Node, PluginTile, Press, has_dropdown,
+    split_modal,
 };
 use std::collections::HashMap;
 
@@ -126,6 +127,13 @@ pub fn modal_max_height(viewport: Option<f32>) -> f32 {
 }
 /// The element ids the page's and the modal body's scrolling keep their offset under.
 pub const PAGE_SCROLL: &str = "phoecord-page-scroll";
+/// The least a fading element shows.
+const LEAST_SHOWN: f32 = 0.4;
+
+/// The opacity of something `p` of the way in.
+fn faded(p: f32) -> f32 {
+    LEAST_SHOWN + (1.0 - LEAST_SHOWN) * p
+}
 /// The restart card's button and border, as Vencord's warm ones.
 const RESTART_BUTTON: u32 = 0xE8C39E;
 const RESTART_BORDER: u32 = 0xE0A458;
@@ -288,7 +296,26 @@ impl Draw<'_> {
         };
         // SAFETY: forwarded from the caller's contract.
         unsafe {
-            let children = self.nodes(nodes);
+            // What is above and with the dropdowns is painted after what is below them, so an
+            // open list lies over the page instead of under it.
+            let split = nodes.iter().rposition(|n| has_dropdown(n, false));
+            let children = match split {
+                Some(at) => {
+                    let (head, rest) = nodes.split_at(at + 1);
+                    let rest = self.nodes(rest);
+                    let rest = self.block(column(12.0), None, &rest);
+                    let head = self.nodes(head);
+                    let head = self.block(column(12.0), None, &head);
+                    let both: Vec<Child> = rest.into_iter().chain(head).collect();
+                    let style = Style {
+                        flex: Some(Direction::ColumnReverse),
+                        shrink: Some(0.0),
+                        ..column(12.0)
+                    };
+                    self.block(style, None, &both).into_iter().collect()
+                }
+                None => self.nodes(nodes),
+            };
             let list = self.named(list, PAGE_SCROLL, &children)?;
             // Over the page's top edge and out of the flow: nothing moves when it appears.
             let card = nodes.iter().find_map(|node| match node {
@@ -372,7 +399,7 @@ impl Draw<'_> {
             // Fades in, grows the last few percent and rises into place.
             let p = self.motion.modal;
             let panel = Style {
-                opacity: (p < 1.0).then_some(p),
+                opacity: (p < 1.0).then_some(faded(p)),
                 width: Some(Length::Px(
                     MODAL_WIDTH * (MODAL_SCALE + (1.0 - MODAL_SCALE) * p),
                 )),
@@ -773,22 +800,33 @@ impl Draw<'_> {
                 }
                 let p = self.motion.list;
                 let list = Style {
-                    opacity: (p < 1.0).then_some(p),
+                    // Out of the flow, under the bar: it covers what is below and moves nothing.
+                    inset: Some([Some(0.0), Some(0.0), None, Some(0.0)]),
+                    // Never wholly clear: a fade that gets no frames still shows its options.
+                    opacity: (p < 1.0).then_some(faded(p)),
                     margin: (p < 1.0).then(|| Edges {
                         bottom: LIST_DROP * (1.0 - p),
                         top: -LIST_DROP * (1.0 - p),
                         ..Edges::all(0.0)
                     }),
                     padding: Some(Edges::all(4.0)),
-                    background: Some(Hsla::rgb(GREY, 0.07)),
+                    background: Some(Hsla::rgb(PANEL_BACKGROUND, 1.0)),
                     border: Some(Border {
                         width: 1.0,
                         color: Hsla::rgb(GREY, 0.18),
                     }),
                     radius: Some(RADIUS),
+                    text_color: Some(Hsla::rgb(PANEL_TEXT, 1.0)),
+                    blocks_hits: true,
                     ..column(2.0)
                 };
-                self.block(list, None, &items)
+                let list = self.block(list, None, &items);
+                // A place of no height under the bar, for the list to hang from.
+                let anchor = Style {
+                    height: Some(Length::Px(0.0)),
+                    ..column(0.0)
+                };
+                list.and_then(|list| self.block(anchor, None, &[list]))
             } else {
                 None
             };
@@ -1329,6 +1367,37 @@ mod tests {
         assert_eq!(modal_max_height(Some(900.0)), 900.0 - MODAL_MARGIN);
         assert_eq!(modal_max_height(Some(300.0)), MODAL_LEAST);
         assert_eq!(modal_max_height(None), MODAL_HEIGHT);
+    }
+
+    #[test]
+    fn an_open_dropdown_is_drawn_after_what_is_below_it() {
+        let nodes = vec![
+            Node::Columns(vec![Node::Dropdown {
+                label: "Show All".into(),
+                open: true,
+                toggle: Press::FilterMenu,
+                options: vec![button(
+                    "Show Enabled",
+                    Press::Filter(crate::ui::plugins_page::Filter::On),
+                )],
+            }]),
+            Node::Text("a card".into()),
+        ];
+        let builders = elements::BUILDERS;
+        let mut presses = Presses::default();
+        elements::take();
+        let mut draw = Draw {
+            builders: &builders,
+            switches: &switches::SWITCHES,
+            presses: &mut presses,
+            input: None,
+            motion: Motion::default(),
+        };
+        // SAFETY: the stand-ins.
+        unsafe { draw.page(&nodes) };
+        let drawn = texts(&elements::take());
+        let at = |text: &str| drawn.iter().position(|t| t == text).expect(text);
+        assert!(at("a card") < at("Show Enabled"), "{drawn:?}");
     }
 
     #[test]

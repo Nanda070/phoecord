@@ -43,7 +43,7 @@ use super::settings_host::Host;
 use super::settings_sidebar::{PhoeCordPage, SELECTION, Selection};
 use super::switch::Switches;
 use crate::hook::{HookError, HookSet};
-use crate::ui::section::{Node, SectionPage, split_modal};
+use crate::ui::section::{Node, SectionPage, has_dropdown, split_modal};
 use crate::ui::transitions::Transitions;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -327,9 +327,7 @@ pub unsafe fn draw_phoecord_page(
         PhoeCordPage::Themes => SectionPage::Themes,
         PhoeCordPage::Backup => SectionPage::Backup,
     };
-    let list_open = nodes
-        .iter()
-        .any(|n| matches!(n, Node::Dropdown { open: true, .. }));
+    let list_open = nodes.iter().any(|n| has_dropdown(n, true));
     let frame = page
         .transitions
         .lock()

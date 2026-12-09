@@ -1209,6 +1209,17 @@ pub fn presses(nodes: &[Node]) -> Vec<&Press> {
     out
 }
 
+/// Whether `node` is, or holds, a dropdown; with `open`, one whose list is open.
+pub fn has_dropdown(node: &Node, open: bool) -> bool {
+    match node {
+        Node::Dropdown { open: is, .. } => *is || !open,
+        Node::Columns(children) | Node::Card { children, .. } => {
+            children.iter().any(|n| has_dropdown(n, open))
+        }
+        _ => false,
+    }
+}
+
 /// The page's modal, if its last node is one, and the nodes under it.
 pub fn split_modal(nodes: &[Node]) -> (&[Node], Option<&Modal>) {
     match nodes.split_last() {

@@ -68,6 +68,8 @@ pub enum Length {
 pub enum Direction {
     Row = 0,
     Column = 1,
+    /// The first child at the bottom: painted before the ones above it, which so lie over it.
+    ColumnReverse = 3,
 }
 
 /// `align-items`.
