@@ -2905,11 +2905,6 @@ fn modal_surface(
     log: &Logger,
 ) {
     use crate::hooks::{click, element, frames, modal};
-    // Plugins run in the client only in an in-process launch; through the proxy they cannot open
-    // a modal (`Host::open_modal` says so).
-    if crate::start::running().is_none() {
-        return;
-    }
     let abs = |rva: u32| base + rva as usize;
     let found = (|| {
         let builders = scan.element_builders().map_err(|e| e.to_string())?;
