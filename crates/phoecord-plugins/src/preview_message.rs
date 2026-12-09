@@ -85,7 +85,10 @@ impl PreviewMessage {
             .with(ModalItem::Muted(host.t("preview-message-hint", &[])))
             .field(FIELD, host.t("preview-message-field", &[]))
             .button(ModalButton::new(PREVIEW, host.t("preview-message", &[])).keep_open())
-            .button(ModalButton::new(CLOSE, host.t("preview-message-close", &[])));
+            .button(ModalButton::new(
+                CLOSE,
+                host.t("preview-message-close", &[]),
+            ));
         if host.open_modal(window).is_err() {
             let body = host.t("preview-message-no-window", &[]);
             host.notify(&title, &body);

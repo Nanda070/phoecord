@@ -91,6 +91,7 @@ pub mod picture_overrides;
 pub mod pin_dms;
 pub mod platform_indicators;
 pub mod presence;
+pub mod preview_message;
 pub mod quest_master;
 pub mod quick_delete;
 pub mod quick_reply;
@@ -407,6 +408,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "sort_friend_requests",
         "ru",
         include_str!("../i18n/ru/sort_friend_requests.ftl"),
+    ),
+    (
+"preview_message",
+        "en",
+        include_str!("../i18n/en/preview_message.ftl"),
+    ),
+    (
+        "preview_message",
+        "ru",
+        include_str!("../i18n/ru/preview_message.ftl"),
     ),
     (
         "hide_media",
@@ -1223,6 +1234,7 @@ Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
 Box::new(copy_file_contents::CopyFileContents::new()),
 Box::new(one_ping_per_dm::OnePingPerDm::new()),
 Box::new(sort_friend_requests::SortFriendRequests::new()),
+Box::new(preview_message::PreviewMessage::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(open_in_app::OpenInApp::new()),
