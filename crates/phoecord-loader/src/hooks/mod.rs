@@ -139,6 +139,7 @@ pub mod settings_title;
 /// Plugin keys in the chat, QuickReply's Ctrl+Up and Ctrl+Down (task 2.3.15).
 #[cfg(feature = "dll")]
 pub mod shortcut;
+pub mod skip;
 /// Layout and colours of a `div` of PhoeCord's own (task 2.3.24).
 pub mod style;
 pub mod switch;

@@ -382,29 +382,38 @@ fn analyze(log: &Logger) -> Option<Report> {
         {
             Some(l) => start_in_process(l, found, &v.text_hash),
             // The proxy keeps the wire; the loader still learns from the dispatches (2.4.28).
+            None if crate::hooks::skip::skipped("observer") => {
+                log.log("gateway observer: off (skipped)")
+            }
             None => install_gateway_observer(log, &found),
         }
-        menu = install_context_menus(log, sigs, text, &v);
-        patched = install_behaviour_patches(log, sigs, text, &v);
-        patched |= install_no_unblock_to_jump(log, sigs, text, &v);
-        patched |= install_show_all_message_buttons(log, sigs, text, &v);
-        patched |= install_edit_last_patch(log, sigs, text, &v);
-        patched |= install_emoji_command_patch(log, sigs, text, &v);
-        patched |= install_list_order(log, sigs, text, &v);
-        patched |= install_volume_booster(log, sigs, text, &v);
-        patched |= install_avatar_zoom(log, sigs, text, &v);
-        patched |= install_picture_hook(log, sigs, text, &v);
-        patched |= install_attachment_size(log, sigs, text, &v);
+        use crate::hooks::skip::skipped;
+        let patches = !skipped("patches");
+        menu = !skipped("context_menu") && install_context_menus(log, sigs, text, &v);
+        if patches {
+            patched = install_behaviour_patches(log, sigs, text, &v);
+            patched |= install_no_unblock_to_jump(log, sigs, text, &v);
+            patched |= install_show_all_message_buttons(log, sigs, text, &v);
+            patched |= install_edit_last_patch(log, sigs, text, &v);
+            patched |= install_emoji_command_patch(log, sigs, text, &v);
+            patched |= install_list_order(log, sigs, text, &v);
+            patched |= install_volume_booster(log, sigs, text, &v);
+            patched |= install_avatar_zoom(log, sigs, text, &v);
+            patched |= install_picture_hook(log, sigs, text, &v);
+            patched |= install_attachment_size(log, sigs, text, &v);
+        }
         patched |= install_view_wraps(log, sigs, text, &v);
-        patched |= install_settings_page(log, sigs, text, &v);
-        patched |= install_theme(log);
-        patched |= install_tweaks(log);
-        patched |= install_no_accidental_calls(log);
-        patched |= install_collapse_channels(log);
-        patched |= install_sound_volume(log);
-        patched |= install_font_changer(log);
-        patched |= install_frame_scripts(log);
-        patched |= install_no_mosaic(log);
+        if patches {
+            patched |= install_settings_page(log, sigs, text, &v);
+            patched |= install_theme(log);
+            patched |= install_tweaks(log);
+            patched |= install_no_accidental_calls(log);
+            patched |= install_collapse_channels(log);
+            patched |= install_sound_volume(log);
+            patched |= install_font_changer(log);
+            patched |= install_frame_scripts(log);
+            patched |= install_no_mosaic(log);
+        }
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
@@ -3243,6 +3252,9 @@ fn ask_proxy_for_timeouts() {
 #[cfg(target_arch = "x86_64")]
 fn owner_crown_hook(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) -> bool {
     use crate::hooks::owner_crown;
+    if crate::hooks::skip::skipped("owner_crown") {
+        return false;
+    }
     let row = match scan.member_row_build() {
         Ok(row) => row,
         Err(e) => {
@@ -3278,6 +3290,9 @@ fn owner_crown_hook(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Log
 fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) {
     use crate::hooks::{element, voice_user_card};
     use phoecord_transport::config::{Config, Paths};
+    if crate::hooks::skip::skipped("voice_card") {
+        return;
+    }
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
     let Some(format) = crate::ui::call_timer::wanted(&config) else {
         return;
@@ -5278,6 +5293,11 @@ fn install_view_wraps(
         };
         let hook_log: crate::hooks::guard::LogFn =
             std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+        let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
+        if !skip.is_empty() {
+            log.log(&format!("{}: leaving out {skip}", crate::hooks::skip::VAR));
+        }
+        hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
         // SAFETY: each address is the unique match of that view's render locator in this image.
         let results = unsafe { view_wrap::prepare(&mut set, hooks, locate, &hook_log) };
         let mut on = Vec::new();
@@ -5287,7 +5307,10 @@ fn install_view_wraps(
                 Err(e) => log.log(&format!("view wrap: {} off ({e})", view.signature())),
             }
         }
-        if rail_wanted && rail_surface(&mut set, &scan, base, log) {
+        if rail_wanted
+            && !crate::hooks::skip::skipped("server_list")
+            && rail_surface(&mut set, &scan, base, log)
+        {
             on.push("server_list");
         }
         if on.is_empty() {

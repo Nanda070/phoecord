@@ -90,6 +90,11 @@ impl ViewHooks {
         self.list.is_empty()
     }
 
+    /// Drops the callbacks of the views `skip` names.
+    pub fn skip(&mut self, skip: impl Fn(View) -> bool) {
+        self.list.retain(|(view, _)| !skip(*view));
+    }
+
     /// The views with a callback, each once, in the order first added.
     pub fn views(&self) -> Vec<View> {
         let mut views = Vec::new();
