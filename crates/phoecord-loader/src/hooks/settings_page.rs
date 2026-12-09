@@ -360,12 +360,16 @@ pub unsafe fn draw_phoecord_page(
         PhoeCordPage::Plugins => SectionPage::Plugins,
         PhoeCordPage::Themes => SectionPage::Themes,
         PhoeCordPage::Backup => SectionPage::Backup,
+        PhoeCordPage::Experiments => SectionPage::Experiments,
+        PhoeCordPage::Sessions => SectionPage::Sessions,
     });
     let section = match which {
         PhoeCordPage::Main => SectionPage::PhoeCord,
         PhoeCordPage::Plugins => SectionPage::Plugins,
         PhoeCordPage::Themes => SectionPage::Themes,
         PhoeCordPage::Backup => SectionPage::Backup,
+        PhoeCordPage::Experiments => SectionPage::Experiments,
+        PhoeCordPage::Sessions => SectionPage::Sessions,
     };
     let list_open = nodes.iter().any(|n| has_dropdown(n, true));
     let frame = page

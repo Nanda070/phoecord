@@ -69,6 +69,8 @@ pub mod phoecord_page;
 #[cfg(feature = "dll")]
 pub mod plugin_marks;
 #[cfg(feature = "dll")]
+pub mod plugin_pages;
+#[cfg(feature = "dll")]
 pub mod plugins_page;
 #[cfg(feature = "dll")]
 pub mod profile;

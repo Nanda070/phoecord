@@ -12,7 +12,7 @@ setting-background-check = Проверять новые сеансы в фон�
 setting-check-interval = Интервал проверки, минуты
 
 # The Sessions button under Home and its window (P.23)
-server-list-sessions = Сеансы
+settings-page-sessions = Сеансы
 sessions-window-title = Ваши сеансы ({ $count })
 sessions-window-detail = { $os } · { $platform } · { $location } · последний вход: { $time }
 sessions-window-page = Показаны { $from }–{ $to } из { $count }

@@ -139,3 +139,15 @@ Fixed in code and unit-tested; the two new signatures resolve on 0.1.0.2498 with
 | BetterFolders | the rail hook has no signature on 2498, and `READY` held no folders (Phoenix tells the gateway which settings it has cached) | fixed (the proxy resets that version in `IDENTIFY`), **passed** live |
 | UserVoiceShow | did not show on 2498 | archived (owner), see #448 |
 | DisableCallIdle | not found: both patches apply and cover the only client timers (disassembly) | **not checked live**: needs 4 minutes alone in a DM call and a server AFK timeout |
+
+## Rail and chat bar, 2026-12-09 (0.1.0.2498, `phoecord launch`)
+
+The owner found these broken in a live test.
+
+| Plugin | Cause | State |
+|:---|:---|:---|
+| ReadAllNotificationsButton | full-width text button stretched over the rail; a failed ask over the loader pipe returned no buttons, so it blinked | fixed (round icon button), live check pending |
+| BetterSessions | no modal host on the proxy transport; the rail was not wrapped for this plugin alone | now a settings page, live check pending |
+| Experiments | the same | now a settings page, live check pending |
+| SilentMessageToggle | text pill; its state lives in the proxy and did not reach the loader | bell toggling seen; new position pending; no tooltip |
+| HideComposerButtons `gift` | no fault found in the patch; a change applies after a restart | seen: no gift button in a DM |

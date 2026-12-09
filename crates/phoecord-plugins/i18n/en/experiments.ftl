@@ -2,7 +2,7 @@
 setting-enable-is-staff = Act as Discord staff in the client (risk of a ban)
 
 # The Experiments button under Home and its window (P.22)
-server-list-experiments = Labs
+settings-page-experiments = Experiments
 experiments-window-title = Experiments
 experiments-window-warning = Experiments are Discord features that are not released yet: they can be broken or change at any time. PhoeCord only shows them here and changes nothing.
 experiments-window-staff-on = "Act as Discord staff" is on: your user flags are rewritten so the client opens its staff and developer menus. This is the riskiest setting in PhoeCord: Discord can ban an account that acts as staff. Turn it off on PhoeCord's settings tab unless you accept that.

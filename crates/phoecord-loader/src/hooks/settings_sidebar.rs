@@ -106,16 +106,29 @@ pub enum PhoeCordPage {
     Plugins,
     Themes,
     Backup,
+    Experiments,
+    Sessions,
 }
 
 impl PhoeCordPage {
     /// In the sidebar's order.
-    pub const ALL: [PhoeCordPage; 4] = [
+    pub const ALL: [PhoeCordPage; 6] = [
         PhoeCordPage::Main,
         PhoeCordPage::Plugins,
         PhoeCordPage::Themes,
         PhoeCordPage::Backup,
+        PhoeCordPage::Experiments,
+        PhoeCordPage::Sessions,
     ];
+
+    /// The plugin whose page this is: listed only while it is on.
+    pub fn plugin(self) -> Option<&'static str> {
+        match self {
+            PhoeCordPage::Experiments => Some(crate::ui::plugin_pages::EXPERIMENTS),
+            PhoeCordPage::Sessions => Some(crate::ui::plugin_pages::SESSIONS),
+            _ => None,
+        }
+    }
 
     /// The i18n key of the page's name, in the sidebar and as the page's heading.
     pub fn title_key(self) -> &'static str {
@@ -124,6 +137,8 @@ impl PhoeCordPage {
             PhoeCordPage::Plugins => "phoenix-sidebar-plugins",
             PhoeCordPage::Themes => "phoenix-sidebar-themes",
             PhoeCordPage::Backup => "phoenix-sidebar-backup",
+            PhoeCordPage::Experiments => "phoenix-sidebar-experiments",
+            PhoeCordPage::Sessions => "phoenix-sidebar-sessions",
         }
     }
 
@@ -134,6 +149,8 @@ impl PhoeCordPage {
             PhoeCordPage::Plugins => "phoecord-sidebar-plugins",
             PhoeCordPage::Themes => "phoecord-sidebar-themes",
             PhoeCordPage::Backup => "phoecord-sidebar-backup",
+            PhoeCordPage::Experiments => "phoecord-sidebar-experiments",
+            PhoeCordPage::Sessions => "phoecord-sidebar-sessions",
         }
     }
 
@@ -145,10 +162,12 @@ impl PhoeCordPage {
             PhoeCordPage::Plugins => 23,
             PhoeCordPage::Themes => 11,
             PhoeCordPage::Backup => 2,
+            PhoeCordPage::Experiments => CARRIER,
+            PhoeCordPage::Sessions => 1,
         }
     }
 
-    /// 1 to 4; 0 stands for no page of PhoeCord's.
+    /// 1 to 6; 0 stands for no page of PhoeCord's.
     const fn number(self) -> u8 {
         self as u8 + 1
     }
@@ -219,13 +238,13 @@ pub static SELECTION: Selection = Selection::new();
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Labels {
     pub heading: &'static str,
-    pub pages: [&'static str; 4],
+    pub pages: [&'static str; 6],
 }
 
 impl Labels {
     /// `ui` gives a key's text. `None` when a string cannot be kept ([`intern`] is full).
     pub fn new(ui: &dyn Fn(&str) -> String) -> Option<Labels> {
-        let mut pages = [""; 4];
+        let mut pages = [""; 6];
         for (slot, page) in pages.iter_mut().zip(PhoeCordPage::ALL) {
             *slot = intern(&ui(page.title_key()))?;
         }
@@ -275,7 +294,7 @@ pub struct Sidebar {
     functions: Functions,
     /// The address a client page row carries.
     row_vtable: usize,
-    wrappers: &'static [VTable; 5],
+    wrappers: &'static [VTable; 7],
     captures: CaptureLayout,
 }
 
@@ -320,6 +339,7 @@ impl Sidebar {
         mem: &dyn Memory,
         list: usize,
         labels: &Labels,
+        pages: &[PhoeCordPage],
         selected: Option<PhoeCordPage>,
     ) -> Result<(), SidebarError> {
         // Everything is read and checked before anything is written or called.
@@ -377,7 +397,7 @@ impl Sidebar {
             unsafe { (self.functions.push)(list, item.address()) };
             trace(|| format!("pushed: list {}", words(list, 3)));
         }
-        for page in PhoeCordPage::ALL {
+        for &page in pages {
             let icon = rows
                 .iter()
                 .find(|row| row.page == page.icon_of())
@@ -582,7 +602,16 @@ unsafe extern "C-unwind" fn forward<const PAGE: u8, const SLOT: usize>(
     fourth: usize,
 ) -> usize {
     // Before the client's click, which draws again. Nothing here may unwind into the client.
-    let _ = std::panic::catch_unwind(|| SELECTION.select(PhoeCordPage::of_number(PAGE)));
+    let _ = std::panic::catch_unwind(|| {
+        let page = PhoeCordPage::of_number(PAGE);
+        SELECTION.select(page);
+        let plugin = page.and_then(PhoeCordPage::plugin);
+        if crate::ui::plugin_pages::selected(plugin) {
+            // The plugin answers from its own thread: watch the next frames for it.
+            // SAFETY: a click runs on the client's UI thread, outside a draw.
+            unsafe { crate::hooks::modal::watch(window) };
+        }
+    });
     let client = CLIENT_CALLS[SLOT].load(Ordering::Acquire);
     // SAFETY: a wrapper is only installed after `wrappers` stored the client's own function for
     // this slot, which takes what the wrapper was given.
@@ -597,14 +626,14 @@ fn calls<const PAGE: u8>() -> [usize; 3] {
     ]
 }
 
-/// PhoeCord's five vtables, made once for the client's one: the client rows' first, then each
+/// PhoeCord's seven vtables, made once for the client's one: the client rows' first, then each
 /// page's at its number.
 fn wrappers(
     drop_in_place: usize,
     client: [usize; 3],
     size: usize,
-) -> Result<&'static [VTable; 5], SidebarError> {
-    static WRAPPERS: OnceLock<(usize, [usize; 3], usize, [VTable; 5])> = OnceLock::new();
+) -> Result<&'static [VTable; 7], SidebarError> {
+    static WRAPPERS: OnceLock<(usize, [usize; 3], usize, [VTable; 7])> = OnceLock::new();
     let (made_drop, made_for, made_size, tables) = WRAPPERS.get_or_init(|| {
         for (slot, call) in CLIENT_CALLS.iter().zip(client) {
             slot.store(call, Ordering::Release);
@@ -621,6 +650,8 @@ fn wrappers(
             table(calls::<2>()),
             table(calls::<3>()),
             table(calls::<4>()),
+            table(calls::<5>()),
+            table(calls::<6>()),
         ];
         (drop_in_place, client, size, tables)
     });
@@ -745,12 +776,13 @@ fn add_section(state: &State, list: usize) {
     let Some(labels) = state.host.sidebar_labels() else {
         return;
     };
+    let pages = state.host.sidebar_pages();
     // SAFETY: forwarded from `prepare`'s contract. This is the client's UI thread, inside the
     // sidebar's render, and the list has not been given to the original yet.
     let added = unsafe {
         state
             .sidebar
-            .extend(&ProcessMemory, list, &labels, SELECTION.current())
+            .extend(&ProcessMemory, list, &labels, &pages, SELECTION.current())
     };
     if !LOGGED.swap(true, Ordering::Relaxed) {
         (state.log)(&match added {

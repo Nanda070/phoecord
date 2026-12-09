@@ -53,6 +53,8 @@ pub enum MenuClick {
     },
     /// A button under Home in the server list (2.4.24).
     ServerList,
+    /// A plugin's page opened in the settings sidebar.
+    SettingsPage,
 }
 
 impl MenuClick {
@@ -65,6 +67,7 @@ impl MenuClick {
             MenuClick::ChatBar => MenuKind::ChatBar,
             MenuClick::Shortcut { .. } => MenuKind::Shortcut,
             MenuClick::ServerList => MenuKind::ServerList,
+            MenuClick::SettingsPage => MenuKind::SettingsPage,
         }
     }
 
@@ -101,6 +104,7 @@ impl MenuClick {
             MenuClick::ChatBar => UiEvent::ChatBarAction { entry },
             MenuClick::Shortcut { channel_id } => UiEvent::ShortcutAction { entry, channel_id },
             MenuClick::ServerList => UiEvent::ServerListAction { entry },
+            MenuClick::SettingsPage => UiEvent::SettingsPageAction { entry },
         }
     }
 }

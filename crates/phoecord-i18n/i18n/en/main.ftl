@@ -866,6 +866,8 @@ phoenix-sidebar-phoecord = PhoeCord
 phoenix-sidebar-plugins = Plugins
 phoenix-sidebar-themes = Themes
 phoenix-sidebar-backup = Backup & Restore
+phoenix-sidebar-experiments = Experiments
+phoenix-sidebar-sessions = Sessions
 
 # Phoenix: what plugins add to a profile (task 2.3.14)
 phoenix-profile-connections = Connections

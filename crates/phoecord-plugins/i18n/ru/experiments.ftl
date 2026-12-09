@@ -2,7 +2,7 @@
 setting-enable-is-staff = Считать себя сотрудником Discord в клиенте (риск бана)
 
 # The Experiments button under Home and its window (P.22)
-server-list-experiments = Опыты
+settings-page-experiments = Эксперименты
 experiments-window-title = Эксперименты
 experiments-window-warning = Эксперименты — это функции Discord, которые ещё не вышли: они могут не работать или измениться в любой момент. PhoeCord только показывает их здесь и ничего не меняет.
 experiments-window-staff-on = «Считать себя сотрудником Discord» включено: флаги вашего пользователя переписываются, чтобы клиент открыл меню сотрудников и разработчиков. Это самая рискованная настройка PhoeCord: Discord может забанить аккаунт, который ведёт себя как сотрудник. Выключите её на вкладке настроек PhoeCord, если не готовы к этому.

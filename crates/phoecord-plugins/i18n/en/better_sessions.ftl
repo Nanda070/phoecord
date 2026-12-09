@@ -12,7 +12,7 @@ setting-background-check = Check for new sessions in the background
 setting-check-interval = Check interval, minutes
 
 # The Sessions button under Home and its window (P.23)
-server-list-sessions = Sessions
+settings-page-sessions = Sessions
 sessions-window-title = Your sessions ({ $count })
 sessions-window-detail = { $os } · { $platform } · { $location } · last used { $time }
 sessions-window-page = Showing { $from }–{ $to } of { $count }

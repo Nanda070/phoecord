@@ -27,6 +27,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Plugin windows open under `phoecord launch` (the proxy transport, which 0.1.0.2498 uses): `Host::open_modal` failed there, so the Sessions and Experiments buttons under Home did nothing. The loader now takes the proxy's modals over the loader pipe and sends the clicks back.
 - The buttons under Home are compact pills that fit the server list, with shorter labels, and no longer blink when the loader fails to ask for them; the list is wrapped when any plugin with such a button is on.
 - SilentMessageToggle's chat input button is the client's own bell (a red slashed bell when on) instead of a text pill, and shows its state under `phoecord launch`.
+- Experiments and BetterSessions are pages in PhoeCord's section of Discord's settings (listed while the plugin is on), as Vencord keeps them in the settings, instead of buttons under Home. New plugin menu kind `settings_page` (event `ui:settings_page_action`). Live check pending.
+- ReadAllNotificationsButton is one round button with the client's double checkmark under Home; it no longer blinks when the loader fails to ask for it. Live check pending.
+- SilentMessageToggle's chat input button is the client's own bell (a red slashed bell when on) instead of a text pill, and shows its state under `phoecord launch`. It sits next to the GIF button, in the gift button's slot when that is hidden; the new position's live check is pending.
 
 ### Added
 

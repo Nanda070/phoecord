@@ -162,6 +162,10 @@ A click on a button your plugin put over the chat input (task 2.3.15): a `[[menu
 
 A click on a button your plugin put under Home in the server list (task 2.4.24): a `[[menu]]` entry with `kind = "server_list"` (`MenuEntry::in_menu(MenuKind::ServerList)` in Rust). Its label is the button's text. Phoenix shows at most four plugin buttons, in run order; delivered only to the plugin that declared the button. Payload: `{"entry"}`. List `"ui:server_list_action"` in `events`. Rust: `Event::Ui(UiEvent::ServerListAction { entry })`. Built-in plugins only switch the wrap on for now.
 
+### settings_page_action
+
+The user opened your plugin's page in PhoeCord's settings section: a `[[menu]]` entry with `kind = "settings_page"` (`MenuEntry::in_menu(MenuKind::SettingsPage)` in Rust). What you give `open_modal` is the page's content, and its buttons answer as a modal's. Payload: `{"entry"}`. Rust: `Event::Ui(UiEvent::SettingsPageAction { entry })`. Only Experiments and BetterSessions have a page for now.
+
 ### `shortcut_action`
 
 A key your plugin answers in Phoenix's chat (task 2.3.15): a `[[menu]]` entry with `kind = "shortcut"` (`MenuEntry::in_menu(MenuKind::Shortcut)` in Rust) whose `id` is the key: the modifiers `ctrl`, `shift`, `alt` that are held, in that order, then `up` or `down`, joined by `_` (`ctrl_up`, `ctrl_shift_down`). Only arrows with at least one modifier can be taken; the label says what the key does. While a channel is shown the key is taken from the client and delivered only to the plugin that declared it, with the channel shown. Payload: `{"entry", "channel_id"?}`. List `"ui:shortcut_action"` in `events`. Rust: `Event::Ui(UiEvent::ShortcutAction { entry, channel_id })`.

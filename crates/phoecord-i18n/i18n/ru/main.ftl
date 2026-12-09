@@ -871,6 +871,8 @@ phoenix-sidebar-phoecord = PhoeCord
 phoenix-sidebar-plugins = Плагины
 phoenix-sidebar-themes = Темы
 phoenix-sidebar-backup = Резервное копирование
+phoenix-sidebar-experiments = Эксперименты
+phoenix-sidebar-sessions = Сеансы
 
 # Phoenix: что плагины добавляют в профиль (задача 2.3.14)
 phoenix-profile-connections = Интеграции

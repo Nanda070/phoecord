@@ -377,6 +377,10 @@ pub struct SharedSink;
 
 impl ModalSink for SharedSink {
     fn open(&self, plugin: &str, modal: Modal) -> Result<(), String> {
+        if crate::ui::plugin_pages::take(plugin, &modal) {
+            REDRAW.store(true, Ordering::Relaxed);
+            return Ok(());
+        }
         if !AVAILABLE.load(Ordering::Relaxed) {
             return Err("modals are off in this client (the root view is not hooked)".into());
         }
@@ -386,7 +390,7 @@ impl ModalSink for SharedSink {
     }
 
     fn close(&self, plugin: &str, id: &str) {
-        if with_shared(|m| m.close(plugin, id)) {
+        if crate::ui::plugin_pages::drop_window(plugin) || with_shared(|m| m.close(plugin, id)) {
             REDRAW.store(true, Ordering::Relaxed);
         }
     }

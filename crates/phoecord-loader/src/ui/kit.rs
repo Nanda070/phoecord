@@ -81,6 +81,8 @@ pub enum Surface {
     Chip,
     /// A button that is only an icon, as the chat input's own: a [`ICON_BUTTON`] px square.
     IconButton,
+    /// A round button of the server list, as wide as the list's own icons are tall.
+    RailIcon,
     /// Layout: the children centred across a column.
     Centered,
     /// A round dot, `size` px across.

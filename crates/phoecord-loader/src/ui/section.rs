@@ -30,7 +30,7 @@ use super::settings::{self, Source, Stored};
 use super::themes_page;
 use crate::theme::Hsla;
 use phoecord_core::Layer;
-use phoecord_core::{SettingKind, Val};
+use phoecord_core::{Modal as Modal_, ModalItem, SettingKind, Val};
 use phoecord_transport::config::Config;
 
 /// The most characters of a description a plugin card shows: about two lines at the card's
@@ -89,6 +89,10 @@ pub enum SectionPage {
     Plugins,
     Themes,
     Backup,
+    /// The Experiments plugin's window as a page.
+    Experiments,
+    /// BetterSessions' window as a page.
+    Sessions,
 }
 
 /// How a button looks.
@@ -126,6 +130,11 @@ pub enum FieldId {
     Setting {
         plugin: String,
         key: String,
+    },
+    /// A field of a plugin's window shown as a page.
+    Window {
+        plugin: String,
+        field: String,
     },
 }
 
@@ -313,6 +322,11 @@ pub enum Press {
     Transport(String),
     /// Opens a link in the browser.
     Link(String),
+    /// A button of a plugin's window shown as a page.
+    Window {
+        plugin: String,
+        action: String,
+    },
 }
 
 /// What the host has to do for a click.
@@ -352,6 +366,12 @@ pub enum Effect {
     Export,
     PickBackup,
     Restore(Box<Plan>),
+    /// A button of a plugin's window: tell the plugin what its fields hold and the button.
+    Window {
+        plugin: String,
+        action: String,
+        fields: Vec<(String, String)>,
+    },
 }
 
 /// A confirm step waiting for the user.
@@ -392,6 +412,8 @@ pub struct State {
     pub buttons: Vec<(ChatButton, bool)>,
     pub pending: Option<Pending>,
     pub notice: Option<Notice>,
+    /// What is typed in the fields of plugins' windows, by plugin and field.
+    window_typed: std::collections::BTreeMap<(String, String), String>,
 }
 
 impl State {
@@ -555,6 +577,16 @@ impl State {
                 Pending::Restore(plan) => Effect::Restore(plan),
             },
             Press::No | Press::Dismiss => return None,
+            Press::Window { plugin, action } => Effect::Window {
+                plugin: plugin.clone(),
+                action: action.clone(),
+                fields: self
+                    .window_typed
+                    .iter()
+                    .filter(|((p, _), v)| p == plugin && !v.is_empty())
+                    .map(|((_, f), v)| (f.clone(), v.clone()))
+                    .collect(),
+            },
         })
     }
 
@@ -566,6 +598,11 @@ impl State {
                 self.open = None;
                 return None;
             }
+            FieldId::Window { plugin, field } => {
+                self.window_typed
+                    .insert((plugin.clone(), field.clone()), text.to_string());
+                return None;
+            }
             FieldId::Upstream => Effect::Own(phoecord_page::Edit::Upstream(text.to_string())),
             FieldId::Setting { plugin, key } => Effect::Typed {
                 plugin: plugin.clone(),
@@ -574,6 +611,70 @@ impl State {
             },
         })
     }
+}
+
+/// `plugin`'s window as a page: its title, texts, fields and buttons. A window's Close button
+/// has no place on a page. Without a window yet, that it is loading.
+pub fn plugin_window(
+    state: &State,
+    plugin: &str,
+    name: &str,
+    window: Option<&Modal_>,
+    ui: Ui<'_>,
+) -> Vec<Node> {
+    let Some(window) = window else {
+        return vec![
+            Node::Title(ui(name, &[])),
+            Node::Muted(ui("phoenix-section-loading", &[])),
+        ];
+    };
+    let mut out = vec![Node::Title(window.title.clone())];
+    for item in &window.body {
+        match item {
+            ModalItem::Text(text) => out.push(Node::Text(text.clone())),
+            ModalItem::Muted(text) => out.push(Node::Muted(text.clone())),
+            ModalItem::Alert(text) => out.push(Node::Alert(text.clone())),
+            ModalItem::Field { id, label } => {
+                let value = state
+                    .window_typed
+                    .get(&(plugin.to_string(), id.clone()))
+                    .cloned()
+                    .unwrap_or_default();
+                out.push(Node::Heading(label.clone()));
+                out.push(Node::Field {
+                    id: FieldId::Window {
+                        plugin: plugin.to_string(),
+                        field: id.clone(),
+                    },
+                    shown: value.clone(),
+                    value,
+                });
+            }
+            // Neither page's window has pictures.
+            _ => {}
+        }
+    }
+    let buttons: Vec<Button> = window
+        .buttons
+        .iter()
+        .filter(|b| b.id != "close")
+        .map(|b| Button {
+            label: b.label.clone(),
+            tone: match b.tone {
+                phoecord_core::ButtonTone::Primary => ButtonTone::Primary,
+                phoecord_core::ButtonTone::Danger => ButtonTone::Danger,
+                _ => ButtonTone::Plain,
+            },
+            press: Press::Window {
+                plugin: plugin.to_string(),
+                action: b.id.clone(),
+            },
+        })
+        .collect();
+    if !buttons.is_empty() {
+        out.push(Node::Buttons(buttons));
+    }
+    out
 }
 
 fn draft(src: &Source<'_>, plugin: &str, key: &str) -> Option<plugins_page::Draft> {

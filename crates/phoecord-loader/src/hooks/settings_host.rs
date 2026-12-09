@@ -22,12 +22,14 @@
 //! [`engine_commit`]: crate::ui::settings::engine_commit
 //! [`file_commit`]: crate::ui::settings::file_commit
 
+use super::settings_sidebar::PhoeCordPage;
 use crate::hooks::guard::LogFn;
 use crate::hooks::section_draw::{Presses, SWITCH_KEYS};
 use crate::hooks::settings_sidebar::Labels;
 use crate::ipc::{Msg, PluginInfo};
 use crate::ui::chat_buttons;
 use crate::ui::plugin_marks::{self, Marks};
+use crate::ui::plugin_pages;
 use crate::ui::section::{self, Effect, FieldId, Node, Pending, SectionPage, State};
 use crate::ui::settings::{self, EditError, Page};
 use crate::ui::settings_view::{self, Action, Actions, Item};
@@ -249,7 +251,10 @@ impl Host {
     /// The page `which` of PhoeCord's section as it is now.
     pub fn section(self: &Arc<Host>, which: SectionPage) -> Arc<Vec<Node>> {
         self.ask_the_proxy();
-        if let Some((at, page, nodes)) = &lock(&self.cache).section
+        // A plugin's window arrives from its own thread: its page is never taken from the cache.
+        let window = matches!(which, SectionPage::Experiments | SectionPage::Sessions);
+        if !window
+            && let Some((at, page, nodes)) = &lock(&self.cache).section
             && *page == which
             && at.elapsed() < FRESH
         {
@@ -330,7 +335,18 @@ impl Host {
                 section::themes(&state, model, &ui)
             }
             SectionPage::Backup => section::backup(&state, &ui),
+            SectionPage::Experiments => window_page(&state, plugin_pages::EXPERIMENTS, &ui),
+            SectionPage::Sessions => window_page(&state, plugin_pages::SESSIONS, &ui),
         }
+    }
+
+    /// The pages the sidebar lists: PhoeCord's own, and a plugin's while it is on.
+    pub fn sidebar_pages(&self) -> Vec<PhoeCordPage> {
+        let config = self.config();
+        PhoeCordPage::ALL
+            .into_iter()
+            .filter(|page| page.plugin().is_none_or(|id| config.is_enabled(id)))
+            .collect()
     }
 
     /// The element of a page with the key `key` was clicked; a switch now shows `on`. Called on
@@ -375,6 +391,16 @@ impl Host {
 
     fn run(self: &Arc<Host>, effect: Effect) {
         match effect {
+            Effect::Window {
+                plugin,
+                action,
+                fields,
+            } => {
+                if plugin_pages::press(&plugin, &action, fields) {
+                    // SAFETY: a click runs on the client's UI thread, outside a draw.
+                    unsafe { crate::hooks::modal::watch(0) };
+                }
+            }
             Effect::Quick(action) => {
                 if let Err(e) = phoecord_page::run(action, &self.paths, &Desktop) {
                     let tr = self.strings();
@@ -837,4 +863,20 @@ mod dialogs {
     pub fn ask(title: &str, body: &str) -> bool {
         message_box(title, body, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
     }
+}
+
+/// The page that shows `plugin`'s window.
+fn window_page(state: &State, plugin: &str, ui: crate::ui::packages::Ui<'_>) -> Vec<Node> {
+    let name = if plugin == plugin_pages::EXPERIMENTS {
+        "phoenix-sidebar-experiments"
+    } else {
+        "phoenix-sidebar-sessions"
+    };
+    section::plugin_window(
+        state,
+        plugin,
+        name,
+        plugin_pages::window(plugin).as_ref(),
+        ui,
+    )
 }

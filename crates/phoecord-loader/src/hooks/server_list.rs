@@ -76,18 +76,30 @@ pub fn buttons_of(items: Vec<Item>) -> Vec<Button> {
 /// refresh thread, never the UI thread.
 pub type Texts = Box<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
 
-/// The `index`th button as a kit node: a small pill that fits the list's width.
+/// ReadAllNotificationsButton: a round icon button, as Vencord's sits among the servers.
+const READ_ALL: &str = "read_all_notifications_button";
+
+/// The `index`th button as a kit node: Read All as a round icon, any other as a small pill that
+/// fits the list's width.
 pub fn node(index: usize, b: &Button) -> Node {
-    Node::stack(
-        Axis::Row,
-        0.0,
-        vec![Node::text(b.label.clone(), Tone::Text, Size::Caption)],
-    )
-    .surface(Surface::Chip)
-    .press(Press {
-        id: format!("server-list-{}-{}", b.plugin, b.entry),
-        key: index,
-    })
+    let (child, surface) = if b.plugin == READ_ALL {
+        let icon = Node::Icon {
+            path: "icons/DoubleCheckmark.svg",
+            size: 18.0,
+            color: 0x00b5_bac1,
+            text: "\u{2713}\u{2713}".into(),
+        };
+        (icon, Surface::RailIcon)
+    } else {
+        let text = Node::text(b.label.clone(), Tone::Text, Size::Caption);
+        (text, Surface::Chip)
+    };
+    Node::stack(Axis::Row, 0.0, vec![child])
+        .surface(surface)
+        .press(Press {
+            id: format!("server-list-{}-{}", b.plugin, b.entry),
+            key: index,
+        })
 }
 
 /// What the buttons read and do.

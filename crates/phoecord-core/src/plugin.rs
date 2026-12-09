@@ -281,10 +281,14 @@ pub enum MenuKind {
     /// Not a menu: a button under Home in the server list (task 2.4.24):
     /// [`UiEvent::ServerListAction`]. The label is the button's text.
     ServerList,
+    /// Not a menu: a page of the plugin's in PhoeCord's section of the settings sidebar, shown
+    /// while the plugin is on. Opening the page sends [`UiEvent::SettingsPageAction`]; what the
+    /// plugin then gives [`crate::Host::open_modal`] is the page's content.
+    SettingsPage,
 }
 
 impl MenuKind {
-    pub const ALL: [MenuKind; 7] = [
+    pub const ALL: [MenuKind; 8] = [
         MenuKind::Message,
         MenuKind::User,
         MenuKind::Channel,
@@ -292,9 +296,11 @@ impl MenuKind {
         MenuKind::ChatBar,
         MenuKind::Shortcut,
         MenuKind::ServerList,
+        MenuKind::SettingsPage,
     ];
 
-    /// The stable name: `message`, `user`, `channel`, `server`, `chat_bar`, `shortcut`, `server_list` (`kind`
+    /// The stable name: `message`, `user`, `channel`, `server`, `chat_bar`, `shortcut`, `server_list`,
+    /// `settings_page` (`kind`
     /// in `plugin.toml`).
     pub fn name(self) -> &'static str {
         match self {
@@ -305,6 +311,7 @@ impl MenuKind {
             MenuKind::ChatBar => "chat_bar",
             MenuKind::Shortcut => "shortcut",
             MenuKind::ServerList => "server_list",
+            MenuKind::SettingsPage => "settings_page",
         }
     }
 
@@ -548,6 +555,9 @@ pub enum UiEvent<'a> {
     /// A click on one of this plugin's [`MenuKind::ServerList`] buttons (task 2.4.24), under Home
     /// in the server list. Delivered to the declaring plugin only. Val form: `{"entry"}`.
     ServerListAction { entry: &'a str },
+    /// The user opened this plugin's page in the settings sidebar ([`MenuKind::SettingsPage`]).
+    /// Delivered to the declaring plugin only. Val form: `{"entry"}`.
+    SettingsPageAction { entry: &'a str },
     /// What the user typed in a field of one of this plugin's modals (task 2.3.12): sent for each
     /// non-empty field just before the [`UiEvent::ModalAction`] or [`UiEvent::ModalClosed`] it
     /// belongs to. Val form: `{"modal", "field", "value"}`.
@@ -596,6 +606,7 @@ impl<'a> UiEvent<'a> {
             UiEvent::ChatBarAction { .. } => "chat_bar_action",
             UiEvent::ShortcutAction { .. } => "shortcut_action",
             UiEvent::ServerListAction { .. } => "server_list_action",
+            UiEvent::SettingsPageAction { .. } => "settings_page_action",
             UiEvent::ModalField { .. } => "modal_field",
             UiEvent::ModalAction { .. } => "modal_action",
             UiEvent::ModalClosed { .. } => "modal_closed",
@@ -615,6 +626,7 @@ impl<'a> UiEvent<'a> {
             UiEvent::ChatBarAction { entry } => Some((entry, MenuKind::ChatBar)),
             UiEvent::ShortcutAction { entry, .. } => Some((entry, MenuKind::Shortcut)),
             UiEvent::ServerListAction { entry } => Some((entry, MenuKind::ServerList)),
+            UiEvent::SettingsPageAction { entry } => Some((entry, MenuKind::SettingsPage)),
             UiEvent::ModalField { .. }
             | UiEvent::ModalAction { .. }
             | UiEvent::ModalClosed { .. }
@@ -668,9 +680,9 @@ impl<'a> UiEvent<'a> {
                 put("entry", Val::Str(entry.into()));
                 put("guild_id", id(guild_id));
             }
-            UiEvent::ChatBarAction { entry } | UiEvent::ServerListAction { entry } => {
-                put("entry", Val::Str(entry.into()))
-            }
+            UiEvent::ChatBarAction { entry }
+            | UiEvent::ServerListAction { entry }
+            | UiEvent::SettingsPageAction { entry } => put("entry", Val::Str(entry.into())),
             UiEvent::ShortcutAction { entry, channel_id } => {
                 put("entry", Val::Str(entry.into()));
                 if let Some(c) = channel_id {
@@ -741,6 +753,7 @@ impl<'a> UiEvent<'a> {
             }),
             "chat_bar_action" => Some(UiEvent::ChatBarAction { entry: entry()? }),
             "server_list_action" => Some(UiEvent::ServerListAction { entry: entry()? }),
+            "settings_page_action" => Some(UiEvent::SettingsPageAction { entry: entry()? }),
             "shortcut_action" => Some(UiEvent::ShortcutAction {
                 entry: entry()?,
                 channel_id: id("channel_id"),

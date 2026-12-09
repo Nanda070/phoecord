@@ -92,6 +92,17 @@ pub fn surface_style(surface: Surface, axis: Axis, gap: f32) -> Style {
             pointer: true,
             ..base
         },
+        Surface::RailIcon => Style {
+            width: Some(Length::Px(ICON_BUTTON)),
+            height: Some(Length::Px(ICON_BUTTON)),
+            align: Some(Align::Center),
+            justify: Some(Justify::Center),
+            background: tint(Tone::Muted, BUTTON_FILL),
+            radius: Some(ICON_BUTTON / 2.0),
+            shrink: Some(0.0),
+            pointer: true,
+            ..base
+        },
         Surface::Centered => Style {
             align: Some(Align::Center),
             ..base

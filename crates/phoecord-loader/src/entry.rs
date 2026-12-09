@@ -3008,6 +3008,18 @@ fn modal_surface(
         Some(transport) => transport.modal_said(said),
         None => relay_said(said),
     });
+    // The Sessions and Experiments settings pages open their plugin's window and answer it.
+    crate::ui::plugin_pages::connect(
+        std::sync::Arc::new(|plugin, entry| {
+            use crate::hooks::context_menu::MenuSink as _;
+            let click = phoecord_transport::menu::MenuClick::SettingsPage;
+            // The plugin may take its time (a request to Discord, IPC): never on the UI thread.
+            let _ = std::thread::Builder::new()
+                .name("phoecord-settings-page".into())
+                .spawn(move || LazyMenu.click(plugin, entry, click));
+        }),
+        deliver.clone(),
+    );
     relay_windows();
     let memory = || crate::hooks::detour::ProcessMemory;
     let modals = crate::ui::modal::shared();
@@ -4391,9 +4403,7 @@ fn image_zoom_surface(
 /// 2.4.24): the rail is wrapped only while one is on at start.
 #[cfg(target_arch = "x86_64")]
 const RAIL_PLUGINS: &[&str] = &[
-    "better_sessions",
     "custom_rpc",
-    "experiments",
     "read_all_notifications_button",
     "server_list_indicators",
 ];
@@ -5570,7 +5580,7 @@ fn ipc_click(click: phoecord_transport::menu::MenuClick) -> ipc::Click {
             guild_id: Some(guild_id),
             ..ipc::Click::default()
         },
-        C::ChatBar | C::ServerList => ipc::Click {
+        C::ChatBar | C::ServerList | C::SettingsPage => ipc::Click {
             menu,
             ..ipc::Click::default()
         },

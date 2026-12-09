@@ -28,7 +28,7 @@
 //!
 //! The Experiments window (P.22): the client's settings page and its toolbar are not located,
 //! so the list Discord's own Experiments page shows is a window of its own, opened by an
-//! "Experiments" button under Home in the server list (`MenuKind::ServerList`, entry
+//! "Experiments" page of PhoeCord's settings section (`MenuKind::SettingsPage`, entry
 //! `experiments`). It starts with a warning, as Vencord's page does (and a second one while
 //! `enableIsStaff` is on), then the counts, the staff flag and the assignments, 15 to a page;
 //! Search filters by part of an id or name (an empty Search shows everything again), Previous
@@ -58,7 +58,7 @@ const STAFF: i64 = 1;
 
 const EVENTS: &[&str] = &["READY", "USER_UPDATE"];
 
-/// The button under Home in the server list.
+/// The entry of the Experiments page in the settings sidebar.
 const BUTTON: &str = "experiments";
 /// The Experiments window.
 const WINDOW: &str = "experiments";
@@ -459,7 +459,8 @@ impl Experiments {
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("Experiments".into());
                 m.menu = vec![
-                    MenuEntry::new(BUTTON, "server-list-experiments").in_menu(MenuKind::ServerList),
+                    MenuEntry::new(BUTTON, "settings-page-experiments")
+                        .in_menu(MenuKind::SettingsPage),
                 ];
                 m
             },
@@ -524,7 +525,7 @@ impl Experiments {
 
     fn on_ui(&self, host: &mut dyn Host, ui: UiEvent<'_>) {
         match ui {
-            UiEvent::ServerListAction { entry: BUTTON } => {
+            UiEvent::SettingsPageAction { entry: BUTTON } => {
                 {
                     let mut st = self.state.lock();
                     st.window.typed = None;
@@ -587,7 +588,7 @@ impl Plugin for Experiments {
             EventKind::RestResponse { method, route } => is_experiments_route(method, route),
             EventKind::Ui { name } => matches!(
                 *name,
-                "server_list_action" | "modal_field" | "modal_action" | "modal_closed"
+                "settings_page_action" | "modal_field" | "modal_action" | "modal_closed"
             ),
             _ => false,
         }
@@ -779,7 +780,7 @@ mod tests {
     }
 
     fn open(p: &Experiments, h: &mut Rec) {
-        ui(p, h, UiEvent::ServerListAction { entry: BUTTON });
+        ui(p, h, UiEvent::SettingsPageAction { entry: BUTTON });
     }
 
     fn texts(m: &Modal) -> Vec<String> {
@@ -810,10 +811,10 @@ mod tests {
             p.manifest()
                 .menu
                 .iter()
-                .any(|e| e.id == BUTTON && e.menu == MenuKind::ServerList)
+                .any(|e| e.id == BUTTON && e.menu == MenuKind::SettingsPage)
         );
         for name in [
-            "server_list_action",
+            "settings_page_action",
             "modal_field",
             "modal_action",
             "modal_closed",
