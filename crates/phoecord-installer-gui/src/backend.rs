@@ -431,11 +431,18 @@ impl Backend {
     /// Start `channel` through PhoeCord (`phoecord launch --channel <c>`, detached) and watch the
     /// first seconds: [`Msg::Launched`] carries what `phoecord` said if it stopped.
     pub fn launch(&self, channel: Channel) {
+        self.launch_build(channel, None);
+    }
+
+    /// [`Backend::launch`] of one Phoenix build (2.4.30): `installed` or a version kept beside it
+    /// (`phoecord launch --build`); `None` leaves `[phoenix] build` to choose.
+    pub fn launch_build(&self, channel: Channel, build: Option<String>) {
         self.spawn("launch", move |b| {
             let r = if b.mode.is_dry() {
                 Ok(())
             } else {
-                start_client(&b.mode.paths(), &proxy_exe(), channel).map_err(Box::new)
+                start_client(&b.mode.paths(), &proxy_exe(), channel, build.as_deref())
+                    .map_err(Box::new)
             };
             b.send(Msg::Launched(r));
         });
@@ -471,7 +478,12 @@ const LAUNCH_TAIL_LINES: usize = 4;
 /// watch it until the proxy answers or [`LAUNCH_WATCH`] passes. A `launch` that exits on its own is a
 /// failure, unless it only handed the client to a proxy that already runs (it exits 0 then), or it
 /// started Phoenix in-process, with no proxy at all (2.2.8; it exits 0 then too).
-fn start_client(paths: &Paths, exe: &Path, channel: Channel) -> Result<(), LaunchFailure> {
+fn start_client(
+    paths: &Paths,
+    exe: &Path,
+    channel: Channel,
+    build: Option<&str>,
+) -> Result<(), LaunchFailure> {
     let early = |e: anyhow::Error| LaunchFailure {
         said: format!("{e:#}"),
         log: None,
@@ -486,8 +498,12 @@ fn start_client(paths: &Paths, exe: &Path, channel: Channel) -> Result<(), Launc
         .try_clone()
         .with_context(|| format!("opening {}", log.display()))
         .map_err(early)?;
+    let mut args = vec!["launch", "--channel", channel.name()];
+    if let Some(build) = build {
+        args.extend(["--build", build]);
+    }
     let mut child = phoecord_proxy::process::command(exe)
-        .args(["launch", "--channel", channel.name()])
+        .args(args)
         .env("NO_COLOR", "1")
         .stdin(std::process::Stdio::null())
         .stdout(out)
@@ -634,7 +650,7 @@ mod tests {
             t.path(),
             "echo \"listening\"; echo \"phoecord: error: Discord canary is not installed ($*)\" >&2; exit 1",
         );
-        let f = start_client(&paths, &exe, Channel::Canary).unwrap_err();
+        let f = start_client(&paths, &exe, Channel::Canary, None).unwrap_err();
         assert_eq!(
             f.said,
             "listening\nphoecord: error: Discord canary is not installed (launch --channel canary)"
@@ -647,10 +663,10 @@ mod tests {
     fn a_launch_that_quits_without_a_proxy_is_a_failure() {
         let t = tempfile::tempdir().unwrap();
         let (paths, exe) = fake_launch(t.path(), "exit 0");
-        let f = start_client(&paths, &exe, Channel::Stable).unwrap_err();
+        let f = start_client(&paths, &exe, Channel::Stable, None).unwrap_err();
         assert_eq!(f.said, "");
         let (paths, exe) = fake_launch(t.path(), "exit 3");
-        let f = start_client(&paths, &exe, Channel::Stable).unwrap_err();
+        let f = start_client(&paths, &exe, Channel::Stable, None).unwrap_err();
         assert!(f.said.contains('3'), "{}", f.said);
     }
 
@@ -659,9 +675,9 @@ mod tests {
     fn phoenix_started_in_process_quits_without_a_proxy_and_that_is_fine() {
         let t = tempfile::tempdir().unwrap();
         let (paths, exe) = fake_launch(t.path(), "exit 0");
-        start_client(&paths, &exe, Channel::Phoenix).unwrap();
+        start_client(&paths, &exe, Channel::Phoenix, None).unwrap();
         let (paths, exe) = fake_launch(t.path(), "exit 1");
-        assert!(start_client(&paths, &exe, Channel::Phoenix).is_err());
+        assert!(start_client(&paths, &exe, Channel::Phoenix, None).is_err());
     }
 
     #[test]
@@ -671,7 +687,7 @@ mod tests {
             config: t.path().join("config.toml"),
             data: t.path().join("data"),
         };
-        let f = start_client(&paths, &t.path().join("missing"), Channel::Stable).unwrap_err();
+        let f = start_client(&paths, &t.path().join("missing"), Channel::Stable, None).unwrap_err();
         assert!(f.said.starts_with("starting "), "{}", f.said);
         assert_eq!(f.log, None);
     }

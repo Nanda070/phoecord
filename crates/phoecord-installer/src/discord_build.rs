@@ -24,7 +24,7 @@
 //! behind [`Http`], so tests use a fake and never touch it.
 
 use crate::pe_version;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use phoecord_loader::supported::{self, Distro, Manifest};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
@@ -318,6 +318,79 @@ fn merge_moved_prefs(local: &Path, roaming: &Path) -> io::Result<usize> {
 #[must_use]
 pub fn keeps_local_data(version: &str) -> bool {
     supported::parts(version).is_some_and(|p| p.first() == Some(&0))
+}
+
+/// Where builds kept beside the installed one live (2.4.30), under Phoenix's own folder:
+/// `%LOCALAPPDATA%\DiscordPhoenix\phoecord-builds\<version>`. The path keeps the
+/// `DiscordPhoenix` component, by which the loader knows a Phoenix client.
+pub const BESIDE_DIR: &str = "phoecord-builds";
+
+/// The folder of builds beside `app` (`…\DiscordPhoenixpp`).
+#[must_use]
+pub fn beside_root(app: &Path) -> PathBuf {
+    app.parent().unwrap_or(app).join(BESIDE_DIR)
+}
+
+/// Moves the staged build next to `app` instead of into it (2.4.30): the installed build stays
+/// as it is, and the launcher starts either. Returns the build's version and folder.
+pub fn install_beside(data_dir: &Path, app: &Path) -> Result<Option<(String, PathBuf)>> {
+    let Some((version, staged)) = staged(data_dir) else {
+        return Ok(None);
+    };
+    let root = beside_root(app);
+    fs::create_dir_all(&root)?;
+    let dest = root.join(&version);
+    if dest.exists() {
+        if client(&dest).as_deref().is_some_and(in_use) {
+            bail!("Discord {version} is running from {}", dest.display());
+        }
+        fs::remove_dir_all(&dest)?;
+    }
+    fs::rename(&staged, &dest)
+        .with_context(|| format!("moving {} to {}", staged.display(), dest.display()))?;
+    let _ = fs::remove_file(chosen_marker(data_dir, &version));
+    Ok(Some((version, dest)))
+}
+
+/// The builds beside `app`, `(version, executable)`, newest first; a folder without a client is
+/// left out.
+#[must_use]
+pub fn beside_builds(app: &Path) -> Vec<(String, PathBuf)> {
+    let mut found = fs::read_dir(beside_root(app))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| {
+            let exe = client(&e.path())?;
+            let version = pe_version::file_version(&exe)
+                .or_else(|| e.file_name().to_str().map(str::to_string))?;
+            Some((version, exe))
+        })
+        .collect::<Vec<_>>();
+    found.sort_by_key(|(v, _)| std::cmp::Reverse(supported::parts(v)));
+    found
+}
+
+/// The build beside `app` that is `version` (`2.0.101081` matches `2.0.101081.0`).
+#[must_use]
+pub fn beside_build(app: &Path, version: &str) -> Option<PathBuf> {
+    beside_builds(app)
+        .into_iter()
+        .find(|(v, _)| same_build(v, version))
+        .map(|(_, exe)| exe)
+}
+
+/// Removes the build beside `app` that is `version`; refused while it runs.
+pub fn remove_beside(app: &Path, version: &str) -> Result<()> {
+    let Some(exe) = beside_build(app, version) else {
+        return Ok(());
+    };
+    if in_use(&exe) {
+        bail!("Discord {version} is running");
+    }
+    let dir = exe.parent().context("the build has no folder")?;
+    fs::remove_dir_all(dir).with_context(|| format!("removing {}", dir.display()))
 }
 
 /// The manifest from [`supported::MANIFEST_URL`], else the compiled-in one with why.
@@ -1283,6 +1356,39 @@ mod tests {
         assert!(restore_moved_data(&local, &roaming).unwrap().is_empty());
         assert!(keeps_local_data("0.1.0.2498"));
         assert!(!keeps_local_data("2.0.101081"));
+    }
+
+    #[test]
+    fn a_build_beside_leaves_the_installed_one_alone() {
+        let t = tempfile::tempdir().unwrap();
+        let data = t.path().join("data");
+        let app = t.path().join("DiscordPhoenix/app");
+        fs::create_dir_all(&app).unwrap();
+        let installed = pe_version::fake_pe(Some((0, 1, 0, 2498)));
+        fs::write(app.join("Discord.exe"), &installed).unwrap();
+        let newer = pe_version::fake_pe(Some((2, 0, 3, 0)));
+        let pkg = package(&[
+            ("files/DiscordDevelopment.exe", &newer),
+            (
+                "files/discord-packaging.json",
+                br#"{"runtime_executable": "DiscordDevelopment.exe"}"#,
+            ),
+        ]);
+        let mut d = distro(&pkg);
+        d.version = "2.0.3".into();
+        let no = AtomicBool::new(false);
+        stage(&Fake::new(pkg), &d, &data, &no, Duration::ZERO, &mut |_| {}).unwrap();
+        let (v, dir) = install_beside(&data, &app).unwrap().unwrap();
+        assert_eq!(v, "2.0.3");
+        assert_eq!(dir, t.path().join("DiscordPhoenix/phoecord-builds/2.0.3"));
+        assert_eq!(fs::read(app.join("Discord.exe")).unwrap(), installed);
+        assert_eq!(staged(&data), None);
+        let exe = beside_build(&app, "2.0.3.0").unwrap();
+        assert_eq!(exe, dir.join("DiscordDevelopment.exe"));
+        assert_eq!(beside_builds(&app).len(), 1);
+        remove_beside(&app, "2.0.3").unwrap();
+        assert!(beside_builds(&app).is_empty());
+        assert!(app.join("Discord.exe").is_file());
     }
 
     #[test]

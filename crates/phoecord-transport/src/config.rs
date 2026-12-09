@@ -112,6 +112,17 @@ pub struct Phoenix {
     /// signature table for, where its other hooks would stay off or miss; `on` always, `off` never.
     /// `phoecord launch --gate-only` and `--full` override it for one launch.
     pub gate_only: GateOnly,
+    /// Which Phoenix build `phoecord launch --channel phoenix` starts (2.4.30): `None` (the
+    /// default) is the installed one in `…\DiscordPhoenixpp`, a version one of the builds the
+    /// app keeps beside it (`…\DiscordPhoenix\phoecord-builds\<version>`). `--build` overrides it
+    /// for one launch. A version no longer there starts the installed build.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
+    /// Give each build kept beside the installed one its own data folder (`LIBDISCORD_DATA_DIR`
+    /// = `<build>\data`) instead of the shared `%LOCALAPPDATA%\DiscordPhoenix` (2.4.30). Off by
+    /// default: one login and one set of settings for every build. On when a newer build's data
+    /// is found to break an older one's (you sign in again in each build).
+    pub separate_data: bool,
 }
 
 /// `[phoenix] gate_only`.
@@ -132,6 +143,8 @@ impl Default for Phoenix {
             full_ready: true,
             access_gate: true,
             gate_only: GateOnly::Auto,
+            build: None,
+            separate_data: false,
         }
     }
 }

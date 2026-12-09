@@ -33,6 +33,12 @@ pub enum Event {
     Staged(Result<String, Fail>),
     /// "Install now" ended.
     Applied(Result<Applied, String>),
+    /// The builds kept beside the installed one (2.4.30), read again after a change, and what
+    /// the change did when it failed.
+    Beside {
+        builds: Vec<(String, PathBuf)>,
+        error: Option<String>,
+    },
 }
 
 /// Why a download stopped, as the row words it.
@@ -98,6 +104,12 @@ pub struct State {
     pub partial: u64,
     /// The newest build on each of Discord's channels (2.4.30), for the build picker.
     pub latest: Vec<(Release, Result<Distro, String>)>,
+    /// The builds kept beside the installed one, `(version, executable)` (2.4.30).
+    pub beside: Vec<(String, PathBuf)>,
+    /// Why the last change to them failed.
+    pub beside_error: Option<String>,
+    /// Whether they were read once for this window.
+    pub beside_read: bool,
     /// `--dry-run`: the Windows entries stand in on any OS, so the row can be looked at.
     dry: bool,
     cancel: Arc<AtomicBool>,
@@ -243,6 +255,45 @@ impl State {
     /// Download and stage `distro`. `chosen` (the build picker, 2.4.30): it then goes in over any
     /// installed build, a newer one too.
     pub fn download_distro(&mut self, backend: &Backend, distro: Distro, chosen: bool) {
+        self.download_to(backend, distro, chosen, None);
+    }
+
+    /// Download `distro` and keep it beside the installed Phoenix in `app` (2.4.30): nothing is
+    /// replaced, and the launcher starts either build.
+    pub fn download_beside(&mut self, backend: &Backend, distro: Distro, app: PathBuf) {
+        self.download_to(backend, distro, false, Some(app));
+    }
+
+    /// Re-reads the builds kept beside `app`.
+    pub fn refresh_beside(&self, backend: &Backend, app: PathBuf) {
+        backend.spawn_job("discord-build-beside", move || {
+            Some(Msg::DiscordBuild(Event::Beside {
+                builds: discord_build::beside_builds(&app),
+                error: None,
+            }))
+        });
+    }
+
+    /// Removes the build `version` kept beside `app`.
+    pub fn remove_beside(&self, backend: &Backend, app: PathBuf, version: String) {
+        backend.spawn_job("discord-build-remove", move || {
+            let error = discord_build::remove_beside(&app, &version)
+                .err()
+                .map(|e| format!("{e:#}"));
+            Some(Msg::DiscordBuild(Event::Beside {
+                builds: discord_build::beside_builds(&app),
+                error,
+            }))
+        });
+    }
+
+    fn download_to(
+        &mut self,
+        backend: &Backend,
+        distro: Distro,
+        chosen: bool,
+        beside: Option<PathBuf>,
+    ) {
         if self.busy() {
             return;
         }
@@ -278,6 +329,18 @@ impl State {
                     Ok(v)
                 })
             };
+            // Kept beside the installed build: moved next to it now, and the list read again.
+            if let (Ok(_), Some(app)) = (&r, &beside)
+                && !mode.is_dry()
+            {
+                let moved = discord_build::install_beside(&mode.paths().data, app)
+                    .map_err(|e| format!("{e:#}"));
+                b.send(Msg::DiscordBuild(Event::Beside {
+                    builds: discord_build::beside_builds(app),
+                    error: moved.err(),
+                }));
+                return Some(Msg::DiscordBuild(Event::Applied(Ok(Applied::Nothing))));
+            }
             Some(Msg::DiscordBuild(Event::Staged(r)))
         });
     }
@@ -374,6 +437,10 @@ impl State {
             }
             Event::Applied(Ok(Applied::Nothing | Applied::Kept(_))) => self.step = Step::Idle,
             Event::Applied(Err(why)) => self.step = Step::InstallFailed(why),
+            Event::Beside { builds, error } => {
+                self.beside = builds;
+                self.beside_error = error;
+            }
         }
         None
     }
