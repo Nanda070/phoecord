@@ -154,3 +154,79 @@ impl Plugin for JumpToTop {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::Rec;
+
+    #[test]
+    fn links_name_the_server_or_a_dm() {
+        assert_eq!(
+            message_link(Some(1), 2, 3),
+            "https://discord.com/channels/1/2/3"
+        );
+        assert_eq!(
+            message_link(None, 2, 3),
+            "https://discord.com/channels/@me/2/3"
+        );
+    }
+
+    #[test]
+    fn the_button_links_the_first_message_of_the_channel_shown() {
+        let p = JumpToTop::new();
+        let mut host = Rec::default().answer(
+            "GET",
+            "/channels/5/messages?after=0&limit=1",
+            200,
+            r#"[{"id":"77"}]"#,
+        );
+        host.channel_guilds.insert(5, 9);
+        p.on_event(
+            &mut host,
+            Event::RestRequest {
+                method: "GET",
+                route: "/channels/5/messages?limit=50",
+                body: None,
+            },
+        );
+        p.on_event(
+            &mut host,
+            Event::Ui(UiEvent::ChatBarAction { entry: BUTTON }),
+        );
+        let frame = &host.dispatched[0];
+        assert_eq!(frame.str_at(&["d", "channel_id"]), Some("5"));
+        assert_eq!(frame.str_at(&["d", "guild_id"]), Some("9"));
+        assert!(
+            frame
+                .str_at(&["d", "content"])
+                .unwrap()
+                .contains("https://discord.com/channels/9/5/77")
+        );
+    }
+
+    #[test]
+    fn the_channel_menu_falls_back_to_the_channel_id_and_no_channel_is_said() {
+        let p = JumpToTop::new();
+        let mut host = Rec::default();
+        p.on_event(
+            &mut host,
+            Event::Ui(UiEvent::ChannelMenuAction {
+                entry: MENU,
+                channel_id: 6,
+                guild_id: None,
+            }),
+        );
+        assert!(
+            host.dispatched[0]
+                .str_at(&["d", "content"])
+                .unwrap()
+                .contains("https://discord.com/channels/@me/6/6")
+        );
+        p.on_event(
+            &mut host,
+            Event::Ui(UiEvent::ChatBarAction { entry: BUTTON }),
+        );
+        assert_eq!(host.dispatched.len(), 1);
+        assert!(host.notes[0].1.starts_with("Open a channel"));
+    }
+}
