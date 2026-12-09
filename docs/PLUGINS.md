@@ -169,7 +169,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | ShowTimeoutDuration | How long a timeout lasts | 🎨 UI | v1.0 | done: 2.4.13: the time left of the author's timeout counting down in red under the message (`displayStyle`: `ssalggnikool` always, `tooltip` while the row is hovered); Phoenix's timeout icon is not reachable; the live run: 2.5.1 |
 | SilentMessageToggle | Button for silent messages | 🌐 + 🎨 | v1.0 | done: data and `/phoecord silent`; the chat bar button is in review (#337, 2.3.15) |
 | SilentTyping | Hide that you are typing | 🌐 Network | v1.0 | done |
-| SortFriendRequests | Sort friend requests by date | 🎨 UI | 1.x | 3.2.3 |
+| SortFriendRequests | Sort friend requests by date | 🎨 UI | 1.x | partial: P.68 (`sort_friend_requests`): the pending requests reach the client newest first (`READY`, `GET /users/@me/relationships`), and "Friend Requests" under Home lists the incoming and outgoing ones newest first, with dates under `showDates` / not ported: the date on the client's own Friends rows (the page is not located), and the order there if Phoenix sorts the rows itself (the live run tells); the live run is 2.5.1 |
 | SpotifyControls | Spotify player above the account panel | 🎨 UI | v1.0 | done (2.3.17, #331): `spotify_controls`, a card above the account panel with cover, track, progress and previous / play-pause / next (Spotify's API with the token Discord holds, `api.spotify.com` only); no seeking; not run on Phoenix |
 | SpotifyCrack | Free listen-along, no auto-pause | ⛔ N/A | — | Spotify-side, out of scope |
 | SpotifyShareCommands | /track, /album, /artist commands | 🌐 Network | v1.0 | done — `/phoecord track`, `album`, `artist` |
