@@ -1055,6 +1055,24 @@ mod tests {
     }
 
     #[test]
+    fn every_theme_of_the_dropdown_has_a_name_in_both_languages() {
+        for ftl in [
+            include_str!("../i18n/en/shiki_codeblocks.ftl"),
+            include_str!("../i18n/ru/shiki_codeblocks.ftl"),
+        ] {
+            for value in theme_values() {
+                // The settings page names an option by the link's file.
+                let file = value.rsplit('/').next().unwrap_or_default();
+                let key = format!(
+                    "setting-shiki-theme-option-{} = ",
+                    file.trim_end_matches(".json")
+                );
+                assert!(ftl.lines().any(|l| l.starts_with(&key)), "{key}");
+            }
+        }
+    }
+
+    #[test]
     fn fences_give_a_language_and_the_code() {
         let blocks = extract_blocks("look:\n```rust\nfn main() {}\n```\nand\n```\nplain\n```");
         assert_eq!(
