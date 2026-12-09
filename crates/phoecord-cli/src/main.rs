@@ -795,16 +795,7 @@ fn with_build_env(
     cfg: &Config,
     client: &phoecord_installer::discover::Client,
 ) -> ClientStart {
-    let mut vars = vec![(
-        phoecord_loader::choice::ENV_BUILD.to_string(),
-        build.clone().unwrap_or_else(|| "installed".into()),
-    )];
-    if build.is_some() && cfg.phoenix.separate_data {
-        vars.push((
-            "LIBDISCORD_DATA_DIR".into(),
-            client.root.join("data").display().to_string(),
-        ));
-    }
+    let vars = build_env(build.as_deref(), cfg.phoenix.separate_data, &client.root);
     match &mut start {
         ClientStart::Injected(s) | ClientStart::InProcess(s) => s.env.extend(vars),
         ClientStart::Command(cmd) => {
@@ -812,6 +803,26 @@ fn with_build_env(
         }
     }
     start
+}
+
+/// The variables a Phoenix start gets for its build (2.4.30): which build it is, and for a build
+/// kept beside the installed one with `separate` its own data folders under `root\data`, so it
+/// never touches the installed build's `%LOCALAPPDATA%` and `%APPDATA%` `DiscordPhoenix`.
+fn build_env(build: Option<&str>, separate: bool, root: &Path) -> Vec<(String, String)> {
+    let mut vars = vec![(
+        phoecord_loader::choice::ENV_BUILD.to_string(),
+        build.unwrap_or("installed").to_string(),
+    )];
+    if build.is_some() && separate {
+        let data = root.join("data");
+        for (var, dir) in [
+            ("LIBDISCORD_DATA_DIR", "local"),
+            ("LIBDISCORD_ROAMING_DIR", "roaming"),
+        ] {
+            vars.push((var.to_string(), data.join(dir).display().to_string()));
+        }
+    }
+    vars
 }
 
 /// The start of the Phoenix in `client`: gate-only, or the transport [`phoenix::choose`] picks.
@@ -1382,6 +1393,31 @@ fn switch(paths: &Paths, name: &str, to: Option<bool>, l10n: &Localizer) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_build_gets_its_own_data_folders_and_the_installed_one_none() {
+        let root = Path::new("C:/L/DiscordPhoenix/phoecord-builds/2.0.101081");
+        let kept = build_env(Some("2.0.101081"), true, root);
+        assert_eq!(kept[0], ("PHOECORD_BUILD".into(), "2.0.101081".into()));
+        let get = |vars: &[(String, String)], k: &str| {
+            vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+        };
+        assert_eq!(
+            get(&kept, "LIBDISCORD_DATA_DIR"),
+            Some(root.join("data").join("local").display().to_string())
+        );
+        assert_eq!(
+            get(&kept, "LIBDISCORD_ROAMING_DIR"),
+            Some(root.join("data").join("roaming").display().to_string())
+        );
+        let shared = build_env(Some("2.0.101081"), false, root);
+        assert_eq!(shared.len(), 1);
+        let installed = build_env(None, true, Path::new("C:/L/DiscordPhoenix/app"));
+        assert_eq!(
+            installed,
+            vec![("PHOECORD_BUILD".into(), "installed".into())]
+        );
+    }
 
     /// Every `"cli-…"`, `"cmd-…"` and `"plugin-desc-…"` literal in the CLI sources.
     fn requested_keys() -> Vec<String> {
