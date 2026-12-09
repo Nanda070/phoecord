@@ -277,6 +277,19 @@ impl Styling {
         true
     }
 
+    /// Makes the `Div` a flex column, whatever it was.
+    ///
+    /// # Safety
+    /// `div` is a live `Div`.
+    unsafe fn column(&self, div: usize) {
+        // SAFETY: the caller's contract; both bytes are inside the `Div`'s own style.
+        unsafe {
+            let style = (self.style)(div) as *mut u8;
+            style.add(STYLE_DISPLAY).write(FLEX_DISPLAY);
+            style.add(STYLE_DIRECTION).write(COLUMN);
+        }
+    }
+
     /// As [`Styling::fill`], and a flex column too, so a child made to fill a flex parent
     /// (`flex-1`, as `DiscordApp`'s content element) keeps its height inside it.
     ///
@@ -820,6 +833,20 @@ impl Builders {
             (self.push_child)(div + CHILDREN, address(&mut element));
         }
         Ok(())
+    }
+
+    /// Makes the `Div` at `div` stack its children from top to bottom; `false`, leaving it as
+    /// it was, without the style functions and their layout.
+    ///
+    /// # Safety
+    /// As [`Builders::push_into`].
+    pub unsafe fn stack_children(&self, div: usize) -> bool {
+        let Some(styling) = self.styling.filter(|_| self.layout) else {
+            return false;
+        };
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { styling.column(div) };
+        true
     }
 
     /// [`Builders::append`] of the lines, with the client's element struck through and the hover

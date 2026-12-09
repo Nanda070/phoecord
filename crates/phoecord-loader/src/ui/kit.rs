@@ -69,6 +69,8 @@ pub enum Surface {
     Plain,
     /// A tinted panel with a hairline border and 8 px corners.
     Card(Tone),
+    /// An opaque panel, for what stands over the client's own content.
+    Floating,
     /// A quote-like panel: a 2 px bar of the tone on its left, a faint tint.
     Quote(Tone),
     /// A small label with round ends.

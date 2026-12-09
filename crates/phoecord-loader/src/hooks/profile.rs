@@ -28,7 +28,7 @@ use crate::hooks::element::{Builders, Child, ElementError, Two, intern};
 use crate::hooks::guard::LogFn;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::log::Logger;
-use crate::ui::kit::{Node, Surface, Tone};
+use crate::ui::kit::{Axis, Node, Surface};
 use crate::ui::profile::{Facts, Models, ProfileClient, ProfileHook, Section, Seen, lines};
 use crate::ui::profile_ui::{self, ProfileAction, ProfileState};
 use phoecord_i18n::{Args, Localizer};
@@ -279,6 +279,17 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
             log,
         },
     );
+}
+
+/// Turns every row that wraps into a column, so that nothing is wider than one chip.
+fn narrow(node: &mut Node) {
+    if let Node::Box(boxed) = node {
+        if boxed.wrap {
+            boxed.wrap = false;
+            boxed.axis = Axis::Column;
+        }
+        boxed.children.iter_mut().for_each(narrow);
+    }
 }
 
 /// The profile surface's view of the running client.
@@ -579,8 +590,9 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
         };
         let mut all = Node::column(12.0, nodes);
         if self.card {
-            // The frame's own padding does not reach what is added after its parts.
-            all = all.surface(Surface::Card(Tone::Muted)).fill();
+            // A popout is as wide as its widest part: a row of chips would widen it.
+            narrow(&mut all);
+            all = all.surface(Surface::Floating);
         }
         let draw = crate::hooks::kit_draw::KitDraw {
             builders: &kit.builders,
@@ -594,6 +606,8 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
         // SAFETY: as above; for a frame `out` is its `div`, not yet an element.
         let added = unsafe {
             if self.card {
+                // The popout's frame is a flex row: without this the panel stands beside it.
+                kit.builders.stack_children(call.out);
                 kit.builders.push_into(call.out, child)
             } else {
                 kit.builders.append(&self.memory, call.out, &[child])
@@ -759,6 +773,18 @@ mod tests {
             mark.after(&call(1));
         }
         assert_eq!(said.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn in_a_frame_a_wrapping_row_becomes_a_column() {
+        let chip = |text: &str| Node::pill(text, crate::ui::kit::Tone::Muted);
+        let row = Node::row(6.0, vec![chip("a"), chip("b")]).wrap_children();
+        let mut all = Node::column(12.0, vec![row]);
+        narrow(&mut all);
+        let row = all.boxed().unwrap().children[0].boxed().unwrap();
+        assert_eq!((row.axis, row.wrap), (Axis::Column, false));
+        // A chip's own row stays one.
+        assert_eq!(row.children[0].boxed().unwrap().axis, Axis::Row);
     }
 
     #[test]
