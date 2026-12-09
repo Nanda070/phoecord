@@ -286,7 +286,7 @@ impl<'a> Pe<'a> {
 /// the real number. Builds whose string and fixed version agree read the same either way.
 #[must_use]
 pub fn string_file_version(blob: &[u8], fixed: &str) -> Option<String> {
-    let key: Vec<u8> = "FileVersion "
+    let key: Vec<u8> = "FileVersion\0"
         .encode_utf16()
         .flat_map(u16::to_le_bytes)
         .collect();
@@ -316,8 +316,8 @@ mod string_version_tests {
 
     fn block(value: &str) -> Vec<u8> {
         let mut b = vec![0u8; 6];
-        b.extend("FileVersion ".encode_utf16().flat_map(u16::to_le_bytes));
-        while b.len() % 4 != 0 {
+        b.extend("FileVersion\0".encode_utf16().flat_map(u16::to_le_bytes));
+        while !b.len().is_multiple_of(4) {
             b.push(0);
         }
         b.extend(value.encode_utf16().flat_map(u16::to_le_bytes));
