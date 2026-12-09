@@ -437,13 +437,13 @@ impl BetterSessions {
             Ok(r) => r,
             Err(e) => {
                 let body = host.t("sessions-error", &[("error", &e)]);
-                host.notify("BetterSessions", &body);
+                self.say(host, body);
                 return;
             }
         };
         if report.sessions.is_empty() {
             let body = host.t("sessions-none", &[]);
-            host.notify("BetterSessions", &body);
+            self.say(host, body);
             return;
         }
         let w = Window {
@@ -455,6 +455,17 @@ impl BetterSessions {
             *self.window() = Some(w);
         } else {
             let body = render(host, &report);
+            host.notify("BetterSessions", &body);
+        }
+    }
+
+    /// Why there is no list: on the page itself, or as a notification where the host draws no
+    /// windows.
+    fn say(&self, host: &mut dyn Host, body: String) {
+        *self.window() = None;
+        let page = Modal::new(WINDOW, host.t("settings-page-sessions", &[]))
+            .with(ModalItem::Alert(body.clone()));
+        if host.open_modal(page).is_err() {
             host.notify("BetterSessions", &body);
         }
     }
@@ -881,7 +892,9 @@ mod tests {
         let mut h = Rec::default().answer("GET", "/auth/sessions", 500, "{}");
         h.draws_modals = true;
         ui(&p, &mut h, UiEvent::SettingsPageAction { entry: BUTTON });
-        assert!(h.notes[0].1.contains("500"));
+        assert!(h.notes.is_empty(), "the page says why");
+        assert!(texts(&h.modals[0])[0].contains("500"));
+        h.modals.clear();
         // Clicks with no window open do nothing.
         ui(
             &p,

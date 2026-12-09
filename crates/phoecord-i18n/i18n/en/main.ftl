@@ -1130,6 +1130,7 @@ phoenix-section-ok = OK
 phoenix-section-read-only = Text, numbers and lists are only shown here for now: change them in config.toml.
 phoenix-section-empty = (empty)
 phoenix-section-loading = Loading the list of plugins…
+phoenix-section-loading-page = Loading…
 phoenix-section-more = …and { $count } more
 phoenix-section-restart-title = Restart Discord now?
 phoenix-section-restart-body = Discord closes at once and starts again with PhoeCord.

@@ -398,7 +398,7 @@ impl Host {
             } => {
                 if plugin_pages::press(&plugin, &action, fields) {
                     // SAFETY: a click runs on the client's UI thread, outside a draw.
-                    unsafe { crate::hooks::modal::watch(0) };
+                    unsafe { crate::hooks::modal::watch_page(0) };
                 }
             }
             Effect::Quick(action) => {

@@ -47,6 +47,7 @@ pub const KEYS: &[&str] = &[
     "phoenix-section-read-only",
     "phoenix-section-empty",
     "phoenix-section-loading",
+    "phoenix-section-loading-page",
     "phoenix-section-more",
     "phoenix-section-restart-title",
     "phoenix-section-restart-body",
@@ -625,7 +626,7 @@ pub fn plugin_window(
     let Some(window) = window else {
         return vec![
             Node::Title(ui(name, &[])),
-            Node::Muted(ui("phoenix-section-loading", &[])),
+            Node::Muted(ui("phoenix-section-loading-page", &[])),
         ];
     };
     let mut out = vec![Node::Title(window.title.clone())];

@@ -146,8 +146,8 @@ The owner found these broken in a live test.
 
 | Plugin | Cause | State |
 |:---|:---|:---|
-| ReadAllNotificationsButton | full-width text button stretched over the rail; a failed ask over the loader pipe returned no buttons, so it blinked | fixed (round icon button), live check pending |
+| ReadAllNotificationsButton | full-width text button stretched over the rail; a failed ask over the loader pipe returned no buttons, so it blinked | round button seen; name on hover pending |
 | BetterSessions | no modal host on the proxy transport; the rail was not wrapped for this plugin alone | now a settings page, live check pending |
-| Experiments | the same | now a settings page, live check pending |
+| Experiments | the same | settings page seen working |
 | SilentMessageToggle | text pill; its state lives in the proxy and did not reach the loader | bell toggling seen; new position and tooltip pending |
 | HideComposerButtons `gift` | no fault found in the patch; a change applies after a restart | seen: no gift button in a DM |

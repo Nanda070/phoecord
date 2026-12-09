@@ -192,6 +192,10 @@ static LAYER_ENTITY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 /// seconds at 60 frames a second.
 const WATCH_FRAMES: u64 = 120;
 
+/// How many frames a plugin's settings page waits for its window: the plugin may ask Discord
+/// first (fifteen seconds at 60 frames a second).
+const PAGE_FRAMES: u64 = 900;
+
 /// For [`crate::hooks::frames::set_poller`]: marks the root view dirty once a plugin opened or
 /// closed a modal ([`crate::ui::modal::take_redraw`]); `true` then.
 pub fn redraw_if_wanted(app: usize) -> bool {
@@ -204,6 +208,9 @@ pub fn redraw_if_wanted(app: usize) -> bool {
         // id is the one the root view's render was given.
         unsafe { crate::hooks::frames::notify(app, entity) };
     }
+    // The settings view renders its page only when asked: a plugin's page waits for this.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    crate::hooks::settings_page::redraw(app);
     true
 }
 
@@ -213,13 +220,29 @@ pub fn redraw_if_wanted(app: usize) -> bool {
 /// # Safety
 /// On the client's UI thread, outside a draw; `window` is the client's own or `0`.
 pub unsafe fn watch(window: usize) {
+    // SAFETY: forwarded from the caller's contract.
+    unsafe { watch_frames(window, WATCH_FRAMES) };
+}
+
+/// [`watch`] for a click on a plugin's settings page or its sidebar row.
+///
+/// # Safety
+/// As [`watch`].
+pub unsafe fn watch_page(window: usize) {
+    // SAFETY: forwarded from the caller's contract.
+    unsafe { watch_frames(window, PAGE_FRAMES) };
+}
+
+/// # Safety
+/// As [`watch`].
+unsafe fn watch_frames(window: usize, frames: u64) {
     let window = match window {
         0 => LAYER_WINDOW.load(Ordering::Relaxed),
         w => w,
     };
     if window != 0 {
         // SAFETY: the caller's contract.
-        unsafe { crate::hooks::frames::poll(window, WATCH_FRAMES) };
+        unsafe { crate::hooks::frames::poll(window, frames) };
     }
 }
 

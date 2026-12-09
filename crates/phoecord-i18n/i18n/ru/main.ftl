@@ -1126,6 +1126,7 @@ phoenix-section-ok = Понятно
 phoenix-section-read-only = Текст, числа и списки здесь пока только показываются: меняйте их в config.toml.
 phoenix-section-empty = (пусто)
 phoenix-section-loading = Загружается список плагинов…
+phoenix-section-loading-page = Загрузка…
 phoenix-section-more = …и ещё { $count }
 phoenix-section-restart-title = Перезапустить Discord сейчас?
 phoenix-section-restart-body = Discord сразу закроется и запустится снова с PhoeCord.

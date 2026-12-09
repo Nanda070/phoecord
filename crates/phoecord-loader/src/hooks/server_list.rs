@@ -26,7 +26,7 @@ use crate::hooks::element::{Builders, Composed};
 use crate::hooks::frames::Frames;
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::menu_sink::{Item, MenuSink};
-use crate::ui::kit::{Axis, Node, Press, Size, Surface, Tone};
+use crate::ui::kit::{Axis, Hover, Node, Press, Size, Surface, Tone};
 use phoecord_core::MenuKind;
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -79,27 +79,44 @@ pub type Texts = Box<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
 /// ReadAllNotificationsButton: a round icon button, as Vencord's sits among the servers.
 const READ_ALL: &str = "read_all_notifications_button";
 
-/// The `index`th button as a kit node: Read All as a round icon, any other as a small pill that
-/// fits the list's width.
+/// The hover group of Read All and its tooltip.
+const TIP_GROUP: &str = "phoecord-rail-tip";
+
+/// The `index`th button as a kit node: Read All as a round icon with its name under it while the
+/// pointer is over it, any other as a small pill that fits the list's width.
 pub fn node(index: usize, b: &Button) -> Node {
-    let (child, surface) = if b.plugin == READ_ALL {
-        let icon = Node::Icon {
-            path: "icons/DoubleCheckmark.svg",
-            size: 18.0,
-            color: 0x00b5_bac1,
-            text: "\u{2713}\u{2713}".into(),
-        };
-        (icon, Surface::RailIcon)
-    } else {
-        let text = Node::text(b.label.clone(), Tone::Text, Size::Caption);
-        (text, Surface::Chip)
+    let press = Press {
+        id: format!("server-list-{}-{}", b.plugin, b.entry),
+        key: index,
     };
-    Node::stack(Axis::Row, 0.0, vec![child])
-        .surface(surface)
-        .press(Press {
-            id: format!("server-list-{}-{}", b.plugin, b.entry),
-            key: index,
-        })
+    if b.plugin != READ_ALL {
+        let text = Node::text(b.label.clone(), Tone::Text, Size::Caption);
+        return Node::stack(Axis::Row, 0.0, vec![text])
+            .surface(Surface::Chip)
+            .press(press);
+    }
+    let icon = Node::Icon {
+        path: "icons/DoubleCheckmark.svg",
+        size: 18.0,
+        color: 0x00b5_bac1,
+        text: "\u{2713}\u{2713}".into(),
+    };
+    let button = Node::stack(Axis::Row, 0.0, vec![icon])
+        .surface(Surface::RailIcon)
+        .press(press);
+    // Inside the button's own entry: what sticks out of it is painted over by the list's next
+    // row or the channel column. Its room is kept, so nothing moves on hover.
+    let tip = Node::row(
+        0.0,
+        vec![Node::text(b.label.clone(), Tone::Text, Size::Caption)],
+    )
+    .hover(Hover::Reveal {
+        group: TIP_GROUP,
+        until: 0.0,
+    });
+    Node::column(2.0, vec![button, tip])
+        .surface(Surface::Centered)
+        .hover(Hover::Group(TIP_GROUP))
 }
 
 /// What the buttons read and do.

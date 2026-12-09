@@ -609,7 +609,7 @@ unsafe extern "C-unwind" fn forward<const PAGE: u8, const SLOT: usize>(
         if crate::ui::plugin_pages::selected(plugin) {
             // The plugin answers from its own thread: watch the next frames for it.
             // SAFETY: a click runs on the client's UI thread, outside a draw.
-            unsafe { crate::hooks::modal::watch(window) };
+            unsafe { crate::hooks::modal::watch_page(window) };
         }
     });
     let client = CLIENT_CALLS[SLOT].load(Ordering::Acquire);
