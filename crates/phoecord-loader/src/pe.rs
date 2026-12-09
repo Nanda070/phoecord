@@ -275,13 +275,69 @@ impl<'a> Pe<'a> {
         let at = blob.windows(4).position(|w| w == sig)?;
         let ms = u32_at(blob, at + 8).ok()?;
         let ls = u32_at(blob, at + 12).ok()?;
-        Some(format!(
-            "{}.{}.{}.{}",
-            ms >> 16,
-            ms & 0xffff,
-            ls >> 16,
-            ls & 0xffff
-        ))
+        let fixed = format!("{}.{}.{}.{}", ms >> 16, ms & 0xffff, ls >> 16, ls & 0xffff);
+        Some(string_file_version(blob, &fixed).unwrap_or(fixed))
+    }
+}
+
+/// The `FileVersion` string of a version block, when it is dotted numbers with the fixed
+/// version's major and minor (2.4.30). Discord 2.0.x builds number past 65535
+/// (`2.0.101081`), which the fixed version's 16-bit parts cut (`2.0.35545.0`); the string keeps
+/// the real number. Builds whose string and fixed version agree read the same either way.
+#[must_use]
+pub fn string_file_version(blob: &[u8], fixed: &str) -> Option<String> {
+    let key: Vec<u8> = "FileVersion "
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let at = blob.windows(key.len()).position(|w| w == key.as_slice())?;
+    // The value starts on the next 32-bit boundary of the block.
+    let start = (at + key.len()).next_multiple_of(4);
+    let units: Vec<u16> = blob
+        .get(start..)?
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
+        .take_while(|&u| u != 0)
+        .take(64)
+        .collect();
+    let text = String::from_utf16(&units).ok()?;
+    let text = text.trim();
+    let parts: Option<Vec<u32>> = text.split('.').map(|p| p.parse().ok()).collect();
+    let parts = parts.filter(|p| p.len() >= 2)?;
+    let mut fixed = fixed.split('.').map(|p| p.parse::<u32>().ok());
+    (fixed.next()? == Some(parts[0]) && fixed.next()? == Some(parts[1])).then(|| text.to_string())
+}
+
+#[cfg(test)]
+mod string_version_tests {
+    use super::string_file_version;
+
+    fn block(value: &str) -> Vec<u8> {
+        let mut b = vec![0u8; 6];
+        b.extend("FileVersion ".encode_utf16().flat_map(u16::to_le_bytes));
+        while b.len() % 4 != 0 {
+            b.push(0);
+        }
+        b.extend(value.encode_utf16().flat_map(u16::to_le_bytes));
+        b.extend([0, 0]);
+        b
+    }
+
+    #[test]
+    fn the_string_wins_when_it_agrees_with_the_fixed_version() {
+        assert_eq!(
+            string_file_version(&block("2.0.101081"), "2.0.35545.0").as_deref(),
+            Some("2.0.101081")
+        );
+        assert_eq!(
+            string_file_version(&block("0.1.0.2498"), "0.1.0.2498").as_deref(),
+            Some("0.1.0.2498")
+        );
+        assert_eq!(string_file_version(&block("3.1"), "2.0.3.0"), None);
+        assert_eq!(string_file_version(&block("dev"), "2.0.3.0"), None);
+        assert_eq!(string_file_version(b"nothing", "2.0.3.0"), None);
     }
 }
 
