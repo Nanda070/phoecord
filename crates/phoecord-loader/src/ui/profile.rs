@@ -20,8 +20,7 @@
 //! 2. **Some facts:** [`Seen`] keeps the linked accounts of the client's own profile answers and
 //!    the server a profile was asked for; platforms, pictures, permissions and reviews (2.4.23)
 //!    come from the plugins' shared models ([`Models`]). Where the user is in voice is
-//!    UserVoiceShow's (P.82); group DMs live in the plugin's private state, which the Plugin API
-//!    does not expose.
+//!    UserVoiceShow's (P.82); the group DMs are MutualGroupDMs' (P.2).
 //! 3. **The popout and the full-profile modal:** whether they are the same view with the same
 //!    layout is not checked; the popout has no located render function of its own.
 
@@ -29,6 +28,7 @@ use crate::found::View;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::labels;
 use phoecord_core::Val;
+use phoecord_plugins::mutual_group_dms::{Groups, shared_groups};
 use phoecord_plugins::permissions_viewer::{Permissions, shared_permissions};
 use phoecord_plugins::platform_indicators::{Presences, shared_presences};
 use phoecord_plugins::review_db::{Reviews, shared_reviews};
@@ -208,6 +208,8 @@ pub struct Models {
     pub connections: Arc<ConnectionModel>,
     /// Who is in voice (UserVoiceShow, P.82).
     pub voice: VoiceModel,
+    /// Your group DMs (MutualGroupDMs, P.2).
+    pub groups: Arc<Groups>,
 }
 
 impl Models {
@@ -220,6 +222,7 @@ impl Models {
             reviews: shared_reviews(),
             connections: shared_options(),
             voice: shared_voice(),
+            groups: shared_groups(),
         }
     }
 
@@ -234,6 +237,16 @@ impl Models {
                 self.voice.label(channel_id)
             },
         });
+        facts.mutual_groups = self
+            .groups
+            .mutual(user)
+            .into_iter()
+            .map(|g| Group {
+                channel_id: g.channel_id,
+                title: g.title,
+                members: g.members,
+            })
+            .collect();
         if !facts.connections.is_empty() {
             facts.connection_options = self.connections.options();
         }
@@ -424,7 +437,12 @@ pub fn sections(facts: &Facts, ui: Ui<'_>, enabled: &dyn Fn(&str) -> bool) -> Ve
     .filter(|(plugin, _, rows)| !rows.is_empty() && enabled(plugin))
     .map(|(plugin, title, rows)| Section {
         plugin,
-        title: ui(title, &[]),
+        // MutualGroupDMs' heading is Vencord's tab label, "N Mutual Groups".
+        title: if plugin == "mutual_group_dms" {
+            ui(title, &[("count", &rows.len().to_string())])
+        } else {
+            ui(title, &[])
+        },
         rows,
     })
     .collect()
@@ -796,6 +814,46 @@ mod tests {
     }
 
     #[test]
+    fn the_group_model_fills_the_mutual_groups_under_a_counted_heading() {
+        use phoecord_plugin_runtime::Chain;
+        use phoecord_plugins::mutual_group_dms::MutualGroupDms;
+        let models = Models::default();
+        let chain = Chain::new(vec![Box::new(MutualGroupDms::with_model(
+            models.groups.clone(),
+        ))]);
+        let mut host = phoecord_plugin_runtime::NullHost::default();
+        // A whole gateway frame: the plugin reads its `d`.
+        let mut d = val(r#"{"d":{"private_channels":[
+                {"id":"100","type":3,"name":"Raid night","recipient_ids":["5","6"]},
+                {"id":"101","type":3,"recipients":[{"id":"5","username":"ann"}]},
+                {"id":"102","type":1,"recipient_ids":["5"]}]}}"#);
+        chain.dispatch(&mut host, "READY", &mut d, &mut Vec::new());
+        let mut facts = Facts::default();
+        models.fill(&mut facts, 5);
+        assert_eq!(
+            facts.mutual_groups,
+            [
+                Group {
+                    channel_id: 100,
+                    title: "Raid night".into(),
+                    members: 3,
+                },
+                Group {
+                    channel_id: 101,
+                    title: "ann".into(),
+                    members: 2,
+                },
+            ]
+        );
+        let out = sections(&facts, &keys, &|_| true);
+        assert_eq!(out[0].title, "phoenix-profile-groups count=2");
+        assert_eq!(out[0].rows.len(), 2);
+        models.fill(&mut facts, 9);
+        assert!(facts.mutual_groups.is_empty(), "nothing shared: no section");
+        assert!(sections(&facts, &keys, &|_| true).is_empty());
+    }
+
+    #[test]
     fn the_plugins_models_fill_platforms_pictures_and_permissions() {
         use phoecord_plugin_runtime::Chain;
         use phoecord_plugins::{permissions_viewer, platform_indicators, view_icons};
@@ -865,7 +923,7 @@ mod tests {
                 ("show_connections", "phoenix-profile-connections"),
                 ("user_voice_show", "phoenix-profile-voice"),
                 ("platform_indicators", "phoenix-profile-platforms"),
-                ("mutual_group_dms", "phoenix-profile-groups"),
+                ("mutual_group_dms", "phoenix-profile-groups count=1"),
                 ("review_db", "phoenix-profile-reviews"),
                 ("view_icons", "phoenix-profile-pictures"),
                 ("permissions_viewer", "phoenix-profile-permissions"),
