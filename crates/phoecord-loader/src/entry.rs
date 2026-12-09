@@ -1060,6 +1060,8 @@ fn install_settings_page(
                 None
             }
         };
+        let transitions =
+            std::sync::Mutex::new(crate::ui::transitions::Transitions::new(frames.is_some()));
         let page = settings_page::Page {
             fields: std::sync::Mutex::default(),
             builders,
@@ -1068,6 +1070,7 @@ fn install_settings_page(
             frames,
             escape: crate::hooks::modal::escape_down,
             viewport: crate::hooks::modal::client_height,
+            transitions,
         };
         // SAFETY: each address is the unique match of its signature in this image, and the
         // vtable is the one the row builder loads.

@@ -166,6 +166,9 @@ pub enum Hover {
     /// The block has the opacity `until` while its group is not hovered, and full opacity while
     /// it is. The block's own `Style::opacity` is left out: the two share a field.
     Reveal { group: &'static str, until: f32 },
+    /// Both on the one block: it names the group and has the opacity `until` while the pointer
+    /// is not over it, full while it is. A button's or a card's answer to the pointer.
+    Lift { group: &'static str, until: f32 },
 }
 
 /// What a click on a [`Block`] reports ([`crate::hooks::click`]).
@@ -1204,7 +1207,7 @@ impl Builders {
         let mut wanted = block.style;
         // The cursor also makes sure GPUI gives the `Div` a hitbox.
         wanted.pointer |= click.is_some();
-        if matches!(block.hover, Hover::Reveal { .. }) {
+        if matches!(block.hover, Hover::Reveal { .. } | Hover::Lift { .. }) {
             wanted.opacity = None;
         }
         let mut div = DivSlot([0; 0x90]);
@@ -1239,6 +1242,10 @@ impl Builders {
                 (Hover::Group(name), Some(styling)) => styling.name_group(address(&mut div), name),
                 (Hover::Reveal { group, until }, Some(styling)) => {
                     styling.reveal_on_hover(address(&mut div), group, until)
+                }
+                (Hover::Lift { group, until }, Some(styling)) => {
+                    styling.name_group(address(&mut div), group)
+                        && styling.reveal_on_hover(address(&mut div), group, until)
                 }
             };
             for child in &mut children {

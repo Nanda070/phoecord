@@ -17,7 +17,7 @@
 //! **Not run on Phoenix** (2.5.1): the 0.9.3 layout has not been seen painted.
 
 use super::abi::Memory;
-use super::element::{Block, Builders, Child, Click, intern};
+use super::element::{Block, Builders, Child, Click, Hover, intern};
 use super::input::{self, Fields};
 use super::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
 use super::switch::Switches;
@@ -107,6 +107,14 @@ const MODAL_WIDTH: f32 = 560.0;
 /// What the window shows besides the panel: the title bar, the pane's header and the space
 /// above and below the panel.
 const MODAL_MARGIN: f32 = 160.0;
+/// What the modal grows from and how far below its place it starts, as it opens.
+const MODAL_SCALE: f32 = 0.96;
+const MODAL_RISE: f32 = 10.0;
+/// How opaque a clickable block and a plugin's card are until the pointer is over them.
+const RESTING: f32 = 0.86;
+const CARD_RESTING: f32 = 0.92;
+/// How far above its place the filter's list starts.
+const LIST_DROP: f32 = 8.0;
 /// The panel's most height when the window cannot be asked, and its least on a small one.
 const MODAL_HEIGHT: f32 = 520.0;
 const MODAL_LEAST: f32 = 260.0;
@@ -233,6 +241,23 @@ pub struct Draw<'a> {
     pub presses: &'a mut Presses,
     /// `None` when the client's text fields are not located: a field is drawn as its text.
     pub input: Option<InputDraw<'a>>,
+    pub motion: Motion,
+}
+
+/// How far in the moving parts of a page are ([`crate::ui::transitions`]): 1 is at rest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Motion {
+    pub modal: f32,
+    pub list: f32,
+}
+
+impl Default for Motion {
+    fn default() -> Motion {
+        Motion {
+            modal: 1.0,
+            list: 1.0,
+        }
+    }
 }
 
 impl Draw<'_> {
@@ -331,8 +356,17 @@ impl Draw<'_> {
                 ..column(12.0)
             };
             let body = self.named(body_style, MODAL_BODY, &body);
+            // Fades in, grows the last few percent and rises into place.
+            let p = self.motion.modal;
             let panel = Style {
-                width: Some(Length::Px(MODAL_WIDTH)),
+                opacity: (p < 1.0).then_some(p),
+                width: Some(Length::Px(
+                    MODAL_WIDTH * (MODAL_SCALE + (1.0 - MODAL_SCALE) * p),
+                )),
+                margin: (p < 1.0).then(|| Edges {
+                    top: MODAL_RISE * (1.0 - p),
+                    ..Edges::all(0.0)
+                }),
                 min_width: Some(Length::Px(0.0)),
                 max_height: Some(Length::Px(modal_max_height(viewport))),
                 shrink: Some(1.0),
@@ -459,7 +493,17 @@ impl Draw<'_> {
                 ..card_style(CardTone::Plain)
             };
             let children: Vec<Child> = header.into_iter().chain(description).chain(alert).collect();
-            self.block(style, None, &children)
+            let key = self.presses.key(&tile.open);
+            let block = Block {
+                hover: Hover::Lift {
+                    group: intern(&format!("phoecord-card{key}"))?,
+                    until: CARD_RESTING,
+                },
+                style,
+                children: &children,
+                ..Block::default()
+            };
+            self.builders.block(&block).ok().map(|built| built.element)
         }
     }
 
@@ -673,7 +717,14 @@ impl Draw<'_> {
                     };
                     items.extend(self.block(style, Some(&option.press), &children));
                 }
+                let p = self.motion.list;
                 let list = Style {
+                    opacity: (p < 1.0).then_some(p),
+                    margin: (p < 1.0).then(|| Edges {
+                        bottom: LIST_DROP * (1.0 - p),
+                        top: -LIST_DROP * (1.0 - p),
+                        ..Edges::all(0.0)
+                    }),
                     padding: Some(Edges::all(4.0)),
                     background: Some(Hsla::rgb(GREY, 0.07)),
                     border: Some(Border {
@@ -771,6 +822,10 @@ impl Draw<'_> {
             None => None,
         };
         let block = Block {
+            hover: click.map_or(Hover::None, |click| Hover::Lift {
+                group: click.id,
+                until: RESTING,
+            }),
             style,
             click,
             children,
@@ -1056,6 +1111,7 @@ mod tests {
             switches: &switches::SWITCHES,
             presses: &mut presses,
             input: None,
+            motion: Motion::default(),
         };
         // SAFETY: the stand-ins.
         unsafe { draw.page(&field(FieldId::Upstream, "http://x", "http://x")) };
@@ -1077,6 +1133,7 @@ mod tests {
                 fields: &mut fields,
                 typed: Vec::new(),
             }),
+            motion: Motion::default(),
         };
         elements::take();
         // SAFETY: the stand-ins.
@@ -1151,6 +1208,7 @@ mod tests {
             switches: &switches::SWITCHES,
             presses: &mut presses,
             input: None,
+            motion: Motion::default(),
         };
         // SAFETY: the builders and switches are the stand-ins.
         let page = unsafe { draw.page(&nodes) };
@@ -1199,6 +1257,7 @@ mod tests {
             switches: &switches::SWITCHES,
             presses: &mut presses,
             input: None,
+            motion: Motion::default(),
         };
         // SAFETY: as above.
         assert!(unsafe { draw.modal(&nodes[..2], None) }.is_none());
@@ -1257,6 +1316,7 @@ mod tests {
             switches: &switches::SWITCHES,
             presses: &mut presses,
             input: None,
+            motion: Motion::default(),
         };
         // SAFETY: the builders and switches are the stand-ins.
         let page = unsafe { draw.page(&nodes) };

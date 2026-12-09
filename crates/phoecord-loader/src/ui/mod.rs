@@ -94,6 +94,8 @@ pub mod themes_page;
 #[cfg(feature = "dll")]
 pub mod toolbox;
 #[cfg(feature = "dll")]
+pub mod transitions;
+#[cfg(feature = "dll")]
 pub mod translation;
 #[cfg(feature = "dll")]
 pub mod voice;

@@ -38,12 +38,13 @@ use super::element::{ANY_ELEMENT_WORDS, Builders, Child, ElementError, holds_ele
 use super::frames::{self, Frames};
 use super::guard::{Breaker, LogFn};
 use super::input;
-use super::section_draw::{Draw, InputDraw};
+use super::section_draw::{Draw, InputDraw, Motion};
 use super::settings_host::Host;
 use super::settings_sidebar::{PhoeCordPage, SELECTION, Selection};
 use super::switch::Switches;
 use crate::hook::{HookError, HookSet};
-use crate::ui::section::SectionPage;
+use crate::ui::section::{Node, SectionPage, split_modal};
+use crate::ui::transitions::Transitions;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -140,6 +141,8 @@ pub struct Page {
     pub escape: fn() -> bool,
     /// The client window's height in logical pixels now.
     pub viewport: fn() -> Option<f32>,
+    /// The modal's and the filter list's transitions; they run only with [`Page::frames`].
+    pub transitions: Mutex<Transitions>,
 }
 
 /// # Safety
@@ -281,8 +284,14 @@ fn after_render(state: &State, sret: usize, this: usize, window: usize, cx: usiz
                 (state.log)("settings page: PhoeCord's page drawn");
             }
             // While a modal is open: the next frame, so Escape is seen and a gap means the page
-            // was gone.
-            if state.page.host.modal_open()
+            // was gone. While something moves: the next frame of it.
+            let moving = state
+                .page
+                .transitions
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .moving();
+            if (moving || state.page.host.modal_open())
                 && let Some(frames) = &state.page.frames
             {
                 // SAFETY: this render is running on the client's UI thread with its own window
@@ -312,10 +321,37 @@ pub unsafe fn draw_phoecord_page(
         PhoeCordPage::Themes => SectionPage::Themes,
         PhoeCordPage::Backup => SectionPage::Backup,
     });
+    let section = match which {
+        PhoeCordPage::Main => SectionPage::PhoeCord,
+        PhoeCordPage::Plugins => SectionPage::Plugins,
+        PhoeCordPage::Themes => SectionPage::Themes,
+        PhoeCordPage::Backup => SectionPage::Backup,
+    };
+    let list_open = nodes
+        .iter()
+        .any(|n| matches!(n, Node::Dropdown { open: true, .. }));
+    let frame = page
+        .transitions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .frame(section, split_modal(&nodes).1, list_open, Instant::now());
+    let mut motion = Motion {
+        list: frame.list,
+        ..Motion::default()
+    };
+    // The modal to draw: the open one, or the one still leaving.
+    let shown: Vec<Node> = match frame.modal {
+        Some((modal, p)) => {
+            motion.modal = p;
+            vec![Node::Modal(modal)]
+        }
+        None => Vec::new(),
+    };
     let (children, modal, typed) = {
         let mut presses = page.host.presses();
         let mut fields = page.fields.lock().unwrap_or_else(PoisonError::into_inner);
         let mut draw = Draw {
+            motion,
             builders: &page.builders,
             switches: &page.switches,
             presses: &mut presses,
@@ -331,7 +367,7 @@ pub unsafe fn draw_phoecord_page(
         // The modal is shown alone (`show`): with one open the page is not built, since an
         // element built and never shown would never be dropped.
         // SAFETY: forwarded from the caller's contract.
-        let modal = unsafe { draw.modal(&nodes, (page.viewport)()) };
+        let modal = unsafe { draw.modal(&shown, (page.viewport)()) };
         let children: Vec<Child> = match modal {
             Some(_) => Vec::new(),
             // SAFETY: as above.
@@ -446,7 +482,7 @@ mod tests {
     use crate::hooks::settings_host::Plugins;
     use crate::hooks::settings_sidebar::CARRIER;
     use crate::hooks::switch::stand_in::SWITCHES;
-    use crate::ui::section::{Node, Press, presses};
+    use crate::ui::section::{Press, presses};
     use phoecord_transport::config::Paths;
 
     /// A view as a block of bytes at address `0x4000`.
@@ -499,6 +535,7 @@ mod tests {
             frames: None,
             escape: || false,
             viewport: || None,
+            transitions: Mutex::default(),
         }
     }
 
