@@ -43,6 +43,8 @@ pub const MAX_UNPACKED: u64 = 4 << 30;
 pub const MAX_FILES: usize = 10_000;
 /// The folder under PhoeCord's data folder that holds staged builds.
 pub const DIR: &str = "discord";
+/// Where a package names its executable (2.0.x packages; 0.1.0.2498's has none).
+const PACKAGING: &str = "discord-packaging.json";
 /// What an old file is renamed to while the new one is moved in.
 const OLD_SUFFIX: &str = ".phoecord-old";
 
@@ -555,7 +557,7 @@ pub fn client(app: &Path) -> Option<PathBuf> {
 /// The executable `discord-packaging.json` names, when it is a bare file name in `app`.
 fn packaged(app: &Path) -> Option<PathBuf> {
     let json: serde_json::Value =
-        serde_json::from_slice(&fs::read(app.join("discord-packaging.json")).ok()?).ok()?;
+        serde_json::from_slice(&fs::read(app.join(PACKAGING)).ok()?).ok()?;
     let name = json.get("runtime_executable")?.as_str()?;
     let exe = app.join(name);
     (Path::new(name).file_name() == Some(name.as_ref()) && exe.is_file()).then_some(exe)
@@ -626,10 +628,17 @@ pub fn apply(data_dir: &Path, app: &Path) -> Result<Applied> {
         let _ = fs::remove_file(chosen_marker(data_dir, &version));
         return Ok(Applied::Kept(version));
     }
+    // The build's own executable, read before its files move: a package without
+    // `discord-packaging.json` (0.1.0.2498's) must not leave a newer build's naming another exe.
+    let new_name = client(&staged).and_then(|exe| exe.file_name().map(ToOwned::to_owned));
+    let stale_packaging = !staged.join(PACKAGING).is_file();
     swap(&staged, app)?;
+    if stale_packaging {
+        let _ = fs::remove_file(app.join(PACKAGING));
+    }
     // A renamed executable leaves the old one, which nothing updates.
     if let Some(old) = old
-        && client(app).is_some_and(|new| new != old)
+        && new_name.is_some_and(|name| app.join(name) != old)
     {
         let _ = fs::remove_file(old);
     }
@@ -1101,6 +1110,44 @@ mod tests {
         );
         assert_eq!(fs::read(app.join("Discord.exe")).unwrap(), old_exe);
         assert!(!chosen_marker(&data, "0.1.0.2498").exists());
+    }
+
+    #[test]
+    fn going_back_to_a_build_without_packaging_drops_the_newer_exe_and_its_packaging() {
+        let t = tempfile::tempdir().unwrap();
+        let data = t.path().join("data");
+        let app = t.path().join("app");
+        fs::create_dir_all(&app).unwrap();
+        fs::write(
+            app.join("DiscordDevelopment.exe"),
+            pe_version::fake_pe(Some((2, 0, 3, 0))),
+        )
+        .unwrap();
+        fs::write(
+            app.join(PACKAGING),
+            r#"{"runtime_executable": "DiscordDevelopment.exe"}"#,
+        )
+        .unwrap();
+        let old_exe = pe_version::fake_pe(Some((0, 1, 0, 2498)));
+        let pkg = package(&[("files/Discord.exe", &old_exe)]);
+        let no = AtomicBool::new(false);
+        stage(
+            &Fake::new(pkg.clone()),
+            &distro(&pkg),
+            &data,
+            &no,
+            Duration::ZERO,
+            &mut |_| {},
+        )
+        .unwrap();
+        mark_chosen(&data, "0.1.0.2498").unwrap();
+        assert_eq!(
+            apply(&data, &app).unwrap(),
+            Applied::Installed("0.1.0.2498".into())
+        );
+        assert!(!app.join("DiscordDevelopment.exe").exists());
+        assert!(!app.join(PACKAGING).exists());
+        assert_eq!(client(&app), Some(app.join("Discord.exe")));
     }
 
     #[test]
