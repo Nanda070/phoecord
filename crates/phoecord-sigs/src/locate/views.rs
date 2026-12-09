@@ -336,3 +336,200 @@ pub fn views(ix: &Index<'_>) -> Found<Views> {
         unnamed,
     })
 }
+
+/// The render a view's `call_mut` wrapper calls: a callee past [`RENDER_MIN`] bytes whose
+/// output slot (its first argument, a frame address) is the element (second argument) of the
+/// very next call, a small `into_any_element` (`Div`'s, `into_any`, or another element type's).
+/// Other closures of the same code make the long call too, but hand its result to no
+/// `into_any_element`.
+fn wrapped_render(ix: &Index<'_>, wrapper: &Func<'_>, into_any: usize) -> Option<usize> {
+    let (Some(out), Some(element)) = (ix.isa.arg(0), ix.isa.arg(1)) else {
+        return None;
+    };
+    let size = |callee: usize| ix.func(callee).map_or(0, |f| f.size());
+    let steps = wrapper.steps();
+    // The frame address last put in `reg` before step `at`.
+    let slot = |at: usize, reg: Reg| {
+        steps[..at].iter().rev().find_map(|step| match step.op {
+            Op::Offset {
+                reg: r,
+                base,
+                offset,
+            } if r == reg => Some(Some((base, offset))),
+            _ if step.writes & (1 << reg) != 0 => Some(None),
+            _ => None,
+        })?
+    };
+    let calls = steps
+        .iter()
+        .enumerate()
+        .filter_map(|(at, step)| match step.op {
+            Op::Call(callee) => Some((at, callee)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    calls.windows(2).find_map(|pair| {
+        let ((at, render), (next_at, next)) = (pair[0], pair[1]);
+        (size(render) > RENDER_MIN
+            && render != into_any
+            && (next == into_any || size(next) <= INTO_ANY_MAX)
+            && slot(at, out).is_some()
+            && slot(at, out) == slot(next_at, element))
+        .then_some(render)
+    })
+}
+
+/// A render is longer than this; the clone and type-id calls before it are shorter.
+const RENDER_MIN: usize = 0x80;
+/// An element's `into_any_element` is a jump or a short copy.
+const INTO_ANY_MAX: usize = 0x40;
+
+/// A view's `Render::render`, from the view's type name (2.4.30), in place of a per-build AOB.
+///
+/// `cx.new(|cx| V::new(..))` and the `AnyView` it becomes keep the view's render behind a
+/// closure: the generic code that names `V` (for a panic or a debug name) loads the closure's
+/// vtable, `[drop (often none), size, align, call_once, call_mut]`, and `call_mut` is a wrapper
+/// that borrows the entity and calls `V::render` right before `Div::into_any_element`
+/// (`into_any`, the GPUI builders' `div_into_any`). The render is that call, the same from every
+/// loader of the name.
+pub fn view_render(ix: &Index<'_>, type_name: &[u8], into_any: usize) -> Found<usize> {
+    let what = String::from_utf8_lossy(type_name).into_owned();
+    let found = view_render_candidates(ix, type_name, into_any);
+    crate::one(&format!("{what} render"), &found)
+}
+
+/// Every `(wrapper, render)` pair [`view_render`] considers, for diagnostics.
+#[must_use]
+pub fn view_render_candidates(ix: &Index<'_>, type_name: &[u8], into_any: usize) -> Vec<usize> {
+    let image = ix.image;
+    let mut found = Vec::new();
+    for hit in ix.text(type_name) {
+        // Only the name itself, not a longer one it starts (`…::DmRowView` in `…::DmRowViewModel`).
+        if image
+            .read(hit + type_name.len(), 1)
+            .is_some_and(|next| next[0].is_ascii_alphanumeric() || next[0] == b'_')
+        {
+            continue;
+        }
+        for (site, _) in ix.loads_of(hit..hit + 1) {
+            let Some(func) = ix.function(site) else {
+                continue;
+            };
+            for vtable in func.loads() {
+                let read = |at: usize| image.read_usize(vtable.checked_add(at)?);
+                let (Some(size), Some(align), Some(wrapper)) = (read(8), read(16), read(32)) else {
+                    continue;
+                };
+                if !(1..0x1000).contains(&size)
+                    || !align.is_power_of_two()
+                    || align > 16
+                    || !image.is_function(wrapper)
+                {
+                    continue;
+                }
+                let Ok(wrapper) = ix.func(wrapper) else {
+                    continue;
+                };
+                // `Entity::update` borrows the entity; its two panics are GPUI `app.rs`
+                // locations the wrapper loads. Other closures the same code builds load none.
+                let borrows = wrapper
+                    .loads()
+                    .into_iter()
+                    .filter_map(|at| ix.location_at(at))
+                    .filter(|loc| loc.ends_with(ix, "gpui-pre/src/app.rs"))
+                    .count();
+                if wrapper.size() > WRAPPER || borrows < 2 {
+                    continue;
+                }
+                if let Some(render) = wrapped_render(ix, &wrapper, into_any) {
+                    found.push(render);
+                }
+            }
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// The loader's view render names (`signatures/phoenix.toml`) and the type of the view each
+/// renders, for [`view_render`] (2.4.30). A name missing here stays an AOB-only target.
+pub const VIEW_TYPES: &[(&str, &str)] = &[
+    (
+        "account_panel_render",
+        "discord_desktop::ui::user_panel_view::PanelView",
+    ),
+    ("app_render", "discord_desktop::app::DiscordApp"),
+    (
+        "channel_list_render",
+        "discord_desktop_channel_list::channels::ChannelListView",
+    ),
+    (
+        "channel_row_render",
+        "discord_desktop_channel_list::channel_row_view::ChannelRowView",
+    ),
+    (
+        "composer_render",
+        "discord_desktop_chat::chat::pane_parts::ComposerView",
+    ),
+    (
+        "dm_row_render",
+        "discord_desktop_private_channels::ui::sidebar::dm_row_view::DmRowView",
+    ),
+    (
+        "guild_header_render",
+        "discord_desktop::ui::sidebar::banner::GuildHeaderView",
+    ),
+    (
+        "layer_host_render",
+        "discord_desktop_workspace::nav::layer_host::LayerHost",
+    ),
+    (
+        "media_viewer_render",
+        "discord_desktop_media_viewer::view::Viewer",
+    ),
+    (
+        "member_row_render",
+        "discord_desktop_channel_members::member_row_view::MemberRowView",
+    ),
+    (
+        "message_row_render",
+        "discord_desktop_chat::chat::row_view::RowView",
+    ),
+    (
+        "profile_render",
+        "discord_desktop_profile::nav::profile::ProfileView",
+    ),
+    (
+        "rail_action_render",
+        "discord_desktop_guild_rail::rail::tile_view::RailActionView",
+    ),
+    (
+        "rail_dm_render",
+        "discord_desktop_guild_rail::rail::tile_view::RailDmView",
+    ),
+    (
+        "rail_folder_render",
+        "discord_desktop_guild_rail::rail::tile_view::RailFolderView",
+    ),
+    (
+        "rail_tile_render",
+        "discord_desktop_guild_rail::rail::tile_view::RailTileView",
+    ),
+    (
+        "rail_view_render",
+        "discord_desktop_guild_rail::rail::view::RailView",
+    ),
+    (
+        "typing_render",
+        "discord_desktop_chat::chat::typing::TypingIndicator",
+    ),
+    (
+        "video_view_render",
+        "discord_desktop_media_viewer::video::VideoView",
+    ),
+    (
+        "window_chrome_render",
+        "discord_desktop::workspace::ChromeView",
+    ),
+];

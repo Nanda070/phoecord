@@ -127,6 +127,10 @@ pub struct Targets {
     /// and the element's size: the loader's `element_image_into_any` in place of a per-build
     /// signature, taken only when the size is the one the loader builds.
     pub image_into_any: Found<(usize, usize)>,
+    /// Each view render of [`crate::locate::views::VIEW_TYPES`] by its loader name, as an RVA
+    /// (2.4.30): the loader's `*_render` targets in place of per-build signatures.
+    #[serde(default)]
+    pub view_renders: Vec<(String, Found<usize>)>,
 }
 
 /// The server list's entry function and render, with where its list state sits (RVAs and field
@@ -361,6 +365,7 @@ impl Targets {
                     rail: Err(not_x86()),
                     mosaic: Err(not_x86()),
                     image_into_any: Err(not_x86()),
+                    view_renders: Vec::new(),
                 };
             }
         };
@@ -448,6 +453,7 @@ impl Targets {
             }),
             image_into_any: crate::locate::image::image_into_any(ix)
                 .map(|(f, size)| (rva(f), size)),
+            view_renders: view_renders(ix, rva),
         }
     }
 
@@ -655,4 +661,20 @@ fn overlay_render(ix: &Index<'_>) -> Found<OverlayRender> {
         render: modal.overlay_render,
         args: modal.overlay_args,
     })
+}
+/// [`Targets::view_renders`]: every view of `VIEW_TYPES` found from its type name, given
+/// `Div::into_any_element` from the GPUI builders; nothing when the builders miss.
+fn view_renders(ix: &Index<'_>, rva: impl Fn(usize) -> usize) -> Vec<(String, Found<usize>)> {
+    let Ok(gpui) = crate::locate::gpui::gpui(ix) else {
+        return Vec::new();
+    };
+    crate::locate::views::VIEW_TYPES
+        .iter()
+        .map(|&(name, type_name)| {
+            let found =
+                crate::locate::views::view_render(ix, type_name.as_bytes(), gpui.div_into_any)
+                    .map(&rva);
+            (name.to_owned(), found)
+        })
+        .collect()
 }

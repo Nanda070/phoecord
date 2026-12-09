@@ -645,7 +645,7 @@ pub struct Location {
 }
 
 impl Location {
-    fn ends_with(&self, ix: &Index<'_>, suffix: &str) -> bool {
+    pub(crate) fn ends_with(&self, ix: &Index<'_>, suffix: &str) -> bool {
         let file = ix.str_of(self.file).as_bytes();
         file.len() >= suffix.len()
             && file[file.len() - suffix.len()..]
