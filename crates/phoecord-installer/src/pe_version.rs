@@ -74,17 +74,13 @@ pub fn read_file_version<R: Read + Seek>(r: &mut R) -> Option<String> {
     let size = usize::try_from(u32_at(&data_entry, 4)?).ok()?;
     let block = read_at(r, block_at, size.min(MAX_VERSION_BLOCK))?;
 
-    // The fixed part starts with its signature; the strings that follow are not needed.
+    // The fixed part starts with its signature; the `FileVersion` string follows it.
     let at = block.windows(4).position(|w| w == FIXED_FILE_INFO)?;
     let ms = u32_at(&block, at + 8)?;
     let ls = u32_at(&block, at + 12)?;
-    Some(format!(
-        "{}.{}.{}.{}",
-        ms >> 16,
-        ms & 0xFFFF,
-        ls >> 16,
-        ls & 0xFFFF
-    ))
+    let fixed = format!("{}.{}.{}.{}", ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF);
+    // Discord 2.0.x numbers past 16 bits: the string keeps the real build (2.4.30).
+    Some(phoecord_loader::pe::string_file_version(&block, &fixed).unwrap_or(fixed))
 }
 
 /// Section headers: where each section sits in memory and in the file.
