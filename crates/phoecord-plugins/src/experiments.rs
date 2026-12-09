@@ -26,8 +26,20 @@
 //!   done (it would only affect the local client and has the same risk). Leave it off unless you
 //!   accept that.
 //!
-//! Not ported: the toolbar developer menu and the Experiments settings page itself
-//! (`toolbarDevMenu`, `forceStagingBanner`; Phase 2), and any editing of buckets.
+//! The Experiments window (P.22): the client's settings page and its toolbar are not located,
+//! so the list Discord's own Experiments page shows is a window of its own, opened by an
+//! "Experiments" button under Home in the server list (`MenuKind::ServerList`, entry
+//! [`BUTTON`]). It starts with Vencord's warning (and a second one while `enableIsStaff` is on),
+//! then the counts, the staff flag and the assignments, [`PAGE`] to a page; Search filters by
+//! part of an id or name (an empty Search shows everything again), Previous and Next page
+//! through, Refresh asks Discord for `GET /experiments` again the way the client does. A host
+//! that draws no windows gets the `/phoecord experiments` answer as a notification. The switch
+//! itself stays on PhoeCord's settings tab, where its label now says it can cost the account.
+//!
+//! Not ported: Discord's own developer menu in the toolbar (`toolbarDevMenu`: the toolbar's help
+//! button is not located, and the menu is the client's staff-only UI, not something PhoeCord can
+//! draw), the window inside the client's settings page (not located), `forceStagingBanner`, and
+//! any editing of buckets.
 
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::{Shared, is_one_of};
