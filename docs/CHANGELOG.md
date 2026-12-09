@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- P.31: CopyFileContents (built-in plugin `copy_file_contents`, off by default; Vencord: CopyFileContents): "Copy File Contents" in the message menu copies the text of the message's text file (a `text/*` type, JSON, XML or a known text extension), fetched from Discord's CDN; with several text files a window shows a button per file. A file over 1 MiB is not copied ("File too large to copy"). The button on the client's own file preview is not there yet (the preview is not located). Strings in English and Russian, tested on stand-ins; the live run is 2.5.1.
+
 ## [0.9.6] - 2026-12-08
 
 Ctrl+R keeps PhoeCord for real: Phoenix 0.1.0.2498 restarts through its own `--phoenix-relaunch` helper, which the loader now replaces with `phoecord launch` (checked live). PhoeCord's settings pages get an Apple-style look (tinted glass, rounder cards, pill buttons), a banner with PhoeCord's mascot, more settings (Discord's analytics, automatic updates, how PhoeCord connects) and a richer plugin window (tags, authors, links to phoecord.dev and the source). From buslan: VcNarrator speaks (P.24), CallTimer's hover card on a voice user (P.25), TypingIndicator on the channel list (P.80) and UserVoiceShow on the DM list and the profile (P.82). Most on-screen parts are not yet run live on Phoenix (task 2.5.1).
