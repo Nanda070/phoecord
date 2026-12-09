@@ -144,7 +144,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | PinDMs | Pin DMs to the top | 🎨 UI | v1.0 | done: 2.3.19: "Pin DM" / "Unpin DM" in the user menu of a DM, the pinned DMs first in the DM list in pin order with 📌 on their rows (`pin_dms`, off by default, pins kept across restarts, Vencord's older `pinnedDMs` read once); not ported: its own section header, categories and collapsing; checked live on 0.1.0.2208 |
 | PlainFolderIcon | Plain folder icons | 🎨 UI | 1.x | 3.2.3 |
 | PlatformIndicators | Desktop, mobile, web indicators | 🌐 + 🎨 | v1.0 | done: data — `/phoecord platforms`; 2.4.9: indicators per user for the UI (desktop, mobile, web, console, VR; your own from your sessions), 2.4.9 UI: on Phoenix, platform pills with a status dot on the profile and on each member list row (text glyphs); the member list pills checked live (2.4.9 fix, recon #9) |
-| PreviewMessage | Preview a message before sending | 🎨 UI | 1.x | 3.2.1 |
+| PreviewMessage | Preview a message before sending | 🎨 UI | 1.x | partial: P.41 (`preview_message`): "Preview Message" over the chat input opens a window; the text typed or pasted there is shown in the channel last typed in or opened as a local message from you (ephemeral, never sent) / not ported: reading the draft and its uploads straight from the input, and hiding the button while the input is empty (the client's draft is not reachable); the live run is 2.5.1 |
 | QuickMention | Quick mention button | 🎨 UI | 1.x | 3.2.1 |
 | QuickReply | Reply and edit with keybinds | 🎨 UI | v1.0 | in review (#337, 2.3.15): `quick_reply`, Ctrl+Up / Ctrl+Down in the chat and a chat bar button; not run on Phoenix |
 | ReactErrorDecoder | Readable React errors | ⛔ N/A | — | React only |
