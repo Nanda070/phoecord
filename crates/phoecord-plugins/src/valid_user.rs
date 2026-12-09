@@ -234,6 +234,8 @@ fn fix_message(host: &mut dyn Host, st: &mut State, msg: &mut Val) -> bool {
         match host.rest("GET", &format!("/users/{id}"), None) {
             Ok(r) if r.status == 200 => {
                 if let Some(u) = r.body.as_ref().and_then(slim) {
+                    // The id only, no name: the live check reads this line.
+                    host.log(&format!("looked up unknown user {id}"));
                     st.remember(id, u.clone());
                     add.push(u);
                 }
