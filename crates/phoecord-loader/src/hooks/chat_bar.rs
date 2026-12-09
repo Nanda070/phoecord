@@ -38,7 +38,7 @@ use crate::ui::chat_buttons::{self, ChatButton};
 use crate::ui::kit::{Node, Press, Tone};
 use phoecord_core::MenuKind;
 use phoecord_transport::menu::MenuClick;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
@@ -67,15 +67,23 @@ const TRANSLATE: (&str, &str) = ("translate", "auto");
 /// Pixels between the buttons.
 const GAP: f32 = 6.0;
 
-/// Over the chat input's right side, left of the client's buttons: a server channel has five
-/// (gift, GIF, stickers, emoji, apps), a bot's DM two, and a button placed for the DM covered
-/// the server's (measured live on 0.1.0.2208, 2026-12-03). The row grows leftwards from here.
-pub const AT: Placement = Placement {
-    top: 13.0,
-    right: 212.0,
-    from_bottom: false,
-    from_left: false,
-};
+/// HideComposerButtons left the gift button out: the buttons move into its slot.
+pub static GIFT_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// One of the client's input buttons: the width of its slot.
+const SLOT: f32 = 32.0;
+
+/// Where the plugin buttons go: over the chat input's right side, next to the client's own
+/// (gift, GIF, stickers, emoji, apps; measured live on 0.1.0.2498, 2026-12-09). The row grows
+/// leftwards from here.
+pub fn placement(gift_hidden: bool) -> Placement {
+    Placement {
+        top: 7.0,
+        right: 172.0 - if gift_hidden { SLOT } else { 0.0 },
+        from_bottom: false,
+        from_left: false,
+    }
+}
 
 /// Translate's button for the state `on`, labelled `label`.
 pub fn button(on: bool, label: &str) -> Node {
@@ -131,7 +139,7 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
         } else {
             "icons/Bell.svg"
         },
-        size: 20.0,
+        size: 18.0,
         color: if silent { ICON_RED } else { ICON_GREY },
         text: b.label.clone(),
     };
@@ -415,7 +423,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for ChatBarHook<M> {
         };
         let children = [pinned];
         let composed = Composed {
-            pinned: Some((&children, AT)),
+            pinned: Some((&children, placement(GIFT_HIDDEN.load(Ordering::Relaxed)))),
             ..Composed::default()
         };
         // SAFETY: as above. A refusal leaves the chat input as the client drew it.

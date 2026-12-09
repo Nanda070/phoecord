@@ -1349,6 +1349,10 @@ fn install_tweaks(log: &Logger) -> bool {
             match applied {
                 Ok(patches) => {
                     on = true;
+                    if s == tweaks::Switch::ComposerGift {
+                        crate::hooks::chat_bar::GIFT_HIDDEN
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
                     let sites: Vec<String> =
                         patches.iter().map(|p| format!("{:#x}", p.site)).collect();
                     log.log(&format!(
