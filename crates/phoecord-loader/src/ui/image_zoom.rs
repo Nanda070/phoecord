@@ -383,9 +383,15 @@ mod inbox_tests {
         assert!(!inbox.offer(0, 120, false), "no viewer seen yet");
         inbox.rendered(1_000);
         assert!(inbox.offer(1_500, 120, false));
-        assert!(!inbox.offer(1_500, 120, true), "a held button keeps it the client's");
+        assert!(
+            !inbox.offer(1_500, 120, true),
+            "a held button keeps it the client's"
+        );
         assert!(!inbox.offer(1_500, 0, false));
-        assert!(!inbox.offer(1_000 + VIEWER_WINDOW_MS + 1, 120, false), "the viewer is gone");
+        assert!(
+            !inbox.offer(1_000 + VIEWER_WINDOW_MS + 1, 120, false),
+            "the viewer is gone"
+        );
     }
 
     #[test]
