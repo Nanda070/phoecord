@@ -10,12 +10,13 @@
 //! Most of that data already reaches the client; the client just hides it. This port collects it
 //! from the gateway and shows it with a command, without changing any traffic:
 //! - `communication_disabled_until` of members (timeouts) from `GUILD_MEMBER_ADD/UPDATE`,
-//!   `GUILD_MEMBERS_CHUNK`, `GUILD_CREATE.members` and your own entry of `READY.merged_members`;
+//!   `GUILD_MEMBERS_CHUNK`, `GUILD_MEMBER_LIST_UPDATE` (the member list on screen), `GUILD_CREATE.members` and your own entry of `READY.merged_members`;
 //! - per server: paused invites and DMs (`incidents_data.invites_disabled_until`,
 //!   `dms_disabled_until`, the `INVITES_DISABLED` feature) and community/discovery features.
 //!
-//! `/phoecord hiddenthings [timeouts|servers]` prints what was seen; expired timeouts and
-//! incidents are left out. It keeps ids, names and timestamps only, bounded ([`MAX_TIMEOUTS`]
+//! `/phoecord hiddenthings [timeouts|servers]` prints what was seen, and a channel's menu has
+//! "Show hidden things", which posts that server's part as a message only you see. Expired
+//! timeouts and incidents are left out. It keeps ids, names and timestamps only, bounded ([`MAX_TIMEOUTS`]
 //! members).
 //!
 //! Switching it on: `[plugins.show_hidden_things] enabled = true` (off by default). It never
@@ -31,11 +32,14 @@
 
 use crate::commands::{FnCmd, Subcommand};
 use crate::state::{Shared, Users, is_one_of};
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const PLUGIN_ID: &str = "show_hidden_things";
+const MENU_SHOW: &str = "show";
 /// Most timed-out members kept.
 pub const MAX_TIMEOUTS: usize = 2000;
 const LIST_LIMIT: usize = 40;
@@ -57,6 +61,7 @@ const EVENTS: &[&str] = &[
     "GUILD_MEMBER_UPDATE",
     "GUILD_MEMBER_REMOVE",
     "GUILD_MEMBERS_CHUNK",
+    "GUILD_MEMBER_LIST_UPDATE",
 ];
 
 #[derive(Default)]
@@ -162,6 +167,9 @@ impl State {
         let Some(user) = m.id_at(&["user", "id"]).or_else(|| m.id_at(&["user_id"])) else {
             return;
         };
+        if let Some(u) = m.get("user") {
+            self.users.learn(u);
+        }
         if let Some(v) = m.get("communication_disabled_until") {
             match v.as_str() {
                 Some(until) => {
@@ -217,6 +225,18 @@ impl State {
                     self.timeouts.remove(&(gid, u));
                 }
             }
+            "GUILD_MEMBER_LIST_UPDATE" => {
+                if let Some(gid) = d.id_at(&["guild_id"]) {
+                    for op in d.get("ops").map(Val::as_list).unwrap_or(&[]) {
+                        let items = op.get("items").map(Val::as_list).unwrap_or(&[]);
+                        for item in items.iter().chain(op.get("item")) {
+                            if let Some(m) = item.get("member") {
+                                self.member(gid, m);
+                            }
+                        }
+                    }
+                }
+            }
             "GUILD_MEMBERS_CHUNK" => {
                 if let Some(gid) = d.id_at(&["guild_id"]) {
                     for m in d.get("members").map(Val::as_list).unwrap_or(&[]) {
@@ -236,11 +256,15 @@ impl State {
             .unwrap_or_else(|| format!("server {id}"))
     }
 
-    fn render(&self, what: &str, now: i64) -> String {
+    /// What was seen, of every server or only of `only`.
+    fn render(&self, what: &str, only: Option<u64>, now: i64) -> String {
         let mut sections = Vec::new();
         if what != "timeouts" {
             let mut lines = Vec::new();
             for (id, g) in &self.guilds {
+                if only.is_some_and(|o| o != *id) {
+                    continue;
+                }
                 let mut tags = Vec::new();
                 if g.invites_until.as_deref().is_some_and(|u| active(u, now))
                     || g.features.contains("INVITES_DISABLED")
@@ -266,7 +290,7 @@ impl State {
             let live: Vec<_> = self
                 .timeouts
                 .iter()
-                .filter(|(_, u)| active(u, now))
+                .filter(|((g, _), u)| only.is_none_or(|o| o == *g) && active(u, now))
                 .collect();
             if !live.is_empty() {
                 let mut text = format!("Timed-out members ({}):", live.len());
@@ -309,6 +333,7 @@ impl ShowHiddenThings {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("ShowHiddenThings".into());
+                m.menu = vec![MenuEntry::new(MENU_SHOW, "menu-show").in_menu(MenuKind::Channel)];
                 m
             },
             state: Shared::default(),
@@ -325,7 +350,7 @@ impl ShowHiddenThings {
             move |_, args| {
                 let what = args.get("what").map(|s| s.trim().to_lowercase());
                 st.lock()
-                    .render(what.as_deref().unwrap_or("all"), now_secs())
+                    .render(what.as_deref().unwrap_or("all"), None, now_secs())
             },
         )
         .option("what", "timeouts or servers; empty for both", false)
@@ -345,14 +370,29 @@ impl Plugin for ShowHiddenThings {
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::Dispatch { name } if is_one_of(name, EVENTS))
+        match event {
+            EventKind::Dispatch { name } => is_one_of(name, EVENTS),
+            EventKind::Ui { name } => *name == "channel_menu_action",
+            _ => false,
+        }
     }
 
     fn wants_gateway(&self) -> bool {
         true
     }
 
-    fn on_event(&self, _host: &mut dyn Host, event: Event<'_>) -> Verdict {
+    fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::Ui(UiEvent::ChannelMenuAction {
+            entry: MENU_SHOW,
+            channel_id,
+            guild_id,
+        }) = event
+        {
+            let guild = guild_id.or_else(|| host.channel_guild(channel_id));
+            let text = self.state.lock().render("all", guild, now_secs());
+            host.emit_dispatch(crate::commands::local_message(channel_id, &text));
+            return Verdict::Pass;
+        }
         if let Event::Dispatch { name, payload, .. } = event
             && is_one_of(name, EVENTS)
             && let Some(d) = payload.get("d")
@@ -418,7 +458,7 @@ mod tests {
         );
         let st = probe.state.lock();
         let now = t("2026-11-25T00:00:00");
-        let all = st.render("all", now);
+        let all = st.render("all", None, now);
         assert!(
             all.contains("Alpha: invites paused, DMs paused, discoverable"),
             "{all}"
@@ -426,9 +466,37 @@ mod tests {
         assert!(all.contains("Timed-out members (2)"), "{all}");
         assert!(all.contains("bob in Alpha until 2999-03-03T00:00:00"));
         assert!(!all.contains("old"));
-        assert!(!st.render("timeouts", now).contains("Servers:"));
-        assert!(!st.render("servers", now).contains("Timed-out"));
+        assert!(!st.render("timeouts", None, now).contains("Servers:"));
+        assert!(!st.render("servers", None, now).contains("Timed-out"));
         assert_eq!(st.guilds[&1].features.len(), 2);
+    }
+
+    #[test]
+    fn the_channel_menu_posts_that_servers_part_and_the_member_list_is_read() {
+        let (chain, probe) = pair();
+        feed(
+            &chain,
+            "GUILD_MEMBER_LIST_UPDATE",
+            r#"{"d":{"guild_id":"1","ops":[{"op":"SYNC","items":[{"group":{}},{"member":{"user":{"id":"6","username":"bob"},"communication_disabled_until":"2999-01-01T00:00:00+00:00"}}]},
+              {"op":"UPDATE","item":{"member":{"user":{"id":"7","username":"eve"},"communication_disabled_until":"2999-01-01T00:00:00+00:00"}}}]}}"#,
+        );
+        feed(
+            &chain,
+            "GUILD_MEMBER_UPDATE",
+            r#"{"d":{"guild_id":"2","user":{"id":"8","username":"other"},"communication_disabled_until":"2999-01-01T00:00:00+00:00"}}"#,
+        );
+        let mut h = Rec::default();
+        probe.on_event(
+            &mut h,
+            Event::Ui(UiEvent::ChannelMenuAction {
+                entry: MENU_SHOW,
+                channel_id: 9,
+                guild_id: Some(1),
+            }),
+        );
+        let text = h.dispatched[0].str_at(&["d", "content"]).unwrap();
+        assert!(text.contains("bob") && text.contains("eve"), "{text}");
+        assert!(!text.contains("other"), "{text}");
     }
 
     #[test]

@@ -747,6 +747,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/fake_deafen.ftl"),
     ),
     (
+        "show_hidden_things",
+        "en",
+        include_str!("../i18n/en/show_hidden_things.ftl"),
+    ),
+    (
+        "show_hidden_things",
+        "ru",
+        include_str!("../i18n/ru/show_hidden_things.ftl"),
+    ),
+    (
         "favorite_anything",
         "en",
         include_str!("../i18n/en/favorite_anything.ftl"),
