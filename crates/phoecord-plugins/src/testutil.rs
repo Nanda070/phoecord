@@ -91,6 +91,9 @@ pub type FetchCall = (String, Vec<(String, String)>, Option<Val>);
 #[derive(Default)]
 pub struct Rec {
     pub settings: HashMap<String, Val>,
+    /// `(key, value)` pairs passed to `set_setting`, in order (`settings` is not changed, as the
+    /// real host applies the file later).
+    pub written: Vec<(String, Val)>,
     pub kv: HashMap<String, Val>,
     pub notes: Vec<(String, String)>,
     /// Every `speak` call as `(text, voice, rate, volume)`.
@@ -187,6 +190,10 @@ impl Host for Rec {
     }
     fn kv_set(&mut self, key: &str, value: Val) {
         self.kv.insert(key.into(), value);
+    }
+    fn set_setting(&mut self, key: &str, value: Val) -> Result<(), String> {
+        self.written.push((key.into(), value));
+        Ok(())
     }
     fn self_id(&self) -> Option<u64> {
         self.self_id
@@ -303,6 +310,9 @@ impl Host for DuringFetch<'_> {
     }
     fn kv_set(&mut self, key: &str, value: Val) {
         self.rec.kv_set(key, value)
+    }
+    fn set_setting(&mut self, key: &str, value: Val) -> Result<(), String> {
+        self.rec.set_setting(key, value)
     }
     fn self_id(&self) -> Option<u64> {
         self.rec.self_id()

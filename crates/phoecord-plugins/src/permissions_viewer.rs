@@ -45,8 +45,16 @@
 //! name in the windows: a Unicode emoji in the text, a custom picture from Discord's CDN above
 //! the role's line while the window has room for it.
 //!
-//! Not ported: the popout's sort-order switch (a plugin cannot write its own setting), the
-//! role and member context menus inside Vencord's modal, and Vencord's request for the members
+//! # The sort-order switch (P.1)
+//!
+//! Vencord's popout switches between naming the highest and the lowest role that gives each
+//! permission and saves the choice. The user window has that switch ([`SORT_ORDER`]): it flips
+//! the order, writes `permissionsSortOrder` through [`Host::set_setting`] and draws the window
+//! again. Until the config is applied again (within seconds) the plugin keeps the order it wrote,
+//! so a dispatch in between does not undo it; where the host cannot write it, the order still
+//! changes until the next start.
+//!
+//! Not ported: the role and member context menus inside Vencord's modal, and Vencord's request for the members
 //! named by a channel's overwrites (the plugin sends nothing).
 
 use crate::state::{Bounded, Members, Users, dispatch_data, is_one_of, patch_text};
@@ -183,6 +191,22 @@ pub enum SortOrder {
 }
 
 impl SortOrder {
+    /// The other order.
+    pub fn flipped(self) -> SortOrder {
+        match self {
+            SortOrder::HighestRole => SortOrder::LowestRole,
+            SortOrder::LowestRole => SortOrder::HighestRole,
+        }
+    }
+
+    /// The value of `permissionsSortOrder`.
+    pub fn value(self) -> i64 {
+        match self {
+            SortOrder::HighestRole => 0,
+            SortOrder::LowestRole => 1,
+        }
+    }
+
     pub fn read(host: &dyn Host) -> SortOrder {
         match host
             .setting("permissionsSortOrder")
@@ -243,6 +267,8 @@ pub struct UserPermissions {
     /// Each permission some role of theirs has, once, in the order the popout shows them: by the
     /// position of the role named, highest first.
     pub granted: Vec<Granted>,
+    /// Which role each permission names (`permissionsSortOrder`).
+    pub sort: SortOrder,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -308,6 +334,8 @@ struct Guild {
 
 struct State {
     sort: SortOrder,
+    /// The order the window's switch wrote, until the setting reads it back.
+    written: Option<SortOrder>,
     me: Option<u64>,
     guilds: HashMap<u64, Guild>,
     channels: HashMap<u64, Channel>,
@@ -323,6 +351,7 @@ impl Default for State {
     fn default() -> Self {
         State {
             sort: SortOrder::default(),
+            written: None,
             me: None,
             guilds: HashMap::new(),
             channels: HashMap::new(),
@@ -526,6 +555,14 @@ impl State {
 
     /// The server's roles among `wanted`, highest first; equal positions go by id, as Discord
     /// orders them.
+    /// The order the setting says, or the one the switch wrote until the setting says it too.
+    fn read_sort(&mut self, setting: SortOrder) {
+        if self.written == Some(setting) {
+            self.written = None;
+        }
+        self.sort = self.written.unwrap_or(setting);
+    }
+
     fn sorted_roles(&self, guild: u64, wanted: impl Fn(u64) -> bool) -> Vec<(u64, &Role)> {
         let mut roles: Vec<(u64, &Role)> = self
             .guilds
@@ -620,6 +657,7 @@ impl Permissions {
             owner,
             holders,
             granted,
+            sort: state.sort,
         })
     }
 
@@ -797,6 +835,8 @@ const MENU_CHANNEL: &str = "channel_permissions";
 const WINDOW: &str = "permissions";
 /// The user window's "Role Details" button (Vencord's popout): the member's roles window.
 pub const ROLE_DETAILS: &str = "roles";
+/// The user window's sort-order switch (Vencord's popout header).
+pub const SORT_ORDER: &str = "sort";
 const WINDOW_CLOSE: &str = "close";
 
 /// A permission's readable name: `MANAGE_MESSAGES` is "Manage Messages".
@@ -956,9 +996,15 @@ pub fn user_window_with_icons(
         .collect();
     let title = host.t("menu-user-permissions", &[]);
     let details = ModalButton::new(ROLE_DETAILS, host.t("window-role-details", &[])).keep_open();
+    let sort_label = match user.sort {
+        SortOrder::HighestRole => "window-sort-highest",
+        SortOrder::LowestRole => "window-sort-lowest",
+    };
+    let sort = ModalButton::new(SORT_ORDER, host.t(sort_label, &[])).keep_open();
     let mut modal = window_of(host, &title, head, &lines);
-    // "Role Details" before "Close", as Vencord's popout has it in its header.
+    // The switch and "Role Details" before "Close", as Vencord's popout has them in its header.
     modal.buttons.insert(0, details);
+    modal.buttons.insert(0, sort);
     modal
 }
 
@@ -1048,6 +1094,30 @@ impl PermissionsViewer {
     /// A role's icon in `guild`, for the windows.
     fn icon_in(&self, guild: u64) -> impl Fn(&Holder) -> Option<RoleIcon> + '_ {
         move |holder: &Holder| self.model.role_icon(guild, holder.id)
+    }
+
+    /// Vencord's sort-order switch: the other order, saved, and the user window drawn in it.
+    fn switch_sort(&self, host: &mut dyn Host) {
+        let sort = {
+            let mut state = self.model.lock();
+            let sort = state.sort.flipped();
+            state.sort = sort;
+            state.written = Some(sort);
+            sort
+        };
+        if let Err(e) = host.set_setting("permissionsSortOrder", Val::Int(sort.value())) {
+            host.log(&format!("permissions_viewer: sort order not saved ({e})"));
+        }
+        let Some((guild, user)) = *self.window_target() else {
+            return;
+        };
+        let Some(found) = self.model.user(guild, user) else {
+            return;
+        };
+        let modal = user_window_with_icons(host, &found, &self.icon_in(guild));
+        if let Err(e) = host.open_modal(modal) {
+            host.log(&format!("permissions_viewer: no window ({e})"));
+        }
     }
 
     /// Vencord's "Role Details": the member's roles (the owner first), each with what it allows,
@@ -1171,7 +1241,7 @@ impl Plugin for PermissionsViewer {
             Event::Dispatch { name, payload, .. } if is_one_of(name, EVENTS) => {
                 let (sort, me) = (SortOrder::read(host), host.self_id());
                 let mut state = self.model.lock();
-                state.sort = sort;
+                state.read_sort(sort);
                 state.observe(name, dispatch_data(payload), me);
             }
             Event::RestResponse {
@@ -1196,7 +1266,7 @@ impl Plugin for PermissionsViewer {
                     .or_else(|| body.id_at(&["guild_member_profile", "guild_id"]));
                 if let (Some(guild), Some(member)) = (guild, body.get("guild_member")) {
                     let mut state = self.model.lock();
-                    state.sort = SortOrder::read(host);
+                    state.read_sort(SortOrder::read(host));
                     state.me = host.self_id().or(state.me);
                     state.member(guild, user, member);
                     if let Some(u) = body.get("user") {
@@ -1208,6 +1278,10 @@ impl Plugin for PermissionsViewer {
                 modal: WINDOW,
                 action: ROLE_DETAILS,
             }) => self.role_details(host),
+            Event::Ui(UiEvent::ModalAction {
+                modal: WINDOW,
+                action: SORT_ORDER,
+            }) => self.switch_sort(host),
             Event::Ui(UiEvent::ModalClosed {
                 modal: WINDOW,
                 reason,
@@ -1423,6 +1497,95 @@ Bobby: Send Messages"]
     }
 
     #[test]
+    fn the_sort_switch_saves_the_other_order_and_draws_the_window_in_it() {
+        let (model, chain, mut h) = setup();
+        server(&chain, &mut h);
+        let plugin = PermissionsViewer::with_model(model.clone());
+        let mut host = crate::testutil::Rec {
+            draws_modals: true,
+            ..Default::default()
+        };
+        let open = UiEvent::UserMenuAction {
+            entry: MENU_USER,
+            user_id: 5,
+            guild_id: Some(1),
+            channel_id: None,
+        };
+        plugin.on_event(&mut host, Event::Ui(open));
+        let kick = |modal: &Modal| {
+            texts(modal)
+                .join("\n")
+                .lines()
+                .find(|l| l.starts_with("Kick Members — "))
+                .map(str::to_string)
+        };
+        let highest = kick(&host.modals[0]).unwrap();
+        assert_eq!(host.modals[0].buttons[0].label, "Sort: Highest Role");
+        let switch = UiEvent::ModalAction {
+            modal: WINDOW,
+            action: SORT_ORDER,
+        };
+        plugin.on_event(&mut host, Event::Ui(switch));
+        assert_eq!(
+            host.written,
+            [("permissionsSortOrder".to_string(), Val::Int(1))]
+        );
+        let lowest = &host.modals[1];
+        assert_eq!(lowest.buttons[0].label, "Sort: Lowest Role");
+        assert_ne!(
+            kick(lowest).unwrap(),
+            highest,
+            "the lowest role is named now"
+        );
+
+        // The config not applied yet: a dispatch reading the old value keeps what was written.
+        let mut old = crate::testutil::Rec::default();
+        let mut payload = j(r#"{"d":{"guild_id":"1","roles":[]}}"#);
+        plugin.on_event(
+            &mut old,
+            Event::Dispatch {
+                name: "GUILD_ROLE_UPDATE",
+                payload: &mut payload,
+                extra: &mut Vec::new(),
+            },
+        );
+        assert_eq!(model.lock().sort, SortOrder::LowestRole);
+        // Once the setting says it too, the setting rules again.
+        let mut applied = crate::testutil::Rec::default();
+        applied
+            .settings
+            .insert("permissionsSortOrder".into(), Val::Int(1));
+        let mut payload = j(r#"{"d":{"guild_id":"1","roles":[]}}"#);
+        plugin.on_event(
+            &mut applied,
+            Event::Dispatch {
+                name: "GUILD_ROLE_UPDATE",
+                payload: &mut payload,
+                extra: &mut Vec::new(),
+            },
+        );
+        assert_eq!(model.lock().written, None);
+        let mut payload = j(r#"{"d":{"guild_id":"1","roles":[]}}"#);
+        plugin.on_event(
+            &mut old,
+            Event::Dispatch {
+                name: "GUILD_ROLE_UPDATE",
+                payload: &mut payload,
+                extra: &mut Vec::new(),
+            },
+        );
+        assert_eq!(
+            model.lock().sort,
+            SortOrder::HighestRole,
+            "changed elsewhere"
+        );
+
+        // Switching twice comes back.
+        plugin.on_event(&mut host, Event::Ui(switch));
+        assert_eq!(host.written.last().unwrap().1, Val::Int(1));
+    }
+
+    #[test]
     fn role_details_opens_the_members_roles_with_their_icons() {
         let (model, chain, mut h) = setup();
         server(&chain, &mut h);
@@ -1443,8 +1606,8 @@ Bobby: Send Messages"]
         let popout = &host.modals[0];
         assert_eq!(texts(popout)[0], "Roles: Mod, 🛡 Helper, @everyone");
         let ids: Vec<&str> = popout.buttons.iter().map(|b| b.id.as_str()).collect();
-        assert_eq!(ids, [ROLE_DETAILS, "close"]);
-        assert!(popout.buttons[0].keep_open);
+        assert_eq!(ids, [SORT_ORDER, ROLE_DETAILS, "close"]);
+        assert!(popout.buttons[0].keep_open && popout.buttons[1].keep_open);
         for name in ["modal_action", "modal_closed"] {
             assert!(plugin.wants(&EventKind::Ui { name }));
         }
