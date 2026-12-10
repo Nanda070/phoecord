@@ -11,7 +11,7 @@ use crate::{
         Func, Funcs, Index, Native, Op, Reg, Step, Value,
         flow::{self, Val},
     },
-    locate::x86_frame,
+    locate::{stack_arity, x86_frame},
     one, only,
 };
 
@@ -222,26 +222,31 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
     // 2.0.100825 Linux spills `self` and reloads it before the read.
     let steps = func.flat_steps();
     let mut page_offset = None;
-    flow::follow(ix.isa, &steps[..steps.len().min(HEAD)], this, |step, holds| {
-        match step.op {
-            // Build 2383 compares the byte in place.
-            Op::Load {
-                base,
-                offset,
-                size: 1,
-                ..
+    flow::follow(
+        ix.isa,
+        &steps[..steps.len().min(HEAD)],
+        this,
+        |step, holds| {
+            match step.op {
+                // Build 2383 compares the byte in place.
+                Op::Load {
+                    base,
+                    offset,
+                    size: 1,
+                    ..
+                }
+                | Op::CmpMem {
+                    base,
+                    offset,
+                    size: 1,
+                    ..
+                } if page_offset.is_none() && holds(base) && (0x100..0x2000).contains(&offset) => {
+                    page_offset = usize::try_from(offset).ok();
+                }
+                _ => {}
             }
-            | Op::CmpMem {
-                base,
-                offset,
-                size: 1,
-                ..
-            } if page_offset.is_none() && holds(base) && (0x100..0x2000).contains(&offset) => {
-                page_offset = usize::try_from(offset).ok();
-            }
-            _ => {}
-        }
-    });
+        },
+    );
     let page_offset = page_offset.ok_or("settings section active page load not found")?;
     Ok(Section {
         func: func.start,
@@ -258,6 +263,7 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
 pub struct SidebarRows {
     /// The render, with [`settings_section`]'s arguments.
     pub sidebar: usize,
+    pub sidebar_args: Option<usize>,
     /// `fn(page: u8) -> u8`, the page whose row is selected for the active one
     /// (a subpage's parent). The render only compares its result with its rows'
     /// pages.
@@ -288,7 +294,7 @@ pub struct SidebarGroup {
     pub after: usize,
     pub kind: usize,
     pub separator: u32,
-    pub icons: [u16; 4],
+    pub icons: [u16; 5],
 }
 
 pub fn settings_sidebar_group(ix: &Index<'_>, rows: &SidebarRows) -> Found<SidebarGroup> {
@@ -347,8 +353,14 @@ pub fn settings_sidebar_group(ix: &Index<'_>, rows: &SidebarRows) -> Found<Sideb
         after,
         kind,
         separator,
-        icons: ["Settings", "PuzzlePiece", "Globe", "Download"]
-            .map(|name| mana_icon(ix, name).unwrap_or(rows.gear)),
+        icons: [
+            "Settings",
+            "PuzzlePiece",
+            "PaintPalette",
+            "Globe",
+            "Download",
+        ]
+        .map(|name| mana_icon(ix, name).unwrap_or(rows.gear)),
     })
 }
 
@@ -377,38 +389,60 @@ fn category_kind(ix: &Index<'_>, addr: usize, key: &[u8]) -> Option<usize> {
     (kind <= 1 && len == key.len() && ix.image.read(text, len) == Some(key)).then_some(kind)
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "locates the row, its push and its click in one pass"
-)]
-pub fn settings_sidebar_rows(ix: &Index<'_>, page_offset: usize) -> Found<SidebarRows> {
+/// The sidebar render, its steps, and Log Out's row constructor and push.
+///
+/// 2.0.100825 also loads `us-logout` in a two-call id formatter, so the render
+/// is the one loader that builds a row and pushes it through a push it runs
+/// for every entry.
+fn sidebar_render<'ix>(ix: &'ix Index<'ix>) -> Found<(Func<'ix>, Vec<Step>, usize, usize)> {
     const ID: &[u8] = b"us-logout";
     // Pages, headers, separators and Log Out all go through the push.
     const PUSHES: usize = 3;
 
-    let sidebar = ix.literal(ID).one("us-logout load")?;
-    let steps = sidebar.steps();
-    let load = steps
-      .iter()
-      .position(|step| {
-         matches!(step.op, Op::Addr { target, .. } if ix.image.read(target, ID.len()) == Some(ID))
-      })
-      .ok_or("the sidebar never takes us-logout's address")?;
-    let mut calls = steps[load..].iter().filter_map(|step| match step.op {
-        Op::Call(target) => sidebar.through_outlined(target),
-        _ => None,
-    });
-    let (Some(row), Some(push)) = (calls.next(), calls.next()) else {
-        return Err("Log Out's row is never built and pushed".into());
+    let decode = |sidebar: &Func<'ix>| -> Found<(Vec<Step>, usize, usize)> {
+        let steps = sidebar.steps();
+        let load = steps
+            .iter()
+            .position(|step| {
+                matches!(step.op, Op::Addr { target, .. }
+                    if ix.image.read(target, ID.len()) == Some(ID))
+            })
+            .ok_or("the sidebar never takes us-logout's address")?;
+        let mut calls = steps[load..].iter().filter_map(|step| match step.op {
+            Op::Call(target) => sidebar.through_outlined(target),
+            _ => None,
+        });
+        let (Some(row), Some(push)) = (calls.next(), calls.next()) else {
+            return Err("Log Out's row is never built and pushed".into());
+        };
+        let pushes = sidebar
+            .calls()
+            .iter()
+            .filter(|&&callee| callee == push)
+            .count();
+        if pushes < PUSHES {
+            return Err(format!("sidebar entry push {push:#x} runs {pushes} times"));
+        }
+        Ok((steps, row, push))
     };
-    let pushes = sidebar
-        .calls()
-        .iter()
-        .filter(|&&callee| callee == push)
-        .count();
-    if pushes < PUSHES {
-        return Err(format!("sidebar entry push {push:#x} runs {pushes} times"));
+    let mut found = Vec::new();
+    let mut last = None;
+    for sidebar in ix.literal(ID).iter() {
+        match decode(sidebar) {
+            Ok((steps, row, push)) => found.push((*sidebar, steps, row, push)),
+            Err(err) => last = Some(err),
+        }
     }
+    if found.len() > 1 {
+        return Err(format!("sidebar render matched {} times", found.len()));
+    }
+    found
+        .pop()
+        .ok_or_else(|| last.unwrap_or_else(|| "us-logout load matched 0 times".into()))
+}
+
+pub fn settings_sidebar_rows(ix: &Index<'_>, page_offset: usize) -> Found<SidebarRows> {
+    let (sidebar, steps, row, push) = sidebar_render(ix)?;
     let entry_size = ix
         .func(push)?
         .steps()
@@ -469,11 +503,11 @@ pub fn settings_sidebar_rows(ix: &Index<'_>, page_offset: usize) -> Found<Sideba
         .enumerate()
         .filter(|(_, step)| {
             matches!(
-               step.op,
-               Op::Load { offset, size: 1, .. } if offset == page
+                step.op,
+                Op::Load { offset, size: 1, .. } if offset == page
             ) || matches!(
-               step.op,
-               Op::Load { reg, offset, size: 4, .. } if offset == page && Some(reg) == first
+                step.op,
+                Op::Load { reg, offset, size: 4, .. } if offset == page && Some(reg) == first
             )
         })
         .filter_map(|(at, _)| {
@@ -489,6 +523,7 @@ pub fn settings_sidebar_rows(ix: &Index<'_>, page_offset: usize) -> Found<Sideba
     let (selected, selected_via, selected_call) = one("sidebar selected-page map", &selected)?;
     Ok(SidebarRows {
         sidebar: sidebar.start,
+        sidebar_args: stack_arity(ix, &sidebar),
         selected,
         selected_via,
         selected_call,
