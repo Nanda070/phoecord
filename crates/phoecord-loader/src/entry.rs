@@ -988,10 +988,14 @@ fn install_settings_page(
         let abs = |rva: u32| base + rva as usize;
         // Both hooks go on the running code; another DLL's patch at their entry is chained onto
         // when it is a plain jump, and anything else leaves the section off.
-        for (what, rva) in [
-            ("user settings section render", found.render_rva),
-            ("settings sidebar list", sidebar.rva),
-        ] {
+        // A list call (2.0.x) is checked as a `call [rip + slot]` by the scan and redirected,
+        // not hooked at an entry.
+        let list_call = sidebar.target.list == crate::hooks::found::SidebarList::Call;
+        let entries = [
+            Some(("user settings section render", found.render_rva)),
+            (!list_call).then_some(("settings sidebar list", sidebar.rva)),
+        ];
+        for (what, rva) in entries.into_iter().flatten() {
             if let Err(e) = check_entry(text, v.text_rva, abs(rva), rva, what) {
                 log.log(&format!("settings page: off ({e})"));
                 return false;
@@ -1223,9 +1227,32 @@ fn install_settings_page(
                         if diag::sidebar() == Mode::Off {
                             return Ok(());
                         }
-                        settings_sidebar::prepare(&mut set, abs(sidebar.rva), rows, host, hook_log)
+                        if list_call {
+                            settings_sidebar::prepare_list_call(rows, host, hook_log)
+                        } else {
+                            settings_sidebar::prepare(
+                                &mut set,
+                                abs(sidebar.rva),
+                                rows,
+                                host,
+                                hook_log,
+                            )
+                        }
                     })
                     .and_then(|()| set.install_all())
+                    // The list call is patched last, once the page it opens is hooked.
+                    .and_then(|()| {
+                        if list_call && diag::sidebar() != Mode::Off {
+                            log.log(&format!(
+                                "settings sidebar: list caught at the render's call (rva {:#x}), \
+                                 the build inlines the list's function",
+                                sidebar.rva
+                            ));
+                            settings_sidebar::redirect_list_call(abs(sidebar.rva))
+                        } else {
+                            Ok(())
+                        }
+                    })
             },
             Err(_) => {
                 log.log("settings page: off (hook set poisoned)");
