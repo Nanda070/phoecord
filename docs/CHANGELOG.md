@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- `phoecord launch` no longer starts Phoenix on the proxy while PhoeCord's CA is not in the trust store: such a client failed every connection (`UnknownIssuer`) and never got past its start; the launch now stops with the `phoecord trust` hint. The loader's line for an in-process launch that stays off now says the client talks to Discord directly (no proxy was set up) instead of claiming the proxy carries the traffic.
+
 ## [0.10.0] - 2026-12-10
 
 PhoeCord moves to Discord Phoenix **Stable**: every hook and plugin now works on Stable 2.0.101321 (and Canary 2.0.101329), found from the client's own code with no signature table (111 of 111 targets), and Stable is the default build. PhoeCord installs Phoenix on a PC that never had it, follows Stable or Canary and updates to the newest build; Development is no longer supported. Also new: Sunbird's plugins ported (Questify, GifPaste, MessageLatency's clock, UserVoiceShow back), ken's NoOnboardingDelay, DontRoundMyTimestamps, BetterActivities, oneko, StreamerModeOnStream and Implicit Friends, and the morning's fixes (CallTimer, ValidUser, View Permissions, ShowConnections, Experiments, Sessions). Known: newer Canary builds (2.0.101349) are not supported yet, and the server menu has no PhoeCord entries on 2.x for now.
