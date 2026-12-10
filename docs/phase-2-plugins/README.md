@@ -30,7 +30,7 @@ Every task here is independent: no task waits on another task, on another develo
 
 | Task | Plugin | What is left | Where | Owner | Release | From | Status |
 |:--|:--|:--|:--|:--|:--|:--|:--|
-| **P.1** | PermissionsViewer / ViewIcons | the click on group DM icons and the button beside the client's own role pills (both need RE); the click on the profile banner is done (ken's PR #505, merged 2026-12-10); done: the popout's sort-order switch, with the additive `Host::set_setting` (#455) | profile | ken | v1.0 | 2.4.16 | ⏳ |
+| **P.1** | PermissionsViewer / ViewIcons | the click on group DM icons (needs RE); the click on the profile banner is done (ken's PR #505, merged 2026-12-10), the button beside the client's own role pills too (#508, not checked live); done: the popout's sort-order switch, with the additive `Host::set_setting` (#455) | profile | ken | v1.0 | 2.4.16 | ⏳ |
 | **P.2** | MutualGroupDMs | a live check (2.5.1): the "N Mutual Groups" section on the profile; each group's icon before its name; left out: click-to-open (no hook opens a channel) | profile | ken | v1.0 | PLUGINS.md | ✅ merged (#443, in 0.9.8; group icons in 0.10.0) |
 | **P.3** | ShowHiddenThings | a live check (2.5.1): the ⏱ mark in the member list and the "Moderator view" section on a profile; left out: the icon in the chat's message header, the invite dialog's banner (not located), Discord's own mod view panel, the discovery filters | profile, member list | ken | v1.0 | PLUGINS.md | ✅ |
 | **P.4** | ImplicitRelationships | a live check (2.5.1): the "Implicit Friends" page in PhoeCord's settings section; left out: the tab inside the Friends page (not located), the avatars (#438) | Friends page | ken | v1.0 | PLUGINS.md | ✅ |
