@@ -15,8 +15,9 @@
 //!
 //! Limits: at most `max_per_message` lookups per message (default 3), at most `max_per_minute`
 //! lookups in total (default 20); the host allows 5 Discord calls per 5 s per plugin, and the
-//! first refusal ends the lookups of that message. Users Discord says do not exist are remembered
-//! and not asked again. Only ids, names and avatar hashes are kept, bounded to 5000 users.
+//! first refusal ends the lookups of that message. Users Discord refuses on both routes are
+//! remembered and not asked again; each of their mentions gets a placeholder user object (marked,
+//! never cached as a user) named by the word in parentheses after the mention, or else by the id. Only ids, names and avatar hashes are kept, bounded to 5000 users.
 //!
 //! Switching it on: `[plugins.valid_user] enabled = true`, or `/phoecord toggle valid_user`.
 //!
@@ -31,6 +32,9 @@ use std::time::{Duration, Instant};
 const DEFAULT_PER_MESSAGE: i64 = 3;
 const DEFAULT_PER_MINUTE: i64 = 20;
 const MAX_IDS_PER_MESSAGE: usize = 20;
+/// Marks a placeholder user object, so that it is never learnt as a real one.
+const STUB: &str = "phoecord_placeholder";
+const MAX_STUB_NAME: usize = 32;
 const CACHE_CAP: usize = 5000;
 /// Dispatches whose user objects are worth keeping.
 const USER_EVENTS: &[&str] = &[
@@ -104,7 +108,8 @@ impl State {
 
     /// Keeps a user object that has a name (a presence often carries the id only).
     fn learn(&mut self, user: Option<&Val>) {
-        let Some(user) = user.filter(|u| u.str_at(&["username"]).is_some()) else {
+        let real = |u: &&Val| u.str_at(&["username"]).is_some() && u.get(STUB).is_none();
+        let Some(user) = user.filter(real) else {
             return;
         };
         if let (Some(id), Some(slim)) = (user.id_at(&["id"]), slim(user)) {
@@ -274,6 +279,35 @@ fn slim(user: &Val) -> Option<Val> {
     Some(out)
 }
 
+/// The word in parentheses right after a mention of `id`, as log bots write it:
+/// `<@id> (name)`.
+fn name_after_mention(text: &str, id: u64) -> Option<String> {
+    [format!("<@{id}>"), format!("<@!{id}>")]
+        .iter()
+        .flat_map(|tag| text.match_indices(tag.as_str()))
+        .find_map(|(at, tag)| {
+            let rest = text[at + tag.len()..].trim_start().strip_prefix('(')?;
+            // Markdown escapes (`blind\_squid`) are not part of the name.
+            let name = rest[..rest.find(')')?].replace('\\', "");
+            let name = name.trim();
+            let fits = !name.is_empty() && name.chars().count() <= MAX_STUB_NAME;
+            (fits && !name.contains(['\n', '<'])).then(|| name.to_owned())
+        })
+}
+
+/// A user object made up for a user Discord will not show, so that the mention reads as a name:
+/// the one written next to it, or the id.
+fn stub(text: &str, id: u64) -> Val {
+    let name = name_after_mention(text, id).unwrap_or_else(|| id.to_string());
+    let mut user = Val::map();
+    user.set("id", Val::Str(id.to_string()));
+    user.set("username", Val::Str(name));
+    user.set("discriminator", Val::Str("0".into()));
+    user.set("avatar", Val::Null);
+    user.set(STUB, Val::Bool(true));
+    user
+}
+
 fn limit(host: &dyn Host, key: &str, default: i64) -> i64 {
     host.setting(key)
         .and_then(|v| v.as_i64())
@@ -283,7 +317,8 @@ fn limit(host: &dyn Host, key: &str, default: i64) -> i64 {
 
 /// Adds the missing mentioned users to `msg["mentions"]`. `true` if the message changed.
 fn fix_message(host: &mut dyn Host, st: &mut State, msg: &mut Val) -> bool {
-    let wanted = mention_ids(&mention_text(msg));
+    let text = mention_text(msg);
+    let wanted = mention_ids(&text);
     st.learn_message(msg);
     if wanted.is_empty() {
         return false;
@@ -310,10 +345,12 @@ fn fix_message(host: &mut dyn Host, st: &mut State, msg: &mut Val) -> bool {
             continue;
         }
         if st.missing.contains(&id) {
+            add.push(stub(&text, id));
             continue;
         }
+        // No more lookups, but the ids after this one may still be known.
         if lookups >= per_message || !st.budget.take(per_minute) {
-            break;
+            continue;
         }
         lookups += 1;
         let mut route =
@@ -344,15 +381,16 @@ fn fix_message(host: &mut dyn Host, st: &mut State, msg: &mut Val) -> bool {
                     st.missing.clear();
                 }
                 st.missing.insert(id);
+                add.push(stub(&text, id));
             }
             // 429, 5xx or our own limiter: try again on a later message.
             Ok(r) => {
                 host.log(&format!("lookup of user {id} skipped: status {}", r.status));
-                break;
+                lookups = per_message;
             }
             Err(e) => {
                 host.log(&format!("lookup of user {id} skipped: {e}"));
-                break;
+                lookups = per_message;
             }
         }
     }
@@ -578,9 +616,10 @@ mod tests {
             .answer("GET", "/users/7", 403, "{}")
             .with("max_per_message", Val::Int(1));
         let mut m = j(r#"{"content":"<@7> <@8> <@9>"}"#);
+        // The refused user gets a placeholder; the others wait.
         assert_eq!(
             dispatch(&p, &mut h, "MESSAGE_CREATE", &mut m),
-            Verdict::Pass
+            Verdict::Changed
         );
         assert_eq!(
             h.rest_calls.len(),
@@ -638,6 +677,46 @@ mod tests {
         assert_eq!(m.str_at(&["username"]), Some("zed"));
         assert!(m.get("email").is_none());
         assert_eq!(h.rest_calls.len(), 2);
+    }
+
+    /// Both routes refuse (403) a user who left: the name in the leave log stands in.
+    #[test]
+    fn a_refused_user_gets_a_placeholder_named_from_the_text() {
+        let p = ValidUser::new();
+        let mut h =
+            Rec::default()
+                .answer("GET", ROUTE, 403, "{}")
+                .answer("GET", "/users/55", 403, "{}");
+        for _ in 0..2 {
+            let mut msg =
+                j(r#"{"content":"","embeds":[{"description":"<@55> (blind\\_squid) left"}]}"#);
+            assert_eq!(
+                dispatch(&p, &mut h, "MESSAGE_CREATE", &mut msg),
+                Verdict::Changed
+            );
+            let m = &msg.get("mentions").unwrap().as_list()[0];
+            assert_eq!(m.str_at(&["id"]), Some("55"));
+            assert_eq!(m.str_at(&["username"]), Some("blind_squid"));
+            // Seen again, it is not taken for a real user.
+            p.state.lock().learn_message(&msg);
+            assert!(p.state.lock().users.is_empty());
+        }
+        assert_eq!(h.rest_calls.len(), 2, "asked once on each route");
+        let mut bare = j(r#"{"content":"bye <@!55> and <@55>"}"#);
+        dispatch(&p, &mut h, "MESSAGE_CREATE", &mut bare);
+        let m = &bare.get("mentions").unwrap().as_list()[0];
+        assert_eq!(m.str_at(&["username"]), Some("55"));
+    }
+
+    #[test]
+    fn a_failed_lookup_that_may_pass_later_gets_no_placeholder() {
+        let p = ValidUser::new();
+        let mut h = Rec::default().answer("GET", ROUTE, 429, "{}");
+        let mut msg = j(r#"{"content":"<@55> (zed)"}"#);
+        assert_eq!(
+            dispatch(&p, &mut h, "MESSAGE_CREATE", &mut msg),
+            Verdict::Pass
+        );
     }
 
     #[test]

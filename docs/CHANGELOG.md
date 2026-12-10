@@ -52,6 +52,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - CallTimer: the time was drawn over the video button of the voice panel. It is now on the "Voice Connected" line, after that text, and the other account-panel cards no longer leave an empty row for it. A live run showed it a little above that line, and it is 9 pixels lower now; that last step is not yet checked live.
 - ValidUser: mentions in bot embeds stayed "@unknown-user": `GET /users/{id}` answers user accounts with 403, and a user seen in a member event was assumed known to the client. Users are now looked up by their profile (as Sunbird's `valid-user` does) and added from what already passed by; your own id is never added. Not yet checked live.
 - ValidUser: users who left the server are now looked up too, and mentions in search results are fixed without opening the channel first. Tested on stand-ins; not yet checked live.
+- ValidUser: Discord refuses both lookups (403) for some users who left. Their mention now shows the name written after it in parentheses, as join and leave logs do, or else their id. Tested on stand-ins; not yet checked live.
 
 ## [0.9.8] - 2026-12-10
 
