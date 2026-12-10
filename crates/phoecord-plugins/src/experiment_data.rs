@@ -31,12 +31,11 @@ pub fn murmur3(data: &[u8]) -> u32 {
             .wrapping_mul(0x1b87_3593)
     };
     let mut h = 0u32;
-    let mut words = data.chunks_exact(4);
-    for w in &mut words {
-        h ^= mix(u32::from_le_bytes([w[0], w[1], w[2], w[3]]));
+    let (words, tail) = data.as_chunks::<4>();
+    for w in words {
+        h ^= mix(u32::from_le_bytes(*w));
         h = h.rotate_left(13).wrapping_mul(5).wrapping_add(0xe654_6b64);
     }
-    let tail = words.remainder();
     if !tail.is_empty() {
         let k = tail
             .iter()
