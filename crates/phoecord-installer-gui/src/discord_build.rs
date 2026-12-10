@@ -1,44 +1,58 @@
-//! The supported Discord build in the window (task 2.4.22): which Phoenix build PhoeCord supports,
-//! and a download of Discord's own package of it, run off the UI thread. The work is
-//! `phoecord_installer::discord_build`; this module keeps the row's state and starts the jobs.
+//! Phoenix Stable and Canary in the window (task 2.4.31): which build "Open Discord" starts and
+//! the one-click download of the release's newest build, run off the UI thread. The rules are
+//! `phoecord_installer::phoenix_release`'s; this module keeps the row's state and starts the jobs.
 //!
-//! `--dry-run` never reaches the network: the manifest is the compiled-in one and the download is
-//! simulated (a few seconds of progress, then "staged"), so the row can be looked at anywhere.
+//! `--dry-run` never reaches the network: nothing is found, the newest build is made up and its
+//! download simulated (a few seconds of progress), so the row can be looked at anywhere.
 
 use crate::backend::{Backend, Msg};
-use phoecord_installer::discord_build::{self, Applied, Error, HttpRange, Progress, Release};
-use phoecord_loader::supported::{Distro, Manifest};
-use std::cmp::Ordering;
+use phoecord_installer::discord_build::{self, Error, HttpRange, Progress};
+use phoecord_installer::discover::Client;
+use phoecord_installer::phoenix_release::{self as rules, PhoenixRelease, Pick, Update};
+use phoecord_loader::supported::Distro;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Pause between tries of one range.
 const RETRY_WAIT: Duration = Duration::from_secs(2);
 
+/// What is on this PC and what Discord offers, for one release.
+#[derive(Clone, Debug)]
+pub struct Found {
+    pub release: PhoenixRelease,
+    /// The newest build Discord offers, or why it was not read.
+    pub latest: Result<Distro, String>,
+    /// The builds of the release on this PC, newest first, by version.
+    pub here: Vec<String>,
+    /// The build a launch that follows the release starts.
+    pub pick: Option<Pick>,
+    /// Every build kept beside the installed one, `(version, executable)`.
+    pub beside: Vec<(String, PathBuf)>,
+}
+
+impl Found {
+    /// Discord's newest build, when this PC does not have it.
+    pub fn newer(&self) -> Option<&Distro> {
+        let latest = self.latest.as_ref().ok()?;
+        (!self
+            .here
+            .iter()
+            .any(|v| discord_build::same_build(v, &latest.version)))
+        .then_some(latest)
+    }
+}
+
 /// What a job reports.
 #[derive(Debug)]
 pub enum Event {
-    /// The manifest (fetched, else the compiled-in one), and a build already staged.
-    Checked {
-        manifest: Manifest,
-        staged: Option<String>,
-        partial: u64,
-        /// The newest build on each of Discord's channels (2.4.30), or why it was not read.
-        latest: Vec<(Release, Result<Distro, String>)>,
-    },
+    Found(Box<Found>),
     Progress(Progress),
-    /// The download ended: the staged version, or why not.
-    Staged(Result<String, Fail>),
-    /// "Install now" ended.
-    Applied(Result<Applied, String>),
-    /// The builds kept beside the installed one (2.4.30), read again after a change, and what
-    /// the change did when it failed.
-    Beside {
-        builds: Vec<(String, PathBuf)>,
-        error: Option<String>,
-    },
+    /// The download ended: the version now here, or why not.
+    Updated(Result<Update, Fail>),
+    /// A kept build was removed, or why not.
+    Removed(Option<String>),
 }
 
 /// Why a download stopped, as the row words it.
@@ -70,11 +84,11 @@ impl From<Error> for Fail {
 /// Where the row is.
 #[derive(Clone, Debug, Default)]
 pub enum Step {
-    /// Not checked yet (no Phoenix found so far).
+    /// Not looked yet (no Phoenix found so far).
     #[default]
     Unchecked,
     Checking,
-    /// Checked; nothing running.
+    /// Nothing running.
     Idle,
     Downloading {
         done: u64,
@@ -84,46 +98,23 @@ pub enum Step {
         started: Option<(f64, u64)>,
     },
     Unpacking,
-    /// Downloaded and checked, waiting to go in. `running`: the last "Install now" found Discord
-    /// running.
-    Staged {
-        version: String,
-        running: bool,
-    },
-    Installing,
     Failed(Fail),
-    InstallFailed(String),
 }
 
 /// The row's state, kept by the window.
 #[derive(Default)]
 pub struct State {
     pub step: Step,
-    pub manifest: Option<Manifest>,
-    /// Bytes of an earlier, unfinished download of the supported build.
-    pub partial: u64,
-    /// The newest build on each of Discord's channels (2.4.30), for the build picker.
-    pub latest: Vec<(Release, Result<Distro, String>)>,
-    /// The builds kept beside the installed one, `(version, executable)` (2.4.30).
-    pub beside: Vec<(String, PathBuf)>,
-    /// Why the last change to them failed.
-    pub beside_error: Option<String>,
-    /// Whether they were read once for this window.
-    pub beside_read: bool,
-    /// `--dry-run`: the Windows entries stand in on any OS, so the row can be looked at.
-    dry: bool,
+    pub found: Option<Box<Found>>,
+    /// Why the last removal failed.
+    pub remove_error: Option<String>,
+    /// Look again at the next frame (a build was downloaded or removed).
+    pub stale: bool,
     cancel: Arc<AtomicBool>,
 }
 
-/// Whether the compiled-in signature table of `version` names every hook the fullest table does.
-pub fn hooks_complete(version: &str) -> bool {
-    static SET: std::sync::OnceLock<phoecord_loader::signatures::SignatureSet> =
-        std::sync::OnceLock::new();
-    let set = SET.get_or_init(|| {
-        phoecord_loader::signatures::SignatureSet::parse(phoecord_loader::signatures::BUILTIN)
-            .unwrap_or_default()
-    });
-    set.missing_for(version).is_some_and(|m| m.is_empty())
+fn signatures() -> PathBuf {
+    phoecord_loader::signatures::default_dir(std::env::var_os("LOCALAPPDATA")).unwrap_or_default()
 }
 
 /// Whether PhoeCord has a signature table for `version` (2.4.30): a build without one starts
@@ -144,133 +135,104 @@ pub fn has_table(version: &str) -> bool {
     })
 }
 
-/// How the installed build compares with the supported one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Verdict {
-    Supported,
-    /// The build is the listed one, but PhoeCord's signature table for it lacks hooks (or does
-    /// not exist), so "checked on this build" would be untrue; some features stay off.
-    Partial,
-    Older,
-    Newer,
-    /// The installed version could not be read, or nothing is listed for this OS.
-    Unknown,
+/// A made-up newest build for `--dry-run`.
+fn dry_distro() -> Distro {
+    Distro {
+        version: "2.0.101321".into(),
+        url: "https://stable.dl2.discordapp.net/full.distro".into(),
+        sha256: "0".repeat(64),
+        size: 230 << 20,
+    }
 }
 
 impl State {
-    pub fn new(dry: bool) -> State {
-        State {
-            dry,
-            ..State::default()
-        }
-    }
-
-    pub fn supported(&self) -> Option<&str> {
-        let m = self.manifest.as_ref()?;
-        m.supported().or_else(|| {
-            self.dry
-                .then(|| m.desktop.get("windows").map(String::as_str))
-                .flatten()
-        })
-    }
-
-    /// Discord's package for this system.
-    pub fn distro(&self) -> Option<&Distro> {
-        let m = self.manifest.as_ref()?;
-        m.distro()
-            .or_else(|| self.dry.then(|| m.distros.get("windows-x86_64")).flatten())
-    }
-
-    pub fn verdict(&self, installed: Option<&str>) -> Verdict {
-        match (installed, self.supported()) {
-            (Some(i), Some(s)) => match phoecord_loader::supported::compare(i, s) {
-                Some(Ordering::Equal) if hooks_complete(i) => Verdict::Supported,
-                Some(Ordering::Equal) => Verdict::Partial,
-                Some(Ordering::Less) => Verdict::Older,
-                Some(Ordering::Greater) => Verdict::Newer,
-                None => Verdict::Unknown,
-            },
-            _ => Verdict::Unknown,
-        }
-    }
-
     /// Something runs that must not be started twice.
     pub fn busy(&self) -> bool {
         matches!(
             self.step,
-            Step::Checking | Step::Downloading { .. } | Step::Unpacking | Step::Installing
+            Step::Checking | Step::Downloading { .. } | Step::Unpacking
         )
     }
 
-    /// Read the manifest and what is staged, once per window unless `again`.
-    pub fn check(&mut self, backend: &Backend, again: bool) {
-        if self.busy() || (!again && !matches!(self.step, Step::Unchecked)) {
+    /// Looks again when nothing was looked at yet, the release changed or a change was made.
+    pub fn refresh(&mut self, backend: &Backend, phoenix: &Client, release: PhoenixRelease) {
+        let current = self.found.as_ref().is_some_and(|f| f.release == release);
+        if self.busy() || (current && !self.stale && !matches!(self.step, Step::Unchecked)) {
             return;
         }
-        self.step = Step::Checking;
+        self.stale = false;
+        self.step = match &self.step {
+            Step::Failed(f) if current => Step::Failed(f.clone()),
+            _ => Step::Checking,
+        };
         let mode = backend.mode.clone();
+        let client = phoenix.clone();
         backend.spawn_job("discord-build-check", move || {
-            let manifest = if mode.is_dry() {
-                Manifest::builtin()
+            let dry = mode.is_dry();
+            let latest = if dry || !cfg!(windows) {
+                Ok(dry_distro())
             } else {
-                discord_build::manifest(&HttpRange).0
+                discord_build::latest(&HttpRange, rules::channel(release))
+                    .map_err(|e| format!("{e:#}"))
             };
-            let data = mode.paths().data;
-            let staged = discord_build::staged(&data).map(|(v, _)| v);
-            let partial = manifest
-                .distro()
-                .map_or(0, |d| discord_build::partial_bytes(&data, &d.version));
-            // Stable has no Phoenix yet (Discord's API answers 500 for it): left out quietly.
-            let latest = if mode.is_dry() || !cfg!(windows) {
-                Vec::new()
-            } else {
-                Release::ALL
-                    .into_iter()
-                    .map(|r| {
-                        (
-                            r,
-                            discord_build::latest(&HttpRange, r).map_err(|e| format!("{e:#}")),
-                        )
-                    })
-                    .filter(|(r, l)| *r != Release::Stable || l.is_ok())
-                    .collect()
-            };
-            Some(Msg::DiscordBuild(Event::Checked {
-                manifest,
-                staged,
-                partial,
+            let installed = client.version.as_deref().map(|v| (client.exe.as_path(), v));
+            let builds = rules::builds_of(release, installed, &client.root);
+            let (data, signatures) = (mode.paths().data, signatures());
+            let pick = rules::pick(&builds, |b| {
+                dry || rules::cached_check(&data, &signatures, b, |exe| {
+                    rules::passes_check(exe, &signatures)
+                })
+            });
+            Some(Msg::DiscordBuild(Event::Found(Box::new(Found {
+                release,
                 latest,
-            }))
+                here: builds.into_iter().map(|b| b.version).collect(),
+                pick,
+                beside: discord_build::beside_builds(&client.root),
+            }))))
         });
     }
 
-    /// Download and stage the supported build.
-    pub fn download(&mut self, backend: &Backend) {
-        let Some(distro) = self.distro().cloned() else {
+    /// Downloads the newest build of `release` beside the installed Phoenix: nothing is replaced.
+    pub fn update(&mut self, backend: &Backend, phoenix: &Client, release: PhoenixRelease) {
+        if self.busy() {
+            return;
+        }
+        let Some(distro) = self.found.as_ref().and_then(|f| f.newer()).cloned() else {
             return;
         };
-        self.download_distro(backend, distro, false);
-    }
-
-    /// Download and stage `distro`. `chosen` (the build picker, 2.4.30): it then goes in over any
-    /// installed build, a newer one too.
-    pub fn download_distro(&mut self, backend: &Backend, distro: Distro, chosen: bool) {
-        self.download_to(backend, distro, chosen, None);
-    }
-
-    /// Download `distro` and keep it beside the installed Phoenix in `app` (2.4.30): nothing is
-    /// replaced, and the launcher starts either build.
-    pub fn download_beside(&mut self, backend: &Backend, distro: Distro, app: PathBuf) {
-        self.download_to(backend, distro, false, Some(app));
-    }
-
-    /// Re-reads the builds kept beside `app`.
-    pub fn refresh_beside(&self, backend: &Backend, app: PathBuf) {
-        backend.spawn_job("discord-build-beside", move || {
-            Some(Msg::DiscordBuild(Event::Beside {
-                builds: discord_build::beside_builds(&app),
-                error: None,
-            }))
+        self.cancel = Arc::new(AtomicBool::new(false));
+        self.step = Step::Downloading {
+            done: 0,
+            total: distro.size,
+            started: None,
+        };
+        let cancel = self.cancel.clone();
+        let mode = backend.mode.clone();
+        let client = phoenix.clone();
+        let b = backend.clone();
+        backend.spawn_job("discord-build-download", move || {
+            let mut report = |p: Progress| b.send(Msg::DiscordBuild(Event::Progress(p)));
+            let r = if mode.is_dry() {
+                simulate(&distro, &cancel, &mut report)
+            } else {
+                let installed = client.version.as_deref().map(|v| (client.exe.as_path(), v));
+                rules::update(
+                    &HttpRange,
+                    release,
+                    &mode.paths().data,
+                    &client.root,
+                    installed,
+                    &cancel,
+                    RETRY_WAIT,
+                    &mut report,
+                )
+                .map_err(|e| match e.downcast::<Error>() {
+                    Ok(e) => Fail::from(e),
+                    Err(e) => Fail::Other(format!("{e:#}")),
+                })
+            };
+            Some(Msg::DiscordBuild(Event::Updated(r)))
         });
     }
 
@@ -280,116 +242,22 @@ impl State {
             let error = discord_build::remove_beside(&app, &version)
                 .err()
                 .map(|e| format!("{e:#}"));
-            Some(Msg::DiscordBuild(Event::Beside {
-                builds: discord_build::beside_builds(&app),
-                error,
-            }))
-        });
-    }
-
-    fn download_to(
-        &mut self,
-        backend: &Backend,
-        distro: Distro,
-        chosen: bool,
-        beside: Option<PathBuf>,
-    ) {
-        if self.busy() {
-            return;
-        }
-        self.cancel = Arc::new(AtomicBool::new(false));
-        self.step = Step::Downloading {
-            done: self.partial,
-            total: distro.size,
-            started: None,
-        };
-        let cancel = self.cancel.clone();
-        let mode = backend.mode.clone();
-        let b = backend.clone();
-        backend.spawn_job("discord-build-download", move || {
-            let mut report = |p: Progress| b.send(Msg::DiscordBuild(Event::Progress(p)));
-            let r = if mode.is_dry() {
-                simulate(&distro, &cancel, &mut report)
-            } else {
-                discord_build::stage(
-                    &HttpRange,
-                    &distro,
-                    &mode.paths().data,
-                    &cancel,
-                    RETRY_WAIT,
-                    &mut report,
-                )
-                .map(|_| distro.version.clone())
-                .map_err(Fail::from)
-                .and_then(|v| {
-                    if chosen {
-                        discord_build::mark_chosen(&mode.paths().data, &v)
-                            .map_err(|e| Fail::Other(e.to_string()))?;
-                    }
-                    Ok(v)
-                })
-            };
-            // Kept beside the installed build: moved next to it now, and the list read again.
-            if let (Ok(_), Some(app)) = (&r, &beside)
-                && !mode.is_dry()
-            {
-                let moved = discord_build::install_beside(&mode.paths().data, app)
-                    .map_err(|e| format!("{e:#}"));
-                b.send(Msg::DiscordBuild(Event::Beside {
-                    builds: discord_build::beside_builds(app),
-                    error: moved.err(),
-                }));
-                return Some(Msg::DiscordBuild(Event::Applied(Ok(Applied::Nothing))));
-            }
-            Some(Msg::DiscordBuild(Event::Staged(r)))
+            Some(Msg::DiscordBuild(Event::Removed(error)))
         });
     }
 
     pub fn cancel(&self) {
-        self.cancel.store(true, AtomicOrdering::Relaxed);
+        self.cancel.store(true, Ordering::Relaxed);
     }
 
-    /// Move the staged build into Phoenix's folder now (Discord must be closed).
-    pub fn install(&mut self, backend: &Backend, app: PathBuf) {
-        if self.busy() {
-            return;
-        }
-        self.step = Step::Installing;
-        let mode = backend.mode.clone();
-        backend.spawn_job("discord-build-install", move || {
-            let data = mode.paths().data;
-            let r = if mode.is_dry() {
-                std::thread::sleep(Duration::from_millis(600));
-                Ok(discord_build::staged(&data)
-                    .map_or(Applied::Installed("0.1.0.2498".into()), |(v, _)| {
-                        Applied::Installed(v)
-                    }))
-            } else {
-                discord_build::apply(&data, &app).map_err(|e| format!("{e:#}"))
-            };
-            Some(Msg::DiscordBuild(Event::Applied(r)))
-        });
-    }
-
-    /// Fold a job's event in; returns the version just installed, for a toast.
+    /// Fold a job's event in; returns the version just downloaded, for a toast.
     pub fn handle(&mut self, e: Event, now: f64) -> Option<String> {
         match e {
-            Event::Checked {
-                manifest,
-                staged,
-                partial,
-                latest,
-            } => {
-                self.manifest = Some(manifest);
-                self.partial = partial;
-                self.latest = latest;
-                self.step = match staged {
-                    Some(version) => Step::Staged {
-                        version,
-                        running: false,
-                    },
-                    None => Step::Idle,
-                };
+            Event::Found(found) => {
+                self.found = Some(found);
+                if matches!(self.step, Step::Checking | Step::Unchecked) {
+                    self.step = Step::Idle;
+                }
             }
             Event::Progress(Progress::Downloading { done, total }) => {
                 if let Step::Downloading { started, .. } = &self.step {
@@ -402,60 +270,33 @@ impl State {
                 }
             }
             Event::Progress(Progress::Unpacking) => self.step = Step::Unpacking,
-            Event::Staged(Ok(version)) => {
-                self.partial = 0;
-                self.step = Step::Staged {
-                    version,
-                    running: false,
-                };
-            }
-            Event::Staged(Err(f)) => {
-                // A cancel or network drop mid-download keeps the bytes so far: the button
-                // offers to resume. A hash mismatch deletes the `.part` (nothing to resume), and
-                // so does any failure once the download itself is done (unpacking): `self.step`
-                // is past `Downloading` by then, and leaving `self.partial` at its last download
-                // value would offer to "resume" a file that is no longer on disk.
-                self.partial = match &self.step {
-                    Step::Downloading { done, .. } if f != Fail::Hash => *done,
-                    _ => 0,
-                };
-                self.step = if f == Fail::Cancelled {
-                    Step::Idle
-                } else {
-                    Step::Failed(f)
-                };
-            }
-            Event::Applied(Ok(Applied::Installed(v))) => {
+            Event::Updated(Ok(update)) => {
                 self.step = Step::Idle;
-                return Some(v);
-            }
-            Event::Applied(Ok(Applied::Running(version))) => {
-                self.step = Step::Staged {
-                    version,
-                    running: true,
+                self.stale = true;
+                if let Update::Downloaded(version) = update {
+                    return Some(version);
                 }
             }
-            Event::Applied(Ok(Applied::Nothing | Applied::Kept(_))) => self.step = Step::Idle,
-            Event::Applied(Err(why)) => self.step = Step::InstallFailed(why),
-            Event::Beside { builds, error } => {
-                self.beside = builds;
-                self.beside_error = error;
+            Event::Updated(Err(Fail::Cancelled)) => self.step = Step::Idle,
+            Event::Updated(Err(f)) => self.step = Step::Failed(f),
+            Event::Removed(error) => {
+                self.remove_error = error;
+                self.stale = true;
             }
         }
         None
     }
 }
 
-/// `--dry-run`: progress over about three seconds, then a staged build, nothing written outside
-/// the sandbox and nothing downloaded.
+/// `--dry-run`: progress over about three seconds, nothing written and nothing downloaded.
 fn simulate(
     distro: &Distro,
     cancel: &AtomicBool,
     report: &mut dyn FnMut(Progress),
-) -> Result<String, Fail> {
+) -> Result<Update, Fail> {
     let steps = 60;
     for i in 1..=steps {
-        if cancel.load(AtomicOrdering::Relaxed) {
+        if cancel.load(Ordering::Relaxed) {
             return Err(Fail::Cancelled);
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -466,79 +307,41 @@ fn simulate(
     }
     report(Progress::Unpacking);
     std::thread::sleep(Duration::from_millis(700));
-    Ok(distro.version.clone())
+    Ok(Update::Downloaded(distro.version.clone()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn checked(s: &mut State) {
-        let mut m = Manifest::builtin();
-        m.desktop
-            .insert(phoecord_loader::supported::OS.into(), "0.1.0.2498".into());
-        s.handle(
-            Event::Checked {
-                manifest: m,
-                staged: None,
-                partial: 0,
-                latest: Vec::new(),
-            },
-            0.0,
-        );
-    }
-
-    /// The listed build must have a table at all: the Install tab and the loader read the same
-    /// build from two files and used to disagree (2498 listed, no table).
-    #[test]
-    fn the_listed_build_has_a_signature_table() {
-        // Every OS's listed build, not only this one's: the manifest lists Windows alone, so
-        // `supported()` is `None` on Linux and macOS.
-        let m = phoecord_loader::supported::Manifest::builtin();
-        assert!(!m.desktop.is_empty());
-        let set =
-            phoecord_loader::signatures::SignatureSet::parse(phoecord_loader::signatures::BUILTIN)
-                .unwrap();
-        for v in m.desktop.values() {
-            assert!(
-                set.missing_for(v).is_some(),
-                "no table for the listed build {v}"
-            );
+    fn found(here: &[&str]) -> Found {
+        Found {
+            release: PhoenixRelease::Stable,
+            latest: Ok(dry_distro()),
+            here: here.iter().map(|v| v.to_string()).collect(),
+            pick: None,
+            beside: Vec::new(),
         }
     }
 
     #[test]
-    fn the_supported_build_has_a_table_and_a_new_one_does_not() {
-        assert!(has_table("0.1.0.2498"));
-        assert!(!has_table("2.0.101081"));
+    fn an_update_is_offered_only_for_a_build_not_here() {
+        assert!(found(&["2.0.101300"]).newer().is_some());
+        assert!(found(&["2.0.101321.0"]).newer().is_none());
+        let mut f = found(&[]);
+        f.latest = Err("offline".into());
+        assert!(f.newer().is_none());
     }
 
     #[test]
-    fn verdicts() {
+    fn a_download_ends_with_a_rescan_a_failure_or_idle() {
         let mut s = State::default();
-        assert_eq!(s.verdict(Some("0.1.0.2498")), Verdict::Unknown);
-        checked(&mut s);
-        let listed = if hooks_complete("0.1.0.2498") {
-            Verdict::Supported
-        } else {
-            Verdict::Partial
-        };
-        assert_eq!(s.verdict(Some("0.1.0.2498")), listed);
-        assert_eq!(s.verdict(Some("0.1.0.2208")), Verdict::Older);
-        assert_eq!(s.verdict(Some("0.1.1.0")), Verdict::Newer);
-        assert_eq!(s.verdict(None), Verdict::Unknown);
-        assert_eq!(s.verdict(Some("dev")), Verdict::Unknown);
-    }
-
-    #[test]
-    fn a_cancel_keeps_the_bytes_and_a_bad_hash_drops_them() {
-        let mut s = State::default();
-        checked(&mut s);
-        s.step = Step::Downloading {
+        let downloading = || Step::Downloading {
             done: 0,
             total: 100,
             started: None,
         };
+        s.step = downloading();
         s.handle(
             Event::Progress(Progress::Downloading {
                 done: 40,
@@ -554,51 +357,14 @@ mod tests {
                 ..
             }
         ));
-        s.handle(Event::Staged(Err(Fail::Cancelled)), 6.0);
+        s.handle(Event::Updated(Err(Fail::Cancelled)), 6.0);
         assert!(matches!(s.step, Step::Idle));
-        assert_eq!(s.partial, 40);
-        s.step = Step::Downloading {
-            done: 100,
-            total: 100,
-            started: None,
-        };
-        s.handle(Event::Staged(Err(Fail::Hash)), 7.0);
-        assert_eq!(s.step_fail(), Some(Fail::Hash));
-        assert_eq!(s.partial, 0);
-
-        // A failure once the download itself finished (unpacking) leaves nothing on disk to
-        // resume from, even though `self.partial` was last set to a real download's bytes.
-        s.partial = 100;
-        s.step = Step::Unpacking;
-        s.handle(Event::Staged(Err(Fail::Other("bad tar".into()))), 8.0);
-        assert_eq!(s.step_fail(), Some(Fail::Other("bad tar".into())));
-        assert_eq!(s.partial, 0);
-    }
-
-    #[test]
-    fn install_now_while_discord_runs_waits() {
-        let mut s = State::default();
-        s.handle(
-            Event::Applied(Ok(Applied::Running("0.1.0.2498".into()))),
-            0.0,
-        );
-        assert!(matches!(s.step, Step::Staged { running: true, .. }));
-        assert_eq!(
-            s.handle(
-                Event::Applied(Ok(Applied::Installed("0.1.0.2498".into()))),
-                0.0
-            ),
-            Some("0.1.0.2498".into())
-        );
-        assert!(!s.busy());
-    }
-
-    impl State {
-        fn step_fail(&self) -> Option<Fail> {
-            match &self.step {
-                Step::Failed(f) => Some(f.clone()),
-                _ => None,
-            }
-        }
+        s.step = downloading();
+        s.handle(Event::Updated(Err(Fail::Hash)), 7.0);
+        assert!(matches!(s.step, Step::Failed(Fail::Hash)));
+        s.step = downloading();
+        let v = s.handle(Event::Updated(Ok(Update::Downloaded("2.0.1".into()))), 8.0);
+        assert_eq!(v.as_deref(), Some("2.0.1"));
+        assert!(s.stale && !s.busy());
     }
 }

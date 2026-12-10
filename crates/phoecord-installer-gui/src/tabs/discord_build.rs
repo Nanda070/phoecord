@@ -1,15 +1,17 @@
-//! The Install tab's Discord build row (task 2.4.22): the installed Phoenix build next to the one
-//! PhoeCord supports, a warning when they differ, and the download of Discord's own package with
-//! its progress, cancel and the "install" step. State and jobs: `crate::discord_build`.
+//! The Install tab's Discord build row (task 2.4.31): Stable or Canary, the build "Open Discord"
+//! starts, the one-click download of the release's newest build with its progress and cancel, and
+//! the builds on this PC. State and jobs: `crate::discord_build`.
 
 use crate::app::{App, button_row};
-use crate::discord_build::{Fail, Step, Verdict};
+use crate::discord_build::{Fail, Found, Step};
 use crate::motion::{self, dur};
 use crate::theme::{self, color};
 use crate::widgets::{self, Button, Kind, Tone};
 use eframe::egui::{self, Id, Rect, Sense, vec2};
 use egui_phosphor::regular as icon;
+use phoecord_installer::discord_build::Release;
 use phoecord_installer::discover::Client;
+use phoecord_installer::phoenix_release::{self as rules, PhoenixRelease};
 
 const MB: f64 = 1_048_576.0;
 
@@ -19,20 +21,23 @@ fn mb(bytes: u64) -> String {
 
 impl App {
     pub(crate) fn discord_build_row(&mut self, ui: &mut egui::Ui, phoenix: &Client) {
-        let installed = phoenix.version.as_deref();
-        let verdict = self.discord.verdict(installed);
+        let release = self.config.phoenix.release;
+        self.discord.refresh(&self.backend, phoenix, release);
         let step = self.discord.step.clone();
-        let supported = self.discord.supported().map(str::to_string);
-        let (pill, tone) = match (&step, verdict) {
-            (Step::Unchecked | Step::Checking, _) => ("gui-dbuild-pill-checking", Tone::Neutral),
-            (Step::Staged { .. } | Step::Installing, _) => ("gui-dbuild-pill-ready", Tone::Neutral),
-            (_, Verdict::Supported) => ("gui-dbuild-pill-ok", Tone::Ok),
-            (_, Verdict::Partial) => ("gui-dbuild-pill-partial", Tone::Warn),
-            (_, Verdict::Older) => ("gui-dbuild-pill-older", Tone::Warn),
-            (_, Verdict::Newer) => ("gui-dbuild-pill-newer", Tone::Warn),
-            (_, Verdict::Unknown) => ("gui-dbuild-pill-unknown", Tone::Neutral),
+        let found = self.discord.found.clone().filter(|f| f.release == release);
+        let newer = found.as_ref().and_then(|f| f.newer().cloned());
+        let pick = found.as_ref().and_then(|f| f.pick.clone());
+        let (pill, tone) = match &found {
+            None => ("gui-dbuild-pill-checking", Tone::Neutral),
+            Some(_) if newer.is_some() => ("gui-dbuild-pill-older", Tone::Warn),
+            Some(f) if f.latest.is_err() => ("gui-dbuild-pill-unknown", Tone::Neutral),
+            Some(_) => match &pick {
+                Some(p) if p.gate_only || !crate::discord_build::has_table(&p.build.version) => {
+                    ("gui-dbuild-latest-gate-only", Tone::Warn)
+                }
+                _ => ("gui-dbuild-pill-newest", Tone::Ok),
+            },
         };
-        let unknown = self.tr.t("gui-dbuild-unknown-version");
         egui::Frame::new()
             .fill(color::SURFACE)
             .stroke(theme::stroke(1.0, color::LINE))
@@ -51,148 +56,55 @@ impl App {
                         widgets::pill(ui, Id::new("dbuild-pill"), &self.tr.t(pill), tone);
                     });
                 });
-                widgets::text(
-                    ui,
-                    self.tr.f(
-                        "gui-dbuild-versions",
-                        &[
-                            ("installed", installed.unwrap_or(&unknown)),
-                            ("supported", supported.as_deref().unwrap_or(&unknown)),
-                        ],
-                    ),
-                    theme::regular(theme::T_CAPTION),
-                    color::MUTED,
-                );
+                ui.add_space(theme::S2);
+                self.discord_release_choice(ui, release);
+                let installed = phoenix.version.as_deref();
+                if installed
+                    .is_some_and(|v| rules::release_of(&phoenix.exe, v) == Release::Development)
+                {
+                    widgets::text(
+                        ui,
+                        self.tr.t("gui-dbuild-development"),
+                        theme::regular(theme::T_CAPTION),
+                        color::WARN,
+                    );
+                }
                 ui.add_space(theme::S3);
-                self.discord_build_body(ui, phoenix, verdict, &step, supported.as_deref());
-                if matches!(step, Step::Idle | Step::Failed(_) | Step::InstallFailed(_)) {
-                    self.discord_build_picker(ui, phoenix, verdict, supported.as_deref());
+                self.discord_build_body(ui, phoenix, release, &step, found.as_deref());
+                if !matches!(step, Step::Downloading { .. } | Step::Unpacking) {
+                    self.discord_builds_here(ui, phoenix);
                 }
             });
     }
 
-    /// The build picker (2.4.30): going back to the supported build from a newer one, and the
-    /// newest build on each of Discord's channels, each marked with whether PhoeCord has a
-    /// signature table for it (else it starts gate-only).
-    fn discord_build_picker(
-        &mut self,
-        ui: &mut egui::Ui,
-        phoenix: &Client,
-        verdict: Verdict,
-        supported: Option<&str>,
-    ) {
-        let installed = phoenix.version.clone();
-        let mut pick = None;
-        let mut beside = None;
-        if !self.discord.beside_read {
-            self.discord.beside_read = true;
-            self.discord
-                .refresh_beside(&self.backend, phoenix.root.clone());
-        }
-        self.discord_builds_here(ui, phoenix);
-        if verdict == Verdict::Newer
-            && let (Some(s), Some(d)) = (supported, self.discord.distro().cloned())
+    /// Stable or Canary, Stable first. Choosing one also unpins a single build.
+    fn discord_release_choice(&mut self, ui: &mut egui::Ui, release: PhoenixRelease) {
+        const CHOICES: [PhoenixRelease; 2] = [PhoenixRelease::Stable, PhoenixRelease::Canary];
+        let labels = CHOICES.map(|r| self.tr.t(&format!("gui-dbuild-channel-{}", r.name())));
+        let selected = CHOICES.iter().position(|r| *r == release).unwrap_or(0);
+        if let Some(i) = widgets::tabs(ui, Id::new("dbuild-release"), &labels, selected, 14.0)
+            && i != selected
+            && let Err(e) = self.save_config(|c| {
+                c.phoenix.release = CHOICES[i];
+                c.phoenix.build = None;
+            })
         {
-            ui.add_space(theme::S3);
-            let label = self.tr.f("gui-dbuild-back", &[("version", s)]);
-            if button_row(
-                ui,
-                vec![Button::new(&label, Kind::Ghost).icon(icon::ARROW_COUNTER_CLOCKWISE)],
-            ) == Some(0)
-            {
-                pick = Some(d);
-            }
-        }
-        let latest = self.discord.latest.clone();
-        if latest.is_empty() {
-            if let Some(d) = pick {
-                self.discord.download_distro(&self.backend, d, true);
-            }
-            return;
-        }
-        ui.add_space(theme::S4);
-        widgets::text(
-            ui,
-            self.tr.t("gui-dbuild-latest-title"),
-            theme::semibold(theme::T_CAPTION),
-            color::TEXT,
-        );
-        widgets::caption(ui, self.tr.t("gui-dbuild-latest-hint"));
-        ui.add_space(theme::S2);
-        for (release, found) in &latest {
-            let channel = self
-                .tr
-                .t(&format!("gui-dbuild-channel-{}", release.api_name()));
-            ui.horizontal(|ui| match found {
-                Ok(d) => {
-                    let is_installed = installed.as_deref().is_some_and(|i| {
-                        phoecord_installer::discord_build::same_build(i, &d.version)
-                    });
-                    widgets::body(
-                        ui,
-                        self.tr.f(
-                            "gui-dbuild-latest-row",
-                            &[
-                                ("channel", &channel),
-                                ("version", &d.version),
-                                ("mb", &format!("{:.0}", d.size as f64 / MB)),
-                            ],
-                        ),
-                    );
-                    let (key, tone) = if crate::discord_build::has_table(&d.version) {
-                        ("gui-dbuild-latest-supported", Tone::Ok)
-                    } else {
-                        ("gui-dbuild-latest-gate-only", Tone::Warn)
-                    };
-                    widgets::pill(
-                        ui,
-                        Id::new(("dbuild-latest", release.api_name())),
-                        &self.tr.t(key),
-                        tone,
-                    );
-                    if is_installed {
-                        widgets::caption(ui, self.tr.t("gui-dbuild-latest-installed"));
-                    } else {
-                        let label = self.tr.t("gui-dbuild-latest-install");
-                        let kept = self.discord.beside.iter().any(|(v, _)| {
-                            phoecord_installer::discord_build::same_build(v, &d.version)
-                        });
-                        if kept {
-                            widgets::caption(ui, self.tr.t("gui-dbuild-latest-kept"));
-                        } else if Button::new(&label, Kind::Ghost)
-                            .icon(icon::DOWNLOAD_SIMPLE)
-                            .show(ui)
-                            .clicked()
-                        {
-                            beside = Some(d.clone());
-                        }
-                    }
-                }
-                Err(why) => {
-                    widgets::caption(
-                        ui,
-                        self.tr.f(
-                            "gui-dbuild-latest-failed",
-                            &[("channel", &channel), ("why", why)],
-                        ),
-                    );
-                }
-            });
-        }
-        if let Some(d) = pick {
-            self.discord.download_distro(&self.backend, d, true);
-        }
-        if let Some(d) = beside {
-            self.discord
-                .download_beside(&self.backend, d, phoenix.root.clone());
+            let t = self.tr.f("gui-pkg-err-io", &[("why", &e)]);
+            self.toast(ui.ctx(), t, Tone::Danger);
         }
     }
 
     /// The Phoenix builds on this PC (2.4.30): the installed one and those kept beside it, each
-    /// started from here, one of them the default of "Open Discord" and `phoecord launch`
-    /// (`[phoenix] build`), the kept ones removable.
+    /// started from here, one of them pinned as the default if the user wants that, the kept
+    /// ones removable.
     fn discord_builds_here(&mut self, ui: &mut egui::Ui, phoenix: &Client) {
-        if self.discord.beside.is_empty() {
+        let beside = self
+            .discord
+            .found
+            .as_ref()
+            .map(|f| f.beside.clone())
+            .unwrap_or_default();
+        if beside.is_empty() {
             return;
         }
         ui.add_space(theme::S4);
@@ -214,7 +126,7 @@ impl App {
             ),
             phoenix.version.clone().unwrap_or_default(),
         )];
-        for (v, _) in &self.discord.beside {
+        for (v, _) in &beside {
             rows.push((
                 Some(v.clone()),
                 self.tr.f("gui-dbuild-here-beside", &[("version", v)]),
@@ -225,11 +137,10 @@ impl App {
         let mut make_default = None;
         let mut remove = None;
         for (build, label, version) in rows {
-            let is_default = match (&build, &default) {
-                (None, None) => true,
-                (Some(b), Some(d)) => phoecord_installer::discord_build::same_build(b, d),
-                _ => false,
-            };
+            let value = build.clone().unwrap_or_else(|| "installed".into());
+            let is_default = default.as_deref().is_some_and(|d| {
+                d == value || phoecord_installer::discord_build::same_build(d, &value)
+            });
             ui.horizontal(|ui| {
                 widgets::body(ui, label);
                 let (key, tone) = if crate::discord_build::has_table(&version) {
@@ -249,14 +160,14 @@ impl App {
                     .show(ui)
                     .clicked()
                 {
-                    start = Some(build.clone().unwrap_or_else(|| "installed".into()));
+                    start = Some(value.clone());
                 }
                 if is_default {
                     widgets::caption(ui, self.tr.t("gui-dbuild-here-default"));
                 } else {
                     let t = self.tr.t("gui-dbuild-here-make-default");
                     if Button::new(&t, Kind::Ghost).show(ui).clicked() {
-                        make_default = Some(build.clone());
+                        make_default = Some(value.clone());
                     }
                 }
                 if let Some(b) = &build {
@@ -271,7 +182,7 @@ impl App {
                 }
             });
         }
-        if let Some(e) = &self.discord.beside_error {
+        if let Some(e) = &self.discord.remove_error {
             widgets::text(
                 ui,
                 self.tr.f("gui-dbuild-here-error", &[("why", e)]),
@@ -284,7 +195,7 @@ impl App {
                 .launch_build(phoecord_installer::Channel::Phoenix, Some(build));
         }
         if let Some(build) = make_default
-            && let Err(e) = self.save_config(|c| c.phoenix.build = build.clone())
+            && let Err(e) = self.save_config(|c| c.phoenix.build = Some(build))
         {
             let t = self.tr.f("gui-pkg-err-io", &[("why", &e)]);
             self.toast(ui.ctx(), t, Tone::Danger);
@@ -308,18 +219,18 @@ impl App {
         &mut self,
         ui: &mut egui::Ui,
         phoenix: &Client,
-        verdict: Verdict,
+        release: PhoenixRelease,
         step: &Step,
-        supported: Option<&str>,
+        found: Option<&Found>,
     ) {
         let ctx = ui.ctx().clone();
-        let size = self.discord.distro().map(|d| d.size);
         let line = |ui: &mut egui::Ui, s: String| {
             ui.scope(|ui| {
                 ui.set_max_width(620.0f32.min(ui.available_width()));
                 widgets::caption(ui, s);
             });
         };
+        let name = self.tr.t(&format!("gui-dbuild-channel-{}", release.name()));
         match step {
             Step::Unchecked | Step::Checking => {
                 indeterminate(ui, &ctx);
@@ -396,66 +307,40 @@ impl App {
                 ui.add_space(theme::S2);
                 line(ui, self.tr.t("gui-dbuild-unpacking"));
             }
-            Step::Installing => {
-                indeterminate(ui, &ctx);
-                ui.add_space(theme::S2);
-                line(ui, self.tr.t("gui-dbuild-installing"));
-            }
-            Step::Staged { version, running } => {
-                if *running {
-                    widgets::text(
+            Step::Idle | Step::Failed(_) => {
+                let Some(found) = found else {
+                    return;
+                };
+                if let Err(why) = &found.latest {
+                    line(
                         ui,
-                        self.tr.t("gui-dbuild-running"),
-                        theme::regular(theme::T_CAPTION),
-                        color::WARN,
+                        self.tr.f(
+                            "gui-dbuild-latest-failed",
+                            &[("channel", &name), ("why", why)],
+                        ),
                     );
-                } else {
-                    line(ui, self.tr.f("gui-dbuild-staged", &[("version", version)]));
                 }
-                ui.add_space(theme::S3);
-                let install = self.tr.t("gui-dbuild-install");
-                if button_row(
-                    ui,
-                    vec![Button::new(&install, Kind::Secondary).icon(icon::ARROW_CIRCLE_UP)],
-                ) == Some(0)
-                {
-                    self.discord.install(&self.backend, phoenix.root.clone());
-                }
-            }
-            Step::Idle | Step::Failed(_) | Step::InstallFailed(_) => {
-                match verdict {
-                    Verdict::Supported => line(ui, self.tr.t("gui-dbuild-ok")),
-                    Verdict::Partial => line(ui, self.tr.t("gui-dbuild-partial")),
-                    Verdict::Newer => line(ui, self.tr.t("gui-dbuild-newer")),
-                    Verdict::Unknown if phoenix.version.is_none() => {
-                        line(ui, self.tr.t("gui-dbuild-unreadable"))
-                    }
-                    Verdict::Unknown => line(ui, self.tr.t("gui-dbuild-no-list")),
-                    Verdict::Older => {
-                        let s = supported.unwrap_or_default();
-                        match size {
-                            Some(size) => line(
-                                ui,
-                                self.tr.f(
-                                    "gui-dbuild-older",
-                                    &[
-                                        ("supported", s),
-                                        ("mb", &format!("{:.0}", size as f64 / MB)),
-                                    ],
-                                ),
-                            ),
-                            None => line(ui, self.tr.t("gui-dbuild-no-package")),
+                match &found.pick {
+                    Some(p) => {
+                        line(
+                            ui,
+                            self.tr
+                                .f("gui-dbuild-starts", &[("version", &p.build.version)]),
+                        );
+                        if let Some(new) = &p.held_back {
+                            line(ui, self.tr.f("gui-dbuild-held-back", &[("new", new)]));
+                        } else if p.gate_only {
+                            line(ui, self.tr.t("gui-dbuild-gate-only"));
                         }
                     }
+                    None => line(ui, self.tr.f("gui-dbuild-none", &[("channel", &name)])),
                 }
-                let error = match step {
-                    Step::Failed(f) => Some(self.dbuild_fail(f, size.unwrap_or(0))),
-                    Step::InstallFailed(why) => {
-                        Some(self.tr.f("gui-dbuild-err-install", &[("why", why)]))
-                    }
-                    _ => None,
-                };
-                if let Some(e) = &error {
+                if self.config.phoenix.build.is_some() {
+                    line(ui, self.tr.t("gui-dbuild-pinned"));
+                }
+                if let Step::Failed(f) = step {
+                    let size = found.latest.as_ref().map_or(0, |d| d.size);
+                    let e = self.dbuild_fail(f, size);
                     ui.add_space(theme::S2);
                     ui.horizontal_top(|ui| {
                         widgets::text(ui, icon::WARNING_CIRCLE, theme::icon(15.0), color::DANGER);
@@ -470,33 +355,26 @@ impl App {
                         });
                     });
                 }
-                let offer = verdict == Verdict::Older && size.is_some();
-                if offer {
+                if let Some(d) = found.newer() {
                     ui.add_space(theme::S3);
-                    let label = if self.discord.partial > 0 {
-                        self.tr.f(
-                            "gui-dbuild-resume",
-                            &[
-                                ("done", &mb(self.discord.partial)),
-                                ("total", &mb(size.unwrap_or(0))),
-                            ],
-                        )
-                    } else {
-                        self.tr.f(
-                            "gui-dbuild-download",
-                            &[("version", supported.unwrap_or_default())],
-                        )
-                    };
-                    let again = self.tr.t("gui-dbuild-retry");
-                    let mut b =
-                        vec![Button::new(&label, Kind::Secondary).icon(icon::DOWNLOAD_SIMPLE)];
-                    if matches!(step, Step::InstallFailed(_)) {
-                        b.push(Button::new(&again, Kind::Ghost).icon(icon::ARROWS_CLOCKWISE));
-                    }
-                    match button_row(ui, b) {
-                        Some(0) => self.discord.download(&self.backend),
-                        Some(1) => self.discord.check(&self.backend, true),
-                        _ => {}
+                    let label = self.tr.f(
+                        "gui-dbuild-update",
+                        &[
+                            ("channel", &name),
+                            ("version", &d.version),
+                            ("mb", &format!("{:.0}", d.size as f64 / MB)),
+                        ],
+                    );
+                    if button_row(
+                        ui,
+                        vec![Button::new(&label, Kind::Secondary).icon(icon::DOWNLOAD_SIMPLE)],
+                    ) == Some(0)
+                    {
+                        // Following the release again, so the new build is the one started.
+                        if self.config.phoenix.build.is_some() {
+                            let _ = self.save_config(|c| c.phoenix.build = None);
+                        }
+                        self.discord.update(&self.backend, phoenix, release);
                     }
                 }
             }
