@@ -8,10 +8,13 @@
 use crate::{Found, index::Index, locate};
 
 pub mod elements;
+pub mod lists;
 pub mod menus;
 pub mod misc;
+pub mod pictures;
 pub mod settings;
 pub mod views;
+pub mod volume;
 
 /// The table names [`locate`] covers, in the order it reports them.
 pub const NAMES: &[&str] = &[
@@ -41,6 +44,30 @@ pub const NAMES: &[&str] = &[
     "link_protocol_trusted",
     "jump_rejection",
     "last_editable_pick",
+    "dm_list_ids",
+    "volume_user_ceiling",
+    "volume_stream_ceiling",
+    "volume_engine_ceiling",
+    "volume_menu_slider_call",
+    "volume_stream_slider_drag",
+    "volume_stream_slider_fill",
+    "volume_stream_slider_keys",
+    "avatar_crop_zoom_slider_call",
+    "picture_url_avatar",
+    "picture_url_user_banner",
+    "picture_url_guild_banner",
+    "picture_url_channel_icon",
+    "picture_url_guild_icon",
+    "picture_url_decoration",
+    "picture_attachment_url",
+    "element_group",
+    "element_style_default",
+    "element_layout",
+    "element_click",
+    "element_id",
+    "element_input_value",
+    "element_input_read",
+    "element_input_new",
 ];
 
 /// Every name of [`NAMES`] with its RVA (`rva` turns an address into one), or why it missed.
@@ -95,14 +122,18 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
         "message_menu_push",
         locate::menu::message_context_menu(ix).map(|menu| menu.vec_push),
     );
-    let menu = menus::message_menu(ix);
+    let menu = locate::menu::message_context_menu(ix);
     put(
         "message_menu_after_anchor",
-        menu.as_ref().map(|m| m.after_anchor).map_err(Clone::clone),
+        menu.as_ref()
+            .map_err(Clone::clone)
+            .and_then(|m| menus::after_anchor(ix, m)),
     );
     put(
         "message_menu_build_call",
-        menu.as_ref().map(|m| m.build_call).map_err(Clone::clone),
+        menu.as_ref()
+            .map_err(Clone::clone)
+            .and_then(|m| menus::build_call(ix, m.build_fn)),
     );
 
     let section = locate::settings::settings_section(ix);
@@ -128,7 +159,33 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
     );
     found.extend(settings::names(ix, rva));
     found.extend(misc::names(ix, rva));
+    found.extend(lists::names(ix, rva));
+    found.extend(volume::names(ix, rva));
+    found.extend(pictures::names(ix, rva));
+    found.extend(elements::names(ix, rva));
     found
+}
+
+/// The text field as `hooks::input` builds and reads one: `TextInput`'s size (what its
+/// constructor writes), its placeholder and the `FieldState`'s `pending_value`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TextField {
+    pub bar_len: usize,
+    pub placeholder: usize,
+    pub pending_value: usize,
+}
+
+fn text_field(ix: &Index<'_>) -> Found<TextField> {
+    let fields = locate::fields::text_fields(ix)?;
+    let placeholder = match fields.layout.placeholders {
+        locate::fields::Placeholders::Elements { text_input, .. } => text_input,
+        other => return Err(format!("TextInput placeholder not decoded: {other:x?}")),
+    };
+    Ok(TextField {
+        bar_len: fields.layout.text_input_size,
+        placeholder,
+        pending_value: fields.layout.pending_value,
+    })
 }
 
 /// The switch row's layout as the loader's settings page builds one (`hooks::switch::RowLayout`).
@@ -150,6 +207,10 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "menu item size",
     "sidebar captures",
     "sidebar list call",
+    "view layout",
+    "viewer layout",
+    "text field",
+    "interactivity",
 ];
 
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
@@ -171,6 +232,19 @@ pub struct Layouts {
     /// inlined (2.0.x): an RVA.
     #[serde(default = "not_decoded")]
     pub sidebar_list_call: Found<usize>,
+    /// What the view wraps read in the views (`hooks::view_layout::ViewLayout`), field by field.
+    #[serde(default = "not_decoded")]
+    pub view_layout: Found<views::ViewLayoutFound>,
+    /// The media viewer's zoom and pan and the window's mouse (`hooks::image_zoom::ViewerLayout`).
+    #[serde(default = "not_decoded")]
+    pub viewer_layout: Found<views::ViewerLayoutFound>,
+    /// The text field `hooks::input` builds (`TextInput`'s size, its placeholder, the state's
+    /// pending value).
+    #[serde(default = "not_decoded")]
+    pub text_field: Found<TextField>,
+    /// The `Interactivity` offsets `hooks::element` writes into PhoeCord's divs.
+    #[serde(default = "not_decoded")]
+    pub interactivity: Found<elements::InteractivityLayout>,
 }
 
 fn not_decoded<T>() -> Found<T> {
@@ -188,6 +262,10 @@ impl Layouts {
             menu_item_size: Err(why.to_owned()),
             sidebar_captures: Err(why.to_owned()),
             sidebar_list_call: Err(why.to_owned()),
+            view_layout: Err(why.to_owned()),
+            viewer_layout: Err(why.to_owned()),
+            text_field: Err(why.to_owned()),
+            interactivity: Err(why.to_owned()),
         }
     }
 
@@ -200,6 +278,10 @@ impl Layouts {
             menu_item_size: locate::menu::message_context_menu(ix).map(|m| m.layout.size),
             sidebar_captures: settings::captures(ix),
             sidebar_list_call: settings::list_call(ix).map(rva),
+            view_layout: views::view_layout(ix),
+            viewer_layout: views::viewer_layout(ix),
+            text_field: text_field(ix),
+            interactivity: elements::interactivity_layout(ix),
         }
     }
 
@@ -226,6 +308,34 @@ impl Layouts {
                     .map_err(Clone::clone),
             ),
             ("sidebar list call", hex(&self.sidebar_list_call)),
+            (
+                "view layout",
+                self.view_layout
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "viewer layout",
+                self.viewer_layout
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "text field",
+                self.text_field
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "interactivity",
+                self.interactivity
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
         ]
     }
 }

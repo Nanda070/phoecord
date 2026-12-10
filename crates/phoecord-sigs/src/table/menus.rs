@@ -1,10 +1,11 @@
 //! The message context menu's hook sites (`hooks::context_menu`), from the menu builder
 //! [`locate::menu::message_context_menu`] decodes: where the native "Copy Link" entry is appended
-//! (PhoeCord's entries go right after it) and the call of the builder whose menu is drawn.
+//! (PhoeCord's entries go right after it) and the call of the builder whose menu is drawn. Then the
+//! user, channel and server menus' append helpers and anchors ([`target_menu_sites`]).
 
 use crate::{
     Found,
-    index::{Index, Op, flow::Val},
+    index::{Func, Index, Native, Op, Step, Value, flow::Val},
     locate,
 };
 
