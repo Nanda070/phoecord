@@ -1,6 +1,6 @@
 # Porting a plugin to PhoeCord
 
-Checked against code: `a965f75`, 23.11.2026. Whoever re-checks this guide against the code updates this line (rule in `AGENTS.md`).
+Checked against code: file paths and names by script on 2026-12-10 (0.9.8); the text in full at `a965f75`, 23.11.2026. Whoever re-checks this guide against the code updates this line (rule in `AGENTS.md`).
 
 A step-by-step guide to moving any plugin (a Vencord built-in, a Vencord userplugin, or your own idea) onto PhoeCord. Follow the steps in order; every step ends with something you can check.
 

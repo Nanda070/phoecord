@@ -188,6 +188,10 @@ Unknown fields are refused. There is no `[settings]` and no `[i18n]` table: a us
 
 ---
 
+### Archived plugins
+
+A built-in plugin that cannot work on the current client is archived, not deleted (ruling 2026-12-09): its id and reason go into `phoecord_core::archived::ARCHIVED`. It is then absent from the settings, `phoecord plugins` and the site, has no commands or hooks, and `enabled = true` for it is ignored with one log line. Its code stays and is still tested; the list is in [`PLUGINS.md`](PLUGINS.md#archived).
+
 ### Licensing of plugins
 
 PhoeCord is GPL-3.0-or-later. The plugin SDK (`phoecord-plugin-sdk` and `phoecord-plugin-sdk-macros`), the WIT contract (`wit/`) and the plugin templates are MIT, so a third-party WASM plugin, which only talks to PhoeCord through that contract, may use any license. A plugin that adapts Vencord code is GPL-3.0 itself.

@@ -1,6 +1,6 @@
 # Governance, access and secrets
 
-Checked against code: `a965f75`, 23.11.2026.
+Checked against code: file paths and names by script on 2026-12-10 (0.9.8); the text in full at `a965f75`, 23.11.2026.
 
 ## Team
 

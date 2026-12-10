@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Changed
+
+- Documents and the site (FAQ and wiki, English and Russian) brought up to date with 0.9.8.
+
 ## [0.9.8] - 2026-12-10
 
 A night of live fixes on Discord Phoenix 0.1.0.2498, all checked on screen, and the first support for Discord's newer 2.0.x builds. PhoeCord can now keep the newest Phoenix build beside 0.1.0.2498 and start it gate-only (past the access screen, without plugins), with its own sign-in data, and repairs 0.1.0.2498's sign-in and settings if a 2.0.x build moved them. In the settings: plugin windows that close properly, Vencord's filters (Favorites, Enabled, New, …), a "Restart required" card instead of a pop-up, "Manage plugin UI elements", and Experiments and Sessions as settings pages. Plugins fixed live: the owner crown, CallTimer, PinDMs, BetterFolders, PermissionsViewer (also in a member's menu), VoiceChatUtilities, CopyEmojiMarkdown, rmcord, ShowConnections, ServerInfo, ViewIcons, FakeDeafen (an icon in the chat bar), SilentMessageToggle (an icon), Read All and /phoecord in DMs. Plugins that cannot work on Phoenix yet are archived instead of shown broken.

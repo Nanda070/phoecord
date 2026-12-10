@@ -45,7 +45,7 @@ Phoenix is a compiled Rust binary: there is no JavaScript to patch and no stable
 
 Grab the installer for your system from **[phoecord.dev/download](https://phoecord.dev/download)** or the [latest release](https://github.com/Nanda070/phoecord/releases/latest): `.exe` for Windows, `.dmg` for macOS (Apple Silicon and Intel), `.deb` and `.rpm` for Linux. Pick the Discord you use, press **Install PhoeCord**, and start Discord through PhoeCord. `phoecord uninstall` (or Installed apps on Windows) removes everything again.
 
-> **Status: early.** The network layer runs on today's Discord with 60+ plugins, WASM plugins load without a restart, and releases install and update themselves on Windows, macOS and Linux. The UI layer on Phoenix is in progress ([Phase 2](docs/phase-2/README.md)). Client mods break Discord's Terms, as Vencord does: use at your own risk.
+> **Status: early.** The network layer runs on today's Discord with 60+ plugins, WASM plugins load without a restart, and releases install and update themselves on Windows, macOS and Linux. On Discord Phoenix 0.1.0.2498 (Windows) PhoeCord gets past the access screen and many on-screen plugins and the settings pages work; newer Phoenix builds can be kept beside it and start gate-only (no plugins yet). Work on the UI layer goes on ([Phase 2](docs/phase-2/README.md)). Client mods break Discord's Terms, as Vencord does: use at your own risk.
 
 ## Plugins
 
@@ -55,8 +55,10 @@ Plugin names match Vencord's, so settings carry over 1:1 (`phoecord import-venco
 |:---|:---|:---:|
 | `NoTrack` | Blocks Discord's analytics and crash reports (on by default) | ✅ |
 | `FakeNitro` · `MessageLogger` · `SilentTyping` · `ClearURLs` · `TextReplace` | The everyday favourites | ✅ |
-| `PlatformIndicators` · `BetterSessions` · `ViewRaw` · `RelationshipNotifier` | Data part via the proxy and `/phoecord`, on-screen part next | ✅ / ⏳ |
-| Themes · settings tab · on-screen plugins | UI layer on Phoenix | ⏳ Phase 2 |
+| `PinDMs` · `BetterFolders` · `PermissionsViewer` · `CallTimer` · `ShowConnections` · `ViewIcons` | On screen in Discord Phoenix 0.1.0.2498 | ✅ |
+| Settings pages | Plugin switches and settings with Vencord's filters, "Manage plugin UI elements", Themes, Experiments, Sessions | ✅ |
+| Discord builds | Newest Phoenix beside 0.1.0.2498, started gate-only with its own sign-in | ✅ |
+| Everything else on screen | UI layer on Phoenix, see the plugin list | ⏳ Phase 2 |
 
 The full list with search: **[phoecord.dev/plugins](https://phoecord.dev/plugins)**. Every Vencord plugin is mapped one by one in [`docs/PLUGINS.md`](docs/PLUGINS.md). Languages: English and Russian.
 
