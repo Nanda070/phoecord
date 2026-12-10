@@ -358,6 +358,18 @@ pub mod gate_only {
         }
     }
 
+    /// For a full start of a build no signature table names: runs the structural locators on
+    /// `exe` now (seconds the first time, then cached), so the loader's early hooks, placed before
+    /// the client's code runs and before the loader could locate anything itself, find their
+    /// targets in `%LOCALAPPDATA%\PhoeCord\locators.json` on this very start. `None` for a build
+    /// with a table (nothing to do), else whether the core targets were found.
+    #[must_use]
+    pub fn warm_structural(exe: &Path, signatures: Option<&Path>) -> Option<bool> {
+        let version = crate::pe_version::file_version(exe)?;
+        let (set, _) = SignatureSet::load_with_builtin(signatures.filter(|d| d.is_dir()));
+        (!has_table(&set, &version)).then(|| phoecord_loader::check::structurally_ready(exe))
+    }
+
     /// Whether `set` holds a table for `version`, plain or with a `.text` hash suffix.
     fn has_table(set: &SignatureSet, version: &str) -> bool {
         set.builds()
