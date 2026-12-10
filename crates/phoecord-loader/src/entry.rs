@@ -690,15 +690,32 @@ fn install_context_menus(
                         }
                     },
                 },
+                // Discord 2.0.x's server menu: entries without a handler of their own, clicks
+                // through the menu's id dispatcher (`phoecord-sigs` finds it only there).
+                (MenuKind::Server, closure) => match structural()
+                    .and_then(|s| s.rva("server_menu_dispatch"))
+                    .and_then(Result::ok)
+                    .filter(|&rva| rva < scan.image_len)
+                {
+                    Some(rva) => IdSource::Dispatcher(base + rva as usize),
+                    None => match closure {
+                        Some(c) => IdSource::Closure(c),
+                        None => continue,
+                    },
+                },
                 (_, Some(c)) => IdSource::Closure(c),
                 (_, None) => continue,
+            };
+            let anchor_id = match ids {
+                IdSource::Dispatcher(_) => Some(layout::SERVER_ANCHOR_ID),
+                _ => None,
             };
             match scan.context_menu(kind) {
                 Ok(f) => targets.push(MenuTarget {
                     kind,
                     push: base + f.rva as usize,
                     after_anchor: base + f.target.after_anchor_rva as usize,
-                    anchor_id: None,
+                    anchor_id,
                     ids,
                     hide: None,
                 }),

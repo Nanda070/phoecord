@@ -146,6 +146,14 @@ pub fn target_names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String
             sites.map(|s| rva(s.after_anchor)),
         ));
     }
+    names.push((
+        "server_menu_dispatch".to_owned(),
+        found
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|f| f.server_dispatch.clone())
+            .map(rva),
+    ));
     names
 }
 
@@ -178,6 +186,82 @@ pub struct TargetMenuFound {
     pub server: Found<TargetMenuSites>,
     /// Where the channel menu's "Copy Link" closure keeps the channel id (`ClosureIds::channel`).
     pub channel_closure: Found<usize>,
+    /// Discord 2.0.x's server menu id dispatcher (`server_menu_dispatch`), which a click on one
+    /// of its entries goes to by the entry's element id.
+    pub server_dispatch: Found<usize>,
+}
+
+/// Discord 2.0.x's server menu record size and where its item constructor writes the element id
+/// and the label (`hooks::context_menu`'s `RecordShape::SERVER_2_0`).
+const SERVER_RECORD: usize = 0x488;
+const SERVER_ID_AT: u64 = 0x1a0;
+const SERVER_LABEL_AT: u64 = 0x1b8;
+/// The element id of the server menu's "Mark As Read" on 2.0.x.
+const SERVER_ANCHOR_ID: &[u8] = b"mark-guild-read";
+
+/// Whether the server builder's item constructor (the call right after it loads
+/// `mark-guild-read`) writes the element id at [`SERVER_ID_AT`] and the label at
+/// [`SERVER_LABEL_AT`] of the record it builds.
+fn server_record(ix: &Index<'_>, builder: usize) -> Found<()> {
+    const REACH: usize = 8;
+    let ids = ix.text(SERVER_ANCHOR_ID);
+    let steps = ix.func(builder)?.steps();
+    let at = steps
+        .iter()
+        .position(|step| matches!(step.op, Op::Addr { target, .. } if ids.contains(&target)))
+        .ok_or("the server builder loads no mark-guild-read")?;
+    let constructor = steps[at + 1..]
+        .iter()
+        .take(REACH)
+        .find_map(|step| match step.op {
+            Op::Call(callee) => Some(callee),
+            _ => None,
+        })
+        .ok_or("no item constructor after mark-guild-read")?;
+    let func = ix.func(constructor)?;
+    let code = ix
+        .image
+        .read(func.start, func.size())
+        .ok_or("the item constructor is not readable")?;
+    let mut decoder =
+        iced_x86::Decoder::with_ip(64, code, func.start as u64, iced_x86::DecoderOptions::NONE);
+    let (mut id, mut label) = (false, false);
+    while decoder.can_decode() {
+        let insn = decoder.decode();
+        if insn.op0_kind() == iced_x86::OpKind::Memory
+            && insn.memory_base() != iced_x86::Register::RSP
+            && insn.memory_base() != iced_x86::Register::RBP
+        {
+            id |= insn.memory_displacement64() == SERVER_ID_AT;
+            label |= insn.memory_displacement64() == SERVER_LABEL_AT;
+        }
+    }
+    if id && label {
+        Ok(())
+    } else {
+        Err(format!(
+            "the server item constructor {constructor:#x} writes no id at {SERVER_ID_AT:#x} and label at {SERVER_LABEL_AT:#x}"
+        ))
+    }
+}
+
+/// The server menu's id dispatcher: the one function other than the builder that loads
+/// `mark-guild-read` (it compares the chosen element id with each of the menu's).
+fn server_dispatcher(ix: &Index<'_>, builder: usize) -> Found<usize> {
+    let mut found = ix
+        .text(SERVER_ANCHOR_ID)
+        .into_iter()
+        .flat_map(|hit| {
+            ix.loaders(hit..hit + 1)
+                .iter()
+                .map(|f| f.start)
+                .collect::<Vec<_>>()
+        })
+        .filter(|&start| start != builder)
+        .collect::<Vec<_>>();
+    found.sort_unstable();
+    found.dedup();
+    crate::one("server menu id dispatcher", &found)
 }
 
 /// Decodes [`TargetMenuFound`] from the builders [`locate::menu::menu_builders`] finds.
@@ -192,7 +276,15 @@ pub struct TargetMenuFound {
 pub fn target_menu_sites(ix: &Index<'_>, item_size: usize) -> Found<TargetMenuFound> {
     let [user, channel, server] = locate::menu::menu_builders(ix)?;
     let channel_helper = key_helper(ix, channel, COPY_LINK_KEY);
+    // Discord 2.0.x's server menu records: taken only with their shape checked and their click
+    // dispatcher found, which the loader needs for them.
+    let server_dispatch = server_dispatcher(ix, server);
+    let server_sizes = match (&server_dispatch, server_record(ix, server)) {
+        (Ok(_), Ok(())) => vec![item_size, SERVER_RECORD],
+        _ => vec![item_size],
+    };
     Ok(TargetMenuFound {
+        server_dispatch,
         user: sites(ix, user, item_size, |func, _| user_anchor(ix, func)),
         channel: sites(ix, channel, item_size, |func, push| {
             let helper = channel_helper.clone()?;
@@ -203,7 +295,7 @@ pub fn target_menu_sites(ix: &Index<'_>, item_size: usize) -> Found<TargetMenuFo
                 .ok_or("the channel builder does not call its Copy Link helper")?;
             push_after(&steps, last, push)
         }),
-        server: sites(ix, server, item_size, |func, push| {
+        server: sites_of(ix, server, &server_sizes, |func, push| {
             let keys = ix.text(MARK_AS_READ);
             let steps = func.steps();
             let at = steps
@@ -225,11 +317,22 @@ fn sites(
     item_size: usize,
     anchor: impl FnOnce(&Func<'_>, usize) -> Found<usize>,
 ) -> Found<TargetMenuSites> {
+    sites_of(ix, builder, &[item_size], anchor)
+}
+
+/// [`sites`] for a menu whose records may be any of `sizes` (the first the message menu's).
+fn sites_of(
+    ix: &Index<'_>,
+    builder: usize,
+    sizes: &[usize],
+    anchor: impl FnOnce(&Func<'_>, usize) -> Found<usize>,
+) -> Found<TargetMenuSites> {
     let func = ix.func(builder)?;
     let (push, size) = push_helper(ix, &func)?;
-    if size != item_size {
+    if !sizes.contains(&size) {
         return Err(format!(
-            "its records are {size:#x} bytes, the message menu's {item_size:#x}"
+            "its records are {size:#x} bytes, the message menu's {:#x}",
+            sizes[0]
         ));
     }
     Ok(TargetMenuSites {
