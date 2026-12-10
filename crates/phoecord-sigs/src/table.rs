@@ -129,9 +129,18 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
     );
 
     put("layer_host_render", locate::settings::settings_layer(ix));
+    // Only the row builder of 0.1.0.2498's shape, `(out, &item, _, &view, ..)`: on Discord 2.0.x the
+    // member row locator finds the name builder instead, `(user_id, ..) -> node`
+    // (`MemberName::Builder`), which ForceOwnerCrown's hook must not take for it.
     put(
         "member_row_build",
-        locate::rows::member_row(ix).map(|row| row.func),
+        locate::rows::member_row(ix).and_then(|row| match row.name {
+            locate::rows::MemberName::Builder { .. } => Err(
+                "2.0.x has no member row builder of 0.1.0.2498's shape (found the name builder)"
+                    .to_owned(),
+            ),
+            _ => Ok(row.func),
+        }),
     );
     put(
         "message_menu_push",
