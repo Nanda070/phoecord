@@ -58,14 +58,39 @@ pub fn state(ix: &Index<'_>) -> Found<BuildExpiry> {
         .iter()
         .flat_map(callees)
         .collect::<Vec<_>>();
-    near.extend(near.iter().flat_map(callees).collect::<Vec<_>>());
+    let deeper = |near: &[Func<'_>]| {
+        let mut next = near.iter().flat_map(callees).collect::<Vec<_>>();
+        next.sort_unstable_by_key(|func| func.start);
+        next.dedup_by_key(|func| func.start);
+        next
+    };
+    near.extend(deeper(&near));
     near.sort_unstable_by_key(|func| func.start);
     near.dedup_by_key(|func| func.start);
-    let found = near
-        .iter()
-        .filter(|func| opens(&func.head(OPENING)))
-        .filter_map(|func| expiry(ix, func))
-        .collect::<Vec<_>>();
+    let states = |near: &[Func<'_>]| {
+        near.iter()
+            .filter(|func| opens(&func.head(OPENING)))
+            .filter_map(|func| expiry(ix, func))
+            .collect::<Vec<_>>()
+    };
+    let mut found = states(&near);
+    if found.is_empty() {
+        // 2.0.x inlines the state into its readers but one, which the source's own caller (the
+        // client's connection step) calls instead: two calls down from that caller.
+        let mut callers = ix
+            .source("build_expiry.rs")
+            .iter()
+            .flat_map(|func| func.callers())
+            .collect::<Vec<_>>();
+        callers.sort_unstable_by_key(|func| func.start);
+        callers.dedup_by_key(|func| func.start);
+        let mut further = deeper(&callers);
+        further.extend(deeper(&further));
+        further.sort_unstable_by_key(|func| func.start);
+        further.dedup_by_key(|func| func.start);
+        further.retain(|func| near.binary_search_by_key(&func.start, |n| n.start).is_err());
+        found = states(&further);
+    }
     crate::one("build expiry state", &found)
 }
 

@@ -8,7 +8,7 @@
 
 use crate::{
     Found,
-    index::{Func, Index, Op, Step},
+    index::{Func, Index, Op, Step, Value},
     one,
 };
 
@@ -95,10 +95,37 @@ pub fn gateway_send(ix: &Index<'_>) -> Found<usize> {
     let encoder = *calls
         .first()
         .ok_or_else(|| format!("{sender:?} calls nothing"))?;
-    if calls.iter().filter(|&&callee| callee == encoder).count() < 2 {
-        return Err(format!("{sender:?} calls {encoder:#x} only once"));
+    if calls.iter().filter(|&&callee| callee == encoder).count() >= 2 {
+        return Ok(encoder);
     }
-    Ok(encoder)
+    // 2.0.x queues the typed command and encodes it later: the encoder is then called from the
+    // connection loop that also calls the sender, and is the one callee of it that starts the
+    // frame with the `"op"` key.
+    let mut found = sender
+        .callers()
+        .iter()
+        .flat_map(Func::calls)
+        .filter(|&callee| ix.image.is_function(callee))
+        .collect::<Vec<_>>();
+    found.sort_unstable();
+    found.dedup();
+    found.retain(|&callee| ix.func(callee).is_ok_and(|func| writes_op_key(&func)));
+    one("gateway frame encoder", &found)
+        .map_err(|why| format!("{sender:?} calls {encoder:#x} only once; {why}"))
+}
+
+/// Whether `func` stores the two bytes `op` (the frame's first key) as a 16-bit immediate.
+fn writes_op_key(func: &Func<'_>) -> bool {
+    func.steps().iter().any(|step| {
+        matches!(
+            step.op,
+            Op::Store {
+                value: Value::Imm(0x706f),
+                size: 2,
+                ..
+            }
+        )
+    })
 }
 
 /// The connection loop's `send_text`: the only caller of the text sender that logs the redacted

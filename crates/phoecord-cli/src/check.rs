@@ -253,6 +253,7 @@ mod tests {
                 poll: 0x421be0,
                 request: phoecord_sigs::locate::http::RequestLayout {
                     body: 0x78,
+                    empty_tag: 2,
                     url: 0xb0,
                     method: 0xf8,
                     size: 0x168,
