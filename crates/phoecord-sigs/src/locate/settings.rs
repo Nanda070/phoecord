@@ -15,11 +15,13 @@ use crate::{
     one, only,
 };
 
-/// Page 24's sidebar name `Phoenix` and its id, both relabeled in place.
+/// Page 24's sidebar name `Phoenix` (or `Phoenix Dev`) and its id, both
+/// relabeled in place.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SettingsLabel {
     pub name: usize,
-    /// The id literal the code loads, `DESKTOP_PHOENIX` or `PHOENIX`.
+    /// The id literal the code loads, `DESKTOP_PHOENIX`, `DESKTOP_PHOENIX_DEV`
+    /// or `PHOENIX`.
     pub id: usize,
     /// The `PHOENIX` that ends the id.
     pub suffix: usize,
@@ -28,16 +30,30 @@ pub struct SettingsLabel {
     pub func: usize,
 }
 
-/// The function that loads both an id ending in `PHOENIX` and a `Phoenix`
-/// name.
+/// The page-name function: it loads an id holding `PHOENIX`, a `Phoenix`
+/// name, and Language & Time's id.
 ///
 /// COFF and Mach-O builds pack them as `PhoenixDESKTOP_PHOENIX`, ELF
 /// builds place them apart, and Linux builds after 2233 drop `DESKTOP_`.
+/// Development builds (2.0.100825) name the page `Phoenix Dev`, id
+/// `DESKTOP_PHOENIX_DEV`, while Windows and macOS System page names carry a
+/// plain `PhoenixPHOENIX` that only lacks Language & Time.
 pub fn settings_label(ix: &Index<'_>) -> Found<SettingsLabel> {
     const NAME: &[u8] = b"Phoenix";
+    const DEV: &[u8] = b" Dev";
     const ID: &[u8] = b"PHOENIX";
     const PREFIX: &[u8] = b"DESKTOP_";
+    const SIBLING: &[u8] = b"LANGUAGE_AND_TIME";
 
+    let names_page = |name: usize| {
+        let after = name + NAME.len();
+        let after = if ix.image.read(after, DEV.len()) == Some(DEV) {
+            after + DEV.len()
+        } else {
+            after
+        };
+        ix.image.read(name, NAME.len()) == Some(NAME) && !continues_prose(ix, after)
+    };
     let mut found = Vec::new();
     for suffix in ix.text(ID) {
         let prefixed = suffix
@@ -45,26 +61,16 @@ pub fn settings_label(ix: &Index<'_>) -> Found<SettingsLabel> {
             .filter(|&start| ix.image.read(start, PREFIX.len()) == Some(PREFIX));
         for id in prefixed.into_iter().chain([suffix]) {
             for func in ix.loaders(id..id + 1) {
-                let names = func
-                    .loads()
-                    .into_iter()
-                    .filter(|&name| ix.image.read(name, NAME.len()) == Some(NAME));
+                let loads = func.loads();
+                if !loads
+                    .iter()
+                    .any(|&at| ix.image.read(at, SIBLING.len()) == Some(SIBLING))
+                {
+                    continue;
+                }
+                let names = loads.into_iter().filter(|&name| names_page(name));
                 found.extend(names.map(|name| (name, id, suffix, func.start)));
             }
-        }
-    }
-    found.sort_unstable();
-    found.dedup();
-    // 2.0.3 has a second function loading a `PHOENIX` id and a `Phoenix` name. COFF and Mach-O
-    // builds pack the page's name and id together: when more than one loader is left, keep those.
-    if found.len() > 1 {
-        let packed = found
-            .iter()
-            .copied()
-            .filter(|&(name, id, ..)| name + NAME.len() == id)
-            .collect::<Vec<_>>();
-        if !packed.is_empty() {
-            found = packed;
         }
     }
     let (name, id, suffix, func) = only(found, "settings label loader")?;
@@ -74,6 +80,15 @@ pub fn settings_label(ix: &Index<'_>) -> Found<SettingsLabel> {
         suffix,
         func,
     })
+}
+
+/// Whether the byte at `at` carries on a sentence, as in 2.0.3's Phoenix page
+/// blurb "Phoenix is the Discord app rebuilt in Rust", which its page body
+/// loads beside `DESKTOP_PHOENIX`.
+fn continues_prose(ix: &Index<'_>, at: usize) -> bool {
+    ix.image
+        .read(at, 1)
+        .is_some_and(|byte| byte[0] == b' ' || byte[0].is_ascii_lowercase())
 }
 
 /// A `cmp page - 9, 15` that sends pages outside 9 to 24 to "visible".
@@ -101,32 +116,37 @@ impl VisibilityGuard {
 /// lowers so page 24 is always shown.
 ///
 /// Pages 9 to 24 switch on flags through a jump table and the rest are
-/// visible, so each copy opens with `page - 9`, a compare with 15, a branch,
-/// and soon after the table's address.
+/// visible, so each copy has `page - 9`, a compare with 15, a branch, and soon
+/// after the table's address. Builds before 2.0.3 open with it; 2.0.3 first
+/// tests a new flag and handles a few pages, about 20 instructions in.
 pub fn settings_visibility(ix: &Index<'_>) -> Found<Vec<VisibilityGuard>> {
-    const HEAD: usize = 12;
-    const OPENS: usize = 4;
-    /// How far into a sidebar callee the guard may sit: 14 steps in 2.0.3.
-    const DEEP: usize = 32;
+    const HEAD: usize = 32;
+    const OPENS: usize = 24;
     const TABLE: usize = 8;
     // macOS's `push rbp; mov rbp, rsp`.
     const FRAME: usize = 2;
 
-    let guard = |head: &[Step], opens: usize| {
-        (1..opens.min(head.len().saturating_sub(1))).find_map(|at| {
+    let guard = |head: &[Step]| {
+        (1..OPENS.min(head.len().saturating_sub(1))).find_map(|at| {
             let Op::Cmp { reg, value: 15 } = head[at].op else {
                 return None;
             };
             let table = head[at + 2..head.len().min(at + 2 + TABLE)]
                 .iter()
                 .any(|step| matches!(step.op, Op::Addr { .. }));
-            (matches!(head[at + 1].op, Op::Branch(_))
-                && table
-                && subtracts(ix, &head[at - 1]) == Some((reg, 9)))
-            .then_some(VisibilityGuard {
-                cmp: head[at].at,
-                len: head[at].len,
-            })
+            // arm64 2.0.3 sets a flag between the subtract and the compare.
+            let subtracted = (at.saturating_sub(2)..at).rev().any(|from| {
+                subtracts(ix, &head[from]) == Some((reg, 9))
+                    && head[from + 1..at]
+                        .iter()
+                        .all(|step| step.writes & 1 << reg == 0)
+            });
+            (matches!(head[at + 1].op, Op::Branch(_)) && table && subtracted).then_some(
+                VisibilityGuard {
+                    cmp: head[at].at,
+                    len: head[at].len,
+                },
+            )
         })
     };
     // A compare with 15 among the first instructions rejects nearly every function cheaply.
@@ -141,35 +161,9 @@ pub fn settings_visibility(ix: &Index<'_>) -> Found<Vec<VisibilityGuard>> {
         .into_iter()
         .filter_map(|func| {
             let head = func.head(FRAME + HEAD);
-            guard(&head[x86_frame(ix, &head)..], OPENS)
+            guard(&head[x86_frame(ix, &head)..])
         })
         .collect::<Vec<_>>();
-    let found = if found.is_empty() {
-        // 2.0.3 tests a flag argument first, so the guard sits past the opening. Its copies are
-        // callees of the functions that also name the pages (the sidebar and its rows).
-        let mut callees = settings_label(ix)
-            .and_then(|label| ix.func(label.func))
-            .map(|label| {
-                label
-                    .callers()
-                    .iter()
-                    .flat_map(Func::calls)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        callees.sort_unstable();
-        callees.dedup();
-        let mut deep = callees
-            .into_iter()
-            .filter_map(|callee| ix.func(callee).ok())
-            .filter_map(|func| guard(&func.head(DEEP), DEEP))
-            .collect::<Vec<_>>();
-        deep.sort_unstable_by_key(|guard| guard.cmp);
-        deep.dedup_by_key(|guard| guard.cmp);
-        deep
-    } else {
-        found
-    };
     match found.len() {
         1..=4 => Ok(found),
         count => Err(format!("settings visibility guard matched {count} times")),
