@@ -3,6 +3,7 @@
 
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 
+mod debug;
 mod flow;
 
 use self::flow::{Abi, Body, Flow, Val, decode};
@@ -49,6 +50,9 @@ pub struct GifLayout {
     pub width: usize,
     pub height: usize,
     pub video: usize,
+    /// 2.0.x's optional `gif_src` (`None` is the `String` capacity niche),
+    /// which a `GifFavorite` built from scratch must hold too.
+    pub gif_src: Option<usize>,
     pub size: usize,
 }
 
@@ -56,8 +60,9 @@ pub struct GifLayout {
 pub const GIF_CAP: usize = 0x80;
 
 impl GifLayout {
-    fn new([url, src, width, height, video]: [usize; 5]) -> Found<Self> {
-        let mut fields = [(url, 24), (src, 24), (width, 4), (height, 4), (video, 1)];
+    fn new([url, src, width, height, video]: [usize; 5], gif_src: Option<usize>) -> Found<Self> {
+        let mut fields = vec![(url, 24), (src, 24), (width, 4), (height, 4), (video, 1)];
+        fields.extend(gif_src.map(|at| (at, 24)));
         let size = fields
             .iter()
             .map(|&(at, len)| at + len)
@@ -74,6 +79,7 @@ impl GifLayout {
             width,
             height,
             video,
+            gif_src,
             size,
         })
     }
@@ -81,42 +87,18 @@ impl GifLayout {
 
 pub fn favorite_media(ix: &Index<'_>) -> Found<FavoriteMedia> {
     let abi = Abi::of(ix.isa)?;
-    let fields = serde_layout::serializer(
-        ix,
-        b"MediaItem",
-        &[b"url", b"kind", b"playable", b"gif_favorite"],
-    )?
-    .steps();
-    let field = |name: &[u8]| serde_layout::offset(ix, &fields, name);
-    let (url, favorite, kind, animation) = (
-        field(b"url")?,
-        field(b"gif_favorite")?,
-        field(b"kind")?,
-        field(b"animation")?,
-    );
-    let (width, height) = (field(b"width")?, field(b"height")?);
-    let names: [&[u8]; 5] = [b"url", b"src", b"width", b"height", b"video"];
-    let gif_fields = serde_layout::serializer(ix, b"GifFavorite", &names)?.steps();
-    let mut offsets = [0; 5];
-    for (offset, name) in offsets.iter_mut().zip(names) {
-        *offset = serde_layout::offset(ix, &gif_fields, name)?;
-    }
-    let gif = GifLayout::new(offsets)?;
-    let string = serde_layout::field_serializer(ix, &gif_fields, b"url")?;
-    if serde_layout::field_serializer(ix, &fields, b"url")? != string
-        || serde_layout::field_serializer(ix, &gif_fields, b"src")? != string
-        || !serde_layout::serializes_string(ix, string)?
-    {
-        return Err("MediaItem and GifFavorite URLs are not one String layout".to_owned());
-    }
-    if !fields.windows(4).any(|window| {
-        matches!(window[0].op, Op::Load { reg, offset, size: 8, .. }
-         if usize::try_from(offset).ok() == Some(favorite)
-            && window[1..].iter().any(|s| matches!(s.op,
-               Op::Cmp { reg: compared, value: u64::MAX } if compared == reg)))
-    }) {
-        return Err("MediaItem optional String niche changed".to_owned());
-    }
+    let Layouts {
+        url,
+        favorite,
+        kind,
+        animation,
+        width,
+        height,
+        gif,
+    } = match serialized_layouts(ix) {
+        Ok(found) => found,
+        Err(why) => debug_layouts(ix).map_err(|debug| format!("{why}; {debug}"))?,
+    };
 
     let (build, attachment, test) = media_builder(ix, &gif)?;
     let string_from_slice = string_constructor(ix, attachment)?;
@@ -160,6 +142,120 @@ pub fn favorite_media(ix: &Index<'_>) -> Found<FavoriteMedia> {
         gif,
         video,
         poster,
+    })
+}
+
+/// The `MediaItem` and `GifFavorite` field offsets.
+struct Layouts {
+    url: usize,
+    favorite: usize,
+    kind: usize,
+    animation: usize,
+    width: usize,
+    height: usize,
+    gif: GifLayout,
+}
+
+/// The layouts from the two types' `Serialize`, up to 2.0.100825.
+fn serialized_layouts(ix: &Index<'_>) -> Found<Layouts> {
+    let fields = serde_layout::serializer(
+        ix,
+        b"MediaItem",
+        &[b"url", b"kind", b"playable", b"gif_favorite"],
+    )?
+    .steps();
+    let field = |name: &[u8]| serde_layout::offset(ix, &fields, name);
+    let (url, favorite, kind, animation) = (
+        field(b"url")?,
+        field(b"gif_favorite")?,
+        field(b"kind")?,
+        field(b"animation")?,
+    );
+    let (width, height) = (field(b"width")?, field(b"height")?);
+    let names: [&[u8]; 5] = [b"url", b"src", b"width", b"height", b"video"];
+    let gif_fields = serde_layout::serializer(ix, b"GifFavorite", &names)?.steps();
+    let mut offsets = [0; 5];
+    for (offset, name) in offsets.iter_mut().zip(names) {
+        *offset = serde_layout::offset(ix, &gif_fields, name)?;
+    }
+    let gif = GifLayout::new(offsets, None)?;
+    let string = serde_layout::field_serializer(ix, &gif_fields, b"url")?;
+    if serde_layout::field_serializer(ix, &fields, b"url")? != string
+        || serde_layout::field_serializer(ix, &gif_fields, b"src")? != string
+        || !serde_layout::serializes_string(ix, string)?
+    {
+        return Err("MediaItem and GifFavorite URLs are not one String layout".to_owned());
+    }
+    if !fields.windows(4).any(|window| {
+        matches!(window[0].op, Op::Load { reg, offset, size: 8, .. }
+         if usize::try_from(offset).ok() == Some(favorite)
+            && window[1..].iter().any(|s| matches!(s.op,
+               Op::Cmp { reg: compared, value: u64::MAX } if compared == reg)))
+    }) {
+        return Err("MediaItem optional String niche changed".to_owned());
+    }
+    Ok(Layouts {
+        url,
+        favorite,
+        kind,
+        animation,
+        width,
+        height,
+        gif,
+    })
+}
+
+/// The layouts from the two types' `Debug`, which 2.0.x derives instead. The
+/// URLs share one `String` vtable; `GifFavorite` gained `gif_src`, formatted
+/// as something else (an optional `String`).
+fn debug_layouts(ix: &Index<'_>) -> Found<Layouts> {
+    let item = debug::fields(
+        ix,
+        b"MediaItem",
+        &["url", "kind", "playable", "gif_favorite"],
+    )?;
+    let gif_fields = debug::fields(ix, b"GifFavorite", &["url", "src", "video"])?;
+    let field = |name| debug::offset(&item, name);
+    let gif_field = |name| debug::offset(&gif_fields, name);
+    let known = ["url", "src", "width", "height", "video", "gif_src"];
+    if let Some(other) = gif_fields
+        .iter()
+        .find(|f| !known.contains(&f.name.as_str()))
+    {
+        return Err(format!(
+            "GifFavorite has a field {} the stars do not fill",
+            other.name
+        ));
+    }
+    let gif_src = gif_fields
+        .iter()
+        .any(|f| f.name == "gif_src")
+        .then(|| gif_field("gif_src"))
+        .transpose()?;
+    let gif = GifLayout::new(
+        [
+            gif_field("url")?,
+            gif_field("src")?,
+            gif_field("width")?,
+            gif_field("height")?,
+            gif_field("video")?,
+        ],
+        gif_src,
+    )?;
+    let string = debug::formatter(ix, &gif_fields, "url")?;
+    if debug::formatter(ix, &gif_fields, "src")? != string
+        || debug::formatter(ix, &item, "url")? != string
+    {
+        return Err("MediaItem and GifFavorite URLs are not one String layout".to_owned());
+    }
+    Ok(Layouts {
+        url: field("url")?,
+        favorite: field("gif_favorite")?,
+        kind: field("kind")?,
+        animation: field("animation")?,
+        width: field("width")?,
+        height: field("height")?,
+        gif,
     })
 }
 
@@ -1195,7 +1291,15 @@ mod tests {
 
     #[test]
     fn gif_favorite_size_covers_its_last_field() {
-        assert_eq!(GifLayout::new([0, 24, 48, 52, 56]).unwrap().size, 64);
-        assert!(GifLayout::new([0, 16, 48, 52, 56]).is_err());
+        assert_eq!(GifLayout::new([0, 24, 48, 52, 56], None).unwrap().size, 64);
+        assert!(GifLayout::new([0, 16, 48, 52, 56], None).is_err());
+        // 2.0.101321: `gif_src` between the URLs and the size.
+        assert_eq!(
+            GifLayout::new([0, 0x18, 0x48, 0x4c, 0x50], Some(0x30))
+                .unwrap()
+                .size,
+            0x58
+        );
+        assert!(GifLayout::new([0, 0x18, 0x48, 0x4c, 0x50], Some(0x40)).is_err());
     }
 }
