@@ -390,6 +390,11 @@ pub fn remove_beside(app: &Path, version: &str) -> Result<()> {
         bail!("Discord {version} is running");
     }
     let dir = exe.parent().context("the build has no folder")?;
+    // Data a build kept in its own folder stays: it moves to the release's (2.4.31).
+    if dir.join("data").is_dir() {
+        let release = crate::phoenix_release::release_of(&exe, version);
+        let _ = crate::phoenix_release::data_for(app, release, None, false);
+    }
     fs::remove_dir_all(dir).with_context(|| format!("removing {}", dir.display()))
 }
 

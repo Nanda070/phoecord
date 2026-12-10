@@ -113,11 +113,15 @@ pub struct Phoenix {
     /// `phoecord launch --gate-only` and `--full` override it for one launch.
     pub gate_only: GateOnly,
     /// Which Phoenix build `phoecord launch --channel phoenix` starts (2.4.30): `None` (the
-    /// default) is the installed one in `…\DiscordPhoenixpp`, a version one of the builds the
-    /// app keeps beside it (`…\DiscordPhoenix\phoecord-builds\<version>`). `--build` overrides it
-    /// for one launch. A version no longer there starts the installed build.
+    /// default) or `latest` follows `release` (2.4.31; `latest` downloads a newer build before
+    /// starting), `installed` is the installed one, a version one of the builds kept beside it
+    /// (`…\DiscordPhoenix\phoecord-builds\<version>`). `--build` overrides it for one launch. A
+    /// version no longer there starts the installed build.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build: Option<String>,
+    /// The Phoenix release `phoecord launch --channel phoenix` follows when `build` is unset
+    /// (2.4.31). `phoecord launch --release` overrides it for one launch.
+    pub release: PhoenixRelease,
     /// Let builds kept beside the installed one share its data folders (2.4.30). Off by
     /// default: each kept build runs with `LIBDISCORD_DATA_DIR` = `<build>\data\local` and
     /// `LIBDISCORD_ROAMING_DIR` = `<build>\data\roaming` and signs in once there, because a 2.0.x
@@ -126,6 +130,24 @@ pub struct Phoenix {
     /// the `separate_data = false` that builds before this one wrote is ignored.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub share_data: bool,
+}
+
+/// `[phoenix] release`: the Phoenix releases PhoeCord supports.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PhoenixRelease {
+    #[default]
+    Stable,
+    Canary,
+}
+
+impl PhoenixRelease {
+    pub fn name(self) -> &'static str {
+        match self {
+            PhoenixRelease::Stable => "stable",
+            PhoenixRelease::Canary => "canary",
+        }
+    }
 }
 
 /// `[phoenix] gate_only`.
@@ -147,6 +169,7 @@ impl Default for Phoenix {
             access_gate: true,
             gate_only: GateOnly::Auto,
             build: None,
+            release: PhoenixRelease::Stable,
             share_data: false,
         }
     }
