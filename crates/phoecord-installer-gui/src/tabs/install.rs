@@ -161,9 +161,11 @@ impl App {
                 self.discord_build_row(ui, &p.client);
             }
         }
-        // A PC that never had Phoenix gets it from here.
-        if status.client(Channel::Phoenix).is_none()
-            && (cfg!(windows) || self.backend.mode.is_dry())
+        // A PC that has other clients but never had Phoenix gets it from here; with no client at
+        // all the "nothing found" screen carries the same card.
+        if !status.clients.is_empty()
+            && status.client(Channel::Phoenix).is_none()
+            && self.can_install_phoenix()
         {
             ui.add_space(theme::S5);
             self.phoenix_install_card(ui);
@@ -238,25 +240,53 @@ impl App {
                 }
                 ui.add_space(theme::S4);
                 let choose = self.tr.t("gui-choose-folder");
-                let download = self.tr.t("gui-download-discord");
+                let can_install = self.can_install_phoenix();
+                let how = self.tr.t("gui-how-to-get-phoenix");
                 let again = self.tr.t("gui-check-again");
                 let anyway = self.tr.t("gui-install-anyway");
+                // Where PhoeCord installs Phoenix itself the card below is the main action; elsewhere
+                // the FAQ says how to get it.
                 let mut b = vec![
-                    Button::new(&choose, Kind::Primary).icon(icon::FOLDER_OPEN),
-                    Button::new(&download, Kind::Secondary).icon(icon::ARROW_SQUARE_OUT),
+                    Button::new(
+                        &choose,
+                        if can_install {
+                            Kind::Secondary
+                        } else {
+                            Kind::Primary
+                        },
+                    )
+                    .icon(icon::FOLDER_OPEN),
                     Button::new(&again, Kind::Ghost).icon(icon::ARROWS_CLOCKWISE),
                 ];
+                if !can_install {
+                    b.insert(
+                        1,
+                        Button::new(&how, Kind::Secondary).icon(icon::ARROW_SQUARE_OUT),
+                    );
+                }
                 if !installed {
                     b.push(Button::new(&anyway, Kind::Ghost));
                 }
+                let again_at = if can_install { 1 } else { 2 };
                 match button_row(ui, b) {
                     Some(0) => self.choose_client_folder(ui.ctx()),
-                    Some(1) => ui.ctx().open_url(egui::OpenUrl::new_tab(DISCORD_DOWNLOAD)),
-                    Some(2) => self.backend.refresh(),
-                    Some(3) => self.start_install(None, false),
+                    Some(1) if !can_install => {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(PHOENIX_FAQ));
+                    }
+                    Some(i) if i == again_at => self.backend.refresh(),
+                    Some(i) if i == again_at + 1 => self.start_install(None, false),
                     _ => {}
                 }
             });
+        if self.can_install_phoenix() {
+            ui.add_space(theme::S4);
+            self.phoenix_install_card(ui);
+        }
+    }
+
+    /// Whether PhoeCord itself can install Discord Phoenix here (Windows; the demo mode too).
+    fn can_install_phoenix(&self) -> bool {
+        cfg!(windows) || self.backend.mode.is_dry()
     }
 
     /// "Discord installed somewhere else? [Choose folder…]", the caption centred on the button.
@@ -931,7 +961,8 @@ impl App {
     }
 }
 
-const DISCORD_DOWNLOAD: &str = "https://discord.com/download";
+/// PhoeCord's FAQ, the "I never had Discord Phoenix" answer (the `using` section).
+const PHOENIX_FAQ: &str = "https://phoecord.dev/faq#using";
 
 /// Where discovery looks on this OS, for the "nothing found" screen.
 fn looked_in() -> Vec<String> {
