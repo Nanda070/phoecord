@@ -29,9 +29,14 @@ pub struct UserPanel {
 
 /// The user panel render: the one function naming both the `user-panels` stack
 /// and the `user-panel-avatar`, with one caller (the user panel view), so a
-/// shared helper is never taken.
+/// shared helper is never taken. Stable 2.0.101321 also sets the `user-panels`
+/// id and label in two small builder helpers the render reaches, which load
+/// no avatar.
 pub fn user_panels(ix: &Index<'_>) -> Found<UserPanel> {
-    let render = ix.literal(b"user-panels").one("user panel render")?;
+    let render = ix
+        .literal(b"user-panels")
+        .and(&ix.literal(b"user-panel-avatar"))
+        .one("user panel render")?;
     let callers = render.callers();
     let count = callers.iter().count();
     if count != 1 {
