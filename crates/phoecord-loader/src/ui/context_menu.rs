@@ -455,7 +455,7 @@ mod tests {
         assert!(!known_label_form(&shape, &template));
         // 0x210 records keep their template's form and are not checked.
         assert!(!known_label_form(&RecordShape::ITEM, &template));
-        assert!(!RecordShape::ITEM.static_label);
+        const { assert!(!RecordShape::ITEM.static_label) };
     }
 
     #[test]
