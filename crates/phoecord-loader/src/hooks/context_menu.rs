@@ -38,7 +38,7 @@ use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::MenuKind;
 use phoecord_plugins::{permissions_viewer, pin_dms};
 use phoecord_transport::menu::MenuClick;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
@@ -111,7 +111,15 @@ struct Menu {
     shape: layout::RecordShape,
     /// Whether its clicks come through the id dispatcher ([`IdSource::Dispatcher`]).
     dispatched: bool,
+    /// Whether its anchor was seen at its own push: from then on its entries are appended there
+    /// only, never at a separator ([`before_separator`]).
+    anchor_pushed: AtomicBool,
+    /// How many appends were logged with their path and the Vec's length ([`APPENDS_SAID`]).
+    appends_said: AtomicU32,
 }
+
+/// How many appends per menu are logged with their path and the Vec's length before and after.
+const APPENDS_SAID: u32 = 3;
 
 struct State {
     sink: Arc<dyn MenuSink>,
@@ -309,6 +317,8 @@ pub unsafe fn prepare(
             closure,
             shape,
             dispatched,
+            anchor_pushed: AtomicBool::new(false),
+            appends_said: AtomicU32::new(0),
         });
     }
     let state = State {
@@ -674,18 +684,22 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
     }) else {
         // Discord 2.0.x flattens the menu's sections: a separator record is pushed, then the
         // section's items are copied in with `Vec::extend`, so the anchor's own record never
-        // passes the helper. At a separator's push, the section before it is complete.
-        if let Some(menu) = state
-            .menus
-            .iter()
-            .find(|m| m.helper == helper as usize && m.anchor_id.is_some())
-        {
+        // passes the helper. At a separator's push, the section before it is complete. Only for a
+        // menu whose anchor has never been seen at its own push: one path per menu, never both
+        // (live on 2.0.101321 the server menu's anchor passes the helper, and appending at a
+        // separator too doubled its entries and shifted its hover by their count).
+        if let Some(menu) = state.menus.iter().find(|m| {
+            m.helper == helper as usize
+                && m.anchor_id.is_some()
+                && !m.anchor_pushed.load(Ordering::Relaxed)
+        }) {
             state
                 .breaker
                 .guard(&state.log, || (), || before_separator(state, menu, vec));
         }
         return;
     };
+    menu.anchor_pushed.store(true, Ordering::Relaxed);
     state
         .breaker
         .guard(&state.log, || (), || append(state, menu, vec));
@@ -1058,6 +1072,18 @@ fn append_from(state: &State, menu: &Menu, vec: usize, template_at: Option<usize
         unsafe { push(vec, record.as_ptr()) };
         n += 1;
     }
+    if menu.appends_said.fetch_add(1, Ordering::Relaxed) < APPENDS_SAID {
+        let after = mem.word(vec + 0x10).unwrap_or(0);
+        let path = if template_at.is_some() {
+            "at a separator"
+        } else {
+            "at the anchor's push"
+        };
+        (state.log)(&format!(
+            "context menu: {} menu: {n} entr(y/ies) appended {path} into Vec {vec:#x} (length {len} -> {after})",
+            menu.kind.name()
+        ));
+    }
     let bit = 1 << kind_index(menu.kind);
     if APPENDED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
         // The labels of the section the entries went into, to tell a wrong anchor from a right one.
@@ -1244,6 +1270,8 @@ mod tests {
             closure: None,
             shape: layout::RecordShape::ITEM,
             dispatched: false,
+            anchor_pushed: AtomicBool::new(false),
+            appends_said: AtomicU32::new(0),
         }
     }
 
