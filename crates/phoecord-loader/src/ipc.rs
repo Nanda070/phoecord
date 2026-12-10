@@ -700,6 +700,28 @@ mod tests {
     use phoecord_core::{ButtonTone, CloseReason, Modal, ModalButton, UiEvent};
 
     #[test]
+    fn rows_and_dropdowns_cross_the_pipe() {
+        let modal = phoecord_core::Modal::new("w", "t")
+            .with(phoecord_core::ModalItem::Row {
+                action: "row:1".into(),
+                title: "a".into(),
+                detail: "b".into(),
+                tag: "c".into(),
+            })
+            .with(phoecord_core::ModalItem::Choice {
+                action: "var:1".into(),
+                label: "l".into(),
+                open: true,
+                options: vec!["x".into()],
+                picked: Some(0),
+            });
+        let wire = super::WireModal::from(&modal);
+        let text = serde_json::to_string(&wire).unwrap();
+        let back: super::WireModal = serde_json::from_str(&text).unwrap();
+        assert_eq!(phoecord_core::Modal::from(back), modal);
+    }
+
+    #[test]
     fn a_window_and_what_is_done_with_it_survive_the_wire() {
         let modal = Modal::new("m", "Title")
             .text("body")

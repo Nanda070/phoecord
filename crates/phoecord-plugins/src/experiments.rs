@@ -6,44 +6,40 @@
 //! settings pages and the staff-only menus (setting `enableIsStaff`). The experiment assignments
 //! themselves are ordinary data Discord sends.
 //!
-//! What this port does (data part):
-//! - It reads the experiment assignments from `READY` (`experiments`, `guild_experiments`) and
-//!   from `GET /experiments` (`assignments`, `guild_experiments`), in the array form Discord uses
-//!   and in an object form. It keeps ids, buckets, revisions and names, at most [`MAX_EXPERIMENTS`]
-//!   of each kind.
-//! - `/phoecord experiments [filter]` shows the counts, whether your account has the staff flag,
-//!   and the assignments (`filter` is part of an id or name).
+//! What this port does:
+//! - It reads the experiment assignments from `READY` (`experiments`, `guild_experiments`,
+//!   `apex_experiments`) and from `GET /experiments`.
+//! - The "Experiments" page of PhoeCord's settings section (`MenuKind::SettingsPage`, entry
+//!   `experiments`), as Vencord's tab: a warning, a search field, and a row per experiment with its
+//!   name, id and whether it is an account's or a server's. A click on a row opens "Variant
+//!   Override" (Not Eligible, Control, Variant 1..N) with what is assigned now.
+//! - A picked variant is kept in the plugin's storage and rewritten into `READY` and
+//!   `GET /experiments` on every start ([`crate::experiment_data`]), so the client takes it as its
+//!   assignment. It applies after a restart of Discord. The server does not know: features it
+//!   gates itself stay off.
+//! - `/phoecord experiments [filter]` shows the counts, the staff flag and the assignments.
 //!
 //! Switching it on:
-//! - `[plugins.experiments] enabled = true` (off by default, like every plugin). Reading only:
-//!   no traffic is changed.
+//! - `[plugins.experiments] enabled = true` (off by default, like every plugin). Without an
+//!   override nothing is changed.
 //! - RISK, second switch, also off by default: `enableIsStaff = true` (the Vencord setting name)
 //!   rewrites your user object in `READY` and in `USER_UPDATE` about you, setting the `STAFF`
 //!   flag (`flags |= 1`), so the client unlocks its staff and developer UI. This is the most
 //!   ban-prone thing a plugin here can do: the client then calls staff-only endpoints, which
 //!   answer with errors, and an account that behaves like a staff client without being one is
-//!   exactly what Discord's abuse detection looks for. Changing an experiment's bucket is not
-//!   done (it would only affect the local client and has the same risk). Leave it off unless you
-//!   accept that.
-//!
-//! The Experiments window (P.22): the client's settings page and its toolbar are not located,
-//! so the list Discord's own Experiments page shows is a window of its own, opened by an
-//! "Experiments" page of PhoeCord's settings section (`MenuKind::SettingsPage`, entry
-//! `experiments`). It starts with a warning, as Vencord's page does (and a second one while
-//! `enableIsStaff` is on), then the counts, the staff flag and the assignments, 15 to a page;
-//! Search filters by part of an id or name (an empty Search shows everything again), Previous
-//! and Next page through, Refresh asks Discord for `GET /experiments` again the way the client
-//! does. A host that draws no windows gets the `/phoecord experiments` answer as a notification.
-//! The switch itself stays on PhoeCord's settings tab, where its label now says it can cost the
-//! account.
+//!   exactly what Discord's abuse detection looks for. Leave it off unless you accept that.
 //!
 //! Not ported: Discord's own developer menu in the toolbar (`toolbarDevMenu`: the toolbar's help
-//! button is not located, and the menu is the client's staff-only UI, not something PhoeCord can
-//! draw), the window inside the client's settings page (not located), `forceStagingBanner`, and
-//! any editing of buckets.
+//! button is not located, and the menu is the client's staff-only UI), `forceStagingBanner`, and
+//! the variants' descriptions (the client's definitions are not read).
 
 use crate::commands::{FnCmd, Subcommand};
+use crate::experiment_data::{
+    self as data, NOT_ELIGIBLE, Overrides, Seen, apply_ready, apply_rest, hash_of, names,
+};
 use crate::state::{Shared, is_one_of};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
 use phoecord_core::{
     ButtonTone, Event, EventKind, Host, HostResponse, Manifest, MenuEntry, MenuKind, Modal,
     ModalButton, ModalItem, Plugin, UiEvent, Val, Verdict,
@@ -69,8 +65,17 @@ const PREVIOUS: &str = "previous";
 const NEXT: &str = "next";
 const REFRESH: &str = "refresh";
 const CLOSE: &str = "close";
+const CLEAR: &str = "clear";
+/// A row's click: `row:<hash>`.
+const ROW: &str = "row:";
+/// The dropdown: `var:<hash>` opens it, `var:<hash>:<option>` picks.
+const VARIANT: &str = "var:";
+/// The overrides in the plugin's storage: `{"<hash>": bucket}`.
+const KV_OVERRIDES: &str = "overrides";
 /// Experiments listed on one page of the window.
-const PAGE: usize = 15;
+const PAGE: usize = 10;
+/// Variants offered besides the one assigned or picked, when it is not higher.
+const VARIANTS: i64 = 4;
 /// What the client asks for the assignments.
 const EXPERIMENTS_ROUTE: &str = "/experiments?with_guild_experiments=true";
 
@@ -85,6 +90,7 @@ struct UserExp {
 
 #[derive(Clone, Debug, PartialEq)]
 struct GuildExp {
+    hash: Option<u32>,
     key: String,
     revision: Option<i64>,
     populations: usize,
@@ -98,6 +104,12 @@ struct State {
     forced: bool,
     user: Vec<UserExp>,
     guild: Vec<GuildExp>,
+    /// What `READY` assigned, by hash, before any override.
+    seen: HashMap<u32, Seen>,
+    /// The account's server ids, for a server experiment's override.
+    servers: Vec<Val>,
+    /// An override was changed: it applies after a restart.
+    changed: bool,
     window: Window,
 }
 
@@ -112,12 +124,10 @@ struct Window {
     page: usize,
     /// The answer of the last Refresh, shown once.
     note: Option<String>,
-}
-
-/// One experiment in the window's list.
-enum Entry<'a> {
-    User(&'a UserExp),
-    Guild(&'a GuildExp),
+    /// The experiment whose row is open.
+    open: Option<u32>,
+    /// Its dropdown is open.
+    menu: bool,
 }
 
 fn int_at(l: &[Val], i: usize) -> Option<i64> {
@@ -153,6 +163,7 @@ fn guild_exp(v: &Val) -> Option<GuildExp> {
             _ => int_at(l, 0)?.to_string(),
         };
         return Some(GuildExp {
+            hash: l.first().and_then(hash_of),
             key,
             revision: int_at(l, 2),
             populations: l.get(3).map(|p| p.as_list().len()).unwrap_or(0),
@@ -164,6 +175,10 @@ fn guild_exp(v: &Val) -> Option<GuildExp> {
         .map(str::to_string)
         .or_else(|| v.get("hash").and_then(Val::as_i64).map(|h| h.to_string()))?;
     Some(GuildExp {
+        hash: v
+            .get("hash")
+            .and_then(hash_of)
+            .or_else(|| Some(data::murmur3(key.as_bytes()))),
         key,
         revision: v.get("revision").and_then(Val::as_i64),
         populations: v.get("populations").map(|p| p.as_list().len()).unwrap_or(0),
@@ -252,8 +267,15 @@ impl State {
             "\n`enableIsStaff` is off: nothing is rewritten."
         });
         let mut lines: Vec<String> = Vec::new();
-        for e in self.user.iter().filter(|e| hit(&e.hash.to_string())) {
+        for e in self.user.iter() {
+            let name = u32::try_from(e.hash).ok().and_then(|h| names().get(&h));
+            if !hit(&e.hash.to_string()) && !name.is_some_and(|n| hit(n)) {
+                continue;
+            }
             let mut l = format!("- user {}", e.hash);
+            if let Some(n) = name {
+                l.push_str(&format!(" ({n})"));
+            }
             if let Some(b) = e.bucket {
                 l.push_str(&format!(": bucket {b}"));
             }
@@ -287,90 +309,170 @@ impl State {
     }
 }
 
-impl State {
-    /// The experiments whose id or name contains `filter` (lower case; empty: all of them), the
-    /// ones for you first.
-    fn entries(&self, filter: &str) -> Vec<Entry<'_>> {
-        let hit = |s: &str| filter.is_empty() || s.to_lowercase().contains(filter);
-        self.user
+/// The overrides kept in the plugin's storage.
+fn load_overrides(host: &dyn Host) -> Overrides {
+    match host.kv_get(KV_OVERRIDES) {
+        Some(Val::Map(pairs)) => pairs
             .iter()
-            .filter(|e| hit(&e.hash.to_string()))
-            .map(Entry::User)
-            .chain(self.guild.iter().filter(|e| hit(&e.key)).map(Entry::Guild))
-            .collect()
+            .filter_map(|(k, v)| Some((k.as_str()?.parse().ok()?, v.as_i64()?)))
+            .collect(),
+        _ => Overrides::new(),
     }
 }
 
-/// An optional number as a window string, or nothing.
-fn part(host: &dyn Host, key: &str, arg: &str, v: Option<i64>) -> Option<String> {
-    v.map(|n| host.t(key, &[(arg, &n.to_string())]))
+fn save_overrides(host: &mut dyn Host, overrides: &Overrides) {
+    host.kv_set(
+        KV_OVERRIDES,
+        Val::Map(
+            overrides
+                .iter()
+                .map(|(h, b)| (Val::Str(h.to_string()), Val::Int(*b)))
+                .collect(),
+        ),
+    );
 }
 
-/// One line of the window's list: what the experiment is for and its id, then what is known.
-fn entry_line(host: &dyn Host, e: &Entry<'_>) -> String {
-    let (head, parts): (String, Vec<Option<String>>) = match e {
-        Entry::User(u) => (
-            host.t("experiments-window-user", &[("id", &u.hash.to_string())]),
-            vec![
-                part(host, "experiments-window-bucket", "bucket", u.bucket),
-                part(
-                    host,
-                    "experiments-window-population",
-                    "population",
-                    u.population,
-                ),
-                part(
-                    host,
-                    "experiments-window-override",
-                    "override",
-                    u.override_bucket.filter(|o| *o >= 0),
-                ),
-            ],
-        ),
-        Entry::Guild(g) => (
-            host.t("experiments-window-server", &[("key", &g.key)]),
-            vec![
-                part(host, "experiments-window-revision", "revision", g.revision),
-                g.revision.map(|_| {
-                    host.t(
-                        "experiments-window-populations",
-                        &[("count", &g.populations.to_string())],
-                    )
-                }),
-            ],
+/// What the dropdown's option `i` means: no override, Not Eligible, Control, Variant 1..
+fn bucket_of(option: usize) -> Option<i64> {
+    (option > 0).then(|| option as i64 - 2)
+}
+
+fn option_of(bucket: i64) -> usize {
+    usize::try_from(bucket + 2).unwrap_or(0)
+}
+
+fn variant_label(host: &dyn Host, bucket: i64) -> String {
+    match bucket {
+        NOT_ELIGIBLE => host.t("experiments-window-not-eligible", &[]),
+        0 => host.t("experiments-window-control", &[]),
+        n => host.t("experiments-window-variant", &[("number", &n.to_string())]),
+    }
+}
+
+impl State {
+    /// Whether `hash` is a server's experiment, an account's, or unknown.
+    fn kind(&self, hash: u32) -> Option<bool> {
+        let seen = self.seen.get(&hash);
+        if seen.is_some_and(|s| s.guild) || self.guild.iter().any(|g| g.hash == Some(hash)) {
+            return Some(true);
+        }
+        let user = self.user.iter().any(|u| u.hash == i64::from(hash));
+        (user || seen.is_some()).then_some(false)
+    }
+
+    /// What Discord assigned the account.
+    fn assigned(&self, hash: u32) -> Option<i64> {
+        self.seen
+            .get(&hash)
+            .and_then(|s| s.assigned)
+            .or_else(|| {
+                let u = self.user.iter().find(|u| u.hash == i64::from(hash))?;
+                u.bucket
+            })
+            .filter(|b| *b >= 0)
+    }
+
+    /// The experiments whose name or id contains `filter` (lower case; empty: all of them):
+    /// the named ones, newest first, then those Discord sent without a name here.
+    fn rows(&self, filter: &str) -> Vec<u32> {
+        let mut all: BTreeSet<u32> = names().keys().copied().collect();
+        all.extend(self.user.iter().filter_map(|u| u32::try_from(u.hash).ok()));
+        all.extend(self.guild.iter().filter_map(|g| g.hash));
+        all.extend(self.seen.keys().copied());
+        let hit = |s: &str| s.to_lowercase().contains(filter);
+        let keys: BTreeMap<u32, &str> = self
+            .guild
+            .iter()
+            .filter_map(|g| Some((g.hash?, g.key.as_str())))
+            .collect();
+        let mut rows: Vec<u32> = all
+            .into_iter()
+            .filter(|h| {
+                filter.is_empty()
+                    || hit(&h.to_string())
+                    || names().get(h).is_some_and(|n| hit(n))
+                    || keys.get(h).is_some_and(|k| hit(k))
+            })
+            .collect();
+        rows.sort_by(|a, b| match (names().get(a), names().get(b)) {
+            (Some(x), Some(y)) => y.cmp(x),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => a.cmp(b),
+        });
+        rows
+    }
+}
+
+/// One experiment's row, and its dropdown while the row is open.
+fn row(host: &dyn Host, st: &State, overrides: &Overrides, hash: u32, mut m: Modal) -> Modal {
+    let id = hash.to_string();
+    let (title, detail) = match names().get(&hash) {
+        Some(name) => (name.to_string(), id.clone()),
+        None => (
+            host.t("experiments-window-unnamed", &[("id", &id)]),
+            String::new(),
         ),
     };
-    let parts: Vec<String> = parts.into_iter().flatten().collect();
-    if parts.is_empty() {
-        head
-    } else {
-        format!("{head}: {}", parts.join(", "))
+    let mut tags = Vec::new();
+    match st.kind(hash) {
+        Some(true) => tags.push(host.t("experiments-window-guild", &[])),
+        Some(false) => tags.push(host.t("experiments-window-user", &[])),
+        None => {}
     }
+    let picked = overrides.get(&hash).copied();
+    if let Some(b) = picked {
+        let label = variant_label(host, b);
+        tags.push(host.t("experiments-window-override", &[("variant", &label)]));
+    }
+    let open = st.window.open == Some(hash);
+    m = m.with(ModalItem::Row {
+        action: format!("{ROW}{hash}"),
+        title,
+        detail,
+        tag: tags.join(" \u{b7} "),
+    });
+    if !open {
+        return m;
+    }
+    let assigned = st.assigned(hash);
+    let now = match assigned {
+        Some(b) => {
+            let label = variant_label(host, b);
+            host.t("experiments-window-assigned", &[("variant", &label)])
+        }
+        None => host.t("experiments-window-unassigned", &[]),
+    };
+    let last = VARIANTS.max(assigned.unwrap_or(0)).max(picked.unwrap_or(0));
+    let mut options = vec![host.t("experiments-window-no-override", &[])];
+    options.extend((NOT_ELIGIBLE..=last).map(|b| variant_label(host, b)));
+    let index = picked.map_or(0, option_of);
+    m.with(ModalItem::Muted(
+        host.t("experiments-window-variant-override", &[]),
+    ))
+    .with(ModalItem::Muted(now))
+    .with(ModalItem::Choice {
+        action: format!("{VARIANT}{hash}"),
+        label: options.get(index).cloned().unwrap_or_default(),
+        open: st.window.menu,
+        options,
+        picked: Some(index),
+    })
 }
 
 /// The Experiments window for `st`, at its filter and page (the page is clamped here).
-fn window(host: &dyn Host, st: &mut State, staff_rewrite: bool) -> Modal {
+fn window(host: &dyn Host, st: &mut State, overrides: &Overrides, staff_rewrite: bool) -> Modal {
     let mut m = Modal::new(WINDOW, host.t("experiments-window-title", &[]))
         .with(ModalItem::Alert(host.t("experiments-window-warning", &[])));
     if staff_rewrite {
         m = m.with(ModalItem::Alert(host.t("experiments-window-staff-on", &[])));
     }
+    if st.changed {
+        m = m.with(ModalItem::Alert(host.t("experiments-window-restart", &[])));
+    }
     if let Some(note) = st.window.note.take() {
         m = m.with(ModalItem::Muted(note));
     }
-    let overridden = st
-        .user
-        .iter()
-        .filter(|e| e.override_bucket.is_some_and(|o| o >= 0))
-        .count();
-    m = m.text(host.t(
-        "experiments-window-counts",
-        &[
-            ("user", &st.user.len().to_string()),
-            ("overridden", &overridden.to_string()),
-            ("guild", &st.guild.len().to_string()),
-        ],
-    ));
     let staff = match st.user_flags {
         Some(fl) if fl & STAFF != 0 && st.forced => "experiments-window-staff-forced",
         Some(fl) if fl & STAFF != 0 => "experiments-window-staff-set",
@@ -379,46 +481,36 @@ fn window(host: &dyn Host, st: &mut State, staff_rewrite: bool) -> Modal {
     };
     m = m.with(ModalItem::Muted(host.t(staff, &[])));
     let filter = st.window.filter.clone();
-    if !filter.is_empty() {
-        m = m.with(ModalItem::Muted(
-            host.t("experiments-window-filter", &[("filter", &filter)]),
-        ));
-    }
-    let entries = st.entries(&filter);
-    let pages = entries.len().div_ceil(PAGE).max(1);
+    let rows = st.rows(&filter);
+    let pages = rows.len().div_ceil(PAGE).max(1);
     let page = st.window.page.min(pages - 1);
-    if entries.is_empty() {
-        let key = if filter.is_empty() {
-            "experiments-window-empty"
-        } else {
-            "experiments-window-no-match"
-        };
-        m = m.with(ModalItem::Muted(host.t(key, &[])));
-    }
-    for e in entries.iter().skip(page * PAGE).take(PAGE) {
-        m = m.text(entry_line(host, e));
-    }
-    if pages > 1 {
-        m = m.with(ModalItem::Muted(host.t(
-            "experiments-window-page",
-            &[
-                ("page", &(page + 1).to_string()),
-                ("pages", &pages.to_string()),
-            ],
-        )));
-    }
     st.window.page = page;
     m = m
         .with(ModalItem::Field {
             id: FIELD.into(),
             label: host.t("experiments-window-field", &[]),
         })
-        .with(ModalItem::Muted(host.t("experiments-window-hint", &[])))
-        .button(
-            ModalButton::new(SEARCH, host.t("experiments-window-search", &[]))
-                .tone(ButtonTone::Primary)
-                .keep_open(),
-        );
+        .with(ModalItem::Muted(host.t(
+            "experiments-window-counts",
+            &[
+                ("count", &rows.len().to_string()),
+                ("overridden", &overrides.len().to_string()),
+                ("filter", &filter),
+                ("page", &(page + 1).to_string()),
+                ("pages", &pages.to_string()),
+            ],
+        )));
+    if rows.is_empty() {
+        m = m.with(ModalItem::Muted(host.t("experiments-window-no-match", &[])));
+    }
+    for &hash in rows.iter().skip(page * PAGE).take(PAGE) {
+        m = row(host, st, overrides, hash, m);
+    }
+    m = m.button(
+        ModalButton::new(SEARCH, host.t("experiments-window-search", &[]))
+            .tone(ButtonTone::Primary)
+            .keep_open(),
+    );
     if pages > 1 {
         m = m
             .button(
@@ -426,11 +518,18 @@ fn window(host: &dyn Host, st: &mut State, staff_rewrite: bool) -> Modal {
             )
             .button(ModalButton::new(NEXT, host.t("experiments-window-next", &[])).keep_open());
     }
-    m.button(ModalButton::new(REFRESH, host.t("experiments-window-refresh", &[])).keep_open())
-        .button(ModalButton::new(
-            CLOSE,
-            host.t("experiments-window-close", &[]),
-        ))
+    m = m.button(ModalButton::new(REFRESH, host.t("experiments-window-refresh", &[])).keep_open());
+    if !overrides.is_empty() {
+        m = m.button(
+            ModalButton::new(CLEAR, host.t("experiments-window-clear", &[]))
+                .tone(ButtonTone::Danger)
+                .keep_open(),
+        );
+    }
+    m.button(ModalButton::new(
+        CLOSE,
+        host.t("experiments-window-close", &[]),
+    ))
 }
 
 fn is_experiments_route(method: &str, route: &str) -> bool {
@@ -487,8 +586,9 @@ impl Experiments {
     /// `/phoecord experiments` answer for the filter comes as a notification.
     fn show(&self, host: &mut dyn Host) {
         let staff = staff_on(host);
+        let overrides = load_overrides(host);
         let mut st = self.state.lock();
-        let modal = window(host, &mut st, staff);
+        let modal = window(host, &mut st, &overrides, staff);
         if host.open_modal(modal).is_err() {
             let filter = st.window.filter.clone();
             let text = st.render(Some(&filter), staff);
@@ -523,6 +623,72 @@ impl Experiments {
         self.state.lock().window.note = Some(note);
     }
 
+    /// One of the page's buttons, rows or options; whether it is to be drawn again.
+    fn press(&self, host: &mut dyn Host, action: &str) -> bool {
+        if let Some(rest) = action.strip_prefix(VARIANT) {
+            let (hash, option) = rest
+                .split_once(':')
+                .map_or((rest, None), |(h, o)| (h, Some(o)));
+            let Ok(hash) = hash.parse::<u32>() else {
+                return false;
+            };
+            let Some(option) = option else {
+                let mut st = self.state.lock();
+                st.window.menu = !st.window.menu;
+                return true;
+            };
+            let Ok(option) = option.parse::<usize>() else {
+                return false;
+            };
+            let mut overrides = load_overrides(host);
+            let before = overrides.get(&hash).copied();
+            let now = bucket_of(option);
+            match now {
+                Some(b) => overrides.insert(hash, b),
+                None => overrides.remove(&hash),
+            };
+            let mut st = self.state.lock();
+            st.window.menu = false;
+            if now != before {
+                st.changed = true;
+                drop(st);
+                save_overrides(host, &overrides);
+            }
+            return true;
+        }
+        if action == CLEAR {
+            if !load_overrides(host).is_empty() {
+                save_overrides(host, &Overrides::new());
+                self.state.lock().changed = true;
+            }
+            return true;
+        }
+        let mut st = self.state.lock();
+        let typed = st.window.typed.take();
+        let w = &mut st.window;
+        w.menu = false;
+        if let Some(hash) = action.strip_prefix(ROW) {
+            let Ok(hash) = hash.parse() else {
+                return false;
+            };
+            w.open = (w.open != Some(hash)).then_some(hash);
+            return true;
+        }
+        match action {
+            // An empty field sends nothing: Search then shows everything.
+            SEARCH => {
+                w.filter = typed.unwrap_or_default();
+                w.page = 0;
+                w.open = None;
+            }
+            PREVIOUS => w.page = w.page.saturating_sub(1),
+            NEXT => w.page += 1,
+            REFRESH => {}
+            _ => return false,
+        }
+        true
+    }
+
     fn on_ui(&self, host: &mut dyn Host, ui: UiEvent<'_>) {
         match ui {
             UiEvent::SettingsPageAction { entry: BUTTON } => {
@@ -542,21 +708,8 @@ impl Experiments {
                 modal: WINDOW,
                 action,
             } => {
-                {
-                    let mut st = self.state.lock();
-                    let typed = st.window.typed.take();
-                    let w = &mut st.window;
-                    match action {
-                        // An empty field sends nothing: Search then shows everything.
-                        SEARCH => {
-                            w.filter = typed.unwrap_or_default();
-                            w.page = 0;
-                        }
-                        PREVIOUS => w.page = w.page.saturating_sub(1),
-                        NEXT => w.page += 1,
-                        REFRESH => {}
-                        _ => return,
-                    }
+                if !self.press(host, action) {
+                    return;
                 }
                 if action == REFRESH {
                     self.refresh(host);
@@ -610,7 +763,24 @@ impl Plugin for Experiments {
                 };
                 let staff = staff_on(host);
                 let me = host.self_id();
-                if self.state.lock().dispatch(name, d, me, staff) {
+                let ready = name == "READY";
+                let overrides = if ready {
+                    load_overrides(host)
+                } else {
+                    Overrides::new()
+                };
+                let mut st = self.state.lock();
+                if ready {
+                    // Before anything is rewritten: what Discord itself says.
+                    st.seen = data::learn(d);
+                    st.servers = data::guilds_of(d);
+                    st.changed = false;
+                }
+                let mut changed = st.dispatch(name, d, me, staff);
+                if ready {
+                    changed |= apply_ready(d, &overrides, &st.seen, st.me);
+                }
+                if changed {
                     Verdict::Changed
                 } else {
                     Verdict::Pass
@@ -627,8 +797,14 @@ impl Plugin for Experiments {
                     .get("guild_experiments")
                     .map(Val::as_list)
                     .unwrap_or(&[]);
-                self.state.lock().learn(user, guild);
-                Verdict::Pass
+                let overrides = load_overrides(host);
+                let mut st = self.state.lock();
+                st.learn(user, guild);
+                if apply_rest(body, &overrides, &st.seen, &st.servers) {
+                    Verdict::Changed
+                } else {
+                    Verdict::Pass
+                }
             }
             _ => Verdict::Pass,
         }
@@ -793,6 +969,32 @@ mod tests {
             .collect()
     }
 
+    /// The rows as `title | detail | tag`.
+    fn rows(m: &Modal) -> Vec<String> {
+        m.body
+            .iter()
+            .filter_map(|i| match i {
+                ModalItem::Row {
+                    title, detail, tag, ..
+                } => Some(format!("{title} | {detail} | {tag}")),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn choice(m: &Modal) -> Option<(String, bool, Vec<String>, Option<usize>)> {
+        m.body.iter().find_map(|i| match i {
+            ModalItem::Choice {
+                label,
+                open,
+                options,
+                picked,
+                ..
+            } => Some((label.clone(), *open, options.clone(), *picked)),
+            _ => None,
+        })
+    }
+
     fn button_ids(m: &Modal) -> Vec<&str> {
         m.buttons.iter().map(|b| b.id.as_str()).collect()
     }
@@ -802,6 +1004,23 @@ mod tests {
             draws_modals: true,
             ..Rec::default()
         }
+    }
+
+    fn search(p: &Experiments, h: &mut Rec, text: &str) {
+        ui(
+            p,
+            h,
+            UiEvent::ModalField {
+                modal: WINDOW,
+                field: FIELD,
+                value: text,
+            },
+        );
+        press(p, h, SEARCH);
+    }
+
+    fn last(h: &Rec) -> &Modal {
+        h.modals.last().unwrap()
     }
 
     #[test]
@@ -824,7 +1043,7 @@ mod tests {
     }
 
     #[test]
-    fn window_shows_the_warning_counts_and_list() {
+    fn window_shows_the_warning_search_and_named_rows() {
         let (chain, probe) = pair();
         let mut h = drawing();
         ready(&chain, &mut h);
@@ -835,29 +1054,17 @@ mod tests {
         assert!(
             matches!(&m.body[0], ModalItem::Alert(t) if t.starts_with("Experiments are Discord features"))
         );
-        let t = texts(m);
-        assert!(
-            t.contains(&"2 for you (1 overridden), 2 for servers".to_string()),
-            "{t:?}"
-        );
-        assert!(t.contains(&"Staff flag: not set.".to_string()));
-        assert!(
-            t.contains(&"For you: 2354: bucket 1, population 0".to_string()),
-            "{t:?}"
-        );
-        assert!(t.contains(&"For you: 777: bucket 2, population 1, override 4".to_string()));
-        assert!(t.contains(&"For servers: 2021-03_thing: revision 7, populations: 1".to_string()));
-        assert!(t.contains(&"For servers: 222: revision 1, populations: 0".to_string()));
-        // One page: no paging buttons; nothing about the staff switch while it is off.
-        assert_eq!(button_ids(m), [SEARCH, REFRESH, CLOSE]);
-        assert!(!t.iter().any(|l| l.contains("riskiest")));
         assert!(
             m.body
                 .iter()
                 .any(|i| matches!(i, ModalItem::Field { id, .. } if id == FIELD))
         );
+        assert_eq!(rows(m).len(), PAGE);
+        assert!(rows(m)[0].starts_with("2026-12-"), "{:?}", rows(m));
+        assert!(choice(m).is_none());
+        assert_eq!(button_ids(m), [SEARCH, PREVIOUS, NEXT, REFRESH, CLOSE]);
         // Looking changes nothing and asks Discord nothing.
-        assert!(h.rest_calls.is_empty() && h.sent.is_empty());
+        assert!(h.rest_calls.is_empty() && h.sent.is_empty() && h.kv.is_empty());
     }
 
     #[test]
@@ -875,104 +1082,43 @@ mod tests {
     }
 
     #[test]
-    fn search_filters_and_an_empty_search_clears() {
+    fn search_finds_by_name_and_id_and_an_empty_search_clears() {
         let (chain, probe) = pair();
         let mut h = drawing();
         ready(&chain, &mut h);
         open(&probe, &mut h);
-        ui(
-            &probe,
-            &mut h,
-            UiEvent::ModalField {
-                modal: WINDOW,
-                field: FIELD,
-                value: " 2021 ",
-            },
+        search(&probe, &mut h, " account-popout ");
+        assert_eq!(
+            rows(last(&h)),
+            [format!(
+                "2026-12-account-popout-cleanup | {} | ",
+                data::murmur3(b"2026-12-account-popout-cleanup")
+            )]
         );
-        press(&probe, &mut h, SEARCH);
-        let t = texts(h.modals.last().unwrap());
-        assert!(t.contains(&"Filter: 2021".to_string()));
-        assert!(t.iter().any(|l| l.contains("2021-03_thing")));
-        assert!(!t.iter().any(|l| l.contains("777")));
-        // The filter stays for the next opening.
-        open(&probe, &mut h);
-        assert!(texts(h.modals.last().unwrap()).contains(&"Filter: 2021".to_string()));
-        ui(
-            &probe,
-            &mut h,
-            UiEvent::ModalField {
-                modal: WINDOW,
-                field: FIELD,
-                value: "nothing-like-this",
-            },
-        );
-        press(&probe, &mut h, SEARCH);
+        search(&probe, &mut h, "777");
         assert!(
-            texts(h.modals.last().unwrap())
-                .contains(&"No experiment matches the filter.".to_string())
+            rows(last(&h))
+                .iter()
+                .any(|r| r == "Unknown experiment 777 |  | User"),
+            "{:?}",
+            rows(last(&h))
         );
+        search(&probe, &mut h, "2021-03_thing");
+        assert_eq!(rows(last(&h)), ["Unknown experiment 111 |  | Guild"]);
+        search(&probe, &mut h, "nothing-like-this");
+        assert!(texts(last(&h)).contains(&"No experiment matches the search.".to_string()));
         // Search with the field left empty: everything again.
         press(&probe, &mut h, SEARCH);
-        let t = texts(h.modals.last().unwrap());
-        assert!(!t.iter().any(|l| l.starts_with("Filter:")));
-        assert!(t.iter().any(|l| l.contains("777")));
-        // Something typed, then the window closed: not used by the next Search.
-        ui(
-            &probe,
-            &mut h,
-            UiEvent::ModalField {
-                modal: WINDOW,
-                field: FIELD,
-                value: "777",
-            },
-        );
-        ui(
-            &probe,
-            &mut h,
-            UiEvent::ModalClosed {
-                modal: WINDOW,
-                reason: phoecord_core::CloseReason::Escape,
-            },
-        );
-        press(&probe, &mut h, SEARCH);
-        assert!(
-            texts(h.modals.last().unwrap())
-                .iter()
-                .any(|l| l.contains("2354"))
-        );
-    }
-
-    #[test]
-    fn many_experiments_page_through() {
-        let p = Experiments::new();
-        let user: Vec<Val> = (0..40)
-            .map(|i| Val::List(vec![Val::Int(1000 + i), Val::Int(1), Val::Int(0)]))
-            .collect();
-        p.state.lock().learn(&user, &[]);
-        let mut h = drawing();
-        open(&p, &mut h);
-        let m = h.modals.last().unwrap();
-        assert_eq!(button_ids(m), [SEARCH, PREVIOUS, NEXT, REFRESH, CLOSE]);
-        let t = texts(m);
-        assert!(t.contains(&"Page 1 of 3".to_string()));
-        assert!(t.iter().any(|l| l.starts_with("For you: 1014:")));
-        assert!(!t.iter().any(|l| l.starts_with("For you: 1015:")));
-        press(&p, &mut h, NEXT);
-        press(&p, &mut h, NEXT);
-        press(&p, &mut h, NEXT);
-        let t = texts(h.modals.last().unwrap());
-        assert!(t.contains(&"Page 3 of 3".to_string()), "{t:?}");
-        assert!(t.iter().any(|l| l.starts_with("For you: 1039:")));
-        press(&p, &mut h, PREVIOUS);
-        assert!(texts(h.modals.last().unwrap()).contains(&"Page 2 of 3".to_string()));
-        // A Search goes back to the first page.
-        press(&p, &mut h, SEARCH);
-        assert!(texts(h.modals.last().unwrap()).contains(&"Page 1 of 3".to_string()));
+        assert_eq!(rows(last(&h)).len(), PAGE);
+        press(&probe, &mut h, NEXT);
+        assert!(texts(last(&h)).iter().any(|t| t.contains("Page 2 of")));
+        press(&probe, &mut h, PREVIOUS);
+        assert!(texts(last(&h)).iter().any(|t| t.contains("Page 1 of")));
         // Close and other windows' clicks draw nothing.
         let n = h.modals.len();
-        press(&p, &mut h, CLOSE);
+        press(&probe, &mut h, CLOSE);
         ui(
-            &p,
+            &probe,
             &mut h,
             UiEvent::ModalAction {
                 modal: "other",
@@ -980,6 +1126,83 @@ mod tests {
             },
         );
         assert_eq!(h.modals.len(), n);
+    }
+
+    #[test]
+    fn a_picked_variant_is_kept_and_applied_to_the_next_ready() {
+        let (chain, probe) = pair();
+        let mut h = drawing();
+        ready(&chain, &mut h);
+        open(&probe, &mut h);
+        search(&probe, &mut h, "777");
+        press(&probe, &mut h, "row:777");
+        let m = last(&h);
+        assert!(texts(m).contains(&"Variant Override".to_string()));
+        assert!(texts(m).contains(&"Currently assigned: Variant 2".to_string()));
+        let (label, open_now, options, picked) = choice(m).unwrap();
+        assert_eq!(
+            (label.as_str(), open_now, picked),
+            ("No override", false, Some(0))
+        );
+        assert_eq!(
+            options,
+            [
+                "No override",
+                "Not Eligible",
+                "Control",
+                "Variant 1",
+                "Variant 2",
+                "Variant 3",
+                "Variant 4"
+            ]
+        );
+        press(&probe, &mut h, "var:777");
+        assert!(choice(last(&h)).unwrap().1);
+        press(&probe, &mut h, "var:777:5");
+        let (label, open_now, ..) = choice(last(&h)).unwrap();
+        assert_eq!((label.as_str(), open_now), ("Variant 3", false));
+        assert!(texts(last(&h)).contains(&"Restart Discord to apply your changes.".to_string()));
+        assert!(button_ids(last(&h)).contains(&CLEAR));
+        assert!(
+            rows(last(&h))
+                .iter()
+                .any(|r| r.contains("User \u{b7} override: Variant 3"))
+        );
+
+        // A new start of Discord: the same storage, a fresh plugin.
+        let (chain, probe) = pair();
+        let mut h2 = drawing();
+        h2.kv = h.kv.clone();
+        let (out, p) = ready(&chain, &mut h2);
+        assert_eq!(out, Outcome::Changed);
+        let second = &p.at(&["d", "experiments"]).unwrap().as_list()[1];
+        assert_eq!(second.as_list()[2].as_i64(), Some(3));
+        // The page still says what Discord assigned.
+        open(&probe, &mut h2);
+        search(&probe, &mut h2, "777");
+        press(&probe, &mut h2, "row:777");
+        assert!(texts(last(&h2)).contains(&"Currently assigned: Variant 2".to_string()));
+        assert!(!texts(last(&h2)).iter().any(|t| t.starts_with("Restart")));
+
+        press(&probe, &mut h2, CLEAR);
+        let (chain, _) = pair();
+        let mut h3 = drawing();
+        h3.kv = h2.kv.clone();
+        assert_eq!(ready(&chain, &mut h3).0, Outcome::Untouched);
+    }
+
+    #[test]
+    fn an_unassigned_experiment_says_so() {
+        let p = Experiments::new();
+        let mut h = drawing();
+        open(&p, &mut h);
+        search(&p, &mut h, "account-popout");
+        let id = data::murmur3(b"2026-12-account-popout-cleanup");
+        press(&p, &mut h, &format!("row:{id}"));
+        assert!(texts(last(&h)).contains(&"Currently unassigned".to_string()));
+        // A second click closes the row.
+        press(&p, &mut h, &format!("row:{id}"));
+        assert!(choice(last(&h)).is_none());
     }
 
     #[test]
@@ -993,17 +1216,12 @@ mod tests {
                 "guild_experiments":[{"hash_key":"2022-01_x","revision":2,"populations":[[]]}]}"#,
         );
         open(&p, &mut h);
-        assert!(
-            texts(&h.modals[0]).contains(
-                &"No experiments yet. Press Refresh to ask Discord for them.".to_string()
-            )
-        );
         press(&p, &mut h, REFRESH);
         assert_eq!(h.rest_calls[0].0, format!("GET {EXPERIMENTS_ROUTE}"));
         let t = texts(h.modals.last().unwrap());
         assert!(t.contains(&"Updated from Discord.".to_string()), "{t:?}");
-        assert!(t.contains(&"For you: 10: bucket 3, population 0".to_string()));
-        assert!(t.contains(&"For servers: 2022-01_x: revision 2, populations: 1".to_string()));
+        search(&p, &mut h, "2022-01_x");
+        assert_eq!(rows(last(&h)).len(), 1);
         // The note is shown once.
         press(&p, &mut h, SEARCH);
         assert!(!texts(h.modals.last().unwrap()).contains(&"Updated from Discord.".to_string()));
@@ -1017,7 +1235,6 @@ mod tests {
             t.contains(&"Could not ask Discord: HTTP 404".to_string()),
             "{t:?}"
         );
-        assert!(t.iter().any(|l| l.starts_with("For you: 10:")));
     }
 
     #[test]
@@ -1047,12 +1264,6 @@ mod tests {
         open(&probe, &mut h);
         let m = &h.modals[0];
         assert_eq!(m.title, "Эксперименты");
-        let t = texts(m);
-        assert!(
-            t.contains(&"Для вас: 2 (переопределено: 1), для серверов: 2".to_string()),
-            "{t:?}"
-        );
-        assert!(t.contains(&"Для вас: 777: группа 2, популяция 1, переопределение 4".to_string()));
         assert_eq!(m.buttons[0].label, "Найти");
     }
 }

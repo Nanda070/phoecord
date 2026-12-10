@@ -37,6 +37,7 @@ pub mod dearrow;
 pub mod decor;
 pub mod direct_file_download;
 pub mod disable_call_idle;
+pub mod experiment_data;
 pub mod experiments;
 pub mod expression_manager;
 pub mod fake_deafen;

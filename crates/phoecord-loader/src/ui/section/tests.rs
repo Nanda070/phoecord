@@ -712,3 +712,48 @@ fn manage_ui_elements_opens_a_switch_for_each_button() {
     assert!(state.press(&Press::Close, true).is_none());
     assert!(!state.modal_open());
 }
+
+#[test]
+fn a_windows_rows_and_dropdown_press_their_actions() {
+    let window = phoecord_core::Modal::new("experiments", "Experiments")
+        .with(ModalItem::Row {
+            action: "row:1".into(),
+            title: "name".into(),
+            detail: "1".into(),
+            tag: "User".into(),
+        })
+        .with(ModalItem::Choice {
+            action: "var:1".into(),
+            label: "Control".into(),
+            open: true,
+            options: vec!["Not Eligible".into(), "Control".into()],
+            picked: Some(1),
+        });
+    let ui = |key: &str, _: &[(&str, &str)]| key.to_string();
+    let nodes = plugin_window(
+        &State::default(),
+        "experiments",
+        "n",
+        Some(&window),
+        false,
+        &ui,
+    );
+    let pressed = |action: &str| Press::Window {
+        plugin: "experiments".into(),
+        action: action.into(),
+    };
+    assert!(matches!(&nodes[1], Node::Card { press: Some(p), .. } if *p == pressed("row:1")));
+    let Node::Dropdown {
+        open,
+        toggle,
+        options,
+        ..
+    } = &nodes[2]
+    else {
+        panic!("{nodes:?}");
+    };
+    assert!(*open && *toggle == pressed("var:1"));
+    assert_eq!(options[1].press, pressed("var:1:1"));
+    assert_eq!(options[1].tone, ButtonTone::Selected);
+    assert_eq!(options[0].tone, ButtonTone::Plain);
+}
