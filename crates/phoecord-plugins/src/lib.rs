@@ -58,6 +58,7 @@ pub mod gif_names;
 pub mod gif_paste;
 pub mod gif_provider_switcher;
 pub mod global_badges;
+pub mod header_marks;
 pub mod hide_composer_buttons;
 pub mod hide_media;
 mod history;
@@ -865,6 +866,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/local_dev_badges.ftl"),
     ),
     (
+        "user_voice_show",
+        "en",
+        include_str!("../i18n/en/user_voice_show.ftl"),
+    ),
+    (
+        "user_voice_show",
+        "ru",
+        include_str!("../i18n/ru/user_voice_show.ftl"),
+    ),
+    (
         "message_latency",
         "en",
         include_str!("../i18n/en/message_latency.ftl"),
@@ -1283,7 +1294,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let mutual_group_dms_command = mutual_group_dms.command();
     let who_reacted = who_reacted::WhoReacted::new();
     let who_reacted_command = who_reacted.command();
-    let message_latency = message_latency::MessageLatency::new();
+    let message_latency = message_latency::MessageLatency::builtin();
     let message_latency_command = message_latency.command();
     let show_hidden_things =
         show_hidden_things::ShowHiddenThings::with_model(show_hidden_things::shared_hidden());

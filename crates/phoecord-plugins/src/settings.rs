@@ -10,6 +10,7 @@ use phoecord_core::{SettingKind, SettingSpec, Val};
 /// The plugins [`specs`] describes.
 pub const KNOWN: &[&str] = &[
     "view_raw",
+    "user_voice_show",
     "view_icons",
     "show_connections",
     "expression_manager",
@@ -562,6 +563,26 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-hide",
             ),
         ],
+        "user_voice_show" => vec![
+            SettingSpec::new(
+                "showInUserProfileModal",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-show-in-user-profile-modal",
+            ),
+            SettingSpec::new(
+                "showInMemberList",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-show-in-member-list",
+            ),
+            SettingSpec::new(
+                "showInMessages",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-show-in-messages",
+            ),
+        ],
         "message_latency" => vec![
             SettingSpec::new(
                 "latency",
@@ -590,7 +611,7 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingSpec::new(
                 "markSlow",
                 SettingKind::Bool,
-                Val::Bool(true),
+                Val::Bool(false),
                 "setting-mark-slow",
             ),
         ],

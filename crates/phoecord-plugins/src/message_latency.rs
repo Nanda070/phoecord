@@ -18,15 +18,19 @@
 //! (threshold in seconds, 2), `detectDiscordKotlin` (true), `showMillis` (false), `ignoreSelf`
 //! (false).
 //!
-//! The marker: with `markSlow` on (the default), a message that really was slow (a delay between
+//! The text line: with `markSlow` on (off by default; for a client without the header clock), a message that really was slow (a delay between
 //! the threshold and a day; not a clock problem or an old Android client) gets a line
 //! `-# took 3.2s to send` appended to its content in `MESSAGE_CREATE`, so the client draws it as
 //! small text under the message. It is part of the rewritten event only: an edit of the message
 //! brings the original text back.
 //!
-//! Not ported: the coloured indicator and tooltip next to the username (Phase 2 UI hooks).
+//! The header clock (as Sunbird's plugin and Vencord's indicator): a coloured clock with the
+//! delay after the author's name, placed by the loader's row hook
+//! (`phoecord_loader::hooks::row_ui`, from [`shared_clocks`]). No tooltip.
 
+use crate::bounded::Bounded;
 use crate::commands::{FnCmd, Subcommand};
+use crate::header_marks::{HeaderMark, Mark, author_names};
 use crate::state::{Ring, Shared, Users};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 
@@ -37,6 +41,13 @@ const DISCORD_KT_DELAY: i64 = 1_471_228_928;
 const DAY_MS: i64 = 86_400_000;
 const TROLL_LIMIT_MS: i64 = 2 * 60 * 1000;
 const LOG_CAP: usize = 200;
+/// Messages whose header clock is kept, the oldest dropped first (as Sunbird's plugin).
+const MARKED: usize = 4096;
+/// The clock's colours, Vencord's: yellow, red, grey, and green for the old Android client.
+const YELLOW: u32 = 0xF0B232;
+const RED: u32 = 0xF23F43;
+const GREY: u32 = 0x949BA4;
+const GREEN: u32 = 0x23A55A;
 /// Entries one command shows.
 const SHOW: usize = 15;
 
@@ -88,7 +99,7 @@ impl Opts {
             detect_kotlin: flag("detectDiscordKotlin", true),
             show_millis: flag("showMillis", false),
             ignore_self: flag("ignoreSelf", false),
-            mark_slow: flag("markSlow", true),
+            mark_slow: flag("markSlow", false),
         }
     }
 }
@@ -103,6 +114,8 @@ struct Entry {
 struct State {
     users: Users,
     log: Ring<Entry>,
+    /// Message id to its header clock.
+    marks: Bounded<u64, HeaderMark>,
 }
 
 impl Default for State {
@@ -110,6 +123,7 @@ impl Default for State {
         State {
             users: Users::default(),
             log: Ring::new(LOG_CAP),
+            marks: Bounded::new(MARKED),
         }
     }
 }
@@ -207,6 +221,38 @@ fn describe(v: &Latency) -> String {
     }
 }
 
+/// The clock after the author's name: its short text and colour.
+fn clock(v: &Latency) -> Mark {
+    let color = match v.kind {
+        Kind::Kotlin => GREEN,
+        Kind::ClockAhead | Kind::Implausible => GREY,
+        Kind::Slow => RED,
+        Kind::Mild => YELLOW,
+    };
+    let text = match v.kind {
+        Kind::Kotlin if v.text.is_none() => "\u{25F7} Android".to_string(),
+        Kind::ClockAhead => "\u{25F7} clock".to_string(),
+        _ => format!("\u{25F7} {:.1}s", v.delay_ms.max(0) as f64 / 1000.0),
+    };
+    Mark { text, color }
+}
+
+/// The header clocks of the built-in plugin, which the loader's row hook reads.
+#[derive(Clone, Default)]
+pub struct Clocks(Shared<State>);
+
+impl Clocks {
+    /// What message `id`'s header gets.
+    pub fn of_message(&self, id: u64) -> Option<HeaderMark> {
+        self.0.lock().marks.get(&id).cloned()
+    }
+}
+
+pub fn shared_clocks() -> Clocks {
+    static SHARED: std::sync::OnceLock<Shared<State>> = std::sync::OnceLock::new();
+    Clocks(SHARED.get_or_init(Shared::default).clone())
+}
+
 pub struct MessageLatency {
     manifest: Manifest,
     state: Shared<State>,
@@ -214,6 +260,15 @@ pub struct MessageLatency {
 
 impl MessageLatency {
     pub fn new() -> MessageLatency {
+        MessageLatency::with_state(Shared::default())
+    }
+
+    /// The built-in plugin, sharing its clocks with [`shared_clocks`].
+    pub fn builtin() -> MessageLatency {
+        MessageLatency::with_state(shared_clocks().0)
+    }
+
+    fn with_state(state: Shared<State>) -> MessageLatency {
         MessageLatency {
             manifest: {
                 let mut m = Manifest::new(
@@ -226,7 +281,7 @@ impl MessageLatency {
                 m.vencord = Some("MessageLatency".into());
                 m
             },
-            state: Shared::default(),
+            state,
         }
     }
 
@@ -322,6 +377,13 @@ impl Plugin for MessageLatency {
         {
             let mut st = self.state.lock();
             st.users.observe("MESSAGE_CREATE", d);
+            st.marks.put(
+                id,
+                HeaderMark {
+                    names: author_names(d),
+                    mark: clock(&v),
+                },
+            );
             st.log.push(Entry {
                 channel: d.id_at(&["channel_id"]).unwrap_or(0),
                 message: id,
@@ -438,6 +500,7 @@ mod tests {
     fn a_slow_message_gets_the_marker_line() {
         let p = MessageLatency::new();
         let mut h = Rec::default();
+        h.settings.insert("markSlow".into(), Val::Bool(true));
         let (v, text) = content_of(&p, &mut h, flake(T + 3000), flake(T));
         assert_eq!(v, Verdict::Changed);
         assert_eq!(
@@ -457,6 +520,22 @@ mod tests {
         assert_eq!(v, Verdict::Pass, "the sender's clock is ahead");
         let (v, _) = content_of(&p, &mut h, flake(T + 3 * 60_000), flake(T));
         assert_eq!(v, Verdict::Pass, "two minutes or more is a clock problem");
+    }
+
+    #[test]
+    fn a_slow_message_gets_a_header_clock_and_no_line_by_default() {
+        let p = MessageLatency::new();
+        let mut h = Rec::default();
+        let id = flake(T + 5000);
+        let (v, text) = content_of(&p, &mut h, id, flake(T));
+        assert_eq!((v, text.as_str()), (Verdict::Pass, "hi"));
+        let marked = Clocks(p.state.clone()).of_message(id).unwrap();
+        assert_eq!(marked.names, ["ann"]);
+        assert_eq!(
+            (marked.mark.text.as_str(), marked.mark.color),
+            ("\u{25F7} 5.0s", RED)
+        );
+        assert_eq!(Clocks(p.state.clone()).of_message(flake(T)), None);
     }
 
     #[test]
