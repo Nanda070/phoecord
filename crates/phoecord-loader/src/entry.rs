@@ -793,6 +793,29 @@ fn layouts_adapted(v: &version::ClientVersion) -> Result<(), String> {
 /// instruction and the `200.0` it loads before it writes anything.
 const CHECKED_BUILDS: &[&str] = &["0.1.0.2208", "0.1.0.2498"];
 
+/// [`build_checked`] for a build with a signature table (`sigs` not empty). A build without one
+/// (2.0.x) passes when the structural locators ran and found every one of `names`: the hooks this
+/// gates find their places by code shape (`phoecord_sigs::table`) and check each instruction and
+/// the constant it loads before they write anything, so they need no list of checked builds.
+fn checked_or_structural(
+    v: &version::ClientVersion,
+    sigs: &[signatures::Signature],
+    names: &[&str],
+) -> Result<(), String> {
+    if !sigs.is_empty() || build_checked(v).is_ok() {
+        return build_checked(v);
+    }
+    let found = structural().ok_or("no signature table and no structural result for this build")?;
+    for name in names {
+        match found.rva(name) {
+            Some(Ok(_)) => {}
+            Some(Err(why)) => return Err(format!("{name}: {why}")),
+            None => return Err(format!("{name}: no structural locator")),
+        }
+    }
+    Ok(())
+}
+
 /// `Err(why)` when `v`'s build is not one of [`CHECKED_BUILDS`].
 fn build_checked(v: &version::ClientVersion) -> Result<(), String> {
     match v.file_version.as_deref() {
@@ -2238,7 +2261,13 @@ fn install_attachment_size(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
-        if let Err(e) = build_checked(v) {
+        // On 2.0.x the formatter is the one function loading its `width=`/`&height=` template,
+        // and takes its arguments as on 0.1.0.2498 (`out`, the URL, the original size in `r9`).
+        if let Err(e) = checked_or_structural(
+            v,
+            sigs,
+            &[crate::hooks::found::PictureUrl::AttachmentUrl.signature()],
+        ) {
             log.log(&format!("attachment size: off ({e})"));
             return false;
         }
@@ -2322,7 +2351,17 @@ fn install_volume_booster(
 ) -> bool {
     #[cfg(target_arch = "x86_64")]
     {
-        if let Err(e) = build_checked(v) {
+        // Each group below misses on its own; one structural site is enough to go on.
+        let any_site = crate::found::VolumeSite::ALL.map(|site| site.signature());
+        let gate = checked_or_structural(v, sigs, &[]).and_then(|()| match structural() {
+            Some(found) if sigs.is_empty() => any_site
+                .iter()
+                .any(|name| matches!(found.rva(name), Some(Ok(_))))
+                .then_some(())
+                .ok_or_else(|| "no volume site found structurally".to_owned()),
+            _ => Ok(()),
+        });
+        if let Err(e) = gate {
             log.log(&format!("volume booster: off ({e})"));
             return false;
         }
@@ -2454,7 +2493,7 @@ fn install_avatar_zoom(
         let Some(max) = max else {
             return false;
         };
-        if let Err(e) = build_checked(v) {
+        if let Err(e) = checked_or_structural(v, sigs, &[crate::found::AVATAR_CROP_ZOOM]) {
             log.log(&format!("{ID}: off ({e})"));
             return false;
         }
@@ -5570,16 +5609,28 @@ fn install_view_wraps(
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let mut hooks = view_surfaces();
-        if views.is_some() {
-            profile_surface(&mut hooks, &scan, base, log);
+        if let Some(layout) = views {
+            // A field a build does not have decoded (2.0.x: the profile's user id, the gone member
+            // row view) leaves only the wraps that read it out.
+            if layout.profile_known() {
+                profile_surface(&mut hooks, &scan, base, log);
+            } else {
+                log.log(
+                    "view wrap: profile off (the viewed user's offset is not known on this build)",
+                );
+            }
             // Before the overlay and the modals: the picture is the innermost layer.
             background_surface(&mut hooks, &scan, base, log);
             overlay_surface(&mut hooks, &scan, base, log);
             modal_surface(&mut hooks, &scan, base, log);
             message_row_surface(&mut hooks, &scan, base, log);
             message_click_surface(&mut hooks, &scan, base, log);
-            member_row_surface(&mut hooks, &scan, base, log);
-            name_icons_surface(&mut hooks, &scan, base, log);
+            if layout.member_known() {
+                member_row_surface(&mut hooks, &scan, base, log);
+                name_icons_surface(&mut hooks, &scan, base, log);
+            } else {
+                log.log("view wrap: member rows off (no member row view on this build)");
+            }
             voice_row_surface(&mut hooks, &scan, base, log);
             dm_pin_surface(&mut hooks, &scan, base, log);
             chat_bar_surface(&mut hooks, &scan, base, log);

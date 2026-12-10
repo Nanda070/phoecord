@@ -431,7 +431,8 @@ impl VolumeSite {
         }
     }
 
-    /// How far into the signature's match the instruction starts on `build`; for a site with
+    /// How far into the signature table's match the instruction starts on `build` (a structural
+    /// result is the instruction itself, [`Scan::volume_load`]); for a site with
     /// [`VolumeSite::in_callee`], how far in the `call` to its function starts. Only the stream
     /// slider's fill differs: 0.1.0.2498's pattern has a `mov [rbp+disp32]` between the compare
     /// and the divide (read from both builds with the loader's own opcode check, 2.4.21).
@@ -773,11 +774,19 @@ impl Scan<'_> {
     }
 
     fn rva(&self, name: &'static str) -> Result<u32, LocatorError> {
+        self.located(name).map(|(rva, _)| rva)
+    }
+
+    /// [`Scan::rva`], and whether a structural locator found it (`true`) rather than the
+    /// signature table. Names whose table entry points before the place the hook needs
+    /// ([`VolumeSite::offset`], [`AVATAR_CROP_ZOOM_OFFSET`]) are found structurally at the place
+    /// itself, so their offset applies to a table match only.
+    fn located(&self, name: &'static str) -> Result<(u32, bool), LocatorError> {
         let structural = match self.structural.and_then(|s| s.rva(name)) {
             Some(Ok(rva)) if rva >= self.image_len => {
                 return Err(LocatorError::OutOfImage(name, rva));
             }
-            Some(Ok(rva)) => return Ok(rva),
+            Some(Ok(rva)) => return Ok((rva, true)),
             Some(Err(why)) => Some(why),
             None => None,
         };
@@ -793,7 +802,7 @@ impl Scan<'_> {
         if rva >= self.image_len {
             return Err(LocatorError::OutOfImage(name, rva));
         }
-        Ok(rva)
+        Ok((rva, false))
     }
 
     /// Where the `call rel32` at `rva` goes; `None` if there is none there.
@@ -1231,7 +1240,15 @@ impl Scan<'_> {
     /// One instruction that uses the 200 % volume ceiling. The signature may start before it.
     pub fn volume_load(&self, site: VolumeSite) -> Result<Found<VolumeLoad>, LocatorError> {
         let name = site.signature();
-        let mut rva = self.rva(name)?.saturating_add(site.offset(self.build));
+        let (found, structural) = self.located(name)?;
+        if structural {
+            // The structural locator names the instruction itself (`phoecord_sigs::table::volume`).
+            return Ok(Found {
+                rva: found,
+                target: VolumeLoad { site },
+            });
+        }
+        let mut rva = found.saturating_add(site.offset(self.build));
         if let Some(inside) = site.in_callee(self.build) {
             rva = self
                 .call_target(rva)
@@ -1249,9 +1266,11 @@ impl Scan<'_> {
 
     /// The load of the avatar crop slider's maximum ([`AvatarCropZoom`]).
     pub fn avatar_crop_zoom(&self) -> Result<Found<AvatarCropZoom>, LocatorError> {
-        let rva = self
-            .rva(AVATAR_CROP_ZOOM)?
-            .saturating_add(AVATAR_CROP_ZOOM_OFFSET);
+        let rva = match self.located(AVATAR_CROP_ZOOM)? {
+            // The structural locator names the load itself (`phoecord_sigs::table::volume`).
+            (rva, true) => rva,
+            (rva, false) => rva.saturating_add(AVATAR_CROP_ZOOM_OFFSET),
+        };
         if rva >= self.image_len {
             return Err(LocatorError::OutOfImage(AVATAR_CROP_ZOOM, rva));
         }

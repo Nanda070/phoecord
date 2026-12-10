@@ -52,14 +52,45 @@ pub fn for_build(file_version: Option<&str>) -> Option<ViewLayout> {
     match file_version? {
         "0.1.0.2208" => Some(LAYOUT_2208),
         "0.1.0.2498" => Some(LAYOUT_2498),
-        _ => None,
+        _ => structural_layout(),
     }
+}
+
+/// The layout decoded from the running build's code (2.0.x Stable and Canary). Only with the
+/// profile's user id decoded, since the profile wrap reads it as soon as the layout is set. The
+/// member row's fields are taken as decoded or, where they miss, as 0: they are read only by the
+/// member row wraps, whose render (`MemberRowView`'s) a build without that view never resolves.
+fn structural_layout() -> Option<ViewLayout> {
+    let found = crate::structural::layouts()?.view_layout.as_ref().ok()?;
+    let typing_shift = *found.typing_shift.as_ref().ok()?;
+    // 0 where a field is not decoded (2.0.x: the profile's user id; the member row view is gone):
+    // the loader then leaves out the wraps that read it (`ViewLayout::profile_known`, `member_known`).
+    Some(ViewLayout {
+        profile_user: found.profile_user.clone().unwrap_or(0),
+        member_user: found.member_user.clone().unwrap_or(0),
+        member_element: found.member_element.clone().unwrap_or(0),
+        typing_shift,
+    })
 }
 
 static PROFILE_USER: AtomicUsize = AtomicUsize::new(LAYOUT_2208.profile_user);
 static MEMBER_USER: AtomicUsize = AtomicUsize::new(LAYOUT_2208.member_user);
 static MEMBER_ELEMENT: AtomicUsize = AtomicUsize::new(LAYOUT_2208.member_element);
 static TYPING_SHIFT: AtomicUsize = AtomicUsize::new(LAYOUT_2208.typing_shift);
+
+impl ViewLayout {
+    /// Whether the profile wrap can read the viewed user's id (0: not decoded on this build).
+    #[must_use]
+    pub const fn profile_known(&self) -> bool {
+        self.profile_user != 0
+    }
+
+    /// Whether the member row wraps can read the member's user id (0: not decoded on this build).
+    #[must_use]
+    pub const fn member_known(&self) -> bool {
+        self.member_user != 0
+    }
+}
 
 /// Makes `layout` the one the running client's wraps use (once, at the loader's start).
 pub fn set_current(layout: ViewLayout) {
