@@ -21,8 +21,9 @@
 //!   which on a popout is outside the popout (seen live on 0.1.0.2498).
 //!   A frame is still outside the card, so the sections are first offered to the card's body
 //!   (`profile-body`): the render ends that `div` with one call, `(out, body, footer)`, which is
-//!   redirected too, and the sections go in before the footer. Found by the call's target
-//!   ([`BODY_END`]); without it the sections go into the frame.
+//!   redirected too, and the sections go in before the footer. Found by [`body_call`]: the first
+//!   call after the body's name whose target starts with [`BODY_END`]; without it the sections go
+//!   into the frame.
 
 // The card redirect (`install_card`) is Windows x64 only; its helpers stay for the tests.
 #![cfg_attr(
@@ -165,21 +166,44 @@ static BODY: OnceLock<BodyEnd> = OnceLock::new();
 
 /// How that function starts (0.1.0.2498): it extends `body + 0x40`, a `Div`'s children, with the
 /// footer. `push rbp, rsi, rdi, rbx; sub rsp, 0x38; lea rbp, [rsp+0x30]; mov [rbp], -2;
-/// mov rbx, rcx; mov [rbp-8], rdx; lea rcx, [rdx+0x40]; mov rdx, r8; call`.
+/// mov rbx, rcx; mov [rbp-8], rdx; lea rcx, [rdx+0x40]; mov rdx, r8; call`. Hundreds of calls
+/// in the client start so, which is why [`body_call`] looks only in the profile's render.
 const BODY_END: [u8; 36] = [
     0x55, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x8D, 0x6C, 0x24, 0x30, 0x48, 0xC7, 0x45,
     0x00, 0xFE, 0xFF, 0xFF, 0xFF, 0x48, 0x89, 0xCB, 0x48, 0x89, 0x55, 0xF8, 0x48, 0x8D, 0x4A, 0x40,
     0x4C, 0x89, 0xC2, 0xE8,
 ];
+/// The id of the card's body.
+const BODY_NAME: &[u8] = b"profile-body";
+/// How far before a frame's call the body's name is looked for (0.1.0.2498: `0x2550`).
+const BODY_WITHIN: usize = 0x4000;
 
-/// The calls in `code` (at address `at`) whose target starts with [`BODY_END`]; `starts` says
-/// whether the code at an address does.
-fn body_calls(code: &[u8], at: usize, starts: &dyn Fn(usize) -> bool) -> Vec<usize> {
-    code.windows(5)
+/// The call that ends the card's body: the first one after the `lea` of [`BODY_NAME`] whose
+/// target starts with [`BODY_END`], before `frame`, a frame's call. `code` starts at address
+/// `at`; `named` and `starts` say what is at an address.
+fn body_call(
+    code: &[u8],
+    at: usize,
+    frame: usize,
+    named: &dyn Fn(usize, &[u8]) -> bool,
+    starts: &dyn Fn(usize) -> bool,
+) -> Option<usize> {
+    let end = frame.checked_sub(at)?.min(code.len());
+    let from = end.saturating_sub(BODY_WITHIN);
+    let window = &code[from..end];
+    let name = window.windows(7).enumerate().position(|(i, w)| {
+        // `lea r64, [rip + rel32]`
+        matches!(w[0], 0x48 | 0x4C)
+            && w[1] == 0x8D
+            && w[2] & 0xC7 == 0x05
+            && named(relative(at + from + i + 7, &w[3..]), BODY_NAME)
+    })?;
+    window[name..]
+        .windows(5)
         .enumerate()
-        .filter(|(i, w)| w[0] == 0xE8 && starts(relative(at + i + 5, &w[1..])))
-        .map(|(i, _)| at + i)
-        .collect()
+        .map(|(i, w)| (at + from + name + i, w))
+        .find(|(site, w)| w[0] == 0xE8 && starts(relative(site + 5, &w[1..])))
+        .map(|(site, _)| site)
 }
 
 /// Marks the render a redirected call belongs to.
@@ -328,7 +352,10 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
         let mut read = [0u8; BODY_END.len()];
         ProcessMemory.read(address, &mut read) && read == BODY_END
     };
-    let bodies = body_calls(code, at, &starts);
+    let body = sites
+        .iter()
+        .min()
+        .and_then(|&frame| body_call(code, at, frame, &named, &starts));
     let client = Arc::new(client.into_card());
     let _ = CARD.set(Card {
         hook: Box::new(ProfileHook(Placed::frame(client.clone()))),
@@ -346,8 +373,8 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
     log(&format!(
         "profile surface: sections go into the profile's frames ({redirected} calls)"
     ));
-    match bodies[..] {
-        [site] => {
+    match body {
+        Some(site) => {
             let mut word = [0u8; 4];
             // The old target is kept before the call is redirected to the wrapper that needs it.
             if ProcessMemory.read(site + 1, &mut word) {
@@ -362,10 +389,7 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
                 }
             }
         }
-        _ => log(&format!(
-            "profile surface: sections stay below the card ({} body calls)",
-            bodies.len()
-        )),
+        None => log("profile surface: sections stay below the card (no body call)"),
     }
     hooks.add(
         View::Profile,
@@ -889,16 +913,32 @@ mod tests {
     }
 
     #[test]
-    fn only_calls_to_the_body_ending_function_are_taken() {
-        // `call +0x10`, a `nop`, `call +0x20`.
-        let code = [0xE8, 0x10, 0, 0, 0, 0x90, 0xE8, 0x20, 0, 0, 0];
+    fn the_body_call_is_the_first_one_after_the_bodys_name() {
+        // `call A` (before the name), `lea rax, [name]`, `call B`, `call A`, `call A`.
+        let mut code = vec![0u8; 0x40];
         let at = 0x1000;
-        assert_eq!(body_calls(&code, at, &|a| a == 0x1000 + 5 + 0x10), [at]);
+        let put = |code: &mut Vec<u8>, i: usize, op: &[u8], to: usize| {
+            let end = i + op.len() + 4;
+            code[i..i + op.len()].copy_from_slice(op);
+            let rel = (to as i64 - (at + end) as i64) as i32;
+            code[i + op.len()..end].copy_from_slice(&rel.to_le_bytes());
+        };
+        let (name, ending, other) = (0x9000, 0x7000, 0x8000);
+        put(&mut code, 0x00, &[0xE8], ending);
+        put(&mut code, 0x08, &[0x48, 0x8D, 0x05], name);
+        put(&mut code, 0x10, &[0xE8], other);
+        put(&mut code, 0x18, &[0xE8], ending);
+        put(&mut code, 0x20, &[0xE8], ending);
+        let named = |a: usize, n: &[u8]| a == name && n == BODY_NAME;
+        let starts = |a: usize| a == ending;
+        let call = |frame| body_call(&code, at, frame, &named, &starts);
+        assert_eq!(call(at + 0x30), Some(at + 0x18));
+        // Nothing past the frame's call, and nothing without the name.
+        assert_eq!(call(at + 0x18), None);
         assert_eq!(
-            body_calls(&code, at, &|a| a == 0x1000 + 11 + 0x20),
-            [at + 6]
+            body_call(&code, at, at + 0x30, &|_, _| false, &starts),
+            None
         );
-        assert!(body_calls(&code, at, &|_| false).is_empty());
     }
 
     #[test]
