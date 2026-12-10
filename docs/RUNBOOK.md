@@ -1,6 +1,6 @@
 # What to do when something breaks (runbook)
 
-Checked against code: `a965f75`, 23.11.2026. Whoever re-checks this document against the code updates this line (rule in `AGENTS.md`).
+Checked against code: sections 2a, 2b and 3h on 2026-12-10 (0.9.8); the rest at `a965f75`, 23.11.2026. Whoever re-checks this document against the code updates this line (rule in `AGENTS.md`).
 
 Short steps for when PhoeCord stops working on someone's machine: how to find out what broke and what to do. Living document: a new kind of breakage or a new diagnostic goes here, in the same commit.
 
