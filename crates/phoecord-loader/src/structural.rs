@@ -179,8 +179,12 @@ impl Structural {
             f::CLIENT_STATE => t.client_state.clone(),
             f::USER_BUILDER => t.user_menu.clone(),
             // 2.4.30: a view render found from its type name; a miss falls back to the table.
+            // A render that is no view of `VIEW_TYPES` (`avatar_render`) is a table name.
             render if render.ends_with("_render") => {
-                t.view_renders.iter().find(|(n, _)| n == render)?.1.clone()
+                match t.view_renders.iter().find(|(n, _)| n == render) {
+                    Some((_, found)) => found.clone(),
+                    None => t.table.iter().find(|(n, _)| n == render)?.1.clone(),
+                }
             }
             // #438: no per-build signature on 0.1.0.2498.
             f::ELEMENT_IMAGE_INTO_ANY => {
