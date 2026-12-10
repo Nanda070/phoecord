@@ -71,6 +71,8 @@ pub enum Surface {
     Card(Tone),
     /// An opaque panel, for what stands over the client's own content.
     Floating,
+    /// Content of a profile card: the card's own side padding.
+    Inset,
     /// A quote-like panel: a 2 px bar of the tone on its left, a faint tint.
     Quote(Tone),
     /// A small label with round ends.

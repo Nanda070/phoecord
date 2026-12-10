@@ -428,15 +428,16 @@ pub fn register(hooks: &mut ViewHooks, client: impl ProfileClient) {
 pub fn sections(facts: &Facts, ui: Ui<'_>, enabled: &dyn Fn(&str) -> bool) -> Vec<Section> {
     let reviews = facts.reviews.as_ref().map(|r| review_rows(r, ui));
     [
-        (
-            "global_badges",
-            "phoenix-profile-badges",
-            badge_rows(&facts.badges),
-        ),
+        // First: right under the profile's own content, where Vencord puts the icons.
         (
             "show_connections",
             "phoenix-profile-connections",
             connection_rows(&facts.connections, ui),
+        ),
+        (
+            "global_badges",
+            "phoenix-profile-badges",
+            badge_rows(&facts.badges),
         ),
         (
             "user_voice_show",

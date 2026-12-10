@@ -19,6 +19,10 @@
 //!   `div`s that are then turned into elements. [`install_card`] redirects those two calls, and
 //!   the sections are pushed into the frame just before. Without it they follow the whole view,
 //!   which on a popout is outside the popout (seen live on 0.1.0.2498).
+//!   A frame is still outside the card, so the sections are first offered to the card's body
+//!   (`profile-body`): the render ends that `div` with one call, `(out, body, footer)`, which is
+//!   redirected too, and the sections go in before the footer. Found by the call's target
+//!   ([`BODY_END`]); without it the sections go into the frame.
 
 // The card redirect (`install_card`) is Windows x64 only; its helpers stay for the tests.
 #![cfg_attr(
@@ -138,6 +142,8 @@ static CARD: OnceLock<Card> = OnceLock::new();
 struct Card {
     /// The profile hook, given the frame as the render's `out`.
     hook: Box<dyn ViewHook>,
+    /// The same, given the card's body.
+    body: Box<dyn ViewHook>,
     /// The client's `into_any_element`, which the redirected calls were for.
     into_any: Two,
 }
@@ -149,6 +155,32 @@ const FRAMES: [&[u8]; 2] = [b"panel-frame", b"popout-frame"];
 const NAMED_WITHIN: usize = 0x200;
 /// More call sites than this are not the frames'.
 const MOST_SITES: usize = 4;
+
+/// The call that gives the card's body its footer and hands it on:
+/// `fn(out, body, footer) -> out`.
+type BodyEnd = unsafe extern "C-unwind" fn(usize, usize, usize) -> usize;
+
+/// The client's body-ending function, once its call is redirected.
+static BODY: OnceLock<BodyEnd> = OnceLock::new();
+
+/// How that function starts (0.1.0.2498): it extends `body + 0x40`, a `Div`'s children, with the
+/// footer. `push rbp, rsi, rdi, rbx; sub rsp, 0x38; lea rbp, [rsp+0x30]; mov [rbp], -2;
+/// mov rbx, rcx; mov [rbp-8], rdx; lea rcx, [rdx+0x40]; mov rdx, r8; call`.
+const BODY_END: [u8; 36] = [
+    0x55, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x8D, 0x6C, 0x24, 0x30, 0x48, 0xC7, 0x45,
+    0x00, 0xFE, 0xFF, 0xFF, 0xFF, 0x48, 0x89, 0xCB, 0x48, 0x89, 0x55, 0xF8, 0x48, 0x8D, 0x4A, 0x40,
+    0x4C, 0x89, 0xC2, 0xE8,
+];
+
+/// The calls in `code` (at address `at`) whose target starts with [`BODY_END`]; `starts` says
+/// whether the code at an address does.
+fn body_calls(code: &[u8], at: usize, starts: &dyn Fn(usize) -> bool) -> Vec<usize> {
+    code.windows(5)
+        .enumerate()
+        .filter(|(i, w)| w[0] == 0xE8 && starts(relative(at + i + 5, &w[1..])))
+        .map(|(i, _)| at + i)
+        .collect()
+}
 
 /// Marks the render a redirected call belongs to.
 struct CardMark {
@@ -231,6 +263,31 @@ unsafe extern "C-unwind" fn card_into_any(out: usize, div: usize) {
     unsafe { (card.into_any)(out, div) }
 }
 
+/// What the redirected body call runs: the body gets the sections, then its footer. The frame
+/// call that follows finds no mark and adds nothing.
+///
+/// # Safety
+/// Called only from the call [`install_card`] redirected, with that call's arguments.
+#[cfg(all(windows, target_arch = "x86_64"))]
+unsafe extern "C-unwind" fn card_body(out: usize, body: usize, footer: usize) -> usize {
+    // `BODY` is set before the call is redirected.
+    let Some(&end) = BODY.get() else {
+        return out;
+    };
+    if let Some(card) = CARD.get()
+        && let Some(call) = RENDERING.take()
+    {
+        let frame = RenderCall { out: body, ..call };
+        // A panic must not unwind into the client's render.
+        let drawn = std::panic::catch_unwind(AssertUnwindSafe(|| card.body.after(&frame)));
+        if drawn.is_err() {
+            Logger::from_env().log("profile surface: a draw into a profile's body failed");
+        }
+    }
+    // SAFETY: the client's own call, with its arguments.
+    unsafe { end(out, body, footer) }
+}
+
 /// Puts the surface inside the profile's frames: redirects the calls that turn them into
 /// elements, and says how many. When they cannot be found nothing is changed and `client` is
 /// registered to draw after the view.
@@ -267,8 +324,15 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
     // SAFETY: the caller's contract: this is the client's function.
     let into_any: Two = unsafe { std::mem::transmute(into_any) };
     // Set before the first redirect; without a mark the redirected calls only pass on.
+    let starts = |address: usize| {
+        let mut read = [0u8; BODY_END.len()];
+        ProcessMemory.read(address, &mut read) && read == BODY_END
+    };
+    let bodies = body_calls(code, at, &starts);
+    let client = Arc::new(client.into_card());
     let _ = CARD.set(Card {
-        hook: Box::new(ProfileHook(client.into_card())),
+        hook: Box::new(ProfileHook(Placed::frame(client.clone()))),
+        body: Box::new(ProfileHook(Placed::body(client))),
         into_any,
     });
     let mut redirected = 0;
@@ -282,6 +346,27 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
     log(&format!(
         "profile surface: sections go into the profile's frames ({redirected} calls)"
     ));
+    match bodies[..] {
+        [site] => {
+            let mut word = [0u8; 4];
+            // The old target is kept before the call is redirected to the wrapper that needs it.
+            if ProcessMemory.read(site + 1, &mut word) {
+                // SAFETY: `starts` matched the target: the client's `(out, body, footer)`.
+                let end: BodyEnd = unsafe { std::mem::transmute(relative(site + 5, &word)) };
+                let _ = BODY.set(end);
+                // SAFETY: `site` is a `call rel32` to that function, and `card_body` has its
+                // signature.
+                match unsafe { redirect_call(site, card_body as *const () as usize) } {
+                    Ok(_) => log("profile surface: sections go into the card's body"),
+                    Err(e) => log(&format!("profile surface: the body is left ({e})")),
+                }
+            }
+        }
+        _ => log(&format!(
+            "profile surface: sections stay below the card ({} body calls)",
+            bodies.len()
+        )),
+    }
     hooks.add(
         View::Profile,
         CardMark {
@@ -299,6 +384,59 @@ fn narrow(node: &mut Node) {
             boxed.axis = Axis::Column;
         }
         boxed.children.iter_mut().for_each(narrow);
+    }
+}
+
+/// Where in a profile the sections are drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// After the view, or in its frame: a panel of its own, below the card.
+    Outside,
+    /// In the card's body, as part of the profile.
+    Body,
+}
+
+/// The surface drawing at one [`Place`].
+struct Placed<M> {
+    client: Arc<PhoenixProfile<M>>,
+    place: Place,
+}
+
+impl<M> Placed<M> {
+    fn frame(client: Arc<PhoenixProfile<M>>) -> Placed<M> {
+        Placed {
+            client,
+            place: Place::Outside,
+        }
+    }
+
+    fn body(client: Arc<PhoenixProfile<M>>) -> Placed<M> {
+        Placed {
+            client,
+            place: Place::Body,
+        }
+    }
+}
+
+impl<M: Memory + Send + Sync + 'static> ProfileClient for Placed<M> {
+    fn facts(&self, call: &RenderCall) -> Option<Facts> {
+        self.client.facts(call)
+    }
+
+    fn text(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.client.text(key, args)
+    }
+
+    fn enabled(&self, plugin: &str) -> bool {
+        self.client.enabled(plugin)
+    }
+
+    fn append(&self, call: &RenderCall, sections: &[Section]) {
+        self.client.append(call, sections);
+    }
+
+    fn append_facts(&self, call: &RenderCall, facts: &Facts, sections: &[Section]) {
+        self.client.draw_at(self.place, call, facts, sections);
     }
 }
 
@@ -563,6 +701,31 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
     }
 
     fn append_facts(&self, call: &RenderCall, facts: &Facts, sections: &[Section]) {
+        self.draw_at(Place::Outside, call, facts, sections);
+    }
+
+    fn append(&self, call: &RenderCall, sections: &[Section]) {
+        // A line the full store has no room for is left out.
+        let children: Vec<Child> = lines(sections)
+            .iter()
+            .filter_map(|line| intern(line))
+            .map(Child::Text)
+            .collect();
+        // SAFETY: `new`'s contract: the builders are the client's own, and this runs from the
+        // wrap of `ProfileView`'s render, right after it, on the UI thread.
+        if let Err(e) = unsafe { self.builders.append(&self.memory, call.out, &children) } {
+            self.turn_off(match e {
+                ElementError::Unreadable => "the render's output cannot be read",
+                ElementError::NotAnElement => "the render's output is not an element",
+                ElementError::NoText => "the client's text element is not found",
+            });
+        }
+    }
+}
+
+impl<M: Memory + Send + Sync + 'static> PhoenixProfile<M> {
+    /// The sections drawn with the kit at `place`.
+    fn draw_at(&self, place: Place, call: &RenderCall, facts: &Facts, sections: &[Section]) {
         let Some(kit) = &self.kit else {
             return self.append(call, sections);
         };
@@ -599,10 +762,14 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
             (nodes, motions.moving(now))
         };
         let mut all = Node::column(12.0, nodes);
-        if self.card {
+        match place {
+            Place::Body => all = all.surface(Surface::Inset),
             // A popout is as wide as its widest part: a row of chips would widen it.
-            narrow(&mut all);
-            all = all.surface(Surface::Floating);
+            Place::Outside if self.card => {
+                narrow(&mut all);
+                all = all.surface(Surface::Floating);
+            }
+            Place::Outside => {}
         }
         let draw = crate::hooks::kit_draw::KitDraw {
             builders: &kit.builders,
@@ -615,7 +782,9 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
         };
         // SAFETY: as above; for a frame `out` is its `div`, not yet an element.
         let added = unsafe {
-            if self.card {
+            if place == Place::Body {
+                kit.builders.push_into(call.out, child)
+            } else if self.card {
                 // The popout's frame is a flex row: without this the panel stands beside it.
                 kit.builders.stack_children(call.out);
                 kit.builders.push_into(call.out, child)
@@ -637,24 +806,6 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
         if moving && let Some(frames) = kit.frames {
             // SAFETY: the client's own functions, with this render's window and context.
             let _ = unsafe { frames.request(&self.memory, call.window, call.cx) };
-        }
-    }
-
-    fn append(&self, call: &RenderCall, sections: &[Section]) {
-        // A line the full store has no room for is left out.
-        let children: Vec<Child> = lines(sections)
-            .iter()
-            .filter_map(|line| intern(line))
-            .map(Child::Text)
-            .collect();
-        // SAFETY: `new`'s contract: the builders are the client's own, and this runs from the
-        // wrap of `ProfileView`'s render, right after it, on the UI thread.
-        if let Err(e) = unsafe { self.builders.append(&self.memory, call.out, &children) } {
-            self.turn_off(match e {
-                ElementError::Unreadable => "the render's output cannot be read",
-                ElementError::NotAnElement => "the render's output is not an element",
-                ElementError::NoText => "the client's text element is not found",
-            });
         }
     }
 }
@@ -735,6 +886,19 @@ mod tests {
             window: 0x20,
             cx: 0x40,
         }
+    }
+
+    #[test]
+    fn only_calls_to_the_body_ending_function_are_taken() {
+        // `call +0x10`, a `nop`, `call +0x20`.
+        let code = [0xE8, 0x10, 0, 0, 0, 0x90, 0xE8, 0x20, 0, 0, 0];
+        let at = 0x1000;
+        assert_eq!(body_calls(&code, at, &|a| a == 0x1000 + 5 + 0x10), [at]);
+        assert_eq!(
+            body_calls(&code, at, &|a| a == 0x1000 + 11 + 0x20),
+            [at + 6]
+        );
+        assert!(body_calls(&code, at, &|_| false).is_empty());
     }
 
     #[test]

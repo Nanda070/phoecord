@@ -42,6 +42,10 @@ pub fn surface_style(surface: Surface, axis: Axis, gap: f32) -> Style {
     };
     match surface {
         Surface::Plain => base,
+        Surface::Inset => Style {
+            padding: Some(Edges::xy(16.0, 8.0)),
+            ..base
+        },
         Surface::Floating => Style {
             padding: Some(Edges::xy(12.0, 10.0)),
             margin: Some(Edges::xy(0.0, 8.0)),

@@ -2598,6 +2598,11 @@ fn profile_kit(
             found.target.callbacks,
         )
     });
+    // ShowConnections' icons are the client's image element.
+    match located_images(scan, base) {
+        Ok(images) => builders = builders.with_images(images),
+        Err(e) => log.log(&format!("profile surface: no pictures ({e})")),
+    }
     let shared = crate::hooks::profile::KitShared::new(frames.is_some());
     if builders.clicks.is_some() && !shared.route() {
         log.log("profile surface: clicks not routed");
