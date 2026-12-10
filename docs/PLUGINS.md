@@ -176,7 +176,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | SpotifyShareCommands | /track, /album, /artist commands | 🌐 Network | v1.0 | done — `/phoecord track`, `album`, `artist` |
 | StartupTimings | Startup timings in settings | ♻️ Replaced | — | PhoeCord status in its settings tab |
 | StickerPaste | Insert stickers instead of sending | 🎨 UI | 1.x | 3.2.1 |
-| StreamerModeOnStream | Streamer mode while streaming | 🎨 UI | 1.x | partial (P.73): `streamer_mode_on_stream` reads your own `STREAM_CREATE` / `STREAM_DELETE` and calls `Host::set_streamer_mode`; no host switches it yet (Phoenix 0.1.0.2498's streamer mode toggle is not located; to find in RE: the toggle in the client's settings and the state it writes), so it only logs once per run |
+| StreamerModeOnStream | Streamer mode while streaming | 🎨 UI | 1.x | ✅ (P.73): `streamer_mode_on_stream` reads your own `STREAM_CREATE` / `STREAM_DELETE` and calls `Host::set_streamer_mode`; on Phoenix the loader calls the client's own setter (`locate::streamer_mode`) at the next frame (Windows x86-64; live run in 2.5.1) |
 | SuperReactionTweaks | Super reaction limits and default | 🎨 UI | 1.x | 3.2.1 |
 | TextReplace | Replace text in your messages by rules | 🌐 Network | v1.0 | done |
 | ThemeAttributes | Data attributes for CSS themes | ♻️ Replaced | — | theme engine (no CSS in Phoenix) |

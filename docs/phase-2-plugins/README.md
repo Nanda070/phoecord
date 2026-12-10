@@ -105,7 +105,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.70** | BetterActivities | a live check (2.5.1): activity icons in the member list and the profile's activities; left out: `removeGameActivityStatus`, tooltips, the carousel | account panel, profiles | ken | 1.x | 3.2.4 | ✅ |
 | **P.71** | SecretRingToneEnabler | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
 | **P.72** | SoundboardToVoice | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
-| **P.73** | StreamerModeOnStream | the switch itself: `Host::set_streamer_mode` in the loader's host (RE on 0.1.0.2498: the client's streamer mode toggle and the state it writes); done: the plugin, your own stream's start and end read from the gateway | voice, calls, sounds | ken | 1.x | 3.2.5 | ⏳ |
+| **P.73** | StreamerModeOnStream | a live check (2.5.1): starting your own stream turns streamer mode on, ending it turns it off | voice, calls, sounds | ken | 1.x | 3.2.5 | ✅ |
 | **P.74** | VoiceChatDoubleClick | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
 | **P.75** | BetterSearch | everything | search, settings, the rest | ctyzc | 1.x | 3.2.6 | ✅ |
 | **P.76** | BetterSettings | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
