@@ -28,6 +28,7 @@ pub struct TextFields {
     pub weak_drop: usize,
     pub text_get: usize,
     pub set_value: usize,
+    pub set_value_arg: ValueArg,
     pub update_entity_dyn: usize,
     pub arc_drop_slow: usize,
     pub text_input_new: usize,
@@ -35,6 +36,19 @@ pub struct TextFields {
     pub text_area_new: usize,
     pub text_area_into_any: usize,
     pub layout: FieldLayout,
+}
+
+/// How `FieldState::set_value` takes the `&String` it sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ValueArg {
+    /// `(field, value: &String, window, cx)`.
+    Borrowed,
+    /// `(field, data, len, window, cx)`: Windows arm64 2498 passes the
+    /// string's data and length in place of the reference.
+    Promoted,
+    /// `(field, value: &String, cx, ..)`: Windows 2.0.101321 reads the app
+    /// through its third argument.
+    BorrowedCxThird,
 }
 
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
@@ -102,11 +116,16 @@ pub fn text_fields(ix: &Index<'_>) -> Found<TextFields> {
     let (app_entities, entity_map_get) =
         entity_map_call(ix, text_get).ok_or("App entity map offset not found in text_get")?;
     let set_value = pick_set_value(ix, &rich, text_get, entity_map_get)?;
+    let set_value_arg = value_arg(ix, &ix.func(set_value.func)?).ok_or_else(|| {
+        format!(
+            "FieldState::set_value {:#x} takes neither (field, &String, window, cx) nor (field, \
+          data, len, window, cx)",
+            set_value.func
+        )
+    })?;
 
-    let (text_input_into_any, text_input_size) =
-        into_any(ix, b"mana_html::hosted::text_input::TextInput")?;
-    let (text_area_into_any, text_area_size) =
-        into_any(ix, b"mana_html::hosted::text_area::TextArea")?;
+    let (text_input_into_any, text_input_size) = into_any(ix, "text_input::TextInput")?;
+    let (text_area_into_any, text_area_size) = into_any(ix, "text_area::TextArea")?;
     let placeholders = placeholders(
         ix,
         slots,
@@ -158,6 +177,7 @@ pub fn text_fields(ix: &Index<'_>) -> Found<TextFields> {
         weak_drop: single.weak_drop,
         text_get,
         set_value: set_value.func,
+        set_value_arg,
         update_entity_dyn: set_value.update_entity_dyn,
         arc_drop_slow: set_value.arc_drop_slow,
         text_input_new,
@@ -402,7 +422,7 @@ fn cx_new(ix: &Index<'_>, ctor: usize, inner: usize, name: &str) -> Found<CxNew>
 /// Whether `steps`, or the small function their first call reaches (Linux
 /// arm64), add one to a counter at `[app + 0x100..]`: x86's `inc qword ptr`,
 /// or a load, add and store back.
-fn bumps(ix: &Index<'_>, steps: &[Step], app: Reg) -> bool {
+pub(crate) fn bumps(ix: &Index<'_>, steps: &[Step], app: Reg) -> bool {
     const COUNTER: isize = 0x100;
     let increments = |steps: &[Step]| {
         steps.iter().enumerate().any(|(at, step)| {
@@ -472,19 +492,13 @@ fn weak_offset(ix: &Index<'_>, entity_downgrade: usize) -> Option<usize> {
             return None;
         };
         let checked = head[at + 1..]
-            .iter()
-            .take(CHECK)
-            .take_while(|next| next.writes & 1 << reg == 0)
-            .any(|next| {
-                match (next.op, next.native) {
-                    (Op::Cmp { reg: tested, value }, _) => tested == reg && value == u64::MAX,
-                    // `cmn x, #1`, which has no `Op` of its own.
-                    (_, Native::Arm64(Insn::Other(word))) => {
-                        word & 0xFFFF_FC1F == 0xB100_041F && (word >> 5) & 31 == u32::from(reg)
-                    }
-                    _ => false,
-                }
-            });
+         .iter()
+         .take(CHECK)
+         .take_while(|next| next.writes & 1 << reg == 0)
+         .any(|next| {
+            // arm64 tests with `cmn x, #1`, a compare with `u64::MAX` too.
+            matches!(next.op, Op::Cmp { reg: tested, value } if tested == reg && value == u64::MAX)
+         });
         let weak = usize::try_from(offset).ok()?;
         (base == entity && checked && weak + 8 <= layout::ENTITY).then_some(weak)
     })
@@ -571,7 +585,9 @@ fn pick_set_value(
         Native::Thumb(_) => false,
     };
     let tail = |func: usize, flat: bool| -> Option<(Vec<Step>, usize)> {
-        let most = if flat { 0x40 } else { 0x20 };
+        // An `Arc` decrement through an outline-atomics helper needs a frame,
+        // 0x44 bytes.
+        let most = if flat { 0x60 } else { 0x20 };
         let func = ix.func(func).ok().filter(|func| func.size() <= most)?;
         let steps = if flat {
             func.flat_steps()
@@ -651,31 +667,140 @@ fn pick_set_value(
     Ok(first)
 }
 
-/// `type_name` under each name its crate has shipped as: 2.0.3 renamed `mana_html` to `leyline`.
-pub(crate) fn renamed(type_name: &[u8]) -> Vec<Vec<u8>> {
-    const RENAMES: [(&[u8], &[u8]); 1] = [(b"mana_html::", b"leyline::")];
-    let mut names = vec![type_name.to_vec()];
-    for (old, new) in RENAMES {
-        if let Some(rest) = type_name.strip_prefix(old) {
-            names.push([new, rest].concat());
+/// How `set_value` takes its value, as the runtime calls it, from how it
+/// reads it before its first call, and the app it reads through the `Context`
+/// its last argument points to, which a callee-saved register keeps across
+/// that call.
+///
+/// [`ValueArg::Borrowed`] reads the data and length 8 and 16 bytes into its
+/// second argument. [`ValueArg::Promoted`] hands its second and third
+/// arguments, the data and length, straight to its first call.
+fn value_arg(ix: &Index<'_>, func: &Func<'_>) -> Option<ValueArg> {
+    /// The reads come within the opening instructions.
+    const HEAD: usize = 32;
+    let steps = func.flat_steps();
+    let steps = &steps[..steps.len().min(HEAD)];
+    let holds = |set: u32, reg: Reg| set & 1 << reg != 0;
+    let app_read = |cx: u32, step: &Step| {
+        let Op::Load {
+            base,
+            offset: 0,
+            size: 8,
+            ..
+        } = step.op
+        else {
+            return false;
+        };
+        holds(cx, base)
+    };
+
+    // The value and `cx`.
+    let borrowed = [ix.isa.arg(1)?, ix.isa.arg(3)?];
+    let (mut data, mut len, mut app) = (false, false, false);
+    track_args(ix, steps, borrowed, |step, [values, contexts]| {
+        match step.op {
+            Op::Load {
+                base,
+                offset,
+                size: 8,
+                ..
+            } if holds(values, base) => {
+                data |= offset == 8;
+                len |= offset == 16;
+            }
+            Op::LoadPair {
+                base,
+                offset: 8,
+                size: 8,
+                ..
+            } if holds(values, base) => (data, len) = (true, true),
+            _ => {}
         }
+        app |= app_read(contexts, step);
+    });
+    if data && len && app {
+        return Some(ValueArg::Borrowed);
     }
-    names
+    let cx_third = [ix.isa.arg(1)?, ix.isa.arg(2)?];
+    let (mut data, mut len, mut app) = (false, false, false);
+    track_args(ix, steps, cx_third, |step, [values, contexts]| {
+        if let Op::Load {
+            base,
+            offset,
+            size: 8,
+            ..
+        } = step.op
+            && holds(values, base)
+        {
+            data |= offset == 8;
+            len |= offset == 16;
+        }
+        app |= app_read(contexts, step);
+    });
+    if data && len && app {
+        return Some(ValueArg::BorrowedCxThird);
+    }
+
+    // The data, the length and `cx`.
+    let promoted = [ix.isa.arg(1)?, ix.isa.arg(2)?, ix.isa.arg(4)?];
+    let (first, second) = (ix.isa.arg(0)?, ix.isa.arg(1)?);
+    let (mut called, mut passed, mut app) = (false, false, false);
+    track_args(ix, steps, promoted, |step, [data, len, contexts]| {
+        if matches!(step.op, Op::Call(_)) && !called {
+            called = true;
+            passed = holds(data, first) && holds(len, second);
+        }
+        app |= app_read(contexts, step);
+    });
+    (passed && app).then_some(ValueArg::Promoted)
 }
 
-/// [`into_any`] for another module's type name.
-pub(crate) fn type_into_any(ix: &Index<'_>, type_name: &[u8]) -> Found<(usize, usize)> {
-    into_any(ix, type_name)
+/// Runs `visit` on each of `steps` with, for each of `args`, the registers
+/// still holding its value at entry: moves copy it, and writes and calls
+/// clobber it.
+fn track_args<const N: usize>(
+    ix: &Index<'_>,
+    steps: &[Step],
+    args: [Reg; N],
+    mut visit: impl FnMut(&Step, [u32; N]),
+) {
+    let mut held = args.map(|reg| 1u32 << reg);
+    for step in steps {
+        visit(step, held);
+        let mut clobbered = step.writes;
+        if matches!(step.op, Op::Call(_)) {
+            clobbered |= ix.isa.caller_saved();
+        }
+        for set in &mut held {
+            let moved = match step.op {
+                Op::Move { dst, src } if *set & 1 << src != 0 => Some(dst),
+                _ => None,
+            };
+            *set &= !clobbered;
+            if let Some(dst) = moved {
+                *set |= 1 << dst;
+            }
+        }
+    }
 }
 
 /// `<T as IntoElement>::into_any_element`, the one small loader of the name
 /// `T` that copies `T` once (its size in the third argument right before a
 /// `memcpy` call, through the GOT on Linux), and that size.
-fn into_any(ix: &Index<'_>, type_name: &[u8]) -> Found<(usize, usize)> {
+pub(crate) fn into_any(ix: &Index<'_>, hosted: &str) -> Found<(usize, usize)> {
+    into_any_of(ix, super::hosted_type(ix, hosted), hosted)
+}
+
+/// [`into_any`] for another module's full type name.
+pub(crate) fn type_into_any(ix: &Index<'_>, type_name: &[u8]) -> Found<(usize, usize)> {
+    into_any_of(ix, ix.text(type_name), &String::from_utf8_lossy(type_name))
+}
+
+/// [`into_any`] over the places `hits` the type name lies.
+fn into_any_of(ix: &Index<'_>, hits: Vec<usize>, hosted: &str) -> Found<(usize, usize)> {
     let len = ix.isa.arg(2).ok_or("no third argument register")?;
-    let found = renamed(type_name)
-        .iter()
-        .flat_map(|name| ix.text(name))
+    let found = hits
+        .into_iter()
         .flat_map(|hit| ix.loaders(hit..hit + 1))
         .filter(|func| func.size() <= 0x100)
         .filter_map(|func| {
@@ -697,11 +822,10 @@ fn into_any(ix: &Index<'_>, type_name: &[u8]) -> Found<(usize, usize)> {
             (sizes.len() == 1).then(|| (func.start, sizes[0]))
         })
         .collect::<Vec<_>>();
-    let label = std::str::from_utf8(type_name).unwrap_or("into_any");
-    let (func, size) = only(found, label)?;
+    let (func, size) = only(found, hosted)?;
     if size > layout::SCRATCH_CAP {
         return Err(format!(
-            "{label} is {size:#x} bytes, the runtime reserves {:#x}",
+            "{hosted} is {size:#x} bytes, the runtime reserves {:#x}",
             layout::SCRATCH_CAP
         ));
     }

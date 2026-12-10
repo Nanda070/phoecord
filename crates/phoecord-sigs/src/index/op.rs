@@ -275,11 +275,13 @@ impl Op {
     /// This op with accesses through `from` made through `to` instead, `by`
     /// bytes further on.
     #[cfg(desktop_locators)]
-    const fn rebased(mut self, from: Reg, to: Reg, by: isize) -> Self {
+    pub(crate) const fn rebased(mut self, from: Reg, to: Reg, by: isize) -> Self {
         if let Self::Offset { base, offset, .. }
         | Self::Load { base, offset, .. }
         | Self::LoadIndexed { base, offset, .. }
         | Self::Store { base, offset, .. }
+        | Self::LoadPair { base, offset, .. }
+        | Self::StorePair { base, offset, .. }
         | Self::CmpMem { base, offset, .. }
         | Self::TestMem { base, offset, .. }
         | Self::Atomic { base, offset } = &mut self
@@ -791,6 +793,9 @@ fn aarch64(code: &[u8], pc: usize, steps: &mut Vec<Step>) {
                     offset: imm.cast_signed(),
                 },
             },
+            // `ldr xzr, [sp]`, a stack probe after macOS's outlined `sub sp, sp,
+            // #0x1000`, loads into the zero register and leaves `sp` alone.
+            Insn::Load { rt: 31, .. } => Op::Other,
             Insn::Load {
                 rt,
                 rn,
@@ -844,6 +849,15 @@ fn aarch64(code: &[u8], pc: usize, steps: &mut Vec<Step>) {
             Insn::CmpImm { rn, imm, .. } => Op::Cmp {
                 reg: rn,
                 value: imm as u64,
+            },
+            // The value compared with, as wide as the register.
+            Insn::CmnImm { rn, imm, wide } => Op::Cmp {
+                reg: rn,
+                value: if wide {
+                    (imm as u64).wrapping_neg()
+                } else {
+                    u64::from((imm as u32).wrapping_neg())
+                },
             },
             Insn::Bl { target } => Op::Call(target),
             Insn::B { target } => Op::Jump(target),

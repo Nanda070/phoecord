@@ -2,6 +2,8 @@
 //! every binary of its [`Family`], whatever the ISA.
 
 #[cfg(desktop_locators)]
+pub mod autocomplete;
+#[cfg(desktop_locators)]
 pub mod build_expiry;
 #[cfg(desktop_locators)]
 pub mod call_idle;
@@ -30,11 +32,17 @@ pub mod folder_icon;
 #[cfg(desktop_locators)]
 pub mod forward;
 #[cfg(desktop_locators)]
+pub mod frames;
+#[cfg(desktop_locators)]
 pub mod gateway;
+#[cfg(desktop_locators)]
+pub mod gif_menu;
 #[cfg(desktop_locators)]
 pub mod gif_picker;
 #[cfg(desktop_locators)]
 pub mod header;
+#[cfg(desktop_locators)]
+pub mod hosted;
 #[cfg(desktop_locators)]
 pub mod http;
 #[cfg(desktop_locators)]
@@ -51,6 +59,8 @@ pub mod message_fade;
 pub mod modal;
 #[cfg(desktop_locators)]
 pub mod mosaic;
+#[cfg(desktop_locators)]
+pub mod pending;
 #[cfg(desktop_locators)]
 pub mod profile_roles;
 #[cfg(desktop_locators)]
@@ -84,7 +94,13 @@ pub mod stream;
 #[cfg(desktop_locators)]
 pub mod svg;
 #[cfg(desktop_locators)]
+pub mod titlebar;
+#[cfg(desktop_locators)]
+pub mod tokio;
+#[cfg(desktop_locators)]
 pub mod transport;
+#[cfg(desktop_locators)]
+pub mod user_link;
 #[cfg(desktop_locators)]
 pub mod user_panel;
 #[cfg(desktop_locators)]
@@ -220,6 +236,16 @@ impl std::fmt::Display for Frame {
     }
 }
 
+/// Where the type name of Mana's hosted `path` (`modal::Modal`) lies. Discord
+/// renamed the hosted components' crate from `mana_html` to `leyline`.
+#[cfg(desktop_locators)]
+pub(crate) fn hosted_type(ix: &Index<'_>, path: &str) -> Vec<usize> {
+    ["mana_html", "leyline"]
+        .into_iter()
+        .flat_map(|krate| ix.text(format!("{krate}::hosted::{path}").as_bytes()))
+        .collect()
+}
+
 /// `(base, offset, size)` of an x86 `and [base + offset], 0`, which clears
 /// the field as a store of zero would.
 #[cfg(desktop_locators)]
@@ -274,7 +300,7 @@ pub(crate) fn off_stack(ix: &Index<'_>, regs: &Regs, base: Reg) -> bool {
 /// A frame address far above any real one, which [`seeded_steps`] points an
 /// entry argument at.
 #[cfg(desktop_locators)]
-const ARG: isize = 1 << 40;
+pub(crate) const ARG: isize = 1 << 40;
 
 /// `steps` behind synthetic first steps pointing each seeded register at
 /// [`ARG`] plus its offset, so that [`Val::Stack`] values past `ARG / 2` are
@@ -350,7 +376,23 @@ pub(crate) struct Copied {
     pub step: usize,
     /// Where it copies to.
     pub dest: Val,
+    pub src: Val,
     pub len: usize,
+}
+
+/// Whether `step` is an x86 `rep movsb`, which copies `rcx` bytes from `rsi`
+/// to `rdi`.
+#[cfg(desktop_locators)]
+pub(crate) fn rep_movsb(ix: &Index<'_>, step: &Step) -> bool {
+    matches!(step.native, Native::X86(iced_x86::Mnemonic::Movsb))
+        && ix
+            .image
+            .read(step.at, usize::from(step.len))
+            .is_some_and(|code| {
+                iced_x86::Decoder::new(64, code, iced_x86::DecoderOptions::NONE)
+                    .decode()
+                    .has_rep_prefix()
+            })
 }
 
 /// Every copy of a constant length: x86 `rep movsb` (into `rdi`, `rcx`
@@ -359,18 +401,10 @@ pub(crate) struct Copied {
 #[cfg(desktop_locators)]
 pub(crate) fn copies(ix: &Index<'_>, steps: &[Step], regs: &[Regs]) -> Vec<Copied> {
     const RDI: Reg = 7;
+    const RSI: Reg = 6;
     const RCX: Reg = 1;
-    let (Some(dest), Some(len)) = (ix.isa.arg(0), ix.isa.arg(2)) else {
+    let (Some(dest), Some(src), Some(len)) = (ix.isa.arg(0), ix.isa.arg(1), ix.isa.arg(2)) else {
         return Vec::new();
-    };
-    let repeats = |step: &Step| {
-        ix.image
-            .read(step.at, usize::from(step.len))
-            .is_some_and(|code| {
-                iced_x86::Decoder::new(64, code, iced_x86::DecoderOptions::NONE)
-                    .decode()
-                    .has_rep_prefix()
-            })
     };
     steps
         .iter()
@@ -385,10 +419,10 @@ pub(crate) fn copies(ix: &Index<'_>, steps: &[Step], regs: &[Regs]) -> Vec<Copie
             {
                 return None;
             }
-            let (to, bytes) = match step.native {
-                Native::X86(iced_x86::Mnemonic::Movsb) if repeats(step) => (RDI, RCX),
-                Native::Arm64(Insn::Br { .. }) => (dest, len),
-                _ if flow::calls(step) || matches!(step.op, Op::Jump(_)) => (dest, len),
+            let (to, from, bytes) = match step.native {
+                _ if rep_movsb(ix, step) => (RDI, RSI, RCX),
+                Native::Arm64(Insn::Br { .. }) => (dest, src, len),
+                _ if flow::calls(step) || matches!(step.op, Op::Jump(_)) => (dest, src, len),
                 _ => return None,
             };
             let Val::Imm(bytes) = regs[at][usize::from(bytes)] else {
@@ -397,6 +431,7 @@ pub(crate) fn copies(ix: &Index<'_>, steps: &[Step], regs: &[Regs]) -> Vec<Copie
             Some(Copied {
                 step: at,
                 dest: regs[at][usize::from(to)],
+                src: regs[at][usize::from(from)],
                 len: usize::try_from(bytes).ok()?,
             })
         })
@@ -1044,7 +1079,7 @@ pub const LOCATORS: &[Locator] = &[
         families: DESKTOP,
         run: |ix| {
             let found = counts::pending_counts(ix)?;
-            hookable(ix, counts::home_count(ix, found.friend_requests)?.func)
+            hookable(ix, counts::home_count(ix, &found)?.func)
         },
     },
     #[cfg(desktop_locators)]
@@ -1053,7 +1088,7 @@ pub const LOCATORS: &[Locator] = &[
         families: DESKTOP,
         run: |ix| {
             let found = counts::pending_counts(ix)?;
-            hookable(ix, counts::home_badge(ix, found.friend_requests)?.func)
+            hookable(ix, counts::home_badge(ix, &found)?.func)
         },
     },
     #[cfg(desktop_locators)]
@@ -1450,9 +1485,10 @@ fn enforced_shape(ix: &Index<'_>, steps: &[Step], this: Reg) -> bool {
 #[cfg(desktop_locators)]
 fn x86_access_enforced<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
     const ENFORCED: usize = 9;
-    // Linux and Windows open with `push rax`, macOS with `push rbp; mov rbp,
-    // rsp`. The `mov eax, state` after that keeps the scan of every function
-    // to three decodes.
+    // Linux and Windows open with `push rax` (Windows 2.0.100825 with `sub rsp,
+    // 0x28`), macOS with `push rbp; mov rbp, rsp`. The `mov eax, state` or
+    // `mov this, [this]` after that keeps the scan of every function to three
+    // decodes.
     fn body<'st>(ix: &Index<'_>, head: &'st [Step]) -> &'st [Step] {
         match x86_frame(ix, head) {
             0 => head.get(1..).unwrap_or_default(),
@@ -1460,17 +1496,28 @@ fn x86_access_enforced<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
         }
     }
     let this = ix.isa.arg(0).ok_or("no first argument register")?;
-    ix.heads(3, |head| {
-        matches!(
-            body(ix, head),
-            [
-                Step {
-                    op: Op::Imm { reg: 0, .. },
-                    ..
-                },
+    ix.heads(3, |head| match body(ix, head) {
+        [
+            Step {
+                op: Op::Imm { reg: 0, .. },
                 ..
-            ]
-        )
+            },
+            ..,
+        ] => true,
+        [
+            Step {
+                op:
+                    Op::Load {
+                        reg,
+                        base,
+                        offset: 0,
+                        size: 8,
+                    },
+                ..
+            },
+            ..,
+        ] => *reg == this && *base == this,
+        _ => false,
     })
     .filter(|func| x86_enforced_shape(ix, body(ix, &func.head(ENFORCED + 2)), this))
     .one("client_access::enforced")
@@ -1495,36 +1542,62 @@ pub(crate) fn x86_frame(ix: &Index<'_>, head: &[Step]) -> usize {
     }
 }
 
-/// Whether `body` is x86 `enforced` past its opening push: `mov eax, state;
-/// add rax, [this]; mov this, rax; call read; mov al, [rax + flag]; xor al, 1;
-/// pop; ret`.
+/// Whether `body` is x86 `enforced` past its opening push or `sub rsp`:
+/// `mov eax, state; add rax, [this]; mov this, rax`, or on 2.0.100825 with a
+/// small offset `mov this, [this]; add this, state`, then `call read; mov al,
+/// [rax + flag]; xor al, 1; pop; ret`.
 #[cfg(desktop_locators)]
 fn x86_enforced_shape(ix: &Index<'_>, body: &[Step], this: Reg) -> bool {
     use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
-    let [state, add, arg, call, flag, xor, _, ret] = body else {
-        return false;
-    };
     let decode = |step: &Step| -> Option<Instruction> {
         let code = ix.image.read(step.at, usize::from(step.len))?;
         Some(Decoder::new(64, code, DecoderOptions::NONE).decode())
     };
+    let tail = match body {
+        [state, add, arg, tail @ ..]
+            if matches!(
+               (state.op, arg.op),
+               (Op::Imm { reg: 0, .. }, Op::Move { dst, src: 0 }) if dst == this
+            ) && decode(add).is_some_and(|insn| {
+                insn.mnemonic() == Mnemonic::Add
+                    && insn.op0_register() == Register::RAX
+                    && insn.op1_kind() == OpKind::Memory
+                    && insn.memory_base().number() == usize::from(this)
+                    && insn.memory_index() == Register::None
+                    && insn.memory_displacement64() == 0
+            }) =>
+        {
+            tail
+        }
+        [load, add, tail @ ..]
+            if matches!(
+               (load.op, add.op),
+               (
+                  Op::Load { reg, base, offset: 0, size: 8 },
+                  Op::Offset { reg: to, base: from, offset: 1.. },
+               ) if reg == this && base == this && to == this && from == this
+            ) =>
+        {
+            tail
+        }
+        _ => return false,
+    };
+    let [call, flag, xor, _, ret] = tail else {
+        return false;
+    };
     matches!(
-       (state.op, arg.op, call.op, flag.op, ret.op),
-       (
-          Op::Imm { reg: 0, .. },
-          Op::Move { dst, src: 0 },
-          Op::Call(_),
-          Op::Load { reg: 0, base: 0, size: 1, .. },
-          Op::Ret,
-       ) if dst == this
-    ) && decode(add).is_some_and(|insn| {
-        insn.mnemonic() == Mnemonic::Add
-            && insn.op0_register() == Register::RAX
-            && insn.op1_kind() == OpKind::Memory
-            && insn.memory_base().number() == usize::from(this)
-            && insn.memory_index() == Register::None
-            && insn.memory_displacement64() == 0
-    }) && decode(xor).is_some_and(|insn| {
+        (call.op, flag.op, ret.op),
+        (
+            Op::Call(_),
+            Op::Load {
+                reg: 0,
+                base: 0,
+                size: 1,
+                ..
+            },
+            Op::Ret
+        )
+    ) && decode(xor).is_some_and(|insn| {
         insn.mnemonic() == Mnemonic::Xor
             && insn.op0_register() == Register::AL
             && insn.op1_kind() == OpKind::Immediate8
@@ -1918,16 +1991,17 @@ pub fn media_fetch<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
 }
 
 /// `getEmojiUnavailableReason(&Emoji, &EmojiContext)`, a leaf that answers 3
-/// for profiles before anything else.
+/// for profiles before anything else, or the function Windows 2.0.3 inlines
+/// it into.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct EmojiCheck {
     pub func: usize,
     /// `EmojiContext.intention`, 3 (`CHAT`) for the message box.
     pub intention: usize,
-    /// Whether the check is inlined into `func` (2.0.3) rather than being it: `func` is then
-    /// the address of its `mov al, 3`, and no entry hook can answer for it.
-    #[serde(default)]
-    pub inlined: bool,
+    /// The argument holding the context.
+    pub context: usize,
+    /// The integer arguments `func` reads, which a detour forwards.
+    pub args: usize,
 }
 
 /// Every build opens it `intention = ctx.intention; if intention | 2 == 14
@@ -1961,9 +2035,8 @@ pub fn emoji_check(ix: &Index<'_>) -> Found<EmojiCheck> {
     let func = match checks.one("emoji check") {
         Ok(func) => func,
         #[cfg(desktop_locators)]
-        Err(err) if matches!(ix.isa, Isa::X86_64 { .. }) => {
-            return inlined_emoji_check(ix).map_err(|inlined| format!("{err}; {inlined}"));
-        }
+        Err(err) => return inlined_emoji_check(ix).map_err(|inlined| format!("{err}, {inlined}")),
+        #[cfg(not(desktop_locators))]
         Err(err) => return Err(err),
     };
     let head = func.head(FRAME + 1);
@@ -1974,58 +2047,86 @@ pub fn emoji_check(ix: &Index<'_>) -> Found<EmojiCheck> {
         func: func.start,
         intention: usize::try_from(offset)
             .map_err(|_| format!("emoji check at {func:?} reads a negative offset"))?,
-        inlined: false,
+        context: 1,
+        args: 2,
     })
 }
 
+/// The caller the check is inlined into on Windows since 2.0.3, which the
+/// emoji autocomplete calls: its `intention | 2 == 14` test reads the byte off
+/// one of its arguments, which [`EmojiCheck::context`] names.
 #[cfg(desktop_locators)]
-/// The check inlined into its caller, as 2.0.3 builds it: a context byte loaded, `mov al, 3`,
-/// the byte `| 2` compared with 14 and a branch, in a few instructions.
 fn inlined_emoji_check(ix: &Index<'_>) -> Found<EmojiCheck> {
-    const SHAPES: [crate::pattern::Pattern; 4] = [
-        crate::pattern::Pattern::new("B0 03 ?? ?? ?? 83 ?? 02 83 ?? 0E"),
-        crate::pattern::Pattern::new("B0 03 ?? ?? ?? ?? 83 ?? 02 ?? 83 ?? 0E"),
-        crate::pattern::Pattern::new("B0 03 ?? ?? ?? ?? 83 ?? 02 83 ?? 0E"),
-        crate::pattern::Pattern::new("B0 03 ?? ?? ?? 83 ?? 02 ?? 83 ?? 0E"),
-    ];
-    const BEFORE: usize = 4;
-    let mut found = SHAPES
+    /// The most steps between the intention read, its compare with 14 and the
+    /// 3 it answers.
+    const NEAR: usize = 6;
+    /// The most arguments [`EmojiCheck::args`] can name, which detours forward.
+    const MOST: usize = 8;
+    let mut callees = ix
+        .source("expressions/src/autocomplete.rs")
+        .iter()
+        .flat_map(Func::calls)
+        .collect::<Vec<_>>();
+    callees.sort_unstable();
+    callees.dedup();
+    let found = callees
         .into_iter()
-        .flat_map(|shape| ix.image.scan(shape))
-        .filter_map(|site| {
-            let steps = ix.function(site)?.steps();
-            let at = steps.iter().position(|step| step.at == site)?;
-            if !matches!(steps[at].op, Op::Imm { value: 3, .. }) {
-                return None;
-            }
-            let compare = steps[at + 1..]
+        .filter_map(|callee| ix.func(callee).ok())
+        .filter_map(|func| {
+            // macOS keeps the context from an outlined stub's `mov x19, x0`.
+            let steps = func.flat_steps();
+            let test = steps
                 .iter()
-                .take(3)
-                .position(|step| matches!(step.op, Op::Cmp { value: 14, .. }))?
-                + at
-                + 1;
-            if !matches!(steps.get(compare + 1)?.op, Op::Branch(_)) {
-                return None;
-            }
-            steps[at.saturating_sub(BEFORE)..at]
+                .position(|step| matches!(step.op, Op::Cmp { value: 14, .. }))?;
+            let (offset, base, at) =
+                (test.saturating_sub(NEAR)..test)
+                    .rev()
+                    .find_map(|at| match steps[at].op {
+                        Op::Load {
+                            base,
+                            offset,
+                            size: 1,
+                            ..
+                        } => Some((offset, base, at)),
+                        _ => None,
+                    })?;
+            // x86 loads the 3 before the compare, arm64 after its branch.
+            steps[at..steps.len().min(test + NEAR)]
                 .iter()
-                .rev()
-                .find_map(|step| match step.op {
-                    Op::Load {
-                        size: 1, offset, ..
-                    } => usize::try_from(offset).ok(),
-                    _ => None,
-                })
-                .map(|intention| (site, intention))
+                .any(|step| matches!(step.op, Op::Imm { value: 3, .. }))
+                .then_some((func, offset, base, at))
         })
         .collect::<Vec<_>>();
-    found.sort_unstable();
-    found.dedup();
-    let (site, intention) = crate::one("inlined emoji check", &found)?;
+    let [(func, offset, base, at)] = found[..] else {
+        return Err(format!("inlined emoji check matched {} times", found.len()));
+    };
+    let steps = func.flat_steps();
+    let context = (0..MOST)
+        .find(|&index| {
+            ix.isa.arg(index).is_some_and(|arg| {
+                let mut held = false;
+                crate::index::flow::follow(ix.isa, &steps[..=at], arg, |step, holds| {
+                    if step.at == steps[at].at {
+                        held = holds(base);
+                    }
+                });
+                held
+            })
+        })
+        .ok_or_else(|| format!("the inlined emoji check at {func:?} reads no argument"))?;
+    let registers = (0..MOST).take_while(|&n| ix.isa.arg(n).is_some()).count();
+    let args = stack_arity(ix, &func).unwrap_or(registers);
+    if args > MOST {
+        return Err(format!(
+            "the inlined emoji check at {func:?} takes {args} arguments"
+        ));
+    }
     Ok(EmojiCheck {
-        func: site,
-        intention,
-        inlined: true,
+        func: func.start,
+        intention: usize::try_from(offset)
+            .map_err(|_| format!("emoji check at {func:?} reads a negative offset"))?,
+        context,
+        args,
     })
 }
 
@@ -2065,6 +2166,37 @@ pub fn entry_moved(image: &Image<'_>, func: usize) -> Found<usize> {
 /// Detours forward this many, as builds add arguments silently.
 #[must_use]
 pub fn stack_arity(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
+    let mut highest = None::<usize>;
+    crate::index::flow::walk(ix.isa, &framed_steps(func), |_, step, vals| {
+        if let Op::Load { base, offset, .. } = step.op
+            && let crate::index::flow::Val::Stack(at) = vals[usize::from(base)]
+        {
+            highest = highest.max(stack_arg(ix, at + offset));
+        }
+    });
+    highest.map(|arg| arg + 1)
+}
+
+/// `func`'s steps with every move of `sp` in `writeback`, as
+/// [`crate::index::flow::walk`] needs to place its stack slots.
+#[must_use]
+pub fn framed_steps(func: &Func<'_>) -> Vec<crate::index::Step> {
+    // macOS openings save registers and move `sp` in an outlined stub.
+    let mut steps = func.flat_steps();
+    // An arm64 opening can move `sp` with a single pre-indexed `str`, which
+    // `Op` leaves out.
+    for step in &mut steps {
+        if let Native::Arm64(Insn::Writeback { rn, imm, .. }) = step.native {
+            step.writeback = Some((rn, imm));
+        }
+    }
+    steps
+}
+
+/// The integer argument a function finds at entry `sp` plus `at`, past those
+/// in registers, when `at` is one of its first 32 stack arguments.
+#[must_use]
+pub fn stack_arg(ix: &Index<'_>, at: isize) -> Option<usize> {
     const MOST: isize = 32;
     let regs = (0..16).take_while(|&n| ix.isa.arg(n).is_some()).count();
     // Win64 callers reserve 32 bytes of home space under the stack arguments.
@@ -2076,26 +2208,11 @@ pub fn stack_arity(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
         crate::index::Isa::Aarch64 | crate::index::Isa::Thumb2 => 0,
     };
     let width = isize::try_from(ix.image.pointer_width).ok()?;
-    let mut steps = func.steps();
-    // An arm64 opening can move `sp` with a single pre-indexed `str`, which
-    // `Op` leaves out.
-    for step in &mut steps {
-        if let Native::Arm64(Insn::Writeback { rn, imm, .. }) = step.native {
-            step.writeback = Some((rn, imm));
-        }
+    let slot = at - first;
+    if slot % width != 0 || slot >= MOST * width {
+        return None;
     }
-    let mut highest = None::<isize>;
-    crate::index::flow::walk(ix.isa, &steps, |_, step, vals| {
-        if let Op::Load { base, offset, .. } = step.op
-            && let crate::index::flow::Val::Stack(at) = vals[usize::from(base)]
-        {
-            let slot = at + offset - first;
-            if slot >= 0 && slot % width == 0 && slot < MOST * width {
-                highest = highest.max(Some(slot / width));
-            }
-        }
-    });
-    Some(regs + 1 + usize::try_from(highest?).ok()?)
+    Some(regs + usize::try_from(slot / width).ok()?)
 }
 
 /// Whether an inline hook can hook `func`'s entry. On arm64 it jumps back from the
