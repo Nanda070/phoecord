@@ -76,6 +76,8 @@ pub const NAMES: &[&str] = &[
     "element_input_read",
     "element_input_new",
     "modifier_update",
+    "element_image",
+    "element_image_source",
 ];
 
 /// Every name of [`NAMES`] with its RVA (`rva` turns an address into one), or why it missed.

@@ -83,7 +83,196 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
         "modifier_update",
         modifier_update(ix).map(|update| update.func),
     );
+    put(
+        "element_image",
+        layout
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|l| image_new(ix, l)),
+    );
+    put(
+        "element_image_source",
+        layout
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|l| image_builders(ix, l))
+            .map(|i| i.source),
+    );
     found
+}
+
+/// The client's image element constructor and `ImageSource` from a `&str`
+/// ([`image_builders`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ImageBuilders {
+    /// `(out, source, id_ptr, id_len)`, naming the element with a `&'static str`.
+    pub new: usize,
+    /// `fn(ptr, len) -> source`.
+    pub source: usize,
+}
+
+/// The constructors of the client's image element: small functions whose one call is
+/// `StyleRefinement::default` (into the frame, then copied to the element's start), which keep
+/// their second argument, the source, past the style in the element. `(start, source offset,
+/// whether the id is the `&'static str` its third and fourth arguments make)`.
+fn image_news(ix: &Index<'_>, layout: &GpuiLayout) -> Found<Vec<(usize, isize, bool)>> {
+    const LONGEST: usize = 0x100;
+    let default = style_default(ix, layout)?;
+    let style = isize::try_from(layout.style.bytes).map_err(|e| e.to_string())?;
+    let (Some(out), Some(source), Some(id), Some(id_len)) =
+        (ix.isa.arg(0), ix.isa.arg(1), ix.isa.arg(2), ix.isa.arg(3))
+    else {
+        return Err("no argument registers".to_owned());
+    };
+    let sp = ix.isa.sp();
+    let frame: Reg = 5;
+    let mut news = Vec::new();
+    for site in ix.call_sites(default) {
+        let Some(func) = ix.function(site).filter(|f| f.size() <= LONGEST) else {
+            continue;
+        };
+        if func.calls() != [default] {
+            continue;
+        }
+        let steps = func.steps();
+        // Where each entry argument is held, through moves.
+        let mut held = [1_u32 << out, 1_u32 << source, 1_u32 << id, 1_u32 << id_len];
+        let mut kept = None;
+        let mut named = [false; 2];
+        for step in &steps {
+            if let Op::Move { dst, src } = step.op {
+                for set in &mut held {
+                    if *set & 1 << src != 0 {
+                        *set |= 1 << dst;
+                    } else {
+                        *set &= !(1 << dst);
+                    }
+                }
+            }
+            if let Op::Store {
+                value: Value::Reg(reg),
+                base,
+                offset,
+                size: 8,
+            } = step.op
+            {
+                if held[1] & 1 << reg != 0 && held[0] & 1 << base != 0 && offset >= style {
+                    kept = Some(offset);
+                }
+                if base == sp || base == frame {
+                    named[0] |= held[2] & 1 << reg != 0;
+                    named[1] |= held[3] & 1 << reg != 0;
+                }
+            }
+        }
+        if let Some(at) = kept {
+            news.push((func.start, at, named == [true, true]));
+        }
+    }
+    news.sort_unstable();
+    news.dedup();
+    Ok(news)
+}
+
+/// The image constructor that names its element with the `&'static str` it is given
+/// (`element_image`); the others take other ids. Its call of `StyleRefinement::default` is at
+/// `+0x4b` on 0.1.0.2498, 2.0.101321 and 2.0.101329 alike (the function is the same there,
+/// instruction for instruction), as `hooks::found`'s `IMAGE_STYLE_CALL` expects.
+pub fn image_new(ix: &Index<'_>, layout: &GpuiLayout) -> Found<usize> {
+    let named = image_news(ix, layout)?
+        .into_iter()
+        .filter(|&(_, _, named)| named)
+        .map(|(start, ..)| start)
+        .collect::<Vec<_>>();
+    one("image element constructor", &named)
+}
+
+/// [`ImageBuilders`]: the image constructor that names its element with the `&'static str` it is
+/// given (`element_image`; the others take other ids), and the function whose result each
+/// caller of that constructor hands it as the source (`element_image_source`).
+pub fn image_builders(ix: &Index<'_>, layout: &GpuiLayout) -> Found<ImageBuilders> {
+    const BEFORE: usize = 8;
+    /// The source's tag for a URI string.
+    const URI: u64 = 5;
+    let new = image_new(ix, layout)?;
+    let (Some(source), Some(first)) = (ix.isa.arg(1), ix.isa.arg(0)) else {
+        return Err("no argument registers".to_owned());
+    };
+    let ret = ix.isa.ret();
+    let len_to = ix.isa.arg(2).ok_or("no third argument register")?;
+    let mut sources = Vec::new();
+    {
+        let ctor = new;
+        for site in ix.call_sites(ctor) {
+            let Some(caller) = ix.function(site) else {
+                continue;
+            };
+            let steps = caller.steps();
+            let Some(at) = steps.iter().position(|step| step.at == site) else {
+                continue;
+            };
+            let window = &steps[at.saturating_sub(BEFORE)..at];
+            let Some(call) = window
+                .iter()
+                .rposition(|step| matches!(step.op, Op::Call(_)))
+            else {
+                continue;
+            };
+            let Op::Call(made) = window[call].op else {
+                continue;
+            };
+            let handed = window[call + 1..].iter().any(|step| {
+                step.op
+                    == Op::Move {
+                        dst: source,
+                        src: ret,
+                    }
+            });
+            // The `&str` maker hands its pointer and length on, one register along, to the
+            // string it builds in its frame before its first call: `(ptr, len)` becomes
+            // `(out, ptr, len)`. Makers from a `String` or an `Arc` take one argument.
+            let from_str = ix.func(made).is_ok_and(|func| {
+                let steps = func.steps();
+                let head = steps
+                    .iter()
+                    .take_while(|step| !matches!(step.op, Op::Call(_)))
+                    .map(|step| step.op)
+                    .collect::<Vec<_>>();
+                // Then it tags the string as the source's URI (5) and converts it: two calls.
+                let tags = steps.iter().any(|step| {
+                    matches!(
+                        step.op,
+                        Op::Store {
+                            value: Value::Imm(URI),
+                            size: 8,
+                            ..
+                        }
+                    )
+                });
+                func.size() <= SMALL
+                    && func.start != ctor
+                    && func.calls().len() == 2
+                    && tags
+                    && head.contains(&Op::Move {
+                        dst: len_to,
+                        src: source,
+                    })
+                    && head.contains(&Op::Move {
+                        dst: source,
+                        src: first,
+                    })
+            });
+            if handed && from_str {
+                sources.push(made);
+            }
+        }
+    }
+    sources.sort_unstable();
+    sources.dedup();
+    Ok(ImageBuilders {
+        new,
+        source: one("ImageSource from a &str", &sources)?,
+    })
 }
 
 /// The per-event keyboard modifier writer ShowAllMessageButtons hooks
