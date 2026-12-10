@@ -253,7 +253,19 @@ pub enum VoiceChange {
 }
 
 impl VoiceStates {
-    pub const EVENTS: &'static [&'static str] = &["READY", "GUILD_CREATE", "VOICE_STATE_UPDATE"];
+    /// `READY_SUPPLEMENTAL` carries the servers' calls on current gateways, `PASSIVE_UPDATE_V2`
+    /// the changes in servers that are not open (as Sunbird's voice-indicator reads them).
+    pub const EVENTS: &'static [&'static str] = &[
+        "READY",
+        "READY_SUPPLEMENTAL",
+        "GUILD_CREATE",
+        "GUILD_DELETE",
+        "VOICE_STATE_UPDATE",
+        "VOICE_STATE_UPDATE_BATCH",
+        "PASSIVE_UPDATE_V2",
+        "CALL_CREATE",
+        "CALL_DELETE",
+    ];
 
     /// Updates the table; returns the change for `VOICE_STATE_UPDATE`.
     pub fn observe(&mut self, name: &str, d: &Val) -> Option<VoiceChange> {
@@ -264,8 +276,70 @@ impl VoiceStates {
                 }
                 None
             }
+            // Every server's calls as of login, so it replaces what a reconnect missed.
+            "READY_SUPPLEMENTAL" => {
+                self.users.retain(|_, &mut (guild, _)| guild == 0);
+                for g in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
+                    self.load_guild(g);
+                }
+                None
+            }
             "GUILD_CREATE" => {
                 self.load_guild(d);
+                None
+            }
+            // An outage sends `unavailable`, and the calls go on.
+            "GUILD_DELETE" => {
+                if d.get("unavailable").and_then(Val::as_bool) != Some(true)
+                    && let Some(gid) = d.id_at(&["id"])
+                {
+                    self.users.retain(|_, &mut (guild, _)| guild != gid);
+                }
+                None
+            }
+            "VOICE_STATE_UPDATE_BATCH" => {
+                let guild = d.id_at(&["guild_id"]);
+                for vs in d.get("voice_states").map(Val::as_list).unwrap_or(&[]) {
+                    if let Some(guild) = vs.id_at(&["guild_id"]).or(guild) {
+                        self.set(vs, guild);
+                    }
+                }
+                None
+            }
+            "PASSIVE_UPDATE_V2" => {
+                let guild = d.id_at(&["guild_id"])?;
+                for vs in d
+                    .get("updated_voice_states")
+                    .map(Val::as_list)
+                    .unwrap_or(&[])
+                {
+                    self.set(vs, guild);
+                }
+                for user in d
+                    .get("removed_voice_states")
+                    .map(Val::as_list)
+                    .unwrap_or(&[])
+                    .iter()
+                    .filter_map(Val::snowflake)
+                {
+                    if self.users.get(&user).is_some_and(|&(g, _)| g == guild) {
+                        self.users.remove(&user);
+                    }
+                }
+                None
+            }
+            "CALL_CREATE" => {
+                for vs in d.get("voice_states").map(Val::as_list).unwrap_or(&[]) {
+                    self.set(vs, 0);
+                }
+                None
+            }
+            "CALL_DELETE" => {
+                if d.get("unavailable").and_then(Val::as_bool) != Some(true)
+                    && let Some(channel) = d.id_at(&["channel_id"])
+                {
+                    self.users.retain(|_, &mut (_, c)| c != channel);
+                }
                 None
             }
             "VOICE_STATE_UPDATE" => {
@@ -288,6 +362,21 @@ impl VoiceStates {
                 }
             }
             _ => None,
+        }
+    }
+
+    /// One voice state of `guild` (0: a DM call); without a channel the user left.
+    fn set(&mut self, vs: &Val, guild: u64) {
+        let Some(user) = vs.id_at(&["user_id"]) else {
+            return;
+        };
+        match vs.id_at(&["channel_id"]) {
+            Some(channel) => {
+                self.users.insert(user, (guild, channel));
+            }
+            None => {
+                self.users.remove(&user);
+            }
         }
     }
 
@@ -997,4 +1086,38 @@ mod tests {
             Some("written")
         );
     }
+
+    #[test]
+    fn voice_states_come_from_supplemental_batches_passive_updates_and_calls() {
+        let val = |s: &str| crate::testutil::j(s);
+        let mut v = VoiceStates::default();
+        v.observe(
+            "READY_SUPPLEMENTAL",
+            &val(r#"{"guilds":[{"id":"1","voice_states":[{"user_id":"7","channel_id":"12"}]}]}"#),
+        );
+        assert_eq!(v.channel_of(7), Some(12));
+        v.observe(
+            "PASSIVE_UPDATE_V2",
+            &val(r#"{"guild_id":"1","updated_voice_states":[{"user_id":"8","channel_id":"13"}],
+                 "removed_voice_states":["7"]}"#),
+        );
+        assert_eq!((v.channel_of(7), v.channel_of(8)), (None, Some(13)));
+        v.observe(
+            "VOICE_STATE_UPDATE_BATCH",
+            &val(r#"{"guild_id":"1","voice_states":[{"user_id":"8","channel_id":null},
+                 {"user_id":"9","channel_id":"13"}]}"#),
+        );
+        assert_eq!((v.channel_of(8), v.channel_of(9)), (None, Some(13)));
+        v.observe(
+            "CALL_CREATE",
+            &val(r#"{"channel_id":"99","voice_states":[{"user_id":"5","channel_id":"99"}]}"#),
+        );
+        v.observe("GUILD_DELETE", &val(r#"{"id":"1","unavailable":true}"#));
+        assert_eq!(v.channel_of(9), Some(13), "an outage keeps the calls");
+        v.observe("GUILD_DELETE", &val(r#"{"id":"1"}"#));
+        assert_eq!((v.channel_of(9), v.channel_of(5)), (None, Some(99)));
+        v.observe("CALL_DELETE", &val(r#"{"channel_id":"99"}"#));
+        assert_eq!(v.channel_of(5), None);
+    }
+
 }
