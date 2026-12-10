@@ -757,7 +757,7 @@ Desktop Phoenix gets the loader only when `phoecord launch --channel phoenix` st
 
 **Done when:** the command and icon builders are tested on stand-ins, `loader.log` says `taskbar: pins of this window start through <phoecord.exe>`, and a live check on Windows confirms that a pin made from the running window starts Phoenix with the loader (2.5.1 if it cannot be run before).
 
-### 2.4.31. Full support of the latest Phoenix Stable and Canary (Nanda, ken, ctyzc, buslan; ruling 2026-12-10)
+### 2.4.31. Full support of the latest Phoenix Stable and Canary (Nanda, ken, ctyzc, buslan; ruling 2026-12-10; done 2026-12-10, release 0.10.0, PRs #477, #480, #481, #482, #496, #498, #501)
 
 Discord now ships Phoenix on Stable (2.0.101321 on 2026-12-10), PTB and Canary (2.0.101329), all newer than Development (2.0.101081); 0.1.0.2498 expires. The goal is full support of the latest **Stable** and **Canary**; Development is dropped. On Stable, `phoecord sigs` finds 70 structural locators and misses 43, and `phoecord check` finds 1 of the 5 table targets (the allocator).
 
@@ -774,6 +774,14 @@ Discord now ships Phoenix on Stable (2.0.101321 on 2026-12-10), PTB and Canary (
 **How:** each developer checks his places without starting Discord: `phoecord sigs %LOCALAPPDATA%\DiscordPhoenix\phoecord-builds\2.0.101321\Discord.exe` (the build is downloaded by the PhoeCord app: Install → Discord build → Stable → Update to Stable, or by `phoecord phoenix-update --release stable`). A PR names the places that became `found`; PRs are merged as they open (rebase, commits kept). The 2.5.1 checks go on in parallel.
 
 **Done when:** `phoecord sigs` and `phoecord check` find every target on Stable and Canary (each remaining miss documented with why), a `--full` launch on Stable installs every hook (`loader.log`), the plugins run live on Stable (main session on the owner's PC), and the next release ships with Stable as the default. Target: the night of 2026-12-10.
+
+### 2.4.32. Surviving new Phoenix builds (Nanda)
+
+Canary 2.0.101349 finds 66 of 111 targets: the structural locators of 2.4.31 hold on Stable 2.0.101321 and Canary 2.0.101329 but drift on a newer build, and the build then opens gate-only. **Scope:** make the structural locators robust to drift: a second route for each locator, no single offsets. **Done when:** `phoecord sigs` and `phoecord check` find 111 of 111 on the newest Stable and Canary (each remaining miss documented with why).
+
+### 2.4.33. Server menu on 2.x (Nanda)
+
+On 2.x PhoeCord's entries in the server right-click menu were drawn twice, with the hover offset, so 0.10.0 ships without them there. **Scope:** fix the double drawing and the offset; group PhoeCord's entries in one submenu like Notification Settings; give menu entries their own icons (issue #497). **Done when:** the server menu on Stable and Canary shows PhoeCord's entries once, in one submenu, with icons, and the live check is written in the ledger.
 
 ## Stage 2.5. Checks after the release
 
