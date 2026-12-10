@@ -4084,6 +4084,28 @@ fn member_nodes_surface(base: usize, log: &Logger) {
     }
     let names = phoecord_plugins::names::shared_names();
     let hidden = phoecord_plugins::show_hidden_things::shared_hidden();
+    let explain: member_nodes::Explain = {
+        let (names, hidden) = (names.clone(), hidden.clone());
+        Box::new(move |user| {
+            let guild = names.member_list_guild();
+            member_nodes::explain_row(
+                user,
+                member_nodes::RowFacts {
+                    guild,
+                    owner: guild.and_then(|g| names.owner(g)),
+                    crown_on: on.force_owner_crown,
+                    timeouts_on: on.show_hidden_things,
+                    timed_out: guild.is_some_and(|g| hidden.timed_out(g, user)),
+                    platforms_on: platforms,
+                    platforms: if platforms {
+                        crate::hooks::member_row::presence(user).len()
+                    } else {
+                        0
+                    },
+                },
+            )
+        })
+    };
     let decorate: member_nodes::Decorate = Box::new(move |user| {
         let models = crate::ui::name::Models {
             names: &names,
@@ -4127,6 +4149,7 @@ fn member_nodes_surface(base: usize, log: &Logger) {
             &adds,
             fns,
             decorate,
+            explain,
             hook_log,
         )
     };

@@ -75,7 +75,60 @@ pub fn inline_text(text: &str) -> [u8; 24] {
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use install::{Decorate, NodeFns, prepare};
+pub use install::{Decorate, Explain, NodeFns, prepare};
+
+/// What the plugins know about one member row, for the log of the first rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RowFacts {
+    /// The server whose member list is shown (`Names::member_list_guild`).
+    pub guild: Option<u64>,
+    /// Its owner, when the gateway said so.
+    pub owner: Option<u64>,
+    pub crown_on: bool,
+    pub timeouts_on: bool,
+    pub timed_out: bool,
+    pub platforms_on: bool,
+    /// How many platforms PlatformIndicators knows the member on.
+    pub platforms: usize,
+}
+
+/// Why `user`'s row gets what it gets: one clause per plugin that is on.
+pub fn explain_row(user: u64, facts: RowFacts) -> String {
+    let mut why = Vec::new();
+    if facts.crown_on || facts.timeouts_on {
+        match facts.guild {
+            None => why.push("no server yet (no member list request or SYNC seen)".to_owned()),
+            Some(guild) => why.push(format!("server {guild}")),
+        }
+    }
+    if facts.crown_on && facts.guild.is_some() {
+        why.push(match facts.owner {
+            None => "owner unknown".to_owned(),
+            Some(owner) if owner == user => "the owner: crown".to_owned(),
+            Some(owner) => format!("not the owner ({owner})"),
+        });
+    }
+    if !facts.crown_on {
+        why.push("crown off".to_owned());
+    }
+    if facts.timeouts_on && facts.guild.is_some() {
+        let timeout = if facts.timed_out {
+            "timed out"
+        } else {
+            "no timeout"
+        };
+        why.push(timeout.to_owned());
+    }
+    if !facts.timeouts_on {
+        why.push("timeouts off".to_owned());
+    }
+    why.push(if facts.platforms_on {
+        format!("{} platform(s)", facts.platforms)
+    } else {
+        "platforms off".to_owned()
+    });
+    why.join(", ")
+}
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
@@ -100,6 +153,9 @@ mod install {
 
     /// What to draw after a member's name, from the user id.
     pub type Decorate = Box<dyn Fn(u64) -> Vec<Piece> + Send + Sync>;
+    /// Why a member's row gets what it gets (the server, its owner, a timeout), for the log of the
+    /// first rows.
+    pub type Explain = Box<dyn Fn(u64) -> String + Send + Sync>;
 
     /// The client's node functions, as absolute addresses.
     #[derive(Clone, Copy, Debug)]
@@ -118,9 +174,15 @@ mod install {
         text_color: TextColorFn,
         push_text: PushTextFn,
         decorate: Decorate,
+        explain: Explain,
         log: LogFn,
         breaker: Breaker,
     }
+
+    /// How many distinct members' rows are logged with [`Explain`].
+    const ROWS_SAID: usize = 20;
+    /// The members logged so far.
+    static SAID: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
 
     /// One detour per call adding a name, as each may call its own copy of `add`.
     const ADDS: usize = 4;
@@ -152,6 +214,10 @@ mod install {
     /// `builder` must be the member name builder, `sites` `call rel32`s of it reading at most
     /// `stack_args <= 4` stack words, `adds` `call rel32`s of two-argument adds of a node to a
     /// row, and `fns` the client's node functions with the signatures above.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the located sites, the client's functions and the two callbacks"
+    )]
     pub unsafe fn prepare(
         builder: usize,
         stack_args: usize,
@@ -159,6 +225,7 @@ mod install {
         adds: &[usize],
         fns: NodeFns,
         decorate: Decorate,
+        explain: Explain,
         log: LogFn,
     ) -> Result<usize, HookError> {
         if stack_args > 4 || sites.len() > SITES || adds.len() > ADDS {
@@ -187,6 +254,7 @@ mod install {
                 text_color: std::mem::transmute::<usize, TextColorFn>(fns.text_color),
                 push_text: std::mem::transmute::<usize, PushTextFn>(fns.push_text),
                 decorate,
+                explain,
                 log,
                 breaker: Breaker::new("member_nodes"),
             }
@@ -281,9 +349,33 @@ mod install {
             .guard(&state.log, || row, || append(state, row, user))
     }
 
+    /// Logs, for the first [`ROWS_SAID`] members, what their row got and why.
+    fn say_row(state: &State, user: u64, pieces: &[Piece]) {
+        let Ok(mut said) = SAID.try_lock() else {
+            return;
+        };
+        if said.len() >= ROWS_SAID || said.contains(&user) {
+            return;
+        }
+        said.push(user);
+        let n = said.len();
+        drop(said);
+        let drawn: String = pieces.iter().map(|p| p.text.as_str()).collect();
+        let drawn = if drawn.trim().is_empty() {
+            "nothing".to_owned()
+        } else {
+            format!("{:?}", drawn.trim())
+        };
+        (state.log)(&format!(
+            "member nodes: row {n}/{ROWS_SAID} user {user}: appended {drawn} ({})",
+            (state.explain)(user)
+        ));
+    }
+
     /// Appends `user`'s pieces to `row` as text nodes; returns the row's handle.
     fn append(state: &State, mut row: *mut c_void, user: u64) -> *mut c_void {
         let pieces = (state.decorate)(user);
+        say_row(state, user, &pieces);
         if pieces.is_empty() {
             return row;
         }
@@ -328,6 +420,47 @@ mod install {
 mod tests {
     use super::*;
     use phoecord_plugins::platform_indicators::Platform;
+
+    #[test]
+    fn a_row_says_why_it_got_no_crown() {
+        let on = RowFacts {
+            crown_on: true,
+            timeouts_on: true,
+            platforms_on: false,
+            ..RowFacts::default()
+        };
+        assert_eq!(
+            explain_row(7, on),
+            "no server yet (no member list request or SYNC seen), platforms off"
+        );
+        let known = RowFacts {
+            guild: Some(5),
+            ..on
+        };
+        assert_eq!(
+            explain_row(7, known),
+            "server 5, owner unknown, no timeout, platforms off"
+        );
+        let owner = RowFacts {
+            owner: Some(7),
+            timed_out: true,
+            ..known
+        };
+        assert_eq!(
+            explain_row(7, owner),
+            "server 5, the owner: crown, timed out, platforms off"
+        );
+        assert!(explain_row(8, owner).contains("not the owner (7)"));
+        let off = RowFacts {
+            platforms_on: true,
+            platforms: 2,
+            ..RowFacts::default()
+        };
+        assert_eq!(
+            explain_row(7, off),
+            "crown off, timeouts off, 2 platform(s)"
+        );
+    }
 
     #[test]
     fn nothing_to_show_appends_nothing() {
