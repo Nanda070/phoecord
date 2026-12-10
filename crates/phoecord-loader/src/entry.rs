@@ -2610,6 +2610,37 @@ fn view_surfaces() -> crate::hooks::view_wrap::ViewHooks {
     crate::hooks::view_wrap::ViewHooks::new()
 }
 
+/// StreamerModeOnStream's switch (P.73): the client's own `set_streamer_mode`, called at the
+/// next frame after a plugin asks (`hooks::streamer_mode`). Put in whether or not the plugin is
+/// on at start (one atomic load per root render), so switching it on later needs no restart.
+#[cfg(target_arch = "x86_64")]
+fn streamer_mode_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    let setter = match scan.structural.map(|s| &s.targets.tweaks.streamer_mode) {
+        Some(Ok(rva)) => *rva,
+        Some(Err(e)) => return log.log(&format!("streamer mode: off ({e})")),
+        None => return log.log("streamer mode: off (no structural locators on this build)"),
+    };
+    let requests = match scan.frame_requests() {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("streamer mode: off, no frames ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image.
+    unsafe {
+        crate::hooks::frames::Frames::at(
+            base + requests.rva as usize,
+            base + requests.target.notify_rva as usize,
+            requests.target.callbacks,
+        );
+        crate::hooks::streamer_mode::install(hooks, base + setter);
+    }
+    log.log("streamer mode: the client's switch is in");
+}
+
 /// The profile surface (2.3.14): registered only when one of its plugins is on at start and the
 /// functions it builds with are found. Its switches and language are read once.
 #[cfg(target_arch = "x86_64")]
@@ -5792,6 +5823,7 @@ fn install_view_wraps(
             chat_bar_surface(&mut hooks, &scan, base, log);
             typing_surface(&mut hooks, &scan, base, log);
             typing_row_surface(&mut hooks, &scan, base, log);
+            streamer_mode_surface(&mut hooks, &scan, base, log);
         }
         member_nodes_surface(base, log);
         image_zoom_surface(&mut hooks, v, log);

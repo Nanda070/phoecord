@@ -935,9 +935,8 @@ pub trait Host {
         Err("Host::set_setting is not supported by this host".into())
     }
     /// Turn the client's own streamer mode on or off, as its switch in Discord's settings would
-    /// (StreamerModeOnStream). Only a host inside the client can do it; no host does yet: the
-    /// switch is not located on Phoenix 0.1.0.2498 (to find in RE: the streamer mode toggle in
-    /// the client's settings and the state it writes). Not in the frozen WIT.
+    /// (StreamerModeOnStream). Only a host inside the client can do it: the loader on Phoenix,
+    /// with the client's own setter, at its next frame. Not in the frozen WIT.
     fn set_streamer_mode(&mut self, on: bool) -> Result<(), String> {
         let _ = on;
         Err("Host::set_streamer_mode is not supported by this host".into())

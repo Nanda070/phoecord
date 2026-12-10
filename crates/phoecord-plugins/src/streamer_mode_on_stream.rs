@@ -8,10 +8,11 @@
 //! Here the gateway's own `STREAM_CREATE` and `STREAM_DELETE` dispatches are read (their
 //! `stream_key`, `guild:{guild}:{channel}:{user}` or `call:{channel}:{user}`, ends in the
 //! streamer's id, as the client's do) and [`Host::set_streamer_mode`] is asked to flip the
-//! switch. No host can yet: the client's streamer mode switch is not located on Phoenix
-//! 0.1.0.2498 (to find in RE: the streamer mode toggle in the client's settings and the state it
-//! writes). Until then the plugin writes once per run to the log why nothing happened. Traffic is
-//! never changed. No settings, as in Vencord.
+//! switch. On Phoenix the loader does it with the client's own `set_streamer_mode` (located
+//! structurally, `phoecord_sigs::locate::streamer_mode`), at the client's next frame; it runs in
+//! the loader's observer too, so a proxy launch switches it. A host that cannot (the proxy's own
+//! copy, a build whose switch is not located) refuses, and the plugin writes that once per run to
+//! the log. Traffic is never changed. No settings, as in Vencord.
 
 use crate::state::dispatch_data;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};

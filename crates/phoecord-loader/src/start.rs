@@ -76,6 +76,8 @@ pub fn engine_from(
     shared.modals = Arc::new(crate::ui::modal::SharedSink);
     // The client's own reply and edit commands, for MessageClickActions (2.4.18).
     shared.message_commands = Arc::new(crate::hooks::message_command::SharedSink);
+    // The client's own streamer mode switch, for StreamerModeOnStream (P.73).
+    shared.streamer_mode = Arc::new(crate::hooks::streamer_mode::SharedSink);
     let engine = Arc::new(Engine::new(
         Chain::new(phoecord_plugins::builtin()),
         shared,
@@ -120,7 +122,10 @@ pub fn observer_engine_from(paths: &Paths, log: &dyn Fn(&str)) -> Arc<Engine> {
         }
         off
     });
-    let shared = Shared::read_only(paths.data.join("plugins"));
+    let mut shared = Shared::read_only(paths.data.join("plugins"));
+    // Streamer mode is the client's own state, not the wire's: the observer switches it too
+    // (P.73); the proxy's copy of the plugin is refused and says so once.
+    shared.streamer_mode = Arc::new(crate::hooks::streamer_mode::SharedSink);
     let engine = Arc::new(Engine::new_observer(
         Chain::new(phoecord_plugins::builtin_observer()),
         shared,

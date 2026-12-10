@@ -1264,6 +1264,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "mutual_group_dms",
     "show_hidden_things",
     "better_activities",
+    "streamer_mode_on_stream",
 ];
 
 pub fn builtin() -> Vec<Box<dyn Plugin>> {
