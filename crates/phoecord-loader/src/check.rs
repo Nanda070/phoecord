@@ -187,6 +187,10 @@ impl Report {
                         self.structural_rva(crate::found::RUST_ALLOC).is_some()
                             && self.structural_rva(crate::found::RUST_DEALLOC).is_some()
                     }
+                    "settings_page" => self
+                        .structural
+                        .as_ref()
+                        .is_some_and(|t| t.settings_page.is_ok()),
                     _ => false,
                 }
         })

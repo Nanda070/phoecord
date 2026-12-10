@@ -281,6 +281,7 @@ mod tests {
             mosaic: Err("x".into()),
             image_into_any: Err("x".into()),
             view_renders: Vec::new(),
+            settings_page: Err("not in this test".into()),
         };
         let mut r = report(
             Some("1.0.0.1"),

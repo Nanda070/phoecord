@@ -381,6 +381,7 @@ mod tests {
             mosaic: miss(),
             image_into_any: miss(),
             view_renders: Vec::new(),
+            settings_page: Err("not in this test".into()),
         }
     }
 

@@ -18,6 +18,7 @@ use crate::{
         http::{RequestLayout, ResponseLayout},
         mana_theme::ManaTheme,
         mosaic::Mosaic,
+        settings_page::SettingsPageFns,
         transport,
     },
 };
@@ -134,6 +135,14 @@ pub struct Targets {
     /// (2.4.30): the loader's `*_render` targets in place of per-build signatures.
     #[serde(default)]
     pub view_renders: Vec<(String, Found<usize>)>,
+    /// What PhoeCord's settings page hooks and calls, as RVAs
+    /// ([`crate::locate::settings_page`]), where the loader's own AOBs miss (Discord 2.0.x).
+    #[serde(default = "settings_page_not_run")]
+    pub settings_page: Found<SettingsPageFns>,
+}
+
+fn settings_page_not_run() -> Found<SettingsPageFns> {
+    Err("not located by this locator code".to_owned())
 }
 
 /// The server list's entry function and render, with where its list state sits (RVAs and field
@@ -370,6 +379,7 @@ impl Targets {
                     mosaic: Err(not_x86()),
                     image_into_any: Err(not_x86()),
                     view_renders: Vec::new(),
+                    settings_page: Err(not_x86()),
                 };
             }
         };
@@ -459,6 +469,14 @@ impl Targets {
             image_into_any: crate::locate::image::image_into_any(ix)
                 .map(|(f, size)| (rva(f), size)),
             view_renders: view_renders(ix, rva),
+            settings_page: crate::locate::settings_page::settings_page(ix).map(|s| {
+                SettingsPageFns {
+                    render: rva(s.render),
+                    switch_row: rva(s.switch_row),
+                    switch_label: rva(s.switch_label),
+                    switch_into_any: rva(s.switch_into_any),
+                }
+            }),
         }
     }
 

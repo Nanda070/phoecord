@@ -836,7 +836,18 @@ fn find_settings_page(
     };
     crate::locators::settings_page::find(&image)
         .map(|f| f.value)
-        .map_err(|e| e.to_string())
+        .or_else(|aob| {
+            // Discord 2.0.x: the masked AOBs miss; the structural locator finds the same functions
+            // (equal to them on 0.1.0.2498).
+            let fns = structural()
+                .ok_or_else(|| aob.to_string())?
+                .targets
+                .settings_page
+                .clone()
+                .map_err(|why| format!("{aob}; structurally: {why}"))?;
+            crate::locators::settings_page::SettingsPage::from_rvas(fns)
+                .ok_or_else(|| format!("{aob}; structurally: an rva does not fit"))
+        })
 }
 
 /// What stands behind PhoeCord's switches: one for the process, shared by the settings page and
