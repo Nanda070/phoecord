@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- ShikiCodeblocks (P.9): on Phoenix a code block is coloured in the client's own block instead of in a card under the message. Its text is found in the message row by its content, and PhoeCord's coloured lines take its place in the client's font; where it is not found, the card stays. Tested on stand-ins; not run on Phoenix (2.5.1).
+
 ### Fixed
 
 - `phoecord launch` no longer starts Phoenix on the proxy while PhoeCord's CA is not in the trust store: such a client failed every connection (`UnknownIssuer`) and never got past its start; the launch now stops with the `phoecord trust` hint. The loader's line for an in-process launch that stays off now says the client talks to Discord directly (no proxy was set up) instead of claiming the proxy carries the traffic.
