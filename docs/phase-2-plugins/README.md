@@ -6,14 +6,14 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 
 ## Status
 
-09.12.2026. 82 tasks, 37 done (merged; each one's live run on Phoenix is in 2.5.1). **ctyzc** 15 of 15 (P.17–P.23, P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75), **jinjer** 10 of 13 (P.46–P.52, P.54–P.56; open: P.15, P.16, P.53), **buslan** 4 of 7 (P.24, P.25, P.80, P.82; open: P.81, P.12, P.13 from matvee, 2026-12-10), **ken** 3 of 4 (P.2, P.3, P.4; open: P.1), **meeeooooowwwwwww** 5 of 8 (P.6–P.8, P.10, P.14; open: P.5, P.9, P.11 from matvee, 2026-12-10); matvee takes no more tasks (ruling 2026-12-10); 35 not assigned yet. The v1.0 release does not wait for them: each ships in the next release after it lands (ruling 2026-12-07).
+10.12.2026 (release 0.10.0). 82 tasks, 46 done (merged; each one's live run on Phoenix is in 2.5.1). **ctyzc** 15 of 15 (P.17–P.23, P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75), **jinjer** 12 of 13 (P.15, P.46–P.56; open: P.16), **buslan** 4 of 7 (P.24, P.25, P.80, P.82; open: P.81, P.12, P.13 from matvee, 2026-12-10), **ken** 9 of 10 (P.2, P.3, P.4, P.32, P.61, P.63, P.70, P.73, P.79; open: P.1, its banner click in PR #505; in 2.5.1 also the check of P.73's locator on Stable 2.0.101321, ruling 2026-12-10), **meeeooooowwwwwww** 5 of 8 (P.6–P.8, P.10, P.14; open: P.5, P.9, P.11 from matvee, 2026-12-10), **Nanda** 1 of 1 (P.33 GifPaste, ported from Sunbird in 2.4.31); matvee takes no more tasks (ruling 2026-12-10); 28 not assigned yet. P.15 and P.53 closed 2026-12-10 with only their live checks left, which are 2.5.1 (ruling 2026-12-10). The v1.0 release does not wait for them: each ships in the next release after it lands (ruling 2026-12-07).
 
 ## Who does what
 
 | | ken | meeeooooowwwwwww | jinjer | ctyzc | buslan |
 |:--|:--|:--|:--|:--|:--|
 | Area | profile, Friends | message rows, chat input, rail and DM list; code-block colours, emoji picker (from matvee) | media | menus, windows, settings pages | voice; channel list, tooltips, voice icons; GIF picker, uploads (from matvee) |
-| Tasks | P.1, P.2, P.3, P.4 | P.5, P.6, P.7, P.8, P.10, P.14; P.9, P.11 (from matvee, 2026-12-10) | P.15, P.16; after v1.0: P.46–P.56 | P.17, P.18, P.19, P.20, P.21, P.22, P.23; after v1.0, taken by ctyzc: P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75 | P.24, P.25, P.80, P.81, P.82; P.12, P.13 (from matvee, 2026-12-10) |
+| Tasks | P.1, P.2, P.3, P.4; after v1.0: P.32, P.61, P.63, P.70, P.73, P.79; in 2.5.1: P.73's locator on Stable (ruling 2026-12-10) | P.5, P.6, P.7, P.8, P.10, P.14; P.9, P.11 (from matvee, 2026-12-10) | P.15, P.16; after v1.0: P.46–P.56 | P.17, P.18, P.19, P.20, P.21, P.22, P.23; after v1.0, taken by ctyzc: P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75 | P.24, P.25, P.80, P.81, P.82; P.12, P.13 (from matvee, 2026-12-10) |
 
 Every developer does the RE for his own tasks in his own Ghidra (rulings 2026-11-29, 2026-11-30, 2026-12-03, 2026-12-05; ctyzc since 2026-12-07), with write access to `phoecord-recon`.
 
@@ -30,11 +30,11 @@ Every task here is independent: no task waits on another task, on another develo
 
 | Task | Plugin | What is left | Where | Owner | Release | From | Status |
 |:--|:--|:--|:--|:--|:--|:--|:--|
-| **P.1** | PermissionsViewer / ViewIcons | the click on the profile banner and on group DM icons, the button beside the client's own role pills (all three need RE on 0.1.0.2498); done: the popout's sort-order switch, with the additive `Host::set_setting` | profile | ken | v1.0 | 2.4.16 | ⏳ |
-| **P.2** | MutualGroupDMs | a live check (2.5.1): the "N Mutual Groups" section on the profile; each group's icon before its name; left out: click-to-open (no hook opens a channel) | profile | ken | v1.0 | PLUGINS.md | ✅ |
+| **P.1** | PermissionsViewer / ViewIcons | the click on group DM icons and the button beside the client's own role pills (both need RE); the click on the profile banner is in ken's PR #505 (being merged, 2026-12-10); done: the popout's sort-order switch, with the additive `Host::set_setting` (#455) | profile | ken | v1.0 | 2.4.16 | ⏳ |
+| **P.2** | MutualGroupDMs | a live check (2.5.1): the "N Mutual Groups" section on the profile; each group's icon before its name; left out: click-to-open (no hook opens a channel) | profile | ken | v1.0 | PLUGINS.md | ✅ merged (#443, in 0.9.8; group icons in 0.10.0) |
 | **P.3** | ShowHiddenThings | a live check (2.5.1): the ⏱ mark in the member list and the "Moderator view" section on a profile; left out: the icon in the chat's message header, the invite dialog's banner (not located), Discord's own mod view panel, the discovery filters | profile, member list | ken | v1.0 | PLUGINS.md | ✅ |
 | **P.4** | ImplicitRelationships | a live check (2.5.1): the "Implicit Friends" page in PhoeCord's settings section; left out: the tab inside the Friends page (not located), the avatars (#438) | Friends page | ken | v1.0 | PLUGINS.md | ✅ |
-| **P.5** | BetterFolders | adding entries to the DM list (2.3.19's "adds"; own RE and a live run). The folder order a drag may save is done in the plugin (open PR): the client is given its settings with the folders first and the settings PATCH gets the account's own mix back; its live check (and dropping the description's warning) is 2.5.1 | server rail, DM list | meeeooooowwwwwww | v1.0 | 2.4.24 | ⏳ |
+| **P.5** | BetterFolders | adding entries to the DM list (2.3.19's "adds"; own RE and a live run). The folder order a drag may save is done in the plugin (merged in #423, 2026-12-09; the settings asked for in `READY` passed live, `docs/phase-2/checks-2.5.1.md`): the client is given its settings with the folders first and the settings PATCH gets the account's own mix back; its live check (and dropping the description's warning) is 2.5.1 | server rail, DM list | meeeooooowwwwwww | v1.0 | 2.4.24 | ⏳ |
 | **P.6** | MessageLinkEmbeds | a live check (2.5.1, with the row UI on the build run): the preview under a message that links another (place, avatar, name, time, text, pictures), the automod look and the panel setting, no rich embed added any more | message row | meeeooooowwwwwww | v1.0 | PLUGINS.md | ✅ |
 | **P.7** | WhoReacted | a live check (2.5.1, with the row UI on the build run): the avatars under a message with reactions, fetched within the host's limit, kept current by live reactions; the client's own reaction pills not reached (the avatars are under the message) | message row, reactions | meeeooooowwwwwww | v1.0 | PLUGINS.md | ✅ |
 | **P.8** | AntiRickroll | a live check (2.5.1): the warning line and its "Details" link under a message with a rickroll link, the "Rickroll Check" window from the message menu; a click on the link itself has no hook (the dialog is the window) | message row | meeeooooowwwwwww | v1.0 | PLUGINS.md | ✅ |
@@ -44,7 +44,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.12** | GifProviderSwitcher | the selector in the GIF picker (the provider switch is done) | GIF picker | buslan | v1.0 | PLUGINS.md | ⏳ |
 | **P.13** | AnonymiseFileNames | the per-file toggle button (the cloud uploads part is done) | upload | buslan | v1.0 | PLUGINS.md | ⏳ |
 | **P.14** | VoiceMessages | a live check (2.5.1): record from the window `/phoecord voicemessage` opens, the voice message plays in Discord with its waveform; Vencord's button in the chat input left out (the chat input is not hooked) | chat input | meeeooooowwwwwww | v1.0 | PLUGINS.md | ✅ |
-| **P.15** | BlurNSFW | a live check (2.5.1): the client loading the blurred previews from `127.0.0.1` through the proxy; videos stay unblurred and a picture does not clear on hover | media | jinjer | v1.0 | PLUGINS.md | 🔍 |
+| **P.15** | BlurNSFW | a live check (2.5.1): the client loading the blurred previews from `127.0.0.1` through the proxy (if it refuses, the fallback is a `https://media.discordapp.net/__phoecord/blur` path with media hosts intercepted); left out: on the proxy transport videos stay unblurred and a picture does not clear on hover (in-process the row stays hidden until hovered, 2.3.18) | media | jinjer | v1.0 | PLUGINS.md | ✅ merged (#466, 2026-12-09, in 0.9.8): the pictures blurred by the proxy (`blurAmount`); closed 2026-12-10, the live check is 2.5.1 (ruling 2026-12-10) |
 | **P.16** | VoiceDownload | a button on the voice message player (today a message menu entry) | media player | jinjer | v1.0 | PLUGINS.md | ⏳ |
 | **P.17** | ServerInfo | the server menu entry and its window (the data and `/phoecord serverinfo` are done) | menu, window | ctyzc | v1.0 | PLUGINS.md | ✅ |
 | **P.18** | FollowUser | the user menu entry and the header icon (the data and `/phoecord follow` are done) | menu, header | ctyzc | v1.0 | PLUGINS.md | ✅ |
@@ -57,15 +57,15 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.25** | CallTimer | the hover card on a voice user (the timer is done) | voice | buslan | v1.0 | PLUGINS.md | ✅ merged in 0.9.6 (#372): join times and the hover card on a voice user's row; live run in 2.5.1 |
 | **P.80** | TypingIndicator | the icon or dots in the channel list while someone types (the data and `/phoecord typing` are done); needs a GPUI decoration on the channel row | channel list | buslan | v1.0 | 2.4.27 | ✅ merged in 0.9.6 (#376): avatars and dots on the channel row; live run in 2.5.1 |
 | **P.81** | MemberCount | the online and total counts in the server tooltip and lists (the data and `/phoecord members` are done); needs a GPUI tooltip layer | server rail tooltip, member list | buslan | v1.0 | 2.4.27 | ⏳ |
-| **P.82** | UserVoiceShow | the voice icon in the DM list and the profile popout (the member list icon is done, 2.4.27) | DM list, profile popout | buslan | v1.0 | 2.4.27 | ✅ |
+| **P.82** | UserVoiceShow | the voice icon in the DM list and the profile popout (the member list icon is done, 2.4.27) | DM list, profile popout | buslan | v1.0 | 2.4.27 | ✅ merged in 0.9.6; archived 2026-12-09 (#448), back in 0.10.0 (#476: voice states from `READY_SUPPLEMENTAL`, passive and call events, muted and deafened icons, message headers); live run in 2.5.1 |
 | **P.26** | AddAttachments | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.27** | BetterGifPicker | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.28** | BetterUploadButton | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.29** | CharacterCounter | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.30** | CopyEmojiMarkdown | everything | chat input, message rows, reactions, pickers | ctyzc | 1.x | 3.2.1 | ✅ |
 | **P.31** | CopyFileContents | everything | chat input, message rows, reactions, pickers | ctyzc | 1.x | 3.2.1 | ✅ |
-| **P.32** | DontRoundMyTimestamps | a live check (2.5.1): a `<t:…:R>` timestamp 7.6 years back reads "7 years ago" | chat input, message rows, reactions, pickers | ken | 1.x | 3.2.1 | ✅ |
-| **P.33** | GifPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.32** | DontRoundMyTimestamps | a live check (2.5.1): a `<t:…:R>` timestamp 7.6 years back reads "7 years ago" | chat input, message rows, reactions, pickers | ken | 1.x | 3.2.1 | ✅ merged (#499, in 0.10.0) |
+| **P.33** | GifPaste | a live check (2.5.1): a GIF chosen in the picker goes into the message box instead of being sent, its link on the clipboard (Windows x64, after a restart) | chat input, message rows, reactions, pickers | Nanda (2.4.31, from Sunbird) | 1.x | 3.2.1 | ✅ merged (#479, 2026-12-10, in 0.10.0): `gif_paste`, Sunbird's hook point, found structurally on 0.1.0.2498 and Stable 2.0.101321 |
 | **P.34** | GreetStickerPicker | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.35** | IrcColors | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.36** | MentionAvatars | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
@@ -85,7 +85,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.50** | FixSpotifyEmbeds | the plugin's frame script and setting (the shared frame scripts mechanism, `Manifest::frames`, is in; ruling 2026-12-08) | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ merged (#399, 2026-12-09): `fix_spotify_embeds`, a frame script with `volume`; the live run on Phoenix is 2.5.1 |
 | **P.51** | HideMedia | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.52** | ImageFilename | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
-| **P.53** | ImageLink | a live check (2.5.1): a message that is only a picture link keeps its link in Phoenix | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | 🔍 |
+| **P.53** | ImageLink | a live check (2.5.1): a message that is only a picture link keeps its link in Phoenix (if Phoenix compares without the fragment, the next try is to drop the embed's `url`) | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ merged (#471, 2026-12-10, in 0.10.0): `image_link`; closed 2026-12-10, the live check is 2.5.1 (ruling 2026-12-10) |
 | **P.54** | OpenInApp | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.55** | ReplaceGoogleSearch | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.56** | UnlockedAvatarZoom | a live check (2.5.1): the slider reaching the new maximum and the crop keeping it; the signature checked against the whole `.text` of 0.1.0.2498 | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
@@ -95,22 +95,22 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.60** | JumpToTop | everything | rail, channel and member lists, roles, friends | ctyzc | 1.x | 3.2.3 | ✅ |
 | **P.61** | KeepCurrentChannel | nothing to port: Phoenix keeps the last server and each server's channel itself (`libdiscord.last_selected_guild`, `libdiscord.selected_channels`); a live confirmation (2.5.1) | rail, channel and member lists, roles, friends | ken | 1.x | 3.2.3 | ✅ |
 | **P.62** | MutedServersActivityBadge | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
-| **P.63** | NoOnboardingDelay | a live check (2.5.1): joining a server with onboarding moves on without the 3-second waits | rail, channel and member lists, roles, friends | ken | 1.x | 3.2.3 | ✅ |
+| **P.63** | NoOnboardingDelay | a live check (2.5.1): joining a server with onboarding moves on without the 3-second waits | rail, channel and member lists, roles, friends | ken | 1.x | 3.2.3 | ✅ merged (#499, in 0.10.0) |
 | **P.64** | NoSystemBadge | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
 | **P.65** | OnePingPerDM | everything | rail, channel and member lists, roles, friends | ctyzc | 1.x | 3.2.3 | ✅ |
 | **P.66** | PermissionFreeWill | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
 | **P.67** | PlainFolderIcon | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
 | **P.68** | SortFriendRequests | everything | rail, channel and member lists, roles, friends | ctyzc | 1.x | 3.2.3 | ✅ |
 | **P.69** | AccountPanelServerProfile | everything | account panel, profiles | — | 1.x | 3.2.4 | ⏳ |
-| **P.70** | BetterActivities | a live check (2.5.1): activity icons in the member list and the profile's activities; left out: `removeGameActivityStatus`, tooltips, the carousel | account panel, profiles | ken | 1.x | 3.2.4 | ✅ |
+| **P.70** | BetterActivities | a live check (2.5.1): activity icons in the member list and the profile's activities; left out: `removeGameActivityStatus`, tooltips, the carousel | account panel, profiles | ken | 1.x | 3.2.4 | ✅ merged (#499, in 0.10.0) |
 | **P.71** | SecretRingToneEnabler | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
 | **P.72** | SoundboardToVoice | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
-| **P.73** | StreamerModeOnStream | a live check (2.5.1): starting your own stream turns streamer mode on, ending it turns it off | voice, calls, sounds | ken | 1.x | 3.2.5 | ✅ |
+| **P.73** | StreamerModeOnStream | a live check (2.5.1): starting your own stream turns streamer mode on, ending it turns it off; ken checks that `locate::streamer_mode` (found on 0.1.0.2498 and 0.1.0.2208) finds its target on Stable 2.0.101321 (2.5.1, ruling 2026-12-10) | voice, calls, sounds | ken | 1.x | 3.2.5 | ✅ merged: the plugin and `Host::set_streamer_mode` (#487, in 0.10.0), the client's own switch (#502, 2026-12-10, after the v0.10.0 tag) |
 | **P.74** | VoiceChatDoubleClick | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
 | **P.75** | BetterSearch | everything | search, settings, the rest | ctyzc | 1.x | 3.2.6 | ✅ |
 | **P.76** | BetterSettings | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
 | **P.77** | FullSearchContext | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
 | **P.78** | LoadingQuotes | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
-| **P.79** | oneko | a live check (2.5.1): the cat follows the cursor over the client, sleeps when it catches it, hides with the window | search, settings, the rest | ken | 1.x | 3.2.6 | ✅ |
+| **P.79** | oneko | a live check (2.5.1): the cat follows the cursor over the client, sleeps when it catches it, hides with the window | search, settings, the rest | ken | 1.x | 3.2.6 | ✅ merged (#499, in 0.10.0) |
 
 Details and "done when" in [`ai/plan.md`](ai/plan.md). Rules in [`AGENTS.md`](AGENTS.md).

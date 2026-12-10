@@ -134,7 +134,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** the live run (2.5.1).
 
-### P.33. GifPaste (owner: not assigned; 1.x)
+### P.33. GifPaste (owner: Nanda, ported from Sunbird in 2.4.31; 1.x)
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
