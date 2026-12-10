@@ -239,6 +239,7 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "interactivity",
     "modifier state",
     "avatar",
+    "member nodes",
 ];
 
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
@@ -280,6 +281,10 @@ pub struct Layouts {
     /// The avatar in its cell as `hooks::avatar` reads it (its length and size byte).
     #[serde(default = "not_decoded")]
     pub avatar: Found<elements::AvatarLayout>,
+    /// The member list's name builder and node functions where rows are UI nodes (2.0.x,
+    /// `hooks::member_nodes`).
+    #[serde(default = "not_decoded")]
+    pub member_nodes: Found<views::MemberNodes>,
 }
 
 fn not_decoded<T>() -> Found<T> {
@@ -303,6 +308,7 @@ impl Layouts {
             interactivity: Err(why.to_owned()),
             modifier_state: Err(why.to_owned()),
             avatar: Err(why.to_owned()),
+            member_nodes: Err(why.to_owned()),
         }
     }
 
@@ -321,6 +327,7 @@ impl Layouts {
             interactivity: elements::interactivity_layout(ix),
             modifier_state: elements::modifier_update(ix).map(|update| update.state),
             avatar: elements::avatar_layout(ix),
+            member_nodes: views::member_nodes(ix, rva),
         }
     }
 
@@ -385,6 +392,13 @@ impl Layouts {
             (
                 "avatar",
                 self.avatar
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "member nodes",
+                self.member_nodes
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),

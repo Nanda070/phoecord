@@ -328,3 +328,52 @@ fn fifth_arg_read(ix: &Index<'_>, func: usize) -> Found<usize> {
     }
     Err("no read through the fifth argument in the voice user row's head".to_owned())
 }
+
+/// What the member list's decorations need on a build whose rows are UI nodes (Discord 2.0.x):
+/// the member name builder, the calls of it and the calls adding its node to the row
+/// ([`locate::rows::member_row`]'s `MemberName::Builder`), and the node functions the message
+/// header uses to add text ([`locate::header::node_text`]). All RVAs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MemberNodes {
+    /// `builder(user_id, ..) -> node`, reading `stack_args` words from the stack.
+    pub builder: usize,
+    pub stack_args: usize,
+    /// The `call rel32`s of the builder in the row renderers.
+    pub sites: Vec<usize>,
+    /// The `call rel32`s adding the built name to its row, `add(row, &parts) -> row`.
+    pub adds: Vec<usize>,
+    /// `child_node(node, child) -> node`.
+    pub child_node: usize,
+    /// `node_new() -> node`.
+    pub node_new: usize,
+    /// `text_color(node, rgba) -> node`.
+    pub text_color: usize,
+    /// `push_text(node, &SmolStr) -> node`.
+    pub push_text: usize,
+}
+
+/// [`MemberNodes`] where the member row builds its name with a node builder; `rva` turns an
+/// address into an RVA. 0.1.0.2498's rows are GPUI views and miss here.
+pub fn member_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<MemberNodes> {
+    let row = locate::rows::member_row(ix)?;
+    let locate::rows::MemberName::Builder {
+        sites,
+        stack_args,
+        adds,
+    } = row.name
+    else {
+        return Err("the member row adds its name as a GPUI element (no node builder)".to_owned());
+    };
+    let header = locate::header::message_header(ix)?;
+    let text = locate::header::node_text(ix, &header)?;
+    Ok(MemberNodes {
+        builder: rva(row.func),
+        stack_args,
+        sites: sites.into_iter().map(rva).collect(),
+        adds: adds.into_iter().map(rva).collect(),
+        child_node: rva(header.child_node),
+        node_new: rva(text.new),
+        text_color: rva(text.color),
+        push_text: rva(text.push),
+    })
+}
