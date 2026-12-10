@@ -86,6 +86,27 @@ impl Streams {
             "GUILD_CREATE" => self.list(d.id_at(&["id"]), d),
             "CALL_CREATE" => self.list(None, d),
             "VOICE_STATE_UPDATE" => self.state(d.id_at(&["guild_id"]), d),
+            "VOICE_STATE_UPDATE_BATCH" => self.list(d.id_at(&["guild_id"]), d),
+            // Changes in servers that are not open, as deltas.
+            "PASSIVE_UPDATE_V2" => {
+                let guild = d.id_at(&["guild_id"]);
+                for state in d
+                    .get("updated_voice_states")
+                    .map(Val::as_list)
+                    .unwrap_or(&[])
+                {
+                    self.state(guild, state);
+                }
+                for user in d
+                    .get("removed_voice_states")
+                    .map(Val::as_list)
+                    .unwrap_or(&[])
+                    .iter()
+                    .filter_map(Val::snowflake)
+                {
+                    self.0.remove(&user);
+                }
+            }
             _ => {}
         }
     }
@@ -97,6 +118,8 @@ const EVENTS: &[&str] = &[
     "GUILD_CREATE",
     "CALL_CREATE",
     "VOICE_STATE_UPDATE",
+    "VOICE_STATE_UPDATE_BATCH",
+    "PASSIVE_UPDATE_V2",
 ];
 
 /// The link of the preview of the stream `key`, from Discord.
@@ -301,6 +324,28 @@ mod tests {
             click(&p, &mut h, 7);
             assert_eq!(h.modals.len(), 1, "{name}");
         }
+    }
+
+    #[test]
+    fn passive_updates_and_batches_start_and_end_streams() {
+        let p = BiggerStreamPreview::new();
+        let mut h = host("/streams/guild:4:24:7/preview", true);
+        dispatch(
+            &p,
+            &mut h,
+            "PASSIVE_UPDATE_V2",
+            r#"{"guild_id":"4","updated_voice_states":[{"user_id":"7","channel_id":"24","self_stream":true}]}"#,
+        );
+        click(&p, &mut h, 7);
+        assert_eq!(h.modals.len(), 1);
+        dispatch(
+            &p,
+            &mut h,
+            "PASSIVE_UPDATE_V2",
+            r#"{"guild_id":"4","removed_voice_states":["7"]}"#,
+        );
+        click(&p, &mut h, 7);
+        assert_eq!(h.modals.len(), 1, "ended");
     }
 
     #[test]
