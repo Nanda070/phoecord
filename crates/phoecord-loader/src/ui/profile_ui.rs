@@ -123,7 +123,7 @@ pub struct Ctx<'a> {
     pub clickable: bool,
     /// Plugins' menu entries can be run from a click (an in-process launch).
     pub menus: bool,
-    /// The client's image element can be built; without it connections are letter badges and pictures are named.
+    /// The client's image element can be built; without it connections are not drawn.
     pub images: bool,
 }
 
@@ -314,29 +314,23 @@ fn pictures(user: u64, facts: &Facts, section: &Section, ctx: &mut Ctx<'_>) -> V
 
 /// ShowConnections: one icon per account, `iconSize` pixels with `iconSpacing` between them, as
 /// Vencord's row. A click opens the account's page, or copies its name where the service has
-/// none; a service without a mark gets a badge with its first letter. Vencord's tooltip (name,
-/// verified mark) has no counterpart in the kit.
+/// none. An account of a service without a mark is left out, and so is the whole row for a
+/// client with no image element: no placeholders. Vencord's tooltip (name, verified mark) has no
+/// counterpart in the kit.
 fn connections(user: u64, facts: &Facts, section: &Section, ctx: &mut Ctx<'_>) -> Vec<Node> {
     let options = facts.connection_options;
     let size = options.icon_size as f32;
+    let images = ctx.images;
     let icons: Vec<Node> = facts
         .connections
         .iter()
         .zip(&section.rows)
         .enumerate()
-        .map(|(i, (account, row))| {
-            // A letter badge for a service with no mark, and for a client with no image element.
-            let icon = match show_connections::icon_url(&account.kind).filter(|_| ctx.images) {
-                Some(url) => Node::image(url, size, size),
-                None => {
-                    let letter = show_connections::service(&account.kind)
-                        .map_or(account.kind.as_str(), |s| s.name)
-                        .chars()
-                        .next()
-                        .map_or_else(String::new, |c| c.to_uppercase().collect());
-                    Node::pill(letter, Tone::Muted)
-                }
-            };
+        .filter_map(|(i, (account, row))| {
+            let url = show_connections::icon_url(&account.kind).filter(|_| images)?;
+            Some((i, row, Node::image(url, size, size)))
+        })
+        .map(|(i, row, icon)| {
             let node = Node::row(0.0, vec![icon]);
             let action = match &row.action {
                 Some(Action::OpenUrl(url)) => Some(ProfileAction::OpenUrl(url.clone())),
@@ -464,12 +458,12 @@ mod tests {
         let mut f = fixture(false);
         let out = draw(&mut f, &facts, &ProfileState::default(), Instant::now());
         let icons = icon_row(&out);
-        assert_eq!(icons.len(), 3);
+        // The Xbox account has no mark and is left out.
+        assert_eq!(icons.len(), 2);
         // Vencord's defaults: 32 px, Cozy (6 px apart).
         // No heading, no text: the icons and nothing else.
         assert_eq!(out[0].boxed().unwrap().children.len(), 1);
-        // Only the badges' letters.
-        assert_eq!(out[0].texts(), ["X", "D"]);
+        assert!(out[0].texts().is_empty());
         let gap = out[0].boxed().unwrap().children[0]
             .boxed()
             .unwrap()
@@ -487,8 +481,14 @@ mod tests {
                 32.0
             )
         );
-        // No mark for a domain: a badge with its first letter instead.
-        assert_eq!(image(&icons[2]).texts(), ["D"]);
+        assert_eq!(
+            image(&icons[1]),
+            Node::image(
+                "https://discord.com/__phoecord/icons/domain.png",
+                32.0,
+                32.0
+            )
+        );
         let actions: Vec<_> = out[0]
             .presses()
             .iter()
@@ -498,7 +498,6 @@ mod tests {
             actions,
             [
                 Some(ProfileAction::OpenUrl("https://github.com/octocat".into())),
-                Some(ProfileAction::CopyText("gamer".into())),
                 Some(ProfileAction::OpenUrl("https://example.com".into())),
             ]
         );
@@ -805,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn without_the_image_element_connections_are_badges_and_badges_named_buttons() {
+    fn without_the_image_element_connections_are_not_drawn_and_badges_are_named_buttons() {
         let facts = Facts {
             connections: vec![account("github", "1", "octocat")],
             badges: vec![crate::ui::profile::Badge {
@@ -826,9 +825,9 @@ mod tests {
             images: false,
         };
         let out = nodes(7, &facts, &all, &ProfileState::default(), &mut ctx);
-        // Connections stay a row, of letter badges; no account is named.
+        // No letter placeholders and no account names in place of the icons.
         let texts: Vec<_> = out.iter().flat_map(Node::texts).collect();
-        assert!(texts.contains(&"G"), "{texts:?}");
+        assert!(!texts.contains(&"G"), "{texts:?}");
         assert!(!texts.iter().any(|t| t.contains("octocat")), "{texts:?}");
         assert!(texts.contains(&"Vencord Contributor"), "{texts:?}");
         let actions: Vec<_> = out
@@ -838,12 +837,9 @@ mod tests {
             .collect();
         assert_eq!(
             actions,
-            [
-                Some(ProfileAction::OpenUrl("https://github.com/octocat".into())),
-                Some(ProfileAction::OpenUrl(
-                    "https://badges.vencord.dev/a.png".into()
-                )),
-            ]
+            [Some(ProfileAction::OpenUrl(
+                "https://badges.vencord.dev/a.png".into()
+            ))]
         );
     }
 }

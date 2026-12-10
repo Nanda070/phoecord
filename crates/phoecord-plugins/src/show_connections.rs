@@ -16,10 +16,11 @@
 //! pixels, as in Vencord.
 //!
 //! Icons: Vencord uses the client's own service icons, which Phoenix does not hand out. The
-//! plugin bundles Simple Icons' marks (CC0, white, 128 px; `scripts/make_connection_icons.py`)
-//! and the profile draws [`icon_url`], an address on `discord.com` that the proxy and the
-//! in-process `send` hook answer from the bundle ([`local_icon`]); nothing is fetched. A service
-//! without a mark (Amazon Music, Xbox, Domain) gets a badge with its first letter. Not ported: the tooltip (the UI kit has
+//! plugin bundles Simple Icons' marks (CC0, white, 128 px) and a globe for a domain
+//! (`scripts/make_connection_icons.py`), and the profile draws [`icon_url`], an address on
+//! `discord.com` that the proxy and the in-process `send` hook answer from the bundle
+//! ([`local_icon`]); nothing is fetched. An account of a service without a mark (Amazon Music,
+//! Xbox, one not known here) is left out of the row. Not ported: the tooltip (the UI kit has
 //! none), the light-theme icon (the profile is drawn for the dark theme only) and OpenInApp's
 //! hand-over of the click.
 
@@ -38,8 +39,8 @@ const ICON_ORIGIN: &str = "https://discord.com";
 
 macro_rules! icons {
     ($($name:literal),* $(,)?) => {
-        /// The bundled icons: Simple Icons' marks (CC0), white on transparent, 128 px
-        /// (`scripts/make_connection_icons.py`).
+        /// The bundled icons: Simple Icons' marks (CC0) and a globe for `domain`, white on
+        /// transparent, 128 px (`scripts/make_connection_icons.py`).
         pub const ICONS: &[(&str, &[u8])] = &[
             $(($name, include_bytes!(concat!("../assets/connections/", $name, ".png")))),*
         ];
@@ -51,6 +52,7 @@ icons!(
     "bluesky",
     "bungie",
     "crunchyroll",
+    "domain",
     "ebay",
     "epicgames",
     "facebook",
@@ -166,7 +168,8 @@ pub struct Service {
     /// Discord's id for it (`type` of the account).
     pub id: &'static str,
     pub name: &'static str,
-    /// The name of its bundled icon ([`ICONS`]); `None` where Simple Icons has no mark.
+    /// The name of its bundled icon ([`ICONS`]); `None` where there is no mark, and the account
+    /// is left out of the row.
     pub icon: Option<&'static str>,
 }
 
@@ -181,7 +184,7 @@ pub const SERVICES: &[Service] = &[
     svc("bluesky", "Bluesky", Some("bluesky")),
     svc("bungie", "Bungie.net", Some("bungie")),
     svc("crunchyroll", "Crunchyroll", Some("crunchyroll")),
-    svc("domain", "Domain", None),
+    svc("domain", "Domain", Some("domain")),
     svc("ebay", "eBay", Some("ebay")),
     svc("epicgames", "Epic Games", Some("epicgames")),
     svc("facebook", "Facebook", Some("facebook")),
@@ -219,7 +222,7 @@ pub fn service(kind: &str) -> Option<&'static Service> {
 }
 
 /// The link the profile gives the image element for a service's icon, `None` for a service
-/// with no icon (a badge is drawn). [`local_icon`] answers it.
+/// with no icon (the account is left out). [`local_icon`] answers it.
 pub fn icon_url(kind: &str) -> Option<String> {
     let name = service(kind)?.icon?;
     ICONS
@@ -437,7 +440,6 @@ mod tests {
             icon_url("twitter_legacy").as_deref(),
             Some("https://discord.com/__phoecord/icons/x.png")
         );
-        assert_eq!(icon_url("domain"), None);
         assert_eq!(icon_url("xbox"), None);
         assert_eq!(icon_url("unknown"), None);
         let mut ids: Vec<_> = SERVICES.iter().map(|s| s.id).collect();
