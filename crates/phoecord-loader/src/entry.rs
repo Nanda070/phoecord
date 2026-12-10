@@ -714,7 +714,16 @@ fn install_context_menus(
                     .and_then(Result::ok)
                     .filter(|&rva| rva < scan.image_len)
                 {
-                    Some(rva) => IdSource::Dispatcher(base + rva as usize),
+                    // Off for this release: live on Stable 2.0.101321 the entries were drawn
+                    // twice (the menu's copy pass pushes the anchor again); fixed on a follow-up
+                    // branch, not yet run live.
+                    Some(_) => {
+                        log.log(
+                            "context menu: server menu off on 2.0 (entries drawn twice, under \
+                             investigation)",
+                        );
+                        continue;
+                    }
                     None => match closure {
                         Some(c) => IdSource::Closure(c),
                         None => continue,
