@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - FavoriteEmojiFirst (built-in plugin `favorite_emoji_first`, off by default, P.11): your favourite emoji come first in the `:` autocomplete. Phoenix ranks it in native code, so the plugin raises the favourites' scores in the frecency settings the client is given and gives the account its own scores back when the client saves them; on Phoenix the picker's "Frequently Used" row shows them first too. Tested on stand-ins; not run on Phoenix (2.5.1).
+- ShikiCodeblocks (P.9): on Phoenix a code block is coloured in the client's own block instead of in a card under the message. Its text is found in the message row by its content, and PhoeCord's coloured lines take its place in the client's font; where it is not found, the card stays. Tested on stand-ins; not run on Phoenix (2.5.1).
 
 ### Fixed
 

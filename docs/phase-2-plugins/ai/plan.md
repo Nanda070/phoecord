@@ -38,7 +38,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.9. ShikiCodeblocks (owner: meeeooooowwwwwww (from matvee, 2026-12-10); v1.0)
 
-**Left:** the colours inside the client's own code block (today a line under the message). **Where:** message row. **From:** PLUGINS.md.
+**Left:** the live check (2.5.1): the colours in the client's own code block, in its font, and no card under the message. **Where:** message row. **From:** PLUGINS.md.
 
 ### P.10. UserMessagesPronouns (owner: meeeooooowwwwwww; v1.0)
 
