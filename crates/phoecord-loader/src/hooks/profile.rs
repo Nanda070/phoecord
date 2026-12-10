@@ -20,10 +20,10 @@
 //!   the sections are pushed into the frame just before. Without it they follow the whole view,
 //!   which on a popout is outside the popout (seen live on 0.1.0.2498).
 //!   A frame is still outside the card, so the sections are first offered to the card's body
-//!   (`profile-body`): the render ends that `div` with one call, `(out, body, footer)`, which is
-//!   redirected too, and the sections go in before the footer. Found by [`body_call`]: the first
-//!   call after the body's name whose target starts with [`BODY_END`]; without it the sections go
-//!   into the frame.
+//!   (`profile-body`). The render appends the card's footer (the "View Full Profile" button, the
+//!   message box) to that `div` with one call, `(out, body, footer)`, which is redirected too,
+//!   and the sections go in before the footer. Found by [`footer_call`]: the last child push
+//!   before the call to the preview's body.
 
 // The card redirect (`install_card`) is Windows x64 only; its helpers stay for the tests.
 #![cfg_attr(
@@ -157,36 +157,46 @@ const NAMED_WITHIN: usize = 0x200;
 /// More call sites than this are not the frames'.
 const MOST_SITES: usize = 4;
 
-/// The call that gives the card's body its footer and hands it on:
-/// `fn(out, body, footer) -> out`.
+/// The call that appends the card's footer to its body: `fn(out, body, &footer) -> out`, the
+/// footer an optional element.
 type BodyEnd = unsafe extern "C-unwind" fn(usize, usize, usize) -> usize;
 
-/// The client's body-ending function, once its call is redirected.
+/// The client's footer-appending function, once its call is redirected.
 static BODY: OnceLock<BodyEnd> = OnceLock::new();
 
-/// How that function starts (0.1.0.2498): it extends `body + 0x40`, a `Div`'s children, with the
-/// footer. `push rbp, rsi, rdi, rbx; sub rsp, 0x38; lea rbp, [rsp+0x30]; mov [rbp], -2;
-/// mov rbx, rcx; mov [rbp-8], rdx; lea rcx, [rdx+0x40]; mov rdx, r8; call`. Hundreds of calls
-/// in the client start so, which is why [`body_call`] looks only in the profile's render.
-const BODY_END: [u8; 36] = [
-    0x55, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x8D, 0x6C, 0x24, 0x30, 0x48, 0xC7, 0x45,
-    0x00, 0xFE, 0xFF, 0xFF, 0xFF, 0x48, 0x89, 0xCB, 0x48, 0x89, 0x55, 0xF8, 0x48, 0x8D, 0x4A, 0x40,
-    0x4C, 0x89, 0xC2, 0xE8,
+/// How that function starts (0.1.0.2498): it pushes an optional child into `body + 0x40`, a
+/// `Div`'s children. `push rbp, rsi; sub rsp, 0x58; lea rbp, [rsp+0x50]; mov [rbp], -2;
+/// mov rsi, rcx; movups xmm0, [r8]; movups xmm1, [r8+0x10]; movaps [rbp-0x20], xmm1;
+/// movaps [rbp-0x30], xmm0; mov [rbp-8], rdx; lea rcx, [rdx+0x40]; lea rdx, [rbp-0x30];
+/// call`. Many calls in the client start so, which is why [`footer_call`] looks only in the
+/// profile's render.
+const CHILD_PUSH: [u8; 52] = [
+    0x55, 0x56, 0x48, 0x83, 0xEC, 0x58, 0x48, 0x8D, 0x6C, 0x24, 0x50, 0x48, 0xC7, 0x45, 0x00, 0xFE,
+    0xFF, 0xFF, 0xFF, 0x48, 0x89, 0xCE, 0x41, 0x0F, 0x10, 0x00, 0x41, 0x0F, 0x10, 0x48, 0x10, 0x0F,
+    0x29, 0x4D, 0xE0, 0x0F, 0x29, 0x45, 0xD0, 0x48, 0x89, 0x55, 0xF8, 0x48, 0x8D, 0x4A, 0x40, 0x48,
+    0x8D, 0x55, 0xD0, 0xE8,
 ];
 /// The id of the card's body.
 const BODY_NAME: &[u8] = b"profile-body";
+/// The id of the body of a profile being previewed, which the function the render calls right
+/// after the footer names.
+const PREVIEW_NAME: &[u8] = b"preview-body";
+/// How far into that function its name is looked for (0.1.0.2498: `0x25`).
+const PREVIEW_WITHIN: usize = 0x80;
 /// How far before a frame's call the body's name is looked for (0.1.0.2498: `0x2550`).
 const BODY_WITHIN: usize = 0x4000;
 
-/// The call that ends the card's body: the first one after the `lea` of [`BODY_NAME`] whose
-/// target starts with [`BODY_END`], before `frame`, a frame's call. `code` starts at address
-/// `at`; `named` and `starts` say what is at an address.
-fn body_call(
+/// The call that appends the card's footer: after the `lea` of [`BODY_NAME`] and before
+/// `frame`, a frame's call, the last call to a function starting with [`CHILD_PUSH`] before the
+/// first call to the preview's body. `code` starts at address `at`; `named`, `pushes` and
+/// `previews` say what is at an address.
+fn footer_call(
     code: &[u8],
     at: usize,
     frame: usize,
     named: &dyn Fn(usize, &[u8]) -> bool,
-    starts: &dyn Fn(usize) -> bool,
+    pushes: &dyn Fn(usize) -> bool,
+    previews: &dyn Fn(usize) -> bool,
 ) -> Option<usize> {
     let end = frame.checked_sub(at)?.min(code.len());
     let from = end.saturating_sub(BODY_WITHIN);
@@ -198,12 +208,20 @@ fn body_call(
             && w[2] & 0xC7 == 0x05
             && named(relative(at + from + i + 7, &w[3..]), BODY_NAME)
     })?;
-    window[name..]
-        .windows(5)
-        .enumerate()
-        .map(|(i, w)| (at + from + name + i, w))
-        .find(|(site, w)| w[0] == 0xE8 && starts(relative(site + 5, &w[1..])))
-        .map(|(site, _)| site)
+    let mut pushed = None;
+    for (i, w) in window[name..].windows(5).enumerate() {
+        if w[0] != 0xE8 {
+            continue;
+        }
+        let site = at + from + name + i;
+        let target = relative(site + 5, &w[1..]);
+        if pushes(target) {
+            pushed = Some(site);
+        } else if previews(target) {
+            return pushed;
+        }
+    }
+    None
 }
 
 /// Marks the render a redirected call belongs to.
@@ -348,14 +366,24 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
     // SAFETY: the caller's contract: this is the client's function.
     let into_any: Two = unsafe { std::mem::transmute(into_any) };
     // Set before the first redirect; without a mark the redirected calls only pass on.
-    let starts = |address: usize| {
-        let mut read = [0u8; BODY_END.len()];
-        ProcessMemory.read(address, &mut read) && read == BODY_END
+    let pushes = |address: usize| {
+        let mut read = [0u8; CHILD_PUSH.len()];
+        ProcessMemory.read(address, &mut read) && read == CHILD_PUSH
+    };
+    let previews = |address: usize| {
+        let mut read = [0u8; PREVIEW_WITHIN];
+        ProcessMemory.read(address, &mut read)
+            && read.windows(7).enumerate().any(|(i, w)| {
+                matches!(w[0], 0x48 | 0x4C)
+                    && w[1] == 0x8D
+                    && w[2] & 0xC7 == 0x05
+                    && named(relative(address + i + 7, &w[3..]), PREVIEW_NAME)
+            })
     };
     let body = sites
         .iter()
         .min()
-        .and_then(|&frame| body_call(code, at, frame, &named, &starts));
+        .and_then(|&frame| footer_call(code, at, frame, &named, &pushes, &previews));
     let client = Arc::new(client.into_card());
     let _ = CARD.set(Card {
         hook: Box::new(ProfileHook(Placed::frame(client.clone()))),
@@ -378,7 +406,7 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
             let mut word = [0u8; 4];
             // The old target is kept before the call is redirected to the wrapper that needs it.
             if ProcessMemory.read(site + 1, &mut word) {
-                // SAFETY: `starts` matched the target: the client's `(out, body, footer)`.
+                // SAFETY: `pushes` matched the target: the client's `(out, body, &footer)`.
                 let end: BodyEnd = unsafe { std::mem::transmute(relative(site + 5, &word)) };
                 let _ = BODY.set(end);
                 // SAFETY: `site` is a `call rel32` to that function, and `card_body` has its
@@ -389,7 +417,7 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
                 }
             }
         }
-        None => log("profile surface: sections stay below the card (no body call)"),
+        None => log("profile surface: sections stay below the card (no footer call)"),
     }
     hooks.add(
         View::Profile,
@@ -921,8 +949,8 @@ mod tests {
     }
 
     #[test]
-    fn the_body_call_is_the_first_one_after_the_bodys_name() {
-        // `call A` (before the name), `lea rax, [name]`, `call B`, `call A`, `call A`.
+    fn the_footer_call_is_the_last_child_push_before_the_previews_body() {
+        // `push` (before the name), `lea rax, [name]`, `push`, `push`, `preview`, `push`.
         let mut code = vec![0u8; 0x40];
         let at = 0x1000;
         let put = |code: &mut Vec<u8>, i: usize, op: &[u8], to: usize| {
@@ -931,20 +959,22 @@ mod tests {
             let rel = (to as i64 - (at + end) as i64) as i32;
             code[i + op.len()..end].copy_from_slice(&rel.to_le_bytes());
         };
-        let (name, ending, other) = (0x9000, 0x7000, 0x8000);
-        put(&mut code, 0x00, &[0xE8], ending);
+        let (name, push, preview) = (0x9000, 0x7000, 0x8000);
+        put(&mut code, 0x00, &[0xE8], push);
         put(&mut code, 0x08, &[0x48, 0x8D, 0x05], name);
-        put(&mut code, 0x10, &[0xE8], other);
-        put(&mut code, 0x18, &[0xE8], ending);
-        put(&mut code, 0x20, &[0xE8], ending);
+        put(&mut code, 0x10, &[0xE8], push);
+        put(&mut code, 0x18, &[0xE8], push);
+        put(&mut code, 0x20, &[0xE8], preview);
+        put(&mut code, 0x28, &[0xE8], push);
         let named = |a: usize, n: &[u8]| a == name && n == BODY_NAME;
-        let starts = |a: usize| a == ending;
-        let call = |frame| body_call(&code, at, frame, &named, &starts);
+        let pushes = |a: usize| a == push;
+        let previews = |a: usize| a == preview;
+        let call = |frame| footer_call(&code, at, frame, &named, &pushes, &previews);
         assert_eq!(call(at + 0x30), Some(at + 0x18));
-        // Nothing past the frame's call, and nothing without the name.
-        assert_eq!(call(at + 0x18), None);
+        // Nothing without the preview's call before the frame's, and nothing without the name.
+        assert_eq!(call(at + 0x20), None);
         assert_eq!(
-            body_call(&code, at, at + 0x30, &|_, _| false, &starts),
+            footer_call(&code, at, at + 0x30, &|_, _| false, &pushes, &previews),
             None
         );
     }
