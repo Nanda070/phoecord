@@ -438,7 +438,13 @@ mod tests {
         template[0x1b8] = 12;
         template[0x1b9..0x1c5].copy_from_slice(b"Mark As Read");
         assert!(known_label_form(&shape, &template));
-        let r = shape.build(&template, (0, 0), 0x7000, 5, &inline_id("phoecord-0").unwrap());
+        let r = shape.build(
+            &template,
+            (0, 0),
+            0x7000,
+            5,
+            &inline_id("phoecord-0").unwrap(),
+        );
         assert_eq!(r[0x1b8], STATIC_FORM);
         assert_eq!(word_at(&r, 0x1c0), 0x7000);
         assert_eq!(word_at(&r, 0x1c8), 5);
