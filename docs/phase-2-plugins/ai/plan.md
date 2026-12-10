@@ -22,7 +22,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.5. BetterFolders (owner: meeeooooowwwwwww; v1.0)
 
-**Left:** the folder order a drag may save (restore the client's own order, e.g. through the settings PATCH), and adding entries to the DM list (2.3.19's "adds"). **Where:** server rail, DM list. **From:** 2.4.24.
+**Left:** the live checks (2.5.1): the folder order a drag saves, and a closed pinned DM back in the DM list (PinDMs' own `CHANNEL_CREATE` after `READY`). **Where:** server rail, DM list. **From:** 2.4.24.
 
 ### P.6. MessageLinkEmbeds (owner: meeeooooowwwwwww; v1.0)
 
