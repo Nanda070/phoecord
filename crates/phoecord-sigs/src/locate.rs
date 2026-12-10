@@ -759,6 +759,10 @@ pub const LOCATORS: &[Locator] = &[
         run: |ix| {
             if ix.isa == crate::index::Isa::Aarch64 {
                 Ok("arm64 serializes through the writer".to_owned())
+            } else if message::message_json_absent(ix) {
+                // Discord 2.0.x: the field-name pool `to_value` loads is gone, and with it the
+                // serializer; nothing in PhoeCord calls it.
+                Ok("none on this build (no Message to_value)".to_owned())
             } else {
                 message::message_json(ix).map(|found| format!("{found:x?}"))
             }

@@ -39,11 +39,27 @@ pub struct Mosaic {
 const HEAD: usize = 80;
 
 pub fn mosaic(ix: &Index<'_>) -> Found<Mosaic> {
+    let model = ix.isa.arg(1).ok_or("no second argument register")?;
+    let (func, items_len, stride) = match by_height(ix, model) {
+        Ok(found) => found,
+        Err(why) => by_tile(ix, model).map_err(|tile| format!("{why}; {tile}"))?,
+    };
+    let child = child(ix, &func)?;
+    Ok(Mosaic {
+        func: func.start,
+        child,
+        items_ptr: items_len - 8,
+        items_len,
+        stride,
+    })
+}
+
+/// Up from the row height, the one function with a panic location in `mosaic.rs`.
+fn by_height<'ix>(ix: &'ix Index<'ix>, model: u8) -> Found<(Func<'ix>, usize, usize)> {
     let height = ix.source("mosaic.rs").one("mosaic.rs height")?;
     let caller = height.callers().one("caller of the mosaic height")?;
     let rows = caller.callers().one("mosaic rows")?;
     let stride = stride(ix, &rows)?;
-    let model = ix.isa.arg(1).ok_or("no second argument register")?;
     let found = rows
         .callers()
         .iter()
@@ -54,14 +70,42 @@ pub fn mosaic(ix: &Index<'_>) -> Found<Mosaic> {
             "mosaic elements among the rows' callers: {found:x?}"
         ));
     };
-    let child = child(ix, func)?;
-    Ok(Mosaic {
-        func: func.start,
-        child,
-        items_ptr: items_len - 8,
-        items_len: *items_len,
-        stride,
-    })
+    Ok((*func, *items_len, stride))
+}
+
+/// 2.0.x has no bounds check left in `mosaic.rs`: the mosaic is the caller of a
+/// `media-tile-{}-{}` tile (the one item at its natural size) that loads the count and compares
+/// it with 1, and whose one callee with an item stride is the rows.
+fn by_tile<'ix>(ix: &'ix Index<'ix>, model: u8) -> Found<(Func<'ix>, usize, usize)> {
+    let mut found = ix
+        .text(b"media-tile-")
+        .into_iter()
+        .flat_map(|hit| ix.loaders(hit..hit + 1).iter().copied().collect::<Vec<_>>())
+        .flat_map(|tile| tile.callers().iter().copied().collect::<Vec<_>>())
+        .filter_map(|func| {
+            let len = count_field(&func, model)?;
+            let mut strides = func
+                .calls()
+                .into_iter()
+                .filter_map(|callee| stride(ix, &ix.func(callee).ok()?).ok())
+                .collect::<Vec<_>>();
+            strides.sort_unstable();
+            strides.dedup();
+            match strides[..] {
+                [stride] => Some((func, len, stride)),
+                _ => None,
+            }
+        })
+        .collect::<Vec<_>>();
+    found.sort_unstable_by_key(|(func, ..)| func.start);
+    found.dedup_by_key(|(func, ..)| func.start);
+    match <[_; 1]>::try_from(found) {
+        Ok([only]) => Ok(only),
+        Err(found) => Err(format!(
+            "media tile callers that are a mosaic matched {} times",
+            found.len()
+        )),
+    }
 }
 
 /// The `imul r, r, STRIDE` of the rows' function: one stride, of an item larger than 0x100 bytes.

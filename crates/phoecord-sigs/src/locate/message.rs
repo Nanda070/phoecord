@@ -367,6 +367,12 @@ pub struct MessageJson {
     pub drop_value: usize,
 }
 
+/// Whether the build has no `serde_json::to_value::<Message>` at all: the pool of its struct and
+/// field names (`Message`, `id`, `channel_id`, ...), which 0.1.0.2498 has once, is gone (2.0.x).
+pub fn message_json_absent(ix: &Index<'_>) -> bool {
+    ix.text(b"Messageidchannel_id").is_empty()
+}
+
 /// Locates [`MessageJson`].
 ///
 /// `to_value` is the one function loading `"mention_everyone"` whose first string is
