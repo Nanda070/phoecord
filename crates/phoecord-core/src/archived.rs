@@ -8,10 +8,7 @@
 //! `docs/PLUGINS.md` to "Archived" (the site's list is read from the other tables).
 
 /// `(plugin id, why)`.
-pub const ARCHIVED: &[(&str, &str)] = &[(
-    "user_voice_show",
-    "it did not show who is in voice on Phoenix 0.1.0.2498 (owner's live check, 2026-12-09)",
-)];
+pub const ARCHIVED: &[(&str, &str)] = &[];
 
 /// Why the plugin `id` is archived, if it is.
 pub fn reason(id: &str) -> Option<&'static str> {

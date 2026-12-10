@@ -242,6 +242,15 @@ fn guild_name(d: &Val) -> Option<&str> {
 pub struct VoiceStates {
     /// user id -> (guild id or 0 for DM calls, channel id)
     users: HashMap<u64, (u64, u64)>,
+    /// Who of them is muted or deafened (by themselves or by the server).
+    quiet: HashMap<u64, Quiet>,
+}
+
+/// How someone in voice is silenced; deafened is shown over muted, as the client does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quiet {
+    Muted,
+    Deafened,
 }
 
 /// A change [`VoiceStates::observe`] saw for one user.
@@ -346,6 +355,7 @@ impl VoiceStates {
                 let user = d.id_at(&["user_id"])?;
                 let guild = d.id_at(&["guild_id"]).unwrap_or(0);
                 let before = self.users.get(&user).map(|&(_, c)| c);
+                self.note_quiet(user, d);
                 match d.id_at(&["channel_id"]) {
                     Some(to) => {
                         self.users.insert(user, (guild, to));
@@ -370,6 +380,7 @@ impl VoiceStates {
         let Some(user) = vs.id_at(&["user_id"]) else {
             return;
         };
+        self.note_quiet(user, vs);
         match vs.id_at(&["channel_id"]) {
             Some(channel) => {
                 self.users.insert(user, (guild, channel));
@@ -384,9 +395,27 @@ impl VoiceStates {
         let Some(gid) = g.id_at(&["id"]) else { return };
         for vs in g.get("voice_states").map(Val::as_list).unwrap_or(&[]) {
             if let (Some(u), Some(c)) = (vs.id_at(&["user_id"]), vs.id_at(&["channel_id"])) {
+                self.note_quiet(u, vs);
                 self.users.insert(u, (gid, c));
             }
         }
+    }
+
+    fn note_quiet(&mut self, user: u64, vs: &Val) {
+        let flag = |key: &str| vs.get(key).and_then(Val::as_bool) == Some(true);
+        if flag("self_deaf") || flag("deaf") {
+            self.quiet.insert(user, Quiet::Deafened);
+        } else if flag("self_mute") || flag("mute") {
+            self.quiet.insert(user, Quiet::Muted);
+        } else {
+            self.quiet.remove(&user);
+        }
+    }
+
+    /// Whether someone in voice is muted or deafened.
+    pub fn quiet_of(&self, user: u64) -> Option<Quiet> {
+        self.users.get(&user)?;
+        self.quiet.get(&user).copied()
     }
 
     /// The channel a user is in.
@@ -1098,14 +1127,18 @@ mod tests {
         assert_eq!(v.channel_of(7), Some(12));
         v.observe(
             "PASSIVE_UPDATE_V2",
-            &val(r#"{"guild_id":"1","updated_voice_states":[{"user_id":"8","channel_id":"13"}],
-                 "removed_voice_states":["7"]}"#),
+            &val(
+                r#"{"guild_id":"1","updated_voice_states":[{"user_id":"8","channel_id":"13"}],
+                 "removed_voice_states":["7"]}"#,
+            ),
         );
         assert_eq!((v.channel_of(7), v.channel_of(8)), (None, Some(13)));
         v.observe(
             "VOICE_STATE_UPDATE_BATCH",
-            &val(r#"{"guild_id":"1","voice_states":[{"user_id":"8","channel_id":null},
-                 {"user_id":"9","channel_id":"13"}]}"#),
+            &val(
+                r#"{"guild_id":"1","voice_states":[{"user_id":"8","channel_id":null},
+                 {"user_id":"9","channel_id":"13"}]}"#,
+            ),
         );
         assert_eq!((v.channel_of(8), v.channel_of(9)), (None, Some(13)));
         v.observe(
@@ -1119,5 +1152,4 @@ mod tests {
         v.observe("CALL_DELETE", &val(r#"{"channel_id":"99"}"#));
         assert_eq!(v.channel_of(5), None);
     }
-
 }

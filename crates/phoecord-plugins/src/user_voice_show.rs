@@ -18,23 +18,60 @@
 //! rest) and a click that joins or opens the channel. Voice states of servers the proxy has not
 //! seen a `GUILD_CREATE` for are not listed, nor are people already in a DM call at connect time.
 
+use crate::bounded::Bounded;
 use crate::commands::{Args, FnCmd, Subcommand};
-use crate::state::{Guilds, Shared, Users, VoiceStates, dispatch_data, is_one_of};
+use crate::header_marks::{HeaderMark, Mark, author_names};
+use crate::state::{Guilds, Quiet, Shared, Users, VoiceStates, dispatch_data, is_one_of};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{BTreeMap, HashMap};
 
 const PLUGIN_ID: &str = "user_voice_show";
+/// Messages whose author is kept for the header icon, the oldest dropped first.
+const AUTHORS: usize = 4096;
+const GREEN: u32 = 0x23A55A;
+const RED: u32 = 0xF23F43;
 
-#[derive(Default)]
+/// The icon of someone in voice: its glyph and colour.
+pub fn icon(quiet: Option<Quiet>) -> (&'static str, u32) {
+    match quiet {
+        None => ("\u{1F50A}", GREEN),
+        Some(Quiet::Muted) => ("\u{1F507}", RED),
+        Some(Quiet::Deafened) => ("\u{1F515}", RED),
+    }
+}
+
 struct State {
     guilds: Guilds,
     voice: VoiceStates,
     users: Users,
     /// One-to-one DM channel -> the other user, for the DM list's icon.
     dms: HashMap<u64, u64>,
+    /// Message id to its author and the names it came with.
+    authors: Bounded<u64, (u64, Vec<String>)>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State {
+            guilds: Guilds::default(),
+            voice: VoiceStates::default(),
+            users: Users::default(),
+            dms: HashMap::new(),
+            authors: Bounded::new(AUTHORS),
+        }
+    }
 }
 
 impl State {
+    fn see_message(&mut self, d: &Val) {
+        if let (Some(id), Some(author)) = (d.id_at(&["id"]), d.id_at(&["author", "id"])) {
+            let names = author_names(d);
+            if !names.is_empty() {
+                self.authors.insert(id, (author, names));
+            }
+        }
+    }
+
     fn observe(&mut self, name: &str, d: &Val) {
         self.observe_dms(name, d);
         if is_one_of(name, Guilds::EVENTS) {
@@ -168,6 +205,41 @@ impl Voice {
             .is_some_and(|&user| state.voice.channel_of(user).is_some())
     }
 
+    /// How `user` in voice is silenced.
+    pub fn quiet_of(&self, user: u64) -> Option<Quiet> {
+        self.0.lock().voice.quiet_of(user)
+    }
+
+    /// What message `id`'s header gets: a speaker while its author is in voice.
+    pub fn of_message(&self, id: u64) -> Option<HeaderMark> {
+        let state = self.0.lock();
+        let (author, names) = state.authors.get(&id)?;
+        state.voice.channel_of(*author)?;
+        let (glyph, color) = icon(state.voice.quiet_of(*author));
+        Some(HeaderMark {
+            names: names.clone(),
+            mark: Mark {
+                text: glyph.to_string(),
+                color,
+            },
+        })
+    }
+
+    /// The icon of `user`, if they are in voice.
+    pub fn icon_of(&self, user: u64) -> Option<(&'static str, u32)> {
+        let state = self.0.lock();
+        state.voice.channel_of(user)?;
+        Some(icon(state.voice.quiet_of(user)))
+    }
+
+    /// The icon of the other user of the one-to-one DM `channel`, if they are in voice.
+    pub fn dm_icon(&self, channel: u64) -> Option<(&'static str, u32)> {
+        let state = self.0.lock();
+        let &user = state.dms.get(&channel)?;
+        state.voice.channel_of(user)?;
+        Some(icon(state.voice.quiet_of(user)))
+    }
+
     /// Whether `user` is in a DM or group call, which has no server channel to name.
     pub fn in_call(&self, user: u64) -> bool {
         self.0.lock().voice.in_guild(0).contains(&user)
@@ -257,7 +329,11 @@ impl Plugin for UserVoiceShow {
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::Dispatch { name } if wanted(name))
+        match event {
+            EventKind::Dispatch { name } => wanted(name) || is_message(name),
+            EventKind::RestResponse { method, route } => is_history(method, route),
+            _ => false,
+        }
     }
 
     /// Without this the gateway is not decoded for these dispatches when no other plugin asks.
@@ -266,13 +342,42 @@ impl Plugin for UserVoiceShow {
     }
 
     fn on_event(&self, _host: &mut dyn Host, event: Event<'_>) -> Verdict {
-        if let Event::Dispatch { name, payload, .. } = event
-            && wanted(name)
-        {
-            self.state.lock().observe(name, dispatch_data(payload));
+        match event {
+            Event::Dispatch { name, payload, .. } => {
+                let data = dispatch_data(payload);
+                if is_message(name) {
+                    self.state.lock().see_message(data);
+                }
+                if wanted(name) {
+                    self.state.lock().observe(name, data);
+                }
+            }
+            Event::RestResponse {
+                method,
+                route,
+                body,
+                ..
+            } if is_history(method, route) => {
+                let mut state = self.state.lock();
+                body.as_list().iter().for_each(|m| state.see_message(m));
+            }
+            _ => {}
         }
         Verdict::Pass
     }
+}
+
+fn is_message(name: &str) -> bool {
+    matches!(name, "MESSAGE_CREATE" | "MESSAGE_UPDATE")
+}
+
+fn is_history(method: &str, route: &str) -> bool {
+    method == "GET"
+        && route.starts_with("/channels/")
+        && route
+            .split('?')
+            .next()
+            .is_some_and(|p| p.ends_with("/messages"))
 }
 
 #[cfg(test)]
@@ -387,6 +492,42 @@ mod tests {
         assert!(!voice.dm_in_voice(101), "a group DM gets no icon");
         voice.observe("CHANNEL_DELETE", &j(r#"{"id":"102","type":1}"#));
         assert!(!voice.dm_in_voice(102));
+    }
+
+    #[test]
+    fn a_message_of_someone_in_voice_gets_a_speaker_or_a_crossed_one() {
+        let plugin = UserVoiceShow::new();
+        let state = plugin.state.clone();
+        let chain = Chain::new(vec![Box::new(plugin)]);
+        let mut h = Cfg::default();
+        feed(
+            &chain,
+            &mut h,
+            "MESSAGE_CREATE",
+            r#"{"id":"900","channel_id":"1","author":{"id":"7","username":"ann"},"member":{"nick":"Annie"}}"#,
+        );
+        let voice = Voice(state);
+        assert_eq!(voice.of_message(900), None, "not in voice");
+        feed(
+            &chain,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"guild_id":"1","user_id":"7","channel_id":"12"}"#,
+        );
+        let mark = voice.of_message(900).unwrap();
+        assert_eq!(mark.names, ["Annie", "ann"]);
+        assert_eq!(mark.mark.text, icon(None).0);
+        feed(
+            &chain,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"guild_id":"1","user_id":"7","channel_id":"12","self_deaf":true,"self_mute":true}"#,
+        );
+        assert_eq!(
+            voice.of_message(900).unwrap().mark.text,
+            icon(Some(Quiet::Deafened)).0
+        );
+        assert_eq!(voice.icon_of(7), Some(icon(Some(Quiet::Deafened))));
     }
 
     #[test]

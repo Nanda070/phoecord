@@ -372,9 +372,12 @@ mod tests {
 
     #[test]
     fn an_archived_plugin_never_runs() {
-        let mut config = Config::default();
-        config.set_enabled("user_voice_show", true).unwrap();
-        assert!(!config.is_enabled("user_voice_show"));
+        // The list is empty now; whatever is added to it later stays off.
+        for (id, _) in phoecord_core::archived::ARCHIVED {
+            let mut config = Config::default();
+            config.set_enabled(id, true).unwrap();
+            assert!(!config.is_enabled(id), "{id}");
+        }
     }
 
     #[test]
