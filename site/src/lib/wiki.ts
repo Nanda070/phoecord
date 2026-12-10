@@ -163,6 +163,8 @@ export const WIKI: Record<Lang, Group[]> = {
             { p: "**Other mods.** On Phoenix another mod's DLL can load next to PhoeCord's loader: `--also-inject <DLL>` (repeatable) or `[phoenix] also_inject` in `config.toml`. A missing file stops the launch." },
             { p: "**Phoenix: the access screen and Sunbird.** Started through PhoeCord (its window or the \"Discord Phoenix (PhoeCord)\" shortcut), Phoenix opens past its \"This app isn't available for your account\" screen; Sunbird is not needed for that. Started from Discord's own or Sunbird's shortcut, Phoenix runs without PhoeCord. Its own restart (Ctrl+R) goes through PhoeCord since 0.9.6." },
             { p: "**Phoenix: the right build.** The PhoeCord app's **Install** tab has a **Discord build** row: the build you have and the one PhoeCord's hooks were checked on. On **Older**, **Download Discord <version>** fetches Discord's own package of that build (size and SHA-256 checked), and **Install now** puts it in place while Discord is closed; a `phoecord launch` installs a downloaded build first. **Choose folder…** is only for a Discord installed elsewhere and wants Discord's own folder (`%LOCALAPPDATA%\\DiscordPhoenix` for Phoenix), not Sunbird's." },
+            { p: "**Newer Discord builds.** In the app, **Install**, **Other Discord builds** lists the newest Phoenix of each of Discord's channels, marked **Supported** or **Gate-only**. A picked build is kept beside the installed one and signs in separately; **Builds on this PC** starts, removes it or makes it the default. From a terminal: `phoecord launch --channel phoenix --build <version|installed>`. Only one build runs at a time." },
+            { p: "**Gate-only.** Phoenix with only the access-screen bypass: no plugins, no proxy. It is chosen by itself on a build PhoeCord has no table for. Force it with `--gate-only`, try every hook with `--full`, or set **Gate-only start** in the app's Settings (`[phoenix] gate_only`)." },
           ],
         },
         {
@@ -189,6 +191,15 @@ export const WIKI: Record<Lang, Group[]> = {
                 ],
               },
             },
+          ],
+        },
+        {
+          id: "settings-pages",
+          title: "Settings pages in Discord",
+          blocks: [
+            { p: "On Phoenix, PhoeCord has its own section at the end of Discord's settings sidebar: **PhoeCord**, **Plugins**, **Themes**, **Backup & Restore**, and **Experiments** and **Sessions** while those plugins are on." },
+            { p: "**Plugins** has Vencord's filters (**Show All**, **Show Favorites**, **Show Enabled**, **Show New** and more), **Filter by Tags** and **Manage plugin UI elements**, a switch for each button plugins put over the chat box." },
+            { p: "A plugin's window closes with its X, Escape or a click outside. A plugin read at start shows a **Restart required!** card when you switch it." },
           ],
         },
         {
@@ -334,6 +345,9 @@ export const WIKI: Record<Lang, Group[]> = {
                   ["The app says the Discord build is **Older**", "**Install** tab, **Discord build** row: **Download Discord <version>**, then **Install now** with Discord closed"],
                   ["\"No Discord in …\" after **Choose folder…**", "Pick the folder Discord itself is in (`%LOCALAPPDATA%\\DiscordPhoenix`), not Sunbird's; usually no folder is needed at all"],
                   ["A console window stays open", "Update to 0.9.5: PhoeCord then runs without a window and logs to `phoecord.log`"],
+                  ["A new Discord build opens without plugins", "Expected: it starts gate-only until PhoeCord has a table for it. 0.1.0.2498 stays beside it with full features"],
+                  ["0.1.0.2498 signed out after a 2.0.x build", "Start it with `phoecord launch` (0.9.8 or newer): the moved files are put back"],
+                  ["Phoenix 0.1.0.2498: a click on a member-list row does nothing", "The client's own fault, it happens gate-only too: click the author of a message or open the DM"],
                   ["Automatic update fails with `http status: 403`", "GitHub's limit per internet address; 0.9.3 and newer fall back to the release page. On older versions install the new one by hand once"],
                   ["Setup cannot open `version.dll` for writing", "Close Discord fully and press **Retry**; 0.9.3 and newer move the file in use aside"],
                 ],
@@ -597,6 +611,8 @@ export const WIKI: Record<Lang, Group[]> = {
             { p: "**Другие моды.** В Phoenix DLL другого мода может загрузиться рядом с загрузчиком PhoeCord: `--also-inject <DLL>` (можно повторять) или `[phoenix] also_inject` в `config.toml`. Если файла нет, запуск останавливается." },
             { p: "**Phoenix: экран доступа и Sunbird.** Запущенный через PhoeCord (из его окна или ярлыком «Discord Phoenix (PhoeCord)»), Phoenix открывается, минуя экран «This app isn't available for your account»; Sunbird для этого не нужен. Запущенный ярлыком самого Discord или Sunbird, Phoenix работает без PhoeCord. Его собственный перезапуск (Ctrl+R) идёт через PhoeCord с версии 0.9.6." },
             { p: "**Phoenix: нужная сборка.** На вкладке **Установка** приложения PhoeCord есть строка **Сборка Discord**: ваша сборка и та, на которой проверены хуки PhoeCord. При **Старее** кнопка **Скачать Discord <версия>** скачивает собственный пакет Discord этой сборки (с проверкой размера и SHA-256), а **Установить сейчас** ставит его, пока Discord закрыт; `phoecord launch` сначала ставит скачанную сборку. **Выбрать папку…** нужна только для Discord в другом месте и ждёт папку самого Discord (`%LOCALAPPDATA%\\DiscordPhoenix` для Phoenix), а не Sunbird." },
+            { p: "**Новые сборки Discord.** В приложении **Установка**, **Другие сборки Discord**: новейший Phoenix каждого канала Discord с пометкой **Поддерживается** или **Только обход**. Выбранная сборка ставится рядом с установленной и входит в аккаунт отдельно; в списке **Сборки на этом ПК** её можно запустить, удалить или сделать основной. Из терминала: `phoecord launch --channel phoenix --build <версия|installed>`. Одновременно работает только одна сборка." },
+            { p: "**Только обход (gate-only).** Phoenix только с обходом экрана доступа: без плагинов и прокси. Включается сам на сборке, для которой у PhoeCord нет таблицы. Принудительно — `--gate-only`, попробовать все хуки — `--full`, или настройка **Запуск только с обходом** в приложении (`[phoenix] gate_only`)." },
           ],
         },
         {
@@ -623,6 +639,15 @@ export const WIKI: Record<Lang, Group[]> = {
                 ],
               },
             },
+          ],
+        },
+        {
+          id: "settings-pages",
+          title: "Страницы настроек в Discord",
+          blocks: [
+            { p: "В Phoenix у PhoeCord свой раздел в конце боковой панели настроек Discord: **PhoeCord**, **Plugins**, **Themes**, **Backup & Restore**, а также **Эксперименты** и **Сеансы**, пока включены эти плагины." },
+            { p: "На странице **Plugins** есть фильтры Vencord (все, избранные, включённые, новые и другие), **Фильтр по тегам** и **Элементы интерфейса плагинов** с переключателем для каждой кнопки, которую плагины добавляют над полем ввода." },
+            { p: "Окно плагина закрывается крестиком, клавишей Escape или кликом мимо. Если переключить плагин, который читается при запуске, появится карточка **Требуется перезапуск!**." },
           ],
         },
         {
@@ -768,6 +793,9 @@ export const WIKI: Record<Lang, Group[]> = {
                   ["Приложение пишет, что сборка Discord **Старее**", "Вкладка **Установка**, строка **Сборка Discord**: **Скачать Discord <версия>**, затем **Установить сейчас** при закрытом Discord"],
                   ["«В … нет Discord» после **Выбрать папку…**", "Выберите папку самого Discord (`%LOCALAPPDATA%\\DiscordPhoenix`), а не Sunbird; обычно папку выбирать вообще не нужно"],
                   ["Остаётся открытым окно консоли", "Обновитесь до 0.9.5: PhoeCord тогда работает без окна и пишет лог в `phoecord.log`"],
+                  ["Новая сборка Discord открывается без плагинов", "Так и задумано: она запускается только с обходом, пока у PhoeCord нет для неё таблицы. 0.1.0.2498 остаётся рядом со всеми функциями"],
+                  ["0.1.0.2498 вышел из аккаунта после сборки 2.0.x", "Запустите его через `phoecord launch` (0.9.8 или новее): перенесённые файлы вернутся на место"],
+                  ["Phoenix 0.1.0.2498: клик по участнику в списке ничего не делает", "Это ошибка самого клиента, так и при запуске только с обходом: кликните по автору сообщения или откройте ЛС"],
                   ["Автообновление падает с `http status: 403`", "Ограничение GitHub на один адрес; 0.9.3 и новее берут релиз со страницы релизов. На старых версиях один раз поставьте новую вручную"],
                   ["Установщик не может открыть `version.dll` для записи", "Полностью закройте Discord и нажмите **Повтор**; 0.9.3 и новее убирают занятый файл в сторону"],
                 ],

@@ -152,7 +152,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Why is a plugin marked Planned or Partial?",
-          a: "The network side of many plugins is done; their on-screen parts arrive on Phoenix one by one (0.8.0 brought the first ones, 0.9.0 made them work on Phoenix and added plugin windows, 0.9.1 added lists, a call timer, the themes editor and more plugins and made PhoeCord survive Phoenix updates, 0.9.2 brought Phoenix 0.1.0.2498, chat bar buttons, SpotifyControls and a batch of new plugins, 0.9.6 settings pages in Vencord's layout and a restart that keeps PhoeCord, 0.9.7 plugin windows from the menus and frame scripts for embeds; the rest come before 1.0). \"Ready\" works today, \"Partial\" works in part (the plugin's page says what is missing), \"Planned\" is not built yet.",
+          a: "The network side of many plugins is done; their on-screen parts arrive on Phoenix one by one (0.8.0 brought the first ones, 0.9.0 made them work on Phoenix and added plugin windows, 0.9.1 added lists, a call timer, the themes editor and more plugins and made PhoeCord survive Phoenix updates, 0.9.2 brought Phoenix 0.1.0.2498, chat bar buttons, SpotifyControls and a batch of new plugins, 0.9.6 settings pages in Vencord's layout and a restart that keeps PhoeCord, 0.9.7 plugin windows from the menus and frame scripts for embeds, 0.9.8 many live fixes on 0.1.0.2498, settings windows that close properly, Vencord's filters and newer Discord builds beside it; the rest come before 1.0). \"Ready\" works today, \"Partial\" works in part (the plugin's page says what is missing), \"Planned\" is not built yet.",
         },
         {
           q: "Can I use it with a VPN, zapret or behind a proxy?",
@@ -173,6 +173,26 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "\"No Discord in …\" when I choose a folder.",
           a: "**Choose folder…** wants the folder Discord itself is installed in. For Phoenix that is `%LOCALAPPDATA%\\DiscordPhoenix` (its `app` folder works too); a Sunbird folder or a download folder is not Discord, so PhoeCord says it finds none. You normally do not need **Choose folder…** at all: PhoeCord finds Phoenix, Stable, PTB and Canary in their usual places by itself. Use it only for a Discord installed somewhere else.",
+        },
+        {
+          q: "Can I use the newest Discord?",
+          a: "Yes, beside 0.1.0.2498, which keeps the full features. In the PhoeCord app open **Install**, **Other Discord builds**, and press **Install** next to the build. It is kept in its own folder and signs in separately, and while PhoeCord has no signature table for it, it opens gate-only. Start it from **Builds on this PC**, or with `phoecord launch --channel phoenix --build <version>`.",
+        },
+        {
+          q: "What is gate-only?",
+          a: "Phoenix started with only PhoeCord's access-screen bypass: no plugins, no proxy, no other hook. PhoeCord does it by itself on a Discord build it has not been checked on, so a new build still opens. The app's Settings has **Gate-only start** (Automatic, Always, Never); `phoecord launch` takes `--gate-only` and `--full`.",
+        },
+        {
+          q: "Why is a plugin missing?",
+          a: "A plugin that cannot work on Phoenix now is archived instead of being shown broken: it is not in the settings or the plugin list and `enabled = true` for it is ignored. Its code is kept for later. UserVoiceShow is the one archived now.",
+        },
+        {
+          q: "Where are Experiments and Sessions?",
+          a: "They are pages in PhoeCord's section of Discord's own settings, listed while the Experiments or BetterSessions plugin is on.",
+        },
+        {
+          q: "How do I hide a plugin's chat bar button?",
+          a: "In Discord's settings open PhoeCord's **Plugins** page and press **Manage plugin UI elements**: each button a plugin puts over the chat box has a switch there.",
         },
         {
           q: "What languages does it speak?",
@@ -199,6 +219,10 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "A plugin does nothing.",
           a: "Gateway plugins start on reconnect: press Ctrl+R in Discord. Look for `config not reloaded` in the log: it means the TOML has an error. Check that the plugin is on in `phoecord plugins`.",
+        },
+        {
+          q: "0.1.0.2498 got signed out after I tried a new build.",
+          a: "Update to 0.9.8 and start it through PhoeCord: it is repaired automatically. A 2.0.x build moves Discord's account and settings files on its first start; `phoecord launch` puts them back before 0.1.0.2498 starts. A build kept beside it by 0.9.8 has its own data and does not do this.",
         },
         {
           q: "Plugins broke after a Discord update.",
@@ -418,7 +442,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Почему плагин помечен «В планах» или «Частично»?",
-          a: "Сетевая часть многих плагинов готова, а экранные части приходят в Phoenix по одной (первые — в 0.8.0, в 0.9.0 они заработали в Phoenix и появились окна плагинов, в 0.9.1 добавлены списки, таймер звонка, редактор тем и новые плагины и PhoeCord научился переживать обновления Phoenix, в 0.9.2 — поддержка Phoenix 0.1.0.2498, кнопки в поле ввода, SpotifyControls и пачка новых плагинов, в 0.9.6 — страницы настроек в духе Vencord и перезапуск без потери PhoeCord, в 0.9.7 — окна плагинов из меню и frame scripts для встроенных плееров, остальные — до 1.0). «Готов» работает уже сегодня, «Частично» работает не целиком (на странице плагина сказано, чего не хватает), «В планах» ещё не сделан.",
+          a: "Сетевая часть многих плагинов готова, а экранные части приходят в Phoenix по одной (первые — в 0.8.0, в 0.9.0 они заработали в Phoenix и появились окна плагинов, в 0.9.1 добавлены списки, таймер звонка, редактор тем и новые плагины и PhoeCord научился переживать обновления Phoenix, в 0.9.2 — поддержка Phoenix 0.1.0.2498, кнопки в поле ввода, SpotifyControls и пачка новых плагинов, в 0.9.6 — страницы настроек в духе Vencord и перезапуск без потери PhoeCord, в 0.9.7 — окна плагинов из меню и frame scripts для встроенных плееров, в 0.9.8 — много исправлений на 0.1.0.2498 по живым проверкам, окна настроек, которые нормально закрываются, фильтры Vencord и новые сборки Discord рядом; остальные — до 1.0). «Готов» работает уже сегодня, «Частично» работает не целиком (на странице плагина сказано, чего не хватает), «В планах» ещё не сделан.",
         },
         {
           q: "Работает ли с VPN, zapret или за прокси?",
@@ -439,6 +463,26 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "«В … нет Discord», когда я выбираю папку.",
           a: "**Выбрать папку…** ждёт папку, где установлен сам Discord. Для Phoenix это `%LOCALAPPDATA%\\DiscordPhoenix` (подойдёт и её папка `app`); папка Sunbird или загрузок — не Discord, поэтому PhoeCord его там не находит. Обычно **Выбрать папку…** вообще не нужна: PhoeCord сам находит Phoenix, Stable, PTB и Canary в их обычных местах. Она нужна только для Discord, установленного в другом месте.",
+        },
+        {
+          q: "Можно использовать новейший Discord?",
+          a: "Да, рядом с 0.1.0.2498, где остаются все функции. В приложении PhoeCord откройте **Установка**, **Другие сборки Discord** и нажмите **Установить** у нужной сборки. Она хранится в своей папке и входит в аккаунт отдельно, а пока у PhoeCord нет для неё таблицы сигнатур, открывается только с обходом. Запускайте её из списка **Сборки на этом ПК** или командой `phoecord launch --channel phoenix --build <версия>`.",
+        },
+        {
+          q: "Что такое запуск только с обходом (gate-only)?",
+          a: "Phoenix запускается только с обходом экрана доступа PhoeCord: без плагинов, прокси и других хуков. PhoeCord делает это сам на сборке Discord, на которой он не проверен, поэтому новая сборка всё равно открывается. В настройках приложения есть **Запуск только с обходом** (Автоматически, Всегда, Никогда); у `phoecord launch` есть `--gate-only` и `--full`.",
+        },
+        {
+          q: "Почему пропал плагин?",
+          a: "Плагин, который сейчас не может работать в Phoenix, не показывается сломанным, а отправляется в архив: его нет в настройках и в списке плагинов, а `enabled = true` для него игнорируется. Код сохранён на будущее. Сейчас в архиве один: UserVoiceShow.",
+        },
+        {
+          q: "Где Эксперименты и Сеансы?",
+          a: "Это страницы в разделе PhoeCord в настройках самого Discord; они есть, пока включён плагин Experiments или BetterSessions.",
+        },
+        {
+          q: "Как скрыть кнопку плагина над полем ввода?",
+          a: "В настройках Discord откройте страницу **Plugins** раздела PhoeCord и нажмите **Элементы интерфейса плагинов**: у каждой кнопки, которую плагины добавляют над полем ввода, там есть переключатель.",
         },
         {
           q: "На каких языках он работает?",
@@ -465,6 +509,10 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "Плагин ничего не делает.",
           a: "Плагины Gateway стартуют при переподключении: нажмите Ctrl+R в Discord. Поищите в логе `config not reloaded`: значит, в TOML ошибка. Убедитесь, что плагин включён в `phoecord plugins`.",
+        },
+        {
+          q: "0.1.0.2498 вышел из аккаунта после того, как я попробовал новую сборку.",
+          a: "Обновитесь до 0.9.8 и запустите его через PhoeCord: это чинится само. Сборка 2.0.x при первом запуске переносит файлы аккаунта и настроек Discord; `phoecord launch` возвращает их перед запуском 0.1.0.2498. У сборки, которую 0.9.8 держит рядом, свои данные, и она так не делает.",
         },
         {
           q: "Плагины сломались после обновления Discord.",
