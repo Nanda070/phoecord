@@ -13,11 +13,15 @@
 //! [`super::header_name`]): once that worked in this run, the muted line under the message is
 //! not drawn; until then (a build whose header is not found) it stays.
 //!
+//! ShikiCodeblocks' colours go into the client's own code block (P.9, [`super::code_block`]); a
+//! block whose text is not found keeps the card under the message.
+//!
 //! This replaces the 2.3.4 marks and the unstyled translation lines (`super::message_row`) when
 //! the style functions are found: without them PhoeCord cannot colour, hide or pin anything, and
 //! the loader keeps the older hooks. Not run on Phoenix (2.5.1).
 
 use super::abi::Memory;
+use super::code_block;
 use super::element::{Builders, Child, Composed, Placement};
 use super::frames::{self, Frames};
 use super::header_name::{self, Image};
@@ -37,6 +41,7 @@ use phoecord_plugins::anti_rickroll::Rickroll;
 use phoecord_plugins::fake_nitro_view::Transformed;
 use phoecord_plugins::header_marks::HeaderMark;
 use phoecord_plugins::message_logger::Mark;
+use phoecord_plugins::shiki_codeblocks::{Block as CodeBlock, Look, highlight};
 use phoecord_plugins::translate::MessageTranslation;
 use phoecord_plugins::user_messages_pronouns::Header;
 use std::collections::{HashMap, VecDeque};
@@ -176,6 +181,9 @@ static HEADER_WORKS: AtomicBool = AtomicBool::new(false);
 /// What was logged about the header: bit 0 a placement, bit 1 a miss, bit 2 a refusal.
 static HEADER_LOGGED: AtomicU8 = AtomicU8::new(0);
 
+/// What was logged about code blocks: bit 0 a placement, bit 1 a miss, bit 2 a refusal.
+static CODE_LOGGED: AtomicU8 = AtomicU8::new(0);
+
 /// Where the client's image is, so the header's elements can be told by their vtables.
 pub fn set_image(base: usize, len: usize) {
     let _ = IMAGE.set(Image { base, len });
@@ -185,6 +193,14 @@ pub fn set_image(base: usize, len: usize) {
 fn header_log(bit: u8, line: impl FnOnce() -> String) {
     // Tests do not write to the user's log.
     if !cfg!(test) && HEADER_LOGGED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+        crate::log::Logger::from_env().log(&line());
+    }
+}
+
+/// Logs `line` once for `bit`, about code blocks.
+fn code_log(bit: u8, line: impl FnOnce() -> String) {
+    // Tests do not write to the user's log.
+    if !cfg!(test) && CODE_LOGGED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
         crate::log::Logger::from_env().log(&line());
     }
 }
@@ -346,6 +362,64 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             }
         }
     }
+
+    /// ShikiCodeblocks' colours in the client's own code blocks, in the element at `out` (P.9);
+    /// the blocks left for the card under the message.
+    fn place_code(
+        &self,
+        out: usize,
+        code: (Vec<CodeBlock>, Look),
+    ) -> Option<(Vec<CodeBlock>, Look)> {
+        let Some(&image) = IMAGE.get() else {
+            return Some(code);
+        };
+        let (blocks, look) = code;
+        let mut left = Vec::new();
+        for block in blocks {
+            let lines = highlight(&block.lang, &block.code);
+            let texts = code_block::texts(&block.code);
+            let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+            let found = (lines.len() <= code_block::MAX_LINES_IN_BLOCK)
+                .then(|| {
+                    header_name::find_text(&self.memory, image, out, &texts, code_block::MAX_CODE)
+                })
+                .flatten();
+            let Some(found) = found else {
+                code_log(2, || {
+                    "message rows: code: a code block's text was not found in its row; the card under the message is drawn"
+                        .into()
+                });
+                left.push(block);
+                continue;
+            };
+            // SAFETY: what `new` requires of the builders and of when this runs; `found` was
+            // found in the element this render just made, and the drawn lines are used once.
+            let placed = unsafe {
+                code_block::draw(&self.builders, &lines, &look.palette)
+                    .and_then(|with| code_block::replace(&self.builders, &self.memory, found, with))
+            };
+            match placed {
+                Ok(true) => code_log(1, || {
+                    format!(
+                        "message rows: code: coloured in the client's block (depth {}, parent vt+{:#x} @{:#x}, string +{:#x})",
+                        found.depth, found.parent_rva, found.offset, found.at
+                    )
+                }),
+                Ok(false) => {
+                    code_log(4, || {
+                        "message rows: code: the block was found, but nothing could be styled"
+                            .into()
+                    });
+                    left.push(block);
+                }
+                Err(e) => {
+                    code_log(4, || format!("message rows: code: not placed ({e:?})"));
+                    left.push(block);
+                }
+            }
+        }
+        (!left.is_empty()).then_some((left, look))
+    }
 }
 
 /// The wrapper's style for [`row_ui::Around`].
@@ -382,6 +456,10 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         if extras.pronouns.is_some() && (placed || HEADER_WORKS.load(Ordering::Relaxed)) {
             extras.pronouns = None;
         }
+        extras.code = extras
+            .code
+            .take()
+            .and_then(|code| self.place_code(call.out, code));
         let channel = self
             .source
             .channel(id)
@@ -720,17 +798,28 @@ mod tests {
         }
     }
 
-    #[test]
-    fn pronouns_go_after_the_name_and_the_line_under_is_left_out() {
-        // The image: one vtable each for a `div` and a text leaf, as `[drop, size, align]`.
+    /// The image of these tests: one vtable each for a `div` and a text leaf, as `[drop, size,
+    /// align]`. One for all of them, since [`set_image`] keeps the first it is given.
+    static TEST_IMAGE: [u64; 16] = {
         let mut image = [0u64; 16];
         image[1] = 0x108;
         image[2] = 8;
         image[9] = 0x40;
         image[10] = 8;
-        let base = image.as_ptr() as usize;
-        let (div_vt, leaf_vt) = (base as u64, base as u64 + 0x40);
+        image
+    };
+
+    /// Sets [`TEST_IMAGE`] as the client's image; the vtables of a `div` and of a text leaf.
+    fn test_image() -> (u64, u64) {
+        let base = TEST_IMAGE.as_ptr() as usize;
         set_image(base, 16 * 8);
+        (base as u64, base as u64 + 0x40)
+    }
+
+    #[test]
+    fn pronouns_go_after_the_name_and_the_line_under_is_left_out() {
+        let base = TEST_IMAGE.as_ptr() as usize;
+        let (div_vt, leaf_vt) = test_image();
         // The row: a root `div` whose second inline child is the name's leaf.
         let mut leaf = [0u64; 8];
         let name = b"Bobby";
@@ -788,6 +877,98 @@ mod tests {
         // Nothing else to draw: the row itself is left as it was.
         assert_eq!(out, [0x77, root.as_ptr() as u64, div_vt, 0]);
         assert!(HEADER_WORKS.load(Ordering::Relaxed));
+    }
+
+    struct Coded;
+    impl RowSource for Coded {
+        fn mark(&self, _: u64) -> Option<Mark> {
+            None
+        }
+        fn translation(&self, _: u64) -> Option<MessageTranslation> {
+            None
+        }
+        fn channel(&self, _: u64) -> Option<u64> {
+            None
+        }
+        fn extras(&self, _: u64, _: i64) -> Extras {
+            Extras {
+                code: Some((
+                    vec![CodeBlock {
+                        lang: "rust".into(),
+                        code: "let a = 1;\n".into(),
+                    }],
+                    Look::default(),
+                )),
+                ..Extras::default()
+            }
+        }
+    }
+
+    #[test]
+    fn a_code_block_is_coloured_in_the_clients_block_and_no_card_is_drawn() {
+        let base = TEST_IMAGE.as_ptr() as usize;
+        let (div_vt, leaf_vt) = test_image();
+        // The block's leaf holds the code without its last line break.
+        let mut leaf = [0u64; 8];
+        let code = b"let a = 1;";
+        let mut s = [0u8; 24];
+        s[0] = code.len() as u8;
+        s[1..1 + code.len()].copy_from_slice(code);
+        for (i, w) in s.chunks(8).enumerate() {
+            leaf[2 + i] = u64::from_le_bytes(w.try_into().unwrap());
+        }
+        let mut root = vec![0u64; 0x108 / 8];
+        let leaf_words = [0x77, leaf.as_ptr() as u64, leaf_vt, 0];
+        root[0xe0 / 8..0xe0 / 8 + 4].copy_from_slice(&leaf_words);
+        let mut out = [0x77, root.as_ptr() as u64, div_vt, 0];
+        let at = (&raw mut out) as usize;
+        let mut words = Words::default();
+        words.0.insert(STATE + ROW_MESSAGE_ID, ID);
+        let memory = Mixed {
+            words,
+            buffers: vec![
+                (base, 16 * 8),
+                (leaf.as_ptr() as usize, 8 * 8),
+                (root.as_ptr() as usize, 0x108),
+                (at, 32),
+            ],
+        };
+        stand_in::take();
+        // SAFETY: the stand-in builders over buffers of this test; no frames.
+        let hook = unsafe {
+            RowUiHook::new(
+                memory,
+                stand_in::BUILDERS.with_styling(stand_in::STYLING),
+                None,
+                Localizer::new("en"),
+                RowSettings::default(),
+                Coded,
+                Shared::new(false),
+            )
+        };
+        hook.after(&RenderCall {
+            view: View::MessageRow,
+            out: at,
+            state: STATE,
+            window: 0,
+            cx: CX,
+        });
+        let calls = stand_in::take();
+        let text = written(&calls);
+        assert!(text.contains(&"let".to_string()), "{text:?}");
+        assert!(
+            !text.contains(&"rust".to_string()),
+            "no card with its language"
+        );
+        // The client's leaf went into a new `div`, and the slot now holds PhoeCord's column.
+        assert!(
+            calls
+                .iter()
+                .any(|c| matches!(c, stand_in::Call::Push { child, .. } if *child == leaf_words))
+        );
+        assert_ne!(root[0xe0 / 8..0xe0 / 8 + 4], leaf_words);
+        // No card: the row itself is left as it was.
+        assert_eq!(out, [0x77, root.as_ptr() as u64, div_vt, 0]);
     }
 
     #[test]
