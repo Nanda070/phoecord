@@ -240,6 +240,9 @@ pub struct Tweaks {
     /// six rounds of `relativeTime` and the next-change one made `floor`, then its `0.5` read at
     /// a `1.0`, in that order.
     pub round_down: Found<[Patch; 8]>,
+    /// StreamerModeOnStream: the client's own `set_streamer_mode(enabled, automatic, cx)`
+    /// (`locate::streamer_mode`), which `Host::set_streamer_mode` calls. Not a patch.
+    pub streamer_mode: Found<usize>,
     /// The `Svg` element builders, as RVAs: what draws PhoeCord's icon buttons with the client's
     /// bundled icons (`locate::svg`). Not a patch; here so a miss is no failed build check.
     pub svg: Found<crate::locate::svg::SvgBuilders>,
@@ -259,6 +262,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "no_message_fade",
     "onboarding_delay",
     "round_down",
+    "streamer_mode",
     "svg",
 ];
 
@@ -278,6 +282,7 @@ impl Tweaks {
             no_message_fade: Err(why.to_owned()),
             onboarding_delay: Err(why.to_owned()),
             round_down: Err(why.to_owned()),
+            streamer_mode: Err(why.to_owned()),
             svg: Err(why.to_owned()),
         }
     }
@@ -286,7 +291,7 @@ impl Tweaks {
     fn locate(ix: &Index<'_>, rva: impl Fn(usize) -> usize + Copy) -> Tweaks {
         use crate::locate::{
             call_idle, composer, counts, forward, message_fade, onboarding, profile_roles,
-            reactions, relative_time, spotify,
+            reactions, relative_time, spotify, streamer_mode,
         };
         Tweaks {
             spotify_auto_pause: spotify::auto_pause(ix).map(|p| Patch::of(p, rva)),
@@ -301,6 +306,7 @@ impl Tweaks {
             no_message_fade: message_fade::fade_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             onboarding_delay: onboarding::delay_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             round_down: relative_time::floor_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
+            streamer_mode: streamer_mode::set_streamer_mode(ix).map(rva),
             svg: crate::locate::svg::svg_builders(ix).map(|s| crate::locate::svg::SvgBuilders {
                 new: rva(s.new),
                 path: rva(s.path),
@@ -375,6 +381,13 @@ impl Tweaks {
                             .collect::<Vec<_>>()
                             .join("; ")
                     })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "streamer_mode",
+                self.streamer_mode
+                    .as_ref()
+                    .map(|v| format!("{v:#010x}"))
                     .map_err(Clone::clone),
             ),
             (
