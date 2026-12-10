@@ -19,6 +19,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - The Sessions settings page no longer stays on "Loading…". On the proxy transport two requests at once (the left page's window closing, the new one opening) lost one on a busy named pipe; the loader now waits for the pipe, the page keeps drawing while it waits, and after 20 s without an answer it says so.
+- UserVoiceShow is back from the archive and shows who is in voice: it now reads the voice states Discord sends in `READY_SUPPLEMENTAL`, `PASSIVE_UPDATE_V2`, batch and call events. Muted and deafened people get their own icon, message headers get the icon too, and Vencord's `showInMemberList`, `showInMessages` and `showInUserProfileModal` switch each place.
+- MessageLatency marks a slow message's header with a coloured clock and the delay (as Sunbird's plugin does). The text line under the message (`markSlow`) is now off by default.
 
 ### Changed
 
