@@ -44,7 +44,7 @@ Write down right away: when it started (UTC), Discord client and version, PhoeCo
 
 | Symptom | What to do |
 |:---|:---|
-| Phoenix 0.1.0.2498: a click (left or right) on a member-list row opens no profile and no menu | It is the client's, not PhoeCord's: seen with `--gate-only` too, where the access gate is the only hook. Use a message author or a DM instead |
+| Phoenix (any build): a click (left or right) on a member-list row opens no profile and no menu | It is the client's, not PhoeCord's: seen with `--gate-only` too, where the access gate is the only hook. Use a message author or a DM instead |
 
 ## 2b. Is it a PhoeCord hook? `PHOECORD_SKIP`
 
@@ -73,10 +73,10 @@ Names, comma-separated: the view renders (`app_render`, `profile_render`, `messa
 
 ## 3h. A new Discord build
 
-PhoeCord supports the latest Discord Phoenix **Stable** and **Canary**. Development is not supported. What a user sees, and what to do:
+PhoeCord supports the latest Discord Phoenix **Stable** (2.0.101321, the default) and **Canary** (2.0.101329); since 0.10.0 every hook is found structurally (111 of 111 on both, no signature table). Development builds (0.1.0.2498, 2.0.101081) are not supported. Known in 0.10.0: newer Canary builds (2.0.101349) find 66 of 111 and open gate-only (task 2.4.32); on 2.x the server right-click menu has no PhoeCord entries yet (task 2.4.33). What a user sees, and what to do:
 
 - **No Phoenix at all.** The app's Install tab shows **Install Discord Phoenix** (Stable or Canary); in a terminal, `phoecord phoenix install [--release stable|canary]`. The newest package goes into `%LOCALAPPDATA%\DiscordPhoenix\app` after its SHA-256 matched Discord's manifest (a folder there without a client is renamed `app.old`), with Start menu and desktop shortcuts that run `phoecord launch --channel phoenix`; `phoecord uninstall` removes the shortcuts, not Discord.
-- **Which build starts.** `phoecord launch --channel phoenix` follows `[phoenix] release` (`stable`, the default, or `canary`; `--release` for one launch). The candidates are the installed build, when it is that release, and the builds kept in `%LOCALAPPDATA%\DiscordPhoenix\phoecord-builds\<version>`. The newest one that passes `phoecord check` with a signature table starts. A newer one that does not is held back ("build … did not pass PhoeCord's check, staying on …"). When none passes, the newest starts, gate-only if PhoeCord downloaded it.
+- **Which build starts.** `phoecord launch --channel phoenix` follows `[phoenix] release` (`stable`, the default, or `canary`; `--release stable|canary` for one launch; `--build latest` downloads the newest first). The candidates are the installed build, when it is that release, and the builds kept in `%LOCALAPPDATA%\DiscordPhoenix\phoecord-builds\<version>`. The newest one that passes `phoecord check` with a signature table starts. A newer one that does not is held back ("build … did not pass PhoeCord's check, staying on …"). When none passes, the newest starts, gate-only if PhoeCord downloaded it.
 - **Updates.** Each launch starts `phoecord phoenix-update` without a window: it downloads the newest build of the release (checked by the SHA-256 in Discord's manifest) for the next start; its output is `<data>/phoenix-update.log`. `--build latest` downloads first and then starts. The first launch of a release with no build on the PC downloads it before starting. Older builds PhoeCord downloaded itself are removed once a newer one is in use; check results are in `<data>/phoenix-checks/<version>` (redone after a PhoeCord or signature update).
 - **Pinning.** `--build <version>` or `--build installed` for one start, `[phoenix] build` (or "Use by default" in the app) to keep one. Choosing a release in the app unpins. Only one runs at a time (Phoenix's own `app.lock`).
 - **Data.** Builds of one release share `phoecord-builds\data\<release>\local` and `\roaming` (data a build kept in its own folder moves there); the first download of the installed build's release uses the installed build's data instead. `[phoenix] share_data = true` makes every kept build use the installed data.
