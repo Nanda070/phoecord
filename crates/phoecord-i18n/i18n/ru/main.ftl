@@ -1174,6 +1174,7 @@ phoenix-section-read-only = Текст, числа и списки здесь п
 phoenix-section-empty = (пусто)
 phoenix-section-loading = Загружается список плагинов…
 phoenix-section-loading-page = Загрузка…
+phoenix-section-no-answer = Плагин не ответил. Нажмите эту страницу в боковой панели, чтобы повторить; если не помогает, перезапустите Discord из PhoeCord.
 phoenix-section-more = …и ещё { $count }
 phoenix-section-restart-title = Перезапустить Discord сейчас?
 phoenix-section-restart-body = Discord сразу закроется и запустится снова с PhoeCord.

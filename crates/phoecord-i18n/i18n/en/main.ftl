@@ -1178,6 +1178,7 @@ phoenix-section-read-only = Text, numbers and lists are only shown here for now:
 phoenix-section-empty = (empty)
 phoenix-section-loading = Loading the list of plugins…
 phoenix-section-loading-page = Loading…
+phoenix-section-no-answer = No answer from the plugin. Click this page in the sidebar to try again; if it keeps failing, restart Discord from PhoeCord.
 phoenix-section-more = …and { $count } more
 phoenix-section-restart-title = Restart Discord now?
 phoenix-section-restart-body = Discord closes at once and starts again with PhoeCord.

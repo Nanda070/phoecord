@@ -48,6 +48,7 @@ pub const KEYS: &[&str] = &[
     "phoenix-section-empty",
     "phoenix-section-loading",
     "phoenix-section-loading-page",
+    "phoenix-section-no-answer",
     "phoenix-section-more",
     "phoenix-section-restart-title",
     "phoenix-section-restart-body",
@@ -615,19 +616,23 @@ impl State {
 }
 
 /// `plugin`'s window as a page: its title, texts, fields and buttons. A window's Close button
-/// has no place on a page. Without a window yet, that it is loading.
+/// has no place on a page. Without a window yet, that it is loading, or after `gave_up` that no
+/// answer came.
 pub fn plugin_window(
     state: &State,
     plugin: &str,
     name: &str,
     window: Option<&Modal_>,
+    gave_up: bool,
     ui: Ui<'_>,
 ) -> Vec<Node> {
     let Some(window) = window else {
-        return vec![
-            Node::Title(ui(name, &[])),
-            Node::Muted(ui("phoenix-section-loading-page", &[])),
-        ];
+        let said = if gave_up {
+            Node::Alert(ui("phoenix-section-no-answer", &[]))
+        } else {
+            Node::Muted(ui("phoenix-section-loading-page", &[]))
+        };
+        return vec![Node::Title(ui(name, &[])), said];
     };
     let mut out = vec![Node::Title(window.title.clone())];
     for item in &window.body {

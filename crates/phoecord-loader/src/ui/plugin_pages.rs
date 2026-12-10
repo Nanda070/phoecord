@@ -7,6 +7,7 @@ use crate::ui::modal::Outgoing;
 use phoecord_core::{CloseReason, Modal};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Experiments' plugin id.
 pub const EXPERIMENTS: &str = "experiments";
@@ -15,6 +16,13 @@ pub const SESSIONS: &str = "better_sessions";
 /// Each page's plugin and its `MenuKind::SettingsPage` entry.
 const PAGES: [(&str, &str); 2] = [(EXPERIMENTS, "experiments"), (SESSIONS, "sessions")];
 
+/// How long a page waits for its plugin's window before it says there is no answer: longer than
+/// the 15 s a Discord request may take.
+pub const PATIENCE: Duration = Duration::from_secs(20);
+
+/// The page whose window was asked for and has not come, and when it was asked.
+static AWAITED: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+
 /// Sends a plugin the click that opens its page: `(plugin, entry)`.
 pub type Open = Arc<dyn Fn(&'static str, &'static str) + Send + Sync>;
 /// Sends plugins what the user did with their windows.
@@ -22,6 +30,27 @@ pub type Say = Arc<dyn Fn(Vec<Outgoing>) + Send + Sync>;
 
 static HOST: OnceLock<(Open, Say)> = OnceLock::new();
 static WINDOWS: Mutex<BTreeMap<String, Modal>> = Mutex::new(BTreeMap::new());
+
+fn awaited() -> std::sync::MutexGuard<'static, Option<(String, Instant)>> {
+    AWAITED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether the draw should go on asking for frames: a page waits for its window. A second past
+/// [`PATIENCE`], so the frame that says there is no answer is drawn too.
+pub fn loading() -> bool {
+    still_loading(awaited().as_ref().map(|(_, at)| at.elapsed()))
+}
+
+fn still_loading(waited: Option<Duration>) -> bool {
+    waited.is_some_and(|w| w < PATIENCE + Duration::from_secs(1))
+}
+
+/// Whether `plugin`'s page has waited too long for its window.
+pub fn gave_up(plugin: &str) -> bool {
+    awaited()
+        .as_ref()
+        .is_some_and(|(id, at)| id == plugin && at.elapsed() >= PATIENCE)
+}
 
 fn windows() -> std::sync::MutexGuard<'static, BTreeMap<String, Modal>> {
     WINDOWS.lock().unwrap_or_else(PoisonError::into_inner)
@@ -36,6 +65,7 @@ pub fn connect(open: Open, say: Say) {
 pub fn take(plugin: &str, modal: &Modal) -> bool {
     let page = PAGES.iter().any(|(id, _)| *id == plugin);
     if page {
+        awaited().take_if(|(id, _)| id == plugin);
         windows().insert(plugin.to_string(), modal.clone());
     }
     page
@@ -73,7 +103,12 @@ pub fn selected(plugin: Option<&str>) -> bool {
     if !closed.is_empty() {
         say(closed);
     }
-    match PAGES.iter().find(|(id, _)| Some(*id) == plugin) {
+    let asked = PAGES.iter().find(|(id, _)| Some(*id) == plugin);
+    // A window already there is shown while the new one comes.
+    *awaited() = asked
+        .filter(|(id, _)| !windows().contains_key(*id))
+        .map(|(id, _)| (id.to_string(), Instant::now()));
+    match asked {
         Some(&(id, entry)) => {
             open(id, entry);
             true
@@ -122,6 +157,15 @@ mod tests {
         assert_eq!(window(SESSIONS), Some(modal));
         assert!(drop_window(SESSIONS));
         assert_eq!(window(SESSIONS), None);
+    }
+
+    #[test]
+    fn a_page_stops_waiting() {
+        assert!(!still_loading(None));
+        assert!(still_loading(Some(Duration::ZERO)));
+        assert!(still_loading(Some(PATIENCE)));
+        assert!(!still_loading(Some(PATIENCE * 2)));
+        assert!(!gave_up(EXPERIMENTS));
     }
 
     #[test]
