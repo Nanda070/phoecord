@@ -20,9 +20,17 @@
 //!   the sections are pushed into the frame just before. Without it they follow the whole view,
 //!   which on a popout is outside the popout (seen live on 0.1.0.2498).
 
+// The card redirect (`install_card`) is Windows x64 only; its helpers stay for the tests.
+#![cfg_attr(
+    not(all(windows, target_arch = "x86_64")),
+    allow(dead_code, unused_imports)
+)]
+
 use crate::found::View;
 use crate::hooks::abi::Memory;
+#[cfg(all(windows, target_arch = "x86_64"))]
 use crate::hooks::context_menu::redirect_call;
+#[cfg(all(windows, target_arch = "x86_64"))]
 use crate::hooks::detour::ProcessMemory;
 use crate::hooks::element::{Builders, Child, ElementError, Two, intern};
 use crate::hooks::guard::LogFn;
@@ -205,6 +213,7 @@ fn frame_calls(
 ///
 /// # Safety
 /// Called only from a call [`install_card`] redirected, with that call's arguments.
+#[cfg(all(windows, target_arch = "x86_64"))]
 unsafe extern "C-unwind" fn card_into_any(out: usize, div: usize) {
     let Some(card) = CARD.get() else {
         // Not reached: `CARD` is set before the first call is redirected.
@@ -229,6 +238,7 @@ unsafe extern "C-unwind" fn card_into_any(out: usize, div: usize) {
 /// # Safety
 /// `code` must be the client's code at address `at`, `into_any` the address of its
 /// `into_any_element` of a `div`, and `client`'s builders that client's own.
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
     hooks: &mut ViewHooks,
     code: &[u8],
