@@ -32,6 +32,12 @@ pub const NAMES: &[&str] = &[
     "message_menu_push",
     "message_menu_after_anchor",
     "message_menu_build_call",
+    "user_menu_push",
+    "user_menu_after_anchor",
+    "channel_menu_push",
+    "channel_menu_after_anchor",
+    "server_menu_push",
+    "server_menu_after_anchor",
     "settings_header",
     "settings_title",
     "settings_sidebar_push",
@@ -68,6 +74,7 @@ pub const NAMES: &[&str] = &[
     "element_input_value",
     "element_input_read",
     "element_input_new",
+    "modifier_update",
 ];
 
 /// Every name of [`NAMES`] with its RVA (`rva` turns an address into one), or why it missed.
@@ -157,6 +164,7 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
             .and_then(|s| locate::settings::settings_sidebar_rows(ix, s.page_offset))
             .map(|rows| rows.push),
     );
+    found.extend(menus::target_names(ix, rva));
     found.extend(settings::names(ix, rva));
     found.extend(misc::names(ix, rva));
     found.extend(lists::names(ix, rva));
@@ -211,6 +219,7 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "viewer layout",
     "text field",
     "interactivity",
+    "modifier state",
 ];
 
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
@@ -245,6 +254,10 @@ pub struct Layouts {
     /// The `Interactivity` offsets `hooks::element` writes into PhoeCord's divs.
     #[serde(default = "not_decoded")]
     pub interactivity: Found<elements::InteractivityLayout>,
+    /// Where `modifier_update` keeps Shift (`hooks::behaviour`, ShowAllMessageButtons): the
+    /// argument pointing to the window input state and the Shift byte in it.
+    #[serde(default = "not_decoded")]
+    pub modifier_state: Found<elements::ModifierState>,
 }
 
 fn not_decoded<T>() -> Found<T> {
@@ -266,6 +279,7 @@ impl Layouts {
             viewer_layout: Err(why.to_owned()),
             text_field: Err(why.to_owned()),
             interactivity: Err(why.to_owned()),
+            modifier_state: Err(why.to_owned()),
         }
     }
 
@@ -282,6 +296,7 @@ impl Layouts {
             viewer_layout: views::viewer_layout(ix),
             text_field: text_field(ix),
             interactivity: elements::interactivity_layout(ix),
+            modifier_state: elements::modifier_update(ix).map(|update| update.state),
         }
     }
 
@@ -332,6 +347,13 @@ impl Layouts {
             (
                 "interactivity",
                 self.interactivity
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "modifier state",
+                self.modifier_state
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),

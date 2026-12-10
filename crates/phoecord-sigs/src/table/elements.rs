@@ -79,6 +79,10 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
             .map_err(Clone::clone)
             .and_then(|f| input_new(ix, f)),
     );
+    put(
+        "modifier_update",
+        modifier_update(ix).map(|update| update.func),
+    );
     found
 }
 
@@ -161,14 +165,18 @@ pub fn modifier_update(ix: &Index<'_>) -> Found<ModifierUpdate> {
     };
     // Other functions ask for the same keys (a shortcut check); only the writer keeps Shift in
     // the state one of its arguments points to.
+    // 2498 also writes the event it returns through its out pointer (Shift at `+6`): the state
+    // is the far larger struct, so the highest offset wins.
     let writer = |func: usize| {
-        (0..4).find_map(|state_arg| {
-            let shift = shift_of(func, ix.isa.arg(state_arg)?)?;
-            Some(ModifierUpdate {
-                func,
-                state: ModifierState { shift, state_arg },
+        (0..4)
+            .filter_map(|state_arg| {
+                let shift = shift_of(func, ix.isa.arg(state_arg)?)?;
+                Some(ModifierUpdate {
+                    func,
+                    state: ModifierState { shift, state_arg },
+                })
             })
-        })
+            .max_by_key(|update| update.state.shift)
     };
     let mut found = ix
         .heads(HEAD, |head| asks(head))
