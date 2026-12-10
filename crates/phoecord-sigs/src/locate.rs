@@ -33,6 +33,7 @@ pub mod forward;
 pub mod gateway;
 #[cfg(desktop_locators)]
 pub mod gif_picker;
+pub mod gif_send;
 #[cfg(desktop_locators)]
 pub mod header;
 #[cfg(desktop_locators)]

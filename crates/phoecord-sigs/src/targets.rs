@@ -106,6 +106,9 @@ pub struct Targets {
     /// The in-app sound player's RVA (`locate::sounds::play`); NotificationVolume (2.4.27) scales
     /// the volume it is given. Kept apart from [`Targets::report`] like `tweaks`.
     pub sound_play: Found<usize>,
+    /// The picker's GIF send (`locate::gif_send`), which GifPaste takes. Kept apart from
+    /// [`Targets::report`] like `tweaks`.
+    pub gif_send: Found<usize>,
     /// GPUI's `TextSystem::resolve_font` RVA (`locate::resolve_font`); FontChanger (2.4.27)
     /// rewrites the family it is given. Kept apart from [`Targets::report`] like `tweaks`.
     pub resolve_font: Found<usize>,
@@ -359,6 +362,7 @@ impl Targets {
                     calls: Err(not_x86()),
                     collapse_channels: Err(not_x86()),
                     sound_play: Err(not_x86()),
+                    gif_send: Err(not_x86()),
                     resolve_font: Err(not_x86()),
                     pane_commands: Err(not_x86()),
                     user_menu: Err(not_x86()),
@@ -429,6 +433,7 @@ impl Targets {
             }),
             collapse_channels: crate::locate::channel::channel_sidebar(ix).map(|cs| rva(cs.column)),
             sound_play: crate::locate::sounds::play(ix).map(rva),
+            gif_send: crate::locate::gif_send::send(ix).map(rva),
             resolve_font: crate::locate::resolve_font(ix).map(|f| rva(f.start)),
             pane_commands: crate::locate::chat::pane_commands(ix).map(|p| PaneCommands {
                 reply: rva(p.reply),
@@ -478,6 +483,13 @@ impl Targets {
             (
                 "sound_play",
                 self.sound_play
+                    .as_ref()
+                    .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "gif_send",
+                self.gif_send
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
                     .map_err(Clone::clone),

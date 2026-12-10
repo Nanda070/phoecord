@@ -372,6 +372,7 @@ mod tests {
             calls: miss(),
             collapse_channels: miss(),
             sound_play: miss(),
+            gif_send: miss(),
             resolve_font: miss(),
             pane_commands: miss(),
             user_menu: miss(),
