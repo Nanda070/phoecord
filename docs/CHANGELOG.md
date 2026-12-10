@@ -4,20 +4,22 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-10
+
+A PC with no Discord now gets Discord Phoenix from PhoeCord's first screen instead of a link to the ordinary Discord. New on Phoenix: ViewIcons opens a profile's banner, PermissionsViewer has its button beside a member's roles, StreamerModeOnStream really switches streamer mode, FavoriteEmojiFirst puts your favourite emoji first, ShikiCodeblocks colours the client's own code block and PinDMs keeps a closed pinned DM in the list. Fixed: MutualGroupDMs shows again, the toolbox button and ViewIcons' avatar click no longer take each other's clicks, and a launch no longer starts Phoenix on the proxy while PhoeCord's certificate is untrusted. None of the new on-screen parts is checked live yet (2.5.1).
+
 ### Added
 
 - ViewIcons (P.1): a click on a profile's or a popout's banner opens it in ViewIcons' image window ("View Banner"), or full size in the browser. The banner's render closures are found structurally (`banner_render*`, `phoecord sigs` finds them on 0.1.0.2498 and 0.1.0.2208). Not run live yet (2.5.1).
 - PermissionsViewer (P.1, #508): a 🛡 button beside the roles of a member's profile opens that member's permissions window, as Vencord's button after the role list does (in-process launches only; no button when the profile has no server). The roles section's builder is found by a new locator (`profile_roles_render`, on 0.1.0.2498 and 0.1.0.2208), and view detours pass a fifth argument on. Not run live yet (2.5.1).
 - StreamerModeOnStream (P.73, #502) now switches streamer mode: on Phoenix the loader calls the client's own `set_streamer_mode`, found by a new structural locator (`locate::streamer_mode`, through the `streamer_mode_toggle` analytics event; found on 0.1.0.2498 and 0.1.0.2208), at the client's next frame; the plugin runs in the loader's observer too, so a proxy launch switches it. Windows x86-64. Not yet checked on Stable 2.0.101321 (2.5.1).
+- FavoriteEmojiFirst (built-in plugin `favorite_emoji_first`, off by default, P.11): your favourite emoji come first in the `:` autocomplete. Phoenix ranks it in native code, so the plugin raises the favourites' scores in the frecency settings the client is given and gives the account its own scores back when the client saves them; on Phoenix the picker's "Frequently Used" row shows them first too. Tested on stand-ins; not run on Phoenix (2.5.1).
+- ShikiCodeblocks (P.9): on Phoenix a code block is coloured in the client's own block instead of in a card under the message. Its text is found in the message row by its content, and PhoeCord's coloured lines take its place in the client's font; where it is not found, the card stays. Tested on stand-ins; not run on Phoenix (2.5.1).
+- PinDMs (P.5): a pinned DM you closed stays in the DM list. The plugin keeps its recipient and, after `READY`, tells the client the DM exists with a `CHANNEL_CREATE` of its own; nothing is sent to Discord, so the DM stays closed for your account and on other clients. Tested on stand-ins; not run on Phoenix (2.5.1).
 
 ### Changed
 
 - A PC with no Discord at all: the "no clients" screen (Install tab and first-run setup) now offers **Install Discord Phoenix** (Stable or Canary, with progress) in place of "Download Discord", which only led to the ordinary Discord download page. The list refreshes when it is done, so the setup goes on. Where PhoeCord cannot install Phoenix itself (not Windows) the button reads "How to get Discord Phoenix" and opens PhoeCord's FAQ.
-### Added
-
-- FavoriteEmojiFirst (built-in plugin `favorite_emoji_first`, off by default, P.11): your favourite emoji come first in the `:` autocomplete. Phoenix ranks it in native code, so the plugin raises the favourites' scores in the frecency settings the client is given and gives the account its own scores back when the client saves them; on Phoenix the picker's "Frequently Used" row shows them first too. Tested on stand-ins; not run on Phoenix (2.5.1).
-- ShikiCodeblocks (P.9): on Phoenix a code block is coloured in the client's own block instead of in a card under the message. Its text is found in the message row by its content, and PhoeCord's coloured lines take its place in the client's font; where it is not found, the card stays. Tested on stand-ins; not run on Phoenix (2.5.1).
-- PinDMs (P.5): a pinned DM you closed stays in the DM list. The plugin keeps its recipient and, after `READY`, tells the client the DM exists with a `CHANNEL_CREATE` of its own; nothing is sent to Discord, so the DM stays closed for your account and on other clients. Tested on stand-ins; not run on Phoenix (2.5.1).
 
 ### Fixed
 
