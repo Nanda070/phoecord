@@ -10,8 +10,12 @@
 //! sign-in and settings. Development is not supported: [`development_pinned`] finds a config
 //! that still points at it.
 
+use crate::Channel;
 use crate::discord_build::{self, Error, Http, Progress, Release};
+use crate::log::{InstallLog, Step};
 use crate::pe_version;
+use crate::shortcut;
+use crate::system::{Env, Os, System};
 use phoecord_loader::supported;
 pub use phoecord_proxy::config::PhoenixRelease;
 use std::fs;
@@ -246,6 +250,82 @@ pub fn update(
     };
     fs::write(dir.join(AUTO_MARK), b"")?;
     Ok(Update::Downloaded(version))
+}
+
+/// Installs the newest build of `release` into `app` (Discord's own folder,
+/// `discover::phoenix_app_dir`) for a PC that has no Phoenix. The package must match the SHA-256
+/// of Discord's manifest. A folder already there without a client is kept under another name.
+pub fn install_fresh(
+    http: &dyn Http,
+    release: PhoenixRelease,
+    data_dir: &Path,
+    app: &Path,
+    cancel: &AtomicBool,
+    retry_wait: Duration,
+    progress: &mut dyn FnMut(Progress),
+) -> anyhow::Result<String> {
+    if discord_build::client(app).is_some() {
+        anyhow::bail!("Discord Phoenix is already installed in {}", app.display());
+    }
+    let Some(_lock) = Lock::take(data_dir)? else {
+        anyhow::bail!("another Phoenix download is running");
+    };
+    let distro = discord_build::latest(http, channel(release))?;
+    let staging = data_dir.join(UPDATE_DIR);
+    let staged = discord_build::stage(http, &distro, &staging, cancel, retry_wait, progress)
+        .map_err(anyhow::Error::new)?;
+    if discord_build::client(&staged).is_none() {
+        anyhow::bail!("Discord {} has no client in its package", distro.version);
+    }
+    if app.exists() && fs::remove_dir(app).is_err() {
+        let mut aside = app.with_extension("old");
+        let mut n = 1;
+        while aside.exists() {
+            n += 1;
+            aside = app.with_extension(format!("old{n}"));
+        }
+        fs::rename(app, &aside)?;
+    }
+    if let Some(parent) = app.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(&staged, app)?;
+    Ok(distro.version)
+}
+
+/// The Start menu and desktop shortcuts that start Phoenix through PhoeCord, logged so
+/// `uninstall` removes them.
+pub fn create_shortcuts(
+    env: &Env,
+    sys: &dyn System,
+    desktop: Option<&Path>,
+) -> anyhow::Result<Vec<PathBuf>> {
+    fs::create_dir_all(&env.data_dir)?;
+    let log = InstallLog::in_dir(&env.data_dir);
+    let mut made = Vec::new();
+    if let shortcut::Outcome::Created { path, .. } =
+        shortcut::install_shortcut(env, sys, &log, Channel::Phoenix)?
+    {
+        made.push(path);
+    }
+    if env.os == Os::Windows
+        && let Some(desktop) = desktop
+    {
+        let name = shortcut::name(Channel::Phoenix);
+        let file = desktop.join(format!("{name}.lnk"));
+        let existed = file.exists();
+        sys.shortcut_create(
+            &file,
+            &env.proxy_exe,
+            &shortcut::arguments(Channel::Phoenix),
+            &format!("Start {name} through PhoeCord"),
+        )?;
+        if !existed {
+            log.record(Step::File { path: file.clone() })?;
+        }
+        made.push(file);
+    }
+    Ok(made)
 }
 
 /// One download at a time.
@@ -607,6 +687,64 @@ mod tests {
         assert_eq!(
             run_update(&http, &data, &app).unwrap(),
             Update::Current(version)
+        );
+    }
+
+    #[test]
+    fn a_pc_without_phoenix_gets_it_where_it_is_found() {
+        let t = tempfile::tempdir().unwrap();
+        let local = t.path().join("local");
+        let app = crate::discover::phoenix_app_dir(&local);
+        let data = t.path().join("data");
+        let find = || {
+            crate::discover::discover_in(&crate::discover::Roots {
+                local_app_data: Some(local.clone()),
+                ..Default::default()
+            })
+        };
+        assert!(find().is_empty());
+        let mut http = Fake::new();
+        let good = http.sha256.clone();
+        let run = |http: &Fake| {
+            install_fresh(
+                http,
+                PhoenixRelease::Canary,
+                &data,
+                &app,
+                &AtomicBool::new(false),
+                Duration::ZERO,
+                &mut |_| {},
+            )
+        };
+        http.sha256 = "0".repeat(64);
+        assert!(run(&http).is_err());
+        assert!(!app.exists(), "a bad download installs nothing");
+        // A leftover folder without a client is kept, under another name.
+        fs::create_dir_all(&app).unwrap();
+        fs::write(app.join("keep.txt"), b"x").unwrap();
+        http.sha256 = good;
+        assert_eq!(run(&http).unwrap(), "2.0.101329");
+        assert_eq!(find()[0].channel, Channel::Phoenix);
+        assert!(app.with_extension("old").join("keep.txt").is_file());
+        assert!(run(&http).is_err(), "never over an installed Phoenix");
+    }
+
+    #[test]
+    fn the_new_phoenix_gets_shortcuts_through_phoecord() {
+        use crate::system::fake::{FakeSystem, env};
+        let t = tempfile::tempdir().unwrap();
+        let e = env(Os::Windows, t.path());
+        let sys = FakeSystem::default();
+        let desktop = t.path().join("desktop");
+        fs::create_dir_all(&desktop).unwrap();
+        let made = create_shortcuts(&e, &sys, Some(&desktop)).unwrap();
+        assert_eq!(made.len(), 2);
+        assert!(made[1].starts_with(&desktop));
+        let u = crate::uninstall::uninstall_all(&e, &sys).unwrap();
+        assert!(
+            u.is_clean() && made.iter().all(|p| !p.exists()),
+            "{:?}",
+            u.failed
         );
     }
 

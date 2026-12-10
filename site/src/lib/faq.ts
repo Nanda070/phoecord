@@ -167,6 +167,10 @@ export const FAQ: Bi<Category[]> = {
           a: "No. Since 0.9.1 PhoeCord gets past Phoenix's \"This app isn't available for your account\" screen by itself, so you do not need Sunbird to open Phoenix. Start Phoenix from PhoeCord: the PhoeCord window or the \"Discord Phoenix (PhoeCord)\" shortcut, not Sunbird's or Discord's own shortcut (those start Phoenix without PhoeCord). If you still want something else of Sunbird's, load its DLL next to PhoeCord's loader with `phoecord launch --channel phoenix --also-inject <path to its DLL>`.",
         },
         {
+          q: "I never had Discord Phoenix. How do I get it?",
+          a: "Install PhoeCord, open it and press **Install Discord Phoenix Stable** (or choose Canary) on the **Install** tab. It downloads Discord's own package, checks its SHA-256, installs it where Discord would, and adds shortcuts that open it through PhoeCord. In a terminal: `phoecord phoenix install`.",
+        },
+        {
           q: "Which Discord Phoenix builds are supported?",
           a: "The latest **Stable** and **Canary**. Development builds are not supported: PhoeCord moves a setup that still starts one to Stable and says so once, and leaves the Development build and its data on your PC. A build PhoeCord has no signature table for opens gate-only until PhoeCord updates.",
         },
@@ -455,6 +459,10 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "Я пользуюсь патчем Sunbird. Он мне ещё нужен?",
           a: "Нет. С версии 0.9.1 PhoeCord сам проходит экран Phoenix «This app isn't available for your account», так что для запуска Phoenix Sunbird не нужен. Запускайте Phoenix из PhoeCord: из окна PhoeCord или ярлыком «Discord Phoenix (PhoeCord)», а не ярлыком Sunbird или самого Discord (они запускают Phoenix без PhoeCord). Если вам нужно что-то ещё из Sunbird, загрузите его DLL рядом с загрузчиком PhoeCord: `phoecord launch --channel phoenix --also-inject <путь к его DLL>`.",
+        },
+        {
+          q: "У меня никогда не было Discord Phoenix. Как его получить?",
+          a: "Установите PhoeCord, откройте его и на вкладке **Установка** нажмите **Установить Discord Phoenix Stable** (или выберите Canary). PhoeCord скачает пакет самого Discord, сверит SHA-256, установит туда же, куда ставит Discord, и добавит ярлыки, открывающие его через PhoeCord. Из терминала: `phoecord phoenix install`.",
         },
         {
           q: "Какие сборки Discord Phoenix поддерживаются?",

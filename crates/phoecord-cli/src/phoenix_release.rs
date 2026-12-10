@@ -231,25 +231,7 @@ fn download(
         installed(client),
         &AtomicBool::new(false),
         RETRY_WAIT,
-        &mut |p| {
-            if let Progress::Downloading { done, total } = p {
-                let step = done * 10 / total.max(1);
-                if said != Some(step) {
-                    said = Some(step);
-                    println!(
-                        "{}",
-                        tf(
-                            l10n,
-                            "cli-phoenix-update-downloading",
-                            &[
-                                ("release", release.name()),
-                                ("pct", &(step * 10).to_string())
-                            ]
-                        )
-                    );
-                }
-            }
-        },
+        &mut |p| say_progress(l10n, release, p, &mut said),
     )
 }
 
@@ -300,6 +282,88 @@ fn download_in_background(release: PhoenixRelease, data: &Path) {
     });
     if let Err(e) = started {
         tracing::debug!("no Phoenix update check: {e}");
+    }
+}
+
+/// `phoecord phoenix install`: the newest build of the release into Discord's own folder, and
+/// the shortcuts that start it through PhoeCord.
+pub(crate) fn install_command(
+    paths: &Paths,
+    release: Option<PhoenixRelease>,
+    l10n: &Localizer,
+) -> Result<()> {
+    if !cfg!(windows) {
+        anyhow::bail!(l10n.t("cli-err-in-process-windows-only"));
+    }
+    let cfg = Config::load_or_init(&paths.config)?;
+    let release = release.unwrap_or(cfg.phoenix.release);
+    let local = std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA is not set")?;
+    let app = phoecord_installer::discover::phoenix_app_dir(Path::new(&local));
+    if discord_build::client(&app).is_some() {
+        println!(
+            "{}",
+            tf(
+                l10n,
+                "cli-phoenix-install-there",
+                &[("path", &app.display().to_string())]
+            )
+        );
+        return Ok(());
+    }
+    let mut said = None;
+    let version = rules::install_fresh(
+        &HttpRange,
+        release,
+        &paths.data,
+        &app,
+        &AtomicBool::new(false),
+        RETRY_WAIT,
+        &mut |p| say_progress(l10n, release, p, &mut said),
+    )?;
+    if release != cfg.phoenix.release {
+        let mut chosen = cfg.clone();
+        chosen.phoenix.release = release;
+        chosen.save(&paths.config)?;
+    }
+    let env = phoecord_installer::system::Env::system()?;
+    rules::create_shortcuts(
+        &env,
+        &phoecord_installer::system::RealSystem,
+        dirs::desktop_dir().as_deref(),
+    )?;
+    println!(
+        "{}",
+        tf(
+            l10n,
+            "cli-phoenix-installed",
+            &[("version", &version), ("path", &app.display().to_string())]
+        )
+    );
+    Ok(())
+}
+
+fn say_progress(
+    l10n: &Localizer,
+    release: PhoenixRelease,
+    progress: Progress,
+    said: &mut Option<u64>,
+) {
+    if let Progress::Downloading { done, total } = progress {
+        let step = done * 10 / total.max(1);
+        if *said != Some(step) {
+            *said = Some(step);
+            println!(
+                "{}",
+                tf(
+                    l10n,
+                    "cli-phoenix-update-downloading",
+                    &[
+                        ("release", release.name()),
+                        ("pct", &(step * 10).to_string())
+                    ]
+                )
+            );
+        }
     }
 }
 

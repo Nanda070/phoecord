@@ -100,6 +100,17 @@ impl From<ReleaseArg> for PhoenixRelease {
     }
 }
 
+#[derive(Subcommand)]
+enum PhoenixCmd {
+    /// Installs Discord Phoenix on a PC that does not have it, with shortcuts through PhoeCord.
+    Install {
+        #[arg(long, value_enum, hide_possible_values = true)]
+        release: Option<ReleaseArg>,
+        #[arg(long)]
+        accept_terms: bool,
+    },
+}
+
 /// What `launch` was asked to start: an explicit command, or a channel (none: the only client).
 struct Launch {
     command: Vec<String>,
@@ -168,6 +179,11 @@ enum Cmd {
         channel: Option<ChannelArg>,
         #[arg(long)]
         loader: bool,
+    },
+    /// Discord Phoenix on this PC.
+    Phoenix {
+        #[command(subcommand)]
+        cmd: PhoenixCmd,
     },
     /// Downloads the newest build of a Phoenix release for the next start; `launch` runs it.
     #[command(hide = true)]
@@ -383,6 +399,16 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
             channel.map(Into::into),
             loader,
         ),
+        Cmd::Phoenix {
+            cmd:
+                PhoenixCmd::Install {
+                    release,
+                    accept_terms,
+                },
+        } => {
+            ask_terms(l10n, &resolved.lang, accept_terms)?;
+            phoenix_release::install_command(&paths, release.map(Into::into), l10n)
+        }
         Cmd::PhoenixUpdate { release } => {
             phoenix_release::update_command(&paths, release.map(Into::into), l10n)
         }

@@ -273,8 +273,15 @@ fn phoenix_at(app: &Path) -> Option<Client> {
 
 fn phoenix(roots: &Roots, out: &mut Vec<Client>) {
     if let Some(local) = &roots.local_app_data {
-        out.extend(phoenix_at(&local.join(PHOENIX_DIR).join(PHOENIX_APP)));
+        out.extend(phoenix_at(&phoenix_app_dir(local)));
     }
+}
+
+/// Where Discord installs Phoenix, under `%LOCALAPPDATA%`: where [`discover`] looks, and where
+/// PhoeCord installs it for a user who never had it.
+#[must_use]
+pub fn phoenix_app_dir(local_app_data: &Path) -> PathBuf {
+    local_app_data.join(PHOENIX_DIR).join(PHOENIX_APP)
 }
 
 fn macos(roots: &Roots, out: &mut Vec<Client>) {

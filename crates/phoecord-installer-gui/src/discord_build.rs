@@ -51,6 +51,8 @@ pub enum Event {
     Progress(Progress),
     /// The download ended: the version now here, or why not.
     Updated(Result<Update, Fail>),
+    /// Installing Phoenix on a PC without it ended: the version, or why not.
+    Installed(Result<String, Fail>),
     /// A kept build was removed, or why not.
     Removed(Option<String>),
 }
@@ -236,6 +238,32 @@ impl State {
         });
     }
 
+    /// Installs the newest build of `release` on a PC without Phoenix, into Discord's own
+    /// folder, with shortcuts through PhoeCord.
+    pub fn install(&mut self, backend: &Backend, release: PhoenixRelease) {
+        if self.busy() {
+            return;
+        }
+        self.cancel = Arc::new(AtomicBool::new(false));
+        self.step = Step::Downloading {
+            done: 0,
+            total: 0,
+            started: None,
+        };
+        let cancel = self.cancel.clone();
+        let mode = backend.mode.clone();
+        let b = backend.clone();
+        backend.spawn_job("discord-phoenix-install", move || {
+            let mut report = |p: Progress| b.send(Msg::DiscordBuild(Event::Progress(p)));
+            let r = if mode.is_dry() {
+                simulate(&dry_distro(), &cancel, &mut report).map(|_| dry_distro().version)
+            } else {
+                install_phoenix(&mode, release, &cancel, &mut report)
+            };
+            Some(Msg::DiscordBuild(Event::Installed(r)))
+        });
+    }
+
     /// Removes the build `version` kept beside `app`.
     pub fn remove_beside(&self, backend: &Backend, app: PathBuf, version: String) {
         backend.spawn_job("discord-build-remove", move || {
@@ -277,8 +305,15 @@ impl State {
                     return Some(version);
                 }
             }
-            Event::Updated(Err(Fail::Cancelled)) => self.step = Step::Idle,
-            Event::Updated(Err(f)) => self.step = Step::Failed(f),
+            Event::Installed(Ok(version)) => {
+                self.step = Step::Idle;
+                self.stale = true;
+                return Some(version);
+            }
+            Event::Updated(Err(Fail::Cancelled)) | Event::Installed(Err(Fail::Cancelled)) => {
+                self.step = Step::Idle;
+            }
+            Event::Updated(Err(f)) | Event::Installed(Err(f)) => self.step = Step::Failed(f),
             Event::Removed(error) => {
                 self.remove_error = error;
                 self.stale = true;
@@ -286,6 +321,35 @@ impl State {
         }
         None
     }
+}
+
+fn install_phoenix(
+    mode: &crate::backend::Mode,
+    release: PhoenixRelease,
+    cancel: &AtomicBool,
+    report: &mut dyn FnMut(Progress),
+) -> Result<String, Fail> {
+    let other = |e: anyhow::Error| match e.downcast::<Error>() {
+        Ok(e) => Fail::from(e),
+        Err(e) => Fail::Other(format!("{e:#}")),
+    };
+    let local = std::env::var_os("LOCALAPPDATA")
+        .ok_or_else(|| Fail::Other("LOCALAPPDATA is not set".into()))?;
+    let app = phoecord_installer::discover::phoenix_app_dir(std::path::Path::new(&local));
+    let version = rules::install_fresh(
+        &HttpRange,
+        release,
+        &mode.paths().data,
+        &app,
+        cancel,
+        RETRY_WAIT,
+        report,
+    )
+    .map_err(other)?;
+    let env = mode.env().map_err(other)?;
+    rules::create_shortcuts(&env, mode.system().as_ref(), dirs::desktop_dir().as_deref())
+        .map_err(other)?;
+    Ok(version)
 }
 
 /// `--dry-run`: progress over about three seconds, nothing written and nothing downloaded.

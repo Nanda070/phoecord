@@ -161,6 +161,13 @@ impl App {
                 self.discord_build_row(ui, &p.client);
             }
         }
+        // A PC that never had Phoenix gets it from here.
+        if status.client(Channel::Phoenix).is_none()
+            && (cfg!(windows) || self.backend.mode.is_dry())
+        {
+            ui.add_space(theme::S5);
+            self.phoenix_install_card(ui);
+        }
         ui.add_space(theme::S7);
         self.facts(ui);
         let _ = ctx;

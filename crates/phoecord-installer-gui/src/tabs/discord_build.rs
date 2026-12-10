@@ -77,6 +77,138 @@ impl App {
             });
     }
 
+    /// The card shown when there is no Phoenix at all: choose Stable or Canary and install it.
+    pub(crate) fn phoenix_install_card(&mut self, ui: &mut egui::Ui) {
+        let release = self.config.phoenix.release;
+        let step = self.discord.step.clone();
+        egui::Frame::new()
+            .fill(color::SURFACE)
+            .stroke(theme::stroke(1.0, color::LINE))
+            .corner_radius(theme::radius(theme::R_TILE))
+            .inner_margin(egui::Margin::symmetric(16, 14))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                widgets::text(
+                    ui,
+                    self.tr.t("gui-phoenix-install-title"),
+                    theme::semibold(theme::T_BODY),
+                    color::TEXT,
+                );
+                widgets::caption(ui, self.tr.t("gui-phoenix-install-hint"));
+                ui.add_space(theme::S3);
+                if self.discord_progress(ui, &step) {
+                    return;
+                }
+                self.discord_release_choice(ui, release);
+                if let Step::Failed(f) = &step {
+                    let e = self.dbuild_fail(f, 230 << 20);
+                    widgets::text(ui, e, theme::regular(theme::T_CAPTION), color::DANGER);
+                }
+                ui.add_space(theme::S3);
+                let name = self.tr.t(&format!("gui-dbuild-channel-{}", release.name()));
+                let label = self
+                    .tr
+                    .f("gui-phoenix-install-action", &[("channel", &name)]);
+                if button_row(
+                    ui,
+                    vec![Button::new(&label, Kind::Primary).icon(icon::DOWNLOAD_SIMPLE)],
+                ) == Some(0)
+                {
+                    self.discord.install(&self.backend, release);
+                }
+            });
+    }
+
+    /// The bar of a running step; `false` when nothing runs.
+    fn discord_progress(&mut self, ui: &mut egui::Ui, step: &Step) -> bool {
+        let ctx = ui.ctx().clone();
+        let line = |ui: &mut egui::Ui, s: String| {
+            ui.scope(|ui| {
+                ui.set_max_width(620.0f32.min(ui.available_width()));
+                widgets::caption(ui, s);
+            });
+        };
+        match step {
+            Step::Unchecked | Step::Checking => {
+                indeterminate(ui, &ctx);
+            }
+            Step::Downloading {
+                done,
+                total,
+                started,
+            } => {
+                let frac = if *total == 0 {
+                    0.0
+                } else {
+                    *done as f32 / *total as f32
+                };
+                let shown = motion::tween(
+                    &ctx,
+                    Id::new("dbuild-bar"),
+                    frac,
+                    dur::SMALL,
+                    motion::out_cubic,
+                );
+                let pct = format!("{:.0}", frac * 100.0);
+                bar(
+                    ui,
+                    shown,
+                    &self.tr.f("gui-dbuild-progress-a11y", &[("pct", &pct)]),
+                );
+                ui.add_space(theme::S2);
+                let now = ctx.input(|i| i.time);
+                let speed = started.and_then(|(t0, b0)| {
+                    let secs = now - t0;
+                    (secs > 0.5 && *done > b0).then(|| (*done - b0) as f64 / MB / secs)
+                });
+                let text = match speed {
+                    Some(s) => self.tr.f(
+                        "gui-dbuild-progress",
+                        &[
+                            ("done", &mb(*done)),
+                            ("total", &mb(*total)),
+                            ("speed", &format!("{s:.1}")),
+                        ],
+                    ),
+                    None => self.tr.f(
+                        "gui-dbuild-progress-start",
+                        &[("done", &mb(*done)), ("total", &mb(*total))],
+                    ),
+                };
+                // The numbers change every chunk: monospace digits keep the line from jittering.
+                ui.allocate_ui_with_layout(
+                    vec2(ui.available_width(), 36.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        widgets::text(
+                            ui,
+                            text,
+                            egui::FontId::monospace(theme::T_CAPTION),
+                            color::MUTED,
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let cancel = self.tr.t("gui-dbuild-cancel");
+                            if Button::new(&cancel, Kind::Ghost)
+                                .icon(icon::X)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.discord.cancel();
+                            }
+                        });
+                    },
+                );
+            }
+            Step::Unpacking => {
+                indeterminate(ui, &ctx);
+                ui.add_space(theme::S2);
+                line(ui, self.tr.t("gui-dbuild-unpacking"));
+            }
+            Step::Idle | Step::Failed(_) => return false,
+        }
+        true
+    }
+
     /// Stable or Canary, Stable first. Choosing one also unpins a single build.
     fn discord_release_choice(&mut self, ui: &mut egui::Ui, release: PhoenixRelease) {
         const CHOICES: [PhoenixRelease; 2] = [PhoenixRelease::Stable, PhoenixRelease::Canary];
@@ -223,7 +355,6 @@ impl App {
         step: &Step,
         found: Option<&Found>,
     ) {
-        let ctx = ui.ctx().clone();
         let line = |ui: &mut egui::Ui, s: String| {
             ui.scope(|ui| {
                 ui.set_max_width(620.0f32.min(ui.available_width()));
@@ -231,152 +362,76 @@ impl App {
             });
         };
         let name = self.tr.t(&format!("gui-dbuild-channel-{}", release.name()));
-        match step {
-            Step::Unchecked | Step::Checking => {
-                indeterminate(ui, &ctx);
-            }
-            Step::Downloading {
-                done,
-                total,
-                started,
-            } => {
-                let frac = if *total == 0 {
-                    0.0
-                } else {
-                    *done as f32 / *total as f32
-                };
-                let shown = motion::tween(
-                    &ctx,
-                    Id::new("dbuild-bar"),
-                    frac,
-                    dur::SMALL,
-                    motion::out_cubic,
-                );
-                let pct = format!("{:.0}", frac * 100.0);
-                bar(
+        if self.discord_progress(ui, step) {
+            return;
+        }
+        let Some(found) = found else {
+            return;
+        };
+        if let Err(why) = &found.latest {
+            line(
+                ui,
+                self.tr.f(
+                    "gui-dbuild-latest-failed",
+                    &[("channel", &name), ("why", why)],
+                ),
+            );
+        }
+        match &found.pick {
+            Some(p) => {
+                line(
                     ui,
-                    shown,
-                    &self.tr.f("gui-dbuild-progress-a11y", &[("pct", &pct)]),
+                    self.tr
+                        .f("gui-dbuild-starts", &[("version", &p.build.version)]),
                 );
-                ui.add_space(theme::S2);
-                let now = ctx.input(|i| i.time);
-                let speed = started.and_then(|(t0, b0)| {
-                    let secs = now - t0;
-                    (secs > 0.5 && *done > b0).then(|| (*done - b0) as f64 / MB / secs)
+                if let Some(new) = &p.held_back {
+                    line(ui, self.tr.f("gui-dbuild-held-back", &[("new", new)]));
+                } else if p.gate_only {
+                    line(ui, self.tr.t("gui-dbuild-gate-only"));
+                }
+            }
+            None => line(ui, self.tr.f("gui-dbuild-none", &[("channel", &name)])),
+        }
+        if self.config.phoenix.build.is_some() {
+            line(ui, self.tr.t("gui-dbuild-pinned"));
+        }
+        if let Step::Failed(f) = step {
+            let size = found.latest.as_ref().map_or(0, |d| d.size);
+            let e = self.dbuild_fail(f, size);
+            ui.add_space(theme::S2);
+            ui.horizontal_top(|ui| {
+                widgets::text(ui, icon::WARNING_CIRCLE, theme::icon(15.0), color::DANGER);
+                ui.vertical(|ui| {
+                    ui.set_max_width(600.0f32.min(ui.available_width()));
+                    widgets::text(
+                        ui,
+                        e.as_str(),
+                        theme::regular(theme::T_CAPTION),
+                        color::DANGER,
+                    );
                 });
-                let text = match speed {
-                    Some(s) => self.tr.f(
-                        "gui-dbuild-progress",
-                        &[
-                            ("done", &mb(*done)),
-                            ("total", &mb(*total)),
-                            ("speed", &format!("{s:.1}")),
-                        ],
-                    ),
-                    None => self.tr.f(
-                        "gui-dbuild-progress-start",
-                        &[("done", &mb(*done)), ("total", &mb(*total))],
-                    ),
-                };
-                // The numbers change every chunk: monospace digits keep the line from jittering.
-                ui.allocate_ui_with_layout(
-                    vec2(ui.available_width(), 36.0),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        widgets::text(
-                            ui,
-                            text,
-                            egui::FontId::monospace(theme::T_CAPTION),
-                            color::MUTED,
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let cancel = self.tr.t("gui-dbuild-cancel");
-                            if Button::new(&cancel, Kind::Ghost)
-                                .icon(icon::X)
-                                .show(ui)
-                                .clicked()
-                            {
-                                self.discord.cancel();
-                            }
-                        });
-                    },
-                );
-            }
-            Step::Unpacking => {
-                indeterminate(ui, &ctx);
-                ui.add_space(theme::S2);
-                line(ui, self.tr.t("gui-dbuild-unpacking"));
-            }
-            Step::Idle | Step::Failed(_) => {
-                let Some(found) = found else {
-                    return;
-                };
-                if let Err(why) = &found.latest {
-                    line(
-                        ui,
-                        self.tr.f(
-                            "gui-dbuild-latest-failed",
-                            &[("channel", &name), ("why", why)],
-                        ),
-                    );
-                }
-                match &found.pick {
-                    Some(p) => {
-                        line(
-                            ui,
-                            self.tr
-                                .f("gui-dbuild-starts", &[("version", &p.build.version)]),
-                        );
-                        if let Some(new) = &p.held_back {
-                            line(ui, self.tr.f("gui-dbuild-held-back", &[("new", new)]));
-                        } else if p.gate_only {
-                            line(ui, self.tr.t("gui-dbuild-gate-only"));
-                        }
-                    }
-                    None => line(ui, self.tr.f("gui-dbuild-none", &[("channel", &name)])),
-                }
+            });
+        }
+        if let Some(d) = found.newer() {
+            ui.add_space(theme::S3);
+            let label = self.tr.f(
+                "gui-dbuild-update",
+                &[
+                    ("channel", &name),
+                    ("version", &d.version),
+                    ("mb", &format!("{:.0}", d.size as f64 / MB)),
+                ],
+            );
+            if button_row(
+                ui,
+                vec![Button::new(&label, Kind::Secondary).icon(icon::DOWNLOAD_SIMPLE)],
+            ) == Some(0)
+            {
+                // Following the release again, so the new build is the one started.
                 if self.config.phoenix.build.is_some() {
-                    line(ui, self.tr.t("gui-dbuild-pinned"));
+                    let _ = self.save_config(|c| c.phoenix.build = None);
                 }
-                if let Step::Failed(f) = step {
-                    let size = found.latest.as_ref().map_or(0, |d| d.size);
-                    let e = self.dbuild_fail(f, size);
-                    ui.add_space(theme::S2);
-                    ui.horizontal_top(|ui| {
-                        widgets::text(ui, icon::WARNING_CIRCLE, theme::icon(15.0), color::DANGER);
-                        ui.vertical(|ui| {
-                            ui.set_max_width(600.0f32.min(ui.available_width()));
-                            widgets::text(
-                                ui,
-                                e.as_str(),
-                                theme::regular(theme::T_CAPTION),
-                                color::DANGER,
-                            );
-                        });
-                    });
-                }
-                if let Some(d) = found.newer() {
-                    ui.add_space(theme::S3);
-                    let label = self.tr.f(
-                        "gui-dbuild-update",
-                        &[
-                            ("channel", &name),
-                            ("version", &d.version),
-                            ("mb", &format!("{:.0}", d.size as f64 / MB)),
-                        ],
-                    );
-                    if button_row(
-                        ui,
-                        vec![Button::new(&label, Kind::Secondary).icon(icon::DOWNLOAD_SIMPLE)],
-                    ) == Some(0)
-                    {
-                        // Following the release again, so the new build is the one started.
-                        if self.config.phoenix.build.is_some() {
-                            let _ = self.save_config(|c| c.phoenix.build = None);
-                        }
-                        self.discord.update(&self.backend, phoenix, release);
-                    }
-                }
+                self.discord.update(&self.backend, phoenix, release);
             }
         }
     }
