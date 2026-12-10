@@ -757,6 +757,24 @@ Desktop Phoenix gets the loader only when `phoecord launch --channel phoenix` st
 
 **Done when:** the command and icon builders are tested on stand-ins, `loader.log` says `taskbar: pins of this window start through <phoecord.exe>`, and a live check on Windows confirms that a pin made from the running window starts Phoenix with the loader (2.5.1 if it cannot be run before).
 
+### 2.4.31. Full support of the latest Phoenix Stable and Canary (Nanda, ken, ctyzc, buslan; ruling 2026-12-10)
+
+Discord now ships Phoenix on Stable (2.0.101321 on 2026-12-10), PTB and Canary (2.0.101329), all newer than Development (2.0.101081); 0.1.0.2498 expires. The goal is full support of the latest **Stable** and **Canary**; Development is dropped. On Stable, `phoecord sigs` finds 70 structural locators and misses 43, and `phoecord check` finds 1 of the 5 table targets (the allocator).
+
+**Scope:**
+1. Every locator, struct layout and hook found on Stable and Canary, structurally where a byte mask breaks between builds. Sunbird's `crates/sigs` (EUPL-1.2, works on 2.0.100825) may be taken and adapted directly. The loader picks layouts per build, so `--full` installs every hook there.
+2. The 43 misses, split by area (each in its own files under `crates/phoecord-loader/src/locators/`):
+   - **Nanda**, first: the foundation everything else waits on: http transport and responses, `http_send`, `http_poll`, the request and response layouts, the host allocator, `rust_alloc`, `rust_dealloc`, `gateway_send`, `frame_schedule`, `app_notify`, `access enforced`, `build expiry`. Then the table targets `colour_builder`, `gateway_registry`, `settings_page`, the Canary run with its differences from Stable, and media: `favorite media`, `favorite poster`, `stream quality`.
+   - **ken**: home and friends (`pending counts`, `home count`, `home badge`, `relationship counts`, `server folder grid`, `channel row`) and messages (`message context menu`, `message to_value`, `message body`, `selectable text`, `mosaic`, `composer gift`, `pane commands`, `commands`).
+   - **ctyzc**: settings (`settings label`, `settings visibility`, `settings section`, `settings sidebar rows`, `settings sidebar group`, `settings title`, `settings page changed`, `user panel`); five of them miss on one cause, `account-loading load matched 0 times`.
+   - **buslan**: profile (`profile roles`, `member row`, `avatar viewer`).
+3. The launcher (Nanda): Stable by default and Canary as an option, Phoenix installed from scratch for a user who never had it (GUI card and CLI), updates to the newest build of the chosen release, the daily build watch on Stable and Canary, Development marked unsupported.
+4. Sunbird's working plugins ported to Stable (Nanda): ViewIcons, the voice indicator (UserVoiceShow back from the archive), NoF1, NotificationVolume, ServerListIndicators, GifPaste, MessageLatency, BiggerStreamPreview, Questify.
+
+**How:** each developer checks his places without starting Discord: `phoecord sigs %LOCALAPPDATA%\DiscordPhoenix\phoecord-builds\2.0.101321\Discord.exe` (the build is installed from the PhoeCord app: Install → Other Discord builds → Stable). A PR names the places that became `found`; PRs are merged as they open (rebase, commits kept). The 2.5.1 checks go on in parallel.
+
+**Done when:** `phoecord sigs` and `phoecord check` find every target on Stable and Canary (each remaining miss documented with why), a `--full` launch on Stable installs every hook (`loader.log`), the plugins run live on Stable (main session on the owner's PC), and the next release ships with Stable as the default. Target: the night of 2026-12-10.
+
 ## Stage 2.5. Checks after the release
 
 ### 2.5.1. Every check, after the release (Nanda, ken, buslan, matvee, jinjer)
