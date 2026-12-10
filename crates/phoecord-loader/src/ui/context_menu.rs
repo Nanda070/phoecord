@@ -342,9 +342,18 @@ pub fn hidden_when_deleted(record: &[u8]) -> bool {
     record_id(record).is_some_and(|id| HIDDEN_WHEN_DELETED.contains(&id))
 }
 
+/// What every element id of PhoeCord's menu entries starts with.
+pub const ID_PREFIX: &str = "phoecord-";
+
 /// The element id of PhoeCord's `n`-th menu entry (unique next to the native ones).
 pub fn element_id(n: usize) -> String {
-    format!("phoecord-{n}")
+    format!("{ID_PREFIX}{n}")
+}
+
+/// Whether `id` is the element id of one of PhoeCord's entries ([`element_id`]).
+pub fn is_phoecord_id(id: &str) -> bool {
+    id.strip_prefix(ID_PREFIX)
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// PhoeCord's record: `template` (the native record just appended) with PhoeCord's handler
@@ -456,6 +465,29 @@ mod tests {
         // 0x210 records keep their template's form and are not checked.
         assert!(!known_label_form(&RecordShape::ITEM, &template));
         const { assert!(!RecordShape::ITEM.static_label) };
+    }
+
+    #[test]
+    fn phoecords_own_ids_are_told_from_discords() {
+        assert!(is_phoecord_id(&element_id(0)));
+        assert!(is_phoecord_id(&element_id(31)));
+        for native in [
+            "mark-guild-read",
+            "copy-link",
+            "phoecord-",
+            "phoecord-x",
+            "phoecord",
+        ] {
+            assert!(!is_phoecord_id(native), "{native}");
+        }
+        // As a record carries it.
+        let mut r = vec![0u8; RecordShape::SERVER_2_0.size];
+        r[0x1a0..0x1b0].copy_from_slice(&inline_id(&element_id(3)).unwrap());
+        assert!(
+            RecordShape::SERVER_2_0
+                .id_of(&r)
+                .is_some_and(is_phoecord_id)
+        );
     }
 
     #[test]

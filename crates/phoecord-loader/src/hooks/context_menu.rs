@@ -157,6 +157,7 @@ const LOG_FIRST_PUSH: u32 = 256;
 const LOG_NO_ENTRIES: u32 = 512;
 const LOG_NO_ANCHOR: u32 = 1024;
 const LOG_SECTION: u32 = 2048;
+const LOG_DUPLICATE: u32 = 4096;
 
 /// How often the entry list is asked for again (plugins turned on or off, a language change).
 const REFRESH: Duration = Duration::from_secs(3);
@@ -725,7 +726,7 @@ fn before_separator(state: &State, menu: &Menu, vec: usize) {
     let kind = &separator[..8];
     let mut record = [0u8; ITEM_MAX];
     let record = &mut record[..size];
-    let mut found = false;
+    let mut found = None;
     for i in (len.saturating_sub(1 + SECTION_MAX)..len - 1).rev() {
         if !mem.read(record_at(i), record) {
             return;
@@ -734,11 +735,16 @@ fn before_separator(state: &State, menu: &Menu, vec: usize) {
             break;
         }
         if shape.id_of(record) == Some(anchor) {
-            found = true;
+            found = Some(i);
             break;
         }
     }
-    if !found {
+    let Some(anchor_at) = found else {
+        return;
+    };
+    // The section's records may have been copied in with PhoeCord's own entries already among
+    // them (appended right after the anchor's push, then moved here by `extend`).
+    if already_appended(state, &shape, vec) {
         return;
     }
     once(state, LOG_SECTION, || {
@@ -754,7 +760,7 @@ fn before_separator(state: &State, menu: &Menu, vec: usize) {
     // separator is pushed back last, moved, not dropped.
     unsafe { *((vec + 0x10) as *mut usize) = len - 1 };
     MOVING.with(|m| m.set(true));
-    append(state, menu, vec);
+    append_from(state, menu, vec, Some(anchor_at));
     // SAFETY: as in `append`: `menu.append` is the push helper `(vec, item)` copying `size`
     // bytes from `item`.
     let push: unsafe extern "C" fn(usize, *const u8) = unsafe { std::mem::transmute(menu.append) };
@@ -922,7 +928,41 @@ fn log_pin_menu(state: &State, click: &MenuClick) {
     }
 }
 
+/// The most records [`already_appended`] looks through (a menu has a few dozen).
+const SCAN_MAX: usize = 256;
+
+/// Whether a record in `vec` already carries one of PhoeCord's element ids: its entries were
+/// appended to this menu build already (by the anchor's push, at a separator, or copied in with a
+/// section), so none are appended again.
+fn already_appended(state: &State, shape: &layout::RecordShape, vec: usize) -> bool {
+    let mem = ProcessMemory;
+    let (Some(ptr), Some(len)) = (mem.word(vec + 8), mem.word(vec + 0x10)) else {
+        return false;
+    };
+    let mut record = [0u8; ITEM_MAX];
+    let record = &mut record[..shape.size];
+    let seen = (0..len.min(SCAN_MAX)).any(|i| {
+        mem.read(ptr + i * shape.size, record)
+            && shape.id_of(record).is_some_and(layout::is_phoecord_id)
+    });
+    if seen {
+        once(state, LOG_DUPLICATE, || {
+            "context menu: PhoeCord's entries are already in this menu; not appended again".into()
+        });
+    }
+    seen
+}
+
 fn append(state: &State, menu: &Menu, vec: usize) {
+    append_from(state, menu, vec, None);
+}
+
+/// Appends PhoeCord's entries to `vec`, each a copy of the record at `template_at` (the anchor),
+/// or of the last record when `None`, so they take its row height and layout.
+fn append_from(state: &State, menu: &Menu, vec: usize, template_at: Option<usize>) {
+    if already_appended(state, &menu.shape, vec) {
+        return;
+    }
     // A frame never waits for `refresh`: with the list being replaced, this frame shows none.
     let Ok(shown) = state.shown.try_read() else {
         return once(state, LOG_BUSY, || {
@@ -948,7 +988,8 @@ fn append(state: &State, menu: &Menu, vec: usize) {
     let size = shape.size;
     let mut template = [0u8; ITEM_MAX];
     let template = &mut template[..size];
-    if len == 0 || !mem.read(ptr + (len - 1) * size, template) {
+    let at = template_at.unwrap_or(len.wrapping_sub(1));
+    if len == 0 || at >= len || !mem.read(ptr + at * size, template) {
         return once(state, LOG_READ, || {
             "context menu: the native entry record is not readable".into()
         });
