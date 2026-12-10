@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- FavoriteEmojiFirst (built-in plugin `favorite_emoji_first`, off by default, P.11): your favourite emoji come first in the `:` autocomplete. Phoenix ranks it in native code, so the plugin raises the favourites' scores in the frecency settings the client is given and gives the account its own scores back when the client saves them; on Phoenix the picker's "Frequently Used" row shows them first too. Tested on stand-ins; not run on Phoenix (2.5.1).
+
 ### Fixed
 
 - `phoecord launch` no longer starts Phoenix on the proxy while PhoeCord's CA is not in the trust store: such a client failed every connection (`UnknownIssuer`) and never got past its start; the launch now stops with the `phoecord trust` hint. The loader's line for an in-process launch that stays off now says the client talks to Discord directly (no proxy was set up) instead of claiming the proxy carries the traffic.
