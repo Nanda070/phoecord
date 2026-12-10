@@ -309,6 +309,7 @@ cli-shortcut-created = ярлык «{ $name }» добавлен: { $path }
 cli-shortcut-unsupported = В этой системе ярлык не создаётся; запускайте Discord командой `phoecord launch --channel { $channel }`.
 cli-shortcut-skipped = Ярлык не добавлен: { $why }
 cli-warn-ca-untrusted = Внимание: локальный сертификат CA ({ $path }) не добавлен в хранилище доверенных, поэтому Discord не подключится через PhoeCord и может бесконечно перезапускаться. Выполните `phoecord trust` (или `phoecord setup`), чтобы это исправить.
+cli-err-phoenix-ca-untrusted = Discord не запущен: в этот раз он идёт через прокси PhoeCord, но локальный сертификат CA ({ $path }) не добавлен в хранилище доверенных, и подключиться он не сможет. Выполните `phoecord trust` (или `phoecord setup`) и запустите снова.
 
 # Окно установщика (1.4.3)
 gui-tab-install = Установка

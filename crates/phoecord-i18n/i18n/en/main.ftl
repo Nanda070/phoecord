@@ -304,6 +304,7 @@ cli-shortcut-created = shortcut "{ $name }" added: { $path }
 cli-shortcut-unsupported = No shortcut on this system; start Discord with `phoecord launch --channel { $channel }`.
 cli-shortcut-skipped = No shortcut added: { $why }
 cli-warn-ca-untrusted = Warning: the local CA ({ $path }) is not in your trust store, so Discord will not connect through PhoeCord and may keep restarting. Run `phoecord trust` (or `phoecord setup`) to fix it.
+cli-err-phoenix-ca-untrusted = Discord was not started: it goes through PhoeCord's proxy on this launch, but the local CA ({ $path }) is not in your trust store, so it could not connect. Run `phoecord trust` (or `phoecord setup`), then launch again.
 
 # Installer window (1.4.3)
 gui-tab-install = Install

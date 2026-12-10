@@ -615,6 +615,21 @@ async fn run(
             if let ClientStart::InProcess(s) = &start {
                 return start_injected(s, l10n).map(drop);
             }
+            // Phoenix on the proxy trusts only the OS store: with PhoeCord's CA not in it, every
+            // connection fails and the client never gets past its start. Say so instead.
+            if let ClientStart::Injected(_) = &start {
+                let ca_pem = paths.data.join("ca.pem");
+                if phoecord_installer::ca::is_untrusted(
+                    &phoecord_installer::system::RealSystem,
+                    &ca_pem,
+                ) {
+                    anyhow::bail!(tf(
+                        l10n,
+                        "cli-err-phoenix-ca-untrusted",
+                        &[("path", &ca_pem.display().to_string())],
+                    ));
+                }
+            }
             Some(start)
         }
         None => None,
