@@ -4,6 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- PermissionsViewer: "View Permissions" is no longer in the user menu of DMs, group DMs or the friends list; only where the menu is for a member of a server, as in Vencord.
+- ShowConnections: the accounts are a row of service icons inside the profile card, above its footer, with no heading and no text buttons, instead of a separate "CONNECTIONS" panel below the popout. The profile surface now builds the client's image element, and PhoeCord's other profile sections move into the card too.
+
 ### Changed
 
 - Documents and the site (FAQ and wiki, English and Russian) brought up to date with 0.9.8.
