@@ -52,7 +52,23 @@ pub fn for_build(file_version: Option<&str>) -> Option<ViewLayout> {
     match file_version? {
         "0.1.0.2208" => Some(LAYOUT_2208),
         "0.1.0.2498" => Some(LAYOUT_2498),
-        _ => structural_layout(),
+        build => structural_layout().map(|mut layout| {
+            if layout.profile_user == 0 {
+                layout.profile_user = profile_user_read_live(build).unwrap_or(0);
+            }
+            layout
+        }),
+    }
+}
+
+/// `ProfileView`'s viewed user id where the code does not give it: read live with the profile
+/// probe (`hooks::profile_probe`) on the build named. 2.0.101321: +0x718 held the viewed user's
+/// id in four profiles, the user's own (three) and a friend's (main session, 2026-12-10), the
+/// lowest of the five offsets that did. Any other build keeps the profile wrap off and probes.
+fn profile_user_read_live(build: &str) -> Option<usize> {
+    match build {
+        "2.0.101321" => Some(0x718),
+        _ => None,
     }
 }
 
@@ -126,6 +142,8 @@ mod tests {
     fn the_moves_of_2498_are_the_ones_read_live() {
         // The profile id and its copy moved together; the member's id by 8.
         assert_eq!(LAYOUT_2498.profile_user - LAYOUT_2208.profile_user, 0x88);
+        assert_eq!(profile_user_read_live("2.0.101321"), Some(0x718));
+        assert_eq!(profile_user_read_live("2.0.101329"), None);
         assert_eq!(0x11b0 - 0x1128, 0x88);
         assert_eq!(LAYOUT_2498.member_user, LAYOUT_2208.member_user + 8);
         assert_eq!(LAYOUT_2498.member_element, 0);
