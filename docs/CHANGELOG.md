@@ -13,7 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - PermissionsViewer: "View Permissions" is no longer in the user menu of DMs, group DMs or the friends list; only where the menu is for a member of a server, as in Vencord.
-- ShowConnections: the accounts are a row of service icons inside the profile card, above its footer, with no heading and no text buttons, instead of a separate "CONNECTIONS" panel below the popout. The profile surface now builds the client's image element, and PhoeCord's other profile sections move into the card too.
+- ShowConnections: the accounts are a row of service icons inside the profile card, above "View Full Profile" and the message box, with no heading and no text buttons, instead of a separate "CONNECTIONS" panel below the popout. The profile surface now builds the client's image element, and PhoeCord's other profile sections move into the card too. A linked domain has a globe icon; services without an icon (Amazon Music, Xbox) are left out rather than shown as a letter.
 - P.22: the Experiments page works like Vencord's tab: a warning, a search field and a row per experiment with its name, id and kind (User or Guild); a row opens **Variant Override** (No override, Not Eligible, Control, Variant 1..N) and says what is assigned now. A picked variant is kept and rewritten into `READY` and `GET /experiments` on every start (`apex_experiments` included), so the client takes it as its assignment; restart Discord to apply. Features Discord checks on its server stay off. Names are read out of the client (`scripts/gen_experiment_names.py`). Plugin API (additive): `ModalItem::Row` and `ModalItem::Choice` for a plugin's settings page. Not run on Phoenix (2.5.1).
 
 ### Fixed
