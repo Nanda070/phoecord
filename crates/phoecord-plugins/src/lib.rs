@@ -54,6 +54,7 @@ pub mod force_owner_crown;
 pub mod friend_invites;
 pub mod game_activity_toggle;
 pub mod gif_names;
+pub mod gif_paste;
 pub mod gif_provider_switcher;
 pub mod global_badges;
 pub mod hide_composer_buttons;
@@ -1363,6 +1364,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(game_activity_toggle::GameActivityToggle::new()),
         Box::new(relationship_notifier::RelationshipNotifier::new()),
         Box::new(questify::Questify::new()),
+        Box::new(gif_paste::GifPaste::new()),
         Box::new(fake_nitro::FakeNitro::with_view(
             fake_nitro_view::shared_view(),
         )),

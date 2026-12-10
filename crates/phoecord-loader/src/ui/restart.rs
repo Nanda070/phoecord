@@ -50,6 +50,7 @@ pub const AT_START: &[&str] = &[
     "typing_tweaks",
     "typing_indicator",
     "no_f1",
+    "gif_paste",
     "view_icons",
     "message_click_actions",
     "show_connections",

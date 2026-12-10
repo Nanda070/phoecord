@@ -427,6 +427,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_no_accidental_calls(log);
             patched |= install_collapse_channels(log);
             patched |= install_sound_volume(log);
+            patched |= install_gif_paste(log);
             patched |= install_font_changer(log);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
@@ -1539,6 +1540,61 @@ fn install_frame_scripts(log: &Logger) -> bool {
             log.log(&format!("frame_scripts: refused ({why})"));
         }
         frame_scripts::install(&ready, &|line| log.log(line))
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// GifPaste, if the user switched it on, from the structural `gif_send` target. Returns whether it
+/// is in place.
+fn install_gif_paste(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::gif_paste;
+        use phoecord_transport::config::{Config, Paths};
+        let id = gif_paste::ID;
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        if !cfg.is_enabled(id) {
+            return false;
+        }
+        let send = match structural().map(|s| &s.targets.gif_send) {
+            Some(Ok(v)) => *v,
+            Some(Err(e)) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+            None => {
+                log.log(&format!("{id}: off (no structural locators on this build)"));
+                return false;
+            }
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the target is the unique match of its locator in this image.
+            Ok(mut set) => unsafe { gif_paste::prepare(&mut set, base + send) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!("{id}: the picker's GIFs go to the message box"));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {

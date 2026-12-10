@@ -88,6 +88,8 @@ pub mod diag;
 /// Joining the client's dismiss stack, so Escape closes a modal alone (task 2.3.24).
 pub mod dismiss;
 pub mod gateway;
+/// GifPaste: the picker's GIF send is taken.
+pub mod gif_paste;
 pub mod guard;
 pub mod http;
 /// The client's text field on PhoeCord's pages (task 2.3.24).
