@@ -152,8 +152,8 @@ The goal is full Vencord parity on Phoenix, visual plugins and panels included: 
 | 6 | ShowHiddenChannels | Network + UI | ⛔ removed (owner's ruling, 2026-11-26) |
 | 7 | Translate | Network + UI | ✅ network (`/phoecord translate`, auto-translate; Phoenix in-process 2.4.1), ✅ UI data, ✅ translation, "Dismiss" and hover button on the row (2.4.9, not checked live), ✅ chat bar button (2.4.11) and window (2.4.10, in 0.9.0) |
 | 8 | PlatformIndicators | Network + UI | ✅ data (`/phoecord platforms`; Phoenix in-process 2.4.1; for the UI, 2.4.9), ✅ pills on the profile and member list (2.4.9, not checked live) |
-| 9 | PermissionsViewer | UI | ✅ data, ✅ chips on the profile (2.4.9, not checked live), ✅ popout and modal (2.4.10, in 0.9.0); the button beside the roles is 2.4.16 |
-| 10 | ViewIcons | UI | ✅ data, ✅ picture buttons on the profile (2.4.9, not checked live), ✅ image window (2.4.10, in 0.9.0); opening a picture by clicking it is 2.4.16 |
+| 9 | PermissionsViewer | UI | ✅ data, ✅ chips on the profile (2.4.9, not checked live), ✅ popout and modal (2.4.10, in 0.9.0); the button beside the roles was 2.4.16, now P.1 of [`docs/phase-2-plugins/`](phase-2-plugins/README.md) (ken) |
+| 10 | ViewIcons | UI | ✅ data, ✅ picture buttons on the profile (2.4.9, not checked live), ✅ image window (2.4.10, in 0.9.0); ✅ a click on the client's own avatar (2.4.16); the banner and group DM icons are P.1 of [`docs/phase-2-plugins/`](phase-2-plugins/README.md) (ken; the banner click in PR #505) |
 
 - The plugins above work on Phoenix Canary, network and UI parts (2.4.9, 2.4.10), and their network parts on today's client: every plugin of the v1.0 scope (`docs/PLUGINS.md`, release `v1.0`) is ready before the release; Decor, USRBG and the others marked `—` stay out (owner's rulings, 2026-11-30, 2026-11-26)
 - The rest of the v1.0 scope above
@@ -188,4 +188,4 @@ Owners (owner's ruling, 2026-12-04): **ken**, the UI and the RE (the egui editor
 - UI plugins through WASM: declarative elements the loader turns into GPUI.
 - The UI layer on macOS and Linux.
 - More languages after English and Russian.
-- The remaining 🎨 plugins of `docs/PLUGINS.md` until full Vencord parity: the 59 `1.x` plugins are Phase 3, stage 3.2 (tasks 3.2.1–3.2.6, added 2026-12-04).
+- The remaining 🎨 plugins of `docs/PLUGINS.md` until full Vencord parity: the 59 `1.x` plugins were Phase 3, stage 3.2 (tasks 3.2.1–3.2.6, added 2026-12-04), and are now P.26–P.79 of [`docs/phase-2-plugins/`](phase-2-plugins/README.md) or Phase 2's 2.4.27 (ruling 2026-12-07).
