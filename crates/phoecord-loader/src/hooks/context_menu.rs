@@ -144,6 +144,7 @@ const LOG_FIRST_USER: u32 = 128;
 const LOG_FIRST_PUSH: u32 = 256;
 const LOG_NO_ENTRIES: u32 = 512;
 const LOG_NO_ANCHOR: u32 = 1024;
+const LOG_SECTION: u32 = 2048;
 
 /// How often the entry list is asked for again (plugins turned on or off, a language change).
 const REFRESH: Duration = Duration::from_secs(3);
@@ -563,11 +564,96 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
             last.as_deref() == Some(id)
         })
     }) else {
+        // Discord 2.0.x flattens the menu's sections: a separator record is pushed, then the
+        // section's items are copied in with `Vec::extend`, so the anchor's own record never
+        // passes the helper. At a separator's push, the section before it is complete.
+        if let Some(menu) = state
+            .menus
+            .iter()
+            .find(|m| m.helper == helper as usize && m.anchor_id.is_some())
+        {
+            state.breaker.guard(
+                &state.log,
+                || (),
+                || before_separator(state, menu, vec),
+            );
+        }
         return;
     };
     state
         .breaker
         .guard(&state.log, || (), || append(state, menu, vec));
+}
+
+thread_local! {
+    /// Set while [`before_separator`] moves a separator: its own pushes are not looked at again.
+    static MOVING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The longest section looked through for the anchor.
+const SECTION_MAX: usize = 64;
+
+/// When the record just pushed into `vec` is a section separator (no element id) and the section
+/// before it holds `menu`'s anchor id: takes the separator off, appends PhoeCord's entries at the
+/// end of that section, and puts the separator back after them. Every record keeps its bytes:
+/// the client's records are only ever moved (copied, then forgotten), as Rust moves them.
+fn before_separator(state: &State, menu: &Menu, vec: usize) {
+    let Some(anchor) = menu.anchor_id else { return };
+    if MOVING.with(std::cell::Cell::get) {
+        return;
+    }
+    let mem = ProcessMemory;
+    let size = state.item_size;
+    let (Some(ptr), Some(len)) = (mem.word(vec + 8), mem.word(vec + 0x10)) else {
+        return;
+    };
+    if len < 2 {
+        return;
+    }
+    let record_at = |i: usize| ptr + i * size;
+    let mut separator = [0u8; ITEM_MAX];
+    let separator = &mut separator[..size];
+    if !mem.read(record_at(len - 1), separator) || layout::record_id(separator).is_some() {
+        return;
+    }
+    let kind = &separator[..8];
+    let mut record = [0u8; ITEM_MAX];
+    let record = &mut record[..size];
+    let mut found = false;
+    for i in (len.saturating_sub(1 + SECTION_MAX)..len - 1).rev() {
+        if !mem.read(record_at(i), record) {
+            return;
+        }
+        if layout::record_id(record).is_none() && record[..8] == *kind {
+            break;
+        }
+        if layout::record_id(record) == Some(anchor) {
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        return;
+    }
+    once(state, LOG_SECTION, || {
+        format!(
+            "context menu: the {} menu's anchor {anchor:?} is in a flattened section; PhoeCord's entries go at its end",
+            menu.kind.name()
+        )
+    });
+    // SAFETY: `vec` is the client's `Vec<Item>` the helper was just called with on this thread;
+    // its last record is the separator just copied in. The length goes down by one, so the
+    // separator's bytes (kept in `separator`) are no longer the Vec's; `append` then pushes
+    // PhoeCord's records through the client's own helper (which may grow the Vec), and the
+    // separator is pushed back last, moved, not dropped.
+    unsafe { *((vec + 0x10) as *mut usize) = len - 1 };
+    MOVING.with(|m| m.set(true));
+    append(state, menu, vec);
+    // SAFETY: as in `append`: `menu.append` is the push helper `(vec, item)` copying `size`
+    // bytes from `item`.
+    let push: unsafe extern "C" fn(usize, *const u8) = unsafe { std::mem::transmute(menu.append) };
+    unsafe { push(vec, separator.as_ptr()) };
+    MOVING.with(|m| m.set(false));
 }
 
 /// The element id of the record the append helper just put last in `vec` (`Vec<Item>`:
