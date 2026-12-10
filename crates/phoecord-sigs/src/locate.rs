@@ -1126,8 +1126,13 @@ pub const LOCATORS: &[Locator] = &[
             }
             let found = favorite_media::favorite_media(ix)?;
             hookable(ix, found.build)?;
-            hookable(ix, found.video.render)?;
-            Ok(format!("{found:x?}"))
+            match &found.video {
+                Some(video) => {
+                    hookable(ix, video.render)?;
+                    Ok(format!("{found:x?}"))
+                }
+                None => Ok(format!("{found:x?} ({})", favorite_media::NO_VIDEO_STAR)),
+            }
         },
     },
     #[cfg(desktop_locators)]
@@ -1139,6 +1144,9 @@ pub const LOCATORS: &[Locator] = &[
                 return Ok("x86-64 only".to_owned());
             }
             let found = favorite_media::favorite_media(ix)?;
+            if found.video.is_none() {
+                return Ok(format!("none: {}", favorite_media::NO_VIDEO_STAR));
+            }
             Ok(format!("{:x?}", favorite_media::poster(ix, &found)?))
         },
     },

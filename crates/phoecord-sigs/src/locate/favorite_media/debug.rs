@@ -199,3 +199,70 @@ fn pairs(
     }
     Some(fields)
 }
+
+/// The discriminant of variant `name` of a unit enum from its `Debug` formatter `fmt` (no unwind
+/// entry of its own, so read straight from its address): it loads a byte table and indexes it
+/// with the discriminant (`movzx r, byte [discriminant + table]`), then hands the string naming
+/// every variant (`"A B C"`, its length an immediate) and that byte, the variant's offset in the
+/// string, on. The table's first bytes are a permutation of the words' offsets.
+pub fn variant(ix: &Index<'_>, fmt: usize, name: &str) -> Found<u8> {
+    use iced_x86::{Code, Decoder, DecoderOptions, FlowControl, Mnemonic, OpKind};
+    const REACH: usize = 0x40;
+    let code = ix
+        .image
+        .read(fmt, REACH)
+        .ok_or("the variant formatter is unreadable")?;
+    let mut leas = Vec::new();
+    let mut len = None;
+    for insn in Decoder::with_ip(64, code, fmt as u64, DecoderOptions::NONE) {
+        if insn.mnemonic() == Mnemonic::Lea && insn.is_ip_rel_memory_operand() {
+            leas.push(usize::try_from(insn.ip_rel_memory_address()).map_err(|e| e.to_string())?);
+        }
+        if insn.code() == Code::Mov_r32_imm32 && insn.op1_kind() == OpKind::Immediate32 {
+            len = usize::try_from(insn.immediate(1)).ok();
+        }
+        if matches!(
+            insn.flow_control(),
+            FlowControl::UnconditionalBranch | FlowControl::Return | FlowControl::Call
+        ) {
+            break;
+        }
+    }
+    let (&[table, names], Some(len)) = (&leas[..], len) else {
+        return Err(format!(
+            "the variant formatter at {fmt:#x} has another shape"
+        ));
+    };
+    let text = ix
+        .image
+        .read(names, len)
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .ok_or("the variant names are unreadable")?;
+    let mut starts = Vec::new();
+    let mut at = 0;
+    for word in text.split(' ') {
+        starts.push(at);
+        at += word.len() + 1;
+    }
+    let wanted = text
+        .split(' ')
+        .position(|word| word == name)
+        .map(|n| starts[n])
+        .ok_or_else(|| format!("no variant {name} in \"{text}\""))?;
+    let bytes = ix
+        .image
+        .read(table, starts.len())
+        .ok_or("the variant table is unreadable")?;
+    let mut sorted = bytes.iter().map(|&b| usize::from(b)).collect::<Vec<_>>();
+    sorted.sort_unstable();
+    if sorted != starts {
+        return Err(format!(
+            "the variant table at {table:#x} is not the names' offsets"
+        ));
+    }
+    let kind = bytes
+        .iter()
+        .position(|&b| usize::from(b) == wanted)
+        .ok_or("no discriminant names the variant")?;
+    u8::try_from(kind).map_err(|e| e.to_string())
+}

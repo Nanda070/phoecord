@@ -35,7 +35,10 @@ pub struct FavoriteMedia {
     pub kind: usize,
     pub image_kind: u8,
     pub gif: GifLayout,
-    pub video: VideoStar,
+    /// `None` where no inline video player reaches the GIF accessory (2.0.x
+    /// draws the star only on animated media): no video star there, and no
+    /// poster star, which builds on it.
+    pub video: Option<VideoStar>,
     /// `None` where the poster's video builder takes a shape the locator does
     /// not know, leaving the other stars on.
     pub poster: Option<PosterStar>,
@@ -95,6 +98,7 @@ pub fn favorite_media(ix: &Index<'_>) -> Found<FavoriteMedia> {
         width,
         height,
         gif,
+        kind_debug,
     } = match serialized_layouts(ix) {
         Ok(found) => found,
         Err(why) => debug_layouts(ix).map_err(|debug| format!("{why}; {debug}"))?,
@@ -108,10 +112,12 @@ pub fn favorite_media(ix: &Index<'_>) -> Found<FavoriteMedia> {
     let (accessory, gif_format) = (selector.target, selector.format);
     let video = video_star(ix, abi, &selector)?;
     let render = attachment_renderer(ix, animation)?;
-    let poster = poster_star(ix, abi, render, &video).ok();
+    let poster = video
+        .as_ref()
+        .and_then(|video| poster_star(ix, abi, render, video).ok());
     let clickable = clickable_wrapper(ix, abi, render)?;
     let item_size = item_stride(ix, abi, build)?;
-    let image_kind = media_kind(ix, b"image")?;
+    let image_kind = media_kind(ix, b"image", kind_debug)?;
     validate_ranges(
         item_size,
         &mut [
@@ -155,6 +161,8 @@ struct Layouts {
     width: usize,
     height: usize,
     gif: GifLayout,
+    /// `MediaKind`'s `Debug` formatter, where the layouts come from `Debug`.
+    kind_debug: Option<usize>,
 }
 
 /// The layouts from the two types' `Serialize`, up to 2.0.100825.
@@ -203,6 +211,7 @@ fn serialized_layouts(ix: &Index<'_>) -> Found<Layouts> {
         width,
         height,
         gif,
+        kind_debug: None,
     })
 }
 
@@ -257,8 +266,12 @@ fn debug_layouts(ix: &Index<'_>) -> Found<Layouts> {
         width: field("width")?,
         height: field("height")?,
         gif,
+        kind_debug: Some(debug::formatter(ix, &item, "kind")?),
     })
 }
+
+/// Why a build has no video star, nor the poster star that builds on it.
+pub const NO_VIDEO_STAR: &str = "no inline video GIF star on this build";
 
 /// Room the runtime reserves for the video player's root `Div` while it adds
 /// the star to it.
@@ -293,7 +306,7 @@ const COMPONENT: usize = 1;
 /// The other caller of the star selector besides the animated media render,
 /// which passes it `(out, &component.context, component.favorite,
 /// component.id, ...)`.
-fn video_star(ix: &Index<'_>, abi: Abi, selector: &Selector) -> Found<VideoStar> {
+fn video_star(ix: &Index<'_>, abi: Abi, selector: &Selector) -> Found<Option<VideoStar>> {
     let (render, select) = match selector.via {
         None => {
             let sites = ix
@@ -304,7 +317,10 @@ fn video_star(ix: &Index<'_>, abi: Abi, selector: &Selector) -> Found<VideoStar>
                 .collect();
             only(sites, "video accessory callers")?
         }
-        Some(via) => video_dyn_call(ix, via.slot)?,
+        Some(via) => match video_dyn_call(ix, via.slot)? {
+            Some(call) => call,
+            None => return Ok(None),
+        },
     };
     let body = Body::at(ix, abi, render).ok_or("video render is unreadable")?;
     let flow = body.flow(ix);
@@ -338,7 +354,7 @@ fn video_star(ix: &Index<'_>, abi: Abi, selector: &Selector) -> Found<VideoStar>
     };
     let (finish, children) = player_finish(&body, &flow, out)?;
     let (src, size) = media_args(&flow, id)?;
-    Ok(VideoStar {
+    Ok(Some(VideoStar {
         render,
         finish,
         children,
@@ -349,7 +365,7 @@ fn video_star(ix: &Index<'_>, abi: Abi, selector: &Selector) -> Found<VideoStar>
         id: at_offset(id)?,
         src,
         size,
-    })
+    }))
 }
 
 fn at_usize(value: u64) -> Found<usize> {
@@ -456,7 +472,30 @@ fn div_size(ix: &Index<'_>, children: usize) -> Found<usize> {
 
 /// `MediaKind`'s discriminant for `name`, from its one serializer that also
 /// names `embed_thumbnail`.
-fn media_kind(ix: &Index<'_>, name: &[u8]) -> Found<u8> {
+/// On 2.0.x, from `MediaKind`'s `Debug` formatter `kind_debug`, which `MediaItem`'s names.
+fn media_kind(ix: &Index<'_>, name: &[u8], kind_debug: Option<usize>) -> Found<u8> {
+    serialized_media_kind(ix, name).or_else(|why| {
+        let fmt = kind_debug.ok_or_else(|| format!("{why}; no MediaKind Debug"))?;
+        debug::variant(ix, fmt, &debug_variant_name(name))
+            .map_err(|debug| format!("{why}; {debug}"))
+    })
+}
+
+/// The `Debug` name of serde variant `name`: `embed_thumbnail` is `EmbedThumbnail`.
+fn debug_variant_name(name: &[u8]) -> String {
+    String::from_utf8_lossy(name)
+        .split('_')
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
+        })
+        .collect()
+}
+
+/// [`media_kind`] from the serializer that also names `embed_thumbnail`, up to 2.0.100825.
+fn serialized_media_kind(ix: &Index<'_>, name: &[u8]) -> Found<u8> {
     let kinds = serde_layout::serializers(ix, b"MediaKind", &[])?
         .into_iter()
         .filter(|func| {
@@ -640,8 +679,10 @@ fn dyn_calls(ix: &Index<'_>, func: &Func<'_>) -> Vec<(usize, i64)> {
 /// The video render's call of the accessory trait method at `slot`: the render is the one
 /// function that loads the video view's type name and its tile id format and calls through
 /// that slot once.
-fn video_dyn_call(ix: &Index<'_>, slot: i64) -> Found<(usize, usize)> {
-    let found = ix
+/// `None` when no render does: 2.0.101321 and 2.0.101329's video renders make no call at that
+/// slot (none of the image's 540 calls through a `+0x70` vtable slot is in a video function).
+fn video_dyn_call(ix: &Index<'_>, slot: i64) -> Found<Option<(usize, usize)>> {
+    let found: Vec<(usize, usize)> = ix
         .literal(b"discord_desktop_media_viewer::video::VideoView")
         .iter()
         .filter(|func| loads_prefix(ix, func, b"{}-tile"))
@@ -656,7 +697,10 @@ fn video_dyn_call(ix: &Index<'_>, slot: i64) -> Found<(usize, usize)> {
             }
         })
         .collect();
-    only(found, "video renders calling the accessory method")
+    if found.is_empty() {
+        return Ok(None);
+    }
+    only(found, "video renders calling the accessory method").map(Some)
 }
 
 /// The context tag the wrapper `cmp dword [self], tag` refuses: no accessory.
@@ -946,7 +990,8 @@ pub struct PosterStar {
 
 /// [`FavoriteMedia::poster`] with why it is `None`, for `phoecord sigs`.
 pub fn poster(ix: &Index<'_>, found: &FavoriteMedia) -> Found<PosterStar> {
-    poster_star(ix, Abi::of(ix.isa)?, found.render, &found.video)
+    let video = found.video.as_ref().ok_or(NO_VIDEO_STAR)?;
+    poster_star(ix, Abi::of(ix.isa)?, found.render, video)
 }
 
 fn poster_star(ix: &Index<'_>, abi: Abi, render: usize, video: &VideoStar) -> Found<PosterStar> {
