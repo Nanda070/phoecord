@@ -67,7 +67,7 @@ use phoecord_core::{
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-const PLUGIN_ID: &str = "permissions_viewer";
+pub const PLUGIN_ID: &str = "permissions_viewer";
 const EVENTS: &[&str] = &[
     "READY",
     "READY_SUPPLEMENTAL",

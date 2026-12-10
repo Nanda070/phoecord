@@ -36,7 +36,7 @@ use super::guard::{Breaker, LogFn};
 use crate::hook::{HookError, HookSet};
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::MenuKind;
-use phoecord_plugins::pin_dms;
+use phoecord_plugins::{permissions_viewer, pin_dms};
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -621,9 +621,13 @@ fn click_of(menu: &Menu, template: &[u8]) -> Option<MenuClick> {
     }
 }
 
-/// Whether `slot` belongs in the menu of `click`: PinDMs shows "Pin DM" or "Unpin DM".
+/// Whether `slot` belongs in the menu of `click`: PinDMs shows "Pin DM" or "Unpin DM", and
+/// PermissionsViewer's user entry needs a server (Vencord adds it only with a `guildId`).
 fn offered(slot: &Slot, click: &MenuClick) -> bool {
     match click {
+        MenuClick::User { guild_id: None, .. } if slot.plugin == permissions_viewer::PLUGIN_ID => {
+            false
+        }
         MenuClick::User {
             user_id,
             guild_id,
@@ -915,6 +919,28 @@ mod tests {
             append: 0,
             closure: None,
         }
+    }
+
+    #[test]
+    fn the_permissions_entry_of_a_user_menu_needs_a_server() {
+        let slot = |plugin: &str, entry: &str| Slot {
+            plugin: plugin.into(),
+            entry: entry.into(),
+            label: "label",
+            menu: MenuKind::User,
+            rc: 0,
+            id: Default::default(),
+        };
+        let viewer = slot(permissions_viewer::PLUGIN_ID, permissions_viewer::MENU_USER);
+        let other = slot("view_icons", "view_avatar");
+        let click = |guild_id| MenuClick::User {
+            user_id: 7,
+            guild_id,
+            channel_id: None,
+        };
+        assert!(offered(&viewer, &click(Some(3))));
+        assert!(!offered(&viewer, &click(None)), "a DM or the friends list");
+        assert!(offered(&other, &click(None)));
     }
 
     #[test]
