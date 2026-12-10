@@ -208,7 +208,7 @@ impl InProcessTransport {
         log(if active {
             "in-process transport on: every entry point was found"
         } else {
-            "in-process transport off for this launch: the proxy carries all network traffic"
+            "in-process transport off for this launch: the launcher set up no proxy, so the client talks to Discord directly and no network plugin runs; the next launch takes the proxy"
         });
         let delivery = Delivery::new(engine.clone(), active, None, log.clone());
         InProcessTransport {
