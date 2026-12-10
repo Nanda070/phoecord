@@ -1,9 +1,10 @@
 name: Discord build watch
 
-# Task 2.4.30: once a day, ask Discord's own Phoenix manifest API for the newest build on each
-# channel and run `phoecord sigs` on any build not checked before. Opens or updates an issue
-# "Discord build <version>: N/110 locators"; when every locator is found and the build has a
-# signature table, opens a PR pointing `signatures/discord.json` at it. Builds already checked are
+# Task 2.4.30: once a day, ask Discord's own Phoenix manifest API for the newest Stable and
+# Canary build and run `phoecord sigs` on any build not checked before. When locators miss, opens
+# or updates one issue per build, "Discord build <version>: N/M locators (<release>)"; when every
+# locator is found and a Stable build has a signature table, opens a PR pointing
+# `signatures/discord.json` at it. Builds already checked are
 # remembered in the Actions cache, so a quiet day costs one manifest request per channel.
 
 on:
@@ -70,21 +71,26 @@ jobs:
               sigs = run("target/release/phoecord", "sigs", b["exe"], env={**os.environ, "NO_COLOR": "1"})
               out.write_text(sigs.stdout + sigs.stderr)
               report = json.loads(run("python", "-I", "scripts/discord_watch.py", "report", str(out), version, channels).stdout)
-              # One issue per build: update the open one with this title prefix, else open one.
+              # One issue per build that misses locators: update the open one with this title
+              # prefix, else open one.
               listed = json.loads(run("gh", "issue", "list", "--state", "open", "--search",
                                       f'"Discord build {version}:" in:title', "--json", "number,title").stdout or "[]")
               same = [i for i in listed if i["title"].startswith(f"Discord build {version}:")]
-              if same:
+              if report["all"]:
+                  if same:
+                      run("gh", "issue", "close", str(same[0]["number"]), "--comment",
+                          f"Every locator is found on {version} now.", check=True)
+              elif same:
                   n = str(same[0]["number"])
                   run("gh", "issue", "edit", n, "--title", report["title"], "--body", report["body"], check=True)
               else:
                   run("gh", "issue", "create", "--title", report["title"], "--body", report["body"], check=True)
               has_table = re.search(r'^\[build\."' + re.escape(version) + r'(\.0)?(\+[0-9a-f]+)?"\]',
                                     pathlib.Path("signatures/phoenix.toml").read_text(), re.M)
-              if report["all"] and has_table:
+              if report["all"] and has_table and "stable" in b["channels"]:
                   branch = f"discord-watch/{version}"
                   run("git", "checkout", "-B", branch, "origin/main", check=True)
-                  run("python", "-I", "scripts/discord_watch.py", "bump", version, b["channels"][0], check=True)
+                  run("python", "-I", "scripts/discord_watch.py", "bump", version, "stable", check=True)
                   run("git", "-c", "user.name=github-actions[bot]",
                       "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
                       "commit", "-am", f"chore(signatures): support Discord {version}", check=True)

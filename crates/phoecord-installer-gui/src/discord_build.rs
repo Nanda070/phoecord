@@ -324,6 +324,17 @@ mod tests {
         }
     }
 
+    /// The build `signatures/discord.json` lists (the loader warns against it, the build watch
+    /// moves it) must have a table at all.
+    #[test]
+    fn the_listed_build_has_a_signature_table() {
+        let m = phoecord_loader::supported::Manifest::builtin();
+        assert!(!m.desktop.is_empty());
+        for v in m.desktop.values() {
+            assert!(has_table(v), "no table for the listed build {v}");
+        }
+    }
+
     #[test]
     fn an_update_is_offered_only_for_a_build_not_here() {
         assert!(found(&["2.0.101300"]).newer().is_some());

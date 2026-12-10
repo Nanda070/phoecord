@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Discord build watch (task 2.4.30), run daily by `.github/workflows/discord-watch.yml`.
 
-Asks Discord's own Phoenix manifest API for the newest build on each channel, skips builds
+Asks Discord's own Phoenix manifest API for the newest Stable and Canary build, skips builds
 already checked (a file per build in the `--checked` folder, which the workflow caches), and
 for a new one downloads Discord's package, checks its SHA-256, unpacks the client exe and
 writes what the workflow needs to run `phoecord sigs` on it.
@@ -27,7 +27,8 @@ API = (
     "https://discord.com/api/updates/distributions/phoenix/manifests/latest"
     "?channel={channel}&platform=win&arch=x64"
 )
-CHANNELS = ["stable", "ptb", "canary", "development"]
+# The releases PhoeCord supports (2.4.31); Development and PTB are not followed.
+CHANNELS = ["stable", "canary"]
 HOSTS = ("dl.discordapp.net", "dl2.discordapp.net")
 AGENT = "PhoeCord-discord-watch"
 
@@ -119,7 +120,7 @@ def cmd_report(args):
         for line in text.splitlines()
         if re.match(r"^\s+\S.*\s(missed|не найден)", line)
     ]
-    title = f"Discord build {args.version}: {found}/{total} locators"
+    title = f"Discord build {args.version}: {found}/{total} locators ({args.channels})"
     body = [
         f"`phoecord sigs` on Discord Phoenix **{args.version}** ({args.channels}), "
         f"found by the daily build watch (`.github/workflows/discord-watch.yml`).",
