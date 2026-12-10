@@ -73,6 +73,19 @@ pub fn settings_label(ix: &Index<'_>) -> Found<SettingsLabel> {
             }
         }
     }
+    // Stable 2.0.101321's page-name function names two Phoenix pages: page 16,
+    // `PhoenixPHOENIX` among the System pages, and the last page 25, `Phoenix
+    // DevDESKTOP_PHOENIX_DEV`, whose visibility the runtime forces. Pair each
+    // name with the id packed right after it, then keep the `DESKTOP_` id.
+    found.sort_unstable();
+    found.dedup();
+    let packed = |&(name, id, ..): &(usize, usize, usize, usize)| {
+        id == name + NAME.len()
+            || id == name + NAME.len() + DEV.len()
+                && ix.image.read(name + NAME.len(), DEV.len()) == Some(DEV)
+    };
+    narrow(&mut found, packed);
+    narrow(&mut found, |&(_, id, suffix, _)| id != suffix);
     let (name, id, suffix, func) = only(found, "settings label loader")?;
     Ok(SettingsLabel {
         name,
@@ -80,6 +93,14 @@ pub fn settings_label(ix: &Index<'_>) -> Found<SettingsLabel> {
         suffix,
         func,
     })
+}
+
+/// Keeps only the entries that pass `keep` when more than one is left and
+/// some pass.
+fn narrow<T>(found: &mut Vec<T>, keep: impl Fn(&T) -> bool) {
+    if found.len() > 1 && found.iter().any(&keep) {
+        found.retain(keep);
+    }
 }
 
 /// Whether the byte at `at` carries on a sentence, as in 2.0.3's Phoenix page
