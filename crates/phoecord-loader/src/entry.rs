@@ -4046,6 +4046,83 @@ fn member_row_surface(
 /// crown only where the client's own crown hook is not found) and the element functions (with
 /// their layout, to pin) are found. After PlatformIndicators' pills, which it keeps clear of.
 #[cfg(target_arch = "x86_64")]
+fn member_nodes_surface(base: usize, log: &Logger) {
+    use crate::hooks::member_nodes;
+    use phoecord_transport::config::{Config, Paths};
+    // Only where the member list's rows are UI nodes (Discord 2.0.x): 0.1.0.2498's rows are GPUI
+    // views, drawn on by the member-row and name-icon surfaces.
+    let Some(nodes) = crate::structural::layouts().and_then(|l| l.member_nodes.as_ref().ok())
+    else {
+        return;
+    };
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let on = crate::ui::name::On {
+        show_me_your_name: false,
+        force_owner_crown: config.is_enabled("force_owner_crown"),
+        show_hidden_things: config.is_enabled("show_hidden_things"),
+    };
+    let platforms = config.is_enabled("platform_indicators");
+    if !on.force_owner_crown && !on.show_hidden_things && !platforms {
+        return;
+    }
+    let names = phoecord_plugins::names::shared_names();
+    let hidden = phoecord_plugins::show_hidden_things::shared_hidden();
+    let decorate: member_nodes::Decorate = Box::new(move |user| {
+        let models = crate::ui::name::Models {
+            names: &names,
+            hidden: &hidden,
+        };
+        let guild = names.member_list_guild();
+        let marks = crate::ui::name::style(
+            models,
+            on,
+            phoecord_plugins::names::Place::MemberList,
+            guild,
+            user,
+        )
+        .icons;
+        let indicators = if platforms {
+            crate::hooks::member_row::presence(user)
+        } else {
+            Vec::new()
+        };
+        member_nodes::pieces(&marks, &indicators)
+    });
+    let at = |rva: usize| base + rva;
+    let fns = member_nodes::NodeFns {
+        child_node: at(nodes.child_node),
+        node_new: at(nodes.node_new),
+        text_color: at(nodes.text_color),
+        push_text: at(nodes.push_text),
+    };
+    let sites: Vec<usize> = nodes.sites.iter().copied().map(at).collect();
+    let adds: Vec<usize> = nodes.adds.iter().copied().map(at).collect();
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    // SAFETY: every address is from `phoecord-sigs`' member row and message header locators on
+    // this image: the name builder and its `call rel32`s, the `call rel32`s adding its node, and
+    // the client's node functions.
+    let done = unsafe {
+        member_nodes::prepare(
+            at(nodes.builder),
+            nodes.stack_args,
+            &sites,
+            &adds,
+            fns,
+            decorate,
+            hook_log,
+        )
+    };
+    match done {
+        Ok(n) => log.log(&format!(
+            "member nodes: on ({n} calls; crown: {}, timeouts: {}, platforms: {platforms})",
+            on.force_owner_crown, on.show_hidden_things
+        )),
+        Err(e) => log.log(&format!("member nodes: off ({e})")),
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
 fn name_icons_surface(
     hooks: &mut crate::hooks::view_wrap::ViewHooks,
     scan: &crate::hooks::found::Scan<'_>,
@@ -5668,6 +5745,7 @@ fn install_view_wraps(
             typing_surface(&mut hooks, &scan, base, log);
             typing_row_surface(&mut hooks, &scan, base, log);
         }
+        member_nodes_surface(base, log);
         image_zoom_surface(&mut hooks, v, log);
         shortcut_surface(&mut hooks, log);
         if avatar_known {
