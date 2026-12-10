@@ -646,7 +646,7 @@ mod tests {
         let mut h = Rec::default();
         let mut gone = j(r#"{"d":{"guild_id":"3","user":{"id":"55","username":"zed"}}}"#);
         assert!(p.wants(&EventKind::Dispatch {
-            name: "GUILD_MEMBER_REMOVE".into()
+            name: "GUILD_MEMBER_REMOVE"
         }));
         dispatch(&p, &mut h, "GUILD_MEMBER_REMOVE", &mut gone);
         let mut msg = j(r#"{"content":"<@55>"}"#);
