@@ -5863,17 +5863,15 @@ impl crate::hooks::context_menu::MenuSink for InProcessMenu {
 
 /// What the structural locators found on the running build (2.4.22), once [`locate_structural`]
 /// ran; every [`crate::hooks::found::Scan`] of this process asks it first.
-static STRUCTURAL: std::sync::OnceLock<crate::structural::Structural> = std::sync::OnceLock::new();
-
 fn structural() -> Option<&'static crate::structural::Structural> {
-    STRUCTURAL.get()
+    crate::structural::current()
 }
 
 /// Runs the structural locators on the mapped exe (its `.text` replaced by `pristine`, the
 /// file's, when another DLL patched the running code), or reads what they found on this build
 /// from `%LOCALAPPDATA%\PhoeCord\locators.json`, and logs each target.
 fn locate_structural(log: &Logger, v: &version::ClientVersion, pristine: Option<&[u8]>) {
-    if STRUCTURAL.get().is_some() {
+    if crate::structural::current().is_some() {
         return;
     }
     let started = Instant::now();
@@ -5912,7 +5910,7 @@ fn locate_structural(log: &Logger, v: &version::ClientVersion, pristine: Option<
     for line in s.report() {
         log.log(&line);
     }
-    let _ = STRUCTURAL.set(s);
+    crate::structural::set_current(s);
 }
 
 /// `SizeOfImage` of the host exe, 0 when unreadable (every locator then fails as out of image).

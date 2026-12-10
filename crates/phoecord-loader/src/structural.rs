@@ -113,6 +113,26 @@ impl HttpLayout {
     };
 }
 
+/// What the structural locators found on the running build, once the loader ran them.
+static CURRENT: std::sync::OnceLock<Structural> = std::sync::OnceLock::new();
+
+/// The running build's structural targets, once [`set_current`] was called (the loader, early in
+/// its start); `None` before, in tools, and on an exe they cannot read.
+pub fn current() -> Option<&'static Structural> {
+    CURRENT.get()
+}
+
+/// Makes `s` what [`current`] answers; a second call is ignored.
+pub fn set_current(s: Structural) {
+    let _ = CURRENT.set(s);
+}
+
+/// The struct layouts decoded on the running build ([`phoecord_sigs::table::Layouts`]), for the
+/// per-build tables of the hooks to fall back to on a build they have no entry for.
+pub fn layouts() -> Option<&'static phoecord_sigs::table::Layouts> {
+    current().map(|s| &s.targets.layouts)
+}
+
 /// The targets found structurally for the running build, as the loader asks for them.
 #[derive(Clone, Debug)]
 pub struct Structural {

@@ -7,6 +7,11 @@
 
 use crate::{Found, index::Index, locate};
 
+pub mod elements;
+pub mod menus;
+pub mod misc;
+pub mod settings;
+
 /// The table names [`locate`] covers, in the order it reports them.
 pub const NAMES: &[&str] = &[
     "element_div",
@@ -101,4 +106,88 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
             .map(|rows| rows.push),
     );
     found
+}
+
+/// The switch row's layout as the loader's settings page builds one (`hooks::switch::RowLayout`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SwitchRow {
+    /// The row `Switch::new` writes.
+    pub len: usize,
+    /// The part of the row the label setter copies back.
+    pub labelled: usize,
+    /// The `Rc` pointer of `on_change`, its vtable after it.
+    pub on_change: usize,
+}
+
+/// The struct layouts the loader's hooks read, decoded from the code of a build without a
+/// hand-written entry. Each is on its own: a miss keeps only its hooks off.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Layouts {
+    pub switch_row: Found<SwitchRow>,
+    /// The byte of the client state that holds the open settings page.
+    pub settings_page_byte: Found<usize>,
+    /// `TextInput`'s size, which the settings search bar is built with.
+    pub text_input_len: Found<usize>,
+}
+
+impl Layouts {
+    /// Every layout missed for `why` (an image the locators cannot read).
+    #[must_use]
+    pub fn missed(why: &str) -> Layouts {
+        Layouts {
+            switch_row: Err(why.to_owned()),
+            settings_page_byte: Err(why.to_owned()),
+            text_input_len: Err(why.to_owned()),
+        }
+    }
+
+    /// Decodes every layout on `ix`.
+    pub fn locate(ix: &Index<'_>) -> Layouts {
+        Layouts {
+            switch_row: switch_row(ix),
+            settings_page_byte: locate::settings::settings_section(ix).map(|s| s.page_offset),
+            text_input_len: locate::fields::text_fields(ix).map(|f| f.layout.text_input_size),
+        }
+    }
+
+    /// One line per layout, for `phoecord sigs` and the loader's log.
+    #[must_use]
+    pub fn report(&self) -> Vec<(&'static str, Result<String, String>)> {
+        let hex = |v: &Found<usize>| v.as_ref().map(|v| format!("{v:#x}")).map_err(Clone::clone);
+        vec![
+            (
+                "switch row layout",
+                self.switch_row
+                    .as_ref()
+                    .map(|r| format!("{r:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            ("settings page byte", hex(&self.settings_page_byte)),
+            ("text input size", hex(&self.text_input_len)),
+        ]
+    }
+}
+
+/// `Switch`'s size and `on_change` from its decoded layout; the labelled part is the one constant
+/// copy `Switch::label` makes of the row it takes by value (0x1e8 on 0.1.0.2498).
+fn switch_row(ix: &Index<'_>) -> Found<SwitchRow> {
+    let gpui = locate::gpui::gpui(ix)?;
+    let layouts = locate::gpui_layout::gpui_layouts(ix, &gpui)?;
+    let switch = layouts.switch;
+    let label = ix.func(gpui.switch_label)?;
+    let steps = label.flat_steps();
+    let regs = locate::regs_of(ix, &steps);
+    let mut lens = locate::copies(ix, &steps, &regs)
+        .into_iter()
+        .map(|copy| copy.len)
+        .filter(|&len| len > switch.on_change.min(switch.size) / 2 && len < switch.size)
+        .collect::<Vec<_>>();
+    lens.sort_unstable();
+    lens.dedup();
+    let labelled = crate::one("Switch::label row copy", &lens)?;
+    Ok(SwitchRow {
+        len: switch.size,
+        labelled,
+        on_change: switch.on_change,
+    })
 }

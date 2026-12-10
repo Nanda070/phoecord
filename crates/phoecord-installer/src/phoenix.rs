@@ -342,14 +342,17 @@ pub mod gate_only {
     use std::path::{Path, PathBuf};
 
     /// [`GateOnlyWhy::Unchecked`] when no signature table, compiled in or in `signatures`, names
-    /// the build of `exe`: its hooks would stay off or miss. A build whose version cannot be read
-    /// is unchecked too.
+    /// the build of `exe` and the structural locators do not find what a full start rests on
+    /// (`phoecord_loader::check::structurally_ready`: seconds on a build's first start, then
+    /// cached): its hooks would stay off or miss. A build whose version cannot be read is
+    /// unchecked too.
     #[must_use]
     pub fn unchecked_build(exe: &Path, signatures: Option<&Path>) -> Option<GateOnlyWhy> {
         let version = crate::pe_version::file_version(exe);
         let (set, _) = SignatureSet::load_with_builtin(signatures.filter(|d| d.is_dir()));
         match version {
             Some(v) if has_table(&set, &v) => None,
+            Some(_) if phoecord_loader::check::structurally_ready(exe) => None,
             Some(v) => Some(GateOnlyWhy::Unchecked(v)),
             None => Some(GateOnlyWhy::Unchecked("?".into())),
         }
