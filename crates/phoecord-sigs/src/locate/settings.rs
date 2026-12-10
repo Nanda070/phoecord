@@ -91,7 +91,8 @@ fn continues_prose(ix: &Index<'_>, at: usize) -> bool {
         .is_some_and(|byte| byte[0] == b' ' || byte[0].is_ascii_lowercase())
 }
 
-/// A `cmp page - 9, 15` that sends pages outside 9 to 24 to "visible".
+/// A `cmp page - 9, 15` that sends pages outside 9 to 24 to "visible", or
+/// `cmp page - 9, 16` past Stable 2.0.101321's extra page, outside 9 to 25.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct VisibilityGuard {
     pub cmp: usize,
@@ -105,15 +106,17 @@ impl VisibilityGuard {
         self.cmp + self.len as usize - 1
     }
 
-    /// `cmp wN, #0xe`, written over the arm64 guard's `cmp wN, #0xf`.
+    /// The arm64 guard `cmp wN, #imm` with `imm` one lower, so the last page
+    /// falls outside the range: `#0xe` over `#0xf`.
     #[must_use]
     pub const fn lowered(cmp: u32) -> u32 {
-        (cmp & !(0xFFF << 10)) | (0xE << 10)
+        let imm = (cmp >> 10) & 0xFFF;
+        (cmp & !(0xFFF << 10)) | ((imm - 1) << 10)
     }
 }
 
 /// Every copy of `is_page_visible`'s page-range guard, which the runtime
-/// lowers so page 24 is always shown.
+/// lowers so the last page (24, 25 in Stable 2.0.101321) is always shown.
 ///
 /// Pages 9 to 24 switch on flags through a jump table and the rest are
 /// visible, so each copy has `page - 9`, a compare with 15, a branch, and soon
@@ -122,15 +125,20 @@ impl VisibilityGuard {
 pub fn settings_visibility(ix: &Index<'_>) -> Found<Vec<VisibilityGuard>> {
     const HEAD: usize = 32;
     const OPENS: usize = 24;
+    // The last page less 9: 24 before Stable 2.0.101321, then 25.
+    const LAST: [u64; 2] = [15, 16];
     const TABLE: usize = 8;
     // macOS's `push rbp; mov rbp, rsp`.
     const FRAME: usize = 2;
 
     let guard = |head: &[Step]| {
         (1..OPENS.min(head.len().saturating_sub(1))).find_map(|at| {
-            let Op::Cmp { reg, value: 15 } = head[at].op else {
+            let Op::Cmp { reg, value } = head[at].op else {
                 return None;
             };
+            if !LAST.contains(&value) {
+                return None;
+            }
             let table = head[at + 2..head.len().min(at + 2 + TABLE)]
                 .iter()
                 .any(|step| matches!(step.op, Op::Addr { .. }));
@@ -149,14 +157,14 @@ pub fn settings_visibility(ix: &Index<'_>) -> Found<Vec<VisibilityGuard>> {
             )
         })
     };
-    // A compare with 15 among the first instructions rejects nearly every function cheaply.
+    // A compare with 15 or 16 among the first instructions rejects nearly every function cheaply.
     let found = ix
         .heads(FRAME + OPENS, |head| {
             head[x86_frame(ix, head)..]
                 .iter()
                 .take(OPENS)
                 .skip(1)
-                .any(|step| matches!(step.op, Op::Cmp { value: 15, .. }))
+                .any(|step| matches!(step.op, Op::Cmp { value, .. } if LAST.contains(&value)))
         })
         .into_iter()
         .filter_map(|func| {
