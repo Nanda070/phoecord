@@ -169,7 +169,7 @@ impl Structural {
                     _ => Err(format!("the image element is {size:#x} bytes")),
                 })
             }
-            _ => return None,
+            other => t.table.iter().find(|(n, _)| n == other)?.1.clone(),
         };
         Some(found.and_then(|rva| {
             u32::try_from(rva).map_err(|_| format!("{name}: rva {rva:#x} does not fit"))

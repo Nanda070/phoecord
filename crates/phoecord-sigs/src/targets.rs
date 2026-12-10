@@ -135,6 +135,10 @@ pub struct Targets {
     /// (2.4.30): the loader's `*_render` targets in place of per-build signatures.
     #[serde(default)]
     pub view_renders: Vec<(String, Found<usize>)>,
+    /// The names of the signature table that a structural locator also finds
+    /// ([`crate::table`]), for builds without a table of their own.
+    #[serde(default)]
+    pub table: Vec<(String, Found<usize>)>,
     /// What PhoeCord's settings page hooks and calls, as RVAs
     /// ([`crate::locate::settings_page`]), where the loader's own AOBs miss (Discord 2.0.x).
     #[serde(default = "settings_page_not_run")]
@@ -379,6 +383,7 @@ impl Targets {
                     mosaic: Err(not_x86()),
                     image_into_any: Err(not_x86()),
                     view_renders: Vec::new(),
+                    table: Vec::new(),
                     settings_page: Err(not_x86()),
                 };
             }
@@ -469,6 +474,7 @@ impl Targets {
             image_into_any: crate::locate::image::image_into_any(ix)
                 .map(|(f, size)| (rva(f), size)),
             view_renders: view_renders(ix, rva),
+            table: crate::table::locate(ix, &rva),
             settings_page: crate::locate::settings_page::settings_page(ix).map(|s| {
                 SettingsPageFns {
                     render: rva(s.render),
