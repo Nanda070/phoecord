@@ -2690,6 +2690,12 @@ fn profile_surface(
         .with_text(base + text.rva as usize)
     };
     let lang = crate::ui::settings::language(&config);
+    // On the proxy transport MutualGroupDMs' list is fetched in the proxy's process (P.2).
+    if config.is_enabled(phoecord_plugins::mutual_group_dms::PLUGIN_ID)
+        && crate::start::running().is_none()
+    {
+        watch_groups(log);
+    }
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
     // SAFETY: the builders are the client's own, and `register` puts the surface on
@@ -4519,6 +4525,45 @@ fn watch_pins() {
                 shared_pins().refresh_dms(store.get(PLUGIN_ID, phoecord_plugins::pin_dms::KV_DMS));
             }
         });
+}
+
+/// How often MutualGroupDMs' list is read from the proxy's store.
+#[cfg(target_arch = "x86_64")]
+const GROUPS_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Re-reads MutualGroupDMs' group list (P.2): on the proxy transport the proxy's copy of the
+/// plugin fetches it (`GET /users/@me/channels`, since Phoenix's `READY` names no DM) and writes
+/// the store; this process's observer has no network, so the profile's model is filled from
+/// there. Says once when the first list arrives (a count only).
+#[cfg(target_arch = "x86_64")]
+fn watch_groups(log: &Logger) {
+    use phoecord_plugins::mutual_group_dms::{KV_GROUPS, PLUGIN_ID, shared_groups};
+    use phoecord_transport::config::Paths;
+    let dir = Paths::resolve().data.join("plugins");
+    let spawned = std::thread::Builder::new()
+        .name("phoecord-groups".into())
+        .spawn(move || {
+            let log = Logger::from_env();
+            let mut said = false;
+            loop {
+                let mut store = phoecord_transport::host::KvStore::new(dir.clone());
+                let saved = store.get(PLUGIN_ID, KV_GROUPS);
+                let count = saved.as_ref().map(|v| v.as_list().len());
+                if shared_groups().load_saved(saved) && !said {
+                    said = true;
+                    log.log(&format!(
+                        "mutual_group_dms: {} group DM(s) read from the proxy's store",
+                        count.unwrap_or(0)
+                    ));
+                }
+                std::thread::sleep(GROUPS_EVERY);
+            }
+        });
+    if let Err(e) = spawned {
+        log.log(&format!(
+            "mutual_group_dms: no thread to read the group list ({e})"
+        ));
+    }
 }
 
 /// PinDMs' pin on a DM row (2.3.19). Registered only when `pin_dms` is on at start and the
