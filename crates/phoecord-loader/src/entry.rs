@@ -5616,7 +5616,17 @@ fn install_view_wraps(
                 profile_surface(&mut hooks, &scan, base, log);
             } else {
                 log.log(
-                    "view wrap: profile off (the viewed user's offset is not known on this build)",
+                    "view wrap: profile off (the viewed user's offset is not known on this build); \
+                     probing its state instead (`profile probe` lines)",
+                );
+                let out: crate::hooks::guard::LogFn =
+                    std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+                hooks.add(
+                    crate::found::View::Profile,
+                    crate::hooks::profile_probe::ProfileProbe::new(
+                        crate::hooks::detour::ProcessMemory,
+                        out,
+                    ),
                 );
             }
             // Before the overlay and the modals: the picture is the innermost layer.
