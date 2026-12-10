@@ -79,6 +79,10 @@ pub const NAMES: &[&str] = &[
     "modifier_update",
     "element_image",
     "element_image_source",
+    "avatar_render",
+    "reaction_add",
+    "reaction_command_step",
+    "reaction_command_step_twin",
 ];
 
 /// Every name of [`NAMES`] with its RVA (`rva` turns an address into one), or why it missed.
@@ -225,6 +229,7 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "text field",
     "interactivity",
     "modifier state",
+    "avatar",
 ];
 
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
@@ -263,6 +268,9 @@ pub struct Layouts {
     /// argument pointing to the window input state and the Shift byte in it.
     #[serde(default = "not_decoded")]
     pub modifier_state: Found<elements::ModifierState>,
+    /// The avatar in its cell as `hooks::avatar` reads it (its length and size byte).
+    #[serde(default = "not_decoded")]
+    pub avatar: Found<elements::AvatarLayout>,
 }
 
 fn not_decoded<T>() -> Found<T> {
@@ -285,6 +293,7 @@ impl Layouts {
             text_field: Err(why.to_owned()),
             interactivity: Err(why.to_owned()),
             modifier_state: Err(why.to_owned()),
+            avatar: Err(why.to_owned()),
         }
     }
 
@@ -302,6 +311,7 @@ impl Layouts {
             text_field: text_field(ix),
             interactivity: elements::interactivity_layout(ix),
             modifier_state: elements::modifier_update(ix).map(|update| update.state),
+            avatar: elements::avatar_layout(ix),
         }
     }
 
@@ -359,6 +369,13 @@ impl Layouts {
             (
                 "modifier state",
                 self.modifier_state
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "avatar",
+                self.avatar
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),

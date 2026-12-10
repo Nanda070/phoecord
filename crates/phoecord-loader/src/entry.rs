@@ -5595,8 +5595,8 @@ fn install_view_wraps(
     {
         // The account panel and the window chrome carry the settings entries, whose layouts are
         // known per build; the profile, member and message-row wraps read fields of the views,
-        // known per build too (`view_layout`, read live on both); the avatar and the text field
-        // read fields only 0.1.0.2208 is checked for.
+        // known per build too (`view_layout`, read live on both); the avatar's size byte is
+        // 0.1.0.2208's or decoded from the build's code.
         let all = layouts_adapted(v);
         let settings = settings_adapted(v);
         let views = crate::hooks::view_layout::for_build(v.file_version.as_deref());
@@ -5604,9 +5604,13 @@ fn install_view_wraps(
             log.log(&format!("view wrap: off ({e})"));
             return false;
         }
-        if let Err(e) = &all {
+        // The avatar reads its size byte: 0.1.0.2208's is read, any other build's is decoded from
+        // its code (`hooks::avatar::decoded`). The text fields have their own layouts
+        // (`hooks::input`).
+        let avatar_known = all.is_ok() || crate::hooks::avatar::decoded().is_some();
+        if let (Err(e), false) = (&all, avatar_known) {
             log.log(&format!(
-                "view wrap: without the avatar and the text fields ({e})"
+                "view wrap: without the avatar ({e}; its size byte was not decoded on this build)"
             ));
         }
         if let Some(layout) = views {
@@ -5666,7 +5670,7 @@ fn install_view_wraps(
         }
         image_zoom_surface(&mut hooks, v, log);
         shortcut_surface(&mut hooks, log);
-        if all.is_ok() {
+        if avatar_known {
             avatar_surface(&mut hooks, &scan, base, log);
         }
         if settings.is_ok() {

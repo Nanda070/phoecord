@@ -84,6 +84,15 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
         modifier_update(ix).map(|update| update.func),
     );
     put(
+        "avatar_render",
+        avatar_layout(ix).map(|avatar| avatar.render_closure),
+    );
+    let add = reaction_add(ix);
+    put("reaction_add", add.clone());
+    let steps = add.and_then(|add| reaction_steps(ix, add));
+    put("reaction_command_step", steps.clone().map(|(step, _)| step));
+    put("reaction_command_step_twin", steps.map(|(_, twin)| twin));
+    put(
         "element_image",
         layout
             .as_ref()
@@ -822,4 +831,190 @@ fn input_new(ix: &Index<'_>, fields: &TextFields) -> Found<usize> {
     found.sort_unstable();
     found.dedup();
     one("cx.new(FieldState::new) behind a page helper", &found)
+}
+
+/// `mana_gpui::components::avatar::Avatar` as `hooks::avatar` reads it in its cell
+/// (`RefCell<Option<Avatar>>`): the avatar from the cell's second word, its length and its size
+/// byte (an index into the client's table of sides).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AvatarLayout {
+    /// Where the avatar starts in its cell, after the borrow flag (8).
+    pub at: usize,
+    /// The avatar's bytes from there: its first word, then what the closure copies
+    /// (`0x170 + 8` on 0.1.0.2208, `0x178 + 8` on 0.1.0.2498 and 2.0.x).
+    pub len: usize,
+    /// The size byte, from the avatar's start: `+0x176` on 0.1.0.2208, `+0x179` on 0.1.0.2498,
+    /// `+0x17a` on 2.0.101321 and 2.0.101329.
+    pub size_at: usize,
+    /// The closure GPUI's cached component path calls to render one avatar (`avatar_render`),
+    /// `(out, &RefCell<Option<Avatar>>, window, cx) -> out`.
+    pub render_closure: usize,
+}
+
+/// [`AvatarLayout`]: the component render closures take the component out of its cell (the
+/// borrow flag at 0, the `Option`'s first word at 8, `-2` for `None`), copy the rest from `+0x10`
+/// into their frame and call the render with that frame copy. The avatar's render opens by
+/// comparing its size byte with 13 (the sides past the table's), which no other component's
+/// does. Exactly one closure (0.1.0.2498, 2.0.101321 and 2.0.101329 have one each).
+pub fn avatar_layout(ix: &Index<'_>) -> Found<AvatarLayout> {
+    const HEAD: usize = 24;
+    const RENDER_HEAD: usize = 32;
+    /// The sides the size byte indexes before the custom ones.
+    const TABLE_SIDES: u64 = 13;
+    let (Some(cell_arg), Some(len_arg)) = (ix.isa.arg(1), ix.isa.arg(2)) else {
+        return Err("no argument registers".to_owned());
+    };
+    let closures = ix.heads(HEAD, |head| {
+        head.iter().any(|step| {
+            matches!(step.op, Op::Load { base, offset: 0, size: 8, .. } if base == cell_arg)
+        }) && head
+            .iter()
+            .any(|step| matches!(step.op, Op::Store { value: Value::Imm(v), offset: 8, size: 8, .. } if v == u64::MAX - 1))
+    });
+    let mut found = Vec::new();
+    for closure in closures.iter() {
+        let steps = closure.steps();
+        let Some(copy) = steps
+            .iter()
+            .enumerate()
+            .find_map(|(at, step)| match step.op {
+                Op::Imm { reg, value }
+                    if reg == len_arg
+                        && steps[at..]
+                            .iter()
+                            .take(3)
+                            .any(|s| matches!(s.op, Op::Call(_))) =>
+                {
+                    Some(value)
+                }
+                _ => None,
+            })
+        else {
+            continue;
+        };
+        let calls = closure.calls();
+        // The first call copies, the second renders.
+        let Some(&render) = calls.get(1) else {
+            continue;
+        };
+        let Ok(render) = ix.func(render) else {
+            continue;
+        };
+        let size_at = render
+            .steps()
+            .iter()
+            .take(RENDER_HEAD)
+            .find_map(|step| match step.op {
+                Op::CmpMem {
+                    base,
+                    offset,
+                    size: 1,
+                    value: TABLE_SIDES,
+                } if base == cell_arg => usize::try_from(offset).ok(),
+                _ => None,
+            });
+        let (Some(size_at), Ok(copy)) = (size_at, usize::try_from(copy)) else {
+            continue;
+        };
+        found.push(AvatarLayout {
+            at: 8,
+            len: copy + 8,
+            size_at,
+            render_closure: closure.start,
+        });
+    }
+    let [layout] = found[..] else {
+        return Err(format!("avatar render closures: {found:x?}"));
+    };
+    if layout.size_at >= layout.len {
+        return Err(format!("avatar size byte past the avatar: {layout:x?}"));
+    }
+    Ok(layout)
+}
+
+/// MessageLogger's `+:emoji:` patch: `PUT /channels/{c}/messages/{m}/reactions/{e}/@me`
+/// (`reaction_add`).
+///
+/// The path builder is the one function loading [`REACTION_PATH`]; its callers are the reaction
+/// requests, and `reaction_add` is the one whose own suffix template is `{}/@me` alone ([`AT_ME`];
+/// the others load the burst one, or a decode error).
+pub fn reaction_add(ix: &Index<'_>) -> Found<usize> {
+    let mut builders = ix
+        .text(REACTION_PATH)
+        .into_iter()
+        .flat_map(|hit| {
+            ix.loaders(hit..hit + 1)
+                .iter()
+                .map(|f| f.start)
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    builders.sort_unstable();
+    builders.dedup();
+    let builder = ix.func(one("reaction path builder", &builders)?)?;
+    let at_me = |func: &Func<'_>| {
+        func.loads()
+            .into_iter()
+            .any(|at| ix.image.read(at, AT_ME.len()) == Some(AT_ME))
+    };
+    let adds = builder
+        .callers()
+        .iter()
+        .filter(|func| at_me(func))
+        .map(|func| func.start)
+        .collect::<Vec<_>>();
+    one("reaction_add", &adds)
+}
+
+/// The reaction path's template in Rust's compact `format_args!` form: a length byte, the piece,
+/// `0xc0` for an argument.
+const REACTION_PATH: &[u8] = b"\x0a/channels/\xc0\x0a/messages/\xc0\x0b/reactions/\xc0";
+/// `reaction_add`'s own suffix template, `{}/@me`, in the same form.
+const AT_ME: &[u8] = b"\xc0\x04/@me\x00";
+
+/// The two copies of the composer command's step that adds a `+:emoji:` reaction
+/// (`reaction_command_step`, `reaction_command_step_twin`; two monomorphs of one generic): the
+/// futures that read the command's `"command"` option and reach `reaction_add` through the
+/// command's toggle, three calls down. The first in the image is the step, the second its twin
+/// (as in 0.1.0.2498's table). 2.0.101321 and 2.0.101329 have no such future: no loader of
+/// `"command"` reaches `reaction_add` within four calls there.
+pub fn reaction_steps(ix: &Index<'_>, add: usize) -> Found<(usize, usize)> {
+    const STEP: usize = 0x1000;
+    const DEPTH: usize = 3;
+    let reaches = |from: usize| {
+        let mut frontier = vec![from];
+        let mut seen = vec![from];
+        for _ in 0..DEPTH {
+            let mut next = Vec::new();
+            for start in frontier {
+                let Ok(func) = ix.func(start) else {
+                    continue;
+                };
+                for callee in func.calls() {
+                    if callee == add {
+                        return true;
+                    }
+                    if !seen.contains(&callee) {
+                        seen.push(callee);
+                        next.push(callee);
+                    }
+                }
+            }
+            frontier = next;
+        }
+        false
+    };
+    let mut steps = ix
+        .literal(b"command")
+        .iter()
+        .filter(|func| func.size() <= STEP && !func.calls().contains(&add))
+        .map(|func| func.start)
+        .filter(|&start| reaches(start))
+        .collect::<Vec<_>>();
+    steps.sort_unstable();
+    steps.dedup();
+    match steps[..] {
+        [step, twin] => Ok((step, twin)),
+        _ => Err(format!("reaction command steps: {steps:x?}")),
+    }
 }
