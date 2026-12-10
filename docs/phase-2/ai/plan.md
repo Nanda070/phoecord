@@ -775,13 +775,15 @@ Discord now ships Phoenix on Stable (2.0.101321 on 2026-12-10), PTB and Canary (
 
 **Done when:** `phoecord sigs` and `phoecord check` find every target on Stable and Canary (each remaining miss documented with why), a `--full` launch on Stable installs every hook (`loader.log`), the plugins run live on Stable (main session on the owner's PC), and the next release ships with Stable as the default. Target: the night of 2026-12-10.
 
-### 2.4.32. Surviving new Phoenix builds (Nanda)
+### 2.4.32. Surviving new Phoenix builds (ken, from Nanda; ruling 2026-12-10)
+
+Hand-over notes: [`notes-2.4.32-canary-101349.md`](notes-2.4.32-canary-101349.md).
 
 Canary 2.0.101349 finds 66 of 111 targets: the structural locators of 2.4.31 hold on Stable 2.0.101321 and Canary 2.0.101329 but drift on a newer build, and the build then opens gate-only. **Scope:** make the structural locators robust to drift: a second route for each locator, no single offsets. **Done when:** `phoecord sigs` and `phoecord check` find 111 of 111 on the newest Stable and Canary (each remaining miss documented with why).
 
-### 2.4.33. Server menu on 2.x (Nanda)
+### 2.4.33. Server menu on 2.x (ken, from Nanda; ruling 2026-12-10)
 
-On 2.x PhoeCord's entries in the server right-click menu were drawn twice, with the hover offset, so 0.10.0 ships without them there. **Scope:** fix the double drawing and the offset; group PhoeCord's entries in one submenu like Notification Settings; give menu entries their own icons (issue #497). **Done when:** the server menu on Stable and Canary shows PhoeCord's entries once, in one submenu, with icons, and the live check is written in the ledger.
+On 2.x PhoeCord's entries in the server right-click menu were drawn twice, with the hover offset, so 0.10.0 ships without them there. **Scope:** fix the double drawing and the offset; group PhoeCord's entries in one submenu like Notification Settings; give menu entries their own icons (issue #497). **Done when:** the server menu on Stable and Canary shows PhoeCord's entries once, in one submenu, with icons, and the live check is written in the ledger. **Start from:** branch `nanda/server-menu-copy-pass`, commit afc81b0c (a menu's anchor matched by its push's return address where known), a fix for the double-drawn entries that is not verified live.
 
 ## Stage 2.5. Checks after the release
 
