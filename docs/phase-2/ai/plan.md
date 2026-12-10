@@ -771,7 +771,7 @@ Discord now ships Phoenix on Stable (2.0.101321 on 2026-12-10), PTB and Canary (
 3. The launcher (Nanda): Stable by default and Canary as an option, Phoenix installed from scratch for a user who never had it (GUI card and CLI), updates to the newest build of the chosen release, the daily build watch on Stable and Canary, Development marked unsupported.
 4. Sunbird's working plugins ported to Stable (Nanda): ViewIcons, the voice indicator (UserVoiceShow back from the archive), NoF1, NotificationVolume, ServerListIndicators, GifPaste, MessageLatency, BiggerStreamPreview, Questify.
 
-**How:** each developer checks his places without starting Discord: `phoecord sigs %LOCALAPPDATA%\DiscordPhoenix\phoecord-builds\2.0.101321\Discord.exe` (the build is installed from the PhoeCord app: Install → Other Discord builds → Stable). A PR names the places that became `found`; PRs are merged as they open (rebase, commits kept). The 2.5.1 checks go on in parallel.
+**How:** each developer checks his places without starting Discord: `phoecord sigs %LOCALAPPDATA%\DiscordPhoenix\phoecord-builds\2.0.101321\Discord.exe` (the build is downloaded by the PhoeCord app: Install → Discord build → Stable → Update to Stable, or by `phoecord phoenix-update --release stable`). A PR names the places that became `found`; PRs are merged as they open (rebase, commits kept). The 2.5.1 checks go on in parallel.
 
 **Done when:** `phoecord sigs` and `phoecord check` find every target on Stable and Canary (each remaining miss documented with why), a `--full` launch on Stable installs every hook (`loader.log`), the plugins run live on Stable (main session on the owner's PC), and the next release ships with Stable as the default. Target: the night of 2026-12-10.
 
