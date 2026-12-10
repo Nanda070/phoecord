@@ -572,11 +572,9 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
             .iter()
             .find(|m| m.helper == helper as usize && m.anchor_id.is_some())
         {
-            state.breaker.guard(
-                &state.log,
-                || (),
-                || before_separator(state, menu, vec),
-            );
+            state
+                .breaker
+                .guard(&state.log, || (), || before_separator(state, menu, vec));
         }
         return;
     };
