@@ -136,13 +136,13 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> CallTimerHook<M, E> {
     }
 }
 
-/// Where the time goes: on the voice panel's "Voice Connected" line, after that text. Measured on
-/// a screenshot of 0.1.0.2498 (2026-12-10): the line's middle is 130 above the window's bottom
-/// edge, the English text ends 146 from the panel's left edge, and the line's icons are anchored
-/// to the panel's right edge, so a left anchor keeps clear of them down to a panel about 300 wide.
+/// Where the time goes: on the voice panel's "Voice Connected" line, after that text. The height
+/// is set from live screenshots of 0.1.0.2498 (2026-12-10): pinned 9 pixels higher, where an
+/// earlier screenshot put the line, the time sat above it. The line's icons are anchored to the
+/// panel's right edge, so a left anchor keeps clear of them down to a panel about 300 wide.
 /// Above the account panel itself is the voice panel's button row, which the time used to cover.
 const ROW_AT: Placement = Placement {
-    top: PANEL_INSET + 112.0,
+    top: PANEL_INSET + 103.0,
     right: PANEL_INSET + 156.0,
     from_bottom: true,
     from_left: true,
