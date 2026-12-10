@@ -388,6 +388,22 @@ impl Names {
             14 => d.id_at(&["guild_id"]),
             37 => match d.get("subscriptions") {
                 Some(Val::Map(subs)) if subs.len() == 1 => subs[0].0.snowflake(),
+                // Several servers at once (Discord 2.0.x keeps the others' typing and threads
+                // subscribed): the member list is the one asking for channel ranges.
+                Some(Val::Map(subs)) => {
+                    let listed = subs
+                        .iter()
+                        .filter(|(_, sub)| match sub.get("channels") {
+                            Some(Val::Map(channels)) => !channels.is_empty(),
+                            _ => false,
+                        })
+                        .filter_map(|(guild, _)| guild.snowflake())
+                        .collect::<Vec<_>>();
+                    match listed[..] {
+                        [only] => Some(only),
+                        _ => None,
+                    }
+                }
                 _ => None,
             },
             _ => None,
@@ -469,6 +485,33 @@ mod tests {
                  "members":[{{"user":{{"id":"{BOB}","username":"bob","global_name":null}},
                               "nick":"Bobby","roles":["301","302","303"]}}]}}]}}"#
         ))
+    }
+
+    #[test]
+    fn the_member_list_is_the_one_subscription_asking_for_channel_ranges() {
+        const H: u64 = 100_000_000_000_000_002;
+        let names = Names::default();
+        // Two servers subscribed, only one with the member list's channel ranges.
+        names.observe_send(
+            37,
+            &j(&format!(
+                r#"{{"op":37,"d":{{"subscriptions":{{
+                    "{H}":{{"typing":true,"threads":true}},
+                    "{G}":{{"typing":true,"channels":{{"300":[[0,99]]}}}}}}}}}}"#
+            )),
+        );
+        assert_eq!(names.member_list_guild(), Some(G));
+        // Two with ranges: neither is taken.
+        let both = Names::default();
+        both.observe_send(
+            37,
+            &j(&format!(
+                r#"{{"op":37,"d":{{"subscriptions":{{
+                    "{H}":{{"channels":{{"1":[[0,99]]}}}},
+                    "{G}":{{"channels":{{"2":[[0,99]]}}}}}}}}}}"#
+            )),
+        );
+        assert_eq!(both.member_list_guild(), None);
     }
 
     #[test]
