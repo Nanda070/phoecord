@@ -149,6 +149,8 @@ pub mod settings_title;
 #[cfg(feature = "dll")]
 pub mod shortcut;
 pub mod skip;
+/// StreamerModeOnStream's switch: the client's own streamer mode setter at the next frame (P.73).
+pub mod streamer_mode;
 /// Layout and colours of a `div` of PhoeCord's own (task 2.3.24).
 pub mod style;
 pub mod switch;

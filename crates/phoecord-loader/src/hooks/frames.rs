@@ -278,6 +278,56 @@ unsafe extern "C-unwind" fn on_poll(data: usize, window: usize, app: usize) {
     };
 }
 
+/// The same box with [`on_run`] as its `call_once` (P.73): a function of PhoeCord's run once,
+/// after the frame, with the client's `&mut App`.
+#[cfg(all(windows, target_arch = "x86_64"))]
+static RUN_VTABLE: VTable = VTable {
+    drop_in_place: AtomicUsize::new(0),
+    size: CLOSURE_SIZE,
+    align: 8,
+    call_once: on_run,
+};
+
+/// The run's callback: the box's word is the `fn(usize)` [`run_after_draw`] was given.
+#[cfg(all(windows, target_arch = "x86_64"))]
+unsafe extern "C-unwind" fn on_run(data: usize, _window: usize, app: usize) {
+    // SAFETY: the box `run_after_draw` gave the client, whose first word is a `fn(usize)` of
+    // PhoeCord's.
+    let run = unsafe { std::mem::transmute::<usize, fn(usize)>((data as *const usize).read()) };
+    // Called from a client callback: a panic must not leave it.
+    let _ = std::panic::catch_unwind(|| run(app));
+}
+
+/// Runs `run` once with the client's `&mut App`, after `window`'s current frame is drawn: how a
+/// wish from a plugin's thread reaches a client function that wants the app (P.73, streamer
+/// mode). `false` when the frame requests were not located or nothing was pushed.
+///
+/// # Safety
+/// On the client's UI thread with its own window (a render of it is running, or none is).
+pub unsafe fn run_after_draw(window: usize, run: fn(usize)) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let Some(frames) = SCHEDULE.get() else {
+            return false;
+        };
+        // SAFETY: the caller's contract.
+        unsafe {
+            frames.push(
+                &crate::hooks::detour::ProcessMemory,
+                window,
+                run as usize as u64,
+                &RUN_VTABLE,
+            )
+        }
+        .is_ok()
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (window, run);
+        false
+    }
+}
+
 /// Sets what [`poll`] asks each frame. The first one set stays.
 pub fn set_poller(frames: Frames, done: fn(usize) -> bool) {
     let _ = POLLER.set(Poller { frames, done });
