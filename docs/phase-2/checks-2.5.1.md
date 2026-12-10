@@ -160,3 +160,11 @@ The owner found these broken in a live test.
 | GlobalBadges | no badges on profiles | as above, and the client cannot draw another host's badge picture | badge names on the profile | the list loads (6363 users); no profile with badges seen yet, live check pending |
 | ViewIcons | nothing visible | the proxy's plugins had no window and no link opener | window with the link and "Open in Browser" | passed |
 | ServerInfo | nothing visible | the proxy's plugins had no window | the proxy's window relay; the owner's name also from their profile ("Server Owner: Loading…" stayed) | passed except the owner's name, live check pending |
+
+## Release 0.9.8: what passed live (2026-12-10, 0.1.0.2498, proxy transport)
+
+This supersedes the "live check pending" state of the rows above for the items listed; rows not named here keep theirs.
+
+- Settings: a modal closes by X, Escape or a click outside; the Vencord filters; the Restart card; Manage plugin UI elements; Experiments and Sessions as settings pages; one round Read All button.
+- Plugins: ForceOwnerCrown, CallTimer (panel and hover), PinDMs, BetterFolders, PermissionsViewer (member menu included), VoiceChatUtilities, CopyEmojiMarkdown, rmcord, ShowConnections (card), ServerInfo, ViewIcons, FakeDeafen (icon), SilentMessageToggle (icon), `/phoecord` in DMs, BlurNSFW pictures (P.15), MutualGroupDMs (P.2).
+- Still open: DisableCallIdle (4 minutes alone in a DM call, `disable_call_idle: the dmCall timer ran` in `loader.log`); member-list rows are dead on 0.1.0.2498 itself (RUNBOOK 2a).
