@@ -61,8 +61,11 @@ pub struct MenuTarget {
     pub kind: MenuKind,
     /// Entry of the menu's append helper.
     pub push: usize,
-    /// Return address of the call that appends the native anchor entry.
+    /// Return address of the call that appends the native anchor entry (0: not known).
     pub after_anchor: usize,
+    /// The anchor entry's own element id, which tells it apart where its push's return address
+    /// cannot (Discord 2.0.101329 pushes most message menu entries through one shared tail).
+    pub anchor_id: Option<&'static str>,
     pub ids: IdSource,
     /// The message menu only: leave a deleted message's actions out.
     pub hide: Option<HideDeleted>,
@@ -94,6 +97,7 @@ struct Menu {
     /// Index of its helper detour.
     helper: usize,
     after_anchor: usize,
+    anchor_id: Option<&'static str>,
     closure: Option<ClosureIds>,
     /// The push helper PhoeCord's records are appended with.
     append: usize,
@@ -274,6 +278,7 @@ pub unsafe fn prepare(
             kind: t.kind,
             helper: index,
             after_anchor: t.after_anchor,
+            anchor_id: t.anchor_id,
             append: t.push,
             closure,
         });
@@ -507,16 +512,38 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
     if hidden {
         return;
     }
-    let Some(menu) = state
-        .menus
-        .iter()
-        .find(|m| m.after_anchor == ret && m.helper == helper as usize)
-    else {
+    let mut last_id = None;
+    let Some(menu) = state.menus.iter().find(|m| {
+        if m.helper != helper as usize {
+            return false;
+        }
+        if m.after_anchor != 0 && m.after_anchor == ret {
+            return true;
+        }
+        m.anchor_id.is_some_and(|id| {
+            let last = last_id.get_or_insert_with(|| last_record_id(state, vec));
+            last.as_deref() == Some(id)
+        })
+    }) else {
         return;
     };
     state
         .breaker
         .guard(&state.log, || (), || append(state, menu, vec));
+}
+
+/// The element id of the record the append helper just put last in `vec` (`Vec<Item>`:
+/// capacity, pointer, length), when it is an inline one.
+fn last_record_id(state: &State, vec: usize) -> Option<String> {
+    let mem = ProcessMemory;
+    let (ptr, len) = (mem.word(vec + 8)?, mem.word(vec + 0x10)?);
+    let at = ptr.checked_add(len.checked_sub(1)?.checked_mul(state.item_size)?)?;
+    let mut record = [0u8; ITEM_MAX];
+    let record = &mut record[..state.item_size];
+    if !mem.read(at, record) {
+        return None;
+    }
+    layout::record_id(record).map(str::to_owned)
 }
 
 /// When the message menu's build function just appended to `vec` one of the actions a deleted
@@ -916,6 +943,7 @@ mod tests {
             kind: MenuKind::User,
             helper: 0,
             after_anchor: 0,
+            anchor_id: None,
             append: 0,
             closure: None,
         }

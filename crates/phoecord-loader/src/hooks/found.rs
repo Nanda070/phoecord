@@ -729,8 +729,10 @@ pub struct ContextMenu {
 /// needs.
 #[derive(Debug, PartialEq, Eq)]
 pub struct MessageMenu {
-    /// Return address of the call that appends the native "Copy Message Link" entry.
-    pub after_anchor_rva: u32,
+    /// Return address of the call that appends the native "Copy Message Link" entry; `None` where
+    /// it is not known (a build without a table whose entries share one push), and the entry is
+    /// told by its element id instead ([`crate::ui::context_menu::MESSAGE_ANCHOR_ID`]).
+    pub after_anchor_rva: Option<u32>,
     /// The `call` of the build function (E8 rel32) in its live caller.
     pub build_call_rva: u32,
 }
@@ -876,12 +878,12 @@ impl Scan<'_> {
         self.rva(USER_BUILDER)
     }
 
-    /// All three places of the message menu hook, or none.
+    /// The message menu hook's push and build call, and its anchor's return address when known.
     pub fn message_menu(&self) -> Result<Found<MessageMenu>, LocatorError> {
         Ok(Found {
             rva: self.rva(MENU_PUSH)?,
             target: MessageMenu {
-                after_anchor_rva: self.rva(MENU_AFTER_ANCHOR)?,
+                after_anchor_rva: self.rva(MENU_AFTER_ANCHOR).ok(),
                 build_call_rva: self.rva(MENU_BUILD_CALL)?,
             },
         })
@@ -1490,7 +1492,7 @@ mod tests {
             Ok(Found {
                 rva: 0x1010,
                 target: MessageMenu {
-                    after_anchor_rva: 0x1040,
+                    after_anchor_rva: Some(0x1040),
                     build_call_rva: 0x1080,
                 },
             })

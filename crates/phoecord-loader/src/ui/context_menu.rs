@@ -205,6 +205,10 @@ pub const HIDDEN_WHEN_DELETED: &[&str] = &[
 /// ("Block") is drawn red.
 pub const PLAIN_USER_ENTRIES: &[&str] = &["close-dm", "message-user", "user-profile"];
 
+/// The element id of the message menu's anchor entry, "Copy Message Link" (`with_id("copy-link")`
+/// on 0.1.0.2498 and 2.0.x).
+pub const MESSAGE_ANCHOR_ID: &str = "copy-link";
+
 /// The element id of a record, when it is an inline one of valid UTF-8.
 pub fn record_id(record: &[u8]) -> Option<&str> {
     let len = record[ELEMENT_ID] as usize;

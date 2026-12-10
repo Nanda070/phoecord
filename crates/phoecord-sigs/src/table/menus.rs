@@ -39,7 +39,10 @@ pub fn message_menu(ix: &Index<'_>) -> Found<MessageMenuSites> {
     })
 }
 
-fn after_anchor(ix: &Index<'_>, menu: &locate::menu::MessageMenu) -> Found<usize> {
+/// The return address of the push after `with_id("copy-link")`. Discord 2.0.101329 sends most
+/// entries through one shared push tail, so this misses there and the loader tells the anchor by
+/// its element id instead.
+pub fn after_anchor(ix: &Index<'_>, menu: &locate::menu::MessageMenu) -> Found<usize> {
     let (Some(id_ptr), Some(id_len)) = (ix.isa.arg(2), ix.isa.arg(3)) else {
         return Err("ISA has no third and fourth argument registers".to_owned());
     };
@@ -78,7 +81,7 @@ fn after_anchor(ix: &Index<'_>, menu: &locate::menu::MessageMenu) -> Found<usize
     crate::one("the push after with_id(\"copy-link\")", &anchors)
 }
 
-fn build_call(ix: &Index<'_>, build: usize) -> Found<usize> {
+pub fn build_call(ix: &Index<'_>, build: usize) -> Found<usize> {
     let (Some(out), Some(second)) = (ix.isa.arg(0), ix.isa.arg(1)) else {
         return Err("ISA has no argument registers".to_owned());
     };

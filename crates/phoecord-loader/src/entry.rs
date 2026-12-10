@@ -662,7 +662,11 @@ fn install_context_menus(
             Ok(f) => targets.push(MenuTarget {
                 kind: MenuKind::Message,
                 push: base + f.rva as usize,
-                after_anchor: base + f.target.after_anchor_rva as usize,
+                after_anchor: f
+                    .target
+                    .after_anchor_rva
+                    .map_or(0, |rva| base + rva as usize),
+                anchor_id: Some(crate::ui::context_menu::MESSAGE_ANCHOR_ID),
                 ids: IdSource::BuildCall(base + f.target.build_call_rva as usize),
                 hide: hide_deleted_actions(log, &scan, f.rva, base),
             }),
@@ -694,6 +698,7 @@ fn install_context_menus(
                     kind,
                     push: base + f.rva as usize,
                     after_anchor: base + f.target.after_anchor_rva as usize,
+                    anchor_id: None,
                     ids,
                     hide: None,
                 }),
