@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- PinDMs (P.5): a pinned DM you closed stays in the DM list. The plugin keeps its recipient and, after `READY`, tells the client the DM exists with a `CHANNEL_CREATE` of its own; nothing is sent to Discord, so the DM stays closed for your account and on other clients. Tested on stand-ins; not run on Phoenix (2.5.1).
+
 ### Fixed
 
 - `phoecord launch` no longer starts Phoenix on the proxy while PhoeCord's CA is not in the trust store: such a client failed every connection (`UnknownIssuer`) and never got past its start; the launch now stops with the `phoecord trust` hint. The loader's line for an in-process launch that stays off now says the client talks to Discord directly (no proxy was set up) instead of claiming the proxy carries the traffic.
