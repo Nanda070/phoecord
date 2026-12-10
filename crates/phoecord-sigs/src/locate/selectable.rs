@@ -54,8 +54,16 @@ pub struct ScopeLayout {
     pub child: usize,
     /// Both `Rc`s of the handle, each holding a strong count of its own.
     pub handle: usize,
+    /// The handle's bytes: two `Rc`s (0x10) up to 2.0.3, three (0x18) on
+    /// 2.0.101321, whose scope also starts with a tag of 1.
+    #[serde(default = "two_rcs")]
+    pub handle_len: usize,
     /// A `u64` naming the scope among its siblings, like a message id.
     pub key: usize,
+}
+
+const fn two_rcs() -> usize {
+    0x10
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -483,7 +491,8 @@ fn most_often(mut targets: Vec<usize>) -> usize {
 }
 
 /// Whether `func` clones the pair of `Rc`s its second argument points at,
-/// itself or through a call taking the pair first.
+/// itself or through a call taking the pair first, or second behind an out
+/// pointer (2.0.101321's clone writes the copy into its first argument).
 fn clones_pair(ix: &Index<'_>, func: &Func<'_>) -> bool {
     let (Some(pair), Some(first)) = (ix.isa.arg(1), ix.isa.arg(0)) else {
         return false;
@@ -495,11 +504,13 @@ fn clones_pair(ix: &Index<'_>, func: &Func<'_>) -> bool {
             let Op::Call(target) = step.op else {
                 return false;
             };
-            mask & 1 << first != 0
-                && ix.func(target).is_ok_and(|callee| {
-                    let steps = callee.steps();
-                    clones_from(ix, &steps, &holders(ix.isa, &steps, first))
-                })
+            [first, pair].into_iter().any(|arg| {
+                mask & 1 << arg != 0
+                    && ix.func(target).is_ok_and(|callee| {
+                        let steps = callee.steps();
+                        clones_from(ix, &steps, &holders(ix.isa, &steps, arg))
+                    })
+            })
         })
 }
 
@@ -764,6 +775,44 @@ fn scope_layout(ix: &Index<'_>, scope_new: &Func<'_>) -> Found<ScopeLayout> {
     let [key] = of(Field::Key, 0)[..] else {
         return Err(fail());
     };
+    if let Some((from, handle_len)) = out_clone(ix, scope_new) {
+        // 2.0.101321 clones the handle through an out pointer into the frame,
+        // so its words are no stores of the constructor's own.
+        let handle = stores
+            .iter()
+            .find_map(|store| match store.source {
+                Source::Frame(start)
+                    if start <= from && from < start + store.size.cast_signed() =>
+                {
+                    Some(store.at + (from - start).cast_unsigned())
+                }
+                _ => None,
+            })
+            .ok_or_else(fail)?;
+        let outside = |field: &&ScopeField| {
+            field.at + field.size <= handle || field.at >= handle + handle_len
+        };
+        let called = fields
+            .iter()
+            .filter(outside)
+            .filter(|field| field.kind == Field::Called)
+            .collect::<Vec<_>>();
+        let child = called.first().ok_or_else(fail)?.at;
+        let joined = called
+            .windows(2)
+            .all(|pair| pair[0].at + pair[0].size == pair[1].at);
+        let span = called.iter().map(|field| field.size).sum::<usize>();
+        if !joined || span != layout::ANY_ELEMENT || of(Field::Key, 8) != [key] {
+            return Err(fail());
+        }
+        return Ok(ScopeLayout {
+            size: end,
+            child,
+            handle,
+            handle_len,
+            key,
+        });
+    }
     let [handle, second] = of(Field::Other, 8)[..] else {
         return Err(fail());
     };
@@ -787,8 +836,53 @@ fn scope_layout(ix: &Index<'_>, scope_new: &Func<'_>) -> Found<ScopeLayout> {
         size: end,
         child,
         handle,
+        handle_len: two_rcs(),
         key,
     })
+}
+
+/// `(frame slot, length)` of the handle when the scope constructor clones it
+/// through a call that takes a frame address first and the handle second,
+/// and writes its words into the first (2.0.101321).
+fn out_clone(ix: &Index<'_>, scope_new: &Func<'_>) -> Option<(isize, usize)> {
+    let (out, pair) = (ix.isa.arg(0)?, ix.isa.arg(1)?);
+    let steps = scope_new.steps();
+    let pairs = holders(ix.isa, &steps, pair);
+    let mut found = None;
+    flow::walk(ix.isa, &steps, |index, step, regs| {
+        let Op::Call(target) = step.op else {
+            return;
+        };
+        let Val::Stack(at) = regs[usize::from(out)] else {
+            return;
+        };
+        if found.is_some() || pairs[index] & 1 << pair == 0 {
+            return;
+        }
+        let Ok(callee) = ix.func(target) else {
+            return;
+        };
+        let callee_steps = callee.steps();
+        if !clones_from(ix, &callee_steps, &holders(ix.isa, &callee_steps, pair)) {
+            return;
+        }
+        let outs = holders(ix.isa, &callee_steps, out);
+        let len = callee_steps
+            .iter()
+            .zip(&outs)
+            .filter_map(|(step, mask)| match step.op {
+                Op::Store {
+                    base,
+                    offset,
+                    size: 8,
+                    ..
+                } if mask & 1 << base != 0 => usize::try_from(offset).ok().map(|at| at + 8),
+                _ => None,
+            })
+            .max();
+        found = len.map(|len| (at, len));
+    });
+    found
 }
 
 /// The call each caller of the scope constructor makes next with the scope

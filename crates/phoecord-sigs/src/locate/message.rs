@@ -223,9 +223,10 @@ pub struct MessageBody {
 /// Its head loads the id off the first argument, and the colors' address is
 /// taken off the second, or a copy of it reloaded from the stack.
 pub fn message_body(ix: &Index<'_>, render_row: usize) -> Found<MessageBody> {
-    const HEAD: usize = 0x60;
+    const HEAD: usize = 0x80;
     const BLOCK: usize = 0x100;
-    const COLORS: Range<u64> = 0x100..0x400;
+    // 2498 keeps the colors at +0x1e8, 2.0.101321 at +0xd0.
+    const COLORS: Range<u64> = 0x80..0x400;
     let (message, config) = (
         ix.isa.arg(0).ok_or("no first argument register")?,
         ix.isa.arg(1).ok_or("no second argument register")?,
@@ -238,20 +239,29 @@ pub fn message_body(ix: &Index<'_>, render_row: usize) -> Found<MessageBody> {
     let loaders = ix.literal(b"\x0fmessage-edited-");
     // Build 2383 reaches the builder only through its dispatch table, like the
     // render itself, and 2.0.3 through a wrapper. The builder's helper loads
-    // the template too, so the builder is the loader no other loader calls.
+    // the template too, so the builder is the loader no other loader calls;
+    // Canary 2.0.101329 outlines the builder's body, which calls the helper,
+    // so a loader reached through one callee of another loader is its helper.
     let func = if loaders.iter().any(called) {
         loaders.filter(called).one("message body builder")?
     } else {
         let starts = loaders.iter().map(|func| func.start).collect::<Vec<_>>();
-        loaders
-            .filter(|func| {
-                func.callers()
-                    .iter()
-                    .all(|caller| !starts.contains(&caller.start))
+        let reached = |func: &Func<'_>| {
+            func.callers().iter().any(|caller| {
+                starts.contains(&caller.start)
+                    || caller
+                        .callers()
+                        .iter()
+                        .any(|outer| outer.start != func.start && starts.contains(&outer.start))
             })
+        };
+        loaders
+            .filter(|func| !reached(func))
             .one("message body builder")?
     };
-    let flat = func.flat_steps();
+    // 2.0.101321 returns early before the id load: the epilogue's restores
+    // would end the copy the body keeps of the message.
+    let flat = without_restores(ix.isa, &func.flat_steps());
     let head = &flat[..flat.len().min(HEAD)];
 
     let mut message_id = None;
@@ -274,7 +284,7 @@ pub fn message_body(ix: &Index<'_>, render_row: usize) -> Found<MessageBody> {
     let mut row_colors = None;
     flow::follow(
         ix.isa,
-        &without_restores(ix.isa, &flat[..flat.len().min(BLOCK)]),
+        &flat[..flat.len().min(BLOCK)],
         config,
         |step, holds| {
             if let Op::Offset { base, offset, .. } = step.op
@@ -298,7 +308,9 @@ pub fn message_body(ix: &Index<'_>, render_row: usize) -> Found<MessageBody> {
 /// `steps` without the loads that put a register back from the slot the
 /// prologue saved it in. macOS 100825 returns early before taking the colors'
 /// address, and its epilogue would otherwise end the copy the body keeps of
-/// an argument in a callee-saved register.
+/// an argument in a callee-saved register. x86-64's epilogue `pop`s (decoded
+/// as no operation; a `push imm; pop` pair decodes as the immediate) go too:
+/// Windows 2.0.101321 returns early before the id load.
 fn without_restores(isa: Isa, steps: &[Step]) -> Vec<Step> {
     const PROLOGUE: usize = 16;
     let sp = isa.sp();
@@ -335,6 +347,7 @@ fn without_restores(isa: Isa, steps: &[Step]) -> Vec<Step> {
         } => {
             base == sp && saves.contains(&(first, offset)) && saves.contains(&(second, offset + 8))
         }
+        Op::Other => matches!(step.native, Native::X86(iced_x86::Mnemonic::Pop)),
         _ => false,
     };
     steps

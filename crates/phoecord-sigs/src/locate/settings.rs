@@ -105,12 +105,26 @@ fn continues_prose(ix: &Index<'_>, at: usize) -> bool {
         .is_some_and(|byte| byte[0] == b' ' || byte[0].is_ascii_lowercase())
 }
 
-/// A `cmp page - 9, 15` that sends pages outside 9 to 24 to "visible".
+/// A `cmp page - 9, 15` (16 on 2.0.101321) that sends pages outside the gated range to "visible".
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct VisibilityGuard {
     pub cmp: usize,
     pub len: u8,
+    /// The compared `page - 9`: 15 up to 2.0.3 (pages 9 to 24), 16 on 2.0.101321 (9 to 25,
+    /// where 25, Phoenix Dev, is gated by the same flag 24 was). Lowering it by one shows the last
+    /// page always.
+    #[serde(default = "default_bound")]
+    pub bound: u8,
 }
+
+const fn default_bound() -> u8 {
+    LAST_PAGE as u8
+}
+
+/// `page - 9` of the last gated settings page up to 2.0.3 (24).
+const LAST_PAGE: u64 = 15;
+/// The same on 2.0.101321, which added a page before it (25).
+const LAST_PAGE_2_0: u64 = 16;
 
 impl VisibilityGuard {
     /// The x86-64 `cmp r32, imm8` immediate byte.
@@ -143,7 +157,11 @@ pub fn settings_visibility(ix: &Index<'_>) -> Found<Vec<VisibilityGuard>> {
 
     let guard = |head: &[Step], opens: usize| {
         (1..opens.min(head.len().saturating_sub(1))).find_map(|at| {
-            let Op::Cmp { reg, value: 15 } = head[at].op else {
+            let Op::Cmp {
+                reg,
+                value: bound @ (LAST_PAGE | LAST_PAGE_2_0),
+            } = head[at].op
+            else {
                 return None;
             };
             let table = head[at + 2..head.len().min(at + 2 + TABLE)]
@@ -160,6 +178,7 @@ pub fn settings_visibility(ix: &Index<'_>) -> Found<Vec<VisibilityGuard>> {
                 VisibilityGuard {
                     cmp: head[at].at,
                     len: head[at].len,
+                    bound: bound as u8,
                 },
             )
         })
@@ -171,7 +190,15 @@ pub fn settings_visibility(ix: &Index<'_>) -> Found<Vec<VisibilityGuard>> {
                 .iter()
                 .take(OPENS)
                 .skip(1)
-                .any(|step| matches!(step.op, Op::Cmp { value: 15, .. }))
+                .any(|step| {
+                    matches!(
+                        step.op,
+                        Op::Cmp {
+                            value: LAST_PAGE | LAST_PAGE_2_0,
+                            ..
+                        }
+                    )
+                })
         })
         .into_iter()
         .filter_map(|func| {
