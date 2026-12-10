@@ -4,6 +4,12 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- ViewIcons (P.1): a click on a profile's or a popout's banner opens it in ViewIcons' image window ("View Banner"), or full size in the browser. The banner's render closures are found structurally (`banner_render*`, `phoecord sigs` finds them on 0.1.0.2498 and 0.1.0.2208). Not run live yet (2.5.1).
+- PermissionsViewer (P.1, #508): a 🛡 button beside the roles of a member's profile opens that member's permissions window, as Vencord's button after the role list does (in-process launches only; no button when the profile has no server). The roles section's builder is found by a new locator (`profile_roles_render`, on 0.1.0.2498 and 0.1.0.2208), and view detours pass a fifth argument on. Not run live yet (2.5.1).
+- StreamerModeOnStream (P.73, #502) now switches streamer mode: on Phoenix the loader calls the client's own `set_streamer_mode`, found by a new structural locator (`locate::streamer_mode`, through the `streamer_mode_toggle` analytics event; found on 0.1.0.2498 and 0.1.0.2208), at the client's next frame; the plugin runs in the loader's observer too, so a proxy launch switches it. Windows x86-64. Not yet checked on Stable 2.0.101321 (2.5.1).
+
 ### Changed
 
 - A PC with no Discord at all: the "no clients" screen (Install tab and first-run setup) now offers **Install Discord Phoenix** (Stable or Canary, with progress) in place of "Download Discord", which only led to the ordinary Discord download page. The list refreshes when it is done, so the setup goes on. Where PhoeCord cannot install Phoenix itself (not Windows) the button reads "How to get Discord Phoenix" and opens PhoeCord's FAQ.
@@ -15,6 +21,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- MutualGroupDMs: the "N Mutual Groups" section shows on Phoenix again. Phoenix keeps its DMs in its own cache, so its `READY` names no group DM; the plugin now asks `GET /users/@me/channels` a few seconds after `READY` (a few tries while there is no session yet) and keeps the list current from the `CHANNEL_*` events. On the proxy transport the proxy fetches it and the loader reads it from the plugin's store (P.2).
+- The toolbox button's click keys shared their base with the avatars' (`ROUTED_KEYS + (4 << 20)`), so whichever surface routed second took the other's clicks (ViewIcons' avatar click or the toolbox button did nothing). The toolbox now has `10 << 20`, and a test checks that every surface's base differs.
 - `phoecord launch` no longer starts Phoenix on the proxy while PhoeCord's CA is not in the trust store: such a client failed every connection (`UnknownIssuer`) and never got past its start; the launch now stops with the `phoecord trust` hint. The loader's line for an in-process launch that stays off now says the client talks to Discord directly (no proxy was set up) instead of claiming the proxy carries the traffic.
 
 ## [0.10.0] - 2026-12-10
@@ -23,14 +31,13 @@ PhoeCord moves to Discord Phoenix **Stable**: every hook and plugin now works on
 
 ### Added
 
-- ViewIcons (P.1): a click on a profile's or a popout's banner opens it in ViewIcons' image window ("View Banner"), or full size in the browser. The banner's render closures are found structurally (`banner_render*`, `phoecord sigs` finds them on 0.1.0.2498 and 0.1.0.2208). Not run live yet (2.5.1).
 - Discord Phoenix Stable 2.0.101321 and Canary 2.0.101329 (#461, #462, #463): the transport's structural locators (http transport and layouts, host allocator, `gateway_send`, `frame_schedule`, `app_notify`, access enforced, build expiry) find their targets on both, from the newer upstream locator code merged into `phoecord-sigs`; and the loader's own typed locators `colour_builder` (theme `[remap]`), `gateway_registry` and `settings_page` get a second route for 2.0.x (`phoecord check` finds all three on both builds). Not run live yet (2.5.1).
 - NoOnboardingDelay (built-in plugin `no_onboarding_delay`, off by default, P.63, needs a client restart): a server's onboarding page on Phoenix no longer waits 3 seconds, twice; the loader makes both timers zero, found by a structural locator (Windows x86-64).
 - DontRoundMyTimestamps (built-in plugin `dont_round_my_timestamps`, off by default, P.32, needs a client restart): relative timestamps on Phoenix round down (7.6 years shows as "7 years ago"), and a label changes when the rounded-down value does; eight loader patches found by a structural locator (Windows x86-64).
 - BetterActivities (built-in plugin `better_activities`, off by default, P.70, needs a client restart): on Phoenix a member list row shows an icon per activity (game, Spotify, rich presence assets, Twitch) before the name marks, and a profile lists every activity but the custom status; settings `memberList`, `iconSize`, `specialFirst`, `renderGifs`, `userPopout`, `allActivitiesStyle`.
 - oneko (built-in plugin `oneko`, off by default, P.79, needs a client restart): on Phoenix a cat runs after the mouse over the client and naps or scratches when it catches it, in a small click-through window of PhoeCord's own (Windows).
 - MutualGroupDMs: on Phoenix each mutual group on a profile shows its icon before its name (P.2, now that the client's image element is found on 0.1.0.2498, #438).
-- StreamerModeOnStream (built-in plugin `streamer_mode_on_stream`, off by default, P.73): your own stream starting or ending (the gateway's `STREAM_CREATE` / `STREAM_DELETE`) switches streamer mode on or off, through the new additive `Host::set_streamer_mode`. On Phoenix the loader calls the client's own `set_streamer_mode`, found by a new structural locator (`locate::streamer_mode`, through the `streamer_mode_toggle` analytics event; found on 0.1.0.2498 and 0.1.0.2208), at the client's next frame; the plugin runs in the loader's observer too, so a proxy launch switches it. Windows x86-64.
+- StreamerModeOnStream (built-in plugin `streamer_mode_on_stream`, off by default, P.73): your own stream starting or ending (the gateway's `STREAM_CREATE` / `STREAM_DELETE`) asks the host to switch streamer mode on or off, through the new additive `Host::set_streamer_mode`. No host can switch it yet: Phoenix 0.1.0.2498's streamer mode toggle is not located, so for now the plugin only writes once per run to the log that nothing was switched.
 - Questify (built-in plugin `questify`, off by default, from Sunbird): a notification when a quest shows up or is ready to claim (`notify`), and claimed or all quests left off the quests page (`hide`).
 - BiggerStreamPreview also sees streams started in servers that are not open (passive and batch voice events).
 - GifPaste (built-in plugin `gif_paste`, off by default, Windows x64, needs a client restart): a GIF chosen in the picker is pasted into the message box instead of being sent. The link stays on the clipboard.
@@ -47,8 +54,6 @@ PhoeCord moves to Discord Phoenix **Stable**: every hook and plugin now works on
 
 ### Fixed
 
-- The toolbox button's click keys shared their base with the avatars' (`ROUTED_KEYS + (4 << 20)`), so whichever surface routed second took the other's clicks (ViewIcons' avatar click or the toolbox button did nothing). The toolbox now has `10 << 20`, and a test checks that every surface's base differs.
-- MutualGroupDMs: the "N Mutual Groups" section shows on Phoenix again. Phoenix keeps its DMs in its own cache, so its `READY` names no group DM; the plugin now asks `GET /users/@me/channels` a few seconds after `READY` (a few tries while there is no session yet) and keeps the list current from the `CHANNEL_*` events. On the proxy transport the proxy fetches it and the loader reads it from the plugin's store (P.2).
 - PermissionsViewer: "View Permissions" is no longer in the user menu of DMs, group DMs or the friends list; only where the menu is for a member of a server, as in Vencord.
 - ShowConnections: the accounts are a row of service icons inside the profile card, above "View Full Profile" and the message box, with no heading and no text buttons, instead of a separate "CONNECTIONS" panel below the popout. The profile surface now builds the client's image element, and PhoeCord's other profile sections move into the card too. A linked domain has a globe icon; services without an icon (Amazon Music, Xbox) are left out rather than shown as a letter. The default `iconSize` is now 20 px (Vencord: 32).
 - P.22: the Experiments page works like Vencord's tab: a warning, a search field and a row per experiment with its name, id and kind (User or Guild); a row opens **Variant Override** (No override, Not Eligible, Control, Variant 1..N) and says what is assigned now. A picked variant is kept and rewritten into `READY` and `GET /experiments` on every start (`apex_experiments` included), so the client takes it as its assignment; restart Discord to apply. Features Discord checks on its server stay off. Names are read out of the client (`scripts/gen_experiment_names.py`). Plugin API (additive): `ModalItem::Row` and `ModalItem::Choice` for a plugin's settings page. Not run on Phoenix (2.5.1).
