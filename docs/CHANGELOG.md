@@ -8,6 +8,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - Questify (built-in plugin `questify`, off by default, from Sunbird): a notification when a quest shows up or is ready to claim (`notify`), and claimed or all quests left off the quests page (`hide`).
 - BiggerStreamPreview also sees streams started in servers that are not open (passive and batch voice events).
+- GifPaste (built-in plugin `gif_paste`, off by default, Windows x64, needs a client restart): a GIF chosen in the picker is pasted into the message box instead of being sent. The link stays on the clipboard.
 
 ### Fixed
 

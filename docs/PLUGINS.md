@@ -89,7 +89,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | FriendInvites | Friend invite links via commands | 🌐 Network | v1.0 | done — `/phoecord create-friend-invite`, `view-friend-invites`, `revoke-friend-invites` |
 | FullSearchContext | Full context menus on search results | 🎨 UI | 1.x | 3.2.6 |
 | GameActivityToggle | Toggle showing your game | 🌐 Network | v1.0 | done |
-| GifPaste | Insert GIF links instead of sending | 🎨 UI | 1.x | 3.2.1 |
+| GifPaste | Insert GIF links instead of sending | 🎨 UI | 1.x | done: Windows x64: the picker's GIF send is taken (Sunbird's hook point, structural locator found on 0.1.0.2498 and Stable 2.0.101321) and the link is pasted into the message box with Ctrl+V (it stays on the clipboard); a restart applies a change; not run on Phoenix |
 | GifProviderSwitcher | Tenor or Giphy for GIF search | 🌐 Network | v1.0 | done: `gif_provider_switcher` (setting `provider`; the selector in the picker and `/tenor` are Phase 2 UI); unverified on a live client |
 | GifNames | Name your GIFs so :name: in a message sends them (not a Vencord plugin) | 🌐 data | 1.x | 2.4.27 (library page and autocomplete not ported) |
 | GreetStickerPicker | Pick any greet sticker | 🎨 UI | 1.x | 3.2.1 |
