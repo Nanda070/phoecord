@@ -7,6 +7,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Changed
 
 - A PC with no Discord at all: the "no clients" screen (Install tab and first-run setup) now offers **Install Discord Phoenix** (Stable or Canary, with progress) in place of "Download Discord", which only led to the ordinary Discord download page. The list refreshes when it is done, so the setup goes on. Where PhoeCord cannot install Phoenix itself (not Windows) the button reads "How to get Discord Phoenix" and opens PhoeCord's FAQ.
+### Added
+
+- FavoriteEmojiFirst (built-in plugin `favorite_emoji_first`, off by default, P.11): your favourite emoji come first in the `:` autocomplete. Phoenix ranks it in native code, so the plugin raises the favourites' scores in the frecency settings the client is given and gives the account its own scores back when the client saves them; on Phoenix the picker's "Frequently Used" row shows them first too. Tested on stand-ins; not run on Phoenix (2.5.1).
 
 ### Fixed
 

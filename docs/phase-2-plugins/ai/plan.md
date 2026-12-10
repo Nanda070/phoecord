@@ -46,7 +46,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.11. FavoriteEmojiFirst (owner: meeeooooowwwwwww (from matvee, 2026-12-10); v1.0)
 
-**Left:** everything. **Where:** emoji picker, autocomplete. **From:** PLUGINS.md.
+**Left:** the live check (2.5.1): the favourites first in the `:` autocomplete, and the account's scores kept after a save. **Where:** emoji picker, autocomplete. **From:** PLUGINS.md.
 
 ### P.12. GifProviderSwitcher (owner: buslan (from matvee, 2026-12-10); v1.0)
 
