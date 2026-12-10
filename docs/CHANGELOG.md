@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - P.53: ImageLink (built-in plugin `image_link`, off by default): a link to a picture stays in the message text even when it is all the message says. Phoenix decides in native code, so the embed is made not to match the link instead: the `url` of each picture or GIF embed whose link is in the text gets an empty fragment (`#`, same page), in new, edited and forwarded messages and in loaded history. The text itself is untouched. Tested on stand-ins; not run on Phoenix (2.5.1).
+
 ### Fixed
 
 - CallTimer: the time was drawn over the video button of the voice panel. It is now on the "Voice Connected" line, after that text, and the other account-panel cards no longer leave an empty row for it. Tested on stand-ins; not yet checked live.
