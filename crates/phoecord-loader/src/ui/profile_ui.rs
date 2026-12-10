@@ -460,7 +460,7 @@ mod tests {
         let icons = icon_row(&out);
         // The Xbox account has no mark and is left out.
         assert_eq!(icons.len(), 2);
-        // Vencord's defaults: 32 px, Cozy (6 px apart).
+        // The defaults: 20 px, Cozy (6 px apart).
         // No heading, no text: the icons and nothing else.
         assert_eq!(out[0].boxed().unwrap().children.len(), 1);
         assert!(out[0].texts().is_empty());
@@ -477,16 +477,16 @@ mod tests {
             image(&icons[0]),
             Node::image(
                 "https://discord.com/__phoecord/icons/github.png",
-                32.0,
-                32.0
+                20.0,
+                20.0
             )
         );
         assert_eq!(
             image(&icons[1]),
             Node::image(
                 "https://discord.com/__phoecord/icons/domain.png",
-                32.0,
-                32.0
+                20.0,
+                20.0
             )
         );
         let actions: Vec<_> = out[0]

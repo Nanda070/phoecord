@@ -1492,7 +1492,7 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingSpec::new(
                 "iconSize",
                 SettingKind::Number,
-                Val::Int(32),
+                Val::Int(i64::from(crate::show_connections::DEFAULT_SIZE)),
                 "setting-icon-size",
             ),
             SettingSpec::choice(

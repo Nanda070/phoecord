@@ -11,7 +11,7 @@
 //! on), the service table ([`service`]) and the account's page ([`profile_url`]). Traffic is
 //! never changed.
 //!
-//! Settings (`[plugins.show_connections]`): `iconSize` (pixels, default 32, at least 1) and
+//! Settings (`[plugins.show_connections]`): `iconSize` (pixels, default 20, at least 1) and
 //! `iconSpacing` (`0` Compact, `1` Cozy, `2` Roomy; default Cozy). The gap is `spacing * 2 + 4`
 //! pixels, as in Vencord.
 //!
@@ -29,8 +29,8 @@ use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 const PLUGIN_ID: &str = "show_connections";
-/// Vencord's `iconSize` default.
-pub const DEFAULT_SIZE: u32 = 32;
+/// The `iconSize` default. Vencord's is 32; the owner wants the smaller icons (2026-12-10).
+pub const DEFAULT_SIZE: u32 = 20;
 /// Where the icons are served: the client asks for `https://discord.com` + this + `<name>.png`
 /// and the proxy and the in-process `send` hook answer from [`ICONS`], so no icon request ever
 /// leaves the machine.
