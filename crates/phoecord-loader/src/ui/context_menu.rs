@@ -104,7 +104,13 @@ pub fn for_build(file_version: Option<&str>) -> Option<MenuLayout> {
     match file_version? {
         "0.1.0.2208" => Some(LAYOUT_2208),
         "0.1.0.2498" => Some(LAYOUT_2498),
-        _ => None,
+        // Other builds: 0.1.0.2498's layout where the record decoded from the menu builder has its
+        // size (2.0.101321 and 2.0.101329: 0x210, the same props at +0x20). The closures' ids are
+        // read the same way; a menu whose own targets miss stays off.
+        _ => {
+            let size = crate::structural::layouts()?.menu_item_size.as_ref().ok()?;
+            (*size == LAYOUT_2498.item_size).then_some(LAYOUT_2498)
+        }
     }
 }
 

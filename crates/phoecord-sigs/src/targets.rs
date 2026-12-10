@@ -495,7 +495,6 @@ impl Targets {
                 .map(|(f, size)| (rva(f), size)),
             view_renders: view_renders(ix, rva),
             table: crate::table::locate(ix, &rva),
-            layouts: crate::table::Layouts::locate(ix),
             settings_page: crate::locate::settings_page::settings_page(ix).map(|s| {
                 SettingsPageFns {
                     render: rva(s.render),
@@ -504,6 +503,7 @@ impl Targets {
                     switch_into_any: rva(s.switch_into_any),
                 }
             }),
+            layouts: crate::table::Layouts::locate(ix, &rva),
         }
     }
 

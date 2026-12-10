@@ -11,6 +11,7 @@ pub mod elements;
 pub mod menus;
 pub mod misc;
 pub mod settings;
+pub mod views;
 
 /// The table names [`locate`] covers, in the order it reports them.
 pub const NAMES: &[&str] = &[
@@ -26,9 +27,20 @@ pub const NAMES: &[&str] = &[
     "layer_host_render",
     "member_row_build",
     "message_menu_push",
+    "message_menu_after_anchor",
+    "message_menu_build_call",
     "settings_header",
     "settings_title",
     "settings_sidebar_push",
+    "settings_sidebar_row",
+    "settings_sidebar_row_vtable",
+    "settings_sidebar_clone_context",
+    "settings_sidebar_clone_weak",
+    "settings_sidebar_list",
+    "link_suspicious_download",
+    "link_protocol_trusted",
+    "jump_rejection",
+    "last_editable_pick",
 ];
 
 /// Every name of [`NAMES`] with its RVA (`rva` turns an address into one), or why it missed.
@@ -83,6 +95,15 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
         "message_menu_push",
         locate::menu::message_context_menu(ix).map(|menu| menu.vec_push),
     );
+    let menu = menus::message_menu(ix);
+    put(
+        "message_menu_after_anchor",
+        menu.as_ref().map(|m| m.after_anchor).map_err(Clone::clone),
+    );
+    put(
+        "message_menu_build_call",
+        menu.as_ref().map(|m| m.build_call).map_err(Clone::clone),
+    );
 
     let section = locate::settings::settings_section(ix);
     let title = section
@@ -105,6 +126,8 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
             .and_then(|s| locate::settings::settings_sidebar_rows(ix, s.page_offset))
             .map(|rows| rows.push),
     );
+    found.extend(settings::names(ix, rva));
+    found.extend(misc::names(ix, rva));
     found
 }
 
@@ -119,6 +142,16 @@ pub struct SwitchRow {
     pub on_change: usize,
 }
 
+/// The names [`Layouts::report`] prints.
+pub const LAYOUT_NAMES: &[&str] = &[
+    "switch row layout",
+    "settings page byte",
+    "text input size",
+    "menu item size",
+    "sidebar captures",
+    "sidebar list call",
+];
+
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
 /// hand-written entry. Each is on its own: a miss keeps only its hooks off.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -128,6 +161,20 @@ pub struct Layouts {
     pub settings_page_byte: Found<usize>,
     /// `TextInput`'s size, which the settings search bar is built with.
     pub text_input_len: Found<usize>,
+    /// One message menu entry record's size.
+    #[serde(default = "not_decoded")]
+    pub menu_item_size: Found<usize>,
+    /// A settings sidebar row's click closure (`hooks::settings_sidebar::CaptureLayout`).
+    #[serde(default = "not_decoded")]
+    pub sidebar_captures: Found<settings::Captures>,
+    /// The call that hands the settings sidebar its finished list, where the list function is
+    /// inlined (2.0.x): an RVA.
+    #[serde(default = "not_decoded")]
+    pub sidebar_list_call: Found<usize>,
+}
+
+fn not_decoded<T>() -> Found<T> {
+    Err("not decoded by this locator code".to_owned())
 }
 
 impl Layouts {
@@ -138,15 +185,21 @@ impl Layouts {
             switch_row: Err(why.to_owned()),
             settings_page_byte: Err(why.to_owned()),
             text_input_len: Err(why.to_owned()),
+            menu_item_size: Err(why.to_owned()),
+            sidebar_captures: Err(why.to_owned()),
+            sidebar_list_call: Err(why.to_owned()),
         }
     }
 
-    /// Decodes every layout on `ix`.
-    pub fn locate(ix: &Index<'_>) -> Layouts {
+    /// Decodes every layout on `ix`; `rva` turns an address into an RVA.
+    pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Layouts {
         Layouts {
             switch_row: switch_row(ix),
             settings_page_byte: locate::settings::settings_section(ix).map(|s| s.page_offset),
             text_input_len: locate::fields::text_fields(ix).map(|f| f.layout.text_input_size),
+            menu_item_size: locate::menu::message_context_menu(ix).map(|m| m.layout.size),
+            sidebar_captures: settings::captures(ix),
+            sidebar_list_call: settings::list_call(ix).map(rva),
         }
     }
 
@@ -164,6 +217,15 @@ impl Layouts {
             ),
             ("settings page byte", hex(&self.settings_page_byte)),
             ("text input size", hex(&self.text_input_len)),
+            ("menu item size", hex(&self.menu_item_size)),
+            (
+                "sidebar captures",
+                self.sidebar_captures
+                    .as_ref()
+                    .map(|c| format!("{c:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            ("sidebar list call", hex(&self.sidebar_list_call)),
         ]
     }
 }
