@@ -358,6 +358,13 @@ pub unsafe fn scrim(
             ModalItem::Image { url, width, height } => unsafe {
                 image(builders, url, *width, *height)
             },
+            // The settings pages' items: a modal says what they say.
+            ModalItem::Row { title, .. } => unsafe {
+                text(builders, title, text_style(14.0, PANEL_TEXT))
+            },
+            ModalItem::Choice { label, .. } => unsafe {
+                text(builders, label, text_style(14.0, PANEL_TEXT))
+            },
             _ => None,
         };
         body.extend(part);

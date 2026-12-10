@@ -371,6 +371,19 @@ pub enum WireItem {
         width: u32,
         height: u32,
     },
+    Row {
+        action: String,
+        title: String,
+        detail: String,
+        tag: String,
+    },
+    Choice {
+        action: String,
+        label: String,
+        open: bool,
+        options: Vec<String>,
+        picked: Option<usize>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -406,6 +419,30 @@ impl From<&Modal> for WireModal {
                             width: *width,
                             height: *height,
                         },
+                        ModalItem::Row {
+                            action,
+                            title,
+                            detail,
+                            tag,
+                        } => WireItem::Row {
+                            action: action.clone(),
+                            title: title.clone(),
+                            detail: detail.clone(),
+                            tag: tag.clone(),
+                        },
+                        ModalItem::Choice {
+                            action,
+                            label,
+                            open,
+                            options,
+                            picked,
+                        } => WireItem::Choice {
+                            action: action.clone(),
+                            label: label.clone(),
+                            open: *open,
+                            options: options.clone(),
+                            picked: *picked,
+                        },
                         _ => return None,
                     })
                 })
@@ -439,6 +476,30 @@ impl From<WireModal> for Modal {
                 WireItem::Alert { text } => ModalItem::Alert(text),
                 WireItem::Field { id, label } => ModalItem::Field { id, label },
                 WireItem::Image { url, width, height } => ModalItem::Image { url, width, height },
+                WireItem::Row {
+                    action,
+                    title,
+                    detail,
+                    tag,
+                } => ModalItem::Row {
+                    action,
+                    title,
+                    detail,
+                    tag,
+                },
+                WireItem::Choice {
+                    action,
+                    label,
+                    open,
+                    options,
+                    picked,
+                } => ModalItem::Choice {
+                    action,
+                    label,
+                    open,
+                    options,
+                    picked,
+                },
             });
         }
         for b in w.buttons {

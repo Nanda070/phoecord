@@ -38,6 +38,25 @@ pub enum ModalItem {
         width: u32,
         height: u32,
     },
+    /// A clickable row of a list: a title, a secondary line and a short tag on it. A click comes
+    /// back as [`UiEvent::ModalAction`](crate::UiEvent::ModalAction) with `action`. Drawn as a
+    /// card by a settings page; a modal shows it as text.
+    Row {
+        action: String,
+        title: String,
+        detail: String,
+        tag: String,
+    },
+    /// A dropdown: a bar with `label` that, `open`, lists `options` under it, `picked` marked. A
+    /// click on the bar comes back as `action`, one on option `i` as `action:i`. Drawn by a
+    /// settings page; a modal shows its label as text.
+    Choice {
+        action: String,
+        label: String,
+        open: bool,
+        options: Vec<String>,
+        picked: Option<usize>,
+    },
 }
 
 /// How a button looks.
@@ -188,6 +207,12 @@ impl Modal {
                 ModalItem::Text(t) | ModalItem::Muted(t) | ModalItem::Alert(t) => long(t),
                 ModalItem::Field { label, .. } => long(label),
                 ModalItem::Image { url, .. } => long(url),
+                ModalItem::Row {
+                    title, detail, tag, ..
+                } => long(title) || long(detail) || long(tag),
+                ModalItem::Choice { label, options, .. } => {
+                    long(label) || options.len() > MAX_PARTS || options.iter().any(|o| long(o))
+                }
             });
         if texts_long {
             return Err(ModalError::TooLong);

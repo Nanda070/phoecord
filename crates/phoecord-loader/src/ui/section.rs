@@ -656,6 +656,59 @@ pub fn plugin_window(
                     value,
                 });
             }
+            ModalItem::Row {
+                action,
+                title,
+                detail,
+                tag,
+            } => {
+                let mut children = vec![Node::Text(if tag.is_empty() {
+                    title.clone()
+                } else {
+                    format!("{title}  \u{b7}  {tag}")
+                })];
+                if !detail.is_empty() {
+                    children.push(Node::Muted(detail.clone()));
+                }
+                out.push(Node::Card {
+                    tone: CardTone::Plain,
+                    press: Some(Press::Window {
+                        plugin: plugin.to_string(),
+                        action: action.clone(),
+                    }),
+                    children,
+                });
+            }
+            ModalItem::Choice {
+                action,
+                label,
+                open,
+                options,
+                picked,
+            } => out.push(Node::Dropdown {
+                label: label.clone(),
+                open: *open,
+                toggle: Press::Window {
+                    plugin: plugin.to_string(),
+                    action: action.clone(),
+                },
+                options: options
+                    .iter()
+                    .enumerate()
+                    .map(|(i, option)| Button {
+                        label: option.clone(),
+                        tone: if *picked == Some(i) {
+                            ButtonTone::Selected
+                        } else {
+                            ButtonTone::Plain
+                        },
+                        press: Press::Window {
+                            plugin: plugin.to_string(),
+                            action: format!("{action}:{i}"),
+                        },
+                    })
+                    .collect(),
+            }),
             // Neither page's window has pictures.
             _ => {}
         }
