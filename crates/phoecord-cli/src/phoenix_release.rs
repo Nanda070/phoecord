@@ -1,0 +1,330 @@
+//! `launch`'s side of following Phoenix Stable or Canary (2.4.31): the migration off Development,
+//! the build to start, the download of a newer one. The rules are
+//! [`phoecord_installer::phoenix_release`]'s.
+
+use crate::{Launch, tf};
+use anyhow::{Context, Result};
+use phoecord_i18n::Localizer;
+use phoecord_installer::discord_build::{self, HttpRange, Progress};
+use phoecord_installer::discover::Client;
+use phoecord_installer::phoenix_release::{self as rules, PhoenixRelease, Update, Wanted};
+use phoecord_proxy::config::{Config, GateOnly, Paths};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+/// The output of the background download, in PhoeCord's data folder.
+const LOG: &str = "phoenix-update.log";
+/// Pause between tries of one range.
+const RETRY_WAIT: Duration = Duration::from_secs(2);
+
+/// What [`pick_build`] decided.
+#[derive(Default)]
+pub(crate) struct Picked {
+    /// A build kept beside the installed one, by version; `None`: the installed build.
+    pub build: Option<String>,
+    /// Start it gate-only: it did not pass and nothing earlier did.
+    pub gate_only: bool,
+}
+
+fn signatures() -> PathBuf {
+    phoecord_loader::signatures::default_dir(std::env::var_os("LOCALAPPDATA")).unwrap_or_default()
+}
+
+fn installed(client: &Client) -> Option<(&Path, &str)> {
+    Some((client.exe.as_path(), client.version.as_deref()?))
+}
+
+/// Moves a config that still points at a Development build to Stable and says so once. Returns
+/// the config to launch with when it changed.
+pub(crate) fn migrate(
+    cfg: &Config,
+    client: &Client,
+    paths: &Paths,
+    l10n: &Localizer,
+) -> Option<Config> {
+    let configured = cfg.phoenix.build.as_deref();
+    if rules::development_pinned(configured, installed(client), &client.root) {
+        println!("{}", l10n.t("cli-phoenix-development"));
+        let mut moved = cfg.clone();
+        moved.phoenix.build = None;
+        moved.phoenix.release = PhoenixRelease::Stable;
+        if let Err(e) = moved.save(&paths.config) {
+            tracing::warn!("{}: {e:#}", paths.config.display());
+        }
+        return Some(moved);
+    }
+    // Nothing pinned, but the installed build is Development: following the release leaves it.
+    if configured.is_none()
+        && rules::development_pinned(Some("installed"), installed(client), &client.root)
+        && rules::first_development_notice(&paths.data)
+    {
+        println!("{}", l10n.t("cli-phoenix-development"));
+    }
+    None
+}
+
+/// The Phoenix build to start. A build kept beside the installed one replaces `client`'s
+/// executable.
+pub(crate) fn pick_build(
+    l: &Launch,
+    cfg: &Config,
+    client: &mut Client,
+    paths: &Paths,
+    l10n: &Localizer,
+) -> Picked {
+    let restarted = std::env::var(phoecord_loader::choice::ENV_BUILD).ok();
+    let wanted = rules::wanted(
+        l.build.as_deref(),
+        restarted.as_deref(),
+        l.release.is_some(),
+        cfg.phoenix.build.as_deref(),
+    );
+    let now = match wanted {
+        Wanted::Installed => return Picked::default(),
+        Wanted::Version(v) => {
+            if let Some(exe) = discord_build::beside_build(&client.root, &v) {
+                println!("{}", tf(l10n, "cli-phoenix-build", &[("version", &v)]));
+                use_build(client, exe);
+                return Picked {
+                    build: Some(v),
+                    gate_only: false,
+                };
+            }
+            eprintln!(
+                "{}",
+                tf(l10n, "cli-phoenix-build-missing", &[("version", &v)])
+            );
+            // The installed build itself, by its version.
+            if client
+                .version
+                .as_deref()
+                .is_some_and(|i| discord_build::same_build(i, &v))
+            {
+                return Picked::default();
+            }
+            false
+        }
+        Wanted::Follow { now } => now,
+    };
+    follow(l, cfg, client, paths, now, l10n)
+}
+
+fn follow(
+    l: &Launch,
+    cfg: &Config,
+    client: &mut Client,
+    paths: &Paths,
+    now: bool,
+    l10n: &Localizer,
+) -> Picked {
+    let release = l.release.unwrap_or(cfg.phoenix.release);
+    let app = client.root.clone();
+    let mut builds = rules::builds_of(release, installed(client), &app);
+    // Nothing of the release here yet: it has to be downloaded before anything can start.
+    let download_now = now || builds.is_empty();
+    if download_now && cfg!(windows) {
+        report(l10n, release, &download(release, client, paths, l10n));
+        builds = rules::builds_of(release, installed(client), &app);
+    }
+    let signatures = signatures();
+    let passes = |b: &rules::Build| {
+        // `--gate-only` needs no hook: the newest will do.
+        l.gate_only == Some(true)
+            || rules::cached_check(&paths.data, &signatures, b, |exe| {
+                rules::passes_check(exe, &signatures)
+            })
+    };
+    let Some(pick) = rules::pick(&builds, passes) else {
+        eprintln!(
+            "{}",
+            tf(
+                l10n,
+                "cli-phoenix-none-of-release",
+                &[("release", release.name())]
+            )
+        );
+        return Picked::default();
+    };
+    if !download_now && cfg!(windows) {
+        download_in_background(release, &paths.data);
+    }
+    rules::prune(
+        release,
+        &app,
+        &pick.build.version,
+        cfg.phoenix.build.as_deref(),
+    );
+    let version = pick.build.version.clone();
+    if let Some(new) = &pick.held_back {
+        println!(
+            "{}",
+            tf(
+                l10n,
+                "cli-phoenix-held-back",
+                &[("new", new), ("version", &version)]
+            )
+        );
+    }
+    let gate_only = pick.gate_only && cfg.phoenix.gate_only != GateOnly::Off;
+    if gate_only && l.gate_only.is_none() {
+        println!(
+            "{}",
+            tf(
+                l10n,
+                "cli-phoenix-newest-gate-only",
+                &[("version", &version)]
+            )
+        );
+    }
+    if pick.build.installed {
+        return Picked {
+            build: None,
+            gate_only,
+        };
+    }
+    println!(
+        "{}",
+        tf(l10n, "cli-phoenix-build", &[("version", &version)])
+    );
+    use_build(client, pick.build.exe);
+    Picked {
+        build: Some(version),
+        gate_only,
+    }
+}
+
+fn use_build(client: &mut Client, exe: PathBuf) {
+    client.version = rules::version_of(&exe);
+    client.root = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+    client.exe = exe;
+}
+
+/// The data folder of the build `client` kept beside `installed`; `None`: the installed one's.
+pub(crate) fn data_dir(
+    cfg: &Config,
+    installed_client: &Client,
+    client: &Client,
+) -> Option<PathBuf> {
+    // A build whose version cannot be read counts as Stable.
+    let release = rules::release_of(&client.exe, client.version.as_deref().unwrap_or_default());
+    rules::data_for(
+        &installed_client.root,
+        release,
+        installed(installed_client),
+        cfg.phoenix.share_data,
+    )
+}
+
+fn download(
+    release: PhoenixRelease,
+    client: &Client,
+    paths: &Paths,
+    l10n: &Localizer,
+) -> Result<Update> {
+    let mut said = None;
+    rules::update(
+        &HttpRange,
+        release,
+        &paths.data,
+        &client.root,
+        installed(client),
+        &AtomicBool::new(false),
+        RETRY_WAIT,
+        &mut |p| {
+            if let Progress::Downloading { done, total } = p {
+                let step = done * 10 / total.max(1);
+                if said != Some(step) {
+                    said = Some(step);
+                    println!(
+                        "{}",
+                        tf(
+                            l10n,
+                            "cli-phoenix-update-downloading",
+                            &[
+                                ("release", release.name()),
+                                ("pct", &(step * 10).to_string())
+                            ]
+                        )
+                    );
+                }
+            }
+        },
+    )
+}
+
+fn report(l10n: &Localizer, release: PhoenixRelease, result: &Result<Update>) {
+    let name = release.name();
+    match result {
+        Ok(Update::Downloaded(v)) => println!(
+            "{}",
+            tf(
+                l10n,
+                "cli-phoenix-update-done",
+                &[("release", name), ("version", v)]
+            )
+        ),
+        Ok(Update::Current(v)) => println!(
+            "{}",
+            tf(
+                l10n,
+                "cli-phoenix-update-current",
+                &[("release", name), ("version", v)]
+            )
+        ),
+        Ok(Update::Busy) => println!("{}", l10n.t("cli-phoenix-update-busy")),
+        Err(e) => eprintln!(
+            "{}",
+            tf(
+                l10n,
+                "cli-phoenix-update-failed",
+                &[("release", name), ("why", &format!("{e:#}"))]
+            )
+        ),
+    }
+}
+
+/// Starts `phoecord phoenix-update` with no window, so this launch does not wait for it.
+fn download_in_background(release: PhoenixRelease, data: &Path) {
+    let started = std::env::current_exe().and_then(|exe| {
+        std::fs::create_dir_all(data)?;
+        let out = std::fs::File::create(data.join(LOG))?;
+        let err = out.try_clone()?;
+        phoecord_proxy::process::command(exe)
+            .args(["phoenix-update", "--release", release.name()])
+            .env("NO_COLOR", "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(out)
+            .stderr(err)
+            .spawn()
+    });
+    if let Err(e) = started {
+        tracing::debug!("no Phoenix update check: {e}");
+    }
+}
+
+/// `phoecord phoenix-update`: downloads the newest build of the release and checks it, so the
+/// next launch has the answer at once.
+pub(crate) fn update_command(
+    paths: &Paths,
+    release: Option<PhoenixRelease>,
+    l10n: &Localizer,
+) -> Result<()> {
+    let cfg = Config::load_or_init(&paths.config)?;
+    let release = release.unwrap_or(cfg.phoenix.release);
+    let clients = phoecord_installer::discover::discover_with(&cfg.clients);
+    let client =
+        phoecord_installer::launch::choose(&clients, Some(phoecord_installer::Channel::Phoenix))?;
+    let result = download(release, &client, paths, l10n);
+    report(l10n, release, &result);
+    let signatures = signatures();
+    for build in rules::builds_of(release, installed(&client), &client.root)
+        .iter()
+        .take(1)
+    {
+        rules::cached_check(&paths.data, &signatures, build, |exe| {
+            rules::passes_check(exe, &signatures)
+        });
+    }
+    result.map(drop).context("phoenix-update")
+}

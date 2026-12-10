@@ -87,6 +87,8 @@ pub fn localize(mut cmd: Command, l: &Localizer) -> Command {
                         a.help(l.t("cli-arg-gate-only"))
                     } else if id == "full" {
                         a.help(l.t("cli-arg-full"))
+                    } else if id == "release" {
+                        a.help(l.t("cli-arg-release"))
                     } else if id == "build" {
                         a.help(l.t("cli-arg-build"))
                     } else if id == "loader" {
