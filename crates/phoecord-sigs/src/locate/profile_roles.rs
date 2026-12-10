@@ -25,6 +25,9 @@ const NEAR: usize = 6;
 /// patch always takes.
 pub fn expand_roles(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
     let func = ix.literal(b"Collapse Roles").one("profile roles")?;
+    if ix.isa == (Isa::X86_64 { win64: true }) && func.size() < SPLIT_TOGGLE {
+        return split_roles(ix, &func);
+    }
     // macOS 2.0.100825 saves registers and probes the stack through outlined
     // stubs, which a plain call would clobber the first argument across.
     let steps = func.flat_steps();
@@ -48,6 +51,106 @@ pub fn expand_roles(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
     one_decoded("profile roles expanded byte", twice, |expanded| {
         patches(ix, &steps, &reads, expanded)
     })
+}
+
+/// Windows 2.0.x builds the "View All Roles"/"Collapse Roles" toggle in a small function of its
+/// own, which 2498 inlined into the roles builder.
+const SPLIT_TOGGLE: usize = 0x800;
+
+/// [`expand_roles`] on Windows 2.0.x. The toggle builder is called by the roles section, which
+/// one body builder calls, which the popout calls. The popout reads its expanded byte twice: the
+/// first read goes into the layout that picks the roles shown, the second into a `cmov` that
+/// picks the toggle's state, 2 (no toggle) when no role is hidden. The first patch turns the
+/// first read into `mov r8, 1; jmp` past the rest of the load, the second makes the `cmov` a
+/// `nop`, so the toggle is always left out.
+fn split_roles(ix: &Index<'_>, toggle: &crate::index::Func<'_>) -> Found<[CodePatch; 2]> {
+    let section = toggle.callers().one("profile roles section")?;
+    let body = section.callers().one("profile roles body")?;
+    let mut candidates = Vec::new();
+    for popout in body.callers().iter() {
+        let steps = popout.flat_steps();
+        let mut reads = HashMap::<(Reg, isize), Vec<usize>>::new();
+        for (at, step) in steps.iter().enumerate() {
+            if let Op::Load {
+                base,
+                offset,
+                size: 1,
+                ..
+            } = step.op
+                && offset >= 0x100
+                && base != ix.isa.sp()
+                && base != 5
+            {
+                reads.entry((base, offset)).or_default().push(at);
+            }
+        }
+        candidates.extend(
+            reads
+                .into_values()
+                .filter_map(|ats| <[usize; 2]>::try_from(ats).ok())
+                .map(|pair| (popout.start, pair, steps.clone())),
+        );
+    }
+    one_decoded(
+        "profile roles expanded byte",
+        candidates,
+        |(_, [first, second], steps)| {
+            let cmov = steps[second + 1..steps.len().min(second + 1 + NEAR)]
+                .iter()
+                .find(|step| reads_into_cmov(ix, &steps[second], step))
+                .ok_or_else(|| format!("no cmov takes the read at {:#x}", steps[second].at))?;
+            Ok([expanded_on(ix, &steps[first])?, nop_cmov(ix, cmov)?])
+        },
+    )
+}
+
+/// The register an x86 instruction at `step` writes first, with its decoding.
+fn decoded(ix: &Index<'_>, step: &Step) -> Option<iced_x86::Instruction> {
+    let code = ix.image.read(step.at, usize::from(step.len))?;
+    Some(iced_x86::Decoder::with_ip(64, code, step.at as u64, 0).decode())
+}
+
+/// Whether `step` is a `cmovcc` taking the register `read` loaded.
+fn reads_into_cmov(ix: &Index<'_>, read: &Step, step: &Step) -> bool {
+    let (Some(read), Some(cmov)) = (decoded(ix, read), decoded(ix, step)) else {
+        return false;
+    };
+    format!("{:?}", cmov.mnemonic()).starts_with("Cmov")
+        && cmov.op1_kind() == iced_x86::OpKind::Register
+        && cmov.op1_register().full_register() == read.op0_register().full_register()
+}
+
+/// `mov r8, 1; jmp` past the rest of the byte load at `read`, four bytes for a load into `al`,
+/// `cl`, `dl` or `bl` of 4 to 131 bytes.
+fn expanded_on(ix: &Index<'_>, read: &Step) -> Found<CodePatch> {
+    let load = decoded(ix, read).ok_or_else(|| format!("{:#x} is unmapped", read.at))?;
+    let reg = match load.op0_register() {
+        iced_x86::Register::AL => 0,
+        iced_x86::Register::CL => 1,
+        iced_x86::Register::DL => 2,
+        iced_x86::Register::BL => 3,
+        other => {
+            return Err(format!(
+                "the expanded read at {:#x} loads {other:?}, not a low byte register",
+                read.at
+            ));
+        }
+    };
+    let rest = usize::from(read.len)
+        .checked_sub(4)
+        .and_then(|rest| u8::try_from(rest).ok())
+        .filter(|&rest| rest <= 0x7F)
+        .ok_or_else(|| format!("the expanded read at {:#x} is too short", read.at))?;
+    CodePatch::at(ix, read.at, &[0xB0 + reg, 1, 0xEB, rest])
+}
+
+/// A `nop` of the `cmov`'s length (3 or 4 bytes).
+fn nop_cmov(ix: &Index<'_>, cmov: &Step) -> Found<CodePatch> {
+    match cmov.len {
+        3 => CodePatch::at(ix, cmov.at, &[0x0F, 0x1F, 0x00]),
+        4 => CodePatch::at(ix, cmov.at, &[0x0F, 0x1F, 0x40, 0x00]),
+        len => Err(format!("the cmov at {:#x} is {len} bytes", cmov.at)),
+    }
 }
 
 /// Both patches for the byte at `expanded`, read at the two `reads`.

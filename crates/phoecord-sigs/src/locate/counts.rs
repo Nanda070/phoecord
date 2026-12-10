@@ -18,6 +18,12 @@ pub const MESSAGE_REQUESTS_BADGE: &[u8] = b"dm-message-requests-badge";
 const PENDING_TAB: &[u8] = b"FRIENDS_SECTION_PENDING";
 /// How far past the load of its id the call drawing a badge is.
 const BADGE_REACH: usize = 0x40;
+/// The id 2.0.x gives the DM list's Friends row, whose function draws its badge.
+const FRIENDS_ROW: &[u8] = b"dm-friends-row";
+/// The id 2.0.x gives the DM list's Message Requests row link.
+const MESSAGE_REQUESTS_LINK: &[u8] = b"dm-message-requests-link";
+/// The largest badge builder 2.0.x calls with a count, `fn(out, count, flag) -> out`.
+const ROW_BADGE: usize = 0x100;
 
 /// What draws the DM list's pending counts.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -69,6 +75,9 @@ pub fn friend_requests_patch(ix: &Index<'_>) -> Found<CodePatch> {
 /// load of its id. The friends count comes from the call whose result the count
 /// argument was copied from.
 pub fn pending_counts(ix: &Index<'_>) -> Found<PendingCounts> {
+    if ix.text(FRIENDS_BADGE).is_empty() {
+        return row_pending_counts(ix);
+    }
     let (list, friends_call, badge) = badge_call(ix, FRIENDS_BADGE)?;
     let (requests_list, requests_call, requests_badge) = badge_call(ix, MESSAGE_REQUESTS_BADGE)?;
     let badges = if badge == requests_badge {
@@ -80,10 +89,10 @@ pub fn pending_counts(ix: &Index<'_>) -> Found<PendingCounts> {
             "the DM badges are drawn by {badge:#x} and {requests_badge:#x}"
         ));
     };
-    let friend_requests = count_source(ix, &list, friends_call)?;
-    let message_requests = count_source(ix, &requests_list, requests_call)?;
-    let counter = ix.func(friend_requests)?;
-    if !counts_incoming(&counter) && called_tallies(ix, &counter).is_empty() {
+    let count_arg = ix.isa.slot_arg(2).ok_or("no count argument register")?;
+    let friend_requests = count_source(ix, &list, friends_call, count_arg)?;
+    let message_requests = count_source(ix, &requests_list, requests_call, count_arg)?;
+    if !is_friend_counter(ix, friend_requests) {
         return Err(format!(
             "friend requests count at {friend_requests:#x} compares no type with 3"
         ));
@@ -93,6 +102,72 @@ pub fn pending_counts(ix: &Index<'_>) -> Found<PendingCounts> {
         friend_requests,
         message_requests,
     })
+}
+
+/// Whether `func` counts the incoming friend requests: it compares a type with 3, or adds up
+/// relationship tallies (Windows since 2.0.3).
+fn is_friend_counter(ix: &Index<'_>, func: usize) -> bool {
+    ix.func(func)
+        .is_ok_and(|counter| counts_incoming(&counter) || !called_tallies(ix, &counter).is_empty())
+}
+
+/// [`pending_counts`] on 2.0.x, whose DM rows give their badges no id: each row's function
+/// passes its count straight to a small `fn(out, count: u32, flag) -> out` badge builder, a copy
+/// per row. The Friends row is the function loading [`FRIENDS_ROW`], the Message Requests row
+/// the one loading [`MESSAGE_REQUESTS_LINK`]; in each, the badge is the one small callee whose
+/// count argument is a call's result (the friend requests counter for the Friends row), and the
+/// two badges are copies of one generic.
+fn row_pending_counts(ix: &Index<'_>) -> Found<PendingCounts> {
+    let row = |id: &[u8]| {
+        let name = String::from_utf8_lossy(id).into_owned();
+        let loads = ix
+            .text(id)
+            .into_iter()
+            .flat_map(|at| ix.loads_of(at..at + 1))
+            .filter_map(|(site, _)| ix.function(site).map(|func| func.start))
+            .collect::<Vec<_>>();
+        crate::only(loads, &format!("{name} load")).and_then(|start| ix.func(start))
+    };
+    let friends = row(FRIENDS_ROW)?;
+    let requests = row(MESSAGE_REQUESTS_LINK)?;
+    let friend_badges = row_badges(ix, &friends)
+        .into_iter()
+        .filter(|&(_, source)| is_friend_counter(ix, source))
+        .collect::<Vec<_>>();
+    let (badge, friend_requests) = one("the Friends row badge", &friend_badges)?;
+    let request_badges = row_badges(ix, &requests)
+        .into_iter()
+        .filter(|&(other, _)| other == badge || same_code(ix, badge, other, false))
+        .collect::<Vec<_>>();
+    let (requests_badge, message_requests) =
+        one("the Message Requests row badge", &request_badges)?;
+    let mut badges = vec![badge, requests_badge];
+    badges.dedup();
+    Ok(PendingCounts {
+        badges,
+        friend_requests,
+        message_requests,
+    })
+}
+
+/// `(badge, count source)` for each small callee of `row` whose first argument after the return
+/// slot is the result of an earlier call.
+fn row_badges(ix: &Index<'_>, row: &Func<'_>) -> Vec<(usize, usize)> {
+    let Some(count_arg) = ix.isa.slot_arg(0) else {
+        return Vec::new();
+    };
+    let mut found = row
+        .calls_at()
+        .into_iter()
+        .filter(|&(_, callee)| ix.func(callee).is_ok_and(|func| func.size() <= ROW_BADGE))
+        .filter_map(|(site, callee)| {
+            let source = count_source(ix, row, site, count_arg).ok()?;
+            (source != callee).then_some((callee, source))
+        })
+        .collect::<Vec<_>>();
+    found.sort_unstable();
+    found.dedup();
+    found
 }
 
 /// How a Home count or badge gets the friend requests.
@@ -421,8 +496,7 @@ fn badge_call<'ix>(ix: &'ix Index<'ix>, id: &[u8]) -> Found<(Func<'ix>, usize, u
 
 /// Follows the count argument of the call at `site` in `list` back through
 /// register copies and stack spills to the call that returned it.
-fn count_source(ix: &Index<'_>, list: &Func<'_>, site: usize) -> Found<usize> {
-    let mut reg = ix.isa.slot_arg(2).ok_or("no count argument register")?;
+fn count_source(ix: &Index<'_>, list: &Func<'_>, site: usize, mut reg: Reg) -> Found<usize> {
     let steps = list.steps();
     let regs = regs_of(ix, &steps);
     let frame = |index: usize, base: Reg, offset: isize| match regs[index][usize::from(base)] {
@@ -553,6 +627,12 @@ fn same_arity(ix: &Index<'_>, first: usize, second: usize) -> bool {
 /// branch to or call, but for a few in 32. Each copy of a generic calls its
 /// own copies of others, and macOS outlines different runs of each.
 fn same_shape(ix: &Index<'_>, first: usize, second: usize) -> bool {
+    same_code(ix, first, second, true)
+}
+
+/// [`same_shape`], comparing the constants too when `constants`; without, two copies of a
+/// generic that differ only in the strings and hashes they pass (2.0.x's row badges) match.
+fn same_code(ix: &Index<'_>, first: usize, second: usize, constants: bool) -> bool {
     let shape = |func: usize| {
         ix.func(func).map(|func| {
             func.flat_steps()
@@ -564,6 +644,18 @@ fn same_shape(ix: &Index<'_>, first: usize, second: usize) -> bool {
                         Op::Branch(_) => Op::Branch(0),
                         Op::Addr { reg, .. } => Op::Addr { reg, target: 0 },
                         Op::Global { store, .. } => Op::Global { target: 0, store },
+                        Op::Imm { reg, .. } if !constants => Op::Imm { reg, value: 0 },
+                        Op::Store {
+                            value: Value::Imm(_),
+                            base,
+                            offset,
+                            size,
+                        } if !constants => Op::Store {
+                            value: Value::Imm(0),
+                            base,
+                            offset,
+                            size,
+                        },
                         op => op,
                     };
                     (step.len, op)
