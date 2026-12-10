@@ -11,6 +11,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
+- 2.4.31: PhoeCord supports the latest Discord Phoenix **Stable** and **Canary**. Development is not supported any more; a config that still starts a Development build moves to Stable, with a notice shown once, and the Development build and its data stay on the PC.
+- 2.4.31: `phoecord launch --channel phoenix` follows a release: `--release stable|canary` (or `[phoenix] release`, default `stable`), `--build latest` to download the newest build first, `--build <version>` and `--build installed` as before. Without a pin, a newer build is downloaded in the background (SHA-256 checked against Discord's manifest) and used at the next start once it passes `phoecord check`; until then PhoeCord stays on the previous one, and with no build that passes, the newest starts gate-only. The builds of one release share one data folder, so an update keeps you signed in.
+- 2.4.31: the Install tab's Discord build card chooses Stable or Canary and updates to its newest build in one click; PTB, Development and the in-place install of the listed build are gone.
+- 2.4.31: the daily build watch follows Stable and Canary and opens an issue only when locators miss.
 - Documents and the site (FAQ and wiki, English and Russian) brought up to date with 0.9.8.
 
 ### Added

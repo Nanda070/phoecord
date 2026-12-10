@@ -167,16 +167,16 @@ export const FAQ: Bi<Category[]> = {
           a: "No. Since 0.9.1 PhoeCord gets past Phoenix's \"This app isn't available for your account\" screen by itself, so you do not need Sunbird to open Phoenix. Start Phoenix from PhoeCord: the PhoeCord window or the \"Discord Phoenix (PhoeCord)\" shortcut, not Sunbird's or Discord's own shortcut (those start Phoenix without PhoeCord). If you still want something else of Sunbird's, load its DLL next to PhoeCord's loader with `phoecord launch --channel phoenix --also-inject <path to its DLL>`.",
         },
         {
-          q: "PhoeCord says my Discord build is outdated (Older). How do I fix it?",
-          a: "Open the PhoeCord app, tab **Install**, row **Discord build**. It shows the build you have and the one PhoeCord supports. Press **Download Discord <version>**: it downloads Discord's own package of that build and checks its size and SHA-256. Then press **Install now** while Discord is closed (or just start Discord through PhoeCord next time: it installs it first). Your account and settings stay; only the app files are replaced.",
+          q: "Which Discord Phoenix builds are supported?",
+          a: "The latest **Stable** and **Canary**. Development builds are not supported: PhoeCord moves a setup that still starts one to Stable and says so once, and leaves the Development build and its data on your PC. A build PhoeCord has no signature table for opens gate-only until PhoeCord updates.",
         },
         {
           q: "\"No Discord in …\" when I choose a folder.",
           a: "**Choose folder…** wants the folder Discord itself is installed in. For Phoenix that is `%LOCALAPPDATA%\\DiscordPhoenix` (its `app` folder works too); a Sunbird folder or a download folder is not Discord, so PhoeCord says it finds none. You normally do not need **Choose folder…** at all: PhoeCord finds Phoenix, Stable, PTB and Canary in their usual places by itself. Use it only for a Discord installed somewhere else.",
         },
         {
-          q: "Can I use the newest Discord?",
-          a: "Yes, beside 0.1.0.2498, which keeps the full features. In the PhoeCord app open **Install**, **Other Discord builds**, and press **Install** next to the build. It is kept in its own folder and signs in separately, and while PhoeCord has no signature table for it, it opens gate-only. Start it from **Builds on this PC**, or with `phoecord launch --channel phoenix --build <version>`.",
+          q: "How do I get the newest Phoenix?",
+          a: "PhoeCord follows Stable by itself: each start looks for a newer build, downloads it in the background (checked against Discord's SHA-256) and uses it next time, once it passes PhoeCord's check. Until then you stay on the previous one. In the app, tab **Install**, card **Discord build**, choose **Stable** or **Canary** and press **Update to …** for one-click updating; from a terminal, `phoecord launch --channel phoenix --release canary --build latest`.",
         },
         {
           q: "What is gate-only?",
@@ -221,8 +221,8 @@ export const FAQ: Bi<Category[]> = {
           a: "Gateway plugins start on reconnect: press Ctrl+R in Discord. Look for `config not reloaded` in the log: it means the TOML has an error. Check that the plugin is on in `phoecord plugins`.",
         },
         {
-          q: "0.1.0.2498 got signed out after I tried a new build.",
-          a: "Update to 0.9.8 and start it through PhoeCord: it is repaired automatically. A 2.0.x build moves Discord's account and settings files on its first start; `phoecord launch` puts them back before 0.1.0.2498 starts. A build kept beside it by 0.9.8 has its own data and does not do this.",
+          q: "I used a Development build before. What happens to it?",
+          a: "It stays on your PC with its sign-in and settings, but PhoeCord no longer supports it and starts Stable. You sign in once in Stable; later updates keep you signed in, because the builds of one release share their data.",
         },
         {
           q: "Plugins broke after a Discord update.",
@@ -457,16 +457,16 @@ export const FAQ: Bi<Category[]> = {
           a: "Нет. С версии 0.9.1 PhoeCord сам проходит экран Phoenix «This app isn't available for your account», так что для запуска Phoenix Sunbird не нужен. Запускайте Phoenix из PhoeCord: из окна PhoeCord или ярлыком «Discord Phoenix (PhoeCord)», а не ярлыком Sunbird или самого Discord (они запускают Phoenix без PhoeCord). Если вам нужно что-то ещё из Sunbird, загрузите его DLL рядом с загрузчиком PhoeCord: `phoecord launch --channel phoenix --also-inject <путь к его DLL>`.",
         },
         {
-          q: "PhoeCord пишет, что моя сборка Discord устарела («Старее»). Что делать?",
-          a: "Откройте приложение PhoeCord, вкладка **Установка**, строка **Сборка Discord**. Там видно вашу сборку и ту, что поддерживает PhoeCord. Нажмите **Скачать Discord <версия>**: скачается собственный пакет Discord этой сборки, PhoeCord сверит его размер и SHA-256. Затем нажмите **Установить сейчас**, пока Discord закрыт (или просто запустите Discord через PhoeCord в следующий раз: он сначала установит сборку). Аккаунт и настройки остаются, меняются только файлы приложения.",
+          q: "Какие сборки Discord Phoenix поддерживаются?",
+          a: "Последние **Stable** и **Canary**. Сборки Development не поддерживаются: если настройка всё ещё запускает такую, PhoeCord переведёт её на Stable и сообщит об этом один раз, а сама сборка Development и её данные останутся на ПК. Сборка, для которой у PhoeCord ещё нет таблицы сигнатур, открывается только с обходом, пока PhoeCord не обновится.",
         },
         {
           q: "«В … нет Discord», когда я выбираю папку.",
           a: "**Выбрать папку…** ждёт папку, где установлен сам Discord. Для Phoenix это `%LOCALAPPDATA%\\DiscordPhoenix` (подойдёт и её папка `app`); папка Sunbird или загрузок — не Discord, поэтому PhoeCord его там не находит. Обычно **Выбрать папку…** вообще не нужна: PhoeCord сам находит Phoenix, Stable, PTB и Canary в их обычных местах. Она нужна только для Discord, установленного в другом месте.",
         },
         {
-          q: "Можно использовать новейший Discord?",
-          a: "Да, рядом с 0.1.0.2498, где остаются все функции. В приложении PhoeCord откройте **Установка**, **Другие сборки Discord** и нажмите **Установить** у нужной сборки. Она хранится в своей папке и входит в аккаунт отдельно, а пока у PhoeCord нет для неё таблицы сигнатур, открывается только с обходом. Запускайте её из списка **Сборки на этом ПК** или командой `phoecord launch --channel phoenix --build <версия>`.",
+          q: "Как получить новейший Phoenix?",
+          a: "PhoeCord сам следит за Stable: при каждом запуске ищет сборку новее, скачивает её в фоне (сверяя с SHA-256 от Discord) и берёт в следующий раз, когда она пройдёт проверку PhoeCord. До этого остаётся предыдущая. В приложении на вкладке **Установка**, в карточке **Сборка Discord**, выберите **Stable** или **Canary** и нажмите **Обновить до …**; из терминала: `phoecord launch --channel phoenix --release canary --build latest`.",
         },
         {
           q: "Что такое запуск только с обходом (gate-only)?",
@@ -511,8 +511,8 @@ export const FAQ: Bi<Category[]> = {
           a: "Плагины Gateway стартуют при переподключении: нажмите Ctrl+R в Discord. Поищите в логе `config not reloaded`: значит, в TOML ошибка. Убедитесь, что плагин включён в `phoecord plugins`.",
         },
         {
-          q: "0.1.0.2498 вышел из аккаунта после того, как я попробовал новую сборку.",
-          a: "Обновитесь до 0.9.8 и запустите его через PhoeCord: это чинится само. Сборка 2.0.x при первом запуске переносит файлы аккаунта и настроек Discord; `phoecord launch` возвращает их перед запуском 0.1.0.2498. У сборки, которую 0.9.8 держит рядом, свои данные, и она так не делает.",
+          q: "Раньше у меня была сборка Development. Что с ней будет?",
+          a: "Она остаётся на ПК вместе со входом и настройками, но PhoeCord её больше не поддерживает и запускает Stable. В Stable нужно один раз войти; следующие обновления вход сохраняют, потому что у сборок одного релиза общие данные.",
         },
         {
           q: "Плагины сломались после обновления Discord.",
