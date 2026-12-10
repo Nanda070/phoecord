@@ -114,6 +114,7 @@ plugin-desc-game_activity_toggle = Пока включён, в вашем ста
 plugin-desc-message_logger = Сохраняет удалённые сообщения и показывает историю правок
 plugin-desc-no_track = Блокирует аналитику и отчёты о сбоях Discord
 plugin-desc-relationship_notifier = Сообщает, когда вас убрали из друзей, с сервера или из группы
+plugin-desc-questify = Сообщает о новых и выполненных квестах и прячет ненужные
 plugin-desc-silent_typing = Индикатор набора текста никогда не отправляется
 plugin-desc-clear_urls = Убирает параметры отслеживания из ссылок, которые вы отправляете
 plugin-desc-unindent = Убирает общий отступ в блоках кода, которые вы отправляете

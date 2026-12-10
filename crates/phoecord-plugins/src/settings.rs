@@ -50,6 +50,7 @@ pub const KNOWN: &[&str] = &[
     "no_reply_mention",
     "override_forum_defaults",
     "quest_master",
+    "questify",
     "read_all_notifications_button",
     "relationship_notifier",
     "review_db",
@@ -545,6 +546,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Bool,
                 Val::Bool(false),
                 "setting-active-developer",
+            ),
+        ],
+        "questify" => vec![
+            SettingSpec::new(
+                "notify",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-notify",
+            ),
+            SettingSpec::new(
+                "hide",
+                SettingKind::Text,
+                Val::Str("none".into()),
+                "setting-hide",
             ),
         ],
         "message_latency" => vec![

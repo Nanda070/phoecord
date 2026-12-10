@@ -102,6 +102,7 @@ pub mod platform_indicators;
 pub mod presence;
 pub mod preview_message;
 pub mod quest_master;
+pub mod questify;
 pub mod quick_delete;
 pub mod quick_reply;
 pub mod read_all_notifications;
@@ -283,6 +284,8 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/quest_master.ftl"),
     ),
+    ("questify", "en", include_str!("../i18n/en/questify.ftl")),
+    ("questify", "ru", include_str!("../i18n/ru/questify.ftl")),
     (
         "relationship_notifier",
         "en",
@@ -1359,6 +1362,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(auto_dnd_while_playing),
         Box::new(game_activity_toggle::GameActivityToggle::new()),
         Box::new(relationship_notifier::RelationshipNotifier::new()),
+        Box::new(questify::Questify::new()),
         Box::new(fake_nitro::FakeNitro::with_view(
             fake_nitro_view::shared_view(),
         )),
