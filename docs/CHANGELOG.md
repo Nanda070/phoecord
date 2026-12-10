@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Changed
+
+- A PC with no Discord at all: the "no clients" screen (Install tab and first-run setup) now offers **Install Discord Phoenix** (Stable or Canary, with progress) in place of "Download Discord", which only led to the ordinary Discord download page. The list refreshes when it is done, so the setup goes on. Where PhoeCord cannot install Phoenix itself (not Windows) the button reads "How to get Discord Phoenix" and opens PhoeCord's FAQ.
+
 ### Fixed
 
 - `phoecord launch` no longer starts Phoenix on the proxy while PhoeCord's CA is not in the trust store: such a client failed every connection (`UnknownIssuer`) and never got past its start; the launch now stops with the `phoecord trust` hint. The loader's line for an in-process launch that stays off now says the client talks to Discord directly (no proxy was set up) instead of claiming the proxy carries the traffic.
