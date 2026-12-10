@@ -47,6 +47,7 @@ pub mod fake_nitro;
 pub mod fake_nitro_view;
 pub mod fake_profile_themes;
 pub mod favorite_anything;
+pub mod favorite_emoji_first;
 pub mod fix_codeblock_gap;
 pub mod fix_embeds;
 pub mod fix_images_quality;
@@ -1533,6 +1534,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         // 2.3.19: the list plugins; the loader's list hooks read the pins.
         Box::new(pin_dms::PinDms::with_model(pin_dms::shared_pins())),
         Box::new(better_folders::BetterFolders::new()),
+        Box::new(favorite_emoji_first::FavoriteEmojiFirst::new()),
         // 2.3.13: the name plugins share one model, which the loader's name surfaces read.
         Box::new(if observer {
             show_me_your_name::ShowMeYourName::observer()

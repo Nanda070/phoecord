@@ -205,6 +205,7 @@ plugin-desc-vc_narrator = Notify you when people join or leave your voice channe
 plugin-desc-who_reacted = Who reacted to a message
 plugin-desc-fake_deafen = Look deafened to others while still hearing
 plugin-desc-favorite_anything = Favorite a channel, server or user from its menu
+plugin-desc-favorite_emoji_first = Favourite emoji first in the emoji autocomplete (Phoenix: also first under Frequently Used)
 plugin-desc-follow_user = Follow a user from voice channel to voice channel
 plugin-desc-anti_rickroll = Find rickroll links in messages
 plugin-desc-local_dev_badges = Show staff and developer badges on your own profile, locally only

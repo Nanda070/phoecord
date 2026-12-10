@@ -210,6 +210,7 @@ plugin-desc-vc_narrator = Уведомляет, когда кто-то захо�
 plugin-desc-who_reacted = Кто поставил реакцию на сообщение
 plugin-desc-fake_deafen = Выглядеть для других с выключенным звуком, но всё слышать
 plugin-desc-favorite_anything = Добавляет канал, сервер или пользователя в избранное из его меню
+plugin-desc-favorite_emoji_first = Избранные эмодзи первыми в автодополнении (в Phoenix и первыми в «Часто используемых»)
 plugin-desc-follow_user = Ходить за пользователем по голосовым каналам
 plugin-desc-anti_rickroll = Находить ссылки на рикролл в сообщениях
 plugin-desc-local_dev_badges = Значки сотрудника и разработчика на своём профиле, только у себя
