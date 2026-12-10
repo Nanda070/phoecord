@@ -141,6 +141,9 @@ const LOG_FIRST_CLICK: u32 = 16;
 const LOG_BUSY: u32 = 32;
 const LOG_NO_IDS: u32 = 64;
 const LOG_FIRST_USER: u32 = 128;
+const LOG_FIRST_PUSH: u32 = 256;
+const LOG_NO_ENTRIES: u32 = 512;
+const LOG_NO_ANCHOR: u32 = 1024;
 
 /// How often the entry list is asked for again (plugins turned on or off, a language change).
 const REFRESH: Duration = Duration::from_secs(3);
@@ -513,6 +516,41 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
         return;
     }
     let mut last_id = None;
+    // Diagnostics, once: what the first push of the message menu's helper looked like (the
+    // anchor is matched by this return address or by the record's id).
+    if let Some(message) = state
+        .menus
+        .iter()
+        .find(|m| m.kind == MenuKind::Message && m.helper == helper as usize)
+    {
+        // The ids of the first pushes, to tell a missing anchor from a missing entry list.
+        static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        const SEEN_MAX: usize = 24;
+        if LOGGED.load(Ordering::Relaxed) & LOG_NO_ANCHOR == 0
+            && let Ok(mut seen) = SEEN.try_lock()
+            && seen.len() < SEEN_MAX
+        {
+            seen.push(format!(
+                "{:#x}:{}",
+                ret,
+                last_record_id(state, vec).unwrap_or_else(|| "-".into())
+            ));
+            if seen.len() == SEEN_MAX {
+                let list = seen.join(" ");
+                once(state, LOG_NO_ANCHOR, || {
+                    format!("context menu: the message helper's first pushes (return:id): {list}")
+                });
+            }
+        }
+        once(state, LOG_FIRST_PUSH, || {
+            format!(
+                "context menu: first push through the message menu's helper (return {ret:#x}, record id {:?}; anchor {:#x} / {:?})",
+                last_record_id(state, vec),
+                message.after_anchor,
+                message.anchor_id
+            )
+        });
+    }
     let Some(menu) = state.menus.iter().find(|m| {
         if m.helper != helper as usize {
             return false;
@@ -697,7 +735,12 @@ fn append(state: &State, menu: &Menu, vec: usize) {
         });
     };
     if !shown.iter().any(|s| s.menu == menu.kind) {
-        return;
+        return once(state, LOG_NO_ENTRIES, || {
+            format!(
+                "context menu: the {} menu's anchor was seen, but no plugin has an entry for it (yet)",
+                menu.kind.name()
+            )
+        });
     }
     let mem = ProcessMemory;
     let (Some(ptr), Some(len)) = (mem.word(vec + 8), mem.word(vec + 0x10)) else {
