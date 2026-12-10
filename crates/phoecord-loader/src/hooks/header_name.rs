@@ -103,8 +103,8 @@ fn word_in(buf: &[u8], o: usize) -> Option<usize> {
 
 /// The `gpui::SharedString` at `o` of `buf` (24 bytes: a length of up to 23 then the bytes
 /// inline; tag `0x18` and a `&'static str`; tag `0x19` and an `Arc<str>`), if it is one of
-/// `names`.
-fn name_at(mem: &dyn Memory, buf: &[u8], o: usize, names: &[&str]) -> bool {
+/// `names`, none of which is read past `max` bytes.
+fn name_at(mem: &dyn Memory, buf: &[u8], o: usize, names: &[&str], max: usize) -> bool {
     let Some(head) = buf.get(o..o + 24) else {
         return false;
     };
@@ -115,7 +115,7 @@ fn name_at(mem: &dyn Memory, buf: &[u8], o: usize, names: &[&str]) -> bool {
             let (Some(p), Some(len)) = (word_in(head, 8), word_in(head, 16)) else {
                 return false;
             };
-            if len == 0 || len > MAX_NAME || !names.iter().any(|n| n.len() == len) {
+            if len == 0 || len > max || !names.iter().any(|n| n.len() == len) {
                 return false;
             }
             let at = if tag == 0x18 { p } else { p.wrapping_add(0x10) };
@@ -142,6 +142,8 @@ struct Walker<'a> {
     mem: &'a dyn Memory,
     image: Image,
     names: &'a [&'a str],
+    /// The longest string read.
+    max: usize,
     seen: HashSet<usize>,
     nodes: usize,
 }
@@ -226,7 +228,7 @@ impl Walker<'_> {
         }
         let at = (0..NAME_WITHIN.min(buf.len()))
             .step_by(8)
-            .find(|&o| name_at(self.mem, &buf, o, self.names))?;
+            .find(|&o| name_at(self.mem, &buf, o, self.names, self.max))?;
         self.children(node, &buf).is_empty().then_some(at)
     }
 }
@@ -234,14 +236,27 @@ impl Walker<'_> {
 /// The name's element in the element at `out` (a render's output): the first leaf, depth
 /// first, holding one of `names` near its start in a slot its parent owns.
 pub fn find(mem: &dyn Memory, image: Image, out: usize, names: &[&str]) -> Option<Found> {
-    if names.is_empty() {
+    find_text(mem, image, out, names, MAX_NAME)
+}
+
+/// As [`find`], for any text up to `max` bytes: the first leaf holding one of `texts` near its
+/// start (P.9: a code block's code).
+pub fn find_text(
+    mem: &dyn Memory,
+    image: Image,
+    out: usize,
+    texts: &[&str],
+    max: usize,
+) -> Option<Found> {
+    if texts.is_empty() {
         return None;
     }
     let root = element_at(mem, image, out)?;
     let mut walker = Walker {
         mem,
         image,
-        names,
+        names: texts,
+        max,
         seen: HashSet::new(),
         nodes: 0,
     };
