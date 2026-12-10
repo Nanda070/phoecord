@@ -17,7 +17,7 @@ const cmdTable = (lang: Lang) => ({
     lang === "ru"
       ? [
           ["`phoecord setup`", "Первая настройка: пишет конфиг, создаёт локальный CA, доверяет ему и запускает прокси при входе в систему"],
-          ["`phoecord launch`", "Запускает прокси и Discord через него (сначала закройте Discord). `--channel stable|ptb|canary|phoenix`, `--transport proxy|in-process`, `--also-inject <DLL>`"],
+          ["`phoecord launch`", "Запускает прокси и Discord через него (сначала закройте Discord). `--channel stable|ptb|canary|phoenix`, `--release stable|canary` (Phoenix), `--transport proxy|in-process`, `--also-inject <DLL>`"],
           ["`phoecord run`", "Запускает только прокси (по умолчанию)"],
           ["`phoecord stop`", "Останавливает работающий прокси этой установки"],
           ["`phoecord uninstall`", "Отменяет всё, что сделал `setup`: автозапуск, доверие к CA, созданные файлы (ваш конфиг остаётся)"],
@@ -41,7 +41,7 @@ const cmdTable = (lang: Lang) => ({
         ]
       : [
           ["`phoecord setup`", "First-time setup: writes the config, makes the local CA, trusts it and starts the proxy at login"],
-          ["`phoecord launch`", "Runs the proxy and starts Discord through it (quit Discord first). `--channel stable|ptb|canary|phoenix`, `--transport proxy|in-process`, `--also-inject <DLL>`"],
+          ["`phoecord launch`", "Runs the proxy and starts Discord through it (quit Discord first). `--channel stable|ptb|canary|phoenix`, `--release stable|canary` (Phoenix), `--transport proxy|in-process`, `--also-inject <DLL>`"],
           ["`phoecord run`", "Runs the proxy only (the default)"],
           ["`phoecord stop`", "Stops the running proxy of this install"],
           ["`phoecord uninstall`", "Undoes everything `setup` did: autostart, CA trust, the files it created (your config stays)"],
@@ -152,7 +152,7 @@ export const WIKI: Record<Lang, Group[]> = {
           title: "Starting Discord",
           blocks: [
             { p: "Always start Discord through PhoeCord, so it goes through the proxy or gets the loader." },
-            { code: "phoecord launch                      # one client installed\nphoecord launch --channel canary     # stable | ptb | canary | phoenix\nphoecord launch --channel phoenix --transport proxy" },
+            { code: "phoecord launch                      # one client installed\nphoecord launch --channel canary     # stable | ptb | canary | phoenix\nphoecord launch --channel phoenix --release canary --build latest   # Phoenix: stable (default) | canary\nphoecord phoenix install             # no Phoenix yet\nphoecord launch --channel phoenix --transport proxy" },
             { ul: [
               "With several clients installed and no `--channel`, `launch` lists them and stops: it never picks silently.",
               "`phoecord setup --channel canary` adds a Start-menu shortcut \"Discord Canary (PhoeCord)\"; `uninstall` removes it.",
@@ -165,7 +165,7 @@ export const WIKI: Record<Lang, Group[]> = {
             { p: "**No Phoenix yet?** The **Install** tab shows **Install Discord Phoenix**; or run `phoecord phoenix install [--release stable|canary]`." },
             { p: "**Phoenix: Stable or Canary.** PhoeCord supports the latest Phoenix **Stable** and **Canary**; Development is not supported. The **Install** tab's **Discord build** card chooses the release (Stable by default), shows the build **Open Discord** starts and updates to the newest one in a click. Nothing replaces your installed Discord: new builds are kept beside it." },
             { p: "**Updates.** Each start looks for a newer build of the release and downloads it in the background, checked by Discord's SHA-256. It is used once it passes PhoeCord's check; until then you stay on the previous one, and with none that passes, the newest opens gate-only. From a terminal: `phoecord launch --channel phoenix --release <stable|canary> --build <latest|version|installed>`." },
-            { p: "**Gate-only.** Phoenix with only the access-screen bypass: no plugins, no proxy. It is chosen by itself on a build PhoeCord has no table for. Force it with `--gate-only`, try every hook with `--full`, or set **Gate-only start** in the app's Settings (`[phoenix] gate_only`)." },
+            { p: "**Gate-only.** Phoenix with only the access-screen bypass: no plugins, no proxy. It is chosen by itself on a build where PhoeCord cannot find its hooks (for example a newer Canary). Force it with `--gate-only`, try every hook with `--full`, or set **Gate-only start** in the app's Settings (`[phoenix] gate_only`)." },
           ],
         },
         {
@@ -346,9 +346,9 @@ export const WIKI: Record<Lang, Group[]> = {
                   ["The app offers **Update to …**", "A newer build of the release is out: press it, or just open Discord, which downloads it in the background"],
                   ["\"No Discord in …\" after **Choose folder…**", "Pick the folder Discord itself is in (`%LOCALAPPDATA%\\DiscordPhoenix`), not Sunbird's; usually no folder is needed at all"],
                   ["A console window stays open", "Update to 0.9.5: PhoeCord then runs without a window and logs to `phoecord.log`"],
-                  ["A new Discord build opens without plugins", "Expected when no build passes PhoeCord's check: it starts gate-only until PhoeCord has a table for it"],
+                  ["A new Discord build opens without plugins", "Expected when no build passes PhoeCord's check (for example Canary 2.0.101349, not supported yet): it starts gate-only until PhoeCord is updated"],
                   ["PhoeCord says Development is not supported", "It starts Stable now: sign in once there. The Development build and its data stay on your PC"],
-                  ["Phoenix 0.1.0.2498: a click on a member-list row does nothing", "The client's own fault, it happens gate-only too: click the author of a message or open the DM"],
+                  ["Phoenix: a click on a member-list row does nothing", "The client's own fault, it happens gate-only too: click the author of a message or open the DM"],
                   ["Automatic update fails with `http status: 403`", "GitHub's limit per internet address; 0.9.3 and newer fall back to the release page. On older versions install the new one by hand once"],
                   ["Setup cannot open `version.dll` for writing", "Close Discord fully and press **Retry**; 0.9.3 and newer move the file in use aside"],
                 ],
@@ -601,7 +601,7 @@ export const WIKI: Record<Lang, Group[]> = {
           title: "Запуск Discord",
           blocks: [
             { p: "Всегда запускайте Discord через PhoeCord: так он идёт через прокси или получает загрузчик." },
-            { code: "phoecord launch                      # установлен один клиент\nphoecord launch --channel canary     # stable | ptb | canary | phoenix\nphoecord launch --channel phoenix --transport proxy" },
+            { code: "phoecord launch                      # установлен один клиент\nphoecord launch --channel canary     # stable | ptb | canary | phoenix\nphoecord launch --channel phoenix --release canary --build latest   # Phoenix: stable (default) | canary\nphoecord phoenix install             # no Phoenix yet\nphoecord launch --channel phoenix --transport proxy" },
             { ul: [
               "Если клиентов несколько и `--channel` не указан, `launch` покажет список и остановится: он никогда не выбирает молча.",
               "`phoecord setup --channel canary` добавляет ярлык в меню «Пуск» «Discord Canary (PhoeCord)»; `uninstall` его убирает.",
@@ -614,7 +614,7 @@ export const WIKI: Record<Lang, Group[]> = {
             { p: "**Ещё нет Phoenix?** На вкладке **Установка** есть карточка **Установить Discord Phoenix**; или выполните `phoecord phoenix install [--release stable|canary]`." },
             { p: "**Phoenix: Stable или Canary.** PhoeCord поддерживает последние Phoenix **Stable** и **Canary**; Development не поддерживается. В карточке **Сборка Discord** на вкладке **Установка** выбирается релиз (по умолчанию Stable), видно, какую сборку запускает **Открыть Discord**, и есть обновление до новейшей в один клик. Установленный Discord не заменяется: новые сборки хранятся рядом." },
             { p: "**Обновления.** При каждом запуске PhoeCord ищет сборку новее и скачивает её в фоне, сверяя с SHA-256 от Discord. Она используется, когда пройдёт проверку PhoeCord; до этого остаётся предыдущая, а если не проходит ни одна, новейшая открывается только с обходом. Из терминала: `phoecord launch --channel phoenix --release <stable|canary> --build <latest|версия|installed>`." },
-            { p: "**Только обход (gate-only).** Phoenix только с обходом экрана доступа: без плагинов и прокси. Включается сам на сборке, для которой у PhoeCord нет таблицы. Принудительно — `--gate-only`, попробовать все хуки — `--full`, или настройка **Запуск только с обходом** в приложении (`[phoenix] gate_only`)." },
+            { p: "**Только обход (gate-only).** Phoenix только с обходом экрана доступа: без плагинов и прокси. Включается сам на сборке, где PhoeCord не находит свои хуки (например, на более новом Canary). Принудительно — `--gate-only`, попробовать все хуки — `--full`, или настройка **Запуск только с обходом** в приложении (`[phoenix] gate_only`)." },
           ],
         },
         {
@@ -797,7 +797,7 @@ export const WIKI: Record<Lang, Group[]> = {
                   ["Остаётся открытым окно консоли", "Обновитесь до 0.9.5: PhoeCord тогда работает без окна и пишет лог в `phoecord.log`"],
                   ["Новая сборка Discord открывается без плагинов", "Так и задумано, когда ни одна сборка не проходит проверку PhoeCord: она запускается только с обходом, пока у PhoeCord нет для неё таблицы"],
                   ["PhoeCord пишет, что Development не поддерживается", "Теперь запускается Stable: войдите там один раз. Сборка Development и её данные остаются на ПК"],
-                  ["Phoenix 0.1.0.2498: клик по участнику в списке ничего не делает", "Это ошибка самого клиента, так и при запуске только с обходом: кликните по автору сообщения или откройте ЛС"],
+                  ["Phoenix: клик по участнику в списке ничего не делает", "Это ошибка самого клиента, так и при запуске только с обходом: кликните по автору сообщения или откройте ЛС"],
                   ["Автообновление падает с `http status: 403`", "Ограничение GitHub на один адрес; 0.9.3 и новее берут релиз со страницы релизов. На старых версиях один раз поставьте новую вручную"],
                   ["Установщик не может открыть `version.dll` для записи", "Полностью закройте Discord и нажмите **Повтор**; 0.9.3 и новее убирают занятый файл в сторону"],
                 ],

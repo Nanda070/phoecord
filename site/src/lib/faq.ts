@@ -128,7 +128,7 @@ export const FAQ: Bi<Category[]> = {
       items: [
         {
           q: "How do I start Discord with PhoeCord?",
-          a: "Open Discord from the PhoeCord window or its shortcut (for example \"Discord Phoenix (PhoeCord)\"). From a terminal: `phoecord launch`, or `phoecord launch --channel canary` (also `stable`, `ptb`, `phoenix`). With several clients installed and no `--channel`, `launch` lists them and stops instead of guessing.",
+          a: "Open Discord from the PhoeCord window or its shortcut (for example \"Discord Phoenix (PhoeCord)\"). From a terminal: `phoecord launch`, or `phoecord launch --channel canary` (also `stable`, `ptb`, `phoenix`); for Phoenix, `--release stable|canary` (Stable is the default) and `--build latest` pick the build. With several clients installed and no `--channel`, `launch` lists them and stops instead of guessing.",
         },
         {
           q: "How do I turn plugins on and off?",
@@ -152,7 +152,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Why is a plugin marked Planned or Partial?",
-          a: "The network side of many plugins is done; their on-screen parts arrive on Phoenix one by one (0.8.0 brought the first ones, 0.9.0 made them work on Phoenix and added plugin windows, 0.9.1 added lists, a call timer, the themes editor and more plugins and made PhoeCord survive Phoenix updates, 0.9.2 brought Phoenix 0.1.0.2498, chat bar buttons, SpotifyControls and a batch of new plugins, 0.9.6 settings pages in Vencord's layout and a restart that keeps PhoeCord, 0.9.7 plugin windows from the menus and frame scripts for embeds, 0.9.8 many live fixes on 0.1.0.2498, settings windows that close properly, Vencord's filters and newer Discord builds beside it; the rest come before 1.0). \"Ready\" works today, \"Partial\" works in part (the plugin's page says what is missing), \"Planned\" is not built yet.",
+          a: "The network side of many plugins is done; their on-screen parts arrive on Phoenix one by one (0.8.0 brought the first ones, 0.9.0 made them work on Phoenix and added plugin windows, 0.9.1 added lists, a call timer, the themes editor and more plugins and made PhoeCord survive Phoenix updates, 0.9.2 brought Phoenix 0.1.0.2498, chat bar buttons, SpotifyControls and a batch of new plugins, 0.9.6 settings pages in Vencord's layout and a restart that keeps PhoeCord, 0.9.7 plugin windows from the menus and frame scripts for embeds, 0.9.8 many live fixes, settings windows that close properly, Vencord's filters and newer Discord builds beside it, 0.10.0 Phoenix Stable and Canary with every hook found from the client's own code; the rest come before 1.0). \"Ready\" works today, \"Partial\" works in part (the plugin's page says what is missing), \"Planned\" is not built yet.",
         },
         {
           q: "Can I use it with a VPN, zapret or behind a proxy?",
@@ -172,7 +172,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Which Discord Phoenix builds are supported?",
-          a: "The latest **Stable** and **Canary**. Development builds are not supported: PhoeCord moves a setup that still starts one to Stable and says so once, and leaves the Development build and its data on your PC. A build PhoeCord has no signature table for opens gate-only until PhoeCord updates.",
+          a: "**Stable** (the default, 2.0.101321) and **Canary** (2.0.101329); `phoecord launch --channel phoenix` follows `--release stable|canary`. Never had Phoenix? PhoeCord installs it for you (app: **Install Discord Phoenix**; terminal: `phoecord phoenix install`). Development builds (0.1.0.2498, 2.0.101081) are not supported: PhoeCord moves a setup that still starts one to Stable and says so once, and leaves the Development build and its data on your PC. Newer Canary builds (2.0.101349) are not supported yet and open gate-only until PhoeCord updates.",
         },
         {
           q: "\"No Discord in …\" when I choose a folder.",
@@ -184,7 +184,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "What is gate-only?",
-          a: "Phoenix started with only PhoeCord's access-screen bypass: no plugins, no proxy, no other hook. PhoeCord does it by itself on a Discord build it has not been checked on, so a new build still opens. The app's Settings has **Gate-only start** (Automatic, Always, Never); `phoecord launch` takes `--gate-only` and `--full`.",
+          a: "Phoenix started with only PhoeCord's access-screen bypass: no plugins, no proxy, no other hook. PhoeCord does it by itself on a Discord build it cannot find its hooks on (for example a newer Canary), so a new build still opens. The app's Settings has **Gate-only start** (Automatic, Always, Never); `phoecord launch` takes `--gate-only` and `--full`.",
         },
         {
           q: "Why is a plugin missing?",
@@ -422,7 +422,7 @@ export const FAQ: Bi<Category[]> = {
       items: [
         {
           q: "Как запустить Discord с PhoeCord?",
-          a: "Откройте Discord из окна PhoeCord или через его ярлык (например, «Discord Phoenix (PhoeCord)»). Из терминала: `phoecord launch` или `phoecord launch --channel canary` (также `stable`, `ptb`, `phoenix`). Если установлено несколько клиентов и `--channel` не указан, `launch` покажет список и остановится, а не будет угадывать.",
+          a: "Откройте Discord из окна PhoeCord или через его ярлык (например, «Discord Phoenix (PhoeCord)»). Из терминала: `phoecord launch` или `phoecord launch --channel canary` (также `stable`, `ptb`, `phoenix`); для Phoenix `--release stable|canary` (по умолчанию Stable) и `--build latest` выбирают сборку. Если установлено несколько клиентов и `--channel` не указан, `launch` покажет список и остановится, а не будет угадывать.",
         },
         {
           q: "Как включать и выключать плагины?",
@@ -446,7 +446,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Почему плагин помечен «В планах» или «Частично»?",
-          a: "Сетевая часть многих плагинов готова, а экранные части приходят в Phoenix по одной (первые — в 0.8.0, в 0.9.0 они заработали в Phoenix и появились окна плагинов, в 0.9.1 добавлены списки, таймер звонка, редактор тем и новые плагины и PhoeCord научился переживать обновления Phoenix, в 0.9.2 — поддержка Phoenix 0.1.0.2498, кнопки в поле ввода, SpotifyControls и пачка новых плагинов, в 0.9.6 — страницы настроек в духе Vencord и перезапуск без потери PhoeCord, в 0.9.7 — окна плагинов из меню и frame scripts для встроенных плееров, в 0.9.8 — много исправлений на 0.1.0.2498 по живым проверкам, окна настроек, которые нормально закрываются, фильтры Vencord и новые сборки Discord рядом; остальные — до 1.0). «Готов» работает уже сегодня, «Частично» работает не целиком (на странице плагина сказано, чего не хватает), «В планах» ещё не сделан.",
+          a: "Сетевая часть многих плагинов готова, а экранные части приходят в Phoenix по одной (первые — в 0.8.0, в 0.9.0 они заработали в Phoenix и появились окна плагинов, в 0.9.1 добавлены списки, таймер звонка, редактор тем и новые плагины и PhoeCord научился переживать обновления Phoenix, в 0.9.2 — поддержка Phoenix 0.1.0.2498, кнопки в поле ввода, SpotifyControls и пачка новых плагинов, в 0.9.6 — страницы настроек в духе Vencord и перезапуск без потери PhoeCord, в 0.9.7 — окна плагинов из меню и frame scripts для встроенных плееров, в 0.9.8 — много исправлений по живым проверкам, окна настроек, которые нормально закрываются, фильтры Vencord и новые сборки Discord рядом, в 0.10.0 — Phoenix Stable и Canary, где каждый хук находится по коду самого клиента; остальные — до 1.0). «Готов» работает уже сегодня, «Частично» работает не целиком (на странице плагина сказано, чего не хватает), «В планах» ещё не сделан.",
         },
         {
           q: "Работает ли с VPN, zapret или за прокси?",
@@ -466,7 +466,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Какие сборки Discord Phoenix поддерживаются?",
-          a: "Последние **Stable** и **Canary**. Сборки Development не поддерживаются: если настройка всё ещё запускает такую, PhoeCord переведёт её на Stable и сообщит об этом один раз, а сама сборка Development и её данные останутся на ПК. Сборка, для которой у PhoeCord ещё нет таблицы сигнатур, открывается только с обходом, пока PhoeCord не обновится.",
+          a: "**Stable** (по умолчанию, 2.0.101321) и **Canary** (2.0.101329); `phoecord launch --channel phoenix` следует за `--release stable|canary`. Сборки Development (0.1.0.2498, 2.0.101081) не поддерживаются: если настройка всё ещё запускает такую, PhoeCord переведёт её на Stable и сообщит об этом один раз, а сама сборка Development и её данные останутся на ПК. Ещё нет Phoenix? PhoeCord установит его сам (в приложении **Установить Discord Phoenix**, из терминала `phoecord phoenix install`). Более новые сборки Canary (2.0.101349) пока не поддерживаются и открываются только с обходом, пока PhoeCord не обновится.",
         },
         {
           q: "«В … нет Discord», когда я выбираю папку.",
@@ -478,7 +478,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Что такое запуск только с обходом (gate-only)?",
-          a: "Phoenix запускается только с обходом экрана доступа PhoeCord: без плагинов, прокси и других хуков. PhoeCord делает это сам на сборке Discord, на которой он не проверен, поэтому новая сборка всё равно открывается. В настройках приложения есть **Запуск только с обходом** (Автоматически, Всегда, Никогда); у `phoecord launch` есть `--gate-only` и `--full`.",
+          a: "Phoenix запускается только с обходом экрана доступа PhoeCord: без плагинов, прокси и других хуков. PhoeCord делает это сам на сборке Discord, на которой не находит свои хуки (например, на более новом Canary), поэтому новая сборка всё равно открывается. В настройках приложения есть **Запуск только с обходом** (Автоматически, Всегда, Никогда); у `phoecord launch` есть `--gate-only` и `--full`.",
         },
         {
           q: "Почему пропал плагин?",

@@ -45,7 +45,7 @@ Phoenix is a compiled Rust binary: there is no JavaScript to patch and no stable
 
 Grab the installer for your system from **[phoecord.dev/download](https://phoecord.dev/download)** or the [latest release](https://github.com/Nanda070/phoecord/releases/latest): `.exe` for Windows, `.dmg` for macOS (Apple Silicon and Intel), `.deb` and `.rpm` for Linux. Pick the Discord you use, press **Install PhoeCord**, and start Discord through PhoeCord. `phoecord uninstall` (or Installed apps on Windows) removes everything again.
 
-> **Status: early.** The network layer runs on today's Discord with 60+ plugins, WASM plugins load without a restart, and releases install and update themselves on Windows, macOS and Linux. On Discord Phoenix 0.1.0.2498 (Windows) PhoeCord gets past the access screen and many on-screen plugins and the settings pages work; PhoeCord now supports the latest Phoenix **Stable** and **Canary** (Development is not supported); a build it has no signature table for starts gate-only (no plugins yet). Work on the UI layer goes on ([Phase 2](docs/phase-2/README.md)). Client mods break Discord's Terms, as Vencord does: use at your own risk.
+> **Status: early.** The network layer runs on today's Discord with 60+ plugins, WASM plugins load without a restart, and releases install and update themselves on Windows, macOS and Linux. On Discord Phoenix **Stable 2.0.101321** (Windows, the default; Canary 2.0.101329 too) PhoeCord gets past the access screen, finds all its hooks from the client's own code, and many on-screen plugins and the settings pages work; it installs Phoenix if you never had it. Development builds (0.1.0.2498, 2.0.101081) are not supported, and a build whose hooks it cannot find (Canary 2.0.101349 for now) starts gate-only (no plugins yet). Work on the UI layer goes on ([Phase 2](docs/phase-2/README.md)). Client mods break Discord's Terms, as Vencord does: use at your own risk.
 
 ## Plugins
 
@@ -55,7 +55,7 @@ Plugin names match Vencord's, so settings carry over 1:1 (`phoecord import-venco
 |:---|:---|:---:|
 | `NoTrack` | Blocks Discord's analytics and crash reports (on by default) | ✅ |
 | `FakeNitro` · `MessageLogger` · `SilentTyping` · `ClearURLs` · `TextReplace` | The everyday favourites | ✅ |
-| `PinDMs` · `BetterFolders` · `PermissionsViewer` · `CallTimer` · `ShowConnections` · `ViewIcons` | On screen in Discord Phoenix 0.1.0.2498 | ✅ |
+| `PinDMs` · `BetterFolders` · `PermissionsViewer` · `CallTimer` · `ShowConnections` · `ViewIcons` | On screen in Discord Phoenix Stable 2.0.101321 | ✅ |
 | Settings pages | Plugin switches and settings with Vencord's filters, "Manage plugin UI elements", Themes, Experiments, Sessions | ✅ |
 | Discord builds | Latest Phoenix Stable or Canary, updated automatically, kept on the previous build until the new one passes the check | ✅ |
 | Everything else on screen | UI layer on Phoenix, see the plugin list | ⏳ Phase 2 |
