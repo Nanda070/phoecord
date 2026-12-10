@@ -137,7 +137,10 @@ fn collapsed_off(ix: &Index<'_>, steps: &[Step], read: usize) -> Found<CodePatch
             }
             CodePatch::at(ix, last, &[0])
         }
-        Native::Arm64(insn) if let Some((rd, rn)) = flips_one(Native::Arm64(insn)) => {
+        Native::Arm64(insn) if flips_one(Native::Arm64(insn)).is_some() => {
+            let Some((rd, rn)) = flips_one(Native::Arm64(insn)) else {
+                return Err("the collapsed flip changed while it was read".to_owned());
+            };
             let orr = 0x2A00_03E0 | u32::from(rn) << 16 | u32::from(rd);
             CodePatch::at(ix, flip.at, &orr.to_le_bytes())
         }

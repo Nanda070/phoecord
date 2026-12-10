@@ -951,10 +951,11 @@ impl<'ix> Func<'ix> {
                     Op::Ret if called => {
                         stub.pop();
                     }
-                    _ if called && let Native::Arm64(Insn::Br { rn }) = last.native => {
-                        last.native = Native::Arm64(Insn::Blr { rn });
+                    _ => {
+                        if let (true, Native::Arm64(Insn::Br { rn })) = (called, last.native) {
+                            last.native = Native::Arm64(Insn::Blr { rn });
+                        }
                     }
-                    _ => {}
                 }
             }
             flat.extend(stub);

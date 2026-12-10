@@ -928,7 +928,7 @@ impl Regs {
 }
 
 /// Called on every entry of an observed function, on the caller's thread,
-/// with the context passed to [`observe`]. It must not unwind.
+/// with the context the hook passes. It must not unwind.
 #[cfg(all(any(target_os = "macos", windows), target_arch = "aarch64"))]
 pub type Observer = extern "C" fn(ctx: usize, regs: &Regs);
 
@@ -978,40 +978,6 @@ pub fn observe_stub(observer: usize, ctx: usize, slot: usize) -> Vec<u8> {
         code.extend((word as u64).to_le_bytes());
     }
     code
-}
-
-/// Makes every call to the function at `addr` run `observer(ctx, regs)` first,
-/// then the function unchanged, through a sunhook entry hook.
-///
-/// # Safety
-///
-/// `addr` starts a function.
-#[cfg(all(any(target_os = "macos", windows), target_arch = "aarch64"))]
-pub unsafe fn observe(
-    image: &Image<'static>,
-    addr: usize,
-    observer: Observer,
-    ctx: usize,
-) -> Result<crate::Observed, crate::Error> {
-    use std::sync::atomic::AtomicPtr;
-
-    let slot = Box::leak(Box::new(AtomicPtr::new(std::ptr::null_mut())));
-    let stub = crate::image::jit_copy(&observe_stub(
-        observer as usize,
-        ctx,
-        std::ptr::from_ref(slot).addr(),
-    ))
-    .ok_or_else(|| crate::Error::Attach {
-        backend: "observe",
-        target: addr,
-        message: "no memory for the stub".to_owned(),
-    })?;
-    let (target, stub) = image.hook_targets(addr, stub)?;
-    // SAFETY: forwarded from the caller, the stub keeps the function's
-    // arguments, and sunhook fills `slot` before the jump to the stub is
-    // written.
-    let hook = unsafe { crate::Inline::attach_into(target, stub, slot) }?;
-    Ok(crate::Observed { addr, hook })
 }
 
 #[cfg(test)]
