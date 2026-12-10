@@ -35,6 +35,7 @@ use crate::ui::row_ui::{self, Ctx, ROW_GROUP, Row, RowAction, RowSettings, RowSt
 use phoecord_i18n::Localizer;
 use phoecord_plugins::anti_rickroll::Rickroll;
 use phoecord_plugins::fake_nitro_view::Transformed;
+use phoecord_plugins::header_marks::HeaderMark;
 use phoecord_plugins::message_logger::Mark;
 use phoecord_plugins::translate::MessageTranslation;
 use phoecord_plugins::user_messages_pronouns::Header;
@@ -81,6 +82,10 @@ pub trait RowSource: Send + Sync + 'static {
     fn header(&self, _id: u64) -> Option<Header> {
         None
     }
+    /// The marks after the author's name: UserVoiceShow's speaker, then MessageLatency's clock.
+    fn marks(&self, _id: u64) -> Vec<HeaderMark> {
+        Vec::new()
+    }
 }
 
 pub use phoecord_plugins::show_timeout_duration::Timeout;
@@ -94,8 +99,13 @@ pub fn set_remote_timeouts(timeouts: RemoteTimeouts) {
     let _ = REMOTE_TIMEOUTS.set(timeouts);
 }
 
-/// The built-in plugins of this process.
-pub struct Plugins;
+/// The built-in plugins of this process, with the header marks switched on at start.
+pub struct Plugins {
+    /// `user_voice_show` is on, with `showInMessages`.
+    pub voice: bool,
+    /// `message_latency` is on.
+    pub latency: bool,
+}
 
 impl RowSource for Plugins {
     fn mark(&self, id: u64) -> Option<Mark> {
@@ -146,6 +156,16 @@ impl RowSource for Plugins {
             }
         }
         Some(header)
+    }
+
+    fn marks(&self, id: u64) -> Vec<HeaderMark> {
+        let voice = self
+            .voice
+            .then(|| phoecord_plugins::user_voice_show::shared_voice().of_message(id));
+        let clock = self
+            .latency
+            .then(|| phoecord_plugins::message_latency::shared_clocks().of_message(id));
+        [voice, clock].into_iter().flatten().flatten().collect()
     }
 }
 
@@ -252,13 +272,28 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
 }
 
 impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
-    /// Puts "• pronouns" after the author's name in `id`'s header, in the element at `out`;
-    /// whether it did.
+    /// Puts the marks and "• pronouns" after the author's name in `id`'s header, in the element
+    /// at `out`; whether the pronouns went in.
     fn place_header(&self, id: u64, out: usize) -> bool {
-        let (Some(header), Some(&image)) = (self.source.header(id), IMAGE.get()) else {
+        let header = self.source.header(id);
+        let marks = self.source.marks(id);
+        if header.is_none() && marks.is_empty() {
+            return false;
+        }
+        let Some(&image) = IMAGE.get() else {
             return false;
         };
-        let names: Vec<&str> = header.names.iter().map(String::as_str).collect();
+        let mut names: Vec<&str> = Vec::new();
+        for name in marks
+            .iter()
+            .flat_map(|m| &m.names)
+            .chain(header.iter().flat_map(|h| &h.names))
+        {
+            if !names.contains(&name.as_str()) {
+                names.push(name);
+            }
+        }
+        let pronouns = header.as_ref().map(|h| h.pronouns.clone());
         let Some(found) = header_name::find(&self.memory, image, out, &names) else {
             header_log(2, || {
                 "message rows: pronouns: a row with pronouns had no name to put them after (a message under another of its author's, or a header drawn otherwise)"
@@ -270,23 +305,34 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             builders: &self.builders,
             key_base: ROW_KEYS,
         };
-        let node = Node::text(format!("• {}", header.pronouns), Tone::Muted, Size::Small);
+        let nodes: Vec<Node> = marks
+            .iter()
+            .map(|m| Node::text(m.mark.text.clone(), Tone::Rgb(m.mark.color), Size::Small))
+            .chain(
+                pronouns
+                    .iter()
+                    .map(|p| Node::text(format!("• {p}"), Tone::Muted, Size::Small)),
+            )
+            .collect();
         // SAFETY: what `new` requires of the builders and of when this runs; `found` was found
-        // in the element this render just made, and the drawn child is used once.
+        // in the element this render just made, and each drawn child is used once.
         let placed = unsafe {
-            kit.draw(&node)
-                .map(|child| header_name::place(&self.builders, &self.memory, found, &[child]))
+            let children: Vec<Child> = nodes.iter().filter_map(|node| kit.draw(node)).collect();
+            (!children.is_empty())
+                .then(|| header_name::place(&self.builders, &self.memory, found, &children))
         };
         match placed {
             Some(Ok(true)) => {
-                HEADER_WORKS.store(true, Ordering::Relaxed);
+                if pronouns.is_some() {
+                    HEADER_WORKS.store(true, Ordering::Relaxed);
+                }
                 header_log(1, || {
                     format!(
-                        "message rows: pronouns: after the name (depth {}, parent vt+{:#x} @{:#x}, string +{:#x})",
+                        "message rows: header: after the name (depth {}, parent vt+{:#x} @{:#x}, string +{:#x})",
                         found.depth, found.parent_rva, found.offset, found.at
                     )
                 });
-                true
+                pronouns.is_some()
             }
             Some(Ok(false)) | None => {
                 header_log(4, || {
@@ -332,9 +378,8 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         // The pronouns go after the name in the header; once that worked, a row whose header
         // is not found (a message under another of the same author) gets no line either, as in
         // Vencord.
-        if extras.pronouns.is_some()
-            && (self.place_header(id, call.out) || HEADER_WORKS.load(Ordering::Relaxed))
-        {
+        let placed = self.place_header(id, call.out);
+        if extras.pronouns.is_some() && (placed || HEADER_WORKS.load(Ordering::Relaxed)) {
             extras.pronouns = None;
         }
         let channel = self

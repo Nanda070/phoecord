@@ -15,9 +15,6 @@ use crate::hooks::member_row::member_user;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::kit::{Node, Size, Tone};
 
-/// The icon pinned beside the name.
-pub const ICON: &str = "🔊";
-
 /// At the row's bottom-right, clear of the name marks (a few glyphs wide) at its very corner.
 const AT: Placement = Placement {
     top: 2.0,
@@ -26,8 +23,8 @@ const AT: Placement = Placement {
     from_left: false,
 };
 
-/// Who is in voice: the user to the channel they are in.
-pub type InVoice = Box<dyn Fn(u64) -> bool + Send + Sync>;
+/// The icon of a user in voice (its glyph and colour), or none.
+pub type InVoice = Box<dyn Fn(u64) -> Option<(&'static str, u32)> + Send + Sync>;
 
 /// The member-list surface.
 pub struct VoiceRowHook<M> {
@@ -55,16 +52,17 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for VoiceRowHook<M> {
         let Some(user) = member_user(&self.memory, call.state) else {
             return;
         };
-        if !(self.in_voice)(user) {
+        let Some((glyph, color)) = (self.in_voice)(user) else {
             return;
-        }
+        };
         let kit = KitDraw {
             builders: &self.builders,
             // Nothing here is clickable; keep it clear of the routed ranges.
             key_base: 0,
         };
         // SAFETY: what `new` requires of the builders and of when this runs.
-        let Some(pinned) = (unsafe { kit.draw(&Node::text(ICON, Tone::Text, Size::Caption)) })
+        let Some(pinned) =
+            (unsafe { kit.draw(&Node::text(glyph, Tone::Rgb(color), Size::Caption)) })
         else {
             return;
         };
@@ -110,6 +108,7 @@ mod tests {
     const SPEAKER: u64 = 1_315_719_335_662_190_733;
     const ORIGINAL: [u64; 4] = [0x11, 0x22, 0x33, 0];
     const WORDS: usize = MEMBER_ELEMENT / 8;
+    const ICON: &str = "\u{1F50A}";
 
     #[derive(Default)]
     struct Words(HashMap<usize, u64>);
@@ -137,8 +136,13 @@ mod tests {
         }
         stand_in::take();
         // SAFETY: the stand-in builders over buffers of this test.
-        let hook =
-            unsafe { VoiceRowHook::new(words, stand_in::BUILDERS, Box::new(|u| u == SPEAKER)) };
+        let hook = unsafe {
+            VoiceRowHook::new(
+                words,
+                stand_in::BUILDERS,
+                Box::new(|u| (u == SPEAKER).then_some((ICON, 0))),
+            )
+        };
         hook.after(&RenderCall {
             view: View::MemberRow,
             out: at,
@@ -158,7 +162,7 @@ mod tests {
                 &mut hooks,
                 Words::default(),
                 stand_in::BUILDERS,
-                Box::new(|_| true),
+                Box::new(|_| Some((ICON, 0))),
             )
         };
         assert_eq!(hooks.views(), [View::MemberRow]);

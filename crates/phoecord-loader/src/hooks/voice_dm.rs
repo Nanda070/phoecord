@@ -13,7 +13,7 @@ use crate::hooks::element::{Builders, Composed, Placement};
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::lists::{DM_ELEMENT, dm_row_channel};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
-use crate::hooks::voice_row::ICON;
+use crate::hooks::voice_row::InVoice;
 use crate::ui::kit::{Node, Size, Tone};
 
 /// At the row's bottom-right, clear of the close button the client shows on hover.
@@ -24,14 +24,11 @@ const AT: Placement = Placement {
     from_left: false,
 };
 
-/// Whether the other user of the DM `channel` is in voice.
-pub type DmInVoice = Box<dyn Fn(u64) -> bool + Send + Sync>;
-
 /// The DM-list surface.
 pub struct VoiceDmHook<M> {
     memory: M,
     builders: Builders,
-    in_voice: DmInVoice,
+    in_voice: InVoice,
 }
 
 impl<M: Memory + Send + Sync + 'static> VoiceDmHook<M> {
@@ -39,7 +36,7 @@ impl<M: Memory + Send + Sync + 'static> VoiceDmHook<M> {
     /// `builders` must be the client's own functions (or stand-ins with their effects), and the
     /// hook's `after` may run only right after `DmRowView`'s render, on the thread that drew it,
     /// with the [`RenderCall`] of that render.
-    pub unsafe fn new(memory: M, builders: Builders, in_voice: DmInVoice) -> Self {
+    pub unsafe fn new(memory: M, builders: Builders, in_voice: InVoice) -> Self {
         VoiceDmHook {
             memory,
             builders,
@@ -53,16 +50,17 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for VoiceDmHook<M> {
         let Some(channel) = dm_row_channel(&self.memory, call.state) else {
             return;
         };
-        if !(self.in_voice)(channel) {
+        let Some((glyph, color)) = (self.in_voice)(channel) else {
             return;
-        }
+        };
         let kit = KitDraw {
             builders: &self.builders,
             // Nothing here is clickable; keep it clear of the routed ranges.
             key_base: 0,
         };
         // SAFETY: what `new` requires of the builders and of when this runs.
-        let Some(pinned) = (unsafe { kit.draw(&Node::text(ICON, Tone::Text, Size::Caption)) })
+        let Some(pinned) =
+            (unsafe { kit.draw(&Node::text(glyph, Tone::Rgb(color), Size::Caption)) })
         else {
             return;
         };
@@ -87,7 +85,7 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static>(
     hooks: &mut ViewHooks,
     memory: M,
     builders: Builders,
-    in_voice: DmInVoice,
+    in_voice: InVoice,
 ) {
     // SAFETY: forwarded from the caller's contract.
     let hook = unsafe { VoiceDmHook::new(memory, builders, in_voice) };
@@ -105,6 +103,7 @@ mod tests {
     const SPEAKING: u64 = 1_315_719_335_662_190_733;
     const ORIGINAL: [u64; 4] = [0x11, 0x22, 0x33, 0];
     const WORDS: usize = DM_ELEMENT / 8;
+    const ICON: &str = "\u{1F50A}";
 
     #[derive(Default)]
     struct Words(HashMap<usize, u64>);
@@ -130,8 +129,13 @@ mod tests {
         }
         stand_in::take();
         // SAFETY: the stand-in builders over buffers of this test.
-        let hook =
-            unsafe { VoiceDmHook::new(words, stand_in::BUILDERS, Box::new(|c| c == SPEAKING)) };
+        let hook = unsafe {
+            VoiceDmHook::new(
+                words,
+                stand_in::BUILDERS,
+                Box::new(|c| (c == SPEAKING).then_some((ICON, 0))),
+            )
+        };
         hook.after(&RenderCall {
             view: View::DmRow,
             out: at,
@@ -151,7 +155,7 @@ mod tests {
                 &mut hooks,
                 Words::default(),
                 stand_in::BUILDERS,
-                Box::new(|_| true),
+                Box::new(|_| Some((ICON, 0))),
             )
         };
         assert_eq!(hooks.views(), [View::DmRow]);

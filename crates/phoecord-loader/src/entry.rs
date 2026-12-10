@@ -3789,7 +3789,13 @@ fn message_row_surface(
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
     let veil = config.is_enabled("blur_nsfw");
     let timeouts = config.is_enabled("show_timeout_duration");
-    if !config.is_enabled("message_logger") && !config.is_enabled("translate") && !veil && !timeouts
+    let marks = header_marks_on(&config);
+    if !config.is_enabled("message_logger")
+        && !config.is_enabled("translate")
+        && !veil
+        && !timeouts
+        && !marks.0
+        && !marks.1
     {
         return;
     }
@@ -4022,7 +4028,9 @@ fn voice_row_surface(
     use crate::hooks::voice_row;
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    if !config.is_enabled("user_voice_show") {
+    if !config.is_enabled("user_voice_show")
+        || !plugin_flag(&config, "user_voice_show", "showInMemberList", true)
+    {
         return;
     }
     let found = match scan.element_builders() {
@@ -4067,7 +4075,7 @@ fn voice_row_surface(
             builders,
             Box::new({
                 let voice = phoecord_plugins::user_voice_show::shared_voice();
-                move |user| voice.channel_of(user).is_some()
+                move |user| voice.icon_of(user)
             }),
         );
     }
@@ -4081,7 +4089,7 @@ fn voice_row_surface(
             builders,
             Box::new({
                 let voice = phoecord_plugins::user_voice_show::shared_voice();
-                move |channel| voice.dm_in_voice(channel)
+                move |channel| voice.dm_icon(channel)
             }),
         );
     }
@@ -4862,6 +4870,31 @@ fn row_settings(config: &phoecord_transport::config::Config) -> crate::ui::row_u
     }
 }
 
+/// Whether the header marks are on at start: (UserVoiceShow's speaker, MessageLatency's clock).
+#[cfg(target_arch = "x86_64")]
+fn header_marks_on(config: &phoecord_transport::config::Config) -> (bool, bool) {
+    (
+        config.is_enabled("user_voice_show")
+            && plugin_flag(config, "user_voice_show", "showInMessages", true),
+        config.is_enabled("message_latency"),
+    )
+}
+
+#[cfg(target_arch = "x86_64")]
+fn plugin_flag(
+    config: &phoecord_transport::config::Config,
+    plugin: &str,
+    key: &str,
+    default: bool,
+) -> bool {
+    config
+        .plugins
+        .get(plugin)
+        .and_then(|t| t.get(key))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(default)
+}
+
 /// The 2.4.9 message row ([`crate::hooks::row_ui`]): the UI kit's accessories, its clicks when
 /// the click functions are found, and motion when the frame functions are.
 #[cfg(target_arch = "x86_64")]
@@ -4980,7 +5013,10 @@ fn row_ui_surface(
             frames,
             phoecord_i18n::Localizer::new(lang),
             row_settings(config),
-            row_ui::Plugins,
+            row_ui::Plugins {
+                voice: header_marks_on(config).0,
+                latency: header_marks_on(config).1,
+            },
             shared,
         );
         // Last, so the veil covers what the row put into it.

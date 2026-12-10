@@ -585,7 +585,7 @@ fn voice_rows(voice: Option<&Voice>, ui: Ui<'_>) -> Vec<Row> {
         .map(|v| Row {
             text: format!(
                 "{} {}",
-                crate::hooks::voice_row::ICON,
+                phoecord_plugins::user_voice_show::icon(None).0,
                 if v.label.is_empty() {
                     ui("phoenix-profile-voice-call", &[])
                 } else {

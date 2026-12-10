@@ -722,6 +722,14 @@ impl<M: Memory + Send + Sync + 'static> ProfileClient for PhoenixProfile<M> {
 
     fn enabled(&self, plugin: &str) -> bool {
         self.config.is_enabled(plugin)
+            && (plugin != "user_voice_show"
+                || self
+                    .config
+                    .plugins
+                    .get(plugin)
+                    .and_then(|t| t.get("showInUserProfileModal"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true))
     }
 
     fn append_facts(&self, call: &RenderCall, facts: &Facts, sections: &[Section]) {
