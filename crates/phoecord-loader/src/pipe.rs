@@ -14,9 +14,13 @@ use std::{
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     ptr,
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    Foundation::{ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE, LocalFree},
+    Foundation::{
+        ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
+        LocalFree,
+    },
     Security::{
         Authorization::{
             ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
@@ -210,10 +214,30 @@ pub fn connect(name: &str) -> io::Result<File> {
         .open(name)
 }
 
+/// How long [`connect_waiting`] waits for a free instance of the pipe.
+const BUSY_WAIT: Duration = Duration::from_secs(1);
+
+/// [`connect`], retrying while every instance of the pipe is busy. The server holds one listening
+/// instance at a time and makes the next one after a client is accepted, so two requests at once
+/// (a settings page opening one window and closing another) otherwise lose one of them.
+pub fn connect_waiting(name: &str) -> io::Result<File> {
+    let until = Instant::now() + BUSY_WAIT;
+    loop {
+        match connect(name) {
+            Err(e)
+                if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && Instant::now() < until =>
+            {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            other => return other,
+        }
+    }
+}
+
 /// Sends `msgs` to the proxy in order over one new connection, then closes it.
 pub fn send_all(name: &str, msgs: &[crate::ipc::Msg]) -> io::Result<()> {
     use std::io::Write;
-    let mut f = connect(name)?;
+    let mut f = connect_waiting(name)?;
     for m in msgs {
         let line = crate::ipc::encode_line(m).map_err(io::Error::other)?;
         f.write_all(&line)?;
@@ -235,7 +259,7 @@ pub fn request_until(
     last: impl Fn(&crate::ipc::Msg) -> bool,
 ) -> io::Result<Vec<crate::ipc::Msg>> {
     use std::io::{BufReader, Write};
-    let mut f = connect(name)?;
+    let mut f = connect_waiting(name)?;
     let line = crate::ipc::encode_line(msg).map_err(io::Error::other)?;
     f.write_all(&line)?;
     f.flush()?;
@@ -259,5 +283,27 @@ pub fn request_until(
             }
             Err(e) => return Err(io::Error::other(e)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_busy_pipe_is_waited_for() {
+        let name = format!(r"\\.\pipe\phoecord-busy-test-{}", std::process::id());
+        let mut server = PipeServer::bind(&name).unwrap();
+        // Takes the only listening instance until the server accepts and makes the next one.
+        let _first = connect(&name).unwrap();
+        let busy = connect(&name).unwrap_err();
+        assert_eq!(busy.raw_os_error(), Some(ERROR_PIPE_BUSY as i32));
+        let accepting = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            let first = server.accept().unwrap();
+            (server, first)
+        });
+        connect_waiting(&name).unwrap();
+        drop(accepting.join().unwrap());
     }
 }
