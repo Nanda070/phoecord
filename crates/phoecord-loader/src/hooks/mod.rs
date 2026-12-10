@@ -99,6 +99,9 @@ pub mod input;
 pub mod lists;
 /// The theme from the client's start (task 2.4.20): a detour on `App::set_global::<ManaTheme>`.
 pub mod mana_theme;
+/// The member list's marks on Discord 2.0.x, whose rows are UI nodes.
+#[cfg(feature = "dll")]
+pub mod member_nodes;
 /// PlatformIndicators on the member list, drawn with the UI kit (task 2.4.9).
 #[cfg(feature = "dll")]
 pub mod member_row;

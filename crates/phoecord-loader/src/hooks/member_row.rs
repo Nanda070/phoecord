@@ -63,6 +63,11 @@ fn status_tone(status: Status) -> Tone {
     }
 }
 
+/// The glyph drawn for a platform (shared with `member_nodes` on 2.0.x).
+pub fn platform_glyph(platform: Platform) -> &'static str {
+    glyph(platform)
+}
+
 fn glyph(platform: Platform) -> &'static str {
     match platform {
         Platform::Desktop => "🖥",
