@@ -547,7 +547,8 @@ pub struct SettingsTitle {
     /// `{ptr, len, 1, 0}`.
     pub translate: usize,
     /// The pane header's render, `fn(state, ..) -> Header` through the return
-    /// slot on Windows and macOS, a closure Linux inlines it into.
+    /// slot on Windows and macOS, a closure Linux inlines it into, or the
+    /// title helper ([`SettingsTitle::takes_page`]).
     pub header: usize,
     /// The header's call of the page-name function for the title.
     pub call: usize,
@@ -555,6 +556,9 @@ pub struct SettingsTitle {
     /// page from: the first on macOS before 2498, else the second, after a
     /// closure slot the header takes.
     pub state_arg: usize,
+    /// Whether `header` is 2.0.100825's title helper, `fn(page) -> Titles`
+    /// through the return slot, whose `state_arg` is the page itself.
+    pub takes_page: bool,
 }
 
 /// The page-name function, the translate call each page's case shares (right
@@ -563,7 +567,9 @@ pub struct SettingsTitle {
 ///
 /// The header is the one caller besides the sidebar that reads the active
 /// page byte as it opens. It names the page's parent, then the page, so its
-/// last call of the page-name function is the title's.
+/// last call of the page-name function is the title's. 2.0.100825 moved both
+/// names into a helper the header passes the page byte, which [`title_helper`]
+/// finds instead.
 pub fn settings_title(ix: &Index<'_>, page_offset: usize) -> Found<SettingsTitle> {
     const SETUP: usize = 8;
     // macOS opens the header with outlined saves, and Windows arm64 with a
@@ -588,7 +594,7 @@ pub fn settings_title(ix: &Index<'_>, page_offset: usize) -> Found<SettingsTitle
         .next_back()
         .ok_or("the page-name function translates nothing")?;
 
-    let sidebar = ix.literal(b"us-logout").one("us-logout load")?.start;
+    let sidebar = sidebar_render(ix)?.0.start;
     let page = isize::try_from(page_offset).map_err(|err| err.to_string())?;
     // Windows arm64 spills more registers before the read.
     let head = if ix.isa == crate::index::Isa::Aarch64 && ix.image.format == Format::Pe {
@@ -603,12 +609,15 @@ pub fn settings_title(ix: &Index<'_>, page_offset: usize) -> Found<SettingsTitle
         .into_iter()
         .flat_map(|slot| ix.loads_of(slot..slot + 1))
         .map(|(site, _)| site);
-    let headers = ix
+    let callers = ix
         .call_sites(name.start)
         .into_iter()
         .chain(through)
         .filter_map(|site| ix.function(site))
         .filter(|func| func.start != sidebar)
+        .collect::<Vec<_>>();
+    let headers = callers
+        .iter()
         .filter(|func| {
             func.head(head)
                 .iter()
@@ -616,7 +625,33 @@ pub fn settings_title(ix: &Index<'_>, page_offset: usize) -> Found<SettingsTitle
         })
         .map(|func| func.start)
         .collect::<Vec<_>>();
-    let header = ix.func(only(headers, "settings header")?)?;
+    let (header, state_arg, takes_page) = if headers.is_empty() {
+        let (helper, page_arg) = title_helper(ix, name.start, &callers)?;
+        (helper, page_arg, true)
+    } else {
+        let header = ix.func(only(headers, "settings header")?)?;
+        let reads_page = |arg: usize| {
+            let Some(entry) = ix.isa.arg(arg) else {
+                return false;
+            };
+            let mut reads = false;
+            let steps = header.flat_steps();
+            flow::follow(
+                ix.isa,
+                &steps[..steps.len().min(STATE_HEAD)],
+                entry,
+                |step, holds| {
+                    reads |= matches!(step.op, Op::Load { base, offset, size: 1, .. }
+                    if offset == page && holds(base));
+                },
+            );
+            reads
+        };
+        let state_arg = (0..4)
+            .find(|&arg| reads_page(arg))
+            .ok_or("the settings header reads the page from no argument")?;
+        (header, state_arg, false)
+    };
     let call = header
         .steps()
         .iter()
@@ -624,33 +659,45 @@ pub fn settings_title(ix: &Index<'_>, page_offset: usize) -> Found<SettingsTitle
         .map(|step| step.at)
         .next_back()
         .ok_or("the settings header never names its page")?;
-    let reads_page = |arg: usize| {
-        let Some(entry) = ix.isa.arg(arg) else {
-            return false;
-        };
-        let mut reads = false;
-        let steps = header.flat_steps();
-        flow::follow(
-            ix.isa,
-            &steps[..steps.len().min(STATE_HEAD)],
-            entry,
-            |step, holds| {
-                reads |= matches!(step.op, Op::Load { base, offset, size: 1, .. }
-            if offset == page && holds(base));
-            },
-        );
-        reads
-    };
-    let state_arg = (0..4)
-        .find(|&arg| reads_page(arg))
-        .ok_or("the settings header reads the page from no argument")?;
     Ok(SettingsTitle {
         name: name.start,
         translate,
         header: header.start,
         call,
         state_arg,
+        takes_page,
     })
+}
+
+/// The title helper and the argument its page arrives in: the caller of the
+/// page-name function that names two pages, a parent it looks up and then
+/// the page it was passed, still in the page argument at the second call.
+fn title_helper<'ix>(
+    ix: &'ix Index<'ix>,
+    name: usize,
+    callers: &[Func<'ix>],
+) -> Found<(Func<'ix>, usize)> {
+    // The page follows the return slot, which x86-64 passes first and arm64
+    // in x8.
+    let page = ix.isa.slot_arg(0).ok_or("no page register")?;
+    let arg = (0..4)
+        .find(|&arg| ix.isa.arg(arg) == Some(page))
+        .ok_or("the page register is no argument")?;
+    let helpers = callers
+        .iter()
+        .filter(|func| {
+            let steps = func.steps();
+            let mut names = Vec::new();
+            flow::follow(ix.isa, &steps, page, |step, holds| {
+                if step.op == Op::Call(name) {
+                    names.push(holds(page));
+                }
+            });
+            names == [false, true]
+        })
+        .map(|func| func.start)
+        .collect::<Vec<_>>();
+    Ok((ix.func(only(helpers, "settings title helper")?)?, arg))
 }
 
 /// A Mana icon's number, by its name in a table of every icon's name, in
@@ -775,8 +822,8 @@ fn named<'a>(
 /// `nav/settings/user/host/load.rs`, reads the page byte early, and at least
 /// three page setters call it right after storing it.
 ///
-/// The setters a sidebar row runs store and call unconditionally, so clicking
-/// the page already shown calls it too.
+/// Before 2.0.100825 the setters a sidebar row runs stored and called it
+/// unconditionally, so clicking the page already shown called it too.
 pub fn settings_page_changed(ix: &Index<'_>, page_offset: usize) -> Found<usize> {
     // The read is instruction 20 on Win64, after the frame and two field loads,
     // and 46 on newer Linux x64 builds.
@@ -814,6 +861,105 @@ pub fn settings_page_changed(ix: &Index<'_>, page_offset: usize) -> Found<usize>
         .map(|handler| handler.start)
         .collect::<Vec<_>>();
     one("settings page-changed handler", &found)
+}
+
+/// Discord's page setter and the select a sidebar row runs before it.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub struct PageSelect {
+    /// `fn(state: &mut HostState, page: u8, cx: &mut Context<HostState>)`,
+    /// which stores the page and runs the page-changed handler.
+    pub setter: usize,
+    /// `fn(state, page: u8, cx) -> u8`, which every row click runs with its
+    /// page, the one already shown too, and whose answer decides whether its
+    /// caller runs `setter`.
+    pub select: usize,
+}
+
+/// Discord's page setter and the select its callers gate it on.
+///
+/// The setter is the one caller of the page-changed handler (`changed`) that
+/// stores its second argument into its first at the page offset and that a
+/// select gates. The select is the last call before a call of the setter,
+/// followed by a compare and a branch.
+pub fn settings_page_select(
+    ix: &Index<'_>,
+    page_offset: usize,
+    changed: usize,
+) -> Found<PageSelect> {
+    // The store opens the setter on every build seen.
+    const HEAD: usize = 16;
+    // The select's call, compare and branch, and the setter's arguments.
+    const REACH: usize = 12;
+
+    let offset = isize::try_from(page_offset).map_err(|err| err.to_string())?;
+    let (state, page) = (
+        ix.isa.arg(0).ok_or("no state register")?,
+        ix.isa.arg(1).ok_or("no page register")?,
+    );
+    let mut setters = ix
+        .func(changed)?
+        .callers()
+        .iter()
+        .filter(|func| {
+            func.flat_steps().iter().take(HEAD).any(|step| {
+                matches!(step.op, Op::Store { value: Value::Reg(value), base, offset: at, size: 1 }
+                    if value == page && base == state && at == offset)
+            })
+        })
+        .map(|func| func.start)
+        .collect::<Vec<_>>();
+    setters.sort_unstable();
+    setters.dedup();
+    // 2498 has a second setter, which stores the page and runs the handler
+    // alone, and nothing gates it on a select.
+    let mut gated = Vec::new();
+    for setter in setters {
+        let selects = page_selects(ix, setter, REACH)?;
+        if !selects.is_empty() {
+            gated.push((setter, selects));
+        }
+    }
+    let [(setter, selects)] = <[_; 1]>::try_from(gated)
+        .map_err(|gated| format!("settings page setter matched {} times", gated.len()))?;
+    Ok(PageSelect {
+        setter,
+        select: only(selects, "settings page select")?,
+    })
+}
+
+/// The calls `setter`'s callers make right before calling it, within `reach`
+/// steps, whose answer they compare and branch on.
+fn page_selects(ix: &Index<'_>, setter: usize, reach: usize) -> Found<Vec<usize>> {
+    let mut selects = Vec::new();
+    for caller in ix.func(setter)?.callers().iter() {
+        let steps = caller.flat_steps();
+        for (at, _) in steps
+            .iter()
+            .enumerate()
+            .filter(|(_, step)| step.op == Op::Call(setter))
+        {
+            let from = at.saturating_sub(reach);
+            let Some(call) = steps[from..at]
+                .iter()
+                .rposition(|step| matches!(step.op, Op::Call(_)))
+                .map(|call| from + call)
+            else {
+                continue;
+            };
+            // The answer is copied or narrowed (arm64's `and w, w0, #0xff`)
+            // before the compare, so any compare after the call counts.
+            let compared = steps[call + 1..at]
+                .iter()
+                .any(|step| matches!(step.op, Op::Cmp { .. }));
+            let branched = steps[call + 1..at]
+                .iter()
+                .any(|step| matches!(step.op, Op::Branch(_)));
+            if let (true, true, Op::Call(target)) = (compared, branched, steps[call].op) {
+                selects.extend(caller.through_outlined(target));
+            }
+        }
+    }
+    Ok(selects)
 }
 
 /// The client's own message deletes, found from the `MESSAGE_DELETE` handler.
