@@ -38,6 +38,7 @@ pub const NAMES: &[&str] = &[
     "channel_menu_after_anchor",
     "server_menu_push",
     "server_menu_after_anchor",
+    "voice_user_row",
     "settings_header",
     "settings_title",
     "settings_sidebar_push",
@@ -165,6 +166,7 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
             .map(|rows| rows.push),
     );
     found.extend(menus::target_names(ix, rva));
+    found.extend(views::names(ix, rva));
     found.extend(settings::names(ix, rva));
     found.extend(misc::names(ix, rva));
     found.extend(lists::names(ix, rva));
