@@ -28,6 +28,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - 2.4.31: the Install tab's Discord build card chooses Stable or Canary and updates to its newest build in one click; PTB, Development and the in-place install of the listed build are gone.
 - 2.4.31: the daily build watch follows Stable and Canary and opens an issue only when locators miss.
 - Documents and the site (FAQ and wiki, English and Russian) brought up to date with 0.9.8.
+- 2.4.31: the settings locators find their places on Phoenix Stable 2.0.101321 (`phoecord sigs`): settings label, settings visibility, settings section, settings sidebar rows, settings sidebar group, settings title, settings page changed and user panel. Stable no longer loads `account-loading`, loads `us-logout` in a second function, names two Phoenix pages, has one more settings page (25) and builds the user panel's stack in helpers that also load `user-panels`; the locators now tell these apart structurally (partly ported from Sunbird's `crates/sigs`). Older builds still match. Checked with `phoecord sigs` only; not run live on Stable yet.
 
 ### Added
 
