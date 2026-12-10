@@ -31,6 +31,7 @@ pub mod menu;
 pub mod message_command;
 pub mod modal;
 pub mod net_rules;
+pub mod streamer_mode;
 pub mod timers;
 
 use config::Config;

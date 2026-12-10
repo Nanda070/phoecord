@@ -5,6 +5,7 @@ use crate::account::Account;
 use crate::config::Config;
 use crate::message_command::{MessageCommandSink, NoMessageCommands};
 use crate::modal::{ModalSink, NoModals};
+use crate::streamer_mode::{NoStreamerMode, StreamerModeSink};
 use crate::timers::Timers;
 use phoecord_core::{ChainHost, FilePart, Host, HostResponse, MessageCommand, Modal, Val};
 use phoecord_i18n::PluginStrings;
@@ -395,6 +396,10 @@ pub struct Shared {
     /// Where `Host::message_command` sends the client's own reply and edit commands (task
     /// 2.4.18): [`NoMessageCommands`] until a host that drives the client's UI puts its own here.
     pub message_commands: Arc<dyn MessageCommandSink>,
+    /// Where `Host::set_streamer_mode` switches the client's streamer mode (P.73):
+    /// [`NoStreamerMode`] until a host inside the client puts its own here. The observer behind
+    /// the proxy may have one too: the switch is the client's own state, not the wire's.
+    pub streamer_mode: Arc<dyn StreamerModeSink>,
     /// A host that only lets plugins learn (task 2.4.28): nothing is written to disk, nothing is
     /// scheduled and no plugin is switched. Set by [`Shared::read_only`] alone.
     read_only: bool,
@@ -565,6 +570,7 @@ impl Shared {
             os_lang: OnceLock::new(),
             modals: Arc::new(NoModals),
             message_commands: Arc::new(NoMessageCommands),
+            streamer_mode: Arc::new(NoStreamerMode),
             read_only: false,
         }
     }
@@ -697,6 +703,10 @@ impl Host for ProxyHost<'_> {
         self.shared
             .message_commands
             .run(&self.plugin, command, message_id)
+    }
+
+    fn set_streamer_mode(&mut self, on: bool) -> Result<(), String> {
+        self.shared.streamer_mode.set(&self.plugin, on)
     }
 
     fn notify(&mut self, title: &str, body: &str) {
