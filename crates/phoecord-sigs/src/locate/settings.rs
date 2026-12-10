@@ -209,43 +209,46 @@ pub struct Section {
     pub page_offset: usize,
 }
 
-/// The one function that loads `account-loading`, and its first byte read
-/// off `self` or a copy of it at an offset a page byte sits at.
+/// The one function that loads both the Privacy and Notifications pages'
+/// loading ids, and the page byte it reads first.
+///
+/// The byte is read off `self` or a copy of it, at an offset a page byte sits
+/// at. 2.0.100825 dropped `account-loading`, which this used to find it by
+/// alone (Stable 2.0.101321 has no `account-loading` either).
 pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
     const HEAD: usize = 96;
 
-    let func = ix.literal(b"account-loading").one("account-loading load")?;
+    let func = ix
+        .literal(b"privacy-loading")
+        .and(&ix.literal(b"notifications-loading"))
+        .one("settings page loading ids load")?;
     // The hidden return pointer takes the first argument register on x86-64
     // and x8 on arm64, so `self` arrives second or first.
     let this = ix.isa.slot_arg(0).ok_or("no self register")?;
-    let mut copies = vec![this];
-    let page_offset = func
-        .flat_steps()
-        .iter()
-        .take(HEAD)
-        .find_map(|step| {
-            match step.op {
-                Op::Move { dst, src } if copies.contains(&src) => copies.push(dst),
-                // Build 2383 compares the byte in place.
-                Op::Load {
-                    base,
-                    offset,
-                    size: 1,
-                    ..
-                }
-                | Op::CmpMem {
-                    base,
-                    offset,
-                    size: 1,
-                    ..
-                } if copies.contains(&base) && (0x100..0x2000).contains(&offset) => {
-                    return usize::try_from(offset).ok();
-                }
-                _ => {}
+    // 2.0.100825 Linux spills `self` and reloads it before the read.
+    let steps = func.flat_steps();
+    let mut page_offset = None;
+    flow::follow(ix.isa, &steps[..steps.len().min(HEAD)], this, |step, holds| {
+        match step.op {
+            // Build 2383 compares the byte in place.
+            Op::Load {
+                base,
+                offset,
+                size: 1,
+                ..
             }
-            None
-        })
-        .ok_or("settings section active page load not found")?;
+            | Op::CmpMem {
+                base,
+                offset,
+                size: 1,
+                ..
+            } if page_offset.is_none() && holds(base) && (0x100..0x2000).contains(&offset) => {
+                page_offset = usize::try_from(offset).ok();
+            }
+            _ => {}
+        }
+    });
+    let page_offset = page_offset.ok_or("settings section active page load not found")?;
     Ok(Section {
         func: func.start,
         page_offset,
