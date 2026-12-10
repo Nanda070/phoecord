@@ -244,9 +244,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
-### P.61. KeepCurrentChannel (owner: not assigned; 1.x)
+### P.61. KeepCurrentChannel (owner: ken; 1.x)
 
-**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Done:** nothing to port. Vencord's plugin saves the channel on `CHANNEL_SELECT` and goes back to it after a reload or an account switch; Phoenix keeps its place natively in its local store: the keys `libdiscord.last_selected_guild`, `libdiscord.selected_channels` (per server) and `libdiscord.navigation_history` are in 0.1.0.2498 (static).
+
+**Left:** the live confirmation (2.5.1): restart the client in a server's channel, then switch servers and come back; if Phoenix does not come back, the plugin is reopened.
 
 ### P.62. MutedServersActivityBadge (owner: not assigned; 1.x)
 

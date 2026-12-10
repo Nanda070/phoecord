@@ -93,7 +93,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.58** | BetterRoleDot | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
 | **P.59** | ColorSighted | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
 | **P.60** | JumpToTop | everything | rail, channel and member lists, roles, friends | ctyzc | 1.x | 3.2.3 | ✅ |
-| **P.61** | KeepCurrentChannel | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.61** | KeepCurrentChannel | nothing to port: Phoenix keeps the last server and each server's channel itself (`libdiscord.last_selected_guild`, `libdiscord.selected_channels`); a live confirmation (2.5.1) | rail, channel and member lists, roles, friends | ken | 1.x | 3.2.3 | ✅ |
 | **P.62** | MutedServersActivityBadge | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
 | **P.63** | NoOnboardingDelay | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
 | **P.64** | NoSystemBadge | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |

@@ -102,7 +102,7 @@ The 29 🎨 plugins of v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ruling 202
 | ImplicitRelationships | Implicit relationships in Friends | 🌐 + 🎨 | v1.0 | done: data — `/phoecord implicit` / 2 (Friends tab) |
 | IrcColors | Unique username colours | 🎨 UI | 1.x | 3.2.1 |
 | JumpToTop | Jump to the first message | 🎨 UI | 1.x | partial: P.60 (`jump_to_top`): "Jump to Top" over the chat input and in the channel menu posts a local message (only you see it) linking the channel's first message; a click on the link jumps there / not ported: the button in the channel header and the jump without a click (Phoenix's header toolbar and jump are not reachable); the live run is 2.5.1 |
-| KeepCurrentChannel | Return to the last channel after reload | 🎨 UI | 1.x | 3.2.3 |
+| KeepCurrentChannel | Return to the last channel after reload | ♻️ Replaced | — | P.61: native in Phoenix, nothing to port: the client keeps its place itself in its local store (`libdiscord.last_selected_guild`, `libdiscord.selected_channels` per server, `libdiscord.navigation_history`; static, 0.1.0.2498); to confirm live in 2.5.1 (restart, then switch servers and back) |
 | LoadingQuotes | Custom loading quotes | 🎨 UI | 1.x | 3.2.6 |
 | MemberCount | Online, total and voice member counts | 🌐 + 🎨 | v1.0 | done: data — `/phoecord members` / P.81 (counters in the server tooltip and lists) |
 | MentionAvatars | Avatars and role icons in mentions | 🎨 UI | 1.x | 3.2.1 |
