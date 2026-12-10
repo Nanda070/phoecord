@@ -953,14 +953,16 @@ fn append(state: &State, menu: &Menu, vec: usize) {
             "context menu: the native entry record is not readable".into()
         });
     }
-    // PhoeCord's label is a static string under the template's label tag word, which the client's
-    // drop reads: on the 2.0.x server menu (no live check of its labels yet) only a borrowed
-    // label (tag 0, `ArcCow::Borrowed`) is copied, so the drop of PhoeCord's records frees nothing.
-    if menu.dispatched && !layout::borrowed_label(&shape, template) {
+    // On the 2.0.x server menu PhoeCord's label is written whole in the `SharedString`'s static
+    // form, whose drop frees nothing (the native labels there are inline, seen live on
+    // 2.0.101321). A template whose label is not a compact `SharedString` at all is a record laid
+    // out otherwise: nothing is appended to it.
+    if menu.dispatched && !layout::known_label_form(&shape, template) {
         return once(state, LOG_NO_IDS, || {
             format!(
-                "context menu: the {} menu's anchor label is not a static string; its PhoeCord entries are left out",
-                menu.kind.name()
+                "context menu: the {} menu's anchor label is in no known form ({:#04x}); its PhoeCord entries are left out",
+                menu.kind.name(),
+                template[shape.label_ptr - 8]
             )
         });
     }

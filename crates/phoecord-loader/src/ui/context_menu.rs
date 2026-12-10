@@ -227,7 +227,19 @@ pub struct RecordShape {
     pub label_len: usize,
     /// The inline element id: a length byte, then the bytes.
     pub element_id: usize,
+    /// Whether PhoeCord's label is written as a whole `SharedString` in its `&'static str` form
+    /// ([`STATIC_FORM`] in the word before the pointer), whatever form the template's has. The
+    /// 2.0.x server menu's labels are inline ("Mark As Read": its length in that first byte and
+    /// the text after it), so writing only the pointer and length over one would be read back as
+    /// inline bytes.
+    pub static_label: bool,
 }
+
+/// The first byte of a compact `SharedString` holding a `&'static str` (pointer at `+8`, length at
+/// `+16`): its drop frees nothing. Lower values are an inline string's length, `0x19` a heap one.
+pub const STATIC_FORM: u8 = 0x18;
+/// The highest first byte of a compact `SharedString` (`0x19`, the heap form).
+pub const HEAP_FORM: u8 = 0x19;
 
 impl RecordShape {
     /// Every menu on 0.1.0.2208 and 0.1.0.2498, and the message, user and channel menus on 2.0.x
@@ -238,6 +250,7 @@ impl RecordShape {
         label_ptr: LABEL_PTR,
         label_len: LABEL_LEN,
         element_id: ELEMENT_ID,
+        static_label: false,
     };
 
     /// Discord 2.0.x's server menu (2.0.101321, 2.0.101329): the record its item constructor
@@ -250,6 +263,7 @@ impl RecordShape {
         label_ptr: 0x1c0,
         label_len: 0x1c8,
         element_id: 0x1a0,
+        static_label: true,
     };
 
     /// This shape with `size` (the build's own item size).
@@ -287,6 +301,11 @@ impl RecordShape {
             put(&mut r, rc, handler.0);
             put(&mut r, vtable, handler.1);
         }
+        if self.static_label {
+            let form = self.label_ptr - 8;
+            r[form..self.label_ptr].fill(0);
+            r[form] = STATIC_FORM;
+        }
         put(&mut r, self.label_ptr, label_ptr);
         put(&mut r, self.label_len, label_len);
         r[self.element_id..self.element_id + 16].copy_from_slice(id);
@@ -294,14 +313,16 @@ impl RecordShape {
     }
 }
 
-/// Whether `record`'s label is a borrowed string (`ArcCow::Borrowed`, a tag word of 0 before the
-/// pointer), so a copy holding PhoeCord's static label is dropped without freeing anything.
-pub fn borrowed_label(shape: &RecordShape, record: &[u8]) -> bool {
-    shape
-        .label_ptr
-        .checked_sub(8)
-        .and_then(|at| record.get(at..at + 8))
-        .is_some_and(|tag| tag.iter().all(|b| *b == 0))
+/// Whether `record`'s label is a compact `SharedString` (first byte up to [`HEAP_FORM`]), so the
+/// record is laid out as `shape` says and a copy with a static label in its place is dropped
+/// without freeing anything. Only for shapes that write a [`RecordShape::static_label`].
+pub fn known_label_form(shape: &RecordShape, record: &[u8]) -> bool {
+    shape.static_label
+        && shape
+            .label_ptr
+            .checked_sub(8)
+            .and_then(|at| record.get(at))
+            .is_some_and(|form| *form <= HEAP_FORM)
 }
 
 /// The element id of the server menu's anchor entry on Discord 2.0.x, "Mark As Read".
@@ -401,13 +422,34 @@ mod tests {
         assert_eq!(shape.id_of(&r), Some("phoecord-3"));
         // No handler is written: the words where 0x210 records keep it are the template's.
         assert_eq!(r[..0x1a0], template[..0x1a0]);
-        // The label's tag word and everything past the label are the template's.
-        assert_eq!(r[0x1b0..0x1c0], template[0x1b0..0x1c0]);
+        // The label is a whole static-form `SharedString`: 0x18, zeros, pointer, length.
+        assert_eq!(r[0x1b8], STATIC_FORM);
+        assert!(r[0x1b9..0x1c0].iter().all(|b| *b == 0));
+        // The id's tail and everything past the label are the template's.
+        assert_eq!(r[0x1b0..0x1b8], template[0x1b0..0x1b8]);
         assert_eq!(r[0x1d0..], template[0x1d0..]);
-        // Copied only under a borrowed label: tag word 0 at +0x1b8.
-        assert!(!borrowed_label(&shape, &template));
-        template[0x1b8..0x1c0].fill(0);
-        assert!(borrowed_label(&shape, &template));
+    }
+
+    #[test]
+    fn an_inline_native_label_is_a_known_form_and_is_replaced() {
+        let shape = RecordShape::SERVER_2_0;
+        let mut template = vec![0u8; shape.size];
+        // "Mark As Read" inline, as the client keeps it: its length, then the bytes.
+        template[0x1b8] = 12;
+        template[0x1b9..0x1c5].copy_from_slice(b"Mark As Read");
+        assert!(known_label_form(&shape, &template));
+        let r = shape.build(&template, (0, 0), 0x7000, 5, &inline_id("phoecord-0").unwrap());
+        assert_eq!(r[0x1b8], STATIC_FORM);
+        assert_eq!(word_at(&r, 0x1c0), 0x7000);
+        assert_eq!(word_at(&r, 0x1c8), 5);
+        // The heap and static forms are known too; anything else is not a compact string.
+        template[0x1b8] = HEAP_FORM;
+        assert!(known_label_form(&shape, &template));
+        template[0x1b8] = 0x1a;
+        assert!(!known_label_form(&shape, &template));
+        // 0x210 records keep their template's form and are not checked.
+        assert!(!known_label_form(&RecordShape::ITEM, &template));
+        assert!(!RecordShape::ITEM.static_label);
     }
 
     #[test]
