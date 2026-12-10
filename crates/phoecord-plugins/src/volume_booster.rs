@@ -263,7 +263,7 @@ pub(crate) mod base64 {
 
 /// As much of the protobuf wire format as the volumes (and BetterFolders' folders) need.
 pub(crate) mod proto {
-    const VARINT: u64 = 0;
+    pub(crate) const VARINT: u64 = 0;
     const FIXED64: u64 = 1;
     pub(crate) const LEN: u64 = 2;
     const FIXED32: u64 = 5;
@@ -277,7 +277,7 @@ pub(crate) mod proto {
         pub(crate) data: &'a [u8],
     }
 
-    fn varint(buf: &[u8], at: &mut usize) -> Option<u64> {
+    pub(crate) fn varint(buf: &[u8], at: &mut usize) -> Option<u64> {
         let mut value = 0u64;
         for shift in (0..64).step_by(7) {
             let byte = *buf.get(*at)?;
@@ -323,7 +323,7 @@ pub(crate) mod proto {
         Some(out)
     }
 
-    fn put_varint(out: &mut Vec<u8>, mut value: u64) {
+    pub(crate) fn put_varint(out: &mut Vec<u8>, mut value: u64) {
         while value >= 0x80 {
             out.push((value as u8) | 0x80);
             value >>= 7;
