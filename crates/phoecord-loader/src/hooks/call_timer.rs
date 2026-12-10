@@ -1,8 +1,6 @@
-//! The call timer on the account panel (task 2.3.16; Vencord: CallTimer): after `PanelView`'s
-//! render, while you are in a voice call, a row with how long you have been in it
-//! ([`crate::ui::call_timer`]), pinned over the render's root just above the panel
-//! ([`Builders::overlay`], like the quick toggles' card, which moves up by
-//! [`crate::hooks::account::TIMER_ROOM`] so that the two never overlap).
+//! The call timer (task 2.3.16; Vencord: CallTimer): after `PanelView`'s render, while you are in
+//! a voice call, how long you have been in it ([`crate::ui::call_timer`]), pinned over the
+//! render's root ([`Builders::overlay`]) on the voice panel's "Voice Connected" line.
 //!
 //! The time is drawn as pieces of fixed strings ([`crate::ui::call_timer::pieces`]) in a flex row
 //! ([`Builders::block`]), because a text element's string is never freed. Without the style
@@ -11,12 +9,10 @@
 //! It moves once a second without a render per frame: each render asks for the next one only
 //! when the previous request has come due ([`Frames::request_in`], to the next whole second),
 //! and the frames in between cost only a small callback. Without the frame functions the time
-//! only moves when the panel is drawn for some other reason. **Not run on Phoenix** (2.5.1):
-//! where the row lands, and that the frames keep coming while the call lasts and stop when it
-//! ends.
+//! only moves when the panel is drawn for some other reason.
 
 use crate::hooks::abi::Memory;
-use crate::hooks::account::{PANEL_HEIGHT, PANEL_INSET, PANEL_WIDTH};
+use crate::hooks::account::PANEL_INSET;
 use crate::hooks::element::{Block, Builders, Child, ElementError, Placement, holds_element};
 use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
@@ -140,22 +136,24 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> CallTimerHook<M, E> {
     }
 }
 
-/// The row sits on the panel's left edge, right above it.
+/// Where the time goes: on the voice panel's "Voice Connected" line, after that text. Measured on
+/// a screenshot of 0.1.0.2498 (2026-12-10): the line's middle is 130 above the window's bottom
+/// edge, the English text ends 146 from the panel's left edge, and the line's icons are anchored
+/// to the panel's right edge, so a left anchor keeps clear of them down to a panel about 300 wide.
+/// Above the account panel itself is the voice panel's button row, which the time used to cover.
 const ROW_AT: Placement = Placement {
-    top: PANEL_INSET + PANEL_HEIGHT,
-    right: PANEL_INSET,
+    top: PANEL_INSET + 112.0,
+    right: PANEL_INSET + 156.0,
     from_bottom: true,
     from_left: true,
 };
 
-/// The row: as wide as the panel, the pieces side by side, small and quiet.
+/// The row: the pieces side by side, small and quiet, only as wide as they are.
 fn row_style() -> Style {
     Style {
         flex: Some(Direction::Row),
         align: Some(Align::Center),
-        width: Some(Length::Px(PANEL_WIDTH)),
         height: Some(Length::Px(20.0)),
-        padding: Some(crate::hooks::style::Edges::xy(12.0, 0.0)),
         text_size: Some(12.0),
         text_color: Some(Hsla::rgb(0xb5_ba_c1, 1.0)),
         ..Style::default()
@@ -322,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn in_a_call_the_time_goes_under_the_panel_as_pieces() {
+    fn in_a_call_the_time_is_drawn_as_pieces() {
         let mut out = [0x11u64, 0x22, 0x33, 0];
         let at = (&raw mut out) as usize;
         let (hook, lines) = hook(at, stand_in::BUILDERS, Some(3600 + 62));

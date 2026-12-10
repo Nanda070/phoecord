@@ -3259,8 +3259,6 @@ fn call_timer_surface(
     let Some(format) = crate::ui::call_timer::wanted(&config) else {
         return;
     };
-    // The quick toggles' card leaves room for the row, whether or not the row can be drawn.
-    crate::hooks::account::reserve_for_timer();
     let found = scan
         .element_builders()
         .and_then(|b| Ok((b, scan.element_text()?, scan.element_styling()?)))

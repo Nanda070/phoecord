@@ -1,7 +1,6 @@
 //! SpotifyControls' card on the account panel (task 2.3.17; Vencord: SpotifyControls): after
 //! `PanelView`'s render, while a Spotify track plays, a card with its cover, title, artists and
-//! a progress bar between the two times, pinned over the render's root just above the panel (and
-//! above the call timer's row), like the timer ([`crate::hooks::call_timer`]) and the quick
+//! a progress bar between the two times, pinned over the render's root just above the panel, like the timer ([`crate::hooks::call_timer`]) and the quick
 //! toggles' card ([`crate::hooks::account`], which moves up to make room, see
 //! [`crate::hooks::account::reserve_for_player`]).
 //!
@@ -19,7 +18,7 @@
 //! coming.
 
 use crate::hooks::abi::Memory;
-use crate::hooks::account::{PANEL_HEIGHT, PANEL_INSET, PANEL_WIDTH, PLAYER_ROOM, TIMER_ROOM};
+use crate::hooks::account::{PANEL_HEIGHT, PANEL_INSET, PANEL_WIDTH, PLAYER_ROOM};
 use crate::hooks::element::{Block, Builders, Child, Click, Placement, holds_element, intern};
 use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
@@ -120,10 +119,10 @@ const QUIET: u32 = 0xb5_ba_c1;
 const TRACK: u32 = 0x3f_41_45;
 const FILL: u32 = 0x1d_b9_54;
 
-/// The card sits on the panel's left edge, above the call timer's row when that is on.
-fn card_at(timer: bool) -> Placement {
+/// The card sits on the panel's left edge, a gap above it.
+fn card_at() -> Placement {
     Placement {
-        top: PANEL_INSET + PANEL_HEIGHT + PANEL_INSET + if timer { TIMER_ROOM } else { 0.0 },
+        top: PANEL_INSET + PANEL_HEIGHT + PANEL_INSET,
         right: PANEL_INSET,
         from_bottom: true,
         from_left: true,
@@ -300,15 +299,8 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
 
         let card = block(card_style(), &[top, bottom])?;
         // SAFETY: the caller's contract.
-        unsafe {
-            b.overlay(
-                &self.memory,
-                call.out,
-                &[card],
-                card_at(crate::hooks::account::timer_reserved()),
-            )
-        }
-        .map_err(|e| format!("nothing added: {e:?}"))
+        unsafe { b.overlay(&self.memory, call.out, &[card], card_at()) }
+            .map_err(|e| format!("nothing added: {e:?}"))
     }
 
     /// Asks for this view to be rendered at the next whole second of the track, unless a request
