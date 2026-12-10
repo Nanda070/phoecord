@@ -32,6 +32,12 @@ const ALIGN: usize = 0x10;
 /// The runner loads the vtable of a future whose poll sits in
 /// `client/src/command.rs`, and `main` loads the runner's own address.
 ///
+/// Whether the build ships no JSON command runner at all: neither its source file nor its named
+/// command table (Discord 2.0.x).
+pub fn absent(ix: &Index<'_>) -> bool {
+    ix.source(RUNNER_SOURCE).is_empty() && entries(ix, b"get_pending_reply").is_empty()
+}
+
 /// The getter is the store function the `get_pending_reply` command calls
 /// with the command's client, which every command entry stores just past the
 /// arguments it copies:
@@ -42,8 +48,16 @@ const ALIGN: usize = 0x10;
 /// poll:  mov rsi, [state + args]; ..; mov rcx, rsi; call store function
 /// ```
 pub fn commands(ix: &Index<'_>) -> Found<Commands> {
-    let runners = ix
-        .source(RUNNER_SOURCE)
+    let polls = ix.source(RUNNER_SOURCE);
+    if absent(ix) {
+        // Discord 2.0.x (2.0.101321) ships neither the runner's source file nor the named
+        // command table (`get_draft`, `get_pending_reply`, `editor_*`): the JSON command
+        // interface is gone, not moved.
+        return Err(format!(
+            "no {RUNNER_SOURCE} and no command table: this build has no JSON command runner"
+        ));
+    }
+    let runners = polls
         .iter()
         .flat_map(|poll| future_vtables(ix, poll.start))
         .flat_map(|vtable| {

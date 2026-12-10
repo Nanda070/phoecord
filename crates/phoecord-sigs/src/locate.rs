@@ -675,7 +675,13 @@ pub const LOCATORS: &[Locator] = &[
     Locator {
         name: "commands",
         families: DESKTOP,
-        run: |ix| commands::commands(ix).map(|found| format!("{found:x?}")),
+        run: |ix| {
+            if commands::absent(ix) {
+                // Discord 2.0.x removed the interface; nothing in PhoeCord calls it.
+                return Ok("none on this build (no JSON command runner)".to_owned());
+            }
+            commands::commands(ix).map(|found| format!("{found:x?}"))
+        },
     },
     #[cfg(desktop_locators)]
     Locator {
