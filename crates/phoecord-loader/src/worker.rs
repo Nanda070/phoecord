@@ -194,8 +194,34 @@ pub fn prepare_linux_views(
     overlay_surface(&mut hooks, scan, base, log);
     // Stage 4 (3.4.4): the profile's sections, the avatar and banner clicks, the role pills
     // button; each registers only when its plugins are on and its functions are found, and says
-    // why when it is off.
-    profile_surface(&mut hooks, scan, base, log);
+    // why when it is off. The view layout of this build first, as on Windows: the profile reads
+    // the viewed user's id at its offset (else at 0.1.0.2208's, where 2.0.x holds none).
+    let views = crate::hooks::view_layout::for_build(Some(scan.build));
+    match views {
+        Some(layout) if layout.profile_known() => {
+            crate::hooks::view_layout::set_current(layout);
+            log.log(&format!(
+                "view layout: build {} (profile user at {:#x})",
+                scan.build, layout.profile_user
+            ));
+            profile_surface(&mut hooks, scan, base, log);
+        }
+        other => {
+            if let Some(layout) = other {
+                crate::hooks::view_layout::set_current(layout);
+            }
+            log.log(
+                "view wrap: profile off (the viewed user's offset is not known on this build); \
+                 probing its state instead (`profile probe` lines)",
+            );
+            let out: crate::hooks::guard::LogFn =
+                std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+            hooks.add(
+                crate::found::View::Profile,
+                crate::hooks::profile_probe::ProfileProbe::new(crate::hooks::ProcessMemory, out),
+            );
+        }
+    }
     avatar_surface(&mut hooks, scan, base, log);
     role_button_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
