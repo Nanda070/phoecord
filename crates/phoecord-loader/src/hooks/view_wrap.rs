@@ -107,10 +107,10 @@ impl ViewHooks {
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub use install::{Render, prepare};
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 mod install {
     use super::{RenderCall, ViewHook, ViewHooks};
     use crate::found::View;
@@ -303,7 +303,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, windows, target_arch = "x86_64"))]
+#[cfg(all(test, native_hooks))]
 mod detour_tests {
     use super::*;
     use crate::hook::HookSet;

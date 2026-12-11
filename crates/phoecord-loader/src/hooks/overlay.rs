@@ -302,7 +302,8 @@ fn is_element(mem: &dyn Memory, at: usize) -> bool {
     let word = |i: usize| mem.word(at + 8 * i);
     matches!(
         (word(0), word(1), word(2), word(3)),
-        (Some(a), Some(d), Some(v), Some(0)) if a != 0 && d != 0 && v != 0
+        (Some(a), Some(d), Some(v), Some(0))
+            if a != 0 && d != 0 && v != 0 && super::in_image(v)
     )
 }
 

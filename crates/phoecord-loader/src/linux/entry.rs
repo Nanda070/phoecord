@@ -72,7 +72,8 @@ fn constructor() {
 struct Report {
     version: version::ClientVersion,
     detect_ms: u64,
-    reason: String,
+    ui: bool,
+    reason: Option<String>,
 }
 
 fn worker(gate_only: bool, launched: Option<Launched>) {
@@ -142,7 +143,27 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
         log.log(&line);
     }
     crate::structural::set_current(s);
-    let found = report_network(log, &running, &build);
+    let (text_rva, text) = match running.code() {
+        Ok(c) => c,
+        Err(e) => {
+            log.log(&format!("cannot read the client's code: {e}"));
+            return Some(Report {
+                version: v,
+                detect_ms,
+                ui: false,
+                reason: Some("Linux: the client's code is not readable".into()),
+            });
+        }
+    };
+    let scan = crate::found::Scan {
+        sigs: &[],
+        text,
+        text_rva,
+        image_len: running.image_len(),
+        structural: crate::structural::current(),
+        build: &build,
+    };
+    let found = report_network(log, &scan);
     match launched.map(|l| l.mode) {
         Some(Mode::InProcess) => log.log(
             "in-process: not on Linux yet (the network detours read Win64 registers; their \
@@ -163,31 +184,21 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
             }
         }
     }
-    log.log("UI hooks: none on Linux yet (task 3.4.4)");
+    if let Some(range) = running.image_range() {
+        crate::hooks::set_image(range);
+    }
+    let ui = crate::worker::install_linux_views(log, &scan, running.bias);
     Some(Report {
         version: v,
         detect_ms,
-        reason: "Linux: the on-screen hooks come with task 3.4.4".into(),
+        ui,
+        reason: (!ui).then(|| "Linux: no on-screen hook went in".to_string()),
     })
 }
 
 /// Which network entry points this build has, as on Windows (`entry::report_network_plan`).
-fn report_network(log: &Logger, running: &Running, build: &str) -> Option<crate::found::HookPlan> {
-    let (text_rva, text) = match running.code() {
-        Ok(c) => c,
-        Err(e) => {
-            log.log(&format!("network: {e}"));
-            return None;
-        }
-    };
-    let found = crate::found::HookPlan::locate(&crate::found::Scan {
-        sigs: &[],
-        text,
-        text_rva,
-        image_len: running.image_len(),
-        structural: crate::structural::current(),
-        build,
-    });
+fn report_network(log: &Logger, scan: &crate::found::Scan<'_>) -> Option<crate::found::HookPlan> {
+    let found = crate::found::HookPlan::locate(scan);
     for line in found.failures() {
         log.log(&line);
     }
@@ -214,8 +225,8 @@ fn report_to_proxy(log: &Logger, r: &Report) {
             detect_ms: r.detect_ms,
         },
         Msg::Status {
-            ui: false,
-            reason: Some(r.reason.clone()),
+            ui: r.ui,
+            reason: r.reason.clone(),
         },
     ];
     let mut last = None;

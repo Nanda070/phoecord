@@ -23,6 +23,21 @@ pub mod abi;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use crate::linux::memory::ProcessMemory;
+
+/// The client's image, as `start..end` of its mappings, once a worker set it (the Linux worker
+/// does, 3.4.4): what a check of a vtable or code pointer the client handed over compares with.
+static IMAGE: std::sync::OnceLock<std::ops::Range<usize>> = std::sync::OnceLock::new();
+
+/// Sets [`in_image`]'s range; the first one set stays.
+pub fn set_image(range: std::ops::Range<usize>) {
+    let _ = IMAGE.set(range);
+}
+
+/// Whether `addr` lies in the client's image; `true` when no worker set the range (Windows keeps
+/// its checks as they were).
+pub fn in_image(addr: usize) -> bool {
+    IMAGE.get().is_none_or(|r| r.contains(&addr))
+}
 /// This process's memory, read without faulting: `ReadProcessMemory` on itself on Windows
 /// ([`detour::ProcessMemory`]), `process_vm_readv` on itself on Linux
 /// ([`crate::linux::memory::ProcessMemory`], 3.4.4). Shared hook code reads through this one.
