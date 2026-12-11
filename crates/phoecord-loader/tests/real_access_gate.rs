@@ -1,5 +1,5 @@
 //! The access gate's reader on real Phoenix builds (2.4.30): what gate-only depends on. Runs only
-//! when `PHOECORD_PHOENIX_EXE` names one or more local client exes (separated like `PATH`);
+//! when `LUNACORD_PHOENIX_EXE` names one or more local client exes (separated like `PATH`);
 //! otherwise it passes without reading anything. Client binaries never go into the repository.
 
 use phoecord_loader::locators::{Image, access_gate};
@@ -7,7 +7,7 @@ use phoecord_loader::pe::Pe;
 
 #[test]
 fn the_access_gate_reader_is_found_on_the_given_builds() {
-    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+    let Some(paths) = std::env::var_os("LUNACORD_PHOENIX_EXE") else {
         return;
     };
     for path in std::env::split_paths(&paths) {

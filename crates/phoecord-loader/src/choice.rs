@@ -38,19 +38,19 @@ use std::{fs, io};
 /// The launch's transport, as the launcher decided it.
 pub const ENV_MODE: &str = "PHOECORD_TRANSPORT";
 /// The check cache file the loader writes the "failed" mark to.
-pub const ENV_CACHE: &str = "PHOECORD_CHECK_CACHE";
+pub const ENV_CACHE: &str = "LUNACORD_CHECK_CACHE";
 /// The signature folder's hash the launch was decided with (the "failed" mark is keyed by it).
-pub const ENV_SIGNATURES_HASH: &str = "PHOECORD_SIGNATURES_HASH";
+pub const ENV_SIGNATURES_HASH: &str = "LUNACORD_SIGNATURES_HASH";
 /// The `phoecord` program that started this client, so the settings page's "Restart Discord"
 /// can start it again with the loader (2.3.24).
-pub const ENV_LAUNCHER: &str = "PHOECORD_LAUNCHER";
+pub const ENV_LAUNCHER: &str = "LUNACORD_LAUNCHER";
 /// Gate-only (2.4.30): `1` when the launcher wants the access gate's bypass and nothing else,
 /// as on a Discord build PhoeCord was not checked on. Phoenix's own restart passes it on to the
 /// next launch, since the restarted `phoecord launch` inherits this process's environment.
-pub const ENV_GATE_ONLY: &str = "PHOECORD_GATE_ONLY";
+pub const ENV_GATE_ONLY: &str = "LUNACORD_GATE_ONLY";
 /// The Phoenix build a launch started (2.4.30): `installed`, or a version kept beside it.
 /// Phoenix's own restart passes it on, so Ctrl+R starts the same build again.
-pub const ENV_BUILD: &str = "PHOECORD_BUILD";
+pub const ENV_BUILD: &str = "LUNACORD_BUILD";
 /// The cache's file name in PhoeCord's data folder.
 pub const CACHE_FILE: &str = "phoenix-check.json";
 

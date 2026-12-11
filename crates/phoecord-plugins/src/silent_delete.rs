@@ -1067,7 +1067,7 @@ mod tests {
                 body: Some(&mut body),
             },
         );
-        let mut f = j(r#"{"op":0,"t":"PHOECORD_TIMER"}"#);
+        let mut f = j(r#"{"op":0,"t":"LUNACORD_TIMER"}"#);
         p.on_event(
             &mut h,
             Event::Dispatch {

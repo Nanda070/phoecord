@@ -778,12 +778,12 @@ enabled = true
     }
 
     /// Every tweak resolves on real builds, and its site holds the bytes it ships. Runs only when
-    /// `PHOECORD_PHOENIX_EXE` names local `Discord.exe` files (separated like `PATH`): client
+    /// `LUNACORD_PHOENIX_EXE` names local `Discord.exe` files (separated like `PATH`): client
     /// binaries never go into the repository.
     #[test]
     fn the_tweaks_resolve_on_the_given_builds() {
-        let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
-            eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        let Some(paths) = std::env::var_os("LUNACORD_PHOENIX_EXE") else {
+            eprintln!("LUNACORD_PHOENIX_EXE is not set: nothing to check");
             return;
         };
         for path in std::env::split_paths(&paths) {

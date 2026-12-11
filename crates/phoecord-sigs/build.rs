@@ -1,4 +1,4 @@
-//! Hashes the locators' and decoders' sources into `PHOECORD_SIGS_SOURCE`, so a saved locator
+//! Hashes the locators' and decoders' sources into `LUNACORD_SIGS_SOURCE`, so a saved locator
 //! result is only reused by the code that found it, and emits the target groups the locators gate
 //! on as cfgs, since `cfg` has no aliases.
 
@@ -24,7 +24,7 @@ fn main() {
         let bytes = fs::read(path).unwrap_or_default();
         fnv(fnv(hash, name.as_bytes()), &bytes)
     });
-    println!("cargo:rustc-env=PHOECORD_SIGS_SOURCE={hash:016x}");
+    println!("cargo:rustc-env=LUNACORD_SIGS_SOURCE={hash:016x}");
 }
 
 fn aliases() {

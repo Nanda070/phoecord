@@ -11,9 +11,9 @@ pub const DEFAULT_URL: &str =
     "https://raw.githubusercontent.com/Nanda070/phoecord/main/catalog/plugins.json";
 /// Overrides [`DEFAULT_URL`] (a mirror, or a test server). Plain `http://` is accepted only for
 /// this computer.
-pub const URL_ENV: &str = "PHOECORD_CATALOG_URL";
+pub const URL_ENV: &str = "LUNACORD_CATALOG_URL";
 
-/// The index URL to use: `PHOECORD_CATALOG_URL`, else [`DEFAULT_URL`].
+/// The index URL to use: `LUNACORD_CATALOG_URL`, else [`DEFAULT_URL`].
 pub fn index_url() -> String {
     std::env::var(URL_ENV)
         .ok()

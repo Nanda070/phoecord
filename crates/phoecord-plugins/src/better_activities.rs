@@ -699,7 +699,7 @@ mod tests {
                 extra: &mut Vec::new(),
             },
         );
-        let mut tick = j(r#"{"op":0,"t":"PHOECORD_TIMER","d":{"tag":"app_icons"}}"#);
+        let mut tick = j(r#"{"op":0,"t":"LUNACORD_TIMER","d":{"tag":"app_icons"}}"#);
         p.on_event(
             &mut h,
             Event::Dispatch {

@@ -35,10 +35,10 @@ pub const API_VERSION: u32 = 1;
 /// Name of the dispatch a plugin receives when one of its timers ([`Host::schedule`]) is due.
 ///
 /// The host delivers `Event::Dispatch { name: TIMER_EVENT, payload }` with the payload
-/// `{"op":0,"t":"PHOECORD_TIMER","d":{"tag":<tag>}}` to the plugin that scheduled it and to no
+/// `{"op":0,"t":"LUNACORD_TIMER","d":{"tag":<tag>}}` to the plugin that scheduled it and to no
 /// other. A plugin that wants timers says yes to `EventKind::Dispatch { name: TIMER_EVENT }` in
 /// [`Plugin::wants`]. Discord never sends a dispatch with this name.
-pub const TIMER_EVENT: &str = "PHOECORD_TIMER";
+pub const TIMER_EVENT: &str = "LUNACORD_TIMER";
 
 /// Name of the dispatch the host sends when the user deletes a message, before Discord confirms
 /// it (the client's optimistic delete, task 2.3.6). It fires when the client's
@@ -46,11 +46,11 @@ pub const TIMER_EVENT: &str = "PHOECORD_TIMER";
 /// plugin answered or dropped that request itself.
 ///
 /// The payload is a whole frame shaped like Discord's `MESSAGE_DELETE`:
-/// `{"op":0,"t":"PHOECORD_LOCAL_DELETE","d":{"id":<message>,"channel_id":<channel>,"guild_id":<guild>}}`
+/// `{"op":0,"t":"LUNACORD_LOCAL_DELETE","d":{"id":<message>,"channel_id":<channel>,"guild_id":<guild>}}`
 /// (`guild_id` only when the channel's guild is known from `READY` or a later event). It is an observation: dropping it does not stop the delete, and
 /// Discord's own `MESSAGE_DELETE` still follows when the server confirms. Discord never sends a
 /// dispatch with this name.
-pub const LOCAL_DELETE_EVENT: &str = "PHOECORD_LOCAL_DELETE";
+pub const LOCAL_DELETE_EVENT: &str = "LUNACORD_LOCAL_DELETE";
 
 /// Where a plugin works. Decides when it can run and what breaks it (see docs/ARCHITECTURE.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -987,7 +987,7 @@ pub trait Host {
     /// plugin can run delayed work (a pause between deletes, a heartbeat) without client traffic.
     ///
     /// When due, the host delivers `Event::Dispatch { name: TIMER_EVENT, payload:
-    /// {"op":0,"t":"PHOECORD_TIMER","d":{"tag":<tag>}} }` to this plugin only, only while it is
+    /// {"op":0,"t":"LUNACORD_TIMER","d":{"tag":<tag>}} }` to this plugin only, only while it is
     /// enabled, and only if its `wants(EventKind::Dispatch { name: TIMER_EVENT })` is true. Payloads
     /// it queues there (`emit_send`, `emit_dispatch`) go out at once.
     ///
@@ -1245,7 +1245,7 @@ mod tests {
             Err("Host::schedule is not supported by this host".to_string())
         );
         h.cancel_schedule("tick");
-        assert_eq!(TIMER_EVENT, "PHOECORD_TIMER");
+        assert_eq!(TIMER_EVENT, "LUNACORD_TIMER");
     }
 
     #[test]
@@ -1268,7 +1268,7 @@ mod tests {
                 name: "menu_action"
             }
         );
-        assert_eq!(LOCAL_DELETE_EVENT, "PHOECORD_LOCAL_DELETE");
+        assert_eq!(LOCAL_DELETE_EVENT, "LUNACORD_LOCAL_DELETE");
     }
 
     #[test]

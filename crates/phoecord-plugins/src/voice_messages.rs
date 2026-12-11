@@ -1006,7 +1006,7 @@ mod tests {
         );
         // The timer shows the time; Opening the window again replaces it, which is not a cancel.
         mic.ms.store(2_500, SeqCst);
-        let mut timer = j(r#"{"op":0,"t":"PHOECORD_TIMER","d":{"tag":"tick"}}"#);
+        let mut timer = j(r#"{"op":0,"t":"LUNACORD_TIMER","d":{"tag":"tick"}}"#);
         assert!(p.wants(&EventKind::Dispatch { name: TIMER_EVENT }));
         p.on_event(
             &mut h,

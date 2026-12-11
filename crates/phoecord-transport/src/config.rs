@@ -202,9 +202,9 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// `PHOECORD_CONFIG` / `PHOECORD_DATA`, else the OS config and data directories.
+    /// `LUNACORD_CONFIG` / `LUNACORD_DATA`, else the OS config and data directories.
     pub fn resolve() -> Paths {
-        let config = std::env::var_os("PHOECORD_CONFIG")
+        let config = std::env::var_os("LUNACORD_CONFIG")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
                 dirs::config_dir()
@@ -212,7 +212,7 @@ impl Paths {
                     .join("phoecord")
                     .join("config.toml")
             });
-        let data = std::env::var_os("PHOECORD_DATA")
+        let data = std::env::var_os("LUNACORD_DATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
                 dirs::data_dir()

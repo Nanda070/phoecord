@@ -1095,7 +1095,7 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Debug screenshots fix the size themselves (`PHOECORD_GUI_SIZE`).
+        // Debug screenshots fix the size themselves (`LUNACORD_GUI_SIZE`).
         #[cfg(debug_assertions)]
         let fit = crate::devshot::size().is_none();
         #[cfg(not(debug_assertions))]

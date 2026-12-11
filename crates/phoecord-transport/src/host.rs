@@ -245,7 +245,7 @@ impl KvStore {
 /// Desktop notifications (D-Bus on Linux, toasts on Windows, Notification Center on macOS).
 pub fn desktop_notify(title: &str, body: &str) {
     tracing::info!("notify: {title}: {body}");
-    if std::env::var_os("PHOECORD_NO_NOTIFY").is_some() {
+    if std::env::var_os("LUNACORD_NO_NOTIFY").is_some() {
         return;
     }
     let (title, body) = (title.to_string(), body.to_string());
@@ -323,7 +323,7 @@ pub fn desktop_speak(
     volume: f64,
 ) -> Result<(), String> {
     tracing::info!("speak: {text}");
-    if std::env::var_os("PHOECORD_NO_SPEAK").is_some() {
+    if std::env::var_os("LUNACORD_NO_SPEAK").is_some() {
         return Ok(());
     }
     let req = SpeakRequest {

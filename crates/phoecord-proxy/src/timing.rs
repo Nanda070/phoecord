@@ -1,6 +1,6 @@
 //! How long PhoeCord holds traffic: one log line per REST call and per gateway dispatch.
 //!
-//! The lines are `debug` (turn them on with `PHOECORD_LOG=phoecord_proxy=debug,phoecord=info`, or
+//! The lines are `debug` (turn them on with `LUNACORD_LOG=phoecord_proxy=debug,phoecord=info`, or
 //! only these with `phoecord_proxy::timing=debug`); one where PhoeCord's own share reaches
 //! [`SLOW`] is `info`, so it is in `phoecord.log` without any setting. Ids in routes are written
 //! as `{id}`. Gateway dispatches other than messages are `trace` unless they took 1 ms or more

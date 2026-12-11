@@ -542,7 +542,7 @@ fn message_delete(method: &str, route: &str) -> Option<(u64, u64)> {
     }
 }
 
-/// `{"op":0,"t":"PHOECORD_LOCAL_DELETE","d":{"id","channel_id","guild_id"?}}`, ids as strings like
+/// `{"op":0,"t":"LUNACORD_LOCAL_DELETE","d":{"id","channel_id","guild_id"?}}`, ids as strings like
 /// Discord's `MESSAGE_DELETE`; `guild_id` only when the channel's guild is known.
 fn local_delete_payload(channel: u64, message: u64, guild: Option<u64>) -> Val {
     let mut d = Val::map();
@@ -641,7 +641,7 @@ mod tests {
         );
     }
 
-    /// Records the `PHOECORD_LOCAL_DELETE` payloads it gets and wants nothing else.
+    /// Records the `LUNACORD_LOCAL_DELETE` payloads it gets and wants nothing else.
     struct Deletes(phoecord_core::Manifest, Mutex<Vec<Val>>);
 
     impl phoecord_core::Plugin for Deletes {

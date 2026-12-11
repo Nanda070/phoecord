@@ -77,5 +77,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: "Run with `PHOECORD_LOG=phoecord=debug`. Remove tokens and personal data."
+      description: "Run with `LUNACORD_LOG=phoecord=debug`. Remove tokens and personal data."
       render: text

@@ -505,15 +505,15 @@ only = { aob = \"55 8B EC\" }",
         assert!(locate_all(b"not a pe").iter().all(|l| l.result.is_err()));
     }
 
-    /// On a real client exe, when `PHOECORD_TEST_PHOENIX_EXE` names one (never in CI, which has
+    /// On a real client exe, when `LUNACORD_TEST_PHOENIX_EXE` names one (never in CI, which has
     /// none): the signatures the 2.4.16 avatar hook needs resolve once in this repository's table
     /// for its build. Without the variable the test checks nothing.
     #[test]
     fn the_avatar_render_resolves_in_a_real_exe_when_one_is_given() {
-        let Some(path) = std::env::var_os("PHOECORD_TEST_PHOENIX_EXE") else {
+        let Some(path) = std::env::var_os("LUNACORD_TEST_PHOENIX_EXE") else {
             return;
         };
-        let bytes = std::fs::read(&path).expect("the exe named by PHOECORD_TEST_PHOENIX_EXE");
+        let bytes = std::fs::read(&path).expect("the exe named by LUNACORD_TEST_PHOENIX_EXE");
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../signatures");
         let report = check(&bytes, &dir).expect("a client exe");
         let Some(table) = &report.table else {

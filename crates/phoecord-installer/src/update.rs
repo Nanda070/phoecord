@@ -34,10 +34,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The release list of this repository (`[workspace.package] repository` in `Cargo.toml`).
-/// `PHOECORD_UPDATE_URL` replaces it (a local mirror for manual tests; `http://` only to this
+/// `LUNACORD_UPDATE_URL` replaces it (a local mirror for manual tests; `http://` only to this
 /// computer).
 pub fn releases_url() -> String {
-    if let Some(u) = std::env::var_os("PHOECORD_UPDATE_URL") {
+    if let Some(u) = std::env::var_os("LUNACORD_UPDATE_URL") {
         return u.to_string_lossy().into_owned();
     }
     let repo = env!("CARGO_PKG_REPOSITORY").trim_end_matches('/');
@@ -50,9 +50,9 @@ pub fn releases_url() -> String {
 /// The repository's own pages (`https://github.com/<owner>/<repo>`), the fallback when the API
 /// refuses the release list (GitHub's 60 requests an hour per IP without a token answer 403, often
 /// on a shared or VPN address): `releases/latest/download/…` is not rate-limited. `None` when
-/// `PHOECORD_UPDATE_URL` points at a local mirror.
+/// `LUNACORD_UPDATE_URL` points at a local mirror.
 pub fn site_url() -> Option<String> {
-    if std::env::var_os("PHOECORD_UPDATE_URL").is_some() {
+    if std::env::var_os("LUNACORD_UPDATE_URL").is_some() {
         return None;
     }
     let repo = env!("CARGO_PKG_REPOSITORY").trim_end_matches('/');
@@ -1786,7 +1786,7 @@ mod tests {
         assert_eq!(take_relaunch(t.path(), 100), None);
         let r = Relaunch {
             args: vec!["launch".into(), "--channel".into(), "phoenix".into()],
-            env: vec![("PHOECORD_CLIENT".into(), "C:\\p".into())],
+            env: vec![("LUNACORD_CLIENT".into(), "C:\\p".into())],
             at: 100,
         };
         save_relaunch(t.path(), &r).unwrap();
@@ -1830,7 +1830,7 @@ mod tests {
 
     #[test]
     fn the_default_list_is_this_repository() {
-        if std::env::var_os("PHOECORD_UPDATE_URL").is_none() {
+        if std::env::var_os("LUNACORD_UPDATE_URL").is_none() {
             assert_eq!(
                 releases_url(),
                 "https://api.github.com/repos/nanda070/phoecord/releases?per_page=20"

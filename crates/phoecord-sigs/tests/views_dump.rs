@@ -1,6 +1,6 @@
 //! Writes every view's render closure of a real Phoenix exe, `name<TAB>entity<TAB>rva`, to the
-//! file `PHOECORD_VIEWS_OUT`, for diffing two builds by hand (task 2.4.21). Runs only when
-//! `PHOECORD_PHOENIX_EXE` (one exe) and `PHOECORD_VIEWS_OUT` are set; otherwise it passes without
+//! file `LUNACORD_VIEWS_OUT`, for diffing two builds by hand (task 2.4.21). Runs only when
+//! `LUNACORD_PHOENIX_EXE` (one exe) and `LUNACORD_VIEWS_OUT` are set; otherwise it passes without
 //! reading anything. Client binaries never go into the repository.
 
 #![cfg(all(feature = "file", desktop_locators))]
@@ -14,8 +14,8 @@ use phoecord_sigs::{
 #[test]
 fn dump_views_of_the_given_build() {
     let (Some(exe), Some(out)) = (
-        std::env::var_os("PHOECORD_PHOENIX_EXE"),
-        std::env::var_os("PHOECORD_VIEWS_OUT"),
+        std::env::var_os("LUNACORD_PHOENIX_EXE"),
+        std::env::var_os("LUNACORD_VIEWS_OUT"),
     ) else {
         return;
     };

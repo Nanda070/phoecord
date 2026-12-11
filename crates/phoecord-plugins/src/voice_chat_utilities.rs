@@ -975,8 +975,8 @@ mod tests {
         }
         assert_eq!(h.rest_calls.len(), 1);
         for f in [
-            r#"{"op":0,"t":"PHOECORD_TIMER","d":null}"#,
-            r#"{"op":0,"t":"PHOECORD_TIMER","d":{"tag":"vcu:x"}}"#,
+            r#"{"op":0,"t":"LUNACORD_TIMER","d":null}"#,
+            r#"{"op":0,"t":"LUNACORD_TIMER","d":{"tag":"vcu:x"}}"#,
         ] {
             chain.dispatch(&mut h, TIMER_EVENT, &mut j(f), &mut Vec::new());
         }

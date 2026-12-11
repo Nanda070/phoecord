@@ -2683,7 +2683,7 @@ mod tests {
         tick(&p, &mut h, "step");
         assert!(h.rest_calls.is_empty());
         // Garbage frames and a timer with no job.
-        let mut f = j(r#"{"op":0,"t":"PHOECORD_TIMER"}"#);
+        let mut f = j(r#"{"op":0,"t":"LUNACORD_TIMER"}"#);
         p.on_event(
             &mut h,
             Event::Dispatch {

@@ -20,7 +20,7 @@ pub fn log_path(local_app_data: Option<OsString>) -> Option<PathBuf> {
 }
 
 /// PhoeCord's data folder on Linux, as `phoecord_transport::config::Paths::resolve` finds it:
-/// `$PHOECORD_DATA`, else `$XDG_DATA_HOME/phoecord` (an absolute one only, as the XDG spec and the
+/// `$LUNACORD_DATA`, else `$XDG_DATA_HOME/phoecord` (an absolute one only, as the XDG spec and the
 /// `dirs` crate want), else `$HOME/.local/share/phoecord`. The loader runs inside the client, which
 /// `phoecord launch` started with its own environment, so both ends read the same variables.
 pub fn linux_data_dir(
@@ -43,7 +43,7 @@ pub fn linux_data_dir(
 /// [`linux_data_dir`] from this process's environment.
 pub fn data_dir_from_env() -> Option<PathBuf> {
     linux_data_dir(
-        std::env::var_os("PHOECORD_DATA"),
+        std::env::var_os("LUNACORD_DATA"),
         std::env::var_os("XDG_DATA_HOME"),
         std::env::var_os("HOME"),
     )

@@ -12,7 +12,7 @@
 //!   (3.4.4), so `auto` does not pick it yet. `in-process`, asked for explicitly, is passed on as
 //!   on Windows and the loader logs that it cannot run it.
 //! - **No gate-only.** Linux Phoenix has no access screen to pass, so every start is a full one;
-//!   `PHOECORD_GATE_ONLY` inherited from a Windows-style restart is removed from the client's
+//!   `LUNACORD_GATE_ONLY` inherited from a Windows-style restart is removed from the client's
 //!   environment.
 //! - **Process.** Started from its install folder; the `Child` is kept so `launch` can wait for
 //!   it ([`wait_exit`]); a process that is not our child (a restart's `--after-exit`) is waited
@@ -241,7 +241,7 @@ mod tests {
             Some("in-process")
         );
         assert_eq!(
-            env.get("PHOECORD_CHECK_CACHE").map(String::as_str),
+            env.get("LUNACORD_CHECK_CACHE").map(String::as_str),
             Some("/c.json")
         );
         assert!(!env.contains_key("ALL_PROXY"));

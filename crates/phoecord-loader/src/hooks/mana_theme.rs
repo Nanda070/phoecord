@@ -1573,12 +1573,12 @@ background-base-lowest = \"#ff0000\"
     }
 
     /// The theme targets resolve, and their shape passes [`Shape::check`], on real builds. Runs
-    /// only when `PHOECORD_PHOENIX_EXE` names local `Discord.exe` files (separated like `PATH`):
+    /// only when `LUNACORD_PHOENIX_EXE` names local `Discord.exe` files (separated like `PATH`):
     /// client binaries never go into the repository.
     #[test]
     fn the_theme_targets_resolve_on_the_given_builds() {
-        let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
-            eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        let Some(paths) = std::env::var_os("LUNACORD_PHOENIX_EXE") else {
+            eprintln!("LUNACORD_PHOENIX_EXE is not set: nothing to check");
             return;
         };
         for path in std::env::split_paths(&paths) {

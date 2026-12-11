@@ -11,7 +11,7 @@
 //! | `ReadProcessMemory` on itself | `process_vm_readv` on itself ([`memory`]) |
 //! | `VirtualProtect` | `mprotect` with the old protection from `/proc/self/maps` ([`memory`]) |
 //! | `SuspendThread` / `GetThreadContext` | a parking signal handler ([`suspend`]) |
-//! | `%LOCALAPPDATA%\PhoeCord\loader.log` | `$PHOECORD_DATA`, `$XDG_DATA_HOME/phoecord` or `~/.local/share/phoecord` (`crate::log`) |
+//! | `%LOCALAPPDATA%\PhoeCord\loader.log` | `$LUNACORD_DATA`, `$XDG_DATA_HOME/phoecord` or `~/.local/share/phoecord` (`crate::log`) |
 //! | named pipe `\\.\pipe\phoecord-<SID>` | Unix socket `$XDG_RUNTIME_DIR/phoecord/loader.sock` (`crate::pipe`) |
 //!
 //! The hook engine (`crate::hook`: hook sets, install with the other threads held) is the same

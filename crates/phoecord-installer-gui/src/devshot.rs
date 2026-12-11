@@ -1,8 +1,8 @@
 //! Debug builds only: a screenshot of the window for design checks, without a screen recorder.
 //!
-//! `PHOECORD_GUI_SHOT=<file.png>` saves the window at `PHOECORD_GUI_SHOT_AT` seconds (default 2.5)
-//! and closes it. `PHOECORD_GUI_SIZE=<w>x<h>` sets the window size, `PHOECORD_GUI_TAB=<n>` opens
-//! tab `n` (0-based), `PHOECORD_GUI_NOONBOARD=1` skips the onboarding and the terms, and `PHOECORD_GUI_STEP=<n>` the onboarding step `n`. Use with `--dry-run`
+//! `LUNACORD_GUI_SHOT=<file.png>` saves the window at `LUNACORD_GUI_SHOT_AT` seconds (default 2.5)
+//! and closes it. `LUNACORD_GUI_SIZE=<w>x<h>` sets the window size, `LUNACORD_GUI_TAB=<n>` opens
+//! tab `n` (0-based), `LUNACORD_GUI_NOONBOARD=1` skips the onboarding and the terms, and `LUNACORD_GUI_STEP=<n>` the onboarding step `n`. Use with `--dry-run`
 //! (and `--demo`) so nothing real is touched. Release builds compile none of it.
 
 use eframe::egui;
@@ -14,32 +14,32 @@ fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-/// `PHOECORD_GUI_SIZE`, as the window's inner size.
+/// `LUNACORD_GUI_SIZE`, as the window's inner size.
 pub fn size() -> Option<[f32; 2]> {
-    let v = var("PHOECORD_GUI_SIZE")?;
+    let v = var("LUNACORD_GUI_SIZE")?;
     let (w, h) = v.split_once('x')?;
     Some([w.trim().parse().ok()?, h.trim().parse().ok()?])
 }
 
 pub fn tab() -> Option<usize> {
-    var("PHOECORD_GUI_TAB")?.parse().ok()
+    var("LUNACORD_GUI_TAB")?.parse().ok()
 }
 
-/// `PHOECORD_GUI_NOONBOARD`: straight to the main window (no onboarding, terms taken as read).
+/// `LUNACORD_GUI_NOONBOARD`: straight to the main window (no onboarding, terms taken as read).
 pub fn main_window() -> bool {
-    var("PHOECORD_GUI_NOONBOARD").is_some()
+    var("LUNACORD_GUI_NOONBOARD").is_some()
 }
 
 pub fn step() -> Option<u8> {
-    var("PHOECORD_GUI_STEP")?.parse().ok()
+    var("LUNACORD_GUI_STEP")?.parse().ok()
 }
 
 /// Call once per frame: asks for the screenshot when it is due and saves it when it arrives.
 pub fn frame(ctx: &egui::Context) {
-    let Some(path) = var("PHOECORD_GUI_SHOT") else {
+    let Some(path) = var("LUNACORD_GUI_SHOT") else {
         return;
     };
-    let at: f64 = var("PHOECORD_GUI_SHOT_AT")
+    let at: f64 = var("LUNACORD_GUI_SHOT_AT")
         .and_then(|v| v.parse().ok())
         .unwrap_or(2.5);
     // Something (the OS restoring the last frame) may resize the window after it opens.

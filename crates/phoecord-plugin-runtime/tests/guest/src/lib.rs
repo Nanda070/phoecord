@@ -124,7 +124,7 @@ fn dispatch(name: &str) -> Outcome {
             host::cancel_schedule("drop");
             answer(r.and_then(|()| host::schedule(200, "tock")))
         }
-        "PHOECORD_TIMER" => {
+        "LUNACORD_TIMER" => {
             host::log("timer fired");
             outcome(Verdict::Pass)
         }

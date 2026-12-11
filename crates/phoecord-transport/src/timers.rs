@@ -125,7 +125,7 @@ impl Timers {
     }
 }
 
-/// The payload of a timer dispatch: `{"op":0,"t":"PHOECORD_TIMER","d":{"tag":<tag>}}`.
+/// The payload of a timer dispatch: `{"op":0,"t":"LUNACORD_TIMER","d":{"tag":<tag>}}`.
 pub fn timer_payload(tag: &str) -> phoecord_core::Val {
     use phoecord_core::Val;
     let mut d = Val::map();

@@ -139,7 +139,7 @@ struct Launch {
 
 /// The folder a launch's client was picked by (`--client`), passed to the client so Phoenix's own
 /// restart (`phoecord launch --channel phoenix --after-exit`) picks the same one again.
-const ENV_CLIENT: &str = "PHOECORD_CLIENT";
+const ENV_CLIENT: &str = "LUNACORD_CLIENT";
 
 #[derive(Subcommand)]
 enum Cmd {
@@ -293,7 +293,7 @@ fn chain() -> Chain {
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("PHOECORD_LOG")
+            tracing_subscriber::EnvFilter::try_from_env("LUNACORD_LOG")
                 .unwrap_or_else(|_| "phoecord_proxy=info,phoecord=info".into()),
         )
         .with_target(false)
@@ -1765,7 +1765,7 @@ mod tests {
     fn a_kept_build_gets_its_own_data_folders_and_the_installed_one_none() {
         let data = Path::new("C:/L/DiscordPhoenix/phoecord-builds/data/stable");
         let kept = build_env(Some("2.0.101321"), Some(data));
-        assert_eq!(kept[0], ("PHOECORD_BUILD".into(), "2.0.101321".into()));
+        assert_eq!(kept[0], ("LUNACORD_BUILD".into(), "2.0.101321".into()));
         let get = |vars: &[(String, String)], k: &str| {
             vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
         };
@@ -1780,7 +1780,7 @@ mod tests {
         assert_eq!(build_env(Some("2.0.101321"), None).len(), 1);
         assert_eq!(
             build_env(None, None),
-            vec![("PHOECORD_BUILD".into(), "installed".into())]
+            vec![("LUNACORD_BUILD".into(), "installed".into())]
         );
     }
 

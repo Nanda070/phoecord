@@ -924,7 +924,7 @@ fn nothing_to_do_and_malformed_payloads_do_not_panic() {
     assert_eq!(st.lock().phase, Phase::Finished);
     // Odd frames and answers.
     for mut f in [
-        j(r#"{"op":0,"t":"PHOECORD_TIMER","d":{}}"#),
+        j(r#"{"op":0,"t":"LUNACORD_TIMER","d":{}}"#),
         j("null"),
         Rec::timer_frame("x|y"),
     ] {

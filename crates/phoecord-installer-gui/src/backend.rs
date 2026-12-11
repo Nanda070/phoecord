@@ -35,7 +35,7 @@ impl Mode {
     pub fn from_args(args: &[String]) -> Mode {
         let has = |f: &str| args.iter().any(|a| a == f);
         let sandbox = has("--dry-run").then(|| {
-            std::env::var_os("PHOECORD_GUI_SANDBOX")
+            std::env::var_os("LUNACORD_GUI_SANDBOX")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| std::env::temp_dir().join("phoecord-gui-dry-run"))
         });
@@ -109,9 +109,9 @@ impl Mode {
     }
 }
 
-/// The `phoecord` binary: `PHOECORD_BIN`, else next to this executable.
+/// The `phoecord` binary: `LUNACORD_BIN`, else next to this executable.
 pub fn proxy_exe() -> PathBuf {
-    if let Some(p) = std::env::var_os("PHOECORD_BIN") {
+    if let Some(p) = std::env::var_os("LUNACORD_BIN") {
         return PathBuf::from(p);
     }
     let name = format!("phoecord{}", std::env::consts::EXE_SUFFIX);

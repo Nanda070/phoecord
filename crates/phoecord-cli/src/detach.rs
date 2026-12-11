@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 /// Set on the copy started without a window.
 #[cfg(windows)]
-pub const ENV: &str = "PHOECORD_DETACHED";
+pub const ENV: &str = "LUNACORD_DETACHED";
 /// Where the copy without a window writes what it would have printed.
 #[cfg(any(windows, test))]
 pub const LOG: &str = "phoecord.log";

@@ -1,6 +1,6 @@
 //! Every desktop locator on real Phoenix executables, offline. Runs only when
-//! `PHOECORD_PHOENIX_EXE` names one or more local `Discord.exe` files (separated like `PATH`), and
-//! the core targets on Linux builds when `PHOECORD_PHOENIX_ELF` names `bin/discord-phoenix` files:
+//! `LUNACORD_PHOENIX_EXE` names one or more local `Discord.exe` files (separated like `PATH`), and
+//! the core targets on Linux builds when `LUNACORD_PHOENIX_ELF` names `bin/discord-phoenix` files:
 //! client binaries never go into the repository, so without them the tests pass without reading
 //! anything.
 
@@ -14,8 +14,8 @@ use phoecord_sigs::{
 
 #[test]
 fn every_desktop_locator_finds_its_target_on_the_given_builds() {
-    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
-        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+    let Some(paths) = std::env::var_os("LUNACORD_PHOENIX_EXE") else {
+        eprintln!("LUNACORD_PHOENIX_EXE is not set: nothing to check");
         return;
     };
     for path in std::env::split_paths(&paths) {
@@ -38,8 +38,8 @@ fn every_desktop_locator_finds_its_target_on_the_given_builds() {
 /// found; some plugin locators still miss there (`docs/research/phoenix-linux.md`).
 #[test]
 fn the_core_targets_are_found_on_the_given_linux_builds() {
-    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_ELF") else {
-        eprintln!("PHOECORD_PHOENIX_ELF is not set: nothing to check");
+    let Some(paths) = std::env::var_os("LUNACORD_PHOENIX_ELF") else {
+        eprintln!("LUNACORD_PHOENIX_ELF is not set: nothing to check");
         return;
     };
     for path in std::env::split_paths(&paths) {

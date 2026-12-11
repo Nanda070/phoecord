@@ -36,7 +36,7 @@ pub type Found<T> = Result<T, String>;
 
 /// A hash of the locators' and decoders' sources, so what a locator found on
 /// a build is only reused by the code that found it.
-pub const SOURCE: &str = env!("PHOECORD_SIGS_SOURCE");
+pub const SOURCE: &str = env!("LUNACORD_SIGS_SOURCE");
 
 /// The only match, or how many there were.
 fn one<T: Copy>(what: &str, found: &[T]) -> Found<T> {

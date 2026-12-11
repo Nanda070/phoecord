@@ -2,7 +2,7 @@
 //! Discord client, and plugin packages, without a terminal. The work itself is done by
 //! `phoecord-installer`, the same code `phoecord setup` and `phoecord uninstall` run.
 //!
-//! `--dry-run` keeps every change inside a sandbox folder (`PHOECORD_GUI_SANDBOX`, default
+//! `--dry-run` keeps every change inside a sandbox folder (`LUNACORD_GUI_SANDBOX`, default
 //! `<temp>/phoecord-gui-dry-run`) with a simulated trust store; `--demo` adds two made-up Discord
 //! installs to it (for screenshots), `--demo-empty` none.
 
@@ -33,7 +33,7 @@ fn main() -> eframe::Result<()> {
     let mode = backend::Mode::from_args(&args);
     // A downloaded PhoeCord update is installed before the window opens (exits when it takes over).
     let notes = update::at_start(&mode);
-    // Debug builds: `PHOECORD_GUI_SIZE` (crate::devshot) fixes the size, ignoring the saved one.
+    // Debug builds: `LUNACORD_GUI_SIZE` (crate::devshot) fixes the size, ignoring the saved one.
     #[cfg(debug_assertions)]
     let fixed = devshot::size();
     #[cfg(not(debug_assertions))]

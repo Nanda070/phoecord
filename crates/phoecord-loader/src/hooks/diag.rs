@@ -1,5 +1,5 @@
 //! Switches for finding which half of PhoeCord's settings section a client crash needs (task
-//! 2.3.24, live runs beside Sunbird): `PHOECORD_DIAG_SIDEBAR` and `PHOECORD_DIAG_RENDER`, each
+//! 2.3.24, live runs beside Sunbird): `LUNACORD_DIAG_SIDEBAR` and `LUNACORD_DIAG_RENDER`, each
 //! `off` (the hook is not installed), `pass` (installed, logs, changes nothing) or anything else
 //! or unset (on). They are read once per process and are not documented for users.
 
@@ -32,13 +32,13 @@ fn from_env(name: &str) -> Mode {
 /// The sidebar list hook's mode.
 pub fn sidebar() -> Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
-    *MODE.get_or_init(|| from_env("PHOECORD_DIAG_SIDEBAR"))
+    *MODE.get_or_init(|| from_env("LUNACORD_DIAG_SIDEBAR"))
 }
 
 /// The section render hook's mode.
 pub fn render() -> Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
-    *MODE.get_or_init(|| from_env("PHOECORD_DIAG_RENDER"))
+    *MODE.get_or_init(|| from_env("LUNACORD_DIAG_RENDER"))
 }
 
 #[cfg(test)]

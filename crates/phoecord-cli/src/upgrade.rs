@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 /// Set on the launch `phoecord resume-launch` starts after an install: it never installs again
 /// (a setup that failed must not hold the user's click up a second time).
-pub const ENV_RESUMED: &str = "PHOECORD_RESUMED";
+pub const ENV_RESUMED: &str = "LUNACORD_RESUMED";
 
 /// The installer window, next to this binary.
 fn window_exe() -> PathBuf {

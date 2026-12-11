@@ -12,7 +12,7 @@
 //!
 //! **Static on 0.1.0.2498** (2.5.1): the argument roles, that the card takes on the builder's
 //! `out`, and whether its time moves while the pointer rests (nothing here asks for a frame).
-//! With `PHOECORD_RE_VOICE_ROW=1` the hook also logs what it was called with ([`probe_line`]).
+//! With `LUNACORD_RE_VOICE_ROW=1` the hook also logs what it was called with ([`probe_line`]).
 
 use crate::hooks::abi::Memory;
 use crate::hooks::call_timer::user_card;
@@ -21,7 +21,7 @@ use crate::ui::call_timer::Format;
 use std::time::Duration;
 
 /// The environment variable that turns the argument log on.
-pub const PROBE_VAR: &str = "PHOECORD_RE_VOICE_ROW";
+pub const PROBE_VAR: &str = "LUNACORD_RE_VOICE_ROW";
 /// Where the struct behind the fifth argument holds the row's user id.
 const ARG5_AT: usize = 0x48;
 /// The words of the sixth argument's struct.

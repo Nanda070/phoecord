@@ -116,7 +116,7 @@ pub fn rebuild(name: &str, s: Option<i64>, d: &[u8]) -> Result<Vec<u8>, String> 
 
 /// What a dropped dispatch becomes: an event name the client does not know, with the same
 /// sequence number, so the session's `s` still advances (a resume would otherwise replay it).
-pub const DROPPED_EVENT: &str = "PHOECORD_DROPPED";
+pub const DROPPED_EVENT: &str = "LUNACORD_DROPPED";
 
 pub fn dropped(s: Option<i64>) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({ "t": DROPPED_EVENT, "s": s, "op": 0, "d": {} }))

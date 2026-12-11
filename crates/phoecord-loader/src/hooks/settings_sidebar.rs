@@ -928,7 +928,7 @@ unsafe extern "C" fn entry() {
 
 static ENTERED: AtomicBool = AtomicBool::new(false);
 
-/// The log of the live trace (`PHOECORD_DIAG_TRACE` set): every call and pointer the section
+/// The log of the live trace (`LUNACORD_DIAG_TRACE` set): every call and pointer the section
 /// uses is written just before it is used, so a crash leaves the last thing tried.
 static TRACE: OnceLock<LogFn> = OnceLock::new();
 
@@ -951,7 +951,7 @@ fn words(at: usize, count: usize) -> String {
 /// Called with the sidebar's finished list, before the original takes it.
 extern "C" fn on_entry(list: usize) {
     let Some(state) = STATE.get() else { return };
-    if std::env::var_os("PHOECORD_DIAG_TRACE").is_some() {
+    if std::env::var_os("LUNACORD_DIAG_TRACE").is_some() {
         let _ = TRACE.set(state.log.clone());
     }
     if !ENTERED.swap(true, Ordering::Relaxed) {

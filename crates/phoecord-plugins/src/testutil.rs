@@ -142,10 +142,10 @@ pub struct Rec {
 }
 
 impl Rec {
-    /// A due timer: the `PHOECORD_TIMER` frame the proxy delivers for `tag`.
+    /// A due timer: the `LUNACORD_TIMER` frame the proxy delivers for `tag`.
     pub fn timer_frame(tag: &str) -> Val {
         j(&format!(
-            r#"{{"op":0,"t":"PHOECORD_TIMER","d":{{"tag":{}}}}}"#,
+            r#"{{"op":0,"t":"LUNACORD_TIMER","d":{{"tag":{}}}}}"#,
             serde_json::to_string(tag).unwrap()
         ))
     }
