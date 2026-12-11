@@ -722,7 +722,7 @@ impl Engine {
 }
 
 #[cfg(native_hooks)]
-pub use install::{Targets, on_frame, prepare, set_theme};
+pub use install::{Targets, log_line, on_frame, prepare, set_theme};
 
 /// Plain Rust detours and calls, C-like signatures: the same on Windows and Linux (3.4.4). On
 /// Linux 2.0.101321 `set_global` takes `(app, value)` in `rdi`/`rsi`, `global` and `sync_theme`
@@ -967,6 +967,13 @@ mod install {
         Some(unknown)
     }
 
+    /// A line in the hook's log (`loader.log`), once the hook is prepared.
+    pub fn log_line(line: &str) {
+        if let Some(state) = STATE.get() {
+            (state.log)(line);
+        }
+    }
+
     fn note(state: &State, line: &str) {
         let seen = state.logged.fetch_add(1, Ordering::Relaxed);
         if seen < LOGGED {
@@ -1070,10 +1077,10 @@ mod install {
     ///
     /// # Safety
     /// On the client's UI thread with its own app, the client's theme installed.
-    unsafe fn flush_with(state: &State, app: usize, from: &str) {
+    unsafe fn flush_with(state: &State, app: usize, from: &str) -> bool {
         PENDING.store(false, Ordering::Release);
         if state.off.load(Ordering::Relaxed) {
-            return;
+            return false;
         }
         INSIDE.with(|i| i.set(true));
         let mut engine = state.engine.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1087,52 +1094,62 @@ mod install {
         }
         drop(engine);
         INSIDE.with(|i| i.set(false));
+        let went_in = matches!(done, Ok(Flushed::Themed(_) | Flushed::Restored));
         match done {
             Ok(Flushed::Idle | Flushed::Unchanged) => {}
             Ok(Flushed::Themed(n)) => note(
                 state,
-                &format!("installed: {n} colours themed (from the {from})"),
+                &format!(
+                    "installed: {n} colours painted, the global installed again (from the {from})"
+                ),
             ),
             Ok(Flushed::Restored) => note(
                 state,
-                &format!("installed: the client's own colours (from the {from})"),
+                &format!(
+                    "installed: the client's own colours, the global installed again (from the \
+                     {from})"
+                ),
             ),
             Ok(Flushed::Refused(why)) => turn_off(state, &why),
             Err(_) => turn_off(state, "panicked while installing the theme"),
         }
+        went_in
     }
 
     /// After every frame of the overlay's watch, outside a draw on the UI thread with the
     /// client's `&mut App` (`crate::hooks::overlay::on_frame`): installs a theme that waits (the
     /// client's overlay render is not drawn on an idle window, so a live reload waited there for
     /// a click), and every few seconds reads the installed global back, logging what changed.
-    pub fn on_frame(app: usize) {
-        let Some(state) = STATE.get() else { return };
+    /// `true` when a theme went in: the caller then has the root view drawn again.
+    pub fn on_frame(app: usize) -> bool {
+        let Some(state) = STATE.get() else {
+            return false;
+        };
         if state.off.load(Ordering::Relaxed) || INSIDE.with(Cell::get) {
-            return;
+            return false;
         }
         // The watch runs once the root view has drawn, so the client's theme is installed: a
         // theme that waits goes in, even when none was set at start (nothing seen yet).
         if PENDING.load(Ordering::Acquire) {
             // SAFETY: the frame callback runs on the UI thread, outside a draw, with its app.
-            unsafe { flush_with(state, app, "frame watch") };
-            return;
+            return unsafe { flush_with(state, app, "frame watch") };
         }
         match state.engine.try_lock() {
             Ok(engine) if engine.has_base() => {}
-            _ => return,
+            _ => return false,
         }
         let now = crate::hooks::frames::now_ms();
         let last = state.checked_at.load(Ordering::Relaxed);
         if last != 0 && !crate::hooks::frames::has_come(now, last.wrapping_add(CHECK_EVERY_MS)) {
-            return;
+            return false;
         }
         state.checked_at.store(now.max(1), Ordering::Relaxed);
         let Ok(engine) = state.engine.try_lock() else {
-            return;
+            return false;
         };
         // SAFETY: as above.
         unsafe { read_back(state, &engine, app, "a later frame") };
+        false
     }
 
     /// Reads the installed global back and logs it when it differs from the last line logged.
