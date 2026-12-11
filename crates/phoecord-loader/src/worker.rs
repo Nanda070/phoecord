@@ -571,6 +571,19 @@ pub fn start_linux_theme(log: &Logger, t: LinuxTheme) {
 
 // The profile surfaces and the plugin menus' sinks, shared by Windows and Linux (3.4.4, stage 4).
 
+/// The in-process transport of this launch once it runs; always `None` on Linux, where the proxy
+/// carries the network (3.4.4).
+fn in_process() -> Option<std::sync::Arc<crate::transport::InProcessTransport>> {
+    #[cfg(windows)]
+    {
+        crate::start::running()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 /// The profile surface (2.3.14): registered only when one of its plugins is on at start and the
 /// functions it builds with are found. Its switches and language are read once.
 pub fn profile_surface(
@@ -611,9 +624,7 @@ pub fn profile_surface(
     };
     let lang = crate::ui::settings::language(&config);
     // On the proxy transport MutualGroupDMs' list is fetched in the proxy's process (P.2).
-    if config.is_enabled(phoecord_plugins::mutual_group_dms::PLUGIN_ID)
-        && crate::start::running().is_none()
-    {
+    if config.is_enabled(phoecord_plugins::mutual_group_dms::PLUGIN_ID) && in_process().is_none() {
         watch_groups(log);
     }
     let out: crate::hooks::guard::LogFn =
@@ -636,7 +647,7 @@ pub fn profile_surface(
         None => client,
     };
     // On the proxy transport the client's profile answers never pass through the loader.
-    let client = match crate::start::running() {
+    let client = match in_process() {
         Some(_) => client,
         None => client.with_fetch(Box::new(fetch_profile)),
     };
@@ -1071,7 +1082,7 @@ pub struct LazyMenu;
 
 impl LazyMenu {
     pub fn sink() -> Option<Box<dyn crate::hooks::menu_sink::MenuSink>> {
-        match crate::start::running() {
+        match in_process() {
             Some(t) => Some(Box::new(InProcessMenu(t))),
             None => crate::pipe::current_pipe_name()
                 .ok()
