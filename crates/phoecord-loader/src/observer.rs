@@ -264,7 +264,7 @@ impl ObserverSink {
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 impl crate::hooks::gateway_recv::DispatchSink for ObserverSink {
     fn wants(&self) -> bool {
         ObserverSink::wants(self)

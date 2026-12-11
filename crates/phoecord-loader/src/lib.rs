@@ -79,6 +79,10 @@ pub mod transport;
 #[cfg(feature = "dll")]
 pub mod observer;
 
+/// The worker's steps shared by the Windows and Linux loaders (task 3.4.4).
+#[cfg(all(native_hooks, feature = "dll"))]
+pub mod worker;
+
 /// The in-process `Network` behind plugins' `rest` and `fetch` (task 2.2.7).
 #[cfg(feature = "dll")]
 pub mod net;
