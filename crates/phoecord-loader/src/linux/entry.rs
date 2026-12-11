@@ -142,17 +142,28 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
         log.log(&line);
     }
     crate::structural::set_current(s);
-    report_network(log, &running, &build);
+    let found = report_network(log, &running, &build);
     match launched.map(|l| l.mode) {
         Some(Mode::InProcess) => log.log(
             "in-process: not on Linux yet (the network detours read Win64 registers; their \
              System V entries are task 3.4.4): this launch's traffic does not pass PhoeCord; \
              start with --transport proxy",
         ),
-        Some(Mode::Proxy) => log.log("network: the proxy runs the plugin chain for this launch"),
-        None => {}
+        mode => {
+            if mode == Some(Mode::Proxy) {
+                log.log("network: the proxy runs the plugin chain for this launch");
+            }
+            // The proxy keeps the wire; the loader still learns from the dispatches (2.4.28).
+            match &found {
+                Some(_) if crate::hooks::skip::skipped("observer") => {
+                    log.log("gateway observer: off (skipped)")
+                }
+                Some(found) => crate::worker::install_gateway_observer(log, found, running.bias),
+                None => log.log("gateway observer: off (the code was not readable)"),
+            }
+        }
     }
-    log.log("UI hooks: none on Linux yet (task 3.4.4); the client runs untouched");
+    log.log("UI hooks: none on Linux yet (task 3.4.4)");
     Some(Report {
         version: v,
         detect_ms,
@@ -161,10 +172,13 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
 }
 
 /// Which network entry points this build has, as on Windows (`entry::report_network_plan`).
-fn report_network(log: &Logger, running: &Running, build: &str) {
+fn report_network(log: &Logger, running: &Running, build: &str) -> Option<crate::found::HookPlan> {
     let (text_rva, text) = match running.code() {
         Ok(c) => c,
-        Err(e) => return log.log(&format!("network: {e}")),
+        Err(e) => {
+            log.log(&format!("network: {e}"));
+            return None;
+        }
     };
     let found = crate::found::HookPlan::locate(&crate::found::Scan {
         sigs: &[],
@@ -181,6 +195,7 @@ fn report_network(log: &Logger, running: &Running, build: &str) {
     for line in plan.report_network() {
         log.log(&line);
     }
+    Some(found)
 }
 
 /// Retries in the background a few times, then gives up quietly: no proxy means a client started

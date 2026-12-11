@@ -138,15 +138,28 @@ unsafe fn prepare_with(
             "the gateway inflate detour is already prepared".into(),
         ));
     }
-    // SAFETY: forwarded from the caller's contract; `inflate_entry` passes every argument register
-    // to the original and returns its return registers unchanged.
-    let hook = unsafe { set.add(target as *const (), inflate_entry as *const ()) }?;
+    // SAFETY: forwarded from the caller's contract; the entry passes every argument register to
+    // the original and returns its return registers unchanged.
+    let hook = unsafe { set.add(target as *const (), entry()) }?;
     ORIGINAL.store(hook.original() as usize, Ordering::Release);
     Ok(())
 }
 
-/// The detour: the original first (`rdx`, `r8`, `r9` untouched), then [`on_inflated`] with the
-/// output pointer kept in `rsi` (callee-saved).
+/// The detour's entry for this ISA.
+#[cfg(windows)]
+fn entry() -> *const () {
+    inflate_entry as *const ()
+}
+
+/// The detour's entry for this ISA.
+#[cfg(target_os = "linux")]
+fn entry() -> *const () {
+    phoecord_inflate_entry_sysv as *const ()
+}
+
+/// The detour (Win64): the original first (`rdx`, `r8`, `r9` untouched), then [`on_inflated`]
+/// with the output pointer kept in `rsi` (callee-saved).
+#[cfg(windows)]
 #[unsafe(naked)]
 unsafe extern "C" fn inflate_entry() {
     std::arch::naked_asm!(
@@ -168,6 +181,60 @@ unsafe extern "C" fn inflate_entry() {
         hook = sym on_inflated,
         original = sym ORIGINAL,
     );
+}
+
+// The detour (System V, task 3.4.4): the output pointer arrives in `rdi` and is kept in `rbx`
+// (callee-saved) across the original, whose argument registers are passed on untouched; then
+// [`on_inflated`] with it, and the original's `rax:rdx` returned. Module assembly with CFI, so an
+// unwind through it from the original reads its frame right. Entry `rsp` is 8 mod 16: one push
+// and 16 bytes keep both calls aligned.
+#[cfg(target_os = "linux")]
+std::arch::global_asm!(
+    ".pushsection .text",
+    ".p2align 4",
+    ".globl phoecord_inflate_entry_sysv",
+    ".type phoecord_inflate_entry_sysv, @function",
+    "phoecord_inflate_entry_sysv:",
+    ".cfi_startproc",
+    "push rbx",
+    ".cfi_adjust_cfa_offset 8",
+    ".cfi_offset rbx, -16",
+    "sub rsp, 16",
+    ".cfi_adjust_cfa_offset 16",
+    "mov rbx, rdi",
+    "call qword ptr [rip + {original}]",
+    "mov [rsp], rax",
+    "mov [rsp + 8], rdx",
+    "mov rdi, rbx",
+    "call {hook}",
+    "mov rax, [rsp]",
+    "mov rdx, [rsp + 8]",
+    "add rsp, 16",
+    ".cfi_adjust_cfa_offset -16",
+    "pop rbx",
+    ".cfi_adjust_cfa_offset -8",
+    ".cfi_restore rbx",
+    "ret",
+    ".cfi_endproc",
+    ".size phoecord_inflate_entry_sysv, . - phoecord_inflate_entry_sysv",
+    ".popsection",
+    hook = sym on_inflated,
+    original = sym ORIGINAL,
+);
+
+#[cfg(target_os = "linux")]
+// SAFETY: defined by the module assembly above; only its address is used, as a detour.
+unsafe extern "C" {
+    fn phoecord_inflate_entry_sysv();
+}
+
+/// Whether the per-frame handler's detour can take queued payloads (Windows; the in-process
+/// transport is not on Linux yet).
+fn frame_hook_active() -> bool {
+    #[cfg(windows)]
+    return super::gateway_frame::active();
+    #[cfg(not(windows))]
+    false
 }
 
 const LOG_TOO_BIG: u32 = 1;
@@ -226,7 +293,7 @@ fn observe(state: &State, out: usize) {
         // The sink has learned what it wanted; the frame goes to the client as it came.
         return;
     }
-    if super::gateway_frame::active() {
+    if frame_hook_active() {
         stash(before, after);
     } else if !before.is_empty() || !after.is_empty() {
         once(state, LOG_LOCALS, || {
@@ -310,5 +377,35 @@ mod tests {
         assert_eq!(read_frame(&mem, 0x100), None, "still compressed bytes");
         let mem = Fake(vec![(0x100, out(2, 0x900, 4)), (0x900, b"{}{}".to_vec())]);
         assert_eq!(read_frame(&mem, 0x100), None, "length over capacity");
+    }
+}
+
+/// The System V entry (3.4.4) on a stand-in inflater: every argument reaches the original, its
+/// `rax:rdx` comes back, and with no state prepared the hook leaves the output alone.
+#[cfg(all(test, target_os = "linux"))]
+mod sysv_tests {
+    use super::*;
+
+    #[repr(C)]
+    #[derive(Debug, PartialEq)]
+    struct Pair(usize, usize);
+
+    extern "C" fn stand_in(out: *mut usize, a: usize, b: usize) -> Pair {
+        // SAFETY: `out` is the test's own word.
+        unsafe { *out = a + b };
+        Pair(out as usize, 7)
+    }
+
+    #[test]
+    fn the_entry_passes_arguments_and_returns_the_pair() {
+        ORIGINAL.store(stand_in as *const () as usize, Ordering::Release);
+        let mut word = 0usize;
+        // SAFETY: the entry follows the stand-in's System V signature; it calls the stand-in
+        // through `ORIGINAL` and then `on_inflated`, which returns at once with no state.
+        let entry: extern "C" fn(*mut usize, usize, usize) -> Pair =
+            unsafe { std::mem::transmute(entry()) };
+        let got = entry(&mut word, 40, 2);
+        assert_eq!(word, 42);
+        assert_eq!(got, Pair(std::ptr::from_mut(&mut word) as usize, 7));
     }
 }

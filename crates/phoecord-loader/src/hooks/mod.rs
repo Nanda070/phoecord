@@ -76,7 +76,7 @@ pub mod frame_scripts;
 pub mod frames;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod gateway_frame;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod gateway_recv;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod gateway_send;
