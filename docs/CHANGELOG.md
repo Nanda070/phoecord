@@ -13,6 +13,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- PermissionsViewer, ViewIcons, BetterRoleContext, VcNarrator, MemberCount, VolumeBooster and ShowConnections see the gateway through the proxy again when no other gateway plugin is on. They read dispatches without asking the proxy to decode the gateway, so it passed the gateway through untouched: PermissionsViewer answered "not known yet" for every member (seen on Phoenix Stable 2.0.101321). A test now holds every built-in plugin that wants a dispatch to want the gateway too.
 - A Phoenix download or install that was killed or crashed no longer blocks the next one with "another Phoenix download is running" for an hour: on Windows the download lock is now the open file itself, which the system releases when the process ends.
 
 ## [0.10.1] - 2026-12-10
