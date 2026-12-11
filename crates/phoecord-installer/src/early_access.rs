@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 /// ordinary Electron Discord (`install-state\handoff.toml`, `trigger = "boot_fallback"`). A
 /// Phoenix that was killed or crashed (a forced close, a PC shut down with Discord open, a test
 /// run) leaves its count, so after a few of those PhoeCord's shortcut would open Electron instead,
-/// stuck on "reconnecting" behind a proxy set up for Phoenix. A start through PhoeCord is a
+/// stuck on "reconnecting" behind a proxy set up for Phoenix. A start through Lunacord Phoenix is a
 /// deliberate one: the count goes back to 0 first. Returns the count it found when it reset one.
 pub fn reset_boot_attempts(data: &Path) -> Option<u64> {
     let file = data.join(BOOT_STATE);
@@ -233,7 +233,7 @@ pub fn ensure_shortcuts(
             &file,
             &env.proxy_exe,
             &args,
-            &format!("Start {name} through PhoeCord"),
+            &format!("Start {name} through Lunacord Phoenix"),
         )?;
         let logged = entries
             .iter()

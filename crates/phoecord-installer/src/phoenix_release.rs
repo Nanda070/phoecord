@@ -296,7 +296,7 @@ pub fn install_fresh(
     Ok(distro.version)
 }
 
-/// The Start menu and desktop shortcuts that start Phoenix through PhoeCord, logged so
+/// The Start menu and desktop shortcuts that start Phoenix through Lunacord Phoenix, logged so
 /// `uninstall` removes them.
 pub fn create_shortcuts(
     env: &Env,
@@ -321,7 +321,7 @@ pub fn create_shortcuts(
             &file,
             &env.proxy_exe,
             &shortcut::arguments(Channel::Phoenix),
-            &format!("Start {name} through PhoeCord"),
+            &format!("Start {name} through Lunacord Phoenix"),
         )?;
         if !existed {
             log.record(Step::File { path: file.clone() })?;

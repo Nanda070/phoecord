@@ -268,7 +268,7 @@ impl App {
         let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
         theme::paint_mark(ui.painter(), r);
         ui.add_space(theme::S4);
-        widgets::h1(ui, "PhoeCord");
+        widgets::h1(ui, "Lunacord Phoenix");
         widgets::muted(
             ui,
             self.tr.f(

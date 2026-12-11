@@ -256,7 +256,7 @@ pub fn install_target_shortcut(
             &file,
             &env.proxy_exe,
             &target_arguments(t),
-            &format!("Start {name} through PhoeCord"),
+            &format!("Start {name} through Lunacord Phoenix"),
         )?,
         _ => std::fs::write(&file, desktop_text(&env.proxy_exe, t))
             .with_context(|| format!("writing {}", file.display()))?,
@@ -539,10 +539,10 @@ mod tests {
             Path::new(r"C:\Users\O'Neil\Start Menu\Discord (PhoeCord).lnk"),
             Path::new(r"C:\Program Files\phoecord.exe"),
             "launch --channel canary",
-            "Start $(evil) through PhoeCord",
+            "Start $(evil) through Lunacord Phoenix",
         );
         assert!(s.contains(r"'C:\Users\O''Neil\Start Menu\Discord (PhoeCord).lnk'"));
         assert!(s.contains("$s.Arguments = 'launch --channel canary'"));
-        assert!(s.contains("'Start $(evil) through PhoeCord'"));
+        assert!(s.contains("'Start $(evil) through Lunacord Phoenix'"));
     }
 }

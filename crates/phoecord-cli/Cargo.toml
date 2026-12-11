@@ -52,5 +52,5 @@ tempfile = "3"
 workspace = true
 
 [[bin]]
-name = "phoecord"
+name = "lunacord-phoenix"
 path = "src/main.rs"

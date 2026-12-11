@@ -44,7 +44,7 @@ pub fn color_tokens(s: &Settings) -> Vec<(&'static str, String)> {
 /// `name` for a `theme.toml`, empty text falling back as [`Theme::from_toml`] would.
 fn theme_name(s: &Settings) -> &str {
     let t = s.theme_name.trim();
-    if t.is_empty() { "PhoeCord theme" } else { t }
+    if t.is_empty() { "Lunacord Phoenix theme" } else { t }
 }
 
 /// A TOML string literal: PDSTheme's own project may hold quotes or backslashes in its text
@@ -183,7 +183,7 @@ mod tests {
             ..Settings::default()
         };
         let (theme, _) = Theme::from_toml(&to_toml(&s, None), "x").unwrap();
-        assert_eq!(theme.name, "PhoeCord theme");
+        assert_eq!(theme.name, "Lunacord Phoenix theme");
     }
 
     #[test]
