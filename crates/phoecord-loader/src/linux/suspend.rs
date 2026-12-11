@@ -334,7 +334,6 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
 
-    /// Busy threads stop and go on; the counter does not move while they are held.
     #[test]
     fn a_thread_s_status_and_masks_read() {
         let st = parse_status(
@@ -382,22 +381,27 @@ mod tests {
         blocker.join().unwrap();
     }
 
+    /// Busy threads stop and go on; the counter does not move while they are held.
     #[test]
     fn busy_threads_are_held_and_released() {
         let _serial = crate::hook::serial();
         let stop = Arc::new(AtomicBool::new(false));
         let count = Arc::new(AtomicU64::new(0));
+        let started = Arc::new(AtomicUsize::new(0));
         let workers: Vec<_> = (0..4)
             .map(|_| {
-                let (stop, count) = (stop.clone(), count.clone());
+                let (stop, count, started) = (stop.clone(), count.clone(), started.clone());
                 std::thread::spawn(move || {
+                    started.fetch_add(1, Ordering::AcqRel);
                     while !stop.load(Ordering::Relaxed) {
                         count.fetch_add(1, Ordering::Relaxed);
                     }
                 })
             })
             .collect();
-        while count.load(Ordering::Relaxed) < 1000 {
+        // Every worker in its loop first: glibc starts a thread with every signal blocked until
+        // its start routine runs, and a round leaves such a thread running.
+        while started.load(Ordering::Acquire) < 4 || count.load(Ordering::Relaxed) < 1000 {
             std::thread::yield_now();
         }
         for _ in 0..20 {
