@@ -1135,13 +1135,20 @@ impl Scan<'_> {
     /// `StyleRefinement` PhoeCord then sizes, so its call of the default must be the very
     /// function [`Scan::element_layout`] takes: else the build is not the one read.
     pub fn element_image(&self) -> Result<Found<ElementImage>, LocatorError> {
-        let rva = self.rva(ELEMENT_IMAGE)?;
+        let (rva, structural) = self.located(ELEMENT_IMAGE)?;
         let layout = self.element_layout()?.rva;
-        let call = rva + IMAGE_STYLE_CALL;
-        match self.call_target(call) {
-            None => return Err(LocatorError::NotACall(ELEMENT_IMAGE, call)),
-            Some(to) if to != layout => return Err(LocatorError::Disagrees(ELEMENT_IMAGE, to)),
-            Some(_) => {}
+        // The structural locator takes only a constructor whose one call is the style default
+        // (`phoecord_sigs::table::elements::image_news`), whatever its encoding: on Linux it is
+        // `call [rip + slot]` through the GOT. A table match is checked at its known place.
+        if !structural {
+            let call = rva + IMAGE_STYLE_CALL;
+            match self.call_target(call) {
+                None => return Err(LocatorError::NotACall(ELEMENT_IMAGE, call)),
+                Some(to) if to != layout => {
+                    return Err(LocatorError::Disagrees(ELEMENT_IMAGE, to));
+                }
+                Some(_) => {}
+            }
         }
         Ok(Found {
             rva,
