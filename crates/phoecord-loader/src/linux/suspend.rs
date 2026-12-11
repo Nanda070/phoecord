@@ -13,7 +13,8 @@
 //! - A thread that blocks the signal (its `SigBlk` in `/proc`) is left running: it would never
 //!   take it, and such threads (drivers, helpers) run none of the UI code the hooks patch. They
 //!   are named for the log ([`left_running`]); the main thread, which runs the UI, never is. A
-//!   thread that exits mid-round is not waited for.
+//!   thread that exits mid-round is not waited for. A thread seen blocking it is read again a
+//!   few times first, since glibc blocks every signal for a moment around `pthread_create`.
 //! - A thread that does not check in within [`ARRIVAL`] fails the round: the others are released
 //!   and the error names it ([`HookError::Stuck`]); `hook::while_suspended` tries again a few
 //!   times with a growing pause.
@@ -167,30 +168,56 @@ fn masks(mask: u64, sig: libc::c_int) -> bool {
 /// signal) is left running, since it never takes the signal and runs none of the client's UI
 /// code a hook patches; one that is exiting is not waited for. Read before the round, so the
 /// window allocates nothing for it. A thread that vanishes while the folder is read is skipped.
-fn other_threads(sig: libc::c_int) -> Option<(Vec<i32>, Vec<String>)> {
+fn other_threads(sig: libc::c_int) -> Result<(Vec<i32>, Vec<String>), HookError> {
     let me = gettid();
     // SAFETY: plain system call.
     let main = unsafe { libc::getpid() };
     let mut stop = Vec::new();
     let mut left = Vec::new();
-    for e in std::fs::read_dir("/proc/self/task").ok()?.flatten() {
+    let dir = std::fs::read_dir("/proc/self/task")
+        .map_err(|e| HookError::Stuck(format!("cannot list /proc/self/task: {e}")))?;
+    for e in dir.flatten() {
         let Some(tid) = e.file_name().to_str().and_then(|t| t.parse::<i32>().ok()) else {
             continue;
         };
         if tid == me {
             continue;
         }
-        match status(tid) {
+        match settled_status(tid, sig) {
             // Gone already.
             None => {}
             Some(st) if matches!(st.state, 'Z' | 'X') => {}
             // The main thread runs the client's UI, the code the hooks patch: never left running.
-            Some(st) if masks(st.blocked, sig) && tid == main => return None,
+            Some(st) if masks(st.blocked, sig) && tid == main => {
+                return Err(HookError::Stuck(
+                    "the main thread blocks the stop signal".into(),
+                ));
+            }
             Some(st) if masks(st.blocked, sig) => left.push(format!("{tid} ({})", st.name)),
             Some(_) => stop.push(tid),
         }
     }
-    Some((stop, left))
+    Ok((stop, left))
+}
+
+/// How many times a thread that blocks the round's signal is read again before it is left
+/// running, and the pause between reads.
+const BLOCK_RECHECKS: u32 = 5;
+const BLOCK_RECHECK_PAUSE: Duration = Duration::from_millis(1);
+
+/// A thread's status, read again a few times while it blocks `sig`: glibc blocks every signal in
+/// a thread for the moment it spends in `pthread_create` (and in the new thread until its start
+/// routine runs), which must not leave it running or, for the main thread, fail the round.
+fn settled_status(tid: i32, sig: libc::c_int) -> Option<Status> {
+    let mut st = status(tid)?;
+    for _ in 0..BLOCK_RECHECKS {
+        if !masks(st.blocked, sig) {
+            break;
+        }
+        std::thread::sleep(BLOCK_RECHECK_PAUSE);
+        st = status(tid)?;
+    }
+    Some(st)
 }
 
 /// Whether thread `tid` of this process still exists: signal 0 checks without sending, and
@@ -219,8 +246,7 @@ impl Suspended {
     /// signalled or does not check in.
     pub(crate) fn all_other_threads() -> Result<Suspended, HookError> {
         let sig = signal().ok_or(HookError::Stuck("no free real-time signal".into()))?;
-        let (candidates, left) =
-            other_threads(sig).ok_or(HookError::Stuck("cannot list /proc/self/task".into()))?;
+        let (candidates, left) = other_threads(sig)?;
         if candidates.len() > MAX_THREADS {
             return Err(HookError::Stuck(format!("{} threads", candidates.len())));
         }
@@ -334,6 +360,20 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
 
+    /// A round, tried again a few times as `hook::while_suspended` does: the test harness's own
+    /// threads come and go.
+    fn hold() -> Result<Suspended, HookError> {
+        let mut last = None;
+        for _ in 0..3 {
+            match Suspended::all_other_threads() {
+                Ok(s) => return Ok(s),
+                Err(e) => last = Some(e),
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Err(last.expect("tried at least once"))
+    }
+
     #[test]
     fn a_thread_s_status_and_masks_read() {
         let st = parse_status(
@@ -370,7 +410,7 @@ mod tests {
             }
         });
         let tid = rx.recv().unwrap();
-        let held = Suspended::all_other_threads().expect("the blocker does not fail the round");
+        let held = hold().expect("the blocker does not fail the round");
         drop(held);
         assert!(
             left_running()
@@ -405,7 +445,7 @@ mod tests {
             std::thread::yield_now();
         }
         for _ in 0..20 {
-            let held = Suspended::all_other_threads().expect("every thread checks in");
+            let held = hold().expect("every thread checks in");
             let before = count.load(Ordering::Relaxed);
             std::thread::sleep(Duration::from_millis(5));
             assert_eq!(
