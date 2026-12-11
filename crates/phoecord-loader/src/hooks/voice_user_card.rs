@@ -95,7 +95,7 @@ pub use install::prepare;
 mod install {
     use super::*;
     use crate::hook::{HookError, HookSet};
-    use crate::hooks::detour::ProcessMemory;
+    use crate::hooks::ProcessMemory;
     use crate::hooks::guard::LogFn;
     use std::collections::HashSet;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

@@ -53,7 +53,7 @@ mod imp {
     use super::{HOLD, op_of, waits_for_engine};
     use crate::found::GATEWAY_SEND_TEXT;
     use crate::hook::{HookError, HookSet};
-    use crate::hooks::detour::ProcessMemory;
+    use crate::hooks::ProcessMemory;
     use crate::hooks::early;
     use crate::hooks::gateway::GatewayAction;
     use crate::hooks::gateway_send::{FrameSink, put_string, read_frame};

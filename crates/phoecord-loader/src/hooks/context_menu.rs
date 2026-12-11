@@ -37,8 +37,8 @@
 //! made one shorter and the record is dropped with the client's own drop glue, as the client
 //! drops any record it does not keep.
 
+use super::ProcessMemory;
 use super::abi::Memory;
-use super::detour::ProcessMemory;
 use super::guard::{Breaker, LogFn};
 use crate::hook::{HookError, HookSet};
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};

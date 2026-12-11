@@ -758,8 +758,8 @@ pub use install::{Targets, prepare, set_theme};
 mod install {
     use super::{Client, Engine, Flushed, ID, Installed, Shape, Tokens};
     use crate::hook::{HookError, HookSet};
+    use crate::hooks::ProcessMemory;
     use crate::hooks::abi::Memory;
-    use crate::hooks::detour::ProcessMemory;
     use crate::hooks::guard::LogFn;
     use crate::theme::Theme;
     use std::cell::Cell;

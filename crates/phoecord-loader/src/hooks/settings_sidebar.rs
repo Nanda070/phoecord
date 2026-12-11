@@ -23,8 +23,8 @@
 //!
 //! **Not run on Phoenix** (2.5.1).
 
+use super::ProcessMemory;
 use super::abi::Memory;
-use super::detour::ProcessMemory;
 use super::element::{SharedString, Two, intern};
 use super::guard::{Breaker, LogFn};
 use super::settings_host::Host;

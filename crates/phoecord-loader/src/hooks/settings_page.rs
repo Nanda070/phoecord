@@ -32,8 +32,8 @@
 //! **Not run on Phoenix** (2.5.1): the 0.9.3 page and modal have not been seen painted; that a
 //! page redraws after one of Windows' dialogs closes rests on the window getting the focus back.
 
+use super::ProcessMemory;
 use super::abi::Memory;
-use super::detour::ProcessMemory;
 use super::dismiss::Dismiss;
 use super::element::{ANY_ELEMENT_WORDS, Builders, Child, ElementError, holds_element};
 use super::frames::{self, Frames};

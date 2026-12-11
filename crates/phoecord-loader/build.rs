@@ -6,6 +6,15 @@ use std::{env, fmt::Write as _, fs, path::PathBuf};
 fn main() {
     println!("cargo:rerun-if-changed=exports.txt");
     println!("cargo:rerun-if-changed=build.rs");
+    // `native_hooks`: the in-process hooks run here, x86-64 Windows (Win64) or x86-64 Linux
+    // (System V, task 3.4.4). Code shared by both is gated on it; the per-ISA entries below it on
+    // `windows` / `target_os = "linux"`.
+    println!("cargo::rustc-check-cfg=cfg(native_hooks)");
+    let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    if arch == "x86_64" && (os == "windows" || os == "linux") {
+        println!("cargo::rustc-cfg=native_hooks");
+    }
     let list = fs::read_to_string("exports.txt").expect("exports.txt");
     let names: Vec<&str> = list
         .lines()
