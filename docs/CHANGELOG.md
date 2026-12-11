@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- CharacterCounter (P.29, Phoenix, off by default): a small "152/2000" at the chat input's bottom right, counted in UTF-16 units like Vencord (4000 with your real Nitro, else 2000; yellow, orange and red from 50, 75 and 90 percent, `colorEffects`). It finds the composer's text field by itself and says in `loader.log` why when it cannot. Not run on Phoenix yet.
+
 ### Fixed
 
 - TypingTweaks' typing line no longer spills over the message box in a DM (live test 2026-12-11): it is now a fixed 16 px tall with no padding, 11 px text, 12 px avatars and small dots, lifted 6 px off the composer like the client's own line and indented 16 px so it starts at the composer box's left edge, so it fits the slot the client gives its own line; everything stays centred in it.
