@@ -141,6 +141,10 @@ pub fn on_frame(app: usize) {
     // here, within a frame of the change, not only in the two seconds after a click.
     // SAFETY: the frame callback runs on the client's UI thread, outside a draw, with its app.
     unsafe { crate::hooks::lists::repaint_if_changed(app) };
+    // A theme from the live reload goes in here: the client's overlay render, where it used to
+    // wait, is not drawn on an idle window.
+    #[cfg(native_hooks)]
+    crate::hooks::mana_theme::on_frame(app);
     let wants = match shared().try_lock() {
         Ok(overlay) => overlay.wants_render(Instant::now()),
         Err(TryLockError::Poisoned(p)) => p.into_inner().wants_render(Instant::now()),
