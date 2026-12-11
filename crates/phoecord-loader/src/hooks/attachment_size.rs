@@ -94,7 +94,7 @@ pub use install::prepare;
 mod install {
     use super::{read_dims, rewrite};
     use crate::hook::{HookError, HookSet};
-    use crate::hooks::detour::ProcessMemory;
+    use crate::hooks::ProcessMemory;
     use crate::hooks::gateway_send::{put_string, read_frame};
     use crate::hooks::guard::{Breaker, LogFn};
     use std::sync::OnceLock;

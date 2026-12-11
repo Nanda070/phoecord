@@ -299,7 +299,7 @@ mod install {
     fn call_target(site: usize) -> Option<usize> {
         use crate::hooks::abi::Memory;
         let mut b = [0u8; 5];
-        if !crate::hooks::detour::ProcessMemory.read(site, &mut b) || b[0] != 0xE8 {
+        if !crate::hooks::ProcessMemory.read(site, &mut b) || b[0] != 0xE8 {
             return None;
         }
         let rel = i32::from_le_bytes([b[1], b[2], b[3], b[4]]);

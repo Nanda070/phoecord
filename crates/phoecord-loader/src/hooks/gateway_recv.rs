@@ -24,8 +24,8 @@
 //! queued before this frame go in ahead of it, those queued while handling it after. Without that
 //! detour they are counted, logged once and dropped.
 
+use super::ProcessMemory;
 use super::abi::Memory;
-use super::detour::ProcessMemory;
 use super::gateway::{DROPPED_EVENT, GatewayAction, frame_after, split_dispatch};
 use super::guard::{Breaker, LogFn};
 use crate::hook::{HookError, HookSet};

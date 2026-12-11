@@ -1026,7 +1026,7 @@ fn check_entry(
         .get(at..)
         .map_or(&[][..], |t| &t[..t.len().min(ENTRY_LEN)]);
     let mut memory = [0u8; ENTRY_LEN];
-    if !crate::hooks::detour::ProcessMemory.read(address, &mut memory) {
+    if !crate::hooks::ProcessMemory.read(address, &mut memory) {
         return Err(format!("{what}: its entry is not readable"));
     }
     match classify(&memory, file) {
@@ -1226,7 +1226,7 @@ fn install_settings_page(
             // SAFETY: each address is the unique match of its signature in this image.
             Ok((build, register)) => unsafe {
                 crate::hooks::dismiss::Dismiss::at(
-                    &crate::hooks::detour::ProcessMemory,
+                    &crate::hooks::ProcessMemory,
                     abs(build),
                     abs(register),
                     settings_page::on_dismiss,
@@ -1257,7 +1257,7 @@ fn install_settings_page(
         let rows = unsafe {
             let function = |rva: u32| std::mem::transmute::<usize, element::Two>(abs(rva));
             settings_sidebar::Sidebar::new(
-                &crate::hooks::detour::ProcessMemory,
+                &crate::hooks::ProcessMemory,
                 settings_sidebar::Functions {
                     row: std::mem::transmute::<usize, settings_sidebar::RowFn>(abs(sidebar
                         .target
@@ -2742,7 +2742,7 @@ fn profile_surface(
     // `ProfileView`'s render only.
     let client = unsafe {
         crate::hooks::profile::PhoenixProfile::new(
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             crate::hooks::profile::seen(),
             profile::Models::shared(),
@@ -2962,7 +2962,7 @@ fn avatar_surface(
     unsafe {
         avatar::add(
             hooks,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             shared.clone(),
             out.clone(),
@@ -2972,13 +2972,7 @@ fn avatar_surface(
     log.log("banner clicks: on (profile and popout banners)");
     // SAFETY: as above; `add` puts the hook on the banner's render closures only.
     unsafe {
-        crate::hooks::banner::add(
-            hooks,
-            crate::hooks::detour::ProcessMemory,
-            builders,
-            shared,
-            out,
-        );
+        crate::hooks::banner::add(hooks, crate::hooks::ProcessMemory, builders, shared, out);
     }
 }
 
@@ -3045,13 +3039,7 @@ fn role_button_surface(
     // SAFETY: the builders are the client's own, and `add` puts the hook on the roles section's
     // builder only.
     unsafe {
-        role_button::add(
-            hooks,
-            crate::hooks::detour::ProcessMemory,
-            builders,
-            shared,
-            out,
-        );
+        role_button::add(hooks, crate::hooks::ProcessMemory, builders, shared, out);
     }
 }
 
@@ -3159,13 +3147,7 @@ fn message_click_surface(
     // SAFETY: the builders are the client's own, and `add` puts the hook on `RowView`'s render
     // only.
     unsafe {
-        message_click::add(
-            hooks,
-            crate::hooks::detour::ProcessMemory,
-            builders,
-            shared,
-            out,
-        );
+        message_click::add(hooks, crate::hooks::ProcessMemory, builders, shared, out);
     }
 }
 
@@ -3219,9 +3201,8 @@ fn background_surface(
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
     // SAFETY: the builders are the client's own, with styling, layout and images, and the client
     // is only given to the view-render wrap, on the root view's render.
-    let client = unsafe {
-        background::WrapClient::new(builders, crate::hooks::detour::ProcessMemory, hook_log)
-    };
+    let client =
+        unsafe { background::WrapClient::new(builders, crate::hooks::ProcessMemory, hook_log) };
     background::add(hooks, client);
     BACKGROUND_ON.store(true, std::sync::atomic::Ordering::Relaxed);
 }
@@ -3335,7 +3316,7 @@ fn overlay_surface(
     // SAFETY: the builders are the client's own, and the client is only given to the
     // view-render wrap, on the root view's render.
     let mut client =
-        unsafe { overlay::WrapClient::new(builders, crate::hooks::detour::ProcessMemory, out) };
+        unsafe { overlay::WrapClient::new(builders, crate::hooks::ProcessMemory, out) };
     if let Ok(found) = scan.frame_requests() {
         // SAFETY: each address is the unique match of that function's locator in this image.
         client = unsafe {
@@ -3451,8 +3432,7 @@ fn modal_surface(
         deliver.clone(),
     );
     relay_windows();
-    crate::hooks::menu_gate::start();
-    let memory = || crate::hooks::detour::ProcessMemory;
+    let memory = || crate::hooks::ProcessMemory;
     let modals = crate::ui::modal::shared();
     // SAFETY: the builders are the client's own, and the client is only given to the view-render
     // wrap, on the root view's render.
@@ -3587,7 +3567,7 @@ fn account_surface(
     // only.
     let surface = unsafe {
         account::QuickToggles::new(
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             switches,
             host,
@@ -3798,7 +3778,7 @@ fn call_timer_surface(
     // SAFETY: the functions are the client's own, and the hook goes on `PanelView`'s render only.
     let hook = unsafe {
         call_timer::CallTimerHook::new(
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             frames,
             move || {
@@ -4069,7 +4049,7 @@ fn spotify_player_surface(
     // SAFETY: the functions are the client's own, and the hook goes on `PanelView`'s render only.
     let hook = unsafe {
         spotify_player::SpotifyPlayerHook::new(
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             frames,
             move || {
@@ -4200,7 +4180,7 @@ fn toolbox_surface(
     // only.
     let surface = unsafe {
         toolbox::ToolboxHook::new(
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             switches,
             host,
@@ -4398,7 +4378,7 @@ fn message_row_surface(
     unsafe {
         message_row::add(
             hooks,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             phoecord_i18n::Localizer::new(&lang),
             message_row::logged,
@@ -4406,7 +4386,7 @@ fn message_row_surface(
         // After the marks, so they stay inside the row the translation goes under.
         message_row::add_translations(
             hooks,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             phoecord_i18n::Localizer::new(&lang),
             message_row::translated,
@@ -4415,7 +4395,7 @@ fn message_row_surface(
         if veil {
             message_row::add_veil(
                 hooks,
-                crate::hooks::detour::ProcessMemory,
+                crate::hooks::ProcessMemory,
                 builders,
                 message_row::blurred,
             );
@@ -4477,7 +4457,7 @@ fn member_row_surface(
     unsafe {
         member_row::add(
             hooks,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             member_row::presence,
         );
@@ -4680,7 +4660,7 @@ fn name_icons_surface(
     unsafe {
         name_icons::add(
             hooks,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             phoecord_plugins::names::shared_names(),
             phoecord_plugins::show_hidden_things::shared_hidden(),
@@ -4744,7 +4724,7 @@ fn voice_row_surface(
     unsafe {
         voice_row::add(
             hooks,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             Box::new({
                 let voice = phoecord_plugins::user_voice_show::shared_voice();
@@ -4758,7 +4738,7 @@ fn voice_row_surface(
     unsafe {
         crate::hooks::voice_dm::add(
             hooks,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             Box::new({
                 let voice = phoecord_plugins::user_voice_show::shared_voice();
@@ -4975,7 +4955,7 @@ fn dm_pin_surface(
     unsafe {
         crate::hooks::lists::add(
             hooks,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             phoecord_plugins::pin_dms::shared_pins(),
             on,
@@ -5175,7 +5155,7 @@ fn typing_surface(
     unsafe {
         typing::add(
             hooks,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             images,
             typing::plugin_line,
@@ -5263,7 +5243,7 @@ fn typing_row_surface(
     unsafe {
         typing_row::add(
             hooks,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             images,
             Box::new(move |channel| {
@@ -5290,7 +5270,7 @@ fn shortcut_surface(hooks: &mut crate::hooks::view_wrap::ViewHooks, log: &Logger
             log.log("no_f1: F1 is taken once a channel was shown");
         }
     }
-    typing::track(hooks, crate::hooks::detour::ProcessMemory);
+    typing::track(hooks, crate::hooks::ProcessMemory);
     let keys = shortcut::Shortcuts::new(std::sync::Arc::new(LazyMenu), typing::shown_channel);
     if !keys.start() {
         return log.log("shortcuts: off, no thread for the keys");
@@ -5357,7 +5337,7 @@ fn image_zoom_surface(
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
     hooks.add(
         crate::found::View::MediaViewer,
-        image_zoom::ViewerZoom::new(crate::hooks::detour::ProcessMemory, layout, settings, out),
+        image_zoom::ViewerZoom::new(crate::hooks::ProcessMemory, layout, settings, out),
     );
     log.log("image zoom: on the media viewer");
 }
@@ -5555,7 +5535,7 @@ fn rail_surface(
             set,
             base + rail.item,
             base + rail.render,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             buttons,
             state,
@@ -5723,7 +5703,7 @@ fn chat_bar_surface(
     unsafe {
         chat_bar::add(
             hooks,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             bar,
             label,
@@ -5894,7 +5874,7 @@ fn row_ui_surface(
     unsafe {
         row_ui::add(
             hooks,
-            crate::hooks::detour::ProcessMemory,
+            crate::hooks::ProcessMemory,
             builders,
             frames,
             phoecord_i18n::Localizer::new(lang),
@@ -5909,7 +5889,7 @@ fn row_ui_surface(
         if veil {
             message_row::add_veil(
                 hooks,
-                crate::hooks::detour::ProcessMemory,
+                crate::hooks::ProcessMemory,
                 builders,
                 message_row::blurred,
             );
@@ -6432,7 +6412,7 @@ fn install_view_wraps(
                 hooks.add(
                     crate::found::View::Profile,
                     crate::hooks::profile_probe::ProfileProbe::new(
-                        crate::hooks::detour::ProcessMemory,
+                        crate::hooks::ProcessMemory,
                         out,
                     ),
                 );

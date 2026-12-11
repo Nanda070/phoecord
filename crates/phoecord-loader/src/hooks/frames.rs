@@ -138,12 +138,9 @@ static TICKER: std::sync::OnceLock<Ticker> = std::sync::OnceLock::new();
 unsafe fn push_tick(ticker: &Ticker, window: usize, due: u32) -> bool {
     // SAFETY: the caller's contract.
     let pushed = unsafe {
-        ticker.frames.push(
-            &crate::hooks::detour::ProcessMemory,
-            window,
-            0,
-            &TICK_VTABLE,
-        )
+        ticker
+            .frames
+            .push(&crate::hooks::ProcessMemory, window, 0, &TICK_VTABLE)
     };
     if let Ok(data) = pushed {
         // SAFETY: the box the client has just made: 16 bytes, the word then our `u32`.
@@ -267,12 +264,9 @@ pub unsafe fn start_watch(window: usize) -> bool {
     {
         // SAFETY: the caller's contract.
         unsafe {
-            watch.frames.push(
-                &crate::hooks::detour::ProcessMemory,
-                window,
-                chain,
-                &WATCH_VTABLE,
-            )
+            watch
+                .frames
+                .push(&crate::hooks::ProcessMemory, window, chain, &WATCH_VTABLE)
         }
         .is_ok()
     }
@@ -305,12 +299,9 @@ unsafe extern "C-unwind" fn on_watch(data: usize, window: usize, app: usize) {
     // SAFETY: the client's UI thread, after its draw, with its own window; the list is checked
     // for a borrow before the push.
     let _ = unsafe {
-        watch.frames.push(
-            &crate::hooks::detour::ProcessMemory,
-            window,
-            chain,
-            &WATCH_VTABLE,
-        )
+        watch
+            .frames
+            .push(&crate::hooks::ProcessMemory, window, chain, &WATCH_VTABLE)
     };
 }
 
@@ -352,14 +343,8 @@ unsafe extern "C-unwind" fn on_delayed(data: usize, window: usize, app: usize) {
     {
         // SAFETY: the client's UI thread, after its draw, with its own window; the list is
         // checked for a borrow before the push.
-        let waiting = unsafe {
-            frames.push(
-                &crate::hooks::detour::ProcessMemory,
-                window,
-                id,
-                &DELAY_VTABLE,
-            )
-        };
+        let waiting =
+            unsafe { frames.push(&crate::hooks::ProcessMemory, window, id, &DELAY_VTABLE) };
         if let Ok(next) = waiting {
             // SAFETY: the box the client has just made, the same size as this one.
             unsafe { ((next + 8) as *mut u32).write(deadline) };
@@ -386,12 +371,9 @@ unsafe extern "C-unwind" fn on_poll(data: usize, window: usize, app: usize) {
     // SAFETY: the client's UI thread, after its draw, with its own window; the list is checked
     // for a borrow before the push.
     let _ = unsafe {
-        poller.frames.push(
-            &crate::hooks::detour::ProcessMemory,
-            window,
-            left - 1,
-            &POLL_VTABLE,
-        )
+        poller
+            .frames
+            .push(&crate::hooks::ProcessMemory, window, left - 1, &POLL_VTABLE)
     };
 }
 
@@ -430,7 +412,7 @@ pub unsafe fn run_after_draw(window: usize, run: fn(usize)) -> bool {
         // SAFETY: the caller's contract.
         unsafe {
             frames.push(
-                &crate::hooks::detour::ProcessMemory,
+                &crate::hooks::ProcessMemory,
                 window,
                 run as usize as u64,
                 &RUN_VTABLE,
@@ -466,7 +448,7 @@ pub unsafe fn poll(window: usize, frames: u64) -> bool {
         // SAFETY: the caller's contract.
         unsafe {
             poller.frames.push(
-                &crate::hooks::detour::ProcessMemory,
+                &crate::hooks::ProcessMemory,
                 window,
                 frames.max(1),
                 &POLL_VTABLE,

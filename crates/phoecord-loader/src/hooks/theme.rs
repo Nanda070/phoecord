@@ -332,8 +332,8 @@ pub use install::{ID, prepare, set_theme};
 mod install {
     use super::{DUMP_COLOURS, MemoryWrite, Painted, Painter, Resolved, dump};
     use crate::hook::{HookError, HookSet};
+    use crate::hooks::ProcessMemory;
     use crate::hooks::abi::Memory;
-    use crate::hooks::detour::ProcessMemory;
     use crate::hooks::guard::{Breaker, LogFn};
     use crate::theme::Theme;
     use std::ffi::c_void;

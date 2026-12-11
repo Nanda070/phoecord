@@ -32,11 +32,11 @@
 )]
 
 use crate::found::View;
+#[cfg(all(windows, target_arch = "x86_64"))]
+use crate::hooks::ProcessMemory;
 use crate::hooks::abi::Memory;
 #[cfg(all(windows, target_arch = "x86_64"))]
 use crate::hooks::context_menu::redirect_call;
-#[cfg(all(windows, target_arch = "x86_64"))]
-use crate::hooks::detour::ProcessMemory;
 use crate::hooks::element::{Builders, Child, ElementError, Two, intern};
 use crate::hooks::guard::LogFn;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};

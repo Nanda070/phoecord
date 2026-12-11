@@ -20,6 +20,14 @@
 //! `docs/research/phoenix-recon.md`, "Open questions".
 
 pub mod abi;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use crate::linux::memory::ProcessMemory;
+/// This process's memory, read without faulting: `ReadProcessMemory` on itself on Windows
+/// ([`detour::ProcessMemory`]), `process_vm_readv` on itself on Linux
+/// ([`crate::linux::memory::ProcessMemory`], 3.4.4). Shared hook code reads through this one.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use detour::ProcessMemory;
 /// `ClientAccessGate`'s reader override (task 2.4.26); see its module doc for status.
 pub mod access_gate;
 pub mod account;
