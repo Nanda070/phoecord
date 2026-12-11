@@ -156,15 +156,20 @@ pub fn overlay_surface(
     // view-render wrap, on the root view's render.
     let mut client =
         unsafe { overlay::WrapClient::new(builders, crate::hooks::ProcessMemory, out) };
-    if let Ok(found) = scan.frame_requests() {
+    match scan.frame_requests() {
         // SAFETY: each address is the unique match of that function's locator in this image.
-        client = unsafe {
-            client.with_frames(crate::hooks::frames::Frames::at(
-                base + found.rva as usize,
-                base + found.target.notify_rva as usize,
-                found.target.callbacks,
-            ))
-        };
+        Ok(found) => {
+            client = unsafe {
+                client.with_frames(crate::hooks::frames::Frames::at(
+                    base + found.rva as usize,
+                    base + found.target.notify_rva as usize,
+                    found.target.callbacks,
+                ))
+            }
+        }
+        Err(e) => log.log(&format!(
+            "overlay: no frame requests ({e}); toasts and a reloaded theme wait for a redraw"
+        )),
     }
     overlay::add(
         hooks,
