@@ -86,6 +86,15 @@ impl Running {
             .unwrap_or(0)
     }
 
+    /// The executable's mappings as one range, first start to last end.
+    pub fn image_range(&self) -> Option<std::ops::Range<usize>> {
+        let exe = self.exe.to_str()?;
+        let mine = self.maps.iter().filter(|m| m.is_file(exe));
+        let start = mine.clone().map(|m| m.start).min()?;
+        let end = mine.map(|m| m.end).max()?;
+        Some(start..end)
+    }
+
     /// Where the target at link address `rva` runs.
     pub fn address(&self, rva: u32) -> usize {
         self.bias + rva as usize

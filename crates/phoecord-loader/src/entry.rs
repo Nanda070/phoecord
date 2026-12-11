@@ -3246,95 +3246,6 @@ fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
     }
 }
 
-/// The overlay (2.3.21): registered when the functions it wraps with are found. Its language is
-/// read once; a missing or unreadable config leaves the system's, else English.
-#[cfg(target_arch = "x86_64")]
-fn overlay_surface(
-    hooks: &mut crate::hooks::view_wrap::ViewHooks,
-    scan: &crate::hooks::found::Scan<'_>,
-    base: usize,
-    log: &Logger,
-) {
-    use crate::hooks::overlay;
-    use phoecord_transport::config::{Config, Paths};
-    let found = match scan.element_builders() {
-        Ok(found) => found,
-        Err(e) => {
-            log.log(&format!("overlay: off ({e})"));
-            return;
-        }
-    };
-    // Styled cards need the style functions and their layout; without them the cards are lines.
-    let styling = scan
-        .element_styling()
-        .ok()
-        .filter(|_| scan.element_layout().is_ok());
-    // The cards are text: without the text element there is nothing to draw.
-    let text = match scan.element_text() {
-        Ok(text) => text,
-        Err(e) => {
-            log.log(&format!("overlay: off ({e})"));
-            return;
-        }
-    };
-    // SAFETY: each address is the unique match of that function's locator in this image.
-    let builders = unsafe {
-        crate::hooks::element::Builders::at(
-            base + found.rva as usize,
-            base + found.target.push_child_rva as usize,
-            base + found.target.into_any_rva as usize,
-        )
-        .with_text(base + text.rva as usize)
-    };
-    let builders = match styling {
-        // SAFETY: as above, and the style's layout was located in this image.
-        Some(styling) => unsafe {
-            builders
-                .with_styling(crate::hooks::element::Styling::at(
-                    base + styling.rva as usize,
-                    base + styling.target.interactivity_rva as usize,
-                    base + styling.target.default_style_rva as usize,
-                    base + styling.target.alloc_rva as usize,
-                ))
-                .with_layout()
-        },
-        None => builders,
-    };
-    let paths = Paths::resolve();
-    let config = Config::load(&paths.config).unwrap_or_default();
-    let lang = crate::ui::settings::language(&config);
-    // PhoeCord's own updates, told as toasts (2.4.5, 2026-12-11).
-    crate::ui::update_notice::watch(
-        paths.data,
-        paths.config,
-        overlay::shared(),
-        phoecord_i18n::Localizer::new(&lang),
-        |line: &str| Logger::from_env().log(line),
-    );
-    let out: crate::hooks::guard::LogFn =
-        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
-    // SAFETY: the builders are the client's own, and the client is only given to the
-    // view-render wrap, on the root view's render.
-    let mut client =
-        unsafe { overlay::WrapClient::new(builders, crate::hooks::ProcessMemory, out) };
-    if let Ok(found) = scan.frame_requests() {
-        // SAFETY: each address is the unique match of that function's locator in this image.
-        client = unsafe {
-            client.with_frames(crate::hooks::frames::Frames::at(
-                base + found.rva as usize,
-                base + found.target.notify_rva as usize,
-                found.target.callbacks,
-            ))
-        };
-    }
-    overlay::add(
-        hooks,
-        overlay::shared(),
-        phoecord_i18n::Localizer::new(&lang),
-        client,
-    );
-}
-
 /// The modals plugins open (2.3.12): registered in an in-process launch, when the style and click
 /// functions it draws with are found (the text field and the frame functions are optional: without
 /// them a field is only a label, and Escape is seen at the next render of the root view).
@@ -6419,7 +6330,7 @@ fn install_view_wraps(
             }
             // Before the overlay and the modals: the picture is the innermost layer.
             background_surface(&mut hooks, &scan, base, log);
-            overlay_surface(&mut hooks, &scan, base, log);
+            crate::worker::overlay_surface(&mut hooks, &scan, base, log);
             modal_surface(&mut hooks, &scan, base, log);
             message_row_surface(&mut hooks, &scan, base, log);
             message_click_surface(&mut hooks, &scan, base, log);
