@@ -1194,9 +1194,17 @@ impl Scan<'_> {
     /// Asking the client for one more frame: both functions and the window's list offset, or
     /// none. The offset is read from `frame_schedule`'s own code, never assumed.
     pub fn frame_requests(&self) -> Result<Found<FrameRequests>, LocatorError> {
-        let rva = self.rva(FRAME_SCHEDULE)?;
-        let callbacks = self
-            .callbacks_offset(rva)
+        let (rva, structural) = self.located(FRAME_SCHEDULE)?;
+        // A structural match brings the offset its locator decoded: on Linux the window comes in
+        // `rdi`, so the Windows `mov r14, [rsi + disp32]` the table route looks for is not there.
+        let decoded = self
+            .structural
+            .filter(|_| structural)
+            .and_then(|s| s.targets.frames.as_ref().ok())
+            .map(|f| f.callbacks)
+            .filter(|c| (0x1000..0x10_0000).contains(c));
+        let callbacks = decoded
+            .or_else(|| self.callbacks_offset(rva))
             .ok_or(LocatorError::NoOffset(FRAME_SCHEDULE, rva))?;
         Ok(Found {
             rva,
