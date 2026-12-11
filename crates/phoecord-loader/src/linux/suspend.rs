@@ -10,8 +10,13 @@
 //! - The signal is a real-time one nobody handles (default disposition) when the first round
 //!   runs; the handler stays installed afterwards, since a late copy of the signal reaching a
 //!   default disposition would end the process. Outside a round it returns at once.
-//! - A thread that does not check in within [`ARRIVAL`] (it blocks the signal, say) fails the
-//!   round: the others are released and the patch is not made ([`HookError::Suspend`]).
+//! - A thread that blocks the signal (its `SigBlk` in `/proc`) is left running: it would never
+//!   take it, and such threads (drivers, helpers) run none of the UI code the hooks patch. They
+//!   are named for the log ([`left_running`]); the main thread, which runs the UI, never is. A
+//!   thread that exits mid-round is not waited for.
+//! - A thread that does not check in within [`ARRIVAL`] fails the round: the others are released
+//!   and the error names it ([`HookError::Stuck`]); `hook::while_suspended` tries again a few
+//!   times with a growing pause.
 //! - The handler only touches atomics and makes `gettid` / `sched_yield` system calls, all of them
 //!   async-signal-safe; it saves and restores `errno`.
 //! - Nothing in the window may wait for a lock a stopped thread could hold, `malloc`'s included:
@@ -25,8 +30,9 @@ use std::time::{Duration, Instant};
 
 /// Most threads one round records; a client with more fails the round instead of guessing.
 const MAX_THREADS: usize = 2048;
-/// How long the stopping thread waits for every other one to check in.
-const ARRIVAL: Duration = Duration::from_secs(1);
+/// How long the stopping thread waits for every other one to check in, per attempt
+/// (`hook::while_suspended` tries again).
+const ARRIVAL: Duration = Duration::from_millis(500);
 /// How long it waits for them to leave the handler once released.
 const DEPARTURE: Duration = Duration::from_millis(500);
 
@@ -125,18 +131,81 @@ fn install(sig: libc::c_int) -> bool {
     }
 }
 
-/// Every other thread of this process, by id; read before the round, so the window allocates
-/// nothing for it.
-fn other_threads() -> Option<Vec<i32>> {
+/// What `/proc/self/task/<tid>/status` says of a thread: its name, its state letter, and its
+/// blocked and ignored signal masks.
+struct Status {
+    name: String,
+    state: char,
+    blocked: u64,
+}
+
+fn status(tid: i32) -> Option<Status> {
+    let text = std::fs::read_to_string(format!("/proc/self/task/{tid}/status")).ok()?;
+    parse_status(&text)
+}
+
+fn parse_status(text: &str) -> Option<Status> {
+    let field = |key: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(key))
+            .map(str::trim)
+    };
+    Some(Status {
+        name: field("Name:").unwrap_or("?").to_string(),
+        state: field("State:")?.chars().next()?,
+        blocked: u64::from_str_radix(field("SigBlk:")?, 16).ok()?,
+    })
+}
+
+/// Whether `mask` (a `SigBlk` / `SigIgn` word) holds `sig`.
+fn masks(mask: u64, sig: libc::c_int) -> bool {
+    (1..=64).contains(&sig) && mask & (1 << (sig - 1)) != 0
+}
+
+/// Every other live thread of this process that can be stopped, and a note on the ones that
+/// cannot: a thread that blocks the round's signal (driver and helper threads often block every
+/// signal) is left running, since it never takes the signal and runs none of the client's UI
+/// code a hook patches; one that is exiting is not waited for. Read before the round, so the
+/// window allocates nothing for it. A thread that vanishes while the folder is read is skipped.
+fn other_threads(sig: libc::c_int) -> Option<(Vec<i32>, Vec<String>)> {
     let me = gettid();
-    let mut out = Vec::new();
-    for e in std::fs::read_dir("/proc/self/task").ok()? {
-        let tid = e.ok()?.file_name().to_str()?.parse::<i32>().ok()?;
-        if tid != me {
-            out.push(tid);
+    // SAFETY: plain system call.
+    let main = unsafe { libc::getpid() };
+    let mut stop = Vec::new();
+    let mut left = Vec::new();
+    for e in std::fs::read_dir("/proc/self/task").ok()?.flatten() {
+        let Some(tid) = e.file_name().to_str().and_then(|t| t.parse::<i32>().ok()) else {
+            continue;
+        };
+        if tid == me {
+            continue;
+        }
+        match status(tid) {
+            // Gone already.
+            None => {}
+            Some(st) if matches!(st.state, 'Z' | 'X') => {}
+            // The main thread runs the client's UI, the code the hooks patch: never left running.
+            Some(st) if masks(st.blocked, sig) && tid == main => return None,
+            Some(st) if masks(st.blocked, sig) => left.push(format!("{tid} ({})", st.name)),
+            Some(_) => stop.push(tid),
         }
     }
-    Some(out)
+    Some((stop, left))
+}
+
+/// Whether thread `tid` of this process still exists: signal 0 checks without sending, and
+/// allocates nothing.
+fn alive(tid: i32) -> bool {
+    // SAFETY: plain system calls; signal 0 only checks that the thread exists.
+    unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), tid, 0) == 0 }
+}
+
+/// The threads the last round left running because they block its signal, for the log.
+static LEFT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The threads the last round left running (they block its signal), as `tid (name)`.
+pub fn left_running() -> Vec<String> {
+    LEFT.lock().map(|l| l.clone()).unwrap_or_default()
 }
 
 /// All other threads of this process held in the handler; released on drop.
@@ -149,10 +218,14 @@ impl Suspended {
     /// Stops every other thread. Fails, with every thread running again, when one cannot be
     /// signalled or does not check in.
     pub(crate) fn all_other_threads() -> Result<Suspended, HookError> {
-        let sig = signal().ok_or(HookError::Suspend)?;
-        let candidates = other_threads().ok_or(HookError::Suspend)?;
+        let sig = signal().ok_or(HookError::Stuck("no free real-time signal".into()))?;
+        let (candidates, left) =
+            other_threads(sig).ok_or(HookError::Stuck("cannot list /proc/self/task".into()))?;
         if candidates.len() > MAX_THREADS {
-            return Err(HookError::Suspend);
+            return Err(HookError::Stuck(format!("{} threads", candidates.len())));
+        }
+        if let Ok(mut l) = LEFT.lock() {
+            *l = left;
         }
         let round = ROUND.load(Ordering::Acquire) + 1;
         for t in &TIDS {
@@ -174,25 +247,48 @@ impl Suspended {
             if r == 0 {
                 guard.tids.push(tid);
             } else if std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) {
-                return Err(HookError::Suspend);
+                drop(guard);
+                return Err(HookError::Stuck(format!("tgkill {tid} refused")));
             }
         }
         let until = Instant::now() + ARRIVAL;
-        while !guard.all_in() {
+        loop {
+            // A thread that exited after the signal was sent never checks in: not waited for.
+            guard.tids.retain(|&t| alive(t));
+            if guard.all_in() {
+                return Ok(guard);
+            }
             if Instant::now() >= until {
-                // A thread that exited after the signal was sent never checks in: one that is
-                // gone from `/proc` is no longer waited for.
-                guard
-                    .tids
-                    .retain(|&t| std::fs::metadata(format!("/proc/self/task/{t}")).is_ok());
-                if guard.all_in() {
-                    break;
-                }
-                return Err(HookError::Suspend);
+                break;
             }
             std::thread::yield_now();
         }
-        Ok(guard)
+        // Released first: what follows allocates and reads files.
+        let missing = guard.missing();
+        drop(guard);
+        let named: Vec<String> = missing
+            .iter()
+            .map(|&t| match status(t) {
+                Some(st) => format!("{t} ({}, state {})", st.name, st.state),
+                None => format!("{t} (gone)"),
+            })
+            .collect();
+        Err(HookError::Stuck(format!(
+            "thread(s) did not stop within {} ms: {}",
+            ARRIVAL.as_millis(),
+            named.join(", ")
+        )))
+    }
+
+    /// The signalled threads that have not checked in. Allocates: call it outside the window or
+    /// right before releasing it.
+    fn missing(&self) -> Vec<i32> {
+        let n = self.slots();
+        self.tids
+            .iter()
+            .copied()
+            .filter(|&t| !TIDS[..n].iter().any(|s| s.load(Ordering::Acquire) == t))
+            .collect()
     }
 
     fn slots(&self) -> usize {
@@ -239,6 +335,53 @@ mod tests {
     use std::sync::atomic::AtomicBool;
 
     /// Busy threads stop and go on; the counter does not move while they are held.
+    #[test]
+    fn a_thread_s_status_and_masks_read() {
+        let st = parse_status(
+            "Name:\tGFX worker\nUmask:\t0022\nState:\tS (sleeping)\nSigBlk:\tfffffffe7ffbfeff\n",
+        )
+        .unwrap();
+        assert_eq!(st.name, "GFX worker");
+        assert_eq!(st.state, 'S');
+        assert!(masks(st.blocked, 60), "every real-time signal blocked");
+        assert!(!masks(0, 60));
+        assert!(!masks(u64::MAX, 0));
+        assert!(parse_status("Name:\tx\n").is_none());
+    }
+
+    /// A thread that blocks the round's signal is left running instead of failing the round.
+    #[test]
+    fn a_thread_blocking_the_signal_is_left_running() {
+        let _serial = crate::hook::serial();
+        let sig = signal().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let blocker = std::thread::spawn(move || {
+            // SAFETY: a local signal set, blocking one signal on this thread only.
+            unsafe {
+                let mut set: libc::sigset_t = std::mem::zeroed();
+                libc::sigemptyset(&mut set);
+                libc::sigaddset(&mut set, sig);
+                libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+            }
+            tx.send(gettid()).unwrap();
+            while !stop2.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        let tid = rx.recv().unwrap();
+        let held = Suspended::all_other_threads().expect("the blocker does not fail the round");
+        drop(held);
+        assert!(
+            left_running()
+                .iter()
+                .any(|l| l.starts_with(&tid.to_string()))
+        );
+        stop.store(true, Ordering::Relaxed);
+        blocker.join().unwrap();
+    }
+
     #[test]
     fn busy_threads_are_held_and_released() {
         let _serial = crate::hook::serial();

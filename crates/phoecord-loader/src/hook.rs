@@ -46,6 +46,8 @@ pub enum HookError {
     Busy,
     /// A thread of the process could not be suspended.
     Suspend,
+    /// Linux: a thread did not stop, and which (made once the others run again).
+    Stuck(String),
 }
 
 impl fmt::Display for HookError {
@@ -55,6 +57,7 @@ impl fmt::Display for HookError {
             HookError::Patch(e) => write!(f, "patch error: {e}"),
             HookError::Busy => f.write_str("a thread was executing inside the patch site"),
             HookError::Suspend => f.write_str("could not suspend all threads"),
+            HookError::Stuck(why) => write!(f, "could not suspend all threads: {why}"),
         }
     }
 }
@@ -241,8 +244,19 @@ pub(crate) fn while_suspended<R>(
 ) -> Result<R, HookError> {
     // Taken before the first thread is suspended, released after the last one is resumed.
     let _serial = serial();
+    // Linux: a round a thread did not answer is tried again after a growing pause (a thread in an
+    // uninterruptible wait answers once it is out).
+    let mut stuck = 0u32;
     for _ in 0..20 {
-        let guard = Suspended::all_other_threads()?;
+        let guard = match Suspended::all_other_threads() {
+            Ok(g) => g,
+            Err(HookError::Stuck(_)) if stuck < 6 => {
+                stuck += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20u64 << stuck));
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         if guard.any_inside(sites) {
             drop(guard);
             // Gives the busy thread time to leave.

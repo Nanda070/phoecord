@@ -175,13 +175,15 @@ pub fn overlay_surface(
 }
 
 /// The view wraps checked on Linux (3.4.4), on the root view's render: the overlay (toasts,
-/// PhoeCord's notices) for now. `false` when nothing went in. Each view stands alone: one whose
-/// render is not located, or whose prologue the detour refuses, stays off.
-pub fn install_linux_views(
+/// PhoeCord's notices) for now, prepared in `set` (active once it is installed). Returns the
+/// views prepared. Each view stands alone: one whose render is not located, or whose prologue the
+/// detour refuses, stays off.
+pub fn prepare_linux_views(
     log: &Logger,
+    set: &mut crate::hook::HookSet,
     scan: &crate::hooks::found::Scan<'_>,
     base: usize,
-) -> bool {
+) -> Vec<&'static str> {
     use crate::hooks::view_wrap::{self, ViewHooks};
     let mut hooks = ViewHooks::new();
     overlay_surface(&mut hooks, scan, base, log);
@@ -192,13 +194,8 @@ pub fn install_linux_views(
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
     if hooks.is_empty() {
         log.log("view wrap: off (no surface on this build)");
-        return false;
+        return Vec::new();
     }
-    let Ok(mut set) = crate::hook::global().lock() else {
-        log.log("view wrap: off (hook set poisoned)");
-        return false;
-    };
-    let before = set.len();
     let locate = |view| {
         scan.view_render(view)
             .map(|found| base + found.rva as usize)
@@ -207,7 +204,7 @@ pub fn install_linux_views(
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
     // SAFETY: each address is the unique match of that view's render locator in this image.
-    let results = unsafe { view_wrap::prepare(&mut set, hooks, locate, &hook_log) };
+    let results = unsafe { view_wrap::prepare(set, hooks, locate, &hook_log) };
     let mut on = Vec::new();
     for (view, result) in results {
         match result {
@@ -215,20 +212,7 @@ pub fn install_linux_views(
             Err(e) => log.log(&format!("view wrap: {} off ({e})", view.signature())),
         }
     }
-    if on.is_empty() {
-        return false;
-    }
-    match set.install_all() {
-        Ok(()) => {
-            log.log(&format!("view wrap: on ({})", on.join(", ")));
-            true
-        }
-        Err(e) => {
-            let _ = set.roll_back(before);
-            log.log(&format!("view wrap: not installed ({e})"));
-            false
-        }
-    }
+    on
 }
 
 /// The structural theme hook (2.4.20): see [`crate::hooks::mana_theme`].
@@ -239,6 +223,43 @@ pub fn install_mana_theme(
     overlay: &phoecord_sigs::Found<phoecord_sigs::targets::OverlayRender>,
     theme: &crate::theme::Theme,
 ) -> bool {
+    let Ok(mut set) = crate::hook::global().lock() else {
+        log.log(&format!(
+            "{}: off (hook set poisoned)",
+            crate::hooks::mana_theme::ID
+        ));
+        return false;
+    };
+    let before = set.len();
+    let Some(line) = prepare_mana_theme(log, &mut set, base, found, overlay, theme) else {
+        return false;
+    };
+    match set.install_all() {
+        Ok(()) => {
+            log.log(&line);
+            true
+        }
+        Err(e) => {
+            let _ = set.roll_back(before);
+            log.log(&format!(
+                "{}: structural hook not installed ({e})",
+                crate::hooks::mana_theme::ID
+            ));
+            false
+        }
+    }
+}
+
+/// Prepares the structural theme hook in `set` (active once the set is installed); `Some` with
+/// the line to log once it is, `None` (logged) when it cannot be prepared.
+pub fn prepare_mana_theme(
+    log: &Logger,
+    set: &mut crate::hook::HookSet,
+    base: usize,
+    found: &phoecord_sigs::locate::mana_theme::ManaTheme,
+    overlay: &phoecord_sigs::Found<phoecord_sigs::targets::OverlayRender>,
+    theme: &crate::theme::Theme,
+) -> Option<String> {
     use crate::hooks::mana_theme::{ID, Shape, Targets, prepare};
     let abs = |rva: usize| base + rva;
     let overlay = match overlay {
@@ -262,19 +283,12 @@ pub fn install_mana_theme(
     };
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
-    let installed = match crate::hook::global().lock() {
-        // SAFETY: every address is what the structural locators found in this image, the shape
-        // read from the same build; `prepare` checks the shape and tests `get_mut` first.
-        Ok(mut set) => unsafe { prepare(&mut set, targets, Shape::of(found), theme, hook_log) }
-            .and_then(|unknown| set.install_all().map(|()| unknown)),
-        Err(_) => {
-            log.log(&format!("{ID}: off (hook set poisoned)"));
-            return false;
-        }
-    };
-    match installed {
+    // SAFETY: every address is what the structural locators found in this image, the shape read
+    // from the same build; `prepare` checks the shape and tests `get_mut` first.
+    match unsafe { prepare(set, targets, Shape::of(found), theme, hook_log) } {
         Ok(unknown) => {
-            log.log(&format!(
+            log_unknown_tokens(log, &unknown);
+            Some(format!(
                 "{ID}: \"{}\" on set_global {:#x} (size {:#x}, colours {:#x}), applied {}",
                 theme.name,
                 found.set_global,
@@ -285,13 +299,11 @@ pub fn install_mana_theme(
                 } else {
                     "when the client installs its theme"
                 }
-            ));
-            log_unknown_tokens(log, &unknown);
-            true
+            ))
         }
         Err(e) => {
-            log.log(&format!("{ID}: structural hook not installed ({e})"));
-            false
+            log.log(&format!("{ID}: structural hook not prepared ({e})"));
+            None
         }
     }
 }
@@ -474,8 +486,13 @@ pub fn client_tint(config: &std::path::Path, log: &Logger) -> Option<crate::them
 }
 
 /// The theme on Linux (3.4.4): the structural `ManaTheme` hook only (the palette accessor's AOB,
-/// the colour remap and the background picture are Windows' for now), with the live reload.
-pub fn install_linux_theme(log: &Logger, base: usize) -> bool {
+/// the colour remap and the background picture are Windows' for now), prepared in `set`. Returns
+/// what [`start_linux_theme`] needs once the set is installed.
+pub fn prepare_linux_theme(
+    log: &Logger,
+    set: &mut crate::hook::HookSet,
+    base: usize,
+) -> Option<LinuxTheme> {
     use crate::hooks::mana_theme::ID;
     use phoecord_transport::config::Paths;
     let paths = Paths::resolve();
@@ -497,7 +514,7 @@ pub fn install_linux_theme(log: &Logger, base: usize) -> bool {
         }
         Err(e) => {
             log.log(&format!("{ID}: off ({}: {e})", path.display()));
-            return false;
+            return None;
         }
     };
     theme.tint = client_tint(&paths.config, log);
@@ -509,18 +526,34 @@ pub fn install_linux_theme(log: &Logger, base: usize) -> bool {
     }
     let Some(targets) = crate::structural::current().map(|s| &s.targets) else {
         log.log(&format!("{ID}: off (no structural locators on this build)"));
-        return false;
+        return None;
     };
     let found = match &targets.mana_theme {
         Ok(found) => found,
         Err(e) => {
             log.log(&format!("{ID}: off (structural locator missed: {e})"));
-            return false;
+            return None;
         }
     };
-    if !install_mana_theme(log, base, found, &targets.overlay_render, &theme) {
-        return false;
-    }
-    watch_theme(path, paths.config.clone(), theme);
-    true
+    let line = prepare_mana_theme(log, set, base, found, &targets.overlay_render, &theme)?;
+    Some(LinuxTheme {
+        line,
+        path,
+        config: paths.config,
+        theme,
+    })
+}
+
+/// A prepared Linux theme hook, to start once its set is installed.
+pub struct LinuxTheme {
+    line: String,
+    path: std::path::PathBuf,
+    config: std::path::PathBuf,
+    theme: crate::theme::Theme,
+}
+
+/// Logs the installed theme hook and starts its live reload.
+pub fn start_linux_theme(log: &Logger, t: LinuxTheme) {
+    log.log(&t.line);
+    watch_theme(t.path, t.config, t.theme);
 }
