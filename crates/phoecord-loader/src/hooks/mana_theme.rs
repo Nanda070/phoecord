@@ -226,6 +226,11 @@ impl Palette {
                 .count()
     }
 
+    /// The colour this palette writes at slot `at`, if it writes one there.
+    pub fn value_at(&self, at: usize) -> Option<u32> {
+        self.slots.iter().find(|&&(a, _)| a == at).map(|&(_, v)| v)
+    }
+
     /// Whether ClientTheme's colour is part of this palette.
     pub fn tinted(&self) -> bool {
         self.tint.is_some()
@@ -409,6 +414,44 @@ pub enum Flushed {
     Refused(String),
 }
 
+/// The installed global as [`Engine::read_back`] found it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadBack {
+    Read {
+        /// Its colours are a table of ours.
+        ours: bool,
+        /// Its colour reference's tag: 0 a plain reference, 1 and 2 an `Arc` of the client's.
+        tag: u64,
+        gradient: u8,
+        /// The colour at the probe token's slot, `0xRRGGBBAA`.
+        probe: Option<u32>,
+    },
+    Unreadable(String),
+}
+
+impl ReadBack {
+    /// One log line: `expected` is the colour the theme writes at the probe slot.
+    pub fn line(&self, expected: Option<u32>) -> String {
+        match self {
+            ReadBack::Read {
+                ours,
+                tag,
+                gradient,
+                probe,
+            } => {
+                let hex = |v: Option<u32>| v.map_or("none".to_string(), |v| format!("#{v:08x}"));
+                format!(
+                    "{} colours (tag {tag}), gradient tag {gradient}, {PROBE} {} (the theme's {})",
+                    if *ours { "our" } else { "the client's own" },
+                    hex(*probe),
+                    hex(expected)
+                )
+            }
+            ReadBack::Unreadable(why) => format!("unreadable ({why})"),
+        }
+    }
+}
+
 /// The hook's state: the theme, the client's own theme, the tables handed out.
 pub struct Engine {
     shape: Shape,
@@ -451,6 +494,27 @@ impl Engine {
 
     pub fn palette(&self) -> &Palette {
         &self.palette
+    }
+
+    /// What the installed global holds, read back at `at` (`App::global::<ManaTheme>`): whether
+    /// its colours are a table of ours, and the colour at slot `probe` in them. For the log: a
+    /// theme that is installed and not seen on screen is told apart from one the client replaced.
+    pub fn read_back(&self, c: &impl Client, at: usize, probe: Option<usize>) -> ReadBack {
+        let l = &self.shape.layout;
+        match self.read_value(c, at) {
+            Ok((raw, colors)) => ReadBack::Read {
+                ours: self.is_own(&raw),
+                tag: raw.word(l.colors_ref).unwrap_or(u64::MAX),
+                gradient: raw.bytes()[l.gradient_tag],
+                probe: probe.and_then(|p| colors.u32_at(p)),
+            },
+            Err(why) => ReadBack::Unreadable(why),
+        }
+    }
+
+    /// Whether a copy of the client's own theme is kept: it has installed one.
+    pub fn has_base(&self) -> bool {
+        self.base.is_some()
     }
 
     fn dummy_ptr(&self) -> usize {
@@ -752,7 +816,7 @@ impl Engine {
 }
 
 #[cfg(native_hooks)]
-pub use install::{Targets, prepare, set_theme};
+pub use install::{Targets, on_frame, prepare, set_theme};
 
 /// Plain Rust detours and calls, C-like signatures: the same on Windows and Linux (3.4.4). On
 /// Linux 2.0.101321 `set_global` takes `(app, value)` in `rdi`/`rsi`, `global` and `sync_theme`
@@ -760,7 +824,7 @@ pub use install::{Targets, prepare, set_theme};
 /// overlay render is a 5-argument shim whose last argument is the context.
 #[cfg(native_hooks)]
 mod install {
-    use super::{Client, Engine, Flushed, ID, Installed, Shape, Tokens};
+    use super::{Buf, Client, Engine, Flushed, ID, Installed, PROBE, ReadBack, Shape, Tokens};
     use crate::hook::{HookError, HookSet};
     use crate::hooks::ProcessMemory;
     // Linux's `ProcessMemory` has the same methods of its own.
@@ -769,7 +833,7 @@ mod install {
     use crate::hooks::guard::LogFn;
     use crate::theme::Theme;
     use std::cell::Cell;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
     use std::sync::{Mutex, OnceLock, PoisonError};
 
     type SetGlobal = unsafe extern "C-unwind" fn(usize, usize);
@@ -783,6 +847,9 @@ mod install {
 
     /// How many installs are logged before the log goes quiet; a theme switch always logs.
     const LOGGED: usize = 16;
+    /// How often [`on_frame`] reads the installed global back, and how many changes it logs.
+    const CHECK_EVERY_MS: u32 = 3000;
+    const CHECKS_LOGGED: usize = 24;
 
     /// The client's functions and the overlay render's arity, as addresses in this process.
     #[derive(Clone, Copy, Debug)]
@@ -857,6 +924,13 @@ mod install {
     struct State {
         engine: Mutex<Engine>,
         tokens: Tokens,
+        /// The slot of [`PROBE`] in this build's table, for the read-back.
+        probe: Option<usize>,
+        /// The last read-back logged, and how many were.
+        checked: Mutex<Option<ReadBack>>,
+        checks: AtomicUsize,
+        /// When [`on_frame`] last read back ([`crate::hooks::frames::now_ms`]).
+        checked_at: AtomicU32,
         live: Live,
         log: LogFn,
         /// The overlay render's arity (0: not hooked).
@@ -911,6 +985,7 @@ mod install {
                 .map_err(|e| HookError::Detour(format!("get_mut refused its test: {e}")))?;
         let palette = tokens.resolve(theme);
         let unknown = palette.unknown.clone();
+        let probe = tokens.offset_in(&mut Buf::filled(shape.colors_size, 0), PROBE);
         PENDING.store(!palette.is_empty(), Ordering::Release);
         // SAFETY: the caller's contract: each is that function of the client.
         let live = unsafe {
@@ -925,6 +1000,10 @@ mod install {
         let state = State {
             engine: Mutex::new(Engine::new(shape, palette)),
             tokens,
+            probe,
+            checked: Mutex::new(None),
+            checks: AtomicUsize::new(0),
+            checked_at: AtomicU32::new(0),
             live,
             log,
             overlay_args: targets.overlay.map_or(0, |(_, n)| n),
@@ -1011,6 +1090,10 @@ mod install {
         }));
         let consumed = state.live.consumed.get();
         PENDING.store(engine.pending(), Ordering::Release);
+        if matches!(done, Ok(Installed::Themed(_) | Installed::Restored)) {
+            // SAFETY: the client's own call on its UI thread, its theme just installed.
+            unsafe { read_back(state, &engine, app, "after the client's install") };
+        }
         drop(engine);
         INSIDE.with(|i| i.set(false));
         match done {
@@ -1054,31 +1137,119 @@ mod install {
 
     /// Installs the waiting theme with the `&mut App` the overlay render's context holds.
     fn flush(state: &State, args: [usize; 6]) {
-        PENDING.store(false, Ordering::Release);
         if state.off.load(Ordering::Relaxed) || state.overlay_args == 0 {
+            PENDING.store(false, Ordering::Release);
             return;
         }
         let Some(app) = ProcessMemory
             .word(args[state.overlay_args - 1])
             .filter(|&a| a != 0)
         else {
+            PENDING.store(false, Ordering::Release);
             return turn_off(state, "the overlay render's context holds no app");
         };
+        // SAFETY: the overlay render runs on the UI thread with the app of its context, and the
+        // main window draws only once the client installed its theme.
+        unsafe { flush_with(state, app, "overlay render") };
+    }
+
+    /// Installs the waiting theme with the client's `&mut App`, then reads it back.
+    ///
+    /// # Safety
+    /// On the client's UI thread with its own app, the client's theme installed.
+    unsafe fn flush_with(state: &State, app: usize, from: &str) {
+        PENDING.store(false, Ordering::Release);
+        if state.off.load(Ordering::Relaxed) {
+            return;
+        }
         INSIDE.with(|i| i.set(true));
         let mut engine = state.engine.lock().unwrap_or_else(PoisonError::into_inner);
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // SAFETY: the overlay render runs on the UI thread with the app of its context, and
-            // the main window draws only once the client installed its theme.
+            // SAFETY: the caller's contract.
             unsafe { engine.flush(&state.live, app) }
         }));
+        if matches!(done, Ok(Flushed::Themed(_) | Flushed::Restored)) {
+            // SAFETY: the caller's contract; the theme was just installed.
+            unsafe { read_back(state, &engine, app, "after our install") };
+        }
         drop(engine);
         INSIDE.with(|i| i.set(false));
         match done {
             Ok(Flushed::Idle | Flushed::Unchanged) => {}
-            Ok(Flushed::Themed(n)) => note(state, &format!("installed: {n} colours themed")),
-            Ok(Flushed::Restored) => note(state, "installed: the client's own colours"),
+            Ok(Flushed::Themed(n)) => note(
+                state,
+                &format!("installed: {n} colours themed (from the {from})"),
+            ),
+            Ok(Flushed::Restored) => note(
+                state,
+                &format!("installed: the client's own colours (from the {from})"),
+            ),
             Ok(Flushed::Refused(why)) => turn_off(state, &why),
             Err(_) => turn_off(state, "panicked while installing the theme"),
+        }
+    }
+
+    /// After every frame of the overlay's watch, outside a draw on the UI thread with the
+    /// client's `&mut App` (`crate::hooks::overlay::on_frame`): installs a theme that waits (the
+    /// client's overlay render is not drawn on an idle window, so a live reload waited there for
+    /// a click), and every few seconds reads the installed global back, logging what changed.
+    pub fn on_frame(app: usize) {
+        let Some(state) = STATE.get() else { return };
+        if state.off.load(Ordering::Relaxed) || INSIDE.with(Cell::get) {
+            return;
+        }
+        let Ok(engine) = state.engine.try_lock() else {
+            return;
+        };
+        // The client has installed its theme once: `App::global` has one to give.
+        if !engine.has_base() {
+            return;
+        }
+        drop(engine);
+        if PENDING.load(Ordering::Acquire) {
+            // SAFETY: the frame callback runs on the UI thread, outside a draw, with its app.
+            unsafe { flush_with(state, app, "frame watch") };
+            return;
+        }
+        let now = crate::hooks::frames::now_ms();
+        let last = state.checked_at.load(Ordering::Relaxed);
+        if last != 0 && !crate::hooks::frames::has_come(now, last.wrapping_add(CHECK_EVERY_MS)) {
+            return;
+        }
+        state.checked_at.store(now.max(1), Ordering::Relaxed);
+        let Ok(engine) = state.engine.try_lock() else {
+            return;
+        };
+        // SAFETY: as above.
+        unsafe { read_back(state, &engine, app, "a later frame") };
+    }
+
+    /// Reads the installed global back and logs it when it differs from the last line logged.
+    ///
+    /// # Safety
+    /// On the client's UI thread with its own app, the client's theme installed.
+    unsafe fn read_back(state: &State, engine: &Engine, app: usize, when: &str) {
+        if state.checks.load(Ordering::Relaxed) >= CHECKS_LOGGED {
+            return;
+        }
+        let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // SAFETY: the caller's contract.
+            let at = unsafe { state.live.global(app) };
+            if at == 0 {
+                return ReadBack::Unreadable("no installed theme".into());
+            }
+            engine.read_back(&state.live, at, state.probe)
+        }))
+        .unwrap_or_else(|_| ReadBack::Unreadable("App::global panicked".into()));
+        let mut last = state.checked.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.as_ref() == Some(&read) {
+            return;
+        }
+        let expected = state.probe.and_then(|p| engine.palette().value_at(p));
+        (state.log)(&format!("{ID}: read back {when}: {}", read.line(expected)));
+        *last = Some(read);
+        if state.checks.fetch_add(1, Ordering::Relaxed) + 1 == CHECKS_LOGGED {
+            (state.log)(&format!("{ID}: further read-backs are not logged"));
         }
     }
 }
@@ -1497,6 +1668,40 @@ background-base-lowest = \"#ff0000\"
         engine.set_palette(Palette::default());
         assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Unchanged);
         assert_eq!(fake.installs.get(), 3);
+    }
+
+    /// The read-back tells our installed table from the client's own, with the probe's colour.
+    #[test]
+    fn the_read_back_tells_our_table_from_the_clients() {
+        let client = Client0::new();
+        let fake = Fake::new();
+        fake.install(client.value());
+        let probe = Some(at(PROBE));
+        let mut engine = Engine::new(
+            SHAPE,
+            tokens().resolve(&theme("[colors]\nbackground-base-low = \"#ff00ff\"\n")),
+        );
+        let theirs = engine.read_back(&fake, unsafe { fake.global(1) }, probe);
+        assert!(matches!(theirs, ReadBack::Read { ours: false, .. }));
+        assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Themed(1));
+        let read = engine.read_back(&fake, unsafe { fake.global(1) }, probe);
+        assert!(
+            matches!(
+                read,
+                ReadBack::Read {
+                    ours: true,
+                    tag: 0,
+                    probe: Some(0xff00ffff),
+                    ..
+                }
+            ),
+            "{read:?}"
+        );
+        assert_eq!(engine.palette().value_at(at(PROBE)), Some(0xff00ffff));
+        assert!(
+            read.line(Some(0xff00ffff))
+                .starts_with("our colours (tag 0)")
+        );
     }
 
     /// The client clones the installed themed value to change something else and installs the
