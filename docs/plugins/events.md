@@ -19,7 +19,7 @@ Then `on-event(event)` runs and returns an **outcome**: a verdict, an optional r
 
 Payloads are **copies** in a WIT `tree` (an arena of nodes, root at `nodes[0]`; see `tree` in the WIT, and `Tree::at`, `str_at` and `id_at` in the Rust SDK). To change an event, put the new tree in `outcome.payload` and answer `changed`. The tree is read only when the verdict is `changed`.
 
-The gateway is only decoded when some enabled plugin may want it. A plugin whose `events` has no `dispatch:` or `send:` pattern never makes PhoeCord decode gateway frames for it (and cannot send from a timer: see [`PHOECORD_TIMER`](#phoecord_timer)).
+The gateway is only decoded when some enabled plugin may want it. A plugin whose `events` has no `dispatch:` or `send:` pattern never makes Lunacord Phoenix decode gateway frames for it (and cannot send from a timer: see [`PHOECORD_TIMER`](#phoecord_timer)).
 
 ## The events
 
@@ -94,7 +94,7 @@ events = [
 
 ## Special dispatch names
 
-Discord never sends these; PhoeCord injects them as ordinary `dispatch` events, so you subscribe with `dispatch:<name>` and `wants(dispatch(name))`.
+Discord never sends these; Lunacord Phoenix injects them as ordinary `dispatch` events, so you subscribe with `dispatch:<name>` and `wants(dispatch(name))`.
 
 ### `PHOECORD_TIMER`
 
@@ -111,13 +111,13 @@ Discord never sends these; PhoeCord injects them as ordinary `dispatch` events, 
 
 ### `PHOECORD_LOCAL_DELETE`
 
-`LOCAL_DELETE_EVENT = "PHOECORD_LOCAL_DELETE"`. PhoeCord sends it when the user deletes a message, **before** Discord confirms (the client's optimistic delete, task 2.3.6): at the moment the client's `DELETE /channels/{channel}/messages/{message}` leaves, on every client and both transports (proxy and Phoenix in-process). Phoenix removes the message locally and sends that request at once, so this is the same moment. It does not fire when a plugin answered or dropped that request itself, nor for deletes plugins make with `Host::rest`. You do not need a `rest_request` filter for it, only `dispatch:PHOECORD_LOCAL_DELETE`. The payload is shaped like Discord's `MESSAGE_DELETE`:
+`LOCAL_DELETE_EVENT = "PHOECORD_LOCAL_DELETE"`. Lunacord Phoenix sends it when the user deletes a message, **before** Discord confirms (the client's optimistic delete, task 2.3.6): at the moment the client's `DELETE /channels/{channel}/messages/{message}` leaves, on every client and both transports (proxy and Phoenix in-process). Phoenix removes the message locally and sends that request at once, so this is the same moment. It does not fire when a plugin answered or dropped that request itself, nor for deletes plugins make with `Host::rest`. You do not need a `rest_request` filter for it, only `dispatch:PHOECORD_LOCAL_DELETE`. The payload is shaped like Discord's `MESSAGE_DELETE`:
 
 ```json
 {"op": 0, "t": "PHOECORD_LOCAL_DELETE", "d": {"id": "<message>", "channel_id": "<channel>", "guild_id": "<guild>"}}
 ```
 
-(`guild_id` only in a server whose channels PhoeCord already knows from `READY` or a later event; otherwise it is left out.) It is an **observation**: dropping it does not stop the delete, and Discord's own `MESSAGE_DELETE` still follows when the server confirms. A message logger uses it to keep the text of a message the user removed before the server told anyone.
+(`guild_id` only in a server whose channels Lunacord Phoenix already knows from `READY` or a later event; otherwise it is left out.) It is an **observation**: dropping it does not stop the delete, and Discord's own `MESSAGE_DELETE` still follows when the server confirms. A message logger uses it to keep the text of a message the user removed before the server told anyone.
 
 ## UI events
 
@@ -164,11 +164,11 @@ A click on a button your plugin put under Home in the server list (task 2.4.24):
 
 ### `title_bar_action`
 
-A click on a button your plugin put in the window's title bar (#541): a `[[menu]]` entry with `kind = "title_bar"` (`MenuEntry::in_menu(MenuKind::TitleBar)` in Rust). Its label is the button's text. Phoenix shows at most four plugin buttons, in run order, right of the PhoeCord toolbox; delivered only to the plugin that declared the button. Payload: `{"entry", "channel_id"?}` (the channel shown, when the loader knows it). List `"ui:title_bar_action"` in `events`. Rust: `Event::Ui(UiEvent::TitleBarAction { entry, channel_id })`. Only built-in plugins (rmcord) switch the title bar surface on for now.
+A click on a button your plugin put in the window's title bar (#541): a `[[menu]]` entry with `kind = "title_bar"` (`MenuEntry::in_menu(MenuKind::TitleBar)` in Rust). Its label is the button's text. Phoenix shows at most four plugin buttons, in run order, right of the Lunacord Phoenix toolbox; delivered only to the plugin that declared the button. Payload: `{"entry", "channel_id"?}` (the channel shown, when the loader knows it). List `"ui:title_bar_action"` in `events`. Rust: `Event::Ui(UiEvent::TitleBarAction { entry, channel_id })`. Only built-in plugins (rmcord) switch the title bar surface on for now.
 
 ### settings_page_action
 
-The user opened your plugin's page in PhoeCord's settings section: a `[[menu]]` entry with `kind = "settings_page"` (`MenuEntry::in_menu(MenuKind::SettingsPage)` in Rust). What you give `open_modal` is the page's content, and its buttons answer as a modal's. Payload: `{"entry"}`. Rust: `Event::Ui(UiEvent::SettingsPageAction { entry })`. Only Experiments and BetterSessions have a page for now.
+The user opened your plugin's page in Lunacord Phoenix's settings section: a `[[menu]]` entry with `kind = "settings_page"` (`MenuEntry::in_menu(MenuKind::SettingsPage)` in Rust). What you give `open_modal` is the page's content, and its buttons answer as a modal's. Payload: `{"entry"}`. Rust: `Event::Ui(UiEvent::SettingsPageAction { entry })`. Only Experiments and BetterSessions have a page for now.
 
 ### `shortcut_action`
 

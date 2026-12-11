@@ -2,13 +2,13 @@
 
 Checked against code: `24e0362`, 26.11.2026.
 
-From an empty folder to a plugin that PhoeCord loads, in Rust or TypeScript. Both build the same plugin as the repository's examples: it logs the message id and channel id of every `MESSAGE_CREATE` with a running count, and never the text. The commands below are the ones the repository's CI runs (`SDK example (wasm32-wasip2)` and `TypeScript template (componentize-js)` in [`ci.yml`](../../.github/workflows/ci.yml)), and the Rust and TypeScript steps were run outside the repository, from a clean folder, when these pages were written.
+From an empty folder to a plugin that Lunacord Phoenix loads, in Rust or TypeScript. Both build the same plugin as the repository's examples: it logs the message id and channel id of every `MESSAGE_CREATE` with a running count, and never the text. The commands below are the ones the repository's CI runs (`SDK example (wasm32-wasip2)` and `TypeScript template (componentize-js)` in [`ci.yml`](../../.github/workflows/ci.yml)), and the Rust and TypeScript steps were run outside the repository, from a clean folder, when these pages were written.
 
 Back to the [index](README.md).
 
 ## What you need
 
-- PhoeCord installed (`phoecord setup`, or the installer window), so that `phoecord paths` works and a proxy or loader runs when Discord does.
+- Lunacord Phoenix installed (`phoecord setup`, or the installer window), so that `phoecord paths` works and a proxy or loader runs when Discord does.
 - **Rust:** a stable toolchain, 1.88 or newer, and the target: `rustup target add wasm32-wasip2`.
 - **TypeScript:** [Node.js](https://nodejs.org/) (LTS) and npm. No Rust needed.
 
@@ -48,7 +48,7 @@ strip = true
 codegen-units = 1
 ```
 
-The SDK is not on crates.io (`publish = false`), so you depend on it by `git`. For a reproducible build add `rev = "<commit>"` to the dependency; from the v1.0 release on, a `tag` works too. Inside a clone of the PhoeCord repository you can use `path = "../../crates/phoecord-plugin-sdk"` instead, as [`examples/hello-plugin/Cargo.toml`](../../examples/hello-plugin/Cargo.toml) does.
+The SDK is not on crates.io (`publish = false`), so you depend on it by `git`. For a reproducible build add `rev = "<commit>"` to the dependency; from the v1.0 release on, a `tag` works too. Inside a clone of the Lunacord Phoenix repository you can use `path = "../../crates/phoecord-plugin-sdk"` instead, as [`examples/hello-plugin/Cargo.toml`](../../examples/hello-plugin/Cargo.toml) does.
 
 ### 2. Write the plugin
 
@@ -103,7 +103,7 @@ What the SDK gives you (all in [`crates/phoecord-plugin-sdk/src/lib.rs`](../../c
 - `phoecord::host::*`: the host calls (`log`, `setting`, `kv_get`, `notify`, `fetch`, `rest`, `t`, `schedule`, …), snake_case. See [Rights](rights.md).
 - `phoecord::manifest(id, name, description)`: a network plugin's manifest for API v1.
 
-The `id` you return from `manifest()` must be `snake_case` and equal the folder name in `plugins/`. PhoeCord takes the rest of the manifest (name, version, events, rights) from `plugin.toml`, which wins over what the guest returns.
+The `id` you return from `manifest()` must be `snake_case` and equal the folder name in `plugins/`. Lunacord Phoenix takes the rest of the manifest (name, version, events, rights) from `plugin.toml`, which wins over what the guest returns.
 
 ### 3. Write `plugin.toml`
 
@@ -134,7 +134,7 @@ The component is `target/wasm32-wasip2/release/my_plugin.wasm` (the crate name w
 
 ### 5. Install and enable
 
-Put `plugin.toml` and the build, renamed to `plugin.wasm`, into one folder and hand it to PhoeCord:
+Put `plugin.toml` and the build, renamed to `plugin.wasm`, into one folder and hand it to Lunacord Phoenix:
 
 ```sh
 mkdir package
@@ -156,7 +156,7 @@ enabled = true
 
 A plugin the config does not list is off. (`phoecord enable` and `phoecord disable` know only the built-in plugins; for a package use the config, `toggle my_plugin` in `phoecord dev console`, or the installer window's Plugins tab.)
 
-A running PhoeCord loads the package within a moment of the files appearing (file-system notifications with a 50 ms debounce; a 2 s scan takes over if notifications fail), no restart. **Press Ctrl+R in Discord** afterwards: the gateway connection that was open before the plugin existed may be a plain passthrough, and reconnecting makes PhoeCord read it for your plugin.
+A running Lunacord Phoenix loads the package within a moment of the files appearing (file-system notifications with a 50 ms debounce; a 2 s scan takes over if notifications fail), no restart. **Press Ctrl+R in Discord** afterwards: the gateway connection that was open before the plugin existed may be a plain passthrough, and reconnecting makes Lunacord Phoenix read it for your plugin.
 
 ### 6. See it work
 
@@ -172,7 +172,7 @@ attaches to the running proxy and prints the plugin's `log` lines and every even
 phoecord dev watch .
 ```
 
-(run in the crate folder) builds with `cargo build --target wasm32-wasip2 --release` on every source change and copies `plugin.toml`, `plugin.wasm` and `i18n/*.ftl` into `plugins/<id>/`; the running PhoeCord reloads the package in about a tenth of a second and keeps the old version if the new one is broken. `--once` builds and installs once; `--plugins-dir <dir>` installs somewhere else. It does not enable the plugin: do that once, as in step 5.
+(run in the crate folder) builds with `cargo build --target wasm32-wasip2 --release` on every source change and copies `plugin.toml`, `plugin.wasm` and `i18n/*.ftl` into `plugins/<id>/`; the running Lunacord Phoenix reloads the package in about a tenth of a second and keeps the old version if the new one is broken. `--once` builds and installs once; `--plugins-dir <dir>` installs somewhere else. It does not enable the plugin: do that once, as in step 5.
 
 ---
 
@@ -247,7 +247,7 @@ Rules specific to the TypeScript build (they come from [`build.mjs`](../../examp
 - Host calls are imports from `phoecord:plugin/host@1.0.0`. A call that can fail returns its value or throws.
 - Payloads are WIT `tree`s (an arena of nodes, root at `nodes[0]`); [`src/tree.ts`](../../examples/hello-plugin-ts/src/tree.ts) reads (`at`, `text`, `idAt`) and converts (`toJs`, `fromJs`). 64-bit integers are `bigint`.
 - **No WASI.** `build.mjs` turns off `random`, `clocks`, `stdio`, `http` and `fetch-event`, so there is no `Math.random`, `Date.now`, `console.log` or `fetch()`. Use the host's `log`, `fetch` and `schedule`.
-- The component embeds the JavaScript engine: about 12 MB, and about 17 s to compile each time PhoeCord loads it (release build, desktop PC). Hot reload is slower than for Rust.
+- The component embeds the JavaScript engine: about 12 MB, and about 17 s to compile each time Lunacord Phoenix loads it (release build, desktop PC). Hot reload is slower than for Rust.
 
 ### 3. Build
 
@@ -284,10 +284,10 @@ The repository checks the template with `cargo test --release -p phoecord-plugin
 
 | You see | Cause |
 |:---|:---|
-| `plugin.toml: unknown field …` | the manifest has a field PhoeCord does not know (see the field table in [Publishing](publishing.md); `[settings]` and `[i18n]` tables are not part of it) |
+| `plugin.toml: unknown field …` | the manifest has a field Lunacord Phoenix does not know (see the field table in [Publishing](publishing.md); `[settings]` and `[i18n]` tables are not part of it) |
 | `plugin.toml: the plugin targets Plugin API v…, this host speaks v1` | wrong `api` |
 | `plugin.toml: id … must equal the folder name` | `plugins/<folder>/` is named differently from `id` |
-| `the plugin was not built against Plugin API v1 (wit/phoecord.wit); rebuild it with the current phoecord-plugin-sdk` | the component was built for PhoeCord 0.5 or earlier, or against a different WIT: rebuild it |
+| `the plugin was not built against Plugin API v1 (wit/phoecord.wit); rebuild it with the current phoecord-plugin-sdk` | the component was built for Lunacord Phoenix 0.5 or earlier, or against a different WIT: rebuild it |
 | `unknown right "…" (known: …)` | a typo in `rights` |
 | it loads, but nothing arrives | `events` does not list what you expect (see the filter syntax in [Events](events.md)), the plugin is not enabled, or the gateway connection predates it: Ctrl+R in Discord |
 | the log says `this plugin has no `x` right` | add `x` to `rights` |

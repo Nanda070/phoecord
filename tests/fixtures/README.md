@@ -43,7 +43,7 @@ session has the account token; `TERMS.md` on client modification and traffic int
 **Check which account a client is signed in to before it goes through the recorder:** `READY`
 arrives as soon as it connects.
 
-`phoecord dev record-fixtures --out <dir>` is the recorder: PhoeCord's own proxy with no plugins,
+`phoecord dev record-fixtures --out <dir>` is the recorder: Lunacord Phoenix's own proxy with no plugins,
 which decodes the gateway with its usual codec (`phoecord-proxy/src/codec.rs`: `json` or `etf`,
 `zlib-stream` or `zstd-stream`, as the client asks) and writes one `<EVENT>.json` per wanted
 event. It never writes a raw frame or anything the client sends, replaces `token` and `*_token`
@@ -52,7 +52,7 @@ events names the encoding and compression seen: those of the first recorded even
 connection in another format is not recorded into the same folder. A later sample replaces a saved one only when it
 says more (text in a message, an edit time, a guild with channels, a presence with an activity).
 
-It needs PhoeCord's CA trusted (`phoecord trust`), no other PhoeCord running (`phoecord stop`) and
+It needs Lunacord Phoenix's CA trusted (`phoecord trust`), no other Lunacord Phoenix running (`phoecord stop`) and
 the client quit completely (tray icon too). One run per client:
 
 ```powershell

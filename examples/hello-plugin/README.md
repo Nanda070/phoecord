@@ -22,4 +22,4 @@ A running proxy loads it within 2 seconds. Press Ctrl+R in Discord so the Gatewa
 
 ## Your own plugin
 
-Copy this folder, change the `id` in `plugin.toml` and in `manifest()`, list the `events` you need and the `rights` for the `Host` calls you make. Outside the PhoeCord repository, point the `phoecord` dependency at the SDK by `git` instead of `path`.
+Copy this folder, change the `id` in `plugin.toml` and in `manifest()`, list the `events` you need and the `rights` for the `Host` calls you make. Outside the Lunacord Phoenix repository, point the `phoecord` dependency at the SDK by `git` instead of `path`.

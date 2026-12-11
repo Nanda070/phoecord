@@ -1,6 +1,6 @@
 # Instructions for AI agents (Claude Code, Cursor): Phase 1
 
-Phase 1 makes PhoeCord fully work on today's Discord through the network layer, adds the WASM plugin runtime and English/Russian localization, and prototypes the installer and the DLL loader before Phoenix Canary ships. Owner: Nanda.
+Phase 1 makes Lunacord Phoenix fully work on today's Discord through the network layer, adds the WASM plugin runtime and English/Russian localization, and prototypes the installer and the DLL loader before Phoenix Canary ships. Owner: Nanda.
 
 ## Step 0: ask who the developer is
 

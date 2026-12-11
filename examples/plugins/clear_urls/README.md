@@ -1,9 +1,9 @@
 # clear_urls: ClearURLs as a WASM plugin
 
-The first example of a third-party PhoeCord plugin: a WebAssembly component that strips tracking
+The first example of a third-party Lunacord Phoenix plugin: a WebAssembly component that strips tracking
 parameters (`utm_*`, `fbclid`, `gclid`, YouTube's `si`, ...) from the links in the messages you send
 and edit. It does the same as the built-in `clear_urls` plugin, but you add it **without rebuilding
-PhoeCord**, and PhoeCord picks it up **without a restart**.
+Lunacord Phoenix**, and Lunacord Phoenix picks it up **without a restart**.
 
 | File | What it is |
 |:---|:---|
@@ -28,7 +28,7 @@ The result is `target/wasm32-wasip2/release/clear_urls_wasm.wasm` (about 80 KB).
 
 ## Install
 
-1. Make the folder `plugins/clear_urls_wasm/` inside PhoeCord's data folder.
+1. Make the folder `plugins/clear_urls_wasm/` inside Lunacord Phoenix's data folder.
 2. Copy two files into it, the second one **renamed** to `plugin.wasm`:
    - `plugin.toml`
    - `target/wasm32-wasip2/release/clear_urls_wasm.wasm` as `plugin.wasm`
@@ -41,7 +41,7 @@ The result is `target/wasm32-wasip2/release/clear_urls_wasm.wasm` (about 80 KB).
    extra_rules = ["ref", "shop.com:tag"]
    ```
 
-A running PhoeCord notices the new folder on its next scan. Replacing `plugin.wasm` reloads the
+A running Lunacord Phoenix notices the new folder on its next scan. Replacing `plugin.wasm` reloads the
 plugin between two events.
 
 ## Check it

@@ -1,6 +1,6 @@
 # Phase 3: implementation plan
 
-**Goal:** PDSTheme's full functionality inside PhoeCord's setup, credited in the program and on the site.
+**Goal:** PDSTheme's full functionality inside Lunacord Phoenix's setup, credited in the program and on the site.
 **Spec:** [`spec.md`](spec.md) · **Ledger:** [`ledger.md`](ledger.md) · **For people:** [`../README.md`](../README.md)
 
 Tasks are grouped by stage. Each has files, steps and "done when". Statuses and owners are in the "Tasks" table of [`README.md`](../README.md), the only place status is tracked. Every task PR also does the living-docs steps from `docs/AGENTS.md`; they are not repeated below.
@@ -12,7 +12,7 @@ Tasks are grouped by stage. Each has files, steps and "done when". Statuses and 
 | UI: the themes tab, editors, preview | **ken** | `crates/phoecord-installer-gui/src/tabs/` |
 | RE: Phoenix drawing what has no token | **ken** | `crates/phoecord-loader/src/hooks/`, `crates/phoecord-loader/src/locators/`, `signatures/` |
 | Theme core | **ken** | `crates/phoecord-installer-gui/src/pds/` (theme core module) |
-| Saving as a PhoeCord theme, token mapping | **ken** | `crates/phoecord-loader/src/theme/` |
+| Saving as a Lunacord Phoenix theme, token mapping | **ken** | `crates/phoecord-loader/src/theme/` |
 | Credits and licences | **Nanda** | `NOTICE`, `LICENSES/`, `crates/phoecord-installer-gui/src/tabs/settings.rs`, `site/src/lib/credits.ts` |
 
 ## Stage 3.1. PDSTheme in the setup
@@ -42,11 +42,11 @@ Tasks are grouped by stage. Each has files, steps and "done when". Statuses and 
 
 **Done when:** every PDSTheme editor control has a counterpart in the tab, the preview follows every change, and open / save / export work.
 
-### 3.1.3. Saving as a PhoeCord theme (ken)
+### 3.1.3. Saving as a Lunacord Phoenix theme (ken)
 
 **Files:** the theme core of 3.1.1, `crates/phoecord-loader/src/theme/`
 
-- Save the project as a PhoeCord theme: the CSS for Electron clients (the `phoecord theme` path) and a `theme.toml` of 2.3.1 tokens for Phoenix.
+- Save the project as a Lunacord Phoenix theme: the CSS for Electron clients (the `phoecord theme` path) and a `theme.toml` of 2.3.1 tokens for Phoenix.
 - A mapping from PDSTheme's values to tokens; values with no token listed as Electron only, shown in the tab.
 - Whatever 3.1.4 lands is drawn on Phoenix and drops off the Electron-only list.
 
@@ -198,9 +198,9 @@ New stage (ruling, 2026-12-11), after v1.0. What is known is in the README's sta
 
 ### 3.4.4. Core hooks and plugins on Linux (owner: not assigned)
 
-**Done when:** PhoeCord's settings section, menus and the plugins that work on Windows Phoenix work on Linux Phoenix, checked live by a Linux tester.
+**Done when:** Lunacord Phoenix's settings section, menus and the plugins that work on Windows Phoenix work on Linux Phoenix, checked live by a Linux tester.
 
 ### 3.4.5. Installer and app on Linux (owner: not assigned)
 
-**Done when:** the packages ship the loader, the app shows the Linux Phoenix and starts it, a `.desktop` entry "Discord Phoenix (PhoeCord)" exists, uninstall removes it.
+**Done when:** the packages ship the loader, the app shows the Linux Phoenix and starts it, a `.desktop` entry "Discord Phoenix (Lunacord Phoenix)" exists, uninstall removes it.
 

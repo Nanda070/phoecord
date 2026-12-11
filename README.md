@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="PhoeCord" width="88" height="88" />
+  <img src="assets/logo.svg" alt="Lunacord Phoenix" width="88" height="88" />
 </p>
 
-<h1 align="center">PhoeCord</h1>
+<h1 align="center">Lunacord Phoenix</h1>
 
 <p align="center">
   <strong>Plugins and themes for Discord's native client.</strong><br />
@@ -31,7 +31,7 @@
 
 ## Why
 
-Phoenix is a compiled Rust binary: there is no JavaScript to patch and no stable ABI between builds. So PhoeCord does the job in two layers, and an update can break at most the smaller one.
+Phoenix is a compiled Rust binary: there is no JavaScript to patch and no stable ABI between builds. So Lunacord Phoenix does the job in two layers, and an update can break at most the smaller one.
 
 | | |
 |:---|:---|
@@ -43,9 +43,9 @@ Phoenix is a compiled Rust binary: there is no JavaScript to patch and no stable
 
 ## Install
 
-Grab the installer for your system from **[phoecord.dev/download](https://phoecord.dev/download)** or the [latest release](https://github.com/Nanda070/phoecord/releases/latest): `.exe` for Windows, `.dmg` for macOS (Apple Silicon only since 0.10.1; on an Intel Mac, build from source), `.deb` and `.rpm` for Linux. Pick the Discord you use, press **Install PhoeCord**, and start Discord through PhoeCord. `phoecord uninstall` (or Installed apps on Windows) removes everything again.
+Grab the installer for your system from **[phoecord.dev/download](https://phoecord.dev/download)** or the [latest release](https://github.com/Nanda070/phoecord/releases/latest): `.exe` for Windows, `.dmg` for macOS (Apple Silicon only since 0.10.1; on an Intel Mac, build from source), `.deb` and `.rpm` for Linux. Pick the Discord you use, press **Install Lunacord Phoenix**, and start Discord through Lunacord Phoenix. `phoecord uninstall` (or Installed apps on Windows) removes everything again.
 
-> **Status: early.** The network layer runs on today's Discord with 60+ plugins, WASM plugins load without a restart, and releases install and update themselves on Windows, macOS and Linux. On Discord Phoenix **Stable 2.0.101321** (Windows, the default; Canary 2.0.101329 too) PhoeCord finds all its hooks from the client's own code, and many on-screen plugins and the settings pages work; it works with the early-access Phoenix from Discord's own settings (**Settings → Phoenix → Switch to Phoenix**, then open it with the **Discord Phoenix (PhoeCord)** shortcut) and installs Phoenix if that is not available to you. Development builds are not supported, and a build whose hooks it cannot find (Canary newer than 2.0.101329 for now) starts gate-only, without plugins. Known: PhoeCord's menu entries are not grouped in one submenu yet. Phoenix on Linux is being worked on ([Phase 3](docs/phase-3/README.md), stage 3.4) and not released; macOS has the network layer only. Work on the UI layer goes on ([Phase 2](docs/phase-2/README.md)). Client mods break Discord's Terms, as Vencord does: use at your own risk.
+> **Status: early.** The network layer runs on today's Discord with 60+ plugins, WASM plugins load without a restart, and releases install and update themselves on Windows, macOS and Linux. On Discord Phoenix **Stable 2.0.101321** (Windows, the default; Canary 2.0.101329 too) Lunacord Phoenix finds all its hooks from the client's own code, and many on-screen plugins and the settings pages work; it works with the early-access Phoenix from Discord's own settings (**Settings → Phoenix → Switch to Phoenix**, then open it with the **Discord Phoenix (Lunacord Phoenix)** shortcut) and installs Phoenix if that is not available to you. Development builds are not supported, and a build whose hooks it cannot find (Canary newer than 2.0.101329 for now) starts gate-only, without plugins. Known: Lunacord Phoenix's menu entries are not grouped in one submenu yet. Phoenix on Linux is being worked on ([Phase 3](docs/phase-3/README.md), stage 3.4) and not released; macOS has the network layer only. Work on the UI layer goes on ([Phase 2](docs/phase-2/README.md)). Client mods break Discord's Terms, as Vencord does: use at your own risk.
 
 ## Plugins
 
@@ -74,11 +74,11 @@ cargo run                       # Rust 1.88+
 bash scripts/check.sh           # all checks (Windows: powershell -File scripts/check.ps1)
 ```
 
-Branches, commits and PRs: [`CONTRIBUTING.md`](CONTRIBUTING.md). Rules for people and AI agents: [`AGENTS.md`](docs/AGENTS.md). Where every file lives: [`docs/CODE_MAP.md`](docs/CODE_MAP.md). Porting a plugin into PhoeCord: [`docs/PORTING_PLUGINS.md`](docs/PORTING_PLUGINS.md). Writing your own WASM plugin (Rust or TypeScript): [`docs/plugins/`](docs/plugins/README.md).
+Branches, commits and PRs: [`CONTRIBUTING.md`](CONTRIBUTING.md). Rules for people and AI agents: [`AGENTS.md`](docs/AGENTS.md). Where every file lives: [`docs/CODE_MAP.md`](docs/CODE_MAP.md). Porting a plugin into Lunacord Phoenix: [`docs/PORTING_PLUGINS.md`](docs/PORTING_PLUGINS.md). Writing your own WASM plugin (Rust or TypeScript): [`docs/plugins/`](docs/plugins/README.md).
 
 ## Team
 
-PhoeCord is built by a team, not by one person. [Nanda](https://github.com/Nanda070) founded the project and maintains it; everyone below develops it.
+Lunacord Phoenix is built by a team, not by one person. [Nanda](https://github.com/Nanda070) founded the project and maintains it; everyone below develops it.
 
 | Who | Role | What they work on |
 |:---|:---|:---|

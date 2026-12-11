@@ -1,6 +1,6 @@
 # research/
 
-Out-of-tree research projects. Nothing here is a member of the PhoeCord workspace (`exclude = ["research"]` in the root `Cargo.toml`), nothing here ships, and no binaries are committed.
+Out-of-tree research projects. Nothing here is a member of the Lunacord Phoenix workspace (`exclude = ["research"]` in the root `Cargo.toml`), nothing here ships, and no binaries are committed.
 
 | Directory | What | Notes |
 |:---|:---|:---|

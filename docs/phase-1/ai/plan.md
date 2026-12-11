@@ -1,6 +1,6 @@
 # Phase 1: implementation plan
 
-**Goal:** PhoeCord works end-to-end on today's Discord with ≥ 8 plugins, WASM plugins, English and Russian, a GUI installer and a proven loader, before Phoenix Canary ships.
+**Goal:** Lunacord Phoenix works end-to-end on today's Discord with ≥ 8 plugins, WASM plugins, English and Russian, a GUI installer and a proven loader, before Phoenix Canary ships.
 **Spec:** [`spec.md`](spec.md) · **Ledger:** [`ledger.md`](ledger.md) · **For people:** [`../README.md`](../README.md)
 
 Tasks are grouped by stage. Each has files, steps and "done when". Statuses and owners are in the "Tasks" table of [`README.md`](../README.md), the only place status is tracked. Every task PR also does the living-docs steps from `docs/AGENTS.md`; they are not repeated below.
@@ -225,7 +225,7 @@ Each plugin: port or write it on Plugin API v1 from `docs/_template/code/plugin.
 
 **Files:** `crates/phoecord-plugins/src/commands.rs`
 
-- Merge PhoeCord commands into `GET …/application-commands` search responses; answer their `POST /interactions` locally with an ephemeral-looking message dispatched to the client.
+- Merge Lunacord Phoenix commands into `GET …/application-commands` search responses; answer their `POST /interactions` locally with an ephemeral-looking message dispatched to the client.
 
 **Done when:** `/phoecord plugins` lists plugins in the client without anything reaching Discord.
 
@@ -289,7 +289,7 @@ Every row of [`docs/PLUGINS.md`](../../PLUGINS.md) whose "Where" column names a 
 
 - Load `data/plugins/<id>/plugin.toml` + `plugin.wasm`; validate `api`; `events` globs → `wants`; watcher reloads a changed package between events.
 
-**Done when:** copying a package into the folder enables it without restarting PhoeCord.
+**Done when:** copying a package into the folder enables it without restarting Lunacord Phoenix.
 
 ### 1.3.5. Rights (Nanda)
 
@@ -378,16 +378,16 @@ Read access to the client's local cache (a `stores.sql`-like API) is not in Phas
   - **motion**: animated tab switches, hover and press states, progress for each install step, smooth list changes (egui `animate_*` and custom easing); nothing that blocks input;
   - one obvious main action per screen, plain words, no terminal knowledge needed, every error says what to do next;
   - client list with Install / Uninstall / Repair and a live status per client.
-- **Terms screen that must be accepted**: on first start the app shows the PhoeCord terms (1.4.7) and a scrollable text with "I accept" and "Quit"; nothing is installed until the user accepts. The accepted terms version is stored in the data folder; a new version of the terms is shown again.
+- **Terms screen that must be accepted**: on first start the app shows the Lunacord Phoenix terms (1.4.7) and a scrollable text with "I accept" and "Quit"; nothing is installed until the user accepts. The accepted terms version is stored in the data folder; a new version of the terms is shown again.
 - **Plugins tab**, so userplugins are easier to add than in Vencord (no rebuild, no terminal): a list of built-in plugins and installed packages with an on/off switch each; "Install from file" (a `.zip` or folder with `plugin.toml` + `plugin.wasm`) and "Install from link" (HTTPS only); before installing, a dialog shows the plugin's name, version, author, `events` and `rights` in plain words and installs only after the user confirms; "Remove" deletes the package folder and its data after a confirm. Packages go into the data folder's `plugins/`, where the proxy picks them up without a restart (1.3.4).
 
-**Done when:** a non-developer accepts the terms, installs and removes PhoeCord without a terminal, and installs, switches off and removes a WASM plugin from a file without a terminal; the owner signs off on the look (dark red, tabs, motion).
+**Done when:** a non-developer accepts the terms, installs and removes Lunacord Phoenix without a terminal, and installs, switches off and removes a WASM plugin from a file without a terminal; the owner signs off on the look (dark red, tabs, motion).
 
 ### 1.4.7. Terms of use (Nanda)
 
 **Files:** `TERMS.md` (repository root), its Russian version, `crates/phoecord-installer-gui/**` (shows it)
 
-- Plain-language terms the user accepts before installing: PhoeCord modifies the Discord client and breaks Discord's Terms of Service, the account risk is the user's; no warranty (GPL-3.0 §15–16); what PhoeCord does on the computer (local CA limited to Discord domains, local proxy, no telemetry, nothing leaves the machine); third-party plugins are the user's choice and run with the rights they show; where to report problems and leaks (`SECURITY.md`).
+- Plain-language terms the user accepts before installing: Lunacord Phoenix modifies the Discord client and breaks Discord's Terms of Service, the account risk is the user's; no warranty (GPL-3.0 §15–16); what Lunacord Phoenix does on the computer (local CA limited to Discord domains, local proxy, no telemetry, nothing leaves the machine); third-party plugins are the user's choice and run with the rights they show; where to report problems and leaks (`SECURITY.md`).
 - A version number in the file; the installer and `phoecord setup` record which version was accepted.
 - `phoecord setup` shows the same terms and asks to type "yes" before the first install.
 
@@ -406,7 +406,7 @@ Read access to the client's local cache (a `stores.sql`-like API) is not in Phas
 **Files:** none (results go into the ledger line that closes it).
 
 - Never on your own Discord install: use a VM (`scripts/dev/New-TestVm.ps1` creates one on Hyper-V) or a second OS user account, with Discord Canary and a test account.
-- On Windows, macOS and Linux: `phoecord setup`, reboot, check the proxy runs and Discord connects through it; then `phoecord uninstall` and check no PhoeCord file, trust-store entry or autostart entry is left.
+- On Windows, macOS and Linux: `phoecord setup`, reboot, check the proxy runs and Discord connects through it; then `phoecord uninstall` and check no Lunacord Phoenix file, trust-store entry or autostart entry is left.
 
 **Done when:** all three OSes pass, or each failure has an issue.
 
@@ -416,11 +416,11 @@ Read access to the client's local cache (a `stores.sql`-like API) is not in Phas
 
 Found on 23.11 while checking 1.4.6 on Windows (Discord Canary on D:, the owner's Stable with Vencord untouched):
 
-1. `uninstall` left `ca.pem` and `ca.key`: the CA had been created by `launch` before `setup`, and `setup` logs only what it creates. PhoeCord's own CA files belong to PhoeCord whoever made them: `uninstall` removes them (and `install.log`), keeps `config.toml`.
-2. `uninstall` did not stop a running proxy (it kept listening on 18463): stop PhoeCord's own proxy processes first.
+1. `uninstall` left `ca.pem` and `ca.key`: the CA had been created by `launch` before `setup`, and `setup` logs only what it creates. Lunacord Phoenix's own CA files belong to Lunacord Phoenix whoever made them: `uninstall` removes them (and `install.log`), keeps `config.toml`.
+2. `uninstall` did not stop a running proxy (it kept listening on 18463): stop Lunacord Phoenix's own proxy processes first.
 3. `launch` without arguments picks Stable, then Canary, then PTB, so it silently runs the main client through the proxy: add `--channel stable|ptb|canary`; with no flag and more than one client installed, list them and ask.
-4. `launch` fails with "address in use" when the proxy already runs from autostart: detect PhoeCord on the port and only start the client with the proxy flag.
-5. The autostarted proxy is useless on its own, because the client's own shortcut does not pass `--proxy-server`: `setup` adds a Start-menu shortcut "Discord (PhoeCord)" for the chosen channel that runs `phoecord launch --channel …`; `uninstall` removes it (logged).
+4. `launch` fails with "address in use" when the proxy already runs from autostart: detect Lunacord Phoenix on the port and only start the client with the proxy flag.
+5. The autostarted proxy is useless on its own, because the client's own shortcut does not pass `--proxy-server`: `setup` adds a Start-menu shortcut "Discord (Lunacord Phoenix)" for the chosen channel that runs `phoecord launch --channel …`; `uninstall` removes it (logged).
 
 Also learnt: commands started from a packaged (MSIX) app such as the Claude desktop app write AppData and HKCU into the app's private cache, so manual checks must run from a normal terminal.
 
@@ -458,7 +458,7 @@ On a real Mac (Apple Silicon, macOS 13+), with the `.dmg` of the next release or
 
 > **Cancelled** (owner's ruling, 2026-11-26).
 
-After every release, submit the release's Windows files (`PhoeCord_<v>_x64-setup.exe`, both `.msi`, `phoecord.exe` and `version.dll` from the CLI archive) to the Microsoft Defender file submission as "incorrectly detected" (software developer), and note the submission ids in the ledger. Start with v0.5.0.
+After every release, submit the release's Windows files (`Lunacord Phoenix_<v>_x64-setup.exe`, both `.msi`, `phoecord.exe` and `version.dll` from the CLI archive) to the Microsoft Defender file submission as "incorrectly detected" (software developer), and note the submission ids in the ledger. Start with v0.5.0.
 
 **Done when:** v0.5.0's files are submitted and the step is in `docs/GOVERNANCE.md` "Releases" under Kennurken's name.
 

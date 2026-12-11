@@ -64,7 +64,7 @@ let _ = host::notify("My plugin", &text); // needs the `notify` right
 
 `args` are **string values** for the `{ $name }` placeholders. Pass every placeholder the message names. A host that has no string bundles (a bare test host) answers with the key, so a plugin keeps working there too.
 
-Keep keys stable and ASCII (`kebab-case` is the convention in PhoeCord's own files). Do not build sentences from fragments: translators need whole messages.
+Keep keys stable and ASCII (`kebab-case` is the convention in Lunacord Phoenix's own files). Do not build sentences from fragments: translators need whole messages.
 
 ## Menu labels
 
@@ -82,10 +82,10 @@ default = true
 label = "setting-sort-keys"
 ```
 
-PhoeCord shows the entry with `Host::t("menu-copy-raw")` in the user's language, falling back to English and then to the key itself. So every `label` needs a message in `en.ftl` (and `ru.ftl`), and the click arrives as `ui:menu_action` with `entry = "copy_raw"` ([Events](events.md#menu_action)).
+Lunacord Phoenix shows the entry with `Host::t("menu-copy-raw")` in the user's language, falling back to English and then to the key itself. So every `label` needs a message in `en.ftl` (and `ru.ftl`), and the click arrives as `ui:menu_action` with `entry = "copy_raw"` ([Events](events.md#menu_action)).
 
 ## What is not localized
 
 - `name` and `description` in `plugin.toml` are English; there is no translated-manifest table (`[i18n]` in `plugin.toml` is not a field and makes the package fail to load).
 - Log lines (`host::log`) stay English: they are for people debugging, not for the user's screen.
-- PhoeCord's CI checks that every key of `en` exists in `ru` for its own crates, but it does not look at third-party packages: check yours (every key of `en.ftl` in `ru.ftl`; a missing one falls back to English, not to an error).
+- Lunacord Phoenix's CI checks that every key of `en` exists in `ru` for its own crates, but it does not look at third-party packages: check yours (every key of `en.ftl` in `ru.ftl`; a missing one falls back to English, not to an error).

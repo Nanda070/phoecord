@@ -1,6 +1,6 @@
 # Themes
 
-A PhoeCord theme is a small TOML file with a name and a palette. The Phoenix loader reads it and
+A Lunacord Phoenix theme is a small TOML file with a name and a palette. The Phoenix loader reads it and
 paints the client with it (task 2.3.1); while you edit the file, the client follows within two
 seconds.
 
@@ -96,7 +96,7 @@ changes once (an open issue of 2.3.1); `[remap]` applies from the start.
 - png, jpg, webp or gif, at most 32 MB.
 - Drawn as it is: Phoenix cannot blur (the window is drawn opaque, see
   `docs/phase-3/ai/ledger.md`), so a blurred or dimmed background is a picture that is already
-  blurred or dimmed. The setup's "Save to PhoeCord" will write one so (3.1.4, after 3.1.3).
+  blurred or dimmed. The setup's "Save to Lunacord Phoenix" will write one so (3.1.4, after 3.1.3).
 - Checked live on 0.1.0.2208: the picture loads from the loopback address and shows behind the
   client with the two remaps above.
 - A new picture (an edit of `theme.toml`) shows at the next redraw of the whole window, for
@@ -126,7 +126,7 @@ references inside the file are followed. Everything else (selectors, layout, fon
 The command prints, on the error stream:
 
 - **No palette token for:** colour variables that map to no Phoenix token;
-- **Skipped:** mapped variables whose value is not a colour PhoeCord reads (`var()` to a variable
+- **Skipped:** mapped variables whose value is not a colour Lunacord Phoenix reads (`var()` to a variable
   the file does not define, a gradient, a keyword).
 
 Without `--out` the theme is printed. `--name` sets its name (default: the file name).

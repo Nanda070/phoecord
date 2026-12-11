@@ -1,6 +1,6 @@
 # Phase 2 plugins: spec
 
-**Goal:** every plugin PhoeCord lists for v1.0 (`docs/PLUGINS.md`, release `v1.0`) works on Discord Phoenix in an in-process launch, including its on-screen part; after v1.0, the `1.x` plugins from stage 3.2.
+**Goal:** every plugin Lunacord Phoenix lists for v1.0 (`docs/PLUGINS.md`, release `v1.0`) works on Discord Phoenix in an in-process launch, including its on-screen part; after v1.0, the `1.x` plugins from stage 3.2.
 
 **In scope:** the on-screen parts of plugins whose data part is done; plugins not started; the rest of 2.4.16 (PermissionsViewer, ViewIcons) and of 2.4.24 (BetterFolders' folder order, DM list entries); stage 3.2's plugins (moved from Phase 3, ruling 2026-12-07).
 

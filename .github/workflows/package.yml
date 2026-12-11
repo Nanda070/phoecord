@@ -1,7 +1,7 @@
 name: Package
 
 # Native installers for the installer window (task 2.4.5): the NSIS setup .exe on Windows (with the
-# loader in `loader\`), PhoeCord.app in a .dmg on macOS, a .deb and an .rpm on Linux. The macOS
+# loader in `loader\`), Lunacord Phoenix.app in a .dmg on macOS, a .deb and an .rpm on Linux. The macOS
 # app is ad-hoc signed (no certificate), so Gatekeeper says "unidentified developer" instead of
 # "damaged"; nothing else is signed. The Linux packages are installed in CI (Ubuntu runner, Fedora
 # container) to prove a user can install them. The files are kept as
@@ -87,11 +87,11 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          codesign --verify --deep --strict --verbose=2 target/packages/PhoeCord.app
+          codesign --verify --deep --strict --verbose=2 target/packages/Lunacord Phoenix.app
           dmg=$(ls target/packages/*.dmg | head -n1)
           mnt=$(mktemp -d)
           hdiutil attach "$dmg" -mountpoint "$mnt" -nobrowse -quiet
-          codesign --verify --deep --strict --verbose=2 "$mnt/PhoeCord.app"
+          codesign --verify --deep --strict --verbose=2 "$mnt/Lunacord Phoenix.app"
           hdiutil detach "$mnt" -quiet
       - name: Name the files
         shell: bash
@@ -100,8 +100,8 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          deb=$(ls target/packages/PhoeCord_*_amd64.deb)
-          rpm=$(ls target/packages/PhoeCord_*_x86_64.rpm)
+          deb=$(ls target/packages/Lunacord Phoenix_*_amd64.deb)
+          rpm=$(ls target/packages/Lunacord Phoenix_*_x86_64.rpm)
           sudo apt-get install -y "./$deb"
           phoecord --version
           test -x /usr/bin/phoecord-installer
@@ -123,7 +123,7 @@ jobs:
         shell: bash
         working-directory: target/packages
         run: |
-          rm -rf PhoeCord.app
+          rm -rf Lunacord Phoenix.app
           # Git Bash on Windows ships sha256sum but not shasum; macOS has shasum.
           if command -v sha256sum >/dev/null; then sum="sha256sum"; else sum="shasum -a 256"; fi
           find . -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \) \

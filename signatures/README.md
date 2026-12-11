@@ -1,16 +1,16 @@
 # Signatures
 
-AOB (array-of-bytes) signatures that let the PhoeCord loader find functions in a specific Discord client build. They live apart from the loader code so they can be updated without rebuilding it (ARCHITECTURE.md, "Finding functions").
+AOB (array-of-bytes) signatures that let the Lunacord Phoenix loader find functions in a specific Discord client build. They live apart from the loader code so they can be updated without rebuilding it (ARCHITECTURE.md, "Finding functions").
 
-**The tables here are public and compiled into PhoeCord** (owner's ruling 2026-11-27, task 2.2.10): `phoenix.toml` holds Desktop Phoenix's, so every user has them without a download and gets new ones with PhoeCord's own signed updates. Add a build's signatures there once `phoecord check` finds them all. Never commit client binaries, disassembly or dumps of them: a signature is a short byte mask plus a name.
+**The tables here are public and compiled into Lunacord Phoenix** (owner's ruling 2026-11-27, task 2.2.10): `phoenix.toml` holds Desktop Phoenix's, so every user has them without a download and gets new ones with Lunacord Phoenix's own signed updates. Add a build's signatures there once `phoecord check` finds them all. Never commit client binaries, disassembly or dumps of them: a signature is a short byte mask plus a name.
 
 ## The supported build: `discord.json`
 
-`discord.json` names the Phoenix build these tables were checked on (`desktop`, per OS) and Discord's own package of that build (`distros`, per OS and CPU: `version`, `url` on Discord's download server, `sha256`, `size`). It is compiled into PhoeCord and the app reads it from `main` as well, so moving users to a new build is a change to this file: take the values from Discord's updater, never from a mirror. The URL must be `https://` on `dl.discordapp.net` or `dl2.discordapp.net` (or a subdomain of them), or the whole file is refused. Bump it only together with signature tables for that build.
+`discord.json` names the Phoenix build these tables were checked on (`desktop`, per OS) and Discord's own package of that build (`distros`, per OS and CPU: `version`, `url` on Discord's download server, `sha256`, `size`). It is compiled into Lunacord Phoenix and the app reads it from `main` as well, so moving users to a new build is a change to this file: take the values from Discord's updater, never from a mirror. The URL must be `https://` on `dl.discordapp.net` or `dl2.discordapp.net` (or a subdomain of them), or the whole file is refused. Bump it only together with signature tables for that build.
 
 ## Where the loader looks
 
-First the tables compiled in from this folder (`phoecord_loader::signatures::BUILTIN`), then `%LOCALAPPDATA%\PhoeCord\signatures\*.toml` on top: files are read in name order and a table there replaces a compiled-in or earlier table with the same build key. A missing folder is fine (the compiled-in tables alone). A file that does not parse is skipped and logged; the rest still load.
+First the tables compiled in from this folder (`phoecord_loader::signatures::BUILTIN`), then `%LOCALAPPDATA%\Lunacord Phoenix\signatures\*.toml` on top: files are read in name order and a table there replaces a compiled-in or earlier table with the same build key. A missing folder is fine (the compiled-in tables alone). A file that does not parse is skipped and logged; the rest still load.
 
 ## Hot-fix: a new client build
 
@@ -36,7 +36,7 @@ message_render = { aob = "40 53 48 83 EC 20 48 8B D9 E8" }
 theme_palette  = { aob = "..." }
 ```
 
-- **Build key.** `"<version>"` is the file version of the client exe (`a.b.c.d` from its version resource). `"<version>+<hex>"` additionally requires the lowercase hex SHA-256 of the exe's `.text` section to start with `<hex>` (at least 8 digits). The hash form wins over the plain form when both match. The loader logs both values at start (`%LOCALAPPDATA%\PhoeCord\loader.log`).
+- **Build key.** `"<version>"` is the file version of the client exe (`a.b.c.d` from its version resource). `"<version>+<hex>"` additionally requires the lowercase hex SHA-256 of the exe's `.text` section to start with `<hex>` (at least 8 digits). The hash form wins over the plain form when both match. The loader logs both values at start (`%LOCALAPPDATA%\Lunacord Phoenix\loader.log`).
 - **Entry name.** Free-form, one per function; the feature that uses it asks for it by name.
 - **`aob`.** Hex bytes separated by spaces; `??` (or `?`) matches any byte. A pattern of only wildcards is rejected.
 - **`rip`** (optional). Byte offset inside the match of a 32-bit RIP-relative operand. The result is the address that operand points to (`match + rip + 4 + rel32`), instead of the match itself. For `48 8D 0D ?? ?? ?? ??` (`lea rcx, [rip+disp]`) the operand starts at byte 3, so `rip = 3`.
@@ -48,7 +48,7 @@ A signature counts as found only if it matches **exactly once** in the client's 
 
 ## Checking a build
 
-`phoecord check <path to the client exe> [--signatures <folder>]` reads the exe from disk, without running it, picks the table for its build and prints every signature as found (with its RVA), missed or ambiguous. The folder defaults to `signatures` under the current directory; pass `%LOCALAPPDATA%\PhoeCord\signatures` to check what the loader would use. The exit code is 0 only when a table matches, it is not empty, every signature resolves and every file in the folder loads.
+`phoecord check <path to the client exe> [--signatures <folder>]` reads the exe from disk, without running it, picks the table for its build and prints every signature as found (with its RVA), missed or ambiguous. The folder defaults to `signatures` under the current directory; pass `%LOCALAPPDATA%\Lunacord Phoenix\signatures` to check what the loader would use. The exit code is 0 only when a table matches, it is not empty, every signature resolves and every file in the folder loads.
 
 ## Results
 

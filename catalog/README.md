@@ -1,6 +1,6 @@
 # Plugin catalog
 
-`plugins.json` lists community WASM plugins that PhoeCord can install by id:
+`plugins.json` lists community WASM plugins that Lunacord Phoenix can install by id:
 
 ```
 phoecord catalog              # what is listed, what is installed
@@ -9,7 +9,7 @@ phoecord update [id]          # newer versions of what you installed from here
 phoecord remove <id>
 ```
 
-The installer window's Plugins tab has the same list under "Catalog". PhoeCord reads the file from the `main` branch of this repository at run time, so a merged entry is live at once; `PHOECORD_CATALOG_URL` points a copy of PhoeCord at a mirror.
+The installer window's Plugins tab has the same list under "Catalog". Lunacord Phoenix reads the file from the `main` branch of this repository at run time, so a merged entry is live at once; `PHOECORD_CATALOG_URL` points a copy of Lunacord Phoenix at a mirror.
 
 ## What the index guarantees
 

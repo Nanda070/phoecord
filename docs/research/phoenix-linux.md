@@ -1,12 +1,12 @@
 # Discord Phoenix on Linux: reconnaissance (task 3.4.1)
 
-Checked against: the Linux build of **Stable 2.0.101321** (the same version PhoeCord supports fully on Windows), downloaded from Discord's own manifest on 2026-12-11 and read offline on Windows with `llvm-objdump`, a string search and `phoecord sigs` (3.4.2); and one live run on an Arch Linux VM (Xfce on X11, linux-zen 7.3.8, Linux Discord 1.0.174 from the official Arch package) on 2026-12-11, whose snapshot (data folders, the process's mapped libraries, its environment and sockets) the coordinator took and keeps outside the repository. Nothing here is disassembly or a Discord binary; addresses are left out, as in [`phoenix-recon.md`](phoenix-recon.md) (Windows, stage 2.1).
+Checked against: the Linux build of **Stable 2.0.101321** (the same version Lunacord Phoenix supports fully on Windows), downloaded from Discord's own manifest on 2026-12-11 and read offline on Windows with `llvm-objdump`, a string search and `phoecord sigs` (3.4.2); and one live run on an Arch Linux VM (Xfce on X11, linux-zen 7.3.8, Linux Discord 1.0.174 from the official Arch package) on 2026-12-11, whose snapshot (data folders, the process's mapped libraries, its environment and sockets) the coordinator took and keeps outside the repository. Nothing here is disassembly or a Discord binary; addresses are left out, as in [`phoenix-recon.md`](phoenix-recon.md) (Windows, stage 2.1).
 
 **What could not be found statically** is marked *not known* below and listed again at the end: those are the VM tests still to run.
 
 ## Download
 
-Discord's manifest serves the Linux build without signing in, through the same endpoint PhoeCord already reads for Windows (`crates/phoecord-installer/src/discord_build.rs`: `latest_url`, `latest`, `stage`), with `platform=linux`:
+Discord's manifest serves the Linux build without signing in, through the same endpoint Lunacord Phoenix already reads for Windows (`crates/phoecord-installer/src/discord_build.rs`: `latest_url`, `latest`, `stage`), with `platform=linux`:
 
 ```
 https://discord.com/api/updates/distributions/phoenix/manifests/latest?channel=<channel>&platform=linux&arch=x64
@@ -56,7 +56,7 @@ That is Windows' `%APPDATA%\discord\phoenix` and `phoenix-<version>` beside the 
 
 Strings in the client show how it finds its folders and its launcher: `XDG_CONFIG_HOME` (falling back to `HOME`: "no XDG_CONFIG_HOME or HOME"), `XDG_DATA_HOME`/`XDG_DATA_DIRS` with `icons/hicolor/<size>` (for its icon), `XDG_RUNTIME_DIR` (sockets), `DISCORD_LAUNCHER_PATH`, `launcher.conf`, `launcher_settings.toml` and `boot-state` (the updater's `launcher_settings.rs` and the platform's `boot_state.rs` are in its source paths), and "an installed launcher is too old to start the selected client". A `.desktop` string is there; which `.desktop` file the official package or the launcher writes for Phoenix was not seen (*not known*).
 
-**Early access.** The VM's account has no Phoenix page in Linux Discord 1.0.174's settings: early access through the launcher is not open to every account on Linux. **PhoeCord will often have to install Phoenix itself on Linux** (download as above, unpack to `~/.config/discord/phoenix-<version>/`, set the modes), which is what 3.4.5's `phoecord phoenix install` does on Windows already.
+**Early access.** The VM's account has no Phoenix page in Linux Discord 1.0.174's settings: early access through the launcher is not open to every account on Linux. **Lunacord Phoenix will often have to install Phoenix itself on Linux** (download as above, unpack to `~/.config/discord/phoenix-<version>/`, set the modes), which is what 3.4.5's `phoecord phoenix install` does on Windows already.
 
 ## System dependencies
 
@@ -91,7 +91,7 @@ Opened at run time (from the client's strings and the live process's mapped libr
 
 HTTP is **reqwest 0.12.28 and 0.13.5 over hyper 1 / hyper-util 0.1.21, h2 0.4.20 and quinn 0.11.9 (QUIC)**, TLS is **rustls 0.23.46** with **rustls-webpki 0.103.16** and **rustls-platform-verifier 0.7.1**, the same stack as on Windows. On Linux the platform verifier (its `verification/others.rs` is in the binary) checks against the **system's CA store, loaded the way `rustls-native-certs` loads it**: `SSL_CERT_FILE` and `SSL_CERT_DIR` first, then the usual places (`/etc/ssl/certs/ca-certificates.crt`, `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`, `/etc/ssl/ca-bundle.pem`, `/etc/pki/tls/cacert.pem`, `/etc/ssl/cert.pem`, `/etc/ssl/certs`, `/etc/pki/tls/certs`, …). No bundled root list (`webpki-roots`) was found.
 
-What that means for the proxy: PhoeCord's CA is trusted when it is in the system store (`update-ca-certificates`, `update-ca-trust`, `trust anchor`), **or without root** when `phoecord launch` sets `SSL_CERT_FILE` to a bundle of the system's roots plus PhoeCord's CA. With `rustls-native-certs`' rules `SSL_CERT_FILE` replaces the system store rather than adding to it, so the bundle must hold both (*not known* whether rustls-platform-verifier 0.7.1 keeps that rule; the VM test settles it).
+What that means for the proxy: Lunacord Phoenix's CA is trusted when it is in the system store (`update-ca-certificates`, `update-ca-trust`, `trust anchor`), **or without root** when `phoecord launch` sets `SSL_CERT_FILE` to a bundle of the system's roots plus Lunacord Phoenix's CA. With `rustls-native-certs`' rules `SSL_CERT_FILE` replaces the system store rather than adding to it, so the bundle must hold both (*not known* whether rustls-platform-verifier 0.7.1 keeps that rule; the VM test settles it).
 
 ## Proxy
 
@@ -135,7 +135,7 @@ What still misses on Linux, and why:
 ## Not known (the VM tests to run)
 
 1. Whether `HTTPS_PROXY` / `https_proxy` / `ALL_PROXY` reach the HTTP client, and whether `--proxy-server` does (Windows' step 1 of 2.1.3, on Linux: `HTTPS_PROXY=http://127.0.0.1:8080 ./Discord`, then `./Discord --proxy-server=http://127.0.0.1:8080`, watching `ss -tnp`).
-2. Whether `SSL_CERT_FILE` pointing at the system bundle plus PhoeCord's CA is trusted, and whether it then still trusts the system store alone without it.
+2. Whether `SSL_CERT_FILE` pointing at the system bundle plus Lunacord Phoenix's CA is trusted, and whether it then still trusts the system store alone without it.
 3. Whether it pins anything (Windows' step 4).
 4. Which window back end it takes under a Wayland session with XWayland, and whether `libvulkan` is used when a Vulkan driver is there.
 5. Which `.desktop` file, if any, the launcher writes for Phoenix, and how the launcher starts it (`launcher_settings.toml`, `boot-state`) when early access is on.

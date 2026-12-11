@@ -10,7 +10,7 @@ At the end of Phase 1, on today's Discord (Stable, PTB, Canary) on Windows, macO
 
 1. `phoecord setup` + `phoecord launch` (or the GUI installer) gives a working client with **every 🌐 plugin of `docs/PLUGINS.md`, and the data part of every 🌐 + 🎨 plugin** (69 in total, Vencord plugins plus the owner's userplugins); `no_track` is on by default, the rest off.
 2. `phoecord selftest` passes for JSON/zlib-stream and ETF/zstd-stream.
-3. A third-party **WASM plugin** dropped into `plugins/` runs without rebuilding PhoeCord, limited to its manifest's events and rights; `clear_urls` ships as one.
+3. A third-party **WASM plugin** dropped into `plugins/` runs without rebuilding Lunacord Phoenix, limited to its manifest's events and rights; `clear_urls` ships as one.
 4. Gateway frame latency through the chain is **≤ 1 ms p99** on a 5 MB READY, native and WASM.
 5. The app is available in **English and Russian**; every English key has a Russian translation.
 6. `phoecord-loader` as `version.dll` starts and unloads cleanly in the current Electron client on **3 consecutive client versions**, finds signatures from `signatures/*.toml`, and talks to the proxy over IPC.

@@ -1,6 +1,6 @@
 # Phase 1. Before the Phoenix Canary public beta: plan for people
 
-The work plan until Phoenix Canary ships, written 23.11.2026 at Nanda's request. Goal: PhoeCord fully works on today's Discord through the network layer, plugins install without a rebuild, the app speaks English and Russian, and the installer, the loader and our knowledge of GPUI are ready for the day Phoenix Canary comes out.
+The work plan until Phoenix Canary ships, written 23.11.2026 at Nanda's request. Goal: Lunacord Phoenix fully works on today's Discord through the network layer, plugins install without a rebuild, the app speaks English and Russian, and the installer, the loader and our knowledge of GPUI are ready for the day Phoenix Canary comes out.
 
 > This is the plan for people. The spec, the step-by-step tasks and the ledger are in [`ai/`](ai/). If this file and [`ai/spec.md`](ai/spec.md) disagree, the spec wins.
 
@@ -10,8 +10,8 @@ The work plan until Phoenix Canary ships, written 23.11.2026 at Nanda's request.
 
 ## What we get
 
-- **A user** installs PhoeCord with one button, starts Discord and gets every Vencord plugin that works on the network (69 of them, fully or in their data part, including the owner's userplugins; see [`docs/PLUGINS.md`](../PLUGINS.md)), on today's client, without Vencord, in English or Russian. Uninstalling is one button too and leaves nothing behind.
-- **A plugin author** writes a plugin in Rust or TypeScript, builds a `.wasm`, drops it into the `plugins/` folder, and it runs without rebuilding PhoeCord, in a sandbox, with the rights its manifest asks for.
+- **A user** installs Lunacord Phoenix with one button, starts Discord and gets every Vencord plugin that works on the network (69 of them, fully or in their data part, including the owner's userplugins; see [`docs/PLUGINS.md`](../PLUGINS.md)), on today's client, without Vencord, in English or Russian. Uninstalling is one button too and leaves nothing behind.
+- **A plugin author** writes a plugin in Rust or TypeScript, builds a `.wasm`, drops it into the `plugins/` folder, and it runs without rebuilding Lunacord Phoenix, in a sandbox, with the rights its manifest asks for.
 - **The team**, when Phoenix Canary ships, has: a working loader (`version.dll`) proven on today's client; a signature format; a GPUI reference build for reverse engineering; a report on which GPUI functions to look for.
 
 ## Decisions
@@ -19,7 +19,7 @@ The work plan until Phoenix Canary ships, written 23.11.2026 at Nanda's request.
 - Remove every mention of the original upstream project from the repository; the copyright lines and the MIT text in `LICENSE` stay because the license requires them (Nanda 23.11.2026: "remove all mentions of [the upstream project]", translated).
 - The repository is public, `nanda070/phoecord` (Nanda 23.11.2026: "Public", translated).
 - The copyright holder is Cheterin Group (Nanda 23.11.2026: "Copyright in LICENSE", translated).
-- The in-client UI (PhoeCord settings tab, UI plugins, themes) is built only for Phoenix; on today's Electron client PhoeCord stays network-only and is controlled from the CLI and the installer (Nanda 23.11.2026: "UI only for Phoenix", translated).
+- The in-client UI (Lunacord Phoenix settings tab, UI plugins, themes) is built only for Phoenix; on today's Electron client Lunacord Phoenix stays network-only and is controlled from the CLI and the installer (Nanda 23.11.2026: "UI only for Phoenix", translated).
 - Hybrid architecture: the network is the base, the UI layer is targeted; dynamic plugins through an external runtime (Nanda 23.11.2026, project brief).
 - Plugin runtime: WASM (wasmtime + WIT), not Lua or QuickJS (Nanda 23.11.2026: "I don't know, decide yourself what's better", translated; decided by Claude, see `docs/DECISIONS.md`).
 - Installer GUI on egui, not GPUI (same delegation).
@@ -105,7 +105,7 @@ Details, files and "done when" in [`ai/plan.md`](ai/plan.md). **This table is th
 | **1.4.7** 🔴 | Terms of use (`TERMS.md`, English and Russian) that must be accepted before install, in the GUI and in `phoecord setup` | Nanda | ✅ 23.11, PR #38; text approved by the owner (the GUI screen is part of 1.4.3) |
 | **1.4.8** 🔴 | Fixes from the Windows check (1.4.6): `uninstall` removes a CA made by any command and stops a running proxy; `launch --channel stable/ptb/canary` (no silent default to Stable); `launch` reuses a running proxy; a Start-menu shortcut that starts the client through the proxy, so autostart is useful | Nanda | ✅ 24.11, PR #52 (all five fixed with tests; the Windows re-check is part of 1.4.6) |
 | **1.4.9** 🔴 | `setup` trusts the CA it will actually use: compare the certificate's fingerprint with the trust store instead of trusting the `install.log` line, so a CA recreated between runs is trusted again (found in the 1.4.6 re-check: Canary restarted in a loop) | Nanda | ✅ 24.11, PR #62 (fingerprint in install.log, real trust-store check on 3 OSes, `run`/`launch` warn; manual Windows re-check after the release) |
-| **1.4.10** 🔴 | macOS check of the 0.5.1 fixes on a real Mac: no "damaged", Discord starts and updates through PhoeCord, clean uninstall | Kennurken | ➡ moved to Phase 2 as 2.4.8 |
+| **1.4.10** 🔴 | macOS check of the 0.5.1 fixes on a real Mac: no "damaged", Discord starts and updates through Lunacord Phoenix, clean uninstall | Kennurken | ➡ moved to Phase 2 as 2.4.8 |
 | **1.4.11** 🟡 | Antivirus submissions per release (Microsoft Defender), starting with v0.5.0 | Kennurken | ⛔ cancelled (owner's ruling, 2026-11-26) |
 | **1.5.1** 🔴 | `version.dll`: export forwarding | Nanda | ✅ 23.11, PR #10 |
 | **1.5.2** 🔴 | `DllMain` and the worker thread | Nanda | ✅ 23.11, PR #10 |

@@ -18,7 +18,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.4. ImplicitRelationships (owner: ken; v1.0)
 
-**Left:** a live check (2.5.1); the tab inside the Friends page (not located; to find in RE: the Friends page's tab bar and list render) and the avatars (#438) left out. Done: an "Implicit Friends" page in PhoeCord's settings section, listed while the plugin is on (owner ruling 2026-12-09, as Experiments and Sessions in #442). **Where:** Friends page. **From:** PLUGINS.md.
+**Left:** a live check (2.5.1); the tab inside the Friends page (not located; to find in RE: the Friends page's tab bar and list render) and the avatars (#438) left out. Done: an "Implicit Friends" page in Lunacord Phoenix's settings section, listed while the plugin is on (owner ruling 2026-12-09, as Experiments and Sessions in #442). **Where:** Friends page. **From:** PLUGINS.md.
 
 ### P.5. BetterFolders (owner: meeeooooowwwwwww; v1.0)
 
@@ -334,15 +334,15 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.80. TypingIndicator (owner: buslan; v1.0)
 
-**Left:** the icon or dots in the channel list while someone types (the data and `/phoecord typing` are done); needs a GPUI decoration on the channel row. **Where:** channel list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
+**Left:** the icon or dots in the channel list while someone types (the data and `/phoecord typing` are done); needs a GPUI decoration on the channel row. **Where:** channel list. **From:** 2.4.27 (its source code needs a GPUI layer Lunacord Phoenix does not have, so it is written here).
 
 ### P.81. MemberCount (owner: buslan; v1.0)
 
-**Left:** the online and total counts in the server tooltip and lists (the data and `/phoecord members` are done); needs a GPUI tooltip layer. **Where:** server rail tooltip, member list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
+**Left:** the online and total counts in the server tooltip and lists (the data and `/phoecord members` are done); needs a GPUI tooltip layer. **Where:** server rail tooltip, member list. **From:** 2.4.27 (its source code needs a GPUI layer Lunacord Phoenix does not have, so it is written here).
 
 ### P.82. UserVoiceShow (owner: buslan; v1.0)
 
-**Left:** the voice icon in the DM list and the profile popout (the member list icon is done, 2.4.27). **Where:** DM list, profile popout. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
+**Left:** the voice icon in the DM list and the profile popout (the member list icon is done, 2.4.27). **Where:** DM list, profile popout. **From:** 2.4.27 (its source code needs a GPUI layer Lunacord Phoenix does not have, so it is written here).
 
 ### P.83. PictureInPicture (owner: jinjer; 1.x)
 

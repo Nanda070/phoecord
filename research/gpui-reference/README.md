@@ -1,6 +1,6 @@
 # gpui-reference
 
-A small GPUI app used to study what GPUI leaves in a release binary (PhoeCord stage 1.6.2). It is **not** a workspace member and its binary is **not** committed.
+A small GPUI app used to study what GPUI leaves in a release binary (Lunacord Phoenix stage 1.6.2). It is **not** a workspace member and its binary is **not** committed.
 
 - **GPUI:** `zed-industries/zed` at commit `f126950f9d3b62666f97437ae5d4ccac2272c4db` (2026-11-22), crates `gpui` and `gpui_platform`, pinned by `rev` in `Cargo.toml` and by `Cargo.lock`.
 - **What it shows:** a `Theme` global read through an `ActiveTheme`-style accessor (the same pattern as Zed's `GlobalTheme`), a tab list (`Messages`, `Plugins`, `About`), and a `uniform_list` of message rows with a click-to-switch dark/light theme.

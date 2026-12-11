@@ -1,41 +1,41 @@
 # Security
 
-PhoeCord sits between your Discord client and Discord's servers and decrypts that traffic on your computer. That is why the security bar here is higher than usual. One version is supported: the latest release and the `main` branch.
+Lunacord Phoenix sits between your Discord client and Discord's servers and decrypts that traffic on your computer. That is why the security bar here is higher than usual. One version is supported: the latest release and the `main` branch.
 
 ## The local CA certificate
 
-To read API and Gateway traffic, PhoeCord terminates TLS itself and shows the client a certificate from its own certificate authority (CA). How it works:
+To read API and Gateway traffic, Lunacord Phoenix terminates TLS itself and shows the client a certificate from its own certificate authority (CA). How it works:
 
 | | |
 |:---|:---|
 | **Where it is created** | On your computer, on first run (`phoecord setup`). There are no prebuilt keys in the repository or in releases |
-| **Where it is sent** | Nowhere. Neither the key nor the certificate ever leaves your machine: no network, no telemetry, no developers. PhoeCord has no telemetry |
+| **Where it is sent** | Nowhere. Neither the key nor the certificate ever leaves your machine: no network, no telemetry, no developers. Lunacord Phoenix has no telemetry |
 | **Uniqueness** | Every install has its own CA. A leak of one affects no one else |
 | **What it can sign** | Only `discord.com`, `discordapp.com`, `discord.gg` and their subdomains, enforced by an X.509 name constraint. Even a leaked key cannot impersonate your bank, your mail or any other site |
-| **Where it lives** | `ca.pem` and `ca.key` in PhoeCord's data folder. `ca.key` is written readable by its owner only |
+| **Where it lives** | `ca.pem` and `ca.key` in Lunacord Phoenix's data folder. `ca.key` is written readable by its owner only |
 | **Lifetime** | 10 years; delete and recreate it at any time |
 | **How to remove it** | `phoecord untrust` removes the CA from the trust stores, then delete the data folder |
 
-All other traffic (CDN, media, voice, other sites) goes through a plain tunnel: PhoeCord does not decrypt it. The proxy accepts connections from `127.0.0.1` only and refuses everything else.
+All other traffic (CDN, media, voice, other sites) goes through a plain tunnel: Lunacord Phoenix does not decrypt it. The proxy accepts connections from `127.0.0.1` only and refuses everything else.
 
 ## The loader (UI layer)
 
-Status: prototype merged (stages 1.5.1–1.5.5), not yet placed by the installer; checked with a test host only, not inside Discord. Requirements the loader must meet: `phoecord-loader` is placed next to the client as a proxy DLL; it loads only plugins installed in PhoeCord's own folder, never downloads code from the network and has no function that reads the token. The installer puts the DLL in place only on an explicit user command and can remove it.
+Status: prototype merged (stages 1.5.1–1.5.5), not yet placed by the installer; checked with a test host only, not inside Discord. Requirements the loader must meet: `phoecord-loader` is placed next to the client as a proxy DLL; it loads only plugins installed in Lunacord Phoenix's own folder, never downloads code from the network and has no function that reads the token. The installer puts the DLL in place only on an explicit user command and can remove it.
 
 **The IPC pipe is a local attack surface.** `phoecord run` / `launch` open the named pipe `\\.\pipe\phoecord-<user SID>`. Who can connect: only the Windows user who runs the proxy (a protected ACL with a single entry for that user's SID; no `Everyone`, no `SYSTEM`, no `Administrators`) and only from this computer (`PIPE_REJECT_REMOTE_CLIENTS`). What a connected process can do: tell the proxy about the client build (logged), read and write scalar keys of the `[loader]` table in `config.toml` (nothing else in the file), and send UI events (logged, ignored). It cannot read the token, plugin settings or traffic. Every other process of the same user can do this too, as it could edit `config.toml` directly. Lines over 64 KiB, bad JSON and unknown messages drop the connection; at most 8 connections are served. Known limits: another user who creates the same pipe name first can make the loader report to them (build and hash only; the loader never trusts what a pipe answers beyond its own settings); the proxy then reports that it could not create the pipe.
 
 ## Automatic updates
 
-An installed PhoeCord updates itself from this repository's GitHub Releases (task 2.4.5):
+An installed Lunacord Phoenix updates itself from this repository's GitHub Releases (task 2.4.5):
 
 | | |
 |:---|:---|
 | **What it contacts** | Once a day: `api.github.com` (the release list) and, when a newer release is out, GitHub's download servers for one installer, `SHA256SUMS` and its signature `SHA256SUMS.minisig`. Nothing about you or your Discord account is sent; GitHub sees your IP address, as with any download |
-| **What it accepts** | Only a published release (no drafts, no prereleases, no `-` tags) newer than the running one, only the installer for your kind of install, and only when `SHA256SUMS` carries the owner's minisign signature for that version (checked with the public key compiled into PhoeCord, `crates/phoecord-installer/update-key.pub`) and the installer's SHA-256 matches its line in it. Anything missing, unsigned or different is refused and nothing is installed |
-| **When it installs** | At the next start of the PhoeCord window or of its background proxy, never in the middle of a session. The file is hashed again just before it runs |
+| **What it accepts** | Only a published release (no drafts, no prereleases, no `-` tags) newer than the running one, only the installer for your kind of install, and only when `SHA256SUMS` carries the owner's minisign signature for that version (checked with the public key compiled into Lunacord Phoenix, `crates/phoecord-installer/update-key.pub`) and the installer's SHA-256 matches its line in it. Anything missing, unsigned or different is refused and nothing is installed |
+| **When it installs** | At the next start of the Lunacord Phoenix window or of its background proxy, never in the middle of a session. The file is hashed again just before it runs |
 | **Who can ship an update** | Only whoever holds the owner's offline signing key. CI never sees it: a release is built as a draft and published by the owner after signing (`scripts/sign-release.ps1`). A compromised GitHub account or release cannot ship an update without the key (finding A1 of the audit below) |
 | **What it does not protect against** | A stolen signing key together with its password. The installers themselves have no publisher certificate, so a file downloaded by hand is checked by you: against `SHA256SUMS`, and `SHA256SUMS` with `minisign -Vm SHA256SUMS -p update-key.pub` |
-| **How to turn it off** | Settings in the PhoeCord window, or `[update] auto = false` in `config.toml`. `phoecord upgrade` still checks when you ask |
+| **How to turn it off** | Settings in the Lunacord Phoenix window, or `[update] auto = false` in `config.toml`. `phoecord upgrade` still checks when you ask |
 
 ## Your Discord session
 
@@ -48,7 +48,7 @@ Status: the WASM runtime works (stage 1.3). WASM plugins run in a sandbox with n
 
 ## Audit (task 2.4.6)
 
-Checked against code: `main` after PR #132, 2026-11-26. Scope: the CA, the proxy, the loader, the WASM sandbox, the updater. Each claim of this file was read against the code; the table lists what did not hold or deserves a note. Severity is for a single-user Windows or macOS desktop, PhoeCord's target.
+Checked against code: `main` after PR #132, 2026-11-26. Scope: the CA, the proxy, the loader, the WASM sandbox, the updater. Each claim of this file was read against the code; the table lists what did not hold or deserves a note. Severity is for a single-user Windows or macOS desktop, Lunacord Phoenix's target.
 
 | # | Area | Finding | Severity | Status |
 |:--|:--|:--|:--|:--|
@@ -66,7 +66,7 @@ Verified and holding:
 - **CA**: key made locally with `rcgen`; the CA is `pathlen:0` with an X.509 name constraint to `discord.com`, `discordapp.com`, `discord.gg`; leaves are made only for hosts the proxy intercepts (`CONNECT` to port 443 of an `intercept` host) and live 90 days in memory; `uninstall` removes the trust entry and both files (tests in `phoecord-installer::uninstall`).
 - **Proxy**: loopback peers only (test); everything outside `intercept` is a byte-for-byte tunnel (test); hop-by-hop headers are stripped both ways; the dev console needs a 256-bit random token from a file only the user can read, compared in constant time; the client's `Authorization` stays in memory, goes only to the client's own API host, never to `fetch`.
 - **Loader**: the real `version.dll` is loaded by its full system path (no search-order hijack); every `unsafe` block has a `// SAFETY:` comment; the hook entry points run under the panic guard; the `send` detour reads client memory through `ReadProcessMemory`, so a wrong layout is a refused read, not a crash; `unsafe` appears in no other crate.
-- **WASM**: no WASI imports are linked, only PhoeCord's own host interface; every host call checks its right; events are filtered by the manifest; 50 ms soft (strikes) and 1 s hard limits by epoch interruption; 32 MiB of memory per plugin.
+- **WASM**: no WASI imports are linked, only Lunacord Phoenix's own host interface; every host call checks its right; events are filtered by the manifest; 50 ms soft (strikes) and 1 s hard limits by epoch interruption; 32 MiB of memory per plugin.
 
 With A1 fixed, the secret key password-protected and backed up offline (2026-11-26), 2.4.6 is closed.
 
@@ -87,7 +87,7 @@ In a private report, describe what you found, how to reproduce it and what it af
 - The CA key, a Discord token or traffic contents leave the computer or are readable by other users of the system.
 - The proxy accepts connections from anywhere but `127.0.0.1`, or decrypts hosts outside the `intercept` list.
 - A WASM plugin escapes the sandbox or receives events it did not subscribe to.
-- The loader loads code the user did not install (DLL hijacking through PhoeCord).
+- The loader loads code the user did not install (DLL hijacking through Lunacord Phoenix).
 
 ## Team rules
 

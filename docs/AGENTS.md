@@ -1,4 +1,4 @@
-# Rules for AI agents (Claude Code, Cursor) and people: the PhoeCord repository
+# Rules for AI agents (Claude Code, Cursor) and people: the Lunacord Phoenix repository
 
 The single source of truth for how work is done here. [`CONTRIBUTING.md`](../CONTRIBUTING.md) repeats only the git steps for humans; which document to read for which task is in [`docs/README.md`](README.md).
 

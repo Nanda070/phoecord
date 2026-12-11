@@ -4,11 +4,11 @@ Approved by the owner on 2026-11-26.
 
 ## Intent
 
-PhoeCord needs a public face: a site at `phoecord.dev` where people learn what it is, download it and browse its plugins, and a README that matches it. Both point to the community server, `discord.gg/dV3pVd2aDY`.
+Lunacord Phoenix needs a public face: a site at `phoecord.dev` where people learn what it is, download it and browse its plugins, and a README that matches it. Both point to the community server, `discord.gg/dV3pVd2aDY`.
 
 ## Goals
 
-- A static site in the spirit of vencord.dev (hero with name and tagline, download button, feature cards, plugin list with search), in PhoeCord's own look: dark, "Orange Blood" palette from `assets/logo.svg` (#ff4d1a → #ff8a1f → #ffd24a on #1e1f22-like surfaces).
+- A static site in the spirit of vencord.dev (hero with name and tagline, download button, feature cards, plugin list with search), in Lunacord Phoenix's own look: dark, "Orange Blood" palette from `assets/logo.svg` (#ff4d1a → #ff8a1f → #ffd24a on #1e1f22-like surfaces).
 - Pages: home, plugins, download; English at `/`, Russian at `/ru/`.
 - Discord link in the site header, footer and a "Join the community" block; a Discord badge in the README.
 - README keeps its structure (Why, Plugins, Build, Contributors), with current facts (v0.6.0, installers, plugin counts), a website link and the Discord badge. Tone closer to Vencord's README, no copied text.

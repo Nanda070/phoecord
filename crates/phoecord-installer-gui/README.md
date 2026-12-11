@@ -1,6 +1,6 @@
 # phoecord-installer-gui
 
-The PhoeCord installer window (`phoecord-installer`, stage 1.4.3): terms of use, install / repair /
+The Lunacord Phoenix installer window (`phoecord-installer`, stage 1.4.3): terms of use, install / repair /
 uninstall per Discord client, and plugin packages, without a terminal. All changes to the machine go
 through `phoecord-installer`, the same code `phoecord setup` and `phoecord uninstall` run.
 

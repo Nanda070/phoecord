@@ -1,16 +1,16 @@
 Learned from reading sunbird-tools/sunbird (no license, no code taken), commit `b1189d797fdf73be3c4e6da0ee8ff2c7510c44fe`, read on 2026-11-25.
 
-Checked against code: not applicable (no PhoeCord code touches Phoenix yet); against sunbird `b1189d797fdf73be3c4e6da0ee8ff2c7510c44fe`, 2026-11-25.
+Checked against code: not applicable (no Lunacord Phoenix code touches Phoenix yet); against sunbird `b1189d797fdf73be3c4e6da0ee8ff2c7510c44fe`, 2026-11-25.
 
 # Desktop Phoenix and how a mod plugs into it (task 2.1 prep)
 
-Desktop Phoenix is Discord's native client written in Rust on GPUI: `%LOCALAPPDATA%\DiscordPhoenix\app\Discord.exe` on Windows, `discord-phoenix` on Linux. This note records what sunbird's public repository teaches about it, so that PhoeCord's Phase 2 (stages 2.1 to 2.4 in [`ROADMAP.md`](../ROADMAP.md)) starts from facts instead of guesses. It complements [`gpui.md`](gpui.md), which studied GPUI in general before any Phoenix material was available.
+Desktop Phoenix is Discord's native client written in Rust on GPUI: `%LOCALAPPDATA%\DiscordPhoenix\app\Discord.exe` on Windows, `discord-phoenix` on Linux. This note records what sunbird's public repository teaches about it, so that Lunacord Phoenix's Phase 2 (stages 2.1 to 2.4 in [`ROADMAP.md`](../ROADMAP.md)) starts from facts instead of guesses. It complements [`gpui.md`](gpui.md), which studied GPUI in general before any Phoenix material was available.
 
 ## 0. Ground rules for this note
 
 - **Source and licence.** sunbird (by mantikafasi and Amaan Qureshi) has no licence file, so all rights are reserved. Nothing here is copied: no code, no type definitions, no byte patterns, no prologue encodings, no file excerpts beyond identifiers. Everything is described in our own words. Names that come from Discord's binary (`ReqwestTransport::send`, `MessageRow::render`, `Workspace::render_overlays`) and the names of sunbird's own modules (used only to say where something lives) are the only quoted identifiers. Our implementation must be written independently from this description.
-- **The access gate.** Desktop Phoenix is gated per account: it shows a "not available for your account" screen and does not let the login continue. sunbird bypasses that gate. **PhoeCord itself will not** — the product never ships code that opens this gate. This note says nothing about how the gate works or how it is bypassed. (One-off exception, logged, not a change to this rule: 2.1.3's recon check used sunbird's own binary standalone, `--also-inject phoenix.dll`, as a user tool next to PhoeCord's loader, to run uploads/voice/media once past the account screen — owner's ruling in [issue #197](https://github.com/Nanda070/phoecord/issues/197), recorded in `docs/DECISIONS.md`; no PhoeCord code bypasses anything, and sunbird's own code still was not read or copied for it.)
-- **What was not done.** No Discord Phoenix build, no sunbird binary, installer or script was downloaded or run. Everything below is reading sunbird's source and its `AGENTS.md`. Sunbird's own claims are not verified by us; each section marks what a PhoeCord check on an official build still has to confirm (collected in section 9).
+- **The access gate.** Desktop Phoenix is gated per account: it shows a "not available for your account" screen and does not let the login continue. sunbird bypasses that gate. **Lunacord Phoenix itself will not** — the product never ships code that opens this gate. This note says nothing about how the gate works or how it is bypassed. (One-off exception, logged, not a change to this rule: 2.1.3's recon check used sunbird's own binary standalone, `--also-inject phoenix.dll`, as a user tool next to Lunacord Phoenix's loader, to run uploads/voice/media once past the account screen — owner's ruling in [issue #197](https://github.com/Nanda070/phoecord/issues/197), recorded in `docs/DECISIONS.md`; no Lunacord Phoenix code bypasses anything, and sunbird's own code still was not read or copied for it.)
+- **What was not done.** No Discord Phoenix build, no sunbird binary, installer or script was downloaded or run. Everything below is reading sunbird's source and its `AGENTS.md`. Sunbird's own claims are not verified by us; each section marks what a Lunacord Phoenix check on an official build still has to confirm (collected in section 9).
 - **Scope of sunbird.** It also mods Phoenix on Android and iOS. Those parts (`runtime-mobile`, `ui-mobile`) are out of scope here, except where sunbird's shared notes explain something about the desktop build.
 
 ## 1. What sunbird is, in one paragraph
@@ -64,7 +64,7 @@ How sunbird intercepts it (module `runtime-desktop::discord`, locator in `sigs::
 
 ### 3.2 The gateway event registry
 
-The gateway is **not read from the socket**. Phoenix decodes frames itself, then dispatches each event by name through a static registry of `{name, handler}` entries. sunbird hooks that registry. This matters for PhoeCord: we do not need to care about the wire encoding or compression, because the plugin sees the **already-decoded dispatch JSON** (`name` and `data` as borrowed UTF-8).
+The gateway is **not read from the socket**. Phoenix decodes frames itself, then dispatches each event by name through a static registry of `{name, handler}` entries. sunbird hooks that registry. This matters for Lunacord Phoenix: we do not need to care about the wire encoding or compression, because the plugin sees the **already-decoded dispatch JSON** (`name` and `data` as borrowed UTF-8).
 
 - **How handlers are found.** The registry is walked at load time by event name, starting from a seed event every build has. The set of events is never compiled into sunbird: a new build brings its own. On Desktop the registry is not one flat table. It is a table of per-domain descriptors (a name, a domain id and a slice of event entries each), and some session-level reducers (`READY_SUPPLEMENTAL`, `RESUMED` and similar) sit in a separate slice found from a second seed. Linkers can emit duplicate copies of the table across codegen units, so an event may have several slots, all swapped.
 - **How handlers are swapped.** Every registry entry's handler pointer is replaced with one detour. Phoenix looks handlers up in the registry on each dispatch, so a pointer swap catches every event without code patching, and an event no plugin listens to costs one atomic load. The original handler is kept per event.
@@ -74,7 +74,7 @@ The gateway is **not read from the socket**. Phoenix decodes frames itself, then
 - **READY is applied outside the registry.** sunbird's plugin API documents `READY` as applied by the session, not through the registry: `after` hooks run before the app applies it, and a hook cannot drop it. (The sentence comes from the shared plugin API and from the mobile notes; we have not confirmed it for the Desktop build. See section 9.)
 - **Typed handles.** Plugins get opaque handles for events (`phoenix.gateway.messageCreate`), not event-name strings. The list of events is read from the running binary, never from a hand-written list.
 
-What we did not see: any hook on **client → server** gateway frames. The API has hooks for server → client dispatch and for REST, plus `enqueue` to feed the client. Whether Phoenix has a comparable outgoing registry or send function is open (section 9). `Engine::on_send` in PhoeCord has no source on Phoenix until we find one.
+What we did not see: any hook on **client → server** gateway frames. The API has hooks for server → client dispatch and for REST, plus `enqueue` to feed the client. Whether Phoenix has a comparable outgoing registry or send function is open (section 9). `Engine::on_send` in Lunacord Phoenix has no source on Phoenix until we find one.
 
 ## 4. The UI: GPUI and the Mana design system, compiled into the exe
 
@@ -120,7 +120,7 @@ sunbird's rule: **a locator is code, it returns a typed result, and `check` runs
 6. **`check`.** The `sigscan` tool runs every locator for a platform against a given binary and exits non-zero on a miss; a CI workflow runs it against current Discord builds when `sigs`, the scanner or the lock file changes. The same tool dumps a registry, searches strings, lists references and disassembles. The loop for a new build is: run `check`, find which locators missed, look up the anchor string or neighbouring function, repair the locator.
 7. **Interactive aid.** A debug console (not available to plugins) can read memory, search strings and references, and install a logging hook at an address that logs its arguments and caller. This is how new anchors get found.
 
-Compared with PhoeCord's `signatures/*.toml` (see [`../../signatures/README.md`](../../signatures/README.md)): ours is **data**, an AOB mask with optional `rip`, keyed by version and `.text` hash, unique-match-only, no rebuild to update. sunbird's is **code**, so it survives layout changes that a byte mask cannot (an instruction reordered, a register changed) and can decode structure sizes, but needs a rebuild per breakage. Their experience says a mask is a bad fit for the many things that need *decoding* (struct layouts, which field is which, the allocator), while a mask is cheap to hot-fix. The practical shape for us is probably both (section 8).
+Compared with Lunacord Phoenix's `signatures/*.toml` (see [`../../signatures/README.md`](../../signatures/README.md)): ours is **data**, an AOB mask with optional `rip`, keyed by version and `.text` hash, unique-match-only, no rebuild to update. sunbird's is **code**, so it survives layout changes that a byte mask cannot (an instruction reordered, a register changed) and can decode structure sizes, but needs a rebuild per breakage. Their experience says a mask is a bad fit for the many things that need *decoding* (struct layouts, which field is which, the allocator), while a mask is cheap to hot-fix. The practical shape for us is probably both (section 8).
 
 ## 6. Plugin runtime
 
@@ -130,7 +130,7 @@ The point that carries over to our design: **the plugin API is thin and typed; o
 
 ## 7. Comparison
 
-| | sunbird has | PhoeCord has | PhoeCord plan (and the gap) |
+| | sunbird has | Lunacord Phoenix has | Lunacord Phoenix plan (and the gap) |
 |:---|:---|:---|:---|
 | Getting into the process | Launcher starts the client suspended and queues the loader as an APC; no files beside Discord; Linux preload that strips itself from child processes | Proxy `version.dll` design with forwarding exports (ARCHITECTURE.md); not tested on Phoenix | **Gap.** If the client restricts DLL search, the sideload does not work. Add a launcher path (2.1). `phoecord launch` already exists for the proxy; it can start Phoenix |
 | Timing | All hooks installed synchronously from the loader entry, before Discord's code; engine started on a thread | "Nothing heavy in DllMain"; worker thread installs hooks (IPC doc) | **Gap.** Phoenix reads registry and vtables once. A worker-thread install is too late. We need an agreed way to have hooks in before the first frames (section 8, "Loader") |
@@ -139,7 +139,7 @@ The point that carries over to our design: **the plugin API is thin and typed; o
 | Gateway interception | Registry walk by name, per-domain tables, duplicates, all handlers swapped to one detour; typed handles | Proxy sees frames on the wire (zlib-stream, ETF/JSON) | Different layer: registry hands decoded JSON, so **no wire decoding needed in-process**. `on_dispatch` fits as is |
 | Outgoing gateway | None seen | `on_send` | Unknown. Needs 2.1 research |
 | UI building | Calls Discord's own Mana/GPUI builders; layouts decoded from the binary; buffers checked | Reference GPUI build and notes (gpui.md); no Phoenix material | We will use Discord's builders too (we do not link GPUI). The decoding machinery is the main cost (2.2/2.3) |
-| Settings page | Reuses a hidden sidebar page, hooks `host::section` | Plan: a "PhoeCord" tab (2.3) | Same approach is likely; evaluate adding a page versus taking over a slot |
+| Settings page | Reuses a hidden sidebar page, hooks `host::section` | Plan: a "Lunacord Phoenix" tab (2.3) | Same approach is likely; evaluate adding a page versus taking over a slot |
 | Message row | `MessageRow::render` wrapper; `build_message_body`; message id decoded | Plan: MessageLogger UI (2.3) | Same hook; need a diff-free way to render "deleted" state (wrap element, not content) |
 | Context menu | `MessageContextMenu` builder hook | Not planned in ROADMAP | Add to 2.3 for plugin actions |
 | Optimistic delete | Hook on `Store::delete_message` | MessageLogger network part (1.2.6) | **Gap.** Local deletes bypass `MESSAGE_DELETE`; MessageLogger on Phoenix needs this hook |
@@ -172,7 +172,7 @@ Proposals, not edits. They are for the owner and the coordinator to accept, reor
 - Cost warning: a full call-index over a ~500 MB executable is about a second per scan. Budget for it (build once, share, free) and decide where it runs (section "Loader").
 
 **Stage 2.3, UI hooks and the theme engine**
-- Plan the UI as "call Discord's builders" (as sunbird does), starting with the PhoeCord settings page and the modal layer, because the other panels (plugin list, plugin settings, the editor) are all built on these two.
+- Plan the UI as "call Discord's builders" (as sunbird does), starting with the Lunacord Phoenix settings page and the modal layer, because the other panels (plugin list, plugin settings, the editor) are all built on these two.
 - Add the **message context menu** hook (plugin actions in right-click and `...` menus) and the **optimistic delete** hook (so MessageLogger sees local deletes) to the 2.3 list.
 - MessageLogger UI: wrap the rendered row in a new element rather than changing message content (sunbird's approach), and recolour through the body builder rather than patching the palette.
 - Theme engine stays ours: sunbird has no palette hook, so nothing in it replaces gpui.md section 4. Check for a palette global during 2.1 reading.
@@ -188,7 +188,7 @@ Proposals, not edits. They are for the owner and the coordinator to accept, reor
 - **Hot-fix path.** Keep `signatures/*.toml` for AOB entries and add a signed override for code locators' tunables if needed; never ship a locator that falls back to an old offset.
 - **IPC.** The existing loader-to-proxy pipe stays for the proxy mode; in in-process mode the loader talks to the same `Engine` directly.
 - **Security of the loaded code.** The launcher may update the loader; if it does, it verifies a signature, not only https. No loopback shell by default; if a dev shell exists, it is off, bound to loopback and token-gated per start.
-- **Data location.** Do not put our data inside Phoenix's own directory unless a feature needs it (sunbird does so to share its `store` root). Use `%LOCALAPPDATA%\PhoeCord`.
+- **Data location.** Do not put our data inside Phoenix's own directory unless a feature needs it (sunbird does so to share its `store` root). Use `%LOCALAPPDATA%\Lunacord Phoenix`.
 
 ## 9. Open questions
 
@@ -202,5 +202,5 @@ Proposals, not edits. They are for the owner and the coordinator to accept, reor
 8. **Build cadence.** How often does Phoenix ship, and how often did sunbird's locators miss? (Their `check` workflow history would answer this without any Discord file.) Our "within 48 hours" rule depends on it.
 9. **GPUI revision.** Does Phoenix pin the GPUI revision our reference build uses? sunbird's decoding of `StyleRefinement` shows the layout is read from the binary, so a different revision is survivable, but our `gpui.md` anchors assume the pinned one.
 10. **Platforms.** macOS Phoenix: unknown to sunbird's desktop crates (they cover Windows and Linux x86-64 only). Windows on Arm: not covered either.
-11. **Terms and risk.** Injecting into the official Phoenix client, once it is available, is a Terms-of-Service question for the owner, exactly as it is for today's client. Not an engineering question, but it decides how loud PhoeCord should be about Phoenix support.
+11. **Terms and risk.** Injecting into the official Phoenix client, once it is available, is a Terms-of-Service question for the owner, exactly as it is for today's client. Not an engineering question, but it decides how loud Lunacord Phoenix should be about Phoenix support.
 12. **Release timing.** Our Phase 2 starts only when Phoenix is officially available to users. Until then every item above stays on paper.

@@ -1,6 +1,6 @@
 # Hello (TypeScript): the plugin template
 
-The TypeScript twin of [`examples/hello-plugin`](../hello-plugin): it logs the message and channel id of every `MESSAGE_CREATE`, with a running count, and never logs the text. It is built into a WebAssembly component against [`wit/phoecord.wit`](../../wit/phoecord.wit) with [`componentize-js`](https://github.com/bytecodealliance/ComponentizeJS), so PhoeCord loads it like any WASM package.
+The TypeScript twin of [`examples/hello-plugin`](../hello-plugin): it logs the message and channel id of every `MESSAGE_CREATE`, with a running count, and never logs the text. It is built into a WebAssembly component against [`wit/phoecord.wit`](../../wit/phoecord.wit) with [`componentize-js`](https://github.com/bytecodealliance/ComponentizeJS), so Lunacord Phoenix loads it like any WASM package.
 
 ## Build
 
@@ -33,8 +33,8 @@ A running proxy loads it within 2 seconds. Press Ctrl+R in Discord so the Gatewa
 - **Exports.** A plugin exports `manifest()`, `wants(kind)` and `onEvent(event)` (WIT names in camelCase). `onEvent` returns `{ verdict, payload, extra }`: `verdict` is `{ tag: "pass" }`, `{ tag: "changed" }` (then `payload` is the new tree), `{ tag: "drop" }` or `{ tag: "reply", val: { status, body } }`.
 - **Host calls.** Import them from `phoecord:plugin/host@1.0.0`: `log`, `setting`, `kvGet`, `rest`, `fetch`, `t`, `schedule`… A call that can fail returns its value or throws. List the rights you use in `plugin.toml` (`rights = ["kv", "rest", …]`) and the events in `events`.
 - **Values.** Payloads are WIT `tree`s (an arena of nodes, root at `nodes[0]`). [`src/tree.ts`](src/tree.ts) reads them (`at`, `text`, `idAt`) and converts both ways (`toJs`, `fromJs`). 64-bit integers are `bigint`.
-- **No WASI.** PhoeCord gives plugins no WASI, so `build.mjs` turns off `random`, `clocks`, `stdio`, `http` and `fetch-event`: no `Math.random`, `Date.now`, `console.log` or `fetch()`. Use the host's `log`, `fetch` and `schedule` instead.
-- **Size and start time.** The component carries a whole JavaScript engine (StarlingMonkey): about 12 MB, compiled to native code each time PhoeCord loads it: about 17 s in a release build on a desktop PC (minutes in a debug build), against well under a second for a Rust plugin. PhoeCord does not cache compiled plugins yet. For plugins that run on every gateway event, Rust is the faster choice.
+- **No WASI.** Lunacord Phoenix gives plugins no WASI, so `build.mjs` turns off `random`, `clocks`, `stdio`, `http` and `fetch-event`: no `Math.random`, `Date.now`, `console.log` or `fetch()`. Use the host's `log`, `fetch` and `schedule` instead.
+- **Size and start time.** The component carries a whole JavaScript engine (StarlingMonkey): about 12 MB, compiled to native code each time Lunacord Phoenix loads it: about 17 s in a release build on a desktop PC (minutes in a debug build), against well under a second for a Rust plugin. Lunacord Phoenix does not cache compiled plugins yet. For plugins that run on every gateway event, Rust is the faster choice.
 
 ## Test
 

@@ -1,8 +1,8 @@
-# Porting a plugin to PhoeCord
+# Porting a plugin to Lunacord Phoenix
 
 Checked against code: file paths and names by script on 2026-12-10 (0.9.8); the text in full at `a965f75`, 23.11.2026. Whoever re-checks this guide against the code updates this line (rule in `AGENTS.md`).
 
-A step-by-step guide to moving any plugin (a Vencord built-in, a Vencord userplugin, or your own idea) onto PhoeCord. Follow the steps in order; every step ends with something you can check.
+A step-by-step guide to moving any plugin (a Vencord built-in, a Vencord userplugin, or your own idea) onto Lunacord Phoenix. Follow the steps in order; every step ends with something you can check.
 
 Related: [`plugins/`](plugins/README.md) (the developer docs for third-party WASM plugins: events, rights, publishing), [`PLUGINS.md`](PLUGINS.md) (which plugin goes where), [`ARCHITECTURE.md`](ARCHITECTURE.md) "Plugin API v1", the templates [`_template/code/plugin.rs`](_template/code/plugin.rs) and [`_template/code/plugin.toml`](_template/code/plugin.toml).
 
@@ -12,7 +12,7 @@ Related: [`plugins/`](plugins/README.md) (the developer docs for third-party WAS
 
 ## 0. Licenses
 
-PhoeCord is GPL-3.0-or-later, like Vencord, so Vencord code (and GPL or MIT userplugins) can be reused as is: translate it, copy its regexes, tables and constants. Keep the original copyright line in a comment at the top of the file, which GPL and MIT require.
+Lunacord Phoenix is GPL-3.0-or-later, like Vencord, so Vencord code (and GPL or MIT userplugins) can be reused as is: translate it, copy its regexes, tables and constants. Keep the original copyright line in a comment at the top of the file, which GPL and MIT require.
 
 **Start from Vencord's source by default.** Before writing a plugin, read its Vencord implementation (`src/plugins/<name>/` in the Vencord repository) and take what carries over: which routes and payload fields it changes, regexes, tables and constants (for example ClearURLs' parameter lists), and setting names and defaults, kept 1:1 so `phoecord import-vencord` maps them. React components, webpack patches and CSS do not carry over to GPUI; take their behaviour, not their code. The plugin SDK and templates are MIT, so third-party plugins may use any license.
 
@@ -39,9 +39,9 @@ Ask: *"Could a program between the client and Discord do this by changing the tr
 
 ---
 
-## 2. Map Vencord concepts to PhoeCord
+## 2. Map Vencord concepts to Lunacord Phoenix
 
-| Vencord | PhoeCord | Notes |
+| Vencord | Lunacord Phoenix | Notes |
 |:---|:---|:---|
 | `definePlugin({ name, description, authors })` | `Manifest::new(id, name, version, description)`, then set `authors`, `vencord`, `fetch`, `menu` | `id` is `snake_case` of the name; set `m.vencord = Some("OriginalName".into())` |
 | `definePluginSettings({ … })` | `[plugins.<id>]` in `config.toml`, read with `host.setting("key")`; described for the settings tab in `Manifest.settings` (`SettingSpec::new(key, kind, default, ftl_key)`, `SettingSpec::choice`; `[[setting]]` in a WASM package's `plugin.toml`; built-ins in `crates/phoecord-plugins/src/settings.rs`) | the plugin still falls back to its own default for a missing key; keep the spec's `default` equal to it |
@@ -67,7 +67,7 @@ Ask: *"Could a program between the client and Discord do this by changing the tr
 | `start()` / `stop()` | nothing: the host calls `wants` / `on_event` only while the plugin is enabled | keep state inside the plugin struct |
 | User-facing strings | `host.t("key", &[("name", value)])` with the plugin's own `.ftl` (section 3.3) | never hard-code user-facing text in any language |
 
-**Check:** for every feature of the original you can name the PhoeCord event or `Host` call that does it, or mark it *(2)*.
+**Check:** for every feature of the original you can name the Lunacord Phoenix event or `Host` call that does it, or mark it *(2)*.
 
 ---
 

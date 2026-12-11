@@ -8,9 +8,9 @@ The installer window ships as a real installer on each OS, built by
 
 | OS | Files | Notes |
 |:---|:---|:---|
-| Windows | `PhoeCord_<version>_x64-setup.exe` (NSIS, PhoeCord's own template `assets/installer/nsis/installer.nsi`) | Per-user install, no administrator prompt; Start menu entry and uninstaller; the loader in `loader\version.dll`; stops the proxy before copying; removing PhoeCord runs `phoecord uninstall` first |
-| macOS | `PhoeCord_<version>_<arch>.dmg` with `PhoeCord.app` | Drag into Applications; the DMG shows the GPL first |
-| Linux | `PhoeCord_<version>_amd64.deb`, `PhoeCord_<version>_x86_64.rpm` | Both binaries in `/usr/bin`, a menu entry for the window; built on Ubuntu 22.04 (glibc 2.35) |
+| Windows | `Lunacord Phoenix_<version>_x64-setup.exe` (NSIS, Lunacord Phoenix's own template `assets/installer/nsis/installer.nsi`) | Per-user install, no administrator prompt; Start menu entry and uninstaller; the loader in `loader\version.dll`; stops the proxy before copying; removing Lunacord Phoenix runs `phoecord uninstall` first |
+| macOS | `Lunacord Phoenix_<version>_<arch>.dmg` with `Lunacord Phoenix.app` | Drag into Applications; the DMG shows the GPL first |
+| Linux | `Lunacord Phoenix_<version>_amd64.deb`, `Lunacord Phoenix_<version>_x86_64.rpm` | Both binaries in `/usr/bin`, a menu entry for the window; built on Ubuntu 22.04 (glibc 2.35) |
 
 The file names are a contract: installed copies look for exactly these names when they update
 themselves (`phoecord_installer::update::asset_name`).
@@ -33,8 +33,8 @@ cd ../.. && bash scripts/package/name-files.sh
 
 Results land in `target/packages/`. cargo-packager names the `.exe` and `.deb` after the main
 binary (`phoecord-installer_…`) and cargo-generate-rpm writes `phoecord-<version>-1.x86_64.rpm`;
-`name-files.sh` renames them to `PhoeCord_…` like the `.dmg`. The NSIS template is a marked copy of
-cargo-packager's (every change says `PhoeCord:`): compare it with the upstream file when bumping
+`name-files.sh` renames them to `Lunacord Phoenix_…` like the `.dmg`. The NSIS template is a marked copy of
+cargo-packager's (every change says `Lunacord Phoenix:`): compare it with the upstream file when bumping
 cargo-packager. The
 Russian strings of cargo-packager's own NSIS pages come from
 `crates/phoecord-installer-gui/assets/installer/nsis/Russian.nsh` (UTF-8 with BOM, same keys as
@@ -58,4 +58,4 @@ what `phoecord setup` did. CLI archives are never updated automatically.
 ## Not signed
 
 Releases are not code-signed (rulings, 1.4.5 and 2.4.5 Q8). Windows SmartScreen and macOS Gatekeeper
-warn on first start: on macOS, right-click PhoeCord.app → Open. Check downloads against `SHA256SUMS`.
+warn on first start: on macOS, right-click Lunacord Phoenix.app → Open. Check downloads against `SHA256SUMS`.

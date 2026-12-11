@@ -23,7 +23,7 @@ my_plugin/
 
 - The folder name equals `id` (`plugins/<id>/`). Installing from a path or a zip names the folder for you.
 - In a zip, `plugin.toml` sits at the top or inside one folder. Entries that climb out of the archive (`..`) are refused.
-- **Only the files above are kept**; anything else in the zip or folder is ignored when PhoeCord installs it. A plugin cannot ship extra data files; it reads its settings with `setting` and keeps its own state with the `kv` and `data` rights.
+- **Only the files above are kept**; anything else in the zip or folder is ignored when Lunacord Phoenix installs it. A plugin cannot ship extra data files; it reads its settings with `setting` and keeps its own state with the `kv` and `data` rights.
 - Limits: the download and the unpacked package are each at most **32 MB** (a TypeScript component is about 12 MB); at most **16** `i18n/*.ftl` files, each at most **256 KiB**.
 - A zip for the catalog: `zip -r my_plugin.zip plugin.toml plugin.wasm README.md LICENSE i18n` (any zip tool will do). Try it with `phoecord install my_plugin.zip` before you publish it.
 
@@ -67,7 +67,7 @@ label = "menu-copy-raw"
 | `events` | no, default none | What you may see; filter syntax in [Events](events.md). With none, nothing is delivered |
 | `rights` | no, default none | Which `Host` calls you may make; [Rights](rights.md). An unknown name fails to load |
 | `fetch` | no | Outside hosts for the `fetch` right: `"api.example.com"` or `"*.example.com"` (exactly one more label). Needs `rights = ["fetch", …]` too |
-| `[[menu]]` | no | One table per message context-menu entry (Phoenix, task 2.3.5): `id` (`snake_case`, unique in the plugin), `label` (a key of your `i18n/<lang>.ftl`, not empty) and optionally `kind`: `message` (default), `user`, `channel` or `server` (task 2.3.11), `chat_bar` for a button over the chat input (task 2.3.15, event `ui:chat_bar_action`), `server_list` for a button under Home in the server list (task 2.4.24, event `ui:server_list_action`), `title_bar` for a button in the window's title bar (#541, event `ui:title_bar_action`; built-in plugins only switch it on for now), `settings_page` for a page of your plugin in PhoeCord's settings section (event `ui:settings_page_action`; built-in plugins only for now), or `shortcut` for a key in the chat whose `id` names it, such as `ctrl_up` (task 2.3.15, event `ui:shortcut_action`). Also list `"ui:menu_action"` in `events` to receive the clicks ([Events](events.md#menu_action)) |
+| `[[menu]]` | no | One table per message context-menu entry (Phoenix, task 2.3.5): `id` (`snake_case`, unique in the plugin), `label` (a key of your `i18n/<lang>.ftl`, not empty) and optionally `kind`: `message` (default), `user`, `channel` or `server` (task 2.3.11), `chat_bar` for a button over the chat input (task 2.3.15, event `ui:chat_bar_action`), `server_list` for a button under Home in the server list (task 2.4.24, event `ui:server_list_action`), `title_bar` for a button in the window's title bar (#541, event `ui:title_bar_action`; built-in plugins only switch it on for now), `settings_page` for a page of your plugin in Lunacord Phoenix's settings section (event `ui:settings_page_action`; built-in plugins only for now), or `shortcut` for a key in the chat whose `id` names it, such as `ctrl_up` (task 2.3.15, event `ui:shortcut_action`). Also list `"ui:menu_action"` in `events` to receive the clicks ([Events](events.md#menu_action)) |
 
 Things that are **not** in `plugin.toml`:
 
@@ -84,7 +84,7 @@ Two version numbers are in play, and only one is yours:
 
 ### What API v1 promises
 
-The Plugin API was frozen at v1 on 26.11.2026 (task 2.4.3). **A plugin built against v1 keeps loading and running in every later 1.x PhoeCord.** What that rests on:
+The Plugin API was frozen at v1 on 26.11.2026 (task 2.4.3). **A plugin built against v1 keeps loading and running in every later 1.x Lunacord Phoenix.** What that rests on:
 
 - `wit/phoecord.wit` is the contract. wasmtime type-checks a component's imports and exports when it loads, so any `variant`, `enum` or `record` with one case or field more or less than the host's would refuse every plugin built before it. The frozen copy is [`wit/frozen/phoecord-1.0.0.wit`](../../wit/frozen/phoecord-1.0.0.wit), and `crates/phoecord-plugin-runtime/tests/frozen_wit.rs` fails when `interface types` or the world drift from it, when a host function changes, or when a guest built against the frozen file no longer loads.
 - **Frozen, never changing in 1.x:** the five `event` cases, the `event-kind` cases, the four `verdict` cases, the fields of `manifest`, `outcome`, `tree` / `node`, `host-response`, `file-part`, `rest-kind` and the others, and the signature of every existing host function.
@@ -92,15 +92,15 @@ The Plugin API was frozen at v1 on 26.11.2026 (task 2.4.3). **A plugin built aga
   - a **new host function** at the end of `interface host` (you only have it if you build against the newer WIT);
   - a **new UI event name** under the generic `ui(ui-event { name, payload })` case;
   - a **new dispatch name**, like `PHOECORD_TIMER`;
-  - the Rust side of PhoeCord itself (new fields of `Manifest`, `HostResponse`; new `#[non_exhaustive]` variants), which a WASM plugin never sees.
+  - the Rust side of Lunacord Phoenix itself (new fields of `Manifest`, `HostResponse`; new `#[non_exhaustive]` variants), which a WASM plugin never sees.
 - **Anything else is a new major version** (`phoecord:plugin@2.x`, `api = 2`); the host then keeps an adapter for the previous major for one cycle.
 
 What it means for you:
 
 - **Ignore what you do not know.** Match `ui` events by name and dispatches by name, and return `pass` for the rest; do not assume the list of names is closed.
 - **Do not depend on error text.** Fallible host calls return `result<_, string>`; the text is for logs and people.
-- **A newer host function needs a newer PhoeCord.** If you build against a WIT that has a function an older PhoeCord lacks, calling it on that older PhoeCord does not work. Say in your README which PhoeCord version you need.
-- **Packages built before the freeze must be rebuilt.** A WASM package built for PhoeCord 0.5 or earlier (before the `ui` case was added to the WIT) is refused with `the plugin was not built against Plugin API v1 (wit/phoecord.wit); rebuild it with the current phoecord-plugin-sdk`. Update the SDK dependency and run the build again; the source needs no change unless you match `Event` exhaustively: the `Ui` case that the freeze added needs an arm (`Event::Ui(_) => …`).
+- **A newer host function needs a newer Lunacord Phoenix.** If you build against a WIT that has a function an older Lunacord Phoenix lacks, calling it on that older Lunacord Phoenix does not work. Say in your README which Lunacord Phoenix version you need.
+- **Packages built before the freeze must be rebuilt.** A WASM package built for Lunacord Phoenix 0.5 or earlier (before the `ui` case was added to the WIT) is refused with `the plugin was not built against Plugin API v1 (wit/phoecord.wit); rebuild it with the current phoecord-plugin-sdk`. Update the SDK dependency and run the build again; the source needs no change unless you match `Event` exhaustively: the `Ui` case that the freeze added needs an arm (`Event::Ui(_) => …`).
 
 ## Releasing
 
@@ -115,7 +115,7 @@ What it means for you:
 | Way | Command | Notes |
 |:---|:---|:---|
 | From the catalog | `phoecord catalog`, then `phoecord install <id>` | Reviewed; the download is checked against the listed SHA-256 **before it is unpacked**; the package must have the entry's `id` and `version` and may not ask for a right the entry does not list |
-| From a link | `phoecord install https://…/my_plugin.zip` | Not reviewed, hash not checked: PhoeCord warns |
+| From a link | `phoecord install https://…/my_plugin.zip` | Not reviewed, hash not checked: Lunacord Phoenix warns |
 | From a file or folder | `phoecord install ./my_plugin.zip` or `./my_plugin/` | Same warning |
 | By hand | copy `plugin.toml` and `plugin.wasm` to `plugins/<id>/` (`phoecord paths`) and set `enabled = true` under `[plugins.<id>]` | Hot-loaded, no restart |
 | From the installer window | Plugins tab: the Catalog list, and a zip or folder picker | The same checks and the same rights dialog |
@@ -124,7 +124,7 @@ Every install shows what the plugin sees and can do and asks first ([Rights](rig
 
 ### Getting into the catalog
 
-[`catalog/plugins.json`](../../catalog/plugins.json) lists community plugins. PhoeCord reads it from the `main` branch at run time, so a merged entry is live at once. It ships empty today. To add yours, open a pull request that changes only that file, with an entry like:
+[`catalog/plugins.json`](../../catalog/plugins.json) lists community plugins. Lunacord Phoenix reads it from the `main` branch at run time, so a merged entry is live at once. It ships empty today. To add yours, open a pull request that changes only that file, with an entry like:
 
 ```json
 {
@@ -143,7 +143,7 @@ Entries are sorted by `id`; `rights` are exactly the names in your `plugin.toml`
 
 ## Licensing
 
-PhoeCord is GPL-3.0-or-later. The pieces you build against are **MIT**: `crates/phoecord-plugin-sdk`, `crates/phoecord-plugin-sdk-macros`, the WIT contract in `wit/` and the plugin templates (`docs/_template/code/`; the notice is [`LICENSES/MIT-sdk.txt`](../../LICENSES/MIT-sdk.txt), listed in [`NOTICE`](../../NOTICE)). Your plugin only talks to PhoeCord through that contract, so **it may use any license**: ship a `LICENSE` file with it.
+Lunacord Phoenix is GPL-3.0-or-later. The pieces you build against are **MIT**: `crates/phoecord-plugin-sdk`, `crates/phoecord-plugin-sdk-macros`, the WIT contract in `wit/` and the plugin templates (`docs/_template/code/`; the notice is [`LICENSES/MIT-sdk.txt`](../../LICENSES/MIT-sdk.txt), listed in [`NOTICE`](../../NOTICE)). Your plugin only talks to Lunacord Phoenix through that contract, so **it may use any license**: ship a `LICENSE` file with it.
 
 If your plugin adapts Vencord code (GPL-3.0-or-later) or another GPL project, the plugin is a derivative work under GPL-3.0 as well: keep the original copyright line in a comment at the top of the file ([`PORTING_PLUGINS.md`](../PORTING_PLUGINS.md) §0). Do not adapt code whose license is not GPL-3.0-compatible.
 
@@ -155,4 +155,4 @@ If your plugin adapts Vencord code (GPL-3.0-or-later) or another GPL project, th
 - [ ] Nothing logs message text, tokens or `request_query()`
 - [ ] The plugin works with a setting missing (defaults in code) and with a host call failing (every `result` handled)
 - [ ] It loads from a zip (`phoecord install my_plugin.zip`) and behaves after Ctrl+R in Discord
-- [ ] The README says what it does, which settings it reads under `[plugins.<id>]`, and which PhoeCord version it needs
+- [ ] The README says what it does, which settings it reads under `[plugins.<id>]`, and which Lunacord Phoenix version it needs

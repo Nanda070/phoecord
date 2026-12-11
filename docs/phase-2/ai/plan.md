@@ -1,6 +1,6 @@
 # Phase 2: implementation plan
 
-**Goal:** PhoeCord works inside Desktop Phoenix through an in-process transport, with a theme engine, in-client settings, full Vencord parity — network and visual plugins, panels and themes — and ships as v1.0.
+**Goal:** Lunacord Phoenix works inside Desktop Phoenix through an in-process transport, with a theme engine, in-client settings, full Vencord parity — network and visual plugins, panels and themes — and ships as v1.0.
 **Spec:** [`spec.md`](spec.md) · **Ledger:** [`ledger.md`](ledger.md) · **For people:** [`../README.md`](../README.md)
 
 Tasks are grouped by stage. Each has files, steps and "done when". Statuses and owners are in the "Tasks" table of [`README.md`](../README.md), the only place status is tracked. Every task PR also does the living-docs steps from `docs/AGENTS.md`; they are not repeated below.
@@ -47,9 +47,9 @@ Tasks are grouped by stage. Each has files, steps and "done when". Statuses and 
 
 **Files:** `docs/research/phoenix-recon.md` (findings section)
 
-- Start Phoenix with `HTTPS_PROXY=http://127.0.0.1:8080` and PhoeCord's proxy running; observe whether traffic arrives.
+- Start Phoenix with `HTTPS_PROXY=http://127.0.0.1:8080` and Lunacord Phoenix's proxy running; observe whether traffic arrives.
 - Test system proxy (Windows: Internet Options; Linux: `http_proxy` env): does Phoenix honour it?
-- CA trust: does Phoenix use the system certificate store or bundle its own? Add PhoeCord's CA to the system store and check whether Phoenix accepts it.
+- CA trust: does Phoenix use the system certificate store or bundle its own? Add Lunacord Phoenix's CA to the system store and check whether Phoenix accepts it.
 - Certificate pinning: use mitmproxy with a custom CA; if Phoenix rejects it, pinning is confirmed.
 - Record results with screenshots or logs; if proxy works, note which endpoints go through it and which don't.
 
@@ -113,12 +113,12 @@ Tasks are grouped by stage. Each has files, steps and "done when". Statuses and 
 - Based on 2.1.3 findings, decide which of the three options from `ARCHITECTURE.md` applies:
   - Option 1: `HTTPS_PROXY` works → no code changes, the proxy is the fallback out of the box.
   - Option 2: hook HTTP client creation in-process to point at the proxy → add a hook in the loader that sets the proxy on `reqwest::Client`.
-  - Option 3: add PhoeCord's CA to the process certificate roots → add a hook that calls `rustls` or native APIs to trust our CA.
+  - Option 3: add Lunacord Phoenix's CA to the process certificate roots → add a hook that calls `rustls` or native APIs to trust our CA.
 - Implement the chosen path; if option 2 or 3, the hook is a thin shim in the loader that runs at load time.
 - Test: start Phoenix with the proxy, confirm REST and Gateway traffic flows through it.
 - Record the decision as a `Ruling:` in the ledger.
 
-**Done when:** Phoenix's traffic goes through PhoeCord's proxy on a fresh install with no manual setup. The fallback path is documented in `ARCHITECTURE.md`.
+**Done when:** Phoenix's traffic goes through Lunacord Phoenix's proxy on a fresh install with no manual setup. The fallback path is documented in `ARCHITECTURE.md`.
 
 ### 2.1.9. Recon report (matvee)
 
@@ -228,12 +228,12 @@ Was task 1.1.9 (moved when Phase 1 closed, ruling 2026-11-26). Coordinate with 2
 
 The target on Windows Phoenix is **no proxy**: the loader is injected and runs the plugin chain in-process. The proxy stays for Electron clients, for Phoenix on macOS and Linux, and as the fallback when a Phoenix build has no working signatures. All seven questions below were decided in advance (rulings, 2026-11-26, in `ledger.md`); follow them, don't reopen them in the PR.
 
-1. **Who picks the transport, and when.** `--proxy-server` is a command-line flag, so the choice is made before the client starts. `phoecord launch --channel phoenix` checks `Discord.exe` on disk with the same locators and `phoecord_loader::plan` that `phoecord check` uses (2.2.6), and caches the result in the data folder under a key of two hashes: the client's `.text` hash and a hash of the signature folder (`%LOCALAPPDATA%\PhoeCord\signatures`: every `*.toml` file's name and contents, in the order the loader reads them). A full check runs only after a Phoenix update or a change to the signatures (a hot-fix from 2.2.10, a file added or removed by hand).
+1. **Who picks the transport, and when.** `--proxy-server` is a command-line flag, so the choice is made before the client starts. `phoecord launch --channel phoenix` checks `Discord.exe` on disk with the same locators and `phoecord_loader::plan` that `phoecord check` uses (2.2.6), and caches the result in the data folder under a key of two hashes: the client's `.text` hash and a hash of the signature folder (`%LOCALAPPDATA%\Lunacord Phoenix\signatures`: every `*.toml` file's name and contents, in the order the loader reads them). A full check runs only after a Phoenix update or a change to the signatures (a hot-fix from 2.2.10, a file added or removed by hand).
 2. **Whole-launch mode, no mixing.** All Engine entry points found → in-process, no proxy. Any one missing → the whole launch goes through the proxy and the loader does the UI only. The same traffic never passes the plugin chain twice. If 2.2.4 finds no send function, Phoenix always uses the proxy; that is accepted.
 3. **No idle proxy.** In in-process mode the proxy is not started at all. The loader reads its settings from `config.toml` itself (the `Engine` lives inside it), with no named pipe.
 4. **A failure during a session.** A hook that fails to install or panics after launch cannot be switched to the proxy live. Network plugins stay off for the rest of that session, the client keeps running, and the user gets a notice. The build is marked failed in the cache, so the next launch goes straight to the proxy; a signature hot-fix (2.2.10) changes the signature-folder hash, so the mark no longer applies and the next launch checks again.
 5. **The CA is installed up front**, as today, even if Phoenix will mostly run in-process: the fallback needs it at any moment, and asking for trust in the middle of a launch is not acceptable. Audited in 2.4.6.
-6. **How Phoenix is started, and updates.** The existing pattern: a separate "Discord Phoenix (PhoeCord)" shortcut that runs `phoecord launch --channel phoenix`. Discord's own shortcuts are not touched; no IFEO or other launch interception. Phoenix updates in place in `app\` and the loader is injected on every launch, so reconciling after an update needs no step of its own: the new `.text` hash misses the cache from item 1; nothing is copied. Uninstall removes the shortcut and the cache. Proxy autostart at login is needed only for Electron clients.
+6. **How Phoenix is started, and updates.** The existing pattern: a separate "Discord Phoenix (Lunacord Phoenix)" shortcut that runs `phoecord launch --channel phoenix`. Discord's own shortcuts are not touched; no IFEO or other launch interception. Phoenix updates in place in `app\` and the loader is injected on every launch, so reconciling after an update needs no step of its own: the new `.text` hash misses the cache from item 1; nothing is copied. Uninstall removes the shortcut and the cache. Proxy autostart at login is needed only for Electron clients.
 7. **Manual override and other OSes.** `phoecord launch --transport auto|proxy|in-process` and `[phoenix] transport = "auto"` in `config.toml`; default `auto`, the manual values are for debugging. On macOS and Linux Phoenix gets the proxy and a plain launch. The mode is per client: an Electron client on the proxy and Phoenix in-process can run at the same time.
 
 Also:
@@ -300,13 +300,13 @@ Was task 1.5.9. On Windows with Discord Canary, from the next release or a `main
 
 **Files:** `crates/phoecord-loader/src/ui/settings.rs`, `crates/phoecord-loader/src/ui/mod.rs`
 
-- Add a PhoeCord page to Phoenix's settings sidebar (hook the navigation list or register a custom page via Mana).
+- Add a Lunacord Phoenix page to Phoenix's settings sidebar (hook the navigation list or register a custom page via Mana).
 - Plugin list: on/off switches per plugin, with the plugin's `manifest().name` and description.
 - Per-plugin settings: render the plugin's config fields as UI controls (toggles, text fields, dropdowns) based on the config schema.
 - Package management: install/remove WASM packages from a local path, with rights shown before install.
 - Localization: en + ru through `.ftl` files.
 
-**Done when:** a PhoeCord tab appears in Phoenix's settings; plugins can be toggled; a WASM package can be installed with rights displayed.
+**Done when:** a Lunacord Phoenix tab appears in Phoenix's settings; plugins can be toggled; a WASM package can be installed with rights displayed.
 
 ### 2.3.4. MessageLogger UI (matvee)
 
@@ -343,7 +343,7 @@ Was task 1.5.9. On Windows with Discord Canary, from the next release or a `main
 
 **Files:** `tests/`, `docs/research/phoenix-recon.md` (degradation section)
 
-- Test scenario 1: unknown Phoenix build (no matching signatures) → PhoeCord falls back to proxy-only mode, no crashes, all network plugins work.
+- Test scenario 1: unknown Phoenix build (no matching signatures) → Lunacord Phoenix falls back to proxy-only mode, no crashes, all network plugins work.
 - Test scenario 2: one signature missing (e.g. gateway registry) → that feature is off, everything else works.
 - Test scenario 3: loader present but no Phoenix (Electron client) → loader detects non-Phoenix binary, does nothing, Electron runs normally.
 - Automate where possible: a test harness that patches locator results to simulate missing signatures.
@@ -500,7 +500,7 @@ Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task c
 
 **Files:** `crates/phoecord-loader/src/ui/overlay.rs`
 
-- Scope: PhoeCord's own overlay drawn above the client (the global overlay injection point of `docs/re/gpui-lifecycle.md`): toasts and notices from plugins.
+- Scope: Lunacord Phoenix's own overlay drawn above the client (the global overlay injection point of `docs/re/gpui-lifecycle.md`): toasts and notices from plugins.
 - Every anchor is a typed locator (2.2.5), with the panic guard; a miss turns off only this surface.
 
 **Done when:** a plugin notification shows as a toast inside Phoenix on Phoenix.
@@ -511,7 +511,7 @@ Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task c
 
 **Files:** `crates/phoecord-loader/src/ui/themes.rs`
 
-- Scope: the themes page in the PhoeCord settings tab: list, preview, switch, import (2.3.1, 2.3.2).
+- Scope: the themes page in the Lunacord Phoenix settings tab: list, preview, switch, import (2.3.1, 2.3.2).
 - Every anchor is a typed locator (2.2.5), with the panic guard; a miss turns off only this surface.
 
 **Done when:** a theme is picked and applied without a restart on Phoenix.
@@ -522,25 +522,25 @@ Added by the owner's ruling of 2026-11-26 (UI surfaces v1.0 needs that no task c
 
 **Files:** `crates/phoecord-loader/src/ui/toolbox.rs`
 
-- Scope: the PhoeCord toolbox button in the title bar with plugin actions (Vencord's VencordToolbox).
+- Scope: the Lunacord Phoenix toolbox button in the title bar with plugin actions (Vencord's VencordToolbox).
 - Every anchor is a typed locator (2.2.5), with the panic guard; a miss turns off only this surface.
 
 **Done when:** plugins add actions to the toolbox, and it opens the settings tab on Phoenix.
 
-### 2.3.24. PhoeCord settings section (Nanda)
+### 2.3.24. Lunacord Phoenix settings section (Nanda)
 
-Added by the owner's ruling of 2026-12-01: PhoeCord gets its own section in Phoenix's settings sidebar, laid out as Vencord's "Vencord Settings", and turning plugins and themes on and off moves there from the developer page (2.3.3, 2.3.22). **Before the 1.0 release.**
+Added by the owner's ruling of 2026-12-01: Lunacord Phoenix gets its own section in Phoenix's settings sidebar, laid out as Vencord's "Vencord Settings", and turning plugins and themes on and off moves there from the developer page (2.3.3, 2.3.22). **Before the 1.0 release.**
 
 **Files:** `crates/phoecord-loader/src/hooks/settings_page.rs`, `crates/phoecord-loader/src/hooks/settings_host.rs`, `crates/phoecord-loader/src/ui/settings_view.rs`, `crates/phoecord-loader/src/ui/themes.rs`, a new locator for the settings sidebar
 
-- **Sidebar:** a "PhoeCord" heading in Phoenix's settings sidebar with four entries, each opening its own page: **PhoeCord**, **Plugins**, **Themes**, **Backup & Restore**. The developer page no longer carries PhoeCord's block.
-- **PhoeCord:** quick actions (open the settings folder, restart Discord, the source code); PhoeCord's own settings from `config.toml` (language, upstream proxy and the like) as switches, choices and text fields.
+- **Sidebar:** a "Lunacord Phoenix" heading in Phoenix's settings sidebar with four entries, each opening its own page: **Lunacord Phoenix**, **Plugins**, **Themes**, **Backup & Restore**. The developer page no longer carries Lunacord Phoenix's block.
+- **Lunacord Phoenix:** quick actions (open the settings folder, restart Discord, the source code); Lunacord Phoenix's own settings from `config.toml` (language, upstream proxy and the like) as switches, choices and text fields.
 - **Plugins:** a short header; search by name and a filter (all, on, off); a card per plugin: name, description, switch, and a cog when the plugin has settings, which opens every setting of that plugin with its own control (switch, text, number, choice, list); the "install a package" action from 2.3.3, with rights shown before the install, and removing a package.
 - **Themes:** the local themes as a list with the active one marked; a click applies it (2.3.22); open the themes folder, load the shipped themes that are missing, import a Vencord CSS theme (2.3.2). Online themes are out of scope.
-- **Backup & Restore:** a warning that importing overwrites the current settings; export to one file and import from it: plugin settings and their on/off state, the active theme, PhoeCord's own settings.
+- **Backup & Restore:** a warning that importing overwrites the current settings; export to one file and import from it: plugin settings and their on/off state, the active theme, Lunacord Phoenix's own settings.
 - en + ru through `.ftl`. Every anchor is a typed locator (2.2.5), with the panic guard; a miss turns off only this surface.
 
-**Done when:** on Phoenix the settings sidebar has a PhoeCord section with these four pages; plugins and themes are turned on and off only from there; a backup exported on one install restores on another. The live run is 2.5.1.
+**Done when:** on Phoenix the settings sidebar has a Lunacord Phoenix section with these four pages; plugins and themes are turned on and off only from there; a backup exported on one install restores on another. The live run is 2.5.1.
 
 ## Stage 2.4. Release v1.0
 
@@ -560,7 +560,7 @@ Split from 2.4.1 (ruling, 2026-11-29, issue #232). Part of v1.0 (ruling, 2026-11
 
 **Files:** `crates/phoecord-plugins/src/`, `crates/phoecord-loader/src/ui/`, `crates/phoecord-loader/src/hooks/`
 
-- Motion for PhoeCord's own elements (time-based, with a next-frame request), a small UI kit, bounded click keys.
+- Motion for Lunacord Phoenix's own elements (time-based, with a next-frame request), a small UI kit, bounded click keys.
 - MessageLogger on the message row (`deleteStyle`, `inlineEdits` with times, `collapseDeleted`, removed attachments) and Translate (the translation with "Dismiss", a hover "Translate" button), on 2.3.4's `RowView` hook.
 - PlatformIndicators on the profile and the member list; PermissionsViewer's chips and ViewIcons' picture buttons (open the link in the browser) on the profile.
 - Each plugin follows `docs/PORTING_PLUGINS.md` with Vencord attribution.
@@ -698,7 +698,7 @@ Moved from buslan (ruling, 2026-11-26). The Phoenix part (loader injection, the 
 - NSIS or WiX for Windows; `.deb` and `.rpm` for Linux; `.dmg` for macOS.
 - Auto-update mechanism or clear instructions for manual update.
 
-**Done when:** a user on each platform can install PhoeCord from a release binary.
+**Done when:** a user on each platform can install Lunacord Phoenix from a release binary.
 
 ### 2.4.6. Security audit (Nanda)
 
@@ -749,7 +749,7 @@ On Phoenix 0.1.0.2498 the in-process transport cannot start: it is all or nothin
 
 **Done when:** on a proxy launch the loader's plugins see `MESSAGE_CREATE` and the other dispatches they want (tests on stand-ins; a `loader.log` line that says the read-only gateway hook is in), nothing is sent or changed twice, the media probe's `messages-with-media-known` rises on 0.1.0.2498 (live run, 2.5.1 if it cannot be run before), and `docs/PLUGINS.md`'s "in-process only" notes are updated where the parts now work on the proxy transport too.
 
-### 2.4.29. Taskbar pins of Phoenix start through PhoeCord (ken; ruling 2026-12-09)
+### 2.4.29. Taskbar pins of Phoenix start through Lunacord Phoenix (ken; ruling 2026-12-09)
 
 Desktop Phoenix gets the loader only when `phoecord launch --channel phoenix` starts it. If a user pins the running Phoenix window to the taskbar, Windows pins plain `Discord.exe`, and every start from that pin comes without the loader: the access gate's bypass (2.4.26) is lost and the new process shows Phoenix's access screen again (issue #416). Item 6 of 2.4 stays: Discord's own shortcuts are not touched and there is no IFEO.
 
@@ -771,7 +771,7 @@ Discord now ships Phoenix on Stable (2.0.101321 on 2026-12-10), PTB and Canary (
 3. The launcher (Nanda): Stable by default and Canary as an option, Phoenix installed from scratch for a user who never had it (GUI card and CLI), updates to the newest build of the chosen release, the daily build watch on Stable and Canary, Development marked unsupported.
 4. Sunbird's working plugins ported to Stable (Nanda): ViewIcons, the voice indicator (UserVoiceShow back from the archive), NoF1, NotificationVolume, ServerListIndicators, GifPaste, MessageLatency, BiggerStreamPreview, Questify.
 
-**How:** each developer checks his places without starting Discord: `phoecord sigs %LOCALAPPDATA%\DiscordPhoenix\phoecord-builds\2.0.101321\Discord.exe` (the build is downloaded by the PhoeCord app: Install → Discord build → Stable → Update to Stable, or by `phoecord phoenix-update --release stable`). A PR names the places that became `found`; PRs are merged as they open (rebase, commits kept). The 2.5.1 checks go on in parallel.
+**How:** each developer checks his places without starting Discord: `phoecord sigs %LOCALAPPDATA%\DiscordPhoenix\phoecord-builds\2.0.101321\Discord.exe` (the build is downloaded by the Lunacord Phoenix app: Install → Discord build → Stable → Update to Stable, or by `phoecord phoenix-update --release stable`). A PR names the places that became `found`; PRs are merged as they open (rebase, commits kept). The 2.5.1 checks go on in parallel.
 
 **Done when:** `phoecord sigs` and `phoecord check` find every target on Stable and Canary (each remaining miss documented with why), a `--full` launch on Stable installs every hook (`loader.log`), the plugins run live on Stable (main session on the owner's PC), and the next release ships with Stable as the default. Target: the night of 2026-12-10.
 
@@ -783,7 +783,7 @@ Canary 2.0.101349 finds 66 of 111 targets: the structural locators of 2.4.31 hol
 
 ### 2.4.33. Server menu on 2.x (ken, from Nanda; ruling 2026-12-10)
 
-On 2.x PhoeCord's entries in the server right-click menu were drawn twice, with the hover offset, so 0.10.0 ships without them there. **Scope:** fix the double drawing and the offset; group PhoeCord's entries in one submenu like Notification Settings; give menu entries their own icons (issue #497). **Done when:** the server menu on Stable and Canary shows PhoeCord's entries once, in one submenu, with icons, and the live check is written in the ledger. **Start from:** branch `nanda/server-menu-copy-pass`, commit afc81b0c (a menu's anchor matched by its push's return address where known), a fix for the double-drawn entries that is not verified live.
+On 2.x Lunacord Phoenix's entries in the server right-click menu were drawn twice, with the hover offset, so 0.10.0 ships without them there. **Scope:** fix the double drawing and the offset; group Lunacord Phoenix's entries in one submenu like Notification Settings; give menu entries their own icons (issue #497). **Done when:** the server menu on Stable and Canary shows Lunacord Phoenix's entries once, in one submenu, with icons, and the live check is written in the ledger. **Start from:** branch `nanda/server-menu-copy-pass`, commit afc81b0c (a menu's anchor matched by its push's return address where known), a fix for the double-drawn entries that is not verified live.
 
 ## Stage 2.5. Checks after the release
 

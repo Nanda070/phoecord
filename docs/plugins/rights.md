@@ -13,7 +13,7 @@ rights = ["kv", "notify"]
 fetch = ["api.example.com"]     # hosts for the `fetch` right; see below
 ```
 
-- Rights are plain names in `rights`. **None are granted by default.** A name PhoeCord does not know makes the package fail to load (`unknown right "x" (known: kv, notify, …)`).
+- Rights are plain names in `rights`. **None are granted by default.** A name Lunacord Phoenix does not know makes the package fail to load (`unknown right "x" (known: kv, notify, …)`).
 - A call without its right **returns an error to the plugin** (WIT `result<_, string>`; in TypeScript the call throws) and writes one log line per right: ``this plugin has no `kv` right (add it to `rights` in plugin.toml)``. The plugin keeps running.
 - The error text of any failing `Host` call is for logs and people, **not a contract**: do not match on it. A plugin cannot tell a refusal from a failure except by reading the text.
 - Which events you receive is a separate list, `events` ([Events](events.md)). Rights are about what you may *do*; events are about what you may *see*.
@@ -66,7 +66,7 @@ In Rust these are `phoecord::host::<name>` with `-` as `_` (`host::kv_get`, `hos
 
 - `guild-emojis(guild-id: u64) -> result<list<u64>, string>`: the custom emoji ids of a server the user is in (empty when unknown).
 - `channel-guild(channel-id: u64) -> result<option<u64>, string>`: the server a channel belongs to (`none` for DMs and unknown channels).
-- Both answer from what the client has already shown PhoeCord (READY, `GUILD_CREATE` …). The user shown: "Read server emoji and which server a channel is in".
+- Both answer from what the client has already shown Lunacord Phoenix (READY, `GUILD_CREATE` …). The user shown: "Read server emoji and which server a channel is in".
 
 ### `fetch`
 
@@ -82,7 +82,7 @@ In Rust these are `phoecord::host::<name>` with `-` as `_` (`host::kv_get`, `hos
 | Credentials | No Discord credentials, no cookies. Refused request headers: `Host`, `Authorization`, `Cookie`, `Proxy-*`, `Connection`, `Content-Length`, `Transfer-Encoding`, `TE`, `Upgrade`, `Keep-Alive`, `Trailer`, and anything with CR or LF |
 | Size | Request body at most 1 MB; the answer is capped at 5 MB |
 | Time | 15 s for the whole call, connect to last byte |
-| Through the user's proxy | When the user set an upstream proxy for PhoeCord (VPN, zapret …), plugin calls take it too |
+| Through the user's proxy | When the user set an upstream proxy for Lunacord Phoenix (VPN, zapret …), plugin calls take it too |
 
 - The answer, `host-response`, has `status`, `body` (the JSON, if there was one), `text` (when it was not JSON, UTF-8, lossy), `headers` (lower-case names; only `content-type`, `retry-after`, `x-ratelimit-*`, `link`, `location`, never cookies) and `bytes` (the raw body when it was not JSON, e.g. an image).
 - The host sets **no rate limit** on `fetch` of its own. Be considerate: a call that waits for a slow server holds your event (the wait does not count toward your time limit, but the user's client waits for your verdict).
@@ -93,7 +93,7 @@ In Rust these are `phoecord::host::<name>` with `-` as `_` (`host::kv_get`, `hos
 - `rest(method, route, body: option<tree>)` and `rest-files(method, route, payload, files: list<file-part { filename, content-type, data }>)`.
 - Calls Discord's API **as the user's own client session.** The proxy keeps the client's `Authorization` and client headers in memory only (never on disk, in logs or in a plugin's hands), drops them after 30 minutes without client traffic or on a 401, and sends only to the client's own API host.
 - **The route is a plain path** such as `/channels/123/messages?limit=5`, optionally with `/api/v9` in front. Absolute URLs, other hosts, `..`, `//`, backslashes, `#` and whitespace are refused.
-- **The client must be signed in** first: until Discord has made an authenticated API request through PhoeCord, calls return an error ("client not signed in yet"). Retry after the first event you see.
+- **The client must be signed in** first: until Discord has made an authenticated API request through Lunacord Phoenix, calls return an error ("client not signed in yet"). Retry after the first event you see.
 - **Limits:** 5 calls per 5 s per plugin (a short burst is fine, 1 a second on average), 5 per second over all plugins, and Discord's own rate-limit buckets (`X-RateLimit-*`, `Retry-After`) are remembered per route. A refusal says `retry in X s`; treat it like a 429.
 - Size and time: request body at most 1 MB, answer at most 5 MB, 15 s per call. `rest-files` sends `multipart/form-data` the way the client uploads attachments (`payload_json` + `files[n]`): **at most 10 files and 25 MB** in total.
 - **This right acts as the user.** A plugin that sends, edits or deletes messages in bulk can get an account rate-limited or flagged: say so in the description. The user shown: "Use the Discord API as you: send, edit and delete on your behalf".
@@ -101,7 +101,7 @@ In Rust these are `phoecord::host::<name>` with `-` as `_` (`host::kv_get`, `hos
 ### `plugins`
 
 - `plugin-enabled(id) -> result<option<bool>, string>`: whether a plugin is switched on in the config (`none` for an unknown id).
-- `set-plugin-enabled(id, on) -> result<_, string>`: switch another plugin on or off in `config.toml`; PhoeCord applies it within seconds.
+- `set-plugin-enabled(id, on) -> result<_, string>`: switch another plugin on or off in `config.toml`; Lunacord Phoenix applies it within seconds.
 - The user shown: "See and switch your other plugins".
 
 ### `data`
@@ -122,7 +122,7 @@ Defaults of `WasmLimits` in `wasm.rs`; they apply to every WASM plugin.
 | Trap, panic, bad answer | – | The plugin is disabled and the event counts as `Pass` |
 | WASI | none | Any WASI call traps: no files, sockets, clocks, randomness or stdio. The Rust standard library links, but do not use what needs the OS |
 
-A disabled plugin stays off until PhoeCord restarts or a new version of its package is loaded (a changed `plugin.wasm` gets a fresh start). Measured overhead of the WASM path: about 26 µs per event per plugin on a `MESSAGE_CREATE` payload (Windows, release, `cargo bench -p phoecord-plugin-runtime`); a Rust plugin that does little stays far below the 50 ms limit. A JavaScript plugin is slower per call and about 17 s slower to load ([Quick start](quick-start.md)).
+A disabled plugin stays off until Lunacord Phoenix restarts or a new version of its package is loaded (a changed `plugin.wasm` gets a fresh start). Measured overhead of the WASM path: about 26 µs per event per plugin on a `MESSAGE_CREATE` payload (Windows, release, `cargo bench -p phoecord-plugin-runtime`); a Rust plugin that does little stays far below the 50 ms limit. A JavaScript plugin is slower per call and about 17 s slower to load ([Quick start](quick-start.md)).
 
 Other limits worth knowing: `schedule` (50 ms minimum, 24 h maximum, 64 pending timers per plugin, [details](events.md#phoecord_timer)); payload trees are checked for bounds, depth (at most 256) and single use of every node when you return them, and a malformed tree counts as a bad answer.
 

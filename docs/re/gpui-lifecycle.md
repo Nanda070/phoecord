@@ -1,6 +1,6 @@
 # GPUI lifecycle of the native Discord client (Project Phoenix)
 
-Reverse-engineering notes on how Phoenix starts its GPUI (Mana) UI, which view wraps which, and where PhoeCord's UI hooks (stage 2.3) would attach. **Addresses, vtable offsets, `TypeId`s and the exact binary/build this was read from are not published here**: they are reverse-engineering detail about a specific shipped build and are kept in the team's private recon notes instead (consistent with [`docs/AGENTS.md`](../AGENTS.md), "Never commit … disassembly"). What follows is the architecture, which doesn't need them.
+Reverse-engineering notes on how Phoenix starts its GPUI (Mana) UI, which view wraps which, and where Lunacord Phoenix's UI hooks (stage 2.3) would attach. **Addresses, vtable offsets, `TypeId`s and the exact binary/build this was read from are not published here**: they are reverse-engineering detail about a specific shipped build and are kept in the team's private recon notes instead (consistent with [`docs/AGENTS.md`](../AGENTS.md), "Never commit … disassembly"). What follows is the architecture, which doesn't need them.
 
 ## 1. GPUI initialization chain and main window
 

@@ -1,8 +1,8 @@
-Checked against code: Zed `f126950f9d3b62666f97437ae5d4ccac2272c4db` (2026-11-22), reference build in `research/gpui-reference` at PhoeCord `79163b7`, 2026-11-23.
+Checked against code: Zed `f126950f9d3b62666f97437ae5d4ccac2272c4db` (2026-11-22), reference build in `research/gpui-reference` at Lunacord Phoenix `79163b7`, 2026-11-23.
 
 # GPUI research (Phase 1, stage 1.6)
 
-Discord's coming native client, Project Phoenix, is built on Rust and GPUI. PhoeCord's UI layer hooks Phoenix through a proxy `version.dll` and AOB signatures (`crates/phoecord-loader/src/aob.rs`; design in `ARCHITECTURE.md`, "UI layer: the loader"). This note studies GPUI *before* Phoenix ships: where a palette, a settings tab list and a message row are built, what survives in a release binary, and whether file-based themes are plausible.
+Discord's coming native client, Project Phoenix, is built on Rust and GPUI. Lunacord Phoenix's UI layer hooks Phoenix through a proxy `version.dll` and AOB signatures (`crates/phoecord-loader/src/aob.rs`; design in `ARCHITECTURE.md`, "UI layer: the loader"). This note studies GPUI *before* Phoenix ships: where a palette, a settings tab list and a message row are built, what survives in a release binary, and whether file-based themes are plausible.
 
 **Method and limits.** Only Zed/GPUI sources and our own reference build were used. No Discord binary was downloaded, inspected or reversed. Phoenix may pin a different GPUI revision, use its own fork, or wrap GPUI (Zed's `ui` crate is a component layer on top of GPUI, and Discord will have its own). Everything below that names a type or file is therefore a **template for what to look for**, and every signature is verified against the reference build only.
 
@@ -33,7 +33,7 @@ GPUI is immediate-mode at the view level and retained at the platform level: eve
 3. The element tree goes through three phases: `request_layout` (builds taffy layout nodes), `prepaint` (bounds known; hitboxes, scroll offsets, lazily-rendered list items), `paint` (pushes quads, shadows, glyph runs, paths into `next_frame.scene`).
 4. After `draw_roots` the frames are swapped (`mem::swap(&mut self.rendered_frame, &mut self.next_frame)`, line 3927) and `present_if_needed` (line 4037) hands the `Scene` to the platform renderer (`gpui_windows::directx_renderer`).
 
-Consequences for PhoeCord: (a) `Render::render` bodies run once per frame, so a hook there is hot; (b) colours are read **while building elements**, so a replaced palette shows up on the next frame without any notification, provided the window is redrawn (`cx.refresh_windows()`); (c) lists are built lazily in `prepaint` (`uniform_list`, `list`), so the row closure is called only for visible rows.
+Consequences for Lunacord Phoenix: (a) `Render::render` bodies run once per frame, so a hook there is hot; (b) colours are read **while building elements**, so a replaced palette shows up on the next frame without any notification, provided the window is redrawn (`cx.refresh_windows()`); (c) lists are built lazily in `prepaint` (`uniform_list`, `list`), so the row closure is called only for visible rows.
 
 ### Where theme colours are read
 
@@ -127,7 +127,7 @@ How Zed loads a JSON theme into GPUI:
 **Is a file-based theme plausible for Phoenix?** Probably not as a built-in feature, but a theme-by-file layer is plausible *if* Phoenix has a palette struct, which we do not know:
 
 - GPUI has no theme concept. A theme is the app's choice: a `Global` holding a palette struct (Zed) or colours hard-coded at each call site. File themes exist in Zed because its theme is a data struct filled from JSON. Discord has a large web design-token system and will most likely carry it over as a palette struct or constants.
-- If Phoenix has a palette **global**, a plugin does not need Phoenix's file support: replace the struct's contents in memory (section 5, H1b) and request a redraw. PhoeCord's theme file format can then be anything we choose (for example CSS-variable-style JSON mapped onto the struct), so a "file theme" is a PhoeCord feature, not a Phoenix one.
+- If Phoenix has a palette **global**, a plugin does not need Phoenix's file support: replace the struct's contents in memory (section 5, H1b) and request a redraw. Lunacord Phoenix's theme file format can then be anything we choose (for example CSS-variable-style JSON mapped onto the struct), so a "file theme" is a Lunacord Phoenix feature, not a Phoenix one.
 - If colours are `rgb(0x...)` constants inside render functions, a palette hook is impossible without patching each site; theming would reduce to a post-process (colour remap on the `Scene` in the renderer), which is very different work.
 
 **What to check in Phase 2.1** (static inspection of the Phoenix file on the owner's machine, not part of this research):
@@ -135,7 +135,7 @@ How Zed loads a JSON theme into GPUI:
 1. Is there a `Global`-style palette? Look for a type name containing `Theme` / `Palette` / `Colors` / `Tokens` among the `type_name` strings near a `no state of type` / `no global` message, and for large `.rdata` tables of colour constants (consecutive f32 HSLA quadruples or `0xRRGGBBAA`).
 2. Is there a JSON/serde theme path: strings like `appearance`, `background.appearance`, `.json` near a `themes` string, `serde_json` panic locations, a themes directory under the user data directory?
 3. Is there a file watcher (`notify` crate paths, `ReadDirectoryChangesW`) next to such a path?
-4. Does Phoenix keep the web client's token names (`--background-primary`-style) as strings? If so the palette likely maps 1:1 to them, which is also the best vocabulary for PhoeCord theme files.
+4. Does Phoenix keep the web client's token names (`--background-primary`-style) as strings? If so the palette likely maps 1:1 to them, which is also the best vocabulary for Lunacord Phoenix theme files.
 5. `Location` paths: present, absolute or remapped, and which GPUI short commit do they name? This decides whether section 3's string anchors work at all.
 
 ## 5. Hook candidates, risks, and what to do first (1.6.5)

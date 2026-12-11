@@ -1,4 +1,4 @@
-# PhoeCord roadmap
+# Lunacord Phoenix roadmap
 
 The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. How it all fits together: [`ARCHITECTURE.md`](ARCHITECTURE.md). Tick a box in the same PR that does the work. Task-level detail for the current phase: [`docs/phase-1/`](phase-1/README.md).
 
@@ -7,7 +7,7 @@ The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. H
 | **0. Foundation** | November 2026 | Workspace, docs, CI | ✅ |
 | **1. Before the Phoenix Canary public beta** | until Canary ships | Network layer works on today's Discord, dynamic plugins, installer and loader prototypes, localization | `0.2` – `0.6` |
 | **2. Phoenix Canary release** | started 25.11.2026 | Reverse engineering, signatures, UI hooks and themes, v1.0 | `0.7` – `1.0` |
-| **3. After v1.0** | from 04.12.2026; 3.1.2 and 3.1.3 ship with v1.0 | PDSTheme in the setup; the `1.x` plugins (3.2) | `1.0` (themes tab, saving as a PhoeCord theme), then `1.x` |
+| **3. After v1.0** | from 04.12.2026; 3.1.2 and 3.1.3 ship with v1.0 | PDSTheme in the setup; the `1.x` plugins (3.2) | `1.0` (themes tab, saving as a Lunacord Phoenix theme), then `1.x` |
 
 Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. Task-level detail: [`docs/phase-2/`](phase-2/README.md).
 
@@ -51,7 +51,7 @@ Closed 26.11.2026; the tasks still open then moved to Phase 2 (2.1.10, 2.2.11, 2
 - `fake_nitro` (emoji; stickers and stream quality separately)
 - `message_logger` (cache, deleted and edited, `phoecord log`)
 - New: `clear_urls`, strip tracking parameters from outgoing messages
-- New: PhoeCord slash commands (`/phoecord plugins`, `/phoecord toggle`), a local reply to `POST /interactions`
+- New: Lunacord Phoenix slash commands (`/phoecord plugins`, `/phoecord toggle`), a local reply to `POST /interactions`
 - `phoecord import-vencord` via the `vencord` field in manifests
 - Vencord parity, network parts: every 🌐 plugin and the data part of every 🌐 + 🎨 plugin in [`docs/PLUGINS.md`](PLUGINS.md), including the owner's userplugins (tasks 1.2.10–1.2.19)
 
@@ -60,11 +60,11 @@ Closed 26.11.2026; the tasks still open then moved to Phase 2 (2.1.10, 2.2.11, 2
 - `wit/phoecord.wit`: the `plugin` world (exports `on-event`, `wants`, `manifest`) and the `host` interface
 - A `wasmtime` backend in `phoecord-plugin-runtime` behind the same `Chain`
 - Limits: per-event epoch timeout, memory limit, disabling a plugin on panic
-- Package format: `plugin.toml` + `plugin.wasm`, a `plugins/` folder in PhoeCord's data, hot loading
+- Package format: `plugin.toml` + `plugin.wasm`, a `plugins/` folder in Lunacord Phoenix's data, hot loading
 - Rights from the manifest (`events`, `notify`, `kv`): the host never passes a plugin what it did not subscribe to
 - `phoecord-plugin-sdk`: bindings + the `#[phoecord::plugin]` macro, example `examples/hello-plugin`
 - A TypeScript plugin template via `componentize-js`
-- `clear_urls` built as a WASM plugin: proof that an external plugin works without rebuilding PhoeCord
+- `clear_urls` built as a WASM plugin: proof that an external plugin works without rebuilding Lunacord Phoenix
 
 ### 1.4 GUI installer prototype · `0.5`
 
@@ -130,17 +130,17 @@ Closed 26.11.2026; the tasks still open then moved to Phase 2 (2.1.10, 2.2.11, 2
 
 ### 2.3 UI hooks and theme engine
 
-The in-client UI exists only on Phoenix. On today's Electron client PhoeCord stays network-only (CLI and installer for control); no Electron UI is planned. · `0.9`
+The in-client UI exists only on Phoenix. On today's Electron client Lunacord Phoenix stays network-only (CLI and installer for control); no Electron UI is planned. · `0.9`
 
 - Theme engine: `theme.toml` → GPUI palette, live switching
 - 3 built-in themes + import of Vencord themes where they translate to a palette
-- A "PhoeCord" tab in the client's settings: enable plugins, edit their settings, install and remove plugin packages with their rights shown first (English and Russian)
+- A "Lunacord Phoenix" tab in the client's settings: enable plugins, edit their settings, install and remove plugin packages with their rights shown first (English and Russian)
 - `MessageLogger` in the UI: deleted messages struck through, edit history on hover
 - Degradation verified: unknown build → network only, no crashes
 
 ### 2.4 Release v1.0 · `1.0`
 
-The goal is full Vencord parity on Phoenix, visual plugins and panels included: every 🎨 plugin and every Vencord panel (settings, plugin list, plugin settings, modals) gets a Phoenix implementation. v1.0 is a release cut, not a scope limit: every 🌐 and 🌐 + 🎨 plugin of [`docs/PLUGINS.md`](PLUGINS.md) complete (network and on-screen parts), the theme engine, the PhoeCord settings panels, and the 30 most-used 🎨 plugins. The remaining 🎨 plugins follow in 1.x releases. The top 10, which must work first:
+The goal is full Vencord parity on Phoenix, visual plugins and panels included: every 🎨 plugin and every Vencord panel (settings, plugin list, plugin settings, modals) gets a Phoenix implementation. v1.0 is a release cut, not a scope limit: every 🌐 and 🌐 + 🎨 plugin of [`docs/PLUGINS.md`](PLUGINS.md) complete (network and on-screen parts), the theme engine, the Lunacord Phoenix settings panels, and the 30 most-used 🎨 plugins. The remaining 🎨 plugins follow in 1.x releases. The top 10, which must work first:
 
 | # | Plugin | Layer | Status |
 |---:|:---|:---|:---|
@@ -157,7 +157,7 @@ The goal is full Vencord parity on Phoenix, visual plugins and panels included: 
 
 - The plugins above work on Phoenix Canary, network and UI parts (2.4.9, 2.4.10), and their network parts on today's client: every plugin of the v1.0 scope (`docs/PLUGINS.md`, release `v1.0`) is ready before the release; Decor, USRBG and the others marked `—` stay out (owner's rulings, 2026-11-30, 2026-11-26)
 - The rest of the v1.0 scope above
-- The PhoeCord app's new look: opening, onboarding, tabs, colours, backgrounds and motion (2.4.19, ken)
+- The Lunacord Phoenix app's new look: opening, onboarding, tabs, colours, backgrounds and motion (2.4.19, ken)
 - Docs for third-party developers in `docs/plugins/`: quick start (Rust and TypeScript), event reference, rights, publishing, localizing a plugin
 - Plugin API stabilization: `API_VERSION = 1` is frozen, changes are minor-only
 - Installer 1.0 for Windows; macOS and Linux with the network layer
@@ -168,13 +168,13 @@ The goal is full Vencord parity on Phoenix, visual plugins and panels included: 
 
 ## Phase 3. After v1.0
 
-Planned for after the v1.0 release (owner's ruling, 2026-12-04); the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) are in progress and ship with v1.0 (owner's ruling, 2026-12-04), 3.1.4 stays after it. Task-level detail: [`docs/phase-3/`](phase-3/README.md).
+Planned for after the v1.0 release (owner's ruling, 2026-12-04); the themes tab (3.1.2) and saving as a Lunacord Phoenix theme (3.1.3) are in progress and ship with v1.0 (owner's ruling, 2026-12-04), 3.1.4 stays after it. Task-level detail: [`docs/phase-3/`](phase-3/README.md).
 
 ### 3.1 PDSTheme in the setup
 
-Owners (owner's ruling, 2026-12-04): **ken**, the UI and the RE (the egui editors and live preview, and his own RE in his own Ghidra for whatever Phoenix needs to draw a theme) and saving as a PhoeCord theme with the mapping onto the 2.3.1 tokens (3.1.3); **Nanda**, everything else (the CSS generator, presets, randomizer and `.pds.json` projects in Rust, the credits and licence notices, the UI sounds' licence).
+Owners (owner's ruling, 2026-12-04): **ken**, the UI and the RE (the egui editors and live preview, and his own RE in his own Ghidra for whatever Phoenix needs to draw a theme) and saving as a Lunacord Phoenix theme with the mapping onto the 2.3.1 tokens (3.1.3); **Nanda**, everything else (the CSS generator, presets, randomizer and `.pds.json` projects in Rust, the credits and licence notices, the UI sounds' licence).
 
-**PDSTheme in the setup** (owner's words relayed by ken, 2026-11-28: "После релиза: интеграция полного функционала этой программы: https://github.com/PrikolProvider/PDSTheme в наш setup, с указанием в credits в программе и на сайте" (translated: "after the release: integrate the full functionality of this program into our setup, credited in the program and on the site")): [PDSTheme](https://github.com/PrikolProvider/PDSTheme) (MIT, PrikolProvider) is a visual theme studio for Vencord / Vesktop: six editors (general, typography, colours, background, shapes, effects), a live Discord preview, 8 presets, a palette randomizer, `.pds.json` projects, a background image embedded in the CSS, custom CSS on top, CSS export. It is Python + PySide6 / QML; the setup is Rust + egui, so "integrate" means a port into a themes tab of `phoecord-installer-gui` (the CSS generator `pds/cssgen.py`, ~1,500 lines, the presets and the randomizer to Rust; the editors and preview to egui), not bundling Python and Qt. The result is saved as a PhoeCord theme: on Electron clients the CSS works as is (the `phoecord theme` path); on Phoenix there is no CSS, so the theme's values map onto the 2.3.1 token palette, and what has no token there (blur, background image, custom CSS) is Electron only until the theme engine can draw it. Credits: PDSTheme with its MIT notice in `NOTICE` and `LICENSES/`, a line in the setup's Credits section (today the repository link alone, per the owner's PR #66 review) and a `THANKS` entry on the site's credits page (`site/src/lib/credits.ts`, en + ru). Open: the licence of PDSTheme's UI sounds (none stated) before any are shipped; its JetBrains Mono Nerd Font is OFL-1.1, the setup already has its own font.
+**PDSTheme in the setup** (owner's words relayed by ken, 2026-11-28: "После релиза: интеграция полного функционала этой программы: https://github.com/PrikolProvider/PDSTheme в наш setup, с указанием в credits в программе и на сайте" (translated: "after the release: integrate the full functionality of this program into our setup, credited in the program and on the site")): [PDSTheme](https://github.com/PrikolProvider/PDSTheme) (MIT, PrikolProvider) is a visual theme studio for Vencord / Vesktop: six editors (general, typography, colours, background, shapes, effects), a live Discord preview, 8 presets, a palette randomizer, `.pds.json` projects, a background image embedded in the CSS, custom CSS on top, CSS export. It is Python + PySide6 / QML; the setup is Rust + egui, so "integrate" means a port into a themes tab of `phoecord-installer-gui` (the CSS generator `pds/cssgen.py`, ~1,500 lines, the presets and the randomizer to Rust; the editors and preview to egui), not bundling Python and Qt. The result is saved as a Lunacord Phoenix theme: on Electron clients the CSS works as is (the `phoecord theme` path); on Phoenix there is no CSS, so the theme's values map onto the 2.3.1 token palette, and what has no token there (blur, background image, custom CSS) is Electron only until the theme engine can draw it. Credits: PDSTheme with its MIT notice in `NOTICE` and `LICENSES/`, a line in the setup's Credits section (today the repository link alone, per the owner's PR #66 review) and a `THANKS` entry on the site's credits page (`site/src/lib/credits.ts`, en + ru). Open: the licence of PDSTheme's UI sounds (none stated) before any are shipped; its JetBrains Mono Nerd Font is OFL-1.1, the setup already has its own font.
 
 ---
 
@@ -182,7 +182,7 @@ Owners (owner's ruling, 2026-12-04): **ken**, the UI and the RE (the egui editor
 
 - **Every check, by everyone together** (task 2.5.1, owner's ruling, 2026-11-29): every plugin on Phoenix and today's clients, `phoecord check` on new Phoenix builds, and real Windows, macOS and Linux machines, Desktop Phoenix on Linux and macOS included (2.1.3, 2.1.4; owner's ruling, 2026-11-27), the installers and the 0.5.1 macOS fixes.
 
-- **Built-in DPI bypass for Discord** (owner's ruling, 2026-11-27): Discord reachable from Russian networks without a separate tool, switched on in the installer, touching Discord's traffic only (its domains, IPs and voice UDP ports; other programs untouched). Based on Flowseal's [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (MIT; `winws.exe` and WinDivert from bol-van's zapret), Windows first. The driver needs administrator rights: one UAC prompt and a service when it is turned on. The strategy is picked automatically (Flowseal ships many because providers differ). Updates, proposed and not ruled: binaries and strategies pinned in PhoeCord and shipped through its own signed updates, a daily workflow opening a PR when Flowseal releases (its archives are unsigned and hold a kernel driver), only the Discord domain/IP lists fetched from Flowseal directly and checked. Advertising bypass tools is banned in Russia; using one is not, for individuals, today.
+- **Built-in DPI bypass for Discord** (owner's ruling, 2026-11-27): Discord reachable from Russian networks without a separate tool, switched on in the installer, touching Discord's traffic only (its domains, IPs and voice UDP ports; other programs untouched). Based on Flowseal's [zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) (MIT; `winws.exe` and WinDivert from bol-van's zapret), Windows first. The driver needs administrator rights: one UAC prompt and a service when it is turned on. The strategy is picked automatically (Flowseal ships many because providers differ). Updates, proposed and not ruled: binaries and strategies pinned in Lunacord Phoenix and shipped through its own signed updates, a daily workflow opening a PR when Flowseal releases (its archives are unsigned and hold a kernel driver), only the Discord domain/IP lists fetched from Flowseal directly and checked. Advertising bypass tools is banned in Russia; using one is not, for individuals, today.
 
 - A third-party plugin catalogue with rights and signature checks.
 - UI plugins through WASM: declarative elements the loader turns into GPUI.

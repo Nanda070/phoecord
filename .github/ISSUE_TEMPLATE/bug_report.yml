@@ -43,7 +43,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: PhoeCord version
+      label: Lunacord Phoenix version
       description: "`phoecord --version` or a commit."
     validations:
       required: true

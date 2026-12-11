@@ -6,12 +6,12 @@ Checked against code: `db479a0`, 25.11.2026.
 
 ## 1. Goal
 
-At the end of Phase 2, PhoeCord v1.0 ships on Desktop Phoenix (Windows first) and on today's Electron client:
+At the end of Phase 2, Lunacord Phoenix v1.0 ships on Desktop Phoenix (Windows first) and on today's Electron client:
 
 1. The **in-process transport** works on Phoenix: the plugin runtime is linked into the loader, hooks on the HTTP transport (`ReqwestTransport::send` / `poll` vtable) and the Gateway event registry feed `Engine::on_request`, `on_response` and `on_dispatch`; no CA, no port, no extra process.
 2. The **proxy** is the fallback transport when signatures for a new Phoenix build are missing, or on today's Electron client. The proxy handles Phoenix's wire format (encoding and compression discovered in 2.1).
 3. **Theme engine**: `theme.toml` → GPUI palette values, live switching on save. 3 built-in themes plus import of Vencord themes where they translate to a palette.
-4. A **PhoeCord settings tab** inside Phoenix: enable and configure plugins, install and remove WASM packages with rights shown first, in English and Russian.
+4. A **Lunacord Phoenix settings tab** inside Phoenix: enable and configure plugins, install and remove WASM packages with rights shown first, in English and Russian.
 5. **MessageLogger UI**: deleted messages struck through, edit history on hover, using an element wrapper on `MessageRow::render` (not content rewriting).
 6. **Full Vencord parity on Phoenix**: every 🌐 plugin (Phase 1) works; every 🎨 plugin of the top 30 and every panel (settings, plugin list, plugin settings, modals) has a Phoenix implementation. The remaining 🎨 plugins follow in 1.x releases.
 7. **Plugin API v1 frozen**: `API_VERSION = 1`; changes after v1.0 are minor-only. Additive UI events for Phoenix hooks are still minor.
@@ -61,11 +61,11 @@ A `phoecord check <exe>` command runs every locator against a given binary and e
 
 ### 3.3 UI hooks and theme engine
 
-The in-client UI exists only on Phoenix. PhoeCord calls Discord's own GPUI/Mana builders to construct native elements (see [`phoenix-desktop.md`](../../research/phoenix-desktop.md) §4).
+The in-client UI exists only on Phoenix. Lunacord Phoenix calls Discord's own GPUI/Mana builders to construct native elements (see [`phoenix-desktop.md`](../../research/phoenix-desktop.md) §4).
 
 **Theme engine.** A hook on the active theme global replaces palette values (`Hsla` fields in `ThemeColors`) from the user's `theme.toml`. If Phoenix loads themes as data (as Zed does with JSON), no hook is needed. Live switching: change `theme.toml` → palette updates on the next frame.
 
-**Settings tab.** An existing or added settings sidebar page renders a PhoeCord UI: plugin list with on/off switches, per-plugin settings, package install/remove with rights shown. Built with Discord's Mana components.
+**Settings tab.** An existing or added settings sidebar page renders a Lunacord Phoenix UI: plugin list with on/off switches, per-plugin settings, package install/remove with rights shown. Built with Discord's Mana components.
 
 **Message hooks.** `MessageRow::render` is wrapped to add accessories (deleted-message indicators, edit history) and an optional tint. `MessageContextMenu` is hooked to add plugin action entries. `Store::delete_message` (the client's own optimistic delete) is hooked so MessageLogger sees local deletes.
 

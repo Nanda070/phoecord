@@ -12,7 +12,7 @@ newer Canary 2.0.101349 (66/111) was parked for this task.
   code had nothing new for desktop builds on 2026-12-10.
 - Unmerged branches:
   - `nanda/server-menu-copy-pass` (afc81b0c, pushed, not run live): the fix for the 2.0.x server
-    menu drawing PhoeCord's entries twice. Discord copies the built menu into a fresh Vec record by
+    menu drawing Lunacord Phoenix's entries twice. Discord copies the built menu into a fresh Vec record by
     record through the same push helper (0x147402650 on Stable), and matching `mark-guild-read` by
     id fired again on that copy; the fix matches a menu's anchor by its push's return address where
     known and logs the record ids per build. #501 turned the 2.0.x server menu off for 0.10.0
