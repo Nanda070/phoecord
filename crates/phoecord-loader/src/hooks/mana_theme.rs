@@ -362,6 +362,13 @@ pub trait Client {
     /// # Safety
     /// [`Client::strong`] read `arc` as a live `ArcInner`.
     unsafe fn bump(&self, arc: usize);
+    /// `App::set_global::<ManaTheme>(app, value)` (the original, not the detour), which moves
+    /// `value` out and drops the value it replaces.
+    ///
+    /// # Safety
+    /// `app` is the client's `&mut App` on its UI thread; `theme` a `ManaTheme` the caller owns,
+    /// every reference in it counted for it.
+    unsafe fn set_global(&self, app: usize, theme: *mut u8);
     /// What the client runs after a theme switch: its component theme, then its window copies.
     ///
     /// # Safety
@@ -644,9 +651,49 @@ impl Engine {
             Some(Ok(n)) => Flushed::Themed(n),
             Some(Err(())) => Flushed::Restored,
         };
+        // The client's own switch: its value goes in again, so every view that observes the
+        // theme draws again (the tables alone repaint only what redraws anyway), then the syncs.
+        // SAFETY: the caller's contract.
+        if let Err(why) = unsafe { self.reinstall(c, app, at) } {
+            return Flushed::Refused(why);
+        }
         // SAFETY: the caller's contract.
         unsafe { c.sync(app) };
         done
+    }
+
+    /// Installs a copy of the global at `at` (the value the client installed, its tables painted
+    /// now) through the client's own `set_global`: its theme, colours and pre-filter references
+    /// are counted once more for the copy, and the client drops the value it replaces.
+    ///
+    /// # Safety
+    /// As [`Engine::flush`]; `at` is the installed global.
+    unsafe fn reinstall(&self, c: &impl Client, app: usize, at: usize) -> Result<(), String> {
+        let l = &self.shape.layout;
+        let mut copy = self.read_raw(c, at)?;
+        let mut arcs = Vec::new();
+        if copy.word(l.theme_ref) == Some(1) {
+            arcs.extend(copy.word(l.theme_ref + 8));
+        }
+        for r in [l.colors_ref, l.pre_filter] {
+            if matches!(copy.word(r), Some(1 | 2)) {
+                arcs.extend(copy.word(r + 8));
+            }
+        }
+        let arcs: Vec<usize> = arcs.into_iter().map(|p| p as usize).collect();
+        if let Some(bad) = arcs
+            .iter()
+            .find(|&&a| a == 0 || !c.strong(a).is_some_and(|n| (1..1 << 40).contains(&n)))
+        {
+            return Err(format!("the Arc at {bad:#x} does not read as a live one"));
+        }
+        for a in arcs {
+            // SAFETY: `strong` read it as a live `ArcInner` just now.
+            unsafe { c.bump(a) };
+        }
+        // SAFETY: the caller's contract; the copy's references are counted for it.
+        unsafe { c.set_global(app, copy.as_mut_ptr()) };
+        Ok(())
     }
 
     /// What the installed global holds, read back at `at` (`App::global::<ManaTheme>`): whether
@@ -766,6 +813,16 @@ mod install {
             // SAFETY: the trait's contract; written on the client's UI thread, the one that
             // reads its colours.
             unsafe { crate::linux::memory::write_protected(addr, bytes) }.is_ok()
+        }
+
+        unsafe fn set_global(&self, app: usize, theme: *mut u8) {
+            let original = ORIGINAL.load(Ordering::Acquire);
+            // SAFETY: the trampoline of the client's `set_global`, stored before the detour went
+            // on; the trait's contract for the arguments.
+            unsafe {
+                let original: SetGlobal = std::mem::transmute(original);
+                original(app, theme as usize);
+            }
         }
 
         unsafe fn sync(&self, app: usize) {
@@ -1292,6 +1349,7 @@ background-base-lowest = \"#ff0000\"
         global: RefCell<Option<Buf>>,
         syncs: Cell<usize>,
         writes: Cell<usize>,
+        installs: Cell<usize>,
     }
 
     impl Fake {
@@ -1300,12 +1358,36 @@ background-base-lowest = \"#ff0000\"
                 global: RefCell::new(None),
                 syncs: Cell::new(0),
                 writes: Cell::new(0),
+                installs: Cell::new(0),
             }
+        }
+
+        /// What a value gives back when it is dropped: one count of each `Arc` it holds.
+        fn release(&self, raw: &Buf) {
+            let mut arcs = Vec::new();
+            if raw.word(LAYOUT.theme_ref) == Some(1) {
+                arcs.extend(raw.word(LAYOUT.theme_ref + 8));
+            }
+            for r in [LAYOUT.colors_ref, LAYOUT.pre_filter] {
+                if matches!(raw.word(r), Some(1 | 2)) {
+                    arcs.extend(raw.word(r + 8));
+                }
+            }
+            for a in arcs {
+                // SAFETY: an `Arc` buffer of this test.
+                unsafe { *(a as *mut u64) -= 1 };
+            }
+        }
+
+        fn current(&self) -> Buf {
+            self.global.borrow().clone().unwrap()
         }
 
         /// The client's own `set_global`, after the detour let the value through.
         fn install(&self, value: Buf) {
-            self.global.borrow_mut().replace(value);
+            if let Some(old) = self.global.borrow_mut().replace(value) {
+                self.release(&old);
+            }
         }
     }
 
@@ -1333,6 +1415,13 @@ background-base-lowest = \"#ff0000\"
         unsafe fn bump(&self, arc: usize) {
             // SAFETY: as `read`.
             unsafe { *(arc as *mut u64) += 1 };
+        }
+
+        unsafe fn set_global(&self, _app: usize, theme: *mut u8) {
+            self.installs.set(self.installs.get() + 1);
+            // SAFETY: a value of `SHAPE.size` bytes.
+            let bytes = unsafe { std::slice::from_raw_parts(theme, SHAPE.size) };
+            self.install(Buf::from_bytes(bytes));
         }
 
         unsafe fn sync(&self, _app: usize) {
@@ -1470,6 +1559,12 @@ background-base-lowest = \"#ff0000\"
         let brand = at("background-brand");
         assert_eq!(client.colour(brand, false), 0xff0000ff);
         assert_eq!(fake.syncs.get(), 1);
+        assert_eq!(
+            fake.installs.get(),
+            1,
+            "the value goes in again, so the views draw again"
+        );
+        assert_eq!(fake.current(), client.value(), "the same value");
 
         engine.set_palette(tokens().resolve(&theme("[colors]\nbackground-brand = \"#0000ff\"\n")));
         assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Themed(1));
@@ -1482,6 +1577,7 @@ background-base-lowest = \"#ff0000\"
         assert_eq!(client.colour(brand, false), original(brand));
         assert_eq!(client.colour(brand, true), original(brand));
         assert_eq!(fake.syncs.get(), 3);
+        assert_eq!(fake.installs.get(), 3);
         engine.set_palette(Palette::default());
         assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Unchanged);
         assert_eq!(
