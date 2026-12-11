@@ -751,14 +751,20 @@ impl Engine {
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub use install::{Targets, prepare, set_theme};
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+/// Plain Rust detours and calls, C-like signatures: the same on Windows and Linux (3.4.4). On
+/// Linux 2.0.101321 `set_global` takes `(app, value)` in `rdi`/`rsi`, `global` and `sync_theme`
+/// the app in `rdi`, `sync_pool` `(0, app)`, `get_mut` `(table, name, len)`, as on Windows; the
+/// overlay render is a 5-argument shim whose last argument is the context.
+#[cfg(native_hooks)]
 mod install {
     use super::{Client, Engine, Flushed, ID, Installed, Shape, Tokens};
     use crate::hook::{HookError, HookSet};
     use crate::hooks::ProcessMemory;
+    // Linux's `ProcessMemory` has the same methods of its own.
+    #[cfg(windows)]
     use crate::hooks::abi::Memory;
     use crate::hooks::guard::LogFn;
     use crate::theme::Theme;

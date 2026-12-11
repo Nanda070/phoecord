@@ -187,7 +187,10 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
     if let Some(range) = running.image_range() {
         crate::hooks::set_image(range);
     }
-    let ui = crate::worker::install_linux_views(log, &scan, running.bias);
+    let views = crate::worker::install_linux_views(log, &scan, running.bias);
+    let themed = !crate::hooks::skip::skipped("theme")
+        && crate::worker::install_linux_theme(log, running.bias);
+    let ui = views || themed;
     Some(Report {
         version: v,
         detect_ms,
