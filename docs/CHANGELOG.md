@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Changed
+
+- Phoenix menus show only what fits: "Download voice message" on voice messages, "View Edit History" and "Clear message history" on messages MessageLogger kept something of, "Voice Tools" on voice and stage channels. "Quick Delete", "Silent Delete History", "Show hidden things" and "Turn fake deafen on" are no longer in the menus (fake deafen stays in the chat bar). A member's profile popout no longer has the PhoeCord "Permissions" and "Moderator view" sections.
+
 ### Fixed
 
 - The "Discord Phoenix (PhoeCord)" shortcut no longer opens the ordinary Discord stuck on "reconnecting": Phoenix hands a start over to Electron after 5 runs that did not end cleanly (its own `boot-state` guard), so a start through PhoeCord now resets that count first.
