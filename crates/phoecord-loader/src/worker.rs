@@ -192,6 +192,12 @@ pub fn prepare_linux_views(
     use crate::hooks::view_wrap::{self, ViewHooks};
     let mut hooks = ViewHooks::new();
     overlay_surface(&mut hooks, scan, base, log);
+    // Stage 4 (3.4.4): the profile's sections, the avatar and banner clicks, the role pills
+    // button; each registers only when its plugins are on and its functions are found, and says
+    // why when it is off.
+    profile_surface(&mut hooks, scan, base, log);
+    avatar_surface(&mut hooks, scan, base, log);
+    role_button_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     if !skip.is_empty() {
         log.log(&format!("{}: leaving out {skip}", crate::hooks::skip::VAR));
@@ -561,4 +567,575 @@ pub struct LinuxTheme {
 pub fn start_linux_theme(log: &Logger, t: LinuxTheme) {
     log.log(&t.line);
     watch_theme(t.path, t.config, t.theme);
+}
+
+// The profile surfaces and the plugin menus' sinks, shared by Windows and Linux (3.4.4, stage 4).
+
+/// The profile surface (2.3.14): registered only when one of its plugins is on at start and the
+/// functions it builds with are found. Its switches and language are read once.
+pub fn profile_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::ui::profile;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !profile::PLUGINS.iter().any(|id| config.is_enabled(id)) {
+        return;
+    }
+    let found = match scan.element_builders() {
+        Ok(found) => found,
+        Err(e) => {
+            log.log(&format!("profile surface: off ({e})"));
+            return;
+        }
+    };
+    // The profile's lines are text: without the text element there is nothing to draw.
+    let text = match scan.element_text() {
+        Ok(text) => text,
+        Err(e) => {
+            log.log(&format!("profile surface: off ({e})"));
+            return;
+        }
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+    };
+    let lang = crate::ui::settings::language(&config);
+    // On the proxy transport MutualGroupDMs' list is fetched in the proxy's process (P.2).
+    if config.is_enabled(phoecord_plugins::mutual_group_dms::PLUGIN_ID)
+        && crate::start::running().is_none()
+    {
+        watch_groups(log);
+    }
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    // SAFETY: the builders are the client's own, and `register` puts the surface on
+    // `ProfileView`'s render only.
+    let client = unsafe {
+        crate::hooks::profile::PhoenixProfile::new(
+            crate::hooks::ProcessMemory,
+            builders,
+            crate::hooks::profile::seen(),
+            profile::Models::shared(),
+            config,
+            &lang,
+            out,
+        )
+    };
+    let client = match profile_kit(scan, base, log, builders) {
+        Some(kit) => client.with_kit(kit),
+        None => client,
+    };
+    // On the proxy transport the client's profile answers never pass through the loader.
+    let client = match crate::start::running() {
+        Some(_) => client,
+        None => client.with_fetch(Box::new(fetch_profile)),
+    };
+    // Inside the profile's frames, so a popout holds the sections; else after the view.
+    // SAFETY: `scan.text` is the image's code at its address, `into_any_rva` the client's
+    // `into_any_element`, and `client` was made with the client's own functions.
+    #[cfg(windows)]
+    unsafe {
+        crate::hooks::profile::install_card(
+            hooks,
+            scan.text,
+            base + scan.text_rva as usize,
+            base + found.target.into_any_rva as usize,
+            client,
+        );
+    }
+    // Linux (3.4.4): the frames' calls are not redirected yet; the sections go after the view,
+    // as on Windows when no frame call is found.
+    #[cfg(not(windows))]
+    {
+        let _ = found;
+        log.log(
+            "profile surface: sections go after the view (frame calls not redirected on Linux)",
+        );
+        crate::ui::profile::register(hooks, client);
+    }
+}
+
+/// Asks the proxy for `user`'s profile answer and keeps it for the profile surface.
+pub fn fetch_profile(user: u64) {
+    // A pipe request blocks: never on the UI thread.
+    let spawned = std::thread::Builder::new()
+        .name("phoecord-profile-get".into())
+        .spawn(move || {
+            let Ok(name) = crate::pipe::current_pipe_name() else {
+                return;
+            };
+            if let Ok(crate::ipc::Msg::ProfileData {
+                url: Some(url),
+                body: Some(body),
+                ..
+            }) = crate::pipe::request(&name, &crate::ipc::Msg::ProfileGet { id: 1, user })
+            {
+                crate::hooks::profile::observe_response("GET", &url, 200, body.as_bytes());
+                // Counts only: whose profile it is stays out of the log.
+                let (accounts, badges) = serde_json::from_str(&body).map_or((0, 0), |v| {
+                    let facts = crate::ui::profile::Facts::from_profile(&phoecord_core::Val::from_json(v));
+                    (facts.connections.len(), facts.badges.len())
+                });
+                Logger::from_env().log(&format!(
+                    "profile surface: an answer from the proxy ({accounts} linked accounts, {badges} badges)"
+                ));
+            }
+        });
+    if let Err(e) = spawned {
+        Logger::from_env().log(&format!(
+            "profile surface: no thread to ask the proxy ({e})"
+        ));
+    }
+}
+
+/// The profile's UI kit (2.4.9): with the style functions and their layout; buttons when the
+/// click functions are found, motion when the frame functions are.
+pub fn profile_kit(
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+    builders: crate::hooks::element::Builders,
+) -> Option<crate::hooks::profile::Kit> {
+    let found = scan
+        .element_styling()
+        .and_then(|styling| Ok((styling, scan.element_layout()?)));
+    let styling = match found {
+        Ok((styling, _)) => styling,
+        Err(e) => {
+            log.log(&format!("profile surface: text only ({e})"));
+            return None;
+        }
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and
+    // the style's layout was located in it.
+    let mut builders = unsafe {
+        builders
+            .with_styling(crate::hooks::element::Styling::at(
+                base + styling.rva as usize,
+                base + styling.target.interactivity_rva as usize,
+                base + styling.target.default_style_rva as usize,
+                base + styling.target.alloc_rva as usize,
+            ))
+            .with_layout()
+    };
+    if let Ok(clicks) = scan.element_clicks() {
+        // SAFETY: as above.
+        builders = builders.with_clicks(unsafe {
+            crate::hooks::click::Clicks::at(
+                base + clicks.target.interactivity_rva as usize,
+                base + clicks.target.alloc_rva as usize,
+            )
+        });
+    }
+    // SAFETY: as above.
+    let frames = scan.frame_requests().ok().map(|found| unsafe {
+        crate::hooks::frames::Frames::at(
+            base + found.rva as usize,
+            base + found.target.notify_rva as usize,
+            found.target.callbacks,
+        )
+    });
+    // ShowConnections' icons are the client's image element.
+    match located_images(scan, base) {
+        Ok(images) => builders = builders.with_images(images),
+        Err(e) => log.log(&format!("profile surface: no pictures ({e})")),
+    }
+    let shared = crate::hooks::profile::KitShared::new(frames.is_some());
+    if builders.clicks.is_some() && !shared.route() {
+        log.log("profile surface: clicks not routed");
+    }
+    // 2.4.16: the roles button and the picture buttons run PermissionsViewer's and ViewIcons'
+    // user menu entries: in process when this launch runs the plugins, else through the proxy,
+    // whose windows come back through the modal relay (#508 on Stable 2.0.101321).
+    if builders.clicks.is_some() {
+        shared.set_menu(lazy_plugin_menu());
+        log.log("profile surface: buttons run the plugins' menu entries");
+    }
+    Some(crate::hooks::profile::Kit {
+        builders,
+        frames,
+        shared,
+    })
+}
+
+/// What runs a plugin's menu entry for a click on PhoeCord's profile buttons, the avatars
+/// (2.4.16) and the role pills button (P.1): picked on each click, in process when this launch
+/// runs the plugins, else through the proxy's loader IPC, whose windows come back through
+/// [`relay_windows`].
+pub fn lazy_plugin_menu() -> crate::hooks::profile::ProfileMenu {
+    Box::new(|plugin, entry, click| {
+        // The pipe may wait for the proxy, and the plugin may take its time: never on the UI
+        // thread.
+        let spawned = std::thread::Builder::new()
+            .name("phoecord-profile-menu".into())
+            .spawn(move || match LazyMenu::sink() {
+                Some(sink) => sink.click(plugin, entry, click),
+                None => Logger::from_env().log(&format!(
+                    "profile surface: {plugin} {entry}: no plugins to run it"
+                )),
+            });
+        if let Err(e) = spawned {
+            Logger::from_env().log(&format!("profile surface: no menu thread ({e})"));
+        }
+    })
+}
+
+/// ViewIcons' click on a profile picture (2.4.16) and on a profile's banner (P.1): registered
+/// only when `view_icons` is on at start and the element, style and click functions are found;
+/// it hooks `Avatar`'s render closure (`avatar_render`) and the banner's (`banner_render*`).
+pub fn avatar_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::avatar;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("view_icons") {
+        return;
+    }
+    let found = (|| {
+        let builders = scan.element_builders().map_err(|e| e.to_string())?;
+        let styling = scan.element_styling().map_err(|e| e.to_string())?;
+        scan.element_layout().map_err(|e| e.to_string())?;
+        let clicks = scan.element_clicks().map_err(|e| e.to_string())?;
+        Ok::<_, String>((builders, styling, clicks))
+    })();
+    let (found, styling, clicks) = match found {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("avatar clicks: off ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+        .with_styling(crate::hooks::element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+        .with_clicks(crate::hooks::click::Clicks::at(
+            base + clicks.target.interactivity_rva as usize,
+            base + clicks.target.alloc_rva as usize,
+        ))
+    };
+    let shared = avatar::AvatarClicks::new();
+    shared.set_menu(lazy_plugin_menu());
+    if !shared.route() {
+        return log.log("avatar clicks: off, clicks not routed");
+    }
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    log.log("avatar clicks: on (profile-sized avatars)");
+    // SAFETY: the builders are the client's own, and `add` puts the hook on `Avatar`'s render
+    // closure only.
+    unsafe {
+        avatar::add(
+            hooks,
+            crate::hooks::ProcessMemory,
+            builders,
+            shared.clone(),
+            out.clone(),
+        );
+    }
+    // P.1: the profile's banner takes the same click, through the same keys.
+    log.log("banner clicks: on (profile and popout banners)");
+    // SAFETY: as above; `add` puts the hook on the banner's render closures only.
+    unsafe {
+        crate::hooks::banner::add(hooks, crate::hooks::ProcessMemory, builders, shared, out);
+    }
+}
+
+/// PermissionsViewer's button beside the client's own role pills (P.1): registered only when
+/// `permissions_viewer` is on at start and the element, text, style and click functions are
+/// found; it hooks the profile's roles section builder (`profile_roles_render`). Its click runs
+/// "View Permissions" in process when this launch runs the plugins, else through the proxy
+/// (#508 on builds without in-process, such as 0.1.0.2498).
+pub fn role_button_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::role_button;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("permissions_viewer") {
+        return;
+    }
+    let menu = lazy_plugin_menu();
+    let found = (|| {
+        let builders = scan.element_builders().map_err(|e| e.to_string())?;
+        let text = scan.element_text().map_err(|e| e.to_string())?;
+        let styling = scan.element_styling().map_err(|e| e.to_string())?;
+        scan.element_layout().map_err(|e| e.to_string())?;
+        let clicks = scan.element_clicks().map_err(|e| e.to_string())?;
+        Ok::<_, String>((builders, text, styling, clicks))
+    })();
+    let (found, text, styling, clicks) = match found {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("role pills button: off ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(crate::hooks::element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+        .with_clicks(crate::hooks::click::Clicks::at(
+            base + clicks.target.interactivity_rva as usize,
+            base + clicks.target.alloc_rva as usize,
+        ))
+    };
+    let shared = role_button::RoleClicks::new();
+    shared.set_menu(menu);
+    if !shared.route() {
+        return log.log("role pills button: off, clicks not routed");
+    }
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    log.log("role pills button: on");
+    // SAFETY: the builders are the client's own, and `add` puts the hook on the roles section's
+    // builder only.
+    unsafe {
+        role_button::add(hooks, crate::hooks::ProcessMemory, builders, shared, out);
+    }
+}
+
+/// How often MutualGroupDMs' list is read from the proxy's store.
+pub const GROUPS_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Re-reads MutualGroupDMs' group list (P.2): on the proxy transport the proxy's copy of the
+/// plugin fetches it (`GET /users/@me/channels`, since Phoenix's `READY` names no DM) and writes
+/// the store; this process's observer has no network, so the profile's model is filled from
+/// there. Says once when the first list arrives (a count only).
+pub fn watch_groups(log: &Logger) {
+    use phoecord_plugins::mutual_group_dms::{KV_GROUPS, PLUGIN_ID, shared_groups};
+    use phoecord_transport::config::Paths;
+    let dir = Paths::resolve().data.join("plugins");
+    let spawned = std::thread::Builder::new()
+        .name("phoecord-groups".into())
+        .spawn(move || {
+            let log = Logger::from_env();
+            let mut said = false;
+            loop {
+                let mut store = phoecord_transport::host::KvStore::new(dir.clone());
+                let saved = store.get(PLUGIN_ID, KV_GROUPS);
+                let count = saved.as_ref().map(|v| v.as_list().len());
+                if shared_groups().load_saved(saved) && !said {
+                    said = true;
+                    log.log(&format!(
+                        "mutual_group_dms: {} group DM(s) read from the proxy's store",
+                        count.unwrap_or(0)
+                    ));
+                }
+                std::thread::sleep(GROUPS_EVERY);
+            }
+        });
+    if let Err(e) = spawned {
+        log.log(&format!(
+            "mutual_group_dms: no thread to read the group list ({e})"
+        ));
+    }
+}
+
+/// The menu's entries and clicks through the proxy (loader IPC, one connection per request).
+pub struct IpcMenu(pub String);
+
+impl crate::hooks::menu_sink::MenuSink for IpcMenu {
+    fn items(&self) -> Vec<crate::hooks::menu_sink::Item> {
+        self.try_items().unwrap_or_default()
+    }
+
+    fn try_items(&self) -> Option<Vec<crate::hooks::menu_sink::Item>> {
+        match crate::pipe::request(&self.0, &crate::ipc::Msg::MenuGet { id: 1 }) {
+            Ok(crate::ipc::Msg::MenuItems { items, .. }) => Some(
+                items
+                    .into_iter()
+                    .inspect(|i| {
+                        // The switches run in the proxy: keep what the bar reads in step.
+                        if let Some(on) = i.on {
+                            let flag = match i.plugin.as_str() {
+                                "silent_message_toggle" => {
+                                    phoecord_plugins::silent_message_toggle::shared_armed()
+                                }
+                                "spoiler_mode" => phoecord_plugins::spoiler_mode::shared_armed(),
+                                "fake_deafen" => phoecord_plugins::fake_deafen::shared_on(),
+                                _ => return,
+                            };
+                            flag.store(on, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    })
+                    .map(|i| crate::hooks::menu_sink::Item {
+                        plugin: i.plugin,
+                        entry: i.entry,
+                        label: i.label,
+                        menu: i.menu,
+                        icon: i.icon,
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        }
+    }
+
+    fn click(&self, plugin: &str, entry: &str, click: phoecord_transport::menu::MenuClick) {
+        let msg = crate::ipc::menu_action(plugin, entry, &ipc_click(click));
+        if let Err(e) = crate::pipe::send_all(&self.0, &[msg]) {
+            Logger::from_env().log(&format!("message menu: click not sent to the proxy ({e})"));
+        }
+    }
+}
+
+/// A click in the IPC's form.
+pub fn ipc_click(click: phoecord_transport::menu::MenuClick) -> crate::ipc::Click {
+    use phoecord_transport::menu::MenuClick as C;
+    let menu = click.kind().name().to_string();
+    match click {
+        C::Message {
+            channel_id,
+            message_id,
+        } => crate::ipc::Click {
+            menu,
+            channel_id: Some(channel_id),
+            message_id: Some(message_id),
+            ..crate::ipc::Click::default()
+        },
+        C::User {
+            user_id,
+            guild_id,
+            channel_id,
+        } => crate::ipc::Click {
+            menu,
+            user_id: Some(user_id),
+            guild_id,
+            channel_id,
+            ..crate::ipc::Click::default()
+        },
+        C::Channel {
+            channel_id,
+            guild_id,
+        } => crate::ipc::Click {
+            menu,
+            channel_id: Some(channel_id),
+            guild_id,
+            ..crate::ipc::Click::default()
+        },
+        C::Server { guild_id } => crate::ipc::Click {
+            menu,
+            guild_id: Some(guild_id),
+            ..crate::ipc::Click::default()
+        },
+        C::ChatBar | C::ServerList | C::SettingsPage => crate::ipc::Click {
+            menu,
+            ..crate::ipc::Click::default()
+        },
+        C::Shortcut { channel_id } | C::TitleBar { channel_id } => crate::ipc::Click {
+            menu,
+            channel_id,
+            ..crate::ipc::Click::default()
+        },
+    }
+}
+
+/// The menu's entries and clicks through the engine of an in-process launch once it runs, else
+/// through the proxy: asked anew on each call, as the chat bar is set up before the transport.
+pub struct LazyMenu;
+
+impl LazyMenu {
+    pub fn sink() -> Option<Box<dyn crate::hooks::menu_sink::MenuSink>> {
+        match crate::start::running() {
+            Some(t) => Some(Box::new(InProcessMenu(t))),
+            None => crate::pipe::current_pipe_name()
+                .ok()
+                .map(|name| Box::new(IpcMenu(name)) as Box<dyn crate::hooks::menu_sink::MenuSink>),
+        }
+    }
+}
+
+impl crate::hooks::menu_sink::MenuSink for LazyMenu {
+    fn items(&self) -> Vec<crate::hooks::menu_sink::Item> {
+        LazyMenu::sink().map(|s| s.items()).unwrap_or_default()
+    }
+
+    fn try_items(&self) -> Option<Vec<crate::hooks::menu_sink::Item>> {
+        LazyMenu::sink()?.try_items()
+    }
+
+    fn click(&self, plugin: &str, entry: &str, click: phoecord_transport::menu::MenuClick) {
+        match LazyMenu::sink() {
+            Some(s) => s.click(plugin, entry, click),
+            None => Logger::from_env().log("chat bar: a click with no engine and no proxy"),
+        }
+    }
+}
+
+/// The menu's entries and clicks through the engine of an in-process launch.
+pub struct InProcessMenu(pub std::sync::Arc<crate::transport::InProcessTransport>);
+
+impl crate::hooks::menu_sink::MenuSink for InProcessMenu {
+    fn items(&self) -> Vec<crate::hooks::menu_sink::Item> {
+        self.0
+            .menu_items()
+            .into_iter()
+            .map(|i| crate::hooks::menu_sink::Item {
+                plugin: i.plugin,
+                entry: i.entry,
+                label: i.label,
+                menu: i.menu,
+                icon: i.icon,
+            })
+            .collect()
+    }
+
+    fn click(&self, plugin: &str, entry: &str, click: phoecord_transport::menu::MenuClick) {
+        if let Err(e) = self.0.menu_action(plugin, entry, click) {
+            Logger::from_env().log(&format!("message menu: {e}"));
+        }
+    }
+}
+
+/// The client's image functions (2.4.12), for the surfaces that draw pictures.
+pub fn located_images(
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+) -> Result<crate::hooks::image::Images, String> {
+    let found = scan.element_image().map_err(|e| e.to_string())?;
+    let abs = |rva: u32| base + rva as usize;
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // constructor's style default was checked to be the located `element_layout`.
+    Ok(unsafe {
+        crate::hooks::image::Images::at(
+            abs(found.target.source_rva),
+            abs(found.rva),
+            abs(found.target.into_any_rva),
+        )
+    })
 }
