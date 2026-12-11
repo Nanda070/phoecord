@@ -8,8 +8,8 @@
 //!   the trampoline.
 //! - **Trampoline.** The target's first instructions, at least 5 bytes, decoded and re-encoded at
 //!   the trampoline's address by iced's block encoder (RIP-relative operands and branches fixed
-//!   up), then a jump back to the first instruction not copied. A function shorter than that, or
-//!   one whose first bytes do not decode, is refused.
+//!   up), then a jump back to the first instruction not copied. A target outside executable
+//!   memory, a function shorter than that, or one whose first bytes do not decode, is refused.
 //! - **Patch.** `jmp rel32` from the target to the relay, 5 bytes. Everything it needs (the bytes,
 //!   the pages and the protection to put back) is computed in [`RawDetour::new`]: inside the
 //!   window where the other threads are held (`crate::linux::suspend`) `enable` and `disable`
@@ -216,6 +216,10 @@ impl RawDetour {
     pub unsafe fn new(target: *const (), detour: *const ()) -> Result<RawDetour, DetourError> {
         let target = target as usize;
         let maps = memory::self_maps().map_err(|e| setup(format!("/proc/self/maps: {e}")))?;
+        // Only code: a target in a mapping without execute permission is not a function.
+        if !maps::containing(&maps, target).is_some_and(|m| m.perms.exec) {
+            return Err(setup(format!("{target:#x} is not in executable memory")));
+        }
         let mut code = [0u8; READ];
         // The function may end near the end of its mapping: read what is there.
         let readable = (PATCH..=READ)
