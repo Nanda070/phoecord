@@ -650,7 +650,7 @@ mod tests {
 
     #[test]
     fn the_hook_says_it_is_on_and_that_nothing_is_read_yet() {
-        let app = Box::new([0xA99usize]);
+        let app = Box::new([0xA99usize, 0]);
         let mut out = [0x11u64, 0x22, 0x33, 0];
         let (hook, lines) = hook(stand_in::BUILDERS, Some(2));
         assert!(lines.lock().unwrap()[0].starts_with("character counter: on, waiting"));
@@ -687,7 +687,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_draft_read_is_drawn_as_digit_pieces_and_nothing_when_empty() {
-        let app = Box::new([0xA99usize]);
+        let app = Box::new([0xA99usize, 0]);
         let mut out = [0x11u64, 0x22, 0x33, 0];
         let at = (&raw mut out) as usize;
         let (hook, lines) = hook(stand_in::BUILDERS, Some(2));
@@ -717,7 +717,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn without_the_style_layout_nothing_is_drawn() {
-        let app = Box::new([0xA99usize]);
+        let app = Box::new([0xA99usize, 0]);
         let plain = Builders {
             layout: false,
             ..stand_in::BUILDERS
