@@ -80,7 +80,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.43** | RevealAllSpoilers | everything | chat input, message rows, reactions, pickers | ctyzc | 1.x | 3.2.1 | ✅ |
 | **P.44** | StickerPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.45** | SuperReactionTweaks | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
-| **P.46** | AlwaysAnimate | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
+| **P.46** | AlwaysAnimate | status emojis, gradient roles, nameplates, profile effects; a live run (2.5.1) | pictures, GIFs, embeds, downloads, links | main session, Claude (since 2026-12-12; was jinjer) | 1.x | 3.2.2 | ✅ partial (2026-12-07); emojis, GIFs, stickers, unfocused window, server icons and banners in PR (`feat/always-animate-everything`) |
 | **P.47** | BetterGifAltText | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.48** | BetterYouTubeEmbeds | the plugin's frame script and settings (the shared frame scripts mechanism, `Manifest::frames`, is in; ruling 2026-12-08) | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ merged (#399, 2026-12-09): frame script for YouTube and youtube-nocookie `/embed/` pages, `blockAds` and `fixBlockedEmbeds`; live run in 2.5.1 |
 | **P.49** | DirectFileDownload | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
