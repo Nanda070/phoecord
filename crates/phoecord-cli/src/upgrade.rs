@@ -329,6 +329,7 @@ pub fn run(paths: &Paths, l10n: &Localizer) -> Result<()> {
     }
     let current = update::current_version().to_string();
     match u.check(update::now(), true) {
+        Ok(Checked::Portable) => println!("{}", l10n.t("cli-upgrade-portable")),
         Ok(Checked::UpToDate | Checked::NotDue) => {
             println!(
                 "{}",

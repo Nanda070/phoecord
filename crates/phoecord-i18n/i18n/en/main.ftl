@@ -1476,3 +1476,7 @@ gui-err-discord-autostart = PhoeCord is installed and works when you open Discor
 gui-settings-discord-autostart = Discord at sign-in
 gui-settings-discord-autostart-hint = At sign-in Discord starts through PhoeCord, so plugins work from the first second. Discord's own start-up entry is taken away (and put back when you turn this off or uninstall). Applies to the Discord picked on the Install tab.
 gui-settings-discord-autostart-switch = Open Discord with PhoeCord at sign-in
+
+cli-autostart-portable = Autostart is not available in portable mode: PhoeCord Portable writes nothing to this PC, so it does not open at sign-in.
+cli-uninstall-portable = Portable mode: nothing was installed on this PC, so there is nothing to uninstall. To remove PhoeCord Portable, close Discord and delete its folder.
+cli-upgrade-portable = Portable mode: PhoeCord does not update itself. Updates come from the PhoeCord Portable launcher.

@@ -1786,6 +1786,7 @@ fn discord_autostart_line(
     Some(match o? {
         Outcome::Unsupported(_) => l10n.t("cli-discord-autostart-unsupported"),
         Outcome::OptedOut => l10n.t("cli-discord-autostart-opted-out"),
+        Outcome::Portable => l10n.t("cli-autostart-portable"),
         Outcome::Enabled { removed } if removed.is_empty() => {
             l10n.t("cli-discord-autostart-enabled")
         }
@@ -1807,6 +1808,10 @@ fn autostart_discord(
     use phoecord_installer::discord_autostart as da;
     let env = phoecord_installer::system::Env::system()?;
     let sys = phoecord_installer::system::RealSystem;
+    if env.skip_host_write("`phoecord autostart` (Run key, Discord's settings)") {
+        println!("{}", l10n.t("cli-autostart-portable"));
+        return Ok(());
+    }
     if env.os != phoecord_installer::system::Os::Windows {
         println!("{}", l10n.t("cli-discord-autostart-unsupported"));
         return Ok(());
@@ -1885,6 +1890,10 @@ fn describe_kept(l10n: &Localizer, why: Kept) -> String {
 
 fn uninstall(l10n: &Localizer) -> Result<()> {
     let env = phoecord_installer::system::Env::system()?;
+    if env.skip_host_write("`phoecord uninstall` (nothing was installed on this PC)") {
+        println!("{}", l10n.t("cli-uninstall-portable"));
+        return Ok(());
+    }
     let r = phoecord_installer::uninstall::uninstall_all(
         &env,
         &phoecord_installer::system::RealSystem,

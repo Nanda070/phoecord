@@ -19,12 +19,28 @@ fn local_app_data() -> Option<PathBuf> {
     phoecord_core::portable::phoenix_local_app_data().map(PathBuf::from)
 }
 
+/// Portable mode adopts nothing, looks for no Discord of the PC and makes no shortcut: `true`
+/// (and `portable: skipped ...` said once in the log) when `portable`.
+fn skip_in_portable(portable: bool) -> bool {
+    if portable
+        && let Some(line) = phoecord_core::portable::note_skipped(
+            "early-access setup (adopting an install, Phoenix shortcuts)",
+        )
+    {
+        tracing::info!("{line}");
+    }
+    portable
+}
+
 /// Once per start of `run`, `launch` or `setup` (Windows): moves PhoeCord's own Phoenix install
 /// into `clients` the first time (saving the config), and, on a PC where PhoeCord is set up and
 /// has an early-access Phoenix, makes sure the "Discord Phoenix (PhoeCord)" shortcut is there
 /// (also when an earlier build removed or retargeted it). Returns the config to go on with when
 /// it changed.
 pub(crate) fn startup(paths: &Paths, cfg: &Config, l10n: &Localizer) -> Option<Config> {
+    if skip_in_portable(phoecord_core::portable::current().is_some()) {
+        return None;
+    }
     if cfg!(target_os = "linux") {
         linux_startup(cfg);
         return None;
@@ -148,4 +164,15 @@ pub(crate) fn stable_runs_phoenix(
         )
     );
     Some(phoenix)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portable_mode_skips_the_early_access_setup() {
+        assert!(skip_in_portable(true));
+        assert!(!skip_in_portable(false));
+    }
 }
