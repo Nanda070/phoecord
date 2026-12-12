@@ -6,7 +6,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.1. PermissionsViewer / ViewIcons (owner: ken; v1.0)
 
-**Left:** the click on group DM icons (to find in RE on 0.1.0.2498: the group DM header icon, `dm-header-avatar` in `ui/dm_header_name.rs`, drawn through GPUI's dynamic dispatch, wants a live look). Done: the banner's click (`hooks::banner`, #505, not checked live); the button beside the client's own role pills (`hooks::role_button` on the roles section's builder, not checked live); the popout's sort-order switch in the user window, saved with the additive `Host::set_setting` (Nanda's review). **Where:** profile. **From:** 2.4.16.
+**Closed (owner's ruling, 2026-12-13) without the click on group DM icons; it is not ported and not planned.** Was left: the click on group DM icons (to find in RE on 0.1.0.2498: the group DM header icon, `dm-header-avatar` in `ui/dm_header_name.rs`, drawn through GPUI's dynamic dispatch, wants a live look). Done: the banner's click (`hooks::banner`, #505, not checked live); the button beside the client's own role pills (`hooks::role_button` on the roles section's builder, not checked live); the popout's sort-order switch in the user window, saved with the additive `Host::set_setting` (Nanda's review). **Where:** profile. **From:** 2.4.16.
 
 ### P.2. MutualGroupDMs (owner: ken; v1.0)
 
@@ -21,6 +21,8 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 **Left:** a live check (2.5.1); the tab inside the Friends page (not located; to find in RE: the Friends page's tab bar and list render) and the avatars (#438) left out. Done: an "Implicit Friends" page in PhoeCord's settings section, listed while the plugin is on (owner ruling 2026-12-09, as Experiments and Sessions in #442). **Where:** Friends page. **From:** PLUGINS.md.
 
 ### P.5. BetterFolders (owner: meeeooooowwwwwww; v1.0)
+
+**Removed (owner's ruling, 2026-12-13); nothing is left to do.** What follows is the old text.
 
 **Left:** the live checks (2.5.1): the folder order a drag saves, and a closed pinned DM back in the DM list (PinDMs' own `CHANNEL_CREATE` after `READY`). **Where:** server rail, DM list. **From:** 2.4.24.
 
@@ -62,6 +64,8 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.15. BlurNSFW (owner: jinjer; v1.0)
 
+**Removed (owner's ruling, 2026-12-13); nothing is left to do.** What follows is the old text.
+
 **Left:** a real blur of the picture (today the row is dimmed). **Where:** media. **From:** PLUGINS.md.
 
 ### P.16. VoiceDownload (owner: jinjer; v1.0)
@@ -82,9 +86,13 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.20. BetterRoleContext (owner: ctyzc; v1.0)
 
+**Removed (owner's ruling, 2026-12-13); nothing is left to do.** What follows is the old text.
+
 **Left:** the role menu entries (the code is done; the role menu is not located). **Where:** role menu. **From:** PLUGINS.md.
 
 ### P.21. CustomRPC (owner: ctyzc; v1.0)
+
+**Archived (owner's ruling, 2026-12-13); nothing is left to do.** What follows is the old text.
 
 **Left:** the settings page and the preview (the RPC and `/phoecord rpc` are done). **Where:** settings. **From:** PLUGINS.md.
 

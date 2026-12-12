@@ -27,6 +27,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - ServerInfo, FavoriteAnything and localDevBadges are removed (owner's ruling, 2026-12-12): their plugins, settings, strings, `/phoecord serverinfo` and `/phoecord favorites` are gone (Discord has favorites itself). A `[plugins.server_info]`, `[plugins.favorite_anything]` or `[plugins.local_dev_badges]` section left in `config.toml` is ignored.
 - NotificationVolume, VcNarrator, Questify and OpenInApp are removed (owner's rulings, 2026-12-13): their plugins, loader hook (NotificationVolume's sound shim), settings, strings and `/phoecord vcnarrator` are gone; the app opener only OpenInApp used goes with it. A `[plugins.notification_volume]`, `[plugins.vc_narrator]`, `[plugins.questify]` or `[plugins.open_in_app]` section left in `config.toml` is ignored.
+- BetterRoleContext, BetterFolders, CollapseChannels, BlurNSFW, FontChanger, GameActivityToggle, IgnoreActivities, AutoDNDWhilePlaying and CustomIdle are removed (owner's rulings, 2026-12-13), with the loader code only they used (the server list's folder order, the row veil, the channel column and font shims) and the proxy's blurred-picture route. A leftover `[plugins.<id>]` section is ignored.
+- CustomRPC is archived (owner's ruling, 2026-12-13): it is no longer built in or listed, and cannot be switched on; its code is kept for later.
 
 ### Fixed
 
