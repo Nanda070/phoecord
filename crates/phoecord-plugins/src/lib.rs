@@ -98,7 +98,6 @@ pub mod no_profile_themes;
 pub mod no_reply_mention;
 pub mod no_track;
 pub mod no_typing_animation;
-pub mod notification_volume;
 pub mod one_ping_per_dm;
 pub mod oneko;
 pub mod open_in_app;
@@ -115,7 +114,6 @@ pub mod platform_indicators;
 pub mod presence;
 pub mod preview_message;
 pub mod quest_master;
-pub mod questify;
 pub mod quick_mention;
 pub mod quick_reply;
 pub mod radial_status;
@@ -158,7 +156,6 @@ pub mod user_voice_show;
 pub mod usrbg;
 pub mod valid_reply;
 pub mod valid_user;
-pub mod vc_narrator;
 pub mod view_icons;
 pub mod view_raw;
 pub mod voice_chat_double_click;
@@ -299,8 +296,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/quest_master.ftl"),
     ),
-    ("questify", "en", include_str!("../i18n/en/questify.ftl")),
-    ("questify", "ru", include_str!("../i18n/ru/questify.ftl")),
     (
         "relationship_notifier",
         "en",
@@ -346,16 +341,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "unsuppress_embeds",
         "ru",
         include_str!("../i18n/ru/unsuppress_embeds.ftl"),
-    ),
-    (
-        "vc_narrator",
-        "en",
-        include_str!("../i18n/en/vc_narrator.ftl"),
-    ),
-    (
-        "vc_narrator",
-        "ru",
-        include_str!("../i18n/ru/vc_narrator.ftl"),
     ),
     (
         "view_icons",
@@ -1159,16 +1144,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/better_youtube_embeds.ftl"),
     ),
     (
-        "notification_volume",
-        "en",
-        include_str!("../i18n/en/notification_volume.ftl"),
-    ),
-    (
-        "notification_volume",
-        "ru",
-        include_str!("../i18n/ru/notification_volume.ftl"),
-    ),
-    (
         "voice_chat_double_click",
         "en",
         include_str!("../i18n/en/voice_chat_double_click.ftl"),
@@ -1444,8 +1419,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let voice_messages_command = voice_messages.command();
     let review_db = review_db::ReviewDb::new();
     let review_db_command = review_db.command();
-    let vc_narrator = vc_narrator::VcNarrator::new();
-    let vc_narrator_command = vc_narrator.command();
     let translate = translate::Translate::with_model(translate::shared_translations());
     let translate_commands = translate.commands();
     let plugins: Vec<Box<dyn Plugin>> = vec![
@@ -1460,7 +1433,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(auto_dnd_while_playing),
         Box::new(game_activity_toggle::GameActivityToggle::new()),
         Box::new(relationship_notifier::RelationshipNotifier::new()),
-        Box::new(questify::Questify::new()),
         Box::new(gif_paste::GifPaste::new()),
         Box::new(ctrl_enter_send::CtrlEnterSend::new()),
         Box::new(fake_nitro::FakeNitro::with_view(
@@ -1526,7 +1498,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         )),
         Box::new(typing_indicator),
         Box::new(user_voice_show),
-        Box::new(vc_narrator),
         Box::new(member_count),
         Box::new(keyword_notify),
         Box::new(better_sessions),
@@ -1567,7 +1538,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(streamer_mode_on_stream::StreamerModeOnStream::new()),
         Box::new(no_animations::NoAnimations::new()),
         Box::new(font_changer::FontChanger::new()),
-        Box::new(notification_volume::NotificationVolume::new()),
         Box::new(voice_chat_double_click::VoiceChatDoubleClick::new()),
         Box::new(fix_spotify_embeds::FixSpotifyEmbeds::new()),
         Box::new(better_youtube_embeds::BetterYouTubeEmbeds::new()),
@@ -1697,7 +1667,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     }
     commands = commands.with(review_db_command);
     commands = commands.with(voice_messages_command);
-    commands = commands.with(vc_narrator_command);
     plugins.push(Box::new(commands));
     plugins
 }

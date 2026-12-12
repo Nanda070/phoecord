@@ -128,7 +128,6 @@ pub mod menu_gate;
 /// What a menu hook shows and where its clicks go, on every target (`context_menu`, `chat_bar`, `shortcut`).
 pub mod menu_sink;
 pub mod radial_status;
-pub mod sound_volume;
 /// SpotifyControls' now-playing card over the account panel (task 2.3.17).
 pub mod spotify_player;
 /// VoiceChatDoubleClick (P.74): a voice channel joins on the second click.

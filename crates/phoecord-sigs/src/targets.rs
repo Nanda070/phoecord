@@ -107,8 +107,8 @@ pub struct Targets {
     /// `ChannelSidebar::column`'s RVA (`locate::channel::channel_sidebar`); CollapseChannels
     /// (2.4.23) replaces the whole function. Kept apart from [`Targets::report`] like `tweaks`.
     pub collapse_channels: Found<usize>,
-    /// The in-app sound player's RVA (`locate::sounds::play`); NotificationVolume (2.4.27) scales
-    /// the volume it is given. Kept apart from [`Targets::report`] like `tweaks`.
+    /// The in-app sound player's RVA (`locate::sounds::play`); no plugin uses it now (NotificationVolume
+    /// was removed, 2026-12-13). Kept apart from [`Targets::report`] like `tweaks`.
     pub sound_play: Found<usize>,
     /// The picker's GIF send (`locate::gif_send`), which GifPaste takes. Kept apart from
     /// [`Targets::report`] like `tweaks`.

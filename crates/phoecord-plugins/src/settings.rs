@@ -52,7 +52,6 @@ pub const KNOWN: &[&str] = &[
     "no_reply_mention",
     "override_forum_defaults",
     "quest_master",
-    "questify",
     "read_all_notifications_button",
     "relationship_notifier",
     "review_db",
@@ -65,7 +64,6 @@ pub const KNOWN: &[&str] = &[
     "translate",
     "valid_reply",
     "valid_user",
-    "vc_narrator",
     "voice_chat_utilities",
     "volume_booster",
     "unlocked_avatar_zoom",
@@ -90,7 +88,6 @@ pub const KNOWN: &[&str] = &[
     "no_f1",
     "no_pending_count",
     "no_animations",
-    "notification_volume",
     "voice_chat_double_click",
     "fix_spotify_embeds",
     "better_youtube_embeds",
@@ -570,20 +567,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-sort-by-affinity",
         )],
-        "questify" => vec![
-            SettingSpec::new(
-                "notify",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-notify",
-            ),
-            SettingSpec::new(
-                "hide",
-                SettingKind::Text,
-                Val::Str("none".into()),
-                "setting-hide",
-            ),
-        ],
         "user_voice_show" => vec![
             SettingSpec::new(
                 "showInUserProfileModal",
@@ -1352,75 +1335,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-max-per-minute",
             ),
         ],
-        "vc_narrator" => vec![
-            SettingSpec::new(
-                "say_own_name",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-say-own-name",
-            ),
-            SettingSpec::new(
-                "voice",
-                SettingKind::Text,
-                Val::Str(String::new()),
-                "setting-voice",
-            ),
-            SettingSpec::new("rate", SettingKind::Number, Val::Float(1.0), "setting-rate"),
-            SettingSpec::new(
-                "volume",
-                SettingKind::Number,
-                Val::Float(1.0),
-                "setting-volume",
-            ),
-            SettingSpec::new(
-                "latin_only",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-latin-only",
-            ),
-            SettingSpec::new(
-                "join_message",
-                SettingKind::Text,
-                Val::Str("{{USER}} joined".into()),
-                "setting-join-message",
-            ),
-            SettingSpec::new(
-                "leave_message",
-                SettingKind::Text,
-                Val::Str("{{USER}} left".into()),
-                "setting-leave-message",
-            ),
-            SettingSpec::new(
-                "move_message",
-                SettingKind::Text,
-                Val::Str("{{USER}} moved to {{CHANNEL}}".into()),
-                "setting-move-message",
-            ),
-            SettingSpec::new(
-                "mute_message",
-                SettingKind::Text,
-                Val::Str("{{USER}} muted".into()),
-                "setting-mute-message",
-            ),
-            SettingSpec::new(
-                "unmute_message",
-                SettingKind::Text,
-                Val::Str("{{USER}} unmuted".into()),
-                "setting-unmute-message",
-            ),
-            SettingSpec::new(
-                "deafen_message",
-                SettingKind::Text,
-                Val::Str("{{USER}} deafened".into()),
-                "setting-deafen-message",
-            ),
-            SettingSpec::new(
-                "undeafen_message",
-                SettingKind::Text,
-                Val::Str("{{USER}} undeafened".into()),
-                "setting-undeafen-message",
-            ),
-        ],
         "voice_chat_utilities" => vec![
             SettingSpec::new(
                 "waitAfter",
@@ -1843,12 +1757,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-better-youtube-embeds-ads",
             ),
         ],
-        "notification_volume" => vec![SettingSpec::new(
-            "volume",
-            SettingKind::Number,
-            Val::Int(50),
-            "setting-notification-volume",
-        )],
         "voice_chat_double_click" => vec![
             SettingSpec::new(
                 "windowMs",
