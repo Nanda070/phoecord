@@ -15,6 +15,7 @@
 //! | NoOnboardingDelay | (enabled) | the onboarding page's two 3-second waits are zero (two patches, written together) |
 //! | DontRoundMyTimestamps | (enabled) | relative timestamps round down: `relativeTime`'s six rounds and the next-change one call `floor`, whose `+ 0.5` becomes `+ 1.0` (eight patches, written together) |
 //! | FakeNitro | `enableStreamQualityBypass` | every gated row of Phoenix's Go Live requirements tables is opened (four bytes per row, the premium tier, Source-only and premium-feature gates cleared), so any account passes the client's own quality check for every resolution and frame rate |
+//! | FakeNitro | `enableStreamQualityBypass` | the premium check `can_use_hd_stream` answers true (four bytes at its entry), so the viewer tile's "HD" button is not greyed; logged as `enableStreamQualityBypass (HD button)` |
 //! | SendAndForget | (enabled) | after a forward to one channel or DM, the function that opens it returns at once |
 //!
 //! The rule is the AOB table's, "exactly one match or off": a switch whose locator missed is off,
@@ -89,13 +90,17 @@ pub enum Switch {
     /// FakeNitro `enableStreamQualityBypass`: Go Live at any resolution and frame rate (Vencord's
     /// default is on).
     StreamQuality,
+    /// FakeNitro `enableStreamQualityBypass`, the other half: the premium check behind the stream
+    /// tile's "HD" button answers true. A switch of its own, so that a miss of one half leaves the
+    /// other on.
+    StreamHd,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
 }
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 12] = [
+    pub const SWITCHES: [Switch; 13] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
@@ -108,6 +113,7 @@ impl Switch {
         Switch::NoOnboardingDelay,
         Switch::RoundDown,
         Switch::StreamQuality,
+        Switch::StreamHd,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -123,7 +129,7 @@ impl Switch {
             Switch::NoMessageFade => ANIMATIONS_ID,
             Switch::NoOnboardingDelay => ONBOARDING_ID,
             Switch::RoundDown => ROUND_DOWN_ID,
-            Switch::StreamQuality => FAKE_NITRO_ID,
+            Switch::StreamQuality | Switch::StreamHd => FAKE_NITRO_ID,
         }
     }
 
@@ -142,7 +148,15 @@ impl Switch {
             Switch::CallIdleAfk => "guildAfk",
             Switch::NoFriendCount => "hideFriendRequestsCount",
             Switch::NoMessageFade => "messageFade",
-            Switch::StreamQuality => "enableStreamQualityBypass",
+            Switch::StreamQuality | Switch::StreamHd => "enableStreamQualityBypass",
+        }
+    }
+
+    /// What the log calls it: the setting, and for [`Switch::StreamHd`] which half of it this is.
+    pub fn label(self) -> &'static str {
+        match self {
+            Switch::StreamHd => "enableStreamQualityBypass (HD button)",
+            _ => self.setting(),
         }
     }
 
@@ -194,6 +208,7 @@ impl Switch {
             Switch::StreamQuality => {
                 return Err("a switch of many patches".into());
             }
+            Switch::StreamHd => &tweaks.stream_hd,
             Switch::CallIdleDm => &tweaks.call_idle_dm,
             Switch::NoFriendCount => &tweaks.no_friend_count,
             Switch::SpotifyAutoPause => &tweaks.spotify_auto_pause,
@@ -767,10 +782,10 @@ enabled = true
                 "[plugins.fake_nitro]\nenabled = true\n{extra}"
             )))
         };
-        assert_eq!(on(""), vec![Switch::StreamQuality]);
+        assert_eq!(on(""), vec![Switch::StreamQuality, Switch::StreamHd]);
         assert_eq!(
             on("emoji_size = 64"),
-            vec![Switch::StreamQuality],
+            vec![Switch::StreamQuality, Switch::StreamHd],
             "FakeNitro's other settings leave it on"
         );
         assert!(on("enableStreamQualityBypass = false").is_empty());
@@ -787,6 +802,31 @@ enabled = true
         assert_eq!(check(&row, &[1, 2, 0, 1]), Ok(true));
         assert_eq!(check(&row, &[0, 2, 0, 0]), Ok(false));
         assert!(check(&row, &[1, 2, 1, 1]).is_err());
+    }
+
+    #[test]
+    fn the_hd_button_check_is_a_switch_of_its_own_under_the_same_setting() {
+        let on = |extra: &str| {
+            wanted(&config(&format!(
+                "[plugins.fake_nitro]\nenabled = true\n{extra}"
+            )))
+        };
+        assert!(on("enableStreamQualityBypass = false").is_empty());
+        assert_eq!(Switch::StreamHd.plugin(), "fake_nitro");
+        assert_eq!(Switch::StreamHd.setting(), "enableStreamQualityBypass");
+        assert_ne!(Switch::StreamHd.label(), Switch::StreamQuality.label());
+        assert!(Switch::StreamHd.label().contains("HD button"));
+        let mut t = Tweaks::missed("shape changed");
+        let err = Switch::StreamHd.patches(&t).unwrap_err();
+        assert!(err.contains("shape changed"), "{err}");
+        // A miss of the tables leaves the HD button's check on, and the other way round.
+        let allow = patch(&[0x56, 0x57, 0x53, 0x48], &[0x6A, 0x01, 0x58, 0xC3]);
+        t.stream_hd = Ok(allow);
+        assert_eq!(Switch::StreamHd.patches(&t), Ok(vec![allow]));
+        assert!(Switch::StreamQuality.patches(&t).is_err());
+        assert_eq!(check(&allow, &[0x56, 0x57, 0x53, 0x48]), Ok(true));
+        assert_eq!(check(&allow, &[0x6A, 0x01, 0x58, 0xC3]), Ok(false));
+        assert!(check(&allow, &[0x90, 0x90, 0x90, 0x90]).is_err());
     }
 
     #[test]

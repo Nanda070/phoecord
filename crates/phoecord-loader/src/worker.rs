@@ -1714,7 +1714,7 @@ pub fn install_linux_tweaks(log: &Logger, base: usize, image: std::ops::Range<us
             log.log(&format!(
                 "{}: {} off (no structural locators on this build)",
                 s.plugin(),
-                s.setting()
+                s.label()
             ));
         }
         return false;
@@ -1739,11 +1739,11 @@ pub fn install_linux_tweaks(log: &Logger, base: usize, image: std::ops::Range<us
                 log.log(&format!(
                     "{}: {} on (rva {})",
                     s.plugin(),
-                    s.setting(),
+                    s.label(),
                     sites.join(", ")
                 ));
             }
-            Err(e) => log.log(&format!("{}: {} off ({e})", s.plugin(), s.setting())),
+            Err(e) => log.log(&format!("{}: {} off ({e})", s.plugin(), s.label())),
         }
     }
     on

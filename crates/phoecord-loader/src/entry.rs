@@ -1520,7 +1520,7 @@ fn install_tweaks(log: &Logger) -> bool {
                 log.log(&format!(
                     "{}: {} off (no structural locators on this build)",
                     s.plugin(),
-                    s.setting()
+                    s.label()
                 ));
             }
             return false;
@@ -1560,11 +1560,11 @@ fn install_tweaks(log: &Logger) -> bool {
                     log.log(&format!(
                         "{}: {} on (rva {})",
                         s.plugin(),
-                        s.setting(),
+                        s.label(),
                         sites.join(", ")
                     ));
                 }
-                Err(e) => log.log(&format!("{}: {} off ({e})", s.plugin(), s.setting())),
+                Err(e) => log.log(&format!("{}: {} off ({e})", s.plugin(), s.label())),
             }
         }
         on
