@@ -85,8 +85,6 @@ const STYLE_POSITION: usize = 0x275;
 /// `Display` and `FlexDirection`, one byte each (as `hooks::style` writes them).
 const STYLE_DISPLAY: usize = 0x277;
 const STYLE_DIRECTION: usize = 0x278;
-/// `align-items`, as `hooks::style` writes it (a [`style::Align`] byte).
-const STYLE_ALIGN: usize = 0x279;
 pub(crate) const FLEX_DISPLAY: u8 = 1;
 const COLUMN: u8 = 1;
 pub(crate) const ABSOLUTE: u8 = 1;
@@ -1614,6 +1612,9 @@ pub(crate) mod stand_in {
     pub fn text_element(text: &'static str) -> [u64; 4] {
         [0x7E, text.as_ptr() as u64, text.len() as u64, 0]
     }
+
+    /// `align-items`, as `hooks::style` writes it (a [`style::Align`] byte).
+    const STYLE_ALIGN: usize = 0x279;
 
     /// What a `Div` looked like when it was turned into an element.
     #[derive(Debug, Default, PartialEq)]
