@@ -1,11 +1,12 @@
 ---
 import { t, type Lang } from "../i18n";
-import { getRelease, REPO } from "../lib/release";
+import { getRelease, getPortableRelease, PORTABLE_REPO, REPO } from "../lib/release";
 
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const s = t(lang).downloadPage;
 const r = await getRelease();
+const pr = await getPortableRelease();
 ---
 <section class="page-head">
   <div class="wrap">
@@ -38,6 +39,15 @@ const r = await getRelease();
     {r.tag && <>{s.release} <a href={r.url}>{r.tag}</a> · </>}
     <a href={r.url}>{s.allFiles}</a> · {s.verify}
   </p>
+
+  <section class="section portable" id="portable">
+    <h2>{s.portable.title}</h2>
+    <p class="muted">{s.portable.text}</p>
+    {pr.zip
+      ? <a class="btn btn-primary" href={pr.zip}>{s.portable.button}</a>
+      : <span class="btn btn-ghost" aria-disabled="true">{s.portable.soon}</span>}
+    <p class="note"><a href={PORTABLE_REPO}>{s.portable.repo}</a></p>
+  </section>
 
   <section class="section">
     <h2>{s.stepsTitle}</h2>

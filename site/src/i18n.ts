@@ -127,6 +127,13 @@ const en = {
     cliText: "The release also has a plain CLI archive for every system. Or build from source:",
     uninstallTitle: "Removing it",
     uninstallText: "Uninstall from Installed apps (Windows), or run phoecord uninstall. Both remove the certificate, the shortcuts and every file PhoeCord added.",
+    portable: {
+      title: "Portable (Windows)",
+      text: "Discord Phoenix with PhoeCord built in, in one folder: no installer, no admin rights, nothing left in AppData. Run it from any folder or a USB stick; it updates PhoeCord and Phoenix by itself.",
+      button: "Download Portable (.zip)",
+      soon: "Coming soon",
+      repo: "PhoeCord Portable on GitHub",
+    },
     verify: "Every release is signed: SHA256SUMS comes with a minisign signature.",
   },
   faqPage: {
@@ -282,6 +289,13 @@ const ru: typeof en = {
     cliText: "В релизе есть и обычный архив с CLI для каждой системы. Или соберите из исходников:",
     uninstallTitle: "Удаление",
     uninstallText: "Удалите через «Установленные приложения» (Windows) или выполните phoecord uninstall. Оба способа убирают сертификат, ярлыки и все файлы, которые добавил PhoeCord.",
+    portable: {
+      title: "Портативная версия (Windows)",
+      text: "Discord Phoenix со встроенным PhoeCord в одной папке: без установки, без прав администратора, ничего не остаётся в AppData. Запускайте из любой папки или с флешки, PhoeCord и Phoenix обновляются сами.",
+      button: "Скачать Portable (.zip)",
+      soon: "Скоро",
+      repo: "PhoeCord Portable на GitHub",
+    },
     verify: "Каждый релиз подписан: к SHA256SUMS прилагается подпись minisign.",
   },
   faqPage: {
