@@ -520,18 +520,36 @@ unsafe extern "C-unwind" fn card_body(out: usize, body: usize, footer: usize) ->
     let Some(&end) = BODY.get() else {
         return out;
     };
-    if let Some(card) = CARD.get()
-        && let Some(call) = RENDERING.take()
-    {
-        let frame = RenderCall { out: body, ..call };
-        // A panic must not unwind into the client's render.
-        let drawn = std::panic::catch_unwind(AssertUnwindSafe(|| card.body.after(&frame)));
-        if drawn.is_err() {
-            Logger::from_env().log("profile surface: a draw into a profile's body failed");
+    let draw_into = |div: usize| {
+        if let Some(card) = CARD.get()
+            && let Some(call) = RENDERING.take()
+        {
+            let frame = RenderCall { out: div, ..call };
+            // A panic must not unwind into the client's render.
+            let drawn = std::panic::catch_unwind(AssertUnwindSafe(|| card.body.after(&frame)));
+            if drawn.is_err() {
+                Logger::from_env().log("profile surface: a draw into a profile's body failed");
+            }
         }
+    };
+    // Windows: the call appends the footer, so the sections go in before it.
+    #[cfg(windows)]
+    {
+        draw_into(body);
+        // SAFETY: the client's own call, with its arguments.
+        unsafe { end(out, body, footer) }
     }
-    // SAFETY: the client's own call, with its arguments.
-    unsafe { end(out, body, footer) }
+    // Linux (3.4.4): the call found appends the card's content under its banner (the name,
+    // the bio, the widgets; the footer comes later, outside the body), so the sections go after
+    // it, at the body's end: where Windows draws them (seen live: before it they sat above the
+    // name).
+    #[cfg(not(windows))]
+    {
+        // SAFETY: the client's own call, with its arguments; it moves the body to `out`.
+        let returned = unsafe { end(out, body, footer) };
+        draw_into(out);
+        returned
+    }
 }
 
 /// Puts the surface inside the profile's frames: redirects the calls that turn them into
