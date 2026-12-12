@@ -145,7 +145,7 @@ The goal is full Vencord parity on Phoenix, visual plugins and panels included: 
 | # | Plugin | Layer | Status |
 |---:|:---|:---|:---|
 | 1 | MessageLogger | Network + UI | ✅ network (1.2.6; Phoenix in-process 2.4.1), ✅ UI data, ✅ row drawn (2.4.9, not checked live), ✅ history window (2.4.10, in 0.9.0) |
-| 2 | FakeNitro | Network | 🔄 emoji ✅, stickers and stream quality ⏳ |
+| 2 | FakeNitro | Network | ✅ emoji and stickers; the stream quality bypass (`enableStreamQualityBypass`, in 0.10.4) opens the client's own quality gates on Stable 2.0.101321, not checked live; what is sent to the voice gateway is not changed |
 | 3 | NoTrack | Network | ✅ |
 | 4 | ClearURLs | Network | ✅ native (1.2.7); WASM build is 1.3.8 |
 | 5 | SilentTyping | Network | ✅ |
