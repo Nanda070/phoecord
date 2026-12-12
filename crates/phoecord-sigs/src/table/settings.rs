@@ -169,7 +169,9 @@ fn indirect_calls(ix: &Index<'_>, steps: &[Step]) -> Vec<usize> {
 /// indirect call (Control Flow Guard's dispatch, the method in `rax`) whose fifth argument (the
 /// first on the stack) is a copy of the item list the render pushed its rows into. Its
 /// arguments are those 0.1.0.2498's wrapper passes the method: `(out, data, vtable, &_, &items,
-/// window, cx)`. A hook there replaces the call (`call [rip + slot]`, 6 bytes).
+/// window, cx)`. A hook there replaces the call (`call [rip + slot]`, 6 bytes). On Linux
+/// (System V, 3.4.4) the fifth argument is `r8` and the call is `call reg` (Linux 2.0.101321:
+/// `call r10` at 0xac961d0, the method loaded from the vtable at 0xac96160).
 pub fn list_call(ix: &Index<'_>) -> Found<usize> {
     let rows = rows(ix)?;
     let render = ix.func(rows.sidebar)?;
@@ -193,6 +195,8 @@ pub fn list_call(ix: &Index<'_>) -> Found<usize> {
             .any(|&(into, from)| into == frame && from == items)
     };
     let sp = ix.isa.sp();
+    // System V: the fifth argument's register (Win64 has four).
+    let fifth = ix.isa.arg(4);
     let sites = indirect_calls(ix, &steps[last + 1..])
         .into_iter()
         .filter(|&site| {
@@ -203,7 +207,15 @@ pub fn list_call(ix: &Index<'_>) -> Found<usize> {
                 .iter()
                 .rposition(|step| matches!(step.op, Op::Call(_)) || indirect_calls(ix, std::slice::from_ref(step)).len() == 1)
                 .map_or(0, |call| call + 1);
-            (from..at).any(|store| {
+            // In the register, copied since the last call (a later call finds the register's
+            // old value, which no longer holds anything).
+            let in_register = fifth.is_some_and(|r| match regs[at][usize::from(r)] {
+                Val::Stack(frame) => xmm_copies(ix, &steps, &regs, from, at)
+                    .iter()
+                    .any(|&(into, source)| into == frame && source == items),
+                _ => false,
+            });
+            in_register || (from..at).any(|store| {
                 matches!(
                     steps[store].op,
                     Op::Store { value: Value::Reg(value), base, offset: 0x20, size: 8 }
@@ -213,7 +225,10 @@ pub fn list_call(ix: &Index<'_>) -> Found<usize> {
             })
         })
         .collect::<Vec<_>>();
-    crate::one("the settings sidebar list call", &sites)
+    crate::one("the settings sidebar list call", &sites).map_err(|e| {
+        let at: Vec<String> = sites.iter().map(|s| format!("{s:#x}")).collect();
+        format!("{e} ({})", at.join(", "))
+    })
 }
 
 /// Why `settings_sidebar_list` is missed: the render makes the list's `dyn` call itself.
