@@ -2,6 +2,11 @@
 //! a voice call, how long you have been in it ([`crate::ui::call_timer`]), pinned over the
 //! render's root ([`Builders::overlay`]) on the voice panel's "Voice Connected" line.
 //!
+//! Where it is drawn: first inside the user area's panel stack, pinned from the stack's own top
+//! left on the voice panel's first line ([`crate::hooks::user_stack`], found structurally), so it
+//! does not depend on how tall the voice panel is. Where that is not available (its locators
+//! missed, a hook was refused, or a frame where it did not draw) the overlay below draws it.
+//!
 //! The time is drawn as pieces of fixed strings ([`crate::ui::call_timer::pieces`]) in a flex row
 //! ([`Builders::block`]), because a text element's string is never freed. Without the style
 //! layout the pieces would stack, so then nothing is drawn.
@@ -18,6 +23,7 @@ use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
 use crate::hooks::hover_card::{self, Card};
 use crate::hooks::style::{Align, Direction, Hsla, Length, Style};
+use crate::hooks::user_stack;
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
 use crate::ui::call_timer::{Format, pieces};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
@@ -98,7 +104,8 @@ pub struct CallTimerHook<M, E> {
     unasked: AtomicBool,
     /// When the next frame is due ([`now_ms`]); 0 when none is pending.
     due: AtomicU32,
-    /// What the panel's last render was logged as: 0 nothing yet, 1 no call, 2 the row.
+    /// What the panel's last render was logged as: 0 nothing yet, 1 no call, 2 the overlay, 3 the
+    /// stack, 4 the stack missed (overlay used).
     logged: AtomicU8,
 }
 
@@ -149,7 +156,7 @@ const ROW_AT: Placement = Placement {
 };
 
 /// The row: the pieces side by side, small and quiet, only as wide as they are.
-fn row_style() -> Style {
+pub(crate) fn row_style() -> Style {
     Style {
         flex: Some(Direction::Row),
         align: Some(Align::Center),
@@ -167,11 +174,21 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> ViewHook for CallTimerHook<M
         }
         let Some(elapsed) = self.elapsed.elapsed() else {
             self.note(1, "call timer: panel drawn, no call known");
+            user_stack::take_drawn();
             // The client does not draw the panel again when the news of a join arrives, so it
             // is asked to look once a second.
             self.ask_for_next_second(call, Duration::ZERO);
             return;
         };
+        // Drawn into the panel stack by the render that has just run: only the next frame is
+        // asked for. A frame where it was not drawn (and the stack hooks are in) falls back to
+        // the overlay, saying so once.
+        let stacked = user_stack::armed();
+        if stacked && user_stack::take_drawn() {
+            self.note(3, "call timer: time drawn in the panel stack");
+            self.ask_for_next_second(call, elapsed);
+            return;
+        }
         // Checked before anything is built: an element made for nothing would never be dropped.
         if !holds_element(&self.memory, call.out) {
             self.turn_off("the render's output is not an element");
@@ -213,7 +230,14 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> ViewHook for CallTimerHook<M
                 return;
             }
         }
-        self.note(2, "call timer: panel drawn with the call's row");
+        if stacked {
+            self.note(
+                4,
+                "call timer: the panel stack was not drawn on, overlay used",
+            );
+        } else {
+            self.note(2, "call timer: panel drawn with the call's row");
+        }
         self.ask_for_next_second(call, elapsed);
     }
 }

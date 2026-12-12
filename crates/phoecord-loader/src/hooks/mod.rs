@@ -224,6 +224,8 @@ pub mod tweaks;
 #[cfg(feature = "dll")]
 pub mod typing;
 pub mod typing_row;
+/// CallTimer's time inside the user area's panel stack, on the stack's own `Div` (Sunbird's way).
+pub mod user_stack;
 pub mod view_layout;
 pub mod view_wrap;
 /// UserVoiceShow's speaker icon on the DM list (task P.82).
