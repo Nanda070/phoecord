@@ -238,9 +238,9 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 
-### P.57. RoleColorEverywhere (owner: not assigned; 1.x)
+### P.57. RoleColorEverywhere (owner: matvee; 1.x)
 
-**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Left:** the six surfaces on screen: mentions (chat and message box), the member list's role headers, voice channel users, reactors, poll voters, message text (`colorChatMessages`). Done: the plugin, its settings (Vencord's names and defaults), the names model's role colours by member and by role and its message authors, the shared lookup `role_colors` (with the OKLab mix). **Where:** mentions, member list, voice, reactions, polls, messages. **From:** 3.2.3.
 
 ### P.58. BetterRoleDot (owner: not assigned; 1.x)
 
