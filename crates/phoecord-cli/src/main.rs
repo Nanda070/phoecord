@@ -477,7 +477,14 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
                 client,
                 dry_run,
             };
-            runtime()?.block_on(run(paths, Some(launch), l10n, lang_flag(resolved)))
+            let splash_paths = Paths {
+                config: paths.config.clone(),
+                data: paths.data.clone(),
+            };
+            let r = runtime()?.block_on(run(paths, Some(launch), l10n, lang_flag(resolved)));
+            // However the launch ended (a client that did not start too), the update splash goes.
+            upgrade::splash_done(&splash_paths);
+            r
         }
         Cmd::Setup {
             accept_terms,
@@ -782,6 +789,7 @@ async fn run(
                 }
                 let r = start_injected(s, l10n).map(drop);
                 timing::step("client started (in-process)");
+                upgrade::splash_done(&check_paths);
                 let _ = upgrade::spawn_launch_check(&check_paths).join();
                 return r;
             }
@@ -820,6 +828,7 @@ async fn run(
                     }
                     let r = reuse_proxy(start, &listen, &version, l10n);
                     timing::step("client started (proxy reused)");
+                    upgrade::splash_done(&check_paths);
                     // The client is up: only now look for a newer PhoeCord, then exit.
                     let _ = upgrade::spawn_launch_check(&check_paths).join();
                     return r;
@@ -886,6 +895,7 @@ async fn run(
     if let Some(ClientStart::Injected(s)) = &client_start {
         let pid = start_injected(s, l10n)?;
         timing::step("client started (own proxy)");
+        upgrade::splash_done(&check_paths);
         drop(upgrade::spawn_launch_check(&check_paths));
         let started = Instant::now();
         // This proxy serves the Phoenix it started: it stops when that Phoenix ends, however it
@@ -930,6 +940,7 @@ async fn run(
             .spawn()
             .with_context(|| l10n.t("cli-err-start-discord"))?;
         timing::step("client started (own proxy)");
+        upgrade::splash_done(&check_paths);
         drop(upgrade::spawn_launch_check(&check_paths));
         tokio::select! {
             status = child.wait() => {

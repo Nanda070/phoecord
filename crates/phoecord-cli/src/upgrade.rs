@@ -8,6 +8,7 @@ use anyhow::Result;
 use phoecord_i18n::Localizer;
 use phoecord_installer::system::{Env, RealSystem};
 use phoecord_installer::update::{self, Checked, HttpFetch, LaunchSkip, Relaunch, Updater, Who};
+use phoecord_installer::update_splash;
 use phoecord_proxy::config::{Config, Paths};
 use std::path::PathBuf;
 
@@ -248,16 +249,40 @@ pub fn at_launch_start(paths: &Paths, l10n: &Localizer, env: Vec<(String, String
     );
     let restart = || stop_all().map(|_| ());
     let _ = u.begin_apply();
+    // A window that says so while the setup runs: it closes when the client starts
+    // ([`splash_done`]). Only a setup shows one (Windows); a failure to open it is only logged.
+    if matches!(u.kind, update::Kind::Nsis)
+        && let Err(e) = update_splash::start(
+            &paths.data,
+            &window_exe(),
+            &p.version,
+            l10n.language(),
+            update::now(),
+        )
+    {
+        tracing::warn!("no update splash: {e:#}");
+    }
     match update::execute(&actions, &restart) {
         Ok(_) => true,
         Err(e) => {
             let why = format!("{e:#}");
             let _ = u.record_error(&why);
             let _ = update::take_relaunch(&paths.data, update::now());
+            update_splash::finish(
+                &paths.data,
+                update::now(),
+                &update_splash::Outcome::Failed { why: why.clone() },
+            );
             eprintln!("{}", tf(l10n, "cli-upgrade-failed", &[("why", &why)]));
             false
         }
     }
+}
+
+/// The client of `phoecord launch` is starting: closes the update splash, if one is up
+/// ([`update_splash::finish`] does nothing otherwise).
+pub fn splash_done(paths: &Paths) {
+    update_splash::finish(&paths.data, update::now(), &update_splash::Outcome::Started);
 }
 
 /// After the client of `phoecord launch` is running: when the last look for a PhoeCord release is
