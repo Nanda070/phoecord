@@ -33,9 +33,8 @@
 //! the chat; otherwise its answer is shown as a message only you see.
 //!
 //! A button translates a message by delivering this plugin's `translate` menu action for it
-//! (`UiEvent::MenuAction`). The chat bar button (2.4.11) shows [`Translations::auto_translate`]
-//! and flips it by delivering the channel menu's `auto_translate`
-//! (`UiEvent::ChannelMenuAction`), as a right click on Vencord's button does.
+//! (`UiEvent::MenuAction`). There is no chat bar button (removed 2026-12-13, owner's ruling): the
+//! channel menu's `auto_translate` (`UiEvent::ChannelMenuAction`) flips auto-translate.
 //!
 //! # The window (task 2.4.10)
 //!
@@ -69,7 +68,7 @@ const GOOGLE_KEY: &str = "AIzaSyDLEeFI5OtFBwYBIoK_jj5m32rZK5CkCXA";
 const KV_AUTO: &str = "autoTranslate";
 const MENU_TRANSLATE: &str = "translate";
 /// The channel menu's "Auto-translate my messages", which flips `autoTranslate` (as
-/// `/phoecord autotranslate` does); the chat bar button (2.4.11) delivers it too.
+/// `/phoecord autotranslate` does).
 pub const MENU_AUTO_TRANSLATE: &str = "auto_translate";
 /// The channel menu entry that opens the window (2.4.10).
 pub const MENU_WINDOW: &str = "translate_window";
@@ -140,8 +139,6 @@ pub struct Translations {
     messages: Mutex<Messages>,
     /// A UI in this process shows them under the messages.
     in_rows: AtomicBool,
-    /// Whether `autoTranslate` is on, as the plugin last saw it (for the chat bar button).
-    auto: AtomicBool,
 }
 
 impl Default for Translations {
@@ -153,7 +150,6 @@ impl Default for Translations {
                 channels: Bounded::new(CHANNELS),
             }),
             in_rows: AtomicBool::new(false),
-            auto: AtomicBool::new(false),
         }
     }
 }
@@ -199,17 +195,6 @@ impl Translations {
 
     fn in_rows(&self) -> bool {
         self.in_rows.load(Ordering::Acquire)
-    }
-
-    /// Whether `autoTranslate` is on, as the plugin last saw it: what the chat bar button
-    /// (2.4.11) shows. `false` until the plugin has seen an event.
-    pub fn auto_translate(&self) -> bool {
-        self.auto.load(Ordering::Acquire)
-    }
-
-    /// What a click on the chat bar button shows until the plugin has handled it.
-    pub fn expect_auto_translate(&self, on: bool) {
-        self.auto.store(on, Ordering::Release);
     }
 
     fn set(&self, message: u64, about: Option<&str>, shown: MessageTranslation) {
@@ -468,11 +453,10 @@ fn is_send(method: &str, route: &str) -> bool {
 }
 
 impl Translate {
-    /// Flips `autoTranslate` (kept in the kv store) and tells a UI; the new value.
+    /// Flips `autoTranslate` (kept in the kv store); the new value.
     fn flip_auto(&self, host: &mut dyn Host) -> bool {
         let on = !auto_on(host);
         host.kv_set(KV_AUTO, Val::Bool(on));
-        self.translations.expect_auto_translate(on);
         on
     }
 
@@ -728,8 +712,6 @@ impl Plugin for Translate {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
-        // The chat bar button shows what the plugin last saw (a settings change included).
-        self.translations.expect_auto_translate(auto_on(host));
         match event {
             Event::Ui(UiEvent::MenuAction {
                 entry: MENU_TRANSLATE,
@@ -1162,15 +1144,11 @@ mod tests {
             };
             assert_eq!(p.on_event(h, Event::Ui(event)), Verdict::Pass);
         };
-        assert!(!model.auto_translate());
         flip(&p, &mut h);
-        assert!(model.auto_translate());
         assert_eq!(h.kv_get(KV_AUTO).and_then(|v| v.as_bool()), Some(true));
-        // The command and the button share the one switch.
+        // The command and the menu entry share the one switch.
         assert!(run(&p, &mut h, "autotranslate", &[]).contains("off"));
-        assert!(!model.auto_translate());
         flip(&p, &mut h);
-        assert!(model.auto_translate());
     }
 
     #[test]
@@ -1235,7 +1213,6 @@ mod tests {
             action: WINDOW_AUTO,
         };
         ui(&p, &mut h, auto);
-        assert!(model.auto_translate());
         assert_eq!(h.modals.len(), 2);
         assert_eq!(
             h.modals[1].body[0],
@@ -1269,19 +1246,6 @@ mod tests {
         p.on_event(&mut h, Event::Ui(open));
         assert!(h.modals.is_empty());
         assert_eq!(h.notes[0].1, tr("", "window-not-here", &[]));
-    }
-
-    #[test]
-    fn the_model_follows_the_setting_on_any_event() {
-        let (model, p) = with_model();
-        let mut h = Rec::default().with(KV_AUTO, Val::Bool(true));
-        gateway(
-            &p,
-            &mut h,
-            "MESSAGE_CREATE",
-            r#"{"id":"11","channel_id":"8"}"#,
-        );
-        assert!(model.auto_translate());
     }
 
     #[test]

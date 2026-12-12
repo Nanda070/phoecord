@@ -10,14 +10,6 @@
 //! `ComposerView`'s element at [`placement`], counted from the composer's bottom: right with a
 //! reply bar, over the text when it wraps. `ComposerView`'s render also gives the entity to redraw.
 //!
-//! - Translate's button (2.4.11) shows whether `autoTranslate` is on (accent when on, muted when
-//!   off) and a click flips it, as a right click on Vencord's button does. Vencord's left click
-//!   opens the plugin's window; here the window is the channel menu's "Translate Settings"
-//!   (2.4.10). The state is the built-in plugin's ([`Translations::auto_translate`]); a click
-//!   shows the new state at once ([`Translations::expect_auto_translate`]) and delivers the
-//!   plugin's channel menu entry `auto_translate` on another thread, which flips the plugin's
-//!   `autoTranslate` itself, so the button, `/phoecord autotranslate` and the menu entry share one
-//!   switch.
 //! - Plugin buttons (2.3.15): the entries plugins declare with `MenuKind::ChatBar`
 //!   (`menu = "chat_bar"` in a package's `plugin.toml`), at most [`MAX_BUTTONS`], in chain order,
 //!   asked of the [`MenuSink`] every few seconds as the context menus do. A click delivers
@@ -30,11 +22,8 @@
 //! REST hook (`POST /channels/{id}/messages`), as SilentMessageToggle's flag does.
 //!
 //! Needs the style functions (to pin and colour) and the click functions; without either nothing
-//! is drawn. Translate's button is checked live on 0.1.0.2208: it shows, a click flips
-//! `autoTranslate` both ways and the plugin keeps it.
-//!
-//! [`Translations::auto_translate`]: phoecord_plugins::translate::Translations::auto_translate
-//! [`Translations::expect_auto_translate`]: phoecord_plugins::translate::Translations::expect_auto_translate
+//! is drawn. Translate has no button here since 2026-12-13 (owner's ruling): its entry is in the
+//! message's right-click menu only.
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
@@ -54,11 +43,8 @@ use std::time::{Duration, Instant};
 /// The click keys of the chat bar: past the modals'.
 pub const CHAT_BAR_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (3 << 20);
 
-/// Translate's button's key (less [`CHAT_BAR_KEYS`]).
-const KEY_AUTO: usize = 0;
-
 /// The first plugin button's key (less [`CHAT_BAR_KEYS`]); the others follow.
-const KEY_PLUGIN: usize = 1;
+const KEY_PLUGIN: usize = 0;
 
 /// Plugin buttons shown at most: the chat input has room for few next to the client's own.
 pub const MAX_BUTTONS: usize = 4;
@@ -85,9 +71,6 @@ pub unsafe fn redraw(app: usize) {
         unsafe { crate::hooks::frames::notify(app, entity) };
     }
 }
-
-/// Translate's button as "Manage plugin UI elements" knows it.
-const TRANSLATE: (&str, &str) = ("translate", "auto");
 
 /// Pixels between the buttons.
 const GAP: f32 = 6.0;
@@ -118,18 +101,6 @@ pub fn placement(gift_hidden: bool) -> Placement {
 /// The buttons' bottom edge above the composer's (measured live on Stable 2.0.101321: the
 /// client's own input buttons sit 14 px above it, with or without a "Replying to" bar).
 const BOTTOM: f32 = 14.0;
-
-/// Translate's button for the state `on`, labelled `label`.
-pub fn button(on: bool, label: &str) -> Node {
-    Node::button(
-        format!("🌐 {label}"),
-        tone(Some(on)),
-        Press {
-            id: "chat-bar-auto-translate".into(),
-            key: KEY_AUTO,
-        },
-    )
-}
 
 /// A button's tone: accent when on, muted when off, the text colour when the state is unknown.
 fn tone(on: Option<bool>) -> Tone {
@@ -228,20 +199,14 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
         .press(press)
 }
 
-/// The whole row: Translate's button (with its state and label) first, then the plugin buttons
-/// with theirs, each with its index among the shown ones (a hidden button keeps its index, so the
-/// keys stay put); `None` when there is nothing to show.
-pub fn row(
-    translate: Option<(bool, &str)>,
-    buttons: &[(usize, Button, Option<bool>)],
-) -> Option<Node> {
-    let mut children: Vec<Node> = translate.map(|(on, l)| button(on, l)).into_iter().collect();
-    children.extend(
-        buttons
-            .iter()
-            .take(MAX_BUTTONS)
-            .map(|(i, b, on)| plugin_button(*i, b, *on)),
-    );
+/// The whole row: the plugin buttons, each with its state and its index among the shown ones (a
+/// hidden button keeps its index, so the keys stay put); `None` when there is nothing to show.
+pub fn row(buttons: &[(usize, Button, Option<bool>)]) -> Option<Node> {
+    let mut children: Vec<Node> = buttons
+        .iter()
+        .take(MAX_BUTTONS)
+        .map(|(i, b, on)| plugin_button(*i, b, *on))
+        .collect();
     match children.len() {
         0 => None,
         1 => children.pop(),
@@ -262,15 +227,6 @@ pub fn buttons_of(items: Vec<crate::hooks::menu_sink::Item>) -> Vec<Button> {
             icon: i.icon,
         })
         .collect()
-}
-
-/// Translate's switch.
-pub struct Translate {
-    /// Whether `autoTranslate` is on.
-    pub on: Box<dyn Fn() -> bool + Send + Sync>,
-    /// Shows the new state and has the plugin flip it; called on the UI thread, so the plugin's
-    /// part must go to another thread.
-    pub flip: Box<dyn Fn(bool) + Send + Sync>,
 }
 
 /// The state of a plugin button the loader can read: `(plugin, entry)` to on or off, `None` for
@@ -300,7 +256,6 @@ struct Shown {
 
 /// What the bar reads and does.
 pub struct ChatBar {
-    translate: Option<Translate>,
     sink: Option<Arc<dyn MenuSink>>,
     states: States,
     texts: Texts,
@@ -312,25 +267,19 @@ pub struct ChatBar {
 }
 
 impl ChatBar {
-    /// A bar with Translate's button (when `translate` is set) and the plugin buttons of `sink`
-    /// (when set; call [`ChatBar::refresh`] or [`ChatBar::start`] to fill them).
-    pub fn new(
-        translate: Option<Translate>,
-        sink: Option<Arc<dyn MenuSink>>,
-        states: States,
-    ) -> Arc<ChatBar> {
-        ChatBar::with_texts(translate, sink, states, Box::new(|_, _| None))
+    /// A bar with the plugin buttons of `sink` (when set; call [`ChatBar::refresh`] or
+    /// [`ChatBar::start`] to fill them).
+    pub fn new(sink: Option<Arc<dyn MenuSink>>, states: States) -> Arc<ChatBar> {
+        ChatBar::with_texts(sink, states, Box::new(|_, _| None))
     }
 
     /// As [`ChatBar::new`], with the texts of the buttons that change theirs.
     pub fn with_texts(
-        translate: Option<Translate>,
         sink: Option<Arc<dyn MenuSink>>,
         states: States,
         texts: Texts,
     ) -> Arc<ChatBar> {
         Arc::new(ChatBar {
-            translate,
             sink,
             states,
             texts,
@@ -347,24 +296,20 @@ impl ChatBar {
             return;
         };
         let buttons = buttons_of(items);
-        let translate = self.translate.as_ref().map(|_| ChatButton {
-            id: chat_buttons::id(TRANSLATE.0, TRANSLATE.1),
-            label: "🌐 Translate".into(),
-        });
         chat_buttons::offer(
-            translate
-                .into_iter()
-                .chain(buttons.iter().map(|b| ChatButton {
+            buttons
+                .iter()
+                .map(|b| ChatButton {
                     id: chat_buttons::id(&b.plugin, &b.entry),
                     label: b.label.clone(),
-                }))
+                })
                 .collect(),
         );
         *self.buttons.write().unwrap_or_else(PoisonError::into_inner) = buttons;
     }
 
     /// Refreshes the plugin buttons now and every few seconds, on a thread of its own; `false`
-    /// when it cannot start (the bar then has Translate's button only).
+    /// when it cannot start (the bar then has no plugin buttons).
     pub fn start(self: &Arc<ChatBar>) -> bool {
         if self.sink.is_none() {
             return true;
@@ -393,20 +338,13 @@ impl ChatBar {
 
     /// The row as it should look now; `None` when there is nothing to show. A frame never waits
     /// for a refresh: with the list being replaced, it shows no plugin buttons.
-    pub fn now(&self, label: &str) -> Option<Node> {
-        row(self.translate_now(label), &self.buttons_now())
-    }
-
-    fn translate_now<'a>(&self, label: &'a str) -> Option<(bool, &'a str)> {
-        self.translate
-            .as_ref()
-            .filter(|_| !chat_buttons::hidden(&chat_buttons::id(TRANSLATE.0, TRANSLATE.1)))
-            .map(|t| ((t.on)(), label))
+    pub fn now(&self) -> Option<Node> {
+        row(&self.buttons_now())
     }
 
     /// [`ChatBar::now`] with the icon buttons apart, as they stand next to the client's icons and
     /// have tooltips: each as `(plugin button, its label, on)`, then the row of the others.
-    pub fn split(&self, label: &str) -> (Vec<Icon>, Option<Node>) {
+    pub fn split(&self) -> (Vec<Icon>, Option<Node>) {
         let (mut icons, rest): (Vec<_>, Vec<_>) = self
             .buttons_now()
             .into_iter()
@@ -422,7 +360,7 @@ impl ChatBar {
                 on: on == Some(true),
             })
             .collect();
-        (icons, row(self.translate_now(label), &rest))
+        (icons, row(&rest))
     }
 
     fn buttons_now(&self) -> Vec<(usize, Button, Option<bool>)> {
@@ -450,34 +388,29 @@ impl ChatBar {
 
     /// The click of `key` (less [`CHAT_BAR_KEYS`]); the entity to notify.
     pub fn press(&self, key: usize) -> Option<u64> {
-        if key == KEY_AUTO {
-            let t = self.translate.as_ref()?;
-            (t.flip)(!(t.on)());
-        } else {
-            let index = key.checked_sub(KEY_PLUGIN)?;
-            let button = self
-                .buttons
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get(index)?
-                .clone();
-            let sink = self.sink.clone()?;
-            if let Some(on) = self.state(key, (self.states)(&button.plugin, &button.entry)) {
-                *self.shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(Shown {
-                    key,
-                    on: !on,
-                    at: Instant::now(),
-                });
-            }
-            crate::log::Logger::from_env().log(&format!(
-                "chat bar: click {} {}",
-                button.plugin, button.entry
-            ));
-            // The plugin may take its time (kv store, IPC): never on the UI thread.
-            let _ = std::thread::Builder::new()
-                .name("phoecord-chat-bar-click".into())
-                .spawn(move || sink.click(&button.plugin, &button.entry, MenuClick::ChatBar));
+        let index = key.checked_sub(KEY_PLUGIN)?;
+        let button = self
+            .buttons
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(index)?
+            .clone();
+        let sink = self.sink.clone()?;
+        if let Some(on) = self.state(key, (self.states)(&button.plugin, &button.entry)) {
+            *self.shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(Shown {
+                key,
+                on: !on,
+                at: Instant::now(),
+            });
         }
+        crate::log::Logger::from_env().log(&format!(
+            "chat bar: click {} {}",
+            button.plugin, button.entry
+        ));
+        // The plugin may take its time (kv store, IPC): never on the UI thread.
+        let _ = std::thread::Builder::new()
+            .name("phoecord-chat-bar-click".into())
+            .spawn(move || sink.click(&button.plugin, &button.entry, MenuClick::ChatBar));
         let entity = self.entity.load(Ordering::Acquire);
         (entity != 0).then_some(entity)
     }
@@ -520,7 +453,6 @@ pub struct ChatBarHook<M> {
     memory: M,
     builders: Builders,
     bar: Arc<ChatBar>,
-    label: String,
     /// The bell's tooltip while a send is not silent, and while it is.
     tips: [String; 2],
     /// The lead element of this hook, else [`set_lead`]'s.
@@ -532,12 +464,11 @@ impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
     /// `builders` must be the client's own functions (or stand-ins with their effects), and the
     /// hook's `after` may run only right after `ComposerView`'s render, on the thread that drew
     /// it, with the [`RenderCall`] of that render.
-    pub unsafe fn new(memory: M, builders: Builders, bar: Arc<ChatBar>, label: String) -> Self {
+    pub unsafe fn new(memory: M, builders: Builders, bar: Arc<ChatBar>) -> Self {
         ChatBarHook {
             memory,
             builders,
             bar,
-            label,
             tips: Default::default(),
             lead: None,
         }
@@ -565,7 +496,7 @@ impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
             builders: &self.builders,
             key_base: CHAT_BAR_KEYS,
         };
-        let (icons, rest) = self.bar.split(&self.label);
+        let (icons, rest) = self.bar.split();
         let mut elements = Vec::with_capacity(icons.len() + 1);
         // SAFETY: forwarded from the caller's contract.
         if let Some(element) = rest.and_then(|node| unsafe { kit.draw(&node) }) {
@@ -696,14 +627,13 @@ pub unsafe fn add<M: Memory + Clone + Send + Sync + 'static>(
     memory: M,
     builders: Builders,
     bar: Arc<ChatBar>,
-    label: String,
     tips: [String; 2],
 ) {
     // SAFETY: forwarded from the caller's contract.
-    let row = unsafe { ChatBarHook::new(memory.clone(), builders, bar.clone(), label.clone()) }
-        .with_tips(tips.clone());
+    let row =
+        unsafe { ChatBarHook::new(memory.clone(), builders, bar.clone()) }.with_tips(tips.clone());
     // SAFETY: as above.
-    let hook = unsafe { ChatBarHook::new(memory, builders, bar, label) }.with_tips(tips);
+    let hook = unsafe { ChatBarHook::new(memory, builders, bar) }.with_tips(tips);
     hooks.add(View::Composer, hook);
     hooks.add(View::ComposerButtons, row);
 }
@@ -780,7 +710,7 @@ mod tests {
             .map(|i| item("hides", &format!("e{i}"), &format!("L{i}"), "chat_bar"))
             .collect();
         let (bar, _rx) = plugin_bar(items, Arc::default());
-        let shows = |label: &str| format!("{:?}", bar.now("t")).contains(&format!("\"{label}\""));
+        let shows = |label: &str| format!("{:?}", bar.now()).contains(&format!("\"{label}\""));
         assert!(shows("L0") && !shows(&format!("L{MAX_BUTTONS}")));
         chat_buttons::hide([chat_buttons::id("hides", "e0")].into());
         assert!(!shows("L0") && shows(&format!("L{MAX_BUTTONS}")));
@@ -788,25 +718,15 @@ mod tests {
         // switched-off buttons is the process's own.
         let items = vec![item(SILENT, "toggle", "Silent", "chat_bar")];
         let (silent, _rx) = plugin_bar(items, Arc::default());
-        assert_eq!(silent.split("t").0.len(), 1);
+        assert_eq!(silent.split().0.len(), 1);
         chat_buttons::hide([chat_buttons::id(SILENT, "toggle")].into());
-        assert!(silent.split("t").0.is_empty());
+        assert!(silent.split().0.is_empty());
         let items = vec![item(DEAFEN, "toggle", "Deafen", "chat_bar")];
         let (deafen, _rx) = plugin_bar(items, Arc::default());
-        assert_eq!(deafen.split("t").0.len(), 1);
+        assert_eq!(deafen.split().0.len(), 1);
         chat_buttons::hide(["fake_deafen/toggle".to_string()].into());
-        assert!(deafen.split("t").0.is_empty());
+        assert!(deafen.split().0.is_empty());
         chat_buttons::hide(Default::default());
-    }
-
-    fn switch() -> (Arc<AtomicBool>, Translate) {
-        let state = Arc::new(AtomicBool::new(false));
-        let (read, write) = (state.clone(), state.clone());
-        let t = Translate {
-            on: Box::new(move || read.load(Ordering::SeqCst)),
-            flip: Box::new(move |on| write.store(on, Ordering::SeqCst)),
-        };
-        (state, t)
     }
 
     fn no_states() -> States {
@@ -827,7 +747,7 @@ mod tests {
         let states: States = Box::new(move |p, e| {
             (p == "silent" && e == "toggle").then(|| silent.load(Ordering::SeqCst))
         });
-        let bar = ChatBar::new(None, Some(sink), states);
+        let bar = ChatBar::new(Some(sink), states);
         bar.refresh();
         (bar, rx)
     }
@@ -858,7 +778,7 @@ mod tests {
         }
         stand_in::take();
         // SAFETY: the stand-in builders over buffers of this test.
-        let mut hook = unsafe { ChatBarHook::new(words, builders, bar, "Translate".into()) };
+        let mut hook = unsafe { ChatBarHook::new(words, builders, bar) };
         if let Some(lead) = lead {
             hook = hook.with_lead(lead);
         }
@@ -883,28 +803,19 @@ mod tests {
     }
 
     #[test]
-    fn the_button_shows_the_state_by_its_tone() {
+    fn a_button_shows_the_state_by_its_tone() {
         let _guard = shared();
-        assert_ne!(button(true, "Translate"), button(false, "Translate"));
-        assert_eq!(button(true, "Translate").texts(), ["🌐 Translate"]);
-        assert_eq!(button(false, "x").presses()[0].key, KEY_AUTO);
         assert_eq!(tone(Some(true)), Tone::Accent);
         assert_eq!(tone(Some(false)), Tone::Muted);
         assert_eq!(tone(None), Tone::Text);
     }
 
     #[test]
-    fn a_click_flips_the_switch_and_other_keys_do_nothing() {
+    fn there_is_no_translate_button() {
         let _guard = shared();
-        let (state, t) = switch();
-        let bar = ChatBar::new(Some(t), None, no_states());
-        assert_eq!(bar.press(KEY_AUTO), None, "no composer drawn yet");
-        assert!(state.load(Ordering::SeqCst));
-        bar.entity.store(7 << 32, Ordering::SeqCst);
-        assert_eq!(bar.press(KEY_AUTO), Some(7 << 32));
-        assert!(!state.load(Ordering::SeqCst));
-        assert_eq!(bar.press(KEY_PLUGIN), None, "no plugin buttons");
-        assert!(!state.load(Ordering::SeqCst));
+        let bar = ChatBar::new(None, no_states());
+        assert_eq!(bar.now(), None);
+        assert_eq!(bar.press(0), None, "no plugin buttons");
     }
 
     #[test]
@@ -925,7 +836,7 @@ mod tests {
             .enumerate()
             .map(|(i, b)| (i, b, None))
             .collect();
-        let Some(Node::Box(stack)) = row(None, &numbered) else {
+        let Some(Node::Box(stack)) = row(&numbered) else {
             panic!("a row");
         };
         assert_eq!(stack.children.len(), MAX_BUTTONS);
@@ -942,27 +853,23 @@ mod tests {
     }
 
     #[test]
-    fn the_row_puts_translate_first_and_keys_the_plugin_buttons_in_order() {
+    fn the_row_keys_the_plugin_buttons_in_order() {
         let _guard = shared();
-        assert_eq!(row(None, &[]), None);
+        assert_eq!(row(&[]), None);
         let b = |e: &str| Button {
             plugin: "p".into(),
             entry: e.into(),
             label: e.to_uppercase(),
             icon: None,
         };
-        let one = row(None, &[(0, b("x"), None)]).unwrap();
+        let one = row(&[(0, b("x"), None)]).unwrap();
         assert_eq!(one.texts(), ["X"], "a single button is not wrapped");
-        let all = row(
-            Some((true, "Translate")),
-            &[(0, b("x"), Some(true)), (1, b("y"), None)],
-        )
-        .unwrap();
-        assert_eq!(all.texts(), ["🌐 Translate", "X", "Y"]);
+        let all = row(&[(0, b("x"), Some(true)), (1, b("y"), None)]).unwrap();
+        assert_eq!(all.texts(), ["X", "Y"]);
         let keys: Vec<usize> = all.presses().iter().map(|p| p.key).collect();
-        assert_eq!(keys, [KEY_AUTO, KEY_PLUGIN, KEY_PLUGIN + 1]);
+        assert_eq!(keys, [KEY_PLUGIN, KEY_PLUGIN + 1]);
         // A hidden first button: the second keeps its key.
-        let second = row(None, &[(1, b("y"), None)]).unwrap();
+        let second = row(&[(1, b("y"), None)]).unwrap();
         let keys: Vec<usize> = second.presses().iter().map(|p| p.key).collect();
         assert_eq!(keys, [KEY_PLUGIN + 1]);
     }
@@ -982,9 +889,9 @@ mod tests {
         let read = shown.clone();
         let texts: Texts =
             Box::new(move |p, _| (p == "reply").then(|| read.lock().unwrap().clone()));
-        let bar = ChatBar::with_texts(None, Some(sink), no_states(), texts);
+        let bar = ChatBar::with_texts(Some(sink), no_states(), texts);
         bar.refresh();
-        assert_eq!(bar.now("T").unwrap().texts(), ["Go"], "hidden");
+        assert_eq!(bar.now().unwrap().texts(), ["Go"], "hidden");
         let keys: Vec<usize> = bar
             .now("T")
             .unwrap()
@@ -994,7 +901,7 @@ mod tests {
             .collect();
         assert_eq!(keys, [KEY_PLUGIN + 1], "Go keeps its key");
         *shown.lock().unwrap() = Some("↩ ann".into());
-        assert_eq!(bar.now("T").unwrap().texts(), ["↩ ann", "Go"]);
+        assert_eq!(bar.now().unwrap().texts(), ["↩ ann", "Go"]);
     }
 
     #[test]
@@ -1008,8 +915,8 @@ mod tests {
             ],
             silent.clone(),
         );
-        let before = bar.now("Translate").unwrap();
-        assert_eq!(before.texts(), ["🔕 Silent", "Go"], "no Translate button");
+        let before = bar.now().unwrap();
+        assert_eq!(before.texts(), ["🔕 Silent", "Go"]);
         assert_eq!(bar.state(KEY_PLUGIN, Some(false)), Some(false));
 
         bar.entity.store(9, Ordering::SeqCst);
@@ -1018,7 +925,7 @@ mod tests {
         assert_eq!(got, ("silent".into(), "toggle".into(), MenuClick::ChatBar));
         // The plugin has not flipped its state yet: the button shows the flip anyway.
         assert_eq!(bar.state(KEY_PLUGIN, Some(false)), Some(true));
-        assert_ne!(bar.now("Translate").unwrap(), before);
+        assert_ne!(bar.now().unwrap(), before);
 
         // A button without a readable state is clicked through and keeps the text colour.
         assert_eq!(bar.press(KEY_PLUGIN + 1), Some(9));
@@ -1034,8 +941,7 @@ mod tests {
     fn it_registers_on_the_composer_and_its_button_row_only() {
         let _guard = shared();
         let mut hooks = ViewHooks::new();
-        let (_, t) = switch();
-        let bar = ChatBar::new(Some(t), None, no_states());
+        let bar = ChatBar::new(None, no_states());
         // SAFETY: stand-in builders, nothing runs the hook.
         unsafe {
             add(
@@ -1043,7 +949,6 @@ mod tests {
                 Words::default(),
                 stand_in::BUILDERS,
                 bar,
-                "Translate".into(),
                 Default::default(),
             )
         };
@@ -1140,7 +1045,7 @@ mod tests {
         let (out, calls) = draw_on(
             View::ComposerButtons,
             stand_in::BUILDERS,
-            ChatBar::new(None, None, no_states()),
+            ChatBar::new(None, no_states()),
         );
         assert_eq!(out, ORIGINAL);
         assert!(calls.is_empty());
@@ -1195,7 +1100,7 @@ mod tests {
         );
         stand_in::take();
         // SAFETY: the stand-in builders over buffers of this test.
-        let hook = unsafe { ChatBarHook::new(words, stand_in::BUILDERS, bar, "Translate".into()) };
+        let hook = unsafe { ChatBarHook::new(words, stand_in::BUILDERS, bar) };
         hook.after(&RenderCall {
             view: View::ComposerButtons,
             out: at,
@@ -1227,7 +1132,7 @@ mod tests {
             ],
             Arc::new(AtomicBool::new(false)),
         );
-        let (bell, rest) = bar.split("Translate");
+        let (bell, rest) = bar.split();
         let [
             Icon {
                 node: bell,
@@ -1289,7 +1194,7 @@ mod tests {
             vec![item(DEAFEN, "toggle", "Turn it", "chat_bar")],
             Arc::new(AtomicBool::new(false)),
         );
-        let (icons, rest) = bar.split("Translate");
+        let (icons, rest) = bar.split();
         assert_eq!(icons[0].tip.as_deref(), Some("Turn it"));
         assert!(rest.is_none(), "it is not in the row too");
     }
@@ -1297,12 +1202,6 @@ mod tests {
     #[test]
     fn the_buttons_are_pinned_over_the_chat_input() {
         let _guard = shared();
-        let (_, t) = switch();
-        let bar = ChatBar::new(Some(t), None, no_states());
-        let (out, calls) = draw(stand_in::BUILDERS, bar);
-        assert_ne!(out, ORIGINAL, "the chat input was composed");
-        assert_eq!(texts(&calls), ["🌐 Translate"]);
-
         let (bar, _clicks) = plugin_bar(
             vec![item("silent", "toggle", "🔕 Silent", "chat_bar")],
             Arc::new(AtomicBool::new(true)),
@@ -1315,16 +1214,19 @@ mod tests {
     #[test]
     fn with_nothing_to_show_or_without_clicks_the_chat_input_is_left_alone() {
         let _guard = shared();
-        let (out, calls) = draw(stand_in::BUILDERS, ChatBar::new(None, None, no_states()));
+        let (out, calls) = draw(stand_in::BUILDERS, ChatBar::new(None, no_states()));
         assert_eq!(out, ORIGINAL);
         assert!(calls.is_empty());
 
-        let (_, t) = switch();
+        let (bar, _clicks) = plugin_bar(
+            vec![item("silent", "toggle", "🔕 Silent", "chat_bar")],
+            Arc::new(AtomicBool::new(true)),
+        );
         let builders = Builders {
             clicks: None,
             ..stand_in::BUILDERS
         };
-        let (out, calls) = draw(builders, ChatBar::new(Some(t), None, no_states()));
+        let (out, calls) = draw(builders, bar);
         assert_eq!(out, ORIGINAL);
         assert!(calls.is_empty());
     }

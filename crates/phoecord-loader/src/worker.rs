@@ -2755,31 +2755,6 @@ pub fn chat_bar_surface(
             builders
         }
     };
-    let translations = phoecord_plugins::translate::shared_translations();
-    let shown = translations.clone();
-    let translate = config.is_enabled("translate").then(|| chat_bar::Translate {
-        on: Box::new(move || translations.auto_translate()),
-        flip: Box::new(move |on| {
-            shown.expect_auto_translate(on);
-            // The plugin keeps the switch in its kv store: never on the UI thread.
-            std::thread::spawn(|| {
-                if let Some(transport) = in_process() {
-                    let click = phoecord_transport::menu::MenuClick::Channel {
-                        channel_id: 0,
-                        guild_id: None,
-                    };
-                    if let Err(e) = transport.menu_action(
-                        "translate",
-                        phoecord_plugins::translate::MENU_AUTO_TRANSLATE,
-                        click,
-                    ) {
-                        Logger::from_env().log(&format!("chat bar: auto-translate: {e}"));
-                    }
-                }
-            });
-        }),
-    });
-    let with_translate = translate.is_some();
     // The states the loader can read: the built-in plugins' own, in this process.
     let silent = phoecord_plugins::silent_message_toggle::shared_armed();
     let spoiler = phoecord_plugins::spoiler_mode::shared_armed();
@@ -2812,12 +2787,7 @@ pub fn chat_bar_surface(
         (plugin == "quick_reply" && entry == phoecord_plugins::quick_reply::CANCEL)
             .then(|| reply.label())
     });
-    let bar = chat_bar::ChatBar::with_texts(
-        translate,
-        Some(std::sync::Arc::new(LazyMenu)),
-        states,
-        texts,
-    );
+    let bar = chat_bar::ChatBar::with_texts(Some(std::sync::Arc::new(LazyMenu)), states, texts);
     // What "Manage plugin UI elements" switched off.
     let marks = crate::ui::plugin_marks::Marks::load(&crate::ui::plugin_marks::path(
         &Paths::resolve().data,
@@ -2827,31 +2797,19 @@ pub fn chat_bar_surface(
         return log.log("chat bar: off, clicks not routed");
     }
     if !bar.start() {
-        log.log("chat bar: no thread for the plugin buttons; Translate's button only");
+        log.log("chat bar: no thread for the plugin buttons");
     }
     let lang = crate::ui::settings::language(&config);
     let strings = phoecord_i18n::Localizer::new(&lang);
-    let label = strings.t("phoenix-translate-button");
     let tips = [
         strings.t("phoenix-chatbar-silent-enable"),
         strings.t("phoenix-chatbar-silent-disable"),
     ];
-    log.log(if with_translate {
-        "chat bar: on (translate button, plugin buttons)"
-    } else {
-        "chat bar: on (plugin buttons)"
-    });
+    log.log("chat bar: on (plugin buttons)");
     // SAFETY: the builders are the client's own, and `add` puts the hook on `ComposerView`'s
     // render only.
     unsafe {
-        chat_bar::add(
-            hooks,
-            crate::hooks::ProcessMemory,
-            builders,
-            bar,
-            label,
-            tips,
-        );
+        chat_bar::add(hooks, crate::hooks::ProcessMemory, builders, bar, tips);
     }
 }
 
