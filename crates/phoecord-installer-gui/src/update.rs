@@ -53,31 +53,50 @@ pub fn at_start(mode: &Mode) -> Vec<Note> {
     if !auto_enabled(mode) {
         return notes;
     }
-    if let Ok(Some((_, file))) = u.ready() {
-        let autostart = Env::system()
-            .as_ref()
-            .is_ok_and(phoecord_installer::autostart::is_installed);
-        if let Some(actions) = update::plan(&u.kind, &file, Who::Window, &this_exe(), autostart) {
-            let restart = || {
-                let env = Env::system()?;
-                phoecord_installer::uninstall::stop_proxies(&env, &RealSystem).map(|_| ())
-            };
-            let _ = u.begin_apply();
-            match update::execute(&actions, &restart) {
-                Ok(true) => std::process::exit(0),
-                Ok(false) => {}
-                Err(e) => {
-                    let why = format!("{e:#}");
-                    let _ = u.record_error(&why);
-                    notes.push(Note::Failed(why));
-                }
-            }
-        }
+    if let Err(why) = apply_ready(&u) {
+        notes.push(Note::Failed(why));
     }
     notes
 }
 
-/// Once the window is open: check (at most once a day) and download in the background.
+/// Install the downloaded, verified update if there is one: the setup or the new window takes
+/// over and this process exits. `Err`: why it could not be installed (the window stays open).
+fn apply_ready(u: &Updater<'_>) -> Result<(), String> {
+    let Ok(Some((_, file))) = u.ready() else {
+        return Ok(());
+    };
+    let autostart = Env::system()
+        .as_ref()
+        .is_ok_and(phoecord_installer::autostart::is_installed);
+    let Some(actions) = update::plan(&u.kind, &file, Who::Window, &this_exe(), autostart) else {
+        return Ok(());
+    };
+    let restart = || {
+        let env = Env::system()?;
+        phoecord_installer::uninstall::stop_proxies(&env, &RealSystem).map(|_| ())
+    };
+    let _ = u.begin_apply();
+    match update::execute(&actions, &restart) {
+        Ok(true) => std::process::exit(0),
+        Ok(false) => Ok(()),
+        Err(e) => {
+            let why = format!("{e:#}");
+            let _ = u.record_error(&why);
+            Err(why)
+        }
+    }
+}
+
+/// The "Update to X" button: install the download now (the window closes and opens again).
+pub fn install_now(mode: &Mode) -> Result<(), String> {
+    if mode.is_dry() {
+        return Ok(());
+    }
+    let fetch = HttpFetch;
+    apply_ready(&Updater::system(&mode.paths().data, &proxy_exe(), &fetch))
+}
+
+/// Once the window is open: check (at most once an hour) and download in the background.
 pub fn check_in_background(backend: &Backend) {
     if backend.mode.is_dry() || !auto_enabled(&backend.mode) {
         return;

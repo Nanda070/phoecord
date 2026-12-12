@@ -801,13 +801,14 @@ cli-upgrade-check-failed = the update check failed: { $why }
 
 # Updates of PhoeCord itself (task 2.4.5)
 gui-settings-update = Updates
-gui-settings-update-hint = PhoeCord checks GitHub for a new release once a day, downloads it, checks it against the release's SHA256SUMS and installs it the next time this window opens. The check tells GitHub your IP address.
+gui-settings-update-hint = PhoeCord checks GitHub for a new release once an hour, downloads it, checks it against the release's SHA256SUMS and installs it the next time this window opens. The check tells GitHub your IP address.
 gui-settings-update-switch = Install updates automatically
 gui-settings-update-version = This is PhoeCord { $version }.
 gui-settings-update-manual = PhoeCord { $version } is out. This copy is not updated automatically: { $page }
 gui-update-applied = PhoeCord was updated from { $from } to { $to }.
 gui-update-failed = The update could not be installed: { $why }
 gui-update-ready = PhoeCord { $version } is downloaded. It is installed the next time this window opens.
+gui-update-to = Update to { $version }
 gui-update-manual = PhoeCord { $version } is out. See Settings.
 
 ## The supported Discord build (2.4.22)

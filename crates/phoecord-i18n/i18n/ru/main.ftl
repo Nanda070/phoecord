@@ -806,13 +806,14 @@ cli-upgrade-check-failed = проверка обновлений не удала
 
 # Обновления самого PhoeCord (задача 2.4.5)
 gui-settings-update = Обновления
-gui-settings-update-hint = Раз в день PhoeCord проверяет новый релиз на GitHub, скачивает его, сверяет с SHA256SUMS релиза и устанавливает при следующем открытии этого окна. Проверка сообщает GitHub ваш IP-адрес.
+gui-settings-update-hint = Раз в час PhoeCord проверяет новый релиз на GitHub, скачивает его, сверяет с SHA256SUMS релиза и устанавливает при следующем открытии этого окна. Проверка сообщает GitHub ваш IP-адрес.
 gui-settings-update-switch = Устанавливать обновления автоматически
 gui-settings-update-version = Это PhoeCord { $version }.
 gui-settings-update-manual = Вышел PhoeCord { $version }. Эта копия не обновляется сама: { $page }
 gui-update-applied = PhoeCord обновлён с { $from } до { $to }.
 gui-update-failed = Обновление не установилось: { $why }
 gui-update-ready = PhoeCord { $version } скачан. Он установится при следующем открытии этого окна.
+gui-update-to = Обновить до { $version }
 gui-update-manual = Вышел PhoeCord { $version }. Подробнее в настройках.
 
 ## The supported Discord build (2.4.22)

@@ -185,6 +185,16 @@ impl App {
                 _ => {}
             }
             widgets::caption(ui, &line);
+            if let Some(crate::update::Note::Ready(v)) = &app.update_note {
+                // A newer release is downloaded and checked: install it now.
+                let label = app.tr.f("gui-update-to", &[("version", v)]);
+                ui.add_space(theme::S1);
+                if Button::new(&label, Kind::Primary).show(ui).clicked()
+                    && let Err(why) = crate::update::install_now(&app.backend.mode)
+                {
+                    app.update_error = Some(why);
+                }
+            }
             if let Some(e) = &app.update_error {
                 let col = Tone::Danger.colors().0;
                 let msg = app.tr.f("gui-update-failed", &[("why", e)]);
