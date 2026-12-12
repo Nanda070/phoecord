@@ -107,15 +107,18 @@ jobs:
           base="phoecord-$TAG-$NAME"
           mkdir -p "dist/$base"
           if [ "$WINDOWS" = true ]; then
-            cp target/release/phoecord.exe "dist/$base/"
-            # The cdylib is built as phoecord_loader.dll; the client loads it as version.dll.
-            cp target/release/phoecord_loader.dll "dist/$base/version.dll"
-          else
-            cp target/release/phoecord "dist/$base/"
-            # The Linux loader `phoecord launch` preloads into Phoenix, beside the binary.
-            if [ -f target/release/libphoecord_loader.so ]; then
-              cp target/release/libphoecord_loader.so "dist/$base/"
-            fi
+            # The Windows zip is also the app\ folder of PhoeCord Portable (github.com/Nanda070/
+            # phoecord-portable): its launcher matches `^phoecord-.*-windows-x86_64\.zip$`, so the
+            # name and the layout (no top folder, loader\version.dll) are a contract. Own script.
+            mkdir -p out
+            bash scripts/package/windows-zip.sh "$TAG" out
+            ls -l out
+            exit 0
+          fi
+          cp target/release/phoecord "dist/$base/"
+          # The Linux loader `phoecord launch` preloads into Phoenix, beside the binary.
+          if [ -f target/release/libphoecord_loader.so ]; then
+            cp target/release/libphoecord_loader.so "dist/$base/"
           fi
           for f in LICENSE NOTICE TERMS.md TERMS.ru.md; do
             if [ -f "$f" ]; then cp "$f" "dist/$base/"; fi
@@ -123,11 +126,7 @@ jobs:
           if [ -d LICENSES ]; then cp -R LICENSES "dist/$base/"; fi
           mkdir -p out
           cd dist
-          if [ "$WINDOWS" = true ]; then
-            7z a -tzip "../out/$base.zip" "$base" > /dev/null
-          else
-            tar -czf "../out/$base.tar.gz" "$base"
-          fi
+          tar -czf "../out/$base.tar.gz" "$base"
           ls -l ../out
       - uses: actions/upload-artifact@v7
         with:
@@ -162,6 +161,9 @@ jobs:
           mv ../SHA256SUMS SHA256SUMS
           cat SHA256SUMS
           sha256sum -c SHA256SUMS
+          # PhoeCord Portable's launcher needs this asset, covered by the owner's signature of SHA256SUMS.
+          grep -Eq '^[0-9a-f]{64}[ *]phoecord-.*-windows-x86_64\.zip$' SHA256SUMS \
+            || { echo "::error::no phoecord-*-windows-x86_64.zip in SHA256SUMS"; exit 1; }
       - uses: actions/upload-artifact@v7
         with:
           name: release-files
@@ -209,6 +211,7 @@ jobs:
           - **Debian, Ubuntu, Mint:** `PhoeCord_<version>_amd64.deb` (`sudo apt install ./PhoeCord_<version>_amd64.deb`).
           - **Fedora, openSUSE:** `PhoeCord_<version>_x86_64.rpm` (`sudo dnf install ./PhoeCord_<version>_x86_64.rpm`).
           - `phoecord-*` archives: the command-line tool, for advanced users and other Linux distributions. Most people want the installer above.
+          - `phoecord-<version>-windows-x86_64.zip`: for PhoeCord Portable's launcher, not for people.
 
           ## Updating
 
