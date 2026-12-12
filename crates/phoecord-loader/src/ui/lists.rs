@@ -1,32 +1,23 @@
-//! The channel and server lists (task 2.3.19), as plain data: the order the list plugins give the
-//! rail (the server list) and the DM list, and the mark a DM row gets. `hooks::lists` hands the
-//! client these orders at the two places it reads them (found live on 0.1.0.2208, private recon
+//! The DM list (task 2.3.19), as plain data: the order PinDMs gives it, and the mark a DM row
+//! gets. `hooks::lists` hands the client this order at the place it reads it (found live on 0.1.0.2208, private recon
 //! note `re-2-3-19-list-ids-2026-12-05.md`):
 //!
-//! * the rail: the rail's sync copies the shared rail items (`to_vec`, 0x48-byte items) before
-//!   it builds its rows from them. The hook gives that copy a reordered byte copy of the items
-//!   ([`rail_order`]); the client then clones each item as usual (an `Arc` bump for a server, a
-//!   copy for a folder), so nothing it owns is written. An item whose first word is all ones is a
-//!   server (an `Arc` follows); any other is a folder, inline;
-//! * the DM list: one function returns the DM channel ids the list shows, in order; every row
+//! The DM list: one function returns the DM channel ids the list shows, in order; every row
 //!   reads its id from it by index. The hook returns a reordered copy ([`dm_order`]).
 //!
-//! What can be done there: reorder, in both lists. Adding is not: a DM row for a channel the
-//! client dropped (a closed DM) is drawn empty and opens nothing, and a second rail entry for a
-//! server flickers and opens nothing (live runs 9 and 12). Decorations: a pin after the name of a
+//! What can be done there: reorder. Adding is not: a DM row for a channel the
+//! client dropped (a closed DM) is drawn empty and opens nothing (live runs 9 and 12). Decorations: a pin after the name of a
 //! pinned DM ([`dm_mark`]), or with PinDMs' categories drawn, each category's header above its
 //! first DM ([`dm_header`]) and the DMs of a collapsed one left out; the DM row's state holds its
 //! channel id ([`DM_ROW_STATE`]). Since a row cannot be added, a header is part of its first DM's
 //! row, and it sits under the client's own "Direct Messages" header, not above it as Vencord's.
 //!
-//! A plugin counts when it was on at start ([`On`]); PinDMs' pins are read live.
+//! The plugin counts when it was on at start ([`On`]); PinDMs' pins are read live.
 
 use crate::ui::kit::{Node, Press, Size, Surface, Tone};
 use phoecord_plugins::pin_dms::Header;
 
-/// The size of one rail item, as the clone is passed it.
-pub const RAIL_ITEM: usize = 0x48;
-/// The most rail items or DMs reordered; a longer list is left as it is.
+/// The most DMs reordered; a longer list is left as it is.
 pub const MAX_ENTRIES: usize = 4096;
 /// Where 0.1.0.2208's `DmRowView` holds its channel id (live runs 9 and 12). Only UserVoiceShow's
 /// icon (archived) still reads it.
@@ -40,7 +31,6 @@ pub const DM_ROW_STATE: usize = 0x1b0;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct On {
     pub pin_dms: bool,
-    pub better_folders: bool,
 }
 
 /// What a click on a category's header does, as its key less the headers' base: the category's
@@ -110,36 +100,6 @@ pub fn header_click(key: usize) -> (usize, usize) {
     (key / HEADER_KEYS, key % HEADER_KEYS)
 }
 
-/// What one rail item is: a server (first word all ones) or a folder.
-pub fn rail_entry(item: &[u8]) -> phoecord_plugins::better_folders::Entry {
-    use phoecord_plugins::better_folders::Entry;
-    if item.len() >= 8 && item[..8] == [0xff; 8] {
-        Entry::Server
-    } else {
-        Entry::Folder
-    }
-}
-
-/// The rail items `items` (whole [`RAIL_ITEM`]-byte items) in BetterFolders' order, as a byte
-/// copy; `None` when it is off, the bytes are not whole items, or nothing moves.
-pub fn rail_order(items: &[u8], on: On) -> Option<Vec<u8>> {
-    if !on.better_folders || items.is_empty() || !items.len().is_multiple_of(RAIL_ITEM) {
-        return None;
-    }
-    if items.len() / RAIL_ITEM > MAX_ENTRIES {
-        return None;
-    }
-    let chunks: Vec<&[u8]> = items
-        .as_chunks::<RAIL_ITEM>()
-        .0
-        .iter()
-        .map(|c| &c[..])
-        .collect();
-    let entries: Vec<_> = chunks.iter().map(|c| rail_entry(c)).collect();
-    let order = phoecord_plugins::better_folders::order(&entries)?;
-    Some(order.iter().flat_map(|&i| chunks[i]).copied().collect())
-}
-
 /// The DM list's ids in PinDMs' order; `None` when it is off or nothing moves.
 pub fn dm_order(ids: &[u64], pinned: &[u64], on: On) -> Option<Vec<u64>> {
     if !on.pin_dms || ids.len() > MAX_ENTRIES {
@@ -204,22 +164,9 @@ impl DmCache {
 mod tests {
     use super::*;
 
-    const BOTH: On = On {
-        pin_dms: true,
-        better_folders: true,
-    };
+    const BOTH: On = On { pin_dms: true };
 
-    fn server(n: u8) -> Vec<u8> {
-        let mut item = vec![0xff; 8];
-        item.extend(std::iter::repeat_n(n, RAIL_ITEM - 8));
-        item
-    }
 
-    fn folder(n: u8) -> Vec<u8> {
-        let mut item = vec![n; RAIL_ITEM];
-        item[0] = 0x10;
-        item
-    }
 
     #[test]
     fn unpinning_with_an_empty_cache_or_list_hands_back_the_clients_own() {
@@ -249,23 +196,6 @@ mod tests {
         );
         let again = cache.answer(&ids, 3, |ids| dm_order(ids, &pinned, BOTH));
         assert_eq!(again, Some(&[3, 1, 2][..]));
-    }
-
-    #[test]
-    fn the_rail_shows_folders_first_and_moves_whole_items() {
-        let items: Vec<u8> = [server(1), folder(2), server(3), folder(4)].concat();
-        let out = rail_order(&items, BOTH).unwrap();
-        assert_eq!(out, [folder(2), folder(4), server(1), server(3)].concat());
-        assert_eq!(out.len(), items.len());
-    }
-
-    #[test]
-    fn the_rail_is_left_alone_when_off_odd_sized_or_already_in_order() {
-        let items: Vec<u8> = [server(1), folder(2)].concat();
-        assert_eq!(rail_order(&items, On::default()), None);
-        assert_eq!(rail_order(&items[..RAIL_ITEM + 1], BOTH), None);
-        assert_eq!(rail_order(&[folder(2), server(1)].concat(), BOTH), None);
-        assert_eq!(rail_order(&[], BOTH), None);
     }
 
     #[test]

@@ -5,7 +5,6 @@
 //! the account state and the plugin [`phoecord_plugin_runtime::Chain`]. [`server`] accepts
 //! `CONNECT`, [`rest`] and [`gateway`] run Discord's traffic through the engine.
 
-pub mod blur;
 pub mod ca;
 pub mod codec;
 pub mod dev;
@@ -67,7 +66,7 @@ pub struct Proxy {
     pub ca: Arc<Authority>,
     pub server_tls: Arc<rustls::ServerConfig>,
     pub upstream_tls: Arc<rustls::ClientConfig>,
-    /// Kept-alive connections to Discord's API hosts (and the CDN for BlurNSFW), shared by every
+    /// Kept-alive connections to Discord's API hosts, shared by every
     /// client connection.
     pub pool: pool::Pool,
     /// Bumped on every config reload.

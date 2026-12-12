@@ -430,7 +430,7 @@ mod tests {
         let p = paths("observer");
         std::fs::write(
             &p.config,
-            "[plugins.blur_nsfw]\nenabled = true\n[plugins.message_logger]\nenabled = true\n\
+            "[plugins.call_timer]\nenabled = true\n[plugins.message_logger]\nenabled = true\n\
              [plugins.no_track]\nenabled = true\n",
         )
         .unwrap();
@@ -438,7 +438,7 @@ mod tests {
         let (_, log) = lines();
         let engine = observer_engine_from(&p, &log);
         let on = engine.chain.enabled_ids();
-        assert!(on.iter().any(|id| id == "blur_nsfw"), "{on:?}");
+        assert!(on.iter().any(|id| id == "call_timer"), "{on:?}");
         assert!(!on.iter().any(|id| id == "message_logger"), "{on:?}");
         assert!(!on.iter().any(|id| id == "no_track"), "{on:?}");
         assert!(
@@ -476,14 +476,14 @@ mod tests {
         assert!(engine.chain.enabled_ids().is_empty());
         std::fs::write(
             &p.config,
-            "[plugins.blur_nsfw]\nenabled = true\n[plugins.typing_indicator]\nenabled = true\n",
+            "[plugins.call_timer]\nenabled = true\n[plugins.typing_indicator]\nenabled = true\n",
         )
         .unwrap();
         sink.refresh(t0 + 2 * crate::observer::CONFIG_CHECK_EVERY);
         let on = engine.chain.enabled_ids();
-        assert!(on.iter().any(|id| id == "blur_nsfw"), "{on:?}");
+        assert!(on.iter().any(|id| id == "call_timer"), "{on:?}");
         // Broken again: the last good config stays in force.
-        std::fs::write(&p.config, "[plugins.blur_nsfw\nenabled = ").unwrap();
+        std::fs::write(&p.config, "[plugins.call_timer\nenabled = ").unwrap();
         sink.refresh(t0 + 4 * crate::observer::CONFIG_CHECK_EVERY);
         assert_eq!(engine.chain.enabled_ids(), on);
     }
@@ -491,7 +491,7 @@ mod tests {
     #[test]
     fn the_observer_follows_a_switch_off_in_the_config() {
         let p = paths("observer-off");
-        std::fs::write(&p.config, "[plugins.blur_nsfw]\nenabled = false\n").unwrap();
+        std::fs::write(&p.config, "[plugins.call_timer]\nenabled = false\n").unwrap();
         let (_, log) = lines();
         let engine = observer_engine_from(&p, &log);
         assert!(
@@ -499,7 +499,7 @@ mod tests {
                 .chain
                 .enabled_ids()
                 .iter()
-                .any(|id| id == "blur_nsfw")
+                .any(|id| id == "call_timer")
         );
     }
 

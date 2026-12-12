@@ -8,7 +8,7 @@
 //! engine or the proxy and is not listed. **Keep this list in step with the start-time checks:**
 //! a new `config.is_enabled(..)` read at start belongs here.
 
-use crate::hooks::{attachment_size, calls, cdn, collapse_channels, font};
+use crate::hooks::{attachment_size, calls, cdn};
 use crate::hooks::{tweaks, voice_join};
 
 /// The plugins of the Plugins page whose switch the loader reads at client start. The loader's
@@ -30,8 +30,6 @@ pub const AT_START: &[&str] = &[
     tweaks::FAKE_NITRO_ID,
     crate::oneko_window::ID,
     calls::ID,
-    collapse_channels::ID,
-    font::ID,
     voice_join::ID,
     attachment_size::ID,
     // Pictures (`hooks::cdn`).
@@ -45,13 +43,11 @@ pub const AT_START: &[&str] = &[
     super::avatar_zoom::ID,
     "message_logger",
     "translate",
-    "blur_nsfw",
     "platform_indicators",
     "show_me_your_name",
     "force_owner_crown",
     "user_voice_show",
     "pin_dms",
-    "better_folders",
     "typing_tweaks",
     "no_typing_animation",
     "radial_status",

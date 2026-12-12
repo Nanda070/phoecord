@@ -68,8 +68,7 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *m
                 if !gate_only {
                     crate::hooks::gateway_send_text::early_install();
                 }
-                // 2.3.19: the rail builds its rows from the first frames; the list detours pass
-                // through until the worker turns them on.
+                // 2.3.19: the DM list's detour passes through until the worker turns it on.
                 #[cfg(target_arch = "x86_64")]
                 if !gate_only {
                     crate::hooks::lists::early_install();
@@ -382,7 +381,6 @@ fn analyze(log: &Logger) -> Option<Report> {
         #[cfg(target_arch = "x86_64")]
         if (name == crate::found::CLIENT_STATE && crate::hooks::client_state::installed())
             || (name == crate::found::GATEWAY_SEND_TEXT && crate::hooks::gateway_send_text::early())
-            || (name == crate::found::RAIL_ITEMS_CLONE && crate::hooks::lists::early_rail())
             || (name == crate::found::DM_LIST_IDS && crate::hooks::lists::early_dm())
         {
             log.log(&format!(
@@ -439,11 +437,9 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_theme(log);
             patched |= install_tweaks(log);
             patched |= install_no_accidental_calls(log);
-            patched |= install_collapse_channels(log);
             patched |= install_voice_join(log);
             patched |= install_gif_paste(log);
             patched |= install_ctrl_enter_send(log);
-            patched |= install_font_changer(log);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
             patched |= install_avatar_viewer(log);
@@ -1641,68 +1637,6 @@ fn install_no_accidental_calls(log: &Logger) -> bool {
     }
 }
 
-/// FontChanger (2.4.27), if the user switched it on, from the structural `resolve_font` target.
-/// Returns whether it is in place.
-fn install_font_changer(log: &Logger) -> bool {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    {
-        use crate::hooks::font;
-        use phoecord_transport::config::{Config, Paths};
-        let id = font::ID;
-        let paths = Paths::resolve();
-        let Ok(cfg) = Config::load(&paths.config) else {
-            return false;
-        };
-        if !font::wanted(&cfg) {
-            return false;
-        }
-        let (main, mono) = font::families(&cfg);
-        if main.is_empty() && mono.is_empty() {
-            return false;
-        }
-        let Some(found) = structural().map(|s| &s.targets.resolve_font) else {
-            log.log(&format!("{id}: off (no structural locators on this build)"));
-            return false;
-        };
-        let &resolve = match found {
-            Ok(v) => v,
-            Err(e) => {
-                log.log(&format!("{id}: off ({e})"));
-                return false;
-            }
-        };
-        font::set(&main, &mono);
-        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
-        // process.
-        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
-        let installed = match crate::hook::global().lock() {
-            // SAFETY: the target is the unique match of its locator in this image.
-            Ok(mut set) => {
-                unsafe { font::prepare(&mut set, base + resolve) }.and_then(|()| set.install_all())
-            }
-            Err(_) => {
-                log.log(&format!("{id}: off (hook set poisoned)"));
-                return false;
-            }
-        };
-        match installed {
-            Ok(()) => {
-                log.log(&format!("{id}: main {main:?}, code {mono:?}"));
-                true
-            }
-            Err(e) => {
-                log.log(&format!("{id}: not installed ({e})"));
-                false
-            }
-        }
-    }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
-    {
-        let _ = log;
-        false
-    }
-}
-
 /// The frame scripts of the built-in plugins that are on: added to every web view the client
 /// creates. Returns whether the hook is in place or waits for the WebView2 runtime to load.
 fn install_frame_scripts(log: &Logger) -> bool {
@@ -1926,62 +1860,6 @@ fn install_voice_join(log: &Logger) -> bool {
         }
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
-    {
-        let _ = log;
-        false
-    }
-}
-
-/// CollapseChannels (2.4.23), if the user switched it on, from the structural
-/// `channel_sidebar`'s column target. Returns whether it is in place.
-fn install_collapse_channels(log: &Logger) -> bool {
-    #[cfg(target_arch = "x86_64")]
-    {
-        use crate::hooks::collapse_channels;
-        use phoecord_transport::config::{Config, Paths};
-        let id = collapse_channels::ID;
-        let paths = Paths::resolve();
-        if !paths.config.is_file() {
-            return false;
-        }
-        if !Config::load(&paths.config).is_ok_and(|cfg| collapse_channels::wanted(&cfg)) {
-            return false;
-        }
-        let Some(found) = structural().map(|s| &s.targets.collapse_channels) else {
-            log.log(&format!("{id}: off (no structural locators on this build)"));
-            return false;
-        };
-        let &column = match found {
-            Ok(v) => v,
-            Err(e) => {
-                log.log(&format!("{id}: off ({e})"));
-                return false;
-            }
-        };
-        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
-        // process.
-        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
-        let installed = match crate::hook::global().lock() {
-            // SAFETY: the target is the unique match of its locator in this image.
-            Ok(mut set) => unsafe { collapse_channels::prepare(&mut set, base + column) }
-                .and_then(|()| set.install_all()),
-            Err(_) => {
-                log.log(&format!("{id}: off (hook set poisoned)"));
-                return false;
-            }
-        };
-        match installed {
-            Ok(()) => {
-                log.log(&format!("{id}: patched"));
-                true
-            }
-            Err(e) => {
-                log.log(&format!("{id}: not installed ({e})"));
-                false
-            }
-        }
-    }
-    #[cfg(not(target_arch = "x86_64"))]
     {
         let _ = log;
         false
@@ -3114,9 +2992,7 @@ fn watch_pins() {
         });
 }
 
-/// The DM list's and the rail's order (2.3.19), for PinDMs and BetterFolders when on at start.
-/// Each list is its own: a locator that misses turns off only that list. Returns whether one is
-/// installed.
+/// The DM list's order (2.3.19), for PinDMs when on at start. Returns whether it is installed.
 fn install_list_order(
     log: &Logger,
     sigs: &[signatures::Signature],
@@ -3126,15 +3002,14 @@ fn install_list_order(
     #[cfg(target_arch = "x86_64")]
     {
         use crate::hooks::lists::{
-            early_dm, early_rail, early_status, enable, prepare_dm_order, prepare_rail_order,
-            same_as_placed,
+            early_dm, early_status, enable, prepare_dm_order, same_as_placed,
         };
         use crate::ui::lists::On;
         if let Some(status) = early_status() {
             log.log(status);
         }
         let on = crate::worker::lists_on();
-        if !on.pin_dms && !on.better_folders {
+        if !on.pin_dms {
             return false;
         }
         if on.pin_dms {
@@ -3178,48 +3053,18 @@ fn install_list_order(
                 }
             }
         }
-        let mut rail = false;
-        if on.better_folders {
-            if early_rail() {
-                rail = same_as_placed(sigs, structural(), crate::found::RAIL_ITEMS_CLONE);
-                if !rail {
-                    log.log("better_folders: rail order off (placed early by another build's signature)");
-                }
-            } else {
-                match scan.rail_items_clone() {
-                    // SAFETY: the target is the unique match of its locator in this image.
-                    Ok(found) => {
-                        match unsafe { prepare_rail_order(&mut set, base + found.rva as usize) } {
-                            Ok(()) => (rail, placed_now) = (true, true),
-                            Err(e) => log.log(&format!("better_folders: rail order off ({e})")),
-                        }
-                    }
-                    Err(e) => log.log(&format!("better_folders: rail order off ({e})")),
-                }
-            }
-        }
         if placed_now && let Err(e) = set.install_all() {
             log.log(&format!("lists: order not installed ({e})"));
             return false;
         }
         // Exactly these: an early detour whose signature is not this build's is turned off.
-        enable(On {
-            pin_dms: dm,
-            better_folders: rail,
-        });
-        if !dm && !rail {
+        enable(On { pin_dms: dm });
+        if !dm {
             return false;
         }
         let mut names = Vec::new();
         if dm {
             names.push("DM list");
-        }
-        if rail {
-            names.push(if early_rail() {
-                "rail, from the first frame"
-            } else {
-                "rail, from its next change"
-            });
         }
         if dm {
             watch_pins();

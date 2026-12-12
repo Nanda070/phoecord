@@ -86,8 +86,6 @@ pub mod click;
 pub mod client_state;
 /// ShikiCodeblocks' colours in the client's own code block (P.9).
 pub mod code_block;
-/// CollapseChannels: the channel column's width function replaced as a whole (task 2.4.23).
-pub mod collapse_channels;
 /// Colours outside the palette: `[remap]` on the client's colour builder (task 3.1.4).
 pub mod colour_remap;
 pub mod composer_probe;
@@ -99,7 +97,6 @@ pub mod detour;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod early;
 pub mod element;
-pub mod font;
 /// Plugins' scripts in the client's embedded web pages, through WebView2.
 #[cfg(feature = "dll")]
 pub mod frame_scripts;

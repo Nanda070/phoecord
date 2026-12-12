@@ -2043,12 +2043,10 @@ pub fn message_row_surface(
     use crate::hooks::message_row;
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    let veil = config.is_enabled("blur_nsfw");
     let timeouts = config.is_enabled("show_timeout_duration");
     let marks = header_marks_on(&config);
     if !config.is_enabled("message_logger")
         && !config.is_enabled("translate")
-        && !veil
         && !timeouts
         && !marks.0
         && !marks.1
@@ -2104,7 +2102,7 @@ pub fn message_row_surface(
     if builders.styling.is_some()
         && let Ok(_) = scan.element_layout()
     {
-        row_ui_surface(hooks, scan, base, log, builders, &config, &lang, veil);
+        row_ui_surface(hooks, scan, base, log, builders, &config, &lang);
         return;
     }
     // SAFETY: the builders are the client's own, and `add` puts the hook on `RowView`'s render
@@ -2125,15 +2123,6 @@ pub fn message_row_surface(
             phoecord_i18n::Localizer::new(&lang),
             message_row::translated,
         );
-        // Last, so the veil covers what the hooks above put into the row.
-        if veil {
-            message_row::add_veil(
-                hooks,
-                crate::hooks::ProcessMemory,
-                builders,
-                message_row::blurred,
-            );
-        }
     }
 }
 
@@ -3542,9 +3531,8 @@ pub fn row_ui_surface(
     builders: crate::hooks::element::Builders,
     config: &phoecord_transport::config::Config,
     lang: &str,
-    veil: bool,
 ) {
-    use crate::hooks::{frames::Frames, message_row, row_ui};
+    use crate::hooks::{frames::Frames, row_ui};
     // SAFETY: the style's layout was located in this image.
     let mut builders = unsafe { builders.with_layout() };
     // FakeNitro's emoji and stickers (2.4.10); once the rows are on, the plugin hides the embeds
@@ -3654,15 +3642,6 @@ pub fn row_ui_surface(
             },
             shared,
         );
-        // Last, so the veil covers what the row put into it.
-        if veil {
-            message_row::add_veil(
-                hooks,
-                crate::hooks::ProcessMemory,
-                builders,
-                message_row::blurred,
-            );
-        }
     }
 }
 
@@ -3731,7 +3710,6 @@ pub fn lists_on() -> crate::ui::lists::On {
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
     crate::ui::lists::On {
         pin_dms: config.is_enabled("pin_dms"),
-        better_folders: config.is_enabled("better_folders"),
     }
 }
 
