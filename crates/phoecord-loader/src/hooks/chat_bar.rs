@@ -683,6 +683,19 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;
 
+    /// The process's own state the tests meet: the list of switched-off buttons
+    /// ([`chat_buttons::hide`]) and the lead flag ([`LEAD_TAKEN`]). A test that changes it holds
+    /// the write side, so no other test draws meanwhile; every other test holds the read side.
+    static GLOBALS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+    fn shared() -> std::sync::RwLockReadGuard<'static, ()> {
+        GLOBALS.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn exclusive() -> std::sync::RwLockWriteGuard<'static, ()> {
+        GLOBALS.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
     const ORIGINAL: [u64; 4] = [0x11, 0x22, 0x33, 0];
 
     #[derive(Clone, Default)]
@@ -728,6 +741,7 @@ mod tests {
 
     #[test]
     fn a_button_switched_off_leaves_the_row_and_the_rest_move_up() {
+        let _guard = exclusive();
         let items = (0..=MAX_BUTTONS)
             .map(|i| item("hides", &format!("e{i}"), &format!("L{i}"), "chat_bar"))
             .collect();
@@ -836,6 +850,7 @@ mod tests {
 
     #[test]
     fn the_button_shows_the_state_by_its_tone() {
+        let _guard = shared();
         assert_ne!(button(true, "Translate"), button(false, "Translate"));
         assert_eq!(button(true, "Translate").texts(), ["🌐 Translate"]);
         assert_eq!(button(false, "x").presses()[0].key, KEY_AUTO);
@@ -846,6 +861,7 @@ mod tests {
 
     #[test]
     fn a_click_flips_the_switch_and_other_keys_do_nothing() {
+        let _guard = shared();
         let (state, t) = switch();
         let bar = ChatBar::new(Some(t), None, no_states());
         assert_eq!(bar.press(KEY_AUTO), None, "no composer drawn yet");
@@ -859,6 +875,7 @@ mod tests {
 
     #[test]
     fn only_chat_bar_entries_become_buttons_and_only_a_few() {
+        let _guard = shared();
         let mut items = vec![
             item("a", "copy", "Copy", "message"),
             item("silent", "toggle", "🔕 Silent", "chat_bar"),
@@ -891,6 +908,7 @@ mod tests {
 
     #[test]
     fn the_row_puts_translate_first_and_keys_the_plugin_buttons_in_order() {
+        let _guard = shared();
         assert_eq!(row(None, &[]), None);
         let b = |e: &str| Button {
             plugin: "p".into(),
@@ -915,6 +933,7 @@ mod tests {
 
     #[test]
     fn a_button_can_be_hidden_or_relabelled_by_its_text() {
+        let _guard = shared();
         let (tx, _rx) = mpsc::channel();
         let sink: Arc<dyn MenuSink> = Arc::new(Sink {
             items: vec![
@@ -944,6 +963,7 @@ mod tests {
 
     #[test]
     fn a_plugin_click_goes_to_its_plugin_and_shows_the_flip_at_once() {
+        let _guard = shared();
         let silent = Arc::new(AtomicBool::new(false));
         let (bar, clicks) = plugin_bar(
             vec![
@@ -976,6 +996,7 @@ mod tests {
 
     #[test]
     fn it_registers_on_the_composer_and_its_button_row_only() {
+        let _guard = shared();
         let mut hooks = ViewHooks::new();
         let (_, t) = switch();
         let bar = ChatBar::new(Some(t), None, no_states());
@@ -995,6 +1016,7 @@ mod tests {
 
     #[test]
     fn on_the_button_row_the_bar_sits_left_of_the_clients_buttons_bell_last() {
+        let _guard = shared();
         let (bar, _clicks) = plugin_bar(
             vec![
                 item(SILENT, "toggle", "Silent", "chat_bar"),
@@ -1033,6 +1055,7 @@ mod tests {
 
     #[test]
     fn a_lead_element_goes_first_in_the_same_row_left_of_the_bar() {
+        let _guard = exclusive();
         let (bar, _clicks) = plugin_bar(
             vec![item("other", "go", "Go", "chat_bar")],
             Arc::new(AtomicBool::new(false)),
@@ -1072,6 +1095,7 @@ mod tests {
 
     #[test]
     fn on_the_button_row_with_nothing_to_show_the_row_is_left_alone() {
+        let _guard = shared();
         let (out, calls) = draw_on(
             View::ComposerButtons,
             stand_in::BUILDERS,
@@ -1083,6 +1107,7 @@ mod tests {
 
     #[test]
     fn the_fallback_placement_counts_from_the_composers_bottom() {
+        let _guard = shared();
         let at = placement(false);
         assert!(at.from_bottom && !at.from_left);
         assert_eq!(placement(true).right, at.right - SLOT);
@@ -1090,6 +1115,7 @@ mod tests {
 
     #[test]
     fn the_silent_toggle_is_a_bell_apart_without_its_label() {
+        let _guard = shared();
         let (bar, _clicks) = plugin_bar(
             vec![
                 item(SILENT, "toggle", "Silent", "chat_bar"),
@@ -1116,6 +1142,7 @@ mod tests {
 
     #[test]
     fn fake_deafen_is_an_icon_with_its_label_as_tooltip_red_only_while_on() {
+        let _guard = shared();
         for on in [false, true] {
             let button = Button {
                 plugin: DEAFEN.into(),
@@ -1137,6 +1164,7 @@ mod tests {
 
     #[test]
     fn the_buttons_are_pinned_over_the_chat_input() {
+        let _guard = shared();
         let (_, t) = switch();
         let bar = ChatBar::new(Some(t), None, no_states());
         let (out, calls) = draw(stand_in::BUILDERS, bar);
@@ -1154,6 +1182,7 @@ mod tests {
 
     #[test]
     fn with_nothing_to_show_or_without_clicks_the_chat_input_is_left_alone() {
+        let _guard = shared();
         let (out, calls) = draw(stand_in::BUILDERS, ChatBar::new(None, None, no_states()));
         assert_eq!(out, ORIGINAL);
         assert!(calls.is_empty());
