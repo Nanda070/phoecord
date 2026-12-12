@@ -378,6 +378,7 @@ mod tests {
             ("spotify", crate::hooks::spotify_player::SPOTIFY_KEYS),
             ("toolbox", crate::hooks::toolbox::TOOLBOX_KEYS),
             ("role button", crate::hooks::role_button::ROLE_KEYS),
+            ("role dots", crate::hooks::role_dots::DOT_KEYS),
         ];
         #[cfg(feature = "dll")]
         bases.extend([

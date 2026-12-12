@@ -3990,6 +3990,7 @@ fn install_view_wraps(
             log.log("radial status: off (the avatar's size byte was not decoded on this build)");
         }
         role_button_surface(&mut hooks, &scan, base, log);
+        crate::worker::role_dots_surface(&mut hooks, &scan, base, log);
         crate::worker::title_bar_surface(&mut hooks, &scan, base, log);
         if settings.is_ok() {
             crate::worker::account_surface(

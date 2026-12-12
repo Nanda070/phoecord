@@ -262,6 +262,7 @@ pub fn prepare_linux_views(
     avatar_surface(&mut hooks, scan, base, log);
     radial_status_surface(&mut hooks, scan, base, log);
     role_button_surface(&mut hooks, scan, base, log);
+    role_dots_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     if !skip.is_empty() {
         log.log(&format!("{}: leaving out {skip}", crate::hooks::skip::VAR));
@@ -1128,6 +1129,77 @@ pub fn role_button_surface(
     // builder only.
     unsafe {
         role_button::add(hooks, crate::hooks::ProcessMemory, builders, shared, out);
+    }
+}
+
+/// BetterRoleDot's dots under the client's own role pills (P.58): registered only when
+/// `better_role_dot` is on at start and the element, text, style and click functions are found;
+/// it hooks the profile's roles section builder (`profile_roles_render`) like
+/// [`role_button_surface`], whose button it stacks with. A click copies the role's colour.
+pub fn role_dots_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::role_dots;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled(phoecord_plugins::better_role_dot::ID) {
+        return;
+    }
+    let options = role_dots::options(config.plugins.get(phoecord_plugins::better_role_dot::ID));
+    let found = (|| {
+        let builders = scan.element_builders().map_err(|e| e.to_string())?;
+        let text = scan.element_text().map_err(|e| e.to_string())?;
+        let styling = scan.element_styling().map_err(|e| e.to_string())?;
+        scan.element_layout().map_err(|e| e.to_string())?;
+        let clicks = scan.element_clicks().map_err(|e| e.to_string())?;
+        Ok::<_, String>((builders, text, styling, clicks))
+    })();
+    let (found, text, styling, clicks) = match found {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("role dots: off ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(crate::hooks::element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+        .with_clicks(crate::hooks::click::Clicks::at(
+            base + clicks.target.interactivity_rva as usize,
+            base + clicks.target.alloc_rva as usize,
+        ))
+    };
+    let shared = role_dots::DotClicks::new(options, Box::new(crate::ui::clipboard::copy_text));
+    if !shared.route() {
+        return log.log("role dots: off, clicks not routed");
+    }
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    log.log("role dots: on");
+    // SAFETY: the builders are the client's own, and `add` puts the hook on the roles section's
+    // builder only.
+    unsafe {
+        role_dots::add(
+            hooks,
+            crate::hooks::ProcessMemory,
+            builders,
+            shared,
+            phoecord_plugins::names::shared_names(),
+            out,
+        );
     }
 }
 

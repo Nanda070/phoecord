@@ -85,7 +85,7 @@ pub fn member(
 }
 
 /// The server the client's profile request for `user` named.
-fn profile_guild(user: u64) -> Option<u64> {
+pub(crate) fn profile_guild(user: u64) -> Option<u64> {
     crate::hooks::profile::seen()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -93,7 +93,7 @@ fn profile_guild(user: u64) -> Option<u64> {
         .guild
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
