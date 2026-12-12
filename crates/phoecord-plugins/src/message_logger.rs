@@ -51,6 +51,8 @@ const DEFAULT_CACHE: usize = 5000;
 const MIN_CACHE: usize = 100;
 /// The flag of a message only you see.
 const EPHEMERAL: i64 = 1 << 6;
+/// `SUPPRESS_NOTIFICATIONS` ("@silent"): no sound, toast or ping for a message put back.
+const SUPPRESS_NOTIFICATIONS: i64 = 1 << 12;
 pub const MENU_CLEAR_MESSAGE: &str = "clear_message_history";
 const MENU_CLEAR_CHANNEL: &str = "clear_channel_log";
 pub const MENU_HISTORY: &str = "view_edit_history";
@@ -459,6 +461,8 @@ pub struct MessageLogger {
     /// Messages the client removed itself when you deleted them (the request left; Discord has
     /// not confirmed yet): the confirmation must bring them back, not update them.
     dropped: Mutex<VecDeque<u64>>,
+    /// The newest message id seen per channel (its `last_message_id`).
+    newest: Mutex<BTreeMap<u64, u64>>,
     marks: Arc<Marks>,
 }
 
@@ -492,6 +496,7 @@ impl MessageLogger {
             cache: Mutex::new(Cache::default()),
             ghosts: Mutex::default(),
             dropped: Mutex::default(),
+            newest: Mutex::default(),
             marks,
         }
     }
@@ -710,6 +715,12 @@ impl MessageLogger {
         if let Some(id) = msg.id_at(&["id"]) {
             if let Some(channel) = msg.id_at(&["channel_id"]) {
                 self.marks.seen_live(channel, id);
+                let mut newest = self.newest.lock().unwrap_or_else(|e| e.into_inner());
+                let top = newest.entry(channel).or_insert(id);
+                *top = (*top).max(id);
+                while newest.len() > 1024 {
+                    newest.pop_first();
+                }
             }
             self.with_cache(s, |c| c.put(id, msg.clone()));
         }
@@ -1155,7 +1166,27 @@ impl Plugin for MessageLogger {
                         match self.deleted(host, &s, id) {
                             Some(mut shown) if dropped && !self.marks.in_rows() => {
                                 // The client removed the message itself: an update of a message
-                                // it no longer has shows nothing, so it is added again, quietly.
+                                // it no longer has shows nothing. Only the channel's newest
+                                // message is added again (older ones would move the read state
+                                // and look new; they come back with the history), and quietly:
+                                // @silent, no mentions, its own id and timestamp.
+                                let channel = shown.id_at(&["channel_id"]).unwrap_or(0);
+                                let newest = self
+                                    .newest
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .get(&channel)
+                                    .copied()
+                                    .unwrap_or(0);
+                                if id < newest {
+                                    host.log(&format!(
+                                        "message_logger: message {id} is not the newest of channel {channel}: kept for its history, not added back live"
+                                    ));
+                                    rewrite(payload, "MESSAGE_UPDATE", shown);
+                                    return Verdict::Changed;
+                                }
+                                let flags = shown.get("flags").and_then(Val::as_i64).unwrap_or(0);
+                                shown.set("flags", Val::Int(flags | SUPPRESS_NOTIFICATIONS));
                                 for key in ["mentions", "mention_roles"] {
                                     shown.set(key, Val::List(Vec::new()));
                                 }
@@ -1951,7 +1982,15 @@ hej"
         let p = MessageLogger::new();
         let mut h = host();
         let mut create = j(&create_json(520, 9, true, 1));
-        create.set("mentions", j(r#"[{"id":"2"}]"#));
+        create
+            .get_mut("d")
+            .unwrap()
+            .set("mentions", j(r#"[{"id":"2"}]"#));
+        create.get_mut("d").unwrap().set("flags", Val::Int(1));
+        create.get_mut("d").unwrap().set(
+            "timestamp",
+            Val::Str("2026-01-01T00:00:00.000000+00:00".into()),
+        );
         let mut payload = create;
         let mut extra = Vec::new();
         p.on_event(
@@ -1968,6 +2007,25 @@ hej"
         assert_eq!(d.str_at(&["t"]), Some("MESSAGE_CREATE"));
         assert!(d.str_at(&["d", "content"]).unwrap().starts_with(DELETED));
         assert_eq!(d.at(&["d", "mentions"]).map(|m| m.as_list().len()), Some(0));
+        assert_eq!(
+            d.at(&["d", "flags"])
+                .and_then(Val::as_i64)
+                .map(|f| f & SUPPRESS_NOTIFICATIONS),
+            Some(SUPPRESS_NOTIFICATIONS),
+            "@silent"
+        );
+        assert_eq!(d.str_at(&["d", "id"]), Some("520"));
+        assert_eq!(
+            d.str_at(&["d", "timestamp"]),
+            Some("2026-01-01T00:00:00.000000+00:00")
+        );
+        // A message with a newer one after it is not added back live (history only).
+        dispatch(&p, &mut h, &create_json(523, 9, true, 1));
+        dispatch(&p, &mut h, &create_json(524, 9, true, 2));
+        local_delete(&p, &mut h, 523, 9);
+        let (v, d, _) = dispatch(&p, &mut h, &delete_json(523, 9));
+        assert_eq!(v, Verdict::Changed);
+        assert_eq!(d.str_at(&["t"]), Some("MESSAGE_UPDATE"));
         // A deletion the client did not make itself stays an update.
         dispatch(&p, &mut h, &create_json(521, 9, true, 2));
         let (_, d, _) = dispatch(&p, &mut h, &delete_json(521, 9));
