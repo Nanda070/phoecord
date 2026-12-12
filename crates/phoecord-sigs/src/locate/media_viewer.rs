@@ -26,7 +26,7 @@ const ITEM_FIELD: &[u8] = b"can_copy_image";
 const START_FIELD: &[u8] = b"has_gallery";
 
 /// The function building the avatar's `ViewerStart` and where its flags sit.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AvatarViewer {
     /// `fn(out: &mut ViewerStart, url, len, animated, options) -> out`.
     pub build: usize,

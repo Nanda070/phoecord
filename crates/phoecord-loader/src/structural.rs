@@ -405,6 +405,7 @@ mod tests {
             rail: miss(),
             open_server: miss(),
             mosaic: miss(),
+            avatar_viewer: miss(),
             image_into_any: miss(),
             view_renders: Vec::new(),
             settings_page: Err("not in this test".into()),

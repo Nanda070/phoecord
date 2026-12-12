@@ -281,6 +281,7 @@ mod tests {
             rail: Err("x".into()),
             open_server: Err("x".into()),
             mosaic: Err("x".into()),
+            avatar_viewer: Err("x".into()),
             image_into_any: Err("x".into()),
             view_renders: Vec::new(),
             settings_page: Err("not in this test".into()),

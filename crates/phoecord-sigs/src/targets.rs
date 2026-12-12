@@ -17,6 +17,7 @@ use crate::{
         chat::PaneCommands,
         http::{RequestLayout, ResponseLayout},
         mana_theme::ManaTheme,
+        media_viewer::AvatarViewer,
         mosaic::Mosaic,
         settings_page::SettingsPageFns,
         transport,
@@ -138,6 +139,11 @@ pub struct Targets {
     /// The message's media mosaic (`locate::mosaic::mosaic`), `func` and `child` as RVAs;
     /// NoMosaic (2.4.15) detours `func`. Kept apart from [`Targets::report`] like `tweaks`.
     pub mosaic: Found<Mosaic>,
+    /// The builder of the media viewer's start for an avatar (`locate::media_viewer`), `build` as
+    /// an RVA, and where its flags sit; ViewIcons (P.1) turns copy and save on once it returns.
+    /// Kept apart from [`Targets::report`] like `tweaks`.
+    #[serde(default = "avatar_viewer_not_run")]
+    pub avatar_viewer: Found<AvatarViewer>,
     /// The image element's `into_any_element` (`locate::image::image_into_any`, #438) as an RVA,
     /// and the element's size: the loader's `element_image_into_any` in place of a per-build
     /// signature, taken only when the size is the one the loader builds.
@@ -172,6 +178,10 @@ fn stream_hd_not_run() -> Found<Patch> {
 
 fn animate_not_run() -> Found<Patch> {
     Err("not run on this cached result".into())
+}
+
+fn avatar_viewer_not_run() -> Found<AvatarViewer> {
+    Err("not located by this locator code".to_owned())
 }
 
 fn open_server_not_run() -> Found<OpenServer> {
@@ -552,6 +562,7 @@ impl Targets {
                     rail: Err(not_x86()),
                     open_server: Err(not_x86()),
                     mosaic: Err(not_x86()),
+                    avatar_viewer: Err(not_x86()),
                     image_into_any: Err(not_x86()),
                     view_renders: Vec::new(),
                     table: Vec::new(),
@@ -651,6 +662,10 @@ impl Targets {
                 child: rva(m.child),
                 ..m
             }),
+            avatar_viewer: crate::locate::media_viewer::avatar_viewer(ix).map(|v| AvatarViewer {
+                build: rva(v.build),
+                ..v
+            }),
             image_into_any: crate::locate::image::image_into_any(ix)
                 .map(|(f, size)| (rva(f), size)),
             view_renders: view_renders(ix, rva),
@@ -667,7 +682,7 @@ impl Targets {
         }
     }
 
-    /// `call_buttons`, `channel_sidebar`'s column, `pane_commands` and `mosaic`, apart from [`Targets::report`] like
+    /// `call_buttons`, `channel_sidebar`'s column, `pane_commands`, `avatar_viewer` and `mosaic`, apart from [`Targets::report`] like
     /// [`Tweaks::report`]: a plugin's miss is not a failed build check.
     pub fn calls_report(&self) -> Vec<(&'static str, Result<String, String>)> {
         vec![
@@ -741,6 +756,18 @@ impl Targets {
                 self.pane_commands
                     .as_ref()
                     .map(|p| format!("reply {:#010x}, edit {:#010x}", p.reply, p.edit))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "avatar_viewer",
+                self.avatar_viewer
+                    .as_ref()
+                    .map(|v| {
+                        format!(
+                            "{:#010x}, items +{:#x}, hide options +{:#x}, copy +{:#x}, save +{:#x}",
+                            v.build, v.items, v.hide_options, v.copy, v.save
+                        )
+                    })
                     .map_err(Clone::clone),
             ),
             (
