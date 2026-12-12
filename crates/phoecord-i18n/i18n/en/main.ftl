@@ -231,6 +231,7 @@ plugin-desc-no_onboarding_delay = Skip the 3-second waits of a server's onboardi
 plugin-desc-dont_round_my_timestamps = Round relative timestamps down, so 7.6 years shows as 7 (Phoenix)
 plugin-desc-better_activities = Activity icons in the member list and every activity on a profile (Phoenix)
 plugin-desc-oneko = A cat that follows the mouse over the client (Phoenix)
+plugin-desc-better_role_dot = Click a role colour dot to copy the colour (Phoenix: dots under a profile's roles)
 plugin-desc-always_expand_roles = Draw every role in profile popouts, with no "View All Roles" button (Phoenix)
 plugin-desc-no_f1 = Stop F1 from opening Discord's help page (Phoenix)
 plugin-desc-no_pending_count = Hide the count of incoming friend requests (Phoenix)

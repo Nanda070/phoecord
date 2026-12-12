@@ -14,6 +14,7 @@ pub mod anonymise_file_names;
 pub mod anti_rickroll;
 pub mod better_activities;
 pub mod better_gif_alt_text;
+pub mod better_role_dot;
 pub mod better_search;
 pub mod better_sessions;
 pub mod better_settings;
@@ -327,6 +328,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "view_icons",
         "ru",
         include_str!("../i18n/ru/view_icons.ftl"),
+    ),
+    (
+        "better_role_dot",
+        "en",
+        include_str!("../i18n/en/better_role_dot.ftl"),
+    ),
+    (
+        "better_role_dot",
+        "ru",
+        include_str!("../i18n/ru/better_role_dot.ftl"),
     ),
     (
         "copy_user_urls",
@@ -1490,6 +1501,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(better_activities::BetterActivities::new()),
         Box::new(oneko::Oneko::new()),
         Box::new(always_expand_roles::AlwaysExpandRoles::new()),
+        Box::new(better_role_dot::BetterRoleDot::new()),
         Box::new(no_f1::NoF1::new()),
         Box::new(disable_call_idle::DisableCallIdle::new()),
         Box::new(streamer_mode_on_stream::StreamerModeOnStream::new()),

@@ -78,6 +78,7 @@ pub const KNOWN: &[&str] = &[
     "global_badges",
     "usrbg",
     "spotify_tweaks",
+    "better_role_dot",
     "disable_call_idle",
     "no_f1",
     "no_pending_count",
@@ -1652,6 +1653,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Bool,
                 Val::Bool(true),
                 "setting-strip-sensitive-data",
+            ),
+        ],
+        "better_role_dot" => vec![
+            SettingSpec::new(
+                "bothStyles",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-better-role-dot-both-styles",
+            ),
+            SettingSpec::new(
+                "copyRoleColorInEmbed",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-better-role-dot-embed",
             ),
         ],
         "spotify_tweaks" => vec![
