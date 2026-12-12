@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+- CharacterCounter is off in this release on every system: reading the draft through the composer's input handler crashed Discord on Windows when the plugin was on (also in 0.10.4). Turning it on now only logs `character counter: off (draft reader disabled pending a safe read)`.
+
 ### Fixed
 
 - CharacterCounter on Stable 2.0.101321 draws its count in the chat bar's button row, left of PhoeCord's buttons (before, over the composer), and redraws it at once when the draft changes, deleting included; it is sometimes one key behind. Still off by default.
