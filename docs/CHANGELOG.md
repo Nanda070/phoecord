@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- Portable mode in `phoecord.exe`, groundwork for PhoeCord Portable (not user-facing yet; the launcher, the zip and the other parts come later): with a `portable.txt` beside `phoecord.exe` (or one folder up) PhoeCord keeps its config, plugins, themes, CA, logs and updates in `<root>\data\phoecord`, the loader's signatures, `locators.json` and `loader.log` in `<root>\data\local`, and gives the Discord Phoenix it starts its own `LIBDISCORD_DATA_DIR` / `LIBDISCORD_ROAMING_DIR` (`<root>\data\phoenix`), `LOCALAPPDATA`, `APPDATA`, `TEMP` and `TMP`. Phoenix is looked for, downloaded and updated only in `<root>\phoenix`; the PC's own Discord and Phoenix are never picked up. `PHOECORD_CONFIG` / `PHOECORD_DATA` set by hand still win. `phoecord.log` and `loader.log` say `portable: root <path>` at start; a restart finds the folder again by itself. Autostart, shortcuts, the CA store and the self-update still act on the PC (next tasks).
+
 ## [1.0.2] - 2026-12-12
 
 PhoeCord 1.0.2: AlwaysAnimate animates emojis, GIFs, stickers, server icons and banners (and keeps Game Mode off); new QuickMention, AddAttachments and NoTypingAnimation; CallTimer with several accounts; CharacterCounter back (off by default); faster start; HideComposerButtons keeps PhoeCord's buttons; the Experiments list scrolls to every option.
