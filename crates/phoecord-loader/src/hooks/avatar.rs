@@ -729,6 +729,7 @@ mod tests {
         assert!(hook.off.load(Ordering::Acquire));
     }
 
+    #[cfg(native_hooks)]
     #[test]
     fn a_link_held_one_pointer_down_is_found_and_the_words_are_summed_up() {
         let link =
