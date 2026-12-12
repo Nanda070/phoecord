@@ -446,6 +446,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_font_changer(log);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
+            patched |= install_avatar_viewer(log);
         }
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
@@ -2031,6 +2032,72 @@ fn install_no_mosaic(log: &Logger) -> bool {
                 log.log(&format!(
                     "{id}: patched (items +{:#x}/+{:#x}, stride {:#x})",
                     m.items_ptr, m.items_len, m.stride
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// ViewIcons' copy and save in the media viewer's avatars (P.1), if the user switched the
+/// plugin on, from the structural `avatar_viewer` target. Returns whether it is in place.
+fn install_avatar_viewer(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::avatar_viewer;
+        use phoecord_transport::config::{Config, Paths};
+        let id = "view_icons viewer";
+        let paths = Paths::resolve();
+        if !paths.config.is_file() {
+            return false;
+        }
+        if !Config::load(&paths.config).is_ok_and(|cfg| avatar_viewer::wanted(&cfg)) {
+            return false;
+        }
+        let Some(found) = structural().map(|s| &s.targets.avatar_viewer) else {
+            log.log(&format!("{id}: off (no structural locators on this build)"));
+            return false;
+        };
+        let v = match found {
+            Ok(v) => *v,
+            Err(e) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+        };
+        let layout = avatar_viewer::Layout {
+            items: v.items,
+            hide_options: v.hide_options,
+            copy: v.copy,
+            save: v.save,
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the builder is the unique match of the structural locator in this image,
+            // and the layout is what it read for the `ViewerStart` it builds.
+            Ok(mut set) => unsafe { avatar_viewer::prepare(&mut set, base + v.build, layout) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: patched (items +{:#x}, hide options +{:#x}, copy +{:#x}, save +{:#x})",
+                    v.items, v.hide_options, v.copy, v.save
                 ));
                 true
             }

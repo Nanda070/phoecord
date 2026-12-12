@@ -65,6 +65,8 @@ pub mod ask;
 /// FixImagesQuality's default mode on Phoenix (task 2.3.9).
 pub mod attachment_size;
 pub mod avatar;
+/// ViewIcons' copy and save of an avatar in the client's media viewer (P.1).
+pub mod avatar_viewer;
 /// The theme's background picture behind the client, on the view-render wrap (task 3.1.4).
 pub mod background;
 /// ViewIcons' click on a profile's banner, on `BaseUserProfileBanner`'s render closures (P.1).
