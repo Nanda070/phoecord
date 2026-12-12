@@ -514,49 +514,6 @@ impl ComposerField {
         self.misses
     }
 
-    /// The first entity reference in `bytes` (an entity of the same app as the reference field)
-    /// whose id is one of the entities the last [`ComposerField::reached`] found: its offset and id.
-    pub fn entity_in(&self, bytes: &[u8]) -> Option<(usize, usize)> {
-        let reference = self.reference.as_ref()?;
-        (0..bytes.len().saturating_sub(31))
-            .step_by(8)
-            .find_map(|at| {
-                let w =
-                    |i: usize| usize::from_le_bytes(bytes[at + i..at + i + 8].try_into().unwrap());
-                let words = [w(0), w(8), w(16), w(24)];
-                (self.ids.contains(&words[0]) && Self::other_kind(&words, reference).is_some())
-                    .then_some((at, words[0]))
-            })
-    }
-
-    /// The first entity reference in `bytes` of any entity of the reference field's app (its map
-    /// word shared, its own id): its offset and id. Not limited to the composer's own entities.
-    pub fn any_entity_in(&self, bytes: &[u8]) -> Option<(usize, usize)> {
-        let reference = self.reference.as_ref()?;
-        (0..bytes.len().saturating_sub(31))
-            .step_by(8)
-            .find_map(|at| {
-                let w =
-                    |i: usize| usize::from_le_bytes(bytes[at + i..at + i + 8].try_into().unwrap());
-                let words = [w(0), w(8), w(16), w(24)];
-                Self::other_kind(&words, reference).map(|_| (at, words[0]))
-            })
-    }
-
-    /// Whether the client's entity map holds the entity `id` now (`Some(false)` while it is leased
-    /// by an update in progress, which is when reading or updating it again aborts the client);
-    /// `None` when the map's `get` is not known.
-    ///
-    /// # Safety
-    /// As [`ComposerField::read`]; `reached` has run, so `get` is the client's.
-    pub unsafe fn entity_present(&self, app: usize, id: usize) -> Option<bool> {
-        let Some(Some(get)) = self.get else {
-            return None;
-        };
-        // SAFETY: the caller's contract; `get` is the client's `EntityMap::get`.
-        Some(unsafe { get(app + APP_ENTITIES, id as u32, (id >> 32) as u32) } != 0)
-    }
-
     /// What the last read of a rich text state saw: its text pointer and length.
     pub fn words(&self) -> Option<(usize, usize)> {
         self.words
