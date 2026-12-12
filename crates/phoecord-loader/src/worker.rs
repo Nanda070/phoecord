@@ -191,6 +191,8 @@ pub fn prepare_linux_views(
 ) -> Vec<&'static str> {
     use crate::hooks::view_wrap::{self, ViewHooks};
     let mut hooks = ViewHooks::new();
+    // Before the overlay and the modals: the picture is the innermost layer.
+    background_surface(&mut hooks, scan, base, log);
     overlay_surface(&mut hooks, scan, base, log);
     // The plugins' windows (ViewIcons' image window, the settings pages' plugin windows): on the
     // root view with the overlay; they come from the proxy over the socket (3.4.4).
@@ -225,6 +227,26 @@ pub fn prepare_linux_views(
             );
         }
     }
+    // Stage 5 (3.4.4): the plugins' surfaces in the chat, the lists and the window, as on
+    // Windows; each registers only when its plugins are on and its functions are found.
+    message_row_surface(&mut hooks, scan, base, log);
+    message_click_surface(&mut hooks, scan, base, log);
+    if views.is_some_and(|l| l.member_known()) {
+        member_row_surface(&mut hooks, scan, base, log);
+        name_icons_surface(&mut hooks, scan, base, log);
+    } else {
+        log.log("view wrap: member rows off (no member row view on this build)");
+    }
+    voice_row_surface(&mut hooks, scan, base, log);
+    dm_pin_surface(&mut hooks, scan, base, log);
+    chat_bar_surface(&mut hooks, scan, base, log);
+    character_counter_surface(&mut hooks, scan, base, log);
+    typing_surface(&mut hooks, scan, base, log);
+    typing_row_surface(&mut hooks, scan, base, log);
+    streamer_mode_surface(&mut hooks, scan, base, log);
+    title_bar_surface(&mut hooks, scan, base, log);
+    call_timer_surface(&mut hooks, scan, base, log);
+    spotify_player_surface(&mut hooks, scan, base, log);
     avatar_surface(&mut hooks, scan, base, log);
     role_button_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();

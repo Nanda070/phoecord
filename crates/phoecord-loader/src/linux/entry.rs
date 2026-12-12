@@ -249,6 +249,20 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             if views.contains(&crate::found::View::App.signature()) {
                 crate::ui::modal::set_available(true);
             }
+            // As on Windows: the rows now say what was deleted or edited and show translations,
+            // so the plugins in this process stop writing them into the messages' text.
+            if views.contains(&crate::found::View::MessageRow.signature()) {
+                phoecord_plugins::message_logger::shared_marks().show_in_rows();
+                phoecord_plugins::translate::shared_translations().show_in_rows();
+                phoecord_plugins::message_link_embeds::shared_previews().show_in_rows();
+                if crate::worker::ROW_IMAGES.load(std::sync::atomic::Ordering::Relaxed) {
+                    phoecord_plugins::fake_nitro_view::shared_view().show_images();
+                }
+            }
+            if views.contains(&crate::found::View::ComposerButtons.signature()) {
+                crate::hooks::chat_bar::ROW_WRAPPED
+                    .store(true, std::sync::atomic::Ordering::Release);
+            }
             if let Some(t) = theme {
                 crate::worker::start_linux_theme(log, t);
             }
