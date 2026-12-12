@@ -115,7 +115,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.74** | VoiceChatDoubleClick | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
 | **P.75** | BetterSearch | everything | search, settings, the rest | ctyzc | 1.x | 3.2.6 | ✅ |
 | **P.76** | BetterSettings | everything | search, settings, the rest | ctyzc (ruling 2026-12-12) | 1.x | 3.2.6 | ⏳ |
-| **P.77** | FullSearchContext | everything | search, settings, the rest | ctyzc (ruling 2026-12-12) | 1.x | 3.2.6 | ⏳ |
+| **P.77** | FullSearchContext | a live check (2.5.1): after a message search "Search Results" under Home lists its results, and the picked one's copy, pin and delete lines work. A window of the plugin's, not the client's own menu on a result (not located); Reply, Forward, reactions, Mark Unread and Edit left out (they need the client) | search, settings, the rest | ctyzc (ruling 2026-12-12) | 1.x | 3.2.6 | ✅ |
 | **P.78** | LoadingQuotes | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
 | **P.79** | oneko | a live check (2.5.1): the cat follows the cursor over the client, sleeps when it catches it, hides with the window | search, settings, the rest | ken | 1.x | 3.2.6 | ✅ merged (#499, in 0.10.0) |
 

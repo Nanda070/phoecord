@@ -322,7 +322,9 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.77. FullSearchContext (owner: ctyzc; 1.x)
 
-**Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
+**Done:** `full_search_context`, Vencord's port as a window: the results of the last `GET …/messages/search` answer are kept; "Search Results" under Home lists them and gives the picked one Copy Text, Copy Message Link, Copy Message ID, Copy Author ID (Vencord's addition), Copy Channel ID, Pin/Unpin and a confirmed Delete. Stand-in tests.
+
+**Left:** the live run (2.5.1); the client's own menu on a search result (to find in RE: the search result row's context menu) and the entries that need the client (Reply, Forward, reactions, Mark Unread, Edit). **Where:** search, settings, the rest. **From:** 3.2.6.
 
 ### P.78. LoadingQuotes (owner: not assigned; 1.x)
 
