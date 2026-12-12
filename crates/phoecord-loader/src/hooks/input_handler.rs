@@ -136,6 +136,8 @@ pub struct HandlerReader {
     /// in it is replaced every frame.
     home: Option<Found>,
     traces: u32,
+    /// Rounds in which the slot held no handler.
+    empty: u32,
     /// Calls in a row skipped for want of the composer's entity in the data.
     stale: u32,
     dumped: bool,
@@ -161,6 +163,7 @@ impl HandlerReader {
             searched: None,
             home: None,
             traces: 0,
+            empty: 0,
             stale: 0,
             dumped: false,
             candidate_lines: 0,
@@ -209,29 +212,31 @@ impl HandlerReader {
             && (0..6).all(|i| w(HEADER + i).is_some_and(|f| self.in_image(f)))
     }
 
-    /// Whether the data of the pair at `f.loc` holds an entity of this app now.
-    fn holds_entity(&self, mem: &dyn Memory, f: &Found) -> bool {
-        let mut data = [0u8; DATA];
-        mem.word(f.loc)
-            .is_some_and(|d| pointer_like(d) && mem.read(d, &mut data))
-            && self
-                .field
-                .entity_in(&data)
-                .or_else(|| self.field.any_entity_in(&data))
-                .is_some()
-    }
-
-    /// Whether the pair still stands where it was found: the same vtable, a data pointer, and
-    /// the handler's app word in front of it.
-    fn still(&self, mem: &dyn Memory, f: &Found, app_ptr: usize) -> bool {
-        let (Some(data), Some(vt), Some(app)) = (
+    /// Why the pair does not stand where it was found now (the handler is out of the window's
+    /// state around events and while a frame is made, and a new one is put in): the words that
+    /// were read, `Ok` when it holds the pinned vtable, a data pointer and this app's cell.
+    fn still_why(&self, mem: &dyn Memory, f: &Found, app_ptr: usize) -> Result<(), String> {
+        let (Some(data), Some(vt), Some(cell)) = (
             mem.word(f.loc),
             mem.word(f.loc + 8),
             mem.word(f.loc - HANDLER_PAIR),
         ) else {
-            return false;
+            return Err("the slot is not readable".to_owned());
         };
-        vt == f.vtable && pointer_like(data) && is_app_cell(app, app_ptr)
+        if vt == f.vtable && pointer_like(data) && is_app_cell(cell, app_ptr) {
+            Ok(())
+        } else {
+            Err(format!(
+                "slot at {:#x}: cell word {cell:#x} (app {app_ptr:#x}, cell ok {}), data {data:#x}, vtable {}",
+                f.loc,
+                is_app_cell(cell, app_ptr),
+                if vt == f.vtable {
+                    "the same".to_owned()
+                } else {
+                    format!("image+{:#x}", vt.wrapping_sub(self.image.start))
+                }
+            ))
+        }
     }
 
     /// How many of the vtable's first [`METHODS`] methods begin like a function with a body (a
@@ -357,26 +362,23 @@ impl HandlerReader {
                 );
             }
         }
-        if self.found.is_some_and(|f| !self.still(mem, &f, app)) {
-            let lost = self.found.take();
+        // The slot is kept while the vtable in it is the pinned one or nothing: it is empty
+        // around events and while a frame is made (the call then waits for a round it is not).
+        // Another handler's vtable in it is a different slot.
+        if let Some(f) = self.found
+            && let Some(vt) = mem.word(f.loc + 8)
+            && vt != f.vtable
+            && self.vtable_like(mem, vt)
+        {
+            self.found = None;
             self.trace(
                 log,
                 format!(
-                    "the slot at {:#x?} is not a handler now",
-                    lost.map(|f| f.loc)
+                    "the slot at {:#x} holds another handler now (vtable image+{:#x})",
+                    f.loc,
+                    vt.wrapping_sub(self.image.start)
                 ),
             );
-        }
-        // The handler is taken out of the window's state and put back around events, and a
-        // new one is set every frame, so its data changes while the slot does not: the slot
-        // found before is looked at again at once, before any search of memory.
-        if self.found.is_none()
-            && let Some(home) = self.home
-            && self.still(mem, &home, app)
-            && self.holds_entity(mem, &home)
-        {
-            self.found = Some(home);
-            self.trace(log, format!("the slot at {:#x} taken again", home.loc));
         }
         // A slot kept for many rounds without the composer's entity is searched around (the
         // slot is kept, and replaced only by one whose data has the entity), never given up.
@@ -551,6 +553,14 @@ impl HandlerReader {
         slot: usize,
         log: &LogFn,
     ) -> Result<Option<String>, String> {
+        if let Err(why) = self.still_why(mem, f, app) {
+            self.empty = self.empty.saturating_add(1);
+            self.trace(
+                log,
+                format!("slot empty this round ({} so far): {why}", self.empty),
+            );
+            return Ok(None);
+        }
         // The slot is read fresh every round (the handler in it is replaced every frame). It
         // is called only if its data holds the entity it edits (the composer's, else any of this
         // app's): a pair whose data holds none is a dropped or stale handler, and calling one
