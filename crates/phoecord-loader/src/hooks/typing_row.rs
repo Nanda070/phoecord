@@ -101,7 +101,14 @@ pub type Typing = Box<dyn Fn(u64) -> Option<Indicator> + Send + Sync>;
 
 fn shown(indicator: Option<Indicator>, now: u32) -> Shown {
     indicator.map(|i| {
-        let lit = if i.dots { now / STEP_MS % 3 } else { 0 };
+        let lit = if !i.dots {
+            0
+        } else if crate::hooks::typing::still() {
+            // NoTypingAnimation (P.40): no dot lit, so the row never changes while it shows.
+            crate::hooks::typing::NONE_LIT
+        } else {
+            now / STEP_MS % 3
+        };
         (i, lit)
     })
 }

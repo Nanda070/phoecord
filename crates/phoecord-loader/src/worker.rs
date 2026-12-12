@@ -2805,8 +2805,8 @@ pub fn character_counter_surface(
     hooks.add(crate::found::View::Composer, hook);
 }
 
-/// TypingTweaks' typing line (2.3.15): registered only when `typing_tweaks` is on at start and
-/// the element functions (with their layout, to hide the client's line) and the text function are
+/// TypingTweaks' typing line (2.3.15), and NoTypingAnimation's still one (P.40): registered only
+/// when `typing_tweaks` or `no_typing_animation` is on at start and the element functions (with their layout, to hide the client's line) and the text function are
 /// found. The avatars need the image functions too.
 pub fn typing_surface(
     hooks: &mut crate::hooks::view_wrap::ViewHooks,
@@ -2817,9 +2817,13 @@ pub fn typing_surface(
     use crate::hooks::typing;
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    if !config.is_enabled("typing_tweaks") {
+    let tweaks = config.is_enabled("typing_tweaks");
+    let still = config.is_enabled(phoecord_plugins::no_typing_animation::PLUGIN_ID);
+    // Before any return: TypingIndicator's rows (P.80) read whether the dots stand still.
+    typing::set_switches(tweaks, still);
+    if !tweaks && !still {
         log.log(
-            "typing line: off, TypingTweaks is not switched on in config.toml (Plugins page, then restart Discord)",
+            "typing line: off, neither TypingTweaks nor NoTypingAnimation is switched on in config.toml (Plugins page, then restart Discord)",
         );
         return;
     }
@@ -2866,9 +2870,15 @@ pub fn typing_surface(
         }
     };
     log.log(&format!(
-        "typing line: TypingTweaks on (typing view shift {:#x}, avatars {})",
+        "typing line: {} on (typing view shift {:#x}, avatars {}, dots {})",
+        if tweaks {
+            "TypingTweaks"
+        } else {
+            "NoTypingAnimation"
+        },
         crate::hooks::view_layout::current().typing_shift,
-        if images { "on" } else { "off" }
+        if images && tweaks { "on" } else { "off" },
+        if still { "still" } else { "moving" }
     ));
     // SAFETY: the builders are the client's own, and `add` puts the hook on `TypingIndicator`'s
     // render only.

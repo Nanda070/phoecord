@@ -97,6 +97,7 @@ pub mod no_pending_count;
 pub mod no_profile_themes;
 pub mod no_reply_mention;
 pub mod no_track;
+pub mod no_typing_animation;
 pub mod notification_volume;
 pub mod one_ping_per_dm;
 pub mod oneko;
@@ -780,6 +781,17 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/typing_tweaks.ftl"),
     ),
+    // P.40: NoTypingAnimation's plain typing line says it in TypingTweaks' words.
+    (
+        "no_typing_animation",
+        "en",
+        include_str!("../i18n/en/typing_tweaks.ftl"),
+    ),
+    (
+        "no_typing_animation",
+        "ru",
+        include_str!("../i18n/ru/typing_tweaks.ftl"),
+    ),
     (
         "typing_indicator",
         "en",
@@ -1241,6 +1253,8 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// - `call_timer`: when the user's own voice call began (the timer above the account panel).
 /// - `typing_indicator`: who is typing (the typing line).
 /// - `typing_tweaks`: the typing line's options, and the names model it shares.
+/// - `no_typing_animation`: the plain typing line's words, and the names model when
+///   `typing_tweaks` is off (P.40).
 /// - `platform_indicators`: each user's status and platform (the dots on member rows).
 /// - `user_voice_show`: who is in which voice channel (the voice rows).
 /// - `server_list_indicators`: the unread and mention counts of the server list.
@@ -1283,6 +1297,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "character_counter",
     "typing_indicator",
     "typing_tweaks",
+    "no_typing_animation",
     "platform_indicators",
     "user_voice_show",
     "server_list_indicators",
@@ -1510,6 +1525,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(experiments),
         Box::new(expression_manager::ExpressionManager::new()),
         Box::new(typing_tweaks::TypingTweaks::new()),
+        Box::new(no_typing_animation::NoTypingAnimation::new()),
         Box::new(fake_deafen),
         Box::new(favorite_anything),
         Box::new(follow_user),

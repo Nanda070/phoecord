@@ -71,7 +71,8 @@ impl Default for Phrases {
 }
 
 impl Phrases {
-    fn read(host: &dyn Host) -> Phrases {
+    /// The words in the user's language, from the typing line's strings.
+    pub(crate) fn read(host: &dyn Host) -> Phrases {
         Phrases {
             and: host.t("tt-and", &[]),
             is_typing: host.t("tt-is-typing", &[]),
@@ -167,6 +168,23 @@ pub fn line(
     };
     parts.push(Part::Text(format!(" {verb}")));
     Some(parts)
+}
+
+/// The client's own line, plain (NoTypingAnimation without TypingTweaks, P.40): the names
+/// without role colours or avatars, and "Several people are typing…" past three, as the client
+/// says it.
+pub fn plain_line(
+    names: &Names,
+    guild: Option<u64>,
+    typers: &[u64],
+    phrases: &Phrases,
+) -> Option<Vec<Part>> {
+    let plain = Options {
+        avatars: false,
+        role_colors: false,
+        alternative: false,
+    };
+    line(names, guild, typers, plain, phrases)
 }
 
 /// What the plugin last read, for the loader's typing line. `None` before it ran.

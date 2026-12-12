@@ -31,7 +31,7 @@ use crate::ui::context_menu::plausible_user_id;
 use crate::ui::kit::{Node, Size, Surface, Tone};
 use phoecord_plugins::typing_tweaks::Part;
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 /// The channel the indicator is for, a `u64` (QuickReply's keys, [`shown_channel`]).
@@ -141,6 +141,30 @@ pub fn lit_at(now: u32) -> u32 {
     now / STEP_MS % 3
 }
 
+/// A dot that is none of the three: no dot lit, as NoTypingAnimation's still dots (P.40).
+pub const NONE_LIT: u32 = 3;
+
+/// Whether TypingTweaks and NoTypingAnimation were on at start.
+static TWEAKS: AtomicBool = AtomicBool::new(false);
+static STILL: AtomicBool = AtomicBool::new(false);
+
+/// Sets which of TypingTweaks and NoTypingAnimation (P.40) the line follows, once at start.
+pub fn set_switches(tweaks: bool, still: bool) {
+    TWEAKS.store(tweaks, Ordering::Relaxed);
+    STILL.store(still, Ordering::Relaxed);
+}
+
+/// Whether the typing dots stand still (NoTypingAnimation, P.40): in the chat's line and on the
+/// channel rows.
+pub fn still() -> bool {
+    STILL.load(Ordering::Relaxed)
+}
+
+/// The dot lit at `now`: [`lit_at`], or [`NONE_LIT`] while the dots stand still.
+pub fn lit_now(now: u32) -> u32 {
+    if still() { NONE_LIT } else { lit_at(now) }
+}
+
 /// The line as kit nodes, in this order on one row centred across its height: Discord's three
 /// dots (`lit` bright), then each typer's avatar (only when `images`) and name, and the plugin's
 /// words, all at the 11 px of the client's own small typing text. The dots are ours: the client's own element
@@ -183,7 +207,7 @@ static LIT: AtomicU32 = AtomicU32::new(0);
 pub fn tick(app: usize, now: u32) {
     let entity = VIEW.load(Ordering::Acquire);
     let at = DRAWN_AT.load(Ordering::Acquire);
-    if entity == 0 || at == 0 || has_come(now, at.wrapping_add(STEP_MS * 3)) {
+    if still() || entity == 0 || at == 0 || has_come(now, at.wrapping_add(STEP_MS * 3)) {
         return;
     }
     let lit = lit_at(now);
@@ -301,7 +325,8 @@ where
             key_base: 0,
         };
         // SAFETY: what `new` requires of the builders and of when this runs.
-        let Some(drawn) = (unsafe { kit.draw(&row(&parts, self.images, lit_at(now_ms()))) }) else {
+        let Some(drawn) = (unsafe { kit.draw(&row(&parts, self.images, lit_now(now_ms()))) })
+        else {
             self.said
                 .once("not drawn, the client refused the line's elements".into());
             return;
@@ -327,7 +352,10 @@ where
                 return;
             }
         }
-        if let Some(entity) = frames::entity_of(&self.memory, call.cx) {
+        // Still dots need no ticker.
+        if !still()
+            && let Some(entity) = frames::entity_of(&self.memory, call.cx)
+        {
             VIEW.store(entity, Ordering::Release);
             DRAWN_AT.store(now_ms().max(1), Ordering::Release);
             // SAFETY: the window of the render that is running now, on the UI thread.
@@ -341,10 +369,15 @@ where
     }
 }
 
-/// What the built-in `typing_tweaks` makes of `typers`.
+/// What the built-in `typing_tweaks` makes of `typers`; with only `no_typing_animation` on
+/// (P.40), the client's own line, plain.
 pub fn plugin_line(guild: Option<u64>, typers: &[u64]) -> Option<Vec<Part>> {
     let names = phoecord_plugins::names::shared_names();
-    phoecord_plugins::typing_tweaks::shared_typing().line(&names, guild, typers)
+    if TWEAKS.load(Ordering::Relaxed) {
+        phoecord_plugins::typing_tweaks::shared_typing().line(&names, guild, typers)
+    } else {
+        phoecord_plugins::no_typing_animation::shared_still().line(&names, guild, typers)
+    }
 }
 
 /// Registers the surface on [`View::Typing`].
@@ -575,6 +608,8 @@ mod tests {
         assert_eq!(lit(row(&[], false, 0)), [true, false, false]);
         assert_eq!(lit(row(&[], false, lit_at(STEP_MS))), [false, true, false]);
         assert_eq!(lit_at(STEP_MS * 3), 0);
+        // NoTypingAnimation (P.40): still dots light none.
+        assert_eq!(lit(row(&[], false, NONE_LIT)), [false, false, false]);
     }
 
     #[test]
