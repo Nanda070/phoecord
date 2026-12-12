@@ -6,6 +6,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- CharacterCounter on Stable 2.0.101321 draws its count in the chat bar's button row, left of PhoeCord's buttons (before, over the composer), and redraws it at once when the draft changes, deleting included; it is sometimes one key behind. Still off by default.
+- `phoecord sigs` finds more of Canary 2.0.101441: 107 of 113 targets (Stable 2.0.101321: 113 of 113).
 - The taskbar button of a Phoenix started through PhoeCord showed a blank white page instead of Discord's icon. The "Discord Phoenix (PhoeCord)" shortcuts now carry the client's icon and PhoeCord's taskbar ID (Windows ties a window's icon to the shortcut with the same ID), a shortcut an earlier build made gets both on the next start of `phoecord` (no reinstall), and a pin made from the window uses the icon in the form Windows accepts.
 
 ### Added
