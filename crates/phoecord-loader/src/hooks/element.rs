@@ -85,9 +85,9 @@ const STYLE_POSITION: usize = 0x275;
 /// `Display` and `FlexDirection`, one byte each (as `hooks::style` writes them).
 const STYLE_DISPLAY: usize = 0x277;
 const STYLE_DIRECTION: usize = 0x278;
-const FLEX_DISPLAY: u8 = 1;
+pub(crate) const FLEX_DISPLAY: u8 = 1;
 const COLUMN: u8 = 1;
-const ABSOLUTE: u8 = 1;
+pub(crate) const ABSOLUTE: u8 = 1;
 const NO_POSITION: u8 = 2;
 /// In a `Div`'s interactivity: the byte (0 unset) that stops a hit from reaching what is under
 /// the `Div`, as `occlude()` does (its `HitboxBehavior`, `BlockMouse` = 1). Found live on
@@ -1168,14 +1168,15 @@ impl Builders {
         unsafe { self.pinned(mem, out, children, at, true) }
     }
 
-    /// Puts `children` in a row just left of the element at `out`, which keeps its place: a new
-    /// flex-row `div` that does not shrink holds the element (so it is as large as the element)
-    /// and an absolutely placed row with the children, its right edge on the element's left edge
-    /// (`right: 100%`) and as high as the element, the children centred in it and `gap` pixels
-    /// apart. For the chat bar's plugin buttons beside the client's own input buttons: they
-    /// follow the client's row wherever the chat input puts it. `Ok(false)`, with the element left
-    /// as it was, when there is nothing to add, no styling, or a fresh `Div` does not look as
-    /// expected.
+    /// Puts `children` in a row just left of the element at `out`: a new flex-row `div` that does
+    /// not shrink holds, in flow, a row with the children (centred, `gap` pixels apart, as high as
+    /// the element) and then the element. The row takes its own width in the parent's layout, so
+    /// whatever shares the parent (the chat input's text field) gets narrower and wraps before the
+    /// children, as before the client's own buttons (it was an absolutely placed row on the
+    /// element's left edge, which took no width, so long text ran under the children). For the
+    /// chat bar's plugin buttons beside the client's own input buttons: they follow the client's
+    /// row wherever the chat input puts it. `Ok(false)`, with the element left as it was, when
+    /// there is nothing to add, no styling, or a fresh `Div` does not look as expected.
     ///
     /// # Safety
     /// As [`Builders::mark`].
@@ -1215,7 +1216,7 @@ impl Builders {
             flex: Some(style::Direction::Row),
             align: Some(style::Align::Center),
             gap: Some(gap),
-            inset: Some([Some(0.0), None, Some(0.0), None]),
+            shrink: Some(0.0),
             ..Style::default()
         };
         // SAFETY: forwarded from the caller's contract; both `Div`s have just been made, and
@@ -1226,14 +1227,7 @@ impl Builders {
             (self.div)(address(&mut holder), location);
             let root_at = (styling.style)(address(&mut root)) as *mut u8;
             let holder_at = (styling.style)(address(&mut holder)) as *mut u8;
-            let fresh = length_unset(holder_at, STYLE_RIGHT);
-            let written = fresh
-                && style::write(root_at, &root_style)
-                && style::write(holder_at, &holder_style);
-            if written {
-                set_length(holder_at, STYLE_RIGHT, RELATIVE, 1.0);
-            }
-            written
+            style::write(root_at, &root_style) && style::write(holder_at, &holder_style)
         };
         if !styled {
             return Ok(false);
@@ -1248,8 +1242,8 @@ impl Builders {
             let mut element = AnySlot([0; 4]);
             (self.into_any)(address(&mut element), address(&mut holder));
             let list = address(&mut root) + CHILDREN;
-            (self.push_child)(list, address(&mut original));
             (self.push_child)(list, address(&mut element));
+            (self.push_child)(list, address(&mut original));
             (self.into_any)(out, address(&mut root));
         }
         Ok(true)
@@ -2261,7 +2255,7 @@ mod tests {
     }
 
     #[test]
-    fn children_beside_an_element_sit_left_of_it_as_high_as_it() {
+    fn children_beside_an_element_sit_left_of_it_and_take_width() {
         let mut out = ORIGINAL;
         let at = (&raw mut out) as usize;
         let mem = Words {
@@ -2274,27 +2268,23 @@ mod tests {
         let done = unsafe { stand_in::BUILDERS.beside(&mem, at, &[Child::EmptyDiv], 6.0) };
         assert_eq!(done, Ok(true));
         let looks = stand_in::take_looks();
-        let pinned = &looks
-            .iter()
-            .find(|l| l.layout.position == ABSOLUTE)
-            .expect("one div is pinned")
-            .layout;
-        assert_eq!(
-            pinned.right,
-            (RELATIVE, 1.0),
-            "its right edge on the left one"
+        assert!(
+            looks.iter().all(|l| l.layout.position != ABSOLUTE),
+            "nothing is pinned: the children take width in the row"
         );
-        assert_eq!((pinned.top, pinned.bottom), ((PIXELS, 0.0), (PIXELS, 0.0)));
-        assert_eq!(pinned.left.0, NO_LENGTH);
+        assert!(
+            looks.iter().all(|l| l.layout.right.0 != RELATIVE),
+            "no `right: 100%`"
+        );
         let root = &looks
             .iter()
-            .find(|l| l.layout.position != ABSOLUTE && l.layout.display == FLEX_DISPLAY)
+            .find(|l| l.layout.display == FLEX_DISPLAY)
             .expect("the root is a flex row")
             .layout;
         assert_ne!(root.direction, COLUMN);
         assert_eq!(
             root.width.0, NO_LENGTH,
-            "as wide as the element, not its parent"
+            "as wide as its content, not its parent"
         );
         let calls = stand_in::take();
         let pushes: Vec<_> = calls
@@ -2308,8 +2298,8 @@ mod tests {
         let into_root: Vec<_> = pushes.iter().filter(|(l, _)| *l == root_list).collect();
         assert_eq!(into_root.len(), 2);
         assert_eq!(
-            into_root[0].1, ORIGINAL,
-            "the element first, keeping its place"
+            into_root[1].1, ORIGINAL,
+            "the element last, right of the children, keeping its words"
         );
         assert_ne!(out, ORIGINAL, "`out` holds the new root");
 

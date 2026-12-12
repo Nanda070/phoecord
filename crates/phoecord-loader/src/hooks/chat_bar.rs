@@ -3,7 +3,8 @@
 //!
 //! Where: after the render of the client's button row (gift, GIF, stickers, emoji, apps;
 //! [`View::ComposerButtons`], found structurally on Discord 2.0.x) the row is put in a `div` with
-//! the bar pinned at its left edge ([`Builders::beside`]), so the bar follows the client's buttons:
+//! the bar in flow before it ([`Builders::beside`]), so the bar takes width (the text field wraps
+//! before it, as before the client's buttons) and follows the client's buttons:
 //! on the input's first line when the text wraps, below a "Replying to" bar or an attachment row.
 //! Where that render is not hooked (0.1.0.x, or its locator misses), the bar is pinned over
 //! `ComposerView`'s element at [`placement`], counted from the composer's bottom: right with a
@@ -1028,13 +1029,17 @@ mod tests {
         let (out, calls) = draw_on(View::ComposerButtons, stand_in::BUILDERS, bar);
         assert_ne!(out, ORIGINAL, "the row was wrapped");
         let looks = stand_in::take_looks();
-        let beside = looks
-            .iter()
-            .filter(|l| l.layout.right == (crate::hooks::element::RELATIVE, 1.0))
-            .count();
-        assert_eq!(
-            beside, 1,
-            "one row, its right edge on the client row's left one"
+        assert!(
+            looks
+                .iter()
+                .all(|l| l.layout.position != crate::hooks::element::ABSOLUTE),
+            "the bar is in the row's flow, taking width (the text field wraps before it)"
+        );
+        assert!(
+            looks
+                .iter()
+                .any(|l| l.layout.display == crate::hooks::element::FLEX_DISPLAY),
+            "the root and the bar's row are flex rows"
         );
         // The text button comes first, the bell last: nearest the client's icons.
         let order = texts(&calls);
@@ -1086,11 +1091,12 @@ mod tests {
             "the count is the row's first child: {pushes:?}"
         );
         assert!(LEAD_TAKEN.swap(false, Ordering::AcqRel));
-        let rows = stand_in::take_looks()
-            .iter()
-            .filter(|l| l.layout.right == (crate::hooks::element::RELATIVE, 1.0))
-            .count();
-        assert_eq!(rows, 1, "one row, not two over each other");
+        assert!(
+            stand_in::take_looks()
+                .iter()
+                .all(|l| l.layout.position != crate::hooks::element::ABSOLUTE),
+            "the count and the bar share one in-flow row"
+        );
     }
 
     #[test]

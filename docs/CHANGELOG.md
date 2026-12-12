@@ -11,6 +11,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - An automatic update is installed into the folder of the running PhoeCord (`/D=`), not into a folder an old registry entry names.
+### Fixed
+
+- Discord Phoenix: a long line in the chat input wraps before PhoeCord's chat-bar buttons (the glasses and the bell) as it does before the client's own, instead of running under them. The buttons now take their width in the client's button row.
 
 ## [1.0.0] - 2026-12-12
 
