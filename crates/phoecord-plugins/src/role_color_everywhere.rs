@@ -242,7 +242,12 @@ impl Plugin for RoleColorEverywhere {
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::Dispatch { name } if crate::state::is_one_of(name, crate::names::EVENTS))
+        match event {
+            EventKind::Dispatch { name } => crate::state::is_one_of(name, crate::names::EVENTS),
+            // The authors of a channel's history, for the message colouring.
+            EventKind::RestResponse { method, route } => Names::reads_rest(method, route),
+            _ => false,
+        }
     }
 
     /// The names come from the gateway: without this the loader never decodes it.
@@ -251,9 +256,18 @@ impl Plugin for RoleColorEverywhere {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
-        if let Event::Dispatch { name, payload, .. } = event {
-            self.names.observe(name, payload);
-            self.shared.set(Options::read(host));
+        match event {
+            Event::Dispatch { name, payload, .. } => {
+                self.names.observe(name, payload);
+                self.shared.set(Options::read(host));
+            }
+            Event::RestResponse {
+                method,
+                route,
+                status: 200..=299,
+                body,
+            } => self.names.observe_rest(method, route, body),
+            _ => {}
         }
         Verdict::Pass
     }

@@ -41,6 +41,10 @@ pub const EVENTS: &[&str] = &[
     "GUILD_MEMBER_REMOVE",
     "GUILD_MEMBERS_CHUNK",
     "GUILD_MEMBER_LIST_UPDATE",
+    "CHANNEL_CREATE",
+    "CHANNEL_UPDATE",
+    "THREAD_CREATE",
+    "THREAD_UPDATE",
     "MESSAGE_CREATE",
     "MESSAGE_UPDATE",
     "TYPING_START",
@@ -116,6 +120,9 @@ struct State {
     /// (RoleColorEverywhere, P.57).
     authors: Bounded<u64, (Option<u64>, u64)>,
     servers: HashMap<u64, Server>,
+    /// The server of each channel seen in a server's object or a channel dispatch, to place the
+    /// messages of a REST history (P.57).
+    channels: HashMap<u64, u64>,
     /// The signed-in user (`READY`'s `user`): a server the REST list calls `owner: true` is theirs.
     me: Option<u64>,
     /// The nicknames ShowMeYourName wrote into the traffic, by [`ours`]: not the users' own.
@@ -130,6 +137,7 @@ impl Default for State {
             members: Bounded::new(MEMBERS),
             authors: Bounded::new(AUTHORS),
             servers: HashMap::new(),
+            channels: HashMap::new(),
             me: None,
             ours: Bounded::new(USERS),
         }
@@ -217,6 +225,13 @@ impl State {
         if owner.is_none() && g.get("roles").is_none() {
             return;
         }
+        for key in ["channels", "threads"] {
+            for c in g.get(key).map(Val::as_list).unwrap_or(&[]) {
+                if let Some(channel) = c.id_at(&["id"]) {
+                    self.channels.insert(channel, id);
+                }
+            }
+        }
         let server = self.servers.entry(id).or_default();
         server.owner = owner.or(server.owner);
         if let Some(roles) = g.get("roles") {
@@ -266,6 +281,11 @@ impl State {
                     && let Some(id) = d.id_at(&["id"])
                 {
                     self.forget_server(id);
+                }
+            }
+            "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "THREAD_CREATE" | "THREAD_UPDATE" => {
+                if let (Some(channel), Some(guild)) = (d.id_at(&["id"]), d.id_at(&["guild_id"])) {
+                    self.channels.insert(channel, guild);
                 }
             }
             "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => {
@@ -448,10 +468,14 @@ impl Names {
         }
     }
 
-    /// Whether [`Names::observe_rest`] reads this REST answer: a server (`GET /guilds/{id}`) or the
-    /// signed-in user's servers (`GET /users/@me/guilds`).
+    /// Whether [`Names::observe_rest`] reads this REST answer: a server (`GET /guilds/{id}`), the
+    /// signed-in user's servers (`GET /users/@me/guilds`) or a channel's message history
+    /// (`GET /channels/{id}/messages`, for the authors).
     pub fn reads_rest(method: &str, route: &str) -> bool {
-        method == "GET" && (guild_route(route).is_some() || is_my_guilds(route))
+        method == "GET"
+            && (guild_route(route).is_some()
+                || is_my_guilds(route)
+                || history_channel(route).is_some())
     }
 
     /// Reads a REST answer for [`Names::reads_rest`]: the last resort for a server whose owner the
@@ -464,6 +488,13 @@ impl Names {
         if let Some(id) = guild_route(route) {
             if let Some(owner) = body.id_at(&["owner_id"]) {
                 state.owner_only(id, owner);
+            }
+        } else if let Some(channel) = history_channel(route) {
+            let guild = state.channels.get(&channel).copied();
+            for m in body.as_list() {
+                if let (Some(id), Some(author)) = (m.id_at(&["id"]), m.id_at(&["author", "id"])) {
+                    state.authors.insert(id, (guild, author));
+                }
             }
         } else if is_my_guilds(route) {
             for g in body.as_list() {
@@ -489,6 +520,17 @@ fn guild_route(route: &str) -> Option<u64> {
         .strip_prefix("/guilds/")?
         .parse()
         .ok()
+}
+
+/// `/channels/{id}/messages` (a query is already cut off): the channel's id.
+fn history_channel(route: &str) -> Option<u64> {
+    let path = route.split('?').next()?.trim_matches('/');
+    let mut parts = path.split('/');
+    if parts.next()? != "channels" {
+        return None;
+    }
+    let id = parts.next()?.parse().ok()?;
+    (parts.next()? == "messages" && parts.next().is_none()).then_some(id)
 }
 
 fn is_my_guilds(route: &str) -> bool {
@@ -539,6 +581,32 @@ mod tests {
                  "members":[{{"user":{{"id":"{BOB}","username":"bob","global_name":null}},
                               "nick":"Bobby","roles":["301","302","303"]}}]}}]}}"#
         ))
+    }
+
+    #[test]
+    fn a_history_gives_the_authors_on_the_channels_server() {
+        let names = Names::default();
+        names.observe(
+            "GUILD_CREATE",
+            &j(&format!(
+                r#"{{"id":"{G}","roles":[],"channels":[{{"id":"777"}}]}}"#
+            )),
+        );
+        names.observe(
+            "CHANNEL_CREATE",
+            &j(&format!(r#"{{"id":"778","guild_id":"{G}"}}"#)),
+        );
+        assert!(Names::reads_rest("GET", "/channels/777/messages?limit=50"));
+        assert!(!Names::reads_rest("GET", "/channels/777/messages/5"));
+        assert!(!Names::reads_rest("POST", "/channels/777/messages"));
+        let body = j(&format!(r#"[{{"id":"900","author":{{"id":"{BOB}"}}}}]"#));
+        names.observe_rest("GET", "/channels/777/messages?limit=50", &body);
+        names.observe_rest("GET", "/channels/778/messages", &body);
+        assert_eq!(names.author_of(900), Some((Some(G), BOB)));
+        // A channel never seen (a DM): no server.
+        let dm = j(&format!(r#"[{{"id":"901","author":{{"id":"{BOB}"}}}}]"#));
+        names.observe_rest("GET", "/channels/5/messages", &dm);
+        assert_eq!(names.author_of(901), Some((None, BOB)));
     }
 
     #[test]
