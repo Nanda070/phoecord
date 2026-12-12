@@ -18,7 +18,6 @@
 //! | FakeNitro | `enableStreamQualityBypass` | the premium check `can_use_hd_stream` answers true (four bytes at its entry), so the viewer tile's "HD" button is not greyed; logged as `enableStreamQualityBypass (HD button)` |
 //! | SendAndForget | (enabled) | after a forward to one channel or DM, the function that opens it returns at once |
 //! | AlwaysAnimate | (enabled) | the `animate_emoji` and `gif_auto_play` settings' getters answer true and the `animate_stickers` one "always animate" (four bytes at each entry), so emojis, GIFs and stickers animate whatever the account says; the account's settings and the settings page are left as they are; logged as `enabled (emoji)`, `enabled (GIFs)`, `enabled (stickers)` |
-//! | AlwaysAnimate | (enabled) | the views' render context reader of Game Mode's and reduced motion's overrides answers "no override" (four bytes at its entry), so Game Mode no longer turns emojis, GIFs and stickers off ("This is temporarily off while Game Mode is active"); Game Mode's other effects stay; logged as `enabled (Game Mode and reduced motion)` |
 //!
 //! The rule is the AOB table's, "exactly one match or off": a switch whose locator missed is off,
 //! and so is one whose site no longer holds the bytes the locator read on this build (another mod
@@ -106,15 +105,13 @@ pub enum Switch {
     AnimateGifs,
     /// AlwaysAnimate: stickers animate whatever the account's `animate_stickers` says.
     AnimateStickers,
-    /// AlwaysAnimate: Game Mode and reduced motion do not turn emojis, GIFs and stickers off.
-    AnimateOverrides,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
 }
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 17] = [
+    pub const SWITCHES: [Switch; 16] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
@@ -131,7 +128,6 @@ impl Switch {
         Switch::AnimateEmoji,
         Switch::AnimateGifs,
         Switch::AnimateStickers,
-        Switch::AnimateOverrides,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -148,10 +144,7 @@ impl Switch {
             Switch::NoOnboardingDelay => ONBOARDING_ID,
             Switch::RoundDown => ROUND_DOWN_ID,
             Switch::StreamQuality | Switch::StreamHd => FAKE_NITRO_ID,
-            Switch::AnimateEmoji
-            | Switch::AnimateGifs
-            | Switch::AnimateStickers
-            | Switch::AnimateOverrides => ANIMATE_ID,
+            Switch::AnimateEmoji | Switch::AnimateGifs | Switch::AnimateStickers => ANIMATE_ID,
         }
     }
 
@@ -168,8 +161,7 @@ impl Switch {
             | Switch::RoundDown
             | Switch::AnimateEmoji
             | Switch::AnimateGifs
-            | Switch::AnimateStickers
-            | Switch::AnimateOverrides => "enabled",
+            | Switch::AnimateStickers => "enabled",
             Switch::CallIdleDm => "dmCall",
             Switch::CallIdleAfk => "guildAfk",
             Switch::NoFriendCount => "hideFriendRequestsCount",
@@ -185,7 +177,6 @@ impl Switch {
             Switch::AnimateEmoji => "enabled (emoji)",
             Switch::AnimateGifs => "enabled (GIFs)",
             Switch::AnimateStickers => "enabled (stickers)",
-            Switch::AnimateOverrides => "enabled (Game Mode and reduced motion)",
             _ => self.setting(),
         }
     }
@@ -242,7 +233,6 @@ impl Switch {
             Switch::AnimateEmoji => &tweaks.animate_emoji,
             Switch::AnimateGifs => &tweaks.animate_gifs,
             Switch::AnimateStickers => &tweaks.animate_stickers,
-            Switch::AnimateOverrides => &tweaks.animate_overrides,
             Switch::CallIdleDm => &tweaks.call_idle_dm,
             Switch::NoFriendCount => &tweaks.no_friend_count,
             Switch::SpotifyAutoPause => &tweaks.spotify_auto_pause,
@@ -864,19 +854,18 @@ enabled = true
     }
 
     #[test]
-    fn always_animate_is_four_switches_each_alone() {
+    fn always_animate_is_three_switches_each_alone() {
         let on = wanted(&config("[plugins.always_animate]\nenabled = true"));
         let all = [
             Switch::AnimateEmoji,
             Switch::AnimateGifs,
             Switch::AnimateStickers,
-            Switch::AnimateOverrides,
         ];
         assert_eq!(on, all);
         assert!(wanted(&config("[plugins.always_animate]\nenabled = false")).is_empty());
         let mut labels = all.map(Switch::label).to_vec();
         labels.dedup();
-        assert_eq!(labels.len(), 4, "each switch logs under its own name");
+        assert_eq!(labels.len(), 3, "each switch logs under its own name");
         assert!(
             all.iter()
                 .all(|s| s.plugin() == super::super::cdn::ANIMATE_PLUGIN)
@@ -891,7 +880,6 @@ enabled = true
         assert_eq!(Switch::AnimateStickers.patches(&t), Ok(vec![always]));
         let err = Switch::AnimateGifs.patches(&t).unwrap_err();
         assert!(err.contains("shape changed"), "{err}");
-        assert!(Switch::AnimateOverrides.patches(&t).is_err());
         assert_eq!(check(&yes, &[0x83, 0xB9, 0x30, 0x14]), Ok(true));
         assert_eq!(check(&yes, &[0x6A, 0x01, 0x58, 0xC3]), Ok(false));
     }

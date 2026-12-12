@@ -668,11 +668,10 @@ pub const LOCATORS: &[Locator] = &[
         families: DESKTOP,
         run: |ix| {
             Ok(format!(
-                "emoji {:#x}, gifs {:#x}, stickers {:#x}, overrides {:#x}",
+                "emoji {:#x}, gifs {:#x}, stickers {:#x}",
                 animate::emoji_patch(ix)?.site,
                 animate::gif_patch(ix)?.site,
-                animate::sticker_patch(ix)?.site,
-                animate::override_patch(ix)?.site
+                animate::sticker_patch(ix)?.site
             ))
         },
     },
