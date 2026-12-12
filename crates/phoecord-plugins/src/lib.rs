@@ -14,21 +14,17 @@ pub mod anonymise_file_names;
 pub mod anti_rickroll;
 pub mod auto_dnd_while_playing;
 pub mod better_activities;
-pub mod better_folders;
 pub mod better_gif_alt_text;
-pub mod better_role_context;
 pub mod better_search;
 pub mod better_sessions;
 pub mod better_youtube_embeds;
 pub mod bigger_stream_preview;
 pub mod block_keywords;
-pub mod blur_nsfw;
 mod bounded;
 pub mod call_timer;
 pub mod character_counter;
 pub mod clear_urls;
 pub mod client_theme;
-pub mod collapse_channels;
 pub mod commands;
 pub mod copy_emoji_markdown;
 pub mod copy_file_contents;
@@ -55,7 +51,6 @@ pub mod fix_embeds;
 pub mod fix_images_quality;
 pub mod fix_spotify_embeds;
 pub mod follow_user;
-pub mod font_changer;
 pub mod force_owner_crown;
 pub mod friend_invites;
 pub mod full_search_context;
@@ -539,16 +534,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/reverse_image_search.ftl"),
     ),
-    (
-        "better_role_context",
-        "en",
-        include_str!("../i18n/en/better_role_context.ftl"),
-    ),
-    (
-        "better_role_context",
-        "ru",
-        include_str!("../i18n/ru/better_role_context.ftl"),
-    ),
     ("view_raw", "en", include_str!("../i18n/en/view_raw.ftl")),
     ("view_raw", "ru", include_str!("../i18n/ru/view_raw.ftl")),
     (
@@ -633,8 +618,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/bigger_stream_preview.ftl"),
     ),
-    ("blur_nsfw", "en", include_str!("../i18n/en/blur_nsfw.ftl")),
-    ("blur_nsfw", "ru", include_str!("../i18n/ru/blur_nsfw.ftl")),
     (
         "show_me_your_name",
         "en",
@@ -1103,16 +1086,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/no_animations.ftl"),
     ),
     (
-        "font_changer",
-        "en",
-        include_str!("../i18n/en/font_changer.ftl"),
-    ),
-    (
-        "font_changer",
-        "ru",
-        include_str!("../i18n/ru/font_changer.ftl"),
-    ),
-    (
         "fix_spotify_embeds",
         "en",
         include_str!("../i18n/en/fix_spotify_embeds.ftl"),
@@ -1222,7 +1195,6 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// run in it only if all it does with a dispatch is record state for the loader's UI: no wire
 /// rewrite, nothing sent, nothing written, no network. Each one below was read for that:
 ///
-/// - `blur_nsfw`: which channels are age-restricted and which messages carry media (the blur).
 /// - `character_counter`: the account's Nitro tier (the composer's limit).
 /// - `call_timer`: when the user's own voice call began (the timer above the account panel).
 /// - `typing_indicator`: who is typing (the typing line).
@@ -1268,7 +1240,6 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// - Everything that needs the network (`translate`, `usrbg`, `decor`, ...) and every plugin that
 ///   rewrites, drops or sends.
 pub const OBSERVER_PLUGINS: &[&str] = &[
-    "blur_nsfw",
     "call_timer",
     "character_counter",
     "typing_indicator",
@@ -1461,7 +1432,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(reverse_image_search::ReverseImageSearch::new()),
         Box::new(image_zoom::ImageZoom::new()),
         Box::new(picture_in_picture::PictureInPicture::new()),
-        Box::new(better_role_context::BetterRoleContext::new()),
         Box::new(image_filename::ImageFilename::new()),
         Box::new(hide_media::HideMedia::new()),
         Box::new(reveal_all_spoilers::RevealAllSpoilers::new()),
@@ -1514,7 +1484,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(image_link::ImageLink::new()),
         Box::new(no_mosaic::NoMosaic::new()),
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),
-        Box::new(collapse_channels::CollapseChannels::new()),
         Box::new(send_and_forget::SendAndForget::new()),
         Box::new(no_onboarding_delay::NoOnboardingDelay::new()),
         Box::new(dont_round_my_timestamps::DontRoundMyTimestamps::new()),
@@ -1525,7 +1494,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(disable_call_idle::DisableCallIdle::new()),
         Box::new(streamer_mode_on_stream::StreamerModeOnStream::new()),
         Box::new(no_animations::NoAnimations::new()),
-        Box::new(font_changer::FontChanger::new()),
         Box::new(voice_chat_double_click::VoiceChatDoubleClick::new()),
         Box::new(fix_spotify_embeds::FixSpotifyEmbeds::new()),
         Box::new(better_youtube_embeds::BetterYouTubeEmbeds::new()),
@@ -1537,7 +1505,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(voice_messages),
         Box::new(volume_booster::VolumeBooster::new()),
         Box::new(voice_download::VoiceDownload::new()),
-        Box::new(blur_nsfw::BlurNsfw::with_store(blur_nsfw::shared_blurred())),
         // Task 2.4.13: what a message's row shows (the loader's row hook reads the notes).
         Box::new(message_click_actions::MessageClickActions::new()),
         Box::new(reply_timestamp::ReplyTimestamp::with_store(
@@ -1557,7 +1524,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         )),
         // 2.3.19: the list plugins; the loader's list hooks read the pins.
         Box::new(pin_dms::PinDms::with_model(pin_dms::shared_pins())),
-        Box::new(better_folders::BetterFolders::new()),
         Box::new(favorite_emoji_first::FavoriteEmojiFirst::new()),
         // 2.3.13: the name plugins share one model, which the loader's name surfaces read.
         Box::new(if observer {

@@ -631,7 +631,7 @@ mod tests {
             body.str_at(&["settings"]),
             Some(base64::encode(&account).as_str())
         );
-        // A type 1 update is BetterFolders' business, not this plugin's.
+        // A type 1 update is another plugin's business, not this one's.
         let mut update = Val::map();
         let mut d = Val::map();
         let mut s = Val::map();

@@ -14,7 +14,6 @@ pub const KNOWN: &[&str] = &[
     "view_icons",
     "show_connections",
     "expression_manager",
-    "better_role_context",
     "image_filename",
     "copy_emoji_markdown",
     "one_ping_per_dm",
@@ -69,7 +68,6 @@ pub const KNOWN: &[&str] = &[
     "image_zoom",
     "picture_in_picture",
     "voice_download",
-    "blur_nsfw",
     "call_timer",
     "message_click_actions",
     "shiki_codeblocks",
@@ -90,7 +88,6 @@ pub const KNOWN: &[&str] = &[
     "voice_chat_double_click",
     "fix_spotify_embeds",
     "better_youtube_embeds",
-    "font_changer",
     "more_quick_reactions",
     "hide_composer_buttons",
     "character_counter",
@@ -858,21 +855,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             "setting-call-timer-format",
         )],
         // The loader's key (2.3.16): the plugin itself caps what is synced.
-        "blur_nsfw" => vec![
-            SettingSpec::new(
-                "ignoredChannels",
-                SettingKind::Text,
-                Val::Str("".into()),
-                "setting-blur-ignored-channels",
-            ),
-            // P.15: how strongly the proxy blurs a picture (Vencord's default and slider top).
-            SettingSpec::new(
-                "blurAmount",
-                SettingKind::Number,
-                Val::Int(crate::blur_nsfw::BLUR_AMOUNT),
-                "setting-blur-amount",
-            ),
-        ],
         "message_click_actions" => vec![
             SettingSpec::new(
                 "enableDeleteOnClick",
@@ -1424,14 +1406,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-replacement-engine",
             ),
         ],
-        "better_role_context" => vec![SettingSpec::choice(
-            "roleIconFileFormat",
-            crate::better_role_context::ICON_FORMATS
-                .map(|v| Val::Str(v.into()))
-                .to_vec(),
-            Val::Str("png".into()),
-            "setting-role-icon-file-format",
-        )],
         "show_connections" => vec![
             SettingSpec::new(
                 "iconSize",
@@ -1711,20 +1685,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-no-animations-message-fade",
         )],
-        "font_changer" => vec![
-            SettingSpec::new(
-                "mainFont",
-                SettingKind::Text,
-                Val::Str(String::new()),
-                "setting-font-changer-main",
-            ),
-            SettingSpec::new(
-                "monoFont",
-                SettingKind::Text,
-                Val::Str(String::new()),
-                "setting-font-changer-mono",
-            ),
-        ],
         "fix_spotify_embeds" => vec![SettingSpec::new(
             "volume",
             SettingKind::Number,
