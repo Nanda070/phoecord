@@ -131,6 +131,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Str("image".into()),
                 "setting-consistent",
             ),
+            SettingSpec::new(
+                "prefix",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-prefix",
+            ),
         ],
         "anti_rickroll" => vec![
             SettingSpec::new(

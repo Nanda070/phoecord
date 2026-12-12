@@ -6,3 +6,4 @@ setting-method-option-1 = Постоянное
 setting-method-option-2 = Время
 setting-randomised-length = Длина случайного имени
 setting-consistent = Имя для постоянного способа
+setting-prefix = Приставка перед каждым новым именем

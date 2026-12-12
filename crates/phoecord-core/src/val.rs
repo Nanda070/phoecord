@@ -124,6 +124,17 @@ impl Val {
         }
     }
 
+    /// Remove a key from a map; `true` when it was there.
+    pub fn remove(&mut self, key: &str) -> bool {
+        if let Val::Map(m) = self
+            && let Some(i) = m.iter().position(|(k, _)| Self::key_is(k, key))
+        {
+            m.remove(i);
+            return true;
+        }
+        false
+    }
+
     /// A string of the same kind as `self` (an atom stays an atom), for replacing e.g. the event name.
     pub fn str_like(&self, s: &str) -> Val {
         match self {
@@ -196,6 +207,14 @@ mod tests {
         let v = Val::from_json(serde_json::from_str(src).unwrap());
         assert_eq!(v.id_at(&["d", "id"]), Some(1170000000000000000));
         assert_eq!(serde_json::to_string(&v.to_json()).unwrap(), src);
+    }
+
+    #[test]
+    fn remove_takes_a_key_out() {
+        let mut m = Val::Map(vec![(Val::Str("a".into()), Val::Int(1))]);
+        assert!(m.remove("a"));
+        assert!(!m.remove("a"));
+        assert!(m.get("a").is_none());
     }
 
     #[test]

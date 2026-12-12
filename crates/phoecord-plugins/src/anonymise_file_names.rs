@@ -14,6 +14,16 @@
 //!    remembered (the plugin was switched on in between), to the last path part of
 //!    `uploaded_filename`. So both places agree.
 //!
+//! From Sunbird `plugins/anonymise-file-names` (EUPL-1.2; authors sh-ayu, amaanq, RedBoardDev;
+//! taken with the owner's leave, 2026-12-12) come three things Vencord's plugin does not have:
+//! the `prefix` setting (ASCII letters, digits, `-` and `_`, at most 64, put before every
+//! generated name), the same rename on `PATCH /channels/{id}/messages/{id}` (an edit that adds
+//! an attachment), and dropping `attachments[].title` in the message, which would otherwise
+//! show the original name in place of the new `filename`. The timestamp method is also
+//! strictly increasing (Sunbird), so two files of one upload never share a name. Sunbird has no
+//! per-file toggle either (its only on/off is turning the plugin off), so Vencord's toggle
+//! button stays unported (it patches the client's upload dialog).
+//!
 //! Settings (`[plugins.anonymise_file_names]`), Vencord's names in snake_case:
 //! - `anonymise_by_default` (default `true`): `false` turns the plugin into a no-op. Vencord's
 //!   per-upload toggle button is UI (Phase 2); until then this is all-or-nothing.
@@ -21,6 +31,7 @@
 //!   work too).
 //! - `randomised_length` (default 7, at least 1): characters of a random name.
 //! - `consistent` (default `"image"`): the name for `method = "consistent"`.
+//! - `prefix` (default empty): put before the generated name of every method.
 //!
 //! Not on the wire: files sent as a multipart message body (the proxy never rewrites multipart
 //! bodies) keep their names; the web client uses the two-step cloud upload above for normal
@@ -32,6 +43,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How many renames are remembered between the two requests.
@@ -44,6 +56,8 @@ pub struct AnonymiseFileNames {
     /// `(channel, upload id)` -> new file name.
     names: Mutex<HashMap<(String, String), String>>,
     random: RandomState,
+    /// The last timestamp name handed out, so the next one is larger.
+    last_ms: AtomicU64,
 }
 
 impl AnonymiseFileNames {
@@ -62,6 +76,7 @@ impl AnonymiseFileNames {
             },
             names: Mutex::new(HashMap::new()),
             random: RandomState::new(),
+            last_ms: AtomicU64::new(0),
         }
     }
 }
@@ -81,11 +96,14 @@ fn upload_route(method: &str, route: &str) -> Option<String> {
     }
 }
 
-/// `POST /channels/{id}/messages`: the channel id.
+/// `POST /channels/{id}/messages` (send) or `PATCH /channels/{id}/messages/{id}` (edit): the
+/// channel id.
 fn send_route(method: &str, route: &str) -> Option<String> {
     let seg: Vec<&str> = route.trim_matches('/').split('/').collect();
     match (method, seg.as_slice()) {
-        ("POST", ["channels", id, "messages"]) => Some((*id).to_string()),
+        ("POST", ["channels", id, "messages"]) | ("PATCH", ["channels", id, "messages", _]) => {
+            Some((*id).to_string())
+        }
         _ => None,
     }
 }
@@ -117,6 +135,16 @@ struct Settings {
     method: Method,
     length: usize,
     consistent: String,
+    /// Already cleaned by [`sanitize_prefix`].
+    prefix: String,
+}
+
+/// Sunbird: Discord keeps ASCII letters, digits, `-` and `_` in cloud upload keys; at most 64.
+fn sanitize_prefix(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .take(64)
+        .collect()
 }
 
 impl Settings {
@@ -147,10 +175,15 @@ impl Settings {
             .setting("consistent")
             .and_then(|v| v.as_str().map(str::to_string))
             .unwrap_or_else(|| "image".into());
+        let prefix = host
+            .setting("prefix")
+            .and_then(|v| v.as_str().map(sanitize_prefix))
+            .unwrap_or_default();
         Some(Settings {
             method,
             length,
             consistent,
+            prefix,
         })
     }
 }
@@ -179,17 +212,33 @@ impl AnonymiseFileNames {
         out
     }
 
+    /// Milliseconds since the epoch, raised to one above the last name given out.
+    fn next_timestamp(&self) -> u64 {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        let mut last = self.last_ms.load(Ordering::Relaxed);
+        loop {
+            let next = now.max(last.saturating_add(1));
+            match self.last_ms.compare_exchange_weak(
+                last,
+                next,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return next,
+                Err(seen) => last = seen,
+            }
+        }
+    }
+
     fn new_name(&self, original: &str, s: &Settings) -> String {
         let ext = extension(original);
+        let prefix = &s.prefix;
         match s.method {
-            Method::Random => format!("{}{ext}", self.random_chars(s.length)),
-            Method::Consistent => format!("{}{ext}", s.consistent),
-            Method::Timestamp => {
-                let ms = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_or(0, |d| d.as_millis());
-                format!("{ms}{ext}")
-            }
+            Method::Random => format!("{prefix}{}{ext}", self.random_chars(s.length)),
+            Method::Consistent => format!("{prefix}{}{ext}", s.consistent),
+            Method::Timestamp => format!("{prefix}{}{ext}", self.next_timestamp()),
         }
     }
 }
@@ -287,6 +336,10 @@ impl Plugin for AnonymiseFileNames {
                 *slot = slot.str_like(&new);
                 changed = true;
             }
+            // Sunbird: a `title` would show the original name instead of `filename`.
+            if a.remove("title") {
+                changed = true;
+            }
         }
         if changed {
             Verdict::Changed
@@ -313,7 +366,12 @@ mod tests {
             send_route("POST", "/channels/5/messages").as_deref(),
             Some("5")
         );
-        assert_eq!(send_route("PATCH", "/channels/5/messages/1"), None);
+        assert_eq!(
+            send_route("PATCH", "/channels/5/messages/1").as_deref(),
+            Some("5")
+        );
+        assert_eq!(send_route("PATCH", "/channels/5/messages"), None);
+        assert_eq!(send_route("DELETE", "/channels/5/messages/1"), None);
         let p = AnonymiseFileNames::new();
         assert!(p.wants(&EventKind::RestRequest {
             method: "POST",
@@ -342,6 +400,7 @@ mod tests {
             method,
             length,
             consistent: "image".into(),
+            prefix: String::new(),
         };
         let r = p.new_name("holiday.jpg", &s(Method::Random, 9));
         assert!(r.ends_with(".jpg") && r.len() == 9 + 4, "{r}");
@@ -416,6 +475,65 @@ mod tests {
         let mut off = Cfg::default().with("anonymise_by_default", Val::Bool(false));
         let mut req = j(r#"{"files":[{"filename":"a.png","id":"0"}]}"#);
         let out = chain.rest_request(&mut off, "POST", "/channels/9/attachments", Some(&mut req));
+        assert_eq!(out, Outcome::Untouched);
+    }
+
+    #[test]
+    fn prefix_is_cleaned_and_applied_to_every_method() {
+        let p = AnonymiseFileNames::new();
+        let h = Cfg::default()
+            .with("prefix", Val::Str("my pics/\u{e9}-1_".into()))
+            .with("method", Val::Str("consistent".into()));
+        let s = Settings::read(&h).unwrap();
+        assert_eq!(s.prefix, "mypics-1_");
+        assert_eq!(p.new_name("a.png", &s), "mypics-1_image.png");
+        let long = Cfg::default().with("prefix", Val::Str("a".repeat(100)));
+        assert_eq!(Settings::read(&long).unwrap().prefix.len(), 64);
+        let r = p.new_name(
+            "a.png",
+            &Settings {
+                method: Method::Random,
+                length: 5,
+                consistent: String::new(),
+                prefix: "x".into(),
+            },
+        );
+        assert!(r.starts_with('x') && r.len() == 1 + 5 + 4, "{r}");
+    }
+
+    #[test]
+    fn timestamp_names_never_repeat() {
+        let p = AnonymiseFileNames::new();
+        let s = Settings {
+            method: Method::Timestamp,
+            length: 7,
+            consistent: String::new(),
+            prefix: String::new(),
+        };
+        let a = p.new_name("a.png", &s);
+        let b = p.new_name("b.png", &s);
+        let c = p.new_name("c.png", &s);
+        assert!(a < b && b < c, "{a} {b} {c}");
+    }
+
+    #[test]
+    fn an_edit_renames_new_attachments_and_drops_the_title() {
+        let chain = Chain::new(vec![Box::new(AnonymiseFileNames::new())]);
+        let mut h = Cfg::default();
+        let mut edit = j(
+            r#"{"content":"x","attachments":[{"id":"1","filename":"old.png"},{"id":"9","filename":"me.png","title":"me.png","uploaded_filename":"u/abc.png"}]}"#,
+        );
+        let out = chain.rest_request(&mut h, "PATCH", "/channels/9/messages/55", Some(&mut edit));
+        assert_eq!(out, Outcome::Changed);
+        let a = edit.at(&["attachments"]).unwrap().as_list();
+        assert_eq!(a[0].str_at(&["filename"]), Some("old.png"));
+        assert_eq!(a[1].str_at(&["filename"]), Some("abc.png"));
+        assert!(a[1].get("title").is_none());
+        // Already right: left alone.
+        let mut same = j(
+            r#"{"attachments":[{"id":"9","filename":"abc.png","uploaded_filename":"u/abc.png"}]}"#,
+        );
+        let out = chain.rest_request(&mut h, "PATCH", "/channels/9/messages/55", Some(&mut same));
         assert_eq!(out, Outcome::Untouched);
     }
 }

@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- AnonymiseFileNames (P.13, from Sunbird's `anonymise-file-names`): a new `prefix` setting put before every generated name, the same rename when a message is edited to add a file, the original name no longer shows through the attachment `title`, and the timestamp method never gives two files of one upload the same name. The per-file toggle button of Vencord is not ported (Sunbird has none either).
 - Portable mode in `phoecord.exe`, groundwork for PhoeCord Portable (not user-facing yet; the launcher, the zip and the other parts come later): with a `portable.txt` beside `phoecord.exe` (or one folder up) PhoeCord keeps its config, plugins, themes, CA, logs and updates in `<root>\data\phoecord`, the loader's signatures, `locators.json` and `loader.log` in `<root>\data\local`, and gives the Discord Phoenix it starts its own `LIBDISCORD_DATA_DIR` / `LIBDISCORD_ROAMING_DIR` (`<root>\data\phoenix`), `LOCALAPPDATA`, `APPDATA`, `TEMP` and `TMP`. Phoenix is looked for, downloaded and updated only in `<root>\phoenix`; the PC's own Discord and Phoenix are never picked up. `PHOECORD_CONFIG` / `PHOECORD_DATA` set by hand still win. `phoecord.log` and `loader.log` say `portable: root <path>` at start; a restart finds the folder again by itself. Autostart, shortcuts, the CA store and the self-update still act on the PC (next tasks).
 ### Removed
 

@@ -6,3 +6,4 @@ setting-method-option-1 = Consistent
 setting-method-option-2 = Timestamp
 setting-randomised-length = Length of the random name
 setting-consistent = Name used by the consistent method
+setting-prefix = Prefix before every generated name
