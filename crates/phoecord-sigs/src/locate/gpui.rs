@@ -776,7 +776,7 @@ fn window_proc<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
 /// `PlatformInput::KeyDown` as each platform's synthetic keystroke builds it:
 /// its tag, `keystroke.key` and `keystroke.key_char` as `(cap, ptr, len)`,
 /// the modifier bytes, and `is_held`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct KeyDown {
     pub tag: u32,
     pub key: usize,
@@ -1247,6 +1247,60 @@ fn verify_composer_args(ix: &Index<'_>, current_view: usize) -> Found<()> {
     (calls_view && reads_context)
         .then_some(())
         .ok_or_else(|| "composer Window/Context arguments changed".to_owned())
+}
+
+/// The integer argument index of the composer render's Window, with its
+/// Context right after, for any render taking the composer's arguments. Build
+/// 101321 dropped an argument ahead of the two, and its render reaches the
+/// current view only through a callee taking the Window and the App, so
+/// either proves the slot.
+///
+/// Taken from Sunbird's `locate::gpui` (EUPL-1.2).
+pub(super) fn render_window(ix: &Index<'_>, render: usize, current_view: usize) -> Found<usize> {
+    let render = ix.func(render)?;
+    let receiver = ix.isa.arg(0).ok_or("composer window ABI")?;
+    let second = ix.isa.arg(1).ok_or("composer window ABI")?;
+    let steps = render.flat_steps();
+    let steps = &steps[..steps.len().min(160)];
+    let slots = [3, 2].into_iter().filter(|&slot| {
+        let (Some(window_in), Some(context_in)) =
+            (slot_expr(ix.isa, slot), slot_expr(ix.isa, slot + 1))
+        else {
+            return false;
+        };
+        let app = context_in.clone().field(0, 8);
+        let mut reaches_window = false;
+        let mut reads_context = false;
+        trace(ix, steps, |step, regs| {
+            if let Op::Call(callee) = step.op
+                && regs.get(receiver) == window_in
+            {
+                reaches_window |= callee == current_view || regs.get(second) == app;
+            }
+            reads_context |= matches!(step.op, Op::Load { base, offset: 0, size: 8, .. }
+                if regs.get(base) == context_in);
+        });
+        reaches_window && reads_context
+    });
+    unique(slots, "composer Window/Context arguments")
+}
+
+/// What an incoming integer argument reads as at entry, counting the x86
+/// return slot as `entry_arg` does.
+fn slot_expr(isa: Isa, slot: usize) -> Option<Expr> {
+    if let Some(reg) = isa.slot_arg(slot) {
+        return Some(Expr::Arg(reg));
+    }
+    let index = if isa == Isa::Aarch64 { slot } else { slot + 1 };
+    let first: usize = match isa {
+        Isa::X86_64 { win64: true } => 0x28,
+        Isa::X86_64 { win64: false } => 8,
+        Isa::Aarch64 => 0,
+        Isa::Thumb2 => return None,
+    };
+    let spilled = index.checked_sub((0..).map_while(|arg| isa.arg(arg)).count())?;
+    let offset = isize::try_from(first + 8 * spilled).ok()?;
+    Some(Expr::Stack(offset).field(0, 8))
 }
 
 fn closure_notify(ix: &Index<'_>, callback: usize) -> Option<usize> {

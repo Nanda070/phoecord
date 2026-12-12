@@ -1,6 +1,6 @@
 //! The chat pane's rich-text entity and GPUI's borrowed-string edit.
 
-use super::{Expr, Trace, current_view, trace, unique, verify_composer_args};
+use super::{Expr, Trace, current_view, render_window, trace, unique};
 use crate::{
     Found,
     index::{Func, Index, Isa, Native, Op, Reg, Step, Value},
@@ -49,6 +49,20 @@ pub struct ComposerInput {
     pub active: usize,
     /// `fn(&Entity<RichTextState>, &mut App, &String)`.
     pub insert: usize,
+    /// The render drawing the message box when the button row's render no
+    /// longer does (2.0.101321), taking the same pane, channel, Window and
+    /// Context.
+    pub field: Option<usize>,
+}
+
+/// The render drawing the message box and the editor `Entity`'s offset in its
+/// pane (CtrlEnterSend, P.87).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct MessageBox {
+    pub render: usize,
+    pub editor: usize,
+    /// Whether that render is the button row's.
+    pub bar: bool,
 }
 
 /// The caret observes both focus within the editor and window activation.
@@ -428,9 +442,11 @@ fn draws_editor(ix: &Index<'_>, render: &Func<'_>, editor: usize) -> bool {
                 }),
             _ => None,
         };
+        let window = &body[at..body.len().min(at + 20)];
         let mut clone = None;
+        let mut cloned = false;
         let mut read = None;
-        trace(ix, &body[at..body.len().min(at + 20)], |s, regs| {
+        trace(ix, window, |s, regs| {
             if let Op::Call(target) = s.op {
                 if let Some(out) = clone.take()
                     && argument(ix, regs, 0) == out
@@ -440,17 +456,67 @@ fn draws_editor(ix: &Index<'_>, render: &Func<'_>, editor: usize) -> bool {
                     || reloaded.as_ref() == Some(&regs.get(pane))
                 {
                     clone = Some(regs.get(slot));
+                    cloned = true;
                 }
             }
         });
         read.and_then(|target| ix.func(target).ok())
-            .is_some_and(|get| {
-                steps(ix, &get).iter().any(|s| {
-                    matches!(s.op, Op::Addr { target, .. }
-            if ix.image.read(target, RICH.len()) == Some(RICH))
-                })
-            })
+            .is_some_and(|get| names_rich(ix, &steps(ix, &get)))
+            || cloned && reads_inline(ix, &body, window)
     })
+}
+
+/// Whether `run` loads the `RichTextState` type name.
+fn names_rich(ix: &Index<'_>, run: &[Step]) -> bool {
+    run.iter().any(|s| {
+        matches!(s.op, Op::Addr { target, .. }
+            if ix.image.read(target, RICH.len()) == Some(RICH))
+    })
+}
+
+/// Whether `window` branches to a panic naming `RichTextState`, where builds
+/// that inline `Entity::read` look the editor's clone up in place.
+fn reads_inline(ix: &Index<'_>, body: &[Step], window: &[Step]) -> bool {
+    window.iter().any(|s| {
+        let Op::Branch(to) = s.op else { return false };
+        body.iter()
+            .position(|s| s.at == to)
+            .is_some_and(|from| names_rich(ix, &body[from..body.len().min(from + 4)]))
+    })
+}
+
+/// The render that draws the editor of the mention action: the button row's
+/// where it still does, else the one that draws `composer-field`. The pane's
+/// channel comes after it only while the Window is the fourth argument.
+fn message_box_for(ix: &Index<'_>, editor: usize) -> Found<MessageBox> {
+    let view = current_view(ix)?;
+    let draws = |render: &Func<'_>| {
+        render_window(ix, render.start, view).is_ok_and(|slot| slot == 3)
+            && draws_editor(ix, render, editor)
+    };
+    let bar = ix.func(crate::locate::composer::composer_buttons(ix)?)?;
+    if draws(&bar) {
+        return Ok(MessageBox {
+            render: bar.start,
+            editor,
+            bar: true,
+        });
+    }
+    let field = ix
+        .literal(b"composer-field")
+        .filter(draws)
+        .one("message box render")?;
+    Ok(MessageBox {
+        render: field.start,
+        editor,
+        bar: false,
+    })
+}
+
+/// The message box's render and editor offset, from the mention action's editor.
+pub fn message_box(ix: &Index<'_>) -> Found<MessageBox> {
+    let (editor, ..) = mention(ix)?;
+    message_box_for(ix, editor)
 }
 
 /// The native update wrapper does all entity leasing and Context management.
@@ -459,11 +525,7 @@ fn draws_editor(ix: &Index<'_>, render: &Func<'_>, editor: usize) -> bool {
 /// the callback reads exactly its pointer and length for the mention edit.
 pub fn locate(ix: &Index<'_>) -> Found<ComposerInput> {
     let (editor, update_entity, insert_text) = mention(ix)?;
-    verify_composer_args(ix, current_view(ix)?)?;
-    let render = ix.func(crate::locate::composer::composer_buttons(ix)?)?;
-    if !draws_editor(ix, &render, editor) {
-        return Err("composer does not draw the mention action's editor".to_owned());
-    }
+    let message_box = message_box_for(ix, editor)?;
     let mut wrappers = Vec::new();
     for site in ix.func(update_entity)?.flat_call_sites() {
         let Some(f) = ix.function(site) else { continue };
@@ -511,5 +573,6 @@ pub fn locate(ix: &Index<'_>) -> Found<ComposerInput> {
         editor,
         active: active_window(ix)?,
         insert: unique(wrappers, "borrowed composer insert")?,
+        field: (!message_box.bar).then_some(message_box.render),
     })
 }
