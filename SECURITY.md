@@ -2,6 +2,11 @@
 
 PhoeCord sits between your Discord client and Discord's servers and decrypts that traffic on your computer. That is why the security bar here is higher than usual. One version is supported: the latest release and the `main` branch.
 
+| Version | Supported |
+|:---|:---|
+| `1.0.x` (the latest release) and `main` | yes |
+| `0.x` | no: update to 1.0.x (installed copies do it themselves) |
+
 ## The local CA certificate
 
 To read API and Gateway traffic, PhoeCord terminates TLS itself and shows the client a certificate from its own certificate authority (CA). How it works:
@@ -20,7 +25,7 @@ All other traffic (CDN, media, voice, other sites) goes through a plain tunnel: 
 
 ## The loader (UI layer)
 
-Status: the loader ships in releases and runs inside Discord Phoenix on Windows. `phoecord launch --channel phoenix` starts the client and injects it (the early-access Phoenix is never changed on disk); for an older client that loads a `version.dll`, the setup puts it beside the client only on an explicit user command and `phoecord uninstall` removes it. On Linux `phoecord launch` preloads `libphoecord_loader.so` (`LD_PRELOAD`): it starts and reports to the proxy over a per-user Unix socket, and hooks nothing yet. Requirements the loader meets: it loads only plugins installed in PhoeCord's own folder, never downloads code from the network and has no function that reads the token.
+Status: the loader ships in releases and runs inside Discord Phoenix on Windows. `phoecord launch --channel phoenix` starts the client and injects it (the early-access Phoenix is never changed on disk); for an older client that loads a `version.dll`, the setup puts it beside the client only on an explicit user command and `phoecord uninstall` removes it. On Linux (since 1.0.0) `phoecord launch` preloads `libphoecord_loader.so` (`LD_PRELOAD`): it acts only inside `discord-phoenix`, reports to the proxy over a per-user Unix socket (folder `0700`, peer uid checked), and hooks the client's UI functions; the network stays with the proxy. Requirements the loader meets: it loads only plugins installed in PhoeCord's own folder, never downloads code from the network and has no function that reads the token.
 
 **The IPC pipe is a local attack surface.** `phoecord run` / `launch` open the named pipe `\\.\pipe\phoecord-<user SID>`. Who can connect: only the Windows user who runs the proxy (a protected ACL with a single entry for that user's SID; no `Everyone`, no `SYSTEM`, no `Administrators`) and only from this computer (`PIPE_REJECT_REMOTE_CLIENTS`). What a connected process can do: tell the proxy about the client build (logged), read and write scalar keys of the `[loader]` table in `config.toml` (nothing else in the file), and send UI events (logged, ignored). It cannot read the token, plugin settings or traffic. Every other process of the same user can do this too, as it could edit `config.toml` directly. Lines over 64 KiB, bad JSON and unknown messages drop the connection; at most 8 connections are served. Known limits: another user who creates the same pipe name first can make the loader report to them (build and hash only; the loader never trusts what a pipe answers beyond its own settings); the proxy then reports that it could not create the pipe.
 
