@@ -998,8 +998,8 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
             && seen.len() < SEEN_MAX
         {
             seen.push(format!(
-                "{:#x}:{}",
-                ret,
+                "{}:{}",
+                super::rva_text(ret),
                 last_record_id(&message.shape, vec).unwrap_or_else(|| "-".into())
             ));
             if seen.len() == SEEN_MAX {
@@ -1011,9 +1011,10 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
         }
         once(state, LOG_FIRST_PUSH, || {
             format!(
-                "context menu: first push through the message menu's helper (return {ret:#x}, record id {:?}; anchor {:#x} / {:?})",
+                "context menu: first push through the message menu's helper (return {}, record id {:?}; anchor {} / {:?})",
+                super::rva_text(ret),
                 last_record_id(&message.shape, vec),
-                message.after_anchor,
+                super::rva_text(message.after_anchor),
                 message.anchor_id
             )
         });
@@ -1028,7 +1029,8 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
         && pushes.len() < USER_PUSHES_MAX
     {
         pushes.push(format!(
-            "{ret:#x}:{}",
+            "{}:{}",
+            super::rva_text(ret),
             last_record_id(&user.shape, vec).unwrap_or_else(|| "-".into())
         ));
     }
@@ -1053,10 +1055,17 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
         // menu whose anchor has never been seen at its own push: one path per menu, never both
         // (live on 2.0.101321 the server menu's anchor passes the helper, and appending at a
         // separator too doubled its entries and shifted its hover by their count).
+        // The user menu's section fallback is per build: a menu whose anchor push comes (a DM)
+        // and one whose does not (the friends list) are both built by the one builder; once a
+        // build has its entries (`USER_PENDING` cleared), its later separators are left alone.
         if let Some(menu) = state.menus.iter().find(|m| {
             m.helper == helper as usize
                 && m.anchor_id.is_some()
-                && !m.anchor_pushed.load(Ordering::Relaxed)
+                && if m.kind == MenuKind::User {
+                    USER_PENDING.load(Ordering::Relaxed)
+                } else {
+                    !m.anchor_pushed.load(Ordering::Relaxed)
+                }
         }) {
             state
                 .breaker
@@ -1143,6 +1152,9 @@ fn before_separator(state: &State, menu: &Menu, vec: usize) {
     unsafe { *((vec + 0x10) as *mut usize) = len - 1 };
     MOVING.with(|m| m.set(true));
     append_from(state, menu, vec, Some(anchor_at));
+    if menu.kind == MenuKind::User {
+        USER_PENDING.store(false, Ordering::Relaxed);
+    }
     // SAFETY: as in `append`: `menu.append` is the push helper `(vec, item)` copying `size`
     // bytes from `item`.
     let push: unsafe extern "C" fn(usize, *const u8) = unsafe { std::mem::transmute(menu.append) };
