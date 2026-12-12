@@ -7,6 +7,7 @@
 
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
 
+pub mod add_attachments;
 pub mod always_animate;
 pub mod always_expand_roles;
 pub mod anonymise_file_names;
@@ -432,6 +433,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "copy_emoji_markdown",
         "ru",
         include_str!("../i18n/ru/copy_emoji_markdown.ftl"),
+    ),
+    (
+        "add_attachments",
+        "en",
+        include_str!("../i18n/en/add_attachments.ftl"),
+    ),
+    (
+        "add_attachments",
+        "ru",
+        include_str!("../i18n/ru/add_attachments.ftl"),
     ),
     (
         "copy_file_contents",
@@ -1471,6 +1482,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
         Box::new(copy_file_contents::CopyFileContents::new()),
         Box::new(quick_mention::QuickMention::new()),
+        Box::new(add_attachments::AddAttachments::new()),
         Box::new(one_ping_per_dm::OnePingPerDm::new()),
         Box::new(sort_friend_requests::SortFriendRequests::new()),
         Box::new(preview_message::PreviewMessage::new()),

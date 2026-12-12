@@ -1,6 +1,7 @@
 //! What a plugin's menu entry does outside the client (task 2.4.14): open a link in the browser,
 //! copy a text to the clipboard; (P.49) save a file to the Downloads folder; (2.3.18) play a
-//! video in a window of its own; and (P.42) put a text in the client's message box. A UI in the same process sets how ([`set_opener`],
+//! video in a window of its own; (P.42) put a text in the client's message box; and (P.26) ask the user for a file to
+//! upload. A UI in the same process sets how ([`set_opener`],
 //! [`set_copier`]: the loader in an in-process launch on Phoenix); with none, or when it refuses,
 //! [`open_or_tell`] and [`copy_or_tell`] show the text as a notification instead, so the user can
 //! still take it.
@@ -18,6 +19,24 @@ pub type Paster = fn(&str) -> bool;
 /// Starts saving the file at a link under a name (P.49); the path it gets, or `None` when the
 /// link was refused.
 pub type Downloader = fn(&str, &str) -> Option<String>;
+/// What a file dialog gave (P.26).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pick {
+    /// The user closed the dialog without a file.
+    Cancelled,
+    /// The file is larger than the limit asked for; not read.
+    TooLarge { name: String },
+    /// The file could not be read.
+    Unreadable { name: String },
+    /// The file's name (without its folder) and bytes.
+    File { name: String, data: Vec<u8> },
+}
+
+/// Where a [`Picker`] hands what the user picked, on a thread of its own.
+pub type Picked = Box<dyn FnOnce(Pick) + Send>;
+/// Shows a dialog titled with the first argument to pick one file of at most the second's bytes,
+/// without waiting for it; `false` when no dialog can be shown here.
+pub type Picker = fn(&str, u64, Picked) -> bool;
 /// Plays a video in a small window over the others (PictureInPicture, 2.3.18); `false` when no
 /// window was opened.
 pub type Player = fn(&Video) -> bool;
@@ -41,6 +60,7 @@ static COPIER: OnceLock<Copier> = OnceLock::new();
 static PASTER: OnceLock<Paster> = OnceLock::new();
 static DOWNLOADER: OnceLock<Downloader> = OnceLock::new();
 static PLAYER: OnceLock<Player> = OnceLock::new();
+static PICKER: OnceLock<Picker> = OnceLock::new();
 
 /// How links are opened. The first one set stays.
 pub fn set_opener(open: Opener) {
@@ -68,9 +88,21 @@ pub fn set_downloader(download: Downloader) {
     let _ = DOWNLOADER.set(download);
 }
 
+/// How files are picked. The first one set stays.
+pub fn set_picker(pick: Picker) {
+    let _ = PICKER.set(pick);
+}
+
 /// How videos are played in a window. The first one set stays.
 pub fn set_player(play: Player) {
     let _ = PLAYER.set(play);
+}
+
+/// Asks the user for a file of at most `max` bytes in a dialog titled `title`; `done` gets what
+/// they picked later, on another thread. `false` when there is no picker (another process runs
+/// the plugins) or no dialog could be shown: then `done` is never called.
+pub fn pick(title: &str, max: u64, done: Picked) -> bool {
+    PICKER.get().is_some_and(|pick| pick(title, max, done))
 }
 
 /// Plays `video` in a window; `false` when there is no player or it refused.

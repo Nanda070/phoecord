@@ -1,0 +1,14 @@
+# AddAttachments (P.26): the message menu entry, its dialog and what it says.
+menu-add-attachments = Add Attachments
+add-attachments-dialog = Add a file to your message
+add-attachments-busy = A file dialog is already open: pick a file there or close it first.
+add-attachments-no-message = Could not read this message from Discord.
+add-attachments-not-yours = Files can only be added to your own messages.
+add-attachments-not-plain = Files can only be added to a plain message or a reply, not to a voice message.
+add-attachments-full = This message already has 10 attachments.
+add-attachments-no-dialog = No file dialog can be shown here.
+add-attachments-too-large = { $name } is larger than { $mib } MiB.
+add-attachments-unreadable = { $name } could not be read.
+add-attachments-uploading = Uploading { $name }, this can take a while…
+add-attachments-added = { $name } added.
+add-attachments-failed = { $name } was not added ({ $why }).

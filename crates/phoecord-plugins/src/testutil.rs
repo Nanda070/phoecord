@@ -139,6 +139,9 @@ pub struct Rec {
     pub commands_refused: Option<String>,
     /// What `guild_emojis` answers, by guild.
     pub emojis: HashMap<u64, Vec<u64>>,
+    /// Every `rest_files` call as `("METHOD route", payload, files)`; answered from
+    /// [`Rec::rest_answers`] as `rest` is.
+    pub uploads: Vec<(String, Option<Val>, Vec<phoecord_core::plugin::FilePart>)>,
 }
 
 impl Rec {
@@ -276,6 +279,22 @@ impl Host for Rec {
         if let Some(r) = self.rest_queue.get_mut(&key).and_then(|q| q.pop_front()) {
             return Ok(r);
         }
+        Ok(self
+            .rest_answers
+            .get(&key)
+            .cloned()
+            .unwrap_or(phoecord_core::plugin::HostResponse::new(404)))
+    }
+    fn rest_files(
+        &mut self,
+        method: &str,
+        route: &str,
+        payload: Option<&Val>,
+        files: &[phoecord_core::plugin::FilePart],
+    ) -> Result<phoecord_core::plugin::HostResponse, String> {
+        let key = format!("{method} {route}");
+        self.uploads
+            .push((key.clone(), payload.cloned(), files.to_vec()));
         Ok(self
             .rest_answers
             .get(&key)

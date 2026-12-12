@@ -22,6 +22,46 @@ pub fn register_outside() {
     phoecord_plugins::outside::set_downloader(crate::download::start);
     // 2.3.18: PictureInPicture plays a video in a window of PhoeCord's own.
     phoecord_plugins::outside::set_player(crate::video_window::open);
+    // P.26: AddAttachments asks for a file in the system's open dialog.
+    #[cfg(all(feature = "dll", any(windows, target_os = "linux")))]
+    phoecord_plugins::outside::set_picker(pick_file);
+}
+
+/// Shows the open dialog on a thread of its own (it waits for the user) and hands `done` the
+/// file, read whole when it is at most `max` bytes.
+#[cfg(all(feature = "dll", any(windows, target_os = "linux")))]
+fn pick_file(title: &str, max: u64, done: phoecord_plugins::outside::Picked) -> bool {
+    use phoecord_plugins::outside::Pick;
+    let title = title.to_string();
+    std::thread::Builder::new()
+        .name("phoecord-pick-file".into())
+        .spawn(move || {
+            let pick = match crate::ui::file_dialog::open(&title, ("All files", "*.*")) {
+                None => Pick::Cancelled,
+                Some(path) => read_picked(&path, max),
+            };
+            done(pick);
+        })
+        .is_ok()
+}
+
+/// The file at `path` as [`pick_file`] hands it: refused unread past `max` bytes.
+pub fn read_picked(path: &std::path::Path, max: u64) -> phoecord_plugins::outside::Pick {
+    use phoecord_plugins::outside::Pick;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".into());
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.len() > max => Pick::TooLarge { name },
+        Ok(_) => match std::fs::read(path) {
+            // It may have grown since.
+            Ok(data) if data.len() as u64 > max => Pick::TooLarge { name },
+            Ok(data) => Pick::File { name, data },
+            Err(_) => Pick::Unreadable { name },
+        },
+        Err(_) => Pick::Unreadable { name },
+    }
 }
 
 /// Whether `url` has no spaces or control characters.
@@ -93,5 +133,39 @@ fn shell_open(url: &str) -> bool {
     {
         let _ = url;
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use phoecord_plugins::outside::Pick;
+
+    #[test]
+    fn a_picked_file_is_read_whole_unless_too_large() {
+        let dir = std::env::temp_dir().join(format!("phoecord-pick-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("note.txt");
+        std::fs::write(&path, b"hello").unwrap();
+        assert_eq!(
+            read_picked(&path, 5),
+            Pick::File {
+                name: "note.txt".into(),
+                data: b"hello".to_vec()
+            }
+        );
+        assert_eq!(
+            read_picked(&path, 4),
+            Pick::TooLarge {
+                name: "note.txt".into()
+            }
+        );
+        assert_eq!(
+            read_picked(&dir.join("gone.txt"), 5),
+            Pick::Unreadable {
+                name: "gone.txt".into()
+            }
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
