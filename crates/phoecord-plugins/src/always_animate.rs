@@ -16,8 +16,9 @@
 //!   getters of the account's `animate_emoji`, `gif_auto_play` and `animate_stickers` settings
 //!   answer "animate" (true, and "always animate" for stickers), so animated emojis, GIFs and
 //!   stickers move whatever the account says, while the settings page and what the client saves
-//!   keep the account's values; and the views' render context reads the window as focused, so
-//!   what the client animates only in a focused window keeps moving in the background.
+//!   keep the account's values; and the views' reader of Game Mode's and reduced motion's
+//!   overrides answers "no override", so Game Mode ("This is temporarily off while Game Mode is
+//!   active") no longer turns them off; Game Mode's other effects stay.
 //!
 //! Each part turns off alone, logged, when its locator misses on a build. Not ported: status
 //! emojis, gradient role colours, nameplates and profile effects (no hook on them yet), and what
