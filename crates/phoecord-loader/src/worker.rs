@@ -240,9 +240,9 @@ pub fn prepare_linux_views(
     voice_row_surface(&mut hooks, scan, base, log);
     dm_pin_surface(&mut hooks, scan, base, log);
     chat_bar_surface(&mut hooks, scan, base, log);
-    // CharacterCounter reads the draft through Windows RE (the composer's text field entity);
-    // on Linux it stays off, said once, and costs nothing (3.4.4).
-    log.log("character counter: off on Linux (its draft reader is not ported)");
+    // CharacterCounter's draft reader is disabled on every build (2026-12-12): it says so once
+    // and registers nothing.
+    character_counter_surface(&mut hooks, scan, base, log);
     typing_surface(&mut hooks, scan, base, log);
     typing_row_surface(&mut hooks, scan, base, log);
     streamer_mode_surface(&mut hooks, scan, base, log);
@@ -2685,6 +2685,13 @@ pub fn character_counter_surface(
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
     if !config.is_enabled(ID) {
         log.log("character counter: not registered (the plugin is off in the config at start)");
+        return;
+    }
+    // The draft is read by calling the composer editor's `text_for_range`, which crashed the
+    // client on Windows 2.0.101321 even with the composer's entity present (2026-12-12): off
+    // until a safe read is found (the release ruling of 2026-12-12).
+    if !crate::hooks::input_handler::DRAFT_READER_ENABLED {
+        log.log("character counter: off (draft reader disabled pending a safe read)");
         return;
     }
     let effects = plugin_flag(&config, ID, "colorEffects", true);

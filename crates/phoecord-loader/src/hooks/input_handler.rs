@@ -62,10 +62,19 @@ fn pointer_like(word: usize) -> bool {
 /// `&mut self`, `start`, `end`, `&mut adjusted_range`, `&mut Window`, `&mut App`.
 type TextForRange = unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize, usize);
 
-/// The composer's entity to check before a call: only when the search found where the handler's
-/// data keeps it (`found_at`, not `usize::MAX`) and this round's data holds the composer's entity
-/// right there (`seen`: its offset and id).
+/// Whether the draft may be read through the editor's `text_for_range` at all. Off: the call
+/// crashed the client on Windows 2.0.101321 with the composer's entity present (2026-12-12), so
+/// no build calls it until a safe read is found; CharacterCounter is not registered meanwhile.
+pub const DRAFT_READER_ENABLED: bool = false;
+
+/// The composer's entity to check before a call: only when the draft reader is enabled
+/// ([`DRAFT_READER_ENABLED`]), the search found where the handler's data keeps it (`found_at`,
+/// not `usize::MAX`) and this round's data holds the composer's entity right there (`seen`: its
+/// offset and id).
 fn may_call(found_at: usize, seen: Option<(usize, usize)>) -> Option<usize> {
+    if !DRAFT_READER_ENABLED {
+        return None;
+    }
     match seen {
         Some((at, id)) if found_at != usize::MAX && at == found_at => Some(id),
         _ => None,
@@ -665,6 +674,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_handler_is_never_called_while_the_draft_reader_is_disabled() {
+        // The release ruling of 2026-12-12: not even the composer's entity at its found offset
+        // lets a call through.
+        const { assert!(!DRAFT_READER_ENABLED) };
+        for (at, seen) in [
+            (0x18, Some((0x18, 0x1_0000_0007))),
+            (0, Some((0, 0x1_0000_0007))),
+            (usize::MAX, None),
+        ] {
+            assert_eq!(may_call(at, seen), None);
+        }
+    }
+
+    /// The gate's own rule, for when the reader is enabled again.
+    #[test]
+    #[ignore = "the draft reader is disabled (DRAFT_READER_ENABLED)"]
     fn a_pair_is_called_only_with_the_composers_entity_where_it_was_found() {
         // The crash on Windows 2.0.101321: a pair taken with no entity offset (`usize::MAX`),
         // whose data then held another field's entity.
