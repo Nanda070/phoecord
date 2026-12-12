@@ -1112,6 +1112,34 @@ mod tests {
     }
 
     #[test]
+    fn hiding_the_gift_button_never_hides_the_plugins_buttons() {
+        let _guard = exclusive();
+        let items = || {
+            vec![
+                item(SILENT, "toggle", "Silent", "chat_bar"),
+                item(DEAFEN, "toggle", "Deafen", "chat_bar"),
+                item("other", "go", "Go", "chat_bar"),
+            ]
+        };
+        for gift_hidden in [false, true] {
+            GIFT_HIDDEN.store(gift_hidden, Ordering::Relaxed);
+            for view in [View::ComposerButtons, View::Composer] {
+                let (bar, _clicks) = plugin_bar(items(), Arc::default());
+                let (out, calls) = draw_on(view, stand_in::BUILDERS, bar);
+                assert_ne!(out, ORIGINAL, "{view:?}, gift hidden {gift_hidden}");
+                let shown = texts(&calls);
+                for want in ["\u{1F514}", "\u{1F576}", "Go"] {
+                    assert!(
+                        shown.iter().any(|t| t == want),
+                        "{want:?} missing on {view:?} with the gift hidden {gift_hidden}: {shown:?}"
+                    );
+                }
+            }
+        }
+        GIFT_HIDDEN.store(false, Ordering::Relaxed);
+    }
+
+    #[test]
     fn the_fallback_placement_counts_from_the_composers_bottom() {
         let _guard = shared();
         let at = placement(false);

@@ -85,6 +85,8 @@ const STYLE_POSITION: usize = 0x275;
 /// `Display` and `FlexDirection`, one byte each (as `hooks::style` writes them).
 const STYLE_DISPLAY: usize = 0x277;
 const STYLE_DIRECTION: usize = 0x278;
+/// `align-items`, as `hooks::style` writes it (a [`style::Align`] byte).
+const STYLE_ALIGN: usize = 0x279;
 pub(crate) const FLEX_DISPLAY: u8 = 1;
 const COLUMN: u8 = 1;
 pub(crate) const ABSOLUTE: u8 = 1;
@@ -1207,8 +1209,13 @@ impl Builders {
         let location = (&raw const LOCATION) as usize;
         let mut root = DivSlot([0; 0x90]);
         let mut holder = DivSlot([0; 0x90]);
+        // `align: Center`: the client's own row keeps its height and sits in the middle of the
+        // root, which is as high as the taller of it and the children. Stretched (the default),
+        // a row shorter than the children's 32 px slots grew with them and its icons (GIF,
+        // stickers, emoji) rode a couple of pixels higher than the children and the gift.
         let root_style = Style {
             flex: Some(style::Direction::Row),
+            align: Some(style::Align::Center),
             shrink: Some(0.0),
             ..Style::default()
         };
@@ -1633,6 +1640,8 @@ pub(crate) mod stand_in {
         /// The `Display` and `FlexDirection` bytes.
         pub display: u8,
         pub direction: u8,
+        /// The `align-items` byte.
+        pub align: u8,
     }
 
     /// A style nobody wrote to.
@@ -1649,6 +1658,7 @@ pub(crate) mod stand_in {
                 height: unset,
                 display: u8::MAX,
                 direction: u8::MAX,
+                align: u8::MAX,
             }
         }
     }
@@ -1759,6 +1769,7 @@ pub(crate) mod stand_in {
                     height: read_length(style, STYLE_HEIGHT),
                     display: style.add(STYLE_DISPLAY).read(),
                     direction: style.add(STYLE_DIRECTION).read(),
+                    align: style.add(STYLE_ALIGN).read(),
                 },
             }
         }
@@ -2282,6 +2293,21 @@ mod tests {
             .expect("the root is a flex row")
             .layout;
         assert_ne!(root.direction, COLUMN);
+        assert_eq!(
+            root.align,
+            style::Align::Center as u8,
+            "the client's row is centred in the root, not stretched to the children's height"
+        );
+        let holders: Vec<_> = looks
+            .iter()
+            .filter(|l| l.layout.display == FLEX_DISPLAY)
+            .collect();
+        assert!(
+            holders
+                .iter()
+                .all(|l| l.layout.align == style::Align::Center as u8),
+            "the root and the children's row both centre what they hold"
+        );
         assert_eq!(
             root.width.0, NO_LENGTH,
             "as wide as its content, not its parent"
