@@ -288,11 +288,18 @@ fn parse_identity(answer: &str) -> Option<String> {
     (!version.is_empty() && !version.contains(char::is_whitespace)).then(|| version.to_string())
 }
 
+/// How long [`probe_proxy`] waits for a loopback connection.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(150);
+
 /// Ask whoever listens on `addr` (a loopback `host:port`) whether it is a PhoeCord proxy.
 pub fn probe_proxy(addr: &str) -> Occupant {
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
     use std::time::Duration;
+    // Reading the answer of a live peer may take a moment; reaching it does not: a listener on
+    // this computer accepts at once. Where nothing listens Windows does not refuse a loopback
+    // connection, it retries for about 2 s, so a long connect timeout held every launch without
+    // a running proxy for that long (measured 2007 ms, 2026-12-12).
     let timeout = Duration::from_secs(2);
     let Some(sock) = addr
         .to_socket_addrs()
@@ -302,7 +309,7 @@ pub fn probe_proxy(addr: &str) -> Occupant {
         // Not a loopback address: the proxy never serves it, so there is nothing to reuse.
         return Occupant::Other;
     };
-    let Ok(mut s) = TcpStream::connect_timeout(&sock, timeout) else {
+    let Ok(mut s) = TcpStream::connect_timeout(&sock, CONNECT_TIMEOUT) else {
         return Occupant::Nobody;
     };
     let _ = s.set_read_timeout(Some(timeout));

@@ -216,7 +216,33 @@ pub fn structural(exe: &[u8], version: &ClientVersion) -> Option<Targets> {
 /// code already ran on the build. A build without a signature table of its own (Discord 2.0.x
 /// Stable and Canary) then starts with every hook instead of gate-only. `false` when the exe
 /// cannot be read.
+///
+/// An exe that did not change since the last answer (same path, size and modification time,
+/// same locator code) is not read again: reading the 280 MB file and hashing its `.text` to find
+/// the cache entry took seconds of every `phoecord launch` (2026-12-12).
 pub fn structurally_ready(exe: &Path) -> bool {
+    let local = std::env::var_os("LOCALAPPDATA");
+    let memo = ready_memo_path(local.as_deref());
+    let stamp = file_stamp(exe);
+    if let (Some(memo), Some(stamp)) = (&memo, &stamp)
+        && let Some(ready) = ReadyMemo::load(memo).get(exe, *stamp, phoecord_sigs::SOURCE)
+    {
+        return ready;
+    }
+    let ready = structurally_ready_read(exe);
+    if let (Some(memo), Some(stamp)) = (&memo, stamp) {
+        // Only an answer about an exe that could be read: an unreadable one is asked again.
+        if std::fs::metadata(exe).is_ok() && file_stamp(exe).as_ref() == Some(&stamp) {
+            let mut m = ReadyMemo::load(memo);
+            m.put(exe, stamp, phoecord_sigs::SOURCE, ready);
+            let _ = m.save(memo);
+        }
+    }
+    ready
+}
+
+/// [`structurally_ready`] reading the whole exe.
+fn structurally_ready_read(exe: &Path) -> bool {
     let Ok(bytes) = std::fs::read(exe) else {
         return false;
     };
@@ -224,6 +250,86 @@ pub fn structurally_ready(exe: &Path) -> bool {
         return false;
     };
     structural(&bytes, &version).is_some_and(|t| t.core_found())
+}
+
+/// `(length, modification time in ns)` of a file: it is the same file while both are the same.
+pub type FileStamp = (u64, u64);
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let m = std::fs::metadata(path).ok()?;
+    let ns = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some((m.len(), u64::try_from(ns).ok()?))
+}
+
+/// `%LOCALAPPDATA%\PhoeCord\structural-ready.json`.
+fn ready_memo_path(local_app_data: Option<&std::ffi::OsStr>) -> Option<std::path::PathBuf> {
+    Some(
+        std::path::PathBuf::from(local_app_data?)
+            .join("PhoeCord")
+            .join("structural-ready.json"),
+    )
+}
+
+/// What [`structurally_ready`] answered for an exe, remembered by the exe's stamp.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+struct ReadyMemo {
+    entries: Vec<ReadyEntry>,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct ReadyEntry {
+    path: std::path::PathBuf,
+    len: u64,
+    modified: u64,
+    /// The locator code ([`phoecord_sigs::SOURCE`]) that gave the answer.
+    source: String,
+    ready: bool,
+}
+
+impl ReadyMemo {
+    /// The most exes kept; the oldest go first.
+    const KEEP: usize = 8;
+
+    fn load(path: &Path) -> ReadyMemo {
+        std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    fn save(&self, path: &Path) -> io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
+        std::fs::rename(&tmp, path)
+    }
+
+    fn get(&self, exe: &Path, (len, modified): FileStamp, source: &str) -> Option<bool> {
+        self.entries
+            .iter()
+            .find(|e| e.path == exe && e.len == len && e.modified == modified && e.source == source)
+            .map(|e| e.ready)
+    }
+
+    fn put(&mut self, exe: &Path, (len, modified): FileStamp, source: &str, ready: bool) {
+        self.entries.retain(|e| e.path != exe);
+        self.entries.push(ReadyEntry {
+            path: exe.to_path_buf(),
+            len,
+            modified,
+            source: source.to_string(),
+            ready,
+        });
+        let extra = self.entries.len().saturating_sub(Self::KEEP);
+        self.entries.drain(..extra);
+    }
 }
 
 /// Checks the bytes of a client exe against every table in `signatures_dir`.
@@ -302,6 +408,49 @@ mod tests {
     use super::*;
     use crate::pe::testutil::build_pe;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_remembered_answer_is_for_the_same_file_stamp_and_locator_code_only() {
+        let exe = Path::new("C:/Discord/Discord.exe");
+        let mut m = ReadyMemo::default();
+        assert_eq!(m.get(exe, (10, 20), "src"), None);
+        m.put(exe, (10, 20), "src", true);
+        assert_eq!(m.get(exe, (10, 20), "src"), Some(true));
+        assert_eq!(m.get(exe, (11, 20), "src"), None, "another size");
+        assert_eq!(
+            m.get(exe, (10, 21), "src"),
+            None,
+            "another modification time"
+        );
+        assert_eq!(m.get(exe, (10, 20), "new"), None, "other locator code");
+        assert_eq!(m.get(Path::new("other.exe"), (10, 20), "src"), None);
+        // A new answer for the same exe replaces the old one, and the memo stays small.
+        m.put(exe, (12, 30), "src", false);
+        assert_eq!(m.get(exe, (10, 20), "src"), None);
+        assert_eq!(m.get(exe, (12, 30), "src"), Some(false));
+        for i in 0..20 {
+            m.put(Path::new(&format!("{i}.exe")), (1, 1), "src", true);
+        }
+        assert_eq!(m.entries.len(), ReadyMemo::KEEP);
+    }
+
+    #[test]
+    fn the_memo_survives_a_save_and_a_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("PhoeCord").join("structural-ready.json");
+        let mut m = ReadyMemo::default();
+        m.put(Path::new("a.exe"), (1, 2), "src", true);
+        m.save(&file).unwrap();
+        assert_eq!(
+            ReadyMemo::load(&file).get(Path::new("a.exe"), (1, 2), "src"),
+            Some(true)
+        );
+        assert!(
+            ReadyMemo::load(&dir.path().join("none.json"))
+                .entries
+                .is_empty()
+        );
+    }
 
     /// A fresh folder with the given signature files; removed on drop.
     struct Dir(PathBuf);

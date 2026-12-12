@@ -16,6 +16,7 @@ mod selftest;
 mod signatures;
 mod sigs;
 mod theme;
+mod timing;
 mod upgrade;
 
 use anyhow::{Context, Result};
@@ -153,6 +154,8 @@ struct Launch {
     /// The folder a restarted client was picked by ([`ENV_CLIENT`]): unlike `--client`, one that
     /// is gone (Discord replaced an early-access build) falls back to the first of the channel.
     restart_client: Option<std::path::PathBuf>,
+    /// `--dry-run`: every step up to starting the client, then stop (times the start).
+    dry_run: bool,
 }
 
 /// The folder a launch's client was picked by (`--client`), passed to the client so Phoenix's own
@@ -205,6 +208,9 @@ enum Cmd {
         /// install next to the one ordinary Discord installs).
         #[arg(long, value_name = "DIR", hide = true, conflicts_with = "command")]
         client: Option<std::path::PathBuf>,
+        /// Do everything up to starting the client, log how long each step took, and stop.
+        #[arg(long, hide = true)]
+        dry_run: bool,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<String>,
     },
@@ -317,6 +323,7 @@ fn chain() -> Chain {
 }
 
 fn main() {
+    timing::begin();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("PHOECORD_LOG")
@@ -425,6 +432,10 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
     {
         return Ok(());
     }
+    if matches!(cmd, Cmd::Run | Cmd::Launch { .. }) {
+        timing::report_handover();
+        timing::step("start (language, command line)");
+    }
     match cmd {
         Cmd::Run => runtime()?.block_on(run(paths, None, l10n, lang_flag(resolved))),
         Cmd::Launch {
@@ -438,9 +449,13 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
             release,
             after_exit,
             client,
+            dry_run,
         } => {
             if let Some(pid) = after_exit {
-                wait_for_old_client(pid);
+                let listen = Config::load(&paths.config)
+                    .map(|c| c.listen)
+                    .unwrap_or_else(|_| Config::default().listen);
+                wait_for_old_client(pid, &listen);
             }
             let launch = Launch {
                 command,
@@ -460,6 +475,7 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
                     .then(|| std::env::var_os(ENV_CLIENT).map(Into::into))
                     .flatten(),
                 client,
+                dry_run,
             };
             runtime()?.block_on(run(paths, Some(launch), l10n, lang_flag(resolved)))
         }
@@ -703,6 +719,12 @@ async fn run(
     if launch.is_none() && upgrade::at_run_start(&paths, l10n) {
         return Ok(());
     }
+    // Looked at again once the client runs (`upgrade::spawn_launch_check`), never before it.
+    let check_paths = Paths {
+        config: paths.config.clone(),
+        data: paths.data.clone(),
+    };
+    let dry_run = launch.as_ref().is_some_and(|l| l.dry_run);
     if launch.is_some() {
         let env: Vec<(String, String)> = std::env::var(ENV_CLIENT)
             .ok()
@@ -712,24 +734,39 @@ async fn run(
         if upgrade::at_launch_start(&paths, l10n, env) {
             return Ok(());
         }
+        timing::step("PhoeCord update: apply a ready download");
     }
     // `run` is what autostart starts and `launch` starts the client: both keep the loader in place,
     // before Discord can load the DLL.
     reconcile_loader(l10n);
+    timing::step("loader file check");
     reconcile_discord_autostart();
+    timing::step("Discord autostart entries");
     let cfg = Config::load_or_init(&paths.config)?;
     // Early-access Phoenix (ordinary Discord's own): PhoeCord's own Phoenix install into `clients`
     // once, and the "Discord Phoenix (PhoeCord)" shortcut for it.
     let cfg = early_access::startup(&paths, &cfg, l10n).unwrap_or(cfg);
+    timing::step("config and early-access shortcuts");
     let listen = cfg.listen.clone();
+    // The trust check is a store lookup of some 50 ms: one per launch (a start that passed it
+    // needs no warning from it again below).
+    let mut ca_known_trusted = false;
     // Pick the client (and for Phoenix its transport) before anything starts: a wrong or missing
     // choice must change nothing.
     let mut client_start = match &launch {
         Some(l) => {
             let start = client_start(l, &cfg, &paths, &listen, l10n)?;
+            timing::step("client and transport chosen");
             // In-process: no proxy process at all, not even an idle one (2.2.8).
             if let ClientStart::InProcess(s) = &start {
-                return start_injected(s, l10n).map(drop);
+                if dry_run {
+                    tracing::info!("dry run: the client would start in-process now");
+                    return Ok(());
+                }
+                let r = start_injected(s, l10n).map(drop);
+                timing::step("client started (in-process)");
+                let _ = upgrade::spawn_launch_check(&check_paths).join();
+                return r;
             }
             // Phoenix on the proxy trusts only the OS store: with PhoeCord's CA not in it, every
             // connection fails and the client never gets past its start. Say so instead.
@@ -745,16 +782,30 @@ async fn run(
                         &[("path", &ca_pem.display().to_string())],
                     ));
                 }
+                ca_known_trusted = true;
             }
+            timing::step("PhoeCord CA trust check");
             Some(start)
         }
         None => None,
     };
     if client_start.is_some() {
-        match phoecord_installer::launch::probe_proxy(&listen) {
+        let occupant = phoecord_installer::launch::probe_proxy(&listen);
+        timing::step("proxy probe");
+        match occupant {
             Occupant::PhoeCord(version) => {
                 if let Some(start) = client_start.take() {
-                    return reuse_proxy(start, &listen, &version, l10n);
+                    if dry_run {
+                        tracing::info!(
+                            "dry run: a proxy {version} runs; the client would start now"
+                        );
+                        return Ok(());
+                    }
+                    let r = reuse_proxy(start, &listen, &version, l10n);
+                    timing::step("client started (proxy reused)");
+                    // The client is up: only now look for a newer PhoeCord, then exit.
+                    let _ = upgrade::spawn_launch_check(&check_paths).join();
+                    return r;
                 }
             }
             Occupant::Other => {
@@ -764,6 +815,7 @@ async fn run(
         }
     }
     let proxy = Proxy::new(paths, cfg, chain(), false)?;
+    timing::step("proxy: plugin chain built");
     proxy.publish_dev_token()?;
     proxy.shared.set_language_flag(lang_flag);
     phoecord_plugins::register_strings(&proxy.shared.strings);
@@ -771,9 +823,10 @@ async fn run(
     // writes the clipboard, saves files and plays videos for them (on Windows; elsewhere the
     // text is shown as a notification).
     phoecord_loader::shell::register_outside();
-    if let Some(w) = ca_warning(&proxy.paths.data.join("ca.pem"), l10n) {
+    if !ca_known_trusted && let Some(w) = ca_warning(&proxy.paths.data.join("ca.pem"), l10n) {
         eprintln!("{w}");
     }
+    timing::step("proxy: token, strings, CA warning");
     // WASM plugin packages in `<data>/plugins/<id>/`: loaded now, and again on every folder scan.
     match WasmRuntime::new() {
         Ok(rt) => proxy.watch_packages(
@@ -782,6 +835,7 @@ async fn run(
         ),
         Err(e) => tracing::warn!("WASM plugins are off: {e:#}"),
     }
+    timing::step("proxy: WASM runtime and packages");
     proxy.spawn_reloader();
     // The loader inside the client reports here (Windows only; elsewhere this does nothing).
     // Its message-menu hook (2.3.5) lists and runs plugin entries through this proxy's chain.
@@ -794,6 +848,7 @@ async fn run(
     if let Ok(addr) = listener.local_addr() {
         phoecord_plugins::blur_nsfw::set_blur_base(format!("http://127.0.0.1:{}", addr.port()));
     }
+    timing::step("proxy: listener bound");
     tracing::info!(
         "{}",
         tf(
@@ -806,9 +861,15 @@ async fn run(
         )
     );
     let mut server = tokio::spawn(server::serve(proxy.clone(), listener));
+    if dry_run {
+        tracing::info!("dry run: the proxy listens; the client would start now");
+        return Ok(());
+    }
 
     if let Some(ClientStart::Injected(s)) = &client_start {
         let pid = start_injected(s, l10n)?;
+        timing::step("client started (own proxy)");
+        drop(upgrade::spawn_launch_check(&check_paths));
         let started = Instant::now();
         // This proxy serves the Phoenix it started: it stops when that Phoenix ends, however it
         // ends (closed, crashed, killed in Task Manager), like a launch of an Electron client.
@@ -851,6 +912,8 @@ async fn run(
         let mut child = tokio::process::Command::from(cmd)
             .spawn()
             .with_context(|| l10n.t("cli-err-start-discord"))?;
+        timing::step("client started (own proxy)");
+        drop(upgrade::spawn_launch_check(&check_paths));
         tokio::select! {
             status = child.wait() => {
                 let status = status?.to_string();
@@ -877,13 +940,45 @@ async fn run(
 }
 
 /// `--after-exit`: returns once the client that asked for the restart is gone. One that is
-/// already gone cannot be waited for, which is the same thing. The pause lets its single-instance
-/// lock, and the proxy of its own launch, go too.
-fn wait_for_old_client(pid: u32) {
+/// already gone cannot be waited for, which is the same thing. Then it waits, at most
+/// [`AFTER_EXIT_GRACE`], for the proxy of the old launch to stop (it ends with its client): a
+/// restart that probed it too early would reuse a proxy that is about to exit. It used to sleep
+/// 2 s here whatever happened; now it goes on the moment the port is free.
+fn wait_for_old_client(pid: u32, listen: &str) {
     if let Err(e) = wait_exit(pid) {
         tracing::debug!("not waiting for process {pid}: {e:#}");
     }
-    std::thread::sleep(Duration::from_secs(2));
+    timing::step("restart: old client gone");
+    let waited = poll_until(AFTER_EXIT_GRACE, Duration::from_millis(50), || {
+        phoecord_installer::launch::probe_proxy(listen) == Occupant::Nobody
+    });
+    tracing::info!(
+        "restart: {} after {} ms",
+        if waited.0 {
+            "the old proxy is gone"
+        } else {
+            "a proxy still answers (a persistent one), the restart goes on"
+        },
+        waited.1.as_millis()
+    );
+}
+
+/// The longest a restart waits for the proxy of the old launch.
+const AFTER_EXIT_GRACE: Duration = Duration::from_millis(1500);
+
+/// Calls `done` every `step` until it is true or `limit` has passed. Returns whether it became
+/// true, and how long this took. Checks once before waiting at all.
+fn poll_until(limit: Duration, step: Duration, mut done: impl FnMut() -> bool) -> (bool, Duration) {
+    let start = Instant::now();
+    loop {
+        if done() {
+            return (true, start.elapsed());
+        }
+        if start.elapsed() >= limit {
+            return (false, start.elapsed());
+        }
+        std::thread::sleep(step);
+    }
 }
 
 /// Blocks until the Phoenix process `pid` ends: through its handle on Windows, as our child or
@@ -1897,6 +1992,25 @@ fn switch(paths: &Paths, name: &str, to: Option<bool>, l10n: &Localizer) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_restart_goes_on_the_moment_the_old_proxy_is_gone() {
+        // Already free: no wait at all.
+        let (ok, took) = poll_until(Duration::from_secs(5), Duration::from_millis(10), || true);
+        assert!(ok && took < Duration::from_millis(100));
+        // Free on the third look.
+        let mut looks = 0;
+        let (ok, took) = poll_until(Duration::from_secs(5), Duration::from_millis(10), || {
+            looks += 1;
+            looks == 3
+        });
+        assert!(ok && looks == 3 && took < Duration::from_secs(1));
+        // Never free: gives up at the limit, it does not hang.
+        let (ok, took) = poll_until(Duration::from_millis(60), Duration::from_millis(10), || {
+            false
+        });
+        assert!(!ok && took >= Duration::from_millis(60) && took < Duration::from_secs(2));
+    }
 
     #[test]
     fn a_kept_build_gets_its_own_data_folders_and_the_installed_one_none() {

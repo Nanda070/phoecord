@@ -184,23 +184,6 @@ pub fn at_launch_start(paths: &Paths, l10n: &Localizer, env: Vec<(String, String
         return false;
     }
     let auto = auto_enabled(paths);
-    // Last checked an hour or more ago (the shortcut may be the only thing that starts
-    // PhoeCord for hours): look for a release now, with a short lookup budget so a slow network
-    // cannot hold Discord's start. A release found is downloaded and verified here and
-    // installed below in this same start; a lookup that fails or times out leaves it to the
-    // background check of `phoecord run`.
-    if update::launch_check_due(auto, &u.state(), update::now()) {
-        let quick = update::LaunchFetch::new();
-        let q = updater(paths, &quick);
-        match q.check(update::now(), false) {
-            Ok(Checked::Ready(p)) => tracing::info!("PhoeCord {} is downloaded", p.version),
-            Ok(Checked::Manual { version, page }) => {
-                tracing::info!("PhoeCord {version} is out: {page}")
-            }
-            Ok(_) => {}
-            Err(e) => tracing::warn!("update check at launch: {e:#}"),
-        }
-    }
     let ready = if auto {
         u.ready().unwrap_or_else(|e| {
             tracing::warn!("update not applied: {e:#}");
@@ -275,6 +258,41 @@ pub fn at_launch_start(paths: &Paths, l10n: &Localizer, env: Vec<(String, String
             false
         }
     }
+}
+
+/// After the client of `phoecord launch` is running: when the last look for a PhoeCord release is
+/// an hour or more old ([`update::launch_check_due`]; the shortcut may be the only thing that
+/// starts PhoeCord for hours), look now with a short budget ([`update::LaunchFetch`]), on a thread
+/// of its own. Never before the client starts (2026-12-12: the check held Discord's window by up
+/// to 5 s). A release found is downloaded and verified here and installed by the next launch
+/// ([`at_launch_start`]) or `phoecord run`; a lookup that fails or times out is only logged.
+pub fn spawn_launch_check(paths: &Paths) -> std::thread::JoinHandle<()> {
+    let paths = Paths {
+        config: paths.config.clone(),
+        data: paths.data.clone(),
+    };
+    std::thread::spawn(move || {
+        let fetch = HttpFetch;
+        let u = updater(&paths, &fetch);
+        if !update::launch_check_due(auto_enabled(&paths), &u.state(), update::now()) {
+            return;
+        }
+        let began = std::time::Instant::now();
+        let quick = update::LaunchFetch::new();
+        let q = updater(&paths, &quick);
+        match q.check(update::now(), false) {
+            Ok(Checked::Ready(p)) => tracing::info!("PhoeCord {} is downloaded", p.version),
+            Ok(Checked::Manual { version, page }) => {
+                tracing::info!("PhoeCord {version} is out: {page}")
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!("update check at launch: {e:#}"),
+        }
+        tracing::info!(
+            "launch timing: update check after the client started: {} ms (off the start path)",
+            began.elapsed().as_millis()
+        );
+    })
 }
 
 /// `phoecord resume-launch` (the setup's `/LAUNCHCLIENT`): start the launch that handed over to

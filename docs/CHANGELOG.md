@@ -7,6 +7,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - CharacterCounter (Windows, Stable 2.0.101321) can be switched on again (`[plugins.character_counter]`, still off by default): the draft is now read from Discord's memory only, with no call into Discord's code. The old reader called the composer editor's input handler, which made Discord abort whenever the editor was busy or gone; the new one reads the editor's text where the client keeps it, checks the entity, its type and the text before using them, and skips a round otherwise. `PHOECORD_DRAFT_READER=off` turns it off without touching the config. Not run on Phoenix yet.
+- The "Discord Phoenix (PhoeCord)" shortcut and Ctrl+R start Discord faster. On Windows a start with no PhoeCord proxy running waited 2 s only to find out that nobody listens on the port (now 0.15 s). The check whether a Discord build starts with every hook read the whole 280 MB `Discord.exe` and hashed it twice on every start; it is remembered by the file's size and date now. The look for a new PhoeCord release no longer runs before Discord starts: it runs once Discord is up, and a release it downloads is installed by the next start. A restart (Ctrl+R) no longer sleeps a fixed 2 s: it goes on as soon as the old proxy is gone.
+
+### Added
+
+- `phoecord.log` shows where a start spends its time: one `launch timing:` line per step, and how long the hidden copy took to start. `phoecord launch --dry-run` (hidden) goes through every step and stops before Discord starts.
 
 ## [1.0.1] - 2026-12-12
 

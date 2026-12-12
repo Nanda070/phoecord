@@ -69,6 +69,7 @@ pub fn relaunch_hidden(data: &Path) -> bool {
     std::process::Command::new(exe)
         .args(std::env::args_os().skip(1))
         .env(ENV, "1")
+        .env(crate::timing::ENV_T0, crate::timing::epoch_ms().to_string())
         .env("NO_COLOR", "1")
         .stdin(std::process::Stdio::null())
         .stdout(out)
