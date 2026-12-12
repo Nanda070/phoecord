@@ -210,21 +210,45 @@ pub fn find_link_in(
 /// The picture of the avatar whose cell `state` points at, when it is drawn at [`MIN_SIDE`] or
 /// more and links a user's avatar.
 pub fn read(mem: &dyn Memory, state: usize) -> Option<Picture> {
-    let cell = mem.word(state)?;
+    read_seen(mem, state).ok()
+}
+
+/// What [`read`] saw of one avatar: its picture, or why none (for the log's first lines).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Seen {
+    /// The cell is not readable, borrowed or empty.
+    NoAvatar,
+    /// The size byte is past the client's table of sides.
+    OddSize(u8),
+    /// Drawn smaller than [`MIN_SIDE`].
+    Small(u16),
+    /// Drawn at this side, with no user's avatar link among its words.
+    NoLink(u16),
+}
+
+/// [`read`], saying why an avatar gives no picture.
+pub fn read_seen(mem: &dyn Memory, state: usize) -> Result<Picture, Seen> {
+    let cell = mem.word(state).ok_or(Seen::NoAvatar)?;
     // A borrowed cell is the client's business; an empty one has no avatar.
-    if mem.word(cell)? != 0 || mem.word(cell + AVATAR_AT)? as u64 == u64::MAX - 1 {
-        return None;
+    if mem.word(cell) != Some(0)
+        || mem
+            .word(cell + AVATAR_AT)
+            .is_none_or(|w| w as u64 == u64::MAX - 1)
+    {
+        return Err(Seen::NoAvatar);
     }
     let avatar = cell + AVATAR_AT;
     let mut size = [0u8; 1];
     if !mem.read(avatar + layout().size_at, &mut size) {
-        return None;
+        return Err(Seen::NoAvatar);
     }
-    let side = *SIDES.get(usize::from(size[0]))?;
+    let side = *SIDES
+        .get(usize::from(size[0]))
+        .ok_or(Seen::OddSize(size[0]))?;
     if side < MIN_SIDE {
-        return None;
+        return Err(Seen::Small(side));
     }
-    find_link(mem, avatar)
+    find_link(mem, avatar).ok_or(Seen::NoLink(side))
 }
 
 thread_local! {
@@ -292,9 +316,19 @@ pub struct AvatarHook<M> {
     clicks: Arc<AvatarClicks>,
     log: LogFn,
     off: AtomicBool,
+    /// Which first lines were logged: a render, a large avatar without a link, an odd size, a
+    /// clickable avatar (3.4.4: the avatar's click went unseen on Linux, with no line to say why).
+    said: [AtomicBool; 4],
 }
 
 impl<M: Memory + Send + Sync + 'static> AvatarHook<M> {
+    /// Logs `line` the first time for `which` ([`AvatarHook::said`]).
+    fn once(&self, which: usize, line: impl FnOnce() -> String) {
+        if !self.said[which].swap(true, Ordering::AcqRel) {
+            (self.log)(&line());
+        }
+    }
+
     /// # Safety
     /// `builders` must be the client's own functions (with the click functions), and the hook
     /// may run only around the avatar's render closure, on the thread that draws it, with the
@@ -311,6 +345,7 @@ impl<M: Memory + Send + Sync + 'static> AvatarHook<M> {
             clicks,
             log,
             off: AtomicBool::new(false),
+            said: [const { AtomicBool::new(false) }; 4],
         }
     }
 }
@@ -320,7 +355,22 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for AvatarHook<M> {
         let picture = if self.off.load(Ordering::Acquire) || self.builders.clicks.is_none() {
             None
         } else {
-            read(&self.memory, call.state)
+            let seen = read_seen(&self.memory, call.state);
+            self.once(0, || {
+                format!("avatar clicks: first avatar render ({seen:?})")
+            });
+            match &seen {
+                Err(Seen::NoLink(side)) => self.once(1, || {
+                    format!("avatar clicks: an avatar of {side} px holds no user's avatar link")
+                }),
+                Err(Seen::OddSize(byte)) => self.once(2, || {
+                    format!(
+                        "avatar clicks: an avatar's size byte {byte} is past the table of sides"
+                    )
+                }),
+                _ => {}
+            }
+            seen.ok()
         };
         PENDING.with(|p| *p.borrow_mut() = picture);
     }
@@ -340,6 +390,11 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for AvatarHook<M> {
         // SAFETY: what `new` requires: the client's builders, right after the avatar's render
         // wrote its element to `out`, on the UI thread.
         let done = unsafe { self.builders.clickable(&self.memory, call.out, click) };
+        if done.is_ok() {
+            self.once(3, || {
+                "avatar clicks: a large avatar made clickable".to_owned()
+            });
+        }
         if let Err(e) = done
             && !self.off.swap(true, Ordering::AcqRel)
         {
@@ -565,7 +620,10 @@ mod tests {
             hook.before(&call(0xdead_0000));
             hook.after(&call(0xdead_0000));
         }
-        assert_eq!(said.lock().unwrap().len(), 1);
+        // The first render's line, then the one turning the surface off.
+        let said = said.lock().unwrap();
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said[0].starts_with("avatar clicks: first avatar render"));
         assert!(hook.off.load(Ordering::Acquire));
     }
 }
