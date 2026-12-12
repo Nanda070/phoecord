@@ -14,6 +14,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Discord Phoenix: a long line in the chat input wraps before PhoeCord's chat-bar buttons (the glasses and the bell) as it does before the client's own, instead of running under them. The buttons now take their width in the client's button row.
+- MessageLogger: your own deleted messages are logged again. `ignore_self` was on by default (Vencord's `ignoreSelf` is off), and Vencord's own `ignoreSelf` key from an import was not read. Besides, Phoenix removes a message you delete at once, so the update that shows the kept message was ignored: the kept message now comes back as a new one when Discord confirms the deletion.
+- MessageLogger: a message deleted while its DM or channel was not open is kept and put back, as a deleted message, into the history the client loads when you open the channel. DM messages no longer share the cache with servers' messages, so a busy server cannot push them out before they are deleted.
+- MessageLogger's log (`phoecord.log`) now says why a deletion was not logged: not cached, `logDeletes` off, an ephemeral message, or the setting that ignores it (`ignore_self`, `ignore_bots`, `ignoreUsers`, `ignoreChannels`, `ignoreGuilds`).
 
 ## [1.0.0] - 2026-12-12
 
