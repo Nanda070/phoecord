@@ -322,7 +322,24 @@ fn server_submenu(ix: &Index<'_>, builder: usize, dispatcher: usize) -> Found<us
         .collect::<Vec<_>>();
     found.sort_unstable();
     found.dedup();
-    crate::one("server menu submenu builder", &found)
+    // Linux 2.0.101321 (3.4.4): three more functions elsewhere load the same copy of the string
+    // (other views' notification settings); the submenu builder is compiled next to the menu's
+    // builder and dispatcher (0x1020e99a, the dispatcher at 0x1020ce8b).
+    if found.len() > 1 {
+        const NEAR: usize = 0x1_0000;
+        let near: Vec<usize> = found
+            .iter()
+            .copied()
+            .filter(|&f| f.abs_diff(dispatcher) < NEAR || f.abs_diff(builder) < NEAR)
+            .collect();
+        if near.len() == 1 {
+            found = near;
+        }
+    }
+    crate::one("server menu submenu builder", &found).map_err(|e| {
+        let at: Vec<String> = found.iter().map(|f| format!("{f:#x}")).collect();
+        format!("{e} ({})", at.join(", "))
+    })
 }
 
 /// Decodes [`TargetMenuFound`] from the builders [`locate::menu::menu_builders`] finds.
