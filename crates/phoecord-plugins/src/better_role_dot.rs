@@ -19,9 +19,12 @@
 //! row of the member's role colours as dots under the profile's roles, each a button that copies
 //! its colour. The colours come from the names model ([`crate::names::Names::role_colors`]).
 //!
-//! The plugin reacts to no traffic; it is the switch and the settings.
+//! The plugin feeds [`shared_names`] (the roles' colours and each member's roles, from the
+//! gateway) and never changes traffic.
 
+use crate::names::{Names, shared_names};
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
+use std::sync::Arc;
 
 const PLUGIN_ID: &str = "better_role_dot";
 /// The single-colour image service Vencord's "copy in embed" uses.
@@ -70,10 +73,15 @@ pub fn copied(color: u32, options: Options) -> String {
 
 pub struct BetterRoleDot {
     manifest: Manifest,
+    names: Arc<Names>,
 }
 
 impl BetterRoleDot {
     pub fn new() -> BetterRoleDot {
+        BetterRoleDot::with_model(shared_names())
+    }
+
+    pub fn with_model(names: Arc<Names>) -> BetterRoleDot {
         let mut m = Manifest::new(
             PLUGIN_ID,
             "BetterRoleDot",
@@ -82,7 +90,7 @@ impl BetterRoleDot {
         );
         m.authors = vec!["Ven".into(), "Cyn".into()];
         m.vencord = Some("BetterRoleDot".into());
-        BetterRoleDot { manifest: m }
+        BetterRoleDot { manifest: m, names }
     }
 }
 
@@ -97,12 +105,18 @@ impl Plugin for BetterRoleDot {
         &self.manifest
     }
 
-    /// The loader draws the dots; nothing in the traffic changes.
-    fn wants(&self, _: &EventKind) -> bool {
-        false
+    fn wants(&self, event: &EventKind) -> bool {
+        matches!(event, EventKind::Dispatch { name } if crate::state::is_one_of(name, crate::names::EVENTS))
     }
 
-    fn on_event(&self, _: &mut dyn Host, _: Event<'_>) -> Verdict {
+    fn wants_gateway(&self) -> bool {
+        true
+    }
+
+    fn on_event(&self, _: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::Dispatch { name, payload, .. } = event {
+            self.names.observe(name, payload);
+        }
         Verdict::Pass
     }
 }
@@ -136,11 +150,36 @@ mod tests {
     }
 
     #[test]
-    fn it_is_a_switch_only() {
+    fn it_reads_the_role_events_and_nothing_else() {
         let p = BetterRoleDot::new();
         assert_eq!(p.manifest().id, PLUGIN_ID);
-        assert!(!p.wants(&EventKind::Dispatch {
+        assert!(p.wants(&EventKind::Dispatch {
             name: "GUILD_ROLE_UPDATE"
         }));
+        assert!(!p.wants(&EventKind::Dispatch {
+            name: "CHANNEL_PINS_UPDATE"
+        }));
+    }
+
+    #[test]
+    fn a_ready_fills_the_model_the_dots_read() {
+        let names = Arc::new(Names::default());
+        let p = BetterRoleDot::with_model(names.clone());
+        let mut ready = crate::testutil::j(
+            r#"{"user":{"id":"7","username":"me"},"guilds":[{"id":"10",
+               "roles":[{"id":"1","color":16711680,"position":1}],
+               "members":[{"user":{"id":"20","username":"bob"},"roles":["1"]}]}]}"#,
+        );
+        let mut host = phoecord_plugin_runtime::NullHost::default();
+        let mut extra = Vec::new();
+        let _ = p.on_event(
+            &mut host,
+            Event::Dispatch {
+                name: "READY",
+                payload: &mut ready,
+                extra: &mut extra,
+            },
+        );
+        assert_eq!(names.role_colors(10, 20), vec![(1, 0xff0000)]);
     }
 }

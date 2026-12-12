@@ -1222,6 +1222,7 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// - `force_owner_crown`: feeds the names model (its crown is drawn by the loader).
 /// - `role_color_everywhere`: feeds the names model and keeps its settings (the role colours the
 ///   loader draws, P.57).
+/// - `better_role_dot`: feeds the names model (the role colours of the dots under a profile's roles, P.58).
 /// - `reply_timestamp`: when a replied-to message was sent (the reply row).
 /// - `shiki_codeblocks`: the code blocks of each message (the highlight).
 /// - `show_timeout_duration`: each member's timeout end (the timeout line).
@@ -1266,6 +1267,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "server_list_indicators",
     "force_owner_crown",
     "role_color_everywhere",
+    "better_role_dot",
     "show_me_your_name",
     "reply_timestamp",
     "shiki_codeblocks",
