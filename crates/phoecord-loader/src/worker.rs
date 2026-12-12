@@ -1546,31 +1546,45 @@ pub fn prepare_linux_menus(
                     }
                 },
             },
-            (MenuKind::Server, closure) => match crate::structural::current()
-                .and_then(|s| s.rva("server_menu_dispatch"))
-                .and_then(Result::ok)
-            {
-                Some(_) => {
-                    log.log(
-                        "context menu: server menu off on 2.0 (entries drawn twice, under \
-                         investigation)",
-                    );
-                    continue;
+            // Discord 2.0.x's server menu: PhoeCord's entries in one submenu, clicks through the
+            // menu's id dispatcher (2.4.33), as on Windows.
+            (MenuKind::Server, closure) => {
+                let found = |name| {
+                    crate::structural::current()
+                        .and_then(|s| s.rva(name))
+                        .map(|r| r.map(|rva| base + rva as usize))
+                };
+                match (found("server_menu_dispatch"), found("server_menu_submenu")) {
+                    (Some(Ok(entry)), Some(Ok(submenu))) => IdSource::Dispatcher { entry, submenu },
+                    (Some(Ok(_)), miss) => {
+                        let why = match miss {
+                            Some(Err(e)) => e,
+                            _ => "not located".to_owned(),
+                        };
+                        log.log(&format!(
+                            "context menu: server menu off (no submenu builder: {why})"
+                        ));
+                        continue;
+                    }
+                    _ => match closure {
+                        Some(c) => IdSource::Closure(c),
+                        None => continue,
+                    },
                 }
-                None => match closure {
-                    Some(c) => IdSource::Closure(c),
-                    None => continue,
-                },
-            },
+            }
             (_, Some(c)) => IdSource::Closure(c),
             (_, None) => continue,
+        };
+        let anchor_id = match ids {
+            IdSource::Dispatcher { .. } => Some(layout::SERVER_ANCHOR_ID),
+            _ => None,
         };
         match scan.context_menu(kind) {
             Ok(f) => targets.push(MenuTarget {
                 kind,
                 push: base + f.rva as usize,
                 after_anchor: base + f.target.after_anchor_rva as usize,
-                anchor_id: None,
+                anchor_id,
                 ids,
                 hide: None,
             }),
