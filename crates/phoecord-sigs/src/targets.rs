@@ -297,10 +297,11 @@ pub struct Tweaks {
     /// (`locate::animate::sticker_patch`).
     #[serde(default = "animate_not_run")]
     pub animate_stickers: Found<Patch>,
-    /// AlwaysAnimate: the render context's "the window is focused" read answering true
-    /// (`locate::animate::focus_patch`).
+    /// AlwaysAnimate: the render context's override reader answering "no override", so Game
+    /// Mode and reduced motion do not turn the three settings off
+    /// (`locate::animate::override_patch`).
     #[serde(default = "animate_not_run")]
-    pub animate_unfocused: Found<Patch>,
+    pub animate_overrides: Found<Patch>,
     /// The `Svg` element builders, as RVAs: what draws PhoeCord's icon buttons with the client's
     /// bundled icons (`locate::svg`). Not a patch; here so a miss is no failed build check.
     pub svg: Found<crate::locate::svg::SvgBuilders>,
@@ -326,7 +327,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "animate_emoji",
     "animate_gifs",
     "animate_stickers",
-    "animate_unfocused",
+    "animate_overrides",
     "svg",
 ];
 
@@ -352,7 +353,7 @@ impl Tweaks {
             animate_emoji: Err(why.to_owned()),
             animate_gifs: Err(why.to_owned()),
             animate_stickers: Err(why.to_owned()),
-            animate_unfocused: Err(why.to_owned()),
+            animate_overrides: Err(why.to_owned()),
             svg: Err(why.to_owned()),
         }
     }
@@ -383,7 +384,7 @@ impl Tweaks {
             animate_emoji: animate::emoji_patch(ix).map(|p| Patch::of(p, rva)),
             animate_gifs: animate::gif_patch(ix).map(|p| Patch::of(p, rva)),
             animate_stickers: animate::sticker_patch(ix).map(|p| Patch::of(p, rva)),
-            animate_unfocused: animate::focus_patch(ix).map(|p| Patch::of(p, rva)),
+            animate_overrides: animate::override_patch(ix).map(|p| Patch::of(p, rva)),
             svg: crate::locate::svg::svg_builders(ix).map(|s| crate::locate::svg::SvgBuilders {
                 new: rva(s.new),
                 path: rva(s.path),
@@ -489,7 +490,7 @@ impl Tweaks {
             ("animate_emoji", patch(&self.animate_emoji)),
             ("animate_gifs", patch(&self.animate_gifs)),
             ("animate_stickers", patch(&self.animate_stickers)),
-            ("animate_unfocused", patch(&self.animate_unfocused)),
+            ("animate_overrides", patch(&self.animate_overrides)),
             (
                 "svg",
                 self.svg

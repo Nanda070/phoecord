@@ -22,11 +22,20 @@
 //! and what the client saves stay as they are.
 //!
 //! Besides the settings, the views draw from one render context (the markup context: the three
-//! values above, what changed since the last frame and the window's state), built by one
-//! function for some 70 views. Its "the window is focused" byte comes from a one-byte read of a
-//! per-window global, which the window activation observer writes through the only other
-//! function loading that global ("Play GIFs when Discord is focused"). Made to answer true, the
-//! views animate as in a focused window.
+//! values above, which of them Game Mode changes, and two window flags: reduced motion at `+0x10`
+//! and Game Mode at `+0x11` on 2.0.101321), built by one function for some 70 views. The Game
+//! Mode byte comes from a one-byte read of a per-window global, which the window observer writes
+//! through the only other function loading that global. The views do not take the three values as
+//! they are: each goes through the context's override reader, `fn(&context, kind) -> override`
+//! (kind 0 GIFs, 1 emoji, 2 stickers), which answers "no override" (low byte 2) or a forced value
+//! with its reason (second byte: 0 reduced motion, 1 the sticker note, 2 Game Mode; the settings
+//! page shows "This is temporarily off while Game Mode is active" for 2). A forced "off" is what
+//! makes emojis, GIFs and stickers move only under the pointer.
+//!
+//! One more patch, then: the override reader answers "no override" (`push 2; pop rax; ret`), so
+//! neither Game Mode nor reduced motion turns the three settings off; Game Mode's other effects
+//! (and the Game Mode byte itself) are left alone. The settings page calls the reader three
+//! times, with the kinds 0, 1 and 2 in that order, right after it builds its context.
 //!
 //! Each patch is a function entry made to answer at once (`push imm8; pop rax; ret`, four bytes),
 //! located from code flow on each build, not from one build's bytes: the settings page's rows
@@ -49,13 +58,17 @@ const GETTER_MAX: usize = 0x60;
 const HELPER_MAX: usize = 0x100;
 /// How many calls before its action a row's default helper may be.
 const ROW_CALLS: usize = 4;
-/// The largest per-window flag read: 0x29 bytes on 2.0.101321.
-const FLAG_MAX: usize = 0x40;
 
 /// `push 1; pop rax; ret`: a `bool` getter that answers true, `rax` whole.
 const ANSWER_TRUE: [u8; 4] = [0x6A, 0x01, 0x58, 0xC3];
 /// `push 0; pop rax; ret`: the sticker getter answering 0, "always animate".
-const ANSWER_ALWAYS: [u8; 4] = [0x6A, 0x00, 0x58, 0xC3];
+const ANSWER_ZERO: [u8; 4] = [0x6A, 0x00, 0x58, 0xC3];
+/// `push 2; pop rax; ret`: the override reader answering "no override" (low byte 2).
+const ANSWER_NO_OVERRIDE: [u8; 4] = [0x6A, 0x02, 0x58, 0xC3];
+/// The largest override reader: 0x20 bytes (a tail call) on 2.0.101321.
+const READER_MAX: usize = 0x60;
+/// How many steps before a call to the override reader its kind is set.
+const KIND_REACH: usize = 3;
 
 /// The three setting getters, as addresses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,83 +222,6 @@ pub fn getters(ix: &Index<'_>) -> Found<Getters> {
     })
 }
 
-/// The render context's "the window is focused" read (see the module doc), as an address.
-///
-/// The context builder is the one function calling two of the functions that read all three
-/// settings (the snapshot of the values, and what changed since the last frame). Of its callees,
-/// the focus read is the small one loading a global that exactly one other function loads, and
-/// that function, the observer's write, calls it.
-pub fn focus_read(ix: &Index<'_>, getters: &Getters) -> Found<usize> {
-    let callers = |at: usize| -> Found<Vec<usize>> {
-        let mut out = ix
-            .func(at)?
-            .callers()
-            .iter()
-            .map(|f| f.start)
-            .collect::<Vec<_>>();
-        out.sort_unstable();
-        out.dedup();
-        Ok(out)
-    };
-    let gifs = callers(getters.gifs)?;
-    let stickers = callers(getters.stickers)?;
-    let readers = callers(getters.emoji)?
-        .into_iter()
-        .filter(|at| gifs.contains(at) && stickers.contains(at))
-        .collect::<Vec<_>>();
-    let mut builders = readers
-        .iter()
-        .map(|&at| callers(at))
-        .collect::<Found<Vec<_>>>()?
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>();
-    builders.sort_unstable();
-    let mut twice = builders
-        .windows(2)
-        .filter(|pair| pair[0] == pair[1])
-        .map(|pair| pair[0])
-        .collect::<Vec<_>>();
-    twice.dedup();
-    let builder = ix.func(crate::one("the render context builder", &twice)?)?;
-    let mut reads = Vec::new();
-    for callee in builder.calls() {
-        let Ok(func) = ix.func(callee) else { continue };
-        if func.size() > FLAG_MAX {
-            continue;
-        }
-        for global in loaded_globals(&func) {
-            let loaders = ix
-                .loaders(global..global + 1)
-                .iter()
-                .map(|f| f.start)
-                .filter(|&start| start != func.start)
-                .collect::<Vec<_>>();
-            let [writer] = loaders[..] else { continue };
-            if ix
-                .func(writer)
-                .is_ok_and(|w| w.calls().contains(&func.start))
-            {
-                reads.push(func.start);
-            }
-        }
-    }
-    reads.sort_unstable();
-    reads.dedup();
-    crate::one("the window focus read", &reads)
-}
-
-/// The addresses `func` takes with `lea` (or loads from), in order.
-fn loaded_globals(func: &Func<'_>) -> Vec<usize> {
-    func.steps()
-        .into_iter()
-        .filter_map(|step| match step.op {
-            Op::Addr { target, .. } | Op::Global { target, .. } => Some(target),
-            _ => None,
-        })
-        .collect()
-}
-
 /// The patch making `func` answer at once with `answer`, refused when a branch of it lands in the
 /// bytes it replaces.
 fn entry_patch(ix: &Index<'_>, func: usize, answer: &[u8; 4]) -> Found<CodePatch> {
@@ -315,13 +251,53 @@ pub fn gif_patch(ix: &Index<'_>) -> Found<CodePatch> {
 
 /// The `animate_stickers` getter answering 0, "always animate".
 pub fn sticker_patch(ix: &Index<'_>) -> Found<CodePatch> {
-    entry_patch(ix, getters(ix)?.stickers, &ANSWER_ALWAYS)
+    entry_patch(ix, getters(ix)?.stickers, &ANSWER_ZERO)
 }
 
-/// The render context's focus read answering true.
-pub fn focus_patch(ix: &Index<'_>) -> Found<CodePatch> {
-    let getters = getters(ix)?;
-    entry_patch(ix, focus_read(ix, &getters)?, &ANSWER_TRUE)
+/// The render context's override reader (see the module doc), as an address: the settings
+/// page's one small callee it calls exactly three times, with the second argument set to 0, 1 and
+/// 2 just before each call, in that order.
+pub fn override_reader(ix: &Index<'_>) -> Found<usize> {
+    let Isa::X86_64 { .. } = ix.isa else {
+        return Err("the animation overrides are patched on x86-64 only".into());
+    };
+    let kind_reg = ix.isa.arg(1).ok_or("no second argument register")?;
+    let page = ix.literal(EMOJI_ACTION).one("the animated emoji row")?;
+    let steps = page.steps();
+    // Each call with the kind it was given just before, if any.
+    let mut calls: Vec<(usize, Option<u64>)> = Vec::new();
+    for (i, step) in steps.iter().enumerate() {
+        let Op::Call(callee) = step.op else { continue };
+        let kind = steps[i.saturating_sub(KIND_REACH)..i]
+            .iter()
+            .rev()
+            .find_map(|s| match s.op {
+                Op::Imm { reg, value } if reg == kind_reg => Some(value),
+                _ => None,
+            });
+        calls.push((callee, kind));
+    }
+    let mut readers = calls
+        .iter()
+        .map(|&(callee, _)| callee)
+        .filter(|&callee| {
+            let kinds = calls
+                .iter()
+                .filter(|&&(c, _)| c == callee)
+                .map(|&(_, kind)| kind)
+                .collect::<Vec<_>>();
+            kinds == [Some(0), Some(1), Some(2)]
+                && ix.func(callee).is_ok_and(|f| f.size() <= READER_MAX)
+        })
+        .collect::<Vec<_>>();
+    readers.sort_unstable();
+    readers.dedup();
+    crate::one("the animation override reader", &readers)
+}
+
+/// The override reader answering "no override".
+pub fn override_patch(ix: &Index<'_>) -> Found<CodePatch> {
+    entry_patch(ix, override_reader(ix)?, &ANSWER_NO_OVERRIDE)
 }
 
 #[cfg(test)]
@@ -336,10 +312,9 @@ mod tests {
     const PDATA: usize = BASE + 0x9000;
     /// Room for one stand-in function per slot.
     const SLOT: usize = 0x80;
-    /// The action ids, then the per-window global, in the data segment.
+    /// The action ids, in the data segment.
     const GIF_AT: usize = DATA;
     const EMOJI_AT: usize = DATA + 0x10;
-    const GLOBAL: usize = DATA + 0x40;
 
     /// Code with `rel32` operands resolved against where it sits.
     struct Code {
@@ -396,16 +371,24 @@ mod tests {
     }
 
     /// The stand-in client: three getters, a default helper each for the GIF and emoji rows, the
-    /// settings page, two readers of all three settings, the render context builder, the focus
-    /// read and the observer's write. `emoji_first` swaps the rows on the page.
-    fn image(emoji_first: bool) -> Image<'static> {
+    /// override reader (a tail call, as on 2.0.101321) and the settings page, which calls the
+    /// reader with the kinds 0, 1 and 2 (`xor edx, edx`, `mov dl, 1`, `mov dl, 2`).
+    /// `emoji_first` swaps the rows on the page; `kinds` are the reader calls' kinds.
+    fn image(emoji_first: bool, kinds: &[u8]) -> Image<'static> {
         let (gif, emoji, sticker, gif_help, emoji_help) = (0, 1, 2, 3, 4);
-        let (page, snap, changed, builder, focus, writer, other) = (5, 6, 7, 8, 9, 10, 11);
+        let (page, reader, other) = (5, 6, 7);
         let mut rows = [(gif_help, GIF_AT), (emoji_help, EMOJI_AT)];
         if emoji_first {
             rows.reverse();
         }
         let mut page_code = Code::new(page);
+        for &kind in kinds {
+            page_code = match kind {
+                0 => page_code.raw(&[0x31, 0xD2]),
+                k => page_code.raw(&[0xB2, k]),
+            }
+            .call(reader);
+        }
         for (help, action) in rows {
             page_code = page_code.call(help).call(other).lea(action);
         }
@@ -416,29 +399,10 @@ mod tests {
             Code::new(gif_help).call(gif).raw(&[0xC3]),
             Code::new(emoji_help).call(emoji).raw(&[0xC3]),
             page_code.call(sticker).raw(&[0xC3]),
-            Code::new(snap)
-                .call(gif)
-                .call(emoji)
-                .call(sticker)
-                .raw(&[0xC3]),
-            Code::new(changed)
-                .call(sticker)
-                .call(emoji)
-                .call(gif)
-                .raw(&[0xC3]),
-            Code::new(builder)
-                .call(changed)
-                .call(focus)
-                .call(snap)
-                .raw(&[0xC3]),
-            // `lea rcx, [rip + GLOBAL]; mov al, [rcx]; ret`.
-            Code::new(focus)
-                .rel(&[0x48, 0x8D, 0x0D], GLOBAL)
-                .raw(&[0x8A, 0x01, 0xC3]),
-            Code::new(writer)
-                .call(focus)
-                .rel(&[0x48, 0x8D, 0x0D], GLOBAL)
-                .raw(&[0xC6, 0x01, 0x01, 0xC3]),
+            // `mov eax, edx; movzx edx, word [rcx + 0xa]; jmp other`.
+            Code::new(reader)
+                .raw(&[0x89, 0xD0, 0x0F, 0xB7, 0x51, 0x0A])
+                .rel(&[0xE9], TEXT + other * SLOT),
             Code::new(other).raw(&[0xC3]),
         ];
         let mut text = vec![0xCCu8; funcs.len() * SLOT];
@@ -479,7 +443,11 @@ mod tests {
     }
 
     fn index(emoji_first: bool) -> &'static Index<'static> {
-        let image = Box::leak(Box::new(image(emoji_first)));
+        indexed(emoji_first, &[0, 1, 2])
+    }
+
+    fn indexed(emoji_first: bool, kinds: &[u8]) -> &'static Index<'static> {
+        let image = Box::leak(Box::new(image(emoji_first, kinds)));
         Box::leak(Box::new(Index::new(image, Isa::X86_64 { win64: true })))
     }
 
@@ -499,25 +467,30 @@ mod tests {
         assert_eq!(kind(0), Some(Getter::Bool));
         assert_eq!(kind(2), Some(Getter::Stickers));
         assert_eq!(kind(3), None, "a helper calls out");
-        assert_eq!(kind(9), None, "the focus read opens on no settings test");
+        assert_eq!(kind(6), None, "the override reader tests no settings");
     }
 
     #[test]
-    fn the_focus_read_is_the_builders_callee_its_writer_calls() {
-        let ix = index(false);
-        let found = getters(ix).unwrap();
-        assert_eq!(focus_read(ix, &found), Ok(TEXT + 9 * SLOT));
+    fn the_override_reader_is_called_with_the_three_kinds_in_order() {
+        assert_eq!(override_reader(index(false)), Ok(TEXT + 6 * SLOT));
+        let patch = override_patch(index(false)).unwrap();
+        assert_eq!(patch.patched[..4], [0x6A, 0x02, 0x58, 0xC3]);
+        assert_eq!(patch.shipped[..4], [0x89, 0xD0, 0x0F, 0xB7]);
+        assert!(
+            override_reader(indexed(false, &[0, 1])).is_err(),
+            "two kinds"
+        );
+        assert!(
+            override_reader(indexed(false, &[1, 0, 2])).is_err(),
+            "out of order"
+        );
     }
 
     #[test]
     fn each_patch_answers_animate_at_the_entry() {
         let ix = index(false);
         let yes = [0x6A, 0x01, 0x58, 0xC3];
-        for (patch, site) in [
-            (emoji_patch(ix), TEXT + SLOT),
-            (gif_patch(ix), TEXT),
-            (focus_patch(ix), TEXT + 9 * SLOT),
-        ] {
+        for (patch, site) in [(emoji_patch(ix), TEXT + SLOT), (gif_patch(ix), TEXT)] {
             let patch = patch.unwrap();
             assert_eq!((patch.site, patch.len), (site, 4));
             assert_eq!(patch.patched[..4], yes);
