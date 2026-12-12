@@ -397,19 +397,7 @@ impl Draw<'_> {
             let ends = self.block(ends_style, None, &ends);
             let header: Vec<Child> = title.into_iter().chain(ends).collect();
             let header = self.block(header_style, None, &header);
-            // A dropdown's list is in the body's flow, so the body scrolls to every option.
-            let body: Vec<Child> = children
-                .iter()
-                .filter_map(|node| match node {
-                    Node::Dropdown {
-                        label,
-                        open,
-                        toggle,
-                        options,
-                    } => self.dropdown(label, *open, toggle, options, true),
-                    other => self.node(other),
-                })
-                .collect();
+            let body = self.nodes(children);
             let body_style = Style {
                 min_height: Some(Length::Px(0.0)),
                 shrink: Some(1.0),
@@ -778,7 +766,6 @@ impl Draw<'_> {
         open: bool,
         toggle: &Press,
         options: &[Button],
-        in_flow: bool,
     ) -> Option<Child> {
         // SAFETY (every call below): forwarded from the caller's contract.
         unsafe {
@@ -822,10 +809,9 @@ impl Draw<'_> {
                 }
                 let p = self.motion.list;
                 let list = Style {
-                    // Out of the flow, under the bar: it covers what is below and moves nothing.
-                    // In a modal it stays in the flow: the body scrolls and clips an out-of-flow
-                    // list at its edge (a list near the bottom showed only its first row).
-                    inset: (!in_flow).then_some([Some(0.0), Some(0.0), None, Some(0.0)]),
+                    // In the flow, under the bar: the scrolling page or window grows with the
+                    // open list, so every option can be scrolled to. An out-of-flow list was
+                    // clipped at the scroll area's edge (a dropdown near the bottom showed one row).
                     // Never wholly clear: a fade that gets no frames still shows its options.
                     opacity: (p < 1.0).then_some(faded(p)),
                     margin: (p < 1.0).then(|| Edges {
@@ -844,31 +830,13 @@ impl Draw<'_> {
                     blocks_hits: true,
                     ..column(2.0)
                 };
-                let list = self.block(list, None, &items);
-                if in_flow {
-                    return self.finish_dropdown(bar, list);
-                }
-                // A place of no height under the bar, for the list to hang from.
-                let anchor = Style {
-                    height: Some(Length::Px(0.0)),
-                    ..column(0.0)
-                };
-                list.and_then(|list| self.block(anchor, None, &[list]))
+                self.block(list, None, &items)
             } else {
                 None
             };
-            self.finish_dropdown(bar, list)
+            let children: Vec<Child> = bar.into_iter().chain(list).collect();
+            self.block(column(4.0), None, &children)
         }
-    }
-
-    /// The bar and, when open, its list, one under the other.
-    ///
-    /// # Safety
-    /// As [`Draw::page`].
-    unsafe fn finish_dropdown(&mut self, bar: Option<Child>, list: Option<Child>) -> Option<Child> {
-        let children: Vec<Child> = bar.into_iter().chain(list).collect();
-        // SAFETY: forwarded from the caller's contract.
-        unsafe { self.block(column(4.0), None, &children) }
     }
 
     /// An author: a round badge with the first letter of the name, in a colour of its own, and
@@ -1122,7 +1090,7 @@ impl Draw<'_> {
                 open,
                 toggle,
                 options,
-            } => unsafe { self.dropdown(label, *open, toggle, options, false) },
+            } => unsafe { self.dropdown(label, *open, toggle, options) },
             Node::Chips(chips) => {
                 let mut children = Vec::with_capacity(chips.len());
                 for chip in chips {
@@ -1399,8 +1367,7 @@ mod tests {
     }
 
     #[test]
-    fn an_open_dropdown_in_a_modal_stays_in_the_flow_so_its_body_scrolls_to_every_option() {
-        use crate::ui::section::Modal;
+    fn an_open_dropdown_on_a_page_stays_in_the_flow_so_the_page_scrolls_to_every_option() {
         let options = ["No override", "Not Eligible", "Control", "Variant 1"];
         let dropdown = Node::Dropdown {
             label: "No override".into(),
@@ -1411,12 +1378,8 @@ mod tests {
                 .map(|o| button(o, Press::Filter(crate::ui::plugins_page::Filter::On)))
                 .collect(),
         };
-        let nodes = vec![Node::Modal(Modal {
-            title: "Experiments".into(),
-            close: Press::Close,
-            links: vec![],
-            children: vec![dropdown],
-        })];
+        // As the Experiments page: a dropdown that is a node of the page itself.
+        let nodes = vec![Node::Title("Experiments".into()), dropdown];
         let builders = elements::BUILDERS;
         let mut presses = Presses::default();
         elements::take();
@@ -1429,7 +1392,7 @@ mod tests {
             motion: Motion::default(),
         };
         // SAFETY: the stand-ins.
-        assert!(unsafe { draw.modal(&nodes, Some(900.0)) }.is_some());
+        assert!(unsafe { draw.page(&nodes) }.is_some());
         let drawn = texts(&elements::take());
         let out_of_flow = elements::take_looks()
             .iter()
@@ -1438,7 +1401,10 @@ mod tests {
         for o in options {
             assert!(drawn.iter().any(|t| t == o), "{o}: {drawn:?}");
         }
-        assert_eq!(out_of_flow, 0, "an absolute list is clipped by the body");
+        assert_eq!(
+            out_of_flow, 0,
+            "an absolute list is clipped by the scrolling page"
+        );
     }
 
     #[test]
