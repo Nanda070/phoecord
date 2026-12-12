@@ -13,7 +13,7 @@ use crate::hooks::guard::LogFn;
 use phoecord_core::Val;
 use phoecord_transport::{Engine, config::Config};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -50,6 +50,14 @@ pub struct ObserverSink {
     voice_logged: AtomicU32,
     /// Server dispatches (`GUILD_CREATE`, `READY_SUPPLEMENTAL`) logged so far.
     guild_logged: AtomicU32,
+    /// A voice state that was not the account's has been named in the log this session (reset by
+    /// each `READY`).
+    mismatch_logged: AtomicBool,
+    /// The gateway session of each account a `READY` named this launch (session id to user): the
+    /// account switcher keeps more than one account's connection, so the last `READY` is not
+    /// always the active account. A voice state carries the `session_id` of the connection it
+    /// was made on, and that says whose it is.
+    sessions: Mutex<std::collections::HashMap<String, u64>>,
 }
 
 /// The most server dispatches a launch logs.
@@ -58,18 +66,52 @@ const GUILD_LINES: u32 = 40;
 /// The most voice states a launch logs.
 const VOICE_LINES: u32 = 20;
 
+/// A snowflake as the gateway or the client's decoder may have it: a string, or a number.
+fn snowflake(v: &serde_json::Value) -> Option<u64> {
+    v.as_str()
+        .and_then(|s| s.parse().ok())
+        .or_else(|| v.as_u64())
+}
+
+/// The user a `VOICE_STATE_UPDATE` is about: its `user_id`, or failing that the member's user.
+pub fn voice_user(d: &serde_json::Value) -> Option<u64> {
+    snowflake(&d["user_id"]).or_else(|| snowflake(&d["member"]["user"]["id"]))
+}
+
+/// The account a `READY` is for (`d.user.id`).
+pub fn ready_user(d: &serde_json::Value) -> Option<u64> {
+    snowflake(&d["user"]["id"])
+}
+
+/// Whether a voice state is the account's: both known, and the same number.
+pub fn is_yours(me: Option<u64>, user: Option<u64>) -> bool {
+    me.is_some() && me == user
+}
+
 /// What a `VOICE_STATE_UPDATE` told the observer, without ids: whether it is this account's and
 /// whether it names a channel, and whether CallTimer counts a call after it (CallTimer drew
 /// nothing in the first live run).
 fn voice_line(me: Option<u64>, d: &[u8], timing: bool) -> String {
     let d: serde_json::Value = serde_json::from_slice(d).unwrap_or_default();
-    let user = d["user_id"].as_str().and_then(|id| id.parse::<u64>().ok());
     format!(
         "gateway observer: voice state, account known: {}, yours: {}, in a channel: {}, call timer running: {timing}",
         me.is_some(),
-        me.is_some() && me == user,
-        d["channel_id"].is_string()
+        is_yours(me, voice_user(&d)),
+        d["channel_id"].is_string() || d["channel_id"].is_u64()
     )
+}
+
+/// The once-a-session line for a voice state that is not the account's although an account is
+/// known: both ids (local log only, they are not secrets) and whether it is a server's or a DM
+/// call's state, so a wrong account id shows at once.
+fn mismatch_line(me: u64, d: &serde_json::Value) -> String {
+    let user = voice_user(d).map_or("none".to_string(), |u| u.to_string());
+    let kind = if d["guild_id"].is_null() {
+        "DM or group call"
+    } else {
+        "server"
+    };
+    format!("gateway observer: account {me}, voice state user {user} ({kind})")
 }
 
 /// What one server object says about itself, for the log: whether it carries an owner and roles,
@@ -138,6 +180,8 @@ impl ObserverSink {
             watch: None,
             voice_logged: AtomicU32::new(0),
             guild_logged: AtomicU32::new(0),
+            mismatch_logged: AtomicBool::new(false),
+            sessions: Mutex::default(),
         }
     }
 
@@ -149,6 +193,8 @@ impl ObserverSink {
             engine,
             voice_logged: AtomicU32::new(0),
             guild_logged: AtomicU32::new(0),
+            mismatch_logged: AtomicBool::new(false),
+            sessions: Mutex::default(),
             watch: Some(Watch {
                 path: config,
                 log,
@@ -211,13 +257,49 @@ impl ObserverSink {
         self.engine.wants_gateway()
     }
 
+    /// Keeps the account id the plugins compare voice states with: a `READY`'s user is the
+    /// account (each switch of the account switcher gives one), and a voice state made on the
+    /// gateway session of a known account says that account is the one in use, even when a
+    /// later `READY` of another account came in after.
+    fn follow_account(&self, name: &str, d: &[u8]) {
+        if !matches!(name, "READY" | "VOICE_STATE_UPDATE") {
+            return;
+        }
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(d) else {
+            return;
+        };
+        let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let id = if name == "READY" {
+            let id = ready_user(&v);
+            if let (Some(id), Some(sid)) = (id, v["session_id"].as_str()) {
+                sessions.insert(sid.to_string(), id);
+            }
+            id
+        } else {
+            let user = voice_user(&v);
+            v["session_id"]
+                .as_str()
+                .and_then(|sid| sessions.get(sid).copied())
+                .filter(|owner| Some(*owner) == user)
+        };
+        if let Some(id) = id
+            && let Ok(mut account) = self.engine.shared.account.lock()
+        {
+            account.user_id = Some(id);
+        }
+    }
+
     /// One dispatch (`d` as JSON) through the observer chain. Whatever the chain answers is
     /// dropped: the plugins learned from the event, and the answer is always "pass it on
     /// unchanged, nothing extra, nothing to send".
     pub fn dispatch(&self, name: &str, d: &[u8]) -> (GatewayAction, Vec<Val>, Vec<Val>) {
         // A `d` that is not JSON, or a plugin that fails, only means this one event taught the
         // observer nothing.
+        self.follow_account(name, d);
         let _ = gateway::dispatch(&self.engine, name, d);
+        if name == "READY" {
+            self.mismatch_logged.store(false, Ordering::Relaxed);
+        }
         if name == "READY"
             && let Some(watch) = &self.watch
         {
@@ -243,6 +325,21 @@ impl ObserverSink {
             && let Some(line) = guilds_line(name, d)
         {
             (watch.log)(&line);
+        }
+        if name == "VOICE_STATE_UPDATE"
+            && let Some(watch) = &self.watch
+            && let Some(me) = self
+                .engine
+                .shared
+                .account
+                .lock()
+                .ok()
+                .and_then(|a| a.user_id)
+            && let Ok(v) = serde_json::from_slice::<serde_json::Value>(d)
+            && !is_yours(Some(me), voice_user(&v))
+            && !self.mismatch_logged.swap(true, Ordering::Relaxed)
+        {
+            (watch.log)(&mismatch_line(me, &v));
         }
         if name == "VOICE_STATE_UPDATE"
             && let Some(watch) = &self.watch
@@ -361,6 +458,121 @@ mod tests {
     }
 
     #[test]
+    fn ids_match_as_numbers_whatever_their_spelling() {
+        let v = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+        assert_eq!(
+            voice_user(&v(r#"{"user_id":"123456789012345678"}"#)),
+            Some(123456789012345678)
+        );
+        assert_eq!(
+            voice_user(&v(r#"{"user_id":123456789012345678}"#)),
+            Some(123456789012345678)
+        );
+        assert_eq!(voice_user(&v(r#"{"member":{"user":{"id":"9"}}}"#)), Some(9));
+        assert_eq!(voice_user(&v(r#"{"channel_id":"1"}"#)), None);
+        assert_eq!(ready_user(&v(r#"{"user":{"id":"5"}}"#)), Some(5));
+        assert_eq!(ready_user(&v(r#"{"user":{"id":5}}"#)), Some(5));
+        assert!(is_yours(Some(5), Some(5)));
+        assert!(!is_yours(Some(5), Some(6)));
+        assert!(
+            !is_yours(None, None),
+            "nobody is anyone before the account is known"
+        );
+        // A numeric user id and a numeric channel are read as well as strings.
+        let line = voice_line(Some(7), br#"{"user_id":7,"channel_id":20}"#, false);
+        assert!(line.contains("yours: true, in a channel: true"), "{line}");
+    }
+
+    #[test]
+    fn each_ready_sets_the_account_even_after_another_account_and_the_mismatch_is_said_once() {
+        let (sink, lines) = watched_sink();
+        let id = |s: &ObserverSink| s.engine.shared.account.lock().unwrap().user_id;
+        sink.dispatch("READY", br#"{"user":{"id":"1"}}"#);
+        assert_eq!(id(&sink), Some(1));
+        // The switcher: a second READY for another account takes over.
+        sink.dispatch("READY", br#"{"user":{"id":"2"}}"#);
+        assert_eq!(id(&sink), Some(2));
+        let own = br#"{"user_id":"2","channel_id":"20"}"#;
+        let other = br#"{"user_id":"1","channel_id":"20"}"#;
+        sink.dispatch("VOICE_STATE_UPDATE", own);
+        assert!(
+            !lines
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|l| l.contains("voice state user"))
+        );
+        // A DM call's state (no guild_id) of someone else: named once, not on every state.
+        sink.dispatch("VOICE_STATE_UPDATE", other);
+        sink.dispatch("VOICE_STATE_UPDATE", other);
+        let said: Vec<String> = lines
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.contains("voice state user"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            said,
+            ["gateway observer: account 2, voice state user 1 (DM or group call)"]
+        );
+        // A new session may say it again.
+        sink.dispatch("READY", br#"{"user":{"id":"3"}}"#);
+        sink.dispatch(
+            "VOICE_STATE_UPDATE",
+            br#"{"user_id":"2","guild_id":"9","channel_id":"1"}"#,
+        );
+        assert!(
+            lines
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|l| l.contains("account 3, voice state user 2 (server)"))
+        );
+    }
+
+    #[test]
+    fn with_two_accounts_the_one_that_acts_in_voice_is_yours() {
+        let (sink, lines) = watched_sink();
+        let id = |s: &ObserverSink| s.engine.shared.account.lock().unwrap().user_id;
+        // The active account's READY first, the other account's connection after it.
+        sink.dispatch("READY", br#"{"user":{"id":"100"},"session_id":"sa"}"#);
+        sink.dispatch("READY", br#"{"user":{"id":"200"},"session_id":"sb"}"#);
+        assert_eq!(id(&sink), Some(200), "the last READY is the first guess");
+        // A's own voice state, on A's session: the account in use is A.
+        sink.dispatch(
+            "VOICE_STATE_UPDATE",
+            br#"{"user_id":"100","session_id":"sa","channel_id":"20"}"#,
+        );
+        assert_eq!(id(&sink), Some(100));
+        assert!(
+            !lines
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|l| l.contains("voice state user"))
+        );
+        // Someone else's state on another session changes nothing...
+        sink.dispatch(
+            "VOICE_STATE_UPDATE",
+            br#"{"user_id":"300","session_id":"zz","channel_id":"20"}"#,
+        );
+        assert_eq!(id(&sink), Some(100));
+        // ...and after a switch, B's own state moves the account to B.
+        sink.dispatch(
+            "VOICE_STATE_UPDATE",
+            br#"{"user_id":"200","session_id":"sb","channel_id":"21"}"#,
+        );
+        assert_eq!(id(&sink), Some(200));
+        // A state with A's id on B's session (not A's own connection) is not taken as A's.
+        sink.dispatch(
+            "VOICE_STATE_UPDATE",
+            br#"{"user_id":"100","session_id":"sb","channel_id":"21"}"#,
+        );
+        assert_eq!(id(&sink), Some(200));
+    }
+
+    #[test]
     fn a_dispatch_reaches_the_plugin_and_nothing_comes_back() {
         let (sink, seen) = sink("stand_in", &["stand_in"]);
         assert!(sink.wants());
@@ -382,6 +594,12 @@ mod tests {
         assert!(seen.lock().unwrap().is_empty());
         assert_eq!(action, GatewayAction::Pass);
         assert!(before.is_empty() && after.is_empty());
+    }
+
+    fn watched_sink() -> (ObserverSink, Arc<Mutex<Vec<String>>>) {
+        let path = temp_config("ids");
+        std::fs::write(&path, "[plugins.stand_in]\nenabled = true\n").unwrap();
+        watched(&path)
     }
 
     fn temp_config(tag: &str) -> PathBuf {

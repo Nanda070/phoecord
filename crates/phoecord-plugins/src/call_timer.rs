@@ -168,13 +168,17 @@ impl CallTimer {
     /// One voice state. `leaving` says that a state without a channel means you left: a state
     /// listed in a `GUILD_CREATE` only ever names channels.
     fn state(&self, host: &dyn Host, state: &Val, leaving: bool) {
-        if let Some(user) = state.id_at(&["user_id"]) {
+        // The member's user when the state has no `user_id` of its own.
+        let user = state
+            .id_at(&["user_id"])
+            .or_else(|| state.id_at(&["member", "user", "id"]));
+        if let Some(user) = user {
             self.call.note(user, state.id_at(&["channel_id"]), leaving);
         }
         let Some(me) = host.self_id() else {
             return;
         };
-        if state.id_at(&["user_id"]) != Some(me) {
+        if user != Some(me) {
             return;
         }
         if self
@@ -225,7 +229,11 @@ impl Plugin for CallTimer {
         matches!(
             event,
             EventKind::Dispatch {
-                name: "VOICE_STATE_UPDATE" | "GUILD_CREATE" | "READY" | "READY_SUPPLEMENTAL"
+                name: "VOICE_STATE_UPDATE"
+                    | "GUILD_CREATE"
+                    | "CALL_CREATE"
+                    | "READY"
+                    | "READY_SUPPLEMENTAL"
             }
         )
     }
@@ -240,7 +248,8 @@ impl Plugin for CallTimer {
         {
             match name {
                 "VOICE_STATE_UPDATE" => self.state(host, d, true),
-                "GUILD_CREATE" => self.states(host, d),
+                // A DM or group call lists its voice states the way a server does.
+                "GUILD_CREATE" | "CALL_CREATE" => self.states(host, d),
                 "READY" => {
                     self.call.new_session(
                         d.at(&["session_id"])
@@ -302,6 +311,35 @@ mod tests {
             r#"{"user_id":"7","channel_id":null}"#,
         );
         assert!(call.elapsed().is_none());
+    }
+
+    #[test]
+    fn a_state_naming_its_user_only_in_the_member_and_a_dm_call_start_the_timer() {
+        let (p, call, mut h) = plugin();
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"member":{"user":{"id":"7"}},"channel_id":"20"}"#,
+        );
+        assert!(call.elapsed().is_some());
+        call.leave();
+        dispatch(
+            &p,
+            &mut h,
+            "CALL_CREATE",
+            r#"{"channel_id":"20","voice_states":[{"user_id":"7","channel_id":"20"}]}"#,
+        );
+        assert!(call.elapsed().is_some());
+        // The id as a number is the same user.
+        call.leave();
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":7,"channel_id":20}"#,
+        );
+        assert!(call.elapsed().is_some());
     }
 
     #[test]

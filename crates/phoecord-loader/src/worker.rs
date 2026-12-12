@@ -54,8 +54,9 @@ pub fn install_gateway_observer(log: &Logger, found: &crate::hooks::found::HookP
     }
 }
 
-/// Keeps the observer's account id as the proxy has it: the launch's `READY` can pass before the
-/// read-only hook is in, and without the id no voice state is known to be this account's.
+/// Gives the observer an account id from the proxy when it has none: the launch's `READY` can
+/// pass before the read-only hook is in, and without the id no voice state is known to be this
+/// account's. It never replaces an id the observer's own `READY` set.
 fn learn_account(engine: std::sync::Arc<phoecord_transport::Engine>) {
     let spawned = std::thread::Builder::new()
         .name("phoecord-account".into())
@@ -68,7 +69,10 @@ fn learn_account(engine: std::sync::Arc<phoecord_transport::Engine>) {
                     Ok(Msg::AccountValue {
                         user_id: Some(id), ..
                     }) => engine.shared.account.lock().is_ok_and(|mut account| {
-                        account.user_id = Some(id);
+                        // Only fills a gap: the client's own `READY` (the observer) names the
+                        // active account, and the proxy's last one may be another account's
+                        // (the switcher) or another connection's.
+                        account.user_id.get_or_insert(id);
                         true
                     }),
                     _ => false,

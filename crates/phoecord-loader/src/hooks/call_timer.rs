@@ -1,6 +1,6 @@
 //! The call timer (task 2.3.16; Vencord: CallTimer): after `PanelView`'s render, while you are in
 //! a voice call, how long you have been in it ([`crate::ui::call_timer`]), pinned over the
-//! render's root ([`Builders::overlay`]) on the voice panel's "Voice Connected" line.
+//! panel's flow ([`Builders::compose`]), as a line above the account row, under the voice panel.
 //!
 //! The time is drawn as pieces of fixed strings ([`crate::ui::call_timer::pieces`]) in a flex row
 //! ([`Builders::block`]), because a text element's string is never freed. Without the style
@@ -13,7 +13,9 @@
 
 use crate::hooks::abi::Memory;
 use crate::hooks::account::PANEL_INSET;
-use crate::hooks::element::{Block, Builders, Child, ElementError, Placement, holds_element};
+use crate::hooks::element::{
+    Block, Builders, Child, Composed, ElementError, Placement, holds_element,
+};
 use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
 use crate::hooks::hover_card::{self, Card};
@@ -136,24 +138,21 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> CallTimerHook<M, E> {
     }
 }
 
-/// Where the time goes: on the voice panel's "Voice Connected" line, after that text. The height
-/// is set from live screenshots of 0.1.0.2498 (2026-12-10): pinned 9 pixels higher, where an
-/// earlier screenshot put the line, the time sat above it. The line's icons are anchored to the
-/// panel's right edge, so a left anchor keeps clear of them down to a panel about 300 wide.
-/// Above the account panel itself is the voice panel's button row, which the time used to cover.
-const ROW_AT: Placement = Placement {
-    top: PANEL_INSET + 103.0,
-    right: PANEL_INSET + 156.0,
-    from_bottom: true,
-    from_left: true,
-};
+/// Where the time goes: a line in the panel's own flow, above the account row and so right under
+/// the voice panel's buttons ([`Builders::compose`]'s `above`). It used to be pinned at fixed
+/// pixels from the panel's bottom-left corner, which hit the "Voice Connected" line on one
+/// screen and sat in an odd place over other text on another (Luna, 1.0.1, Phoenix Stable
+/// 2.0.101321): the voice panel's height is not a constant. In flow, the line takes its own
+/// room, so it can never lie over a text; the panel only grows by the line's height.
+const ROW_HEIGHT: f32 = 20.0;
 
 /// The row: the pieces side by side, small and quiet, only as wide as they are.
 fn row_style() -> Style {
     Style {
         flex: Some(Direction::Row),
         align: Some(Align::Center),
-        height: Some(Length::Px(20.0)),
+        height: Some(Length::Px(ROW_HEIGHT)),
+        padding: Some(crate::hooks::style::Edges::xy(PANEL_INSET + 4.0, 0.0)),
         text_size: Some(12.0),
         text_color: Some(Hsla::rgb(0xb5_ba_c1, 1.0)),
         ..Style::default()
@@ -192,8 +191,15 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> ViewHook for CallTimerHook<M
         let drawn = unsafe {
             match self.builders.block(&block) {
                 Ok(built) if built.styled => {
-                    self.builders
-                        .overlay(&self.memory, call.out, &[built.element], ROW_AT)
+                    let above = [built.element];
+                    self.builders.compose(
+                        &self.memory,
+                        call.out,
+                        &Composed {
+                            above: &above,
+                            ..Composed::default()
+                        },
+                    )
                 }
                 Ok(_) => {
                     self.turn_off("the style layout is not in this client");
@@ -325,8 +331,15 @@ mod tests {
         let at = (&raw mut out) as usize;
         let (hook, lines) = hook(at, stand_in::BUILDERS, Some(3600 + 62));
         stand_in::take();
+        stand_in::take_looks();
         hook.after(&call(at));
         assert_eq!(texts(), ["1", ":", "01", ":", "02"]);
+        // In the panel's own flow: nothing is pinned at pixels, so nothing lies over a text.
+        assert!(
+            stand_in::take_looks()
+                .iter()
+                .all(|l| l.layout.position != crate::hooks::element::ABSOLUTE)
+        );
         assert_ne!(out, [0x11, 0x22, 0x33, 0]);
         assert_eq!(
             *lines.lock().unwrap(),
