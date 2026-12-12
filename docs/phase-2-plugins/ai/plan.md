@@ -240,7 +240,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.57. RoleColorEverywhere (owner: matvee; 1.x)
 
-**Left:** the six surfaces on screen: mentions (chat and message box), the member list's role headers, voice channel users, reactors, poll voters, message text (`colorChatMessages`). Done: the plugin, its settings (Vencord's names and defaults), the names model's role colours by member and by role and its message authors, the shared lookup `role_colors` (with the OKLab mix). **Where:** mentions, member list, voice, reactions, polls, messages. **From:** 3.2.3.
+**Left:** five surfaces on screen: mentions (chat and message box), the member list's role headers, voice channel users, reactors, poll voters. Done: message text (`colorChatMessages`, a wrapper on the message row);  the plugin, its settings (Vencord's names and defaults), the names model's role colours by member and by role and its message authors, the shared lookup `role_colors` (with the OKLab mix). **Where:** mentions, member list, voice, reactions, polls, messages. **From:** 3.2.3.
 
 ### P.58. BetterRoleDot (owner: not assigned; 1.x)
 
