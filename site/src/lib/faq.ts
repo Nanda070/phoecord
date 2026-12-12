@@ -132,7 +132,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Which Discord Phoenix builds are supported?",
-          a: "**Stable 2.0.101321** (the default), also when it is Discord's early-access Phoenix opened with the **Discord Phoenix (PhoeCord)** shortcut, and **Canary 2.0.101329**. Newer Canary builds start gate-only (Discord opens, without plugins) until a PhoeCord update supports them. Development builds are not supported.",
+          a: "**Stable 2.0.101321** (the default), also when it is Discord's early-access Phoenix opened with the **Discord Phoenix (PhoeCord)** shortcut, and **Canary 2.0.101441** (most hooks; its server menu has no PhoeCord entries yet). A newer Canary may start gate-only (Discord opens, without plugins) until a PhoeCord update supports it. Development builds are not supported.",
         },
         {
           q: "How do I start Discord with PhoeCord?",
@@ -144,7 +144,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "What does not work yet?",
-          a: "PhoeCord's menu entries are separate lines; they are not grouped in one submenu yet. A click on a member-list row opens no profile and no menu: that is Phoenix's own issue (it happens without PhoeCord's plugins too), so click the author of a message or open the DM instead. Newer Canary builds start gate-only until they are supported. Phoenix on Linux is being worked on and is not released yet.",
+          a: "In a server's menu on Stable, PhoeCord's entries sit in one \"PhoeCord\" submenu; on Canary that menu has no PhoeCord entries yet. A click on a member-list row opens no profile and no menu: that is Phoenix's own issue (it happens without PhoeCord's plugins too), so click the author of a message or open the DM instead. A newer Canary may start gate-only until it is supported. Phoenix on Linux is being worked on and is not released yet.",
         },
         {
           q: "Does PhoeCord run in Discord Phoenix on Linux?",
@@ -196,7 +196,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Why is a plugin or a section gone?",
-          a: "Some were removed because Phoenix does the job itself or they no longer did anything: the QuickDelete plugin in 0.10.3 (deleting your own message by click is MessageClickActions' job), and from the next release BetterActivities' \"Activities\" section in profiles (Phoenix's profile card shows the activity) and MutualGroupDMs' section in the profile popout (Phoenix's full profile has its own \"Mutual Groups\" tab). Settings left for them in `config.toml` are ignored.",
+          a: "Some were removed because Phoenix does the job itself or they no longer did anything: the QuickDelete plugin in 0.10.3 (deleting your own message by click is MessageClickActions' job), and in 0.10.4 BetterActivities' \"Activities\" section in profiles (Phoenix's profile card shows the activity) and MutualGroupDMs' section in the profile popout (Phoenix's full profile has its own \"Mutual Groups\" tab). Settings left for them in `config.toml` are ignored.",
         },
         {
           q: "Where are Experiments and Sessions?",
@@ -410,7 +410,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Какие сборки Discord Phoenix поддерживаются?",
-          a: "**Stable 2.0.101321** (по умолчанию), в том числе Phoenix раннего доступа от Discord, если открывать его ярлыком **Discord Phoenix (PhoeCord)**, и **Canary 2.0.101329**. Более новые сборки Canary запускаются только с обходом (gate-only): Discord открывается, но без плагинов, пока их не поддержит обновление PhoeCord. Сборки Development не поддерживаются.",
+          a: "**Stable 2.0.101321** (по умолчанию), в том числе Phoenix раннего доступа от Discord, если открывать его ярлыком **Discord Phoenix (PhoeCord)**, и **Canary 2.0.101441** (большинство хуков; в меню сервера пунктов PhoeCord там пока нет). Более новый Canary может запускаться только с обходом (gate-only): Discord открывается, но без плагинов, пока его не поддержит обновление PhoeCord. Сборки Development не поддерживаются.",
         },
         {
           q: "Как запустить Discord с PhoeCord?",
@@ -422,7 +422,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Что пока не работает?",
-          a: "Пункты PhoeCord в меню идут отдельными строками, в одно подменю они пока не собраны. Клик по участнику в списке участников не открывает ни профиль, ни меню: это ошибка самого Phoenix (бывает и без плагинов PhoeCord), так что кликайте по автору сообщения или откройте ЛС. Более новые сборки Canary запускаются только с обходом, пока их не поддержат. Phoenix на Linux в работе и ещё не вышел.",
+          a: "В меню сервера на Stable пункты PhoeCord собраны в одно подменю «PhoeCord»; на Canary в этом меню пунктов PhoeCord пока нет. Клик по участнику в списке участников не открывает ни профиль, ни меню: это ошибка самого Phoenix (бывает и без плагинов PhoeCord), так что кликайте по автору сообщения или откройте ЛС. Более новый Canary может запускаться только с обходом, пока его не поддержат. Phoenix на Linux в работе и ещё не вышел.",
         },
         {
           q: "Работает ли PhoeCord в Discord Phoenix на Linux?",
@@ -474,7 +474,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Куда пропал плагин или раздел?",
-          a: "Некоторые убраны, потому что Phoenix делает это сам или они больше ничего не делали: плагин QuickDelete в 0.10.3 (удалять своё сообщение кликом умеет MessageClickActions), а со следующего релиза раздел «Activities» плагина BetterActivities в профиле (карточка профиля Phoenix сама показывает активность) и раздел MutualGroupDMs во всплывающем профиле (в полном профиле Phoenix есть своя вкладка «Mutual Groups»). Оставшиеся для них настройки в `config.toml` игнорируются.",
+          a: "Некоторые убраны, потому что Phoenix делает это сам или они больше ничего не делали: плагин QuickDelete в 0.10.3 (удалять своё сообщение кликом умеет MessageClickActions), а в 0.10.4 раздел «Activities» плагина BetterActivities в профиле (карточка профиля Phoenix сама показывает активность) и раздел MutualGroupDMs во всплывающем профиле (в полном профиле Phoenix есть своя вкладка «Mutual Groups»). Оставшиеся для них настройки в `config.toml` игнорируются.",
         },
         {
           q: "Где Эксперименты и Сеансы?",
