@@ -158,11 +158,11 @@ fn action_site(ix: &Index<'_>, page: &Func<'_>, needle: &[u8]) -> Found<usize> {
 }
 
 /// The bool getter a row of `page` reads its default from: the last of the [`ROW_CALLS`] calls
-/// before the row's action at `site` (and past `after`) whose callee is a helper calling one.
+/// before the row's action at `site` (and at or past `after`) whose callee is a helper calling one.
 fn row_getter(ix: &Index<'_>, page: &Func<'_>, site: usize, after: usize) -> Found<usize> {
     page.calls_at()
         .into_iter()
-        .filter(|&(at, _)| after < at && at < site)
+        .filter(|&(at, _)| after <= at && at < site)
         .rev()
         .take(ROW_CALLS)
         .find_map(|(_, callee)| helper_getter(ix, callee, Getter::Bool))
@@ -322,4 +322,216 @@ pub fn sticker_patch(ix: &Index<'_>) -> Found<CodePatch> {
 pub fn focus_patch(ix: &Index<'_>) -> Found<CodePatch> {
     let getters = getters(ix)?;
     entry_patch(ix, focus_read(ix, &getters)?, &ANSWER_TRUE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::image::{DataHits, Format, Image, Pdata, Segment};
+    use std::borrow::Cow;
+
+    const BASE: usize = 0x1_4000_0000;
+    const TEXT: usize = BASE + 0x1000;
+    const DATA: usize = BASE + 0x8000;
+    const PDATA: usize = BASE + 0x9000;
+    /// Room for one stand-in function per slot.
+    const SLOT: usize = 0x80;
+    /// The action ids, then the per-window global, in the data segment.
+    const GIF_AT: usize = DATA;
+    const EMOJI_AT: usize = DATA + 0x10;
+    const GLOBAL: usize = DATA + 0x40;
+
+    /// Code with `rel32` operands resolved against where it sits.
+    struct Code {
+        at: usize,
+        bytes: Vec<u8>,
+    }
+
+    impl Code {
+        fn new(slot: usize) -> Code {
+            Code {
+                at: TEXT + slot * SLOT,
+                bytes: Vec::new(),
+            }
+        }
+        fn raw(mut self, bytes: &[u8]) -> Code {
+            self.bytes.extend_from_slice(bytes);
+            self
+        }
+        /// `opcode rel32` reaching `target`.
+        fn rel(mut self, opcode: &[u8], target: usize) -> Code {
+            self.bytes.extend_from_slice(opcode);
+            let next = self.at + self.bytes.len() + 4;
+            self.bytes
+                .extend((target as i64 - next as i64).to_le_bytes()[..4].iter());
+            self
+        }
+        fn call(self, slot: usize) -> Code {
+            self.rel(&[0xE8], TEXT + slot * SLOT)
+        }
+        /// `lea rdx, [rip + target]`.
+        fn lea(self, target: usize) -> Code {
+            self.rel(&[0x48, 0x8D, 0x15], target)
+        }
+    }
+
+    /// A bool setting getter reading `field`: `cmp dword [rcx + 0x100], -1; movzx eax, byte
+    /// [rcx + field]; mov edx, 2; cmove eax, edx; cmp al, 2; setne al; ret`.
+    fn bool_getter(slot: usize, field: u8) -> Code {
+        Code::new(slot)
+            .raw(&[0x83, 0xB9, 0x00, 0x01, 0x00, 0x00, 0xFF])
+            .raw(&[0x0F, 0xB6, 0x81, field, 0x01, 0x00, 0x00])
+            .raw(&[0xBA, 0x02, 0x00, 0x00, 0x00, 0x0F, 0x44, 0xC2])
+            .raw(&[0x3C, 0x02, 0x0F, 0x95, 0xC0, 0xC3])
+    }
+
+    /// The sticker getter: `cmp dword [rcx + 0x100], -1; mov eax, [rcx + 0x124]; cmp eax, 2;
+    /// sete cl; cmp eax, 1; cmove ecx, eax; mov eax, ecx; ret`.
+    fn sticker_getter(slot: usize) -> Code {
+        Code::new(slot)
+            .raw(&[0x83, 0xB9, 0x00, 0x01, 0x00, 0x00, 0xFF])
+            .raw(&[0x8B, 0x81, 0x24, 0x01, 0x00, 0x00])
+            .raw(&[0x83, 0xF8, 0x02, 0x0F, 0x94, 0xC1])
+            .raw(&[0x83, 0xF8, 0x01, 0x0F, 0x44, 0xC8, 0x89, 0xC8, 0xC3])
+    }
+
+    /// The stand-in client: three getters, a default helper each for the GIF and emoji rows, the
+    /// settings page, two readers of all three settings, the render context builder, the focus
+    /// read and the observer's write. `emoji_first` swaps the rows on the page.
+    fn image(emoji_first: bool) -> Image<'static> {
+        let (gif, emoji, sticker, gif_help, emoji_help) = (0, 1, 2, 3, 4);
+        let (page, snap, changed, builder, focus, writer, other) = (5, 6, 7, 8, 9, 10, 11);
+        let mut rows = [(gif_help, GIF_AT), (emoji_help, EMOJI_AT)];
+        if emoji_first {
+            rows.reverse();
+        }
+        let mut page_code = Code::new(page);
+        for (help, action) in rows {
+            page_code = page_code.call(help).call(other).lea(action);
+        }
+        let funcs = vec![
+            bool_getter(gif, 0x20),
+            bool_getter(emoji, 0x23),
+            sticker_getter(sticker),
+            Code::new(gif_help).call(gif).raw(&[0xC3]),
+            Code::new(emoji_help).call(emoji).raw(&[0xC3]),
+            page_code.call(sticker).raw(&[0xC3]),
+            Code::new(snap)
+                .call(gif)
+                .call(emoji)
+                .call(sticker)
+                .raw(&[0xC3]),
+            Code::new(changed)
+                .call(sticker)
+                .call(emoji)
+                .call(gif)
+                .raw(&[0xC3]),
+            Code::new(builder)
+                .call(changed)
+                .call(focus)
+                .call(snap)
+                .raw(&[0xC3]),
+            // `lea rcx, [rip + GLOBAL]; mov al, [rcx]; ret`.
+            Code::new(focus)
+                .rel(&[0x48, 0x8D, 0x0D], GLOBAL)
+                .raw(&[0x8A, 0x01, 0xC3]),
+            Code::new(writer)
+                .call(focus)
+                .rel(&[0x48, 0x8D, 0x0D], GLOBAL)
+                .raw(&[0xC6, 0x01, 0x01, 0xC3]),
+            Code::new(other).raw(&[0xC3]),
+        ];
+        let mut text = vec![0xCCu8; funcs.len() * SLOT];
+        let mut pdata = Vec::new();
+        for f in &funcs {
+            let off = f.at - TEXT;
+            text[off..off + f.bytes.len()].copy_from_slice(&f.bytes);
+            pdata.extend(((f.at - BASE) as u32).to_le_bytes());
+            pdata.extend(((f.at + f.bytes.len() - BASE) as u32).to_le_bytes());
+            pdata.extend(0u32.to_le_bytes());
+        }
+        let mut data = vec![0u8; 0x80];
+        data[..GIF_ACTION.len()].copy_from_slice(GIF_ACTION);
+        data[0x10..0x10 + EMOJI_ACTION.len()].copy_from_slice(EMOJI_ACTION);
+        let len = pdata.len();
+        let seg = |addr, bytes: Vec<u8>, executable| Segment {
+            addr,
+            bytes: Cow::Owned(bytes),
+            executable,
+            writable: false,
+        };
+        Image {
+            path: "mock.exe".into(),
+            format: Format::Pe,
+            build_id: None,
+            segments: vec![
+                seg(TEXT, text, true),
+                seg(DATA, data, false),
+                seg(PDATA, pdata, false),
+            ],
+            eh_frame_hdr: None,
+            arm_exidx: None,
+            pdata: Pdata::new(0x8664, BASE, PDATA, len),
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        }
+    }
+
+    fn index(emoji_first: bool) -> &'static Index<'static> {
+        let image = Box::leak(Box::new(image(emoji_first)));
+        Box::leak(Box::new(Index::new(image, Isa::X86_64 { win64: true })))
+    }
+
+    #[test]
+    fn the_getters_come_from_the_settings_rows() {
+        let ix = index(false);
+        let found = getters(ix);
+        assert_eq!(
+            found,
+            Ok(Getters {
+                gifs: TEXT,
+                emoji: TEXT + SLOT,
+                stickers: TEXT + 2 * SLOT,
+            })
+        );
+        let kind = |slot: usize| getter_kind(ix, &ix.func(TEXT + slot * SLOT).unwrap());
+        assert_eq!(kind(0), Some(Getter::Bool));
+        assert_eq!(kind(2), Some(Getter::Stickers));
+        assert_eq!(kind(3), None, "a helper calls out");
+        assert_eq!(kind(9), None, "the focus read opens on no settings test");
+    }
+
+    #[test]
+    fn the_focus_read_is_the_builders_callee_its_writer_calls() {
+        let ix = index(false);
+        let found = getters(ix).unwrap();
+        assert_eq!(focus_read(ix, &found), Ok(TEXT + 9 * SLOT));
+    }
+
+    #[test]
+    fn each_patch_answers_animate_at_the_entry() {
+        let ix = index(false);
+        let yes = [0x6A, 0x01, 0x58, 0xC3];
+        for (patch, site) in [
+            (emoji_patch(ix), TEXT + SLOT),
+            (gif_patch(ix), TEXT),
+            (focus_patch(ix), TEXT + 9 * SLOT),
+        ] {
+            let patch = patch.unwrap();
+            assert_eq!((patch.site, patch.len), (site, 4));
+            assert_eq!(patch.patched[..4], yes);
+        }
+        let sticker = sticker_patch(ix).unwrap();
+        assert_eq!(sticker.site, TEXT + 2 * SLOT);
+        assert_eq!(sticker.patched[..4], [0x6A, 0x00, 0x58, 0xC3]);
+        assert_eq!(sticker.shipped[..4], [0x83, 0xB9, 0x00, 0x01]);
+    }
+
+    #[test]
+    fn rows_in_another_order_are_refused() {
+        let ix = index(true);
+        assert!(getters(ix).is_err());
+        assert!(emoji_patch(ix).is_err());
+    }
 }
