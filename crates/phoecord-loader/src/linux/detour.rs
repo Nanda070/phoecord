@@ -402,7 +402,7 @@ impl CallSite {
     }
 
     /// The instruction's length.
-    pub fn len(self) -> usize {
+    pub fn size(self) -> usize {
         match self {
             CallSite::Direct(_) => 5,
             CallSite::Slot(_) => 6,
@@ -497,8 +497,8 @@ pub unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, crate::hook
         unsafe { libc::munmap(page as *mut c_void, PAGE) };
         return Err(HookError::Detour("cannot protect the call's page".into()));
     }
-    let operand = site + call.len() - 4;
-    let rel = i32::try_from((target as i64) - (site + call.len()) as i64)
+    let operand = site + call.size() - 4;
+    let rel = i32::try_from((target as i64) - (site + call.size()) as i64)
         .map_err(|_| HookError::Detour("the page is out of the call's reach".into()))?;
     let first = operand & !(PAGE - 1);
     let last = (operand + 3) & !(PAGE - 1);
@@ -537,7 +537,7 @@ mod tests {
         // call [rip - 0x10] at 0x2000: the slot at 0x2006 - 0x10.
         let slot = CallSite::decode(&[0xFF, 0x15, 0xF0, 0xFF, 0xFF, 0xFF], 0x2000);
         assert_eq!(slot, Some(CallSite::Slot(0x1FF6)));
-        assert_eq!(slot.map(CallSite::len), Some(6));
+        assert_eq!(slot.map(CallSite::size), Some(6));
         // call rax, and a cut-short call, are not.
         assert_eq!(CallSite::decode(&[0xFF, 0xD0], 0x1000), None);
         assert_eq!(CallSite::decode(&[0xE8, 0x10], 0x1000), None);
