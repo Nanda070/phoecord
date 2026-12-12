@@ -425,3 +425,211 @@ impl Plugin for FullSearchContext {
         Verdict::Pass
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{Rec, j};
+    use phoecord_core::CloseReason;
+
+    const ANSWER: &str = r#"{"total_results":2,"messages":[
+        [{"id":"11","channel_id":"20","author":{"id":"5","username":"ann","global_name":"Ann"},
+          "content":"hello   world","timestamp":"2026-12-12T21:13:36.123000+00:00","pinned":false,
+          "attachments":[{"id":"1"}],"hit":true}],
+        [{"id":"12","channel_id":"21","guild_id":"9","author":{"id":"6","username":"bob"},
+          "content":"","timestamp":"2026-12-11T08:00:00+00:00","pinned":true}]]}"#;
+
+    fn searched(p: &FullSearchContext, h: &mut Rec, route: &str) {
+        let mut body = j(ANSWER);
+        p.on_event(
+            h,
+            Event::RestResponse {
+                method: "GET",
+                route,
+                status: 200,
+                body: &mut body,
+            },
+        );
+    }
+
+    fn host() -> Rec {
+        let mut h = Rec::default();
+        h.draws_modals = true;
+        h
+    }
+
+    fn open(p: &FullSearchContext, h: &mut Rec) {
+        p.on_event(h, Event::Ui(UiEvent::ServerListAction { entry: BUTTON }));
+    }
+
+    fn click(p: &FullSearchContext, h: &mut Rec, action: &str) {
+        p.on_event(
+            h,
+            Event::Ui(UiEvent::ModalAction {
+                modal: WINDOW,
+                action,
+            }),
+        );
+    }
+
+    fn labels(items: &[ModalItem]) -> Vec<String> {
+        items
+            .iter()
+            .filter_map(|i| match i {
+                ModalItem::Entry { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn search_routes_are_known_by_their_place() {
+        assert_eq!(
+            search_of("GET", "/guilds/9/messages/search?content=hi"),
+            Some(Some(9))
+        );
+        assert_eq!(search_of("GET", "/channels/4/messages/search"), Some(None));
+        assert_eq!(search_of("POST", "/guilds/9/messages/search"), None);
+        assert_eq!(search_of("GET", "/channels/4/messages"), None);
+    }
+
+    #[test]
+    fn the_results_are_read_with_the_hit_of_each_group() {
+        let hits = hits_of(&j(ANSWER), Some(9));
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].id, 11);
+        assert_eq!(hits[0].guild, Some(9));
+        assert_eq!(hits[0].author_name, "Ann");
+        assert_eq!(hits[0].attachments, 1);
+        assert_eq!(hits[1].author_name, "bob");
+        assert!(hits[1].pinned);
+        let marked = j(r#"{"messages":[[{"id":"1","channel_id":"2"},
+            {"id":"3","channel_id":"2","hit":true}]]}"#);
+        assert_eq!(hits_of(&marked, None)[0].id, 3);
+    }
+
+    #[test]
+    fn with_no_search_yet_the_button_says_so() {
+        let p = FullSearchContext::new();
+        let mut h = host();
+        open(&p, &mut h);
+        assert!(h.modals.is_empty());
+        assert!(h.notes[0].1.starts_with("Search for messages first"));
+    }
+
+    #[test]
+    fn the_window_lists_the_results_and_the_picked_ones_menu() {
+        let p = FullSearchContext::new();
+        let mut h = host();
+        searched(&p, &mut h, "/guilds/9/messages/search?content=hello");
+        open(&p, &mut h);
+        let m = h.modals.last().unwrap();
+        assert_eq!(m.title, "Search results (2)");
+        assert_eq!(labels(&m.side), vec!["Ann: hello world", "bob: (no text)"]);
+        assert_eq!(
+            m.body[0],
+            ModalItem::Text("Ann · 2026-12-12 21:13 UTC".into())
+        );
+        assert_eq!(
+            labels(&m.body),
+            vec![
+                "Copy Text",
+                "Copy Message Link",
+                "Copy Message ID",
+                "Copy Author ID",
+                "Copy Channel ID",
+                "Pin Message",
+                "Delete Message"
+            ]
+        );
+        click(&p, &mut h, "pick:1");
+        assert!(labels(&h.modals.last().unwrap().body).contains(&"Unpin Message".into()));
+    }
+
+    #[test]
+    fn copies_fall_back_to_a_notification() {
+        let p = FullSearchContext::new();
+        let mut h = host();
+        searched(&p, &mut h, "/guilds/9/messages/search");
+        open(&p, &mut h);
+        click(&p, &mut h, COPY_LINK);
+        click(&p, &mut h, COPY_AUTHOR);
+        assert_eq!(h.notes[0].1, "https://discord.com/channels/9/20/11");
+        assert_eq!(h.notes[1].1, "5");
+        assert!(h.modals.last().unwrap().body.contains(&ModalItem::Text(
+            "Shown in a notification: this build cannot copy.".into()
+        )));
+    }
+
+    #[test]
+    fn pin_and_unpin_call_discord_and_flip_the_line() {
+        let p = FullSearchContext::new();
+        let mut h = host()
+            .answer("PUT", "/channels/20/pins/11", 204, "null")
+            .answer("DELETE", "/channels/20/pins/11", 403, "{}");
+        searched(&p, &mut h, "/guilds/9/messages/search");
+        open(&p, &mut h);
+        click(&p, &mut h, PIN);
+        let m = h.modals.last().unwrap();
+        assert!(m.body.contains(&ModalItem::Text("Pinned.".into())));
+        assert!(labels(&m.body).contains(&"Unpin Message".into()));
+        click(&p, &mut h, UNPIN);
+        let m = h.modals.last().unwrap();
+        assert!(
+            m.body
+                .iter()
+                .any(|i| matches!(i, ModalItem::Alert(t) if t.contains("403")))
+        );
+        assert!(labels(&m.body).contains(&"Unpin Message".into()));
+    }
+
+    #[test]
+    fn delete_needs_a_second_click_and_drops_the_result() {
+        let p = FullSearchContext::new();
+        let mut h = host().answer("DELETE", "/channels/20/messages/11", 204, "null");
+        searched(&p, &mut h, "/guilds/9/messages/search");
+        open(&p, &mut h);
+        click(&p, &mut h, DELETE);
+        assert!(h.rest_calls.is_empty());
+        assert!(labels(&h.modals.last().unwrap().body).contains(&"Click again to delete".into()));
+        click(&p, &mut h, DELETE);
+        assert_eq!(h.rest_calls[0].0, "DELETE /channels/20/messages/11");
+        let m = h.modals.last().unwrap();
+        assert_eq!(labels(&m.side), vec!["bob: (no text)"]);
+        assert!(m.body.contains(&ModalItem::Text("Deleted.".into())));
+    }
+
+    #[test]
+    fn another_action_cancels_the_delete_and_a_closed_window_ignores_clicks() {
+        let p = FullSearchContext::new();
+        let mut h = host();
+        searched(&p, &mut h, "/channels/4/messages/search");
+        open(&p, &mut h);
+        click(&p, &mut h, DELETE);
+        click(&p, &mut h, COPY_ID);
+        click(&p, &mut h, DELETE);
+        assert!(h.rest_calls.is_empty());
+        p.on_event(
+            &mut h,
+            Event::Ui(UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason: CloseReason::Escape,
+            }),
+        );
+        let shown = h.modals.len();
+        click(&p, &mut h, DELETE);
+        assert_eq!(h.modals.len(), shown);
+    }
+
+    #[test]
+    fn the_window_is_in_russian() {
+        let p = FullSearchContext::new();
+        let mut h = host();
+        h.lang = "ru";
+        searched(&p, &mut h, "/guilds/9/messages/search");
+        open(&p, &mut h);
+        let m = h.modals.last().unwrap();
+        assert_eq!(m.title, "Результаты поиска (2)");
+        assert!(labels(&m.body).contains(&"Копировать ID автора".into()));
+    }
+}
