@@ -12,7 +12,7 @@
 //! resolution and frame rate without Nitro. It is not done here: the loader opens the gates of
 //! Phoenix's `ApplicationStreamSettingRequirements` tables in memory when it starts
 //! (`phoecord_loader::hooks::tweaks`, `phoecord_sigs::locate::stream::requirement_gates`; the
-//! exe on disk is never touched), so the client's own check passes for every preset. Discord's
+//! exe on disk is never touched), so the client's own check passes for every preset. The "HD" button of a running stream's tile and popout reads another check, `can_use_hd_stream`, which the loader makes answer true the same way (`locate::stream::hd_gate_patch`; its own log line). Discord's
 //! servers may still cap what is sent; see `docs/PLUGINS.md`.
 //!
 //! The plugin learns your tier from `READY`, so after switching it on press Ctrl+R once; until

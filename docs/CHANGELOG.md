@@ -18,6 +18,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - MessageLogger: your own deleted messages are logged again. `ignore_self` was on by default (Vencord's `ignoreSelf` is off), and Vencord's own `ignoreSelf` key from an import was not read. Besides, Phoenix removes a message you delete at once, so the update that shows the kept message was ignored: the kept message now comes back, silently (@silent, no pings), when Discord confirms the deletion, if it is the newest in its channel; older ones come back with the history.
 - MessageLogger: a message deleted while its DM or channel was not open is kept and put back, as a deleted message, into the history the client loads when you open the channel. DM messages no longer share the cache with servers' messages, so a busy server cannot push them out before they are deleted.
 - MessageLogger's log (`phoecord.log`) now says why a deletion was not logged: not cached, `logDeletes` off, an ephemeral message, or the setting that ignores it (`ignore_self`, `ignore_bots`, `ignoreUsers`, `ignoreChannels`, `ignoreGuilds`).
+### Fixed
+
+- FakeNitro `enableStreamQualityBypass`: the "HD" button of a running stream's tile and popout (the "SD | HD" buttons) is no longer greyed without Nitro. The tile's quality state locks "HD" unless the account has Nitro or the premium check `can_use_hd_stream` allows it; the loader now makes that check answer true (four bytes at its entry, in memory; the exe on disk is never touched), logged as `fake_nitro: enableStreamQualityBypass (HD button) on (rva ...)`. Windows and Linux x86-64; a build where the check is not found or has another shape leaves it off, logged. Not checked on Canary 2.0.101441 yet.
 
 ## [1.0.0] - 2026-12-12
 
