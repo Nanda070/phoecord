@@ -713,6 +713,10 @@ async fn run(
     l10n: &Localizer,
     lang_flag: Option<String>,
 ) -> Result<()> {
+    // Once per start, first in `phoecord.log`: whether this run keeps everything in its folder.
+    if let Some(portable) = phoecord_core::portable::current() {
+        println!("{}", portable.log_line());
+    }
     // Autostart's `run` is the moment to install a downloaded PhoeCord update (2.4.5): nothing is
     // running through it yet. `launch` installs one too when no Discord runs (2026-12-11), and
     // the setup starts this launch again through the new build.
@@ -1028,8 +1032,48 @@ enum ClientStart {
     InProcess(phoecord_installer::phoenix::Injected),
 }
 
-/// The client `launch` starts and, for Desktop Phoenix, the transport it gets (2.2.8).
+/// The client `launch` starts and, for Desktop Phoenix, the transport it gets (2.2.8). In portable
+/// mode (`phoecord_core::portable`) every start also gets the portable folders in its environment.
 fn client_start(
+    l: &Launch,
+    cfg: &Config,
+    paths: &Paths,
+    listen: &str,
+    l10n: &Localizer,
+) -> Result<ClientStart> {
+    let mut start = client_start_for(l, cfg, paths, listen, l10n)?;
+    if let Some(portable) = phoecord_core::portable::current() {
+        add_env(&mut start, portable_env(portable, paths));
+    }
+    Ok(start)
+}
+
+/// The variables a portable start gets (`Portable::child_env`), and the folders they name, made.
+fn portable_env(
+    portable: &phoecord_core::portable::Portable,
+    paths: &Paths,
+) -> Vec<(String, String)> {
+    if let Err(e) = portable.create_dirs() {
+        tracing::warn!("portable: cannot create the data folders: {e}");
+    }
+    let vars = portable.child_env(&paths.config, &paths.data);
+    for (name, value) in &vars {
+        println!("portable: client gets {name}={value}");
+    }
+    vars
+}
+
+/// Sets `vars` over the environment `start` runs with.
+fn add_env(start: &mut ClientStart, vars: Vec<(String, String)>) {
+    match start {
+        ClientStart::Injected(s) | ClientStart::InProcess(s) => s.env.extend(vars),
+        ClientStart::Command(cmd) => {
+            cmd.envs(vars);
+        }
+    }
+}
+
+fn client_start_for(
     l: &Launch,
     cfg: &Config,
     paths: &Paths,
@@ -1148,26 +1192,23 @@ fn with_build_env(
     installed: &phoecord_installer::discover::Client,
     client: &phoecord_installer::discover::Client,
 ) -> ClientStart {
-    let data = build
+    let kept = build
         .as_ref()
         .and_then(|_| phoenix_release::data_dir(cfg, installed, client));
+    // Portable mode: a build that shares the installed one's data (every build, in the usual
+    // case) keeps it in `<root>\data\phoenix`, never in the PC's `%APPDATA%` / `%LOCALAPPDATA%`.
+    let portable_data = phoecord_core::portable::current().map(|p| p.phoenix_data());
+    let data = kept.or(portable_data);
     let vars = build_env(build.as_deref(), data.as_deref());
     // Said in the launch log, so a run shows what the client was given and why.
-    if let Some(build) = build {
-        if data.is_some() {
-            for (var, value) in vars.iter().filter(|(v, _)| v.starts_with("LIBDISCORD_")) {
-                println!("Discord Phoenix: {var}={value}");
-            }
-        } else {
-            println!("Discord Phoenix: build {build} uses the installed build's data");
+    if data.is_some() {
+        for (var, value) in vars.iter().filter(|(v, _)| v.starts_with("LIBDISCORD_")) {
+            println!("Discord Phoenix: {var}={value}");
         }
+    } else if let Some(build) = build {
+        println!("Discord Phoenix: build {build} uses the installed build's data");
     }
-    match &mut start {
-        ClientStart::Injected(s) | ClientStart::InProcess(s) => s.env.extend(vars),
-        ClientStart::Command(cmd) => {
-            cmd.envs(vars);
-        }
-    }
+    add_env(&mut start, vars);
     start
 }
 
@@ -2038,6 +2079,53 @@ mod tests {
             build_env(None, None),
             vec![("PHOECORD_BUILD".into(), "installed".into())]
         );
+    }
+
+    #[test]
+    fn the_installed_build_of_a_portable_run_gets_the_portable_phoenix_folders() {
+        let p = phoecord_core::portable::Portable::at("R");
+        let vars = build_env(None, Some(&p.phoenix_data()));
+        let get = |k: &str| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        assert_eq!(get("PHOECORD_BUILD").as_deref(), Some("installed"));
+        assert_eq!(
+            get("LIBDISCORD_DATA_DIR"),
+            Some(p.phoenix_data().join("local").display().to_string())
+        );
+        assert_eq!(
+            get("LIBDISCORD_ROAMING_DIR"),
+            Some(p.phoenix_data().join("roaming").display().to_string())
+        );
+    }
+
+    #[test]
+    fn a_portable_start_gets_its_folders_made_and_its_variables_set() {
+        let root =
+            std::env::temp_dir().join(format!("phoecord-cli-portable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let p = phoecord_core::portable::Portable::at(&root);
+        let paths = Paths {
+            config: p.config_file(),
+            data: p.phoecord_data(),
+        };
+        let vars = portable_env(&p, &paths);
+        assert!(p.temp().is_dir() && p.local().is_dir() && p.roaming().is_dir());
+        let mut cmd = std::process::Command::new("x");
+        let mut start = ClientStart::Command(std::process::Command::new("x"));
+        add_env(&mut start, vars.clone());
+        cmd.envs(vars);
+        let ClientStart::Command(started) = start else {
+            unreachable!()
+        };
+        let envs = |c: &std::process::Command| {
+            c.get_envs()
+                .map(|(k, v)| (k.to_os_string(), v.map(|v| v.to_os_string())))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(envs(&started), envs(&cmd));
+        assert!(
+            envs(&started).contains(&("LOCALAPPDATA".into(), Some(p.local().into_os_string())))
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Every `"cli-…"`, `"cmd-…"` and `"plugin-desc-…"` literal in the CLI sources.

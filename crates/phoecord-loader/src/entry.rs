@@ -196,6 +196,13 @@ struct Report {
 
 fn run() {
     let log = Logger::from_env();
+    // Portable mode (`phoecord_core::portable`): `phoecord launch` gave this client its folders.
+    if let Some(root) = std::env::var_os(phoecord_core::portable::ENV_ROOT) {
+        log.log(&format!(
+            "portable: root {}",
+            std::path::Path::new(&root).display()
+        ));
+    }
     #[cfg(target_arch = "x86_64")]
     configure_restart(&log);
     #[cfg(target_arch = "x86_64")]
