@@ -124,12 +124,11 @@ impl Running {
                 }
                 found.extend(
                     buf[..n]
-                        .chunks_exact(8)
+                        .as_chunks::<8>()
+                        .0
+                        .iter()
                         .enumerate()
-                        .filter(|(_, w)| {
-                            u64::from_le_bytes((*w).try_into().unwrap_or_default())
-                                == function as u64
-                        })
+                        .filter(|(_, w)| u64::from_le_bytes(**w) == function as u64)
                         .map(|(i, _)| at + i * 8),
                 );
                 at += n;
