@@ -443,6 +443,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_sound_volume(log);
             patched |= install_voice_join(log);
             patched |= install_gif_paste(log);
+            patched |= install_ctrl_enter_send(log);
             patched |= install_font_changer(log);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
@@ -1772,6 +1773,71 @@ fn install_gif_paste(log: &Logger) -> bool {
         match installed {
             Ok(()) => {
                 log.log(&format!("{id}: the picker's GIFs go to the message box"));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// CtrlEnterSend (P.87), if the user switched it on, from the structural `ctrl_enter` targets:
+/// all four hooks or none. Returns whether it is in place.
+fn install_ctrl_enter_send(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::ctrl_enter;
+        use phoecord_transport::config::{Config, Paths};
+        let id = ctrl_enter::ID;
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        if !cfg.is_enabled(id) {
+            return false;
+        }
+        let found = match structural().map(|s| &s.targets.ctrl_enter) {
+            Some(Ok(v)) => *v,
+            Some(Err(e)) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+            None => {
+                log.log(&format!("{id}: off (no structural locators on this build)"));
+                return false;
+            }
+        };
+        if found.bar {
+            // The button row's render is wrapped by the chat bar's hooks already; a second
+            // detour on it is not made.
+            log.log(&format!(
+                "{id}: off (this build draws the message box in the button row's render)"
+            ));
+            return false;
+        }
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the targets are the unique matches of their locators in this image.
+            Ok(mut set) => unsafe { ctrl_enter::prepare(&mut set, base, &found) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: Enter starts a new line and Ctrl+Enter sends in the message box"
+                ));
                 true
             }
             Err(e) => {

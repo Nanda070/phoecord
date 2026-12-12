@@ -134,6 +134,8 @@ pub mod spotify_player;
 /// VoiceChatDoubleClick (P.74): a voice channel joins on the second click.
 pub mod voice_join;
 pub use crate::found;
+/// CtrlEnterSend (P.87): Enter and Ctrl+Enter swap in the message box.
+pub mod ctrl_enter;
 /// Env switches to find which half of the settings section a crash needs (task 2.3.24).
 pub mod diag;
 /// Joining the client's dismiss stack, so Escape closes a modal alone (task 2.3.24).
