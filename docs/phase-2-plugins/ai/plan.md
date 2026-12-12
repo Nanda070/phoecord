@@ -344,7 +344,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.81. MemberCount (owner: buslan; v1.0)
 
-**Left:** the online and total counts in the server tooltip and lists (the data and `/phoecord members` are done); needs a GPUI tooltip layer. **Where:** server rail tooltip, member list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
+**Left:** the live run (2.5.1) of the counts under the server list's tooltip (done 2026-12-13, ported from Sunbird: `hooks/server_tooltip.rs` on the view wrap, the `server_tooltip` locator, `members.get` over the pipe); the member list's counters are not done. **Where:** server rail tooltip, member list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
 
 ### P.82. UserVoiceShow (owner: buslan; v1.0)
 
