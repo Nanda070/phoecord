@@ -201,10 +201,61 @@ pub fn find_link_in(
         w.copy_from_slice(&words[i * 8..i * 8 + 8]);
         u64::from_le_bytes(w) as usize
     };
-    (0..len / 8 - 1).find_map(|i| {
-        let link = string_at(mem, word(i), word(i + 1))?;
+    let pair = |ptr: usize, len: usize| {
+        let link = string_at(mem, ptr, len).or_else(|| string_at(mem, len, ptr))?;
         picture_of(&link).filter(|picture| keep(picture.kind))
-    })
+    };
+    let count = len / 8;
+    (0..count - 1)
+        .find_map(|i| pair(word(i), word(i + 1)))
+        // One level down (3.4.4: the avatars a Linux popout keeps in a plain cell hold no link
+        // among their own words): the words a pointer of the avatar points at.
+        .or_else(|| {
+            (0..count).find_map(|i| {
+                let at = word(i);
+                if at < 0x1_0000 || at % 8 != 0 {
+                    return None;
+                }
+                let mut inner = [0u8; NESTED];
+                if !mem.read(at, &mut inner) {
+                    return None;
+                }
+                let w = |j: usize| {
+                    let mut b = [0u8; 8];
+                    b.copy_from_slice(&inner[j * 8..j * 8 + 8]);
+                    u64::from_le_bytes(b) as usize
+                };
+                (0..NESTED / 8 - 1).find_map(|j| pair(w(j), w(j + 1)))
+            })
+        })
+}
+
+/// How many bytes a pointer of the avatar is searched at.
+const NESTED: usize = 0x80;
+
+/// The avatar's words as one letter each, for the log when no link is found: `0` zero, `n` a
+/// small number, `P` a readable pointer, `s` one to a CDN link, `x` anything else. No value is
+/// written.
+pub fn word_kinds(mem: &dyn Memory, at: usize, len: usize) -> String {
+    (0..len.min(AVATAR_MAX) / 8)
+        .map(|i| match mem.word(at + i * 8) {
+            None => '?',
+            Some(0) => '0',
+            Some(w) if w < 0x1_0000 => 'n',
+            Some(w) => {
+                let mut head = [0u8; CDN.len()];
+                if mem.read(w, &mut head) && head == *CDN.as_bytes()
+                    || mem.read(w + 16, &mut head) && head == *CDN.as_bytes()
+                {
+                    's'
+                } else if mem.word(w).is_some() {
+                    'P'
+                } else {
+                    'x'
+                }
+            }
+        })
+        .collect()
 }
 
 /// The picture of the avatar whose cell `state` points at, when it is drawn at [`MIN_SIDE`] or
@@ -387,7 +438,19 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for AvatarHook<M> {
             });
             match &seen {
                 Err(Seen::NoLink(side)) => self.once(1, || {
-                    format!("avatar clicks: an avatar of {side} px holds no user's avatar link")
+                    let at = self
+                        .memory
+                        .word(call.state)
+                        .map(|cell| match self.cell {
+                            Cell::Ref => cell + AVATAR_AT,
+                            Cell::Plain => cell,
+                        })
+                        .unwrap_or(0);
+                    format!(
+                        "avatar clicks: an avatar of {side} px holds no user's avatar link \
+                         (its words: {})",
+                        word_kinds(&self.memory, at, layout().len)
+                    )
                 }),
                 Err(Seen::OddSize(byte)) => self.once(2, || {
                     format!(
@@ -446,12 +509,19 @@ pub unsafe fn add<M: Memory + Clone + Send + Sync + 'static>(
     clicks: Arc<AvatarClicks>,
     log: LogFn,
 ) {
-    for (view, cell) in [
-        (View::Avatar, Cell::Ref),
-        (View::Avatar2, Cell::Ref),
-        (View::Avatar3, Cell::Plain),
-        (View::Avatar4, Cell::Plain),
-    ] {
+    // The plain-cell closures are on Linux only until they are seen live on Windows, where
+    // they were found too (3.4.4).
+    let views: &[(View, Cell)] = if cfg!(target_os = "linux") {
+        &[
+            (View::Avatar, Cell::Ref),
+            (View::Avatar2, Cell::Ref),
+            (View::Avatar3, Cell::Plain),
+            (View::Avatar4, Cell::Plain),
+        ]
+    } else {
+        &[(View::Avatar, Cell::Ref), (View::Avatar2, Cell::Ref)]
+    };
+    for &(view, cell) in views {
         // SAFETY: forwarded from the caller's contract.
         let mut hook =
             unsafe { AvatarHook::new(memory.clone(), builders, clicks.clone(), log.clone()) };
@@ -657,5 +727,20 @@ mod tests {
         assert_eq!(said.len(), 2, "{said:?}");
         assert!(said[0].starts_with("avatar clicks: first avatar render"));
         assert!(hook.off.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn a_link_held_one_pointer_down_is_found_and_the_words_are_summed_up() {
+        let link =
+            "https://cdn.discordapp.com/avatars/715548813896581222/a_0123456789abcdef.png?size=128";
+        // A struct the avatar points at: some word, then the link as (pointer, length).
+        let inner: [usize; 4] = [7, link.as_ptr() as usize, link.len(), 0];
+        let mut avatar = [0usize; 8];
+        avatar[3] = inner.as_ptr() as usize;
+        let mem = crate::hooks::ProcessMemory;
+        let at = avatar.as_ptr() as usize;
+        let found = find_link_in(&mem, at, 64, |_| true).expect("found one level down");
+        assert_eq!(found.user, 715_548_813_896_581_222);
+        assert_eq!(word_kinds(&mem, at, 64), "000P0000");
     }
 }
