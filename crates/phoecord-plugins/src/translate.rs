@@ -1125,7 +1125,7 @@ mod tests {
 
     #[test]
     fn the_channel_menu_entry_flips_auto_translate_and_the_model_shows_it() {
-        let (model, p) = with_model();
+        let (_model, p) = with_model();
         let mut h = Rec::default();
         assert!(
             p.manifest()
@@ -1153,7 +1153,7 @@ mod tests {
 
     #[test]
     fn the_window_shows_the_languages_and_save_keeps_the_typed_ones() {
-        let (model, p) = with_model();
+        let (_model, p) = with_model();
         let mut h = Rec {
             draws_modals: true,
             ..Default::default()

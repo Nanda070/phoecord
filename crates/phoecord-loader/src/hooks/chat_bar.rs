@@ -892,13 +892,7 @@ mod tests {
         let bar = ChatBar::with_texts(Some(sink), no_states(), texts);
         bar.refresh();
         assert_eq!(bar.now().unwrap().texts(), ["Go"], "hidden");
-        let keys: Vec<usize> = bar
-            .now("T")
-            .unwrap()
-            .presses()
-            .iter()
-            .map(|p| p.key)
-            .collect();
+        let keys: Vec<usize> = bar.now().unwrap().presses().iter().map(|p| p.key).collect();
         assert_eq!(keys, [KEY_PLUGIN + 1], "Go keeps its key");
         *shown.lock().unwrap() = Some("↩ ann".into());
         assert_eq!(bar.now().unwrap().texts(), ["↩ ann", "Go"]);
