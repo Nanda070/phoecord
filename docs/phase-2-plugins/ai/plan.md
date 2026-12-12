@@ -162,9 +162,9 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
-### P.40. NoTypingAnimation (owner: not assigned; 1.x)
+### P.40. NoTypingAnimation (owner: meeeooooowwwwwww (ruling 2026-12-12); 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Left:** the live check (2.5.1): still dots in the typing line, with and without TypingTweaks, and on TypingIndicator's channel rows. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.41. PreviewMessage (owner: ctyzc; 1.x)
 

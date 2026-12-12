@@ -312,6 +312,7 @@ The transport boundary (task 1.1.12): everything between "an event arrived" and 
 | `src/quest_master/*.rs` | QuestMaster: auto-complete Discord Quests (owner's userplugin `QuestMaster`). Ported from the owner's userplugin `QuestMaster` (https://github.com/Nanda070/vencord-plugins/tree/main/plugins/QuestMaster, GPL-3.0-or-later, Copyright (c) 2026 Nandak070), modified for PhoeCord 2026-11-25. | |
 | `src/quick_reply.rs` | QuickReply: reply to a message with the keyboard (Vencord: QuickReply). Ported from Vencord `src/plugins/quickReply/index.ts` (GPL-3.0-or-later, Copyright (c) 2022 Vendicated and contributors; authors obscurity, Ven, pylix). | |
 | `src/typing_tweaks.rs` | TypingTweaks: avatars and role colours in the typing line (Vencord: TypingTweaks). Ported from Vencord `src/plugins/typingTweaks/index.tsx` (GPL-3.0-or-later, Copyright (c) 2022 Vendicated and contributors; author zt). | |
+| `src/no_typing_animation.rs` | NoTypingAnimation (P.40): `Still` keeps the line's words (TypingTweaks' strings, the plugin's own bundle); `shared_still().line` is `typing_tweaks::plain_line` (no role colours, avatars or naming past three); feeds the names model while `typing_tweaks` is off; in `OBSERVER_PLUGINS` (records only) | The loader reads `no_typing_animation` at start (`worker::typing_surface`): `hooks::typing::set_switches`, `still`, `NONE_LIT`; still dots skip the ticker; `hooks::typing_row` lights none on the channel rows |
 
 ### `phoecord-loader`
 
