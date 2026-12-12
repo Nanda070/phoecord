@@ -161,6 +161,10 @@ fn stream_gates_not_run() -> Found<Vec<Patch>> {
     Err("not run on this cached result".into())
 }
 
+fn stream_hd_not_run() -> Found<Patch> {
+    Err("not run on this cached result".into())
+}
+
 fn open_server_not_run() -> Found<OpenServer> {
     Err("not located by this locator code".to_owned())
 }
@@ -272,6 +276,11 @@ pub struct Tweaks {
     /// opening the row's premium gates, in address order.
     #[serde(default = "stream_gates_not_run")]
     pub stream_gates: Found<Vec<Patch>>,
+    /// FakeNitro `enableStreamQualityBypass`, the viewer tile's "HD" button: the premium check
+    /// `can_use_hd_stream` answering true (`locate::stream::hd_gate_patch`), which the tile's
+    /// quality state reads besides the tables above.
+    #[serde(default = "stream_hd_not_run")]
+    pub stream_hd: Found<Patch>,
     /// The `Svg` element builders, as RVAs: what draws PhoeCord's icon buttons with the client's
     /// bundled icons (`locate::svg`). Not a patch; here so a miss is no failed build check.
     pub svg: Found<crate::locate::svg::SvgBuilders>,
@@ -293,6 +302,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "round_down",
     "streamer_mode",
     "stream_gates",
+    "stream_hd",
     "svg",
 ];
 
@@ -314,6 +324,7 @@ impl Tweaks {
             round_down: Err(why.to_owned()),
             streamer_mode: Err(why.to_owned()),
             stream_gates: Err(why.to_owned()),
+            stream_hd: Err(why.to_owned()),
             svg: Err(why.to_owned()),
         }
     }
@@ -340,6 +351,7 @@ impl Tweaks {
             streamer_mode: streamer_mode::set_streamer_mode(ix).map(rva),
             stream_gates: crate::locate::stream::requirement_gates(ix)
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
+            stream_hd: crate::locate::stream::hd_gate_patch(ix).map(|p| Patch::of(p, rva)),
             svg: crate::locate::svg::svg_builders(ix).map(|s| crate::locate::svg::SvgBuilders {
                 new: rva(s.new),
                 path: rva(s.path),
@@ -433,6 +445,13 @@ impl Tweaks {
                             .collect::<Vec<_>>()
                             .join(", ")
                     })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "stream_hd",
+                self.stream_hd
+                    .as_ref()
+                    .map(|p| format!("{:#010x}", p.site))
                     .map_err(Clone::clone),
             ),
             (

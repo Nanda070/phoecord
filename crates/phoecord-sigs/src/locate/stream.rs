@@ -6,7 +6,7 @@ use crate::arm64::Insn;
 
 use crate::{
     Found,
-    index::{Func, Index, Native, Op, Reg},
+    index::{Func, Index, Isa, Native, Op, Reg},
     locate::CodePatch,
 };
 
@@ -100,6 +100,59 @@ pub fn requirement_gates(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
         return Err("stream requirements table matched 0 times".into());
     }
     Ok(patches)
+}
+
+/// `push 1; pop rax; ret`: a `bool` check that answers true (`rax` is 1 whole, not only `al`).
+/// Four bytes, so the writer stores them in one go.
+const ALLOWED_X86: [u8; 4] = [0x6A, 0x01, 0x58, 0xC3];
+
+/// Whether the first 4 bytes of a function at `start` can be replaced: no branch or jump of the
+/// function lands inside them (past its first byte), so nothing runs the bytes left behind.
+fn entry_is_free(start: usize, targets: impl IntoIterator<Item = usize>) -> bool {
+    targets
+        .into_iter()
+        .all(|target| !(start + 1..start + ALLOWED_X86.len()).contains(&target))
+}
+
+/// The patch that makes the premium check `can_use_hd_stream(store, high_quality) -> bool` answer
+/// true at its entry (FakeNitro `enableStreamQualityBypass`).
+///
+/// The tables `requirement_gates` opens are read when a stream starts. The viewer tile and its
+/// popout (the "SD | HD" buttons) take their lock from this check instead: the state built by the
+/// tile's quality function sets its "show the upsell" flag unless the account has Nitro or this
+/// check allows it, and a locked "HD" is greyed. The client calls it with the mid (`0`) and the
+/// high (`1`) quality, which differ only in the premium feature they ask for. Only the
+/// [`HdGate::Check`] shape is patched: a build where the locator found the bare feature check
+/// (`HdGate::Feature`) would open every premium feature, which is not what this is for.
+pub fn hd_gate_patch(ix: &Index<'_>) -> Found<CodePatch> {
+    let Isa::X86_64 { .. } = ix.isa else {
+        return Err("the HD stream check is patched on x86-64 only".into());
+    };
+    let at = match locate_hd(ix)? {
+        HdGate::Check(at) => at,
+        HdGate::Feature(at) => {
+            return Err(format!(
+                "the HD stream check is the bare premium feature check {at:#x}, shared by every feature"
+            ));
+        }
+    };
+    let func = ix.func(at)?;
+    if func.size() < 16 {
+        return Err(format!(
+            "the HD stream check at {at:#x} is {} bytes",
+            func.size()
+        ));
+    }
+    let targets = func.steps().into_iter().filter_map(|step| match step.op {
+        Op::Branch(target) | Op::Jump(target) => Some(target),
+        _ => None,
+    });
+    if !entry_is_free(at, targets) {
+        return Err(format!(
+            "a branch of the HD stream check at {at:#x} lands in its first 4 bytes"
+        ));
+    }
+    CodePatch::at(ix, at, &ALLOWED_X86)
 }
 
 /// The premium features for Go Live's mid (720p 60 FPS, 1080p) and high
@@ -409,5 +462,36 @@ mod tests {
         table[ROW + 4] = 61;
         assert!(open_rows(&table).is_err());
         assert!(open_rows(&shipped()[..TABLE_LEN - 1]).is_err());
+    }
+
+    #[test]
+    fn the_allowed_check_is_push_pop_ret_in_four_bytes() {
+        use iced_x86::{Decoder, DecoderOptions, Mnemonic, Register};
+        let mut decoder = Decoder::new(64, &ALLOWED_X86, DecoderOptions::NONE);
+        let seen: Vec<_> = decoder.iter().collect();
+        let mnemonics: Vec<_> = seen.iter().map(|insn| insn.mnemonic()).collect();
+        assert_eq!(mnemonics, [Mnemonic::Push, Mnemonic::Pop, Mnemonic::Ret]);
+        assert_eq!(
+            seen.iter().map(|insn| insn.len()).sum::<usize>(),
+            ALLOWED_X86.len()
+        );
+        assert_eq!(seen[1].op0_register(), Register::RAX);
+        assert_eq!(seen[0].immediate8(), 1);
+        // Within one cache line wherever a 16-aligned function starts.
+        assert!(ALLOWED_X86.len() <= 16);
+    }
+
+    #[test]
+    fn an_entry_is_free_unless_a_branch_lands_in_its_first_bytes() {
+        let start = 0x1000;
+        // Loops back to the entry itself or into the body are fine.
+        assert!(entry_is_free(start, [start, start + 4, start + 0x30]));
+        assert!(entry_is_free(start, []));
+        for inside in 1..4 {
+            assert!(
+                !entry_is_free(start, [start + 0x30, start + inside]),
+                "{inside}"
+            );
+        }
     }
 }

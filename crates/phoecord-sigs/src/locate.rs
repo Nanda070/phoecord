@@ -656,6 +656,12 @@ pub const LOCATORS: &[Locator] = &[
     },
     #[cfg(desktop_locators)]
     Locator {
+        name: "stream hd gate",
+        families: DESKTOP,
+        run: |ix| stream::hd_gate_patch(ix).map(|patch| format!("check {:#x}", patch.site)),
+    },
+    #[cfg(desktop_locators)]
+    Locator {
         name: "message context menu",
         families: DESKTOP,
         run: |ix| menu::message_context_menu(ix).map(|menu| format!("{menu:x?}")),
