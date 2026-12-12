@@ -37,7 +37,7 @@ impl QuickMention {
             PLUGIN_ID,
             "QuickMention",
             env!("CARGO_PKG_VERSION"),
-            "Adds a quick mention button to the message actions bar",
+            "Mention a message's author from its menu",
         );
         m.authors = vec!["kemo".into()];
         m.vencord = Some("QuickMention".into());
