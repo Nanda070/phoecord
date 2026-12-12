@@ -538,6 +538,12 @@ pub enum View {
     /// locator is the closure of GPUI's cached component path, which has a render's signature
     /// (`out`, the component's cell, window, cx) and writes an `AnyElement` to `out`.
     Avatar,
+    /// A second copy of [`View::Avatar`]'s closure (Linux 2.0.101321 compiles two, 3.4.4).
+    Avatar2,
+    /// The closures that take [`View::Avatar`]'s component out of a plain `Option` cell (no
+    /// `RefCell` flag): the popout's avatar on Linux 2.0.101321 (3.4.4).
+    Avatar3,
+    Avatar4,
     /// `features_ui::profile_banner::BaseUserProfileBanner`, a profile's or a popout's banner
     /// (P.1): a component like [`View::Avatar`], whose cell the closure gets through a pointer.
     /// The client compiles three copies of the closure; each is a view of its own.
@@ -558,7 +564,7 @@ pub enum View {
 }
 
 impl View {
-    pub const ALL: [View; 26] = [
+    pub const ALL: [View; 29] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -579,6 +585,9 @@ impl View {
         View::MessageRow,
         View::LayerHost,
         View::Avatar,
+        View::Avatar2,
+        View::Avatar3,
+        View::Avatar4,
         View::Banner,
         View::Banner2,
         View::Banner3,
@@ -610,6 +619,9 @@ impl View {
             View::MessageRow => "message_row_render",
             View::LayerHost => "layer_host_render",
             View::Avatar => "avatar_render",
+            View::Avatar2 => "avatar_render_2",
+            View::Avatar3 => "avatar_render_3",
+            View::Avatar4 => "avatar_render_4",
             View::Banner => "banner_render",
             View::Banner2 => "banner_render_2",
             View::Banner3 => "banner_render_3",
@@ -676,6 +688,10 @@ pub enum SidebarList {
     /// `rax`) that hands the list to its method, the list in the first stack argument: the call is
     /// redirected (2.0.x, found structurally as `sidebar_list_call`).
     Call,
+    /// System V (Linux 2.0.x, 3.4.4): the render's `call reg` to the list's method, the list in
+    /// `r8`; the instruction that loads the register is redirected
+    /// (`hooks::settings_sidebar::redirect_dyn_call`).
+    Register,
 }
 
 /// `call qword ptr [rip + disp32]`'s opcode, the list call 2.0.x makes.
@@ -1083,10 +1099,13 @@ impl Scan<'_> {
                 Some(Ok(call)) => {
                     let call = u32::try_from(call)
                         .map_err(|_| LocatorError::OutOfImage(SIDEBAR_LIST, u32::MAX))?;
-                    if !self.calls_through_slot(call) {
+                    if self.calls_through_slot(call) {
+                        (call, SidebarList::Call)
+                    } else if self.calls_register(call) {
+                        (call, SidebarList::Register)
+                    } else {
                         return Err(LocatorError::NotACall(SIDEBAR_LIST, call));
                     }
-                    (call, SidebarList::Call)
                 }
                 _ => return Err(missed),
             },
@@ -1105,6 +1124,17 @@ impl Scan<'_> {
     }
 
     /// Whether a `call qword ptr [rip + disp32]` is at `rva`, inside `.text`.
+    /// Whether a `call r64` (`FF D0+r`, or `41 FF D0+r` for `r8`..`r15`) is at `rva`.
+    fn calls_register(&self, rva: u32) -> bool {
+        rva.checked_sub(self.text_rva)
+            .map(|at| at as usize)
+            .and_then(|at| self.text.get(at..at.checked_add(3)?))
+            .is_some_and(|code| match code {
+                [0xFF, modrm, _] | [0x41, 0xFF, modrm] => modrm & 0xF8 == 0xD0,
+                _ => false,
+            })
+    }
+
     fn calls_through_slot(&self, rva: u32) -> bool {
         rva.checked_sub(self.text_rva)
             .map(|at| at as usize)
@@ -1135,13 +1165,20 @@ impl Scan<'_> {
     /// `StyleRefinement` PhoeCord then sizes, so its call of the default must be the very
     /// function [`Scan::element_layout`] takes: else the build is not the one read.
     pub fn element_image(&self) -> Result<Found<ElementImage>, LocatorError> {
-        let rva = self.rva(ELEMENT_IMAGE)?;
+        let (rva, structural) = self.located(ELEMENT_IMAGE)?;
         let layout = self.element_layout()?.rva;
-        let call = rva + IMAGE_STYLE_CALL;
-        match self.call_target(call) {
-            None => return Err(LocatorError::NotACall(ELEMENT_IMAGE, call)),
-            Some(to) if to != layout => return Err(LocatorError::Disagrees(ELEMENT_IMAGE, to)),
-            Some(_) => {}
+        // The structural locator takes only a constructor whose one call is the style default
+        // (`phoecord_sigs::table::elements::image_news`), whatever its encoding: on Linux it is
+        // `call [rip + slot]` through the GOT. A table match is checked at its known place.
+        if !structural {
+            let call = rva + IMAGE_STYLE_CALL;
+            match self.call_target(call) {
+                None => return Err(LocatorError::NotACall(ELEMENT_IMAGE, call)),
+                Some(to) if to != layout => {
+                    return Err(LocatorError::Disagrees(ELEMENT_IMAGE, to));
+                }
+                Some(_) => {}
+            }
         }
         Ok(Found {
             rva,
@@ -1194,9 +1231,17 @@ impl Scan<'_> {
     /// Asking the client for one more frame: both functions and the window's list offset, or
     /// none. The offset is read from `frame_schedule`'s own code, never assumed.
     pub fn frame_requests(&self) -> Result<Found<FrameRequests>, LocatorError> {
-        let rva = self.rva(FRAME_SCHEDULE)?;
-        let callbacks = self
-            .callbacks_offset(rva)
+        let (rva, structural) = self.located(FRAME_SCHEDULE)?;
+        // A structural match brings the offset its locator decoded: on Linux the window comes in
+        // `rdi`, so the Windows `mov r14, [rsi + disp32]` the table route looks for is not there.
+        let decoded = self
+            .structural
+            .filter(|_| structural)
+            .and_then(|s| s.targets.frames.as_ref().ok())
+            .map(|f| f.callbacks)
+            .filter(|c| (0x1000..0x10_0000).contains(c));
+        let callbacks = decoded
+            .or_else(|| self.callbacks_offset(rva))
             .ok_or(LocatorError::NoOffset(FRAME_SCHEDULE, rva))?;
         Ok(Found {
             rva,
@@ -2139,6 +2184,8 @@ mod sidebar_tests {
         text[0x50..0x52].copy_from_slice(&[0xAA, 0x25]);
         text[0x60..0x62].copy_from_slice(&[0xAA, 0x26]);
         text[0x70..0x76].copy_from_slice(&[0xFF, 0x15, 0x10, 0x20, 0x30, 0x00]);
+        // System V: `call r10` at 0x1080.
+        text[0x80..0x83].copy_from_slice(&[0x41, 0xFF, 0xD2]);
         let table = "[build.\"1\"]\n\
             settings_sidebar_row = { aob = \"AA 22\" }\n\
             settings_sidebar_row_vtable = { aob = \"E8 ?? ?? ?? ?? AA 23\", rip = 1 }\n\
@@ -2159,6 +2206,8 @@ mod sidebar_tests {
         assert_eq!(found.rva, 0x1070);
         assert_eq!(found.target.list, SidebarList::Call);
         assert_eq!(found.target.row_rva, 0x1020);
+        let dynamic = scan.settings_sidebar_with(Some(Ok(0x1080))).unwrap();
+        assert_eq!(dynamic.target.list, SidebarList::Register);
         // Not a `call [rip + slot]` there: refused, never patched.
         assert_eq!(
             scan.settings_sidebar_with(Some(Ok(0x1060))),
@@ -2368,11 +2417,14 @@ mod view_tests {
         };
         let (_, sigs) = set.select(&version).unwrap();
         // The chat input's button row is found structurally only (2.0.x); on 0.1.0.x the chat
-        // bar keeps its place over the whole composer.
-        for view in View::ALL
-            .into_iter()
-            .filter(|v| *v != View::ComposerButtons)
-        {
+        // bar keeps its place over the whole composer. The avatar closure's twin exists only
+        // where the client compiles a second copy (Linux 2.0.101321).
+        for view in View::ALL.into_iter().filter(|v| {
+            !matches!(
+                v,
+                View::ComposerButtons | View::Avatar2 | View::Avatar3 | View::Avatar4
+            )
+        }) {
             assert!(
                 sigs.iter().any(|s| s.name == view.signature()),
                 "{}",

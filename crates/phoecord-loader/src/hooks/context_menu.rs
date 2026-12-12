@@ -37,10 +37,12 @@
 //! made one shorter and the record is dropped with the client's own drop glue, as the client
 //! drops any record it does not keep.
 
+use super::ProcessMemory;
 use super::abi::Memory;
-use super::detour::ProcessMemory;
 use super::guard::{Breaker, LogFn};
 use crate::hook::{HookError, HookSet};
+#[cfg(target_os = "linux")]
+use crate::linux::detour::redirect_call;
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::MenuKind;
 use phoecord_plugins::{permissions_viewer, pin_dms};
@@ -202,6 +204,16 @@ const LOG_NO_ENTRIES: u32 = 512;
 const LOG_NO_ANCHOR: u32 = 1024;
 const LOG_SECTION: u32 = 2048;
 const LOG_DUPLICATE: u32 = 4096;
+const LOG_USER_MISS: u32 = 8192;
+
+/// A user menu was built and has not had PhoeCord's entries appended yet.
+static USER_PENDING: AtomicBool = AtomicBool::new(false);
+/// The pushes through the user menu's helper since that build began (`return:id`), for the log
+/// when the build ends without an append (a place whose anchor is pushed elsewhere: the friends
+/// list on Linux 2.0.101321, 3.4.4).
+static USER_PUSHES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The most pushes kept for that line.
+const USER_PUSHES_MAX: usize = 48;
 const LOG_SUBMENU: u32 = 8192;
 const LOG_NO_TEMPLATE: u32 = 16384;
 
@@ -225,6 +237,7 @@ fn kind_index(k: MenuKind) -> usize {
 /// One naked detour per helper copy: each calls its own original, then [`on_pushed`] with its
 /// index. `rsi`/`rdi` (callee-saved) keep the `Vec` and the return address across the original.
 /// Alignment: two pushes and `0x38`.
+#[cfg(windows)]
 macro_rules! helper_slot {
     ($entry:ident, $original:ident, $index:literal) => {
         static $original: AtomicUsize = AtomicUsize::new(0);
@@ -245,6 +258,38 @@ macro_rules! helper_slot {
                 "add rsp, 0x38",
                 "pop rdi",
                 "pop rsi",
+                "ret",
+                hook = sym on_pushed,
+                original = sym $original,
+            );
+        }
+    };
+}
+
+/// Linux (System V, 3.4.4): the helper takes the `Vec` in `rdi` (and the record in `rsi`);
+/// `rbx`/`r12` (callee-saved) keep the `Vec` and the return address across the original, and
+/// [`on_pushed`] gets `(index, vec, ret)` in `rdi`, `rsi`, `rdx`. Alignment: three pushes.
+#[cfg(target_os = "linux")]
+macro_rules! helper_slot {
+    ($entry:ident, $original:ident, $index:literal) => {
+        static $original: AtomicUsize = AtomicUsize::new(0);
+
+        #[unsafe(naked)]
+        unsafe extern "C" fn $entry() {
+            std::arch::naked_asm!(
+                "push rbx",
+                "push r12",
+                "push rax",
+                "mov rbx, rdi",
+                "mov r12, [rsp + 0x18]",
+                "call qword ptr [rip + {original}]",
+                concat!("mov edi, ", $index),
+                "mov rsi, rbx",
+                "mov rdx, r12",
+                "call {hook}",
+                "pop rax",
+                "pop r12",
+                "pop rbx",
                 "ret",
                 hook = sym on_pushed,
                 original = sym $original,
@@ -503,6 +548,7 @@ fn refresh() {
     *state.shown.write().unwrap_or_else(|e| e.into_inner()) = shown;
 }
 
+#[cfg(windows)]
 /// Where the patched `call build` lands (through the stub): reads the ids from the context in
 /// `rdx` (and its context's pair of weak entities, in `r8`), then jumps to the build function
 /// with every argument register as it came.
@@ -528,6 +574,7 @@ unsafe extern "C" fn build_entry() {
     );
 }
 
+#[cfg(windows)]
 /// The detour on the user menu's builder: keeps the user's id (`rdx`) and the server's (`r9`),
 /// then runs the builder with every argument register as it came.
 #[unsafe(naked)]
@@ -552,6 +599,7 @@ unsafe extern "C" fn user_entry() {
     );
 }
 
+#[cfg(windows)]
 /// The detour on the server menu's id dispatcher (Discord 2.0.x): hands the chosen element id
 /// (fifth and sixth arguments, `[rsp + 0x28]` and `[rsp + 0x30]` at the entry) and the server's id
 /// (`r9`) to [`on_dispatch`]. For one of PhoeCord's ids it returns `al = 0xff` ("nothing to do",
@@ -574,6 +622,76 @@ unsafe extern "C" fn dispatch_entry() {
         "pop r8",
         "pop rdx",
         "pop rcx",
+        "test eax, eax",
+        "jnz 2f",
+        "jmp qword ptr [rip + {original}]",
+        "2:",
+        "mov eax, 0xff",
+        "ret",
+        hook = sym on_dispatch,
+        original = sym DISPATCH_ORIGINAL,
+    );
+}
+
+/// Saves the System V argument registers (`rdi`..`r9`, `xmm0`..`xmm7`) around a call of `$hook`
+/// with `$setup` moving its arguments in, then leaves the registers as they came. Six pushes and
+/// `0x88` keep the stack aligned.
+#[cfg(target_os = "linux")]
+macro_rules! sysv_saved {
+    ($($setup:literal),*; $hook:literal) => {
+        concat!(
+            "push rdi\n", "push rsi\n", "push rdx\n", "push rcx\n", "push r8\n", "push r9\n",
+            "sub rsp, 0x88\n",
+            "movdqu [rsp], xmm0\n", "movdqu [rsp + 0x10], xmm1\n",
+            "movdqu [rsp + 0x20], xmm2\n", "movdqu [rsp + 0x30], xmm3\n",
+            "movdqu [rsp + 0x40], xmm4\n", "movdqu [rsp + 0x50], xmm5\n",
+            "movdqu [rsp + 0x60], xmm6\n", "movdqu [rsp + 0x70], xmm7\n",
+            $($setup, "\n",)*
+            "call ", $hook, "\n",
+            "movdqu xmm0, [rsp]\n", "movdqu xmm1, [rsp + 0x10]\n",
+            "movdqu xmm2, [rsp + 0x20]\n", "movdqu xmm3, [rsp + 0x30]\n",
+            "movdqu xmm4, [rsp + 0x40]\n", "movdqu xmm5, [rsp + 0x50]\n",
+            "movdqu xmm6, [rsp + 0x60]\n", "movdqu xmm7, [rsp + 0x70]\n",
+            "add rsp, 0x88\n",
+            "pop r9\n", "pop r8\n", "pop rcx\n", "pop rdx\n", "pop rsi\n", "pop rdi\n",
+        )
+    };
+}
+
+/// Linux: the build call's context is its second argument (`rsi`) and the weak pair its third
+/// (`rdx`; Linux 2.0.101321 also passes a float in `xmm0` and one argument on the stack, kept as
+/// they came).
+#[cfg(target_os = "linux")]
+#[unsafe(naked)]
+unsafe extern "C" fn build_entry() {
+    std::arch::naked_asm!(
+        sysv_saved!("mov rdi, rsi", "mov rsi, rdx"; "{hook}"),
+        "jmp qword ptr [rip + {builder}]",
+        hook = sym on_build,
+        builder = sym BUILDER,
+    );
+}
+
+/// Linux: the user menu's builder takes the user's id in `rsi` and the server's in `rcx`.
+#[cfg(target_os = "linux")]
+#[unsafe(naked)]
+unsafe extern "C" fn user_entry() {
+    std::arch::naked_asm!(
+        sysv_saved!("mov rdi, rsi", "mov rsi, rcx"; "{hook}"),
+        "jmp qword ptr [rip + {original}]",
+        hook = sym on_user,
+        original = sym USER_ORIGINAL,
+    );
+}
+
+/// Linux: the server menu's id dispatcher takes the server's id in `rcx` and the element id in
+/// `r8` (pointer) and `r9` (length).
+#[cfg(target_os = "linux")]
+#[unsafe(naked)]
+unsafe extern "C" fn dispatch_entry() {
+    std::arch::naked_asm!(
+        // `rax` keeps the hook's answer past the restore.
+        sysv_saved!("mov rdi, r8", "mov rsi, r9", "mov rdx, rcx"; "{hook}"),
         "test eax, eax",
         "jnz 2f",
         "jmp qword ptr [rip + {original}]",
@@ -636,6 +754,7 @@ extern "C" fn on_dispatch(id_ptr: usize, id_len: usize, guild: u64) -> u32 {
     )
 }
 
+#[cfg(windows)]
 /// The detour on the server menu's submenu builder (Discord 2.0.x): hands the return slot
 /// (`rcx`) and the opening record's element id (`r9`, and the fifth argument at `[rsp + 0x28]` at
 /// the entry) to [`on_submenu`]. When that filled the slot (PhoeCord's submenu), it returns the
@@ -662,6 +781,24 @@ unsafe extern "C" fn submenu_entry() {
         "jmp qword ptr [rip + {original}]",
         "2:",
         "mov rax, rcx",
+        "ret",
+        hook = sym on_submenu,
+        original = sym SUBMENU_ORIGINAL,
+    );
+}
+
+/// Linux: the submenu builder takes its return slot in `rdi` and the opening record's element id
+/// in `rcx` (pointer) and `r8` (length); a filled slot is returned in `rax`, as the builder does.
+#[cfg(target_os = "linux")]
+#[unsafe(naked)]
+unsafe extern "C" fn submenu_entry() {
+    std::arch::naked_asm!(
+        sysv_saved!("mov rsi, rcx", "mov rdx, r8"; "{hook}"),
+        "test eax, eax",
+        "jnz 2f",
+        "jmp qword ptr [rip + {original}]",
+        "2:",
+        "mov rax, rdi",
         "ret",
         hook = sym on_submenu,
         original = sym SUBMENU_ORIGINAL,
@@ -753,6 +890,20 @@ extern "C" fn on_user(user: u64, guild: u64) {
         || (),
         || {
             remember_user(user, guild);
+            // The previous user menu got no entries: say once where its helper's pushes returned.
+            if USER_PENDING.swap(true, Ordering::Relaxed)
+                && let Ok(mut pushes) = USER_PUSHES.try_lock()
+            {
+                if !pushes.is_empty() {
+                    let list = pushes.join(" ");
+                    once(state, LOG_USER_MISS, || {
+                        format!(
+                            "context menu: a user menu got no entries; its helper's pushes (return:id): {list}"
+                        )
+                    });
+                }
+                pushes.clear();
+            }
             once(state, LOG_FIRST_USER, || {
                 format!(
                     "context menu: first user menu built (user id {}, server {})",
@@ -808,12 +959,17 @@ extern "C" fn on_build(ctx: usize, pair: usize) {
 
 /// The target of the `call rel32` that returns to `ret`, if that is what precedes it.
 fn called_before(mem: &dyn Memory, ret: usize) -> Option<usize> {
-    let mut b = [0u8; 5];
-    if !mem.read(ret.checked_sub(5)?, &mut b) || b[0] != 0xE8 {
+    let mut b = [0u8; 6];
+    if !mem.read(ret.checked_sub(6)?, &mut b) {
         return None;
     }
-    let rel = i32::from_le_bytes([b[1], b[2], b[3], b[4]]);
-    ret.checked_add_signed(rel as isize)
+    let rel = |r: &[u8]| i32::from_le_bytes([r[0], r[1], r[2], r[3]]) as isize;
+    match b {
+        [_, 0xE8, ..] => ret.checked_add_signed(rel(&b[2..])),
+        // `call [rip + slot]`, as Linux calls (3.4.4): the function in the slot.
+        [0xFF, 0x15, ..] => mem.word(ret.checked_add_signed(rel(&b[2..]))?),
+        _ => None,
+    }
 }
 
 /// After helper copy `helper` appended a record to `vec`, called from `ret`.
@@ -842,8 +998,8 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
             && seen.len() < SEEN_MAX
         {
             seen.push(format!(
-                "{:#x}:{}",
-                ret,
+                "{}:{}",
+                super::rva_text(ret),
                 last_record_id(&message.shape, vec).unwrap_or_else(|| "-".into())
             ));
             if seen.len() == SEEN_MAX {
@@ -855,12 +1011,28 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
         }
         once(state, LOG_FIRST_PUSH, || {
             format!(
-                "context menu: first push through the message menu's helper (return {ret:#x}, record id {:?}; anchor {:#x} / {:?})",
+                "context menu: first push through the message menu's helper (return {}, record id {:?}; anchor {} / {:?})",
+                super::rva_text(ret),
                 last_record_id(&message.shape, vec),
-                message.after_anchor,
+                super::rva_text(message.after_anchor),
                 message.anchor_id
             )
         });
+    }
+    if USER_PENDING.load(Ordering::Relaxed)
+        && LOGGED.load(Ordering::Relaxed) & LOG_USER_MISS == 0
+        && let Some(user) = state
+            .menus
+            .iter()
+            .find(|m| m.kind == MenuKind::User && m.helper == helper as usize)
+        && let Ok(mut pushes) = USER_PUSHES.try_lock()
+        && pushes.len() < USER_PUSHES_MAX
+    {
+        pushes.push(format!(
+            "{}:{}",
+            super::rva_text(ret),
+            last_record_id(&user.shape, vec).unwrap_or_else(|| "-".into())
+        ));
     }
     let Some(menu) = state.menus.iter().find(|m| {
         if m.helper != helper as usize {
@@ -883,10 +1055,17 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
         // menu whose anchor has never been seen at its own push: one path per menu, never both
         // (live on 2.0.101321 the server menu's anchor passes the helper, and appending at a
         // separator too doubled its entries and shifted its hover by their count).
+        // The user menu's section fallback is per build: a menu whose anchor push comes (a DM)
+        // and one whose does not (the friends list) are both built by the one builder; once a
+        // build has its entries (`USER_PENDING` cleared), its later separators are left alone.
         if let Some(menu) = state.menus.iter().find(|m| {
             m.helper == helper as usize
                 && m.anchor_id.is_some()
-                && !m.anchor_pushed.load(Ordering::Relaxed)
+                && if m.kind == MenuKind::User {
+                    USER_PENDING.load(Ordering::Relaxed)
+                } else {
+                    !m.anchor_pushed.load(Ordering::Relaxed)
+                }
         }) {
             state
                 .breaker
@@ -895,6 +1074,9 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
         return;
     };
     menu.anchor_pushed.store(true, Ordering::Relaxed);
+    if menu.kind == MenuKind::User {
+        USER_PENDING.store(false, Ordering::Relaxed);
+    }
     state
         .breaker
         .guard(&state.log, || (), || append(state, menu, vec));
@@ -970,6 +1152,9 @@ fn before_separator(state: &State, menu: &Menu, vec: usize) {
     unsafe { *((vec + 0x10) as *mut usize) = len - 1 };
     MOVING.with(|m| m.set(true));
     append_from(state, menu, vec, Some(anchor_at));
+    if menu.kind == MenuKind::User {
+        USER_PENDING.store(false, Ordering::Relaxed);
+    }
     // SAFETY: as in `append`: `menu.append` is the push helper `(vec, item)` copying `size`
     // bytes from `item`.
     let push: unsafe extern "C" fn(usize, *const u8) = unsafe { std::mem::transmute(menu.append) };
@@ -1031,8 +1216,15 @@ fn hide_deleted(state: &State, helper: usize, vec: usize, ret: usize) -> bool {
     true
 }
 
+/// Linux has no unwind-table lookup here yet: a deleted message's menu keeps its actions.
+#[cfg(not(windows))]
+fn in_builder(_ret: usize) -> bool {
+    false
+}
+
 /// Whether `ret` is inside the message menu's build function (the helper is shared with other
 /// menus and lists), by the image's unwind table.
+#[cfg(windows)]
 fn in_builder(ret: usize) -> bool {
     use windows_sys::Win32::System::Diagnostics::Debug::RtlLookupFunctionEntry;
     let builder = BUILDER.load(Ordering::Acquire);
@@ -1423,6 +1615,7 @@ extern "C" fn on_click(value: *const u64, _event: usize, window: usize, _app: us
     );
 }
 
+#[cfg(windows)]
 /// Points the `call rel32` at `site` to `to` through a stub allocated within its reach. Returns the
 /// call's old target.
 ///
@@ -1480,6 +1673,7 @@ pub(crate) unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, Hook
     Ok(old)
 }
 
+#[cfg(windows)]
 /// A read-write-execute page within ±2 GiB of `near` (64 KiB steps, nearest first).
 fn alloc_near(near: usize) -> Option<usize> {
     use windows_sys::Win32::System::Memory::{
@@ -1564,6 +1758,19 @@ mod tests {
             called_before(&ProcessMemory, other.as_ptr() as usize + 5),
             None
         );
+    }
+
+    #[test]
+    fn an_anchor_call_through_a_slot_gives_the_function_in_the_slot() {
+        // `call [rip + 2]; nop; nop; <function>`, as Linux calls (3.4.4).
+        #[repr(C, align(8))]
+        struct Code([u8; 16]);
+        let mut code = Code([
+            0xFF, 0x15, 0x02, 0, 0, 0, 0x90, 0x90, 0, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        code.0[8..].copy_from_slice(&0x1234_5678_usize.to_le_bytes());
+        let ret = code.0.as_ptr() as usize + 6;
+        assert_eq!(called_before(&ProcessMemory, ret), Some(0x1234_5678));
     }
 
     /// The user menu on 0.1.0.2498 has no closure to read: its builder's `rdx` and `r9` hold the

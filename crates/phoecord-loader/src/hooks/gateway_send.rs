@@ -19,8 +19,8 @@
 //! detour is the fallback for a build where that one is not located, and is not placed alongside
 //! it.
 
+use super::ProcessMemory;
 use super::abi::Memory;
-use super::detour::ProcessMemory;
 use super::gateway::GatewayAction;
 use super::guard::{Breaker, LogFn};
 use crate::hook::{HookError, HookSet};

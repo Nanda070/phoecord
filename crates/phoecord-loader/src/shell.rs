@@ -75,7 +75,19 @@ fn shell_open(url: &str) -> bool {
         };
         done as usize > 32
     }
-    #[cfg(not(windows))]
+    // Linux (3.4.4): the desktop's opener, `xdg-open`, which hands the link to the default
+    // browser or app and returns at once.
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(url)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .is_ok()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = url;
         false

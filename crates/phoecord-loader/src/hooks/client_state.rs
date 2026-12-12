@@ -36,8 +36,8 @@ pub use imp::*;
 mod imp {
     use super::{GUILD_VERSIONS, should_empty};
     use crate::found::CLIENT_STATE;
+    use crate::hooks::ProcessMemory;
     use crate::hooks::abi::Memory;
-    use crate::hooks::detour::ProcessMemory;
     use crate::hooks::early;
     use crate::signatures::Signature;
     use std::sync::OnceLock;

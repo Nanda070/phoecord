@@ -32,8 +32,8 @@
 //! **Not run on Phoenix** (2.5.1): the 0.9.3 page and modal have not been seen painted; that a
 //! page redraws after one of Windows' dialogs closes rests on the window getting the focus back.
 
+use super::ProcessMemory;
 use super::abi::Memory;
-use super::detour::ProcessMemory;
 use super::dismiss::Dismiss;
 use super::element::{ANY_ELEMENT_WORDS, Builders, Child, ElementError, holds_element};
 use super::frames::{self, Frames};
@@ -219,6 +219,7 @@ pub unsafe fn prepare(
 /// finds them once `call` has pushed its return address. `r8`/`r9` wait at `[rsp + 0x38]`
 /// and `[rsp + 0x40]` while [`on_enter`] runs, which logs the first entry (a crash after it is
 /// the original's, or Sunbird's, not ours). The frame keeps the stack 16-byte aligned at calls.
+#[cfg(windows)]
 #[unsafe(naked)]
 unsafe extern "C" fn entry() {
     std::arch::naked_asm!(
@@ -254,6 +255,31 @@ unsafe extern "C" fn entry() {
         hook = sym on_entry,
         original = sym ORIGINAL,
     );
+}
+
+/// The render on Linux (System V, 3.4.4): `(sret, self, _, _, window, cx)`, all six in registers
+/// (`rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`; Linux 2.0.101321 reads the page byte through `rsi` and
+/// the app through `[r9]`), so a plain function takes them, calls the original and then the hook.
+#[cfg(target_os = "linux")]
+unsafe extern "C-unwind" fn entry(
+    sret: usize,
+    this: usize,
+    third: usize,
+    fourth: usize,
+    window: usize,
+    cx: usize,
+) -> usize {
+    type Render = unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize) -> usize;
+    on_enter();
+    // SAFETY: `ORIGINAL` is the relocated render, stored before the hook was enabled; it takes
+    // what the client called this with.
+    let out = unsafe {
+        std::mem::transmute::<usize, Render>(ORIGINAL.load(Ordering::Acquire))(
+            sret, this, third, fourth, window, cx,
+        )
+    };
+    on_entry(sret, this, window, cx);
+    out
 }
 
 static ENTERED: AtomicBool = AtomicBool::new(false);

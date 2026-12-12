@@ -86,9 +86,55 @@ impl Running {
             .unwrap_or(0)
     }
 
+    /// The executable's mappings as one range, first start to last end.
+    pub fn image_range(&self) -> Option<std::ops::Range<usize>> {
+        let exe = self.exe.to_str()?;
+        let mine = self.maps.iter().filter(|m| m.is_file(exe));
+        let start = mine.clone().map(|m| m.start).min()?;
+        let end = mine.map(|m| m.end).max()?;
+        Some(start..end)
+    }
+
     /// Where the target at link address `rva` runs.
     pub fn address(&self, rva: u32) -> usize {
         self.bias + rva as usize
+    }
+
+    /// The pointers to `function` in the image's relocated read-only data (`PT_GNU_RELRO`, which
+    /// holds the GOT): the slots a `call [rip + slot]` to it goes through (3.4.4). Read in pieces
+    /// through [`ProcessMemory`]; a piece that cannot be read is skipped.
+    pub fn slots_of(&self, function: usize) -> Vec<usize> {
+        const PIECE: usize = 0x10_0000;
+        let mut found = Vec::new();
+        let relro = self.programs.iter().filter(|p| p.kind == elf::PT_GNU_RELRO);
+        for p in relro {
+            let (Ok(vaddr), Ok(len)) = (usize::try_from(p.vaddr), usize::try_from(p.memsz)) else {
+                continue;
+            };
+            // Slots are 8-byte aligned.
+            let start = (self.bias + vaddr).next_multiple_of(8);
+            let end = self.bias + vaddr + len;
+            let mut buf = vec![0u8; PIECE];
+            let mut at = start;
+            while at < end {
+                let n = PIECE.min(end - at) & !7;
+                if n == 0 || !ProcessMemory.read(at, &mut buf[..n]) {
+                    at += PIECE;
+                    continue;
+                }
+                found.extend(
+                    buf[..n]
+                        .as_chunks::<8>()
+                        .0
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, w)| u64::from_le_bytes(**w) == function as u64)
+                        .map(|(i, _)| at + i * 8),
+                );
+                at += n;
+            }
+        }
+        found
     }
 }
 
@@ -108,5 +154,24 @@ mod tests {
         // The address of a function of this binary lies in its code.
         let f = Running::read as fn() -> Result<Running, String> as usize;
         assert!((probe..probe + code.len()).contains(&f));
+    }
+
+    fn pointed_at() -> u32 {
+        7
+    }
+    /// A relocated pointer to a function, which a PIE keeps in its read-only-after-relocation data.
+    static SLOT: fn() -> u32 = pointed_at;
+
+    #[test]
+    fn a_pointer_to_a_function_is_found_in_the_relocated_data() {
+        let r = Running::read().unwrap();
+        if !r.programs.iter().any(|p| p.kind == elf::PT_GNU_RELRO) {
+            return;
+        }
+        let at = std::ptr::addr_of!(SLOT) as usize;
+        // SAFETY: `SLOT` is a static of this binary; read as the word it is.
+        let value = unsafe { std::ptr::read_volatile(at as *const usize) };
+        assert_eq!(value, pointed_at as fn() -> u32 as usize);
+        assert!(r.slots_of(value).contains(&at), "{at:#x}");
     }
 }

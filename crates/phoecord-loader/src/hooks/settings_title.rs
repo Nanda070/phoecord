@@ -76,6 +76,7 @@ pub unsafe fn prepare(
     Ok(())
 }
 
+#[cfg(windows)]
 /// The header takes four register arguments and no stack ones: `rcx`..`r9` wait in the frame
 /// while [`header_enter`] runs. The stack stays 16-byte aligned at every call.
 #[unsafe(naked)]
@@ -115,6 +116,7 @@ extern "C" fn header_leave() {
     IN_HEADER.store(false, Ordering::Relaxed);
 }
 
+#[cfg(windows)]
 /// `rcx` = the title's output, `dl` = the page. The original runs first; [`title_after`] may then
 /// write over its output. `rax` is the original's.
 #[unsafe(naked)]
@@ -162,6 +164,56 @@ extern "C" fn title_after(out: usize, page: usize) {
             }
         },
     );
+}
+
+/// Two return registers (`rax`, `rdx`), as System V returns a 16-byte value: whatever the
+/// original gives back passes through whole.
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct Returned(usize, usize);
+
+#[cfg(target_os = "linux")]
+type Six = unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize) -> Returned;
+
+/// The header on Linux (System V, 3.4.4): its register arguments are passed through to the
+/// original with the flag set around it.
+#[cfg(target_os = "linux")]
+unsafe extern "C-unwind" fn header_entry(
+    a: usize,
+    b: usize,
+    c: usize,
+    d: usize,
+    e: usize,
+    f: usize,
+) -> Returned {
+    header_enter();
+    // SAFETY: the relocated header, stored before the hook was enabled, called with what the
+    // client called this with.
+    let out = unsafe {
+        std::mem::transmute::<usize, Six>(HEADER_ORIGINAL.load(Ordering::Acquire))(a, b, c, d, e, f)
+    };
+    header_leave();
+    out
+}
+
+/// The page title on Linux: `rdi` = the title's output, `sil` = the page.
+#[cfg(target_os = "linux")]
+unsafe extern "C-unwind" fn title_entry(
+    out: usize,
+    page: usize,
+    c: usize,
+    d: usize,
+    e: usize,
+    f: usize,
+) -> Returned {
+    // SAFETY: as in `header_entry`.
+    let r = unsafe {
+        std::mem::transmute::<usize, Six>(TITLE_ORIGINAL.load(Ordering::Acquire))(
+            out, page, c, d, e, f,
+        )
+    };
+    title_after(out, page);
+    r
 }
 
 #[cfg(test)]

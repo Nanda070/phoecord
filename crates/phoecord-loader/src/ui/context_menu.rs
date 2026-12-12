@@ -343,6 +343,11 @@ pub fn known_label_form(shape: &RecordShape, record: &[u8]) -> bool {
 
 /// The element id of the server menu's anchor entry on Discord 2.0.x, "Mark As Read".
 pub const SERVER_ANCHOR_ID: &str = "mark-guild-read";
+/// The user menu's second anchor, the "Add Note" entry: the friends list pushes only its first
+/// section (`user-profile`, `message-user`, `note`) through the helper and copies the rest in,
+/// so its anchor push never comes (Linux 2.0.101321, 3.4.4); PhoeCord's entries go at the end of
+/// that section, before its separator.
+pub const USER_SECTION_ANCHOR_ID: &str = "note";
 
 /// Whether `id` (the element id a menu's id dispatcher was handed) is the one of PhoeCord's
 /// entries in `ids`; its index there.

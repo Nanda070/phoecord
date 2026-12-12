@@ -75,12 +75,12 @@ static VTABLE: VTable = VTable {
 
 static NOTIFY: std::sync::OnceLock<Notify> = std::sync::OnceLock::new();
 /// The client's `frame_schedule`, for a callback that has to wait one more frame.
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(not(native_hooks), allow(dead_code))]
 static SCHEDULE: std::sync::OnceLock<Frames> = std::sync::OnceLock::new();
 
 /// The same box with [`on_delayed`] as its `call_once` (2.3.16): waits for a time, a frame at a
 /// time, and then notifies.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 static DELAY_VTABLE: VTable = VTable {
     drop_in_place: AtomicUsize::new(0),
     size: CLOSURE_SIZE,
@@ -101,7 +101,7 @@ pub fn has_come(now: u32, deadline: u32) -> bool {
 }
 
 /// The same box with [`on_poll`] as its `call_once` (2.4.10): a frame-by-frame poll.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 static POLL_VTABLE: VTable = VTable {
     drop_in_place: AtomicUsize::new(0),
     size: CLOSURE_SIZE,
@@ -111,7 +111,7 @@ static POLL_VTABLE: VTable = VTable {
 
 /// The same box with [`on_tick`] as its `call_once` (P.80): a chain that goes on for as long as
 /// the window runs frame callbacks.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 static TICK_VTABLE: VTable = VTable {
     drop_in_place: AtomicUsize::new(0),
     size: CLOSURE_SIZE,
@@ -120,7 +120,7 @@ static TICK_VTABLE: VTable = VTable {
 };
 
 /// What [`start_ticker`]'s chain runs, and how often.
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(not(native_hooks), allow(dead_code))]
 struct Ticker {
     frames: Frames,
     every: Duration,
@@ -134,16 +134,13 @@ static TICKER: std::sync::OnceLock<Ticker> = std::sync::OnceLock::new();
 ///
 /// # Safety
 /// As [`Frames::push`].
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 unsafe fn push_tick(ticker: &Ticker, window: usize, due: u32) -> bool {
     // SAFETY: the caller's contract.
     let pushed = unsafe {
-        ticker.frames.push(
-            &crate::hooks::detour::ProcessMemory,
-            window,
-            0,
-            &TICK_VTABLE,
-        )
+        ticker
+            .frames
+            .push(&crate::hooks::ProcessMemory, window, 0, &TICK_VTABLE)
     };
     if let Ok(data) = pushed {
         // SAFETY: the box the client has just made: 16 bytes, the word then our `u32`.
@@ -154,7 +151,7 @@ unsafe fn push_tick(ticker: &Ticker, window: usize, due: u32) -> bool {
 
 /// The ticker's callback: runs [`Ticker::run`] once the box's time has come, and goes on the
 /// list again either way.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 unsafe extern "C-unwind" fn on_tick(data: usize, window: usize, app: usize) {
     // SAFETY: as `on_next_frame`: the box `push_tick` gave the client, a `u32` of ours after its
     // first word.
@@ -185,12 +182,12 @@ pub unsafe fn start_ticker(window: usize) -> bool {
         return false;
     };
     // The process memory reader exists on Windows x64 only, where the client runs.
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(native_hooks)]
     {
         // SAFETY: the caller's contract.
         unsafe { push_tick(ticker, window, now_ms()) }
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(native_hooks))]
     {
         let _ = (ticker, window);
         false
@@ -199,7 +196,7 @@ pub unsafe fn start_ticker(window: usize) -> bool {
 
 /// The same box with [`on_watch`] as its `call_once` (2.3.21 on 2.0.x): the overlay's look at
 /// each frame.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 static WATCH_VTABLE: VTable = VTable {
     drop_in_place: AtomicUsize::new(0),
     size: CLOSURE_SIZE,
@@ -208,7 +205,7 @@ static WATCH_VTABLE: VTable = VTable {
 };
 
 /// What [`start_watch`]'s chain runs after each frame.
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(not(native_hooks), allow(dead_code))]
 struct Watch {
     frames: Frames,
     /// Told the client's `&mut App` outside a draw.
@@ -263,20 +260,17 @@ pub unsafe fn start_watch(window: usize) -> bool {
     };
     let chain = WATCH_CHAIN.fetch_add(1, Ordering::AcqRel) + 1;
     // The process memory reader exists on Windows x64 only, where the client runs.
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(native_hooks)]
     {
         // SAFETY: the caller's contract.
         unsafe {
-            watch.frames.push(
-                &crate::hooks::detour::ProcessMemory,
-                window,
-                chain,
-                &WATCH_VTABLE,
-            )
+            watch
+                .frames
+                .push(&crate::hooks::ProcessMemory, window, chain, &WATCH_VTABLE)
         }
         .is_ok()
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(native_hooks))]
     {
         let _ = (watch, window, chain);
         false
@@ -285,7 +279,7 @@ pub unsafe fn start_watch(window: usize) -> bool {
 
 /// The watch's callback: ends an older chain, else runs [`Watch::run`] and goes on the list
 /// again.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 unsafe extern "C-unwind" fn on_watch(data: usize, window: usize, app: usize) {
     // SAFETY: as `on_next_frame`: the box `start_watch` or this callback gave the client, its
     // first word the chain's number.
@@ -305,17 +299,14 @@ unsafe extern "C-unwind" fn on_watch(data: usize, window: usize, app: usize) {
     // SAFETY: the client's UI thread, after its draw, with its own window; the list is checked
     // for a borrow before the push.
     let _ = unsafe {
-        watch.frames.push(
-            &crate::hooks::detour::ProcessMemory,
-            window,
-            chain,
-            &WATCH_VTABLE,
-        )
+        watch
+            .frames
+            .push(&crate::hooks::ProcessMemory, window, chain, &WATCH_VTABLE)
     };
 }
 
 /// What [`poll`] asks each frame, and the frames it asks with.
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
+#[cfg_attr(not(native_hooks), allow(dead_code))]
 struct Poller {
     frames: Frames,
     /// Told the client's `&mut App` outside a draw; `true` when the poll is over.
@@ -337,7 +328,7 @@ unsafe extern "C-unwind" fn on_next_frame(data: usize, _window: usize, app: usiz
 
 /// The delayed callback (Windows x64 only, where the process memory reader is): the view is
 /// notified once the box's time has come, and the box goes on the list again until then.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 unsafe extern "C-unwind" fn on_delayed(data: usize, window: usize, app: usize) {
     // SAFETY: as `on_next_frame`: the box `Frames::request_in` gave the client, its first word
     // ours and a `u32` of ours after it.
@@ -352,14 +343,8 @@ unsafe extern "C-unwind" fn on_delayed(data: usize, window: usize, app: usize) {
     {
         // SAFETY: the client's UI thread, after its draw, with its own window; the list is
         // checked for a borrow before the push.
-        let waiting = unsafe {
-            frames.push(
-                &crate::hooks::detour::ProcessMemory,
-                window,
-                id,
-                &DELAY_VTABLE,
-            )
-        };
+        let waiting =
+            unsafe { frames.push(&crate::hooks::ProcessMemory, window, id, &DELAY_VTABLE) };
         if let Ok(next) = waiting {
             // SAFETY: the box the client has just made, the same size as this one.
             unsafe { ((next + 8) as *mut u32).write(deadline) };
@@ -375,7 +360,7 @@ unsafe extern "C-unwind" fn on_delayed(data: usize, window: usize, app: usize) {
 
 /// The poll's callback (Windows x64 only, where the process memory reader is): asks [`Poller::done`], and for one more frame while it says no and frames
 /// are left (the box's word).
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 unsafe extern "C-unwind" fn on_poll(data: usize, window: usize, app: usize) {
     // SAFETY: as `on_next_frame`: the box `Frames::push` gave the client, its first word ours.
     let left = unsafe { (data as *const u64).read() };
@@ -386,18 +371,15 @@ unsafe extern "C-unwind" fn on_poll(data: usize, window: usize, app: usize) {
     // SAFETY: the client's UI thread, after its draw, with its own window; the list is checked
     // for a borrow before the push.
     let _ = unsafe {
-        poller.frames.push(
-            &crate::hooks::detour::ProcessMemory,
-            window,
-            left - 1,
-            &POLL_VTABLE,
-        )
+        poller
+            .frames
+            .push(&crate::hooks::ProcessMemory, window, left - 1, &POLL_VTABLE)
     };
 }
 
 /// The same box with [`on_run`] as its `call_once` (P.73): a function of PhoeCord's run once,
 /// after the frame, with the client's `&mut App`.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 static RUN_VTABLE: VTable = VTable {
     drop_in_place: AtomicUsize::new(0),
     size: CLOSURE_SIZE,
@@ -406,7 +388,7 @@ static RUN_VTABLE: VTable = VTable {
 };
 
 /// The run's callback: the box's word is the `fn(usize)` [`run_after_draw`] was given.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 unsafe extern "C-unwind" fn on_run(data: usize, _window: usize, app: usize) {
     // SAFETY: the box `run_after_draw` gave the client, whose first word is a `fn(usize)` of
     // PhoeCord's.
@@ -422,7 +404,7 @@ unsafe extern "C-unwind" fn on_run(data: usize, _window: usize, app: usize) {
 /// # Safety
 /// On the client's UI thread with its own window (a render of it is running, or none is).
 pub unsafe fn run_after_draw(window: usize, run: fn(usize)) -> bool {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(native_hooks)]
     {
         let Some(frames) = SCHEDULE.get() else {
             return false;
@@ -430,7 +412,7 @@ pub unsafe fn run_after_draw(window: usize, run: fn(usize)) -> bool {
         // SAFETY: the caller's contract.
         unsafe {
             frames.push(
-                &crate::hooks::detour::ProcessMemory,
+                &crate::hooks::ProcessMemory,
                 window,
                 run as usize as u64,
                 &RUN_VTABLE,
@@ -438,7 +420,7 @@ pub unsafe fn run_after_draw(window: usize, run: fn(usize)) -> bool {
         }
         .is_ok()
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(native_hooks))]
     {
         let _ = (window, run);
         false
@@ -461,12 +443,12 @@ pub unsafe fn poll(window: usize, frames: u64) -> bool {
         return false;
     };
     // The process memory reader exists on Windows x64 only, where the client runs.
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(native_hooks)]
     {
         // SAFETY: the caller's contract.
         unsafe {
             poller.frames.push(
-                &crate::hooks::detour::ProcessMemory,
+                &crate::hooks::ProcessMemory,
                 window,
                 frames.max(1),
                 &POLL_VTABLE,
@@ -474,7 +456,7 @@ pub unsafe fn poll(window: usize, frames: u64) -> bool {
         }
         .is_ok()
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(native_hooks))]
     {
         let _ = (poller, window, frames);
         false
@@ -582,7 +564,7 @@ impl Frames {
         cx: usize,
         delay: Duration,
     ) -> Result<(), FrameError> {
-        #[cfg(all(windows, target_arch = "x86_64"))]
+        #[cfg(native_hooks)]
         {
             let entity = mem.word(cx + CX_ENTITY).ok_or(FrameError::Unreadable)? as u64;
             if entity >> 32 == 0 {
@@ -597,7 +579,7 @@ impl Frames {
             unsafe { ((data + 8) as *mut u32).write(due) };
             Ok(())
         }
-        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        #[cfg(not(native_hooks))]
         {
             let _ = delay;
             // SAFETY: forwarded from the caller's contract.
@@ -782,7 +764,7 @@ mod tests {
         assert!(!has_come(u32::MAX - 2, 3));
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(native_hooks)]
     #[test]
     fn a_delayed_request_waits_frame_by_frame_and_notifies_once_the_time_has_come() {
         let (window, list, items) = setup();
@@ -818,14 +800,14 @@ mod tests {
         assert_eq!(list.len, 2);
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(native_hooks)]
     static WATCHED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(native_hooks)]
     fn watched(app: usize) {
         WATCHED.lock().unwrap().push(app);
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(native_hooks)]
     #[test]
     fn the_watch_runs_after_every_frame_and_a_new_chain_ends_the_old_one() {
         let (window, list, items) = setup();

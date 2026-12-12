@@ -8,8 +8,8 @@
 //!   the trampoline.
 //! - **Trampoline.** The target's first instructions, at least 5 bytes, decoded and re-encoded at
 //!   the trampoline's address by iced's block encoder (RIP-relative operands and branches fixed
-//!   up), then a jump back to the first instruction not copied. A function shorter than that, or
-//!   one whose first bytes do not decode, is refused.
+//!   up), then a jump back to the first instruction not copied. A target outside executable
+//!   memory, a function shorter than that, or one whose first bytes do not decode, is refused.
 //! - **Patch.** `jmp rel32` from the target to the relay, 5 bytes. Everything it needs (the bytes,
 //!   the pages and the protection to put back) is computed in [`RawDetour::new`]: inside the
 //!   window where the other threads are held (`crate::linux::suspend`) `enable` and `disable`
@@ -17,6 +17,11 @@
 //!
 //! The near page is never unmapped: a thread may still be on its way through the trampoline when
 //! a detour is dropped, and a page is cheap.
+//!
+//! [`redirect_call`] changes one call instead of a function (3.4.4, the Linux side of
+//! `hooks::context_menu::redirect_call`): a `call rel32` goes to a near `jmp [rip]`, a
+//! `call [rip + slot]` (how the client calls through its GOT) to a near slot of ours; only the
+//! call's last four bytes are written, with the other threads held.
 
 use super::{maps, memory};
 use iced_x86::{
@@ -216,6 +221,10 @@ impl RawDetour {
     pub unsafe fn new(target: *const (), detour: *const ()) -> Result<RawDetour, DetourError> {
         let target = target as usize;
         let maps = memory::self_maps().map_err(|e| setup(format!("/proc/self/maps: {e}")))?;
+        // Only code: a target in a mapping without execute permission is not a function.
+        if !maps::containing(&maps, target).is_some_and(|m| m.perms.exec) {
+            return Err(setup(format!("{target:#x} is not in executable memory")));
+        }
         let mut code = [0u8; READ];
         // The function may end near the end of its mapping: read what is there.
         let readable = (PATCH..=READ)
@@ -363,9 +372,260 @@ impl RawDetour {
     }
 }
 
+/// A call instruction of the client's whose target can be changed in its last four bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallSite {
+    /// `call rel32` (`E8`, 5 bytes) to this function.
+    Direct(usize),
+    /// `call [rip + disp32]` (`FF 15`, 6 bytes) through the pointer at this address, as Phoenix on
+    /// Linux calls most functions (a GOT slot).
+    Slot(usize),
+}
+
+impl CallSite {
+    /// The call at the start of `code`, which is at address `at`.
+    pub fn decode(code: &[u8], at: usize) -> Option<CallSite> {
+        let rel = |from: usize| -> Option<i32> {
+            Some(i32::from_le_bytes(
+                code.get(from..from + 4)?.try_into().ok()?,
+            ))
+        };
+        match code {
+            [0xE8, ..] => Some(CallSite::Direct(
+                (at + 5).wrapping_add_signed(rel(1)? as isize),
+            )),
+            [0xFF, 0x15, ..] => Some(CallSite::Slot(
+                (at + 6).wrapping_add_signed(rel(2)? as isize),
+            )),
+            _ => None,
+        }
+    }
+
+    /// The instruction's length.
+    pub fn size(self) -> usize {
+        match self {
+            CallSite::Direct(_) => 5,
+            CallSite::Slot(_) => 6,
+        }
+    }
+}
+
+/// The most bytes [`patch_code`] writes at once.
+const PATCH_MOST: usize = 16;
+
+/// Bytes to write over the client's code, with what its pages need. Computed before the other
+/// threads are held, so writing allocates nothing.
+struct CodePatch {
+    at: usize,
+    bytes: [u8; PATCH_MOST],
+    len: usize,
+    page: usize,
+    pages: usize,
+    prot: libc::c_int,
+}
+
+impl CodePatch {
+    /// # Safety
+    /// Every other thread must be held and none may execute the bytes meanwhile.
+    unsafe fn apply(&self) -> bool {
+        let page = self.page as *mut c_void;
+        let len = self.pages * PAGE;
+        // SAFETY: the client's own code pages, listed in `/proc/self/maps` when the patch was
+        // made; given their protection back right after the copy.
+        unsafe {
+            if libc::mprotect(page, len, self.prot | libc::PROT_WRITE) != 0
+                && libc::mprotect(page, len, libc::PROT_READ | libc::PROT_WRITE) != 0
+            {
+                return false;
+            }
+            std::ptr::copy_nonoverlapping(self.bytes.as_ptr(), self.at as *mut u8, self.len);
+            libc::mprotect(page, len, self.prot);
+        }
+        true
+    }
+}
+
+/// Writes `bytes` (at most 16) over the client's code at `at`, with the other threads held and
+/// none of them inside `site..site + 16`.
+///
+/// # Safety
+/// `at..at + bytes.len()` must be code of the client's whose new bytes are whole instructions that
+/// keep the code around them valid.
+pub unsafe fn patch_code(
+    site: usize,
+    at: usize,
+    bytes: &[u8],
+) -> Result<(), crate::hook::HookError> {
+    use crate::hook::HookError;
+    if bytes.is_empty() || bytes.len() > PATCH_MOST {
+        return Err(HookError::Detour(format!("{} bytes to patch", bytes.len())));
+    }
+    let maps =
+        memory::self_maps().map_err(|e| HookError::Detour(format!("/proc/self/maps: {e}")))?;
+    let first = at & !(PAGE - 1);
+    let last = (at + bytes.len() - 1) & !(PAGE - 1);
+    let m = maps::containing(&maps, first)
+        .filter(|m| m.perms.exec && m.end >= last + PAGE)
+        .ok_or_else(|| HookError::Detour(format!("{at:#x} is not in executable memory")))?;
+    let mut patch = CodePatch {
+        at,
+        bytes: [0; PATCH_MOST],
+        len: bytes.len(),
+        page: first,
+        pages: 1 + (last - first) / PAGE,
+        prot: prot(m.perms),
+    };
+    patch.bytes[..bytes.len()].copy_from_slice(bytes);
+    let patched = crate::hook::while_suspended(&[site], || {
+        // SAFETY: every other thread is held and none is inside the patched bytes.
+        unsafe { patch.apply() }
+    })?;
+    if !patched {
+        return Err(HookError::Detour(
+            "the code could not be made writable".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// A page of ours within reach of `near` holding `bytes` at its start, then given `protection`.
+pub fn near_page(
+    near: usize,
+    bytes: &[u8],
+    protection: libc::c_int,
+) -> Result<usize, crate::hook::HookError> {
+    use crate::hook::HookError;
+    if bytes.len() > PAGE {
+        return Err(HookError::Detour("too much for one page".into()));
+    }
+    let maps =
+        memory::self_maps().map_err(|e| HookError::Detour(format!("/proc/self/maps: {e}")))?;
+    let page = near_free(&maps, near)
+        .into_iter()
+        .take(64)
+        .find_map(map_at)
+        .ok_or_else(|| HookError::Detour(format!("no free page within 2 GB of {near:#x}")))?;
+    // SAFETY: `page` is a fresh read-write page of ours, at least as large as `bytes`.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), page as *mut u8, bytes.len()) };
+    // SAFETY: the page mapped above, of ours.
+    if unsafe { libc::mprotect(page as *mut c_void, PAGE, protection) } != 0 {
+        // SAFETY: as above; nothing points at it yet.
+        unsafe { libc::munmap(page as *mut c_void, PAGE) };
+        return Err(HookError::Detour("cannot protect the page".into()));
+    }
+    Ok(page)
+}
+
+/// `rel32` from the end of an instruction at `end` to `to`.
+pub fn rel32(end: usize, to: usize) -> Option<i32> {
+    i32::try_from((to as i64).wrapping_sub(end as i64)).ok()
+}
+
+/// Points the call at `site` (`call rel32` or `call [rip + disp32]`) to `to`, through a page of
+/// ours within its reach: a `jmp [rip]` for a direct call, a pointer for a slot call. Returns the
+/// function the call went to.
+///
+/// # Safety
+/// `site` must be a call instruction in the client's code, and `to` a function with the callee's
+/// signature and ABI.
+pub unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, crate::hook::HookError> {
+    use crate::hook::HookError;
+    let mut code = [0u8; 6];
+    if !memory::ProcessMemory.read(site, &mut code) {
+        return Err(HookError::Detour(format!(
+            "cannot read the call at {site:#x}"
+        )));
+    }
+    let call = CallSite::decode(&code, site).ok_or_else(|| {
+        HookError::Detour(format!("the call to redirect is not one ({code:02x?})"))
+    })?;
+    let (old, page) = match call {
+        CallSite::Direct(target) => (
+            target,
+            near_page(site, &jmp_abs(to), libc::PROT_READ | libc::PROT_EXEC)?,
+        ),
+        CallSite::Slot(slot) => (
+            memory::ProcessMemory
+                .word(slot)
+                .ok_or_else(|| HookError::Detour(format!("cannot read the slot at {slot:#x}")))?,
+            near_page(site, &(to as u64).to_le_bytes(), libc::PROT_READ)?,
+        ),
+    };
+    let rel = rel32(site + call.size(), page)
+        .ok_or_else(|| HookError::Detour("the page is out of the call's reach".into()))?;
+    // SAFETY: the call's operand, four bytes; the call stays a call, to our page.
+    unsafe { patch_code(site, site + call.size() - 4, &rel.to_le_bytes())? };
+    Ok(old)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calls_are_read_direct_and_through_a_slot() {
+        // call rel32 +0x10 at 0x1000: to 0x1015.
+        assert_eq!(
+            CallSite::decode(&[0xE8, 0x10, 0, 0, 0], 0x1000),
+            Some(CallSite::Direct(0x1015))
+        );
+        // call [rip - 0x10] at 0x2000: the slot at 0x2006 - 0x10.
+        let slot = CallSite::decode(&[0xFF, 0x15, 0xF0, 0xFF, 0xFF, 0xFF], 0x2000);
+        assert_eq!(slot, Some(CallSite::Slot(0x1FF6)));
+        assert_eq!(slot.map(CallSite::size), Some(6));
+        // call rax, and a cut-short call, are not.
+        assert_eq!(CallSite::decode(&[0xFF, 0xD0], 0x1000), None);
+        assert_eq!(CallSite::decode(&[0xE8, 0x10], 0x1000), None);
+    }
+
+    #[test]
+    fn a_slot_call_is_redirected_and_reports_its_old_target() {
+        use std::sync::atomic::AtomicUsize;
+        static CALLED: AtomicUsize = AtomicUsize::new(0);
+        extern "C" fn old() -> usize {
+            1
+        }
+        extern "C" fn new() -> usize {
+            CALLED.fetch_add(1, Ordering::SeqCst);
+            2
+        }
+        // An executable page holding `call [rip + 2]; ret; nop; <old>` turned into a function.
+        // SAFETY: a fresh anonymous page of ours.
+        let page = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                PAGE,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                -1,
+                0,
+            )
+        };
+        assert_ne!(page, libc::MAP_FAILED);
+        type F = extern "C" fn() -> usize;
+        let (old, new) = (old as F as usize, new as F as usize);
+        let at = page as usize;
+        let mut code = vec![0xFF, 0x15, 0x02, 0, 0, 0, 0xC3, 0x90];
+        code.extend((old as u64).to_le_bytes());
+        // SAFETY: the page mapped above; made read-execute before it runs.
+        unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), at as *mut u8, code.len());
+            assert_eq!(
+                libc::mprotect(page, PAGE, libc::PROT_READ | libc::PROT_EXEC),
+                0
+            );
+        }
+        // SAFETY: `at` is the code above: a function without arguments returning a word.
+        let run: extern "C" fn() -> usize = unsafe { std::mem::transmute(at) };
+        assert_eq!(run(), 1);
+        // SAFETY: `at` is a slot call, and `new` has the callee's signature.
+        let was = unsafe { redirect_call(at, new) }.unwrap();
+        assert_eq!(was, old);
+        assert_eq!(run(), 2);
+        assert_eq!(CALLED.load(Ordering::SeqCst), 1);
+        // SAFETY: the page mapped above, not run again.
+        unsafe { libc::munmap(page, PAGE) };
+    }
 
     #[test]
     fn a_prologue_covers_five_bytes_in_whole_instructions() {

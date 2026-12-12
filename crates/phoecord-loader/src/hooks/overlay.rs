@@ -121,6 +121,9 @@ impl<C: OverlayClient> ViewHook for OverlayHook<C> {
 
 /// The root view's entity id, from its last render: what [`on_frame`] notifies.
 static ROOT: AtomicU64 = AtomicU64::new(0);
+/// Whether the root view's redraw after a theme was logged (once).
+#[cfg(native_hooks)]
+static THEME_REDRAW_LOGGED: AtomicBool = AtomicBool::new(false);
 /// When [`on_frame`] last notified the root view ([`frames::now_ms`], never 0).
 static NOTIFIED: AtomicU32 = AtomicU32::new(0);
 /// How long [`on_frame`] waits for the render it asked for before it asks again.
@@ -141,6 +144,21 @@ pub fn on_frame(app: usize) {
     // here, within a frame of the change, not only in the two seconds after a click.
     // SAFETY: the frame callback runs on the client's UI thread, outside a draw, with its app.
     unsafe { crate::hooks::lists::repaint_if_changed(app) };
+    // A theme from the live reload goes in here: the client's overlay render, where it used to
+    // wait, is not drawn on an idle window. The root view then draws again, and with it every
+    // view under it that is not cached: views draw from the painted tables only when they draw.
+    #[cfg(native_hooks)]
+    if crate::hooks::mana_theme::on_frame(app) {
+        let root = ROOT.load(Ordering::Acquire);
+        if root != 0 {
+            // SAFETY: called by the frame callback, outside a draw, with the client's `&mut App`;
+            // the id is the one the root view's render was given.
+            unsafe { frames::notify(app, root) };
+            if !THEME_REDRAW_LOGGED.swap(true, Ordering::Relaxed) {
+                crate::hooks::mana_theme::log_line("theme: the root view asked to draw again");
+            }
+        }
+    }
     let wants = match shared().try_lock() {
         Ok(overlay) => overlay.wants_render(Instant::now()),
         Err(TryLockError::Poisoned(p)) => p.into_inner().wants_render(Instant::now()),
@@ -302,7 +320,8 @@ fn is_element(mem: &dyn Memory, at: usize) -> bool {
     let word = |i: usize| mem.word(at + 8 * i);
     matches!(
         (word(0), word(1), word(2), word(3)),
-        (Some(a), Some(d), Some(v), Some(0)) if a != 0 && d != 0 && v != 0
+        (Some(a), Some(d), Some(v), Some(0))
+            if a != 0 && d != 0 && v != 0 && super::in_image(v)
     )
 }
 

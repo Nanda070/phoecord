@@ -4,28 +4,32 @@
 //!
 //! [`crate::hooks::theme`] painted the palette after `App::global::<ManaTheme>()` returned, but the
 //! client asks for that global only when its theme changes, so a theme set before launch showed
-//! only after the first switch. Here the client's `ManaTheme` value is replaced as it is installed:
+//! only after the first switch. Here the client's colour tables are painted as its theme goes in:
 //!
 //! 1. `SemanticColors::get_mut` is tested on a scratch table of the size read from the binary
 //!    ([`Tokens::new`]): a known token must land on one aligned slot inside it, an unknown one
 //!    must come back null, a write must touch that slot only. The token → slot mapping then comes
 //!    from the running client itself, never from a list of another build ([`Tokens::resolve`]).
-//! 2. When the client installs a theme, [`Engine::on_set_global`] keeps an owned copy of it with
-//!    its `Arc`s counted once more ([`Base`]), copies its colour table, writes the loaded theme's
-//!    colours into that copy and installs a clone of the client's value whose colour reference is
-//!    tag 0 (a plain reference) to that table. The table lives in one of [`RING`] buffers that are
-//!    never freed, and a new install always gets another buffer than the last one, so GPUI's
-//!    `PartialEq` sees a change and the views draw again.
+//! 2. When the client installs a theme, [`Engine::on_set_global`] paints the colour tables its
+//!    value refers to (its colours and its pre-filter colours) in place, keeping each original,
+//!    and lets the value go in as it came.
 //! 3. The hook goes in after the client already installed its startup theme (the worker hooks
-//!    after about a second). [`Engine::flush`] runs on the UI thread at the start of the client's
-//!    overlay render, where its `&mut App` is at hand: with no copy yet it reads the installed
-//!    global through `App::global::<ManaTheme>`, then installs the themed value and runs the two
-//!    functions the client itself runs after a theme switch (its component theme, its per-window
-//!    copies). The live reload of `theme.toml` goes the same way.
+//!    after about a second). [`Engine::flush`] runs on the UI thread with the client's `&mut App`
+//!    (at the start of its overlay render, and after every frame of the overlay's watch): it paints
+//!    the tables of the installed global, then runs the two functions the client itself runs after
+//!    a theme switch (its component theme, its per-window copies). The live reload of
+//!    `theme.toml` goes the same way.
+//!
+//! Why in place: views read a per-window copy of the theme first (and copies pushed while a
+//! subtree draws), not the global, and a window's copy can keep its own colour reference when the
+//! global changes (`sync_pool`). Up to 3.4.4's VM run the hook installed a themed global of its own
+//! instead: it was installed and read back, and nothing on screen changed (on Windows too, bug 4
+//! of 2.5.1). Every copy shares the client's tables through their `Arc`s, so a table painted in
+//! place is what each of them draws. A Nitro gradient sits in each copy, not in a table, and stays.
 //!
 //! Every offset and size comes from the client's code (`phoecord_sigs::locate::mana_theme`);
 //! [`Shape::check`] refuses a layout that does not fit, and a value of a shape the hook does not
-//! know is passed through as the client made it. Nothing is written at a guessed offset: anything
+//! know is left as the client made it. Nothing is written at a guessed offset: anything
 //! that does not decode turns off this hook only.
 //!
 //! The design and parts of the code are adapted from EUPL-1.2 code (its licence text is in
@@ -39,9 +43,6 @@ use std::collections::BTreeMap;
 
 /// Id in the loader log (the same as the palette hook it replaces).
 pub const ID: &str = "theme";
-
-/// How many colour tables are handed to the client, round robin.
-pub const RING: usize = 8;
 
 /// A token every Phoenix build has, for [`Tokens::new`]'s test.
 const PROBE: &str = "background-base-low";
@@ -226,6 +227,11 @@ impl Palette {
                 .count()
     }
 
+    /// The colour this palette writes at slot `at`, if it writes one there.
+    pub fn value_at(&self, at: usize) -> Option<u32> {
+        self.slots.iter().find(|&&(a, _)| a == at).map(|&(_, v)| v)
+    }
+
     /// Whether ClientTheme's colour is part of this palette.
     pub fn tinted(&self) -> bool {
         self.tint.is_some()
@@ -338,11 +344,17 @@ impl Tokens {
     }
 }
 
-/// What the engine asks of the client. On Windows these are the client's own functions; the
-/// tests stand them in over plain buffers.
+/// What the engine asks of the client. On Windows and Linux these are the client's own functions
+/// and this process's memory; the tests stand them in over plain buffers.
 pub trait Client {
     /// Fills `buf` from the client's memory at `addr`; `false` when unreadable.
     fn read(&self, addr: usize, buf: &mut [u8]) -> bool;
+    /// Writes `bytes` at `addr`, a colour table of the client's (made writable for the write when
+    /// it is read-only); `false` when it could not be written.
+    ///
+    /// # Safety
+    /// `addr..addr + bytes.len()` is a colour table the engine read there and keeps alive.
+    unsafe fn write(&self, addr: usize, bytes: &[u8]) -> bool;
     /// The strong count of the `ArcInner` at `arc`, when it reads as a live one.
     fn strong(&self, arc: usize) -> Option<usize>;
     /// Counts one more strong reference to the `ArcInner` at `arc`.
@@ -350,49 +362,41 @@ pub trait Client {
     /// # Safety
     /// [`Client::strong`] read `arc` as a live `ArcInner`.
     unsafe fn bump(&self, arc: usize);
-    /// `drop_in_place::<ManaTheme>` on a value of ours.
+    /// `App::set_global::<ManaTheme>(app, value)` (the original, not the detour), which moves
+    /// `value` out and drops the value it replaces.
     ///
     /// # Safety
-    /// `theme` is a `ManaTheme` this engine owns, whose references it counted.
-    unsafe fn drop_theme(&self, theme: *mut u8);
-    /// `App::set_global::<ManaTheme>(app, value)`, which moves `value` out.
-    ///
-    /// # Safety
-    /// `app` is the client's `&mut App` on its UI thread; `theme` a `ManaTheme` the caller owns.
+    /// `app` is the client's `&mut App` on its UI thread; `theme` a `ManaTheme` the caller owns,
+    /// every reference in it counted for it.
     unsafe fn set_global(&self, app: usize, theme: *mut u8);
     /// What the client runs after a theme switch: its component theme, then its window copies.
     ///
     /// # Safety
-    /// As [`Client::set_global`].
+    /// `app` is the client's `&mut App` on its UI thread.
     unsafe fn sync(&self, app: usize);
     /// `App::global::<ManaTheme>(app)`: the installed value.
     ///
     /// # Safety
-    /// As [`Client::set_global`], and the client has installed its theme.
+    /// As [`Client::sync`], and the client has installed its theme.
     unsafe fn global(&self, app: usize) -> usize;
 }
 
-/// The client's own theme, kept to theme it again: its value (with its own counts of the
-/// references it holds, the colour reference pointed at a table of ours and no gradient) and the
-/// colour table it came with.
-struct Base {
-    raw: Buf,
-    colors: Buf,
-    gradient: u8,
-    /// The client's colour table when it was a plain reference (tag 0): given back as it was.
-    static_colors: Option<usize>,
+/// A colour table of the client's that the engine paints: where it is and what it held.
+struct Painted {
+    at: usize,
+    original: Buf,
 }
 
-/// What [`Engine::on_set_global`] did.
+/// What [`Engine::on_set_global`] did; the client's value goes in as it came either way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Installed {
-    /// The client's value went in as it was (no theme, or it is ours already).
+    /// Nothing to paint (no theme, and nothing painted before).
     Passed,
-    /// A themed value went in instead, with this many colours.
+    /// Its colour tables were painted with this many colours.
     Themed(usize),
-    /// The client's own colours went back in (the theme was emptied).
+    /// Its colour tables hold the client's own colours again (the theme was emptied).
     Restored,
-    /// The value is not of a shape the hook knows: passed through, the copy dropped.
+    /// The value is not of a shape the hook knows: left alone.
     Unknown(String),
 }
 
@@ -405,23 +409,70 @@ pub enum Flushed {
     Unchanged,
     Themed(usize),
     Restored,
-    /// The installed global could not be read: nothing was installed.
+    /// The installed global could not be read: nothing was painted.
     Refused(String),
 }
 
-/// The hook's state: the theme, the client's own theme, the tables handed out.
+/// The installed global as [`Engine::read_back`] found it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadBack {
+    Read {
+        /// Its colour table is one the engine paints.
+        ours: bool,
+        /// Its colour reference's tag: 0 a plain reference, 1 and 2 an `Arc` of the client's.
+        tag: u64,
+        gradient: u8,
+        /// The colour at the probe token's slot, `0xRRGGBBAA`.
+        probe: Option<u32>,
+    },
+    Unreadable(String),
+}
+
+impl ReadBack {
+    /// One log line: `expected` is the colour the theme writes at the probe slot.
+    pub fn line(&self, expected: Option<u32>) -> String {
+        match self {
+            ReadBack::Read {
+                ours,
+                tag,
+                gradient,
+                probe,
+            } => {
+                let hex = |v: Option<u32>| v.map_or("none".to_string(), |v| format!("#{v:08x}"));
+                format!(
+                    "{} colours (tag {tag}), gradient tag {gradient}, {PROBE} {} (the theme's {})",
+                    if *ours { "painted" } else { "unpainted" },
+                    hex(*probe),
+                    hex(expected)
+                )
+            }
+            ReadBack::Unreadable(why) => format!("unreadable ({why})"),
+        }
+    }
+}
+
+/// The hook's state: the theme and every colour table of the client's it paints.
+///
+/// The client keeps more than one `ManaTheme`: the global, a copy per window that its views
+/// read first (`sync_pool` refreshes them, and may leave a window's own colours in place), and
+/// copies on a stack while a subtree draws. All of them share the client's colour tables through
+/// their `Arc`s, so the colours are written into those tables themselves (VM run on Linux Stable
+/// 2.0.101321: a themed global of our own was installed and read back, and nothing on screen
+/// changed). Each table's original is kept to paint it again or give it back, and an `Arc`
+/// holding one gets one strong reference of ours, so it is never freed under the engine.
 pub struct Engine {
     shape: Shape,
     palette: Palette,
-    base: Option<Base>,
-    /// The colour table a kept copy points at; never handed to the client's views.
-    dummy: Box<[u64]>,
-    ring: Vec<Box<[u64]>>,
-    next: usize,
-    /// The installed global is a themed one of ours.
+    tables: Vec<Painted>,
+    /// The client has installed its theme and the engine has seen it.
+    seen: bool,
+    /// The tables hold the theme's colours (not their originals).
     themed: bool,
     pending: bool,
 }
+
+/// Most tables the engine keeps; a client that makes more is not painted further.
+const MAX_TABLES: usize = 64;
 
 impl Engine {
     /// An engine for a client of `shape` (checked by [`Shape::check`] first). A palette that
@@ -429,17 +480,15 @@ impl Engine {
     pub fn new(shape: Shape, palette: Palette) -> Engine {
         Engine {
             pending: !palette.is_empty(),
-            dummy: vec![0u64; shape.colors_size.div_ceil(8)].into_boxed_slice(),
             shape,
             palette,
-            base: None,
-            ring: Vec::new(),
-            next: 0,
+            tables: Vec::new(),
+            seen: false,
             themed: false,
         }
     }
 
-    /// Swaps the theme; the next [`Engine::flush`] installs it.
+    /// Swaps the theme; the next [`Engine::flush`] paints it.
     pub fn set_palette(&mut self, palette: Palette) {
         self.palette = palette;
         self.pending = true;
@@ -453,251 +502,133 @@ impl Engine {
         &self.palette
     }
 
-    fn dummy_ptr(&self) -> usize {
-        self.dummy.as_ptr() as usize
+    /// Whether the client's installed theme has been seen: [`Client::global`] has one to give.
+    pub fn has_base(&self) -> bool {
+        self.seen
     }
 
-    /// Whether `raw`'s colour reference is a table of ours: the client cloned an installed value
-    /// of ours to change something else in it.
-    fn is_own(&self, raw: &Buf) -> bool {
-        let at = self.shape.layout.colors_ref;
-        raw.word(at) == Some(0)
-            && raw.word(at + 8).is_some_and(|p| {
-                p as usize == self.dummy_ptr()
-                    || self.ring.iter().any(|s| s.as_ptr() as usize == p as usize)
-            })
+    /// How many tables are painted.
+    pub fn tables(&self) -> usize {
+        self.tables.len()
     }
 
-    /// The `ArcInner`s `raw` holds a strong reference to, besides its colours: its theme
-    /// (tag 1) and its pre-filter colours (tag 1 or 2).
-    fn arcs(&self, raw: &Buf, pre_filter: bool) -> Vec<usize> {
+    /// The colour tables `raw` refers to (its colours and its pre-filter colours): each one's
+    /// address and the `ArcInner` that holds it, if any.
+    fn tables_of(&self, raw: &Buf) -> Result<Vec<(usize, Option<usize>)>, String> {
         let l = &self.shape.layout;
-        let mut arcs = Vec::new();
-        if raw.word(l.theme_ref) == Some(1) {
-            arcs.extend(raw.word(l.theme_ref + 8).map(|p| p as usize));
-        }
-        if pre_filter && matches!(raw.word(l.pre_filter), Some(1 | 2)) {
-            arcs.extend(raw.word(l.pre_filter + 8).map(|p| p as usize));
-        }
-        arcs.retain(|&p| p != 0);
-        arcs
-    }
-
-    /// Counts one more reference to each of `raw`'s `Arc`s, once all of them read as live.
-    fn count(&self, c: &impl Client, raw: &Buf, pre_filter: bool) -> Result<(), String> {
-        let arcs = self.arcs(raw, pre_filter);
-        if let Some(bad) = arcs
-            .iter()
-            .find(|&&a| !c.strong(a).is_some_and(|n| (1..1 << 40).contains(&n)))
-        {
-            return Err(format!("the Arc at {bad:#x} does not read as a live one"));
-        }
-        for a in arcs {
-            // SAFETY: `strong` read it as a live `ArcInner` just now.
-            unsafe { c.bump(a) };
-        }
-        Ok(())
-    }
-
-    /// Reads the client's value at `at`: its bytes and its colour table.
-    fn read_value(&self, c: &impl Client, at: usize) -> Result<(Buf, Buf), String> {
-        let l = &self.shape.layout;
-        let mut raw = Buf::filled(self.shape.size, 0);
-        if !c.read(at, raw.bytes_mut()) {
-            return Err(format!("the value at {at:#x} is unreadable"));
-        }
         match (raw.word(l.theme_ref), raw.word(l.theme_ref + 8)) {
             (Some(0), _) => {}
             (Some(1), Some(p)) if p != 0 => {}
             (tag, _) => return Err(format!("theme reference tag {tag:?}")),
         }
-        let tag = raw.word(l.colors_ref).unwrap_or(u64::MAX);
-        let ptr = raw.word(l.colors_ref + 8).unwrap_or(0) as usize;
-        let data = match tag {
-            _ if ptr == 0 => None,
-            0 => Some(ptr),
-            1 => ptr.checked_add(l.arc_theme_colors),
-            2 => ptr.checked_add(l.arc_colors_data),
-            _ => None,
-        }
-        .ok_or_else(|| format!("colour reference tag {tag} at {ptr:#x}"))?;
-        let mut colors = Buf::filled(self.shape.colors_size, 0);
-        if !c.read(data, colors.bytes_mut()) {
-            return Err(format!("the colour table at {data:#x} is unreadable"));
-        }
-        Ok((raw, colors))
-    }
-
-    /// An owned copy of `raw` with its references counted, its colours pointed at the dummy
-    /// table and no gradient.
-    fn snapshot(&self, c: &impl Client, raw: &Buf) -> Result<Buf, String> {
-        self.count(c, raw, true)?;
-        let l = &self.shape.layout;
-        let mut copy = raw.clone();
-        copy.set_word(l.colors_ref, 0);
-        copy.set_word(l.colors_ref + 8, self.dummy_ptr() as u64);
-        copy.bytes_mut()[l.gradient_tag] = l.gradient_none;
-        Ok(copy)
-    }
-
-    /// Copies `table` into the next ring buffer; returns its address.
-    fn publish(&mut self, table: &Buf) -> usize {
-        let words = table.words.len();
-        let i = self.next;
-        self.next = (i + 1) % RING;
-        if i >= self.ring.len() {
-            self.ring.push(vec![0u64; words].into_boxed_slice());
-        }
-        let slot = &mut self.ring[i];
-        slot[..words].copy_from_slice(&table.words);
-        slot.as_ptr() as usize
-    }
-
-    /// A clone of the kept value with `colors` as a plain reference and no pre-filter.
-    fn themed_value(&mut self, c: &impl Client, colors: &Buf) -> Result<Buf, String> {
-        let raw = self.base.as_ref().map(|b| b.raw.clone()).ok_or("no copy")?;
-        self.count(c, &raw, false)?;
-        let table = self.publish(colors);
-        let l = self.shape.layout;
-        let mut value = raw;
-        value.set_word(l.colors_ref, 0);
-        value.set_word(l.colors_ref + 8, table as u64);
-        value.set_word(l.pre_filter, u64::MAX);
-        value.set_word(l.pre_filter + 8, 0);
-        Ok(value)
-    }
-
-    /// A clone of the kept value as the client made it: its pre-filter, its gradient, its colour
-    /// table (the original one when it was a plain reference, else a copy of it).
-    fn restored_value(&mut self, c: &impl Client) -> Result<Buf, String> {
-        let (raw, colors, gradient, static_colors) = match &self.base {
-            Some(b) => (b.raw.clone(), b.colors.clone(), b.gradient, b.static_colors),
-            None => return Err("no copy".into()),
-        };
-        self.count(c, &raw, true)?;
-        let table = static_colors.unwrap_or_else(|| self.publish(&colors));
-        let l = self.shape.layout;
-        let mut value = raw;
-        value.set_word(l.colors_ref, 0);
-        value.set_word(l.colors_ref + 8, table as u64);
-        value.bytes_mut()[l.gradient_tag] = gradient;
-        Ok(value)
-    }
-
-    /// Keeps a copy of the client's value `raw` (colours `colors`) as the base, unless it is a
-    /// clone of an installed value of ours: then the kept colours stay and only the rest of the
-    /// value is taken. Returns the copy it replaces, to be dropped.
-    fn keep(
-        &mut self,
-        c: &impl Client,
-        raw: &Buf,
-        colors: Buf,
-        own: bool,
-    ) -> Result<Option<Buf>, String> {
-        let l = self.shape.layout;
-        let mut copy = self.snapshot(c, raw)?;
-        if own && let Some(base) = self.base.as_mut() {
-            // A clone of ours has no pre-filter: the client's own one moves over.
-            if copy.word(l.pre_filter) == Some(u64::MAX) {
-                let kept = base.raw.bytes()[l.pre_filter..l.pre_filter + 16].to_vec();
-                copy.bytes_mut()[l.pre_filter..l.pre_filter + 16].copy_from_slice(&kept);
-                base.raw.set_word(l.pre_filter, u64::MAX);
-                base.raw.set_word(l.pre_filter + 8, 0);
+        let mut found = Vec::new();
+        for (at, optional) in [(l.colors_ref, false), (l.pre_filter, true)] {
+            let tag = raw.word(at).unwrap_or(u64::MAX - 1);
+            let ptr = raw.word(at + 8).unwrap_or(0) as usize;
+            if optional && tag == u64::MAX {
+                continue;
             }
-            return Ok(Some(std::mem::replace(&mut base.raw, copy)));
+            let table = match tag {
+                _ if ptr == 0 => None,
+                0 => Some((ptr, None)),
+                1 => ptr.checked_add(l.arc_theme_colors).map(|t| (t, Some(ptr))),
+                2 => ptr.checked_add(l.arc_colors_data).map(|t| (t, Some(ptr))),
+                _ => None,
+            };
+            match table {
+                Some(t) => found.push(t),
+                None => return Err(format!("colour reference tag {tag} at {ptr:#x}")),
+            }
         }
-        let static_colors = (raw.word(l.colors_ref) == Some(0))
-            .then(|| raw.word(l.colors_ref + 8).unwrap_or(0) as usize)
-            .filter(|&p| p != 0);
-        let old = self.base.replace(Base {
-            raw: copy,
-            colors,
-            gradient: raw.bytes()[l.gradient_tag],
-            static_colors,
-        });
-        Ok(old.map(|b| b.raw))
+        Ok(found)
     }
 
-    fn drop_old(c: &impl Client, old: Option<Buf>) {
-        if let Some(mut old) = old {
-            // SAFETY: a copy of ours whose references were counted when it was made.
-            unsafe { c.drop_theme(old.as_mut_ptr()) };
+    /// Reads the value at `at`.
+    fn read_raw(&self, c: &impl Client, at: usize) -> Result<Buf, String> {
+        let mut raw = Buf::filled(self.shape.size, 0);
+        if !c.read(at, raw.bytes_mut()) {
+            return Err(format!("the value at {at:#x} is unreadable"));
+        }
+        Ok(raw)
+    }
+
+    /// Takes on every table of `raw` not painted yet: its original read, its `Arc` counted once
+    /// more. A table already painted is known by its address.
+    fn adopt(&mut self, c: &impl Client, raw: &Buf) -> Result<(), String> {
+        for (at, arc) in self.tables_of(raw)? {
+            if self.tables.iter().any(|t| t.at == at) {
+                continue;
+            }
+            if self.tables.len() >= MAX_TABLES {
+                return Err(format!("{MAX_TABLES} colour tables painted already"));
+            }
+            if let Some(arc) = arc
+                && !c.strong(arc).is_some_and(|n| (1..1 << 40).contains(&n))
+            {
+                return Err(format!("the Arc at {arc:#x} does not read as a live one"));
+            }
+            let mut original = Buf::filled(self.shape.colors_size, 0);
+            if !c.read(at, original.bytes_mut()) {
+                return Err(format!("the colour table at {at:#x} is unreadable"));
+            }
+            if let Some(arc) = arc {
+                // SAFETY: `strong` read it as a live `ArcInner` just now.
+                unsafe { c.bump(arc) };
+            }
+            self.tables.push(Painted { at, original });
+        }
+        self.seen = true;
+        Ok(())
+    }
+
+    /// Writes the theme (or, without one, the originals) into every table; how many colours the
+    /// theme set in the first. A table that already holds what it should is not written.
+    fn paint_all(&mut self, c: &impl Client) -> usize {
+        let mut hits = None;
+        for t in &self.tables {
+            let mut target = t.original.clone();
+            let n = self.palette.paint(&mut target);
+            hits.get_or_insert(n);
+            let mut now = Buf::filled(target.len(), 0);
+            if c.read(t.at, now.bytes_mut()) && now == target {
+                continue;
+            }
+            // SAFETY: a table the engine read there, its `Arc` (if any) held by the engine.
+            unsafe { c.write(t.at, target.bytes()) };
+        }
+        hits.unwrap_or(0)
+    }
+
+    /// Paints and says what changed: themed, restored or nothing.
+    fn repaint(&mut self, c: &impl Client) -> Option<Result<usize, ()>> {
+        let hits = self.paint_all(c);
+        let was = std::mem::replace(&mut self.themed, hits > 0);
+        match (hits, was) {
+            (0, false) => None,
+            (0, true) => Some(Err(())),
+            (n, _) => Some(Ok(n)),
         }
     }
 
-    /// The client installs `incoming` (a `ManaTheme` it owns, moved into the call). Installs it,
-    /// or a themed clone of it and drops it. `incoming` is always consumed exactly once.
-    ///
-    /// # Safety
-    /// `app` and `incoming` are the arguments of the client's own call, on its UI thread, and
-    /// `c.set_global` is the original function.
-    pub unsafe fn on_set_global(
-        &mut self,
-        c: &impl Client,
-        app: usize,
-        incoming: usize,
-    ) -> Installed {
-        let forward = || {
-            // SAFETY: the caller's contract: the client's own value, passed on unchanged.
-            unsafe { c.set_global(app, incoming as *mut u8) }
-        };
-        let (raw, colors) = match self.read_value(c, incoming) {
-            Ok(v) => v,
-            Err(why) => {
-                let old = self.base.take().map(|b| b.raw);
-                self.themed = false;
-                Self::drop_old(c, old);
-                forward();
-                return Installed::Unknown(why);
-            }
-        };
-        let own = self.is_own(&raw);
-        let old = match self.keep(c, &raw, colors, own) {
-            Ok(old) => old,
-            Err(why) => {
-                forward();
-                return Installed::Unknown(why);
-            }
-        };
-        Self::drop_old(c, old);
+    /// The client installs `incoming` (a `ManaTheme` it owns, on its way into the call): its
+    /// colour tables are painted before it goes in. The value itself is not changed.
+    pub fn on_set_global(&mut self, c: &impl Client, incoming: usize) -> Installed {
+        let adopted = self
+            .read_raw(c, incoming)
+            .and_then(|raw| self.adopt(c, &raw));
+        if let Err(why) = adopted {
+            return Installed::Unknown(why);
+        }
         self.pending = false;
-        let mut table = self
-            .base
-            .as_ref()
-            .map(|b| b.colors.clone())
-            .unwrap_or_else(|| Buf::filled(0, 0));
-        let hits = self.palette.paint(&mut table);
-        let value = if hits > 0 {
-            self.themed_value(c, &table)
-                .map(|v| (v, Installed::Themed(hits)))
-        } else if own {
-            self.restored_value(c).map(|v| (v, Installed::Restored))
-        } else {
-            self.themed = false;
-            forward();
-            return Installed::Passed;
-        };
-        match value {
-            Ok((mut value, done)) => {
-                self.themed = hits > 0;
-                // SAFETY: the client's value is not passed on, so it is dropped here, once; ours
-                // goes in instead (the caller's contract).
-                unsafe {
-                    c.drop_theme(incoming as *mut u8);
-                    c.set_global(app, value.as_mut_ptr());
-                }
-                done
-            }
-            Err(why) => {
-                forward();
-                Installed::Unknown(why)
-            }
+        match self.repaint(c) {
+            None => Installed::Passed,
+            Some(Ok(n)) => Installed::Themed(n),
+            Some(Err(())) => Installed::Restored,
         }
     }
 
-    /// Installs the theme that waits, on the client's UI thread with its `&mut App`. Without a
-    /// copy of the client's own theme yet (the hook went in after the client installed it), the
-    /// installed one is read first.
+    /// Paints the theme that waits, on the client's UI thread with its `&mut App`, then runs what
+    /// the client runs after a theme switch, so its copies and component theme take it up.
     ///
     /// # Safety
     /// `app` is the client's `&mut App` on its UI thread, the client has installed its theme,
@@ -707,76 +638,123 @@ impl Engine {
             return Flushed::Idle;
         }
         self.pending = false;
-        if self.base.is_none() {
-            // SAFETY: the caller's contract.
-            let at = unsafe { c.global(app) };
-            if at == 0 {
-                return Flushed::Refused("no installed theme".into());
-            }
-            let kept = self
-                .read_value(c, at)
-                .and_then(|(raw, colors)| self.keep(c, &raw, colors, false));
-            match kept {
-                Ok(old) => Self::drop_old(c, old),
-                Err(why) => return Flushed::Refused(why),
-            }
+        // SAFETY: the caller's contract.
+        let at = unsafe { c.global(app) };
+        if at == 0 {
+            return Flushed::Refused("no installed theme".into());
         }
-        let mut table = self
-            .base
-            .as_ref()
-            .map(|b| b.colors.clone())
-            .unwrap_or_else(|| Buf::filled(0, 0));
-        let hits = self.palette.paint(&mut table);
-        if hits == 0 && !self.themed {
-            return Flushed::Unchanged;
+        if let Err(why) = self.read_raw(c, at).and_then(|raw| self.adopt(c, &raw)) {
+            return Flushed::Refused(why);
         }
-        let value = if hits > 0 {
-            self.themed_value(c, &table)
-                .map(|v| (v, Flushed::Themed(hits)))
-        } else {
-            self.restored_value(c).map(|v| (v, Flushed::Restored))
+        let done = match self.repaint(c) {
+            None => return Flushed::Unchanged,
+            Some(Ok(n)) => Flushed::Themed(n),
+            Some(Err(())) => Flushed::Restored,
         };
-        match value {
-            Ok((mut value, done)) => {
-                self.themed = hits > 0;
-                // SAFETY: the caller's contract; `value` is ours, its references counted.
-                unsafe {
-                    c.set_global(app, value.as_mut_ptr());
-                    c.sync(app);
-                }
-                done
+        // The client's own switch: its value goes in again, so every view that observes the
+        // theme draws again (the tables alone repaint only what redraws anyway), then the syncs.
+        // SAFETY: the caller's contract.
+        if let Err(why) = unsafe { self.reinstall(c, app, at) } {
+            return Flushed::Refused(why);
+        }
+        // SAFETY: the caller's contract.
+        unsafe { c.sync(app) };
+        done
+    }
+
+    /// Installs a copy of the global at `at` (the value the client installed, its tables painted
+    /// now) through the client's own `set_global`: its theme, colours and pre-filter references
+    /// are counted once more for the copy, and the client drops the value it replaces.
+    ///
+    /// # Safety
+    /// As [`Engine::flush`]; `at` is the installed global.
+    unsafe fn reinstall(&self, c: &impl Client, app: usize, at: usize) -> Result<(), String> {
+        let l = &self.shape.layout;
+        let mut copy = self.read_raw(c, at)?;
+        let mut arcs = Vec::new();
+        if copy.word(l.theme_ref) == Some(1) {
+            arcs.extend(copy.word(l.theme_ref + 8));
+        }
+        for r in [l.colors_ref, l.pre_filter] {
+            if matches!(copy.word(r), Some(1 | 2)) {
+                arcs.extend(copy.word(r + 8));
             }
-            Err(why) => Flushed::Refused(why),
+        }
+        let arcs: Vec<usize> = arcs.into_iter().map(|p| p as usize).collect();
+        if let Some(bad) = arcs
+            .iter()
+            .find(|&&a| a == 0 || !c.strong(a).is_some_and(|n| (1..1 << 40).contains(&n)))
+        {
+            return Err(format!("the Arc at {bad:#x} does not read as a live one"));
+        }
+        for a in arcs {
+            // SAFETY: `strong` read it as a live `ArcInner` just now.
+            unsafe { c.bump(a) };
+        }
+        // SAFETY: the caller's contract; the copy's references are counted for it.
+        unsafe { c.set_global(app, copy.as_mut_ptr()) };
+        Ok(())
+    }
+
+    /// What the installed global holds, read back at `at` (`App::global::<ManaTheme>`): whether
+    /// its colours are a table the engine paints, and the colour at slot `probe` in them.
+    pub fn read_back(&self, c: &impl Client, at: usize, probe: Option<usize>) -> ReadBack {
+        let l = &self.shape.layout;
+        let raw = match self.read_raw(c, at) {
+            Ok(raw) => raw,
+            Err(why) => return ReadBack::Unreadable(why),
+        };
+        let table = match self.tables_of(&raw) {
+            Ok(t) => t.first().map(|&(at, _)| at),
+            Err(why) => return ReadBack::Unreadable(why),
+        };
+        let probe = table.zip(probe).and_then(|(t, p)| {
+            let mut b = [0u8; 4];
+            c.read(t + p, &mut b).then(|| u32::from_le_bytes(b))
+        });
+        ReadBack::Read {
+            ours: table.is_some_and(|t| self.tables.iter().any(|p| p.at == t)),
+            tag: raw.word(l.colors_ref).unwrap_or(u64::MAX),
+            gradient: raw.bytes()[l.gradient_tag],
+            probe,
         }
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub use install::{Targets, prepare, set_theme};
+#[cfg(native_hooks)]
+pub use install::{Targets, log_line, on_frame, prepare, set_theme};
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+/// Plain Rust detours and calls, C-like signatures: the same on Windows and Linux (3.4.4). On
+/// Linux 2.0.101321 `set_global` takes `(app, value)` in `rdi`/`rsi`, `global` and `sync_theme`
+/// the app in `rdi`, `sync_pool` `(0, app)`, `get_mut` `(table, name, len)`, as on Windows; the
+/// overlay render is a 5-argument shim whose last argument is the context.
+#[cfg(native_hooks)]
 mod install {
-    use super::{Client, Engine, Flushed, ID, Installed, Shape, Tokens};
+    use super::{Buf, Client, Engine, Flushed, ID, Installed, PROBE, ReadBack, Shape, Tokens};
     use crate::hook::{HookError, HookSet};
+    use crate::hooks::ProcessMemory;
+    // Linux's `ProcessMemory` has the same methods of its own.
+    #[cfg(windows)]
     use crate::hooks::abi::Memory;
-    use crate::hooks::detour::ProcessMemory;
     use crate::hooks::guard::LogFn;
     use crate::theme::Theme;
     use std::cell::Cell;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
     use std::sync::{Mutex, OnceLock, PoisonError};
 
     type SetGlobal = unsafe extern "C-unwind" fn(usize, usize);
     type Global = unsafe extern "C-unwind" fn(usize) -> usize;
     type SyncTheme = unsafe extern "C-unwind" fn(usize);
     type SyncPool = unsafe extern "C-unwind" fn(usize, usize) -> bool;
-    type DropTheme = unsafe extern "C-unwind" fn(*mut u8);
     /// The overlay render with room for its five arguments and one more; the rest are passed on
     /// as they came (a callee ignores what it does not take).
     type Overlay = unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize) -> usize;
 
     /// How many installs are logged before the log goes quiet; a theme switch always logs.
     const LOGGED: usize = 16;
+    /// How often [`on_frame`] reads the installed global back, and how many changes it logs.
+    const CHECK_EVERY_MS: u32 = 3000;
+    const CHECKS_LOGGED: usize = 24;
 
     /// The client's functions and the overlay render's arity, as addresses in this process.
     #[derive(Clone, Copy, Debug)]
@@ -796,9 +774,6 @@ mod install {
         global: Global,
         sync_theme: SyncTheme,
         sync_pool: SyncPool,
-        drop_theme: DropTheme,
-        /// Set when the client's value was handed to `set_global` or dropped.
-        consumed: Cell<bool>,
     }
 
     impl Client for Live {
@@ -816,16 +791,34 @@ mod install {
             unsafe { (*(arc as *const AtomicUsize)).fetch_add(1, Ordering::Relaxed) };
         }
 
-        unsafe fn drop_theme(&self, theme: *mut u8) {
-            // SAFETY: the trait's contract; the client's own drop glue for its type.
-            unsafe { (self.drop_theme)(theme) };
+        #[cfg(windows)]
+        unsafe fn write(&self, addr: usize, bytes: &[u8]) -> bool {
+            use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
+            let mut old = 0;
+            // SAFETY: the trait's contract: a colour table of the client's, data the engine
+            // read there; read-write while it is written, its protection put back after.
+            unsafe {
+                if VirtualProtect(addr as *const _, bytes.len(), PAGE_READWRITE, &mut old) == 0 {
+                    return false;
+                }
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), addr as *mut u8, bytes.len());
+                let mut ignored = 0;
+                VirtualProtect(addr as *const _, bytes.len(), old, &mut ignored);
+            }
+            true
+        }
+
+        #[cfg(not(windows))]
+        unsafe fn write(&self, addr: usize, bytes: &[u8]) -> bool {
+            // SAFETY: the trait's contract; written on the client's UI thread, the one that
+            // reads its colours.
+            unsafe { crate::linux::memory::write_protected(addr, bytes) }.is_ok()
         }
 
         unsafe fn set_global(&self, app: usize, theme: *mut u8) {
-            self.consumed.set(true);
             let original = ORIGINAL.load(Ordering::Acquire);
-            // SAFETY: the trampoline of the client's `set_global`, stored before the detour
-            // went on; the trait's contract for the arguments.
+            // SAFETY: the trampoline of the client's `set_global`, stored before the detour went
+            // on; the trait's contract for the arguments.
             unsafe {
                 let original: SetGlobal = std::mem::transmute(original);
                 original(app, theme as usize);
@@ -851,6 +844,13 @@ mod install {
     struct State {
         engine: Mutex<Engine>,
         tokens: Tokens,
+        /// The slot of [`PROBE`] in this build's table, for the read-back.
+        probe: Option<usize>,
+        /// The last read-back logged, and how many were.
+        checked: Mutex<Option<ReadBack>>,
+        checks: AtomicUsize,
+        /// When [`on_frame`] last read back ([`crate::hooks::frames::now_ms`]).
+        checked_at: AtomicU32,
         live: Live,
         log: LogFn,
         /// The overlay render's arity (0: not hooked).
@@ -859,7 +859,7 @@ mod install {
         logged: AtomicUsize,
     }
 
-    // SAFETY: `Live` holds function pointers and a `Cell` touched only inside the engine's lock.
+    // SAFETY: `Live` holds function pointers only.
     unsafe impl Sync for State {}
     // SAFETY: as above.
     unsafe impl Send for State {}
@@ -905,6 +905,7 @@ mod install {
                 .map_err(|e| HookError::Detour(format!("get_mut refused its test: {e}")))?;
         let palette = tokens.resolve(theme);
         let unknown = palette.unknown.clone();
+        let probe = tokens.offset_in(&mut Buf::filled(shape.colors_size, 0), PROBE);
         PENDING.store(!palette.is_empty(), Ordering::Release);
         // SAFETY: the caller's contract: each is that function of the client.
         let live = unsafe {
@@ -912,13 +913,15 @@ mod install {
                 global: std::mem::transmute::<usize, Global>(targets.global),
                 sync_theme: std::mem::transmute::<usize, SyncTheme>(targets.sync_theme),
                 sync_pool: std::mem::transmute::<usize, SyncPool>(targets.sync_pool),
-                drop_theme: std::mem::transmute::<usize, DropTheme>(targets.drop_in_place),
-                consumed: Cell::new(false),
             }
         };
         let state = State {
             engine: Mutex::new(Engine::new(shape, palette)),
             tokens,
+            probe,
+            checked: Mutex::new(None),
+            checks: AtomicUsize::new(0),
+            checked_at: AtomicU32::new(0),
             live,
             log,
             overlay_args: targets.overlay.map_or(0, |(_, n)| n),
@@ -964,6 +967,13 @@ mod install {
         Some(unknown)
     }
 
+    /// A line in the hook's log (`loader.log`), once the hook is prepared.
+    pub fn log_line(line: &str) {
+        if let Some(state) = STATE.get() {
+            (state.log)(line);
+        }
+    }
+
     fn note(state: &State, line: &str) {
         let seen = state.logged.fetch_add(1, Ordering::Relaxed);
         if seen < LOGGED {
@@ -998,31 +1008,30 @@ mod install {
         }
         INSIDE.with(|i| i.set(true));
         let mut engine = state.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        state.live.consumed.set(false);
+        // The client's value goes in as it came, its colour tables painted first.
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // SAFETY: the client's own call, on its UI thread; `live` calls the original.
-            unsafe { engine.on_set_global(&state.live, app, incoming) }
+            engine.on_set_global(&state.live, incoming)
         }));
-        let consumed = state.live.consumed.get();
         PENDING.store(engine.pending(), Ordering::Release);
         drop(engine);
+        pass();
+        if matches!(done, Ok(Installed::Themed(_) | Installed::Restored)) {
+            let engine = state.engine.lock().unwrap_or_else(PoisonError::into_inner);
+            // SAFETY: the client's own call on its UI thread, its theme just installed.
+            unsafe { read_back(state, &engine, app, "after the client's install") };
+        }
         INSIDE.with(|i| i.set(false));
         match done {
             Ok(Installed::Passed) => {}
             Ok(Installed::Themed(n)) => note(
                 state,
-                &format!("the client installed its theme: {n} colours themed"),
+                &format!("the client installed its theme: {n} colours painted"),
             ),
             Ok(Installed::Restored) => note(state, "the client's own colours are back"),
             Ok(Installed::Unknown(why)) => {
                 note(state, &format!("a theme value left as it was ({why})"))
             }
-            Err(_) => {
-                turn_off(state, "panicked while the client installed its theme");
-                if !consumed {
-                    pass();
-                }
-            }
+            Err(_) => turn_off(state, "panicked while the client installed its theme"),
         }
     }
 
@@ -1048,31 +1057,127 @@ mod install {
 
     /// Installs the waiting theme with the `&mut App` the overlay render's context holds.
     fn flush(state: &State, args: [usize; 6]) {
-        PENDING.store(false, Ordering::Release);
         if state.off.load(Ordering::Relaxed) || state.overlay_args == 0 {
+            PENDING.store(false, Ordering::Release);
             return;
         }
         let Some(app) = ProcessMemory
             .word(args[state.overlay_args - 1])
             .filter(|&a| a != 0)
         else {
+            PENDING.store(false, Ordering::Release);
             return turn_off(state, "the overlay render's context holds no app");
         };
+        // SAFETY: the overlay render runs on the UI thread with the app of its context, and the
+        // main window draws only once the client installed its theme.
+        unsafe { flush_with(state, app, "overlay render") };
+    }
+
+    /// Installs the waiting theme with the client's `&mut App`, then reads it back.
+    ///
+    /// # Safety
+    /// On the client's UI thread with its own app, the client's theme installed.
+    unsafe fn flush_with(state: &State, app: usize, from: &str) -> bool {
+        PENDING.store(false, Ordering::Release);
+        if state.off.load(Ordering::Relaxed) {
+            return false;
+        }
         INSIDE.with(|i| i.set(true));
         let mut engine = state.engine.lock().unwrap_or_else(PoisonError::into_inner);
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // SAFETY: the overlay render runs on the UI thread with the app of its context, and
-            // the main window draws only once the client installed its theme.
+            // SAFETY: the caller's contract.
             unsafe { engine.flush(&state.live, app) }
         }));
+        if matches!(done, Ok(Flushed::Themed(_) | Flushed::Restored)) {
+            // SAFETY: the caller's contract; the theme was just installed.
+            unsafe { read_back(state, &engine, app, "after our install") };
+        }
         drop(engine);
         INSIDE.with(|i| i.set(false));
+        let went_in = matches!(done, Ok(Flushed::Themed(_) | Flushed::Restored));
         match done {
             Ok(Flushed::Idle | Flushed::Unchanged) => {}
-            Ok(Flushed::Themed(n)) => note(state, &format!("installed: {n} colours themed")),
-            Ok(Flushed::Restored) => note(state, "installed: the client's own colours"),
+            Ok(Flushed::Themed(n)) => note(
+                state,
+                &format!(
+                    "installed: {n} colours painted, the global installed again (from the {from})"
+                ),
+            ),
+            Ok(Flushed::Restored) => note(
+                state,
+                &format!(
+                    "installed: the client's own colours, the global installed again (from the \
+                     {from})"
+                ),
+            ),
             Ok(Flushed::Refused(why)) => turn_off(state, &why),
             Err(_) => turn_off(state, "panicked while installing the theme"),
+        }
+        went_in
+    }
+
+    /// After every frame of the overlay's watch, outside a draw on the UI thread with the
+    /// client's `&mut App` (`crate::hooks::overlay::on_frame`): installs a theme that waits (the
+    /// client's overlay render is not drawn on an idle window, so a live reload waited there for
+    /// a click), and every few seconds reads the installed global back, logging what changed.
+    /// `true` when a theme went in: the caller then has the root view drawn again.
+    pub fn on_frame(app: usize) -> bool {
+        let Some(state) = STATE.get() else {
+            return false;
+        };
+        if state.off.load(Ordering::Relaxed) || INSIDE.with(Cell::get) {
+            return false;
+        }
+        // The watch runs once the root view has drawn, so the client's theme is installed: a
+        // theme that waits goes in, even when none was set at start (nothing seen yet).
+        if PENDING.load(Ordering::Acquire) {
+            // SAFETY: the frame callback runs on the UI thread, outside a draw, with its app.
+            return unsafe { flush_with(state, app, "frame watch") };
+        }
+        match state.engine.try_lock() {
+            Ok(engine) if engine.has_base() => {}
+            _ => return false,
+        }
+        let now = crate::hooks::frames::now_ms();
+        let last = state.checked_at.load(Ordering::Relaxed);
+        if last != 0 && !crate::hooks::frames::has_come(now, last.wrapping_add(CHECK_EVERY_MS)) {
+            return false;
+        }
+        state.checked_at.store(now.max(1), Ordering::Relaxed);
+        let Ok(engine) = state.engine.try_lock() else {
+            return false;
+        };
+        // SAFETY: as above.
+        unsafe { read_back(state, &engine, app, "a later frame") };
+        false
+    }
+
+    /// Reads the installed global back and logs it when it differs from the last line logged.
+    ///
+    /// # Safety
+    /// On the client's UI thread with its own app, the client's theme installed.
+    unsafe fn read_back(state: &State, engine: &Engine, app: usize, when: &str) {
+        if state.checks.load(Ordering::Relaxed) >= CHECKS_LOGGED {
+            return;
+        }
+        let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // SAFETY: the caller's contract.
+            let at = unsafe { state.live.global(app) };
+            if at == 0 {
+                return ReadBack::Unreadable("no installed theme".into());
+            }
+            engine.read_back(&state.live, at, state.probe)
+        }))
+        .unwrap_or_else(|_| ReadBack::Unreadable("App::global panicked".into()));
+        let mut last = state.checked.lock().unwrap_or_else(PoisonError::into_inner);
+        if last.as_ref() == Some(&read) {
+            return;
+        }
+        let expected = state.probe.and_then(|p| engine.palette().value_at(p));
+        (state.log)(&format!("{ID}: read back {when}: {}", read.line(expected)));
+        *last = Some(read);
+        if state.checks.fetch_add(1, Ordering::Relaxed) + 1 == CHECKS_LOGGED {
+            (state.log)(&format!("{ID}: further read-backs are not logged"));
         }
     }
 }
@@ -1256,35 +1361,34 @@ background-base-lowest = \"#ff0000\"
     }
 
     /// The client over real buffers of this test: `Arc`s are `[strong, weak, data..]`, the
-    /// installed global is a copy kept here, `drop_theme` gives back what a value holds.
+    /// installed global is a copy kept here.
     struct Fake {
         global: RefCell<Option<Buf>>,
-        installs: Cell<usize>,
         syncs: Cell<usize>,
-        drops: Cell<usize>,
+        writes: Cell<usize>,
+        installs: Cell<usize>,
     }
 
     impl Fake {
         fn new() -> Fake {
             Fake {
                 global: RefCell::new(None),
-                installs: Cell::new(0),
                 syncs: Cell::new(0),
-                drops: Cell::new(0),
+                writes: Cell::new(0),
+                installs: Cell::new(0),
             }
         }
 
-        fn release(&self, raw: &[u8]) {
-            let word = |at: usize| u64::from_le_bytes(raw[at..at + 8].try_into().unwrap()) as usize;
+        /// What a value gives back when it is dropped: one count of each `Arc` it holds.
+        fn release(&self, raw: &Buf) {
             let mut arcs = Vec::new();
-            if word(LAYOUT.theme_ref) == 1 {
-                arcs.push(word(LAYOUT.theme_ref + 8));
+            if raw.word(LAYOUT.theme_ref) == Some(1) {
+                arcs.extend(raw.word(LAYOUT.theme_ref + 8));
             }
-            if matches!(word(LAYOUT.colors_ref), 1 | 2) {
-                arcs.push(word(LAYOUT.colors_ref + 8));
-            }
-            if matches!(word(LAYOUT.pre_filter), 1 | 2) {
-                arcs.push(word(LAYOUT.pre_filter + 8));
+            for r in [LAYOUT.colors_ref, LAYOUT.pre_filter] {
+                if matches!(raw.word(r), Some(1 | 2)) {
+                    arcs.extend(raw.word(r + 8));
+                }
             }
             for a in arcs {
                 // SAFETY: an `Arc` buffer of this test.
@@ -1296,9 +1400,10 @@ background-base-lowest = \"#ff0000\"
             self.global.borrow().clone().unwrap()
         }
 
+        /// The client's own `set_global`, after the detour let the value through.
         fn install(&self, value: Buf) {
             if let Some(old) = self.global.borrow_mut().replace(value) {
-                self.release(old.bytes());
+                self.release(&old);
             }
         }
     }
@@ -1312,6 +1417,13 @@ background-base-lowest = \"#ff0000\"
             true
         }
 
+        unsafe fn write(&self, addr: usize, bytes: &[u8]) -> bool {
+            self.writes.set(self.writes.get() + 1);
+            // SAFETY: as `read`.
+            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), addr as *mut u8, bytes.len()) };
+            true
+        }
+
         fn strong(&self, arc: usize) -> Option<usize> {
             // SAFETY: as `read`.
             Some(unsafe { *(arc as *const u64) } as usize)
@@ -1322,15 +1434,9 @@ background-base-lowest = \"#ff0000\"
             unsafe { *(arc as *mut u64) += 1 };
         }
 
-        unsafe fn drop_theme(&self, theme: *mut u8) {
-            self.drops.set(self.drops.get() + 1);
-            // SAFETY: a value of `SHAPE.size` bytes.
-            self.release(unsafe { std::slice::from_raw_parts(theme, SHAPE.size) });
-        }
-
         unsafe fn set_global(&self, _app: usize, theme: *mut u8) {
             self.installs.set(self.installs.get() + 1);
-            // SAFETY: as `drop_theme`.
+            // SAFETY: a value of `SHAPE.size` bytes.
             let bytes = unsafe { std::slice::from_raw_parts(theme, SHAPE.size) };
             self.install(Buf::from_bytes(bytes));
         }
@@ -1348,24 +1454,28 @@ background-base-lowest = \"#ff0000\"
     }
 
     /// The client's theme: a theme `Arc`, its colours in an `Arc<SemanticColors>` (tag 2), a
-    /// pre-filter `Arc`, a gradient.
+    /// pre-filter `Arc<SemanticColors>`, a gradient.
     struct Client0 {
         theme_arc: Box<[u64; 4]>,
         colors_arc: Vec<u64>,
-        pre_arc: Box<[u64; 4]>,
+        pre_arc: Vec<u64>,
+    }
+
+    fn colours_arc() -> Vec<u64> {
+        let mut arc = vec![0u64; 2 + SHAPE.colors_size / 8];
+        arc[0] = 1;
+        for (i, w) in arc[2..].iter_mut().enumerate() {
+            *w = 0x1111_1111_0000_0000 | i as u64;
+        }
+        arc
     }
 
     impl Client0 {
         fn new() -> Client0 {
-            let mut colors_arc = vec![0u64; 2 + SHAPE.colors_size / 8];
-            colors_arc[0] = 1;
-            for (i, w) in colors_arc[2..].iter_mut().enumerate() {
-                *w = 0x1111_1111_0000_0000 | i as u64;
-            }
             Client0 {
                 theme_arc: Box::new([1, 1, 0, 0]),
-                colors_arc,
-                pre_arc: Box::new([1, 1, 0, 0]),
+                colors_arc: colours_arc(),
+                pre_arc: colours_arc(),
             }
         }
 
@@ -1381,195 +1491,247 @@ background-base-lowest = \"#ff0000\"
             v
         }
 
-        /// The client's own colour at `at`.
-        fn colour(&self, at: usize) -> u32 {
+        /// The colour at `at` in the client's own table (`pre`: the pre-filter one).
+        fn colour(&self, at: usize, pre: bool) -> u32 {
+            let arc = if pre { &self.pre_arc } else { &self.colors_arc };
             let mut t = Buf::filled(SHAPE.colors_size, 0);
-            // SAFETY: the table follows the two counts.
-            Fake::new().read(self.colors_arc.as_ptr() as usize + 0x10, t.bytes_mut());
+            Fake::new().read(arc.as_ptr() as usize + 0x10, t.bytes_mut());
             t.u32_at(at).unwrap()
         }
 
-        fn counts(&self) -> (u64, u64, u64) {
-            (self.theme_arc[0], self.colors_arc[0], self.pre_arc[0])
+        /// The strong counts of the colours and pre-filter `Arc`s.
+        fn counts(&self) -> (u64, u64) {
+            (self.colors_arc[0], self.pre_arc[0])
         }
     }
 
-    /// The colour at `at` of the installed value, and whether it is a plain reference.
-    fn installed_colour(fake: &Fake, at: usize) -> (u64, u32) {
-        let g = fake.current();
-        let tag = g.word(LAYOUT.colors_ref).unwrap();
-        let ptr = g.word(LAYOUT.colors_ref + 8).unwrap() as usize;
-        let data = if tag == 2 { ptr + 0x10 } else { ptr };
+    /// What the colour at `at` was before anything was painted.
+    fn original(at: usize) -> u32 {
+        let arc = colours_arc();
         let mut t = Buf::filled(SHAPE.colors_size, 0);
-        fake.read(data, t.bytes_mut());
-        (tag, t.u32_at(at).unwrap())
+        Fake::new().read(arc.as_ptr() as usize + 0x10, t.bytes_mut());
+        t.u32_at(at).unwrap()
     }
 
     const BRAND: &str = "[colors]\nbackground-brand = \"#ff0000\"\n";
 
-    /// The client installs its theme while the hook is on: what goes in is themed, the client's
-    /// value is dropped, and every reference is counted exactly once per owner.
+    /// The client installs its theme while the hook is on: its own tables (colours and
+    /// pre-filter) are painted in place, each `Arc` counted once more, the value goes in as it came.
     #[test]
-    fn the_startup_install_is_themed_with_balanced_counts() {
+    fn the_startup_install_paints_the_clients_tables_in_place() {
         let client = Client0::new();
         let fake = Fake::new();
         let mut engine = Engine::new(SHAPE, tokens().resolve(&theme(BRAND)));
-        let mut incoming = client.value();
-        // The value moved into the call: the client's references are its.
-        let done = unsafe { engine.on_set_global(&fake, 1, incoming.as_mut_ptr() as usize) };
+        let incoming = client.value();
+        let done = engine.on_set_global(&fake, incoming.bytes().as_ptr() as usize);
+        fake.install(incoming.clone());
         assert_eq!(done, Installed::Themed(1));
         assert!(
             !engine.pending(),
             "nothing waits for the UI thread any more"
         );
-        assert_eq!(
-            installed_colour(&fake, at("background-brand")),
-            (0, 0xff0000ff)
-        );
+        let brand = at("background-brand");
+        assert_eq!(client.colour(brand, false), 0xff0000ff);
+        assert_eq!(client.colour(brand, true), 0xff0000ff);
         let other = at("text-link");
         assert_eq!(
-            installed_colour(&fake, other).1,
-            client.colour(other),
+            client.colour(other, false),
+            original(other),
             "the rest is the client's"
         );
-        let g = fake.current();
         assert_eq!(
-            g.word(LAYOUT.pre_filter),
-            Some(u64::MAX),
-            "no pre-filter while themed"
+            client.counts(),
+            (2, 2),
+            "one reference of the engine's on each table"
         );
-        assert_eq!(g.bytes()[LAYOUT.gradient_tag], LAYOUT.gradient_none);
-        // Theme: the installed value and the kept copy. Colours: none (the value was dropped).
-        // Pre-filter: the kept copy.
-        assert_eq!(client.counts(), (2, 0, 1));
-        assert_eq!(fake.drops.get(), 1);
+        assert_eq!(
+            fake.global.borrow().as_ref(),
+            Some(&incoming),
+            "the value is untouched"
+        );
+        assert_eq!(engine.tables(), 2);
+        // The same value again: nothing more is counted or written.
+        let writes = fake.writes.get();
+        assert_eq!(
+            engine.on_set_global(&fake, incoming.bytes().as_ptr() as usize),
+            Installed::Themed(1)
+        );
+        assert_eq!(client.counts(), (2, 2));
+        assert_eq!(fake.writes.get(), writes);
     }
 
-    /// The hook went in after the client installed its theme: the first overlay render reads the
-    /// installed one and installs the themed one; the live reload then switches and gives back.
+    /// The hook went in after the client installed its theme: the first flush paints the
+    /// installed one and syncs; the live reload then switches and gives the colours back.
     #[test]
-    fn a_late_hook_themes_the_installed_global_and_the_reload_gives_colours_back() {
+    fn a_late_hook_paints_the_installed_global_and_the_reload_gives_colours_back() {
         let client = Client0::new();
         let fake = Fake::new();
         fake.install(client.value());
         let mut engine = Engine::new(SHAPE, tokens().resolve(&theme(BRAND)));
         assert!(engine.pending());
+        assert!(!engine.has_base());
         assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Themed(1));
         assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Idle);
-        assert_eq!(
-            installed_colour(&fake, at("background-brand")),
-            (0, 0xff0000ff)
-        );
+        assert!(engine.has_base());
+        let brand = at("background-brand");
+        assert_eq!(client.colour(brand, false), 0xff0000ff);
         assert_eq!(fake.syncs.get(), 1);
-        // The client's own value was dropped by `set_global`: its colours went with it.
-        assert_eq!(client.counts(), (2, 0, 1));
-        let first = fake.current().word(LAYOUT.colors_ref + 8);
+        assert_eq!(
+            fake.installs.get(),
+            1,
+            "the value goes in again, so the views draw again"
+        );
+        assert_eq!(fake.current(), client.value(), "the same value");
 
-        // A reload: another table than the last, so the client sees a change.
         engine.set_palette(tokens().resolve(&theme("[colors]\nbackground-brand = \"#0000ff\"\n")));
         assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Themed(1));
-        assert_ne!(fake.current().word(LAYOUT.colors_ref + 8), first);
-        assert_eq!(
-            installed_colour(&fake, at("background-brand")).1,
-            0x0000ffff
-        );
-        assert_eq!(client.counts(), (2, 0, 1));
+        assert_eq!(client.colour(brand, false), 0x0000ffff);
+        assert_eq!(client.colour(brand, true), 0x0000ffff);
 
-        // The theme emptied: the client's own colours, pre-filter and gradient come back.
+        // The theme emptied: the client's own colours come back.
         engine.set_palette(Palette::default());
         assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Restored);
-        let brand = at("background-brand");
-        assert_eq!(installed_colour(&fake, brand).1, client.colour(brand));
-        assert_eq!(fake.current().word(LAYOUT.pre_filter), Some(2));
-        assert_eq!(fake.current().bytes()[LAYOUT.gradient_tag], 0);
-        assert_eq!(
-            client.counts(),
-            (2, 0, 2),
-            "pre-filter: installed value and kept copy"
-        );
-        // Nothing to change after that.
+        assert_eq!(client.colour(brand, false), original(brand));
+        assert_eq!(client.colour(brand, true), original(brand));
+        assert_eq!(fake.syncs.get(), 3);
+        assert_eq!(fake.installs.get(), 3);
         engine.set_palette(Palette::default());
         assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Unchanged);
-        assert_eq!(fake.installs.get(), 3);
-    }
-
-    /// The client clones the installed themed value to change something else and installs the
-    /// clone: the kept colours stay the client's, not the themed ones.
-    #[test]
-    fn a_clone_of_our_value_keeps_the_clients_colours_as_the_base() {
-        let client = Client0::new();
-        let fake = Fake::new();
-        let mut engine = Engine::new(SHAPE, tokens().resolve(&theme(BRAND)));
-        let mut incoming = client.value();
-        unsafe { engine.on_set_global(&fake, 1, incoming.as_mut_ptr() as usize) };
-        // The clone: the installed bytes, its theme reference counted again.
-        let mut clone = fake.current();
-        unsafe { fake.bump(client.theme_arc.as_ptr() as usize) };
-        clone.bytes_mut()[LAYOUT.base_theme] = 1;
-        let done = unsafe { engine.on_set_global(&fake, 1, clone.as_mut_ptr() as usize) };
-        assert_eq!(done, Installed::Themed(1));
         assert_eq!(
-            fake.current().bytes()[LAYOUT.base_theme],
-            1,
-            "the client's change went in"
+            client.counts(),
+            (2, 2),
+            "counted once, whatever the flushes"
         );
-        // Emptied: the base colours are still the client's own.
-        engine.set_palette(Palette::default());
-        assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Restored);
-        let brand = at("background-brand");
-        assert_eq!(installed_colour(&fake, brand).1, client.colour(brand));
-        assert_eq!(client.counts(), (2, 0, 2));
     }
 
-    /// No theme: the client's value goes in untouched (and is kept for a later theme).
+    /// A theme picked when none was set at start is painted by the flush, not only once the
+    /// client installs a theme of its own.
     #[test]
-    fn without_a_theme_the_clients_value_passes() {
+    fn a_theme_picked_later_is_painted_at_the_next_flush() {
         let client = Client0::new();
         let fake = Fake::new();
         let mut engine = Engine::new(SHAPE, Palette::default());
         assert!(!engine.pending());
-        let mut incoming = client.value();
-        let done = unsafe { engine.on_set_global(&fake, 1, incoming.as_mut_ptr() as usize) };
-        assert_eq!(done, Installed::Passed);
-        assert_eq!(fake.current(), client.value());
-        assert_eq!(fake.drops.get(), 0);
-        // The kept copy counts its theme and pre-filter once more; the colours stay the value's.
-        assert_eq!(client.counts(), (2, 1, 2));
-        // A theme picked later goes in at the next overlay render.
+        let incoming = client.value();
+        assert_eq!(
+            engine.on_set_global(&fake, incoming.bytes().as_ptr() as usize),
+            Installed::Passed
+        );
+        fake.install(incoming);
+        assert_eq!(fake.writes.get(), 0, "nothing written without a theme");
         engine.set_palette(tokens().resolve(&theme(BRAND)));
         assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Themed(1));
-        assert_eq!(client.counts(), (2, 0, 1));
+        assert_eq!(client.colour(at("background-brand"), false), 0xff0000ff);
     }
 
-    /// A value of a shape the hook does not know passes, and the kept copy is let go.
+    /// The client switches to another theme of its own: its new tables are painted too, the old
+    /// ones stay painted (copies may still use them).
     #[test]
-    fn an_unknown_tag_passes_the_value_through() {
+    fn a_new_client_theme_is_painted_and_the_old_tables_stay_painted() {
+        let first = Client0::new();
+        let second = Client0::new();
+        let fake = Fake::new();
+        let mut engine = Engine::new(SHAPE, tokens().resolve(&theme(BRAND)));
+        let brand = at("background-brand");
+        engine.on_set_global(&fake, first.value().bytes().as_ptr() as usize);
+        let value = second.value();
+        assert_eq!(
+            engine.on_set_global(&fake, value.bytes().as_ptr() as usize),
+            Installed::Themed(1)
+        );
+        assert_eq!(engine.tables(), 4);
+        assert_eq!(first.colour(brand, false), 0xff0000ff);
+        assert_eq!(second.colour(brand, false), 0xff0000ff);
+        engine.set_palette(Palette::default());
+        fake.install(value);
+        assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Restored);
+        assert_eq!(first.colour(brand, false), original(brand));
+        assert_eq!(second.colour(brand, false), original(brand));
+    }
+
+    /// A value of a shape the hook does not know is left alone, and nothing is written.
+    #[test]
+    fn an_unknown_tag_is_left_alone() {
         let client = Client0::new();
         let fake = Fake::new();
         let mut engine = Engine::new(SHAPE, tokens().resolve(&theme(BRAND)));
-        let mut incoming = client.value();
-        unsafe { engine.on_set_global(&fake, 1, incoming.as_mut_ptr() as usize) };
         let mut odd = client.value();
         odd.set_word(LAYOUT.colors_ref, 7);
-        let done = unsafe { engine.on_set_global(&fake, 1, odd.as_mut_ptr() as usize) };
+        let done = engine.on_set_global(&fake, odd.bytes().as_ptr() as usize);
         assert!(matches!(done, Installed::Unknown(_)), "{done:?}");
-        assert_eq!(fake.current(), odd);
-        // The kept copy is gone: the next flush must read the installed value again.
-        engine.set_palette(tokens().resolve(&theme(BRAND)));
+        assert_eq!(fake.writes.get(), 0);
+        assert_eq!(client.counts(), (1, 1));
+        fake.install(odd);
         assert!(matches!(
             unsafe { engine.flush(&fake, 1) },
             Flushed::Refused(_)
         ));
     }
 
+    /// A plain reference (tag 0) with no pre-filter is painted where it points, with no count.
     #[test]
-    fn the_ring_hands_out_another_table_each_time_and_never_more_than_ring() {
-        let mut engine = Engine::new(SHAPE, Palette::default());
-        let t = Buf::filled(SHAPE.colors_size, 1);
-        let seen: Vec<usize> = (0..RING * 2).map(|_| engine.publish(&t)).collect();
-        assert!(seen.windows(2).all(|w| w[0] != w[1]));
-        assert_eq!(engine.ring.len(), RING);
-        assert_eq!(seen[0], seen[RING]);
+    fn a_plain_table_without_pre_filter_is_painted_where_it_is() {
+        let client = Client0::new();
+        let fake = Fake::new();
+        let mut table = colours_arc();
+        let mut value = client.value();
+        value.set_word(LAYOUT.colors_ref, 0);
+        value.set_word(LAYOUT.colors_ref + 8, table.as_mut_ptr() as u64 + 0x10);
+        value.set_word(LAYOUT.pre_filter, u64::MAX);
+        let mut engine = Engine::new(SHAPE, tokens().resolve(&theme(BRAND)));
+        assert_eq!(
+            engine.on_set_global(&fake, value.bytes().as_ptr() as usize),
+            Installed::Themed(1)
+        );
+        assert_eq!(engine.tables(), 1);
+        assert_eq!(table[0], 1, "no Arc behind a plain reference");
+        let mut t = Buf::filled(SHAPE.colors_size, 0);
+        fake.read(table.as_ptr() as usize + 0x10, t.bytes_mut());
+        assert_eq!(t.u32_at(at("background-brand")), Some(0xff0000ff));
+    }
+
+    /// The read-back tells a painted table from one the engine has not seen, with the probe.
+    #[test]
+    fn the_read_back_tells_a_painted_table_from_another() {
+        let client = Client0::new();
+        let other = Client0::new();
+        let fake = Fake::new();
+        fake.install(client.value());
+        let probe = Some(at(PROBE));
+        let mut engine = Engine::new(
+            SHAPE,
+            tokens().resolve(&theme("[colors]\nbackground-base-low = \"#ff00ff\"\n")),
+        );
+        let before = engine.read_back(&fake, unsafe { fake.global(1) }, probe);
+        assert!(
+            matches!(before, ReadBack::Read { ours: false, .. }),
+            "{before:?}"
+        );
+        assert_eq!(unsafe { engine.flush(&fake, 1) }, Flushed::Themed(1));
+        let read = engine.read_back(&fake, unsafe { fake.global(1) }, probe);
+        assert!(
+            matches!(
+                read,
+                ReadBack::Read {
+                    ours: true,
+                    tag: 2,
+                    probe: Some(0xff00ffff),
+                    ..
+                }
+            ),
+            "{read:?}"
+        );
+        assert_eq!(engine.palette().value_at(at(PROBE)), Some(0xff00ffff));
+        assert!(
+            read.line(Some(0xff00ffff))
+                .starts_with("painted colours (tag 2)")
+        );
+        let fresh = other.value();
+        let unseen = engine.read_back(&fake, fresh.bytes().as_ptr() as usize, probe);
+        assert!(
+            matches!(unseen, ReadBack::Read { ours: false, .. }),
+            "{unseen:?}"
+        );
     }
 
     /// The theme targets resolve, and their shape passes [`Shape::check`], on real builds. Runs

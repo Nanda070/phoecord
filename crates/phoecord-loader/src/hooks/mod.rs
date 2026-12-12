@@ -20,6 +20,43 @@
 //! `docs/research/phoenix-recon.md`, "Open questions".
 
 pub mod abi;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use crate::linux::memory::ProcessMemory;
+
+/// The client's image, as `start..end` of its mappings, once a worker set it (the Linux worker
+/// does, 3.4.4): what a check of a vtable or code pointer the client handed over compares with.
+static IMAGE: std::sync::OnceLock<std::ops::Range<usize>> = std::sync::OnceLock::new();
+
+/// The client's image range a worker set ([`set_image`]), if any.
+pub fn image_range() -> Option<std::ops::Range<usize>> {
+    IMAGE.get().cloned()
+}
+
+/// Sets [`in_image`]'s range; the first one set stays.
+pub fn set_image(range: std::ops::Range<usize>) {
+    let _ = IMAGE.set(range);
+}
+
+/// `addr` as the log writes it: `rva 0x…` (from the image's start) where the worker set the
+/// image's range (Linux), else the address itself.
+pub fn rva_text(addr: usize) -> String {
+    match IMAGE.get() {
+        Some(r) if r.contains(&addr) => format!("rva {:#x}", addr - r.start),
+        _ => format!("{addr:#x}"),
+    }
+}
+
+/// Whether `addr` lies in the client's image; `true` when no worker set the range (Windows keeps
+/// its checks as they were).
+pub fn in_image(addr: usize) -> bool {
+    IMAGE.get().is_none_or(|r| r.contains(&addr))
+}
+/// This process's memory, read without faulting: `ReadProcessMemory` on itself on Windows
+/// ([`detour::ProcessMemory`]), `process_vm_readv` on itself on Linux
+/// ([`crate::linux::memory::ProcessMemory`], 3.4.4). Shared hook code reads through this one.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use detour::ProcessMemory;
 /// `ClientAccessGate`'s reader override (task 2.4.26); see its module doc for status.
 pub mod access_gate;
 pub mod account;
@@ -52,7 +89,7 @@ pub mod collapse_channels;
 /// Colours outside the palette: `[remap]` on the client's colour builder (task 3.1.4).
 pub mod colour_remap;
 pub mod composer_probe;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod context_menu;
 pub mod deleted_messages;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -68,7 +105,7 @@ pub mod frame_scripts;
 pub mod frames;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod gateway_frame;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod gateway_recv;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod gateway_send;
@@ -84,7 +121,7 @@ pub mod image_zoom;
 /// The UI kit's nodes as the client's elements (task 2.4.9).
 pub mod kit_draw;
 /// Which plugin entries a context menu draws for its message or channel.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod menu_gate;
 /// What a menu hook shows and where its clicks go, on every target (`context_menu`, `chat_bar`, `shortcut`).
 pub mod menu_sink;
@@ -150,15 +187,15 @@ pub mod section_draw;
 /// Plugin buttons under Home in the server list (task 2.4.24).
 #[cfg(feature = "dll")]
 pub mod server_list;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod settings_host;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod settings_page;
 /// PhoeCord's section in the settings sidebar (task 2.3.24).
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod settings_sidebar;
 /// The settings pane's title for PhoeCord's pages (task 2.3.24).
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod settings_title;
 /// Plugin keys in the chat, QuickReply's Ctrl+Up and Ctrl+Down (task 2.3.15).
 #[cfg(feature = "dll")]

@@ -139,7 +139,7 @@ fn subscribe_forever() {
         let Ok(name) = crate::pipe::current_pipe_name() else {
             return;
         };
-        if crate::start::running().is_some() {
+        if crate::worker::in_process().is_some() {
             return;
         }
         if let Ok(mut f) = crate::pipe::connect_waiting(&name) {
@@ -219,7 +219,7 @@ pub fn applies(plugin: &str, entry: &str, target: u64) -> bool {
     let Some(code) = menu_gate::code(plugin, entry) else {
         return true;
     };
-    let in_process = crate::start::running().is_some();
+    let in_process = crate::worker::in_process().is_some();
     if !in_process {
         start();
     }

@@ -72,7 +72,8 @@ fn constructor() {
 struct Report {
     version: version::ClientVersion,
     detect_ms: u64,
-    reason: String,
+    ui: bool,
+    reason: Option<String>,
 }
 
 fn worker(gate_only: bool, launched: Option<Launched>) {
@@ -142,38 +143,153 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
         log.log(&line);
     }
     crate::structural::set_current(s);
-    report_network(log, &running, &build);
+    let (text_rva, text) = match running.code() {
+        Ok(c) => c,
+        Err(e) => {
+            log.log(&format!("cannot read the client's code: {e}"));
+            return Some(Report {
+                version: v,
+                detect_ms,
+                ui: false,
+                reason: Some("Linux: the client's code is not readable".into()),
+            });
+        }
+    };
+    let scan = crate::found::Scan {
+        sigs: &[],
+        text,
+        text_rva,
+        image_len: running.image_len(),
+        structural: crate::structural::current(),
+        build: &build,
+    };
+    let found = report_network(log, &scan);
     match launched.map(|l| l.mode) {
         Some(Mode::InProcess) => log.log(
             "in-process: not on Linux yet (the network detours read Win64 registers; their \
              System V entries are task 3.4.4): this launch's traffic does not pass PhoeCord; \
              start with --transport proxy",
         ),
-        Some(Mode::Proxy) => log.log("network: the proxy runs the plugin chain for this launch"),
-        None => {}
+        mode => {
+            if mode == Some(Mode::Proxy) {
+                log.log("network: the proxy runs the plugin chain for this launch");
+            }
+            // The proxy keeps the wire; the loader still learns from the dispatches (2.4.28).
+            match &found {
+                Some(_) if crate::hooks::skip::skipped("observer") => {
+                    log.log("gateway observer: off (skipped)")
+                }
+                Some(found) => crate::worker::install_gateway_observer(log, found, running.bias),
+                None => log.log("gateway observer: off (the code was not readable)"),
+            }
+        }
     }
-    log.log("UI hooks: none on Linux yet (task 3.4.4); the client runs untouched");
+    if let Some(range) = running.image_range() {
+        crate::hooks::set_image(range.clone());
+        if !crate::hooks::skip::skipped("tweaks") {
+            crate::worker::install_linux_tweaks(log, running.bias, range);
+        }
+    }
+    let ui = install_ui(log, &scan, running.bias);
     Some(Report {
         version: v,
         detect_ms,
-        reason: "Linux: the on-screen hooks come with task 3.4.4".into(),
+        ui,
+        reason: (!ui).then(|| "Linux: no on-screen hook went in".to_string()),
     })
 }
 
-/// Which network entry points this build has, as on Windows (`entry::report_network_plan`).
-fn report_network(log: &Logger, running: &Running, build: &str) {
-    let (text_rva, text) = match running.code() {
-        Ok(c) => c,
-        Err(e) => return log.log(&format!("network: {e}")),
+/// The on-screen hooks of Linux: the view wraps and the theme, prepared first and then installed
+/// in one window with the other threads held. Whether any went in.
+fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool {
+    let Ok(mut set) = crate::hook::global().lock() else {
+        log.log("UI hooks: off (hook set poisoned)");
+        return false;
     };
-    let found = crate::found::HookPlan::locate(&crate::found::Scan {
-        sigs: &[],
-        text,
-        text_rva,
-        image_len: running.image_len(),
-        structural: crate::structural::current(),
-        build,
-    });
+    let before = set.len();
+    let views = crate::worker::prepare_linux_views(log, &mut set, scan, base);
+    let theme = if crate::hooks::skip::skipped("theme") {
+        None
+    } else {
+        crate::worker::prepare_linux_theme(log, &mut set, base)
+    };
+    let settings = if crate::hooks::skip::skipped("settings") {
+        None
+    } else {
+        crate::worker::prepare_linux_settings(log, &mut set, scan, base)
+    };
+    let menus = if crate::hooks::skip::skipped("menus") {
+        None
+    } else {
+        crate::worker::prepare_linux_menus(log, &mut set, scan, base)
+    };
+    if views.is_empty() && theme.is_none() && settings.is_none() && menus.is_none() {
+        return false;
+    }
+    let started = Instant::now();
+    let installed = set.install_all();
+    let left = super::suspend::left_running();
+    if !left.is_empty() {
+        log.log(&format!(
+            "hooks: {} thread(s) block the stop signal and ran on: {}",
+            left.len(),
+            left.join(", ")
+        ));
+    }
+    match installed {
+        Ok(()) => {
+            log.log(&format!(
+                "hooks: installed in {} ms with the other threads held",
+                started.elapsed().as_millis()
+            ));
+            if !views.is_empty() {
+                log.log(&format!("view wrap: on ({})", views.join(", ")));
+            }
+            // A plugin may open a window only once the root view's render is wrapped.
+            if views.contains(&crate::found::View::App.signature()) {
+                crate::ui::modal::set_available(true);
+            }
+            // As on Windows: the rows now say what was deleted or edited and show translations,
+            // so the plugins in this process stop writing them into the messages' text.
+            if views.contains(&crate::found::View::MessageRow.signature()) {
+                phoecord_plugins::message_logger::shared_marks().show_in_rows();
+                phoecord_plugins::translate::shared_translations().show_in_rows();
+                phoecord_plugins::message_link_embeds::shared_previews().show_in_rows();
+                if crate::worker::ROW_IMAGES.load(std::sync::atomic::Ordering::Relaxed) {
+                    phoecord_plugins::fake_nitro_view::shared_view().show_images();
+                }
+            }
+            if views.contains(&crate::found::View::ComposerButtons.signature()) {
+                crate::hooks::chat_bar::ROW_WRAPPED
+                    .store(true, std::sync::atomic::Ordering::Release);
+            }
+            if let Some(t) = theme {
+                crate::worker::start_linux_theme(log, t);
+            }
+            if let Some(names) = menus {
+                log.log(&format!(
+                    "context menu: hooked ({names}); plugin entries show there"
+                ));
+            }
+            if let Some(s) = settings {
+                log.log("settings page: hooked (render, title; the sidebar's list call next)");
+                crate::worker::start_linux_settings(log, s);
+            }
+            true
+        }
+        Err(e) => {
+            let _ = set.roll_back(before);
+            log.log(&format!(
+                "UI hooks: not installed ({e}); the client runs untouched"
+            ));
+            false
+        }
+    }
+}
+
+/// Which network entry points this build has, as on Windows (`entry::report_network_plan`).
+fn report_network(log: &Logger, scan: &crate::found::Scan<'_>) -> Option<crate::found::HookPlan> {
+    let found = crate::found::HookPlan::locate(scan);
     for line in found.failures() {
         log.log(&line);
     }
@@ -181,6 +297,7 @@ fn report_network(log: &Logger, running: &Running, build: &str) {
     for line in plan.report_network() {
         log.log(&line);
     }
+    Some(found)
 }
 
 /// Retries in the background a few times, then gives up quietly: no proxy means a client started
@@ -199,8 +316,8 @@ fn report_to_proxy(log: &Logger, r: &Report) {
             detect_ms: r.detect_ms,
         },
         Msg::Status {
-            ui: false,
-            reason: Some(r.reason.clone()),
+            ui: r.ui,
+            reason: r.reason.clone(),
         },
     ];
     let mut last = None;

@@ -212,8 +212,8 @@ pub use install::{attach, prepare, set_modes};
 mod install {
     use super::{Builder, OPTIONS, animated, read_asset};
     use crate::hook::{HookError, HookSet};
+    use crate::hooks::ProcessMemory;
     use crate::hooks::abi::Memory;
-    use crate::hooks::detour::ProcessMemory;
     use crate::hooks::gateway_send::{put_string, read_frame};
     use crate::hooks::guard::{Breaker, LogFn};
     use phoecord_plugins::picture_overrides::PictureOverrides;

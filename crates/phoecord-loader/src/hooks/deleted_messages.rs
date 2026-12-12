@@ -119,7 +119,7 @@ pub use install::{prepare_edit_last, prepare_emoji_command};
 mod install {
     use super::{as_command, deleted, in_command, newest_live, retarget, skip};
     use crate::hook::{HookError, HookSet};
-    use crate::hooks::detour::ProcessMemory;
+    use crate::hooks::ProcessMemory;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Windows x64: the scan's predicate, `pick(env, item) -> message or null`.

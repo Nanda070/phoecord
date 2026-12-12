@@ -23,12 +23,14 @@
 //!
 //! **Not run on Phoenix** (2.5.1).
 
+use super::ProcessMemory;
 use super::abi::Memory;
-use super::detour::ProcessMemory;
 use super::element::{SharedString, Two, intern};
 use super::guard::{Breaker, LogFn};
 use super::settings_host::Host;
-use crate::hook::{HookError, HookSet};
+use crate::hook::HookError;
+#[cfg(windows)]
+use crate::hook::HookSet;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -705,9 +707,11 @@ struct State {
 }
 
 static STATE: OnceLock<State> = OnceLock::new();
+#[cfg(windows)]
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static LOGGED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(windows)]
 /// # Safety
 /// `list_function` must be the entry of the function the sidebar's render hands its finished list
 /// to, in `r9`, of this running client ([`crate::found::SettingsSidebar`]), and `sidebar` made
@@ -742,6 +746,7 @@ fn keep_state(sidebar: Sidebar, host: Arc<Host>, log: LogFn) -> Result<(), HookE
     Ok(())
 }
 
+#[cfg(windows)]
 /// The slot the redirected list call (2.0.x) dispatches through: Control Flow Guard's
 /// `__guard_dispatch_icall_fptr`, which checks `rax` and jumps to it.
 static LIST_SLOT: AtomicUsize = AtomicUsize::new(0);
@@ -771,6 +776,7 @@ pub fn call_patch(site: usize, stub: usize) -> Option<[u8; 6]> {
     Some([0xE8, a, b, c, d, 0x90])
 }
 
+#[cfg(windows)]
 /// Points the render's list call at `site` (`call qword ptr [rip + slot]`) to [`list_call_entry`]
 /// through a stub within its reach. Called after [`prepare_list_call`], once every other hook of
 /// the section is installed.
@@ -844,6 +850,7 @@ pub unsafe fn redirect_list_call(site: usize) -> Result<(), HookError> {
     Ok(())
 }
 
+#[cfg(windows)]
 /// Where the redirected list call lands, through the stub: the call's return address is on the
 /// stack and its first stack argument, the list, is 0x28 above it. Five pushes and
 /// `sub rsp, 0x20` keep the stack aligned for the call; every argument register and `rax` (the
@@ -873,6 +880,7 @@ unsafe extern "C" fn list_call_entry() {
     );
 }
 
+#[cfg(windows)]
 /// A read-write-execute page within ±2 GiB of `near` (64 KiB steps, nearest first).
 fn alloc_near(near: usize) -> Option<usize> {
     use windows_sys::Win32::System::Memory::{
@@ -903,6 +911,7 @@ fn alloc_near(near: usize) -> Option<usize> {
     None
 }
 
+#[cfg(windows)]
 /// The list is the fourth argument. Four pushes and `sub rsp, 0x28` leave the stack aligned for
 /// the call; the original is then jumped to, so its stack arguments are where it looks for them.
 #[unsafe(naked)]
@@ -985,6 +994,185 @@ fn add_section(state: &State, list: usize) {
     }
 }
 
+/// The method the render's `call reg` was to reach, kept by the stub that loads it (Linux).
+#[cfg(target_os = "linux")]
+static LIST_TARGET: AtomicUsize = AtomicUsize::new(0);
+
+/// The 64-bit register number (0 = `rax` .. 15 = `r15`) of `reg`, or `None`.
+#[cfg(target_os = "linux")]
+fn gpr64(reg: iced_x86::Register) -> Option<u8> {
+    use iced_x86::Register;
+    let n = (reg as u32).checked_sub(Register::RAX as u32)?;
+    (n < 16).then_some(n as u8)
+}
+
+/// The instruction that loads the register a `call reg` at `site` calls through, from memory
+/// (not `rip`-relative) and at least 5 bytes long: `(address, its bytes, the register)`. `code`
+/// starts at address `at` and holds the call. The streams decoded from up to `0x100` bytes before
+/// the call that land on it are tried, the longest first; between the load and the call nothing
+/// writes the register and nothing branches.
+#[cfg(target_os = "linux")]
+pub fn dyn_call_load(code: &[u8], at: usize, site: usize) -> Option<(usize, Vec<u8>, u8)> {
+    use iced_x86::{Decoder, DecoderOptions, FlowControl, Mnemonic, OpKind, Register};
+    let offset = site.checked_sub(at)?;
+    let call =
+        Decoder::with_ip(64, code.get(offset..)?, site as u64, DecoderOptions::NONE).decode();
+    if call.mnemonic() != Mnemonic::Call || call.op0_kind() != OpKind::Register {
+        return None;
+    }
+    let reg = call.op0_register();
+    let number = gpr64(reg)?;
+    // `r11` carries the method's address in the stub.
+    if reg == Register::R11 {
+        return None;
+    }
+    for back in (8..=0x100usize.min(offset)).rev() {
+        let start = offset - back;
+        let mut decoder = Decoder::with_ip(
+            64,
+            &code[start..offset],
+            (at + start) as u64,
+            DecoderOptions::NONE,
+        );
+        let mut found = None;
+        let mut whole = true;
+        while decoder.can_decode() {
+            let ins = decoder.decode();
+            if ins.is_invalid() {
+                whole = false;
+                break;
+            }
+            let writes_reg = ins.op_count() > 0
+                && ins.op0_kind() == OpKind::Register
+                && ins.op0_register().full_register() == reg;
+            if ins.mnemonic() == Mnemonic::Mov
+                && writes_reg
+                && ins.op1_kind() == OpKind::Memory
+                && !ins.is_ip_rel_memory_operand()
+                && ins.memory_base() != Register::None
+                && ins.len() >= 5
+            {
+                let from = ins.ip() as usize - at;
+                found = Some((ins.ip() as usize, code[from..from + ins.len()].to_vec()));
+            } else if found.is_some()
+                && (writes_reg || ins.flow_control() != FlowControl::Next)
+                && ins.mnemonic() != Mnemonic::Push
+            {
+                found = None;
+            }
+        }
+        // The stream must end exactly at the call.
+        if whole
+            && decoder.position() == back
+            && let Some((address, bytes)) = found
+        {
+            return Some((address, bytes, number));
+        }
+    }
+    None
+}
+
+/// The stub the load at the render's list call becomes a call of: the load itself, the method
+/// kept in `slot` through `r11`, then [`list_dyn_entry`] put in the register in its place.
+#[cfg(target_os = "linux")]
+pub fn dyn_stub(load: &[u8], reg: u8, slot: usize, entry: usize) -> Vec<u8> {
+    let mut b = load.to_vec();
+    // movabs r11, slot
+    b.extend([0x49, 0xBB]);
+    b.extend((slot as u64).to_le_bytes());
+    // mov [r11], reg
+    b.extend([
+        0x49 | if reg >= 8 { 0x04 } else { 0 },
+        0x89,
+        0x03 | ((reg & 7) << 3),
+    ]);
+    // movabs reg, entry
+    b.extend([0x48 | if reg >= 8 { 0x01 } else { 0 }, 0xB8 + (reg & 7)]);
+    b.extend((entry as u64).to_le_bytes());
+    // ret
+    b.push(0xC3);
+    b
+}
+
+/// Points the render's list call (Linux, `call reg`, the list in `r8`) at [`list_dyn_entry`]: the
+/// instruction at `load` that loads the register ([`dyn_call_load`]: `bytes`, register `reg`)
+/// becomes a call of a stub that runs it, keeps the method and puts the entry there instead.
+/// Called after [`prepare_list_call`], once every other hook of the section is installed.
+///
+/// # Safety
+/// `load` must be that load of this running client's sidebar render
+/// (`crate::found::SidebarList::Register`), and [`prepare_list_call`] done.
+#[cfg(target_os = "linux")]
+pub unsafe fn redirect_dyn_call(load: usize, bytes: &[u8], reg: u8) -> Result<(), HookError> {
+    if STATE.get().is_none() {
+        return Err(HookError::Detour(
+            "the settings sidebar list call has no state".into(),
+        ));
+    }
+    let stub = dyn_stub(
+        bytes,
+        reg,
+        (&raw const LIST_TARGET) as usize,
+        list_dyn_entry as *const () as usize,
+    );
+    let page = crate::linux::detour::near_page(load, &stub, libc::PROT_READ | libc::PROT_EXEC)?;
+    let rel = crate::linux::detour::rel32(load + 5, page)
+        .ok_or_else(|| HookError::Detour("the stub is out of a call's reach".into()))?;
+    let mut patch = vec![0xE8];
+    patch.extend(rel.to_le_bytes());
+    patch.resize(bytes.len(), 0x90);
+    // SAFETY: the load is one whole instruction of the client's, replaced by a call of the stub
+    // (which runs it) and `nop`s up to its length; nothing branches between it and the call
+    // (`dyn_call_load`).
+    unsafe { crate::linux::detour::patch_code(load, load, &patch) }
+}
+
+/// Where the render's list call lands on Linux: every argument register (and `xmm0`..`xmm7`) is
+/// kept while [`on_entry`] sees the list (`r8`), then the method the stub kept is jumped to with
+/// the stack as the call left it. Six pushes and `sub rsp, 0x88` keep the stack aligned.
+#[cfg(target_os = "linux")]
+#[unsafe(naked)]
+unsafe extern "C" fn list_dyn_entry() {
+    std::arch::naked_asm!(
+        "push rdi",
+        "push rsi",
+        "push rdx",
+        "push rcx",
+        "push r8",
+        "push r9",
+        "sub rsp, 0x88",
+        "movdqu [rsp], xmm0",
+        "movdqu [rsp + 0x10], xmm1",
+        "movdqu [rsp + 0x20], xmm2",
+        "movdqu [rsp + 0x30], xmm3",
+        "movdqu [rsp + 0x40], xmm4",
+        "movdqu [rsp + 0x50], xmm5",
+        "movdqu [rsp + 0x60], xmm6",
+        "movdqu [rsp + 0x70], xmm7",
+        "mov rdi, r8",
+        "call {hook}",
+        "movdqu xmm0, [rsp]",
+        "movdqu xmm1, [rsp + 0x10]",
+        "movdqu xmm2, [rsp + 0x20]",
+        "movdqu xmm3, [rsp + 0x30]",
+        "movdqu xmm4, [rsp + 0x40]",
+        "movdqu xmm5, [rsp + 0x50]",
+        "movdqu xmm6, [rsp + 0x60]",
+        "movdqu xmm7, [rsp + 0x70]",
+        "add rsp, 0x88",
+        "pop r9",
+        "pop r8",
+        "pop rcx",
+        "pop rdx",
+        "pop rsi",
+        "pop rdi",
+        "mov r11, qword ptr [rip + {target}]",
+        "jmp r11",
+        hook = sym on_entry,
+        target = sym LIST_TARGET,
+    );
+}
+
 /// A click closure's call, as Windows x64 passes it: the box, the window, the app (and a fourth
 /// register passed through).
 type CallFn = unsafe extern "C-unwind" fn(usize, usize, usize, usize) -> usize;
@@ -1026,3 +1214,73 @@ mod list_call_tests {
 mod stand_in;
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, target_os = "linux"))]
+mod dyn_call_tests {
+    use super::{dyn_call_load, dyn_stub};
+    use iced_x86::{Decoder, DecoderOptions, Mnemonic, Register};
+
+    /// Linux 2.0.101321 from 0xac96144 to the end of the list call, `call r10` at 0xac961d0: the
+    /// method is loaded into `r10` at 0xac96160 (`mov r10, [rcx+0x130]`).
+    const RENDER: [u8; 0x8f] = [
+        0x48, 0x8B, 0x4C, 0x24, 0x48, 0x48, 0x85, 0xC9, 0x0F, 0x84, 0xAC, 0x00, 0x00, 0x00, 0x48,
+        0x8B, 0x44, 0x24, 0x38, 0x48, 0x85, 0xC0, 0x0F, 0x84, 0x9E, 0x00, 0x00, 0x00, 0x4C, 0x8B,
+        0x91, 0x30, 0x01, 0x00, 0x00, 0x48, 0x8B, 0x54, 0x24, 0x40, 0x48, 0x8B, 0x4A, 0x10, 0x48,
+        0xFF, 0xC9, 0x48, 0x83, 0xE1, 0xF0, 0x48, 0x8D, 0x34, 0x08, 0x48, 0x83, 0xC6, 0x10, 0x48,
+        0x8B, 0x84, 0x24, 0xD8, 0x01, 0x00, 0x00, 0x48, 0x8D, 0x8C, 0x24, 0xC0, 0x12, 0x00, 0x00,
+        0x48, 0x89, 0x41, 0x10, 0x0F, 0x10, 0x84, 0x24, 0xC8, 0x01, 0x00, 0x00, 0x0F, 0x29, 0x01,
+        0x48, 0x8B, 0x84, 0x24, 0xD0, 0x00, 0x00, 0x00, 0x4C, 0x8D, 0x84, 0x24, 0x00, 0x0A, 0x00,
+        0x00, 0x49, 0x89, 0x40, 0x10, 0x0F, 0x10, 0x84, 0x24, 0xC0, 0x00, 0x00, 0x00, 0x41, 0x0F,
+        0x29, 0x00, 0x48, 0x83, 0xEC, 0x08, 0x48, 0x8D, 0xBC, 0x24, 0x38, 0x03, 0x00, 0x00, 0x4C,
+        0x8B, 0x4C, 0x24, 0x18, 0x53, 0x41, 0xFF, 0xD2,
+    ];
+    const AT: usize = 0xac96144;
+
+    #[test]
+    fn the_load_of_the_list_calls_register_is_found() {
+        let (load, bytes, reg) = dyn_call_load(&RENDER, AT, 0xac961d0).unwrap();
+        assert_eq!(load, 0xac96160);
+        assert_eq!(bytes, [0x4C, 0x8B, 0x91, 0x30, 0x01, 0x00, 0x00]);
+        assert_eq!(reg, 10);
+        // Not a `call reg` there: nothing.
+        assert_eq!(dyn_call_load(&RENDER, AT, 0xac96160), None);
+    }
+
+    #[test]
+    fn a_load_the_register_is_overwritten_after_is_not_taken() {
+        // `mov r10, [rcx+0x130]; mov r10, rax; call r10`.
+        let code = [
+            0x4C, 0x8B, 0x91, 0x30, 0x01, 0x00, 0x00, 0x49, 0x89, 0xC2, 0x41, 0xFF, 0xD2,
+        ];
+        assert_eq!(dyn_call_load(&code, 0x1000, 0x100a), None);
+    }
+
+    #[test]
+    fn the_stub_loads_keeps_and_replaces_the_register() {
+        let load = [0x4C, 0x8B, 0x91, 0x30, 0x01, 0x00, 0x00];
+        let stub = dyn_stub(&load, 10, 0x1122_3344_5566_7788, 0x99AA_BBCC_DDEE_FF00);
+        let all: Vec<_> = Decoder::with_ip(64, &stub, 0x1000, DecoderOptions::NONE)
+            .into_iter()
+            .collect();
+        assert_eq!(all.len(), 5);
+        assert_eq!(all[0].op0_register(), Register::R10);
+        assert_eq!(
+            (all[1].op0_register(), all[1].immediate64()),
+            (Register::R11, 0x1122_3344_5566_7788)
+        );
+        assert_eq!(all[2].memory_base(), Register::R11);
+        assert_eq!(all[2].op1_register(), Register::R10);
+        assert_eq!(
+            (all[3].op0_register(), all[3].immediate64()),
+            (Register::R10, 0x99AA_BBCC_DDEE_FF00)
+        );
+        assert_eq!(all[4].mnemonic(), Mnemonic::Ret);
+        // A low register: `rax`.
+        let low = dyn_stub(&[0x48, 0x8B, 0x80, 0x30, 0x01, 0x00, 0x00], 0, 1, 2);
+        let all: Vec<_> = Decoder::with_ip(64, &low, 0, DecoderOptions::NONE)
+            .into_iter()
+            .collect();
+        assert_eq!(all[2].op1_register(), Register::RAX);
+        assert_eq!(all[3].op0_register(), Register::RAX);
+    }
+}

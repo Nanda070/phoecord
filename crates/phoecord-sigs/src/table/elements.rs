@@ -83,10 +83,34 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
         "modifier_update",
         modifier_update(ix).map(|update| update.func),
     );
+    let avatar = avatar_layout(ix);
     put(
         "avatar_render",
-        avatar_layout(ix).map(|avatar| avatar.render_closure),
+        avatar
+            .as_ref()
+            .map(|a| a.render_closure)
+            .map_err(Clone::clone),
     );
+    put(
+        "avatar_render_2",
+        avatar
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|a| a.twin.ok_or_else(|| "one avatar render closure".to_owned())),
+    );
+    for (at, name) in ["avatar_render_3", "avatar_render_4"]
+        .into_iter()
+        .enumerate()
+    {
+        put(
+            name,
+            avatar.as_ref().map_err(Clone::clone).and_then(|a| {
+                Some(a.plain[at])
+                    .filter(|&f| f != 0)
+                    .ok_or_else(|| "no plain-cell avatar closure".to_owned())
+            }),
+        );
+    }
     let banners = banner_renders(ix);
     for (at, name) in BANNER_RENDERS.iter().enumerate() {
         put(
@@ -974,6 +998,16 @@ pub struct AvatarLayout {
     /// The closure GPUI's cached component path calls to render one avatar (`avatar_render`),
     /// `(out, &RefCell<Option<Avatar>>, window, cx) -> out`.
     pub render_closure: usize,
+    /// A second, byte-identical copy of that closure (`avatar_render_2`; Linux 2.0.101321
+    /// compiles two, 3.4.4).
+    #[serde(default)]
+    pub twin: Option<usize>,
+    /// Closures that take the avatar out of a plain `Option` cell (no `RefCell` flag: the
+    /// avatar's first word at the cell's start, `-2` for `None`) and call the same render
+    /// (`avatar_render_3`, `avatar_render_4`; the popout's avatar on Linux 2.0.101321, 3.4.4).
+    /// 0 for none.
+    #[serde(default)]
+    pub plain: [usize; 2],
 }
 
 /// [`AvatarLayout`]: the component render closures take the component out of its cell (the
@@ -997,18 +1031,23 @@ pub fn avatar_layout(ix: &Index<'_>) -> Found<AvatarLayout> {
             .any(|step| matches!(step.op, Op::Store { value: Value::Imm(v), offset: 8, size: 8, .. } if v == u64::MAX - 1))
     });
     let mut found = Vec::new();
+    let mut renders = Vec::new();
     for closure in closures.iter() {
         let steps = closure.steps();
+        // The copy's length goes into the third argument register just before the copy's call;
+        // on Linux x86-64 that call goes to libc's `memcpy` through the GOT, which the index does
+        // not resolve to a call, so there the length is taken without one.
         let Some(copy) = steps
             .iter()
             .enumerate()
             .find_map(|(at, step)| match step.op {
                 Op::Imm { reg, value }
                     if reg == len_arg
-                        && steps[at..]
-                            .iter()
-                            .take(3)
-                            .any(|s| matches!(s.op, Op::Call(_))) =>
+                        && (ix.isa == (crate::index::Isa::X86_64 { win64: false })
+                            || steps[at + 1..]
+                                .iter()
+                                .take(3)
+                                .any(|s| matches!(s.op, Op::Call(_)))) =>
                 {
                     Some(value)
                 }
@@ -1017,42 +1056,77 @@ pub fn avatar_layout(ix: &Index<'_>) -> Found<AvatarLayout> {
         else {
             continue;
         };
-        let calls = closure.calls();
-        // The first call copies, the second renders.
-        let Some(&render) = calls.get(1) else {
+        // The render: the first callee whose head compares the size byte with the table's sides
+        // (Windows: the call after the copy; Linux: the first resolved call, the copy's being
+        // libc's).
+        let size_at = closure.calls().into_iter().take(3).find_map(|render| {
+            ix.func(render)
+                .ok()?
+                .steps()
+                .iter()
+                .take(RENDER_HEAD)
+                .find_map(|step| match step.op {
+                    Op::CmpMem {
+                        base,
+                        offset,
+                        size: 1,
+                        value: TABLE_SIDES,
+                    } if base == cell_arg => usize::try_from(offset).ok().map(|o| (o, render)),
+                    _ => None,
+                })
+        });
+        let (Some((size_at, render)), Ok(copy)) = (size_at, usize::try_from(copy)) else {
             continue;
         };
-        let Ok(render) = ix.func(render) else {
-            continue;
-        };
-        let size_at = render
-            .steps()
-            .iter()
-            .take(RENDER_HEAD)
-            .find_map(|step| match step.op {
-                Op::CmpMem {
-                    base,
-                    offset,
-                    size: 1,
-                    value: TABLE_SIDES,
-                } if base == cell_arg => usize::try_from(offset).ok(),
-                _ => None,
-            });
-        let (Some(size_at), Ok(copy)) = (size_at, usize::try_from(copy)) else {
-            continue;
-        };
+        renders.push(render);
         found.push(AvatarLayout {
             at: 8,
             len: copy + 8,
             size_at,
             render_closure: closure.start,
+            twin: None,
+            plain: [0; 2],
         });
     }
-    let [layout] = found[..] else {
-        return Err(format!("avatar render closures: {found:x?}"));
+    let mut layout = match found[..] {
+        [layout] => layout,
+        // Two copies of the same closure (Linux 2.0.101321): both are hooked.
+        [first, second]
+            if (first.at, first.len, first.size_at) == (second.at, second.len, second.size_at) =>
+        {
+            AvatarLayout {
+                twin: Some(second.render_closure),
+                ..first
+            }
+        }
+        _ => return Err(format!("avatar render closures: {found:x?}")),
     };
     if layout.size_at >= layout.len {
         return Err(format!("avatar size byte past the avatar: {layout:x?}"));
+    }
+    // The render's other callers that take the avatar out of a plain cell: `[cell] = -2` early,
+    // through the pointer the second argument points at.
+    if let Some(&render) = renders.first() {
+        let mut plain = ix
+            .func(render)?
+            .callers()
+            .iter()
+            .filter(|f| f.start != layout.render_closure && Some(f.start) != layout.twin)
+            .filter(|f| {
+                let head = f.head(HEAD);
+                head.iter().any(|step| {
+                    matches!(step.op, Op::Load { base, offset: 0, size: 8, .. } if base == cell_arg)
+                }) && head.iter().any(|step| {
+                    matches!(step.op, Op::Store { value: Value::Imm(v), offset: 0, size: 8, .. } if v == u64::MAX - 1)
+                })
+            })
+            .map(|f| f.start)
+            .collect::<Vec<_>>();
+        plain.sort_unstable();
+        plain.dedup();
+        for (slot, start) in layout.plain.iter_mut().zip(plain) {
+            *slot = start;
+        }
     }
     Ok(layout)
 }
