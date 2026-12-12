@@ -243,6 +243,9 @@ pub fn install_target_shortcut(
     log: &InstallLog,
     t: &Target,
 ) -> Result<Outcome> {
+    if env.skip_host_write("shortcuts (Start menu, desktop, .desktop entries)") {
+        return Ok(Outcome::Unsupported(env.os));
+    }
     let Some(file) = target_path(env, t) else {
         return Ok(Outcome::Unsupported(env.os));
     };

@@ -79,6 +79,7 @@ impl Mode {
                 proxy_exe: PathBuf::new(),
                 start_menu: s.join("start-menu"),
                 applications_dir: s.join("applications"),
+                portable: false,
             },
             None => Env::system()?,
         };
@@ -521,6 +522,11 @@ impl Backend {
         self.spawn("uninstall", move |b| {
             let r = (|| -> Result<UninstallReport> {
                 let env = b.mode.env()?;
+                if env.skip_host_write("uninstall (nothing was installed on this PC)") {
+                    anyhow::bail!(
+                        "portable mode: nothing was installed on this PC; delete the PhoeCord Portable folder to remove it"
+                    );
+                }
                 let sys = b.mode.system();
                 phoecord_installer::uninstall::uninstall_all(&env, sys.as_ref())
             })();

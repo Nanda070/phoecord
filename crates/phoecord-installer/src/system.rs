@@ -42,9 +42,25 @@ pub struct Env {
     pub start_menu: PathBuf,
     /// Linux: the user's `applications` folder (`$XDG_DATA_HOME/applications`).
     pub applications_dir: PathBuf,
+    /// Portable mode (`phoecord_core::portable`): nothing is written to the PC (the registry,
+    /// shortcuts, Discord's own settings, the system updater). Set by [`Env::system`] from the
+    /// running executable; a field so tests inject it.
+    pub portable: bool,
 }
 
 impl Env {
+    /// Portable mode's guard: `true` when `what` must not be done on the PC. The first time per
+    /// process it also logs `portable: skipped <what>`.
+    pub fn skip_host_write(&self, what: &str) -> bool {
+        if !self.portable {
+            return false;
+        }
+        if let Some(line) = phoecord_core::portable::note_skipped(what) {
+            tracing::info!("{line}");
+        }
+        true
+    }
+
     pub fn system() -> Result<Env> {
         let home = dirs::home_dir().context("cannot find the home folder")?;
         Ok(Env {
@@ -58,6 +74,7 @@ impl Env {
             applications_dir: dirs::data_dir()
                 .unwrap_or_else(|| home.join(".local/share"))
                 .join("applications"),
+            portable: phoecord_core::portable::current().is_some(),
             home,
         })
     }
@@ -175,6 +192,20 @@ fn run(cmd: &mut Command) -> Result<()> {
     Ok(())
 }
 
+/// Last line of defence of portable mode: [`RealSystem`] refuses to write the registry, a
+/// shortcut, a launchd or systemd entry. The callers guard first (`Env::skip_host_write`), so this
+/// only fires for a path that was missed, and says so as an error instead of writing to the PC.
+pub(crate) fn host_write(portable: bool, what: &str) -> Result<()> {
+    if portable {
+        bail!("portable mode does not write to the PC ({what})");
+    }
+    Ok(())
+}
+
+fn host_write_now(what: &str) -> Result<()> {
+    host_write(phoecord_core::portable::current().is_some(), what)
+}
+
 /// The real machine. Never constructed by tests.
 pub struct RealSystem;
 
@@ -192,12 +223,14 @@ impl System for RealSystem {
     }
 
     fn run_key_set(&self, name: &str, value: &str) -> Result<()> {
+        host_write_now("the Run key")?;
         run(phoecord_proxy::process::command("reg").args([
             "add", RUN_KEY, "/v", name, "/t", "REG_SZ", "/d", value, "/f",
         ]))
     }
 
     fn run_key_delete(&self, name: &str) -> Result<()> {
+        host_write_now("the Run key")?;
         run(phoecord_proxy::process::command("reg").args(["delete", RUN_KEY, "/v", name, "/f"]))
     }
 
@@ -222,23 +255,27 @@ impl System for RealSystem {
     }
 
     fn launchctl_load(&self, plist: &Path) -> Result<()> {
+        host_write_now("launchd")?;
         run(phoecord_proxy::process::command("launchctl")
             .args(["load", "-w"])
             .arg(plist))
     }
 
     fn launchctl_unload(&self, plist: &Path) -> Result<()> {
+        host_write_now("launchd")?;
         run(phoecord_proxy::process::command("launchctl")
             .args(["unload", "-w"])
             .arg(plist))
     }
 
     fn systemd_enable(&self, unit: &str) -> Result<()> {
+        host_write_now("systemd")?;
         run(phoecord_proxy::process::command("systemctl").args(["--user", "daemon-reload"]))?;
         run(phoecord_proxy::process::command("systemctl").args(["--user", "enable", "--now", unit]))
     }
 
     fn systemd_disable(&self, unit: &str) -> Result<()> {
+        host_write_now("systemd")?;
         run(phoecord_proxy::process::command("systemctl")
             .args(["--user", "disable", "--now", unit]))
     }
@@ -250,6 +287,7 @@ impl System for RealSystem {
         args: &str,
         description: &str,
     ) -> Result<()> {
+        host_write_now("a shortcut")?;
         run(phoecord_proxy::process::command("powershell").args([
             "-NoProfile",
             "-Command",
@@ -258,6 +296,7 @@ impl System for RealSystem {
     }
 
     fn shortcut_brand(&self, lnk: &Path, icon: Option<&Path>, app_id: &str) -> Result<()> {
+        host_write_now("a shortcut")?;
         run(phoecord_proxy::process::command("powershell").args([
             "-NoProfile",
             "-EncodedCommand",
@@ -423,6 +462,7 @@ pub mod fake {
             proxy_exe: root.join("bin/phoecord"),
             start_menu: root.join("appdata/Start Menu/Programs"),
             applications_dir: root.join("home/.local/share/applications"),
+            portable: false,
         }
     }
 

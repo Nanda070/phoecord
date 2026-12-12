@@ -88,6 +88,9 @@ fn write_logged(log: &InstallLog, path: &Path, text: &str) -> Result<()> {
 /// Register autostart for `env.os`. Safe to repeat: files are rewritten, nothing is logged twice, and
 /// the OS registration is only made the first time.
 pub fn install_autostart(env: &Env, sys: &dyn System, log: &InstallLog) -> Result<()> {
+    if env.skip_host_write("autostart (Run key, launch agent, systemd unit)") {
+        return Ok(());
+    }
     match env.os {
         Os::Windows => {
             let value = format!("\"{}\" run", env.proxy_exe.display());

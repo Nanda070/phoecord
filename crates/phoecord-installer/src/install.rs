@@ -116,8 +116,18 @@ pub fn install_target_with_progress(
     let log = InstallLog::in_dir(&env.data_dir);
     let before = log.read()?.len();
     let ca_pem = step(on, Phase::Certificate, || ensure_ca(env, sys, &log))?;
-    step(on, Phase::Autostart, || install_autostart(env, sys, &log))?;
+    if env.portable {
+        install_autostart(env, sys, &log)?; // logs the skip, writes nothing
+        on(Phase::Autostart, PhaseState::Skipped);
+    } else {
+        step(on, Phase::Autostart, || install_autostart(env, sys, &log))?;
+    }
     let shortcut = match target {
+        Some(_) if env.portable => {
+            env.skip_host_write("shortcuts (Start menu, desktop, .desktop entries)");
+            on(Phase::Shortcut, PhaseState::Skipped);
+            Outcome::Unsupported(env.os)
+        }
         Some(t) => {
             let o = step(on, Phase::Shortcut, || {
                 install_target_shortcut(env, sys, &log, t)
@@ -135,7 +145,11 @@ pub fn install_target_with_progress(
     // The chosen install, opened at sign-in instead of Discord's own Run value. On by default; the
     // user's "off" (the Settings switch, `--no-discord-autostart`) is kept and respected.
     let discord_autostart = match target {
-        Some(t) if env.os == Os::Windows && !crate::discord_autostart::opted_out(env) => {
+        Some(t)
+            if env.os == Os::Windows
+                && !env.portable
+                && !crate::discord_autostart::opted_out(env) =>
+        {
             Some(step(on, Phase::DiscordAutostart, || {
                 crate::discord_autostart::enable(env, sys, &log, t)
             })?)
@@ -285,5 +299,112 @@ mod tests {
         let log = InstallLog::in_dir(&e.data_dir).read().unwrap();
         assert!(!log.iter().any(|e| matches!(e.step, Step::CaTrusted { .. })));
         assert!(log.iter().any(|e| matches!(e.step, Step::File { .. })));
+    }
+
+    /// Portable mode (`Env::portable`, injected here): nothing but the CA step reaches the PC.
+    /// The CA is M3's (the trust is made and removed by the launch there).
+    mod portable {
+        use super::*;
+        use crate::discord_autostart as da;
+        use crate::early_access;
+        use crate::shortcut::Target;
+
+        fn portable_env(os: Os) -> (tempfile::TempDir, Env, FakeSystem, InstallLog) {
+            let t = tempfile::tempdir().unwrap();
+            let mut e = env(os, t.path());
+            e.portable = true;
+            let log = InstallLog::in_dir(&e.data_dir);
+            (t, e, FakeSystem::default(), log)
+        }
+
+        fn only_trust(sys: &FakeSystem) -> bool {
+            sys.calls().iter().all(|c| c.starts_with("trust_ca"))
+        }
+
+        #[test]
+        fn setup_registers_no_autostart_and_no_shortcut() {
+            for os in [Os::Windows, Os::MacOs, Os::Linux] {
+                let (_t, e, sys, _log) = portable_env(os);
+                let target = Target {
+                    channel: crate::Channel::Phoenix,
+                    root: None,
+                };
+                let mut phases = Vec::new();
+                let r = install_target_with_progress(&e, &sys, Some(&target), &mut |p, s| {
+                    phases.push((p, s))
+                })
+                .unwrap();
+                assert!(only_trust(&sys), "{os:?}: {:?}", sys.calls());
+                assert!(sys.run_values.borrow().is_empty());
+                assert!(r.discord_autostart.is_none());
+                assert!(!matches!(r.shortcut, Outcome::Created { .. }));
+                assert!(!crate::autostart::is_installed(&e), "{os:?}");
+                assert!(!e.start_menu.exists() && !e.applications_dir.exists());
+                assert!(phases.contains(&(Phase::Autostart, PhaseState::Skipped)));
+                assert!(phases.contains(&(Phase::Shortcut, PhaseState::Skipped)));
+            }
+        }
+
+        #[test]
+        fn discord_autostart_is_not_touched() {
+            let (_t, e, sys, log) = portable_env(Os::Windows);
+            let target = Target {
+                channel: crate::Channel::Phoenix,
+                root: None,
+            };
+            sys.run_values
+                .borrow_mut()
+                .push(("Discord".into(), "C:/Discord/Update.exe".into()));
+            assert_eq!(
+                da::enable(&e, &sys, &log, &target).unwrap(),
+                da::Outcome::Portable
+            );
+            assert!(da::enforce(&e, &sys).unwrap().is_empty());
+            da::disable(&e, &sys, &log).unwrap();
+            assert!(sys.calls().is_empty(), "{:?}", sys.calls());
+            assert_eq!(sys.run_values.borrow().len(), 1);
+            assert!(!e.data_dir.join(da::OPT_OUT_FILE).exists());
+        }
+
+        #[test]
+        fn no_shortcut_of_any_kind() {
+            let (t, e, sys, log) = portable_env(Os::Windows);
+            let desktop = t.path().join("Desktop");
+            std::fs::create_dir_all(&desktop).unwrap();
+            let target = Target {
+                channel: crate::Channel::Phoenix,
+                root: None,
+            };
+            assert!(matches!(
+                crate::shortcut::install_target_shortcut(&e, &sys, &log, &target).unwrap(),
+                Outcome::Unsupported(_)
+            ));
+            assert!(
+                early_access::ensure_shortcuts(&e, &sys, Some(&desktop), Some(t.path()))
+                    .unwrap()
+                    .is_empty()
+            );
+            assert!(
+                crate::phoenix_release::create_shortcuts(&e, &sys, Some(&desktop))
+                    .unwrap()
+                    .is_empty()
+            );
+            assert!(early_access::repair_shortcut_icons(&e, &sys, Some(&desktop), &[]).is_empty());
+            let (_t2, linux, sys2, _) = portable_env(Os::Linux);
+            assert!(
+                early_access::linux_shortcuts(&linux, &[])
+                    .unwrap()
+                    .is_empty()
+            );
+            assert!(sys.calls().is_empty() && sys2.calls().is_empty());
+            assert_eq!(std::fs::read_dir(&desktop).unwrap().count(), 0);
+            assert!(!e.start_menu.exists() && !linux.applications_dir.exists());
+        }
+
+        #[test]
+        fn the_real_system_refuses_what_a_guard_missed() {
+            assert!(crate::system::host_write(true, "the Run key").is_err());
+            assert!(crate::system::host_write(false, "the Run key").is_ok());
+        }
     }
 }

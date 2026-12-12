@@ -190,7 +190,9 @@ pub fn ensure_shortcuts(
     desktop: Option<&Path>,
     phoecord_install: Option<&Path>,
 ) -> Result<Vec<PathBuf>> {
-    if env.os != Os::Windows {
+    if env.os != Os::Windows
+        || env.skip_host_write("shortcuts (Start menu, desktop, .desktop entries)")
+    {
         return Ok(Vec::new());
     }
     let channel = crate::Channel::Phoenix;
@@ -289,6 +291,9 @@ pub fn repair_shortcut_icons(
     clients: &[discover::Client],
 ) -> Vec<PathBuf> {
     let mut changed = Vec::new();
+    if env.skip_host_write("shortcuts (Start menu, desktop, .desktop entries)") {
+        return changed;
+    }
     for client in clients
         .iter()
         .filter(|c| c.channel == crate::Channel::Phoenix)
@@ -310,7 +315,9 @@ pub fn repair_shortcut_icons(
 /// removes them; a file that already has the wanted text is not touched. Nothing is made when
 /// `clients` holds no Phoenix, or on another OS. Returns the files written.
 pub fn linux_shortcuts(env: &Env, clients: &[discover::Client]) -> Result<Vec<PathBuf>> {
-    if env.os != Os::Linux {
+    if env.os != Os::Linux
+        || env.skip_host_write("shortcuts (Start menu, desktop, .desktop entries)")
+    {
         return Ok(Vec::new());
     }
     let phoenixes: Vec<&discover::Client> = clients

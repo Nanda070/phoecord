@@ -303,6 +303,9 @@ pub fn create_shortcuts(
     sys: &dyn System,
     desktop: Option<&Path>,
 ) -> anyhow::Result<Vec<PathBuf>> {
+    if env.skip_host_write("shortcuts (Start menu, desktop, .desktop entries)") {
+        return Ok(Vec::new());
+    }
     fs::create_dir_all(&env.data_dir)?;
     let log = InstallLog::in_dir(&env.data_dir);
     let mut made = Vec::new();

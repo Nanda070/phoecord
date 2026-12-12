@@ -54,6 +54,8 @@ pub enum Outcome {
     Unsupported(Os),
     /// The user turned the option off (see [`OPT_OUT_FILE`]); nothing was changed.
     OptedOut,
+    /// Portable mode: the PC's Run key and Discord's settings are never touched.
+    Portable,
     /// The option is on: PhoeCord's value is written; these are the names of Discord's own Run
     /// values taken away now.
     Enabled { removed: Vec<String> },
@@ -207,6 +209,9 @@ pub fn default_target(listed: &[Client]) -> Option<Target> {
 /// Turn the option on for `t`: write PhoeCord's Run value and take Discord's own away. Safe to
 /// repeat. Does nothing (and says so) when the user turned the option off.
 pub fn enable(env: &Env, sys: &dyn System, log: &InstallLog, t: &Target) -> Result<Outcome> {
+    if env.skip_host_write("opening Discord at sign-in (Run key, Discord's settings)") {
+        return Ok(Outcome::Portable);
+    }
     if env.os != Os::Windows {
         return Ok(Outcome::Unsupported(env.os));
     }
@@ -294,6 +299,9 @@ pub(crate) fn restore_setting(path: &Path) -> Result<()> {
 /// again, take it away again. Returns the names removed. Never changes anything when the option is
 /// off. Errors are for the caller to log: starting Discord must not wait on this.
 pub fn enforce(env: &Env, sys: &dyn System) -> Result<Vec<String>> {
+    if env.skip_host_write("Discord's own autostart (Run key, Discord's settings)") {
+        return Ok(Vec::new());
+    }
     if !is_on(env) {
         return Ok(Vec::new());
     }
@@ -305,6 +313,9 @@ pub fn enforce(env: &Env, sys: &dyn System) -> Result<Vec<String>> {
 /// that was taken away, and drop those steps from the log. Remembers the choice
 /// ([`OPT_OUT_FILE`]), so a repair does not turn it on again.
 pub fn disable(env: &Env, sys: &dyn System, log: &InstallLog) -> Result<()> {
+    if env.skip_host_write("Discord's own autostart (Run key, Discord's settings)") {
+        return Ok(());
+    }
     if env.os != Os::Windows {
         return Ok(());
     }
