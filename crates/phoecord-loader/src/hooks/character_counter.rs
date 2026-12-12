@@ -112,6 +112,10 @@ fn show(value: Option<(usize, usize, Tone)>) -> bool {
 /// drawn inside the composer's render, and sees what the composer's hook worked out in the
 /// render before).
 static COMPOSER_ENTITY: AtomicU64 = AtomicU64::new(0);
+/// Until when ([`now_ms`], 0 never) the fetch task notifies the composer on each run, after the
+/// draft last changed, and for how long.
+static SETTLE: AtomicU32 = AtomicU32::new(0);
+const SETTLE_MS: u32 = 1200;
 
 /// The count's block in the button row: the same pieces, with a gap before the buttons.
 fn row_style_in_row(tone: Tone) -> Style {
@@ -336,13 +340,8 @@ pub unsafe fn spawn_fetch<M: Memory + Send + Sync + 'static>(
                     .text
                     .lock()
                     .is_ok_and(|mut t| t.replace(text.clone()).as_deref() != Some(text.as_str()));
-                // A changed draft draws the composer again at once, outside any draw, whether or
-                // not the composer's own refresh is running.
-                let entity = COMPOSER_ENTITY.load(Ordering::Acquire);
-                if changed && entity != 0 {
-                    // SAFETY: the watch chain runs after a frame on the client's UI thread with
-                    // its app; the id is the one the composer's render was given.
-                    unsafe { crate::hooks::frames::notify(app, entity) };
+                if changed {
+                    SETTLE.store(now.wrapping_add(SETTLE_MS).max(1), Ordering::Release);
                 }
             }
             Ok(None) => {}
@@ -351,6 +350,16 @@ pub unsafe fn spawn_fetch<M: Memory + Send + Sync + 'static>(
                     *f = Some(why);
                 }
             }
+        }
+        // The composer is drawn again, outside any draw, while the draft has just changed and
+        // for a moment after: the row shows what the render before it worked out, so the last
+        // change of a burst needs one more render after the count was published.
+        let settle = SETTLE.load(Ordering::Acquire);
+        let entity = COMPOSER_ENTITY.load(Ordering::Acquire);
+        if settle != 0 && !has_come(now, settle) && entity != 0 {
+            // SAFETY: the watch chain runs after a frame on the client's UI thread with its
+            // app; the id is the one the composer's render was given.
+            unsafe { crate::hooks::frames::notify(app, entity) };
         }
     });
 }
