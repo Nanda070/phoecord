@@ -304,6 +304,7 @@ extern "C" fn on_entry(sret: usize, this: usize, window: usize, cx: usize) {
         return;
     }
     if !RETURNED.swap(true, Ordering::Relaxed) {
+        super::mana_theme::settings_opened();
         (state.log)("settings render: the original returned (first call)");
     }
     state.breaker.guard(

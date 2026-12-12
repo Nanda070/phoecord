@@ -424,6 +424,12 @@ pub enum ReadBack {
         gradient: u8,
         /// The colour at the probe token's slot, `0xRRGGBBAA`.
         probe: Option<u32>,
+        /// The theme reference's tag: 0 a plain reference, 1 an `Arc` of the client's theme.
+        theme_tag: u64,
+        /// The colour at the probe slot in the theme reference's own table (an `Arc` theme
+        /// only; read, never written), to tell whether a view that reads the theme itself and
+        /// not the colour reference sees the painted colours.
+        theme_probe: Option<u32>,
     },
     Unreadable(String),
 }
@@ -437,13 +443,17 @@ impl ReadBack {
                 tag,
                 gradient,
                 probe,
+                theme_tag,
+                theme_probe,
             } => {
                 let hex = |v: Option<u32>| v.map_or("none".to_string(), |v| format!("#{v:08x}"));
                 format!(
-                    "{} colours (tag {tag}), gradient tag {gradient}, {PROBE} {} (the theme's {})",
+                    "{} colours (tag {tag}), gradient tag {gradient}, {PROBE} {} (the theme's {}), \
+                     theme reference tag {theme_tag}, its {PROBE} {}",
                     if *ours { "painted" } else { "unpainted" },
                     hex(*probe),
-                    hex(expected)
+                    hex(expected),
+                    hex(*theme_probe)
                 )
             }
             ReadBack::Unreadable(why) => format!("unreadable ({why})"),
@@ -708,21 +718,34 @@ impl Engine {
             Ok(t) => t.first().map(|&(at, _)| at),
             Err(why) => return ReadBack::Unreadable(why),
         };
+        let probe_at = probe;
         let probe = table.zip(probe).and_then(|(t, p)| {
             let mut b = [0u8; 4];
             c.read(t + p, &mut b).then(|| u32::from_le_bytes(b))
         });
+        let theme_tag = raw.word(l.theme_ref).unwrap_or(u64::MAX);
+        let theme_probe = match (theme_tag, raw.word(l.theme_ref + 8), probe_at) {
+            (1, Some(ptr), Some(p)) if ptr != 0 => (ptr as usize)
+                .checked_add(l.arc_theme_colors + p)
+                .and_then(|a| {
+                    let mut b = [0u8; 4];
+                    c.read(a, &mut b).then(|| u32::from_le_bytes(b))
+                }),
+            _ => None,
+        };
         ReadBack::Read {
             ours: table.is_some_and(|t| self.tables.iter().any(|p| p.at == t)),
             tag: raw.word(l.colors_ref).unwrap_or(u64::MAX),
             gradient: raw.bytes()[l.gradient_tag],
             probe,
+            theme_tag,
+            theme_probe,
         }
     }
 }
 
 #[cfg(native_hooks)]
-pub use install::{Targets, log_line, on_frame, prepare, set_theme};
+pub use install::{Targets, log_line, on_frame, prepare, set_theme, settings_opened};
 
 /// Plain Rust detours and calls, C-like signatures: the same on Windows and Linux (3.4.4). On
 /// Linux 2.0.101321 `set_global` takes `(app, value)` in `rdi`/`rsi`, `global` and `sync_theme`
@@ -869,6 +892,17 @@ mod install {
     static OVERLAY: AtomicUsize = AtomicUsize::new(0);
     /// A theme waits for the UI thread: the overlay render checks this one load.
     static PENDING: AtomicBool = AtomicBool::new(false);
+    /// The settings modal drew for the first time: the next frame reads the theme back and logs it.
+    static SETTINGS_OPENED: AtomicBool = AtomicBool::new(false);
+    /// How many times the client installed a theme through the detour.
+    static INSTALLS: AtomicUsize = AtomicUsize::new(0);
+
+    /// The settings modal's first draw (`settings_page`): the next frame logs what the installed
+    /// theme holds then, with how many themes the client installed since the start, so a modal
+    /// drawn in other colours than the window shows which table it reads.
+    pub fn settings_opened() {
+        SETTINGS_OPENED.store(true, Ordering::Release);
+    }
 
     thread_local! {
         static INSIDE: Cell<bool> = const { Cell::new(false) };
@@ -1006,6 +1040,7 @@ mod install {
         if incoming == 0 || state.off.load(Ordering::Relaxed) || INSIDE.with(Cell::get) {
             return pass();
         }
+        INSTALLS.fetch_add(1, Ordering::Relaxed);
         INSIDE.with(|i| i.set(true));
         let mut engine = state.engine.lock().unwrap_or_else(PoisonError::into_inner);
         // The client's value goes in as it came, its colour tables painted first.
@@ -1138,6 +1173,13 @@ mod install {
             Ok(engine) if engine.has_base() => {}
             _ => return false,
         }
+        if SETTINGS_OPENED.swap(false, Ordering::AcqRel)
+            && let Ok(engine) = state.engine.try_lock()
+        {
+            // SAFETY: as above.
+            unsafe { read_back(state, &engine, app, "the settings modal's first draw") };
+            return false;
+        }
         let now = crate::hooks::frames::now_ms();
         let last = state.checked_at.load(Ordering::Relaxed);
         if last != 0 && !crate::hooks::frames::has_come(now, last.wrapping_add(CHECK_EVERY_MS)) {
@@ -1157,7 +1199,8 @@ mod install {
     /// # Safety
     /// On the client's UI thread with its own app, the client's theme installed.
     unsafe fn read_back(state: &State, engine: &Engine, app: usize, when: &str) {
-        if state.checks.load(Ordering::Relaxed) >= CHECKS_LOGGED {
+        let forced = when.starts_with("the settings");
+        if !forced && state.checks.load(Ordering::Relaxed) >= CHECKS_LOGGED {
             return;
         }
         let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1170,11 +1213,20 @@ mod install {
         }))
         .unwrap_or_else(|_| ReadBack::Unreadable("App::global panicked".into()));
         let mut last = state.checked.lock().unwrap_or_else(PoisonError::into_inner);
-        if last.as_ref() == Some(&read) {
+        if last.as_ref() == Some(&read) && !forced {
             return;
         }
         let expected = state.probe.and_then(|p| engine.palette().value_at(p));
-        (state.log)(&format!("{ID}: read back {when}: {}", read.line(expected)));
+        (state.log)(&format!(
+            "{ID}: read back {when}: {} ({} installs seen, {} tables painted)",
+            read.line(expected),
+            INSTALLS.load(Ordering::Relaxed),
+            engine.tables()
+        ));
+        if forced {
+            *last = Some(read);
+            return;
+        }
         *last = Some(read);
         if state.checks.fetch_add(1, Ordering::Relaxed) + 1 == CHECKS_LOGGED {
             (state.log)(&format!("{ID}: further read-backs are not logged"));
@@ -1725,6 +1777,12 @@ background-base-lowest = \"#ff0000\"
         assert!(
             read.line(Some(0xff00ffff))
                 .starts_with("painted colours (tag 2)")
+        );
+        assert!(
+            read.line(None)
+                .contains("theme reference tag 1, its background-base-low #"),
+            "{}",
+            read.line(None)
         );
         let fresh = other.value();
         let unseen = engine.read_back(&fake, fresh.bytes().as_ptr() as usize, probe);
