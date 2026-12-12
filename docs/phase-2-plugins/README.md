@@ -104,6 +104,8 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.65** | OnePingPerDM | everything | rail, channel and member lists, roles, friends | ctyzc | 1.x | 3.2.3 | ✅ |
 | **P.66** | PermissionFreeWill | everything | rail, channel and member lists, roles, friends | ctyzc (ruling 2026-12-12) | 1.x | 3.2.3 | ⏳ |
 | **P.67** | PlainFolderIcon | everything | rail, channel and member lists, roles, friends | meeeooooowwwwwww (ruling 2026-12-12) | 1.x | 3.2.3 | ⏳ assigned 2026-12-12 |
+| **P.66** | PermissionFreeWill | a live check (2.5.1): "Edit Permissions" in a channel's menu opens the window with the channel's holders and permissions, and a saved deny of View Channel to @everyone shows in Discord's own editor. A window of the plugin's, not the bypass inside the client's permission editor (its checks are not located) | rail, channel and member lists, roles, friends | ctyzc (ruling 2026-12-12) | 1.x | 3.2.3 | ✅ |
+| **P.67** | PlainFolderIcon | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
 | **P.68** | SortFriendRequests | everything | rail, channel and member lists, roles, friends | ctyzc | 1.x | 3.2.3 | ✅ |
 | **P.69** | AccountPanelServerProfile | everything | account panel, profiles | — | 1.x | 3.2.4 | ⏳ |
 | **P.70** | BetterActivities | a live check (2.5.1): activity icons in the member list and the profile's activities; left out: `removeGameActivityStatus`, tooltips, the carousel | account panel, profiles | ken | 1.x | 3.2.4 | ✅ merged (#499, in 0.10.0); the profile's activities removed after 0.10.3 (#567), Phoenix's profile card shows the activity, so only the member-list icons are left to check |

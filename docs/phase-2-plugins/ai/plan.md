@@ -272,7 +272,9 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.66. PermissionFreeWill (owner: ctyzc; 1.x)
 
-**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Done:** `permission_free_will`, Vencord's port as a window: "Edit Permissions" in the channel menu reads `GET /channels/{id}`, `GET /guilds/{id}` and your member, lists @everyone, the roles (highest first) and the members with an overwrite, and edits each permission (inherit, allow, deny); `PUT`/`DELETE /channels/{id}/permissions/{overwrite}` with no checks; the settings `lockout` and `onboarding` (on by default, as Vencord's) turned off hold a risky save once with the client's warning. Stand-in tests.
+
+**Left:** the live run (2.5.1); the bypass inside the client's own permission editor (to find in RE: the editor's lockout and onboarding checks). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
 ### P.67. PlainFolderIcon (owner: not assigned; 1.x)
 
