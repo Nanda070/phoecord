@@ -62,6 +62,16 @@ fn pointer_like(word: usize) -> bool {
 /// `&mut self`, `start`, `end`, `&mut adjusted_range`, `&mut Window`, `&mut App`.
 type TextForRange = unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize, usize);
 
+/// The composer's entity to check before a call: only when the search found where the handler's
+/// data keeps it (`found_at`, not `usize::MAX`) and this round's data holds the composer's entity
+/// right there (`seen`: its offset and id).
+fn may_call(found_at: usize, seen: Option<(usize, usize)>) -> Option<usize> {
+    match seen {
+        Some((at, id)) if found_at != usize::MAX && at == found_at => Some(id),
+        _ => None,
+    }
+}
+
 /// What the search found.
 #[derive(Clone, Copy)]
 struct Found {
@@ -519,19 +529,17 @@ impl HandlerReader {
         log: &LogFn,
     ) -> Result<Option<String>, String> {
         // The slot is read fresh every round (the handler in it is replaced every frame). It
-        // is called only if its data holds the entity it edits (the composer's, else any of this
-        // app's): a pair whose data holds none is a dropped or stale handler, and calling one
-        // crashed the client. That entity must also be in the entity map.
+        // is called only if its data holds the composer's own entity, where the search found it
+        // (`f.at`): a pair whose data holds none is a dropped or stale handler, and one holding
+        // another field's entity is another editor (a context menu's text field, seen on
+        // Windows 2.0.101321 with "ManaContextMenuKey" in its data: calling it crashed the
+        // client). That entity must also be in the entity map.
         let mut data = [0u8; DATA];
         let seen = mem
             .word(f.loc)
             .filter(|d| mem.read(*d, &mut data))
-            .and_then(|_| {
-                self.field
-                    .entity_in(&data)
-                    .or_else(|| self.field.any_entity_in(&data))
-            });
-        let editor = seen.map(|(_, id)| id);
+            .and_then(|_| self.field.entity_in(&data));
+        let editor = may_call(f.at, seen);
         // SAFETY: the caller's contract.
         let present = editor.and_then(|id| unsafe { self.field.entity_present(app, id) });
         if present != Some(true) {
@@ -655,6 +663,22 @@ fn image_range() -> Option<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pair_is_called_only_with_the_composers_entity_where_it_was_found() {
+        // The crash on Windows 2.0.101321: a pair taken with no entity offset (`usize::MAX`),
+        // whose data then held another field's entity.
+        assert_eq!(may_call(usize::MAX, None), None);
+        assert_eq!(may_call(usize::MAX, Some((0x18, 0x1_0000_0007))), None);
+        // A found offset, but no composer entity in this round's data, or at another place.
+        assert_eq!(may_call(0x18, None), None);
+        assert_eq!(may_call(0x18, Some((0x20, 0x1_0000_0007))), None);
+        // The composer's entity where the search found it.
+        assert_eq!(
+            may_call(0x18, Some((0x18, 0x1_0000_0007))),
+            Some(0x1_0000_0007)
+        );
+    }
 
     #[test]
     fn the_mode_is_a_slot_number_or_locate() {
