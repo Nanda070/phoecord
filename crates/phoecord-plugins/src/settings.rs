@@ -19,6 +19,7 @@ pub const KNOWN: &[&str] = &[
     "copy_emoji_markdown",
     "one_ping_per_dm",
     "sort_friend_requests",
+    "permission_free_will",
     "replace_google_search",
     "open_in_app",
     "permissions_viewer",
@@ -1476,6 +1477,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Bool,
                 Val::Bool(false),
                 "setting-allow-everyone",
+            ),
+        ],
+        "permission_free_will" => vec![
+            SettingSpec::new(
+                "lockout",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-pfw-lockout",
+            ),
+            SettingSpec::new(
+                "onboarding",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-pfw-onboarding",
             ),
         ],
         "sort_friend_requests" => vec![SettingSpec::new(

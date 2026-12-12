@@ -165,6 +165,7 @@ plugin-desc-sort_friend_requests = Запросы в друзья от новы�
 plugin-desc-preview_message = Предпросмотр сообщения в канале, видимый только вам, до отправки
 plugin-desc-better_search = Больше фильтров поиска сообщений: includeNsfw:, repliedToUserId:, mentionsRoleId:, embedType:, slop: и другие
 plugin-desc-jump_to_top = Кнопка и пункт меню канала со ссылкой на первое сообщение канала
+plugin-desc-permission_free_will = Окно из меню канала, которое меняет его права без проверок клиента на потерю прав и адаптацию
 plugin-desc-better_gif_alt_text = Альт-текст GIF-вложений из имени файла
 plugin-desc-replace_google_search = Поиск текста сообщения в выбранном поисковике
 plugin-desc-open_in_app = Открытие ссылок Spotify, Steam, Epic Games, Tidal и Apple Music из сообщения в их приложениях

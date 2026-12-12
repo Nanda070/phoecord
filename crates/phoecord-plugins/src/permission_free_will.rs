@@ -577,7 +577,7 @@ fn render(host: &dyn Host, w: &Window) -> Modal {
         };
         let label = if has { format!("{name} •") } else { name };
         modal = modal.with_side(ModalItem::Entry {
-            action: format!("{PICK}role:{}", r.id),
+            action: format!("{PICK}{}:{}", Kind::Role.tag(), r.id),
             label,
             color: r.color,
             icon: None,
@@ -592,7 +592,7 @@ fn render(host: &dyn Host, w: &Window) -> Modal {
             format!("@{name}")
         };
         modal = modal.with_side(ModalItem::Entry {
-            action: format!("{PICK}member:{id}"),
+            action: format!("{PICK}{}:{id}", Kind::Member.tag()),
             label,
             color: None,
             icon: None,

@@ -105,6 +105,7 @@ pub mod open_in_app;
 pub mod outside;
 pub mod override_forum_defaults;
 pub mod pause_invites_forever;
+pub mod permission_free_will;
 pub mod permissions_viewer;
 pub mod petpet;
 pub mod picture_in_picture;
@@ -494,6 +495,24 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "jump_to_top",
         "ru",
         include_str!("../i18n/ru/jump_to_top.ftl"),
+    ),
+    (
+        "permission_free_will",
+        "en",
+        concat!(
+            include_str!("../i18n/en/permission_free_will.ftl"),
+            "\n",
+            include_str!("../i18n/en/permissions_viewer.ftl"),
+        ),
+    ),
+    (
+        "permission_free_will",
+        "ru",
+        concat!(
+            include_str!("../i18n/ru/permission_free_will.ftl"),
+            "\n",
+            include_str!("../i18n/ru/permissions_viewer.ftl"),
+        ),
     ),
     (
         "hide_media",
@@ -1503,6 +1522,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(preview_message::PreviewMessage::new()),
         Box::new(better_search::BetterSearch::new()),
         Box::new(jump_to_top::JumpToTop::new()),
+        Box::new(permission_free_will::PermissionFreeWill::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(open_in_app::OpenInApp::new()),
