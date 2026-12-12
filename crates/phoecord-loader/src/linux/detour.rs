@@ -567,9 +567,11 @@ mod tests {
             )
         };
         assert_ne!(page, libc::MAP_FAILED);
+        type F = extern "C" fn() -> usize;
+        let (old, new) = (old as F as usize, new as F as usize);
         let at = page as usize;
         let mut code = vec![0xFF, 0x15, 0x02, 0, 0, 0, 0xC3, 0x90];
-        code.extend((old as usize as u64).to_le_bytes());
+        code.extend((old as u64).to_le_bytes());
         // SAFETY: the page mapped above; made read-execute before it runs.
         unsafe {
             std::ptr::copy_nonoverlapping(code.as_ptr(), at as *mut u8, code.len());
@@ -582,8 +584,8 @@ mod tests {
         let run: extern "C" fn() -> usize = unsafe { std::mem::transmute(at) };
         assert_eq!(run(), 1);
         // SAFETY: `at` is a slot call, and `new` has the callee's signature.
-        let was = unsafe { redirect_call(at, new as usize) }.unwrap();
-        assert_eq!(was, old as usize);
+        let was = unsafe { redirect_call(at, new) }.unwrap();
+        assert_eq!(was, old);
         assert_eq!(run(), 2);
         assert_eq!(CALLED.load(Ordering::SeqCst), 1);
         // SAFETY: the page mapped above, not run again.
