@@ -54,3 +54,26 @@ fn the_core_targets_are_found_on_the_given_linux_builds() {
         assert!(targets.core_found(), "{name}: {:#?}", targets.report());
     }
 }
+
+/// RadialStatus (P.85): the avatar's status byte is found next to its size byte on each given
+/// build (`+0x178` before `+0x179` on 0.1.0.2498).
+#[test]
+fn the_avatars_status_byte_is_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let layout = phoecord_sigs::table::elements::avatar_layout(&ix)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        eprintln!(
+            "{name}: size byte {:#x}, status byte {:x?}",
+            layout.size_at, layout.status_at
+        );
+        assert_eq!(layout.status_at, Some(layout.size_at - 1), "{name}");
+    }
+}

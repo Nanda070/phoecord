@@ -215,6 +215,7 @@ plugin-desc-fake_deafen = Выглядеть для других с выключ
 plugin-desc-favorite_anything = Добавляет канал, сервер или пользователя в избранное из его меню
 plugin-desc-favorite_emoji_first = Избранные эмодзи первыми в автодополнении (в Phoenix и первыми в «Часто используемых»)
 plugin-desc-quick_mention = Упомянуть автора сообщения из его меню
+plugin-desc-radial_status = Статус цветным кольцом вокруг аватарки вместо точки
 plugin-desc-add_attachments = Добавить файлы к отправленному сообщению из его меню
 plugin-desc-no_typing_animation = Точки «печатает…» стоят на месте (без анимации, нагружающей процессор)
 plugin-desc-follow_user = Ходить за пользователем по голосовым каналам

@@ -55,12 +55,16 @@ const AVATAR_MAX: usize = 0x200;
 pub struct Layout {
     pub len: usize,
     pub size_at: usize,
+    /// The status byte (RadialStatus, P.85): `0xff` there draws no status dot. `None` where it
+    /// was not decoded.
+    pub status_at: Option<usize>,
 }
 
 /// 0.1.0.2208's ([`AVATAR_LEN`], [`SIZE_AT`]), read statically from its render.
 pub const LAYOUT_2208: Layout = Layout {
     len: AVATAR_LEN,
     size_at: SIZE_AT,
+    status_at: None,
 };
 
 /// The avatar decoded from the running build's code (`phoecord_sigs::table::elements::avatar_layout`:
@@ -72,6 +76,7 @@ pub fn decoded() -> Option<Layout> {
         Layout {
             len: avatar.len,
             size_at: avatar.size_at,
+            status_at: avatar.status_at.filter(|&s| s < avatar.len),
         },
     )
 }
@@ -294,6 +299,15 @@ pub enum Cell {
 
 /// [`read_seen`] for a cell of `kind`.
 pub fn read_cell(mem: &dyn Memory, state: usize, kind: Cell) -> Result<Picture, Seen> {
+    let (avatar, side) = avatar_of(mem, state, kind)?;
+    if side < MIN_SIDE {
+        return Err(Seen::Small(side));
+    }
+    find_link(mem, avatar).ok_or(Seen::NoLink(side))
+}
+
+/// Where the avatar of the cell `state` points at starts, and the side it is drawn at.
+pub fn avatar_of(mem: &dyn Memory, state: usize, kind: Cell) -> Result<(usize, u16), Seen> {
     let cell = mem.word(state).ok_or(Seen::NoAvatar)?;
     let avatar = match kind {
         Cell::Ref => {
@@ -316,10 +330,7 @@ pub fn read_cell(mem: &dyn Memory, state: usize, kind: Cell) -> Result<Picture, 
     let side = *SIDES
         .get(usize::from(size[0]))
         .ok_or(Seen::OddSize(size[0]))?;
-    if side < MIN_SIDE {
-        return Err(Seen::Small(side));
-    }
-    find_link(mem, avatar).ok_or(Seen::NoLink(side))
+    Ok((avatar, side))
 }
 
 thread_local! {

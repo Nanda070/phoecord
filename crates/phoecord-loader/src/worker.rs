@@ -259,6 +259,7 @@ pub fn prepare_linux_views(
     call_timer_surface(&mut hooks, scan, base, log);
     spotify_player_surface(&mut hooks, scan, base, log);
     avatar_surface(&mut hooks, scan, base, log);
+    radial_status_surface(&mut hooks, scan, base, log);
     role_button_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     if !skip.is_empty() {
@@ -938,6 +939,68 @@ pub fn avatar_surface(
     // SAFETY: as above; `add` puts the hook on the banner's render closures only.
     unsafe {
         crate::hooks::banner::add(hooks, crate::hooks::ProcessMemory, builders, shared, out);
+    }
+}
+
+/// RadialStatus's ring around avatars (P.85): registered only when `radial_status` is on at
+/// start and the element and style functions are found; it hooks `Avatar`'s render closure, as
+/// ViewIcons does. Without the avatar's status byte the ring is drawn and the client's dot stays.
+pub fn radial_status_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::{avatar, radial_status};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled(phoecord_plugins::radial_status::PLUGIN_ID) {
+        return;
+    }
+    let found = (|| {
+        let builders = scan.element_builders().map_err(|e| e.to_string())?;
+        let styling = scan.element_styling().map_err(|e| e.to_string())?;
+        scan.element_layout().map_err(|e| e.to_string())?;
+        Ok::<_, String>((builders, styling))
+    })();
+    let (found, styling) = match found {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("radial status: off ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+        .with_styling(crate::hooks::element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    let status_at = avatar::layout().status_at;
+    log.log(&match status_at {
+        Some(at) => format!("radial status: on (status byte +{at:#x})"),
+        None => "radial status: on (no status byte: the client's dot stays)".to_owned(),
+    });
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    // SAFETY: the builders are the client's own, `add` puts the hook on `Avatar`'s render
+    // closures only, and its writes go to the status byte of the avatar being rendered.
+    unsafe {
+        radial_status::add(
+            hooks,
+            crate::hooks::ProcessMemory,
+            builders,
+            radial_status::plugin_status,
+            status_at,
+            out,
+        );
     }
 }
 

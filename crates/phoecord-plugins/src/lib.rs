@@ -119,6 +119,7 @@ pub mod quest_master;
 pub mod questify;
 pub mod quick_mention;
 pub mod quick_reply;
+pub mod radial_status;
 pub mod read_all_notifications;
 pub mod relationship_notifier;
 pub mod replace_google_search;
@@ -1286,6 +1287,8 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// - `no_typing_animation`: the plain typing line's words, and the names model when
 ///   `typing_tweaks` is off (P.40).
 /// - `platform_indicators`: each user's status and platform (the dots on member rows).
+/// - `radial_status`: each user's status, into the same model when `platform_indicators` is off
+///   (the ring around avatars, P.85).
 /// - `user_voice_show`: who is in which voice channel (the voice rows).
 /// - `server_list_indicators`: the unread and mention counts of the server list.
 /// - `force_owner_crown`: feeds the names model (its crown is drawn by the loader).
@@ -1328,6 +1331,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "typing_indicator",
     "typing_tweaks",
     "no_typing_animation",
+    "radial_status",
     "platform_indicators",
     "user_voice_show",
     "server_list_indicators",
@@ -1527,6 +1531,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
         Box::new(copy_file_contents::CopyFileContents::new()),
         Box::new(quick_mention::QuickMention::new()),
+        Box::new(radial_status::RadialStatus::new()),
         Box::new(add_attachments::AddAttachments::new()),
         Box::new(one_ping_per_dm::OnePingPerDm::new()),
         Box::new(sort_friend_requests::SortFriendRequests::new()),

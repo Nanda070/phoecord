@@ -29,7 +29,8 @@ use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 const PLUGIN_ID: &str = "platform_indicators";
-const EVENTS: &[&str] = &[
+/// The dispatches the presence model reads (RadialStatus feeds it too, P.85).
+pub const EVENTS: &[&str] = &[
     "READY",
     "READY_SUPPLEMENTAL",
     "GUILD_CREATE",
@@ -329,6 +330,19 @@ impl Presences {
     /// The icons to draw next to `user`'s name.
     pub fn indicators(&self, user: u64) -> Vec<Indicator> {
         self.lock().platforms_of(user).indicators()
+    }
+
+    /// `user`'s status on any platform, the most present first (online, then idle, then do not
+    /// disturb: Vencord's order between sessions); `None` while offline or unseen (RadialStatus,
+    /// P.85).
+    pub fn status(&self, user: u64) -> Option<Status> {
+        self.indicators(user).iter().map(|i| i.status).min()
+    }
+
+    /// Reads one dispatch's data `d`, as the built-in plugin does (RadialStatus feeds the model
+    /// while PlatformIndicators is off, P.85).
+    pub fn observe(&self, name: &str, d: &Val, me: Option<u64>) {
+        self.lock().observe(name, d, me);
     }
 }
 

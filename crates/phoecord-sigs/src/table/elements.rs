@@ -1002,6 +1002,12 @@ pub struct AvatarLayout {
     /// compiles two, 3.4.4).
     #[serde(default)]
     pub twin: Option<usize>,
+    /// The status byte, from the avatar's start (P.85): an `Option` whose `None` is `0xff`, no
+    /// status dot. The render writes `0xff` there right after it compares the size byte (for
+    /// the custom sides), and draws the dot only when it is not `0xff`: `+0x178` on 0.1.0.2498.
+    /// `None` when the render's head does not show it.
+    #[serde(default)]
+    pub status_at: Option<usize>,
     /// Closures that take the avatar out of a plain `Option` cell (no `RefCell` flag: the
     /// avatar's first word at the cell's start, `-2` for `None`) and call the same render
     /// (`avatar_render_3`, `avatar_render_4`; the popout's avatar on Linux 2.0.101321, 3.4.4).
@@ -1020,6 +1026,8 @@ pub fn avatar_layout(ix: &Index<'_>) -> Found<AvatarLayout> {
     const RENDER_HEAD: usize = 32;
     /// The sides the size byte indexes before the custom ones.
     const TABLE_SIDES: u64 = 13;
+    /// How far past the size byte's compare the status byte's `0xff` is looked for.
+    const STATUS_AFTER: usize = 8;
     let (Some(cell_arg), Some(len_arg)) = (ix.isa.arg(1), ix.isa.arg(2)) else {
         return Err("no argument registers".to_owned());
     };
@@ -1059,23 +1067,39 @@ pub fn avatar_layout(ix: &Index<'_>) -> Found<AvatarLayout> {
         // The render: the first callee whose head compares the size byte with the table's sides
         // (Windows: the call after the copy; Linux: the first resolved call, the copy's being
         // libc's).
-        let size_at = closure.calls().into_iter().take(3).find_map(|render| {
-            ix.func(render)
-                .ok()?
-                .steps()
-                .iter()
-                .take(RENDER_HEAD)
-                .find_map(|step| match step.op {
-                    Op::CmpMem {
-                        base,
-                        offset,
-                        size: 1,
-                        value: TABLE_SIDES,
-                    } if base == cell_arg => usize::try_from(offset).ok().map(|o| (o, render)),
-                    _ => None,
-                })
-        });
-        let (Some((size_at, render)), Ok(copy)) = (size_at, usize::try_from(copy)) else {
+        let size_at =
+            closure.calls().into_iter().take(3).find_map(|render| {
+                let steps = ix.func(render).ok()?.steps();
+                steps
+                    .iter()
+                    .take(RENDER_HEAD)
+                    .enumerate()
+                    .find_map(|(at, step)| match step.op {
+                        Op::CmpMem {
+                            base,
+                            offset,
+                            size: 1,
+                            value: TABLE_SIDES,
+                        } if base == cell_arg => usize::try_from(offset).ok().map(|o| {
+                            // P.85: the status byte the render clears for the custom sides.
+                            let status = steps[at + 1..].iter().take(STATUS_AFTER).find_map(|s| {
+                                match s.op {
+                                    Op::Store {
+                                        value: Value::Imm(0xff),
+                                        base: b,
+                                        offset,
+                                        size: 1,
+                                    } if b == cell_arg => usize::try_from(offset).ok(),
+                                    _ => None,
+                                }
+                            });
+                            (o, status, render)
+                        }),
+                        _ => None,
+                    })
+            });
+        let (Some((size_at, status_at, render)), Ok(copy)) = (size_at, usize::try_from(copy))
+        else {
             continue;
         };
         renders.push(render);
@@ -1085,6 +1109,7 @@ pub fn avatar_layout(ix: &Index<'_>) -> Found<AvatarLayout> {
             size_at,
             render_closure: closure.start,
             twin: None,
+            status_at: status_at.filter(|&s| s < copy + 8),
             plain: [0; 2],
         });
     }

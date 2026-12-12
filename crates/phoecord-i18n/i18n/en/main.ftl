@@ -210,6 +210,7 @@ plugin-desc-fake_deafen = Look deafened to others while still hearing
 plugin-desc-favorite_anything = Favorite a channel, server or user from its menu
 plugin-desc-favorite_emoji_first = Favourite emoji first in the emoji autocomplete (Phoenix: also first under Frequently Used)
 plugin-desc-quick_mention = Mention a message's author from its menu
+plugin-desc-radial_status = The status as a coloured ring around the avatar instead of the dot
 plugin-desc-add_attachments = Add files to a message you sent, from its menu
 plugin-desc-no_typing_animation = The typing dots stand still (no CPU-heavy animation)
 plugin-desc-follow_user = Follow a user from voice channel to voice channel
