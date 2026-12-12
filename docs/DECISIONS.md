@@ -218,7 +218,7 @@ Source: `docs/phase-2/ai/ledger.md`, decisions: 146.
 
 ## Phase 2 plugins
 
-Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 16.
+Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 17.
 
 - Ruling: the plugins written from scratch get their own plan, `docs/phase-2-plugins/`, one task per plugin; the plugins of Phase 3's stage 3.2 (3.2.1–3.2.6, the ones not done or ported) move here; the rest of 2.4.16 and 2.4.24 moves here too (owner Nanda, 2026-12-07, "все плагины что остались -- удаляем из phase2 и делаем план Phase2-plugins и переносим туда ... если в phase3 есть плагины то перенеси их тоже в phase2-plugins" (translated: "all the plugins that are left: remove them from phase2, make a plan Phase2-plugins and move them there ... if phase3 has plugins, move them to phase2-plugins too")) — why: one place for the plugin work, apart from the ported plugins — risk: none
 - Ruling: the v1.0 tasks of this plan are assigned by surface: ken the profile and Friends (P.1–P.4), meeeooooowwwwwww the message rows, chat input and the rail and DM list (P.5–P.8, P.10, P.14), jinjer media (P.15–P.16), ctyzc menus, windows and settings pages (P.17–P.23), buslan voice (P.24–P.25); the `1.x` tasks are not assigned yet (owner Nanda, 2026-12-07, "все распределение подтверждаю" (translated: "I confirm the whole assignment")) — why: each developer takes the surface he already hooked — risk: meeeooooowwwwwww also has 2.4.15 and 2.4.25, buslan said his own project leaves him little time
@@ -236,6 +236,7 @@ Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 16.
 - Ruling: the developers with no open task each take three unowned plugins, by area: meeeooooowwwwwww (chat input, message rows) P.26 AddAttachments, P.40 NoTypingAnimation, P.42 QuickMention; ctyzc (menus, windows, settings) P.66 PermissionFreeWill, P.76 BetterSettings, P.77 FullSearchContext; all 1.x; the other unowned plugins stay open (owner Nanda, 2026-12-12, "закидывай по 3 между всеми кто остался без таска (кроме меня)" (translated: "hand out 3 each to everyone left without a task, except me")) — why: ken, buslan and jinjer still have open tasks, ctyzc and meeeooooowwwwwww have none — risk: 21 plugins stay unowned
 - Ruling: matvee takes tasks again, three unowned plugins: P.57 RoleColorEverywhere, P.58 BetterRoleDot, P.59 ColorSighted (role colours, his theme-engine area), 1.x; this lifts the 2026-12-10 "no more tasks for matvee" for these three (owner Nanda, 2026-12-12, "на matvee тоже раздай" (translated: "hand some to matvee too")) — why: more hands on the unowned plugins — risk: none beyond the usual
 - Ruling: P.85 RadialStatus added to the plan and assigned to meeeooooowwwwwww, 1.x (owner Nanda, 2026-12-12, "да давай" (translated: "yes, go ahead")) — why: a user asked for it and it fits the avatar hooks — risk: none beyond the usual
+- Ruling: P.86 ChannelTabs added to the plan, any stage, no owner for now (owner Nanda, 2026-12-12, "в план, этап любой. Пока без владельца" (translated: "into the plan, any stage. No owner for now")) — why: users ask for it — risk: large RE work, weeks
 
 ## Phase 3. After v1.0
 
