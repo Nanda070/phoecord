@@ -15,18 +15,47 @@
 //! Switching it on: `[plugins.member_count] enabled = true`, or `/phoecord toggle member_count`.
 //! Then `/phoecord members [server]` lists every server, or one (id or part of its name).
 //!
-//! Not ported: the counters in the member list and voice list (Phase 2, on-screen part) and the
-//! settings `toolTip`, `memberList`, `voiceActivity`, which only change how they look.
+//! On screen (P.81, ported from Sunbird's `member-count`, EUPL-1.2; Copyright (c) its authors):
+//! the server list's tooltip shows the online and total counts under its line
+//! (`phoecord-loader/src/hooks/server_tooltip.rs`), read through [`shared_counts`]. Sunbird asks
+//! `GET /users/@me/guilds?with_counts=true` (`approximate_member_count` and
+//! `approximate_presence_count` of every server, 200 a page) and keeps the answer 5 minutes; so
+//! does this plugin, on a timer of its own, where the host has network. Those counts win over the
+//! gateway's, which for a large server sees too few people online.
+//!
+//! Not ported: the counters in the member list and voice list, and the settings `toolTip`,
+//! `memberList`, `voiceActivity`, which only change how they look.
 
 use crate::commands::{Args, FnCmd, Subcommand};
 use crate::state::{Guilds, Shared, VoiceStates, dispatch_data, is_one_of};
+use phoecord_core::plugin::TIMER_EVENT;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const PLUGIN_ID: &str = "member_count";
 const EXTRA_EVENTS: &[&str] = &["PRESENCE_UPDATE"];
 /// Online users kept per guild at most.
 const ONLINE_CAP: usize = 50_000;
+/// The timer that asks for the counts, and when it first runs after the first event (the client
+/// is still starting) and how often it runs after that (Sunbird keeps the counts 5 minutes).
+const TICK_TAG: &str = "member_count_counts";
+const FIRST_MS: u64 = 5_000;
+const EVERY_MS: u64 = 5 * 60_000;
+/// The most servers `/users/@me/guilds` returns at once.
+const PAGE: usize = 200;
+/// Pages asked for at most per run (4000 servers; the client allows far fewer).
+const MAX_PAGES: usize = 20;
+/// Below this many members the gateway sends every presence, so the online people seen are all of
+/// them; above it the seen number is too low to show.
+const SMALL: i64 = 1000;
+
+/// What the server list's tooltip shows for one server; either number may be unknown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub members: Option<u64>,
+    pub online: Option<u64>,
+}
 
 #[derive(Default)]
 struct State {
@@ -36,6 +65,8 @@ struct State {
     online: HashMap<u64, HashSet<u64>>,
     /// guild -> `approximate_presence_count`.
     approx_online: HashMap<u64, i64>,
+    /// guild -> `approximate_member_count` of the last `/users/@me/guilds?with_counts=true`.
+    approx_total: HashMap<u64, i64>,
 }
 
 impl State {
@@ -93,10 +124,47 @@ impl State {
                 {
                     self.online.remove(&gid);
                     self.approx_online.remove(&gid);
+                    self.approx_total.remove(&gid);
                 }
             }
             _ => {}
         }
+    }
+
+    /// The counts the tooltip shows: the REST ones, else the gateway's (the online people seen
+    /// only of a small server).
+    fn counts(&self, id: u64) -> Option<Counts> {
+        let known = self.guilds.guild(id).and_then(|g| g.member_count);
+        let members = self.approx_total.get(&id).copied().or(known);
+        let online = self.approx_online.get(&id).copied().or_else(|| {
+            let seen = self.online.get(&id).map_or(0, |s| s.len() as i64);
+            (known.or(members)? <= SMALL && seen > 0).then_some(seen)
+        });
+        let count = |n: i64| u64::try_from(n).ok();
+        let counts = Counts {
+            members: members.and_then(count),
+            online: online.and_then(count),
+        };
+        (counts != Counts::default()).then_some(counts)
+    }
+
+    /// One page of `/users/@me/guilds?with_counts=true`; the last server's id when a full page
+    /// came (the next page starts after it).
+    fn rest_page(&mut self, page: &[Val]) -> Option<u64> {
+        let mut last = None;
+        for g in page {
+            let Some(id) = g.id_at(&["id"]) else {
+                continue;
+            };
+            if let Some(n) = g.get("approximate_member_count").and_then(Val::as_i64) {
+                self.approx_total.insert(id, n);
+            }
+            if let Some(n) = g.get("approximate_presence_count").and_then(Val::as_i64) {
+                self.approx_online.insert(id, n);
+            }
+            last = Some(id);
+        }
+        last.filter(|_| page.len() == PAGE)
     }
 
     fn line(&self, id: u64) -> String {
@@ -104,8 +172,11 @@ impl State {
             return format!("{id}: unknown server");
         };
         let name = if g.name.is_empty() { "?" } else { &g.name };
-        let total = g
-            .member_count
+        let total = self
+            .approx_total
+            .get(&id)
+            .copied()
+            .or(g.member_count)
             .map_or_else(|| "total unknown".to_string(), |n| format!("{n} total"));
         let seen = self.online.get(&id).map_or(0, |s| s.len() as i64);
         let online = match self.approx_online.get(&id) {
@@ -146,13 +217,43 @@ impl State {
     }
 }
 
+/// What the built-in plugin counts, which the server list's tooltip reads.
+#[derive(Clone)]
+pub struct Tooltips(Shared<State>);
+
+impl Tooltips {
+    /// The counts of server `guild`; `None` while nothing is known of it.
+    pub fn of(&self, guild: u64) -> Option<Counts> {
+        self.0.lock().counts(guild)
+    }
+}
+
+/// The counts of the built-in plugin.
+pub fn shared_counts() -> Tooltips {
+    static SHARED: std::sync::OnceLock<Shared<State>> = std::sync::OnceLock::new();
+    Tooltips(SHARED.get_or_init(Shared::default).clone())
+}
+
 pub struct MemberCount {
     manifest: Manifest,
     state: Shared<State>,
+    /// Whether the timer that asks for the counts is set.
+    ticking: AtomicBool,
+    /// Set when the host has no network: the counts stay the gateway's.
+    offline: AtomicBool,
 }
 
 impl MemberCount {
+    /// The built-in plugin, sharing its counts with [`shared_counts`].
+    pub fn builtin() -> MemberCount {
+        MemberCount::with_state(shared_counts().0)
+    }
+
     pub fn new() -> MemberCount {
+        MemberCount::with_state(Shared::default())
+    }
+
+    fn with_state(state: Shared<State>) -> MemberCount {
         MemberCount {
             manifest: {
                 let mut m = Manifest::new(
@@ -165,7 +266,33 @@ impl MemberCount {
                 m.vencord = Some("MemberCount".into());
                 m
             },
-            state: Shared::default(),
+            state,
+            ticking: AtomicBool::new(false),
+            offline: AtomicBool::new(false),
+        }
+    }
+
+    /// Asks for every server's counts, a page of [`PAGE`] at a time.
+    fn fetch(&self, host: &mut dyn Host) {
+        let mut after = String::new();
+        for _ in 0..MAX_PAGES {
+            let route = format!("/users/@me/guilds?with_counts=true&limit={PAGE}{after}");
+            let answer = match host.rest("GET", &route, None) {
+                Ok(answer) => answer,
+                Err(_) => {
+                    // No network on this host (or the rate limiter said no): the gateway's
+                    // counts stay, and nothing is asked again.
+                    self.offline.store(true, Ordering::Relaxed);
+                    return;
+                }
+            };
+            let Some(body) = answer.body.as_ref().filter(|_| answer.status == 200) else {
+                return;
+            };
+            match self.state.lock().rest_page(body.as_list()) {
+                Some(last) => after = format!("&after={last}"),
+                None => return,
+            }
         }
     }
 
@@ -193,7 +320,8 @@ impl Default for MemberCount {
 }
 
 fn wanted(name: &str) -> bool {
-    is_one_of(name, EXTRA_EVENTS)
+    name == TIMER_EVENT
+        || is_one_of(name, EXTRA_EVENTS)
         || is_one_of(name, Guilds::EVENTS)
         || is_one_of(name, VoiceStates::EVENTS)
 }
@@ -211,11 +339,25 @@ impl Plugin for MemberCount {
         matches!(event, EventKind::Dispatch { name } if wanted(name))
     }
 
-    fn on_event(&self, _host: &mut dyn Host, event: Event<'_>) -> Verdict {
-        if let Event::Dispatch { name, payload, .. } = event
-            && wanted(name)
-        {
-            self.state.lock().observe(name, dispatch_data(payload));
+    fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        if let Event::Dispatch { name, payload, .. } = event {
+            if name == TIMER_EVENT {
+                self.ticking.store(false, Ordering::Relaxed);
+                self.fetch(host);
+            } else if wanted(name) {
+                self.state.lock().observe(name, dispatch_data(payload));
+            }
+            if !self.offline.load(Ordering::Relaxed) && !self.ticking.swap(true, Ordering::Relaxed)
+            {
+                let after = if name == TIMER_EVENT {
+                    EVERY_MS
+                } else {
+                    FIRST_MS
+                };
+                if host.schedule(after, TICK_TAG).is_err() {
+                    self.ticking.store(false, Ordering::Relaxed);
+                }
+            }
         }
         Verdict::Pass
     }
@@ -224,7 +366,7 @@ impl Plugin for MemberCount {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testutil::{Cfg, j};
+    use crate::testutil::{Cfg, Rec, j};
     use phoecord_plugin_runtime::{Chain, Outcome};
 
     fn feed(chain: &Chain, h: &mut Cfg, name: &str, json: &str) -> Outcome {
@@ -337,6 +479,159 @@ mod tests {
         ] {
             assert_eq!(feed(&chain, &mut h, n, d), Outcome::Untouched);
         }
+    }
+
+    fn tick(chain: &Chain, h: &mut Rec) -> Outcome {
+        let mut d = j(r#"{"tag":"member_count_counts"}"#);
+        chain.dispatch(h, TIMER_EVENT, &mut d, &mut Vec::new())
+    }
+
+    fn shown(plugin: &MemberCount, guild: u64) -> Option<Counts> {
+        Tooltips(plugin.state.clone()).of(guild)
+    }
+
+    #[test]
+    fn the_gateway_counts_a_small_server_for_the_tooltip() {
+        let plugin = MemberCount::new();
+        let state = plugin.state.clone();
+        let chain = Chain::new(vec![Box::new(plugin)]);
+        let mut h = Cfg::default();
+        assert_eq!(Tooltips(state.clone()).of(1), None);
+        feed(
+            &chain,
+            &mut h,
+            "GUILD_CREATE",
+            r#"{"id":"1","name":"Alpha","member_count":100,
+               "presences":[{"user":{"id":"5"},"status":"online"},{"user":{"id":"6"},"status":"dnd"}]}"#,
+        );
+        assert_eq!(
+            Tooltips(state).of(1),
+            Some(Counts {
+                members: Some(100),
+                online: Some(2)
+            })
+        );
+    }
+
+    #[test]
+    fn a_large_server_shows_no_online_count_the_gateway_cannot_know() {
+        let plugin = MemberCount::new();
+        let state = plugin.state.clone();
+        let chain = Chain::new(vec![Box::new(plugin)]);
+        let mut h = Cfg::default();
+        feed(
+            &chain,
+            &mut h,
+            "GUILD_CREATE",
+            r#"{"id":"1","name":"Big","member_count":90000,
+               "presences":[{"user":{"id":"5"},"status":"online"}]}"#,
+        );
+        assert_eq!(
+            Tooltips(state).of(1),
+            Some(Counts {
+                members: Some(90_000),
+                online: None
+            })
+        );
+    }
+
+    #[test]
+    fn the_rest_counts_win_and_are_asked_on_a_timer() {
+        let plugin = MemberCount::new();
+        let state = plugin.state.clone();
+        let chain = Chain::new(vec![Box::new(plugin)]);
+        let mut h = Rec::default().answer(
+            "GET",
+            "/users/@me/guilds?with_counts=true&limit=200",
+            200,
+            r#"[{"id":"1","approximate_member_count":5000,"approximate_presence_count":321},
+                {"id":"2","approximate_member_count":7}]"#,
+        );
+        let mut frame = j(r#"{"id":"1","name":"Big","member_count":4990}"#);
+        chain.dispatch(&mut h, "GUILD_CREATE", &mut frame, &mut Vec::new());
+        assert_eq!(h.scheduled, vec![(FIRST_MS, TICK_TAG.to_string())]);
+        assert!(h.rest_calls.is_empty(), "nothing is asked outside the tick");
+        tick(&chain, &mut h);
+        assert_eq!(h.rest_calls.len(), 1);
+        assert_eq!(
+            Tooltips(state.clone()).of(1),
+            Some(Counts {
+                members: Some(5000),
+                online: Some(321)
+            })
+        );
+        // A server only the list knows has no online count.
+        assert_eq!(
+            Tooltips(state).of(2),
+            Some(Counts {
+                members: Some(7),
+                online: None
+            })
+        );
+        assert_eq!(
+            h.scheduled.last(),
+            Some(&(EVERY_MS, TICK_TAG.to_string())),
+            "asked again in 5 minutes"
+        );
+    }
+
+    #[test]
+    fn a_full_page_asks_for_the_next_after_its_last_server() {
+        let plugin = MemberCount::new();
+        let state = plugin.state.clone();
+        let chain = Chain::new(vec![Box::new(plugin)]);
+        let page = |from: u64| {
+            let items: Vec<String> = (from..from + PAGE as u64)
+                .map(|id| format!(r#"{{"id":"{id}","approximate_member_count":{id}}}"#))
+                .collect();
+            format!("[{}]", items.join(","))
+        };
+        let mut h = Rec::default()
+            .answer(
+                "GET",
+                "/users/@me/guilds?with_counts=true&limit=200",
+                200,
+                &page(1),
+            )
+            .answer(
+                "GET",
+                "/users/@me/guilds?with_counts=true&limit=200&after=200",
+                200,
+                r#"[{"id":"201","approximate_member_count":9}]"#,
+            );
+        tick(&chain, &mut h);
+        assert_eq!(h.rest_calls.len(), 2);
+        assert_eq!(Tooltips(state.clone()).of(200).unwrap().members, Some(200));
+        assert_eq!(Tooltips(state).of(201).unwrap().members, Some(9));
+    }
+
+    #[test]
+    fn a_host_without_network_keeps_the_gateways_counts_and_stops_asking() {
+        let plugin = MemberCount::new();
+        let mut h = Cfg::default();
+        // `Cfg` has no `rest`, as a host without network: the plugin stops asking.
+        plugin.fetch(&mut h);
+        assert!(plugin.offline.load(Ordering::Relaxed));
+        let chain = Chain::new(vec![Box::new(plugin)]);
+        let mut frame = j(r#"{"id":"1","member_count":3}"#);
+        assert_eq!(
+            chain.dispatch(&mut h, "GUILD_CREATE", &mut frame, &mut Vec::new()),
+            Outcome::Untouched
+        );
+    }
+
+    #[test]
+    fn a_refused_page_leaves_the_counts_alone() {
+        let plugin = MemberCount::new();
+        let mut h = Rec::default().answer(
+            "GET",
+            "/users/@me/guilds?with_counts=true&limit=200",
+            429,
+            "{}",
+        );
+        plugin.fetch(&mut h);
+        assert!(!plugin.offline.load(Ordering::Relaxed));
+        assert_eq!(shown(&plugin, 1), None);
     }
 
     #[test]

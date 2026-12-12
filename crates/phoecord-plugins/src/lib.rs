@@ -1371,7 +1371,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let user_voice_show_command = user_voice_show.command();
     let keyword_notify = keyword_notify::KeywordNotify::new();
     let keyword_notify_command = keyword_notify.command();
-    let member_count = member_count::MemberCount::new();
+    let member_count = member_count::MemberCount::builtin();
     let member_count_command = member_count.command();
     let better_sessions = better_sessions::BetterSessions::new();
     let better_sessions_command = better_sessions.command();
