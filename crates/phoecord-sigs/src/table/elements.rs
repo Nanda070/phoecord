@@ -93,8 +93,24 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
     );
     put(
         "avatar_render_2",
-        avatar.and_then(|a| a.twin.ok_or_else(|| "one avatar render closure".to_owned())),
+        avatar
+            .as_ref()
+            .map_err(Clone::clone)
+            .and_then(|a| a.twin.ok_or_else(|| "one avatar render closure".to_owned())),
     );
+    for (at, name) in ["avatar_render_3", "avatar_render_4"]
+        .into_iter()
+        .enumerate()
+    {
+        put(
+            name,
+            avatar.as_ref().map_err(Clone::clone).and_then(|a| {
+                Some(a.plain[at])
+                    .filter(|&f| f != 0)
+                    .ok_or_else(|| "no plain-cell avatar closure".to_owned())
+            }),
+        );
+    }
     let banners = banner_renders(ix);
     for (at, name) in BANNER_RENDERS.iter().enumerate() {
         put(
@@ -986,6 +1002,12 @@ pub struct AvatarLayout {
     /// compiles two, 3.4.4).
     #[serde(default)]
     pub twin: Option<usize>,
+    /// Closures that take the avatar out of a plain `Option` cell (no `RefCell` flag: the
+    /// avatar's first word at the cell's start, `-2` for `None`) and call the same render
+    /// (`avatar_render_3`, `avatar_render_4`; the popout's avatar on Linux 2.0.101321, 3.4.4).
+    /// 0 for none.
+    #[serde(default)]
+    pub plain: [usize; 2],
 }
 
 /// [`AvatarLayout`]: the component render closures take the component out of its cell (the
@@ -1009,6 +1031,7 @@ pub fn avatar_layout(ix: &Index<'_>) -> Found<AvatarLayout> {
             .any(|step| matches!(step.op, Op::Store { value: Value::Imm(v), offset: 8, size: 8, .. } if v == u64::MAX - 1))
     });
     let mut found = Vec::new();
+    let mut renders = Vec::new();
     for closure in closures.iter() {
         let steps = closure.steps();
         // The copy's length goes into the third argument register just before the copy's call;
@@ -1048,22 +1071,24 @@ pub fn avatar_layout(ix: &Index<'_>) -> Found<AvatarLayout> {
                         offset,
                         size: 1,
                         value: TABLE_SIDES,
-                    } if base == cell_arg => usize::try_from(offset).ok(),
+                    } if base == cell_arg => usize::try_from(offset).ok().map(|o| (o, render)),
                     _ => None,
                 })
         });
-        let (Some(size_at), Ok(copy)) = (size_at, usize::try_from(copy)) else {
+        let (Some((size_at, render)), Ok(copy)) = (size_at, usize::try_from(copy)) else {
             continue;
         };
+        renders.push(render);
         found.push(AvatarLayout {
             at: 8,
             len: copy + 8,
             size_at,
             render_closure: closure.start,
             twin: None,
+            plain: [0; 2],
         });
     }
-    let layout = match found[..] {
+    let mut layout = match found[..] {
         [layout] => layout,
         // Two copies of the same closure (Linux 2.0.101321): both are hooked.
         [first, second]
@@ -1078,6 +1103,30 @@ pub fn avatar_layout(ix: &Index<'_>) -> Found<AvatarLayout> {
     };
     if layout.size_at >= layout.len {
         return Err(format!("avatar size byte past the avatar: {layout:x?}"));
+    }
+    // The render's other callers that take the avatar out of a plain cell: `[cell] = -2` early,
+    // through the pointer the second argument points at.
+    if let Some(&render) = renders.first() {
+        let mut plain = ix
+            .func(render)?
+            .callers()
+            .iter()
+            .filter(|f| f.start != layout.render_closure && Some(f.start) != layout.twin)
+            .filter(|f| {
+                let head = f.head(HEAD);
+                head.iter().any(|step| {
+                    matches!(step.op, Op::Load { base, offset: 0, size: 8, .. } if base == cell_arg)
+                }) && head.iter().any(|step| {
+                    matches!(step.op, Op::Store { value: Value::Imm(v), offset: 0, size: 8, .. } if v == u64::MAX - 1)
+                })
+            })
+            .map(|f| f.start)
+            .collect::<Vec<_>>();
+        plain.sort_unstable();
+        plain.dedup();
+        for (slot, start) in layout.plain.iter_mut().zip(plain) {
+            *slot = start;
+        }
     }
     Ok(layout)
 }

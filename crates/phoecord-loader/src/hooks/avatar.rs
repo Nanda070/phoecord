@@ -228,16 +228,36 @@ pub enum Seen {
 
 /// [`read`], saying why an avatar gives no picture.
 pub fn read_seen(mem: &dyn Memory, state: usize) -> Result<Picture, Seen> {
+    read_cell(mem, state, Cell::Ref)
+}
+
+/// How a closure keeps the avatar it renders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cell {
+    /// `RefCell<Option<Avatar>>`: the borrow flag, then the avatar ([`AVATAR_AT`]).
+    Ref,
+    /// A plain `Option<Avatar>`: the avatar from the cell's start (Linux 2.0.101321's popout,
+    /// 3.4.4).
+    Plain,
+}
+
+/// [`read_seen`] for a cell of `kind`.
+pub fn read_cell(mem: &dyn Memory, state: usize, kind: Cell) -> Result<Picture, Seen> {
     let cell = mem.word(state).ok_or(Seen::NoAvatar)?;
-    // A borrowed cell is the client's business; an empty one has no avatar.
-    if mem.word(cell) != Some(0)
-        || mem
-            .word(cell + AVATAR_AT)
-            .is_none_or(|w| w as u64 == u64::MAX - 1)
-    {
+    let avatar = match kind {
+        Cell::Ref => {
+            // A borrowed cell is the client's business.
+            if mem.word(cell) != Some(0) {
+                return Err(Seen::NoAvatar);
+            }
+            cell + AVATAR_AT
+        }
+        Cell::Plain => cell,
+    };
+    // An empty one has no avatar.
+    if mem.word(avatar).is_none_or(|w| w as u64 == u64::MAX - 1) {
         return Err(Seen::NoAvatar);
     }
-    let avatar = cell + AVATAR_AT;
     let mut size = [0u8; 1];
     if !mem.read(avatar + layout().size_at, &mut size) {
         return Err(Seen::NoAvatar);
@@ -316,6 +336,8 @@ pub struct AvatarHook<M> {
     clicks: Arc<AvatarClicks>,
     log: LogFn,
     off: AtomicBool,
+    /// How the closure this hook is on keeps its avatar.
+    cell: Cell,
     /// Which first lines were logged: a render, a large avatar without a link, an odd size, a
     /// clickable avatar (3.4.4: the avatar's click went unseen on Linux, with no line to say why).
     said: [AtomicBool; 4],
@@ -345,6 +367,7 @@ impl<M: Memory + Send + Sync + 'static> AvatarHook<M> {
             clicks,
             log,
             off: AtomicBool::new(false),
+            cell: Cell::Ref,
             said: [const { AtomicBool::new(false) }; 4],
         }
     }
@@ -355,9 +378,12 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for AvatarHook<M> {
         let picture = if self.off.load(Ordering::Acquire) || self.builders.clicks.is_none() {
             None
         } else {
-            let seen = read_seen(&self.memory, call.state);
+            let seen = read_cell(&self.memory, call.state, self.cell);
             self.once(0, || {
-                format!("avatar clicks: first avatar render ({seen:?})")
+                format!(
+                    "avatar clicks: first avatar render ({:?} cell: {seen:?})",
+                    self.cell
+                )
             });
             match &seen {
                 Err(Seen::NoLink(side)) => self.once(1, || {
@@ -420,10 +446,16 @@ pub unsafe fn add<M: Memory + Clone + Send + Sync + 'static>(
     clicks: Arc<AvatarClicks>,
     log: LogFn,
 ) {
-    for view in [View::Avatar, View::Avatar2] {
+    for (view, cell) in [
+        (View::Avatar, Cell::Ref),
+        (View::Avatar2, Cell::Ref),
+        (View::Avatar3, Cell::Plain),
+        (View::Avatar4, Cell::Plain),
+    ] {
         // SAFETY: forwarded from the caller's contract.
-        let hook =
+        let mut hook =
             unsafe { AvatarHook::new(memory.clone(), builders, clicks.clone(), log.clone()) };
+        hook.cell = cell;
         hooks.add(view, hook);
     }
 }
