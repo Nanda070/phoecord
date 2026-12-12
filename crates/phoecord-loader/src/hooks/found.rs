@@ -676,6 +676,10 @@ pub enum SidebarList {
     /// `rax`) that hands the list to its method, the list in the first stack argument: the call is
     /// redirected (2.0.x, found structurally as `sidebar_list_call`).
     Call,
+    /// System V (Linux 2.0.x, 3.4.4): the render's `call reg` to the list's method, the list in
+    /// `r8`; the instruction that loads the register is redirected
+    /// (`hooks::settings_sidebar::redirect_dyn_call`).
+    Register,
 }
 
 /// `call qword ptr [rip + disp32]`'s opcode, the list call 2.0.x makes.
@@ -1083,10 +1087,13 @@ impl Scan<'_> {
                 Some(Ok(call)) => {
                     let call = u32::try_from(call)
                         .map_err(|_| LocatorError::OutOfImage(SIDEBAR_LIST, u32::MAX))?;
-                    if !self.calls_through_slot(call) {
+                    if self.calls_through_slot(call) {
+                        (call, SidebarList::Call)
+                    } else if self.calls_register(call) {
+                        (call, SidebarList::Register)
+                    } else {
                         return Err(LocatorError::NotACall(SIDEBAR_LIST, call));
                     }
-                    (call, SidebarList::Call)
                 }
                 _ => return Err(missed),
             },
@@ -1105,6 +1112,17 @@ impl Scan<'_> {
     }
 
     /// Whether a `call qword ptr [rip + disp32]` is at `rva`, inside `.text`.
+    /// Whether a `call r64` (`FF D0+r`, or `41 FF D0+r` for `r8`..`r15`) is at `rva`.
+    fn calls_register(&self, rva: u32) -> bool {
+        rva.checked_sub(self.text_rva)
+            .map(|at| at as usize)
+            .and_then(|at| self.text.get(at..at.checked_add(3)?))
+            .is_some_and(|code| match code {
+                [0xFF, modrm, _] | [0x41, 0xFF, modrm] => modrm & 0xF8 == 0xD0,
+                _ => false,
+            })
+    }
+
     fn calls_through_slot(&self, rva: u32) -> bool {
         rva.checked_sub(self.text_rva)
             .map(|at| at as usize)
@@ -2154,6 +2172,8 @@ mod sidebar_tests {
         text[0x50..0x52].copy_from_slice(&[0xAA, 0x25]);
         text[0x60..0x62].copy_from_slice(&[0xAA, 0x26]);
         text[0x70..0x76].copy_from_slice(&[0xFF, 0x15, 0x10, 0x20, 0x30, 0x00]);
+        // System V: `call r10` at 0x1080.
+        text[0x80..0x83].copy_from_slice(&[0x41, 0xFF, 0xD2]);
         let table = "[build.\"1\"]\n\
             settings_sidebar_row = { aob = \"AA 22\" }\n\
             settings_sidebar_row_vtable = { aob = \"E8 ?? ?? ?? ?? AA 23\", rip = 1 }\n\
@@ -2174,6 +2194,8 @@ mod sidebar_tests {
         assert_eq!(found.rva, 0x1070);
         assert_eq!(found.target.list, SidebarList::Call);
         assert_eq!(found.target.row_rva, 0x1020);
+        let dynamic = scan.settings_sidebar_with(Some(Ok(0x1080))).unwrap();
+        assert_eq!(dynamic.target.list, SidebarList::Register);
         // Not a `call [rip + slot]` there: refused, never patched.
         assert_eq!(
             scan.settings_sidebar_with(Some(Ok(0x1060))),

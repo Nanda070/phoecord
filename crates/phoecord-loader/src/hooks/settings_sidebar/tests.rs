@@ -1,6 +1,5 @@
 use super::stand_in::{self, List};
 use super::*;
-use crate::hooks::detour::ProcessMemory;
 use std::sync::Mutex;
 
 fn labels() -> Labels {

@@ -964,56 +964,6 @@ fn find_settings_page(
         })
 }
 
-/// What stands behind PhoeCord's switches: one for the process, shared by the settings page and
-/// the account panel, because there is one click handler. The first call sets it.
-#[cfg(target_arch = "x86_64")]
-fn settings_host_of_process() -> Result<std::sync::Arc<crate::hooks::settings_host::Host>, String> {
-    use crate::hooks::settings_host::{Host, Plugins};
-    use phoecord_transport::config::Paths;
-    static HOST: std::sync::OnceLock<std::sync::Arc<Host>> = std::sync::OnceLock::new();
-    if let Some(host) = HOST.get() {
-        return Ok(host.clone());
-    }
-    let plugins = match crate::start::running() {
-        Some(t) => Plugins::Engine(t.engine().clone()),
-        None => Plugins::Proxy(
-            pipe::current_pipe_name().map_err(|e| format!("cannot name the pipe: {e}"))?,
-        ),
-    };
-    let log: crate::hooks::guard::LogFn = std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
-    let host = HOST.get_or_init(|| Host::new(plugins, Paths::resolve(), log));
-    let clicks = host.clone();
-    crate::hooks::switch::set_handler(move |key, on, app| {
-        clicks.click(key, on);
-        // The title bar and the account panel are not drawn again by themselves: the toolbox
-        // (2.3.23) and the quick toggles (2.3.17) show a flip, made there or anywhere else, only
-        // once asked. Nothing happens for a surface that is not drawn.
-        crate::hooks::toolbox::redraw(app);
-        crate::hooks::account::redraw(app);
-        crate::hooks::settings_page::redraw(app);
-        // "Manage plugin UI elements" is a window of switch rows, and the composer is kept as
-        // drawn until something in it changes.
-        // SAFETY: a switch's click runs on the UI thread with the client's own app, outside a
-        // draw.
-        unsafe { crate::hooks::chat_bar::redraw(app) };
-    });
-    // The buttons of PhoeCord's pages (2.3.24): a click on a block says only its key. The
-    // settings view is not rendered again by itself (0.9.3, the every-other-click report): the
-    // click marks it dirty.
-    let buttons = host.clone();
-    crate::hooks::click::set_handler(move |key| {
-        // Which click arrived, for the live checks (names of buttons and plugins, no values).
-        if let Some(press) = buttons.presses().get(key) {
-            Logger::from_env().log(&format!("settings page: click {press:?}"));
-        }
-        buttons.section_press(key, true);
-        if let Some((_, app)) = crate::hooks::click::last_context() {
-            crate::hooks::settings_page::redraw(app);
-        }
-    });
-    Ok(host.clone())
-}
-
 /// Whether the function at `address` (`rva` in the image) can be hooked: its entry in the running
 /// process is what `text` has there, or a plain jump another DLL put there
 /// ([`crate::hooks::patched_entry`]).
@@ -1171,7 +1121,7 @@ fn install_settings_page(
         };
         let hook_log: crate::hooks::guard::LogFn =
             std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
-        let host = match settings_host_of_process() {
+        let host = match crate::worker::settings_host_of_process() {
             Ok(host) => host,
             Err(e) => {
                 log.log(&format!("settings page: off ({e})"));
@@ -3088,7 +3038,13 @@ fn account_surface(
             Ok(both)
         })
         .map_err(|e| e.to_string())
-        .and_then(|both| Ok((both, switch_rows?, settings_host_of_process()?)));
+        .and_then(|both| {
+            Ok((
+                both,
+                switch_rows?,
+                crate::worker::settings_host_of_process()?,
+            ))
+        });
     let ((builders, styling), rows, host) = match found {
         Ok(found) => found,
         Err(e) => {
@@ -3672,7 +3628,13 @@ fn toolbox_surface(
         .element_builders()
         .and_then(|b| Ok((b, scan.element_styling()?)))
         .map_err(|e| e.to_string())
-        .and_then(|both| Ok((both, switch_rows?, settings_host_of_process()?)));
+        .and_then(|both| {
+            Ok((
+                both,
+                switch_rows?,
+                crate::worker::settings_host_of_process()?,
+            ))
+        });
     let ((builders, styling), rows, host) = match found {
         Ok(found) => found,
         Err(e) => {
