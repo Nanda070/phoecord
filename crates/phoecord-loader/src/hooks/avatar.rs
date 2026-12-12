@@ -353,20 +353,24 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for AvatarHook<M> {
     }
 }
 
-/// Registers the surface on [`View::Avatar`].
+/// Registers the surface on [`View::Avatar`] and its twin ([`View::Avatar2`], where the client
+/// compiles a second copy of the closure).
 ///
 /// # Safety
 /// As [`AvatarHook::new`].
-pub unsafe fn add<M: Memory + Send + Sync + 'static>(
+pub unsafe fn add<M: Memory + Clone + Send + Sync + 'static>(
     hooks: &mut ViewHooks,
     memory: M,
     builders: Builders,
     clicks: Arc<AvatarClicks>,
     log: LogFn,
 ) {
-    // SAFETY: forwarded from the caller's contract.
-    let hook = unsafe { AvatarHook::new(memory, builders, clicks, log) };
-    hooks.add(View::Avatar, hook);
+    for view in [View::Avatar, View::Avatar2] {
+        // SAFETY: forwarded from the caller's contract.
+        let hook =
+            unsafe { AvatarHook::new(memory.clone(), builders, clicks.clone(), log.clone()) };
+        hooks.add(view, hook);
+    }
 }
 
 #[cfg(test)]

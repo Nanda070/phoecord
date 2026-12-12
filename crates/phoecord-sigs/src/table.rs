@@ -81,6 +81,7 @@ pub const NAMES: &[&str] = &[
     "element_image",
     "element_image_source",
     "avatar_render",
+    "avatar_render_2",
     "banner_render",
     "banner_render_2",
     "banner_render_3",
