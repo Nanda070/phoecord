@@ -14,14 +14,14 @@ One index page for `docs/`. The working rules are in [`AGENTS.md`](AGENTS.md) (t
 | Phase 1 (closed 26.11.2026, history) | [`phase-1/README.md`](phase-1/README.md) (tasks and where the open ones went), [`phase-1/ai/`](phase-1/ai/) (spec, plan, ledger) |
 | What is planned overall | [`ROADMAP.md`](ROADMAP.md) (stages; task status lives in the plan's README) |
 | Something broke | [`RUNBOOK.md`](RUNBOOK.md) |
-| What a release says to users | [`releases/`](releases/) (`<version>.md`: the short release notes of 0.10.2 and later; the long history is in [`CHANGELOG.md`](CHANGELOG.md)) |
+| What a release says to users | [`releases/`](releases/) (`<version>.md`: the short release notes of 0.10.2 and later, 1.0.0 the newest; the long history is in [`CHANGELOG.md`](CHANGELOG.md)) |
 | Live checks of Phase 2 (task 2.5.1) | [`phase-2/checks-2.5.1.md`](phase-2/checks-2.5.1.md) (Windows), [`phase-2/checks-2.5.1-macos.md`](phase-2/checks-2.5.1-macos.md), [`phase-2/live-plan-2.4.30.md`](phase-2/live-plan-2.4.30.md) |
 | Looking for a past decision | [`DECISIONS.md`](DECISIONS.md) (every `Ruling:` from the ledgers, by plan), [`CHANGELOG.md`](CHANGELOG.md) (what shipped and when) |
 | Who owns what, access and secrets | [`GOVERNANCE.md`](GOVERNANCE.md) |
 | Research notes | [`research/gpui.md`](research/gpui.md) (GPUI internals, stage 1.6); [`research/phoenix-desktop.md`](research/phoenix-desktop.md) (Desktop Phoenix and how a mod plugs in, task 2.1 prep); [`research/phoenix-recon.md`](research/phoenix-recon.md) (what an official build does: binary, hook targets, proxy, gateway wire format, degradation; tasks 2.1.x); [`research/phoenix-linux.md`](research/phoenix-linux.md) (Phoenix on Linux: download, install paths, dependencies, TLS, proxy, X11/Wayland, the locators on the ELF; tasks 3.4.1, 3.4.2); [`research/inprocess-dispatch.md`](research/inprocess-dispatch.md) (how a server → client payload is delivered in process, 2.2.3 and 2.2.7); [`re/gpui-lifecycle.md`](re/gpui-lifecycle.md) (the client's GPUI start-up and injection points) |
-| Working on Phase 2 | [`phase-2/README.md`](phase-2/README.md) (tasks and their status), [`phase-2/AGENTS.md`](phase-2/AGENTS.md), [`phase-2/ai/`](phase-2/ai/) |
+| Working on Phase 2 (v1.0 released 12.12.2026; 2.4.34 and the checks of 2.5.1 are open) | [`phase-2/README.md`](phase-2/README.md) (tasks and their status), [`phase-2/AGENTS.md`](phase-2/AGENTS.md), [`phase-2/ai/`](phase-2/ai/) |
 | Working on a Phase 2 plugin written from scratch | [`phase-2-plugins/README.md`](phase-2-plugins/README.md) (one task per plugin, owners, "nobody waits"), [`phase-2-plugins/AGENTS.md`](phase-2-plugins/AGENTS.md), [`phase-2-plugins/ai/`](phase-2-plugins/ai/) |
-| Working on Phase 3 (after v1.0) | [`phase-3/README.md`](phase-3/README.md) (tasks and their status), [`phase-3/AGENTS.md`](phase-3/AGENTS.md), [`phase-3/ai/`](phase-3/ai/) |
+| Working on Phase 3 (after v1.0; Linux stage 3.4 is in 1.0.0) | [`phase-3/README.md`](phase-3/README.md) (tasks and their status), [`phase-3/AGENTS.md`](phase-3/AGENTS.md), [`phase-3/ai/`](phase-3/ai/) |
 | Security | [`SECURITY.md`](../SECURITY.md) |
 
 ## Housekeeping

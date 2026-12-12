@@ -6,10 +6,10 @@ The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. H
 |:---|:---|:---|:---|
 | **0. Foundation** | November 2026 | Workspace, docs, CI | ✅ |
 | **1. Before the Phoenix Canary public beta** | until Canary ships | Network layer works on today's Discord, dynamic plugins, installer and loader prototypes, localization | `0.2` – `0.6` |
-| **2. Phoenix Canary release** | started 25.11.2026 | Reverse engineering, signatures, UI hooks and themes, v1.0 | `0.7` – `1.0` |
-| **3. After v1.0** | from 04.12.2026; 3.1.2 and 3.1.3 ship with v1.0 | PDSTheme in the setup; the `1.x` plugins (3.2) | `1.0` (themes tab, saving as a PhoeCord theme), then `1.x` |
+| **2. Phoenix Canary release** | 25.11.2026 – 12.12.2026 ✅ v1.0 released | Reverse engineering, signatures, UI hooks and themes, v1.0 (checks after the release: 2.5.1) | `0.7` – `1.0` |
+| **3. After v1.0** | from 04.12.2026; 3.1.2, 3.1.3 and Linux (3.4.1–3.4.5) shipped in `1.0.0` | PDSTheme in the setup; the `1.x` plugins (3.2); Discord Phoenix on Linux (3.4, proxy-only in 1.0.0); macOS next, no tasks yet | `1.0` (themes tab, saving as a PhoeCord theme, Linux), then `1.x` |
 
-Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. Task-level detail: [`docs/phase-2/`](phase-2/README.md).
+Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`; release notes [`docs/releases/1.0.0.md`](releases/1.0.0.md)); what is still open in Phase 2 is 2.4.34 (the rest of Canary's locators, 1.x) and the checks of 2.5.1. Task-level detail: [`docs/phase-2/`](phase-2/README.md).
 
 ---
 
@@ -138,7 +138,7 @@ The in-client UI exists only on Phoenix. On today's Electron client PhoeCord sta
 - `MessageLogger` in the UI: deleted messages struck through, edit history on hover
 - Degradation verified: unknown build → network only, no crashes
 
-### 2.4 Release v1.0 · `1.0`
+### 2.4 Release v1.0 · `1.0` ✅ released 12.12.2026
 
 The goal is full Vencord parity on Phoenix, visual plugins and panels included: every 🎨 plugin and every Vencord panel (settings, plugin list, plugin settings, modals) gets a Phoenix implementation. v1.0 is a release cut, not a scope limit: every 🌐 and 🌐 + 🎨 plugin of [`docs/PLUGINS.md`](PLUGINS.md) complete (network and on-screen parts), the theme engine, the PhoeCord settings panels, and the 30 most-used 🎨 plugins. The remaining 🎨 plugins follow in 1.x releases. The top 10, which must work first:
 
@@ -160,7 +160,7 @@ The goal is full Vencord parity on Phoenix, visual plugins and panels included: 
 - The PhoeCord app's new look: opening, onboarding, tabs, colours, backgrounds and motion (2.4.19, ken)
 - Docs for third-party developers in `docs/plugins/`: quick start (Rust and TypeScript), event reference, rights, publishing, localizing a plugin
 - Plugin API stabilization: `API_VERSION = 1` is frozen, changes are minor-only
-- Installer 1.0 for Windows; macOS and Linux with the network layer
+- Installer 1.0 for Windows; macOS and Linux with the network layer (in 1.0.0 Linux also got the UI layer on Phoenix Stable through the proxy, Phase 3 stage 3.4)
 - Security audit of the CA, the proxy and the loader before release
 - A GitHub release with binaries, `SHA256SUMS` and `docs/CHANGELOG.md`
 
@@ -168,7 +168,7 @@ The goal is full Vencord parity on Phoenix, visual plugins and panels included: 
 
 ## Phase 3. After v1.0
 
-Planned for after the v1.0 release (owner's ruling, 2026-12-04); the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) are in progress and ship with v1.0 (owner's ruling, 2026-12-04), 3.1.4 stays after it. Task-level detail: [`docs/phase-3/`](phase-3/README.md).
+Planned for after the v1.0 release (owner's ruling, 2026-12-04); the themes tab (3.1.2) and saving as a PhoeCord theme (3.1.3) shipped with v1.0 (owner's ruling, 2026-12-04), 3.1.4 was done before it; Linux (stage 3.4, ruling 2026-12-11) shipped in 1.0.0 as well. Task-level detail: [`docs/phase-3/`](phase-3/README.md).
 
 ### 3.1 PDSTheme in the setup
 
@@ -186,6 +186,6 @@ Owners (owner's ruling, 2026-12-04): **ken**, the UI and the RE (the egui editor
 
 - A third-party plugin catalogue with rights and signature checks.
 - UI plugins through WASM: declarative elements the loader turns into GPUI.
-- The UI layer on Linux (Phase 3, stage 3.4, ruling 2026-12-11) and macOS.
+- The UI layer on Linux is in 1.0.0 (Phase 3, stage 3.4, ruling 2026-12-11), proxy-only; left for Linux: the in-process transport (3.4.6), CharacterCounter's reader, streamer mode's automatic switch and the owner crown. The UI layer on macOS: no tasks yet.
 - More languages after English and Russian.
 - The remaining 🎨 plugins of `docs/PLUGINS.md` until full Vencord parity: the 59 `1.x` plugins were Phase 3, stage 3.2 (tasks 3.2.1–3.2.6, added 2026-12-04), and are now P.26–P.79 of [`docs/phase-2-plugins/`](phase-2-plugins/README.md) or Phase 2's 2.4.27 (ruling 2026-12-07).
