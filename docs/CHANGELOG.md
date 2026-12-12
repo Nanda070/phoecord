@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- The taskbar button of a Phoenix started through PhoeCord showed a blank white page instead of Discord's icon. The "Discord Phoenix (PhoeCord)" shortcuts now carry the client's icon and PhoeCord's taskbar ID (Windows ties a window's icon to the shortcut with the same ID), a shortcut an earlier build made gets both on the next start of `phoecord` (no reinstall), and a pin made from the window uses the icon in the form Windows accepts.
+
 ### Added
 
 - The Plugins tab of the installer has an "Import from Vencord" button: one click finds your Vencord, Equicord or Vesktop `settings.json`, switches on the PhoeCord plugins whose Vencord counterpart is on, copies the settings of the same name and type, and lists what PhoeCord does not have (nothing is switched off; `phoecord import-vencord` copies the settings too; no file found: pick `settings.json` yourself).
