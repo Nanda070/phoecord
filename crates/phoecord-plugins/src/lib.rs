@@ -113,6 +113,7 @@ pub mod presence;
 pub mod preview_message;
 pub mod quest_master;
 pub mod questify;
+pub mod quick_mention;
 pub mod quick_reply;
 pub mod read_all_notifications;
 pub mod relationship_notifier;
@@ -737,6 +738,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "expression_manager",
         "ru",
         include_str!("../i18n/ru/expression_manager.ftl"),
+    ),
+    (
+        "quick_mention",
+        "en",
+        include_str!("../i18n/en/quick_mention.ftl"),
+    ),
+    (
+        "quick_mention",
+        "ru",
+        include_str!("../i18n/ru/quick_mention.ftl"),
     ),
     (
         "quick_reply",
@@ -1459,6 +1470,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(reveal_all_spoilers::RevealAllSpoilers::new()),
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown::new()),
         Box::new(copy_file_contents::CopyFileContents::new()),
+        Box::new(quick_mention::QuickMention::new()),
         Box::new(one_ping_per_dm::OnePingPerDm::new()),
         Box::new(sort_friend_requests::SortFriendRequests::new()),
         Box::new(preview_message::PreviewMessage::new()),

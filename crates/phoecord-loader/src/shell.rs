@@ -2,7 +2,7 @@
 //! plugins' menu entries open, in the client (an in-process launch) and in `phoecord.exe` (the
 //! proxy transport, through the `player` feature).
 
-use crate::ui::clipboard::copy_text;
+use crate::ui::clipboard::{copy_text, paste_text};
 
 /// Sets what plugins' menu entries do outside the client: open links and apps, copy texts, save
 /// files and play videos. Called by whichever process runs the plugins: the DLL on an in-process
@@ -13,6 +13,8 @@ pub fn register_outside() {
     // The 2.4.14 entries: links open in the browser, texts go to the clipboard.
     phoecord_plugins::outside::set_opener(open_url);
     phoecord_plugins::outside::set_copier(copy_text);
+    // P.42: QuickMention's mention goes into the message box, when the client is in front.
+    phoecord_plugins::outside::set_paster(paste_text);
     // P.54: OpenInApp's app links go through an opener of their own, so the shared one keeps to
     // `https`.
     phoecord_plugins::outside::set_app_opener(open_app_url);

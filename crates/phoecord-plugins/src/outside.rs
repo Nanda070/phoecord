@@ -1,6 +1,6 @@
 //! What a plugin's menu entry does outside the client (task 2.4.14): open a link in the browser,
-//! copy a text to the clipboard; (P.49) save a file to the Downloads folder; and (2.3.18) play a
-//! video in a window of its own. A UI in the same process sets how ([`set_opener`],
+//! copy a text to the clipboard; (P.49) save a file to the Downloads folder; (2.3.18) play a
+//! video in a window of its own; and (P.42) put a text in the client's message box. A UI in the same process sets how ([`set_opener`],
 //! [`set_copier`]: the loader in an in-process launch on Phoenix); with none, or when it refuses,
 //! [`open_or_tell`] and [`copy_or_tell`] show the text as a notification instead, so the user can
 //! still take it.
@@ -12,6 +12,9 @@ use std::sync::OnceLock;
 pub type Opener = fn(&str) -> bool;
 /// Puts a text on the clipboard; `false` when it was not put there.
 pub type Copier = fn(&str) -> bool;
+/// Puts a text in the client's message box (P.42: through the clipboard, which keeps it);
+/// `false` when it was not.
+pub type Paster = fn(&str) -> bool;
 /// Starts saving the file at a link under a name (P.49); the path it gets, or `None` when the
 /// link was refused.
 pub type Downloader = fn(&str, &str) -> Option<String>;
@@ -35,6 +38,7 @@ pub struct Video {
 static OPENER: OnceLock<Opener> = OnceLock::new();
 static APP_OPENER: OnceLock<Opener> = OnceLock::new();
 static COPIER: OnceLock<Copier> = OnceLock::new();
+static PASTER: OnceLock<Paster> = OnceLock::new();
 static DOWNLOADER: OnceLock<Downloader> = OnceLock::new();
 static PLAYER: OnceLock<Player> = OnceLock::new();
 
@@ -52,6 +56,11 @@ pub fn set_app_opener(open: Opener) {
 /// How texts are copied. The first one set stays.
 pub fn set_copier(copy: Copier) {
     let _ = COPIER.set(copy);
+}
+
+/// How texts are put in the message box. The first one set stays.
+pub fn set_paster(paste: Paster) {
+    let _ = PASTER.set(paste);
 }
 
 /// How files are saved. The first one set stays.
@@ -87,6 +96,12 @@ pub fn open_app(url: &str) -> bool {
 /// Copies `text`; `false` when there is no copier or it refused.
 pub fn copy(text: &str) -> bool {
     COPIER.get().is_some_and(|copy| copy(text))
+}
+
+/// Puts `text` in the message box; `false` when there is no paster or it refused (the client is
+/// not in front, or another process runs the plugins).
+pub fn paste(text: &str) -> bool {
+    PASTER.get().is_some_and(|paste| paste(text))
 }
 
 /// Opens `url`, else shows it as a notification titled `title`. Whether it was opened.

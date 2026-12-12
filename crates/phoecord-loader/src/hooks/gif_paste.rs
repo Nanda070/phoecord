@@ -5,7 +5,7 @@
 //! argument points at the chosen link, a Rust `String` (capacity, bytes, length). Sunbird then
 //! calls Phoenix's own insert into the message box, whose offsets nothing here has checked;
 //! instead the link is put on the clipboard and Ctrl+V is sent to the client, which still has the
-//! keyboard in the message box. The link stays on the clipboard afterwards. The send owns its
+//! keyboard in the message box (`ui::clipboard::paste_text`, shared with QuickMention). The link stays on the clipboard afterwards. The send owns its
 //! arguments and would drop them: not calling it leaks the link and a few of the GIF's strings,
 //! once per chosen GIF.
 //!
@@ -43,24 +43,12 @@ pub use install::prepare;
 mod install {
     use crate::hook::{HookError, HookSet};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
-    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_CONTROL,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId,
-    };
 
     /// `chat_send_gif_link`'s argument words: more than it has on every desktop.
     type SendFn =
         unsafe extern "C" fn(usize, usize, *const [usize; 3], usize, usize, usize, usize, usize);
 
     static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
-
-    /// The picker has closed and given the message box the keyboard back by then.
-    const SETTLE: Duration = Duration::from_millis(150);
-    const V: u16 = 0x56;
 
     extern "C" fn send(
         pane: usize,
@@ -75,13 +63,9 @@ mod install {
         let taken = std::panic::catch_unwind(|| {
             // SAFETY: Phoenix passes the chosen GIF's link.
             let text = unsafe { super::pasted(link) }?;
-            // The clipboard is set on this thread, before anything else can use it.
-            crate::ui::clipboard::copy_text(&text).then(|| {
-                std::thread::spawn(|| {
-                    std::thread::sleep(SETTLE);
-                    paste();
-                });
-            })
+            // The clipboard is set on this thread, before anything else can use it; Ctrl+V
+            // follows once the picker has closed.
+            crate::ui::clipboard::paste_text(&text).then_some(())
         })
         .ok()
         .flatten()
@@ -93,44 +77,6 @@ mod install {
                 let original: SendFn = std::mem::transmute(ORIGINAL.load(Ordering::Acquire));
                 original(pane, a1, link, a3, a4, a5, a6, a7);
             }
-        }
-    }
-
-    fn key(vk: u16, flags: u32) -> INPUT {
-        INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: vk,
-                    wScan: 0,
-                    dwFlags: flags,
-                    time: 0,
-                    dwExtraInfo: 0,
-                },
-            },
-        }
-    }
-
-    /// Ctrl+V, only while the client's own window is in front.
-    fn paste() {
-        let mut owner = 0;
-        // SAFETY: both calls only read; `owner` outlives the second.
-        let ours = unsafe {
-            GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
-            owner == GetCurrentProcessId()
-        };
-        if !ours {
-            return;
-        }
-        let keys = [
-            key(VK_CONTROL, 0),
-            key(V, 0),
-            key(V, KEYEVENTF_KEYUP),
-            key(VK_CONTROL, KEYEVENTF_KEYUP),
-        ];
-        // SAFETY: four initialised keyboard inputs of the size given.
-        unsafe {
-            SendInput(keys.len() as u32, keys.as_ptr(), size_of::<INPUT>() as i32);
         }
     }
 

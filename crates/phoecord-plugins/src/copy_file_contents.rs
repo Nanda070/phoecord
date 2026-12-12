@@ -110,7 +110,8 @@ fn text_of(answer: HostResponse) -> Option<String> {
         .map(|b| serde_json::to_string_pretty(&b.to_json()).unwrap_or_default())
 }
 
-fn fetch_message(host: &mut dyn Host, channel: u64, id: u64) -> Option<Val> {
+/// Message `id` of `channel`, as Discord sends it; `None` when it could not be read.
+pub(crate) fn fetch_message(host: &mut dyn Host, channel: u64, id: u64) -> Option<Val> {
     let route = format!("/channels/{channel}/messages?limit=1&around={id}");
     match host.rest("GET", &route, None).ok()? {
         HostResponse {
