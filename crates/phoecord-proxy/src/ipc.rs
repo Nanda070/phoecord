@@ -278,6 +278,18 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     break format!("write failed: {e}");
                 }
             }
+            Msg::MembersGet { id, guild } => {
+                let counts = phoecord_plugins::member_count::shared_counts().of(guild);
+                let reply = Msg::MembersValue {
+                    id,
+                    guild,
+                    members: counts.and_then(|c| c.members),
+                    online: counts.and_then(|c| c.online),
+                };
+                if let Err(e) = reply_to(&mut writer, &reply) {
+                    break format!("write failed: {e}");
+                }
+            }
             Msg::MenuGet { id } => {
                 let items = UI.get().map(|ui| ui.menu_items()).unwrap_or_default();
                 if let Err(e) = reply_to(&mut writer, &Msg::MenuItems { id, items }) {
@@ -330,6 +342,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::PluginsList { .. }
             | Msg::AccountValue { .. }
             | Msg::OwnerValue { .. }
+            | Msg::MembersValue { .. }
             | Msg::ModalOp { .. }
             | Msg::TimeoutValue { .. }
             | Msg::MenuShowValue { .. }

@@ -31,6 +31,8 @@
 //! | `menu.gate.push` | proxy → loader | `kind`, `reset?`, `add`, `remove` (ids of one set of `phoecord_plugins::menu_gate::Kind`; `reset` replaces the set) |
 //! | `account.get` | loader → proxy | `id` |
 //! | `account.value` | proxy → loader | `id`, `user_id?` |
+//! | `members.get` | loader → proxy | `id`, `guild` |
+//! | `members.value` | proxy → loader | `id`, `guild`, `members?`, `online?` (MemberCount's counts of a server) |
 //! | `plugins.list` | proxy → loader | `id`, `plugins` ([`PluginInfo`]), `more` (another `plugins.list` with this `id` follows) |
 //!
 //! A line longer than [`MAX_LINE`] bytes, invalid JSON, an unknown `type` or another `v` is an
@@ -170,6 +172,20 @@ pub enum Msg {
         /// `roles`), for the names model; an older proxy sends none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         data: Option<Value>,
+    },
+    /// Ask for MemberCount's counts of a server (the server list's tooltip, P.81): on the proxy
+    /// transport the plugin runs in the proxy, which also asks Discord for the exact counts.
+    #[serde(rename = "members.get")]
+    MembersGet { id: u64, guild: u64 },
+    /// The proxy's answer to `members.get`; a number is absent while it is not known.
+    #[serde(rename = "members.value")]
+    MembersValue {
+        id: u64,
+        guild: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        members: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        online: Option<u64>,
     },
     /// Ask for the profile answer of a user the client got: on the proxy transport only the
     /// proxy sees it, and the loader's profile sections are made from it.
@@ -900,6 +916,22 @@ mod tests {
             got.extend(add);
         }
         assert_eq!(got, ids);
+    }
+
+    #[test]
+    fn member_counts_cross_the_pipe_and_an_unknown_one_is_left_out() {
+        let ask = super::Msg::MembersGet { id: 1, guild: 42 };
+        let wire = super::encode_line(&ask).unwrap();
+        assert_eq!(super::decode_line(&wire).unwrap(), ask);
+        let reply = super::Msg::MembersValue {
+            id: 1,
+            guild: 42,
+            members: Some(1500),
+            online: None,
+        };
+        let wire = super::encode_line(&reply).unwrap();
+        assert!(!String::from_utf8_lossy(&wire).contains("online"));
+        assert_eq!(super::decode_line(&wire).unwrap(), reply);
     }
 
     #[test]
