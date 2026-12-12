@@ -100,7 +100,6 @@ pub mod no_track;
 pub mod no_typing_animation;
 pub mod one_ping_per_dm;
 pub mod oneko;
-pub mod open_in_app;
 pub mod outside;
 pub mod override_forum_defaults;
 pub mod pause_invites_forever;
@@ -519,16 +518,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "replace_google_search",
         "ru",
         include_str!("../i18n/ru/replace_google_search.ftl"),
-    ),
-    (
-        "open_in_app",
-        "en",
-        include_str!("../i18n/en/open_in_app.ftl"),
-    ),
-    (
-        "open_in_app",
-        "ru",
-        include_str!("../i18n/ru/open_in_app.ftl"),
     ),
     (
         "direct_file_download",
@@ -1490,7 +1479,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(full_search_context::FullSearchContext::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
-        Box::new(open_in_app::OpenInApp::new()),
         Box::new(direct_file_download::DirectFileDownload::new()),
         Box::new(always_animate::AlwaysAnimate::new()),
         Box::new(permissions_viewer::PermissionsViewer::with_model(

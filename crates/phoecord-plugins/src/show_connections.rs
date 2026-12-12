@@ -21,8 +21,7 @@
 //! `discord.com` that the proxy and the in-process `send` hook answer from the bundle
 //! ([`local_icon`]); nothing is fetched. An account of a service without a mark (Amazon Music,
 //! Xbox, one not known here) is left out of the row. Not ported: the tooltip (the UI kit has
-//! none), the light-theme icon (the profile is drawn for the dark theme only) and OpenInApp's
-//! hand-over of the click.
+//! none) and the light-theme icon (the profile is drawn for the dark theme only).
 
 use crate::music_rich_presence::encode_component;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};

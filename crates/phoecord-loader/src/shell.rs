@@ -15,9 +15,6 @@ pub fn register_outside() {
     phoecord_plugins::outside::set_copier(copy_text);
     // P.42: QuickMention's mention goes into the message box, when the client is in front.
     phoecord_plugins::outside::set_paster(paste_text);
-    // P.54: OpenInApp's app links go through an opener of their own, so the shared one keeps to
-    // `https`.
-    phoecord_plugins::outside::set_app_opener(open_app_url);
     // P.49: DirectFileDownload saves attachments to the Downloads folder.
     phoecord_plugins::outside::set_downloader(crate::download::start);
     // 2.3.18: PictureInPicture plays a video in a window of PhoeCord's own.
@@ -74,26 +71,10 @@ pub fn may_open(url: &str) -> bool {
     url.starts_with("https://") && plain(url)
 }
 
-/// Whether [`open_app_url`] opens `url`: an app's link of one of OpenInApp's schemes (P.54:
-/// `spotify:`, `steam:`, `com.epicgames.launcher:`, `tidal:`, `itunes:`), without spaces or
-/// control characters.
-pub fn may_open_app(url: &str) -> bool {
-    phoecord_plugins::open_in_app::APP_SCHEMES
-        .iter()
-        .any(|s| url.len() > s.len() && url[..s.len()].eq_ignore_ascii_case(s))
-        && plain(url)
-}
-
 /// Opens `url` in the default browser: what [`may_open`] lets through only (a picture of
 /// Discord's CDN, as ViewIcons gives them, a page). `false` when refused.
 pub fn open_url(url: &str) -> bool {
     may_open(url) && shell_open(url)
-}
-
-/// Opens an app's link in its app (OpenInApp's opener only): what [`may_open_app`] lets through
-/// only. `false` when refused.
-pub fn open_app_url(url: &str) -> bool {
-    may_open_app(url) && shell_open(url)
 }
 
 /// Hands `url` to the shell; `false` when it failed.

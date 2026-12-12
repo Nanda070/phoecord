@@ -873,7 +873,7 @@ impl KitShared {
 /// The click keys of the profile: past the message rows'.
 pub const PROFILE_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (1 << 20);
 
-pub use crate::shell::{may_open, may_open_app, open_app_url, open_url};
+pub use crate::shell::{may_open, open_url};
 
 impl<M: Memory + Send + Sync + 'static> PhoenixProfile<M> {
     /// `config` decides which plugins are on and `lang` the strings, both as at start.
@@ -1580,22 +1580,12 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_opener_takes_https_and_the_app_opener_the_apps_schemes() {
+    fn the_opener_takes_https_only() {
         assert!(may_open("https://cdn.discordapp.com/a.png"));
         assert!(!may_open("spotify://track/1"));
         assert!(!may_open("http://example.com"));
         assert!(!may_open("file:///C:/Windows/system32/calc.exe"));
         assert!(!may_open("https://a b"));
-        assert!(may_open_app("spotify://track/1"));
-        assert!(may_open_app(
-            "steam://openurl/https://store.steampowered.com/app/1"
-        ));
-        assert!(may_open_app("com.epicgames.launcher://store/p/x"));
-        assert!(may_open_app("ITUNES://music.apple.com/us/album/a"));
-        assert!(!may_open_app("https://open.spotify.com/track/1"));
-        assert!(!may_open_app("spotify:"));
-        assert!(!may_open_app("steam://open url"));
-        assert!(!may_open_app("javascript:alert(1)"));
     }
 
     #[test]

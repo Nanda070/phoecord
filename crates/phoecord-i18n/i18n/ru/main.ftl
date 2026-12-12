@@ -168,7 +168,6 @@ plugin-desc-permission_free_will = Окно из меню канала, кото
 plugin-desc-full_search_context = Окно под Home с результатами последнего поиска сообщений и действиями меню сообщения для каждого
 plugin-desc-better_gif_alt_text = Альт-текст GIF-вложений из имени файла
 plugin-desc-replace_google_search = Поиск текста сообщения в выбранном поисковике
-plugin-desc-open_in_app = Открытие ссылок Spotify, Steam, Epic Games, Tidal и Apple Music из сообщения в их приложениях
 plugin-desc-direct_file_download = Сохранение вложений сообщения в папку «Загрузки» из его меню
 plugin-desc-always_animate = Анимированные аватары, баннеры и иконки групп без наведения (нужен перезапуск)
 plugin-desc-permissions_viewer = Что разрешено пользователям, каналам и ролям
