@@ -755,3 +755,426 @@ fn image_range() -> Option<Range<usize>> {
 fn image_range() -> Option<Range<usize>> {
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    /// Memory made of the blocks a test registers: a read outside them fails, as an unmapped
+    /// page would.
+    #[derive(Default)]
+    struct Blocks(Vec<Range<usize>>);
+
+    impl Blocks {
+        fn add<T: ?Sized>(&mut self, block: &T) -> usize {
+            let at = (block as *const T).cast::<u8>() as usize;
+            self.0.push(at..at + std::mem::size_of_val(block));
+            at
+        }
+    }
+
+    impl Memory for Blocks {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            let end = addr.saturating_add(buf.len());
+            if !self.0.iter().any(|r| r.start <= addr && end <= r.end) {
+                return false;
+            }
+            // SAFETY: the range lies inside a block the test owns and keeps alive.
+            unsafe {
+                std::ptr::copy_nonoverlapping(addr as *const u8, buf.as_mut_ptr(), buf.len())
+            };
+            true
+        }
+    }
+
+    fn put(words: &mut [u64], at: usize, value: usize) {
+        words[at / 8] = value as u64;
+    }
+
+    fn put_bytes(words: &mut [u64], at: usize, bytes: &[u8]) {
+        // SAFETY: `words` is a slice of plain words; the bytes stay inside it (checked).
+        let all = unsafe {
+            std::slice::from_raw_parts_mut(words.as_mut_ptr().cast::<u8>(), words.len() * 8)
+        };
+        all[at..at + bytes.len()].copy_from_slice(bytes);
+    }
+
+    const RICH_ID: [u8; 16] = *b"\x6a\x37\xd9\xec\xee\xc2\x09\x3e\x7c\x44\x9b\x39\x8b\xa2\x84\x09";
+    const OTHER_ID: [u8; 16] = [7; 16];
+
+    /// A `type_id` function at `f` loading the 16 bytes at `x` (offsets in the image).
+    fn type_id_fn(image: &mut [u64], f: usize, x: usize) {
+        let disp = (x as i64 - (f + TYPE_ID_RIP) as i64) as i32;
+        let mut code = vec![0x48, 0x89, 0xc8, 0x0f, 0x10, 0x05];
+        code.extend(disp.to_le_bytes());
+        code.extend([0x0f, 0x11, 0x01, 0xc3]);
+        put_bytes(image, f, &code);
+    }
+
+    /// A client: an image with two `Any` vtables (a RichTextState and another type) and a
+    /// handler vtable; an app whose entity map has the composer's editor (index 1), a context
+    /// menu's editor (index 2) and the chat input view that holds the composer's editor
+    /// (index 3); a composer view holding the chat input; a window whose state holds the input
+    /// handler, editing the composer's editor.
+    struct World {
+        mem: Blocks,
+        image: Box<[u64; 0x200]>,
+        app_block: Box<[u64; 0x40]>,
+        slots: Box<[u64; 3 * 4]>,
+        editor: Box<[u64; 0x10]>,
+        menu: Box<[u64; 0x10]>,
+        chat_input: Box<[u64; 0x40]>,
+        view: Box<[u64; 0x200]>,
+        window: Box<[u64; 0x600]>,
+        data: Box<[u64; 6]>,
+        weak: Box<[u64; 4]>,
+        texts: Vec<Box<[u8]>>,
+    }
+
+    const EDITOR: usize = (1 << 32) | 0x11;
+    const MENU: usize = (2 << 32) | 0x21;
+    const CHAT_INPUT: usize = (3 << 32) | 0x31;
+    /// Where in the window the app's cell word is; the handler pair is 0x90 after it.
+    const CELL_AT: usize = 0x100;
+
+    impl World {
+        fn new() -> World {
+            let mut w = World {
+                mem: Blocks::default(),
+                image: Box::new([0; 0x200]),
+                app_block: Box::new([0; 0x40]),
+                slots: Box::new([0; 12]),
+                editor: Box::new([0; 0x10]),
+                menu: Box::new([0; 0x10]),
+                chat_input: Box::new([0; 0x40]),
+                view: Box::new([0; 0x200]),
+                window: Box::new([0; 0x600]),
+                data: Box::new([0; 6]),
+                weak: Box::new([1, 1, 0, 0]),
+                texts: Vec::new(),
+            };
+            let img = w.image.as_ptr() as usize;
+            // Rich vtable at 0x100 (type_id at 0x400, id at 0x600, name after it); another at
+            // 0x180 (type_id at 0x440, id at 0x700); the handler's at 0x200.
+            for (vt, f, x, id, name) in [
+                (0x100, 0x400, 0x600, RICH_ID, RICH_TEXT_STATE),
+                (0x180, 0x440, 0x700, OTHER_ID, b"mana::Other".as_slice()),
+            ] {
+                put(&mut w.image[..], vt, img + 0x800);
+                put(&mut w.image[..], vt + 8, 0x30);
+                put(&mut w.image[..], vt + 16, 8);
+                put(&mut w.image[..], vt + ANY_TYPE_ID, img + f);
+                type_id_fn(&mut w.image[..], f, x);
+                put_bytes(&mut w.image[..], x, &id);
+                put_bytes(&mut w.image[..], x + 16, name);
+            }
+            put(&mut w.image[..], 0x200, img + 0x800);
+            put(&mut w.image[..], 0x208, 0x30);
+            put(&mut w.image[..], 0x210, 8);
+            for i in 0..9 {
+                put(&mut w.image[..], 0x218 + 8 * i, img + 0x800 + 0x10 * i);
+            }
+            w.set_text(true, "hello");
+            w.set_text(false, "menu text");
+            w.mem.add(&*w.image);
+            w.mem.add(&*w.app_block);
+            w.mem.add(&*w.slots);
+            w.mem.add(&*w.editor);
+            w.mem.add(&*w.menu);
+            w.mem.add(&*w.chat_input);
+            w.mem.add(&*w.view);
+            w.mem.add(&*w.window);
+            w.mem.add(&*w.data);
+            w.mem.add(&*w.weak);
+            // The map: slots and their count.
+            let app = w.app();
+            let slots = w.slots.as_ptr() as usize;
+            put(&mut w.app_block[..], 0x80 + APP_ENTITIES + MAP_SLOTS, slots);
+            put(&mut w.app_block[..], 0x80 + APP_ENTITIES + MAP_LEN, 4);
+            let (editor, menu, chat) = (
+                w.editor.as_ptr() as usize,
+                w.menu.as_ptr() as usize,
+                w.chat_input.as_ptr() as usize,
+            );
+            w.slot(EDITOR, editor, img + 0x100, false);
+            w.slot(MENU, menu, img + 0x100, false);
+            w.slot(CHAT_INPUT, chat, img + 0x180, false);
+            // The view holds the chat input, which holds the composer's editor.
+            let weak = w.weak.as_ptr() as usize;
+            w.entity_ref_in_view(0x40, CHAT_INPUT, OTHER_ID);
+            put(&mut w.chat_input[..], 0x48, EDITOR);
+            put(&mut w.chat_input[..], 0x50, weak);
+            put_bytes(&mut w.chat_input[..], 0x58, &RICH_ID);
+            // The window state's handler: the app's cell, then the pair 0x90 on.
+            let data = w.data.as_ptr() as usize;
+            put(&mut w.window[..], CELL_AT, app - 0x80);
+            put(&mut w.window[..], CELL_AT + HANDLER_PAIR, data);
+            put(&mut w.window[..], CELL_AT + HANDLER_PAIR + 8, img + 0x200);
+            w.handler_edits(EDITOR, RICH_ID);
+            w
+        }
+
+        fn image(&self) -> Range<usize> {
+            let at = self.image.as_ptr() as usize;
+            at..at + 0x1000
+        }
+
+        fn app(&self) -> usize {
+            self.app_block.as_ptr() as usize + 0x80
+        }
+
+        fn view(&self) -> usize {
+            self.view.as_ptr() as usize
+        }
+
+        fn window(&self) -> usize {
+            self.window.as_ptr() as usize
+        }
+
+        fn entity_ref_in_view(&mut self, at: usize, id: usize, ty: [u8; 16]) {
+            let weak = self.weak.as_ptr() as usize;
+            put(&mut self.view[..], at, id);
+            put(&mut self.view[..], at + 8, weak);
+            put_bytes(&mut self.view[..], at + 16, &ty);
+        }
+
+        fn slot(&mut self, id: usize, state: usize, vtable: usize, busy: bool) {
+            let at = (id >> 32) * SLOT_SIZE;
+            put_bytes(&mut self.slots[..], at, &[u8::from(busy), 0, 0, 0]);
+            put_bytes(&mut self.slots[..], at + 4, &(id as u32).to_le_bytes());
+            put(&mut self.slots[..], at + 8, state);
+            put(&mut self.slots[..], at + 16, vtable);
+        }
+
+        fn handler_edits(&mut self, id: usize, ty: [u8; 16]) {
+            let weak = self.weak.as_ptr() as usize;
+            put(&mut self.data[..], 0, id);
+            put(&mut self.data[..], 8, weak);
+            put_bytes(&mut self.data[..], 16, &ty);
+        }
+
+        fn set_text(&mut self, composer: bool, text: &str) {
+            let bytes: Box<[u8]> = text.as_bytes().into();
+            let (ptr, len) = (bytes.as_ptr() as usize, bytes.len());
+            if len > 0 {
+                self.mem.add(&*bytes);
+            }
+            self.texts.push(bytes);
+            let state = if composer {
+                &mut self.editor[..]
+            } else {
+                &mut self.menu[..]
+            };
+            put(state, RICH_TEXT, ptr);
+            put(state, RICH_LEN, len);
+        }
+
+        fn reader(&self, mode: Mode) -> DraftReader {
+            DraftReader::new(mode, self.image())
+        }
+    }
+
+    fn log() -> (LogFn, Arc<Mutex<Vec<String>>>) {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let sink = lines.clone();
+        (
+            Arc::new(move |line: &str| sink.lock().unwrap().push(line.into())),
+            lines,
+        )
+    }
+
+    #[test]
+    fn the_entity_map_is_read_as_the_client_indexes_it() {
+        let mut w = World::new();
+        let (app, editor) = (w.app(), w.editor.as_ptr() as usize);
+        let img = w.image().start;
+        assert_eq!(
+            entity_slot(&w.mem, app, EDITOR),
+            Slot::Live {
+                state: editor,
+                vtable: img + 0x100
+            }
+        );
+        // Another version in the slot, an index past the count, no id: no entity.
+        assert_eq!(entity_slot(&w.mem, app, (1 << 32) | 0x12), Slot::Gone);
+        assert_eq!(entity_slot(&w.mem, app, (9 << 32) | 0x11), Slot::Gone);
+        assert_eq!(entity_slot(&w.mem, app, 0), Slot::Gone);
+        // Leased: its slot keeps the version with tag 1.
+        w.slot(EDITOR, editor, img + 0x100, true);
+        assert_eq!(entity_slot(&w.mem, app, EDITOR), Slot::Busy);
+        // An unreadable app.
+        assert_eq!(entity_slot(&w.mem, 0x10_0000, EDITOR), Slot::Gone);
+    }
+
+    #[test]
+    fn a_type_is_told_from_the_type_id_functions_bytes_and_the_name_after_the_id() {
+        let mut w = World::new();
+        let img = w.image();
+        let (at, id) = type_id_of(&w.mem, &img, img.start + 0x100).unwrap();
+        assert_eq!((at - img.start, id), (0x600, RICH_ID));
+        assert!(names_rich_text_state(&w.mem, at));
+        let (at, id) = type_id_of(&w.mem, &img, img.start + 0x180).unwrap();
+        assert_eq!(id, OTHER_ID);
+        assert!(!names_rich_text_state(&w.mem, at));
+        // A vtable outside the image, and a function of another shape.
+        assert_eq!(type_id_of(&w.mem, &img, w.view()), None);
+        put_bytes(&mut w.image[..], 0x400, &[0x55]);
+        assert_eq!(type_id_of(&w.mem, &img, img.start + 0x100), None);
+    }
+
+    #[test]
+    fn a_text_is_taken_only_when_it_checks_out() {
+        let mut w = World::new();
+        let state = w.editor.as_ptr() as usize;
+        assert_eq!(rich_text(&w.mem, state).as_deref(), Ok("hello"));
+        w.set_text(true, "");
+        assert_eq!(rich_text(&w.mem, state).as_deref(), Ok(""));
+        put(&mut w.editor[..], RICH_LEN, DRAFT_MAX + 1);
+        assert_eq!(
+            rich_text(&w.mem, state),
+            Err(BadText::TooLong(DRAFT_MAX + 1))
+        );
+        put(&mut w.editor[..], RICH_TEXT, 0x10);
+        put(&mut w.editor[..], RICH_LEN, 3);
+        assert_eq!(rich_text(&w.mem, state), Err(BadText::BadPointer(0x10)));
+        // Bytes not readable, and bytes not UTF-8.
+        put(&mut w.editor[..], RICH_TEXT, 0x7000_0000_0000);
+        assert_eq!(rich_text(&w.mem, state), Err(BadText::Unreadable));
+        let bad: Box<[u8]> = Box::new([0xff, 0xfe]);
+        w.mem.add(&*bad);
+        put(&mut w.editor[..], RICH_TEXT, bad.as_ptr() as usize);
+        put(&mut w.editor[..], RICH_LEN, 2);
+        assert_eq!(rich_text(&w.mem, state), Err(BadText::NotUtf8));
+    }
+
+    #[test]
+    fn the_walk_from_the_composer_finds_its_editor_and_not_a_menus() {
+        let w = World::new();
+        let weak = w.weak.as_ptr() as usize;
+        let found = reaches(&w.mem, &w.image(), w.app(), w.view(), (EDITOR, weak));
+        assert_eq!(found, Reach::Found(" +0x40e +0x48".to_owned()));
+        assert!(matches!(
+            reaches(&w.mem, &w.image(), w.app(), w.view(), (MENU, weak)),
+            Reach::NotFound(_)
+        ));
+    }
+
+    #[test]
+    fn the_handler_slot_is_found_from_the_window() {
+        let w = World::new();
+        assert_eq!(
+            locate(&w.mem, &w.image(), w.window(), w.app()),
+            [w.window() + CELL_AT + HANDLER_PAIR]
+        );
+    }
+
+    #[test]
+    fn the_composers_editor_is_learned_checked_and_read_by_its_id() {
+        let mut w = World::new();
+        let (log, lines) = log();
+        let mut r = w.reader(Mode::Composer);
+        let (app, window, view) = (w.app(), w.window(), w.view());
+        // The handler's editor is held until the composer is seen to reach it.
+        assert_eq!(r.fetch(&w.mem, app, window, &log), Draft::Nothing);
+        r.prepare(&w.mem, view, app, &log);
+        assert_eq!(
+            r.fetch(&w.mem, app, window, &log),
+            Draft::Text("hello".into())
+        );
+        w.set_text(true, "hello world");
+        assert_eq!(
+            r.fetch(&w.mem, app, window, &log),
+            Draft::Text("hello world".into())
+        );
+        // Being updated: keep what is shown.
+        let (editor, img) = (w.editor.as_ptr() as usize, w.image().start);
+        w.slot(EDITOR, editor, img + 0x100, true);
+        assert_eq!(r.fetch(&w.mem, app, window, &log), Draft::Keep);
+        w.slot(EDITOR, editor, img + 0x100, false);
+        // A context menu's field takes the handler: the composer's editor is still read.
+        w.handler_edits(MENU, RICH_ID);
+        assert_eq!(
+            r.fetch(&w.mem, app, window, &log),
+            Draft::Text("hello world".into())
+        );
+        r.prepare(&w.mem, view, app, &log);
+        assert_eq!(
+            r.fetch(&w.mem, app, window, &log),
+            Draft::Text("hello world".into())
+        );
+        // The editor dropped (its slot reused): nothing to show.
+        w.slot((1 << 32) | 0x13, editor, img + 0x100, false);
+        assert_eq!(r.fetch(&w.mem, app, window, &log), Draft::Nothing);
+        let all = lines.lock().unwrap().join("\n");
+        assert!(
+            all.contains("reached from the composer at +0x40e +0x48"),
+            "{all}"
+        );
+        assert!(all.contains("is not the composer's"), "{all}");
+        assert!(all.contains("is gone"), "{all}");
+    }
+
+    #[test]
+    fn a_new_composer_view_keeps_the_editor_only_if_it_reaches_it() {
+        let mut w = World::new();
+        let (log, _) = log();
+        let mut r = w.reader(Mode::Composer);
+        let (app, window, view) = (w.app(), w.window(), w.view());
+        r.fetch(&w.mem, app, window, &log);
+        r.prepare(&w.mem, view, app, &log);
+        assert_eq!(
+            r.fetch(&w.mem, app, window, &log),
+            Draft::Text("hello".into())
+        );
+        // Another view (the chat input's state stands for it) that does not hold the editor.
+        let other = w.chat_input.as_ptr() as usize + 0x100;
+        put(&mut w.chat_input[..], 0x48, 0);
+        r.prepare(&w.mem, other, app, &log);
+        assert_eq!(r.fetch(&w.mem, app, window, &log), Draft::Nothing);
+    }
+
+    #[test]
+    fn a_handler_whose_data_is_not_a_rich_text_state_teaches_nothing() {
+        let mut w = World::new();
+        let (log, _) = log();
+        let (app, window, view) = (w.app(), w.window(), w.view());
+        // The data claims another type than its state's.
+        w.handler_edits(EDITOR, OTHER_ID);
+        let mut r = w.reader(Mode::Composer);
+        assert_eq!(r.fetch(&w.mem, app, window, &log), Draft::Nothing);
+        r.prepare(&w.mem, view, app, &log);
+        assert_eq!(r.fetch(&w.mem, app, window, &log), Draft::Nothing);
+        // Data that points at the chat input (not a RichTextState).
+        w.handler_edits(CHAT_INPUT, OTHER_ID);
+        let mut r = w.reader(Mode::AnyEditor);
+        assert_eq!(r.fetch(&w.mem, app, window, &log), Draft::Nothing);
+        // A freed handler: its app cell word gone.
+        w.handler_edits(EDITOR, RICH_ID);
+        put(&mut w.window[..], CELL_AT, 0);
+        let mut r = w.reader(Mode::AnyEditor);
+        assert_eq!(r.fetch(&w.mem, app, window, &log), Draft::Nothing);
+    }
+
+    #[test]
+    fn any_editor_mode_reads_whichever_editor_has_the_handler() {
+        let mut w = World::new();
+        let (log, _) = log();
+        w.handler_edits(MENU, RICH_ID);
+        let mut r = w.reader(Mode::AnyEditor);
+        assert_eq!(
+            r.fetch(&w.mem, w.app(), w.window(), &log),
+            Draft::Text("menu text".into())
+        );
+    }
+
+    #[test]
+    fn the_kill_switch_and_modes() {
+        assert_eq!(Mode::from_value(None), Some(Mode::Composer));
+        assert_eq!(Mode::from_value(Some("")), Some(Mode::Composer));
+        assert_eq!(Mode::from_value(Some("any")), Some(Mode::AnyEditor));
+        assert_eq!(Mode::from_value(Some("off")), None);
+        assert_eq!(Mode::from_value(Some(" off ")), None);
+        assert_eq!(Mode::from_value(Some("0")), None);
+    }
+}

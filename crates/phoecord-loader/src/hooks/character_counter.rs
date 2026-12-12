@@ -659,7 +659,10 @@ mod tests {
         }
         let all = lines.lock().unwrap().join("\n");
         assert!(all.contains("first composer render"), "{all}");
-        assert!(all.contains("nothing to read yet (no reader, renders 2)"), "{all}");
+        assert!(
+            all.contains("nothing to read yet (no reader, renders 2)"),
+            "{all}"
+        );
         assert_eq!(out, [0x11, 0x22, 0x33, 0], "nothing is drawn");
     }
 
