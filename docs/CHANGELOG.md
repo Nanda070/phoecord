@@ -7,6 +7,13 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - Portable mode in `phoecord.exe`, groundwork for PhoeCord Portable (not user-facing yet; the launcher, the zip and the other parts come later): with a `portable.txt` beside `phoecord.exe` (or one folder up) PhoeCord keeps its config, plugins, themes, CA, logs and updates in `<root>\data\phoecord`, the loader's signatures, `locators.json` and `loader.log` in `<root>\data\local`, and gives the Discord Phoenix it starts its own `LIBDISCORD_DATA_DIR` / `LIBDISCORD_ROAMING_DIR` (`<root>\data\phoenix`), `LOCALAPPDATA`, `APPDATA`, `TEMP` and `TMP`. Phoenix is looked for, downloaded and updated only in `<root>\phoenix`; the PC's own Discord and Phoenix are never picked up. `PHOECORD_CONFIG` / `PHOECORD_DATA` set by hand still win. `phoecord.log` and `loader.log` say `portable: root <path>` at start; a restart finds the folder again by itself. Autostart, shortcuts, the CA store and the self-update still act on the PC (next tasks).
+### Removed
+
+- ServerInfo, FavoriteAnything and localDevBadges are removed (owner's ruling, 2026-12-12): their plugins, settings, strings, `/phoecord serverinfo` and `/phoecord favorites` are gone (Discord has favorites itself). A `[plugins.server_info]`, `[plugins.favorite_anything]` or `[plugins.local_dev_badges]` section left in `config.toml` is ignored.
+
+### Fixed
+
+- QuickMention's card in PhoeCord's settings says "Mention a message's author from its menu" (it is an entry of the message menu, not a button on the actions bar).
 
 ## [1.0.2] - 2026-12-12
 
