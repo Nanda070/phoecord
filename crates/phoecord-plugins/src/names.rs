@@ -423,6 +423,30 @@ impl Names {
         self.lock().authors.get(&message).copied()
     }
 
+    /// The colours of all of `user`'s roles on `guild` that have one, as `(role id, 0xRRGGBB)`,
+    /// highest role first (BetterRoleDot, P.58); empty when none has a colour or their roles are
+    /// not known.
+    pub fn role_colors(&self, guild: u64, user: u64) -> Vec<(u64, u32)> {
+        let state = self.lock();
+        let (Some(roles), Some(server)) = (
+            state
+                .members
+                .get(&(guild, user))
+                .and_then(|m| m.roles.as_ref()),
+            state.servers.get(&guild),
+        ) else {
+            return Vec::new();
+        };
+        let mut found: Vec<(i64, u64, u32)> = roles
+            .iter()
+            .filter_map(|id| server.roles.get(id).map(|r| (r.position, *id, r.color)))
+            .filter(|&(_, _, color)| color != 0)
+            .collect();
+        // Highest position first; equal positions: the lower id is higher, as Discord sorts.
+        found.sort_by_key(|&(position, id, _)| (std::cmp::Reverse(position), id));
+        found.into_iter().map(|(_, id, color)| (id, color)).collect()
+    }
+
     /// Keeps `nick` as one ShowMeYourName wrote into the traffic, so it is never read back as a
     /// user's own nickname.
     pub(crate) fn mark_ours(&self, nick: &str) {
@@ -607,6 +631,16 @@ mod tests {
         let dm = j(&format!(r#"[{{"id":"901","author":{{"id":"{BOB}"}}}}]"#));
         names.observe_rest("GET", "/channels/5/messages", &dm);
         assert_eq!(names.author_of(901), Some((None, BOB)));
+    }
+
+    #[test]
+    fn every_coloured_role_comes_highest_first() {
+        let names = Names::default();
+        names.observe("READY", &ready());
+        // 303 has no colour; 302 (blue) is above 301 (red).
+        assert_eq!(names.role_colors(G, BOB), vec![(302, 0x0000ff), (301, 0xff0000)]);
+        assert!(names.role_colors(G, ALICE).is_empty(), "roles not known");
+        assert!(names.role_colors(G + 1, BOB).is_empty(), "server not known");
     }
 
     #[test]
