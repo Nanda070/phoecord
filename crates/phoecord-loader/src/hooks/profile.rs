@@ -24,15 +24,17 @@
 //!   message box) to that `div` with one call, `(out, body, footer)`, which is redirected too,
 //!   and the sections go in before the footer. Found by [`footer_call`]: the last child push
 //!   before the call to the preview's body.
+//! * **Linux (3.4.4):** the client calls through GOT slots (`call [rip + slot]`), so the frames'
+//!   calls are found by the slots that hold `into_any_element`, and redirected by pointing the
+//!   call at a slot of ours. The footer is pushed into the body by a call found by following the
+//!   body's stack slot from its name on ([`footer_call_sysv`]): the render is laid out otherwise
+//!   than on Windows, with the preview's body built inline before the card's.
 
-// The card redirect (`install_card`) is Windows x64 only; its helpers stay for the tests.
-#![cfg_attr(
-    not(all(windows, target_arch = "x86_64")),
-    allow(dead_code, unused_imports)
-)]
+// The card redirect (`install_card`) runs where the hooks do; its helpers stay for the tests.
+#![cfg_attr(not(native_hooks), allow(dead_code, unused_imports))]
 
 use crate::found::View;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 use crate::hooks::ProcessMemory;
 use crate::hooks::abi::Memory;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -40,6 +42,8 @@ use crate::hooks::context_menu::redirect_call;
 use crate::hooks::element::{Builders, Child, ElementError, Two, intern};
 use crate::hooks::guard::LogFn;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use crate::linux::detour::redirect_call;
 use crate::log::Logger;
 use crate::ui::kit::{Axis, Node, Surface};
 use crate::ui::profile::{Facts, Models, ProfileClient, ProfileHook, Section, Seen, lines};
@@ -170,6 +174,7 @@ static BODY: OnceLock<BodyEnd> = OnceLock::new();
 /// movaps [rbp-0x30], xmm0; mov [rbp-8], rdx; lea rcx, [rdx+0x40]; lea rdx, [rbp-0x30];
 /// call`. Many calls in the client start so, which is why [`footer_call`] looks only in the
 /// profile's render.
+#[cfg_attr(not(windows), allow(dead_code))]
 const CHILD_PUSH: [u8; 52] = [
     0x55, 0x56, 0x48, 0x83, 0xEC, 0x58, 0x48, 0x8D, 0x6C, 0x24, 0x50, 0x48, 0xC7, 0x45, 0x00, 0xFE,
     0xFF, 0xFF, 0xFF, 0x48, 0x89, 0xCE, 0x41, 0x0F, 0x10, 0x00, 0x41, 0x0F, 0x10, 0x48, 0x10, 0x0F,
@@ -180,8 +185,10 @@ const CHILD_PUSH: [u8; 52] = [
 const BODY_NAME: &[u8] = b"profile-body";
 /// The id of the body of a profile being previewed, which the function the render calls right
 /// after the footer names.
+#[cfg_attr(not(windows), allow(dead_code))]
 const PREVIEW_NAME: &[u8] = b"preview-body";
 /// How far into that function its name is looked for (0.1.0.2498: `0x25`).
+#[cfg_attr(not(windows), allow(dead_code))]
 const PREVIEW_WITHIN: usize = 0x80;
 /// How far before a frame's call the body's name is looked for (0.1.0.2498: `0x2550`).
 const BODY_WITHIN: usize = 0x4000;
@@ -190,6 +197,7 @@ const BODY_WITHIN: usize = 0x4000;
 /// `frame`, a frame's call, the last call to a function starting with [`CHILD_PUSH`] before the
 /// first call to the preview's body. `code` starts at address `at`; `named`, `pushes` and
 /// `previews` say what is at an address.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn footer_call(
     code: &[u8],
     at: usize,
@@ -224,6 +232,164 @@ fn footer_call(
     None
 }
 
+/// How a `Div`'s child pushes start on Linux (2.0.101321), `(out, div, &child) -> out`: one
+/// pushes an optional child into `div + 0x40` (`push r14; push rbx; push rax; mov rbx, rsi;
+/// mov r14, rdi; lea rdi, [rsi+0x40]; mov rsi, rdx; call [rip+..]`), the others first turn the
+/// child into an element on the stack (`push r14; push rbx; sub rsp, 0x48; mov rbx, rsi;
+/// mov r14, rdi; lea rdi, [rsp+0x28]; mov rsi, rdx; call [rip+..]`).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const SYSV_PUSHES: [&[u8]; 2] = [
+    &[
+        0x41, 0x56, 0x53, 0x50, 0x48, 0x89, 0xF3, 0x49, 0x89, 0xFE, 0x48, 0x8D, 0x7E, 0x40, 0x48,
+        0x89, 0xD6, 0xFF, 0x15,
+    ],
+    &[
+        0x41, 0x56, 0x53, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x89, 0xF3, 0x49, 0x89, 0xFE, 0x48, 0x8D,
+        0x7C, 0x24, 0x28, 0x48, 0x89, 0xD6, 0xFF, 0x15,
+    ],
+];
+
+/// Whether `start`, a function's first bytes, is one of [`SYSV_PUSHES`].
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn sysv_push(start: &[u8]) -> bool {
+    SYSV_PUSHES.iter().any(|p| start.starts_with(p))
+}
+
+/// The call that appends the card's footer on Linux (System V): from the `lea` of [`BODY_NAME`]
+/// (within [`BODY_WITHIN`] before `frame`), the body's stack slot is followed through the calls
+/// that take it in `rsi` and give it back in `rdi` (the builder's methods) and through
+/// `rep movsb` copies; the last of those calls that is a child push ([`sysv_push`]) is the
+/// footer's. `code` starts at address `at`; `named` says what string is at an address, `target`
+/// what function a call goes to (`None` for an indirect call through a register).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn footer_call_sysv(
+    code: &[u8],
+    at: usize,
+    frame: usize,
+    named: &dyn Fn(usize, &[u8]) -> bool,
+    pushes: &dyn Fn(usize) -> bool,
+    target: &dyn Fn(Callee) -> Option<usize>,
+) -> Option<usize> {
+    use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind, Register};
+    use std::collections::HashMap;
+    let end = frame.checked_sub(at)?.min(code.len());
+    let from = end.saturating_sub(BODY_WITHIN);
+    let window = &code[from..end];
+    let name = window.windows(7).enumerate().position(|(i, w)| {
+        matches!(w[0], 0x48 | 0x4C)
+            && w[1] == 0x8D
+            && w[2] & 0xC7 == 0x05
+            && named(relative(at + from + i + 7, &w[3..]), BODY_NAME)
+    })?;
+    let start = from + name;
+    let decoder = Decoder::with_ip(
+        64,
+        &code[start..end],
+        (at + start) as u64,
+        DecoderOptions::NONE,
+    );
+    // The stack offset each register holds the address of (`lea r, [rsp + d]`).
+    let mut regs: HashMap<Register, i64> = HashMap::new();
+    // The body's stack offset, once the first call (its name's) gives it.
+    let mut body: Option<i64> = None;
+    let mut named_yet = false;
+    let mut found = None;
+    for ins in decoder {
+        if ins.is_invalid() {
+            break;
+        }
+        let reg0 = (ins.op_count() > 0 && ins.op0_kind() == OpKind::Register)
+            .then(|| ins.op0_register().full_register());
+        match ins.mnemonic() {
+            Mnemonic::Lea
+                if ins.memory_base() == Register::RSP && ins.memory_index() == Register::None =>
+            {
+                if let Some(r) = reg0 {
+                    regs.insert(r, ins.memory_displacement64() as i64);
+                }
+            }
+            Mnemonic::Mov
+                if ins.op_count() == 2
+                    && ins.op1_kind() == OpKind::Register
+                    && ins.op0_register().size() == 8 =>
+            {
+                let from = regs.get(&ins.op1_register().full_register()).copied();
+                if let Some(r) = reg0 {
+                    match from {
+                        Some(v) => regs.insert(r, v),
+                        None => regs.remove(&r),
+                    };
+                }
+            }
+            Mnemonic::Movsb if ins.has_rep_prefix() => {
+                let (to, from) = (regs.get(&Register::RDI), regs.get(&Register::RSI));
+                if let Some(b) = body {
+                    if from == Some(&b) {
+                        body = to.copied();
+                    } else if to == Some(&b) {
+                        return found;
+                    }
+                }
+                regs.remove(&Register::RDI);
+                regs.remove(&Register::RSI);
+                regs.remove(&Register::RCX);
+            }
+            Mnemonic::Call => {
+                let (out, this) = (
+                    regs.get(&Register::RDI).copied(),
+                    regs.get(&Register::RSI).copied(),
+                );
+                let callee = match ins.op0_kind() {
+                    OpKind::NearBranch64 => {
+                        target(Callee::Function(ins.near_branch_target() as usize))
+                    }
+                    OpKind::Memory if ins.is_ip_rel_memory_operand() => {
+                        target(Callee::Slot(ins.ip_rel_memory_address() as usize))
+                    }
+                    _ => None,
+                };
+                if !named_yet {
+                    named_yet = true;
+                    body = out;
+                } else if let Some(b) = body {
+                    if this == Some(b) {
+                        if callee.is_some_and(pushes) {
+                            found = Some(ins.ip() as usize);
+                        }
+                        body = out;
+                    } else if out == Some(b) {
+                        // The slot is taken for something else: the body has moved on.
+                        return found;
+                    }
+                }
+                if body.is_none() {
+                    return found;
+                }
+                for r in [
+                    Register::RAX,
+                    Register::RCX,
+                    Register::RDX,
+                    Register::RSI,
+                    Register::RDI,
+                    Register::R8,
+                    Register::R9,
+                    Register::R10,
+                    Register::R11,
+                ] {
+                    regs.remove(&r);
+                }
+            }
+            Mnemonic::Cmp | Mnemonic::Test | Mnemonic::Push => {}
+            _ => {
+                if let Some(r) = reg0 {
+                    regs.remove(&r);
+                }
+            }
+        }
+    }
+    found
+}
+
 /// Marks the render a redirected call belongs to.
 struct CardMark {
     /// A render that made no frame was reported (once).
@@ -249,26 +415,64 @@ fn relative(end: usize, rel: &[u8]) -> usize {
     end.wrapping_add_signed(rel as isize)
 }
 
+/// Where a call goes: straight to a function, or through the pointer in a slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Callee {
+    Function(usize),
+    Slot(usize),
+}
+
+/// The call at `code[i..]` (address `at + i`) and its length: `call rel32` (`E8`) or
+/// `call [rip + rel32]` (`FF 15`, how Phoenix on Linux calls through its GOT).
+fn call_at(code: &[u8], i: usize, at: usize) -> Option<(Callee, usize)> {
+    match code.get(i..)? {
+        [0xE8, rel @ ..] if rel.len() >= 4 => {
+            Some((Callee::Function(relative(at + i + 5, rel)), 5))
+        }
+        [0xFF, 0x15, rel @ ..] if rel.len() >= 4 => {
+            Some((Callee::Slot(relative(at + i + 6, rel)), 6))
+        }
+        _ => None,
+    }
+}
+
+/// The function the call at `site` goes to, read from the running code (and its slot).
+#[cfg(native_hooks)]
+fn callee_of(site: usize) -> Option<usize> {
+    let mut code = [0u8; 6];
+    if !ProcessMemory.read(site, &mut code) {
+        return None;
+    }
+    match call_at(&code, 0, site)?.0 {
+        Callee::Function(f) => Some(f),
+        Callee::Slot(slot) => ProcessMemory.word(slot),
+    }
+}
+
 /// The calls to `into_any` in `code` (which starts at address `at`) that turn a profile's frame
 /// into an element: those with a `lea` of a frame's name before them, with no other such call in
-/// between. `named` says whether the string at an address starts with the name.
+/// between. A call reaches `into_any` directly or through one of `slots`. `named` says whether
+/// the string at an address starts with the name.
 fn frame_calls(
     code: &[u8],
     at: usize,
     into_any: usize,
+    slots: &[usize],
     named: &dyn Fn(usize, &[u8]) -> bool,
 ) -> Vec<usize> {
-    let calls: Vec<usize> = code
-        .windows(5)
-        .enumerate()
-        .filter(|(i, w)| w[0] == 0xE8 && relative(at + i + 5, &w[1..]) == into_any)
-        .map(|(i, _)| i)
+    let calls: Vec<(usize, usize)> = (0..code.len())
+        .filter(|&i| matches!(code[i], 0xE8 | 0xFF))
+        .filter_map(|i| match call_at(code, i, at)? {
+            (Callee::Function(f), len) if f == into_any => Some((i, len)),
+            (Callee::Slot(slot), len) if slots.contains(&slot) => Some((i, len)),
+            _ => None,
+        })
         .collect();
     let mut found = Vec::new();
     let mut previous = 0;
-    for call in calls {
+    for (call, len) in calls {
         let from = call.saturating_sub(NAMED_WITHIN).max(previous);
-        previous = call + 5;
+        previous = call + len;
         let names_a_frame = code[from..call].windows(7).enumerate().any(|(i, w)| {
             // `lea r64, [rip + rel32]`
             matches!(w[0], 0x48 | 0x4C) && w[1] == 0x8D && w[2] & 0xC7 == 0x05 && {
@@ -287,7 +491,7 @@ fn frame_calls(
 ///
 /// # Safety
 /// Called only from a call [`install_card`] redirected, with that call's arguments.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 unsafe extern "C-unwind" fn card_into_any(out: usize, div: usize) {
     let Some(card) = CARD.get() else {
         // Not reached: `CARD` is set before the first call is redirected.
@@ -310,7 +514,7 @@ unsafe extern "C-unwind" fn card_into_any(out: usize, div: usize) {
 ///
 /// # Safety
 /// Called only from the call [`install_card`] redirected, with that call's arguments.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 unsafe extern "C-unwind" fn card_body(out: usize, body: usize, footer: usize) -> usize {
     // `BODY` is set before the call is redirected.
     let Some(&end) = BODY.get() else {
@@ -332,17 +536,20 @@ unsafe extern "C-unwind" fn card_body(out: usize, body: usize, footer: usize) ->
 
 /// Puts the surface inside the profile's frames: redirects the calls that turn them into
 /// elements, and says how many. When they cannot be found nothing is changed and `client` is
-/// registered to draw after the view.
+/// registered to draw after the view. `slots` are the image's pointers to `into_any` that its
+/// calls go through (Linux; none on Windows, where the calls are direct).
 ///
 /// # Safety
 /// `code` must be the client's code at address `at`, `into_any` the address of its
-/// `into_any_element` of a `div`, and `client`'s builders that client's own.
-#[cfg(all(windows, target_arch = "x86_64"))]
+/// `into_any_element` of a `div`, `slots` pointers to it, and `client`'s builders that client's
+/// own.
+#[cfg(native_hooks)]
 pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
     hooks: &mut ViewHooks,
     code: &[u8],
     at: usize,
     into_any: usize,
+    slots: &[usize],
     client: PhoenixProfile<M>,
 ) {
     let log = client.log.clone();
@@ -351,7 +558,7 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
         ProcessMemory.read(address, &mut read[..name.len()]) && read.starts_with(name)
     };
     let sites = if client.kit.is_some() {
-        frame_calls(code, at, into_any, &named)
+        frame_calls(code, at, into_any, slots, &named)
     } else {
         Vec::new()
     };
@@ -366,24 +573,10 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
     // SAFETY: the caller's contract: this is the client's function.
     let into_any: Two = unsafe { std::mem::transmute(into_any) };
     // Set before the first redirect; without a mark the redirected calls only pass on.
-    let pushes = |address: usize| {
-        let mut read = [0u8; CHILD_PUSH.len()];
-        ProcessMemory.read(address, &mut read) && read == CHILD_PUSH
-    };
-    let previews = |address: usize| {
-        let mut read = [0u8; PREVIEW_WITHIN];
-        ProcessMemory.read(address, &mut read)
-            && read.windows(7).enumerate().any(|(i, w)| {
-                matches!(w[0], 0x48 | 0x4C)
-                    && w[1] == 0x8D
-                    && w[2] & 0xC7 == 0x05
-                    && named(relative(address + i + 7, &w[3..]), PREVIEW_NAME)
-            })
-    };
     let body = sites
         .iter()
         .min()
-        .and_then(|&frame| footer_call(code, at, frame, &named, &pushes, &previews));
+        .and_then(|&frame| footer_site(code, at, frame, &named));
     let client = Arc::new(client.into_card());
     let _ = CARD.set(Card {
         hook: Box::new(ProfileHook(Placed::frame(client.clone()))),
@@ -392,7 +585,8 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
     });
     let mut redirected = 0;
     for site in sites {
-        // SAFETY: `site` is a `call rel32` to `into_any`, and `card_into_any` has its signature.
+        // SAFETY: `site` is a call to `into_any` (direct or through its slot), and
+        // `card_into_any` has its signature.
         match unsafe { redirect_call(site, card_into_any as *const () as usize) } {
             Ok(_) => redirected += 1,
             Err(e) => log(&format!("profile surface: a frame is left ({e})")),
@@ -403,14 +597,12 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
     ));
     match body {
         Some(site) => {
-            let mut word = [0u8; 4];
             // The old target is kept before the call is redirected to the wrapper that needs it.
-            if ProcessMemory.read(site + 1, &mut word) {
-                // SAFETY: `pushes` matched the target: the client's `(out, body, &footer)`.
-                let end: BodyEnd = unsafe { std::mem::transmute(relative(site + 5, &word)) };
+            if let Some(end) = callee_of(site) {
+                // SAFETY: `footer_site` matched the target: the client's `(out, body, &footer)`.
+                let end: BodyEnd = unsafe { std::mem::transmute(end) };
                 let _ = BODY.set(end);
-                // SAFETY: `site` is a `call rel32` to that function, and `card_body` has its
-                // signature.
+                // SAFETY: `site` is a call to that function, and `card_body` has its signature.
                 match unsafe { redirect_call(site, card_body as *const () as usize) } {
                     Ok(_) => log("profile surface: sections go into the card's body"),
                     Err(e) => log(&format!("profile surface: the body is left ({e})")),
@@ -426,6 +618,50 @@ pub unsafe fn install_card<M: Memory + Send + Sync + 'static>(
             log,
         },
     );
+}
+
+/// The call that appends the card's footer, before `frame`, a frame's call: [`footer_call`] on
+/// Windows, [`footer_call_sysv`] on Linux.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn footer_site(
+    code: &[u8],
+    at: usize,
+    frame: usize,
+    named: &dyn Fn(usize, &[u8]) -> bool,
+) -> Option<usize> {
+    let pushes = |address: usize| {
+        let mut read = [0u8; CHILD_PUSH.len()];
+        ProcessMemory.read(address, &mut read) && read == CHILD_PUSH
+    };
+    let previews = |address: usize| {
+        let mut read = [0u8; PREVIEW_WITHIN];
+        ProcessMemory.read(address, &mut read)
+            && read.windows(7).enumerate().any(|(i, w)| {
+                matches!(w[0], 0x48 | 0x4C)
+                    && w[1] == 0x8D
+                    && w[2] & 0xC7 == 0x05
+                    && named(relative(address + i + 7, &w[3..]), PREVIEW_NAME)
+            })
+    };
+    footer_call(code, at, frame, named, &pushes, &previews)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn footer_site(
+    code: &[u8],
+    at: usize,
+    frame: usize,
+    named: &dyn Fn(usize, &[u8]) -> bool,
+) -> Option<usize> {
+    let pushes = |address: usize| {
+        let mut read = [0u8; 24];
+        ProcessMemory.read(address, &mut read) && sysv_push(&read)
+    };
+    let target = |callee: Callee| match callee {
+        Callee::Function(f) => Some(f),
+        Callee::Slot(slot) => ProcessMemory.word(slot),
+    };
+    footer_call_sysv(code, at, frame, named, &pushes, &target)
 }
 
 /// Turns every row that wraps into a column, so that nothing is wider than one chip.
@@ -511,7 +747,7 @@ pub struct PhoenixProfile<M> {
     asked: Mutex<std::collections::HashMap<u64, Option<Asked>>>,
     /// The sections go into the frames ([`install_card`]), not after the view.
     card: bool,
-    /// The first sections pushed into a frame were reported.
+    /// The first sections drawn were reported, with where.
     pushed_said: AtomicBool,
 }
 
@@ -871,8 +1107,12 @@ impl<M: Memory + Send + Sync + 'static> PhoenixProfile<M> {
             });
             return;
         }
-        if self.card && !self.pushed_said.swap(true, Ordering::AcqRel) {
-            (self.log)("profile surface: sections pushed into a profile frame");
+        if !self.pushed_said.swap(true, Ordering::AcqRel) {
+            (self.log)(match (place, self.card) {
+                (Place::Body, _) => "profile surface: sections pushed into the card's body",
+                (Place::Outside, true) => "profile surface: sections pushed into a profile frame",
+                (Place::Outside, false) => "profile surface: sections drawn after the view",
+            });
         }
         if moving && let Some(frames) = kit.frames {
             // SAFETY: the client's own functions, with this render's window and context.
@@ -1014,8 +1254,127 @@ mod tests {
             (address, name) == (0x9000, b"panel-frame".as_slice())
                 || (address, name) == (0x9100, b"popout-frame".as_slice())
         };
-        assert_eq!(frame_calls(&code, AT, INTO_ANY, &named), [panel, popout]);
-        assert_eq!(frame_calls(&code, AT, 0x400, &named), [0usize; 0]);
+        assert_eq!(
+            frame_calls(&code, AT, INTO_ANY, &[], &named),
+            [panel, popout]
+        );
+        assert_eq!(frame_calls(&code, AT, 0x400, &[], &named), [0usize; 0]);
+    }
+
+    #[test]
+    fn on_linux_the_frames_calls_go_through_the_slots_of_into_any() {
+        const AT: usize = 0x1000;
+        const SLOT: usize = 0x8000;
+        let mut code = Vec::new();
+        let mut put = |prefix: &[u8], to: usize| {
+            let start = code.len();
+            code.extend_from_slice(prefix);
+            let rel = to as i64 - (AT + start + prefix.len() + 4) as i64;
+            code.extend((rel as i32).to_le_bytes());
+            AT + start
+        };
+        // `lea rdx, [panel-frame]`, a call through another slot, then `call [rip + SLOT]`.
+        put(&[0x48, 0x8D, 0x15], 0x9000);
+        put(&[0xFF, 0x15], 0x8008);
+        let panel = put(&[0xFF, 0x15], SLOT);
+        // Unnamed: left.
+        put(&[0xFF, 0x15], SLOT);
+        let named =
+            |address: usize, name: &[u8]| (address, name) == (0x9000, b"panel-frame".as_slice());
+        assert_eq!(frame_calls(&code, AT, 0x200, &[SLOT], &named), [panel]);
+        assert_eq!(frame_calls(&code, AT, 0x200, &[], &named), [0usize; 0]);
+    }
+
+    #[test]
+    fn a_linux_child_push_is_told_by_its_first_bytes() {
+        // 2.0.101321's two shapes, followed by the slot's offset.
+        let optional = [
+            0x41, 0x56, 0x53, 0x50, 0x48, 0x89, 0xF3, 0x49, 0x89, 0xFE, 0x48, 0x8D, 0x7E, 0x40,
+            0x48, 0x89, 0xD6, 0xFF, 0x15, 0x21, 0xA3, 0xDD, 0x04,
+        ];
+        let element = [
+            0x41, 0x56, 0x53, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x89, 0xF3, 0x49, 0x89, 0xFE, 0x48,
+            0x8D, 0x7C, 0x24, 0x28, 0x48, 0x89, 0xD6, 0xFF, 0x15, 0x9D,
+        ];
+        assert!(sysv_push(&optional));
+        assert!(sysv_push(&element));
+        // A style setter: `push rbp; push r15; ...`.
+        assert!(!sysv_push(&[0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55]));
+    }
+
+    /// `lea r, [rsp + disp32]` for `rdi` (7), `rsi` (6) or `rdx` (2).
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fn lea_rsp(reg: u8, disp: u32) -> Vec<u8> {
+        let mut b = vec![0x48, 0x8D, 0x84 | (reg << 3), 0x24];
+        b.extend(disp.to_le_bytes());
+        b
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn the_linux_footer_call_follows_the_bodys_stack_slot() {
+        const AT: usize = 0x10_0000;
+        let (name, id_slot, style, push_slot, other_push) =
+            (0x9000, 0x8000, 0x7000, 0x8008, 0x7100);
+        let mut code: Vec<u8> = Vec::new();
+        let rel = |code: &Vec<u8>, len: usize, to: usize| {
+            ((to as i64 - (AT + code.len() + len) as i64) as i32).to_le_bytes()
+        };
+        let call_slot = |code: &mut Vec<u8>, slot: usize| {
+            let r = rel(code, 6, slot);
+            let at = AT + code.len();
+            code.extend([0xFF, 0x15]);
+            code.extend(r);
+            at
+        };
+        let call = |code: &mut Vec<u8>, to: usize| {
+            let r = rel(code, 5, to);
+            code.push(0xE8);
+            code.extend(r);
+        };
+        // `lea rdx, [name]`; the id: `(rdi = 0xc90, rsi = 0x630)`.
+        let r = rel(&code, 7, name);
+        code.extend([0x48, 0x8D, 0x15]);
+        code.extend(r);
+        code.extend(lea_rsp(7, 0xc90));
+        code.extend(lea_rsp(6, 0x630));
+        call_slot(&mut code, id_slot);
+        // A style: the body moves from 0xc90 to 0xfa0.
+        code.extend(lea_rsp(7, 0xfa0));
+        code.extend(lea_rsp(6, 0xc90));
+        call(&mut code, style);
+        // Another div's child: not the body's.
+        code.extend(lea_rsp(7, 0x630));
+        code.extend(lea_rsp(6, 0xb0));
+        code.extend(lea_rsp(2, 0x150));
+        call(&mut code, other_push);
+        // The footer, into the body.
+        code.extend(lea_rsp(7, 0x630));
+        code.extend(lea_rsp(6, 0xfa0));
+        code.extend(lea_rsp(2, 0x150));
+        let footer = call_slot(&mut code, push_slot);
+        // A style after it, then the frame's call.
+        code.extend(lea_rsp(7, 0xc90));
+        code.extend(lea_rsp(6, 0x630));
+        call(&mut code, style);
+        let frame = AT + code.len();
+        code.extend([0x90; 8]);
+        let named = |a: usize, n: &[u8]| a == name && n == BODY_NAME;
+        let pushes = |a: usize| a == 0x5000 || a == other_push;
+        let target = |c: Callee| match c {
+            Callee::Function(f) => Some(f),
+            Callee::Slot(s) if s == push_slot => Some(0x5000),
+            Callee::Slot(_) => Some(0x5100),
+        };
+        assert_eq!(
+            footer_call_sysv(&code, AT, frame, &named, &pushes, &target),
+            Some(footer)
+        );
+        // Without the body's name nothing is found.
+        assert_eq!(
+            footer_call_sysv(&code, AT, frame, &|_, _| false, &pushes, &target),
+            None
+        );
     }
 
     #[test]

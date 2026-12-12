@@ -677,28 +677,33 @@ pub fn profile_surface(
         Some(_) => client,
         None => client.with_fetch(Box::new(fetch_profile)),
     };
-    // Inside the profile's frames, so a popout holds the sections; else after the view.
-    // SAFETY: `scan.text` is the image's code at its address, `into_any_rva` the client's
-    // `into_any_element`, and `client` was made with the client's own functions.
+    let into_any = base + found.target.into_any_rva as usize;
+    // Linux (3.4.4): the client calls `into_any` through GOT slots, found by their value.
     #[cfg(windows)]
+    let slots: Vec<usize> = Vec::new();
+    #[cfg(not(windows))]
+    let slots = match crate::linux::running::Running::read() {
+        Ok(running) => running.slots_of(into_any),
+        Err(e) => {
+            log.log(&format!(
+                "profile surface: no slots of the client's calls ({e})"
+            ));
+            Vec::new()
+        }
+    };
+    // Inside the profile's frames, so a popout holds the sections; else after the view.
+    // SAFETY: `scan.text` is the image's code at its address, `into_any` the client's
+    // `into_any_element` and `slots` pointers to it, and `client` was made with the client's own
+    // functions.
     unsafe {
         crate::hooks::profile::install_card(
             hooks,
             scan.text,
             base + scan.text_rva as usize,
-            base + found.target.into_any_rva as usize,
+            into_any,
+            &slots,
             client,
         );
-    }
-    // Linux (3.4.4): the frames' calls are not redirected yet; the sections go after the view,
-    // as on Windows when no frame call is found.
-    #[cfg(not(windows))]
-    {
-        let _ = found;
-        log.log(
-            "profile surface: sections go after the view (frame calls not redirected on Linux)",
-        );
-        crate::ui::profile::register(hooks, client);
     }
 }
 
