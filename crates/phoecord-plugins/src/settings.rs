@@ -43,7 +43,6 @@ pub const KNOWN: &[&str] = &[
     "server_list_indicators",
     "ignore_activities",
     "implicit_relationships",
-    "local_dev_badges",
     "message_latency",
     "message_link_embeds",
     "message_logger",
@@ -564,26 +563,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-sort-by-affinity",
         )],
-        "local_dev_badges" => vec![
-            SettingSpec::new(
-                "discordStaff",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-discord-staff",
-            ),
-            SettingSpec::new(
-                "earlyVerifiedBotDeveloper",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-early-verified-bot-developer",
-            ),
-            SettingSpec::new(
-                "activeDeveloper",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-active-developer",
-            ),
-        ],
         "questify" => vec![
             SettingSpec::new(
                 "notify",

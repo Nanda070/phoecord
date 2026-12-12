@@ -48,7 +48,6 @@ pub mod fake_deafen;
 pub mod fake_nitro;
 pub mod fake_nitro_view;
 pub mod fake_profile_themes;
-pub mod favorite_anything;
 pub mod favorite_emoji_first;
 pub mod fix_codeblock_gap;
 pub mod fix_embeds;
@@ -76,7 +75,6 @@ pub mod image_zoom;
 pub mod implicit_relationships;
 pub mod jump_to_top;
 pub mod keyword_notify;
-pub mod local_dev_badges;
 pub mod member_count;
 pub mod menu_gate;
 pub mod message_click_actions;
@@ -130,7 +128,6 @@ pub mod review_db;
 pub mod rmcord;
 pub mod send_and_forget;
 pub mod send_timestamps;
-pub mod server_info;
 pub mod server_list_indicators;
 pub mod settings;
 pub mod shiki_codeblocks;
@@ -316,16 +313,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("review_db", "ru", include_str!("../i18n/ru/review_db.ftl")),
     ("rmcord", "en", include_str!("../i18n/en/rmcord.ftl")),
     ("rmcord", "ru", include_str!("../i18n/ru/rmcord.ftl")),
-    (
-        "server_info",
-        "en",
-        include_str!("../i18n/en/server_info.ftl"),
-    ),
-    (
-        "server_info",
-        "ru",
-        include_str!("../i18n/ru/server_info.ftl"),
-    ),
     (
         "silent_delete",
         "en",
@@ -866,16 +853,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/show_hidden_things.ftl"),
     ),
     (
-        "favorite_anything",
-        "en",
-        include_str!("../i18n/en/favorite_anything.ftl"),
-    ),
-    (
-        "favorite_anything",
-        "ru",
-        include_str!("../i18n/ru/favorite_anything.ftl"),
-    ),
-    (
         "fake_nitro",
         "en",
         include_str!("../i18n/en/fake_nitro.ftl"),
@@ -936,16 +913,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "implicit_relationships",
         "ru",
         include_str!("../i18n/ru/implicit_relationships.ftl"),
-    ),
-    (
-        "local_dev_badges",
-        "en",
-        include_str!("../i18n/en/local_dev_badges.ftl"),
-    ),
-    (
-        "local_dev_badges",
-        "ru",
-        include_str!("../i18n/ru/local_dev_badges.ftl"),
     ),
     (
         "user_voice_show",
@@ -1426,8 +1393,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     );
     let fake_deafen = fake_deafen::FakeDeafen::new();
     let fake_deafen_command = fake_deafen.command();
-    let favorite_anything = favorite_anything::FavoriteAnything::new();
-    let favorite_anything_command = favorite_anything.command();
     let follow_user = follow_user::FollowUser::new();
     let follow_user_commands = follow_user.commands();
     let anti_rickroll = anti_rickroll::AntiRickroll::new();
@@ -1447,8 +1412,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let custom_commands_commands = custom_commands.commands();
     let spotify_share_commands = spotify_share_commands::SpotifyShareCommands::new();
     let spotify_share_commands_commands = spotify_share_commands.commands();
-    let server_info = server_info::ServerInfo::new();
-    let server_info_command = server_info.command();
     let view_raw = view_raw::ViewRaw::new();
     let view_raw_command = view_raw.command();
     let unsuppress_embeds = unsuppress_embeds::UnsuppressEmbeds::new();
@@ -1564,10 +1527,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(typing_tweaks::TypingTweaks::new()),
         Box::new(no_typing_animation::NoTypingAnimation::new()),
         Box::new(fake_deafen),
-        Box::new(favorite_anything),
         Box::new(follow_user),
         Box::new(anti_rickroll),
-        Box::new(local_dev_badges::LocalDevBadges::new()),
         Box::new(global_badges::GlobalBadges::new()),
         // Task 3.2.7: community pictures through the picture URL hook (2.3.8).
         Box::new(usrbg::Usrbg::new()),
@@ -1650,7 +1611,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         // Their `/phoecord` commands answer with what the plugin computed in the chain
         // (`kept_answer`), so they must run there too.
         Box::new(petpet),
-        Box::new(server_info),
         Box::new(view_raw),
         Box::new(spotify_share_commands),
         Box::new(custom_commands),
@@ -1691,7 +1651,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         .with(show_hidden_things_command)
         .with(experiments_command)
         .with(fake_deafen_command)
-        .with(favorite_anything_command)
         .with(anti_rickroll_command)
         .with(voice_chat_utilities_command)
         .with(rmcord_command)
@@ -1704,7 +1663,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     }
     commands = commands.with(unsuppress_embeds_command);
     commands = commands.with(view_raw_command);
-    commands = commands.with(server_info_command);
     for c in spotify_share_commands_commands {
         commands = commands.with(c);
     }
