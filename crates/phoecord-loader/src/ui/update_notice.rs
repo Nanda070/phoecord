@@ -10,6 +10,10 @@
 //!   automatic updates are on, and this version has not been toasted (`ready_toast`): "PhoeCord
 //!   {version} is ready: it installs the next time you start Discord".
 //!
+//! A "ready" toast says to restart Discord: the restart (Ctrl+R, or "Restart Discord" in the
+//! settings) goes through `phoecord launch --after-exit`, which installs the download before the
+//! client starts. The overlay's cards have no buttons yet, so there is no "Restart now" action.
+//!
 //! The loader writes only those two marks, into the JSON as it finds it, so every other field the
 //! updater keeps stays as it was. [`watch`] reads the file when the overlay is up and then every
 //! [`RECHECK`], since the running proxy downloads while Discord is open.
@@ -26,8 +30,12 @@ pub const STATE: &str = "updates/state.json";
 /// `phoecord_installer::update::MAX_ATTEMPTS`: a download that failed to install this often waits
 /// for `phoecord upgrade`, so it is not "ready" any more.
 pub const MAX_ATTEMPTS: u64 = 2;
-/// How often the file is read again while Discord is open.
+/// How often the file is read again while Discord is open, whatever its time says.
 pub const RECHECK: Duration = Duration::from_secs(5 * 60);
+/// How often the file's modification time is looked at (a `stat`, no read). The running proxy or
+/// the launch's check writes the file when a download is done, and the toast follows within this
+/// (2026-12-13: it used to wait for the next [`RECHECK`], minutes after the download).
+pub const POLL: Duration = Duration::from_secs(2);
 /// The first read, after the client has drawn its window.
 pub const FIRST_READ: Duration = Duration::from_secs(8);
 
@@ -112,6 +120,24 @@ pub fn words(toast: &UpdateToast, tr: &Localizer) -> (String, String) {
     }
 }
 
+/// Whether the updater's file has to be read now: its modification time is not the one seen at
+/// the last read (a download was recorded, or the file appeared), or `since_read` has reached
+/// [`RECHECK`] (a clock or a filesystem that does not move the time).
+pub fn should_read(
+    seen: Option<std::time::SystemTime>,
+    now: Option<std::time::SystemTime>,
+    since_read: Duration,
+) -> bool {
+    seen != now || since_read >= RECHECK
+}
+
+/// The modification time of the updater's file; `None` when there is none.
+fn modified(data: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(data.join(STATE))
+        .and_then(|m| m.modified())
+        .ok()
+}
+
 /// `[update] auto` in `config.toml`; on when it is missing or unreadable, as the updater reads it.
 pub fn auto_enabled(config: &Path) -> bool {
     std::fs::read_to_string(config)
@@ -149,16 +175,24 @@ pub fn watch(
         .name("phoecord-update-notice".into())
         .spawn(move || {
             std::thread::sleep(FIRST_READ);
+            let mut seen = None;
+            let mut read_at: Option<std::time::Instant> = None;
             loop {
-                if let Some(toast) = take(&data, &config, current) {
-                    let (title, body) = words(&toast, &tr);
-                    log(&format!("update notice: {title}"));
-                    overlay
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .toast(&title, &body);
+                let now = modified(&data);
+                let since = read_at.map_or(RECHECK, |t| t.elapsed());
+                if should_read(seen, now, since) {
+                    seen = now;
+                    read_at = Some(std::time::Instant::now());
+                    if let Some(toast) = take(&data, &config, current) {
+                        let (title, body) = words(&toast, &tr);
+                        log(&format!("update notice: {title}"));
+                        overlay
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .toast(&title, &body);
+                    }
                 }
-                std::thread::sleep(RECHECK);
+                std::thread::sleep(POLL);
             }
         });
     if let Err(e) = spawned {
@@ -250,6 +284,52 @@ mod tests {
             decide(&s, "0.10.3", true),
             Some(UpdateToast::Updated { .. })
         ));
+    }
+
+    #[test]
+    fn a_new_download_is_noticed_within_a_poll_not_a_recheck() {
+        use std::time::{Duration, SystemTime};
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
+        let t1 = t0 + Duration::from_secs(3);
+        let soon = Duration::from_secs(2);
+        assert!(!should_read(Some(t0), Some(t0), soon), "nothing changed");
+        assert!(
+            should_read(Some(t0), Some(t1), soon),
+            "the file was written"
+        );
+        assert!(should_read(None, Some(t0), soon), "the file appeared");
+        assert!(!should_read(None, None, soon), "still no file");
+        assert!(
+            should_read(Some(t0), Some(t0), RECHECK),
+            "the slow recheck stays"
+        );
+        assert!(POLL < Duration::from_secs(10), "seconds, not minutes");
+    }
+
+    #[test]
+    fn a_download_made_after_the_first_read_gets_its_toast_at_the_next_read() {
+        let t = tempfile::tempdir().unwrap();
+        let (data, config) = (t.path().join("data"), t.path().join("config.toml"));
+        std::fs::create_dir_all(data.join("updates")).unwrap();
+        std::fs::write(
+            data.join(STATE),
+            serde_json::to_vec(&state(Value::Null, Value::Null)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            take(&data, &config, "1.0.1"),
+            None,
+            "first read: nothing yet"
+        );
+        // The background check downloads: the updater records it.
+        let s = state(Value::Null, pending("1.0.2", 0));
+        std::fs::write(data.join(STATE), serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(
+            take(&data, &config, "1.0.1"),
+            Some(UpdateToast::Ready {
+                version: "1.0.2".into()
+            })
+        );
     }
 
     #[test]
