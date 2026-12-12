@@ -580,7 +580,20 @@ fn phoenix_line(l10n: &Localizer, clients: &[phoecord_installer::discover::Clien
             Some(v) => format!("{} ({v})", c.root.display()),
             None => c.root.display().to_string(),
         },
-        None => l10n.t("cli-paths-phoenix-missing"),
+        // Portable mode looks in its own folder only: say which.
+        None => match phoecord_core::portable::current() {
+            Some(p) => tf(
+                l10n,
+                "cli-paths-phoenix-missing-in",
+                &[(
+                    "path",
+                    &phoecord_installer::discover::own_phoenix_dir(&p.phoenix_local())
+                        .display()
+                        .to_string(),
+                )],
+            ),
+            None => l10n.t("cli-paths-phoenix-missing"),
+        },
     };
     paths_line(&l10n.t("cli-paths-phoenix"), &value)
 }

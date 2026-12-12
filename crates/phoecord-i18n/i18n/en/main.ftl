@@ -45,6 +45,7 @@ cli-paths-plugins = plugins
 cli-paths-language = language
 cli-paths-phoenix = Phoenix
 cli-paths-phoenix-missing = not found (looked in %LOCALAPPDATA%\DiscordPhoenix\app)
+cli-paths-phoenix-missing-in = not found (looked in { $path })
 lang-source-flag = --lang flag
 lang-source-config = config.toml
 lang-source-os = OS language

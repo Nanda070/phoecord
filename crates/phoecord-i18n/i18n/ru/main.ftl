@@ -50,6 +50,7 @@ cli-paths-plugins = плагины
 cli-paths-language = язык
 cli-paths-phoenix = Phoenix
 cli-paths-phoenix-missing = не найден (искали в %LOCALAPPDATA%\DiscordPhoenix\app)
+cli-paths-phoenix-missing-in = не найден (искали в { $path })
 lang-source-flag = флаг --lang
 lang-source-config = config.toml
 lang-source-os = язык системы
