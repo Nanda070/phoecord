@@ -240,8 +240,6 @@ pub fn prepare_linux_views(
     voice_row_surface(&mut hooks, scan, base, log);
     dm_pin_surface(&mut hooks, scan, base, log);
     chat_bar_surface(&mut hooks, scan, base, log);
-    // CharacterCounter's draft reader is disabled on every build (2026-12-12): it says so once
-    // and registers nothing.
     character_counter_surface(&mut hooks, scan, base, log);
     typing_surface(&mut hooks, scan, base, log);
     typing_row_surface(&mut hooks, scan, base, log);
@@ -2676,8 +2674,10 @@ pub fn chat_bar_surface(
 }
 
 /// CharacterCounter on the composer (P.29): registered only when `[plugins.character_counter]`
-/// is enabled at start and the functions it draws and reads with are found. The frame functions
-/// are optional: without them the count moves only when the composer is drawn anyway.
+/// is enabled at start (off by default), `PHOECORD_DRAFT_READER` is not `off`, and the functions
+/// it draws with are found. The draft is read from memory only (`input_handler::DraftReader`):
+/// nothing of the client is called to read it. The frame functions are optional: without them
+/// the count moves only when the composer is drawn anyway.
 pub fn character_counter_surface(
     hooks: &mut crate::hooks::view_wrap::ViewHooks,
     scan: &crate::hooks::found::Scan<'_>,
@@ -2692,13 +2692,15 @@ pub fn character_counter_surface(
         log.log("character counter: not registered (the plugin is off in the config at start)");
         return;
     }
-    // The draft is read by calling the composer editor's `text_for_range`, which crashed the
-    // client on Windows 2.0.101321 even with the composer's entity present (2026-12-12): off
-    // until a safe read is found (the release ruling of 2026-12-12).
-    if !crate::hooks::input_handler::DRAFT_READER_ENABLED {
-        log.log("character counter: off (draft reader disabled pending a safe read)");
+    // The kill switch: the draft reader, and with it the counter, off for this run.
+    let Some(mode) = crate::hooks::input_handler::Mode::from_env() else {
+        log.log("character counter: off (PHOECORD_DRAFT_READER=off)");
         return;
-    }
+    };
+    let Some(reader) = crate::hooks::input_handler::DraftReader::from_env() else {
+        log.log("character counter: off (no image to read the draft with)");
+        return;
+    };
     let effects = plugin_flag(&config, ID, "colorEffects", true);
     let found = scan
         .element_builders()
@@ -2711,10 +2713,8 @@ pub fn character_counter_surface(
         Ok(found) => found,
         Err(e) => return log.log(&format!("character counter: off ({e})")),
     };
-    let input = match scan.element_input() {
-        Ok(input) => input,
-        Err(e) => return log.log(&format!("character counter: off, no text field ({e})")),
-    };
+    // Only the `PHOECORD_DEBUG_COMPOSER` probes use the client's text field functions.
+    let input = scan.element_input().ok();
     // SAFETY: each address is the unique match of that function's locator in this image, and
     // the style's layout was located in it.
     let (builders, inputs) = unsafe {
@@ -2732,16 +2732,18 @@ pub fn character_counter_surface(
                 base + styling.target.alloc_rva as usize,
             ))
             .with_layout(),
-            Inputs::at(
-                base + input.rva as usize,
-                base + input.target.bar_rva as usize,
-                base + input.target.into_any_rva as usize,
-                base + input.target.read_rva as usize,
-                base + input.target.value_rva as usize,
-                base + input.target.dealloc_rva as usize,
-                // Only the bar's size, which reading a field does not use.
-                0,
-            ),
+            input.map(|input| {
+                Inputs::at(
+                    base + input.rva as usize,
+                    base + input.target.bar_rva as usize,
+                    base + input.target.into_any_rva as usize,
+                    base + input.target.read_rva as usize,
+                    base + input.target.value_rva as usize,
+                    base + input.target.dealloc_rva as usize,
+                    // Only the bar's size, which reading a field does not use.
+                    0,
+                )
+            }),
         )
     };
     let frames = match scan.frame_requests() {
@@ -2778,6 +2780,7 @@ pub fn character_counter_surface(
             builders,
             frames,
             inputs,
+            Some(reader),
             settings,
             out.clone(),
         )
@@ -2790,11 +2793,11 @@ pub fn character_counter_surface(
     hooks.add(crate::found::View::ComposerButtons, row);
     // In the chat bar's row the count goes first, so the two do not lie over each other.
     crate::hooks::chat_bar::set_lead(character_counter::lead(builders));
-    // The draft is fetched between frames, never in the render.
-    // SAFETY: `inputs` are the client's own.
-    unsafe {
-        character_counter::spawn_fetch(hook.fetcher(), inputs, crate::hooks::ProcessMemory, out)
-    };
+    // The draft is read from memory after frames (reads only).
+    log.log(&format!(
+        "character counter: on, the draft is read from memory only ({mode:?})"
+    ));
+    character_counter::spawn_fetch(hook.fetcher(), crate::hooks::ProcessMemory, out);
     hooks.add(crate::found::View::Composer, hook);
 }
 
