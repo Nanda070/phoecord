@@ -599,7 +599,7 @@ pub fn start_linux_theme(log: &Logger, t: LinuxTheme) {
 
 /// The in-process transport of this launch once it runs; always `None` on Linux, where the proxy
 /// carries the network (3.4.4).
-fn in_process() -> Option<std::sync::Arc<crate::transport::InProcessTransport>> {
+pub fn in_process() -> Option<std::sync::Arc<crate::transport::InProcessTransport>> {
     #[cfg(windows)]
     {
         crate::start::running()
@@ -1490,5 +1490,134 @@ pub fn start_linux_settings(log: &Logger, s: LinuxSettings) {
         Err(e) => log.log(&format!(
             "settings sidebar: not installed ({e}); PhoeCord's pages cannot be opened"
         )),
+    }
+}
+
+/// The context menus on Linux (3.4.4): plugin entries in the client's message, user and channel
+/// menus, prepared into `set` with the other UI hooks (the message menu's build call is
+/// redirected at once, as on Windows). Its entries and clicks go to the proxy. The server menu
+/// stays off on 2.0, as on Windows; a deleted message's menu keeps its actions (no unwind lookup
+/// on Linux yet). Returns the menus' names when any is prepared.
+#[cfg(target_os = "linux")]
+pub fn prepare_linux_menus(
+    log: &Logger,
+    set: &mut crate::hook::HookSet,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+) -> Option<String> {
+    use crate::hooks::context_menu::{self, IdSource, MenuSink, MenuTarget};
+    use crate::ui::context_menu as layout;
+    use phoecord_core::MenuKind;
+    let Some(menus) = layout::for_build(Some(scan.build)) else {
+        log.log(&format!(
+            "context menu: off (no menu layout for build {})",
+            scan.build
+        ));
+        return None;
+    };
+    let mut targets = Vec::new();
+    match scan.message_menu() {
+        Ok(f) => targets.push(MenuTarget {
+            kind: MenuKind::Message,
+            push: base + f.rva as usize,
+            after_anchor: f
+                .target
+                .after_anchor_rva
+                .map_or(0, |rva| base + rva as usize),
+            anchor_id: Some(layout::MESSAGE_ANCHOR_ID),
+            ids: IdSource::BuildCall(base + f.target.build_call_rva as usize),
+            hide: None,
+        }),
+        Err(e) => log.log(&format!("context menu: message menu off ({e})")),
+    }
+    for (kind, at) in [
+        (MenuKind::User, menus.user),
+        (MenuKind::Channel, Some(menus.channel)),
+        (MenuKind::Server, Some(menus.server)),
+    ] {
+        let ids = match (kind, at) {
+            (MenuKind::User, closure) => match scan.user_menu_builder() {
+                Ok(rva) => IdSource::BuilderArgs(base + rva as usize),
+                Err(e) => match closure {
+                    Some(c) => IdSource::Closure(c),
+                    None => {
+                        log.log(&format!("context menu: user menu off ({e})"));
+                        continue;
+                    }
+                },
+            },
+            (MenuKind::Server, closure) => match crate::structural::current()
+                .and_then(|s| s.rva("server_menu_dispatch"))
+                .and_then(Result::ok)
+            {
+                Some(_) => {
+                    log.log(
+                        "context menu: server menu off on 2.0 (entries drawn twice, under \
+                         investigation)",
+                    );
+                    continue;
+                }
+                None => match closure {
+                    Some(c) => IdSource::Closure(c),
+                    None => continue,
+                },
+            },
+            (_, Some(c)) => IdSource::Closure(c),
+            (_, None) => continue,
+        };
+        match scan.context_menu(kind) {
+            Ok(f) => targets.push(MenuTarget {
+                kind,
+                push: base + f.rva as usize,
+                after_anchor: base + f.target.after_anchor_rva as usize,
+                anchor_id: None,
+                ids,
+                hide: None,
+            }),
+            Err(e) => log.log(&format!("context menu: {} menu off ({e})", kind.name())),
+        }
+    }
+    if targets.is_empty() {
+        return None;
+    }
+    let names = targets
+        .iter()
+        .map(|t| t.kind.name())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sink: std::sync::Arc<dyn MenuSink> = match pipe::current_pipe_name() {
+        Ok(name) => std::sync::Arc::new(IpcMenu(name)),
+        Err(e) => {
+            log.log(&format!("context menu: off (cannot name the socket: {e})"));
+            return None;
+        }
+    };
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    let icons = crate::structural::current()
+        .map(|s| &s.targets.layouts)
+        .filter(|l| l.menu_item_size.as_ref().ok() == Some(&menus.item_size))
+        .and_then(|l| l.menu_icon.clone().ok())
+        .map(|icon| {
+            log.log(&format!(
+                "context menu: entry icons on ({} client icons)",
+                icon.names.len()
+            ));
+            context_menu::MenuIcons {
+                field: icon.field,
+                none: icon.none,
+                id: Box::new(move |name| icon.id(name)),
+            }
+        });
+    let before = set.len();
+    // SAFETY: every target is the unique match of its locator inside this image; the entries
+    // take System V arguments.
+    match unsafe { context_menu::prepare(set, targets, menus.item_size, icons, sink, hook_log) } {
+        Ok(()) => Some(names),
+        Err(e) => {
+            let _ = set.roll_back(before);
+            log.log(&format!("context menu: not installed ({e})"));
+            None
+        }
     }
 }

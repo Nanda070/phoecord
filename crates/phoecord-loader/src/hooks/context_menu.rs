@@ -41,6 +41,8 @@ use super::ProcessMemory;
 use super::abi::Memory;
 use super::guard::{Breaker, LogFn};
 use crate::hook::{HookError, HookSet};
+#[cfg(target_os = "linux")]
+use crate::linux::detour::redirect_call;
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
 use phoecord_core::MenuKind;
 use phoecord_plugins::{permissions_viewer, pin_dms};
@@ -225,6 +227,7 @@ fn kind_index(k: MenuKind) -> usize {
 /// One naked detour per helper copy: each calls its own original, then [`on_pushed`] with its
 /// index. `rsi`/`rdi` (callee-saved) keep the `Vec` and the return address across the original.
 /// Alignment: two pushes and `0x38`.
+#[cfg(windows)]
 macro_rules! helper_slot {
     ($entry:ident, $original:ident, $index:literal) => {
         static $original: AtomicUsize = AtomicUsize::new(0);
@@ -245,6 +248,38 @@ macro_rules! helper_slot {
                 "add rsp, 0x38",
                 "pop rdi",
                 "pop rsi",
+                "ret",
+                hook = sym on_pushed,
+                original = sym $original,
+            );
+        }
+    };
+}
+
+/// Linux (System V, 3.4.4): the helper takes the `Vec` in `rdi` (and the record in `rsi`);
+/// `rbx`/`r12` (callee-saved) keep the `Vec` and the return address across the original, and
+/// [`on_pushed`] gets `(index, vec, ret)` in `rdi`, `rsi`, `rdx`. Alignment: three pushes.
+#[cfg(target_os = "linux")]
+macro_rules! helper_slot {
+    ($entry:ident, $original:ident, $index:literal) => {
+        static $original: AtomicUsize = AtomicUsize::new(0);
+
+        #[unsafe(naked)]
+        unsafe extern "C" fn $entry() {
+            std::arch::naked_asm!(
+                "push rbx",
+                "push r12",
+                "push rax",
+                "mov rbx, rdi",
+                "mov r12, [rsp + 0x18]",
+                "call qword ptr [rip + {original}]",
+                concat!("mov edi, ", $index),
+                "mov rsi, rbx",
+                "mov rdx, r12",
+                "call {hook}",
+                "pop rax",
+                "pop r12",
+                "pop rbx",
                 "ret",
                 hook = sym on_pushed,
                 original = sym $original,
@@ -503,6 +538,7 @@ fn refresh() {
     *state.shown.write().unwrap_or_else(|e| e.into_inner()) = shown;
 }
 
+#[cfg(windows)]
 /// Where the patched `call build` lands (through the stub): reads the ids from the context in
 /// `rdx` (and its context's pair of weak entities, in `r8`), then jumps to the build function
 /// with every argument register as it came.
@@ -528,6 +564,7 @@ unsafe extern "C" fn build_entry() {
     );
 }
 
+#[cfg(windows)]
 /// The detour on the user menu's builder: keeps the user's id (`rdx`) and the server's (`r9`),
 /// then runs the builder with every argument register as it came.
 #[unsafe(naked)]
@@ -552,6 +589,7 @@ unsafe extern "C" fn user_entry() {
     );
 }
 
+#[cfg(windows)]
 /// The detour on the server menu's id dispatcher (Discord 2.0.x): hands the chosen element id
 /// (fifth and sixth arguments, `[rsp + 0x28]` and `[rsp + 0x30]` at the entry) and the server's id
 /// (`r9`) to [`on_dispatch`]. For one of PhoeCord's ids it returns `al = 0xff` ("nothing to do",
@@ -574,6 +612,76 @@ unsafe extern "C" fn dispatch_entry() {
         "pop r8",
         "pop rdx",
         "pop rcx",
+        "test eax, eax",
+        "jnz 2f",
+        "jmp qword ptr [rip + {original}]",
+        "2:",
+        "mov eax, 0xff",
+        "ret",
+        hook = sym on_dispatch,
+        original = sym DISPATCH_ORIGINAL,
+    );
+}
+
+/// Saves the System V argument registers (`rdi`..`r9`, `xmm0`..`xmm7`) around a call of `$hook`
+/// with `$setup` moving its arguments in, then leaves the registers as they came. Six pushes and
+/// `0x88` keep the stack aligned.
+#[cfg(target_os = "linux")]
+macro_rules! sysv_saved {
+    ($($setup:literal),*; $hook:literal) => {
+        concat!(
+            "push rdi\n", "push rsi\n", "push rdx\n", "push rcx\n", "push r8\n", "push r9\n",
+            "sub rsp, 0x88\n",
+            "movdqu [rsp], xmm0\n", "movdqu [rsp + 0x10], xmm1\n",
+            "movdqu [rsp + 0x20], xmm2\n", "movdqu [rsp + 0x30], xmm3\n",
+            "movdqu [rsp + 0x40], xmm4\n", "movdqu [rsp + 0x50], xmm5\n",
+            "movdqu [rsp + 0x60], xmm6\n", "movdqu [rsp + 0x70], xmm7\n",
+            $($setup, "\n",)*
+            "call ", $hook, "\n",
+            "movdqu xmm0, [rsp]\n", "movdqu xmm1, [rsp + 0x10]\n",
+            "movdqu xmm2, [rsp + 0x20]\n", "movdqu xmm3, [rsp + 0x30]\n",
+            "movdqu xmm4, [rsp + 0x40]\n", "movdqu xmm5, [rsp + 0x50]\n",
+            "movdqu xmm6, [rsp + 0x60]\n", "movdqu xmm7, [rsp + 0x70]\n",
+            "add rsp, 0x88\n",
+            "pop r9\n", "pop r8\n", "pop rcx\n", "pop rdx\n", "pop rsi\n", "pop rdi\n",
+        )
+    };
+}
+
+/// Linux: the build call's context is its second argument (`rsi`) and the weak pair its third
+/// (`rdx`; Linux 2.0.101321 also passes a float in `xmm0` and one argument on the stack, kept as
+/// they came).
+#[cfg(target_os = "linux")]
+#[unsafe(naked)]
+unsafe extern "C" fn build_entry() {
+    std::arch::naked_asm!(
+        sysv_saved!("mov rdi, rsi", "mov rsi, rdx"; "{hook}"),
+        "jmp qword ptr [rip + {builder}]",
+        hook = sym on_build,
+        builder = sym BUILDER,
+    );
+}
+
+/// Linux: the user menu's builder takes the user's id in `rsi` and the server's in `rcx`.
+#[cfg(target_os = "linux")]
+#[unsafe(naked)]
+unsafe extern "C" fn user_entry() {
+    std::arch::naked_asm!(
+        sysv_saved!("mov rdi, rsi", "mov rsi, rcx"; "{hook}"),
+        "jmp qword ptr [rip + {original}]",
+        hook = sym on_user,
+        original = sym USER_ORIGINAL,
+    );
+}
+
+/// Linux: the server menu's id dispatcher takes the server's id in `rcx` and the element id in
+/// `r8` (pointer) and `r9` (length).
+#[cfg(target_os = "linux")]
+#[unsafe(naked)]
+unsafe extern "C" fn dispatch_entry() {
+    std::arch::naked_asm!(
+        // `rax` keeps the hook's answer past the restore.
+        sysv_saved!("mov rdi, r8", "mov rsi, r9", "mov rdx, rcx"; "{hook}"),
         "test eax, eax",
         "jnz 2f",
         "jmp qword ptr [rip + {original}]",
@@ -808,12 +916,17 @@ extern "C" fn on_build(ctx: usize, pair: usize) {
 
 /// The target of the `call rel32` that returns to `ret`, if that is what precedes it.
 fn called_before(mem: &dyn Memory, ret: usize) -> Option<usize> {
-    let mut b = [0u8; 5];
-    if !mem.read(ret.checked_sub(5)?, &mut b) || b[0] != 0xE8 {
+    let mut b = [0u8; 6];
+    if !mem.read(ret.checked_sub(6)?, &mut b) {
         return None;
     }
-    let rel = i32::from_le_bytes([b[1], b[2], b[3], b[4]]);
-    ret.checked_add_signed(rel as isize)
+    let rel = |r: &[u8]| i32::from_le_bytes([r[0], r[1], r[2], r[3]]) as isize;
+    match b {
+        [_, 0xE8, ..] => ret.checked_add_signed(rel(&b[2..])),
+        // `call [rip + slot]`, as Linux calls (3.4.4): the function in the slot.
+        [0xFF, 0x15, ..] => mem.word(ret.checked_add_signed(rel(&b[2..]))?),
+        _ => None,
+    }
 }
 
 /// After helper copy `helper` appended a record to `vec`, called from `ret`.
@@ -1031,8 +1144,15 @@ fn hide_deleted(state: &State, helper: usize, vec: usize, ret: usize) -> bool {
     true
 }
 
+/// Linux has no unwind-table lookup here yet: a deleted message's menu keeps its actions.
+#[cfg(not(windows))]
+fn in_builder(_ret: usize) -> bool {
+    false
+}
+
 /// Whether `ret` is inside the message menu's build function (the helper is shared with other
 /// menus and lists), by the image's unwind table.
+#[cfg(windows)]
 fn in_builder(ret: usize) -> bool {
     use windows_sys::Win32::System::Diagnostics::Debug::RtlLookupFunctionEntry;
     let builder = BUILDER.load(Ordering::Acquire);
@@ -1423,6 +1543,7 @@ extern "C" fn on_click(value: *const u64, _event: usize, window: usize, _app: us
     );
 }
 
+#[cfg(windows)]
 /// Points the `call rel32` at `site` to `to` through a stub allocated within its reach. Returns the
 /// call's old target.
 ///
@@ -1480,6 +1601,7 @@ pub(crate) unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, Hook
     Ok(old)
 }
 
+#[cfg(windows)]
 /// A read-write-execute page within ±2 GiB of `near` (64 KiB steps, nearest first).
 fn alloc_near(near: usize) -> Option<usize> {
     use windows_sys::Win32::System::Memory::{
@@ -1564,6 +1686,19 @@ mod tests {
             called_before(&ProcessMemory, other.as_ptr() as usize + 5),
             None
         );
+    }
+
+    #[test]
+    fn an_anchor_call_through_a_slot_gives_the_function_in_the_slot() {
+        // `call [rip + 2]; nop; nop; <function>`, as Linux calls (3.4.4).
+        #[repr(C, align(8))]
+        struct Code([u8; 16]);
+        let mut code = Code([
+            0xFF, 0x15, 0x02, 0, 0, 0, 0x90, 0x90, 0, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        code.0[8..].copy_from_slice(&0x1234_5678_usize.to_le_bytes());
+        let ret = code.0.as_ptr() as usize + 6;
+        assert_eq!(called_before(&ProcessMemory, ret), Some(0x1234_5678));
     }
 
     /// The user menu on 0.1.0.2498 has no closure to read: its builder's `rdx` and `r9` hold the
