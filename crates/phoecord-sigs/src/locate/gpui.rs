@@ -361,12 +361,53 @@ pub fn gpui(ix: &Index<'_>) -> Found<Gpui> {
             inner.first() == Some(&div_new) && inner.iter().take(4).any(|&call| call == div_flex)
         })
     };
-    let row_at = after_btn
+    // `page`'s own Location pairing (above) can land on an unrelated call instead of the real
+    // `div_new`: on Canary 2.0.101441, the row's `#[track_caller]` `Location` the pairing finds
+    // sits in the gap before a 32-byte vtable-forwarding thunk (`mov rax,[rdx]; mov
+    // rdx,[rax+1960]; add rdx,16; jmp rdx`, no `.pdata`-visible relation to the real `div_new`),
+    // not before any call that actually reaches it; the real `div_new` -- a thread-local
+    // lazy-init pool allocator, matching the shape an earlier session confirmed live-probed on
+    // 2.0.101321 at a different address -- is never called directly from `page` at all on this
+    // build (checked with `Index::func`/`Func::calls` against both addresses). `div_new` and
+    // `div_flex` recover from that without knowing either address ahead of time: `ActionRow`
+    // (unlike a one-off setter) is called more than once in `after_btn`, is not glue-sized, and
+    // -- the same "two blocks" shape the code below demands further down -- opens with a call
+    // that recurs again among its own calls, past the fourth. No other function `after_btn`
+    // calls more than once has that shape on 101441 (checked with the probe that found this
+    // fix), so this is not a guess among several candidates.
+    let mut repeats = std::collections::HashMap::<usize, usize>::new();
+    for &callee in &after_btn {
+        *repeats.entry(callee).or_default() += 1;
+    }
+    let self_paired_row = |callee: usize| {
+        repeats.get(&callee).copied().unwrap_or(0) >= 2
+            && ix.function(callee).is_some_and(|func| func.size() > GLUE)
+            && !ix.is_block_copy(callee)
+            && ix.func(callee).is_ok_and(|func| {
+                let inner = func.calls();
+                inner.first().is_some_and(|&first| {
+                    inner[1..]
+                        .iter()
+                        .position(|&call| call == first)
+                        .is_some_and(|at| at >= 3)
+                })
+            })
+    };
+    let (row_at, div_new, div_flex) = after_btn
         .iter()
         .skip(1)
         .position(|&callee| opens_row(callee))
-        .ok_or("ActionRow no longer calls div_new and flex first")?
-        + 1;
+        .map(|at| (at + 1, div_new, div_flex))
+        .or_else(|| {
+            let at = after_btn
+                .iter()
+                .skip(1)
+                .position(|&callee| self_paired_row(callee))?
+                + 1;
+            let inner = ix.func(after_btn[at]).ok()?.calls();
+            Some((at, *inner.first()?, *inner.get(1)?))
+        })
+        .ok_or("ActionRow no longer calls div_new and flex first")?;
     let action_row = after_btn[row_at];
     let button_on_click = *after_btn[..row_at]
         .iter()
