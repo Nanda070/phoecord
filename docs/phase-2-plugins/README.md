@@ -13,7 +13,7 @@ The plugin work of Phase 2 that has no existing code to port: on-screen parts of
 | | ken | meeeooooowwwwwww | jinjer | ctyzc | buslan |
 |:--|:--|:--|:--|:--|:--|
 | Area | profile, Friends | message rows, chat input, rail and DM list; code-block colours, emoji picker (from matvee) | media | menus, windows, settings pages | voice; channel list, tooltips, voice icons; GIF picker, uploads (from matvee) |
-| Tasks | P.1, P.2, P.3, P.4; after v1.0: P.32, P.61, P.63, P.70, P.73, P.79; in 2.5.1: P.73's locator on Stable (ruling 2026-12-10) | P.5, P.6, P.7, P.8, P.10, P.14; P.9, P.11 (from matvee, 2026-12-10) | P.15, P.16; after v1.0: P.46–P.56 | P.17, P.18, P.19, P.20, P.21, P.22, P.23; after v1.0, taken by ctyzc: P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75 | P.24, P.25, P.80, P.81, P.82; P.12, P.13 (from matvee, 2026-12-10) |
+| Tasks | P.1, P.2, P.3, P.4; after v1.0: P.32, P.61, P.63, P.70, P.73, P.79; in 2.5.1: P.73's locator on Stable (ruling 2026-12-10) | P.5, P.6, P.7, P.8, P.10, P.14; P.9, P.11 (from matvee, 2026-12-10); P.26, P.40, P.42 (2026-12-12) | P.15, P.16; after v1.0: P.46–P.56 | P.17, P.18, P.19, P.20, P.21, P.22, P.23; after v1.0, taken by ctyzc: P.30, P.31, P.41, P.43, P.60, P.65, P.68, P.75; P.66, P.76, P.77 (2026-12-12) | P.24, P.25, P.80, P.81, P.82; P.12, P.13 (from matvee, 2026-12-10) |
 
 Every developer does the RE for his own tasks in his own Ghidra (rulings 2026-11-29, 2026-11-30, 2026-12-03, 2026-12-05; ctyzc since 2026-12-07), with write access to `phoecord-recon`.
 
@@ -60,7 +60,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.82** | UserVoiceShow | the voice icon in the DM list and the profile popout (the member list icon is done, 2.4.27) | DM list, profile popout | buslan | v1.0 | 2.4.27 | ✅ merged in 0.9.6; archived 2026-12-09 (#448), back in 0.10.0 (#476: voice states from `READY_SUPPLEMENTAL`, passive and call events, muted and deafened icons, message headers); live run in 2.5.1 |
 | **P.83** | PictureInPicture | the button on the client's own video and the hand-over of its playback (`VideoPlayer`'s pause and seek); the message-menu entry and the window are done (2.3.18, #424); needs buslan's probes on Stable (probe v9) | media viewer, video | jinjer | 1.x (ruling 2026-12-11) | 2.3.18 | ⏳ |
 | **P.84** | PinDMs | Vencord's categories (a user's request in PhoeCord's Discord, approved by the owner, 2026-12-11): pinned DMs in named, coloured, ordered categories, each a collapsible section of the DM list; the DM menu's "Pin DMs" lines flat (the submenu of 2.4.33 is built for the server menu only); the category dialog; the flat pins migrated into "Pinned" | DM list, user menu | Nanda (Claude session) | 1.x | 2.3.19 | ✅ merged (#564, 2026-12-11): code and stand-in tests done; live run in 2.5.1 (the plan in the PR) |
-| **P.26** | AddAttachments | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.26** | AddAttachments | everything | chat input, message rows, reactions, pickers | meeeooooowwwwwww (ruling 2026-12-12) | 1.x | 3.2.1 | ⏳ |
 | **P.27** | BetterGifPicker | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.28** | BetterUploadButton | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.29** | CharacterCounter | the count sits in the chat bar's button row, left of PhoeCord's buttons, and follows the draft on Stable 2.0.101321 (seen in the owner's live runs of #635 and #637, ledger 2026-12-12); off by default. Left: it is sometimes one key behind. #640 (a count that shows the last change of a burst) was closed after three tries and parked; the next idea is in the ledger. Live check (2.5.1) still open | chat input | Nanda | 1.x | 3.2.1 | 💤 **parked (2026-12-12)**: merged in #635 and #637, but its draft reader (the composer editor's `text_for_range`) crashed Discord on Windows 2.0.101321 with the counter on, also with the composer's entity present (0.10.4 too); disabled on every build (`input_handler::DRAFT_READER_ENABLED`), the counter is not registered |
@@ -74,9 +74,9 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.37** | NoMaskedUrlPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.38** | NoMiddleClickPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.39** | NoServerEmojis | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
-| **P.40** | NoTypingAnimation | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.40** | NoTypingAnimation | everything | chat input, message rows, reactions, pickers | meeeooooowwwwwww (ruling 2026-12-12) | 1.x | 3.2.1 | ⏳ |
 | **P.41** | PreviewMessage | everything | chat input, message rows, reactions, pickers | ctyzc | 1.x | 3.2.1 | ✅ |
-| **P.42** | QuickMention | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
+| **P.42** | QuickMention | everything | chat input, message rows, reactions, pickers | meeeooooowwwwwww (ruling 2026-12-12) | 1.x | 3.2.1 | ⏳ |
 | **P.43** | RevealAllSpoilers | everything | chat input, message rows, reactions, pickers | ctyzc | 1.x | 3.2.1 | ✅ |
 | **P.44** | StickerPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.45** | SuperReactionTweaks | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
@@ -100,7 +100,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.63** | NoOnboardingDelay | a live check (2.5.1): joining a server with onboarding moves on without the 3-second waits | rail, channel and member lists, roles, friends | ken | 1.x | 3.2.3 | ✅ merged (#499, in 0.10.0) |
 | **P.64** | NoSystemBadge | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
 | **P.65** | OnePingPerDM | everything | rail, channel and member lists, roles, friends | ctyzc | 1.x | 3.2.3 | ✅ |
-| **P.66** | PermissionFreeWill | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.66** | PermissionFreeWill | everything | rail, channel and member lists, roles, friends | ctyzc (ruling 2026-12-12) | 1.x | 3.2.3 | ⏳ |
 | **P.67** | PlainFolderIcon | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
 | **P.68** | SortFriendRequests | everything | rail, channel and member lists, roles, friends | ctyzc | 1.x | 3.2.3 | ✅ |
 | **P.69** | AccountPanelServerProfile | everything | account panel, profiles | — | 1.x | 3.2.4 | ⏳ |
@@ -110,8 +110,8 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.73** | StreamerModeOnStream | a live check (2.5.1): starting your own stream turns streamer mode on, ending it turns it off; ken checks that `locate::streamer_mode` (found on 0.1.0.2498 and 0.1.0.2208) finds its target on Stable 2.0.101321 (2.5.1, ruling 2026-12-10) | voice, calls, sounds | ken | 1.x | 3.2.5 | ✅ merged: the plugin and `Host::set_streamer_mode` (#487, in 0.10.0), the client's own switch (#502, 2026-12-10, after the v0.10.0 tag) |
 | **P.74** | VoiceChatDoubleClick | everything | voice, calls, sounds | — | 1.x | 3.2.5 | ⏳ |
 | **P.75** | BetterSearch | everything | search, settings, the rest | ctyzc | 1.x | 3.2.6 | ✅ |
-| **P.76** | BetterSettings | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
-| **P.77** | FullSearchContext | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
+| **P.76** | BetterSettings | everything | search, settings, the rest | ctyzc (ruling 2026-12-12) | 1.x | 3.2.6 | ⏳ |
+| **P.77** | FullSearchContext | everything | search, settings, the rest | ctyzc (ruling 2026-12-12) | 1.x | 3.2.6 | ⏳ |
 | **P.78** | LoadingQuotes | everything | search, settings, the rest | — | 1.x | 3.2.6 | ⏳ |
 | **P.79** | oneko | a live check (2.5.1): the cat follows the cursor over the client, sleeps when it catches it, hides with the window | search, settings, the rest | ken | 1.x | 3.2.6 | ✅ merged (#499, in 0.10.0) |
 
