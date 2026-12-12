@@ -177,6 +177,7 @@ plugin-desc-send_timestamps = Turn `12:34` in your messages into a Discord times
 plugin-desc-anonymise_file_names = Anonymise uploaded file names
 plugin-desc-silent_message_toggle = Send messages without notifications
 plugin-desc-expression_manager = Clone, rename and delete custom emoji from the message menu
+plugin-desc-role_color_everywhere = The top role colour on mentions, role headers, voice users, reactors, poll voters and (optionally) message text
 plugin-desc-typing_tweaks = Avatars and role colours in the typing line
 plugin-desc-quick_reply = Reply to the messages above with Ctrl+Up and Ctrl+Down
 plugin-desc-better_sessions = Exact times for your sessions and alerts about new ones

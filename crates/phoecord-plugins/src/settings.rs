@@ -1569,6 +1569,51 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-typing-indicator-mode",
             ),
         ],
+        "role_color_everywhere" => vec![
+            SettingSpec::new(
+                "chatMentions",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-rce-chat-mentions",
+            ),
+            SettingSpec::new(
+                "memberList",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-rce-member-list",
+            ),
+            SettingSpec::new(
+                "voiceUsers",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-rce-voice-users",
+            ),
+            SettingSpec::new(
+                "reactorsList",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-rce-reactors-list",
+            ),
+            SettingSpec::new(
+                "pollResults",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-rce-poll-results",
+            ),
+            SettingSpec::new(
+                "colorChatMessages",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-rce-color-chat-messages",
+            ),
+            // Vencord's slider, 0 to 100.
+            SettingSpec::new(
+                "messageSaturation",
+                SettingKind::Number,
+                Val::Int(30),
+                "setting-rce-message-saturation",
+            ),
+        ],
         "typing_tweaks" => vec![
             SettingSpec::new(
                 "showAvatars",

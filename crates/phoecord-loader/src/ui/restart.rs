@@ -46,6 +46,7 @@ pub const AT_START: &[&str] = &[
     "platform_indicators",
     "show_me_your_name",
     "force_owner_crown",
+    "role_color_everywhere",
     "user_voice_show",
     "pin_dms",
     "typing_tweaks",

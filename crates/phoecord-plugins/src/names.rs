@@ -23,6 +23,9 @@ pub const USERS: usize = 20_000;
 /// The most (server, user) memberships kept.
 pub const MEMBERS: usize = 40_000;
 
+/// The most message authors kept.
+pub const AUTHORS: usize = 5_000;
+
 /// The dispatches [`Names::observe`] reads.
 pub const EVENTS: &[&str] = &[
     "READY",
@@ -109,6 +112,9 @@ struct State {
     /// Each user's avatar hash, for the typing line's avatars (TypingTweaks, 2.3.15).
     avatars: Bounded<u64, String>,
     members: Bounded<(u64, u64), Member>,
+    /// Who wrote each message seen (id to server and author), for the message colouring
+    /// (RoleColorEverywhere, P.57).
+    authors: Bounded<u64, (Option<u64>, u64)>,
     servers: HashMap<u64, Server>,
     /// The signed-in user (`READY`'s `user`): a server the REST list calls `owner: true` is theirs.
     me: Option<u64>,
@@ -122,6 +128,7 @@ impl Default for State {
             users: Bounded::new(USERS),
             avatars: Bounded::new(USERS),
             members: Bounded::new(MEMBERS),
+            authors: Bounded::new(AUTHORS),
             servers: HashMap::new(),
             me: None,
             ours: Bounded::new(USERS),
@@ -283,6 +290,10 @@ impl State {
             "MESSAGE_CREATE" | "MESSAGE_UPDATE" => {
                 if let Some(u) = d.get("author") {
                     self.user(u);
+                    if let (Some(message), Some(author)) = (d.id_at(&["id"]), u.id_at(&["id"])) {
+                        self.authors
+                            .insert(message, (d.id_at(&["guild_id"]), author));
+                    }
                 }
                 // A mention in a server carries the member too.
                 let guild = d.id_at(&["guild_id"]);
@@ -376,6 +387,20 @@ impl Names {
             // Highest position first; equal positions: the lower id is higher, as Discord sorts.
             .max_by_key(|&(position, id, _)| (position, std::cmp::Reverse(id)))
             .map(|(_, _, color)| color)
+    }
+
+    /// The colour of role `role` on server `guild`, as `0xRRGGBB`; `None` for a role with no
+    /// colour of its own or one never seen (P.57: the member list's role headers).
+    pub fn role_color_of(&self, guild: u64, role: u64) -> Option<u32> {
+        let state = self.lock();
+        let color = state.servers.get(&guild)?.roles.get(&role)?.color;
+        (color != 0).then_some(color)
+    }
+
+    /// The server and author of message `message`, as `MESSAGE_CREATE` or `MESSAGE_UPDATE` said
+    /// (the server is `None` in a DM); `None` for a message never seen.
+    pub fn author_of(&self, message: u64) -> Option<(Option<u64>, u64)> {
+        self.lock().authors.get(&message).copied()
     }
 
     /// Keeps `nick` as one ShowMeYourName wrote into the traffic, so it is never read back as a

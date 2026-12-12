@@ -119,6 +119,8 @@ pub mod reveal_all_spoilers;
 pub mod reverse_image_search;
 pub mod review_db;
 pub mod rmcord;
+pub mod role_color_everywhere;
+pub mod role_colors;
 pub mod send_and_forget;
 pub mod send_timestamps;
 pub mod server_list_indicators;
@@ -719,6 +721,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/quick_reply.ftl"),
     ),
     (
+        "role_color_everywhere",
+        "en",
+        include_str!("../i18n/en/role_color_everywhere.ftl"),
+    ),
+    (
+        "role_color_everywhere",
+        "ru",
+        include_str!("../i18n/ru/role_color_everywhere.ftl"),
+    ),
+    (
         "typing_tweaks",
         "en",
         include_str!("../i18n/en/typing_tweaks.ftl"),
@@ -1197,6 +1209,8 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 /// - `user_voice_show`: who is in which voice channel (the voice rows).
 /// - `server_list_indicators`: the unread and mention counts of the server list.
 /// - `force_owner_crown`: feeds the names model (its crown is drawn by the loader).
+/// - `role_color_everywhere`: feeds the names model and keeps its settings (the role colours the
+///   loader draws, P.57).
 /// - `reply_timestamp`: when a replied-to message was sent (the reply row).
 /// - `shiki_codeblocks`: the code blocks of each message (the highlight).
 /// - `show_timeout_duration`: each member's timeout end (the timeout line).
@@ -1240,6 +1254,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "user_voice_show",
     "server_list_indicators",
     "force_owner_crown",
+    "role_color_everywhere",
     "show_me_your_name",
     "reply_timestamp",
     "shiki_codeblocks",
@@ -1518,6 +1533,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
             show_me_your_name::ShowMeYourName::new()
         }),
         Box::new(force_owner_crown::ForceOwnerCrown::new()),
+        Box::new(role_color_everywhere::RoleColorEverywhere::new()),
         Box::new(call_timer::CallTimer::with_call(call_timer::shared_call())),
         Box::new(character_counter::CharacterCounter::new()),
         Box::new(spotify_controls::SpotifyControls::with_player(
