@@ -2,6 +2,8 @@
 //! every binary of its [`Family`], whatever the ISA.
 
 #[cfg(desktop_locators)]
+pub mod animate;
+#[cfg(desktop_locators)]
 pub mod autocomplete;
 #[cfg(desktop_locators)]
 pub mod build_expiry;
