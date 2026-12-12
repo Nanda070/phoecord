@@ -156,7 +156,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "What do the `/phoecord` commands do?",
-          a: "Many plugins with a data side answer in chat through a `/phoecord ...` command (for example `/phoecord members`, `/phoecord serverinfo`, `/phoecord tags`, `/phoecord rpc`). The answer is a local message that only you see.",
+          a: "Many plugins with a data side answer in chat through a `/phoecord ...` command (for example `/phoecord members`, `/phoecord tags`, `/phoecord rpc`). The answer is a local message that only you see.",
         },
         {
           q: "Where are my settings?",
@@ -438,7 +438,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Что делают команды `/phoecord`?",
-          a: "Многие плагины с «данными» отвечают в чате командой `/phoecord ...` (например, `/phoecord members`, `/phoecord serverinfo`, `/phoecord tags`, `/phoecord rpc`). Ответ приходит локальным сообщением, которое видите только вы.",
+          a: "Многие плагины с «данными» отвечают в чате командой `/phoecord ...` (например, `/phoecord members`, `/phoecord tags`, `/phoecord rpc`). Ответ приходит локальным сообщением, которое видите только вы.",
         },
         {
           q: "Где мои настройки?",
