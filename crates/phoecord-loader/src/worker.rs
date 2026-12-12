@@ -1181,3 +1181,314 @@ pub fn located_images(
         )
     })
 }
+
+/// What stands behind PhoeCord's switches: one for the process, shared by the settings page and
+/// the account panel, because there is one click handler. The first call sets it.
+pub fn settings_host_of_process()
+-> Result<std::sync::Arc<crate::hooks::settings_host::Host>, String> {
+    use crate::hooks::settings_host::{Host, Plugins};
+    use phoecord_transport::config::Paths;
+    static HOST: std::sync::OnceLock<std::sync::Arc<Host>> = std::sync::OnceLock::new();
+    if let Some(host) = HOST.get() {
+        return Ok(host.clone());
+    }
+    let plugins = match in_process() {
+        Some(t) => Plugins::Engine(t.engine().clone()),
+        None => Plugins::Proxy(
+            pipe::current_pipe_name().map_err(|e| format!("cannot name the pipe: {e}"))?,
+        ),
+    };
+    let log: crate::hooks::guard::LogFn = std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    let host = HOST.get_or_init(|| Host::new(plugins, Paths::resolve(), log));
+    let clicks = host.clone();
+    crate::hooks::switch::set_handler(move |key, on, app| {
+        clicks.click(key, on);
+        // The title bar and the account panel are not drawn again by themselves: the toolbox
+        // (2.3.23) and the quick toggles (2.3.17) show a flip, made there or anywhere else, only
+        // once asked. Nothing happens for a surface that is not drawn.
+        crate::hooks::toolbox::redraw(app);
+        crate::hooks::account::redraw(app);
+        crate::hooks::settings_page::redraw(app);
+        // "Manage plugin UI elements" is a window of switch rows, and the composer is kept as
+        // drawn until something in it changes.
+        // SAFETY: a switch's click runs on the UI thread with the client's own app, outside a
+        // draw.
+        unsafe { crate::hooks::chat_bar::redraw(app) };
+    });
+    // The buttons of PhoeCord's pages (2.3.24): a click on a block says only its key. The
+    // settings view is not rendered again by itself (0.9.3, the every-other-click report): the
+    // click marks it dirty.
+    let buttons = host.clone();
+    crate::hooks::click::set_handler(move |key| {
+        // Which click arrived, for the live checks (names of buttons and plugins, no values).
+        if let Some(press) = buttons.presses().get(key) {
+            Logger::from_env().log(&format!("settings page: click {press:?}"));
+        }
+        buttons.section_press(key, true);
+        if let Some((_, app)) = crate::hooks::click::last_context() {
+            crate::hooks::settings_page::redraw(app);
+        }
+    });
+    Ok(host.clone())
+}
+
+/// PhoeCord's settings section on Linux (3.4.4), prepared into `set` with the other UI hooks:
+/// the section render and the pane's title as detours, the sidebar's list call afterwards
+/// ([`start_linux_settings`]). As on Windows (`entry::install_settings_page`), without the
+/// sidebar no page can be opened, so any of its parts missing leaves the section off.
+#[cfg(target_os = "linux")]
+pub fn prepare_linux_settings(
+    log: &Logger,
+    set: &mut crate::hook::HookSet,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+) -> Option<LinuxSettings> {
+    use crate::hooks::found::SidebarList;
+    use crate::hooks::{element, settings_page, settings_sidebar, settings_title, switch};
+    let abs = |rva: u32| base + rva as usize;
+    let off = |why: &str| -> Option<LinuxSettings> {
+        log.log(&format!("settings page: off ({why})"));
+        None
+    };
+    let fns = match crate::structural::current().map(|s| s.targets.settings_page.clone()) {
+        Some(Ok(fns)) => fns,
+        Some(Err(e)) => return off(&format!("structural locator missed: {e}")),
+        None => return off("no structural locators on this build"),
+    };
+    let Some(found) = crate::locators::settings_page::SettingsPage::from_rvas(fns) else {
+        return off("an rva does not fit");
+    };
+    let (builders, string, sidebar, clicks) = match scan.element_builders().and_then(|b| {
+        Ok((
+            b,
+            scan.element_text()?,
+            scan.settings_sidebar()?,
+            scan.element_clicks()?,
+        ))
+    }) {
+        Ok(all) => all,
+        Err(e) => return off(&e.to_string()),
+    };
+    if sidebar.target.list != SidebarList::Register {
+        return off(&format!(
+            "the sidebar's list is caught as {:?}, not a register call",
+            sidebar.target.list
+        ));
+    }
+    let build = Some(scan.build);
+    let (Some(switch_layout), Some(page_byte), Some(captures)) = (
+        switch::layout_for_build(build),
+        settings_page::page_byte_for_build(build),
+        settings_sidebar::captures_for_build(build),
+    ) else {
+        return off("no layouts for this build");
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image.
+    let (builders, switches) = unsafe {
+        (
+            element::Builders::at(
+                abs(builders.rva),
+                abs(builders.target.push_child_rva),
+                abs(builders.target.into_any_rva),
+            )
+            .with_text(abs(string.rva))
+            .with_clicks(crate::hooks::click::Clicks::at(
+                abs(clicks.target.interactivity_rva),
+                abs(clicks.target.alloc_rva),
+            )),
+            switch::Switches::at(
+                abs(found.switch_row_rva),
+                abs(found.switch_label_rva),
+                abs(found.switch_into_any_rva),
+                switch_layout,
+            ),
+        )
+    };
+    let builders = match scan
+        .element_styling()
+        .and_then(|styling| Ok((styling, scan.element_layout()?)))
+    {
+        // SAFETY: each address is the unique match of that function's locator in this image,
+        // and the style's layout was located in it.
+        Ok((styling, _)) => unsafe {
+            builders
+                .with_styling(element::Styling::at(
+                    abs(styling.rva),
+                    abs(styling.target.interactivity_rva),
+                    abs(styling.target.default_style_rva),
+                    abs(styling.target.alloc_rva),
+                ))
+                .with_layout()
+        },
+        Err(e) => {
+            log.log(&format!("settings page: unstyled ({e})"));
+            builders
+        }
+    };
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    let host = match settings_host_of_process() {
+        Ok(host) => host,
+        Err(e) => return off(&e),
+    };
+    let inputs = crate::hooks::input::bar_len_for_build(build)
+        .ok_or_else(|| "the search bar's size is not known on this build".to_owned())
+        .and_then(|len| {
+            scan.element_input()
+                .map(|input| (input, len))
+                .map_err(|e| e.to_string())
+        });
+    let builders = match inputs {
+        // SAFETY: each address is the unique match of that function's locator in this image.
+        Ok((input, bar_len)) => builders.with_inputs(unsafe {
+            crate::hooks::input::Inputs::at(
+                abs(input.rva),
+                abs(input.target.bar_rva),
+                abs(input.target.into_any_rva),
+                abs(input.target.read_rva),
+                abs(input.target.value_rva),
+                abs(input.target.dealloc_rva),
+                bar_len,
+            )
+        }),
+        Err(e) => {
+            log.log(&format!("settings page: no text fields ({e})"));
+            builders
+        }
+    };
+    let frames = match scan.frame_requests() {
+        // SAFETY: each address is the unique match of that function's locator in this image.
+        Ok(found) => Some(unsafe {
+            crate::hooks::frames::Frames::at(
+                abs(found.rva),
+                abs(found.target.notify_rva),
+                found.target.callbacks,
+            )
+        }),
+        Err(e) => {
+            log.log(&format!("settings page: no frame requests ({e})"));
+            None
+        }
+    };
+    let transitions =
+        std::sync::Mutex::new(crate::ui::transitions::Transitions::new(frames.is_some()));
+    let dismiss = match scan.dismiss_stack() {
+        // SAFETY: each address is the unique match of its signature in this image.
+        Ok((build, register)) => unsafe {
+            crate::hooks::dismiss::Dismiss::at(
+                &crate::hooks::ProcessMemory,
+                abs(build),
+                abs(register),
+                settings_page::on_dismiss,
+            )
+        },
+        Err(e) => {
+            log.log(&format!("settings page: no dismiss stack ({e})"));
+            None
+        }
+    };
+    let page = settings_page::Page {
+        fields: std::sync::Mutex::default(),
+        builders,
+        switches,
+        host: host.clone(),
+        frames,
+        escape: crate::hooks::modal::escape_down,
+        dismiss,
+        viewport: crate::hooks::modal::client_height,
+        transitions,
+    };
+    // SAFETY: each address is the unique match of its signature in this image, and the vtable is
+    // the one the row builder loads.
+    let rows = unsafe {
+        let function = |rva: u32| std::mem::transmute::<usize, element::Two>(abs(rva));
+        settings_sidebar::Sidebar::new(
+            &crate::hooks::ProcessMemory,
+            settings_sidebar::Functions {
+                row: std::mem::transmute::<usize, settings_sidebar::RowFn>(abs(sidebar
+                    .target
+                    .row_rva)),
+                push: function(sidebar.target.push_rva),
+                clone_context: function(sidebar.target.clone_context_rva),
+                clone_weak: function(sidebar.target.clone_weak_rva),
+            },
+            abs(sidebar.target.row_vtable_rva),
+            captures,
+        )
+    };
+    let rows = match rows {
+        Ok(rows) => rows,
+        Err(e) => return off(&format!("sidebar: {e:?}")),
+    };
+    let at = base + scan.text_rva as usize;
+    let Some(load) = settings_sidebar::dyn_call_load(scan.text, at, abs(sidebar.rva)) else {
+        return off(&format!(
+            "no load of the sidebar list call's register before rva {:#x}",
+            sidebar.rva
+        ));
+    };
+    let before = set.len();
+    // SAFETY: the render and the title functions are unique matches of their locators in this
+    // image; the entries take their System V arguments.
+    let prepared = unsafe {
+        settings_page::prepare(
+            set,
+            abs(found.render_rva),
+            page_byte,
+            page,
+            hook_log.clone(),
+        )
+    }
+    .and_then(|()| settings_sidebar::prepare_list_call(rows, host.clone(), hook_log.clone()));
+    if let Err(e) = prepared {
+        let _ = set.roll_back(before);
+        return off(&e.to_string());
+    }
+    // The pane's title is a nicety: a miss logs its own line and nothing else.
+    match scan.settings_title() {
+        Ok(t) => {
+            let at = set.len();
+            // SAFETY: as above.
+            if let Err(e) = unsafe {
+                settings_title::prepare(set, abs(t.rva), abs(t.target.title_rva), host, hook_log)
+            } {
+                let _ = set.roll_back(at);
+                log.log(&format!("settings title: off ({e})"));
+            }
+        }
+        Err(e) => log.log(&format!("settings title: off ({e})")),
+    }
+    Some(LinuxSettings {
+        list_call: sidebar.rva,
+        load,
+        base,
+    })
+}
+
+/// A prepared Linux settings section, to finish once its set is installed.
+#[cfg(target_os = "linux")]
+pub struct LinuxSettings {
+    list_call: u32,
+    /// The instruction that loads the call's register, its bytes and the register.
+    load: (usize, Vec<u8>, u8),
+    base: usize,
+}
+
+/// Points the sidebar's list call at PhoeCord's section, once the page render it opens is hooked.
+#[cfg(target_os = "linux")]
+pub fn start_linux_settings(log: &Logger, s: LinuxSettings) {
+    let (load, bytes, reg) = s.load;
+    // SAFETY: `load` loads the register of the sidebar render's list call of this client
+    // (`SidebarList::Register` checked, `dyn_call_load` found it), and the section's state is
+    // prepared.
+    match unsafe { crate::hooks::settings_sidebar::redirect_dyn_call(load, &bytes, reg) } {
+        Ok(()) => log.log(&format!(
+            "settings sidebar: list caught at the render's call (rva {:#x}, load rva {:#x} redirected)",
+            s.list_call,
+            load - s.base
+        )),
+        Err(e) => log.log(&format!(
+            "settings sidebar: not installed ({e}); PhoeCord's pages cannot be opened"
+        )),
+    }
+}

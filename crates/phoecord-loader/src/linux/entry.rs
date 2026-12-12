@@ -210,7 +210,12 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
     } else {
         crate::worker::prepare_linux_theme(log, &mut set, base)
     };
-    if views.is_empty() && theme.is_none() {
+    let settings = if crate::hooks::skip::skipped("settings") {
+        None
+    } else {
+        crate::worker::prepare_linux_settings(log, &mut set, scan, base)
+    };
+    if views.is_empty() && theme.is_none() && settings.is_none() {
         return false;
     }
     let started = Instant::now();
@@ -234,6 +239,10 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             }
             if let Some(t) = theme {
                 crate::worker::start_linux_theme(log, t);
+            }
+            if let Some(s) = settings {
+                log.log("settings page: hooked (render, title; the sidebar's list call next)");
+                crate::worker::start_linux_settings(log, s);
             }
             true
         }

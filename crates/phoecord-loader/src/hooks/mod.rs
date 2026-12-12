@@ -173,15 +173,15 @@ pub mod section_draw;
 /// Plugin buttons under Home in the server list (task 2.4.24).
 #[cfg(feature = "dll")]
 pub mod server_list;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod settings_host;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod settings_page;
 /// PhoeCord's section in the settings sidebar (task 2.3.24).
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod settings_sidebar;
 /// The settings pane's title for PhoeCord's pages (task 2.3.24).
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod settings_title;
 /// Plugin keys in the chat, QuickReply's Ctrl+Up and Ctrl+Down (task 2.3.15).
 #[cfg(feature = "dll")]

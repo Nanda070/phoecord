@@ -808,7 +808,14 @@ impl crate::hooks::toolbox::ToolboxSource for Arc<Host> {
     }
 }
 
+/// Linux's message boxes: the desktop's, through `zenity` or `kdialog` (3.4.4).
+#[cfg(not(windows))]
+mod dialogs {
+    pub use crate::ui::file_dialog::{ask, tell};
+}
+
 /// Windows' message boxes. `user32` comes from `System32` and is loaded at the first use.
+#[cfg(windows)]
 mod dialogs {
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::System::LibraryLoader::{

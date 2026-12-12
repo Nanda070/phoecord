@@ -48,6 +48,10 @@ pub mod context_menu;
 pub mod contrast;
 #[cfg(all(feature = "dll", windows))]
 pub mod file_dialog;
+/// The settings section's dialogs on Linux (3.4.4): `zenity` or `kdialog`.
+#[cfg(all(feature = "dll", target_os = "linux"))]
+#[path = "file_dialog_unix.rs"]
+pub mod file_dialog;
 /// ImageZoom in the client's media viewer (task 2.3.18): the zoom and lens decisions.
 #[cfg(feature = "dll")]
 pub mod image_zoom;
