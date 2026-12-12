@@ -313,17 +313,35 @@ pub unsafe fn spawn_fetch<M: Memory + Send + Sync + 'static>(
 ) {
     let ran = std::sync::atomic::AtomicBool::new(false);
     let gave = std::sync::atomic::AtomicBool::new(false);
+    let wakes = AtomicU32::new(0);
     crate::hooks::frames::add_task(move |app, window| {
         if !ran.swap(true, Ordering::AcqRel) {
             log("character counter: the draft fetch runs between frames");
         }
         let now = now_ms();
         let last = fetcher.fetched.load(Ordering::Acquire);
+        let wake = wakes.fetch_add(1, Ordering::AcqRel) + 1;
+        // The first wakes of a run, and one in a hundred after: the frame rate the task sees.
+        let trace = wake <= 120 || wake.is_multiple_of(100);
         if last != 0 && !has_come(now, last.wrapping_add(FETCH_EVERY)) {
+            if trace {
+                log(&format!(
+                    "input handler: fetch task wake {wake}: too soon ({} ms since the last run)",
+                    now.wrapping_sub(last)
+                ));
+            }
             return;
+        }
+        if trace {
+            log(&format!("input handler: fetch task wake {wake}: runs"));
         }
         fetcher.fetched.store(now.max(1), Ordering::Release);
         let Ok(mut guard) = fetcher.reader.try_lock() else {
+            if trace {
+                log(&format!(
+                    "input handler: fetch task wake {wake}: reader busy"
+                ));
+            }
             return;
         };
         let Some(reader) = guard.as_mut() else {
@@ -396,6 +414,7 @@ pub struct CharacterCounterHook<M> {
     handler: Arc<Fetcher>,
     /// The text the last draw drew was read through the handler.
     via_handler: AtomicBool,
+    restarts: AtomicU32,
     settings: Settings,
     log: LogFn,
     off: AtomicBool,
@@ -437,6 +456,7 @@ impl<M: Memory + Send + Sync + 'static> CharacterCounterHook<M> {
                 HandlerReader::from_env()
             })),
             via_handler: AtomicBool::new(false),
+            restarts: AtomicU32::new(0),
             settings,
             log,
             off: AtomicBool::new(false),
@@ -566,10 +586,16 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for CharacterCounterHook<M> {
             );
             (read, status)
         };
-        if renders == 20 && self.handler.reader_on() && !crate::hooks::frames::watching(now_ms()) {
-            (self.log)(
-                "character counter: the frame watch is not running, the draft is not fetched",
-            );
+        // The fetch runs on the frame watch's chain. A chain that stopped (a push refused, or no
+        // root render since) is started again from here, on the composer's render.
+        if self.handler.reader_on() && !crate::hooks::frames::watching(now_ms()) {
+            // SAFETY: on the client's UI thread, in a render, with its own window.
+            let started = unsafe { crate::hooks::frames::start_watch(call.window) };
+            if self.restarts.fetch_add(1, Ordering::AcqRel) < 10 {
+                (self.log)(&format!(
+                    "character counter: the frame watch was not running; started again: {started}"
+                ));
+            }
         }
         let handled = self.handler.reader_on().then(|| {
             // SAFETY: as for the field's read above; reads only.

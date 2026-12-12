@@ -39,8 +39,10 @@ const READS: usize = 40_000;
 const SEARCH_EVERY: Duration = Duration::from_secs(1);
 const SLOW_EVERY: Duration = Duration::from_secs(5);
 const SLOW_AFTER: u32 = 30;
-/// How many rounds in a row without the composer's entity drop the handler found.
-const STALE_ROUNDS: u32 = 12;
+/// How many rounds in a row without the composer's entity make a search around the slot kept.
+const STALE_SEARCH: u32 = 40;
+/// The most lines of the fetch trace in a run.
+const TRACE_LINES: u32 = 400;
 /// The most `candidate:` lines logged in one run.
 const CANDIDATE_LINES: u32 = 40;
 /// Bytes of the handler's data looked into for the entity.
@@ -73,7 +75,7 @@ struct Found {
 }
 
 /// How many calls log a line before them (the last line before a crash names the call).
-const LOGGED_CALLS: u32 = 40;
+const LOGGED_CALLS: u32 = 120;
 
 /// What is asked of the reader: only find the handler, or also call a slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,8 +135,7 @@ pub struct HandlerReader {
     /// Where a handler was last found: the window state's slot stays put while the handler
     /// in it is replaced every frame.
     home: Option<Found>,
-    /// Slots with the pinned vtable whose data held no composer entity for [`STALE_ROUNDS`].
-    avoid: HashSet<usize>,
+    traces: u32,
     /// Calls in a row skipped for want of the composer's entity in the data.
     stale: u32,
     dumped: bool,
@@ -159,7 +160,7 @@ impl HandlerReader {
             tries: 0,
             searched: None,
             home: None,
-            avoid: HashSet::new(),
+            traces: 0,
             stale: 0,
             dumped: false,
             candidate_lines: 0,
@@ -357,7 +358,14 @@ impl HandlerReader {
             }
         }
         if self.found.is_some_and(|f| !self.still(mem, &f, app)) {
-            self.found = None;
+            let lost = self.found.take();
+            self.trace(
+                log,
+                format!(
+                    "the slot at {:#x?} is not a handler now",
+                    lost.map(|f| f.loc)
+                ),
+            );
         }
         // The handler is taken out of the window's state and put back around events, and a
         // new one is set every frame, so its data changes while the slot does not: the slot
@@ -368,81 +376,47 @@ impl HandlerReader {
             && self.holds_entity(mem, &home)
         {
             self.found = Some(home);
+            self.trace(log, format!("the slot at {:#x} taken again", home.loc));
         }
-        if self.found.is_none() {
-            let every = if self.tries >= SLOW_AFTER {
-                SLOW_EVERY
-            } else {
-                SEARCH_EVERY
-            };
-            if self.searched.is_some_and(|t| t.elapsed() < every) {
-                return Ok(None);
-            }
+        // A slot kept for many rounds without the composer's entity is searched around (the
+        // slot is kept, and replaced only by one whose data has the entity), never given up.
+        let searching = self.found.is_none() || self.stale >= STALE_SEARCH;
+        let due = self.searched.is_none_or(|t| {
+            t.elapsed()
+                >= if self.tries >= SLOW_AFTER {
+                    SLOW_EVERY
+                } else {
+                    SEARCH_EVERY
+                }
+        });
+        if searching && due {
             self.searched = Some(Instant::now());
             self.tries = self.tries.saturating_add(1);
-            let all = self.locate(mem, window, app);
-            for (f, weight) in &all {
-                if self.candidate_lines >= CANDIDATE_LINES {
-                    break;
+            let best = self.search(mem, window, app, log);
+            match (self.found, best) {
+                (None, best) => self.found = best,
+                (Some(_), Some(b)) if b.at != usize::MAX => {
+                    self.found = Some(b);
+                    self.stale = 0;
                 }
-                self.candidate_lines += 1;
-                let line = format!(
-                    "candidate: pair at {:#x}, vtable image+{:#x}, entity at data+{:#x}, weight {weight}/{METHODS}",
-                    f.loc,
-                    f.vtable.wrapping_sub(self.image.start),
-                    f.at
-                );
-                self.once(log, line);
+                _ => {}
             }
-            let pinned = self.image.start + PINNED_VTABLE;
-            // The handler's data holds the composer's entity only in some rounds (the handler
-            // in the window's slot is replaced every frame), so a search that happens to see the
-            // slot between two handlers must still find it: a pair with the pinned vtable is
-            // taken even then, one with the entity first, and only called in a round whose data
-            // holds the entity. A slot that never does is set aside for a while.
-            let mut ours: Vec<(Found, usize)> = all
-                .into_iter()
-                .filter(|(f, w)| {
-                    if self.mode == Mode::Pinned {
-                        f.vtable == pinned
-                    } else {
-                        *w >= HEAVY
+            if let Some(f) = self.found {
+                self.tries = 0;
+                if self.home.map(|h| h.loc) != Some(f.loc) {
+                    self.home = Some(f);
+                    self.once(log, format!("found: {}", self.describe()));
+                    if !std::mem::replace(&mut self.dumped, true) {
+                        self.dump(mem, &f, log);
                     }
-                })
-                .collect();
-            for (f, _) in &ours {
-                if self.mode == Mode::Pinned && self.candidate_lines < CANDIDATE_LINES + 20 {
-                    self.candidate_lines += 1;
-                    let why = if self.avoid.contains(&f.loc) {
-                        "set aside: its data held no composer entity for several rounds"
-                    } else if f.at == usize::MAX {
-                        "no composer entity in its data this round (taken, to be called only in a round that has one)"
-                    } else {
-                        "accepted"
-                    };
-                    self.once(log, format!("pinned-vtable pair at {:#x}: {why}", f.loc));
                 }
+            } else if self.tries == 1 || self.tries.is_power_of_two() {
+                self.once(log, format!("try {}: none found yet", self.tries));
             }
-            ours.retain(|(f, _)| !self.avoid.contains(&f.loc));
-            self.found = ours
-                .into_iter()
-                .max_by_key(|(f, w)| (f.at != usize::MAX, *w))
-                .map(|(f, _)| f);
-            if self.tries.is_multiple_of(10) {
-                self.avoid.clear();
-            }
-            let Some(f) = self.found else {
-                if self.tries == 1 || self.tries.is_power_of_two() {
-                    self.once(log, format!("try {}: none found yet", self.tries));
-                }
-                return Ok(None);
-            };
-            self.tries = 0;
-            self.home = Some(f);
-            self.once(log, format!("found: {}", self.describe()));
-            if !std::mem::replace(&mut self.dumped, true) {
-                self.dump(mem, &f, log);
-            }
+        }
+        if self.found.is_none() {
+            self.trace(log, format!("no slot (searching: {searching}, due: {due})"));
+            return Ok(None);
         }
         if self.mode == Mode::Pinned
             && self
@@ -463,6 +437,65 @@ impl HandlerReader {
         };
         // SAFETY: the caller's contract; `f` was validated just above by vtable and entity.
         unsafe { self.call(inputs, mem, (app, window), &f, slot, log) }
+    }
+
+    /// One search of memory for the pinned handler's slot: the best pair with the pinned vtable
+    /// (one whose data holds the composer's entity first), by [`HandlerReader::locate`].
+    fn search(
+        &mut self,
+        mem: &dyn Memory,
+        window: usize,
+        app: usize,
+        log: &LogFn,
+    ) -> Option<Found> {
+        let all = self.locate(mem, window, app);
+        for (f, weight) in &all {
+            if self.candidate_lines >= CANDIDATE_LINES {
+                break;
+            }
+            self.candidate_lines += 1;
+            let line = format!(
+                "candidate: pair at {:#x}, vtable image+{:#x}, entity at data+{:#x}, weight {weight}/{METHODS}",
+                f.loc,
+                f.vtable.wrapping_sub(self.image.start),
+                f.at
+            );
+            self.once(log, line);
+        }
+        let pinned = self.image.start + PINNED_VTABLE;
+        let ours: Vec<(Found, usize)> = all
+            .into_iter()
+            .filter(|(f, w)| {
+                if self.mode == Mode::Pinned {
+                    f.vtable == pinned
+                } else {
+                    *w >= HEAVY
+                }
+            })
+            .collect();
+        for (f, _) in &ours {
+            if self.mode == Mode::Pinned && self.candidate_lines < CANDIDATE_LINES + 20 {
+                self.candidate_lines += 1;
+                let why = if f.at == usize::MAX {
+                    "no composer entity in its data this round (taken, to be called only in a round that has one)"
+                } else {
+                    "accepted"
+                };
+                self.once(log, format!("pinned-vtable pair at {:#x}: {why}", f.loc));
+            }
+        }
+        ours.into_iter()
+            .max_by_key(|(f, w)| (f.at != usize::MAX, *w))
+            .map(|(f, _)| f)
+    }
+
+    /// A line about one round of the fetch, the first [`TRACE_LINES`] of a run: why it did what
+    /// it did.
+    fn trace(&mut self, log: &LogFn, line: String) {
+        if self.traces < TRACE_LINES {
+            self.traces += 1;
+            log(&format!("input handler: fetch: {line}"));
+        }
     }
 
     /// The vtable's first slots and their code, for working out which one is which.
@@ -546,17 +579,20 @@ impl HandlerReader {
                 );
             }
             // The data of this round holds no composer entity (the slot is between two
-            // handlers): wait for the next round; a slot that stays so is not the one.
-            self.stale += 1;
-            if self.stale >= STALE_ROUNDS {
-                self.avoid.insert(f.loc);
-                self.found = None;
-                self.home = None;
-                self.stale = 0;
-            }
+            // handlers): wait for the next round. The slot is kept.
+            self.stale = self.stale.saturating_add(1);
+            self.trace(
+                log,
+                format!(
+                    "skipped (stale {}): entity in data {seen:x?}, in the entity map {present:?}, data pointer {:x?}",
+                    self.stale,
+                    mem.word(f.loc)
+                ),
+            );
             return Ok(None);
         }
         self.stale = 0;
+        self.trace(log, "calling text_for_range".to_owned());
         let (Some(this), Some(method)) = (
             mem.word(f.loc),
             mem.word(f.vtable + 8 * (HEADER + slot))
