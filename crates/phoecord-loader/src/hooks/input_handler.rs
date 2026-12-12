@@ -71,7 +71,7 @@ const LOGGED_CALLS: u32 = 40;
 pub enum Mode {
     Locate,
     Slot(usize),
-    /// Opt-in (`=pinned`): the one handler and slot confirmed on 2.0.101321 ([`PINNED_VTABLE`]).
+    /// The default: the one handler and slot confirmed on 2.0.101321 ([`PINNED_VTABLE`]).
     Pinned,
 }
 
@@ -90,13 +90,17 @@ const RANGE_END: usize = 1 << 20;
 
 impl Mode {
     /// The mode `PHOECORD_INPUT_HANDLER` names; `Locate` when only `PHOECORD_DEBUG_COMPOSER` is
-    /// set; else none: the call crashed the client on the first live default run, so it is opt-in (`=pinned`).
+    /// set; else [`Mode::Pinned`], which calls only while the editor entity is not leased.
     pub fn from_env() -> Option<Mode> {
         match std::env::var(VAR).ok().as_deref() {
             Some(value) => Self::from_env_for(Some(value)),
-            None => std::env::var(crate::hooks::composer_probe::VAR)
-                .is_ok_and(|v| !v.is_empty())
-                .then_some(Mode::Locate),
+            None => Some(
+                if std::env::var(crate::hooks::composer_probe::VAR).is_ok_and(|v| !v.is_empty()) {
+                    Mode::Locate
+                } else {
+                    Mode::Pinned
+                },
+            ),
         }
     }
 
@@ -119,6 +123,8 @@ pub struct HandlerReader {
     logged: HashSet<String>,
     calls: u32,
     skipped: u32,
+    /// The id of the entity the handler edits, once its data was seen to hold one.
+    editor: Option<usize>,
 }
 
 impl HandlerReader {
@@ -137,6 +143,7 @@ impl HandlerReader {
             logged: HashSet::new(),
             calls: 0,
             skipped: 0,
+            editor: None,
         }
     }
 
@@ -411,9 +418,13 @@ impl HandlerReader {
         // The handler's editor must not be leased: an update of an entity that an update in
         // progress holds aborts the client, and a keystroke can redraw the composer from inside
         // the editor's own update. Nothing is called then.
-        let editor = (f.at != usize::MAX)
-            .then(|| mem.word(mem.word(f.loc)? + f.at))
-            .flatten();
+        let mut data = [0u8; DATA];
+        if mem.word(f.loc).is_some_and(|d| mem.read(d, &mut data))
+            && let Some((_, id)) = self.field.entity_in(&data)
+        {
+            self.editor = Some(id);
+        }
+        let editor = self.editor;
         // SAFETY: the caller's contract.
         let present = editor.and_then(|id| unsafe { self.field.entity_present(app, id) });
         if present != Some(true) {

@@ -105,6 +105,8 @@ pub struct CharacterCounterHook<M> {
     handler: Mutex<Option<HandlerReader>>,
     /// The text the last draw drew was read through the handler.
     via_handler: AtomicBool,
+    /// The last draft the handler returned.
+    last: Mutex<Option<String>>,
     settings: Settings,
     log: LogFn,
     off: AtomicBool,
@@ -146,6 +148,7 @@ impl<M: Memory + Send + Sync + 'static> CharacterCounterHook<M> {
                 HandlerReader::from_env()
             }),
             via_handler: AtomicBool::new(false),
+            last: Mutex::new(None),
             settings,
             log,
             off: AtomicBool::new(false),
@@ -287,8 +290,16 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for CharacterCounterHook<M> {
         let text = match handled {
             Some(Ok(Some(text))) => {
                 self.via_handler.store(true, Ordering::Release);
+                *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(text.clone());
                 Ok(Some(text))
             }
+            // A round the handler was not called in (the editor was being updated): the last
+            // draft read is drawn again, since each render builds its element anew and the
+            // screen shows the last one.
+            Some(Ok(None)) => match self.last.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+                Some(text) => Ok(Some(text)),
+                None => text,
+            },
             Some(Err(why)) => return self.turn_off(&why),
             _ => text,
         };
