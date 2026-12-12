@@ -91,7 +91,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.51** | HideMedia | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.52** | ImageFilename | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.53** | ImageLink | a live check (2.5.1): a message that is only a picture link keeps its link in Phoenix (if Phoenix compares without the fragment, the next try is to drop the embed's `url`) | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ merged (#471, 2026-12-10, in 0.10.0): `image_link`; closed 2026-12-10, the live check is 2.5.1 (ruling 2026-12-10) |
-| **P.54** | OpenInApp | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
+| **P.54** | OpenInApp | removed (owner's ruling, 2026-12-13): the plugin is deleted | — | jinjer | — | 3.2.2 | ⛔ |
 | **P.55** | ReplaceGoogleSearch | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.56** | UnlockedAvatarZoom | a live check (2.5.1): the slider reaching the new maximum and the crop keeping it; the signature checked against the whole `.text` of 0.1.0.2498 | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.57** | RoleColorEverywhere | everything | rail, channel and member lists, roles, friends | matvee (ruling 2026-12-12) | 1.x | 3.2.3 | ⏳ |

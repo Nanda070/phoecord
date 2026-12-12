@@ -218,7 +218,7 @@ Source: `docs/phase-2/ai/ledger.md`, decisions: 146.
 
 ## Phase 2 plugins
 
-Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 23.
+Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 27.
 
 - Ruling: the plugins written from scratch get their own plan, `docs/phase-2-plugins/`, one task per plugin; the plugins of Phase 3's stage 3.2 (3.2.1–3.2.6, the ones not done or ported) move here; the rest of 2.4.16 and 2.4.24 moves here too (owner Nanda, 2026-12-07, "все плагины что остались -- удаляем из phase2 и делаем план Phase2-plugins и переносим туда ... если в phase3 есть плагины то перенеси их тоже в phase2-plugins" (translated: "all the plugins that are left: remove them from phase2, make a plan Phase2-plugins and move them there ... if phase3 has plugins, move them to phase2-plugins too")) — why: one place for the plugin work, apart from the ported plugins — risk: none
 - Ruling: the v1.0 tasks of this plan are assigned by surface: ken the profile and Friends (P.1–P.4), meeeooooowwwwwww the message rows, chat input and the rail and DM list (P.5–P.8, P.10, P.14), jinjer media (P.15–P.16), ctyzc menus, windows and settings pages (P.17–P.23), buslan voice (P.24–P.25); the `1.x` tasks are not assigned yet (owner Nanda, 2026-12-07, "все распределение подтверждаю" (translated: "I confirm the whole assignment")) — why: each developer takes the surface he already hooked — risk: meeeooooowwwwwww also has 2.4.15 and 2.4.25, buslan said his own project leaves him little time
@@ -243,6 +243,10 @@ Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 23.
 - Ruling: FavoriteAnything is removed (owner Nanda, 2026-12-12, "удали не нужно (уже есть от дса)" (translated: "delete, not needed (Discord has it already)")) — why: Discord has favorites itself — risk: none; a leftover `[plugins.favorite_anything]` in config.toml is ignored
 - Ruling: localDevBadges is removed (owner Nanda, 2026-12-12, "удали" (translated: "delete")) — why: the owner does not want it — risk: none; a leftover `[plugins.local_dev_badges]` in config.toml is ignored
 - Ruling: the main session takes P.1's rest (ken), P.13 and P.81 (buslan) and ports them from Sunbird, with P.74; new P.87 CtrlEnterSend, also from Sunbird (owner Nanda, 2026-12-12, "открой агентов и начинай перенос сам / у ребят задачи возьми" and "его тоже переноси" (translated: "open agents and start the porting yourself / take the tasks from the guys" and "port it too")) — why: Sunbird already has them working on Phoenix — risk: ken's and buslan's open work on them is dropped
+- Ruling: NotificationVolume and VcNarrator are removed (owner Nanda, 2026-12-13, "удалить эти два" (translated: "delete these two")) — why: the owner does not want them — risk: none; a leftover `[plugins.notification_volume]` or `[plugins.vc_narrator]` in config.toml is ignored
+- Ruling: Questify is removed (owner Nanda, 2026-12-13, "удалить его" (translated: "delete it")) — why: the owner does not want it — risk: none; a leftover `[plugins.questify]` in config.toml is ignored
+- Ruling: OpenInApp is removed, P.54 closed (owner Nanda, 2026-12-13, "удалить" (translated: "delete")) — why: the owner does not want it — risk: none; a leftover `[plugins.open_in_app]` in config.toml is ignored
+- Ruling: Translate keeps only its right-click message menu entry; its chat bar (composer) button is removed (owner Nanda, 2026-12-13, "кнопку из чата уберем оставим только в right click" (translated: "we remove the chat button, keep only the right click")) — why: the owner wants the chat bar free of it — risk: none; the auto-translate switch stays in the channel menu and `/phoecord autotranslate`
 
 ## Phase 3. After v1.0
 

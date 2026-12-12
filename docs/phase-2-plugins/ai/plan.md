@@ -220,7 +220,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.54. OpenInApp (owner: jinjer; 1.x)
 
-**Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
+**Removed (owner's ruling, 2026-12-13):** the plugin is deleted, nothing is left to do. (Was: everything.) **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 
 ### P.55. ReplaceGoogleSearch (owner: jinjer; 1.x)
 
