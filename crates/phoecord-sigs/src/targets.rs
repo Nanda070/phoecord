@@ -198,8 +198,8 @@ pub struct Rail {
 pub struct Patch {
     pub site: usize,
     pub len: usize,
-    pub shipped: [u8; 4],
-    pub patched: [u8; 4],
+    pub shipped: [u8; 8],
+    pub patched: [u8; 8],
 }
 
 impl Patch {
@@ -214,12 +214,12 @@ impl Patch {
 
     /// The bytes the build has at `site`.
     pub fn shipped(&self) -> &[u8] {
-        &self.shipped[..self.len.min(4)]
+        &self.shipped[..self.len.min(8)]
     }
 
     /// The bytes that replace them.
     pub fn patched(&self) -> &[u8] {
-        &self.patched[..self.len.min(4)]
+        &self.patched[..self.len.min(8)]
     }
 }
 

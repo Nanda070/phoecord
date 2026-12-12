@@ -141,17 +141,21 @@ fn reads_into_cmov(ix: &Index<'_>, read: &Step, step: &Step) -> bool {
 
 /// `mov r8, 1; jmp` past the rest of the byte load at `read`, four bytes for a load into `al`,
 /// `cl`, `dl` or `bl` of 4 to 131 bytes. Linux zero-extends the byte into a 32-bit register
-/// (`movzx r8d, byte [rcx + disp]`), which no 4-byte [`CodePatch`] can set to 1 and skip.
+/// (`movzx r8d, byte [rcx + disp]`, 8 bytes on 2.0.101321): that load becomes `mov r32, 1` and
+/// `nop`s to its length ([`movzx_on`]), written with the other threads held (3.4.4).
 fn expanded_on(ix: &Index<'_>, read: &Step) -> Found<CodePatch> {
     let load = decoded(ix, read).ok_or_else(|| format!("{:#x} is unmapped", read.at))?;
     if load.mnemonic() == Mnemonic::Movzx {
-        return Err(format!(
-            "the expanded read at {:#x} is a {}-byte movzx into {:?}, which a 4-byte patch \
-             cannot replace",
-            read.at,
-            read.len,
-            load.op0_register()
-        ));
+        let bytes = movzx_on(load.op0_register(), usize::from(read.len)).ok_or_else(|| {
+            format!(
+                "the expanded read at {:#x} is a {}-byte movzx into {:?}, which no patch of 8 \
+                 bytes or fewer can replace",
+                read.at,
+                read.len,
+                load.op0_register()
+            )
+        })?;
+        return CodePatch::at(ix, read.at, &bytes);
     }
     let reg = match load.op0_register() {
         iced_x86::Register::AL => 0,
@@ -171,6 +175,30 @@ fn expanded_on(ix: &Index<'_>, read: &Step) -> Found<CodePatch> {
         .filter(|&rest| rest <= 0x7F)
         .ok_or_else(|| format!("the expanded read at {:#x} is too short", read.at))?;
     CodePatch::at(ix, read.at, &[0xB0 + reg, 1, 0xEB, rest])
+}
+
+/// `mov r32, 1` for the 32-bit register `reg`, then `nop`s up to `len` bytes (at most 8).
+fn movzx_on(reg: iced_x86::Register, len: usize) -> Option<Vec<u8>> {
+    use iced_x86::Register;
+    let n = (reg as u32).checked_sub(Register::EAX as u32)?;
+    if n >= 16 || len > 8 {
+        return None;
+    }
+    let n = n as u8;
+    let mut b = Vec::new();
+    if n >= 8 {
+        b.push(0x41);
+    }
+    b.push(0xB8 + (n & 7));
+    b.extend(1u32.to_le_bytes());
+    match len.checked_sub(b.len())? {
+        0 => {}
+        1 => b.push(0x90),
+        2 => b.extend([0x66, 0x90]),
+        3 => b.extend([0x0F, 0x1F, 0x00]),
+        _ => return None,
+    }
+    Some(b)
 }
 
 /// A `nop` of the `cmov`'s length (3 or 4 bytes).
@@ -458,5 +486,28 @@ fn always_skip(ix: &Index<'_>, guard: &Step) -> Found<CodePatch> {
         _ => Err(format!(
             "the roles button branch at {site:#x} is no patchable je"
         )),
+    }
+}
+
+#[cfg(test)]
+mod movzx_tests {
+    use super::movzx_on;
+    use iced_x86::Register;
+
+    #[test]
+    fn a_zero_extended_read_becomes_a_move_of_one_of_its_own_length() {
+        // Linux 2.0.101321: `movzx r8d, byte [rcx + 0x26cf]`, 8 bytes.
+        assert_eq!(
+            movzx_on(Register::R8D, 8),
+            Some(vec![0x41, 0xB8, 1, 0, 0, 0, 0x66, 0x90])
+        );
+        assert_eq!(
+            movzx_on(Register::EAX, 7),
+            Some(vec![0xB8, 1, 0, 0, 0, 0x66, 0x90])
+        );
+        // Too short for the move, too long for one patch, or not a 32-bit register.
+        assert_eq!(movzx_on(Register::R8D, 4), None);
+        assert_eq!(movzx_on(Register::R8D, 10), None);
+        assert_eq!(movzx_on(Register::R8, 8), None);
     }
 }

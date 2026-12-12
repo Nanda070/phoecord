@@ -141,13 +141,14 @@ use crate::{
 
 /// One instruction's bytes as Discord ships them and as patched. An x86 patch
 /// is one byte and an arm64 one a whole aligned instruction, so a thread at
-/// `site` runs the old or the new instruction whole.
+/// `site` runs the old or the new instruction whole. Up to 8 bytes: Linux's
+/// wider ones (an 8-byte `movzx`, 3.4.4) are written with the threads held.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CodePatch {
     pub site: usize,
     pub len: usize,
-    pub shipped: [u8; 4],
-    pub patched: [u8; 4],
+    pub shipped: [u8; 8],
+    pub patched: [u8; 8],
 }
 
 impl CodePatch {
@@ -160,8 +161,8 @@ impl CodePatch {
         let mut patch = Self {
             site,
             len,
-            shipped: [0; 4],
-            patched: [0; 4],
+            shipped: [0; 8],
+            patched: [0; 8],
         };
         patch.shipped[..len].copy_from_slice(shipped);
         patch.patched[..len].copy_from_slice(patched);
