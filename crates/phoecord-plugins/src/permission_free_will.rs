@@ -148,7 +148,8 @@ pub fn overwrites_of(channel: &Val) -> Vec<Overwrite> {
         .filter_map(|o| {
             let id = o.id_at(&["id"])?;
             let kind = match o.get("type").and_then(Val::as_i64).or_else(|| {
-                o.str_at(&["type"]).map(|t| if t == "member" { 1 } else { 0 })
+                o.str_at(&["type"])
+                    .map(|t| if t == "member" { 1 } else { 0 })
             })? {
                 1 => Kind::Member,
                 _ => Kind::Role,
@@ -419,16 +420,16 @@ fn load(host: &mut dyn Host, channel: u64, guild: Option<u64>) -> Result<Window,
     let roles = roles_of(&g, guild);
     let overwrites = overwrites_of(&c);
     let me_id = host.self_id().unwrap_or(0);
-    let my_roles: Vec<u64> = match host.rest("GET", &format!("/guilds/{guild}/members/{me_id}"), None)
-    {
-        Ok(r) if r.status == 200 => r
-            .body
-            .as_ref()
-            .and_then(|m| m.get("roles"))
-            .map(|l| l.as_list().iter().filter_map(Val::snowflake).collect())
-            .unwrap_or_default(),
-        _ => Vec::new(),
-    };
+    let my_roles: Vec<u64> =
+        match host.rest("GET", &format!("/guilds/{guild}/members/{me_id}"), None) {
+            Ok(r) if r.status == 200 => r
+                .body
+                .as_ref()
+                .and_then(|m| m.get("roles"))
+                .map(|l| l.as_list().iter().filter_map(Val::snowflake).collect())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
     let admin = roles
         .iter()
         .filter(|r| r.id == guild || my_roles.contains(&r.id))
@@ -685,5 +686,342 @@ impl Plugin for PermissionFreeWill {
             _ => {}
         }
         Verdict::Pass
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::Rec;
+    use phoecord_core::CloseReason;
+
+    const GUILD: u64 = 100;
+    const CHANNEL: u64 = 200;
+    const ME: u64 = 7;
+    const MOD: u64 = 300;
+    const OTHER: u64 = 301;
+
+    fn host() -> Rec {
+        let mut h = Rec::default()
+            .answer(
+                "GET",
+                "/channels/200",
+                200,
+                r#"{"id":"200","guild_id":"100","name":"general","permission_overwrites":[
+                    {"id":"100","type":0,"allow":"0","deny":"2048"},
+                    {"id":"300","type":0,"allow":"8192","deny":"0"},
+                    {"id":"55","type":1,"allow":"1024","deny":"0"}]}"#,
+            )
+            .answer(
+                "GET",
+                "/guilds/100",
+                200,
+                r#"{"id":"100","owner_id":"1","roles":[
+                    {"id":"100","name":"@everyone","position":0,"color":0,"permissions":"1024"},
+                    {"id":"301","name":"Helper","position":1,"color":3447003,"permissions":"0"},
+                    {"id":"300","name":"Mod","position":2,"color":0,"permissions":"0"}]}"#,
+            )
+            .answer("GET", "/guilds/100/members/7", 200, r#"{"roles":["301"]}"#)
+            .answer(
+                "GET",
+                "/guilds/100/members/55",
+                200,
+                r#"{"nick":"Kit","user":{"username":"kit"}}"#,
+            );
+        h.self_id = Some(ME);
+        h.draws_modals = true;
+        h
+    }
+
+    fn open(p: &PermissionFreeWill, h: &mut Rec) {
+        p.on_event(
+            h,
+            Event::Ui(UiEvent::ChannelMenuAction {
+                entry: MENU,
+                channel_id: CHANNEL,
+                guild_id: Some(GUILD),
+            }),
+        );
+    }
+
+    fn click(p: &PermissionFreeWill, h: &mut Rec, action: &str) {
+        p.on_event(
+            h,
+            Event::Ui(UiEvent::ModalAction {
+                modal: WINDOW,
+                action,
+            }),
+        );
+    }
+
+    fn side(m: &Modal) -> Vec<(String, bool)> {
+        m.side
+            .iter()
+            .filter_map(|i| match i {
+                ModalItem::Entry {
+                    label, selected, ..
+                } => Some((label.clone(), *selected)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn line(m: &Modal, bit: u8) -> String {
+        let action = format!("{PERM}{bit}");
+        m.body
+            .iter()
+            .find_map(|i| match i {
+                ModalItem::Entry {
+                    action: a, label, ..
+                } if *a == action => Some(label.clone()),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_click_cycles_inherit_allow_deny() {
+        let (a, d) = cycle(0, 0, 3);
+        assert_eq!((a, d), (8, 0));
+        assert_eq!(state_of(a, d, 3), State::Allow);
+        let (a, d) = cycle(a, d, 3);
+        assert_eq!((a, d), (0, 8));
+        let (a, d) = cycle(a, d, 3);
+        assert_eq!((a, d), (0, 0));
+        assert_eq!(state_of(1, 0, 3), State::Inherit);
+    }
+
+    #[test]
+    fn the_window_lists_roles_highest_first_everyone_last_then_members() {
+        let p = PermissionFreeWill::new();
+        let mut h = host();
+        open(&p, &mut h);
+        let m = h.modals.last().unwrap();
+        assert_eq!(m.title, "Permissions of #general");
+        assert_eq!(
+            side(m),
+            vec![
+                ("Mod •".to_string(), false),
+                ("Helper".to_string(), false),
+                ("@everyone •".to_string(), true),
+                ("@Kit •".to_string(), false),
+            ]
+        );
+        // @everyone denies Send Messages (bit 11) and leaves View Channel (bit 10) as it is.
+        assert!(line(m, 11).starts_with("✕ "));
+        assert!(line(m, 10).starts_with("– "));
+    }
+
+    #[test]
+    fn save_puts_the_edited_overwrite_with_no_checks_by_default() {
+        let p = PermissionFreeWill::new();
+        let mut h = host().answer("PUT", "/channels/200/permissions/100", 204, "null");
+        open(&p, &mut h);
+        // Deny View Channel to @everyone: a lockout for you and nothing stops it.
+        click(&p, &mut h, "perm:10");
+        click(&p, &mut h, "perm:10");
+        click(&p, &mut h, SAVE);
+        let (call, body) = h.rest_calls.last().unwrap();
+        assert_eq!(call, "PUT /channels/200/permissions/100");
+        let body = body.as_ref().unwrap();
+        assert_eq!(body.str_at(&["deny"]), Some("3072"));
+        assert_eq!(body.str_at(&["allow"]), Some("0"));
+        assert_eq!(body.get("type").and_then(Val::as_i64), Some(0));
+        assert!(
+            h.modals
+                .last()
+                .unwrap()
+                .body
+                .contains(&ModalItem::Text("Saved.".into()))
+        );
+    }
+
+    #[test]
+    fn with_lockout_off_a_save_that_locks_you_out_is_held_once() {
+        let p = PermissionFreeWill::new();
+        let mut h = host().with("lockout", Val::Bool(false)).answer(
+            "PUT",
+            "/channels/200/permissions/301",
+            204,
+            "null",
+        );
+        open(&p, &mut h);
+        // Helper is one of your roles: denying it Manage Permissions (bit 28) locks you out.
+        click(&p, &mut h, &format!("{PICK}role:{OTHER}"));
+        click(&p, &mut h, "perm:28");
+        click(&p, &mut h, "perm:28");
+        click(&p, &mut h, SAVE);
+        assert!(!h.rest_calls.iter().any(|(c, _)| c.starts_with("PUT")));
+        let m = h.modals.last().unwrap();
+        assert!(matches!(&m.body[1], ModalItem::Alert(t) if t.starts_with("Pretty sure")));
+        assert_eq!(m.buttons[0].label, "Save Anyway");
+        click(&p, &mut h, SAVE);
+        assert!(
+            h.rest_calls
+                .iter()
+                .any(|(c, _)| c == "PUT /channels/200/permissions/301")
+        );
+    }
+
+    #[test]
+    fn the_lockout_check_spares_other_roles_owners_and_administrators() {
+        let me = Me {
+            id: ME,
+            roles: vec![OTHER],
+            exempt: false,
+        };
+        let deny_view = VIEW_CHANNEL;
+        assert!(locks_out(
+            &me,
+            GUILD,
+            (Kind::Role, GUILD),
+            (0, 0),
+            deny_view
+        ));
+        assert!(locks_out(&me, GUILD, (Kind::Member, ME), (0, 0), deny_view));
+        assert!(!locks_out(&me, GUILD, (Kind::Role, MOD), (0, 0), deny_view));
+        // Already denied before: nothing new is taken.
+        assert!(!locks_out(
+            &me,
+            GUILD,
+            (Kind::Role, GUILD),
+            (0, deny_view),
+            deny_view
+        ));
+        // Send Messages is not guarded.
+        assert!(!locks_out(&me, GUILD, (Kind::Role, GUILD), (0, 0), 1 << 11));
+        let owner = Me { exempt: true, ..me };
+        assert!(!locks_out(
+            &owner,
+            GUILD,
+            (Kind::Role, GUILD),
+            (0, 0),
+            deny_view
+        ));
+    }
+
+    #[test]
+    fn with_onboarding_off_hiding_a_default_channel_is_held_once() {
+        let p = PermissionFreeWill::new();
+        let mut h = host()
+            .with("onboarding", Val::Bool(false))
+            .answer(
+                "GET",
+                "/guilds/100/onboarding",
+                200,
+                r#"{"enabled":true,"default_channel_ids":["200"]}"#,
+            )
+            .answer("PUT", "/channels/200/permissions/100", 204, "null");
+        open(&p, &mut h);
+        click(&p, &mut h, "perm:10");
+        click(&p, &mut h, "perm:10");
+        click(&p, &mut h, SAVE);
+        let m = h.modals.last().unwrap();
+        assert!(matches!(&m.body[1], ModalItem::Alert(t) if t.contains("onboarding")));
+        assert!(!h.rest_calls.iter().any(|(c, _)| c.starts_with("PUT")));
+        click(&p, &mut h, SAVE);
+        assert!(h.rest_calls.iter().any(|(c, _)| c.starts_with("PUT")));
+    }
+
+    #[test]
+    fn onboarding_only_matters_when_enabled_and_the_channel_is_a_default() {
+        let on = crate::testutil::j(r#"{"enabled":true,"default_channel_ids":["200"]}"#);
+        let off = crate::testutil::j(r#"{"enabled":false,"default_channel_ids":["200"]}"#);
+        let other = crate::testutil::j(r#"{"enabled":true,"default_channel_ids":["9"]}"#);
+        assert!(breaks_onboarding(&on, CHANNEL, 0, VIEW_CHANNEL));
+        assert!(!breaks_onboarding(&off, CHANNEL, 0, VIEW_CHANNEL));
+        assert!(!breaks_onboarding(&other, CHANNEL, 0, VIEW_CHANNEL));
+        assert!(!breaks_onboarding(&on, CHANNEL, VIEW_CHANNEL, VIEW_CHANNEL));
+        assert!(!breaks_onboarding(&on, CHANNEL, 0, 1 << 11));
+    }
+
+    #[test]
+    fn a_member_is_added_by_id_and_an_overwrite_removed() {
+        let p = PermissionFreeWill::new();
+        let mut h = host()
+            .answer(
+                "GET",
+                "/guilds/100/members/88",
+                200,
+                r#"{"user":{"username":"ann","global_name":"Ann"}}"#,
+            )
+            .answer("DELETE", "/channels/200/permissions/300", 204, "null");
+        open(&p, &mut h);
+        click(&p, &mut h, ADD);
+        assert!(matches!(
+            &h.modals.last().unwrap().body[1],
+            ModalItem::Alert(_)
+        ));
+        p.on_event(
+            &mut h,
+            Event::Ui(UiEvent::ModalField {
+                modal: WINDOW,
+                field: FIELD_USER,
+                value: " 88 ",
+            }),
+        );
+        click(&p, &mut h, ADD);
+        let s = side(h.modals.last().unwrap());
+        assert_eq!(s.last().unwrap(), &("@Ann".to_string(), true));
+        click(&p, &mut h, &format!("{PICK}role:{MOD}"));
+        click(&p, &mut h, REMOVE);
+        assert!(
+            h.rest_calls
+                .iter()
+                .any(|(c, _)| c == "DELETE /channels/200/permissions/300")
+        );
+        let m = h.modals.last().unwrap();
+        assert_eq!(side(m)[0], ("Mod".to_string(), true));
+        assert!(line(m, 13).starts_with("– "));
+    }
+
+    #[test]
+    fn refusals_are_told_and_a_closed_window_ignores_late_clicks() {
+        let p = PermissionFreeWill::new();
+        let mut h = host().answer("PUT", "/channels/200/permissions/100", 403, "{}");
+        open(&p, &mut h);
+        click(&p, &mut h, "perm:6");
+        click(&p, &mut h, SAVE);
+        assert!(
+            matches!(&h.modals.last().unwrap().body[1], ModalItem::Alert(t) if t.contains("403"))
+        );
+        p.on_event(
+            &mut h,
+            Event::Ui(UiEvent::ModalClosed {
+                modal: WINDOW,
+                reason: CloseReason::Escape,
+            }),
+        );
+        let shown = h.modals.len();
+        click(&p, &mut h, SAVE);
+        assert_eq!(h.modals.len(), shown);
+    }
+
+    #[test]
+    fn a_dm_or_an_unreadable_channel_is_a_notification() {
+        let p = PermissionFreeWill::new();
+        let mut h = Rec::default().answer("GET", "/channels/5", 200, r#"{"id":"5","type":1}"#);
+        h.draws_modals = true;
+        p.on_event(
+            &mut h,
+            Event::Ui(UiEvent::ChannelMenuAction {
+                entry: MENU,
+                channel_id: 5,
+                guild_id: None,
+            }),
+        );
+        assert!(h.modals.is_empty());
+        assert_eq!(h.notes[0].1, "Only server channels have permissions.");
+    }
+
+    #[test]
+    fn the_window_is_in_russian_with_the_permission_names() {
+        let p = PermissionFreeWill::new();
+        let mut h = host();
+        h.lang = "ru";
+        open(&p, &mut h);
+        let m = h.modals.last().unwrap();
+        assert_eq!(m.title, "Права #general");
+        assert_eq!(line(m, 10), "– Просматривать канал");
     }
 }
