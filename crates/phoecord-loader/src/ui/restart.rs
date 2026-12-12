@@ -70,6 +70,7 @@ pub const AT_START: &[&str] = &[
     "permissions_viewer",
     "read_all_notifications_button",
     "server_list_indicators",
+    "member_count",
     // Frame scripts, read when the loader starts (`hooks::frame_scripts`).
     "fix_spotify_embeds",
     // Scripts of embedded pages, added when the loader starts (`hooks::frame_scripts`).

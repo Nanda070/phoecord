@@ -3821,6 +3821,7 @@ fn install_view_wraps(
                 log.log("view wrap: member rows off (no member row view on this build)");
             }
             crate::worker::voice_row_surface(&mut hooks, &scan, base, log);
+            crate::worker::member_count_surface(&mut hooks, &scan, base, log);
             crate::worker::dm_pin_surface(&mut hooks, &scan, base, log);
             crate::worker::chat_bar_surface(&mut hooks, &scan, base, log);
             crate::worker::character_counter_surface(&mut hooks, &scan, base, log);

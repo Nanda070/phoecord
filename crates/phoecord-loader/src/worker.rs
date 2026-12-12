@@ -242,6 +242,7 @@ pub fn prepare_linux_views(
         log.log("view wrap: member rows off (no member row view on this build)");
     }
     voice_row_surface(&mut hooks, scan, base, log);
+    member_count_surface(&mut hooks, scan, base, log);
     dm_pin_surface(&mut hooks, scan, base, log);
     chat_bar_surface(&mut hooks, scan, base, log);
     character_counter_surface(&mut hooks, scan, base, log);
@@ -2477,6 +2478,118 @@ pub fn voice_row_surface(
                 let voice = phoecord_plugins::user_voice_show::shared_voice();
                 move |channel| voice.dm_icon(channel)
             }),
+        );
+    }
+}
+
+/// How long a server's counts asked of the proxy are kept before they are asked again, and how
+/// soon a server the proxy knows nothing of is asked about again.
+const MEMBER_COUNTS_STALE: Duration = Duration::from_secs(60);
+const MEMBER_COUNTS_RETRY: Duration = Duration::from_secs(10);
+
+/// MemberCount's counts on the server list's tooltip (P.81), registered when `member_count` is on
+/// at start and the tooltip's render and the element functions (with their layout, to compose)
+/// are found. On a proxy launch the plugin that has the exact counts runs in the proxy: they are
+/// asked of it over the pipe, off the UI thread, and the tooltip draws what it last got.
+pub fn member_count_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use phoecord_plugins::member_count::{Counts, shared_counts};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("member_count") {
+        return;
+    }
+    let guild = match crate::structural::current().map(|s| &s.targets.server_tooltip) {
+        Some(Ok(found)) => found.guild,
+        Some(Err(e)) => return log.log(&format!("member count: tooltip off ({e})")),
+        None => return log.log("member count: tooltip off (no structural locators)"),
+    };
+    if let Err(e) = scan.view_render(crate::found::View::ServerTooltip) {
+        return log.log(&format!("member count: tooltip off ({e})"));
+    }
+    let found = match scan.element_builders() {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("member count: tooltip off ({e})")),
+    };
+    let text = match scan.element_text() {
+        Ok(text) => text,
+        Err(e) => return log.log(&format!("member count: tooltip off ({e})")),
+    };
+    let styling = match scan
+        .element_styling()
+        .and_then(|styling| Ok((styling, scan.element_layout()?)))
+    {
+        Ok((styling, _)) => styling,
+        Err(e) => return log.log(&format!("member count: tooltip off, no style ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(crate::hooks::element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    let fetch = |guild: u64| {
+        let name = pipe::current_pipe_name().ok()?;
+        match pipe::request(&name, &Msg::MembersGet { id: 1, guild }).ok()? {
+            Msg::MembersValue {
+                members, online, ..
+            } => Some((members.is_some() || online.is_some()).then_some(Counts { members, online })),
+            _ => None,
+        }
+    };
+    let remote = match crate::hooks::ask::spawn(
+        "phoecord-member-counts",
+        MEMBER_COUNTS_STALE,
+        MEMBER_COUNTS_RETRY,
+        fetch,
+    ) {
+        Ok(asked) => Some(asked),
+        Err(e) => {
+            log.log(&format!("member count: no thread to ask the proxy ({e})"));
+            None
+        }
+    };
+    let local = shared_counts();
+    let counts: crate::hooks::server_tooltip::CountsOf = Box::new(move |guild| {
+        let here = local.of(guild).unwrap_or_default();
+        // What the proxy knows wins: it has the exact counts, this process only the gateway's.
+        let there = remote
+            .as_ref()
+            .and_then(|asked| asked.get(guild, std::time::Instant::now()))
+            .unwrap_or_default();
+        let merged = Counts {
+            members: there.members.or(here.members),
+            online: there.online.or(here.online),
+        };
+        (merged != Counts::default()).then_some(merged)
+    });
+    let lang = crate::ui::settings::language(&config);
+    log.log("member count: counts in the server tooltip on");
+    // SAFETY: the builders are the client's own, `guild` is the offset the locator found, and
+    // `add` puts the hook on the tooltip's render only.
+    unsafe {
+        crate::hooks::server_tooltip::add(
+            hooks,
+            crate::hooks::ProcessMemory,
+            builders,
+            guild,
+            counts,
+            crate::hooks::server_tooltip::separator(&lang),
         );
     }
 }

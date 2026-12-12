@@ -192,6 +192,9 @@ pub mod section_draw;
 /// Plugin buttons under Home in the server list (task 2.4.24).
 #[cfg(feature = "dll")]
 pub mod server_list;
+/// MemberCount's online and total counts in the server list's tooltip (task P.81).
+#[cfg(feature = "dll")]
+pub mod server_tooltip;
 #[cfg(native_hooks)]
 pub mod settings_host;
 #[cfg(native_hooks)]

@@ -562,10 +562,14 @@ pub enum View {
     /// element to `out` (`phoecord_sigs::locate::composer::composer_buttons`). Found
     /// structurally only: no build's table has a pattern for it.
     ComposerButtons,
+    /// What draws a server's tooltip in the server list (P.81): the render of what is under its
+    /// line, `(out: &mut Option<AnyElement>, &self, window, cx)`, whose `self` keeps the
+    /// server's id (`phoecord_sigs::locate::server_tooltip`). Found structurally only.
+    ServerTooltip,
 }
 
 impl View {
-    pub const ALL: [View; 29] = [
+    pub const ALL: [View; 30] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -595,6 +599,7 @@ impl View {
         View::ProfileRoles,
         View::Typing,
         View::ComposerButtons,
+        View::ServerTooltip,
     ];
 
     /// The name of the signature that finds this view's render function.
@@ -629,6 +634,7 @@ impl View {
             View::ProfileRoles => "profile_roles_render",
             View::Typing => "typing_render",
             View::ComposerButtons => "composer_buttons_render",
+            View::ServerTooltip => "server_tooltip_render",
         }
     }
 }
@@ -2417,13 +2423,17 @@ mod view_tests {
             text_len: 0,
         };
         let (_, sigs) = set.select(&version).unwrap();
-        // The chat input's button row is found structurally only (2.0.x); on 0.1.0.x the chat
-        // bar keeps its place over the whole composer. The avatar closure's twin exists only
+        // The chat input's button row and the server tooltip are found structurally only (2.0.x);
+        // on 0.1.0.x the chat bar keeps its place over the whole composer. The avatar closure's twin exists only
         // where the client compiles a second copy (Linux 2.0.101321).
         for view in View::ALL.into_iter().filter(|v| {
             !matches!(
                 v,
-                View::ComposerButtons | View::Avatar2 | View::Avatar3 | View::Avatar4
+                View::ComposerButtons
+                    | View::ServerTooltip
+                    | View::Avatar2
+                    | View::Avatar3
+                    | View::Avatar4
             )
         }) {
             assert!(
