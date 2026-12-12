@@ -2172,6 +2172,7 @@ mod tests {
             release: None,
             client: None,
             restart_client: None,
+            dry_run: false,
         };
         let e = match client_start(&launch, &Config::default(), &paths, "127.0.0.1:1", &l10n) {
             Err(e) => e,
