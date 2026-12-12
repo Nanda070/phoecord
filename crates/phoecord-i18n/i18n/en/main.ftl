@@ -817,6 +817,8 @@ gui-update-failed = The update could not be installed: { $why }
 gui-update-ready = PhoeCord { $version } is downloaded. It is installed the next time this window opens.
 gui-update-to = Update to { $version }
 gui-update-manual = PhoeCord { $version } is out. See Settings.
+gui-splash-updating = Updating PhoeCord to { $version }…
+gui-splash-failed = The update did not install. Starting Discord anyway.
 
 ## The supported Discord build (2.4.22)
 gui-dbuild-here-title = Builds on this PC
@@ -996,7 +998,7 @@ overlay-notice-features-off =
 overlay-update-applied-title = PhoeCord updated to { $version }
 overlay-update-applied-body = What's new: { $link }
 overlay-update-ready-title = PhoeCord { $version } is ready
-overlay-update-ready-body = It installs the next time you start Discord.
+overlay-update-ready-body = Restart Discord to update (Ctrl+R).
 
 # Phoenix: what a deleted or edited message's row shows (task 2.3.4)
 phoenix-message-deleted = Deleted
