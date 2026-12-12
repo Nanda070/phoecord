@@ -225,6 +225,7 @@ plugin-desc-character_counter = A live character count in the chat input (Phoeni
 plugin-desc-hide_composer_buttons = Hide the Nitro Gift button in the chat bar (Phoenix)
 plugin-desc-no_accidental_calls = Hide the DM header's call buttons; call from the "+" menu or a right-click instead (Phoenix)
 plugin-desc-send_and_forget = Stay in the current channel after forwarding a message to one channel (Phoenix)
+plugin-desc-color_sighted = Draw every status mark as the round online one, with its own colour (Phoenix)
 plugin-desc-no_onboarding_delay = Skip the 3-second waits of a server's onboarding (Phoenix)
 plugin-desc-dont_round_my_timestamps = Round relative timestamps down, so 7.6 years shows as 7 (Phoenix)
 plugin-desc-better_activities = Activity icons in the member list and every activity on a profile (Phoenix)

@@ -85,6 +85,7 @@ pub mod no_animations;
 pub mod no_blocked_messages;
 pub mod no_f1;
 pub mod no_mosaic;
+pub mod color_sighted;
 pub mod no_onboarding_delay;
 pub mod no_pending_count;
 pub mod no_profile_themes;
@@ -1469,6 +1470,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),
         Box::new(send_and_forget::SendAndForget::new()),
         Box::new(no_onboarding_delay::NoOnboardingDelay::new()),
+        Box::new(color_sighted::ColorSighted::new()),
         Box::new(dont_round_my_timestamps::DontRoundMyTimestamps::new()),
         Box::new(better_activities::BetterActivities::new()),
         Box::new(oneko::Oneko::new()),

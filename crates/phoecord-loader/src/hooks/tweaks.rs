@@ -18,6 +18,7 @@
 //! | FakeNitro | `enableStreamQualityBypass` | the premium check `can_use_hd_stream` answers true (four bytes at its entry), so the viewer tile's "HD" button is not greyed; logged as `enableStreamQualityBypass (HD button)` |
 //! | SendAndForget | (enabled) | after a forward to one channel or DM, the function that opens it returns at once |
 //! | BetterSettings | `disableFade` | the layer host draws every full-window layer (user, server and channel settings) as one with no motion: it shows at once when it opens and goes at once when it closes, and a settings view's sidebar does not fade in (three branches, written together) |
+//! | ColorSighted | (enabled) | the status mark's geometry function sees every status as online (two patches, written together): idle, do not disturb, offline and streaming marks are drawn with the online shape and keep their colour |
 //! | AlwaysAnimate | (enabled) | the `animate_emoji` and `gif_auto_play` settings' getters answer true and the `animate_stickers` one "always animate" (four bytes at each entry), so emojis, GIFs and stickers animate whatever the account says; the account's settings and the settings page are left as they are; logged as `enabled (emoji)`, `enabled (GIFs)`, `enabled (stickers)` |
 //!
 //! The rule is the AOB table's, "exactly one match or off": a switch whose locator missed is off,
@@ -62,6 +63,8 @@ pub const REACTIONS_ID: &str = "more_quick_reactions";
 pub const ANIMATE_ID: &str = "always_animate";
 /// BetterSettings' table in `config.toml` (P.76).
 pub const BETTER_SETTINGS_ID: &str = "better_settings";
+/// ColorSighted's table in `config.toml` (P.59).
+pub const COLOR_SIGHTED_ID: &str = "color_sighted";
 /// How many quick reactions MoreQuickReactions shows when `reactionCount` is not set (Vencord's
 /// default).
 pub const REACTIONS_DEFAULT: u8 = 5;
@@ -110,6 +113,8 @@ pub enum Switch {
     AnimateStickers,
     /// BetterSettings `disableFade`: the settings layers show and go with no fade.
     SettingsFade,
+    /// ColorSighted, which has no switch but `enabled`: every status mark has the online shape.
+    StatusShape,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
 }
@@ -134,6 +139,7 @@ impl Switch {
         Switch::AnimateGifs,
         Switch::AnimateStickers,
         Switch::SettingsFade,
+        Switch::StatusShape,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -148,6 +154,7 @@ impl Switch {
             Switch::NoFriendCount => PENDING_ID,
             Switch::NoMessageFade => ANIMATIONS_ID,
             Switch::NoOnboardingDelay => ONBOARDING_ID,
+            Switch::StatusShape => COLOR_SIGHTED_ID,
             Switch::RoundDown => ROUND_DOWN_ID,
             Switch::StreamQuality | Switch::StreamHd => FAKE_NITRO_ID,
             Switch::AnimateEmoji | Switch::AnimateGifs | Switch::AnimateStickers => ANIMATE_ID,
@@ -165,6 +172,7 @@ impl Switch {
             Switch::StayAfterForward
             | Switch::ExpandRoles
             | Switch::NoOnboardingDelay
+            | Switch::StatusShape
             | Switch::RoundDown
             | Switch::AnimateEmoji
             | Switch::AnimateGifs
@@ -218,6 +226,7 @@ impl Switch {
             Switch::CallIdleAfk => Some(&tweaks.call_idle_afk),
             Switch::NoMessageFade => Some(&tweaks.no_message_fade),
             Switch::NoOnboardingDelay => Some(&tweaks.onboarding_delay),
+            Switch::StatusShape => Some(&tweaks.status_shape),
             _ => None,
         };
         if let Some(pair) = pair {
@@ -235,7 +244,8 @@ impl Switch {
             Switch::ExpandRoles
             | Switch::CallIdleAfk
             | Switch::NoMessageFade
-            | Switch::NoOnboardingDelay => {
+            | Switch::NoOnboardingDelay
+            | Switch::StatusShape => {
                 return Err("a switch of two patches".into());
             }
             Switch::RoundDown => {
@@ -727,6 +737,24 @@ enabled = true"
             )),
             vec![Switch::NoOnboardingDelay]
         );
+    }
+
+    #[test]
+    fn color_sighted_is_two_patches_all_or_none() {
+        let mut t = Tweaks::missed("not found");
+        assert!(Switch::StatusShape.patches(&t).is_err());
+        let kept = patch(&[0x44, 0x89, 0xc3], &[0x31, 0xdb, 0x90]);
+        let tested = patch(&[0x45, 0x84, 0xc0], &[0x45, 0x31, 0xc0]);
+        t.status_shape = Ok([kept, tested]);
+        assert_eq!(Switch::StatusShape.patches(&t), Ok(vec![kept, tested]));
+        assert_eq!(
+            wanted(&config(
+                "[plugins.color_sighted]
+enabled = true"
+            )),
+            vec![Switch::StatusShape]
+        );
+        assert!(wanted(&config("[plugins.color_sighted]\nenabled = false")).is_empty());
     }
 
     #[test]
