@@ -18,7 +18,9 @@
 
 use crate::hooks::abi::Memory;
 use crate::hooks::composer_probe::{ComposerDump, ComposerProbe, ComposerTargeted};
-use crate::hooks::element::{Block, Builders, Child, ElementError, Placement, holds_element};
+use crate::hooks::element::{
+    Block, Builders, Child, ElementError, Placement, holds_element, holds_nothing,
+};
 use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
 use crate::hooks::input::Inputs;
@@ -183,7 +185,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for CounterRow<M> {
         let Some((count, limit, tone)) = shown else {
             return;
         };
-        if !holds_element(&self.memory, call.out) {
+        if !holds_element(&self.memory, call.out) && !holds_nothing(&self.memory, call.out) {
             return;
         }
         let children: Vec<Child> = pieces(count, limit).into_iter().map(Child::Text).collect();

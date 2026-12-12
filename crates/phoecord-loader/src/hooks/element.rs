@@ -646,6 +646,13 @@ pub fn holds_element(mem: &dyn Memory, out: usize) -> bool {
     arena != 0 && data != 0 && vtable != 0 && zero == 0
 }
 
+/// Whether `out` holds the empty element the gift button's render returns while HideComposerButtons
+/// skips it: a zero first word (the other words are not written). [`Builders::beside`] puts its
+/// children in its place.
+pub fn holds_nothing(mem: &dyn Memory, out: usize) -> bool {
+    mem.word(out) == Some(0)
+}
+
 impl Builders {
     /// The builders at these addresses, without the text element ([`Builders::with_text`]).
     ///
@@ -1198,7 +1205,12 @@ impl Builders {
             *word = mem.word(out + 8 * i).ok_or(ElementError::Unreadable)?;
         }
         let [arena, data, vtable, zero] = original.0;
-        if arena == 0 || data == 0 || vtable == 0 || zero != 0 {
+        // The function this wraps is the gift button's render (the one holding `gift-button.wrap`):
+        // with HideComposerButtons' patch it returns an empty element (a zero first word, the rest
+        // unwritten) instead of the button. There is then nothing to put the children beside: they
+        // take its place on their own, so the bar does not vanish with the gift.
+        let empty = arena == 0;
+        if !empty && (data == 0 || vtable == 0 || zero != 0) {
             return Err(ElementError::NotAnElement);
         }
         if self.text.is_none() && children.iter().any(|c| matches!(c, Child::Text(_))) {
@@ -1248,7 +1260,9 @@ impl Builders {
             (self.into_any)(address(&mut element), address(&mut holder));
             let list = address(&mut root) + CHILDREN;
             (self.push_child)(list, address(&mut element));
-            (self.push_child)(list, address(&mut original));
+            if !empty {
+                (self.push_child)(list, address(&mut original));
+            }
             (self.into_any)(out, address(&mut root));
         }
         Ok(true)
@@ -2345,6 +2359,42 @@ mod tests {
         let done = unsafe { plain.beside(&mem, at, &[Child::EmptyDiv], 6.0) };
         assert_eq!(done, Ok(false));
         assert_eq!(out, ORIGINAL);
+    }
+
+    #[test]
+    fn children_beside_an_empty_element_take_its_place() {
+        // The gift button's render returns an empty element (first word zero, the rest whatever
+        // the stack held) while HideComposerButtons' patch skips the button.
+        let empty = [0, 0xdead, 0xbeef, 0x1234];
+        let mut out = empty;
+        let at = (&raw mut out) as usize;
+        let mem = Words { at, words: empty };
+        stand_in::take();
+        stand_in::take_looks();
+        // SAFETY: the builders are the stand-ins and `out` is four writable words.
+        let done = unsafe { stand_in::BUILDERS.beside(&mem, at, &[Child::EmptyDiv], 6.0) };
+        assert_eq!(
+            done,
+            Ok(true),
+            "the children are shown with no element beside them"
+        );
+        assert_ne!(out, empty, "`out` holds the new root");
+        assert_ne!(out[0], 0);
+        let calls = stand_in::take();
+        let pushes: Vec<_> = calls
+            .iter()
+            .filter_map(|c| match c {
+                stand_in::Call::Push { children, child } => Some((*children, *child)),
+                _ => None,
+            })
+            .collect();
+        let root_list = pushes.last().unwrap().0;
+        let into_root: Vec<_> = pushes.iter().filter(|(l, _)| *l == root_list).collect();
+        assert_eq!(into_root.len(), 1, "only the children's row: {pushes:?}");
+        assert!(
+            pushes.iter().all(|(_, child)| *child != empty),
+            "the empty element is not pushed as a child"
+        );
     }
 
     #[test]

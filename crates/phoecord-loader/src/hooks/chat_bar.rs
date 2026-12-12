@@ -1140,6 +1140,41 @@ mod tests {
     }
 
     #[test]
+    fn with_the_gift_button_hidden_its_empty_render_still_carries_the_bar() {
+        // HideComposerButtons' patch makes the gift button's render (which this hook wraps as the
+        // button row) return an empty element; the bar must still be drawn in its place.
+        let _guard = exclusive();
+        let empty = [0u64, 0xdead, 0xbeef, 0x1234];
+        let mut out = empty;
+        let at = (&raw mut out) as usize;
+        let mut words = Words::default();
+        for (i, w) in empty.into_iter().enumerate() {
+            words.0.insert(at + i * 8, w);
+        }
+        let (bar, _clicks) = plugin_bar(
+            vec![
+                item(SILENT, "toggle", "Silent", "chat_bar"),
+                item(DEAFEN, "toggle", "Deafen", "chat_bar"),
+            ],
+            Arc::new(AtomicBool::new(false)),
+        );
+        stand_in::take();
+        // SAFETY: the stand-in builders over buffers of this test.
+        let hook = unsafe { ChatBarHook::new(words, stand_in::BUILDERS, bar, "Translate".into()) };
+        hook.after(&RenderCall {
+            view: View::ComposerButtons,
+            out: at,
+            state: 0x4000,
+            window: 0,
+            cx: 0,
+        });
+        assert_ne!(out, empty, "the bar took the empty element's place");
+        let shown = texts(&stand_in::take());
+        assert!(shown.contains(&"\u{1F514}".to_string()), "{shown:?}");
+        assert!(shown.contains(&"\u{1F576}".to_string()), "{shown:?}");
+    }
+
+    #[test]
     fn the_fallback_placement_counts_from_the_composers_bottom() {
         let _guard = shared();
         let at = placement(false);
