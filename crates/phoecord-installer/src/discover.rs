@@ -87,7 +87,11 @@ impl Roots {
             flatpak_roots.insert(0, h.join(".local/share/flatpak"));
         }
         Roots {
-            local_app_data: dirs::data_local_dir(),
+            // Portable mode looks for Phoenix in `<root>\phoenix` only, never in the PC's folders.
+            local_app_data: match phoecord_core::portable::current() {
+                Some(p) => Some(p.phoenix_local()),
+                None => dirs::data_local_dir(),
+            },
             applications,
             path_dirs: std::env::var_os("PATH")
                 .map(|p| std::env::split_paths(&p).collect())

@@ -120,7 +120,8 @@ pub(crate) fn signatures_dir() -> PathBuf {
 }
 
 fn signatures() -> PathBuf {
-    phoecord_loader::signatures::default_dir(std::env::var_os("LOCALAPPDATA")).unwrap_or_default()
+    phoecord_loader::signatures::default_dir(phoecord_core::portable::local_app_data())
+        .unwrap_or_default()
 }
 
 /// Whether PhoeCord has a signature table for `version` (2.4.30): a build without one starts
@@ -338,7 +339,7 @@ fn install_phoenix(
         Err(e) => Fail::Other(format!("{e:#}")),
     };
     let local = if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+        phoecord_core::portable::phoenix_local_app_data().map(PathBuf::from)
     } else {
         dirs::data_local_dir()
     }

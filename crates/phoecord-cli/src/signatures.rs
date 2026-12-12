@@ -21,7 +21,7 @@ pub enum SignaturesCmd {
 pub fn run(cmd: SignaturesCmd, l10n: &Localizer) -> Result<()> {
     // Only the Windows loader reads signatures from this folder.
     let target = cfg!(windows)
-        .then(|| std::env::var_os("LOCALAPPDATA"))
+        .then(phoecord_core::portable::local_app_data)
         .and_then(phoecord_loader::signatures::default_dir)
         .with_context(|| l10n.t("cli-signatures-unsupported"))?;
     let folder = target.display().to_string();

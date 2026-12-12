@@ -13,8 +13,10 @@ use phoecord_installer::system::{Env, RealSystem};
 use phoecord_proxy::config::{Config, Paths};
 use std::path::{Path, PathBuf};
 
+/// Where Phoenix lives: `%LOCALAPPDATA%`, or `<root>\phoenix` in portable mode (never the PC's own
+/// Discord or Phoenix).
 fn local_app_data() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    phoecord_core::portable::phoenix_local_app_data().map(PathBuf::from)
 }
 
 /// Once per start of `run`, `launch` or `setup` (Windows): moves PhoeCord's own Phoenix install

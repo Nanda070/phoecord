@@ -1204,7 +1204,7 @@ fn phoenix_start(
     let env = phoecord_installer::system::Env::system()?;
     let loader = phoecord_installer::loader::default_source(&env);
     let signatures = cfg!(windows)
-        .then(|| std::env::var_os("LOCALAPPDATA"))
+        .then(phoecord_core::portable::local_app_data)
         .and_then(phoecord_loader::signatures::default_dir);
     if let Some(start) =
         gate_only_start(l, asked, cfg, client, &loader, signatures.as_deref(), l10n)?
@@ -1384,7 +1384,12 @@ fn warm_linux_locators(
 /// 0.1.0.2498 starts signed out. A failure is printed and the launch goes on.
 fn restore_moved_data(client: &phoecord_installer::discover::Client, l10n: &Localizer) {
     use phoecord_installer::discord_build::{keeps_local_data, restore_moved_data};
-    if !cfg!(windows) || !client.version.as_deref().is_some_and(keeps_local_data) {
+    // Portable mode runs only the current Stable and Canary builds, which keep their data where
+    // `LIBDISCORD_*` says, so there is nothing of the PC's to put back.
+    if !cfg!(windows)
+        || phoecord_core::portable::current().is_some()
+        || !client.version.as_deref().is_some_and(keeps_local_data)
+    {
         return;
     }
     let (Some(local), Some(roaming)) = (

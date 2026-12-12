@@ -28,7 +28,8 @@ pub(crate) struct Picked {
 }
 
 fn signatures() -> PathBuf {
-    phoecord_loader::signatures::default_dir(std::env::var_os("LOCALAPPDATA")).unwrap_or_default()
+    phoecord_loader::signatures::default_dir(phoecord_core::portable::local_app_data())
+        .unwrap_or_default()
 }
 
 fn installed(client: &Client) -> Option<(&Path, &str)> {
@@ -300,7 +301,9 @@ pub(crate) fn install_command(
     let release = release.unwrap_or(cfg.phoenix.release);
     let windows = cfg!(windows);
     let local = if windows {
-        PathBuf::from(std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA is not set")?)
+        PathBuf::from(
+            phoecord_core::portable::phoenix_local_app_data().context("LOCALAPPDATA is not set")?,
+        )
     } else if cfg!(target_os = "linux") {
         dirs::data_local_dir().context("cannot find the data folder (XDG_DATA_HOME)")?
     } else {
