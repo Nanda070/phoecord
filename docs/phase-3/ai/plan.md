@@ -204,3 +204,7 @@ New stage (ruling, 2026-12-11), after v1.0. What is known is in the README's sta
 
 **Done when:** the packages ship the loader, the app shows the Linux Phoenix and starts it, a `.desktop` entry "Discord Phoenix (PhoeCord)" exists, uninstall removes it.
 
+### 3.4.6. The in-process transport on Linux (owner: Claude, Nanda's session; 1.x)
+
+Follow-up of 3.4.4 (a proxy-only Linux release is fine, 2026-12-12). **Done when:** on Linux the network detours have System V entries, `phoecord launch --channel phoenix` with `auto` can choose the in-process transport and the early hooks place, the proxy stays as the fallback, a Linux tester confirms it live; Windows unchanged.
+
