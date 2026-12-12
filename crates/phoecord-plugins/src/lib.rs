@@ -160,6 +160,7 @@ pub mod valid_user;
 pub mod vc_narrator;
 pub mod view_icons;
 pub mod view_raw;
+pub mod voice_chat_double_click;
 pub mod voice_chat_utilities;
 pub mod voice_download;
 pub mod voice_messages;
@@ -1167,6 +1168,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/notification_volume.ftl"),
     ),
     (
+        "voice_chat_double_click",
+        "en",
+        include_str!("../i18n/en/voice_chat_double_click.ftl"),
+    ),
+    (
+        "voice_chat_double_click",
+        "ru",
+        include_str!("../i18n/ru/voice_chat_double_click.ftl"),
+    ),
+    (
         "no_pending_count",
         "en",
         include_str!("../i18n/en/no_pending_count.ftl"),
@@ -1555,6 +1566,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(no_animations::NoAnimations::new()),
         Box::new(font_changer::FontChanger::new()),
         Box::new(notification_volume::NotificationVolume::new()),
+        Box::new(voice_chat_double_click::VoiceChatDoubleClick::new()),
         Box::new(fix_spotify_embeds::FixSpotifyEmbeds::new()),
         Box::new(better_youtube_embeds::BetterYouTubeEmbeds::new()),
         Box::new(unlocked_avatar_zoom::UnlockedAvatarZoom::new()),

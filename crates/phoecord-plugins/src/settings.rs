@@ -91,6 +91,7 @@ pub const KNOWN: &[&str] = &[
     "no_pending_count",
     "no_animations",
     "notification_volume",
+    "voice_chat_double_click",
     "fix_spotify_embeds",
     "better_youtube_embeds",
     "font_changer",
@@ -1848,6 +1849,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Int(50),
             "setting-notification-volume",
         )],
+        "voice_chat_double_click" => vec![
+            SettingSpec::new(
+                "windowMs",
+                SettingKind::Number,
+                Val::Int(500),
+                "setting-voice-double-click-window",
+            ),
+            SettingSpec::new(
+                "showHint",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-voice-double-click-hint",
+            ),
+        ],
         "no_pending_count" => vec![SettingSpec::new(
             "hideFriendRequestsCount",
             SettingKind::Bool,
