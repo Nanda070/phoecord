@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- AlwaysAnimate (`[plugins.always_animate]`, off by default, restart needed) animates much more than avatars: animated emojis, GIFs and stickers move whatever your "Play animated emoji", "Play GIFs" and sticker animation settings say, everything keeps moving when Discord is not the focused window, and animated server icons and server banners are asked for animated, like avatars, profile banners and group icons already were. Your account's settings and the settings page are not changed: the plugin answers "animate" inside the client only, so switching it off and restarting gives your own settings back. Each part turns off alone, with a line in `loader.log`, if a Discord build moves it. Status emojis, gradient role colours, nameplates and profile effects are not covered yet. Found on Stable 2.0.101321, not run on Phoenix yet.
 - `phoecord.log` shows where a start spends its time: one `launch timing:` line per step, and how long the hidden copy took to start. `phoecord launch --dry-run` (hidden) goes through every step and stops before Discord starts.
 
 ## [1.0.1] - 2026-12-12

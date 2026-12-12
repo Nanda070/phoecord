@@ -186,7 +186,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
-### P.46. AlwaysAnimate (owner: jinjer; 1.x)
+### P.46. AlwaysAnimate (owner: main session, Claude, since 2026-12-12; was jinjer; 1.x)
 
 **Left:** everything. **Where:** pictures, GIFs, embeds, downloads, links. **From:** 3.2.2.
 

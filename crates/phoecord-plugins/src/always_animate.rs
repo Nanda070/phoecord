@@ -5,13 +5,24 @@
 //! client true, so animated avatars, server icons and banners move without a hover, and also
 //! animates status emojis, the server banner of discovery, gradient role colours and nameplates.
 //!
-//! Here (task P.46) the work is the loader's: with this plugin on at start, the picture URL hook
-//! (`hooks::cdn`) passes the avatar, user banner and group chat icon builders a copy of their
-//! options with animation allowed, so the client asks for the animated picture (`.gif`) of an
-//! animated hash wherever it draws one. Nothing in the traffic changes, and a change needs a
-//! client restart. Not ported: server icons and banners (their builders take a size and a flag,
-//! not the options record, and the flag's meaning is not read yet), status emojis, gradient role
-//! colours and nameplates (no hook on them yet).
+//! Here (task P.46) the work is the loader's, with this plugin on at start (a change needs a
+//! client restart); nothing in the traffic changes and the account's settings are never written:
+//!
+//! - the picture URL hook (`hooks::cdn`) passes the avatar, user banner, group chat icon and
+//!   server icon builders a copy of their options with animation allowed, and the server banner
+//!   builder its `animated` argument set, so the client asks for the animated picture (`.gif`, or
+//!   WebP with `animated=true`) of an animated hash wherever it draws one;
+//! - four client patches (`hooks::tweaks`, located by `phoecord_sigs::locate::animate`): the
+//!   getters of the account's `animate_emoji`, `gif_auto_play` and `animate_stickers` settings
+//!   answer "animate" (true, and "always animate" for stickers), so animated emojis, GIFs and
+//!   stickers move whatever the account says, while the settings page and what the client saves
+//!   keep the account's values; and the views' render context reads the window as focused, so
+//!   what the client animates only in a focused window keeps moving in the background.
+//!
+//! Each part turns off alone, logged, when its locator misses on a build. Not ported: status
+//! emojis, gradient role colours, nameplates and profile effects (no hook on them yet), and what
+//! animates only under the pointer when the client decides it in the element itself (not read).
+//! Vencord's plugin has no settings, nor has this one.
 
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
 
