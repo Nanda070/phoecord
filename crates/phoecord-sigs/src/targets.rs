@@ -165,6 +165,10 @@ fn stream_hd_not_run() -> Found<Patch> {
     Err("not run on this cached result".into())
 }
 
+fn animate_not_run() -> Found<Patch> {
+    Err("not run on this cached result".into())
+}
+
 fn open_server_not_run() -> Found<OpenServer> {
     Err("not located by this locator code".to_owned())
 }
@@ -281,6 +285,22 @@ pub struct Tweaks {
     /// quality state reads besides the tables above.
     #[serde(default = "stream_hd_not_run")]
     pub stream_hd: Found<Patch>,
+    /// AlwaysAnimate: the `animate_emoji` setting's getter answering true
+    /// (`locate::animate::emoji_patch`).
+    #[serde(default = "animate_not_run")]
+    pub animate_emoji: Found<Patch>,
+    /// AlwaysAnimate: the `gif_auto_play` setting's getter answering true
+    /// (`locate::animate::gif_patch`).
+    #[serde(default = "animate_not_run")]
+    pub animate_gifs: Found<Patch>,
+    /// AlwaysAnimate: the `animate_stickers` setting's getter answering "always animate"
+    /// (`locate::animate::sticker_patch`).
+    #[serde(default = "animate_not_run")]
+    pub animate_stickers: Found<Patch>,
+    /// AlwaysAnimate: the render context's "the window is focused" read answering true
+    /// (`locate::animate::focus_patch`).
+    #[serde(default = "animate_not_run")]
+    pub animate_unfocused: Found<Patch>,
     /// The `Svg` element builders, as RVAs: what draws PhoeCord's icon buttons with the client's
     /// bundled icons (`locate::svg`). Not a patch; here so a miss is no failed build check.
     pub svg: Found<crate::locate::svg::SvgBuilders>,
@@ -303,6 +323,10 @@ pub const TWEAK_NAMES: &[&str] = &[
     "streamer_mode",
     "stream_gates",
     "stream_hd",
+    "animate_emoji",
+    "animate_gifs",
+    "animate_stickers",
+    "animate_unfocused",
     "svg",
 ];
 
@@ -325,6 +349,10 @@ impl Tweaks {
             streamer_mode: Err(why.to_owned()),
             stream_gates: Err(why.to_owned()),
             stream_hd: Err(why.to_owned()),
+            animate_emoji: Err(why.to_owned()),
+            animate_gifs: Err(why.to_owned()),
+            animate_stickers: Err(why.to_owned()),
+            animate_unfocused: Err(why.to_owned()),
             svg: Err(why.to_owned()),
         }
     }
@@ -332,7 +360,7 @@ impl Tweaks {
     /// Runs every tweak's locator on `ix`; `rva` turns an address into an RVA.
     fn locate(ix: &Index<'_>, rva: impl Fn(usize) -> usize + Copy) -> Tweaks {
         use crate::locate::{
-            call_idle, composer, counts, forward, message_fade, onboarding, profile_roles,
+            animate, call_idle, composer, counts, forward, message_fade, onboarding, profile_roles,
             reactions, relative_time, spotify, streamer_mode,
         };
         Tweaks {
@@ -352,6 +380,10 @@ impl Tweaks {
             stream_gates: crate::locate::stream::requirement_gates(ix)
                 .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             stream_hd: crate::locate::stream::hd_gate_patch(ix).map(|p| Patch::of(p, rva)),
+            animate_emoji: animate::emoji_patch(ix).map(|p| Patch::of(p, rva)),
+            animate_gifs: animate::gif_patch(ix).map(|p| Patch::of(p, rva)),
+            animate_stickers: animate::sticker_patch(ix).map(|p| Patch::of(p, rva)),
+            animate_unfocused: animate::focus_patch(ix).map(|p| Patch::of(p, rva)),
             svg: crate::locate::svg::svg_builders(ix).map(|s| crate::locate::svg::SvgBuilders {
                 new: rva(s.new),
                 path: rva(s.path),
@@ -454,6 +486,10 @@ impl Tweaks {
                     .map(|p| format!("{:#010x}", p.site))
                     .map_err(Clone::clone),
             ),
+            ("animate_emoji", patch(&self.animate_emoji)),
+            ("animate_gifs", patch(&self.animate_gifs)),
+            ("animate_stickers", patch(&self.animate_stickers)),
+            ("animate_unfocused", patch(&self.animate_unfocused)),
             (
                 "svg",
                 self.svg

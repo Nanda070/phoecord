@@ -664,6 +664,20 @@ pub const LOCATORS: &[Locator] = &[
     },
     #[cfg(desktop_locators)]
     Locator {
+        name: "animation settings",
+        families: DESKTOP,
+        run: |ix| {
+            Ok(format!(
+                "emoji {:#x}, gifs {:#x}, stickers {:#x}, focus {:#x}",
+                animate::emoji_patch(ix)?.site,
+                animate::gif_patch(ix)?.site,
+                animate::sticker_patch(ix)?.site,
+                animate::focus_patch(ix)?.site
+            ))
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
         name: "message context menu",
         families: DESKTOP,
         run: |ix| menu::message_context_menu(ix).map(|menu| format!("{menu:x?}")),
