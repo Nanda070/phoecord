@@ -12,6 +12,8 @@ use std::path::Path;
 pub const PT_LOAD: u32 = 1;
 pub const PT_NOTE: u32 = 4;
 pub const PT_GNU_EH_FRAME: u32 = 0x6474_e550;
+/// What is read-only after relocation: `.data.rel.ro`, `.dynamic` and the GOT.
+pub const PT_GNU_RELRO: u32 = 0x6474_e552;
 pub const PF_X: u32 = 1;
 pub const PF_W: u32 = 2;
 pub const PF_R: u32 = 4;
