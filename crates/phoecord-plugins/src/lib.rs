@@ -514,6 +514,8 @@ pub const I18N: &[(&str, &str, &str)] = &[
             "\n",
             include_str!("../i18n/ru/permissions_viewer.ftl"),
         ),
+    ),
+    (
         "full_search_context",
         "en",
         include_str!("../i18n/en/full_search_context.ftl"),
