@@ -744,6 +744,7 @@ extern "C" fn on_dispatch(id_ptr: usize, id_len: usize, guild: u64) -> u32 {
     )
 }
 
+#[cfg(windows)]
 /// The detour on the server menu's submenu builder (Discord 2.0.x): hands the return slot
 /// (`rcx`) and the opening record's element id (`r9`, and the fifth argument at `[rsp + 0x28]` at
 /// the entry) to [`on_submenu`]. When that filled the slot (PhoeCord's submenu), it returns the
@@ -770,6 +771,24 @@ unsafe extern "C" fn submenu_entry() {
         "jmp qword ptr [rip + {original}]",
         "2:",
         "mov rax, rcx",
+        "ret",
+        hook = sym on_submenu,
+        original = sym SUBMENU_ORIGINAL,
+    );
+}
+
+/// Linux: the submenu builder takes its return slot in `rdi` and the opening record's element id
+/// in `rcx` (pointer) and `r8` (length); a filled slot is returned in `rax`, as the builder does.
+#[cfg(target_os = "linux")]
+#[unsafe(naked)]
+unsafe extern "C" fn submenu_entry() {
+    std::arch::naked_asm!(
+        sysv_saved!("mov rsi, rcx", "mov rdx, r8"; "{hook}"),
+        "test eax, eax",
+        "jnz 2f",
+        "jmp qword ptr [rip + {original}]",
+        "2:",
+        "mov rax, rdi",
         "ret",
         hook = sym on_submenu,
         original = sym SUBMENU_ORIGINAL,
