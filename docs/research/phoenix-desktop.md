@@ -1,6 +1,6 @@
 Learned from reading sunbird-tools/sunbird (no license, no code taken), commit `b1189d797fdf73be3c4e6da0ee8ff2c7510c44fe`, read on 2026-11-25.
 
-Checked against code: not applicable (no PhoeCord code touches Phoenix yet); against sunbird `b1189d797fdf73be3c4e6da0ee8ff2c7510c44fe`, 2026-11-25.
+Checked against code: not applicable (written before PhoeCord had any Phoenix code; what exists now is in [`ARCHITECTURE.md`](../ARCHITECTURE.md) and [`CODE_MAP.md`](../CODE_MAP.md)); against sunbird `b1189d797fdf73be3c4e6da0ee8ff2c7510c44fe`, 2026-11-25.
 
 # Desktop Phoenix and how a mod plugs into it (task 2.1 prep)
 
