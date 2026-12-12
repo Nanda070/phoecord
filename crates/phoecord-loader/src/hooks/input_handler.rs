@@ -24,8 +24,8 @@
 //!    id). That entity is taken as the composer's editor only when the composer view's render
 //!    reaches the same entity reference ([`reaches`]), so a context menu's or a search field's
 //!    editor is never counted. Once known, the editor is read by its id every round, with or
-//!    without the handler; it is dropped when its slot is gone or the composer view changes and
-//!    no longer reaches it.
+//!    without the handler; it is dropped when its entity is gone, and replaced when the handler
+//!    holds another editor a composer view reaches.
 //! 4. **The text** ([`rich_text`]): a heap pointer, a length of at most [`DRAFT_MAX`] bytes, the
 //!    bytes readable and valid UTF-8.
 //!
@@ -470,9 +470,9 @@ pub struct DraftReader {
     editor: Option<Editor>,
     /// An editor the handler holds that the composer has not been checked to reach yet.
     pending: Option<Editor>,
-    /// Ids the composer's walk judged, and the view they were judged for.
-    verdicts: HashMap<usize, bool>,
-    view: usize,
+    /// What the walk from a composer view (the view, the editor's id) found: whether it reaches
+    /// that editor. An editor any composer view reaches is the composer's.
+    verdicts: HashMap<(usize, usize), bool>,
     /// Where the handler pair was found, read first on every round.
     home: Option<usize>,
     searched: Option<Instant>,
@@ -497,7 +497,6 @@ impl DraftReader {
             editor: None,
             pending: None,
             verdicts: HashMap::new(),
-            view: 0,
             home: None,
             searched: None,
             tries: 0,
@@ -578,51 +577,59 @@ impl DraftReader {
         })
     }
 
+    /// Whether a composer view was seen to reach the editor `id`.
+    fn composers(&self, id: usize) -> bool {
+        self.verdicts.iter().any(|((_, i), yes)| *i == id && *yes)
+    }
+
     /// Takes `found` as the editor, or holds it for the composer's check.
     fn consider(&mut self, found: Editor, log: &LogFn) {
         if self.editor == Some(found) {
             return;
         }
-        match (self.mode, self.verdicts.get(&found.id)) {
-            (Mode::AnyEditor, _) | (Mode::Composer, Some(true)) => {
-                self.editor = Some(found);
-                self.pending = None;
-                self.once(log, format!("editor: entity {:#x}", found.id));
-            }
-            (Mode::Composer, Some(false)) => {}
-            (Mode::Composer, None) => self.pending = Some(found),
+        if self.mode == Mode::AnyEditor || self.composers(found.id) {
+            self.editor = Some(found);
+            self.pending = None;
+            self.once(log, format!("editor: entity {:#x}", found.id));
+        } else {
+            self.pending = Some(found);
         }
     }
 
-    /// In the composer's render: checks that the composer reaches the editor the handler holds
-    /// (and, when the view changed, the editor known), by reading memory from the view.
+    /// In the composer's render: checks whether this composer view reaches the editor the
+    /// handler holds, by reading memory from the view (once for each view and editor). An editor
+    /// known is kept when another composer view is drawn (a thread's composer beside the
+    /// channel's): it is dropped only when its entity is gone, or replaced when the handler
+    /// holds another editor a composer reaches.
     pub fn prepare(&mut self, mem: &dyn Memory, view: usize, app: usize, log: &LogFn) {
         if view == 0 || app == 0 || self.mode == Mode::AnyEditor {
             return;
         }
-        if view != self.view {
-            self.view = view;
-            self.verdicts.clear();
-            // A new composer view: the editor known is kept only if this one reaches it.
-            if let Some(e) = self.editor.take() {
-                self.pending = Some(e);
-            }
-        }
-        let Some(p) = self.pending.take() else {
+        let Some(p) = self.pending else {
             return;
         };
+        if self.verdicts.contains_key(&(view, p.id)) {
+            return;
+        }
+        if self.verdicts.len() >= 256 {
+            self.verdicts.retain(|_, yes| *yes);
+        }
         let reach = reaches(mem, &self.image, app, view, (p.id, p.map));
-        let yes = matches!(reach, Reach::Found(_));
-        self.verdicts.insert(p.id, yes);
+        self.verdicts
+            .insert((view, p.id), matches!(reach, Reach::Found(_)));
         match reach {
             Reach::Found(path) => {
                 self.editor = Some(p);
-                self.once(log, format!("editor: entity {:#x}, reached from the composer at{path}", p.id));
+                self.pending = None;
+                self.once(
+                    log,
+                    format!("editor: entity {:#x}, reached from the composer at{path}", p.id),
+                );
             }
             Reach::NotFound(reads) => self.once(
                 log,
                 format!(
-                    "the handler's editor {:#x} is not the composer's (not reached in {reads} blocks)",
+                    "the handler's editor {:#x} is not reached from composer view {view:#x} ({reads} blocks read)",
                     p.id
                 ),
             ),
@@ -640,7 +647,7 @@ impl DraftReader {
         {
             self.consider(found, log);
         }
-        if self.editor.is_none() && self.pending.is_none() {
+        if self.editor.is_none() {
             self.search(mem, app, window, log);
         }
         let Some(editor) = self.editor else {
@@ -710,8 +717,7 @@ impl DraftReader {
                         found.id
                     ),
                 );
-                let composer = self.verdicts.get(&found.id) != Some(&false);
-                if best.is_none() || composer {
+                if best.is_none() || self.composers(found.id) {
                     best = Some((loc, found));
                 }
             }
@@ -1111,12 +1117,12 @@ mod tests {
             all.contains("reached from the composer at +0x40e +0x48"),
             "{all}"
         );
-        assert!(all.contains("is not the composer's"), "{all}");
+        assert!(all.contains("is not reached from composer view"), "{all}");
         assert!(all.contains("is gone"), "{all}");
     }
 
     #[test]
-    fn a_new_composer_view_keeps_the_editor_only_if_it_reaches_it() {
+    fn a_second_composer_view_keeps_the_editor_and_brings_its_own() {
         let mut w = World::new();
         let (log, _) = log();
         let mut r = w.reader(Mode::Composer);
@@ -1127,11 +1133,33 @@ mod tests {
             r.fetch(&w.mem, app, window, &log),
             Draft::Text("hello".into())
         );
-        // Another view (the chat input's state stands for it) that does not hold the editor.
-        let other = w.chat_input.as_ptr() as usize + 0x100;
-        put(&mut w.chat_input[..], 0x48, 0);
-        r.prepare(&w.mem, other, app, &log);
-        assert_eq!(r.fetch(&w.mem, app, window, &log), Draft::Nothing);
+        // A thread's composer is drawn too: the editor known stays.
+        let mut thread: Box<[u64; 0x200]> = Box::new([0; 0x200]);
+        let at = w.mem.add(&*thread);
+        r.prepare(&w.mem, at, app, &log);
+        assert_eq!(
+            r.fetch(&w.mem, app, window, &log),
+            Draft::Text("hello".into())
+        );
+        // Its own editor takes the handler: not the first composer's, but the thread's.
+        w.handler_edits(MENU, RICH_ID);
+        assert_eq!(
+            r.fetch(&w.mem, app, window, &log),
+            Draft::Text("hello".into())
+        );
+        r.prepare(&w.mem, view, app, &log);
+        assert_eq!(
+            r.fetch(&w.mem, app, window, &log),
+            Draft::Text("hello".into())
+        );
+        let weak = w.weak.as_ptr() as usize;
+        put(&mut thread[..], 0x10, MENU);
+        put(&mut thread[..], 0x18, weak);
+        r.prepare(&w.mem, at, app, &log);
+        assert_eq!(
+            r.fetch(&w.mem, app, window, &log),
+            Draft::Text("menu text".into())
+        );
     }
 
     #[test]
