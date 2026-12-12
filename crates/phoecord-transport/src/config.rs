@@ -202,23 +202,38 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// `PHOECORD_CONFIG` / `PHOECORD_DATA`, else the OS config and data directories.
+    /// `PHOECORD_CONFIG` / `PHOECORD_DATA`, else the portable folders (`portable.txt` beside the
+    /// executable, `phoecord_core::portable`), else the OS config and data directories. A variable
+    /// that is set always wins, so a portable run can still be pointed elsewhere.
     pub fn resolve() -> Paths {
-        let config = std::env::var_os("PHOECORD_CONFIG")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
+        Paths::resolve_with(
+            std::env::var_os("PHOECORD_CONFIG"),
+            std::env::var_os("PHOECORD_DATA"),
+            phoecord_core::portable::current(),
+        )
+    }
+
+    /// [`Paths::resolve`] with its inputs given: the two variables and the portable root.
+    pub fn resolve_with(
+        config_var: Option<std::ffi::OsString>,
+        data_var: Option<std::ffi::OsString>,
+        portable: Option<&phoecord_core::portable::Portable>,
+    ) -> Paths {
+        let config = config_var.map(PathBuf::from).unwrap_or_else(|| {
+            portable.map(|p| p.config_file()).unwrap_or_else(|| {
                 dirs::config_dir()
                     .unwrap_or_else(|| PathBuf::from("."))
                     .join("phoecord")
                     .join("config.toml")
-            });
-        let data = std::env::var_os("PHOECORD_DATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
+            })
+        });
+        let data = data_var.map(PathBuf::from).unwrap_or_else(|| {
+            portable.map(|p| p.phoecord_data()).unwrap_or_else(|| {
                 dirs::data_dir()
                     .unwrap_or_else(|| PathBuf::from("."))
                     .join("phoecord")
-            });
+            })
+        });
         Paths { config, data }
     }
 
@@ -368,6 +383,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn portable_paths_come_from_the_root() {
+        let p = phoecord_core::portable::Portable::at("R");
+        let paths = Paths::resolve_with(None, None, Some(&p));
+        assert_eq!(paths.config, p.config_file());
+        assert_eq!(paths.data, p.phoecord_data());
+        assert_eq!(paths.config.parent(), Some(paths.data.as_path()));
+    }
+
+    #[test]
+    fn an_explicit_variable_wins_over_portable() {
+        let p = phoecord_core::portable::Portable::at("R");
+        let paths = Paths::resolve_with(Some("X/c.toml".into()), None, Some(&p));
+        assert_eq!(paths.config, Path::new("X/c.toml"));
+        assert_eq!(paths.data, p.phoecord_data());
+        let paths = Paths::resolve_with(None, Some("X/d".into()), Some(&p));
+        assert_eq!(paths.config, p.config_file());
+        assert_eq!(paths.data, Path::new("X/d"));
+    }
+
+    #[test]
+    fn without_portable_the_os_folders_are_used() {
+        let paths = Paths::resolve_with(None, None, None);
+        assert!(paths.config.ends_with("phoecord/config.toml"));
+        assert!(paths.data.ends_with("phoecord"));
+        let paths = Paths::resolve_with(Some("a".into()), Some("b".into()), None);
+        assert_eq!(paths.config, Path::new("a"));
+        assert_eq!(paths.data, Path::new("b"));
     }
 
     #[test]
