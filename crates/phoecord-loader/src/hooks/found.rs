@@ -540,6 +540,10 @@ pub enum View {
     Avatar,
     /// A second copy of [`View::Avatar`]'s closure (Linux 2.0.101321 compiles two, 3.4.4).
     Avatar2,
+    /// The closures that take [`View::Avatar`]'s component out of a plain `Option` cell (no
+    /// `RefCell` flag): the popout's avatar on Linux 2.0.101321 (3.4.4).
+    Avatar3,
+    Avatar4,
     /// `features_ui::profile_banner::BaseUserProfileBanner`, a profile's or a popout's banner
     /// (P.1): a component like [`View::Avatar`], whose cell the closure gets through a pointer.
     /// The client compiles three copies of the closure; each is a view of its own.
@@ -560,7 +564,7 @@ pub enum View {
 }
 
 impl View {
-    pub const ALL: [View; 27] = [
+    pub const ALL: [View; 29] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -582,6 +586,8 @@ impl View {
         View::LayerHost,
         View::Avatar,
         View::Avatar2,
+        View::Avatar3,
+        View::Avatar4,
         View::Banner,
         View::Banner2,
         View::Banner3,
@@ -614,6 +620,8 @@ impl View {
             View::LayerHost => "layer_host_render",
             View::Avatar => "avatar_render",
             View::Avatar2 => "avatar_render_2",
+            View::Avatar3 => "avatar_render_3",
+            View::Avatar4 => "avatar_render_4",
             View::Banner => "banner_render",
             View::Banner2 => "banner_render_2",
             View::Banner3 => "banner_render_3",
@@ -2411,10 +2419,12 @@ mod view_tests {
         // The chat input's button row is found structurally only (2.0.x); on 0.1.0.x the chat
         // bar keeps its place over the whole composer. The avatar closure's twin exists only
         // where the client compiles a second copy (Linux 2.0.101321).
-        for view in View::ALL
-            .into_iter()
-            .filter(|v| !matches!(v, View::ComposerButtons | View::Avatar2))
-        {
+        for view in View::ALL.into_iter().filter(|v| {
+            !matches!(
+                v,
+                View::ComposerButtons | View::Avatar2 | View::Avatar3 | View::Avatar4
+            )
+        }) {
             assert!(
                 sigs.iter().any(|s| s.name == view.signature()),
                 "{}",
