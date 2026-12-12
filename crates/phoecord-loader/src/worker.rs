@@ -1598,7 +1598,12 @@ pub fn prepare_linux_menus(
                         .map(|r| r.map(|rva| base + rva as usize))
                 };
                 match (found("server_menu_dispatch"), found("server_menu_submenu")) {
-                    (Some(Ok(entry)), Some(Ok(submenu))) => IdSource::Dispatcher { entry, submenu },
+                    (Some(Ok(entry)), Some(Ok(submenu))) => IdSource::Dispatcher {
+                        entry,
+                        submenu,
+                        // The record pass (Canary 2.0.101441, no push helper) is located on Windows only.
+                        records: None,
+                    },
                     (Some(Ok(_)), miss) => {
                         let why = match miss {
                             Some(Err(e)) => e,
