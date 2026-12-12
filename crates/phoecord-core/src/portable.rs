@@ -160,6 +160,44 @@ pub fn current() -> Option<&'static Portable> {
         .as_ref()
 }
 
+/// What was already said as skipped in this process: each `portable: skipped <what>` line is
+/// logged once, however often the guarded code path runs (`run`, `launch` and `setup` ask every
+/// start).
+#[derive(Debug, Default)]
+pub struct SkipLog {
+    said: std::sync::Mutex<std::collections::HashSet<String>>,
+}
+
+impl SkipLog {
+    /// `true` the first time `what` is noted here, `false` after.
+    pub fn first(&self, what: &str) -> bool {
+        match self.said.lock() {
+            Ok(mut said) => said.insert(what.to_string()),
+            Err(_) => false,
+        }
+    }
+}
+
+/// The line logged once for a skipped host write.
+pub fn skip_line(what: &str) -> String {
+    format!("portable: skipped {what}")
+}
+
+/// Portable mode's guard for code that would write to the PC (the registry, the Start menu, the
+/// desktop, Discord's own settings, the system updater). `Some(line)` the first time `what` is
+/// skipped in this process, to be logged by the caller; the guarded code is skipped either way
+/// (`portable` is `Some`), so callers decide with [`current`]`.is_some()` and log with
+/// [`note_skipped`].
+pub fn note_skipped_in(log: &SkipLog, what: &str) -> Option<String> {
+    log.first(what).then(|| skip_line(what))
+}
+
+/// [`note_skipped_in`] on the process's own log: `Some(line)` once per `what`.
+pub fn note_skipped(what: &str) -> Option<String> {
+    static LOG: OnceLock<SkipLog> = OnceLock::new();
+    note_skipped_in(LOG.get_or_init(SkipLog::default), what)
+}
+
 /// `%LOCALAPPDATA%`, portable-aware: `<root>\data\local` in portable mode.
 pub fn local_app_data() -> Option<OsString> {
     local_app_data_of(current(), std::env::var_os("LOCALAPPDATA"))
@@ -338,6 +376,17 @@ mod tests {
         );
         assert_eq!(phoenix_local_app_data_of(None, env.clone()), env);
         assert_eq!(local_app_data_of(None, None), None);
+    }
+
+    #[test]
+    fn a_skip_is_said_once_each() {
+        let log = SkipLog::default();
+        assert_eq!(
+            note_skipped_in(&log, "autostart").as_deref(),
+            Some("portable: skipped autostart")
+        );
+        assert_eq!(note_skipped_in(&log, "autostart"), None);
+        assert!(note_skipped_in(&log, "shortcuts").is_some());
     }
 
     #[test]
