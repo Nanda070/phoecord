@@ -204,6 +204,16 @@ const LOG_NO_ENTRIES: u32 = 512;
 const LOG_NO_ANCHOR: u32 = 1024;
 const LOG_SECTION: u32 = 2048;
 const LOG_DUPLICATE: u32 = 4096;
+const LOG_USER_MISS: u32 = 8192;
+
+/// A user menu was built and has not had PhoeCord's entries appended yet.
+static USER_PENDING: AtomicBool = AtomicBool::new(false);
+/// The pushes through the user menu's helper since that build began (`return:id`), for the log
+/// when the build ends without an append (a place whose anchor is pushed elsewhere: the friends
+/// list on Linux 2.0.101321, 3.4.4).
+static USER_PUSHES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The most pushes kept for that line.
+const USER_PUSHES_MAX: usize = 48;
 const LOG_SUBMENU: u32 = 8192;
 const LOG_NO_TEMPLATE: u32 = 16384;
 
@@ -880,6 +890,20 @@ extern "C" fn on_user(user: u64, guild: u64) {
         || (),
         || {
             remember_user(user, guild);
+            // The previous user menu got no entries: say once where its helper's pushes returned.
+            if USER_PENDING.swap(true, Ordering::Relaxed)
+                && let Ok(mut pushes) = USER_PUSHES.try_lock()
+            {
+                if !pushes.is_empty() {
+                    let list = pushes.join(" ");
+                    once(state, LOG_USER_MISS, || {
+                        format!(
+                            "context menu: a user menu got no entries; its helper's pushes (return:id): {list}"
+                        )
+                    });
+                }
+                pushes.clear();
+            }
             once(state, LOG_FIRST_USER, || {
                 format!(
                     "context menu: first user menu built (user id {}, server {})",
@@ -994,6 +1018,20 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
             )
         });
     }
+    if USER_PENDING.load(Ordering::Relaxed)
+        && LOGGED.load(Ordering::Relaxed) & LOG_USER_MISS == 0
+        && let Some(user) = state
+            .menus
+            .iter()
+            .find(|m| m.kind == MenuKind::User && m.helper == helper as usize)
+        && let Ok(mut pushes) = USER_PUSHES.try_lock()
+        && pushes.len() < USER_PUSHES_MAX
+    {
+        pushes.push(format!(
+            "{ret:#x}:{}",
+            last_record_id(&user.shape, vec).unwrap_or_else(|| "-".into())
+        ));
+    }
     let Some(menu) = state.menus.iter().find(|m| {
         if m.helper != helper as usize {
             return false;
@@ -1027,6 +1065,9 @@ extern "C" fn on_pushed(helper: u32, vec: usize, ret: usize) {
         return;
     };
     menu.anchor_pushed.store(true, Ordering::Relaxed);
+    if menu.kind == MenuKind::User {
+        USER_PENDING.store(false, Ordering::Relaxed);
+    }
     state
         .breaker
         .guard(&state.log, || (), || append(state, menu, vec));
