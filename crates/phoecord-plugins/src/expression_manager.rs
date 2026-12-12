@@ -24,8 +24,8 @@
 
 use phoecord_core::plugin::HostResponse;
 use phoecord_core::{
-    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, Modal, ModalButton, Plugin, UiEvent,
-    Val, Verdict,
+    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Modal, ModalButton, Plugin,
+    UiEvent, Val, Verdict,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -93,7 +93,11 @@ impl ExpressionManager {
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("ExpressionManager".into());
         m.fetch = vec![CDN.into()];
-        m.menu = vec![MenuEntry::new(MENU, "em-menu").with_icon("Reaction")];
+        m.menu = vec![
+            MenuEntry::new(MENU, "em-menu")
+                .with_icon("Reaction")
+                .when(MenuWhen::HasCustomEmoji),
+        ];
         ExpressionManager {
             manifest: m,
             open: Mutex::new(None),

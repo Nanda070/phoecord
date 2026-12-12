@@ -17,8 +17,8 @@
 
 use phoecord_core::plugin::HostResponse;
 use phoecord_core::{
-    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, Modal, ModalButton, ModalItem, Plugin,
-    UiEvent, Val, Verdict,
+    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Modal, ModalButton,
+    ModalItem, Plugin, UiEvent, Val, Verdict,
 };
 
 const PLUGIN_ID: &str = "image_filename";
@@ -119,7 +119,11 @@ impl ImageFilename {
         );
         m.authors = vec!["Ven".into()];
         m.vencord = Some("ImageFilename".into());
-        m.menu = vec![MenuEntry::new(MENU_NAMES, "menu-image-filenames").with_icon("ImageText")];
+        m.menu = vec![
+            MenuEntry::new(MENU_NAMES, "menu-image-filenames")
+                .with_icon("ImageText")
+                .when(MenuWhen::HasImages),
+        ];
         ImageFilename { manifest: m }
     }
 

@@ -15,7 +15,9 @@
 //! expression picker's menu (not located).
 
 use phoecord_core::plugin::HostResponse;
-use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, Plugin, UiEvent, Val, Verdict};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Plugin, UiEvent, Val, Verdict,
+};
 
 use crate::outside;
 
@@ -154,7 +156,11 @@ impl CopyEmojiMarkdown {
         );
         m.authors = vec!["HappyEnderman".into(), "Vishnya".into()];
         m.vencord = Some("CopyEmojiMarkdown".into());
-        m.menu = vec![MenuEntry::new(MENU_COPY, "menu-copy-emoji-markdown").with_icon("Copy")];
+        m.menu = vec![
+            MenuEntry::new(MENU_COPY, "menu-copy-emoji-markdown")
+                .with_icon("Copy")
+                .when(MenuWhen::HasCustomEmoji),
+        ];
         CopyEmojiMarkdown { manifest: m }
     }
 

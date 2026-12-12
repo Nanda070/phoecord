@@ -24,8 +24,8 @@ use crate::outside;
 use crate::reverse_image_search::{Image, image_of};
 use phoecord_core::plugin::HostResponse;
 use phoecord_core::{
-    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, Modal, ModalButton, ModalItem, Plugin,
-    UiEvent, Val, Verdict,
+    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Modal, ModalButton,
+    ModalItem, Plugin, UiEvent, Val, Verdict,
 };
 use std::sync::Mutex;
 
@@ -125,8 +125,11 @@ impl ImageZoom {
         );
         m.authors = vec!["Aria".into()];
         m.vencord = Some("ImageZoom".into());
-        m.menu =
-            vec![MenuEntry::new(MENU_ZOOM, "menu-zoom-image").with_icon("MagnifyingGlassPlus")];
+        m.menu = vec![
+            MenuEntry::new(MENU_ZOOM, "menu-zoom-image")
+                .with_icon("MagnifyingGlassPlus")
+                .when(MenuWhen::HasImages),
+        ];
         ImageZoom {
             manifest: m,
             open: Mutex::new(None),

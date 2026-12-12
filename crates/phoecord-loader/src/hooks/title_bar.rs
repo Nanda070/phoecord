@@ -317,6 +317,7 @@ mod tests {
             label: format!("{plugin} {entry}"),
             menu: menu.into(),
             icon: None,
+            when: None,
         }
     }
 

@@ -44,7 +44,7 @@ use crate::hook::{HookError, HookSet};
 #[cfg(target_os = "linux")]
 use crate::linux::detour::redirect_call;
 use crate::ui::context_menu::{self as layout, ClosureIds, ITEM_MAX};
-use phoecord_core::MenuKind;
+use phoecord_core::{MenuKind, MenuWhen};
 use phoecord_plugins::{permissions_viewer, pin_dms};
 use phoecord_transport::menu::MenuClick;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -150,6 +150,8 @@ struct Slot {
     icon_name: Option<String>,
     /// Its id in this client (`None`: no icon, or a name the client has no icon of).
     icon: Option<u16>,
+    /// The condition it is drawn under.
+    when: MenuWhen,
     /// The `RcBox` of its handler: strong, weak, then the value (this slot's index).
     rc: usize,
     id: [u8; 16],
@@ -558,6 +560,11 @@ fn refresh() {
         let Some(menu) = MenuKind::from_name(&item.menu) else {
             continue;
         };
+        let when = item
+            .when
+            .as_deref()
+            .and_then(MenuWhen::from_name)
+            .unwrap_or_default();
         // PinDMs' category lines carry the category's name ("Pin DMs › Work"): a new name makes
         // a new slot, as any new label does.
         if item.plugin == pin_dms::PLUGIN_ID
@@ -574,6 +581,7 @@ fn refresh() {
                 && s.label == item.label
                 && s.menu == menu
                 && s.icon_name == item.icon
+                && s.when == when
         });
         let slot = match existing {
             Some(s) => s.clone(),
@@ -604,6 +612,7 @@ fn refresh() {
                     menu,
                     icon_name: item.icon,
                     icon,
+                    when,
                     rc: rc.as_ptr() as usize,
                     id,
                 });
@@ -1550,15 +1559,21 @@ fn click_of(menu: &Menu, template: &[u8]) -> Option<MenuClick> {
 /// Whether `slot` belongs in the menu of `click`: PinDMs shows the lines of
 /// `pin_dms::menu_lines` (Vencord's "Pin DMs" submenu, flat until 2.4.33 gives a submenu),
 /// PermissionsViewer's user entry needs a server (Vencord adds it only with a `guildId`), and
-/// some entries fit only some messages or channels ([`super::menu_gate`]).
+/// some entries fit only some messages or channels ([`super::menu_gate`]), and a message entry may
+/// declare a condition ([`MenuWhen`]).
 fn offered(slot: &Slot, click: &MenuClick) -> bool {
     let target = match click {
         MenuClick::Message { message_id, .. } => Some(*message_id),
         MenuClick::Channel { channel_id, .. } => Some(*channel_id),
         _ => None,
     };
+    // Only a message menu has conditions ([`MenuWhen`]).
+    let when = match click {
+        MenuClick::Message { .. } => slot.when,
+        _ => MenuWhen::Always,
+    };
     if let Some(target) = target
-        && !super::menu_gate::applies(&slot.plugin, &slot.entry, target)
+        && !super::menu_gate::applies(&slot.plugin, &slot.entry, when, target)
     {
         return false;
     }
@@ -2023,6 +2038,7 @@ mod tests {
             menu: MenuKind::User,
             icon_name: None,
             icon: None,
+            when: MenuWhen::Always,
             rc: 0,
             id: Default::default(),
         };

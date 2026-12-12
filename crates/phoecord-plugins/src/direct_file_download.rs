@@ -17,7 +17,9 @@
 
 use crate::outside;
 use phoecord_core::plugin::HostResponse;
-use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, Plugin, UiEvent, Val, Verdict};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Plugin, UiEvent, Val, Verdict,
+};
 
 const PLUGIN_ID: &str = "direct_file_download";
 /// The message menu entry.
@@ -92,8 +94,11 @@ impl DirectFileDownload {
         );
         m.authors = vec!["imnotplayinginreallife".into()];
         m.vencord = Some("DirectFileDownload".into());
-        m.menu =
-            vec![MenuEntry::new(MENU_DOWNLOAD, "menu-download-attachments").with_icon("Download")];
+        m.menu = vec![
+            MenuEntry::new(MENU_DOWNLOAD, "menu-download-attachments")
+                .with_icon("Download")
+                .when(MenuWhen::HasAttachments),
+        ];
         DirectFileDownload { manifest: m }
     }
 

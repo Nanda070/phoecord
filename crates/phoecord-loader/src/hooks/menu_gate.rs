@@ -15,6 +15,7 @@
 
 use super::ask::{self, Asked};
 use crate::ipc::{self, Msg};
+use phoecord_core::MenuWhen;
 use phoecord_plugins::menu_gate::{self, Kind};
 use std::collections::{HashSet, VecDeque};
 use std::io::BufRead;
@@ -56,7 +57,7 @@ impl IdSet {
 /// The loader's copy of the sets the proxy pushes.
 #[derive(Default)]
 pub struct Sets {
-    sets: [IdSet; 3],
+    sets: [IdSet; Kind::ALL.len()],
 }
 
 impl Sets {
@@ -214,9 +215,10 @@ fn remote() -> Option<&'static Remote> {
         .as_ref()
 }
 
-/// Whether `plugin`'s `entry` is drawn for the message or channel `target`.
-pub fn applies(plugin: &str, entry: &str, target: u64) -> bool {
-    let Some(code) = menu_gate::code(plugin, entry) else {
+/// Whether `plugin`'s `entry`, drawn under the condition `when` ([`MenuWhen`]), is drawn for the
+/// message or channel `target`.
+pub fn applies(plugin: &str, entry: &str, when: MenuWhen, target: u64) -> bool {
+    let Some(code) = menu_gate::code_for(plugin, entry, when) else {
         return true;
     };
     let in_process = crate::worker::in_process().is_some();
@@ -370,8 +372,29 @@ mod tests {
     }
 
     #[test]
+    fn a_condition_is_decided_from_the_pushed_flag_sets() {
+        let mut sets = Sets::default();
+        let own = Kind::OwnMessages;
+        let code =
+            menu_gate::code_for("silent_delete", "silent_delete", MenuWhen::OwnMessage).unwrap();
+        assert_eq!(Kind::of_code(code), Some(own));
+        let never = |_: (u8, u64)| -> Option<bool> { panic!("asked the proxy") };
+        sets.apply(own as u8, true, &[10], &[]);
+        let pushed = |k: Kind, id: u64| sets.known(k).then(|| sets.contains(k, id));
+        // Yours: drawn. Another's, and one never seen: left out, with no round trip.
+        assert!(decide(code, 10, false, &pushed, &never));
+        assert!(!decide(code, 11, false, &pushed, &never));
+        // Before the proxy said the set, it is asked per target (an older proxy says yes to a
+        // code it does not know).
+        assert!(decide(code, 11, false, &no_push, &|_| Some(true)));
+        assert!(!decide(code, 11, false, &no_push, &|_| None));
+        // In-process the facts are this process's own.
+        assert!(!decide(code, 8_400_001, true, &no_push, &never));
+    }
+
+    #[test]
     fn other_entries_are_always_drawn() {
-        assert!(applies("view_raw", "view_raw", 1));
-        assert!(applies("translate", "translate", 1));
+        assert!(applies("view_raw", "view_raw", MenuWhen::Always, 1));
+        assert!(applies("translate", "translate", MenuWhen::Always, 1));
     }
 }

@@ -525,6 +525,7 @@ impl ipc::UiHost for Proxy {
                 label: m.label,
                 menu: m.menu,
                 icon: m.icon,
+                when: m.when,
             })
             .collect()
     }

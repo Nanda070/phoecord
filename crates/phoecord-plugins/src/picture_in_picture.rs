@@ -17,7 +17,9 @@
 
 use crate::outside::{self, Video};
 use phoecord_core::plugin::HostResponse;
-use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, Plugin, UiEvent, Val, Verdict};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Plugin, UiEvent, Val, Verdict,
+};
 
 const PLUGIN_ID: &str = "picture_in_picture";
 /// The message menu entry.
@@ -106,7 +108,11 @@ impl PictureInPicture {
         );
         m.authors = vec!["Lumap".into()];
         m.vencord = Some("PictureInPicture".into());
-        m.menu = vec![MenuEntry::new(MENU_PIP, "menu-picture-in-picture").with_icon("WindowTop")];
+        m.menu = vec![
+            MenuEntry::new(MENU_PIP, "menu-picture-in-picture")
+                .with_icon("WindowTop")
+                .when(MenuWhen::HasVideos),
+        ];
         PictureInPicture { manifest: m }
     }
 

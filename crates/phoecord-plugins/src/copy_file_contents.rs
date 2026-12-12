@@ -15,8 +15,8 @@
 use crate::outside;
 use phoecord_core::plugin::HostResponse;
 use phoecord_core::{
-    Event, EventKind, Host, Manifest, MenuEntry, Modal, ModalButton, ModalItem, Plugin, UiEvent,
-    Val, Verdict,
+    Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Modal, ModalButton, ModalItem, Plugin,
+    UiEvent, Val, Verdict,
 };
 use std::sync::Mutex;
 
@@ -144,7 +144,11 @@ impl CopyFileContents {
         m.authors = vec!["Obsidian".into(), "Nuckyz".into()];
         m.vencord = Some("CopyFileContents".into());
         m.fetch = CDN_HOSTS.iter().map(|h| h.to_string()).collect();
-        m.menu = vec![MenuEntry::new(MENU_COPY, "menu-copy-file-contents").with_icon("Copy")];
+        m.menu = vec![
+            MenuEntry::new(MENU_COPY, "menu-copy-file-contents")
+                .with_icon("Copy")
+                .when(MenuWhen::HasTextFiles),
+        ];
         CopyFileContents {
             manifest: m,
             shown: Mutex::new(Vec::new()),

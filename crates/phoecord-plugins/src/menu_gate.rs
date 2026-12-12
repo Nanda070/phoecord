@@ -8,7 +8,11 @@
 //! * VoiceDownload's "Download voice message": voice messages only;
 //! * MessageLogger's "View Edit History" and "Clear message history": messages it kept
 //!   something of (an edit, a deletion);
-//! * VoiceChatUtilities' "Voice Tools": voice and stage channels.
+//! * VoiceChatUtilities' "Voice Tools": voice and stage channels;
+//! * any entry that declares a condition ([`MenuEntry::when`](phoecord_core::MenuEntry), a
+//!   [`MenuWhen`]): "Silent Delete" on your own messages, "Image File Names" on messages with an
+//!   image, and so on. Those are decided from the flags PhoeCord keeps of every message it saw
+//!   ([`phoecord_core::message_facts`]).
 //!
 //! The data is in the plugins' statics, so it is read in the process that runs the plugins:
 //! the engine of an in-process launch, or the proxy. On the proxy transport the proxy pushes the
@@ -19,7 +23,8 @@
 //! always drawn.
 
 use crate::{message_logger, voice_chat_utilities, voice_download};
-use std::sync::{Condvar, Mutex, PoisonError};
+use phoecord_core::MenuWhen;
+use phoecord_core::message_facts::{self, bit};
 use std::time::Duration;
 
 /// One set of ids the menu gate decides from, as the proxy pushes it to the loader.
@@ -32,14 +37,58 @@ pub enum Kind {
     /// Channels known not to be voice or stage channels: "Voice Tools" is left out on these (a
     /// channel never seen keeps it, as [`voice_chat_utilities::is_voice_channel`] says).
     NonVoiceChannels = 3,
+    /// Messages you wrote ([`MenuWhen::OwnMessage`]).
+    OwnMessages = 4,
+    /// Messages with attachments ([`MenuWhen::HasAttachments`]).
+    WithAttachments = 5,
+    /// Messages with an image ([`MenuWhen::HasImages`]).
+    WithImages = 6,
+    /// Messages with a video ([`MenuWhen::HasVideos`]).
+    WithVideos = 7,
+    /// Messages with a text file ([`MenuWhen::HasTextFiles`]).
+    WithTextFiles = 8,
+    /// Messages with a custom emoji ([`MenuWhen::HasCustomEmoji`]).
+    WithEmoji = 9,
+    /// Messages with attachments, embeds, stickers or components ([`MenuWhen::HasMedia`]).
+    WithMedia = 10,
 }
 
+/// The first [`code`] of a condition: the code of [`Kind`] `k` (4 and up) is `k + 12`.
+const WHEN_CODE: u8 = 12;
+
 impl Kind {
-    pub const ALL: [Kind; 3] = [
+    pub const ALL: [Kind; 10] = [
         Kind::VoiceMessages,
         Kind::LoggedMessages,
         Kind::NonVoiceChannels,
+        Kind::OwnMessages,
+        Kind::WithAttachments,
+        Kind::WithImages,
+        Kind::WithVideos,
+        Kind::WithTextFiles,
+        Kind::WithEmoji,
+        Kind::WithMedia,
     ];
+
+    /// The kind of message flag this is, `None` for the three plugin-fed sets.
+    pub fn flag(self) -> Option<u16> {
+        Some(match self {
+            Kind::OwnMessages => bit::OWN,
+            Kind::WithAttachments => bit::ATTACHMENTS,
+            Kind::WithImages => bit::IMAGES,
+            Kind::WithVideos => bit::VIDEOS,
+            Kind::WithTextFiles => bit::TEXT_FILES,
+            Kind::WithEmoji => bit::EMOJI,
+            Kind::WithMedia => bit::MEDIA,
+            _ => return None,
+        })
+    }
+
+    /// The set a condition is decided by; `None` for [`MenuWhen::Always`].
+    pub fn of_when(when: MenuWhen) -> Option<Kind> {
+        let flag = message_facts::bit_of(when)?;
+        Kind::ALL.into_iter().find(|k| k.flag() == Some(flag))
+    }
 
     /// The kind of its number on the pipe.
     pub fn from_u8(n: u8) -> Option<Kind> {
@@ -52,6 +101,7 @@ impl Kind {
             1 => Some(Kind::VoiceMessages),
             2 | 3 => Some(Kind::LoggedMessages),
             4 => Some(Kind::NonVoiceChannels),
+            c if c > WHEN_CODE => Kind::from_u8(c - WHEN_CODE).filter(|k| k.flag().is_some()),
             _ => None,
         }
     }
@@ -64,6 +114,7 @@ impl Kind {
             Kind::VoiceMessages => 8_192,
             Kind::LoggedMessages => 20_000,
             Kind::NonVoiceChannels => 50_000,
+            _ => message_facts::KEPT,
         }
     }
 }
@@ -74,6 +125,10 @@ pub fn snapshot(kind: Kind) -> Vec<u64> {
         Kind::VoiceMessages => voice_download::shared_voice().ids(),
         Kind::LoggedMessages => message_logger::shared_marks().ids(),
         Kind::NonVoiceChannels => voice_chat_utilities::non_voice_channels(),
+        other => other
+            .flag()
+            .map(|f| message_facts::shared().ids(f))
+            .unwrap_or_default(),
     }
 }
 
@@ -87,33 +142,24 @@ pub fn answer_from(code: u8, target: u64, contains: impl Fn(Kind, u64) -> bool) 
     }
 }
 
-/// How many times the sets of [`Kind`] changed, and who waits for the next change.
-static GENERATION: Mutex<u64> = Mutex::new(0);
-static CHANGED: Condvar = Condvar::new();
-
 /// Says that a set of [`Kind`] may have changed: the proxy pushes the difference to the loader.
 pub fn changed() {
-    let mut n = GENERATION.lock().unwrap_or_else(PoisonError::into_inner);
-    *n = n.wrapping_add(1);
-    CHANGED.notify_all();
+    message_facts::changed_now();
 }
 
 /// The number of changes so far.
 pub fn generation() -> u64 {
-    *GENERATION.lock().unwrap_or_else(PoisonError::into_inner)
+    message_facts::generation()
 }
 
 /// Waits up to `limit` for a change after generation `seen`; returns the generation then.
 pub fn wait_changed(seen: u64, limit: Duration) -> u64 {
-    let n = GENERATION.lock().unwrap_or_else(PoisonError::into_inner);
-    let (n, _) = CHANGED
-        .wait_timeout_while(n, limit, |n| *n == seen)
-        .unwrap_or_else(PoisonError::into_inner);
-    *n
+    message_facts::wait_changed(seen, limit)
 }
 
 /// `plugin`'s `entry` as the number the loader sends over its pipe; `None` for an entry that is
-/// always drawn.
+/// always drawn. This is the entries that decide for themselves ([`code_for`] adds the condition
+/// an entry declares).
 pub fn code(plugin: &str, entry: &str) -> Option<u8> {
     match (plugin, entry) {
         (voice_download::PLUGIN_ID, voice_download::MENU_DOWNLOAD) => Some(1),
@@ -124,19 +170,32 @@ pub fn code(plugin: &str, entry: &str) -> Option<u8> {
     }
 }
 
+/// [`code`], or else the code of the condition the entry declares; `None` for an entry that is
+/// always drawn.
+pub fn code_for(plugin: &str, entry: &str, when: MenuWhen) -> Option<u8> {
+    code(plugin, entry).or_else(|| Kind::of_when(when).map(|k| k as u8 + WHEN_CODE))
+}
+
 /// Whether the entry of [`code`] `code` is drawn for the message or channel `target`.
 pub fn answer(code: u8, target: u64) -> bool {
     match code {
         1 => voice_download::is_voice(target),
         2 | 3 => message_logger::shared_marks().get(target).is_some(),
         4 => voice_chat_utilities::is_voice_channel(target),
-        _ => true,
+        c => Kind::of_code(c)
+            .and_then(Kind::flag)
+            .is_none_or(|f| message_facts::shared().has(target, f)),
     }
 }
 
-/// [`answer`] for an entry by name.
+/// [`answer`] for an entry by name that declares no condition.
 pub fn applies(plugin: &str, entry: &str, target: u64) -> bool {
-    code(plugin, entry).is_none_or(|c| answer(c, target))
+    applies_when(plugin, entry, MenuWhen::Always, target)
+}
+
+/// [`answer`] for an entry by name and the condition it declares.
+pub fn applies_when(plugin: &str, entry: &str, when: MenuWhen, target: u64) -> bool {
+    code_for(plugin, entry, when).is_none_or(|c| answer(c, target))
 }
 
 #[cfg(test)]
@@ -167,6 +226,8 @@ mod tests {
             Kind::VoiceMessages => id == 10,
             Kind::LoggedMessages => id == 20,
             Kind::NonVoiceChannels => id == 30,
+            Kind::OwnMessages => id == 40,
+            _ => false,
         };
         assert!(answer_from(1, 10, sets));
         assert!(!answer_from(1, 20, sets));
@@ -177,6 +238,10 @@ mod tests {
         assert!(!answer_from(4, 30, sets));
         assert!(answer_from(4, 31, sets));
         assert!(answer_from(99, 1, sets));
+        // A condition: the set of its flag decides.
+        let own = code_for("silent_delete", "silent_delete", MenuWhen::OwnMessage).unwrap();
+        assert!(answer_from(own, 40, sets));
+        assert!(!answer_from(own, 41, sets));
     }
 
     #[test]
@@ -188,6 +253,54 @@ mod tests {
         for code in 1..=4 {
             assert!(Kind::of_code(code).is_some());
         }
+    }
+
+    #[test]
+    fn each_condition_has_a_set_a_code_and_a_flag() {
+        assert_eq!(Kind::of_when(MenuWhen::Always), None);
+        for when in MenuWhen::ALL.into_iter().filter(|w| *w != MenuWhen::Always) {
+            let kind = Kind::of_when(when).unwrap_or_else(|| panic!("{when:?}"));
+            let code = code_for("p", "e", when).unwrap();
+            assert_eq!(Kind::of_code(code), Some(kind), "{when:?}");
+            assert_eq!(kind.flag(), message_facts::bit_of(when));
+        }
+        assert_eq!(code_for("p", "e", MenuWhen::Always), None);
+        // An entry that decides for itself keeps its own code whatever it declares.
+        assert_eq!(
+            code_for("voice_download", "voice_download", MenuWhen::OwnMessage),
+            Some(1)
+        );
+        // Every kind has its own number.
+        let mut seen: Vec<u8> = Kind::ALL.iter().map(|k| *k as u8).collect();
+        seen.dedup();
+        assert_eq!(seen.len(), Kind::ALL.len());
+    }
+
+    #[test]
+    fn a_condition_is_decided_from_the_message_facts() {
+        let id = 8_300_001u64;
+        let other = id + 1;
+        let m = |id: u64, extra: &str| {
+            phoecord_core::Val::from_json(
+                serde_json::from_str(&format!(r#"{{"id":"{id}","author":{{"id":"77"}}{extra}}}"#))
+                    .unwrap(),
+            )
+        };
+        message_facts::shared().see(&m(id, r#","attachments":[{"filename":"a.png"}]"#), Some(77));
+        message_facts::shared().see(&m(other, r#","content":"hi""#), Some(78));
+        let shown = |when, id| applies_when("p", "e", when, id);
+        assert!(shown(MenuWhen::Always, other));
+        assert!(shown(MenuWhen::OwnMessage, id));
+        assert!(!shown(MenuWhen::OwnMessage, other));
+        assert!(shown(MenuWhen::HasImages, id));
+        assert!(!shown(MenuWhen::HasImages, other));
+        assert!(!shown(MenuWhen::HasVideos, id));
+        // A message never seen fits no condition but Always.
+        assert!(!shown(MenuWhen::HasImages, 8_399_999));
+        assert!(shown(MenuWhen::Always, 8_399_999));
+        // The proxy pushes the set of a flag.
+        assert!(snapshot(Kind::WithImages).contains(&id));
+        assert!(!snapshot(Kind::WithImages).contains(&other));
     }
 
     #[test]

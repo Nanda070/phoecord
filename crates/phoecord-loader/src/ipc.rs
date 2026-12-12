@@ -377,6 +377,10 @@ pub struct MenuItem {
     /// proxies).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The condition it is drawn under ([`phoecord_core::MenuWhen::name`]); absent: always, and
+    /// from older proxies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
 }
 
 fn message_menu() -> String {
@@ -1191,6 +1195,7 @@ mod tests {
                     menu: "message".into(),
                     on: None,
                     icon: Some("Code".into()),
+                    when: Some("own_message".into()),
                 }],
             },
         ]
@@ -1235,6 +1240,7 @@ mod tests {
         let item: MenuItem =
             serde_json::from_value(json!({"plugin": "p", "entry": "e", "label": "l"})).unwrap();
         assert_eq!(item.menu, "message");
+        assert_eq!(item.when, None, "an older proxy names no condition");
     }
 
     #[test]

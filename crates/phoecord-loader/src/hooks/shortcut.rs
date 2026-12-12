@@ -354,6 +354,7 @@ mod tests {
             label: entry.into(),
             menu: menu.into(),
             icon: None,
+            when: None,
         }
     }
 

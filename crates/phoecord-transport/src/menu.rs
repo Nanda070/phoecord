@@ -9,7 +9,7 @@
 
 use crate::host::ProxyHost;
 use crate::{Effects, Engine};
-use phoecord_core::{MenuKind, UiEvent};
+use phoecord_core::{MenuKind, MenuWhen, UiEvent};
 use serde::{Deserialize, Serialize};
 
 /// One entry a running plugin adds to a context menu, its label already in the user's language.
@@ -27,6 +27,9 @@ pub struct MenuItem {
     /// The client icon it shows ([`MenuEntry::icon`](phoecord_core::MenuEntry)), by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The condition the entry is drawn under ([`MenuWhen::name`]); `None`: always.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
 }
 
 /// What a click on a menu entry is about: the ids of the menu it was in.
@@ -149,6 +152,7 @@ impl Engine {
                         entry: e.id,
                         menu: e.menu.name().to_string(),
                         icon: e.icon,
+                        when: (e.when != MenuWhen::Always).then(|| e.when.name().to_string()),
                     })
                     .collect::<Vec<_>>()
             })
@@ -286,6 +290,30 @@ mod tests {
 
         e.chain.set_enabled(["b".to_string()]);
         assert!(e.menu_items().iter().all(|i| i.plugin == "b"));
+    }
+
+    #[test]
+    fn an_entry_lists_the_condition_it_declares() {
+        let dir =
+            std::env::temp_dir().join(format!("phoecord-test-menu-when-{}", std::process::id()));
+        let mut m = Manifest::new("w", "w", "0", "");
+        m.menu = vec![
+            MenuEntry::new("always", "a"),
+            MenuEntry::new("own", "b").when(MenuWhen::OwnMessage),
+        ];
+        let e = Engine::new(
+            Chain::new(vec![Box::new(Clicks(m, Arc::default()))]),
+            Shared::new(dir),
+            Config::default(),
+        );
+        e.chain.set_enabled(["w".to_string()]);
+        let when: Vec<Option<String>> = e.menu_items().into_iter().map(|i| i.when).collect();
+        assert_eq!(when, [None, Some("own_message".to_string())]);
+        // An older proxy's line has no `when`: it reads back as always.
+        let old: MenuItem =
+            serde_json::from_str(r#"{"plugin":"p","entry":"e","label":"l","menu":"message"}"#)
+                .unwrap();
+        assert_eq!(old.when, None);
     }
 
     #[test]

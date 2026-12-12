@@ -36,7 +36,7 @@ pub mod timers;
 
 use config::Config;
 use host::{ProxyHost, Shared};
-use phoecord_core::{EventKind, LOCAL_DELETE_EVENT, TIMER_EVENT, Val};
+use phoecord_core::{EventKind, LOCAL_DELETE_EVENT, TIMER_EVENT, Val, message_facts};
 use phoecord_plugin_runtime::package::PackageSet;
 use phoecord_plugin_runtime::{Chain, Outcome};
 use std::sync::{Arc, Mutex, RwLock};
@@ -195,6 +195,16 @@ impl Engine {
 
     pub fn wants_response(&self, method: &str, route: &str) -> bool {
         self.chain.wants(&EventKind::RestResponse { method, route })
+            || self.wants_message_facts(method, route)
+    }
+
+    /// Whether the answer of this call holds messages whose facts a menu entry's condition needs
+    /// ([`phoecord_core::message_facts`]): history, pins and search results, when a running plugin
+    /// has such an entry.
+    fn wants_message_facts(&self, method: &str, route: &str) -> bool {
+        method == "GET"
+            && message_facts::is_message_route(route)
+            && self.chain.has_menu_conditions()
     }
 
     /// A REST request: plugins may rewrite `body`, answer it themselves or let it through.
@@ -308,6 +318,10 @@ impl Engine {
         body: &mut Val,
     ) -> (bool, Effects) {
         let cfg = self.cfg();
+        if status < 300 && self.wants_message_facts(method, route) {
+            let me = self.shared.account.lock().unwrap().user_id;
+            message_facts::see_response(route, body, me);
+        }
         self.shared
             .dev
             .remember("rest_response", format!("{method} {route}"), || {
@@ -351,7 +365,14 @@ impl Engine {
                 payload: payload.clone(),
             });
         if let Some(d) = payload.get("d") {
-            self.shared.account.lock().unwrap().track(&name, d);
+            let me = {
+                let mut account = self.shared.account.lock().unwrap();
+                account.track(&name, d);
+                account.user_id
+            };
+            if name.starts_with("MESSAGE_") && self.chain.has_menu_conditions() {
+                message_facts::see_dispatch(&name, d, me);
+            }
             if name == "READY" {
                 let (partial, total) = full_ready::partial_guilds(d);
                 if partial > 0 {

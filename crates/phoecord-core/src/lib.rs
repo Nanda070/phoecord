@@ -5,6 +5,7 @@
 
 pub mod archived;
 pub mod etf;
+pub mod message_facts;
 pub mod modal;
 pub mod plugin;
 pub mod portable;
@@ -16,7 +17,7 @@ pub use modal::{
 };
 pub use plugin::{
     ChainHost, Event, EventKind, FilePart, FrameScript, Host, HostResponse, LOCAL_DELETE_EVENT,
-    Layer, Manifest, MenuEntry, MenuKind, MessageCommand, Plugin, SettingKind, SettingSpec,
-    TIMER_EVENT, UiEvent, Verdict,
+    Layer, Manifest, MenuEntry, MenuKind, MenuWhen, MessageCommand, Plugin, SettingKind,
+    SettingSpec, TIMER_EVENT, UiEvent, Verdict,
 };
 pub use val::Val;

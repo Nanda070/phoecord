@@ -15,6 +15,8 @@ pub struct Item {
     pub menu: String,
     /// The client icon a context menu shows beside it, by name (`Copy`); `None`: no icon.
     pub icon: Option<String>,
+    /// The condition it is drawn under (`phoecord_core::MenuWhen::name`); `None`: always.
+    pub when: Option<String>,
 }
 
 /// Where the hook gets its entries and sends its clicks: the engine of an in-process launch, or

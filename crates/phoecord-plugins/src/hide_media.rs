@@ -20,7 +20,9 @@
 
 use crate::state::{dispatch_data_mut, is_one_of};
 use phoecord_core::plugin::HostResponse;
-use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, Plugin, UiEvent, Val, Verdict};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Plugin, UiEvent, Val, Verdict,
+};
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Mutex;
 
@@ -160,7 +162,11 @@ impl HideMedia {
         );
         m.authors = vec!["Ven".into(), "c0nnorgg".into()];
         m.vencord = Some("HideMedia".into());
-        m.menu = vec![MenuEntry::new(MENU_TOGGLE, "menu-hide-media").with_icon("EyeSlash")];
+        m.menu = vec![
+            MenuEntry::new(MENU_TOGGLE, "menu-hide-media")
+                .with_icon("EyeSlash")
+                .when(MenuWhen::HasMedia),
+        ];
         HideMedia {
             manifest: m,
             hidden: Mutex::new(None),

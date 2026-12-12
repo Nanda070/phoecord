@@ -47,7 +47,8 @@
 use crate::commands::{APP_ID, Args, FnCmd, Subcommand};
 use crate::state::Shared;
 use phoecord_core::{
-    Event, EventKind, Host, Manifest, MenuEntry, Plugin, TIMER_EVENT, UiEvent, Val, Verdict,
+    Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Plugin, TIMER_EVENT, UiEvent, Val,
+    Verdict,
 };
 
 /// Message context menu entries (Phoenix, task 2.4.2 d): the script's "Silent Delete" and
@@ -651,7 +652,11 @@ impl SilentDelete {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("SilentDelete".into());
-                m.menu = vec![MenuEntry::new(MENU_DELETE, "menu-silent-delete").with_icon("Trash")];
+                m.menu = vec![
+                    MenuEntry::new(MENU_DELETE, "menu-silent-delete")
+                        .with_icon("Trash")
+                        .when(MenuWhen::OwnMessage),
+                ];
                 m
             },
             state: Shared::new(State::default()),

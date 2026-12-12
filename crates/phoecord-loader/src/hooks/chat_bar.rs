@@ -700,6 +700,7 @@ mod tests {
             label: label.into(),
             menu: menu.into(),
             icon: None,
+            when: None,
         }
     }
 

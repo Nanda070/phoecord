@@ -22,8 +22,8 @@
 use crate::outside::{self, encode_uri_component};
 use phoecord_core::plugin::HostResponse;
 use phoecord_core::{
-    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, Modal, ModalButton, Plugin, UiEvent,
-    Val, Verdict,
+    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, MenuWhen, Modal, ModalButton, Plugin,
+    UiEvent, Val, Verdict,
 };
 use std::sync::Mutex;
 
@@ -198,7 +198,11 @@ impl ReverseImageSearch {
         );
         m.authors = vec!["Ven".into(), "Nuckyz".into()];
         m.vencord = Some("ReverseImageSearch".into());
-        m.menu = vec![MenuEntry::new(MENU_SEARCH, "menu-search-image").with_icon("ImageSparkle")];
+        m.menu = vec![
+            MenuEntry::new(MENU_SEARCH, "menu-search-image")
+                .with_icon("ImageSparkle")
+                .when(MenuWhen::HasImages),
+        ];
         ReverseImageSearch {
             manifest: m,
             window: Mutex::new(None),

@@ -561,6 +561,7 @@ mod tests {
                 Kind::VoiceMessages => voice,
                 Kind::LoggedMessages => logged,
                 Kind::NonVoiceChannels => text,
+                _ => &[],
             }
             .to_vec()
         }
@@ -689,6 +690,7 @@ mod tests {
                 menu: "message".into(),
                 on: None,
                 icon: None,
+                when: None,
             }]
         }
         fn menu_action(&self, plugin: &str, entry: &str, c: &ipc::Click) -> Result<(), String> {

@@ -27,6 +27,8 @@
 //! label = "menu-copy-raw"      # a key of the plugin's own i18n/<lang>.ftl
 //! kind = "message"             # optional: message (default), user, channel or server
 //! icon = "Copy"                # optional: a client icon (icons/<Name>.svg); none by default
+//! when = "has_images"          # optional, message menu: always (default), own_message, has_attachments,
+//!                              # has_images, has_videos, has_text_files, has_custom_emoji, has_media
 //!
 //! # Settings shown in the PhoeCord settings tab, in this order. Values are still read with
 //! # `Host::setting(key)` from the plugin's `config.toml` section; this only describes them.
@@ -65,8 +67,8 @@
 use crate::wasm::{Setup, WasmPlugin, WasmRuntime};
 use phoecord_core::plugin::API_VERSION;
 use phoecord_core::{
-    Event, EventKind, Host, Layer, Manifest, MenuEntry, MenuKind, Plugin, SettingKind, SettingSpec,
-    Val, Verdict,
+    Event, EventKind, Host, Layer, Manifest, MenuEntry, MenuKind, MenuWhen, Plugin, SettingKind,
+    SettingSpec, Val, Verdict,
 };
 use phoecord_i18n::PluginStrings;
 use serde::Deserialize;
@@ -145,6 +147,10 @@ struct RawMenuEntry {
     /// The client icon beside it, by the name of its `icons/<Name>.svg` (`Copy`, `Trash`).
     #[serde(default)]
     icon: Option<String>,
+    /// Where a message-menu entry is drawn: `always` (default), `own_message`, `has_attachments`,
+    /// `has_images`, `has_videos`, `has_text_files`, `has_custom_emoji` or `has_media`.
+    #[serde(default)]
+    when: Option<String>,
 }
 
 /// Whether `name` looks like the name of a client icon (`icons/<Name>.svg`): ASCII letters and
@@ -223,6 +229,16 @@ impl PackageManifest {
                 })?,
             };
             let mut item = MenuEntry::new(entry.id, entry.label).in_menu(kind);
+            if let Some(w) = entry.when.as_deref() {
+                let when = MenuWhen::from_name(w).ok_or_else(|| {
+                    format!(
+                        "menu entry {:?}: when {w:?} is not always, own_message, has_attachments, \
+                         has_images, has_videos, has_text_files, has_custom_emoji or has_media",
+                        item.id
+                    )
+                })?;
+                item = item.when(when);
+            }
             if let Some(icon) = entry.icon {
                 if !valid_icon(&icon) {
                     return Err(format!(
@@ -1006,7 +1022,8 @@ hint = \"h\"
         let toml = format!(
             "{base}[[menu]]\nid = \"copy_raw\"\nlabel = \"menu-copy-raw\"\n\
              [[menu]]\nid = \"quote\"\nlabel = \"menu-quote\"\nicon = \"ChatSpeak\"\n\
-             [[menu]]\nid = \"avatar\"\nlabel = \"menu-avatar\"\nkind = \"user\"\n"
+             [[menu]]\nid = \"avatar\"\nlabel = \"menu-avatar\"\nkind = \"user\"\n\
+             [[menu]]\nid = \"mine\"\nlabel = \"menu-mine\"\nwhen = \"own_message\"\n"
         );
         let p = PackageManifest::parse(&toml).unwrap();
         assert_eq!(
@@ -1015,6 +1032,7 @@ hint = \"h\"
                 MenuEntry::new("copy_raw", "menu-copy-raw"),
                 MenuEntry::new("quote", "menu-quote").with_icon("ChatSpeak"),
                 MenuEntry::new("avatar", "menu-avatar").in_menu(MenuKind::User),
+                MenuEntry::new("mine", "menu-mine").when(MenuWhen::OwnMessage),
             ]
         );
         assert!(
@@ -1033,6 +1051,7 @@ hint = \"h\"
             "[[menu]]\nid = \"a\"\nlabel = \"x\"\nicon = \"\"\n",
             "[[menu]]\nid = \"a\"\nlabel = \"x\"\ncolor = \"red\"\n",
             "[[menu]]\nid = \"a\"\nlabel = \"x\"\nkind = \"emoji\"\n",
+            "[[menu]]\nid = \"a\"\nlabel = \"x\"\nwhen = \"sometimes\"\n",
         ] {
             assert!(
                 PackageManifest::parse(&format!("{base}{bad}")).is_err(),

@@ -173,6 +173,18 @@ impl Chain {
         self.all().iter().map(|p| p.manifest().clone()).collect()
     }
 
+    /// Whether a plugin that runs now has a menu entry drawn only under a condition
+    /// ([`MenuEntry::when`](phoecord_core::MenuEntry)): then the transport keeps the facts of
+    /// the messages it sees ([`phoecord_core::message_facts`]).
+    pub fn has_menu_conditions(&self) -> bool {
+        self.active().iter().any(|p| {
+            p.manifest()
+                .menu
+                .iter()
+                .any(|e| e.when != phoecord_core::MenuWhen::Always)
+        })
+    }
+
     /// [`Plugin::menu_label`] of the plugin with this id.
     pub fn menu_label(&self, id: &str, entry: &str) -> Option<&'static str> {
         self.all()

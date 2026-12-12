@@ -242,6 +242,10 @@ pub struct MenuEntry {
     /// `icons/<Name>.svg` (`Copy`, `Link`, `Trash`, `Download`, `Clock`...). `None` (the default),
     /// or a name the running client has no icon of: no icon. Added in v1 (issue #497).
     pub icon: Option<String>,
+    /// When the entry is drawn: [`MenuWhen::Always`] (the default) or only on a message that
+    /// fits ([`MenuWhen`]). Only the message menu has conditions; any other menu draws the entry
+    /// whatever this says. Added in v1 (2026-12-13).
+    pub when: MenuWhen,
 }
 
 impl MenuEntry {
@@ -252,6 +256,7 @@ impl MenuEntry {
             label: label.into(),
             menu: MenuKind::Message,
             icon: None,
+            when: MenuWhen::Always,
         }
     }
 
@@ -265,6 +270,71 @@ impl MenuEntry {
     pub fn with_icon(mut self, name: impl Into<String>) -> MenuEntry {
         self.icon = Some(name.into());
         self
+    }
+
+    /// The same entry drawn only where `when` holds ([`MenuEntry::when`]).
+    pub fn when(mut self, when: MenuWhen) -> MenuEntry {
+        self.when = when;
+        self
+    }
+}
+
+/// A condition on a message-menu entry ([`MenuEntry::when`]): the loader draws the entry only on
+/// a message the condition holds for. It is decided from what PhoeCord saw of the message (the
+/// gateway and the history the client loads), at once and without waiting for a plugin: on the
+/// proxy transport the proxy pushes the facts to the loader ahead of time. A message PhoeCord
+/// never saw fails every condition but [`MenuWhen::Always`], so the entry is left out rather than
+/// shown where it may not fit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MenuWhen {
+    /// Every message (the default).
+    #[default]
+    Always,
+    /// A message you wrote.
+    OwnMessage,
+    /// A message with at least one attachment (its own, or a forwarded message's).
+    HasAttachments,
+    /// A message with an image: an image attachment, or an embed with a picture or a GIF.
+    HasImages,
+    /// A message with a video: a video attachment, or an embed that plays one.
+    HasVideos,
+    /// A message with a text file attachment (a `text/*` type, JSON, XML, or a known extension).
+    HasTextFiles,
+    /// A message with a custom emoji in its text or its reactions (or a forwarded message's).
+    HasCustomEmoji,
+    /// A message with attachments, embeds, stickers or components.
+    HasMedia,
+}
+
+impl MenuWhen {
+    pub const ALL: [MenuWhen; 8] = [
+        MenuWhen::Always,
+        MenuWhen::OwnMessage,
+        MenuWhen::HasAttachments,
+        MenuWhen::HasImages,
+        MenuWhen::HasVideos,
+        MenuWhen::HasTextFiles,
+        MenuWhen::HasCustomEmoji,
+        MenuWhen::HasMedia,
+    ];
+
+    /// The stable name (`when` in `plugin.toml`, and on the loader pipe).
+    pub fn name(self) -> &'static str {
+        match self {
+            MenuWhen::Always => "always",
+            MenuWhen::OwnMessage => "own_message",
+            MenuWhen::HasAttachments => "has_attachments",
+            MenuWhen::HasImages => "has_images",
+            MenuWhen::HasVideos => "has_videos",
+            MenuWhen::HasTextFiles => "has_text_files",
+            MenuWhen::HasCustomEmoji => "has_custom_emoji",
+            MenuWhen::HasMedia => "has_media",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<MenuWhen> {
+        MenuWhen::ALL.into_iter().find(|w| w.name() == name)
     }
 }
 
@@ -1356,6 +1426,15 @@ mod tests {
             MenuKind::User
         );
         assert_eq!(MenuEntry::new("a", "b").menu, MenuKind::Message);
+        assert_eq!(MenuEntry::new("a", "b").when, MenuWhen::Always);
+        assert_eq!(
+            MenuEntry::new("a", "b").when(MenuWhen::OwnMessage).when,
+            MenuWhen::OwnMessage
+        );
+        for w in MenuWhen::ALL {
+            assert_eq!(MenuWhen::from_name(w.name()), Some(w));
+        }
+        assert_eq!(MenuWhen::from_name("nope"), None);
         for k in MenuKind::ALL {
             assert_eq!(MenuKind::from_name(k.name()), Some(k));
         }
