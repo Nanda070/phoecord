@@ -404,6 +404,7 @@ mod tests {
             user_menu: miss(),
             rail: miss(),
             open_server: miss(),
+            server_tooltip: miss(),
             mosaic: miss(),
             avatar_viewer: miss(),
             image_into_any: miss(),

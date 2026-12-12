@@ -90,6 +90,7 @@ pub const NAMES: &[&str] = &[
     "banner_render_3",
     "profile_roles_render",
     "composer_buttons_render",
+    "server_tooltip_render",
     "reaction_add",
     "reaction_command_step",
     "reaction_command_step_twin",

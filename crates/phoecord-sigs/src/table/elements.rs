@@ -132,6 +132,11 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
         "composer_buttons_render",
         locate::composer::composer_buttons(ix),
     );
+    // The server list's tooltip, which MemberCount's counts go under.
+    put(
+        "server_tooltip_render",
+        locate::server_tooltip::tooltip(ix).map(|t| t.render),
+    );
     let add = reaction_add(ix);
     put("reaction_add", add.clone());
     let steps = add.and_then(|add| reaction_steps(ix, add));

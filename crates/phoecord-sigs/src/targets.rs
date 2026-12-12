@@ -136,6 +136,11 @@ pub struct Targets {
     /// [`Targets::report`] like `tweaks`.
     #[serde(default = "open_server_not_run")]
     pub open_server: Found<OpenServer>,
+    /// What draws a server's tooltip in the server list (`locate::server_tooltip`): the render's RVA
+    /// and where its `self` keeps the server's id. MemberCount's counts (P.81) are put under the
+    /// tooltip's line. Kept apart from [`Targets::report`] like `tweaks`.
+    #[serde(default = "server_tooltip_not_run")]
+    pub server_tooltip: Found<ServerTooltip>,
     /// The message's media mosaic (`locate::mosaic::mosaic`), `func` and `child` as RVAs;
     /// NoMosaic (2.4.15) detours `func`. Kept apart from [`Targets::report`] like `tweaks`.
     pub mosaic: Found<Mosaic>,
@@ -186,6 +191,19 @@ fn avatar_viewer_not_run() -> Found<AvatarViewer> {
 
 fn open_server_not_run() -> Found<OpenServer> {
     Err("not located by this locator code".to_owned())
+}
+
+fn server_tooltip_not_run() -> Found<ServerTooltip> {
+    Err("not located by this locator code".to_owned())
+}
+
+/// The server list's tooltip ([`crate::locate::server_tooltip::tooltip`]): `render` (an RVA) is
+/// `fn(out: &mut Option<AnyElement>, &self, window, cx) -> out`, and `self` keeps the server's id
+/// (a `u64`) at `guild`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ServerTooltip {
+    pub render: usize,
+    pub guild: isize,
 }
 
 /// Where the server list keeps the server that is open ([`crate::locate::rail::open_server`]):
@@ -561,6 +579,7 @@ impl Targets {
                     user_menu: Err(not_x86()),
                     rail: Err(not_x86()),
                     open_server: Err(not_x86()),
+                    server_tooltip: Err(not_x86()),
                     mosaic: Err(not_x86()),
                     avatar_viewer: Err(not_x86()),
                     image_into_any: Err(not_x86()),
@@ -657,6 +676,10 @@ impl Targets {
                 item: rva(o.item),
                 field: o.field,
             }),
+            server_tooltip: crate::locate::server_tooltip::tooltip(ix).map(|t| ServerTooltip {
+                render: rva(t.render),
+                guild: t.guild,
+            }),
             mosaic: crate::locate::mosaic::mosaic(ix).map(|m| Mosaic {
                 func: rva(m.func),
                 child: rva(m.child),
@@ -749,6 +772,13 @@ impl Targets {
                 self.open_server
                     .as_ref()
                     .map(|o| format!("entries {:#010x}, open server at +{:#x}", o.item, o.field))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "server_tooltip",
+                self.server_tooltip
+                    .as_ref()
+                    .map(|t| format!("render {:#010x}, server id at +{:#x}", t.render, t.guild))
                     .map_err(Clone::clone),
             ),
             (
