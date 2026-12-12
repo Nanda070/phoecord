@@ -28,6 +28,11 @@ pub use crate::linux::memory::ProcessMemory;
 /// does, 3.4.4): what a check of a vtable or code pointer the client handed over compares with.
 static IMAGE: std::sync::OnceLock<std::ops::Range<usize>> = std::sync::OnceLock::new();
 
+/// The client's image range a worker set ([`set_image`]), if any.
+pub fn image_range() -> Option<std::ops::Range<usize>> {
+    IMAGE.get().cloned()
+}
+
 /// Sets [`in_image`]'s range; the first one set stays.
 pub fn set_image(range: std::ops::Range<usize>) {
     let _ = IMAGE.set(range);
