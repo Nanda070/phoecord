@@ -1062,10 +1062,11 @@ pub fn dyn_call_load(code: &[u8], at: usize, site: usize) -> Option<(usize, Vec<
             }
         }
         // The stream must end exactly at the call.
-        if whole && decoder.position() == back {
-            if let Some((address, bytes)) = found {
-                return Some((address, bytes, number));
-            }
+        if whole
+            && decoder.position() == back
+            && let Some((address, bytes)) = found
+        {
+            return Some((address, bytes, number));
         }
     }
     None
