@@ -877,7 +877,10 @@ enabled = true
         let mut labels = all.map(Switch::label).to_vec();
         labels.dedup();
         assert_eq!(labels.len(), 4, "each switch logs under its own name");
-        assert!(all.iter().all(|s| s.plugin() == super::super::cdn::ANIMATE_PLUGIN));
+        assert!(
+            all.iter()
+                .all(|s| s.plugin() == super::super::cdn::ANIMATE_PLUGIN)
+        );
         // A miss of one getter leaves the others on.
         let mut t = Tweaks::missed("shape changed");
         let yes = patch(&[0x83, 0xB9, 0x30, 0x14], &[0x6A, 0x01, 0x58, 0xC3]);

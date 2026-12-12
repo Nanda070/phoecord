@@ -1,5 +1,6 @@
 //! The picture URL hook (task 2.3.8): another picture for a user's banner and for an avatar
-//! decoration; and (P.46, AlwaysAnimate) animated avatars, banners and group chat icons.
+//! decoration; and (P.46, AlwaysAnimate) animated avatars, banners, group chat icons, server
+//! icons and server banners.
 //!
 //! Phoenix builds a picture's URL with one function per kind of asset. Two are detoured. Each
 //! detour calls the original with the same arguments and then, if
@@ -28,6 +29,14 @@
 //! |:---|:---|
 //! | avatar | `out, media_config, user_id, hash_ptr, hash_len, discriminator_ptr, discriminator_len, options` |
 //! | channel icon | `out, media_config, channel_id, hash_ptr, hash_len, options` |
+//! | server icon | `out, media_config, guild_id, hash_ptr, hash_len, options, lossless: u8` |
+//! | server banner | `out, media_config, guild_id, hash_ptr, hash_len, scale: f32, animated: u8` |
+//!
+//! The server icon builder (the rail, server cards, the server's own header) passes its options
+//! record on to the shared URL formatter, which reads `+8` as the others do; its last byte asks
+//! for a lossless WebP. The server banner builder makes its record itself, with its `animated`
+//! argument at `+8`, so its detour passes `1` there. Read statically on 2.0.101321 (the
+//! formatter's `cmp byte [options + 8], 1` before the `.gif` or `&animated=true` suffix).
 //!
 //! The USRBG and Decor plugins (task 3.2.7) fill the overrides from their databases while the
 //! client runs, so the hook is installed when either is on at start, even with nothing to show
@@ -62,20 +71,32 @@ pub enum Builder {
     Avatar,
     /// For AlwaysAnimate only (P.46).
     ChannelIcon,
+    /// For AlwaysAnimate only (P.46): the server icon of the rail and elsewhere.
+    GuildIcon,
+    /// For AlwaysAnimate only (P.46): the server banner over the channel list.
+    GuildBanner,
 }
 
 impl Builder {
     /// The builders that swap pictures (USRBG, Decor, the config's table).
     pub const ALL: [Builder; 2] = [Builder::UserBanner, Builder::Decoration];
     /// The builders AlwaysAnimate needs.
-    pub const ANIMATE: [Builder; 3] = [Builder::Avatar, Builder::UserBanner, Builder::ChannelIcon];
+    pub const ANIMATE: [Builder; 5] = [
+        Builder::Avatar,
+        Builder::UserBanner,
+        Builder::ChannelIcon,
+        Builder::GuildIcon,
+        Builder::GuildBanner,
+    ];
 
     /// The kind of picture this builder swaps; `None` for the ones only AlwaysAnimate detours.
     pub fn picture(self) -> Option<Picture> {
         match self {
             Builder::UserBanner => Some(Picture::Banner),
             Builder::Decoration => Some(Picture::Decoration),
-            Builder::Avatar | Builder::ChannelIcon => None,
+            Builder::Avatar | Builder::ChannelIcon | Builder::GuildIcon | Builder::GuildBanner => {
+                None
+            }
         }
     }
 
@@ -85,6 +106,8 @@ impl Builder {
             Builder::Decoration => "avatar decoration",
             Builder::Avatar => "avatar",
             Builder::ChannelIcon => "channel icon",
+            Builder::GuildIcon => "server icon",
+            Builder::GuildBanner => "server banner",
         }
     }
 
@@ -95,6 +118,8 @@ impl Builder {
             Builder::Decoration => PictureUrl::DecorationPreset,
             Builder::Avatar => PictureUrl::Avatar,
             Builder::ChannelIcon => PictureUrl::ChannelIcon,
+            Builder::GuildIcon => PictureUrl::GuildIcon,
+            Builder::GuildBanner => PictureUrl::GuildBanner,
         };
         scan.picture_url(builds).map(|found| found.rva)
     }
@@ -113,6 +138,12 @@ pub const ANIMATE_AT: usize = 8;
 pub fn animated(mut options: [u8; OPTIONS]) -> [u8; OPTIONS] {
     options[ANIMATE_AT] = 1;
     options
+}
+
+/// The server banner's `animated` argument: allowed with AlwaysAnimate on, the client's own
+/// otherwise.
+pub fn banner_animated(client: u8, animate: bool) -> u8 {
+    if animate { 1 } else { client }
 }
 
 /// The builders to detour for `cfg`: the swapping ones when a picture may be swapped, the
@@ -233,6 +264,8 @@ mod install {
     static DECORATION: AtomicUsize = AtomicUsize::new(0);
     static AVATAR: AtomicUsize = AtomicUsize::new(0);
     static CHANNEL_ICON: AtomicUsize = AtomicUsize::new(0);
+    static GUILD_ICON: AtomicUsize = AtomicUsize::new(0);
+    static GUILD_BANNER: AtomicUsize = AtomicUsize::new(0);
     static REFUSED: AtomicBool = AtomicBool::new(false);
     /// Whether AlwaysAnimate is on (set once, before the hooks are installed).
     static ANIMATE: AtomicBool = AtomicBool::new(false);
@@ -265,6 +298,26 @@ mod install {
         *const u8,
         usize,
         *const u8,
+    ) -> *mut usize;
+
+    type GuildIconFn = unsafe extern "C-unwind" fn(
+        *mut usize,
+        *const u8,
+        u64,
+        *const u8,
+        usize,
+        *const u8,
+        u8,
+    ) -> *mut usize;
+
+    type GuildBannerFn = unsafe extern "C-unwind" fn(
+        *mut usize,
+        *const u8,
+        u64,
+        *const u8,
+        usize,
+        f32,
+        u8,
     ) -> *mut usize;
 
     /// Sets what the detours do besides swapping: AlwaysAnimate (`animate`), and whether the
@@ -316,6 +369,8 @@ mod install {
             Builder::Decoration => (decoration as DecorationFn as *const (), &DECORATION),
             Builder::Avatar => (avatar as AvatarFn as *const (), &AVATAR),
             Builder::ChannelIcon => (channel_icon as BannerFn as *const (), &CHANNEL_ICON),
+            Builder::GuildIcon => (guild_icon as GuildIconFn as *const (), &GUILD_ICON),
+            Builder::GuildBanner => (guild_banner as GuildBannerFn as *const (), &GUILD_BANNER),
         };
         if original.load(Ordering::Acquire) != 0 {
             return Err(HookError::Detour(format!(
@@ -397,6 +452,43 @@ mod install {
         unsafe {
             let original: BannerFn = std::mem::transmute(CHANNEL_ICON.load(Ordering::Acquire));
             original(out, config, channel, hash, hash_len, options)
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe extern "C-unwind" fn guild_icon(
+        out: *mut usize,
+        config: *const u8,
+        guild: u64,
+        hash: *const u8,
+        hash_len: usize,
+        options: *const u8,
+        lossless: u8,
+    ) -> *mut usize {
+        let mut copy = [0u8; OPTIONS];
+        let options = options_for(options, &mut copy);
+        // SAFETY: as in `user_banner`.
+        unsafe {
+            let original: GuildIconFn = std::mem::transmute(GUILD_ICON.load(Ordering::Acquire));
+            original(out, config, guild, hash, hash_len, options, lossless)
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe extern "C-unwind" fn guild_banner(
+        out: *mut usize,
+        config: *const u8,
+        guild: u64,
+        hash: *const u8,
+        hash_len: usize,
+        scale: f32,
+        animated: u8,
+    ) -> *mut usize {
+        let animated = super::banner_animated(animated, ANIMATE.load(Ordering::Acquire));
+        // SAFETY: as in `user_banner`; the record the original builds holds `animated` at `+8`.
+        unsafe {
+            let original: GuildBannerFn = std::mem::transmute(GUILD_BANNER.load(Ordering::Acquire));
+            original(out, config, guild, hash, hash_len, scale, animated)
         }
     }
 
@@ -537,6 +629,82 @@ mod install {
             let null = std::ptr::null();
             // SAFETY: the stand-in only writes the record.
             taken(|out| unsafe { f(out, null, asset.as_ptr(), len, 5 as *const u8) })
+        }
+
+        #[inline(never)]
+        unsafe extern "C-unwind" fn guild_icon_stand_in(
+            out: *mut usize,
+            _config: *const u8,
+            guild: u64,
+            _hash: *const u8,
+            hash_len: usize,
+            options: *const u8,
+            lossless: u8,
+        ) -> *mut usize {
+            // SAFETY: the test passes a live 12-byte record.
+            let animate = unsafe { *options.add(super::super::ANIMATE_AT) };
+            let text = format!("cdn/icon/{guild}/{hash_len}/{animate}/{lossless}");
+            build(out, black_box(&text))
+        }
+
+        #[inline(never)]
+        unsafe extern "C-unwind" fn guild_banner_stand_in(
+            out: *mut usize,
+            _config: *const u8,
+            guild: u64,
+            _hash: *const u8,
+            hash_len: usize,
+            scale: f32,
+            animated: u8,
+        ) -> *mut usize {
+            let text = format!("cdn/guild-banner/{guild}/{hash_len}/{scale}/{animated}");
+            build(out, black_box(&text))
+        }
+
+        /// The server icon and banner detours pass every argument, the stack ones included, and
+        /// allow animation in a copy of the record or in the banner's own argument. The client's
+        /// record is left as it was. Needs no `attach`: neither swaps a picture.
+        #[test]
+        fn the_server_detours_allow_animation_and_pass_every_argument() {
+            let mut set = HookSet::new();
+            // SAFETY: each stand-in has its builder's signature.
+            unsafe {
+                prepare(
+                    &mut set,
+                    Builder::GuildIcon,
+                    guild_icon_stand_in as GuildIconFn as usize,
+                )
+                .unwrap();
+                prepare(
+                    &mut set,
+                    Builder::GuildBanner,
+                    guild_banner_stand_in as GuildBannerFn as usize,
+                )
+                .unwrap();
+            }
+            set.install_all().unwrap();
+            let record = [0x50u8, 0, 0, 0, 0, 0, 0x80, 0x3f, 0, 1, 0, 0];
+            let icon = black_box(guild_icon_stand_in as GuildIconFn);
+            let banner = black_box(guild_banner_stand_in as GuildBannerFn);
+            let null = std::ptr::null();
+            // SAFETY: the stand-ins only read the record and write the `String`.
+            let call_icon =
+                || taken(|out| unsafe { icon(out, null, 42, null, 34, record.as_ptr(), 1) });
+            // SAFETY: as above.
+            let call_banner = || taken(|out| unsafe { banner(out, null, 42, null, 34, 1.5, 0) });
+            // AlwaysAnimate is off until `set_modes` says so: the client's own values.
+            assert_eq!(call_icon(), "cdn/icon/42/34/0/1");
+            assert_eq!(call_banner(), "cdn/guild-banner/42/34/1.5/0");
+            ANIMATE.store(true, Ordering::Release);
+            assert_eq!(call_icon(), "cdn/icon/42/34/1/1");
+            assert_eq!(call_banner(), "cdn/guild-banner/42/34/1.5/1");
+            assert_eq!(
+                record[super::super::ANIMATE_AT],
+                0,
+                "the client's record is only read"
+            );
+            ANIMATE.store(false, Ordering::Release);
+            set.uninstall_all().unwrap();
         }
 
         /// The detours' state is one per process, so one test walks through every case.
@@ -695,7 +863,13 @@ mod tests {
         assert_eq!(builders(true, false), Builder::ALL);
         assert_eq!(
             builders(false, true),
-            [Builder::Avatar, Builder::UserBanner, Builder::ChannelIcon]
+            [
+                Builder::Avatar,
+                Builder::UserBanner,
+                Builder::ChannelIcon,
+                Builder::GuildIcon,
+                Builder::GuildBanner
+            ]
         );
         assert_eq!(
             builders(true, true),
@@ -703,9 +877,15 @@ mod tests {
                 Builder::UserBanner,
                 Builder::Decoration,
                 Builder::Avatar,
-                Builder::ChannelIcon
+                Builder::ChannelIcon,
+                Builder::GuildIcon,
+                Builder::GuildBanner
             ]
         );
+        assert_eq!(banner_animated(0, true), 1);
+        assert_eq!(banner_animated(0, false), 0);
+        assert_eq!(banner_animated(1, false), 1);
+        assert!(Builder::GuildIcon.picture().is_none() && Builder::GuildBanner.picture().is_none());
         assert!(builders(false, false).is_empty());
         assert!(wanted(&config(
             "[plugins.always_animate]\nenabled = true\n"
