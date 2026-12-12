@@ -1,6 +1,8 @@
 //! [`Gpui`], Discord's GPUI and Mana builders, from the Developer Mode switch
-//! row (`set-devmode`) and the `TesterUpdates` sign-in button, which call them
-//! in a fixed order on every desktop build.
+//! row (`set-devmode`) and the Updates page's sign-in button
+//! (`phoenix-updates-sign-in`, `tester-updates-sign-in` before the Tester
+//! Updates program's rename to Project Phoenix removed that id), which call
+//! them in a fixed order on every desktop build.
 
 use std::collections::HashMap;
 
@@ -328,7 +330,24 @@ pub fn gpui(ix: &Index<'_>) -> Found<Gpui> {
         .first()
         .ok_or("alloc_or_oom not found in Switch::on_change")?;
 
-    let (tester, anchor, _) = anchored(ix, b"tester-updates-sign-in")?;
+    // Canary 2.0.101441 and Stable 2.0.101321 no longer have the `tester-updates-sign-in` id at
+    // all (the Tester Updates program's own settings category was folded into the Updates page).
+    // `tester-updates-sign-in` stays the first try: on 2208 and 2498 it is a *different* button
+    // from `phoenix-updates-sign-in` (the Developer Options category's own copy, not the Updates
+    // page's), and the two pages' sign-in rows are built just differently enough that always
+    // preferring `phoenix-updates-sign-in` regressed `button_on_click`/`switch_on_change` there
+    // (`phoecord sigs` on 2208 and 2498, before vs. after this fallback: `gpui_layout`'s
+    // `handler_store` stopped finding either's Rc store). Only when `tester-updates-sign-in` is
+    // gone outright does this fall back to
+    // `phoenix-updates-sign-in`, the Updates page's own sign-in button -- id `"...Sign
+    // InDESKTOP_UPDATES_SIGN_INphoenix-updates-sign-inSign in to Project Phoenix for
+    // updates..."`, with exactly one loader on every build checked (2208, 2498, 101321, 101441),
+    // confirmed by its neighbouring literals ("phoenix-updates-check", the update channel picker,
+    // "Checking For Updates", ...). The shape this function reads off the calls after the anchor
+    // -- `Button::new` then an `ActionRow` opening with `div_new` and `flex` -- is the same for
+    // either page's row.
+    let (tester, anchor, _) = anchored(ix, b"tester-updates-sign-in")
+        .or_else(|_| anchored(ix, b"phoenix-updates-sign-in"))?;
     let after_btn = tester
         .calls_at()
         .into_iter()
