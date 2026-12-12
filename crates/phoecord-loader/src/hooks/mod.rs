@@ -75,7 +75,7 @@ pub mod collapse_channels;
 /// Colours outside the palette: `[remap]` on the client's colour builder (task 3.1.4).
 pub mod colour_remap;
 pub mod composer_probe;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod context_menu;
 pub mod deleted_messages;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -107,7 +107,7 @@ pub mod image_zoom;
 /// The UI kit's nodes as the client's elements (task 2.4.9).
 pub mod kit_draw;
 /// Which plugin entries a context menu draws for its message or channel.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(native_hooks)]
 pub mod menu_gate;
 /// What a menu hook shows and where its clicks go, on every target (`context_menu`, `chat_bar`, `shortcut`).
 pub mod menu_sink;

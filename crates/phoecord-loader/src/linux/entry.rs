@@ -215,7 +215,12 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
     } else {
         crate::worker::prepare_linux_settings(log, &mut set, scan, base)
     };
-    if views.is_empty() && theme.is_none() && settings.is_none() {
+    let menus = if crate::hooks::skip::skipped("menus") {
+        None
+    } else {
+        crate::worker::prepare_linux_menus(log, &mut set, scan, base)
+    };
+    if views.is_empty() && theme.is_none() && settings.is_none() && menus.is_none() {
         return false;
     }
     let started = Instant::now();
@@ -239,6 +244,11 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             }
             if let Some(t) = theme {
                 crate::worker::start_linux_theme(log, t);
+            }
+            if let Some(names) = menus {
+                log.log(&format!(
+                    "context menu: hooked ({names}); plugin entries show there"
+                ));
             }
             if let Some(s) = settings {
                 log.log("settings page: hooked (render, title; the sidebar's list call next)");
