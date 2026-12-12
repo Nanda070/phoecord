@@ -23,6 +23,8 @@ pub const BUTTON: &str = "counts";
 
 const EVENTS: &[&str] = &[
     "READY",
+    "READY_SUPPLEMENTAL",
+    "PRESENCES_REPLACE",
     "PRESENCE_UPDATE",
     "RELATIONSHIP_ADD",
     "RELATIONSHIP_REMOVE",
@@ -55,6 +57,8 @@ impl Mode {
 struct State {
     guilds: Guilds,
     friends: HashSet<u64>,
+    /// Other relationships (blocked, pending): never counted, whatever presences say.
+    others: HashSet<u64>,
     online: HashSet<u64>,
 }
 
@@ -68,40 +72,68 @@ impl State {
         }
     }
 
+    /// The friends and who is online in one list of presences (`merged_presences.friends`, a
+    /// `PRESENCES_REPLACE`): everyone in `merged_presences.friends` is a friend, whatever the
+    /// relationships say.
+    fn presences(&mut self, list: Option<&Val>, friends: bool) {
+        for p in list.map(Val::as_list).unwrap_or(&[]) {
+            let status = p.str_at(&["status"]).unwrap_or("online").to_string();
+            let user = p.id_at(&["user_id"]).or_else(|| p.id_at(&["user", "id"]));
+            if friends && let Some(id) = user.filter(|id| !self.others.contains(id)) {
+                self.friends.insert(id);
+            }
+            self.presence(user, &status);
+        }
+    }
+
+    fn relationship(&mut self, r: &Val) {
+        let Some(id) = r
+            .id_at(&["id"])
+            .or_else(|| r.id_at(&["user_id"]))
+            .or_else(|| r.id_at(&["user", "id"]))
+        else {
+            return;
+        };
+        if r.get("type").and_then(Val::as_i64) == Some(1) {
+            self.others.remove(&id);
+            self.friends.insert(id);
+        } else {
+            self.friends.remove(&id);
+            self.others.insert(id);
+        }
+    }
+
     fn observe(&mut self, name: &str, d: &Val) {
         self.guilds.observe(name, d);
         match name {
-            "READY" => {
-                self.friends.clear();
-                self.online.clear();
+            "READY" | "READY_SUPPLEMENTAL" => {
+                // Only a READY starts over: the supplemental one adds to it, whichever of the
+                // two carries the presences.
+                if name == "READY" {
+                    self.friends.clear();
+                    self.others.clear();
+                    self.online.clear();
+                }
                 for r in d.get("relationships").map(Val::as_list).unwrap_or(&[]) {
-                    if r.get("type").and_then(Val::as_i64) == Some(1)
-                        && let Some(id) = r.id_at(&["id"]).or_else(|| r.id_at(&["user", "id"]))
-                    {
-                        self.friends.insert(id);
-                    }
+                    self.relationship(r);
                 }
-                let friends = d.at(&["merged_presences", "friends"]);
-                for p in friends.map(Val::as_list).unwrap_or(&[]) {
-                    let status = p.str_at(&["status"]).unwrap_or("online").to_string();
-                    self.presence(p.id_at(&["user_id"]), &status);
-                }
+                self.presences(d.at(&["merged_presences", "friends"]), true);
             }
-            "RELATIONSHIP_ADD" => {
-                if d.get("type").and_then(Val::as_i64) == Some(1)
-                    && let Some(id) = d.id_at(&["id"]).or_else(|| d.id_at(&["user", "id"]))
-                {
-                    self.friends.insert(id);
-                }
+            "PRESENCES_REPLACE" => {
+                self.online.clear();
+                self.presences(Some(d), false);
             }
+            "RELATIONSHIP_ADD" => self.relationship(d),
             "RELATIONSHIP_REMOVE" => {
-                if let Some(id) = d.id_at(&["id"]) {
+                if let Some(id) = d.id_at(&["id"]).or_else(|| d.id_at(&["user_id"])) {
                     self.friends.remove(&id);
+                    self.others.remove(&id);
                     self.online.remove(&id);
                 }
             }
-            // Guild presences carry the user too; only friends count.
-            "PRESENCE_UPDATE" if d.get("guild_id").is_none() => {
+            // Guild presences carry the user too; only friends count. A friend's presence has
+            // no `guild_id`, or a null one.
+            "PRESENCE_UPDATE" if d.get("guild_id").is_none_or(|g| g.snowflake().is_none()) => {
                 let status = d.str_at(&["status"]).unwrap_or("offline").to_string();
                 self.presence(d.id_at(&["user", "id"]), &status);
             }
@@ -264,6 +296,71 @@ mod tests {
             "RELATIONSHIP_REMOVE",
             r#"{"d":{"id":"2","type":1}}"#,
         );
+        assert_eq!(*text.lock().unwrap(), "0 online");
+    }
+
+    #[test]
+    fn a_friends_presence_with_a_null_guild_id_counts() {
+        let text = Arc::new(Mutex::new(String::new()));
+        let p = ServerListIndicators::with_text(text.clone());
+        let mut h = Rec::default();
+        ready(&p, &mut h);
+        // The client's wire form: the key is there, null (JSON) or `nil` (ETF).
+        dispatch(
+            &p,
+            &mut h,
+            "PRESENCE_UPDATE",
+            r#"{"d":{"guild_id":null,"user":{"id":"2"},"status":"online"}}"#,
+        );
+        assert_eq!(*text.lock().unwrap(), "2 online");
+        let mut payload = j(r#"{"d":{"user":{"id":"1"},"status":"offline"}}"#);
+        payload
+            .get_mut("d")
+            .unwrap()
+            .set("guild_id", Val::Atom("nil".into()));
+        p.on_event(
+            &mut h,
+            Event::Dispatch {
+                name: "PRESENCE_UPDATE",
+                payload: &mut payload,
+                extra: &mut Vec::new(),
+            },
+        );
+        assert_eq!(*text.lock().unwrap(), "1 online");
+    }
+
+    #[test]
+    fn presences_that_come_in_the_supplemental_ready_or_without_relationships_count() {
+        let text = Arc::new(Mutex::new(String::new()));
+        let p = ServerListIndicators::with_text(text.clone());
+        let mut h = Rec::default();
+        // READY without the presences, then READY_SUPPLEMENTAL with them: the second adds, it
+        // does not start over.
+        dispatch(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"d":{"relationships":[{"id":"1","type":1}]}}"#,
+        );
+        assert_eq!(*text.lock().unwrap(), "0 online");
+        dispatch(
+            &p,
+            &mut h,
+            "READY_SUPPLEMENTAL",
+            r#"{"d":{"merged_presences":{"friends":[
+                {"user_id":"1","status":"dnd"},{"user_id":"9","status":"online"}]}}}"#,
+        );
+        // 9 is in the friends' list of presences: a friend whatever the relationships say.
+        assert_eq!(*text.lock().unwrap(), "2 online");
+        dispatch(
+            &p,
+            &mut h,
+            "PRESENCES_REPLACE",
+            r#"{"d":[{"user":{"id":"9"},"status":"online"}]}"#,
+        );
+        assert_eq!(*text.lock().unwrap(), "1 online");
+        // A new READY forgets both.
+        dispatch(&p, &mut h, "READY", r#"{"d":{}}"#);
         assert_eq!(*text.lock().unwrap(), "0 online");
     }
 

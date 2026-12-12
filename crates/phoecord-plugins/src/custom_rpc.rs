@@ -78,7 +78,9 @@ impl CustomRpc {
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("CustomRPC".into());
                 m.menu = vec![
-                    MenuEntry::new(BUTTON, "server-list-rpc-preview").in_menu(MenuKind::ServerList),
+                    MenuEntry::new(BUTTON, "server-list-rpc-preview")
+                        .with_icon("WindowLaunch")
+                        .in_menu(MenuKind::ServerList),
                 ];
                 m
             },

@@ -64,8 +64,11 @@ impl SpoilerMode {
                     "Send your messages and files behind a spoiler",
                 );
                 m.authors = vec!["Cheterin Group".into()];
-                m.menu =
-                    vec![MenuEntry::new(BUTTON, "chat-bar-spoiler").in_menu(MenuKind::ChatBar)];
+                m.menu = vec![
+                    MenuEntry::new(BUTTON, "chat-bar-spoiler")
+                        .with_icon("EyeSlash")
+                        .in_menu(MenuKind::ChatBar),
+                ];
                 m
             },
             armed,

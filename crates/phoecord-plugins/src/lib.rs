@@ -1800,6 +1800,34 @@ mod tests {
         }
     }
 
+    /// The buttons that were text pills (the chat bar's and the server list's) are icons of the
+    /// client now: each of these plugins names one that exists in Phoenix 2.0.101321.
+    #[test]
+    fn the_plugin_buttons_that_were_pills_name_a_client_icon() {
+        use phoecord_core::MenuKind;
+        const ICONS: &[(&str, MenuKind, &str)] = &[
+            ("spoiler_mode", MenuKind::ChatBar, "EyeSlash"),
+            ("preview_message", MenuKind::ChatBar, "Eye"),
+            ("jump_to_top", MenuKind::ChatBar, "ArrowLargeUp"),
+            ("sort_friend_requests", MenuKind::ServerList, "UserCircle"),
+            ("custom_rpc", MenuKind::ServerList, "WindowLaunch"),
+        ];
+        let plugins = super::builtin();
+        for (id, kind, icon) in ICONS {
+            let p = plugins
+                .iter()
+                .find(|p| p.manifest().id == *id)
+                .unwrap_or_else(|| panic!("{id}"));
+            let entry = p
+                .manifest()
+                .menu
+                .iter()
+                .find(|e| e.menu == *kind)
+                .unwrap_or_else(|| panic!("{id} has no {kind:?} entry"));
+            assert_eq!(entry.icon.as_deref(), Some(*icon), "{id}");
+        }
+    }
+
     /// The observer's allowlist names real built-in plugins, leaves MessageLogger out (the proxy
     /// rewrites its delete), and holds nothing that reaches the network.
     #[test]

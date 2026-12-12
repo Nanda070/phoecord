@@ -149,6 +149,9 @@ pub struct Button {
     pub entry: String,
     /// Its label, already in the user's language.
     pub label: String,
+    /// The client icon it is drawn as, by name (`Eye`), its label then the tooltip; `None`: a
+    /// text button.
+    pub icon: Option<String>,
 }
 
 /// SilentMessageToggle's plugin id: its button is an icon, as in Vencord.
@@ -158,6 +161,19 @@ const DEAFEN: &str = "fake_deafen";
 /// The client's own input icons' colour, and the red of a silent send.
 const ICON_GREY: u32 = 0x00b5_bac1;
 const ICON_RED: u32 = 0x00f2_3f43;
+/// A plugin's icon while its state is on (the blurple, lightened for the dark background).
+const ICON_ON: u32 = 0x0094_9cf7;
+
+/// Whether `b` is drawn as an icon button beside the client's: the bell, the glasses, or a
+/// plugin that names an icon.
+fn is_icon(b: &Button) -> bool {
+    b.plugin == SILENT
+        || b.plugin == DEAFEN
+        || b.icon
+            .as_deref()
+            .and_then(crate::ui::kit::icon_path)
+            .is_some()
+}
 
 /// The `index`th plugin button (of the shown ones), in the state `on`.
 pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
@@ -177,6 +193,22 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
             .press(press);
     }
     if b.plugin != SILENT {
+        // A plugin's own icon, drawn as the client's: the label is its tooltip.
+        if let Some(path) = b.icon.as_deref().and_then(crate::ui::kit::icon_path) {
+            let color = match on {
+                Some(true) => ICON_ON,
+                _ => ICON_GREY,
+            };
+            let icon = Node::Icon {
+                path,
+                size: 18.0,
+                color,
+                text: crate::ui::kit::icon_fallback(&b.label),
+            };
+            return Node::stack(crate::ui::kit::Axis::Row, 0.0, vec![icon])
+                .surface(crate::ui::kit::Surface::IconButton)
+                .press(press);
+        }
         return Node::button(b.label.clone(), tone(on), press);
     }
     let silent = on == Some(true);
@@ -227,6 +259,7 @@ pub fn buttons_of(items: Vec<crate::hooks::menu_sink::Item>) -> Vec<Button> {
             plugin: i.plugin,
             entry: i.entry,
             label: i.label,
+            icon: i.icon,
         })
         .collect()
 }
@@ -377,7 +410,7 @@ impl ChatBar {
         let (mut icons, rest): (Vec<_>, Vec<_>) = self
             .buttons_now()
             .into_iter()
-            .partition(|(i, b, _)| (b.plugin == SILENT || b.plugin == DEAFEN) && *i < MAX_BUTTONS);
+            .partition(|(i, b, _)| is_icon(b) && *i < MAX_BUTTONS);
         // The bell stays nearest the client's icons.
         icons.sort_by_key(|(_, b, _)| b.plugin != SILENT);
         let icons = icons
@@ -902,6 +935,7 @@ mod tests {
                 plugin: "silent".into(),
                 entry: "toggle".into(),
                 label: "🔕 Silent".into(),
+                icon: None,
             }
         );
         assert!(buttons[1..].iter().all(|b| b.plugin == "many"));
@@ -915,6 +949,7 @@ mod tests {
             plugin: "p".into(),
             entry: e.into(),
             label: e.to_uppercase(),
+            icon: None,
         };
         let one = row(None, &[(0, b("x"), None)]).unwrap();
         assert_eq!(one.texts(), ["X"], "a single button is not wrapped");
@@ -1210,6 +1245,33 @@ mod tests {
     }
 
     #[test]
+    fn a_plugin_that_names_an_icon_gets_an_icon_button_with_its_label_as_tooltip() {
+        let _guard = shared();
+        let mut named = item("preview_message", "preview", "Preview Message", "chat_bar");
+        named.icon = Some("Eye".into());
+        let plain = item("other", "x", "Other", "chat_bar");
+        let (bar, _clicks) = plugin_bar(vec![named, plain], Arc::new(AtomicBool::new(false)));
+        let (icons, rest) = bar.split("Translate");
+        assert_eq!(icons.len(), 1);
+        assert_eq!(icons[0].tip.as_deref(), Some("Preview Message"));
+        let shown = format!("{:?}", icons[0].node);
+        assert!(shown.contains("icons/Eye.svg"), "{shown}");
+        assert!(shown.contains("IconButton"), "{shown}");
+        assert!(!shown.contains("Preview Message"), "no text pill: {shown}");
+        // The fallback where the client lacks the icon is a letter, not the words.
+        assert!(shown.contains("\"P\""), "{shown}");
+        // The text button stays in the row.
+        assert_eq!(rest.unwrap().texts(), ["Other"]);
+        // A name that is no icon path leaves a text button.
+        let mut odd = item("p", "x", "Odd", "chat_bar");
+        odd.icon = Some("../x".into());
+        let (bar, _clicks) = plugin_bar(vec![odd], Arc::new(AtomicBool::new(false)));
+        let (icons, rest) = bar.split("Translate");
+        assert!(icons.is_empty());
+        assert_eq!(rest.unwrap().texts(), ["Odd"]);
+    }
+
+    #[test]
     fn fake_deafen_is_an_icon_with_its_label_as_tooltip_red_only_while_on() {
         let _guard = shared();
         for on in [false, true] {
@@ -1217,6 +1279,7 @@ mod tests {
                 plugin: DEAFEN.into(),
                 entry: "toggle".into(),
                 label: "Turn it".into(),
+                icon: None,
             };
             let shown = format!("{:?}", plugin_button(0, &button, Some(on)));
             assert!(!shown.contains("Turn it"), "{shown}");

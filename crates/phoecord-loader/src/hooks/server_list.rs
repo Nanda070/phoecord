@@ -54,8 +54,10 @@ pub struct Button {
     pub plugin: String,
     /// Its entry id, as the click event's `entry`.
     pub entry: String,
-    /// Its label, already in the user's language.
+    /// Its label, already in the user's language (or the plugin's live text, [`Texts`]).
     pub label: String,
+    /// The client icon it is drawn as, by name (`UserCircle`); `None`: its [`compact`] text.
+    pub icon: Option<String>,
 }
 
 /// The server list's plugin buttons among a sink's menu entries, in order, at most
@@ -69,6 +71,7 @@ pub fn buttons_of(items: Vec<Item>) -> Vec<Button> {
             plugin: i.plugin,
             entry: i.entry,
             label: i.label,
+            icon: i.icon,
         })
         .collect()
 }
@@ -84,33 +87,85 @@ const READ_ALL: &str = "read_all_notifications_button";
 /// The hover group of Read All's tooltip.
 const TIP_GROUP: &str = "phoecord-rail-tip";
 /// The tooltip's width: within the server list's.
-const TIP_WIDTH: f32 = 64.0;
+const TIP_WIDTH: f32 = 72.0;
 
-/// The `index`th button as a kit node, and the name its tooltip shows: Read All as a round icon
-/// (named over it while the pointer is on it), any other as a small pill that fits the list's
-/// width.
+/// The room a tooltip has beside the rail's own width, and the characters of a line in it.
+const TIP_LINE_CHARS: usize = 10;
+
+/// What a button too small for words shows of `label`: the first word of each line (`3 online`
+/// is `3`), at most [`COMPACT_CHARS`] letters each, at most two lines.
+pub fn compact(label: &str) -> Vec<String> {
+    label
+        .lines()
+        .filter_map(|l| l.split_whitespace().next())
+        .take(2)
+        .map(|w| w.chars().take(COMPACT_CHARS).collect())
+        .collect()
+}
+
+/// The letters of a [`compact`] line a round button has room for.
+const COMPACT_CHARS: usize = 3;
+
+/// A tooltip's text: the label on one line.
+fn tip_text(label: &str) -> String {
+    label
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// How far above its button a tooltip of `text` sits: one line, 26 px; a line more, 14 px more
+/// (the tip is as wide as the rail, so a longer name wraps).
+fn tip_top(text: &str) -> f32 {
+    let lines = text.chars().count().div_ceil(TIP_LINE_CHARS).max(1);
+    -(12.0 + 14.0 * lines as f32)
+}
+
+/// The `index`th button as a kit node, and the name its tooltip shows. Every button is a round
+/// [`Surface::RailIcon`], as wide as the list's own icons, so none is wider than the list:
+/// the plugin's icon when it names one (Read All has its own), else the first words of its text
+/// ([`compact`]). The tooltip carries the full label.
 pub fn node(index: usize, b: &Button) -> (Node, Option<String>) {
     let press = Press {
         id: format!("server-list-{}-{}", b.plugin, b.entry),
         key: index,
     };
-    if b.plugin != READ_ALL {
-        let text = Node::text(b.label.clone(), Tone::Text, Size::Caption);
-        let pill = Node::stack(Axis::Row, 0.0, vec![text])
-            .surface(Surface::Chip)
-            .press(press);
-        return (pill, None);
-    }
-    let icon = Node::Icon {
-        path: "icons/DoubleCheckmark.svg",
-        size: 18.0,
-        color: 0x00b5_bac1,
-        text: "\u{2713}\u{2713}".into(),
+    let own = b.icon.as_deref().and_then(crate::ui::kit::icon_path);
+    let icon = own.or((b.plugin == READ_ALL).then_some("icons/DoubleCheckmark.svg"));
+    let inner = match icon {
+        Some(path) => Node::Icon {
+            path,
+            size: 18.0,
+            color: 0x00b5_bac1,
+            text: if b.plugin == READ_ALL {
+                "\u{2713}\u{2713}".into()
+            } else {
+                crate::ui::kit::icon_fallback(&b.label)
+            },
+        },
+        None => {
+            let lines = compact(&b.label);
+            let texts: Vec<Node> = if lines.is_empty() {
+                vec![Node::text(
+                    crate::ui::kit::icon_fallback(&b.label),
+                    Tone::Text,
+                    Size::Caption,
+                )]
+            } else {
+                lines
+                    .into_iter()
+                    .map(|l| Node::text(l, Tone::Text, Size::Caption))
+                    .collect()
+            };
+            Node::stack(Axis::Column, 0.0, texts)
+        }
     };
-    let button = Node::stack(Axis::Row, 0.0, vec![icon])
+    let button = Node::stack(Axis::Row, 0.0, vec![inner])
         .surface(Surface::RailIcon)
         .press(press);
-    (button, Some(b.label.clone()))
+    (button, Some(tip_text(&b.label)))
 }
 
 /// What the buttons read and do.
@@ -293,7 +348,7 @@ pub unsafe fn decorate(
                         group: TIP_GROUP,
                         text,
                         width: TIP_WIDTH,
-                        top: -26.0,
+                        top: tip_top(text),
                     },
                 )
             },
@@ -481,6 +536,56 @@ mod tests {
             menu: menu.into(),
             icon: None,
         }
+    }
+
+    fn button(plugin: &str, label: &str, icon: Option<&str>) -> Button {
+        Button {
+            plugin: plugin.into(),
+            entry: "e".into(),
+            label: label.into(),
+            icon: icon.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn every_rail_button_is_a_round_icon_never_a_wide_pill() {
+        for b in [
+            button("friends", "Friend Requests", Some("UserCircle")),
+            button("indicators", "12 online\n340 servers", None),
+            button("rpc", "RPC", None),
+            button("rpc", "Some very long name indeed", Some("../bad")),
+            button(READ_ALL, "Read all", None),
+        ] {
+            let (node, tip) = node(0, &b);
+            let Node::Box(boxed) = &node else {
+                panic!("a box: {node:?}");
+            };
+            assert_eq!(boxed.surface, Surface::RailIcon, "{b:?}");
+            assert!(tip.is_some(), "{b:?}");
+            // Only icons and short texts inside: nothing that could widen the list.
+            let shown = format!("{node:?}");
+            assert!(!shown.contains("Friend Requests"), "{shown}");
+            assert!(!shown.contains("Some very long name"), "{shown}");
+        }
+        let (node, tip) = node(0, &button("friends", "Friend Requests", Some("UserCircle")));
+        assert!(format!("{node:?}").contains("icons/UserCircle.svg"));
+        assert_eq!(tip.as_deref(), Some("Friend Requests"));
+    }
+
+    #[test]
+    fn counts_show_their_numbers_and_the_tooltip_the_whole_text() {
+        assert_eq!(compact("12 online\n340 servers"), ["12", "340"]);
+        assert_eq!(compact("1234567 online"), ["123"]);
+        assert!(compact("").is_empty());
+        let (node, tip) = node(0, &button("i", "12 online\n340 servers", None));
+        let shown = format!("{node:?}");
+        assert!(
+            shown.contains("\"12\"") && shown.contains("\"340\""),
+            "{shown}"
+        );
+        assert!(!shown.contains("online"), "{shown}");
+        assert_eq!(tip.as_deref(), Some("12 online, 340 servers"));
+        assert!(tip_top("RPC") > tip_top("a longer tooltip text over two lines"));
     }
 
     #[derive(Default)]

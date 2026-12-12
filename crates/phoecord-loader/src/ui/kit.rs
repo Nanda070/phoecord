@@ -145,6 +145,35 @@ pub const TYPING_INDENT: f32 = 16.0;
 /// The side of a [`Surface::IconButton`].
 pub const ICON_BUTTON: f32 = 32.0;
 
+/// The bundled icon `icons/<name>.svg` of a client icon `name` (`Eye`, as a menu entry names it),
+/// for a [`Node::Icon`] (its path is `'static`: each name is kept once). `None` for anything but a
+/// short run of letters and digits, so a plugin's string never builds an odd path.
+pub fn icon_path(name: &str) -> Option<&'static str> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock, PoisonError};
+    static KEPT: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    if name.is_empty() || name.len() > 48 || !name.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let mut kept = KEPT
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let path = kept
+        .entry(name.to_owned())
+        .or_insert_with(|| Box::leak(format!("icons/{name}.svg").into_boxed_str()));
+    Some(*path)
+}
+
+/// What stands in for an icon the client cannot draw: the first letter of `label`, upper case.
+pub fn icon_fallback(label: &str) -> String {
+    label
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_else(|| "\u{2022}".into())
+}
+
 /// One thing to draw.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
@@ -334,6 +363,20 @@ impl Node {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_icon_name_becomes_the_clients_svg_path_once() {
+        assert_eq!(icon_path("EyeSlash"), Some("icons/EyeSlash.svg"));
+        assert!(std::ptr::eq(
+            icon_path("Eye").unwrap(),
+            icon_path("Eye").unwrap()
+        ));
+        for odd in ["", "../x", "a b", "Eye.svg", &"A".repeat(60)] {
+            assert_eq!(icon_path(odd), None, "{odd:?}");
+        }
+        assert_eq!(icon_fallback("jump to top"), "J");
+        assert_eq!(icon_fallback("  "), "\u{2022}");
+    }
 
     #[test]
     fn tones_are_discords_colours_and_text_is_the_clients() {

@@ -67,7 +67,11 @@ impl PreviewMessage {
         );
         m.authors = vec!["Aria".into()];
         m.vencord = Some("PreviewMessage".into());
-        m.menu = vec![MenuEntry::new(BUTTON, "preview-message").in_menu(MenuKind::ChatBar)];
+        m.menu = vec![
+            MenuEntry::new(BUTTON, "preview-message")
+                .with_icon("Eye")
+                .in_menu(MenuKind::ChatBar),
+        ];
         PreviewMessage {
             manifest: m,
             state: Mutex::new(State::default()),

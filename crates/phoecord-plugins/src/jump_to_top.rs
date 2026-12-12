@@ -60,7 +60,9 @@ impl JumpToTop {
         m.authors = vec!["Kaerion".into()];
         m.vencord = Some("JumpToTop".into());
         m.menu = vec![
-            MenuEntry::new(BUTTON, "jump-to-top").in_menu(MenuKind::ChatBar),
+            MenuEntry::new(BUTTON, "jump-to-top")
+                .with_icon("ArrowLargeUp")
+                .in_menu(MenuKind::ChatBar),
             MenuEntry::new(MENU, "jump-to-top")
                 .with_icon("ArrowLargeUp")
                 .in_menu(MenuKind::Channel),

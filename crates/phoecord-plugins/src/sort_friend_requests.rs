@@ -91,7 +91,11 @@ impl SortFriendRequests {
         );
         m.authors = vec!["Megu".into()];
         m.vencord = Some("SortFriendRequests".into());
-        m.menu = vec![MenuEntry::new(BUTTON, "friend-requests").in_menu(MenuKind::ServerList)];
+        m.menu = vec![
+            MenuEntry::new(BUTTON, "friend-requests")
+                .with_icon("UserCircle")
+                .in_menu(MenuKind::ServerList),
+        ];
         SortFriendRequests { manifest: m }
     }
 
