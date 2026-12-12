@@ -2548,7 +2548,9 @@ pub fn member_count_surface(
         match pipe::request(&name, &Msg::MembersGet { id: 1, guild }).ok()? {
             Msg::MembersValue {
                 members, online, ..
-            } => Some((members.is_some() || online.is_some()).then_some(Counts { members, online })),
+            } => {
+                Some((members.is_some() || online.is_some()).then_some(Counts { members, online }))
+            }
             _ => None,
         }
     };

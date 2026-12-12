@@ -235,8 +235,7 @@ mod tests {
         }
         stand_in::take();
         // SAFETY: the stand-in builders over buffers of this test.
-        let hook =
-            unsafe { ServerTooltipHook::new(words, stand_in::BUILDERS, FIELD, source, ',') };
+        let hook = unsafe { ServerTooltipHook::new(words, stand_in::BUILDERS, FIELD, source, ',') };
         hook.after(&RenderCall {
             view: View::ServerTooltip,
             out: at,
