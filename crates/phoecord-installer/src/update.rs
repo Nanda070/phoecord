@@ -170,6 +170,10 @@ pub fn newest_after<'a>(releases: &'a [Release], current: &Version) -> Option<&'
         .max_by(|a, b| a.version.cmp(&b.version))
 }
 
+/// Said once in the log when portable mode skips the self-update.
+pub const PORTABLE_NOTE: &str =
+    "PhoeCord's self-update (updates come from the PhoeCord Portable launcher)";
+
 /// How this copy of PhoeCord was installed, which decides the file an update needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -424,6 +428,9 @@ pub enum Checked {
     UpToDate,
     /// Downloaded and verified; installed at the next start.
     Ready(Pending),
+    /// Portable mode: PhoeCord never updates itself (and asks nobody); the PhoeCord Portable
+    /// launcher does ([`PORTABLE_NOTE`]).
+    Portable,
     /// A newer release exists, but this kind of install is not updated automatically.
     Manual {
         version: String,
@@ -487,6 +494,8 @@ pub struct Updater<'a> {
     /// `minisign.pub` text; [`UPDATE_KEY`] outside tests.
     pub key: String,
     pub fetch: &'a dyn Fetch,
+    /// Portable mode (`phoecord_core::portable`): never asks for, downloads or runs a setup.
+    pub portable: bool,
 }
 
 impl<'a> Updater<'a> {
@@ -501,6 +510,7 @@ impl<'a> Updater<'a> {
             site: site_url(),
             key: UPDATE_KEY.to_string(),
             fetch,
+            portable: phoecord_core::portable::current().is_some(),
         }
     }
 
@@ -523,6 +533,9 @@ impl<'a> Updater<'a> {
     /// Look for a newer release and download it. `now` is Unix seconds; `force` ignores
     /// [`CHECK_EVERY`]. The error text is also kept in [`State::error`].
     pub fn check(&self, now: u64, force: bool) -> Result<Checked> {
+        if self.skip_portable() {
+            return Ok(Checked::Portable);
+        }
         let mut s = self.state();
         if !force
             && s.last_check
@@ -555,6 +568,16 @@ impl<'a> Updater<'a> {
         };
         self.save(&s)?;
         r
+    }
+
+    /// Portable mode: `true`, and the skip said once in the log. No request, no download, no setup.
+    pub fn skip_portable(&self) -> bool {
+        if self.portable
+            && let Some(line) = phoecord_core::portable::note_skipped(PORTABLE_NOTE)
+        {
+            tracing::info!("{line}");
+        }
+        self.portable
     }
 
     fn check_now(&self, s: &mut State) -> Result<Checked> {
@@ -691,6 +714,9 @@ impl<'a> Updater<'a> {
     /// The downloaded installer to apply now, hashed again; a file that changed on disk is
     /// deleted and forgotten.
     pub fn ready(&self) -> Result<Option<(Pending, PathBuf)>> {
+        if self.skip_portable() {
+            return Ok(None);
+        }
         let mut s = self.state();
         let Some(p) = s.pending.clone() else {
             return Ok(None);
@@ -1248,6 +1274,7 @@ mod tests {
             site: None,
             key: owner().public(),
             fetch,
+            portable: false,
         }
     }
 
@@ -1763,6 +1790,20 @@ mod tests {
         );
         // Nothing but the list was fetched for a portable copy.
         assert_eq!(f.asked.borrow().len(), 2);
+    }
+
+    #[test]
+    fn portable_mode_never_asks_downloads_or_applies() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"setup", None);
+        let mut u = updater(t.path(), Kind::Nsis, &f);
+        u.portable = true;
+        assert_eq!(u.check(1, true).unwrap(), Checked::Portable);
+        assert_eq!(u.check(2, false).unwrap(), Checked::Portable);
+        assert!(u.ready().unwrap().is_none());
+        // No request, no state, no download in the data folder.
+        assert!(f.asked.borrow().is_empty());
+        assert!(!t.path().join(DIR).exists());
     }
 
     #[test]
