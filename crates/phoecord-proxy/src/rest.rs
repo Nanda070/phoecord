@@ -98,7 +98,30 @@ fn content_length(h: &HeaderMap) -> Option<u64> {
 fn is_json(h: &HeaderMap) -> bool {
     h.get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with("application/json"))
+        .is_some_and(|v| {
+            let v = v.trim().to_ascii_lowercase();
+            v.starts_with("application/json") || v.contains("+json") || v.starts_with("text/json")
+        })
+}
+
+/// The biggest body of a message write that has no JSON or multipart content type that is read
+/// to look for JSON (a message's JSON is a few KiB).
+const MAX_SNIFF: u64 = 1024 * 1024;
+
+/// A one-line description of a request body's framing, for the log (never its content).
+fn framing(h: &HeaderMap) -> String {
+    let get = |n: header::HeaderName| {
+        h.get(n)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("-")
+            .to_string()
+    };
+    format!(
+        "content-type {:?}, content-length {}, content-encoding {}",
+        get(header::CONTENT_TYPE),
+        get(header::CONTENT_LENGTH),
+        get(header::CONTENT_ENCODING)
+    )
 }
 
 /// A response made here instead of by Discord: a plugin's `Reply` (JSON body optional).
@@ -167,6 +190,7 @@ async fn forward(
     let mut stream = Some(body);
     let mut json = None;
     let mut multipart = false;
+    let mut sniffed = false;
     // A message send or edit with files (2.4.2 a): plugins see and may change `payload_json`.
     let mut form: Option<crate::multipart::Form> = None;
     if app.wants_request(&method, &route) {
@@ -188,6 +212,46 @@ async fn forward(
             form = crate::multipart::Form::parse(&ct, &b);
             json = form.as_ref().and_then(crate::multipart::Form::payload_json);
             multipart = json.is_some();
+            if json.is_none() {
+                // Plugins that read message sends (NoReplyMention, TextReplace...) see nothing
+                // of this one: say what it looks like.
+                let names = form.as_ref().map_or_else(
+                    || "unparsed".to_string(),
+                    |f| {
+                        f.parts
+                            .iter()
+                            .map(|p| p.name().unwrap_or_else(|| "?".into()))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    },
+                );
+                tracing::info!(
+                    "message write body not read: {method} {route}: multipart without payload_json (parts: {names}); {}",
+                    framing(&parts.headers)
+                );
+            }
+            kept = Some(b);
+        } else if is_message_write(&method, &route)
+            && !ct.to_ascii_lowercase().starts_with("multipart/")
+            && content_length(&parts.headers).is_none_or(|n| n <= MAX_SNIFF)
+        {
+            // A message write that does not say it is JSON: look at the body (Phoenix's client
+            // may leave the content type out). JSON found is read as if it had said so.
+            let b = stream.take().unwrap().collect().await?.to_bytes();
+            json = serde_json::from_slice(&b).ok().map(Val::from_json);
+            if json.is_some() {
+                sniffed = true;
+                tracing::info!(
+                    "message write body read as JSON without a JSON content type: {method} {route}; {}",
+                    framing(&parts.headers)
+                );
+            } else {
+                tracing::info!(
+                    "message write body not read: {method} {route}: {} bytes that are no JSON; {}",
+                    b.len(),
+                    framing(&parts.headers)
+                );
+            }
             kept = Some(b);
         } else if method == "POST" && route == "/interactions" && ct.starts_with("multipart/") {
             // Slash command interactions: plugins read `payload_json`; the body is never edited.
@@ -223,6 +287,12 @@ async fn forward(
             parts
                 .headers
                 .insert(header::CONTENT_LENGTH, HeaderValue::from(b.len()));
+            if sniffed {
+                parts.headers.insert(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/json"),
+                );
+            }
             full(b)
         }
         (_, _, Some(b), _) => full(b),
@@ -297,6 +367,38 @@ async fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn with_type(ct: Option<&str>) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        if let Some(ct) = ct {
+            h.insert(header::CONTENT_TYPE, HeaderValue::from_str(ct).unwrap());
+        }
+        h
+    }
+
+    #[test]
+    fn json_content_types_in_any_case_and_form() {
+        for ct in [
+            "application/json",
+            "application/json; charset=utf-8",
+            "Application/JSON",
+            "application/vnd.discord+json",
+        ] {
+            assert!(is_json(&with_type(Some(ct))), "{ct}");
+        }
+        for ct in [None, Some("text/plain"), Some("multipart/form-data; boundary=x")] {
+            assert!(!is_json(&with_type(ct)), "{ct:?}");
+        }
+    }
+
+    #[test]
+    fn framing_names_the_headers_and_never_the_body() {
+        let mut h = with_type(Some("application/octet-stream"));
+        h.insert(header::CONTENT_LENGTH, HeaderValue::from(42));
+        let f = framing(&h);
+        assert!(f.contains("application/octet-stream") && f.contains("42"), "{f}");
+        assert!(framing(&HeaderMap::new()).contains("content-type \"-\""));
+    }
 
     #[test]
     fn reads_payload_json_from_multipart() {

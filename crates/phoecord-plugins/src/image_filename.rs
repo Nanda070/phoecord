@@ -7,16 +7,25 @@
 //! or Imgur, whose file names say nothing.
 //!
 //! Here (task P.52) Phoenix has no tooltip layer a plugin can use, so the message menu gets
-//! "Image File Names": it asks Discord for the message and shows, in a notification, the same
-//! text Vencord's tooltip would for each of its images (attachments, then embed pictures), one
-//! per line. Not ported: the tooltip itself (no hook on hovering an image yet).
+//! "Image File Names": it asks Discord for the message and shows the same text Vencord's tooltip
+//! would for each of its images (attachments, then embed pictures), one per line, in a window
+//! over the client. A desktop notification is only the fallback: on the proxy transport it is a
+//! Windows toast of an app that is not registered, which does not show (found live on Stable
+//! 2.0.101321, 2026-12-13). A message that could not be read says so, in the log and in the
+//! window, instead of "no images". Not ported: the tooltip itself (no hook on hovering an image
+//! yet).
 
 use phoecord_core::plugin::HostResponse;
-use phoecord_core::{Event, EventKind, Host, Manifest, MenuEntry, Plugin, UiEvent, Val, Verdict};
+use phoecord_core::{
+    ButtonTone, Event, EventKind, Host, Manifest, MenuEntry, Modal, ModalButton, ModalItem, Plugin,
+    UiEvent, Val, Verdict,
+};
 
 const PLUGIN_ID: &str = "image_filename";
 /// The message menu entry.
 const MENU_NAMES: &str = "image_filenames";
+/// The window's id and its Close button.
+const WINDOW: &str = "image_filenames";
 /// Vencord's `ImageExtensionRe`.
 const EXTENSIONS: [&str; 6] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif"];
 /// Vencord's `GifHostRegex`: these hosts and their subdomains.
@@ -68,7 +77,7 @@ pub fn image_links(message: &Val) -> Vec<String> {
         }
     };
     for a in message.get("attachments").map(Val::as_list).unwrap_or(&[]) {
-        add(a.str_at(&["url"]));
+        add(a.str_at(&["url"]).or_else(|| a.str_at(&["proxy_url"])));
     }
     for e in message.get("embeds").map(Val::as_list).unwrap_or(&[]) {
         if matches!(e.str_at(&["type"]), Some("image" | "gifv")) {
@@ -119,19 +128,44 @@ impl ImageFilename {
             .setting("showFullUrl")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        let titles: Vec<String> = fetch(host, channel, id)
-            .map(|m| image_links(&m))
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|u| title(u, full))
-            .collect();
         let head = host.t("menu-image-filenames", &[]);
-        let body = if titles.is_empty() {
-            host.t("image-filename-none", &[])
-        } else {
-            titles.join("\n")
+        let lines: Vec<String> = match fetch(host, channel, id) {
+            Some(m) => image_links(&m)
+                .iter()
+                .filter_map(|u| title(u, full))
+                .collect(),
+            None => {
+                host.log(&format!(
+                    "image_filename: message {id} in channel {channel} could not be read \
+                     (GET /channels/{channel}/messages?limit=1&around={id} failed or did not list it)"
+                ));
+                let body = host.t("image-filename-unreadable", &[]);
+                return Self::window(host, &head, &[body]);
+            }
         };
-        host.notify(&head, &body);
+        host.log(&format!(
+            "image_filename: message {id}: {} image name(s)",
+            lines.len()
+        ));
+        if lines.is_empty() {
+            let body = host.t("image-filename-none", &[]);
+            return Self::window(host, &head, &[body]);
+        }
+        Self::window(host, &head, &lines);
+    }
+
+    /// `lines` in a window over the client; a notification when no window can be drawn.
+    fn window(host: &mut dyn Host, head: &str, lines: &[String]) {
+        let mut modal = Modal::new(WINDOW, head);
+        for line in lines {
+            modal = modal.with(ModalItem::Text(line.clone()));
+        }
+        let close = host.t("image-filename-close", &[]);
+        modal = modal.button(ModalButton::new("close", close).tone(ButtonTone::Primary));
+        if let Err(e) = host.open_modal(modal) {
+            host.log(&format!("image_filename: no window ({e}); notifying"));
+            host.notify(head, &lines.join("\n"));
+        }
     }
 }
 
@@ -188,7 +222,10 @@ mod tests {
     }
 
     fn host_with(message: &str) -> Rec {
-        let mut host = Rec::default();
+        let mut host = Rec {
+            draws_modals: true,
+            ..Rec::default()
+        };
         let mut ok = HostResponse::new(200);
         ok.body = Some(j(&format!("[{message}]")));
         host.rest_answers
@@ -207,6 +244,17 @@ mod tests {
         );
     }
 
+    fn lines(host: &Rec) -> Vec<String> {
+        host.modals[0]
+            .body
+            .iter()
+            .filter_map(|i| match i {
+                ModalItem::Text(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
     fn the_entry_lists_the_names_of_the_messages_images() {
         let message = r#"{"id":"20","attachments":[
@@ -216,23 +264,37 @@ mod tests {
                       {"type":"rich","image":{"url":"https://example.org/i/b.webp"}}]}"#;
         let mut host = host_with(message);
         click(&mut host);
+        assert_eq!(host.modals[0].title, "Image File Names");
         assert_eq!(
-            host.notes,
-            [(
-                "Image File Names".into(),
-                "a.png\nhttps://tenor.com/view/cat-123\nb.webp".into()
-            )]
+            lines(&host),
+            ["a.png", "https://tenor.com/view/cat-123", "b.webp"]
         );
+        assert!(host.notes.is_empty());
         let mut full = host_with(message);
         full.settings.insert("showFullUrl".into(), Val::Bool(true));
         click(&mut full);
-        assert!(
-            full.notes[0]
-                .1
-                .starts_with("https://cdn.discordapp.com/attachments/1/2/a.png")
-        );
+        assert!(lines(&full)[0].starts_with("https://cdn.discordapp.com/attachments/1/2/a.png"));
         let mut none = host_with(r#"{"id":"20","content":"hi"}"#);
         click(&mut none);
-        assert_eq!(none.notes[0].1, "This message has no images.");
+        assert_eq!(lines(&none), ["This message has no images."]);
+    }
+
+    #[test]
+    fn without_a_window_the_names_go_to_a_notification() {
+        let mut host = host_with(r#"{"id":"20","attachments":[{"url":"https://x.org/a.png"}]}"#);
+        host.draws_modals = false;
+        click(&mut host);
+        assert_eq!(host.notes, [("Image File Names".into(), "a.png".into())]);
+    }
+
+    #[test]
+    fn an_unreadable_message_is_not_reported_as_having_no_images() {
+        let mut host = Rec {
+            draws_modals: true,
+            ..Rec::default()
+        };
+        click(&mut host);
+        assert_eq!(lines(&host), ["The message could not be read."]);
+        assert!(host.logs.iter().any(|l| l.contains("could not be read")));
     }
 }

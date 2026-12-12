@@ -21,6 +21,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- ImageFilename: "Image File Names" in the message menu now opens a window over the client with the names (a notification only when no window can be drawn). On the proxy transport the notification was a Windows toast that never showed, so the entry did nothing visible; a message that cannot be read now says so in the window and in `phoecord.log` instead of "no images".
+- NoReplyMention and every plugin that reads message sends, on the proxy: a message send or edit whose body carries no JSON content type is read as JSON when it is one, and `phoecord.log` says (`message write body not read: ...`, with the content type, length and encoding, never the content) when a send could not be read at all, including a multipart send with no `payload_json`. NoReplyMention logs each reply it decided on (`replied_user set to false (was ...)`) and, once per run, the key names of the first send that is no reply. The cause of "the reply still pings" on Stable 2.0.101321 is read from these lines; the reply bar's own @ switch is the client's and stays as it shows.
+- SendAndForget logs each forward that went out through the proxy (`send_and_forget: forward sent ...`), next to `loader.log`'s `send_and_forget: enabled on`, so a live run shows whether the forward is seen and the patch is in.
 - QuickMention's card in PhoeCord's settings says "Mention a message's author from its menu" (it is an entry of the message menu, not a button on the actions bar).
 
 ## [1.0.2] - 2026-12-12

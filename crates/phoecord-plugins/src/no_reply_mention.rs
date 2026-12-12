@@ -17,12 +17,20 @@
 //! - `should_ping_listed` (default `true`): `true` pings only the listed users and roles, `false`
 //!   pings everyone except them.
 //!
+//! Live diagnosis (Stable 2.0.101321, proxy transport): the plugin writes one `phoecord.log` line
+//! per reply it decided on (`no_reply_mention: reply to <id>: replied_user set to false (was
+//! ...)`), and, once per run, the key names of the first message send that is no reply, so a
+//! send of another shape than `message_reference` shows in the log. No line at all for a reply
+//! means the proxy never handed the body to the plugin (it logs that itself: `message write body
+//! not read`).
+//!
 //! Not ported: `inverseShiftReply`. Holding Shift is a keyboard state of the client; the request
 //! does not say whether it was held.
 
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// How many messages' authors are remembered.
 const CACHE: usize = 5000;
@@ -64,6 +72,8 @@ impl Seen {
 pub struct NoReplyMention {
     manifest: Manifest,
     seen: Mutex<Seen>,
+    /// Whether the shape of a send without a reference was logged already.
+    shape_logged: AtomicBool,
 }
 
 impl NoReplyMention {
@@ -81,6 +91,7 @@ impl NoReplyMention {
                 m
             },
             seen: Mutex::new(Seen::default()),
+            shape_logged: AtomicBool::new(false),
         }
     }
 }
@@ -169,12 +180,22 @@ impl Plugin for NoReplyMention {
             } if is_send(method, route) => {
                 // A forward (`message_reference.type` 1) is not a reply.
                 let Some(reference) = body.get("message_reference") else {
+                    if !self.shape_logged.swap(true, Ordering::Relaxed) {
+                        host.log(&format!(
+                            "no_reply_mention: first send without message_reference, keys: {}",
+                            key_names(body)
+                        ));
+                    }
                     return Verdict::Pass;
                 };
                 if reference.at(&["type"]).and_then(Val::as_i64) == Some(1) {
                     return Verdict::Pass;
                 }
                 let Some(target) = reference.id_at(&["message_id"]) else {
+                    host.log(&format!(
+                        "no_reply_mention: message_reference without message_id, keys: {}",
+                        key_names(reference)
+                    ));
                     return Verdict::Pass;
                 };
                 let users = id_set(host, "user_list");
@@ -194,12 +215,37 @@ impl Plugin for NoReplyMention {
                     })
                 };
                 if should_mention(listed, ping_listed) {
+                    host.log(&format!(
+                        "no_reply_mention: reply to {target}: ping kept (listed: {listed})"
+                    ));
                     return Verdict::Pass;
                 }
-                set_replied_user_false(body)
+                let was = body
+                    .at(&["allowed_mentions", "replied_user"])
+                    .and_then(Val::as_bool);
+                let verdict = set_replied_user_false(body);
+                host.log(&format!(
+                    "no_reply_mention: reply to {target}: replied_user set to false (was {was:?})"
+                ));
+                verdict
             }
             _ => Verdict::Pass,
         }
+    }
+}
+
+/// The key names of a map, for the log (never values: they hold message text).
+fn key_names(v: &Val) -> String {
+    match v {
+        Val::Map(pairs) => pairs
+            .iter()
+            .map(|(k, _)| match k {
+                Val::Str(s) | Val::Atom(s) => s.clone(),
+                _ => "?".into(),
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+        _ => "not a map".into(),
     }
 }
 
@@ -420,6 +466,44 @@ mod tests {
                 .and_then(Val::as_bool),
             Some(false)
         );
+    }
+
+    #[test]
+    fn a_full_client_reply_body_is_handled() {
+        // The shape of a reply as Discord's clients send it: reference with channel and guild,
+        // `fail_if_not_exists`, an `allowed_mentions` that pings the replied user, nonce, flags.
+        let chain = Chain::new(vec![Box::new(NoReplyMention::new())]);
+        let mut h = Cfg::default();
+        let mut body = j(
+            r#"{"content":"ok","nonce":"1234567890123","tts":false,"flags":0,
+                "message_reference":{"type":0,"channel_id":"9","guild_id":"5","message_id":"50"},
+                "allowed_mentions":{"parse":["users","roles","everyone"],"replied_user":true},
+                "mobile_network_type":"unknown"}"#,
+        );
+        assert_eq!(reply(&chain, &mut h, &mut body), Outcome::Changed);
+        assert_eq!(
+            body.at(&["allowed_mentions", "replied_user"])
+                .and_then(Val::as_bool),
+            Some(false)
+        );
+        assert_eq!(body.str_at(&["content"]), Some("ok"));
+        // A body whose `allowed_mentions` is null, as some clients write it.
+        let mut nul = j(
+            r#"{"message_reference":{"message_id":"50"},"allowed_mentions":null}"#,
+        );
+        assert_eq!(reply(&chain, &mut h, &mut nul), Outcome::Changed);
+        assert_eq!(
+            nul.at(&["allowed_mentions", "replied_user"])
+                .and_then(Val::as_bool),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn log_lines_name_keys_never_values() {
+        let body = j(r#"{"content":"secret text","nonce":"1"}"#);
+        assert_eq!(key_names(&body), "content, nonce");
+        assert_eq!(key_names(&Val::Bool(true)), "not a map");
     }
 
     #[test]
