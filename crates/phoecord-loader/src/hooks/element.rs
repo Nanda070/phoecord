@@ -859,6 +859,57 @@ impl Builders {
         Ok(())
     }
 
+    /// Pushes onto the children of the `Div` at `div`, which is not yet an element, a new `div`
+    /// pinned at `at` (counted from that `div`'s own edges) that holds `children`: they lie over
+    /// what `div` holds and take no room in it. `Ok(false)`, with `div` left as it was, when there
+    /// is nothing to add, no styling, or a fresh `Div` does not look as expected. On an error
+    /// nothing has been pushed.
+    ///
+    /// # Safety
+    /// As [`Builders::push_into`].
+    pub unsafe fn pin_into(
+        &self,
+        div: usize,
+        children: &[Child],
+        at: Placement,
+    ) -> Result<bool, ElementError> {
+        let Some(styling) = self.styling else {
+            return Ok(false);
+        };
+        if children.is_empty() {
+            return Ok(false);
+        }
+        if self.text.is_none() && children.iter().any(|c| matches!(c, Child::Text(_))) {
+            return Err(ElementError::NoText);
+        }
+        let location = (&raw const LOCATION) as usize;
+        let mut holder = DivSlot([0; 0x90]);
+        // SAFETY: forwarded from the caller's contract; the holder has just been made, and a
+        // holder that cannot be pinned is given up unused (it stays in the frame's arena).
+        unsafe {
+            (self.div)(address(&mut holder), location);
+            if !styling.pin(address(&mut holder), at) {
+                return Ok(false);
+            }
+        }
+        let mut made = Vec::with_capacity(children.len());
+        for child in children {
+            // SAFETY: forwarded from the caller's contract.
+            made.push(unsafe { self.make(*child)? });
+        }
+        let mut element = AnySlot([0; 4]);
+        // SAFETY: each value is moved once: a push consumes an `AnyElement`, `into_any` the
+        // holder, and the last push the holder's element.
+        unsafe {
+            for child in &mut made {
+                (self.push_child)(address(&mut holder) + CHILDREN, address(child));
+            }
+            (self.into_any)(address(&mut element), address(&mut holder));
+            (self.push_child)(div + CHILDREN, address(&mut element));
+        }
+        Ok(true)
+    }
+
     /// Makes the `Div` at `div` stack its children from top to bottom; `false`, leaving it as
     /// it was, without the style functions and their layout.
     ///
@@ -2278,6 +2329,64 @@ mod tests {
         assert_eq!(pinned.bottom, (PIXELS, 88.0));
         assert_eq!(pinned.right, (PIXELS, 24.0));
         assert_ne!(out, ORIGINAL, "`out` holds the new root");
+    }
+
+    #[test]
+    fn a_div_pinned_into_another_is_its_last_child_and_lies_from_its_top_left() {
+        let div = 0x1000;
+        let at = Placement {
+            top: 8.0,
+            right: 156.0,
+            from_bottom: false,
+            from_left: true,
+        };
+        stand_in::take();
+        stand_in::take_looks();
+        // SAFETY: the builders are the stand-ins; `div` is only an address they record.
+        let done = unsafe { stand_in::BUILDERS.pin_into(div, &[Child::EmptyDiv], at) };
+        assert_eq!(done, Ok(true));
+        let looks = stand_in::take_looks();
+        let pinned = &looks
+            .iter()
+            .find(|l| l.layout.position == ABSOLUTE)
+            .expect("one div is pinned")
+            .layout;
+        assert_eq!(pinned.top, (PIXELS, 8.0));
+        assert_eq!(pinned.left, (PIXELS, 156.0));
+        let calls = stand_in::take();
+        let Some(stand_in::Call::Push { children, .. }) = calls.last() else {
+            panic!("the pinned element is pushed last: {calls:?}");
+        };
+        assert_eq!(*children, div + CHILDREN, "onto the div's own children");
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|c| matches!(c, stand_in::Call::Push { .. }))
+                .count(),
+            2,
+            "the child into the holder, the holder into the div"
+        );
+    }
+
+    #[test]
+    fn nothing_is_pinned_into_a_div_without_children_or_styling() {
+        let at = Placement {
+            top: 0.0,
+            right: 0.0,
+            from_bottom: false,
+            from_left: true,
+        };
+        stand_in::take();
+        // SAFETY: as above.
+        unsafe {
+            assert_eq!(stand_in::BUILDERS.pin_into(0x1000, &[], at), Ok(false));
+            let bare = Builders {
+                styling: None,
+                ..stand_in::BUILDERS
+            };
+            assert_eq!(bare.pin_into(0x1000, &[Child::EmptyDiv], at), Ok(false));
+        }
+        assert!(stand_in::take().is_empty());
     }
 
     #[test]
