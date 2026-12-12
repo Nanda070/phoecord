@@ -132,13 +132,14 @@ mod install {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .click(channel, now(), window);
-        if click == Click::Skip && HINT.load(Ordering::Relaxed) {
-            if let Some((title, body)) = HINT_TEXT.get() {
-                crate::hooks::overlay::shared()
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .toast(title, body);
-            }
+        if click == Click::Skip
+            && HINT.load(Ordering::Relaxed)
+            && let Some((title, body)) = HINT_TEXT.get()
+        {
+            crate::hooks::overlay::shared()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .toast(title, body);
         }
         click == Click::Join
     }
