@@ -538,6 +538,8 @@ pub enum View {
     /// locator is the closure of GPUI's cached component path, which has a render's signature
     /// (`out`, the component's cell, window, cx) and writes an `AnyElement` to `out`.
     Avatar,
+    /// A second copy of [`View::Avatar`]'s closure (Linux 2.0.101321 compiles two, 3.4.4).
+    Avatar2,
     /// `features_ui::profile_banner::BaseUserProfileBanner`, a profile's or a popout's banner
     /// (P.1): a component like [`View::Avatar`], whose cell the closure gets through a pointer.
     /// The client compiles three copies of the closure; each is a view of its own.
@@ -558,7 +560,7 @@ pub enum View {
 }
 
 impl View {
-    pub const ALL: [View; 26] = [
+    pub const ALL: [View; 27] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -579,6 +581,7 @@ impl View {
         View::MessageRow,
         View::LayerHost,
         View::Avatar,
+        View::Avatar2,
         View::Banner,
         View::Banner2,
         View::Banner3,
@@ -610,6 +613,7 @@ impl View {
             View::MessageRow => "message_row_render",
             View::LayerHost => "layer_host_render",
             View::Avatar => "avatar_render",
+            View::Avatar2 => "avatar_render_2",
             View::Banner => "banner_render",
             View::Banner2 => "banner_render_2",
             View::Banner3 => "banner_render_3",
@@ -2405,10 +2409,11 @@ mod view_tests {
         };
         let (_, sigs) = set.select(&version).unwrap();
         // The chat input's button row is found structurally only (2.0.x); on 0.1.0.x the chat
-        // bar keeps its place over the whole composer.
+        // bar keeps its place over the whole composer. The avatar closure's twin exists only
+        // where the client compiles a second copy (Linux 2.0.101321).
         for view in View::ALL
             .into_iter()
-            .filter(|v| *v != View::ComposerButtons)
+            .filter(|v| !matches!(v, View::ComposerButtons | View::Avatar2))
         {
             assert!(
                 sigs.iter().any(|s| s.name == view.signature()),
