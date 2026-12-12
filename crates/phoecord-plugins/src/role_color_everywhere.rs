@@ -306,7 +306,11 @@ mod tests {
             Surface::Reactor,
             Surface::PollResult,
         ] {
-            assert_eq!(user_color(&names, o, s, Some(G), ANN), Some(0xFF0000), "{s:?}");
+            assert_eq!(
+                user_color(&names, o, s, Some(G), ANN),
+                Some(0xFF0000),
+                "{s:?}"
+            );
             // No coloured role, a DM, a stranger.
             assert_eq!(user_color(&names, o, s, Some(G), BOB), None);
             assert_eq!(user_color(&names, o, s, None, ANN), None);
@@ -316,17 +320,29 @@ mod tests {
             voice_users: false,
             ..o
         };
-        assert_eq!(user_color(&names, off, Surface::VoiceUser, Some(G), ANN), None);
-        assert_eq!(user_color(&names, off, Surface::Mention, Some(G), ANN), Some(0xFF0000));
+        assert_eq!(
+            user_color(&names, off, Surface::VoiceUser, Some(G), ANN),
+            None
+        );
+        assert_eq!(
+            user_color(&names, off, Surface::Mention, Some(G), ANN),
+            Some(0xFF0000)
+        );
         // A header and a message are not names.
-        assert_eq!(user_color(&names, o, Surface::MemberListHeader, Some(G), ANN), None);
+        assert_eq!(
+            user_color(&names, o, Surface::MemberListHeader, Some(G), ANN),
+            None
+        );
         assert_eq!(user_color(&names, o, Surface::Message, Some(G), ANN), None);
     }
 
     #[test]
     fn a_header_has_its_roles_colour() {
         let names = model();
-        assert_eq!(header_color(&names, Options::default(), G, 301), Some(0xFF0000));
+        assert_eq!(
+            header_color(&names, Options::default(), G, 301),
+            Some(0xFF0000)
+        );
         assert_eq!(header_color(&names, Options::default(), G, 302), None);
         let off = Options {
             member_list: false,
@@ -343,7 +359,10 @@ mod tests {
             ..Options::default()
         };
         let base = 0xDBDEE1;
-        assert_eq!(message_color(&names, Options::default(), 900, base, false), None);
+        assert_eq!(
+            message_color(&names, Options::default(), 900, base, false),
+            None
+        );
         let c = message_color(&names, on, 900, base, false).unwrap();
         assert_eq!(c, role_colors::mix(0xFF0000, base, 30));
         assert_ne!(c, base);
@@ -351,7 +370,10 @@ mod tests {
             message_saturation: 100,
             ..on
         };
-        assert_eq!(message_color(&names, full, 900, base, false), Some(0xFF0000));
+        assert_eq!(
+            message_color(&names, full, 900, base, false),
+            Some(0xFF0000)
+        );
         let none = Options {
             message_saturation: 0,
             ..on
@@ -367,9 +389,12 @@ mod tests {
         use crate::testutil::Rec;
         let mut host = Rec::default();
         assert_eq!(Options::read(&host), Options::default());
-        host.settings.insert("colorChatMessages".into(), phoecord_core::Val::Bool(true));
-        host.settings.insert("memberList".into(), phoecord_core::Val::Bool(false));
-        host.settings.insert("messageSaturation".into(), phoecord_core::Val::Int(250));
+        host.settings
+            .insert("colorChatMessages".into(), phoecord_core::Val::Bool(true));
+        host.settings
+            .insert("memberList".into(), phoecord_core::Val::Bool(false));
+        host.settings
+            .insert("messageSaturation".into(), phoecord_core::Val::Int(250));
         let o = Options::read(&host);
         assert!(o.color_chat_messages && !o.member_list);
         assert_eq!(o.message_saturation, 100);
