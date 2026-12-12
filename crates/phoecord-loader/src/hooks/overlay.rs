@@ -122,6 +122,7 @@ impl<C: OverlayClient> ViewHook for OverlayHook<C> {
 /// The root view's entity id, from its last render: what [`on_frame`] notifies.
 static ROOT: AtomicU64 = AtomicU64::new(0);
 /// Whether the root view's redraw after a theme was logged (once).
+#[cfg(native_hooks)]
 static THEME_REDRAW_LOGGED: AtomicBool = AtomicBool::new(false);
 /// When [`on_frame`] last notified the root view ([`frames::now_ms`], never 0).
 static NOTIFIED: AtomicU32 = AtomicU32::new(0);
