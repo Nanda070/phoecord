@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- CharacterCounter (Windows, Stable 2.0.101321) can be switched on again (`[plugins.character_counter]`, still off by default): the draft is now read from Discord's memory only, with no call into Discord's code. The old reader called the composer editor's input handler, which made Discord abort whenever the editor was busy or gone; the new one reads the editor's text where the client keeps it, checks the entity, its type and the text before using them, and skips a round otherwise. `PHOECORD_DRAFT_READER=off` turns it off without touching the config. Not run on Phoenix yet.
+
 ## [1.0.1] - 2026-12-12
 
 The access-gate bypass now installs on Discord's own early-access Phoenix too, not only PhoeCord's own install; updates land in the right folder; chat-bar buttons wrap correctly; several MessageLogger delete fixes; FakeNitro's HD bypass.
