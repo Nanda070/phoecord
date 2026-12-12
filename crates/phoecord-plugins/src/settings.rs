@@ -749,7 +749,7 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             SettingSpec::new(
                 "ignore_self",
                 SettingKind::Bool,
-                Val::Bool(true),
+                Val::Bool(false),
                 "setting-ignore-self",
             ),
             SettingSpec::new(
