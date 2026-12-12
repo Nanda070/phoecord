@@ -308,9 +308,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** the switch: find Phoenix 0.1.0.2498's streamer mode toggle in RE (the toggle in the client's settings and the state it writes), implement `Host::set_streamer_mode` in the loader's host, then add the plugin to `OBSERVER_PLUGINS` so the loader's copy switches it behind the proxy; live run in 2.5.1. **Where:** voice, calls, sounds. **From:** 3.2.5.
 
-### P.74. VoiceChatDoubleClick (owner: not assigned; 1.x)
+### P.74. VoiceChatDoubleClick (owner: Nanda, main session; 1.x)
 
-**Left:** everything. **Where:** voice, calls, sounds. **From:** 3.2.5.
+**Done:** `voice_chat_double_click` (off by default; `windowMs` 500, `showHint` false): the locator `locate::voice_join` (Sunbird's, EUPL-1.2) finds the join a sidebar click reaches, the loader's `hooks::voice_join` detours it and joins only on a second click on the same channel inside the window; stand-in tests for the locator and the click logic.
+
+**Left:** the live run (2.5.1) on Stable and Canary; the hint toast shows only when the loader runs in the client's process. **Where:** voice, calls, sounds. **From:** 3.2.5.
 
 ### P.75. BetterSearch (owner: ctyzc; 1.x)
 
