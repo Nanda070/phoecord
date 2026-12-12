@@ -33,6 +33,7 @@ pub mod commands;
 pub mod copy_emoji_markdown;
 pub mod copy_file_contents;
 pub mod copy_user_urls;
+pub mod ctrl_enter_send;
 pub mod custom_commands;
 pub mod custom_idle;
 pub mod custom_rpc;
@@ -1461,6 +1462,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(relationship_notifier::RelationshipNotifier::new()),
         Box::new(questify::Questify::new()),
         Box::new(gif_paste::GifPaste::new()),
+        Box::new(ctrl_enter_send::CtrlEnterSend::new()),
         Box::new(fake_nitro::FakeNitro::with_view(
             fake_nitro_view::shared_view(),
         )),

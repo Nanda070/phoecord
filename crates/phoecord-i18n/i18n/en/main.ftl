@@ -111,6 +111,7 @@ plugin-desc-message_logger = Keep deleted messages visible and show edit history
 plugin-desc-no_track = Block Discord's analytics and crash reports
 plugin-desc-relationship_notifier = Notify you when you're unfriended or removed from a server or group
 plugin-desc-questify = Tells you of new and finished quests, and hides the ones you don't want
+plugin-desc-ctrl_enter_send = Enter starts a new line in the message box and Ctrl+Enter sends
 plugin-desc-gif_paste = Put a GIF chosen in the picker into the message box instead of sending it
 plugin-desc-silent_typing = Your typing indicator is never sent
 plugin-desc-clear_urls = Strip tracking parameters from links you send
