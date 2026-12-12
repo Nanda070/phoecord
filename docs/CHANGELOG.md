@@ -4,9 +4,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
-## [0.10.5] - 2026-12-12
+## [1.0.0] - 2026-12-12
 
-Discord Phoenix on Linux: PhoeCord's settings, plugin menus, profile sections, plugin windows, themes and the plugins' parts in the chat now work there (through the proxy); "Open Discord with PhoeCord at sign-in" on Windows; Import from Vencord; ValidUser fills long mention lists; the taskbar shows Discord's icon; the server menu's PhoeCord submenu on Canary; CharacterCounter is off for now.
+PhoeCord 1.0. Discord Phoenix on Linux: PhoeCord's settings, plugin menus, profile sections, plugin windows, themes and the plugins' parts in the chat now work there (through the proxy); "Open Discord with PhoeCord at sign-in" on Windows; Import from Vencord; ValidUser fills long mention lists; the taskbar shows Discord's icon; the server menu's PhoeCord submenu on Canary; CharacterCounter is off for now.
 
 ### Added
 
