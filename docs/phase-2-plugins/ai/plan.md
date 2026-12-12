@@ -70,7 +70,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.17. ServerInfo (owner: ctyzc; v1.0)
 
-**Left:** the server menu entry and its window (the data and `/phoecord serverinfo` are done). **Where:** menu, window. **From:** PLUGINS.md.
+**Removed (owner's ruling, 2026-12-12):** the plugin is deleted, nothing is left to do. **Where:** menu, window. **From:** PLUGINS.md.
 
 ### P.18. FollowUser (owner: ctyzc; v1.0)
 
