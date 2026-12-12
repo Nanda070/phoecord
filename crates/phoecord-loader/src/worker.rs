@@ -192,6 +192,9 @@ pub fn prepare_linux_views(
     use crate::hooks::view_wrap::{self, ViewHooks};
     let mut hooks = ViewHooks::new();
     overlay_surface(&mut hooks, scan, base, log);
+    // The plugins' windows (ViewIcons' image window, the settings pages' plugin windows): on the
+    // root view with the overlay; they come from the proxy over the socket (3.4.4).
+    modal_surface(&mut hooks, scan, base, log);
     // Stage 4 (3.4.4): the profile's sections, the avatar and banner clicks, the role pills
     // button; each registers only when its plugins are on and its functions are found, and says
     // why when it is off. The view layout of this build first, as on Windows: the profile reads
@@ -1698,4 +1701,220 @@ pub fn install_linux_tweaks(log: &Logger, base: usize, image: std::ops::Range<us
         }
     }
     on
+}
+
+/// The modals plugins open (2.3.12): registered in an in-process launch, when the style and click
+/// functions it draws with are found (the text field and the frame functions are optional: without
+/// them a field is only a label, and Escape is seen at the next render of the root view).
+pub fn modal_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::{click, element, frames, modal};
+    let abs = |rva: u32| base + rva as usize;
+    let found = (|| {
+        let builders = scan.element_builders().map_err(|e| e.to_string())?;
+        let text = scan.element_text().map_err(|e| e.to_string())?;
+        let styling = scan.element_styling().map_err(|e| e.to_string())?;
+        scan.element_layout().map_err(|e| e.to_string())?;
+        let clicks = scan.element_clicks().map_err(|e| e.to_string())?;
+        Ok::<_, String>((builders, text, styling, clicks))
+    })();
+    let (found, text, styling, clicks) = match found {
+        Ok(found) => found,
+        Err(e) => {
+            log.log(&format!("modal: off ({e})"));
+            return;
+        }
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let mut builders = unsafe {
+        element::Builders::at(
+            abs(found.rva),
+            abs(found.target.push_child_rva),
+            abs(found.target.into_any_rva),
+        )
+        .with_text(abs(text.rva))
+        .with_styling(element::Styling::at(
+            abs(styling.rva),
+            abs(styling.target.interactivity_rva),
+            abs(styling.target.default_style_rva),
+            abs(styling.target.alloc_rva),
+        ))
+        .with_layout()
+        .with_clicks(click::Clicks::at(
+            abs(clicks.target.interactivity_rva),
+            abs(clicks.target.alloc_rva),
+        ))
+    };
+    let inputs = crate::hooks::input::bar_len_for_build(Some(scan.build))
+        .ok_or_else(|| "the search bar's size is not known on this build".to_owned())
+        .and_then(|len| {
+            scan.element_input()
+                .map(|input| (input, len))
+                .map_err(|e| e.to_string())
+        });
+    match inputs {
+        // SAFETY: as above.
+        Ok((input, bar_len)) => {
+            builders = builders.with_inputs(unsafe {
+                crate::hooks::input::Inputs::at(
+                    abs(input.rva),
+                    abs(input.target.bar_rva),
+                    abs(input.target.into_any_rva),
+                    abs(input.target.read_rva),
+                    abs(input.target.value_rva),
+                    abs(input.target.dealloc_rva),
+                    bar_len,
+                )
+            })
+        }
+        Err(e) => log.log(&format!("modal: no text fields ({e})")),
+    }
+    match located_images(scan, base) {
+        Ok(images) => builders = builders.with_images(images),
+        Err(e) => log.log(&format!("modal: pictures as links ({e})")),
+    }
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    // On the proxy transport the plugins run in the proxy: what the user does with their
+    // windows goes back over the pipe, and their windows come in over it.
+    let deliver: modal::Deliver = std::sync::Arc::new(|said| match in_process() {
+        Some(transport) => transport.modal_said(said),
+        None => relay_said(said),
+    });
+    // The Sessions, Experiments and Implicit Friends settings pages open their plugin's window and answer it.
+    crate::ui::plugin_pages::connect(
+        std::sync::Arc::new(|plugin, entry| {
+            use crate::hooks::context_menu::MenuSink as _;
+            let click = phoecord_transport::menu::MenuClick::SettingsPage;
+            // The plugin may take its time (a request to Discord, IPC): never on the UI thread.
+            let _ = std::thread::Builder::new()
+                .name("phoecord-settings-page".into())
+                .spawn(move || LazyMenu.click(plugin, entry, click));
+        }),
+        deliver.clone(),
+    );
+    relay_windows();
+    let memory = || crate::hooks::ProcessMemory;
+    let modals = crate::ui::modal::shared();
+    // SAFETY: the builders are the client's own, and the client is only given to the view-render
+    // wrap, on the root view's render.
+    let routed = match scan.frame_requests() {
+        Ok(found) => {
+            // SAFETY: as above.
+            let frames = unsafe {
+                frames::Frames::at(
+                    abs(found.rva),
+                    abs(found.target.notify_rva),
+                    found.target.callbacks,
+                )
+            };
+            // A plugin opens its modal on its own thread: a click watches the next frames for
+            // it (2.4.10).
+            frames::set_poller(frames, modal::redraw_if_wanted);
+            let redraw = modal::FrameRedraw::new(frames, memory());
+            let client =
+                unsafe { modal::WrapClient::new(builders, memory(), redraw, modal::escape_down) };
+            register_modals(
+                hooks,
+                modals,
+                std::sync::Arc::new(client),
+                deliver,
+                hook_log,
+            )
+        }
+        Err(e) => {
+            log.log(&format!(
+                "modal: no frame requests ({e}): Escape waits for a render"
+            ));
+            let client = unsafe {
+                modal::WrapClient::new(builders, memory(), modal::NoFrames, modal::escape_down)
+            };
+            register_modals(
+                hooks,
+                modals,
+                std::sync::Arc::new(client),
+                deliver,
+                hook_log,
+            )
+        }
+    };
+    if !routed {
+        log.log("modal: clicks not routed");
+    }
+    log.log("modal: the root view is hooked for plugin modals, once the detour is in");
+}
+
+/// Puts the modal hook on the root view and routes its clicks; whether the route took.
+pub fn register_modals<C: crate::hooks::modal::ModalClient>(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    modals: std::sync::Arc<std::sync::Mutex<crate::ui::modal::Modals>>,
+    client: std::sync::Arc<C>,
+    deliver: crate::hooks::modal::Deliver,
+    log: crate::hooks::guard::LogFn,
+) -> bool {
+    let surface = crate::hooks::modal::Surface::new(modals, client, deliver);
+    crate::hooks::modal::add(hooks, surface.clone(), log);
+    crate::hooks::modal::route(surface)
+}
+
+/// Sends the proxy what the user did with its plugins' windows, off the UI thread.
+pub fn relay_said(said: Vec<crate::ui::modal::Outgoing>) {
+    let spawned = std::thread::Builder::new()
+        .name("phoecord-modal-relay".into())
+        .spawn(move || {
+            let msgs: Vec<Msg> = said
+                .iter()
+                .filter_map(|one| crate::ipc::modal_event(one.plugin(), &one.event()))
+                .collect();
+            let sent = pipe::current_pipe_name().and_then(|name| pipe::send_all(&name, &msgs));
+            if let Err(e) = sent {
+                Logger::from_env().log(&format!("modal: the proxy was not told ({e})"));
+            }
+        });
+    if let Err(e) = spawned {
+        Logger::from_env().log(&format!("modal: no thread to tell the proxy ({e})"));
+    }
+}
+
+/// Takes the windows the proxy's plugins open and close (`modal.poll`) and gives them to the
+/// modal surface. Ends when this process turns out to run the plugins itself.
+pub fn relay_windows() {
+    use phoecord_transport::modal::ModalSink;
+    let Ok(name) = pipe::current_pipe_name() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("phoecord-modal-poll".into())
+        .spawn(move || {
+            let sink = crate::ui::modal::SharedSink;
+            let mut id = 0;
+            while in_process().is_none() {
+                id += 1;
+                match pipe::request(&name, &Msg::ModalPoll { id }) {
+                    Ok(Msg::ModalOp {
+                        op: Some(crate::ipc::ModalOp::Open { plugin, modal }),
+                        ..
+                    }) => {
+                        if let Err(e) = sink.open(&plugin, modal.into()) {
+                            Logger::from_env().log(&format!("modal: {plugin}: {e}"));
+                        }
+                    }
+                    Ok(Msg::ModalOp {
+                        op: Some(crate::ipc::ModalOp::Close { plugin, modal }),
+                        ..
+                    }) => sink.close(&plugin, &modal),
+                    Ok(_) => {}
+                    // No proxy (yet): ask again later.
+                    Err(_) => std::thread::sleep(Duration::from_secs(2)),
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        Logger::from_env().log(&format!("modal: no thread for the proxy's windows ({e})"));
+    }
 }
