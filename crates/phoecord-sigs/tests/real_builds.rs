@@ -77,3 +77,27 @@ fn the_avatars_status_byte_is_found_on_the_given_builds() {
         assert_eq!(layout.status_at, Some(layout.size_at - 1), "{name}");
     }
 }
+
+/// VoiceChatDoubleClick (P.74): one join function with the channel id at argument 1 on Phoenix
+/// 2.0.x. The RVAs are printed (`--nocapture`) for the live check.
+#[test]
+fn the_voice_join_is_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let found = phoecord_sigs::locate::voice_join::voice_join(&ix)
+            .unwrap_or_else(|why| panic!("{name}: {why}"));
+        eprintln!("{name}: voice join {found:x?}");
+        assert_eq!(found.channel_arg, 1, "{name}");
+        assert!(
+            !found.joins.is_empty() && found.joins.len() <= 4,
+            "{name}: {found:x?}"
+        );
+    }
+}

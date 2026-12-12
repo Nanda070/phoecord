@@ -19,8 +19,8 @@ use crate::{
         mana_theme::ManaTheme,
         mosaic::Mosaic,
         settings_page::SettingsPageFns,
-        voice_join::VoiceJoin,
         transport,
+        voice_join::VoiceJoin,
     },
 };
 
