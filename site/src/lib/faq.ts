@@ -86,11 +86,11 @@ export const FAQ: Bi<Category[]> = {
       items: [
         {
           q: "Which systems are supported?",
-          a: "Windows 10 and 11 (x64), macOS 13 Ventura or later (Apple Silicon only; Intel Macs build from source since 0.10.1) and Linux x86_64 (`.deb` for Debian, Ubuntu, Mint; `.rpm` for Fedora, openSUSE). Other Linux distributions can use the command-line archive. PhoeCord's on-screen part in Discord Phoenix runs on Windows only for now; on macOS and Linux you get the network plugins.",
+          a: "Windows 10 and 11 (x64), macOS 13 Ventura or later (Apple Silicon only; Intel Macs build from source since 0.10.1) and Linux x86_64 (`.deb` for Debian, Ubuntu, Mint; `.rpm` for Fedora, openSUSE). Other Linux distributions can use the command-line archive. PhoeCord's on-screen part in Discord Phoenix runs on Windows and, since 1.0.0, on Linux (Phoenix Stable, through the proxy); on macOS you get the network plugins.",
         },
         {
           q: "Which file do I download?",
-          a: "Windows: `PhoeCord_<version>_x64-setup.exe`. Mac with Apple Silicon (M1 and newer): `..._aarch64.dmg`. Intel Mac: no installer since 0.10.1, [build from source](/wiki#build). Debian, Ubuntu, Mint: `..._amd64.deb`. Fedora, openSUSE: `..._x86_64.rpm`. The `phoecord-*` archives are the command-line tool only. The [Download](/download) page links the right file for you.",
+          a: "Windows: `PhoeCord_<version>_x64-setup.exe`. Mac with Apple Silicon (M1 and newer): `..._aarch64.dmg`. Intel Mac: no installer since 0.10.1, [build from source](/wiki#build). Debian, Ubuntu, Mint: `..._amd64.deb`. Fedora, openSUSE: `..._x86_64.rpm`. The `phoecord-*` archives are the command-line tool (with the Linux loader beside it), no window. The [Download](/download) page links the right file for you.",
         },
         {
           q: "Windows says \"Windows protected your PC\". Is that normal?",
@@ -132,7 +132,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Which Discord Phoenix builds are supported?",
-          a: "**Stable 2.0.101321** (the default), also when it is Discord's early-access Phoenix opened with the **Discord Phoenix (PhoeCord)** shortcut, and **Canary 2.0.101441** (most hooks; its server menu has no PhoeCord entries yet). A newer Canary may start gate-only (Discord opens, without plugins) until a PhoeCord update supports it. Development builds are not supported.",
+          a: "**Stable 2.0.101321** (the default), also when it is Discord's early-access Phoenix opened with the **Discord Phoenix (PhoeCord)** shortcut, and **Canary 2.0.101441** (most hooks). A newer Canary may start gate-only (Discord opens, without plugins) until a PhoeCord update supports it. Development builds are not supported.",
         },
         {
           q: "How do I start Discord with PhoeCord?",
@@ -144,11 +144,11 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "What does not work yet?",
-          a: "In a server's menu on Stable, PhoeCord's entries sit in one \"PhoeCord\" submenu; on Canary that menu has no PhoeCord entries yet. A click on a member-list row opens no profile and no menu: that is Phoenix's own issue (it happens without PhoeCord's plugins too), so click the author of a message or open the DM instead. A newer Canary may start gate-only until it is supported. Phoenix on Linux is being worked on and is not released yet.",
+          a: "In a server's menu, on Stable and on Canary, PhoeCord's entries sit in one \"PhoeCord\" submenu. A click on a member-list row opens no profile and no menu: that is Phoenix's own issue (it happens without PhoeCord's plugins too), so click the author of a message or open the DM instead. A newer Canary may start gate-only until it is supported. Phoenix on Linux is supported since 1.0.0.",
         },
         {
           q: "Does PhoeCord run in Discord Phoenix on Linux?",
-          a: "Not yet. It is being worked on: PhoeCord already finds and installs the Linux Phoenix and starts it through a **Discord Phoenix (PhoeCord)** entry, but nothing of PhoeCord shows on screen there yet. Until it is released, Linux gets the network plugins.",
+          a: "Yes, since 1.0.0, on Discord Phoenix **Stable 2.0.101321** (x86_64). Install the `.deb` or `.rpm`, open **PhoeCord** from the app menu, press **Install PhoeCord**, and start Discord with the **Discord Phoenix (PhoeCord)** entry. PhoeCord's settings pages, plugin entries in the right-click menus, profile sections, plugin windows, themes and the plugins' parts in the chat work there; it runs through the proxy, so the certificate must be trusted (NSS `certutil`). Not on Linux yet: the in-process transport, the owner crown, streamer mode's automatic switch and CharacterCounter. Phoenix itself needs `libxkbcommon-x11`.",
         },
         {
           q: "How do I turn plugins on and off?",
@@ -172,7 +172,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Why is a plugin marked Planned or Partial?",
-          a: "The network side of many plugins is done; their on-screen parts arrive on Phoenix one by one, and the rest come before 1.0 or in 1.x. \"Ready\" works today, \"Partial\" works in part (the plugin's page says what is missing), \"Planned\" is not built yet.",
+          a: "The network side of many plugins is done; their on-screen parts arrive on Phoenix one by one, and the rest come in 1.x releases (1.0 is out). \"Ready\" works today, \"Partial\" works in part (the plugin's page says what is missing), \"Planned\" is not built yet.",
         },
         {
           q: "Can I use it with a VPN, zapret or behind a proxy?",
@@ -364,11 +364,11 @@ export const FAQ: Bi<Category[]> = {
       items: [
         {
           q: "Какие системы поддерживаются?",
-          a: "Windows 10 и 11 (x64), macOS 13 Ventura и новее (только Apple Silicon; на Intel Mac с 0.10.1 сборка из исходников) и Linux x86_64 (`.deb` для Debian, Ubuntu, Mint; `.rpm` для Fedora, openSUSE). Для других дистрибутивов Linux есть архив с консольной утилитой. Экранная часть PhoeCord в Discord Phoenix пока работает только на Windows; на macOS и Linux работают сетевые плагины.",
+          a: "Windows 10 и 11 (x64), macOS 13 Ventura и новее (только Apple Silicon; на Intel Mac с 0.10.1 сборка из исходников) и Linux x86_64 (`.deb` для Debian, Ubuntu, Mint; `.rpm` для Fedora, openSUSE). Для других дистрибутивов Linux есть архив с консольной утилитой. Экранная часть PhoeCord в Discord Phoenix работает на Windows и с 1.0.0 на Linux (Phoenix Stable, через прокси); на macOS работают сетевые плагины.",
         },
         {
           q: "Какой файл скачать?",
-          a: "Windows: `PhoeCord_<версия>_x64-setup.exe`. Mac с Apple Silicon (M1 и новее): `..._aarch64.dmg`. Intel Mac: установщика с 0.10.1 нет, [соберите из исходников](/ru/wiki#build). Debian, Ubuntu, Mint: `..._amd64.deb`. Fedora, openSUSE: `..._x86_64.rpm`. Архивы `phoecord-*` содержат только консольную утилиту. Страница [Скачать](/ru/download) сама ведёт на нужный файл.",
+          a: "Windows: `PhoeCord_<версия>_x64-setup.exe`. Mac с Apple Silicon (M1 и новее): `..._aarch64.dmg`. Intel Mac: установщика с 0.10.1 нет, [соберите из исходников](/ru/wiki#build). Debian, Ubuntu, Mint: `..._amd64.deb`. Fedora, openSUSE: `..._x86_64.rpm`. Архивы `phoecord-*` содержат консольную утилиту (в Linux рядом с ней загрузчик), без окна. Страница [Скачать](/ru/download) сама ведёт на нужный файл.",
         },
         {
           q: "Windows пишет «Система Windows защитила ваш компьютер». Это нормально?",
@@ -410,7 +410,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Какие сборки Discord Phoenix поддерживаются?",
-          a: "**Stable 2.0.101321** (по умолчанию), в том числе Phoenix раннего доступа от Discord, если открывать его ярлыком **Discord Phoenix (PhoeCord)**, и **Canary 2.0.101441** (большинство хуков; в меню сервера пунктов PhoeCord там пока нет). Более новый Canary может запускаться только с обходом (gate-only): Discord открывается, но без плагинов, пока его не поддержит обновление PhoeCord. Сборки Development не поддерживаются.",
+          a: "**Stable 2.0.101321** (по умолчанию), в том числе Phoenix раннего доступа от Discord, если открывать его ярлыком **Discord Phoenix (PhoeCord)**, и **Canary 2.0.101441** (большинство хуков). Более новый Canary может запускаться только с обходом (gate-only): Discord открывается, но без плагинов, пока его не поддержит обновление PhoeCord. Сборки Development не поддерживаются.",
         },
         {
           q: "Как запустить Discord с PhoeCord?",
@@ -422,11 +422,11 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Что пока не работает?",
-          a: "В меню сервера на Stable пункты PhoeCord собраны в одно подменю «PhoeCord»; на Canary в этом меню пунктов PhoeCord пока нет. Клик по участнику в списке участников не открывает ни профиль, ни меню: это ошибка самого Phoenix (бывает и без плагинов PhoeCord), так что кликайте по автору сообщения или откройте ЛС. Более новый Canary может запускаться только с обходом, пока его не поддержат. Phoenix на Linux в работе и ещё не вышел.",
+          a: "В меню сервера, на Stable и на Canary, пункты PhoeCord собраны в одно подменю «PhoeCord». Клик по участнику в списке участников не открывает ни профиль, ни меню: это ошибка самого Phoenix (бывает и без плагинов PhoeCord), так что кликайте по автору сообщения или откройте ЛС. Более новый Canary может запускаться только с обходом, пока его не поддержат. Phoenix на Linux поддерживается с 1.0.0.",
         },
         {
           q: "Работает ли PhoeCord в Discord Phoenix на Linux?",
-          a: "Пока нет. Работа идёт: PhoeCord уже находит и ставит Phoenix для Linux и запускает его через ярлык **Discord Phoenix (PhoeCord)**, но на экране от PhoeCord там пока ничего нет. До релиза на Linux работают сетевые плагины.",
+          a: "Да, с 1.0.0, в Discord Phoenix **Stable 2.0.101321** (x86_64). Поставьте `.deb` или `.rpm`, откройте **PhoeCord** из меню приложений, нажмите **Install PhoeCord** и запускайте Discord через пункт **Discord Phoenix (PhoeCord)**. Страницы настроек PhoeCord, пункты плагинов в контекстных меню, разделы профиля, окна плагинов, темы и части плагинов в чате там работают; всё идёт через прокси, так что сертификат должен быть доверенным (NSS `certutil`). В Linux пока нет: работы внутри процесса, короны владельца, автоматического переключения режима стримера и CharacterCounter. Самому Phoenix нужна `libxkbcommon-x11`.",
         },
         {
           q: "Как включать и выключать плагины?",
@@ -450,7 +450,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Почему плагин помечен «В планах» или «Частично»?",
-          a: "Сетевая часть многих плагинов готова, а экранные части приходят в Phoenix по одной; остальные будут до 1.0 или в 1.x. «Готов» работает уже сегодня, «Частично» работает не целиком (на странице плагина сказано, чего не хватает), «В планах» ещё не сделан.",
+          a: "Сетевая часть многих плагинов готова, а экранные части приходят в Phoenix по одной; остальные придут в релизах 1.x (1.0 уже вышла). «Готов» работает уже сегодня, «Частично» работает не целиком (на странице плагина сказано, чего не хватает), «В планах» ещё не сделан.",
         },
         {
           q: "Работает ли с VPN, zapret или за прокси?",
