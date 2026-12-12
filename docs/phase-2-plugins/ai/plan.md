@@ -104,9 +104,9 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** the hover card on a voice user (the timer is done). Written (static on 0.1.0.2498): the join times, `hooks::hover_card` and `hooks::voice_user_card` on the row builder; the live run is 2.5.1. **Where:** voice. **From:** PLUGINS.md.
 
-### P.26. AddAttachments (owner: not assigned; 1.x)
+### P.26. AddAttachments (owner: meeeooooowwwwwww (ruling 2026-12-12); 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Left:** the live check (2.5.1): a file added to your own message through the menu and the open dialog. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.27. BetterGifPicker (owner: not assigned; 1.x)
 
