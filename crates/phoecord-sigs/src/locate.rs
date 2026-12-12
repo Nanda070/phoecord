@@ -24,6 +24,8 @@ pub mod composer;
 #[cfg(desktop_locators)]
 pub mod counts;
 #[cfg(desktop_locators)]
+pub mod ctrl_enter;
+#[cfg(desktop_locators)]
 pub mod dismiss_stack;
 #[cfg(desktop_locators)]
 pub mod favorite_media;
@@ -533,6 +535,12 @@ pub const LOCATORS: &[Locator] = &[
                 .and_then(|found| header::name_color(ix, &found))
                 .map(|found| format!("{found:x?}"))
         },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "ctrl enter send",
+        families: DESKTOP,
+        run: |ix| ctrl_enter::ctrl_enter(ix).map(|found| format!("{found:x?}")),
     },
     #[cfg(desktop_locators)]
     Locator {

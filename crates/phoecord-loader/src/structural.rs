@@ -399,6 +399,7 @@ mod tests {
             sound_play: miss(),
             gif_send: miss(),
             voice_join: miss(),
+            ctrl_enter: miss(),
             resolve_font: miss(),
             pane_commands: miss(),
             user_menu: miss(),

@@ -15,6 +15,7 @@ use crate::{
         CodePatch,
         calls::CallButtons,
         chat::PaneCommands,
+        ctrl_enter::CtrlEnter,
         http::{RequestLayout, ResponseLayout},
         mana_theme::ManaTheme,
         media_viewer::AvatarViewer,
@@ -116,6 +117,10 @@ pub struct Targets {
     /// VoiceChatDoubleClick (P.74) skips a single click. Kept apart from [`Targets::report`] like
     /// `tweaks`.
     pub voice_join: Found<VoiceJoin>,
+    /// The dispatcher, focus observer, message box render and `Div::id` CtrlEnterSend (P.87) hooks
+    /// (`locate::ctrl_enter`), as RVAs; the layouts are offsets. Kept apart from
+    /// [`Targets::report`] like `tweaks`.
+    pub ctrl_enter: Found<CtrlEnter>,
     /// GPUI's `TextSystem::resolve_font` RVA (`locate::resolve_font`); FontChanger (2.4.27)
     /// rewrites the family it is given. Kept apart from [`Targets::report`] like `tweaks`.
     pub resolve_font: Found<usize>,
@@ -574,6 +579,7 @@ impl Targets {
                     sound_play: Err(not_x86()),
                     gif_send: Err(not_x86()),
                     voice_join: Err(not_x86()),
+                    ctrl_enter: Err(not_x86()),
                     resolve_font: Err(not_x86()),
                     pane_commands: Err(not_x86()),
                     user_menu: Err(not_x86()),
@@ -655,6 +661,14 @@ impl Targets {
                 joins: v.joins.into_iter().map(rva).collect(),
                 ..v
             }),
+            ctrl_enter: crate::locate::ctrl_enter::ctrl_enter(ix).map(|c| CtrlEnter {
+                dispatch: rva(c.dispatch),
+                drop_event: rva(c.drop_event),
+                observer: rva(c.observer),
+                render: rva(c.render),
+                div_id: rva(c.div_id),
+                ..c
+            }),
             resolve_font: crate::locate::resolve_font(ix).map(|f| rva(f.start)),
             pane_commands: crate::locate::chat::pane_commands(ix).map(|p| PaneCommands {
                 reply: rva(p.reply),
@@ -728,6 +742,24 @@ impl Targets {
                 self.sound_play
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "ctrl_enter",
+                self.ctrl_enter
+                    .as_ref()
+                    .map(|c| {
+                        format!(
+                            "dispatch {:#010x}, observer {:#010x} ({:?}), {} {:#010x} (editor +{:#x}), Div::id {:#010x}",
+                            c.dispatch,
+                            c.observer,
+                            c.observer_args,
+                            if c.bar { "button row" } else { "field render" },
+                            c.render,
+                            c.editor,
+                            c.div_id
+                        )
+                    })
                     .map_err(Clone::clone),
             ),
             (
