@@ -248,7 +248,20 @@ pub const VOICE_ROW_USER: usize = 0x48;
 
 /// This area's table names with their RVAs (`rva` turns an address into one), or why each missed.
 pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found<usize>)> {
-    vec![("voice_user_row".to_owned(), voice_user_row(ix).map(rva))]
+    // Both are entries the loader puts an inline hook on, so one that cannot be hooked misses.
+    let hooked = |at: usize| locate::hookable(ix, at).map(|_| at);
+    let panel = locate::user_panel::user_panels(ix);
+    vec![
+        ("voice_user_row".to_owned(), voice_user_row(ix).map(rva)),
+        (
+            "user_panel_render".to_owned(),
+            panel.clone().and_then(|p| hooked(p.render)).map(rva),
+        ),
+        (
+            "user_panel_wrap".to_owned(),
+            panel.and_then(|p| hooked(p.wrapper)).map(rva),
+        ),
+    ]
 }
 
 /// The builder of a voice user's row (`voice_user_row`): the one function loading both `vu-row`
