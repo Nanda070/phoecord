@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Changed
+
 - CharacterCounter is off in this release on every system: reading the draft through the composer's input handler crashed Discord on Windows when the plugin was on (also in 0.10.4). Turning it on now only logs `character counter: off (draft reader disabled pending a safe read)`.
 
 ### Fixed
