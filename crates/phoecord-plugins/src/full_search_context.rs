@@ -453,9 +453,10 @@ mod tests {
     }
 
     fn host() -> Rec {
-        let mut h = Rec::default();
-        h.draws_modals = true;
-        h
+        Rec {
+            draws_modals: true,
+            ..Rec::default()
+        }
     }
 
     fn open(p: &FullSearchContext, h: &mut Rec) {
