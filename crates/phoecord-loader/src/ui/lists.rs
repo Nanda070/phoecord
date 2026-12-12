@@ -166,8 +166,6 @@ mod tests {
 
     const BOTH: On = On { pin_dms: true };
 
-
-
     #[test]
     fn unpinning_with_an_empty_cache_or_list_hands_back_the_clients_own() {
         let mut cache = DmCache::default();

@@ -23,11 +23,9 @@ pub const KNOWN: &[&str] = &[
     "permissions_viewer",
     "anonymise_file_names",
     "anti_rickroll",
-    "auto_dnd_while_playing",
     "better_activities",
     "better_sessions",
     "clear_urls",
-    "custom_idle",
     "custom_rpc",
     "dearrow",
     "experiments",
@@ -39,7 +37,6 @@ pub const KNOWN: &[&str] = &[
     "gif_provider_switcher",
     "gif_names",
     "server_list_indicators",
-    "ignore_activities",
     "implicit_relationships",
     "message_latency",
     "message_link_embeds",
@@ -172,17 +169,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-ba-render-gifs",
             ),
         ],
-        "auto_dnd_while_playing" => vec![SettingSpec::choice(
-            "statusToSet",
-            vec![
-                Val::Str("online".into()),
-                Val::Str("idle".into()),
-                Val::Str("dnd".into()),
-                Val::Str("invisible".into()),
-            ],
-            Val::Str("dnd".into()),
-            "setting-status-to-set",
-        )],
         "better_sessions" => vec![
             SettingSpec::new(
                 "backgroundCheck",
@@ -203,20 +189,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::List(vec![]),
             "setting-extra-rules",
         )],
-        "custom_idle" => vec![
-            SettingSpec::new(
-                "idleTimeout",
-                SettingKind::Number,
-                Val::Int(10),
-                "setting-idle-timeout",
-            ),
-            SettingSpec::new(
-                "remainInIdle",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-remain-in-idle",
-            ),
-        ],
         "custom_rpc" => vec![
             SettingSpec::new(
                 "enablePresence",
@@ -513,50 +485,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Str("tenor".into()),
             "setting-provider",
         )],
-        "ignore_activities" => vec![
-            SettingSpec::choice(
-                "listMode",
-                vec![Val::Str("whitelist".into()), Val::Str("blacklist".into())],
-                Val::Str("whitelist".into()),
-                "setting-list-mode",
-            ),
-            SettingSpec::new(
-                "idsList",
-                SettingKind::Text,
-                Val::Str("".into()),
-                "setting-ids-list",
-            ),
-            SettingSpec::new(
-                "ignorePlaying",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-ignore-playing",
-            ),
-            SettingSpec::new(
-                "ignoreStreaming",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-ignore-streaming",
-            ),
-            SettingSpec::new(
-                "ignoreListening",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-ignore-listening",
-            ),
-            SettingSpec::new(
-                "ignoreWatching",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-ignore-watching",
-            ),
-            SettingSpec::new(
-                "ignoreCompeting",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-ignore-competing",
-            ),
-        ],
         "implicit_relationships" => vec![SettingSpec::new(
             "sortByAffinity",
             SettingKind::Bool,

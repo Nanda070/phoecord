@@ -180,7 +180,7 @@ export const WIKI: Record<Lang, Group[]> = {
           title: "Using plugins",
           blocks: [
             { p: "Plugin names match Vencord's; ids are the `snake_case` form (`MessageLogger` is `message_logger`). Only `no_track` is on by default, as in Vencord." },
-            { code: "phoecord plugins                # list with on/off\nphoecord enable message_logger\nphoecord disable fake_nitro\nphoecord toggle game_activity_toggle" },
+            { code: "phoecord plugins                # list with on/off\nphoecord enable message_logger\nphoecord disable fake_nitro\nphoecord toggle fake_nitro" },
             { ul: [
               "A **Gateway plugin** takes effect when Discord reconnects: press Ctrl+R in Discord.",
               "Plugin settings live in `config.toml` (section `[plugins.<id>]`) and in the window's Settings; the file is reloaded on change, and a mistake is reported as `config not reloaded` in the log.",
@@ -627,7 +627,7 @@ export const WIKI: Record<Lang, Group[]> = {
           title: "Работа с плагинами",
           blocks: [
             { p: "Названия плагинов совпадают с Vencord; id в форме `snake_case` (`MessageLogger` становится `message_logger`). По умолчанию включён только `no_track`, как и в Vencord." },
-            { code: "phoecord plugins                # список с состоянием\nphoecord enable message_logger\nphoecord disable fake_nitro\nphoecord toggle game_activity_toggle" },
+            { code: "phoecord plugins                # список с состоянием\nphoecord enable message_logger\nphoecord disable fake_nitro\nphoecord toggle fake_nitro" },
             { ul: [
               "**Плагин Gateway** вступает в силу при переподключении Discord: нажмите Ctrl+R в Discord.",
               "Настройки плагинов лежат в `config.toml` (раздел `[plugins.<id>]`) и в настройках окна; файл перечитывается при изменении, а ошибка отмечается в логе как `config not reloaded`.",

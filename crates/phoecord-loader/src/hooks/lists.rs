@@ -649,9 +649,7 @@ mod tests {
     const STATE: usize = 0x4000;
     const ORIGINAL: [u64; 4] = [0x11, 0x22, 0x33, 0];
     const WORDS: usize = DM_ELEMENT / 8;
-    const PINS: On = On {
-        pin_dms: true,
-    };
+    const PINS: On = On { pin_dms: true };
 
     #[derive(Default)]
     struct Words(HashMap<usize, u64>);

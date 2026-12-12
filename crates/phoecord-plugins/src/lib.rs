@@ -1,7 +1,7 @@
 //! Built-in plugins, native Rust, on the unified Plugin API.
 //!
 //! Porting the v0 plugins (docs/ROADMAP.md, milestone 1.2): `no_track`, `silent_typing`,
-//! `message_logger`, `fake_nitro` (emoji), `relationship_notifier`, `game_activity_toggle`,
+//! `message_logger`, `fake_nitro` (emoji), `relationship_notifier`,
 //! `unindent` and the new `clear_urls` are done. Once the WASM runtime is stable, each one moves
 //! to its own WASM package and this crate shrinks to the few plugins that must stay native.
 
@@ -12,7 +12,6 @@ pub mod always_animate;
 pub mod always_expand_roles;
 pub mod anonymise_file_names;
 pub mod anti_rickroll;
-pub mod auto_dnd_while_playing;
 pub mod better_activities;
 pub mod better_gif_alt_text;
 pub mod better_search;
@@ -31,7 +30,6 @@ pub mod copy_file_contents;
 pub mod copy_user_urls;
 pub mod ctrl_enter_send;
 pub mod custom_commands;
-pub mod custom_idle;
 pub mod custom_rpc;
 pub mod dearrow;
 pub mod decor;
@@ -54,7 +52,6 @@ pub mod follow_user;
 pub mod force_owner_crown;
 pub mod friend_invites;
 pub mod full_search_context;
-pub mod game_activity_toggle;
 pub mod gif_names;
 pub mod gif_paste;
 pub mod gif_provider_switcher;
@@ -64,7 +61,6 @@ pub mod hide_composer_buttons;
 pub mod hide_media;
 mod history;
 pub mod i_love_spam;
-pub mod ignore_activities;
 pub mod image_filename;
 pub mod image_link;
 pub mod image_zoom;
@@ -219,16 +215,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/custom_commands.ftl"),
     ),
     (
-        "custom_idle",
-        "en",
-        include_str!("../i18n/en/custom_idle.ftl"),
-    ),
-    (
-        "custom_idle",
-        "ru",
-        include_str!("../i18n/ru/custom_idle.ftl"),
-    ),
-    (
         "custom_rpc",
         "en",
         include_str!("../i18n/en/custom_rpc.ftl"),
@@ -257,16 +243,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "friend_invites",
         "ru",
         include_str!("../i18n/ru/friend_invites.ftl"),
-    ),
-    (
-        "ignore_activities",
-        "en",
-        include_str!("../i18n/en/ignore_activities.ftl"),
-    ),
-    (
-        "ignore_activities",
-        "ru",
-        include_str!("../i18n/ru/ignore_activities.ftl"),
     ),
     (
         "pause_invites_forever",
@@ -697,16 +673,6 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "better_activities",
         "ru",
         include_str!("../i18n/ru/better_activities.ftl"),
-    ),
-    (
-        "auto_dnd_while_playing",
-        "en",
-        include_str!("../i18n/en/auto_dnd_while_playing.ftl"),
-    ),
-    (
-        "auto_dnd_while_playing",
-        "ru",
-        include_str!("../i18n/ru/auto_dnd_while_playing.ftl"),
     ),
     (
         "clear_urls",
@@ -1369,11 +1335,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     let music_rich_presence = music_rich_presence::MusicRichPresence::new();
     let custom_rpc = custom_rpc::CustomRpc::new();
     let custom_rpc_command = custom_rpc.command();
-    let custom_idle = custom_idle::CustomIdle::new();
-    let custom_idle_command = custom_idle.command();
-    let ignore_activities = ignore_activities::IgnoreActivities::new();
-    let ignore_activities_commands = ignore_activities.commands();
-    let auto_dnd_while_playing = auto_dnd_while_playing::AutoDndWhilePlaying::new();
     // Stage 1.2.17 plugins (off by default).
     let voice_messages = voice_messages::VoiceMessages::new();
     let voice_messages_command = voice_messages.command();
@@ -1390,8 +1351,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(clear_urls::ClearUrls::new()),
         Box::new(fix_embeds::FixEmbeds::new()),
         Box::new(unindent::Unindent::new()),
-        Box::new(auto_dnd_while_playing),
-        Box::new(game_activity_toggle::GameActivityToggle::new()),
         Box::new(relationship_notifier::RelationshipNotifier::new()),
         Box::new(gif_paste::GifPaste::new()),
         Box::new(ctrl_enter_send::CtrlEnterSend::new()),
@@ -1544,8 +1503,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(unsuppress_embeds),
         Box::new(custom_rpc),
         Box::new(music_rich_presence),
-        Box::new(custom_idle),
-        Box::new(ignore_activities),
         // Their `/phoecord` commands answer with what the plugin computed in the chain
         // (`kept_answer`), so they must run there too.
         Box::new(petpet),
@@ -1611,10 +1568,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     for c in friend_invites_commands {
         commands = commands.with(c);
     }
-    for c in ignore_activities_commands {
-        commands = commands.with(c);
-    }
-    commands = commands.with(custom_idle_command);
     commands = commands.with(custom_rpc_command);
     for c in translate_commands {
         commands = commands.with(c);
