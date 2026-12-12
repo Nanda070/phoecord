@@ -320,7 +320,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
 
-### P.77. FullSearchContext (owner: not assigned; 1.x)
+### P.77. FullSearchContext (owner: ctyzc; 1.x)
 
 **Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
 
