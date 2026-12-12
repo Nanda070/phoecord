@@ -386,7 +386,11 @@ mod tests {
         ] {
             assert!(is_json(&with_type(Some(ct))), "{ct}");
         }
-        for ct in [None, Some("text/plain"), Some("multipart/form-data; boundary=x")] {
+        for ct in [
+            None,
+            Some("text/plain"),
+            Some("multipart/form-data; boundary=x"),
+        ] {
             assert!(!is_json(&with_type(ct)), "{ct:?}");
         }
     }
@@ -396,7 +400,10 @@ mod tests {
         let mut h = with_type(Some("application/octet-stream"));
         h.insert(header::CONTENT_LENGTH, HeaderValue::from(42));
         let f = framing(&h);
-        assert!(f.contains("application/octet-stream") && f.contains("42"), "{f}");
+        assert!(
+            f.contains("application/octet-stream") && f.contains("42"),
+            "{f}"
+        );
         assert!(framing(&HeaderMap::new()).contains("content-type \"-\""));
     }
 

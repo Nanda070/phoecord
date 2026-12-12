@@ -488,9 +488,7 @@ mod tests {
         );
         assert_eq!(body.str_at(&["content"]), Some("ok"));
         // A body whose `allowed_mentions` is null, as some clients write it.
-        let mut nul = j(
-            r#"{"message_reference":{"message_id":"50"},"allowed_mentions":null}"#,
-        );
+        let mut nul = j(r#"{"message_reference":{"message_id":"50"},"allowed_mentions":null}"#);
         assert_eq!(reply(&chain, &mut h, &mut nul), Outcome::Changed);
         assert_eq!(
             nul.at(&["allowed_mentions", "replied_user"])
