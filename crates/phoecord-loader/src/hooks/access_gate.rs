@@ -103,7 +103,7 @@ mod imp {
     /// missing or unreadable file (a write that fails just means the next launch searches again,
     /// not an install error, so nothing here needs to tell that case apart from a cache miss).
     fn load_cache() -> Cache {
-        Cache::default_path(std::env::var_os("LOCALAPPDATA"))
+        Cache::default_path(phoecord_core::portable::local_app_data())
             .map(|p| Cache::load(&p))
             .unwrap_or_default()
     }
@@ -112,7 +112,7 @@ mod imp {
     /// `%LOCALAPPDATA%`, a read-only profile) is silently not fatal, for the reason [`load_cache`]
     /// gives.
     fn save_rva(version: &str, rva: u32) {
-        let Some(path) = Cache::default_path(std::env::var_os("LOCALAPPDATA")) else {
+        let Some(path) = Cache::default_path(phoecord_core::portable::local_app_data()) else {
             return;
         };
         let mut cache = Cache::load(&path);

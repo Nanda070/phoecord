@@ -378,8 +378,16 @@ mod win {
         if let Some(dir) = app(std::env::var_os("ProgramFiles(x86)")) {
             out.push((dir, registry_string(HKEY_LOCAL_MACHINE, &machine, "pv")));
         }
-        if let Some(dir) = app(std::env::var_os("LOCALAPPDATA")) {
-            out.push((dir, registry_string(HKEY_CURRENT_USER, &user, "pv")));
+        // The user's own folder, not `LOCALAPPDATA`: portable mode points that at its own folder
+        // for the client, and the WebView2 runtime is the PC's.
+        let profile = std::env::var_os("USERPROFILE")
+            .map(|p| PathBuf::from(p).join(r"AppData\Local").into_os_string());
+        for base in [std::env::var_os("LOCALAPPDATA"), profile] {
+            if let Some(dir) = app(base)
+                && !out.iter().any(|(d, _)| *d == dir)
+            {
+                out.push((dir, registry_string(HKEY_CURRENT_USER, &user, "pv")));
+            }
         }
         out
     }

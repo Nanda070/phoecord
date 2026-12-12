@@ -55,7 +55,7 @@ pub fn default_log_path() -> Option<PathBuf> {
     if cfg!(target_os = "linux") {
         return data_dir_from_env().map(|d| d.join("loader.log"));
     }
-    log_path(std::env::var_os("LOCALAPPDATA"))
+    log_path(phoecord_core::portable::local_app_data())
 }
 
 /// One line: `[<unix seconds>.<millis>] [pid <pid>] <message>`.

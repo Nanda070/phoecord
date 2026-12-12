@@ -316,7 +316,7 @@ fn analyze(log: &Logger) -> Option<Report> {
     };
 
     // The compiled-in public tables, with a hot-fix folder on top when there is one (2.2.10).
-    let dir = signatures::default_dir(std::env::var_os("LOCALAPPDATA"));
+    let dir = signatures::default_dir(phoecord_core::portable::local_app_data());
     let (set, errors) = signatures::SignatureSet::load_with_builtin(dir.as_deref());
     for (file, e) in errors {
         log.log(&format!("signature file {file} skipped: {e}"));
@@ -3816,7 +3816,7 @@ fn locate_structural(log: &Logger, v: &version::ClientVersion, pristine: Option<
     let Ok(pe) = crate::pe::Pe::parse_mapped(image) else {
         return log.log("structural locators: cannot parse the mapped exe");
     };
-    let cache = crate::structural::Cache::default_path(std::env::var_os("LOCALAPPDATA"));
+    let cache = crate::structural::Cache::default_path(phoecord_core::portable::local_app_data());
     let found =
         crate::structural::cached_or(cache.as_deref(), &crate::structural::build_key(v), || {
             crate::structural::locate(&pe, image.as_ptr() as usize, pristine)

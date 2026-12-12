@@ -30,7 +30,7 @@ pub fn with_scan<R>(f: impl FnOnce(usize, &Scan<'_>) -> Result<R, String>) -> Re
     let bytes = image
         .get(start..start + len)
         .ok_or(".text is outside the image")?;
-    let dir = signatures::default_dir(std::env::var_os("LOCALAPPDATA"));
+    let dir = signatures::default_dir(phoecord_core::portable::local_app_data());
     let (set, _) = SignatureSet::load_with_builtin(dir.as_deref());
     // No hash yet: `select` falls back to the plain version key.
     let v = ClientVersion {
@@ -39,7 +39,7 @@ pub fn with_scan<R>(f: impl FnOnce(usize, &Scan<'_>) -> Result<R, String>) -> Re
         text_rva: text.virtual_address,
         text_len: text.virtual_size,
     };
-    let cache = crate::structural::Cache::default_path(std::env::var_os("LOCALAPPDATA"))
+    let cache = crate::structural::Cache::default_path(phoecord_core::portable::local_app_data())
         .map(|path| crate::structural::Cache::load(&path));
     let (sigs, structural) = crate::structural::early_tables(&set, &v, cache.as_ref())?;
     f(

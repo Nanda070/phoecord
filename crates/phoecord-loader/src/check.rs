@@ -202,7 +202,7 @@ impl Report {
 /// remembered there.
 pub fn structural(exe: &[u8], version: &ClientVersion) -> Option<Targets> {
     let pe = Pe::parse(exe).ok()?;
-    let cache = crate::structural::Cache::default_path(std::env::var_os("LOCALAPPDATA"));
+    let cache = crate::structural::Cache::default_path(phoecord_core::portable::local_app_data());
     crate::structural::cached_or(
         cache.as_deref(),
         &crate::structural::build_key(version),
@@ -221,7 +221,7 @@ pub fn structural(exe: &[u8], version: &ClientVersion) -> Option<Targets> {
 /// same locator code) is not read again: reading the 280 MB file and hashing its `.text` to find
 /// the cache entry took seconds of every `phoecord launch` (2026-12-12).
 pub fn structurally_ready(exe: &Path) -> bool {
-    let local = std::env::var_os("LOCALAPPDATA");
+    let local = phoecord_core::portable::local_app_data();
     let memo = ready_memo_path(local.as_deref());
     let stamp = file_stamp(exe);
     if let (Some(memo), Some(stamp)) = (&memo, &stamp)
