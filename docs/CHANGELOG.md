@@ -4,6 +4,14 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Changed
+
+- A release now reaches you with one restart: the "Discord Phoenix (PhoeCord)" shortcut looks for a release when the last check is an hour old (it was a day; at most 5 seconds are spent on the lookup, and a release found is installed in that same start when no Discord is open), and the background proxy looks every hour. The PhoeCord window shows an "Update to X" button in Settings when a downloaded release waits.
+
+### Fixed
+
+- An automatic update is installed into the folder of the running PhoeCord (`/D=`), not into a folder an old registry entry names.
+
 ## [1.0.0] - 2026-12-12
 
 PhoeCord 1.0. Discord Phoenix on Linux: PhoeCord's settings, plugin menus, profile sections, plugin windows, themes and the plugins' parts in the chat now work there (through the proxy); "Open Discord with PhoeCord at sign-in" on Windows; Import from Vencord; ValidUser fills long mention lists; the taskbar shows Discord's icon; the server menu's PhoeCord submenu on Canary; CharacterCounter is off for now.
