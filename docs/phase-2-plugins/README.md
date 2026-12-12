@@ -91,9 +91,9 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.54** | OpenInApp | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.55** | ReplaceGoogleSearch | everything | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
 | **P.56** | UnlockedAvatarZoom | a live check (2.5.1): the slider reaching the new maximum and the crop keeping it; the signature checked against the whole `.text` of 0.1.0.2498 | pictures, GIFs, embeds, downloads, links | jinjer | 1.x | 3.2.2 | ✅ |
-| **P.57** | RoleColorEverywhere | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
-| **P.58** | BetterRoleDot | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
-| **P.59** | ColorSighted | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
+| **P.57** | RoleColorEverywhere | everything | rail, channel and member lists, roles, friends | matvee (ruling 2026-12-12) | 1.x | 3.2.3 | ⏳ |
+| **P.58** | BetterRoleDot | everything | rail, channel and member lists, roles, friends | matvee (ruling 2026-12-12) | 1.x | 3.2.3 | ⏳ |
+| **P.59** | ColorSighted | everything | rail, channel and member lists, roles, friends | matvee (ruling 2026-12-12) | 1.x | 3.2.3 | ⏳ |
 | **P.60** | JumpToTop | everything | rail, channel and member lists, roles, friends | ctyzc | 1.x | 3.2.3 | ✅ |
 | **P.61** | KeepCurrentChannel | nothing to port: Phoenix keeps the last server and each server's channel itself (`libdiscord.last_selected_guild`, `libdiscord.selected_channels`); a live confirmation (2.5.1) | rail, channel and member lists, roles, friends | ken | 1.x | 3.2.3 | ✅ |
 | **P.62** | MutedServersActivityBadge | everything | rail, channel and member lists, roles, friends | — | 1.x | 3.2.3 | ⏳ |
