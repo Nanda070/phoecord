@@ -441,6 +441,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_no_accidental_calls(log);
             patched |= install_collapse_channels(log);
             patched |= install_sound_volume(log);
+            patched |= install_voice_join(log);
             patched |= install_gif_paste(log);
             patched |= install_font_changer(log);
             patched |= install_frame_scripts(log);
@@ -1828,6 +1829,86 @@ fn install_sound_volume(log: &Logger) -> bool {
         match installed {
             Ok(()) => {
                 log.log(&format!("{id}: sounds at {percent}%"));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// VoiceChatDoubleClick (P.74), if the user switched it on, from the structural `voice_join`
+/// target: the voice channel join a sidebar click reaches. Returns whether it is in place.
+fn install_voice_join(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::voice_join;
+        use phoecord_transport::config::{Config, Paths};
+        let id = voice_join::ID;
+        let paths = Paths::resolve();
+        let Ok(cfg) = Config::load(&paths.config) else {
+            return false;
+        };
+        if !voice_join::wanted(&cfg) {
+            return false;
+        }
+        let Some(found) = structural().map(|s| &s.targets.voice_join) else {
+            log.log(&format!("{id}: off (no structural locators on this build)"));
+            return false;
+        };
+        let found = match found {
+            Ok(v) => v,
+            Err(e) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+        };
+        if found.joins.is_empty() || found.joins.len() > 4 || found.channel_arg >= 6 {
+            log.log(&format!(
+                "{id}: off ({} joins with the channel at argument {} do not fit the detours)",
+                found.joins.len(),
+                found.channel_arg
+            ));
+            return false;
+        }
+        let window = voice_join::window(&cfg);
+        let hint = voice_join::show_hint(&cfg).then(|| {
+            let tr = phoecord_i18n::Localizer::new(&crate::ui::settings::language(&cfg));
+            (
+                tr.t("voice-double-click-hint-title"),
+                tr.t("voice-double-click-hint"),
+            )
+        });
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let targets: Vec<usize> = found.joins.iter().map(|rva| base + rva).collect();
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the targets are the joins the locator found in this image, with the
+            // channel id at `channel_arg`.
+            Ok(mut set) => {
+                unsafe { voice_join::prepare(&mut set, &targets, found.channel_arg, window, hint) }
+                    .and_then(|()| set.install_all())
+            }
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: hooked {} join(s), window {} ms",
+                    targets.len(),
+                    window.as_millis()
+                ));
                 true
             }
             Err(e) => {

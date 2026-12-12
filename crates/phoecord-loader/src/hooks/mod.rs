@@ -129,6 +129,8 @@ pub mod radial_status;
 pub mod sound_volume;
 /// SpotifyControls' now-playing card over the account panel (task 2.3.17).
 pub mod spotify_player;
+/// VoiceChatDoubleClick (P.74): a voice channel joins on the second click.
+pub mod voice_join;
 pub use crate::found;
 /// Env switches to find which half of the settings section a crash needs (task 2.3.24).
 pub mod diag;

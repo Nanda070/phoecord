@@ -9,7 +9,7 @@
 //! a new `config.is_enabled(..)` read at start belongs here.
 
 use crate::hooks::{attachment_size, calls, cdn, collapse_channels, font};
-use crate::hooks::{sound_volume, tweaks};
+use crate::hooks::{sound_volume, tweaks, voice_join};
 
 /// The plugins of the Plugins page whose switch the loader reads at client start. The loader's
 /// own sections that are no plugin (`always_trust`, `picture_hook`, `quick_toggles`, `toolbox`,
@@ -33,6 +33,7 @@ pub const AT_START: &[&str] = &[
     collapse_channels::ID,
     font::ID,
     sound_volume::ID,
+    voice_join::ID,
     attachment_size::ID,
     // Pictures (`hooks::cdn`).
     cdn::ANIMATE_PLUGIN,
