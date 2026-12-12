@@ -410,35 +410,115 @@ impl CallSite {
     }
 }
 
-/// What [`redirect_call`] writes: four bytes over a call's operand, with what the target's pages
-/// need. Computed before the other threads are held.
-struct CallPatch {
+/// The most bytes [`patch_code`] writes at once.
+const PATCH_MOST: usize = 16;
+
+/// Bytes to write over the client's code, with what its pages need. Computed before the other
+/// threads are held, so writing allocates nothing.
+struct CodePatch {
     at: usize,
-    bytes: [u8; 4],
+    bytes: [u8; PATCH_MOST],
+    len: usize,
     page: usize,
     pages: usize,
     prot: libc::c_int,
 }
 
-impl CallPatch {
+impl CodePatch {
     /// # Safety
-    /// Every other thread must be held and none may execute the call meanwhile.
+    /// Every other thread must be held and none may execute the bytes meanwhile.
     unsafe fn apply(&self) -> bool {
         let page = self.page as *mut c_void;
         let len = self.pages * PAGE;
-        // SAFETY: the call's own pages of the client's code, listed in `/proc/self/maps` when the
-        // patch was made; given their protection back right after the copy.
+        // SAFETY: the client's own code pages, listed in `/proc/self/maps` when the patch was
+        // made; given their protection back right after the copy.
         unsafe {
             if libc::mprotect(page, len, self.prot | libc::PROT_WRITE) != 0
                 && libc::mprotect(page, len, libc::PROT_READ | libc::PROT_WRITE) != 0
             {
                 return false;
             }
-            std::ptr::copy_nonoverlapping(self.bytes.as_ptr(), self.at as *mut u8, 4);
+            std::ptr::copy_nonoverlapping(self.bytes.as_ptr(), self.at as *mut u8, self.len);
             libc::mprotect(page, len, self.prot);
         }
         true
     }
+}
+
+/// Writes `bytes` (at most 16) over the client's code at `at`, with the other threads held and
+/// none of them inside `site..site + 16`.
+///
+/// # Safety
+/// `at..at + bytes.len()` must be code of the client's whose new bytes are whole instructions that
+/// keep the code around them valid.
+pub unsafe fn patch_code(
+    site: usize,
+    at: usize,
+    bytes: &[u8],
+) -> Result<(), crate::hook::HookError> {
+    use crate::hook::HookError;
+    if bytes.is_empty() || bytes.len() > PATCH_MOST {
+        return Err(HookError::Detour(format!("{} bytes to patch", bytes.len())));
+    }
+    let maps =
+        memory::self_maps().map_err(|e| HookError::Detour(format!("/proc/self/maps: {e}")))?;
+    let first = at & !(PAGE - 1);
+    let last = (at + bytes.len() - 1) & !(PAGE - 1);
+    let m = maps::containing(&maps, first)
+        .filter(|m| m.perms.exec && m.end >= last + PAGE)
+        .ok_or_else(|| HookError::Detour(format!("{at:#x} is not in executable memory")))?;
+    let mut patch = CodePatch {
+        at,
+        bytes: [0; PATCH_MOST],
+        len: bytes.len(),
+        page: first,
+        pages: 1 + (last - first) / PAGE,
+        prot: prot(m.perms),
+    };
+    patch.bytes[..bytes.len()].copy_from_slice(bytes);
+    let patched = crate::hook::while_suspended(&[site], || {
+        // SAFETY: every other thread is held and none is inside the patched bytes.
+        unsafe { patch.apply() }
+    })?;
+    if !patched {
+        return Err(HookError::Detour(
+            "the code could not be made writable".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// A page of ours within reach of `near` holding `bytes` at its start, then given `protection`.
+pub fn near_page(
+    near: usize,
+    bytes: &[u8],
+    protection: libc::c_int,
+) -> Result<usize, crate::hook::HookError> {
+    use crate::hook::HookError;
+    if bytes.len() > PAGE {
+        return Err(HookError::Detour("too much for one page".into()));
+    }
+    let maps =
+        memory::self_maps().map_err(|e| HookError::Detour(format!("/proc/self/maps: {e}")))?;
+    let page = near_free(&maps, near)
+        .into_iter()
+        .take(64)
+        .find_map(map_at)
+        .ok_or_else(|| HookError::Detour(format!("no free page within 2 GB of {near:#x}")))?;
+    // SAFETY: `page` is a fresh read-write page of ours, at least as large as `bytes`.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), page as *mut u8, bytes.len()) };
+    // SAFETY: the page mapped above, of ours.
+    if unsafe { libc::mprotect(page as *mut c_void, PAGE, protection) } != 0 {
+        // SAFETY: as above; nothing points at it yet.
+        unsafe { libc::munmap(page as *mut c_void, PAGE) };
+        return Err(HookError::Detour("cannot protect the page".into()));
+    }
+    Ok(page)
+}
+
+/// `rel32` from the end of an instruction at `end` to `to`.
+pub fn rel32(end: usize, to: usize) -> Option<i32> {
+    i32::try_from((to as i64).wrapping_sub(end as i64)).ok()
 }
 
 /// Points the call at `site` (`call rel32` or `call [rip + disp32]`) to `to`, through a page of
@@ -459,67 +539,22 @@ pub unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, crate::hook
     let call = CallSite::decode(&code, site).ok_or_else(|| {
         HookError::Detour(format!("the call to redirect is not one ({code:02x?})"))
     })?;
-    let old = match call {
-        CallSite::Direct(target) => target,
-        CallSite::Slot(slot) => memory::ProcessMemory
-            .word(slot)
-            .ok_or_else(|| HookError::Detour(format!("cannot read the slot at {slot:#x}")))?,
+    let (old, page) = match call {
+        CallSite::Direct(target) => (
+            target,
+            near_page(site, &jmp_abs(to), libc::PROT_READ | libc::PROT_EXEC)?,
+        ),
+        CallSite::Slot(slot) => (
+            memory::ProcessMemory
+                .word(slot)
+                .ok_or_else(|| HookError::Detour(format!("cannot read the slot at {slot:#x}")))?,
+            near_page(site, &(to as u64).to_le_bytes(), libc::PROT_READ)?,
+        ),
     };
-    let maps =
-        memory::self_maps().map_err(|e| HookError::Detour(format!("/proc/self/maps: {e}")))?;
-    if !maps::containing(&maps, site).is_some_and(|m| m.perms.exec) {
-        return Err(HookError::Detour(format!(
-            "{site:#x} is not in executable memory"
-        )));
-    }
-    let page = near_free(&maps, site)
-        .into_iter()
-        .take(64)
-        .find_map(map_at)
-        .ok_or_else(|| HookError::Detour(format!("no free page within 2 GB of {site:#x}")))?;
-    // What the call reaches through our page, and the page's protection.
-    let (target, page_prot) = match call {
-        CallSite::Direct(_) => {
-            let relay = jmp_abs(to);
-            // SAFETY: `page` is a fresh read-write page of ours, larger than the relay.
-            unsafe { std::ptr::copy_nonoverlapping(relay.as_ptr(), page as *mut u8, relay.len()) };
-            (page, libc::PROT_READ | libc::PROT_EXEC)
-        }
-        CallSite::Slot(_) => {
-            // SAFETY: as above, eight bytes.
-            unsafe { std::ptr::write_unaligned(page as *mut u64, to as u64) };
-            (page, libc::PROT_READ)
-        }
-    };
-    // SAFETY: the page mapped above, of ours.
-    if unsafe { libc::mprotect(page as *mut c_void, PAGE, page_prot) } != 0 {
-        // SAFETY: as above; nothing points at it yet.
-        unsafe { libc::munmap(page as *mut c_void, PAGE) };
-        return Err(HookError::Detour("cannot protect the call's page".into()));
-    }
-    let operand = site + call.size() - 4;
-    let rel = i32::try_from((target as i64) - (site + call.size()) as i64)
-        .map_err(|_| HookError::Detour("the page is out of the call's reach".into()))?;
-    let first = operand & !(PAGE - 1);
-    let last = (operand + 3) & !(PAGE - 1);
-    let m = maps::containing(&maps, first)
-        .ok_or_else(|| HookError::Detour(format!("{first:#x} is not mapped")))?;
-    let patch = CallPatch {
-        at: operand,
-        bytes: rel.to_le_bytes(),
-        page: first,
-        pages: 1 + (last - first) / PAGE,
-        prot: prot(m.perms),
-    };
-    let patched = crate::hook::while_suspended(&[site], || {
-        // SAFETY: every other thread is held and none is inside the call.
-        unsafe { patch.apply() }
-    })?;
-    if !patched {
-        return Err(HookError::Detour(
-            "the call could not be made writable".into(),
-        ));
-    }
+    let rel = rel32(site + call.size(), page)
+        .ok_or_else(|| HookError::Detour("the page is out of the call's reach".into()))?;
+    // SAFETY: the call's operand, four bytes; the call stays a call, to our page.
+    unsafe { patch_code(site, site + call.size() - 4, &rel.to_le_bytes())? };
     Ok(old)
 }
 
