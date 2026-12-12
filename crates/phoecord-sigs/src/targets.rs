@@ -19,6 +19,7 @@ use crate::{
         mana_theme::ManaTheme,
         mosaic::Mosaic,
         settings_page::SettingsPageFns,
+        voice_join::VoiceJoin,
         transport,
     },
 };
@@ -110,6 +111,10 @@ pub struct Targets {
     /// The picker's GIF send (`locate::gif_send`), which GifPaste takes. Kept apart from
     /// [`Targets::report`] like `tweaks`.
     pub gif_send: Found<usize>,
+    /// The join functions a sidebar voice channel click reaches (`locate::voice_join`), as RVAs;
+    /// VoiceChatDoubleClick (P.74) skips a single click. Kept apart from [`Targets::report`] like
+    /// `tweaks`.
+    pub voice_join: Found<VoiceJoin>,
     /// GPUI's `TextSystem::resolve_font` RVA (`locate::resolve_font`); FontChanger (2.4.27)
     /// rewrites the family it is given. Kept apart from [`Targets::report`] like `tweaks`.
     pub resolve_font: Found<usize>,
@@ -540,6 +545,7 @@ impl Targets {
                     collapse_channels: Err(not_x86()),
                     sound_play: Err(not_x86()),
                     gif_send: Err(not_x86()),
+                    voice_join: Err(not_x86()),
                     resolve_font: Err(not_x86()),
                     pane_commands: Err(not_x86()),
                     user_menu: Err(not_x86()),
@@ -615,6 +621,10 @@ impl Targets {
             collapse_channels: crate::locate::channel::channel_sidebar(ix).map(|cs| rva(cs.column)),
             sound_play: crate::locate::sounds::play(ix).map(rva),
             gif_send: crate::locate::gif_send::send(ix).map(rva),
+            voice_join: crate::locate::voice_join::voice_join(ix).map(|v| VoiceJoin {
+                joins: v.joins.into_iter().map(rva).collect(),
+                ..v
+            }),
             resolve_font: crate::locate::resolve_font(ix).map(|f| rva(f.start)),
             pane_commands: crate::locate::chat::pane_commands(ix).map(|p| PaneCommands {
                 reply: rva(p.reply),
@@ -687,6 +697,17 @@ impl Targets {
                 self.gif_send
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "voice_join",
+                self.voice_join
+                    .as_ref()
+                    .map(|v| {
+                        let joins: Vec<String> =
+                            v.joins.iter().map(|j| format!("{j:#010x}")).collect();
+                        format!("{} (channel at arg {})", joins.join(", "), v.channel_arg)
+                    })
                     .map_err(Clone::clone),
             ),
             (

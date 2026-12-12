@@ -398,6 +398,7 @@ mod tests {
             collapse_channels: miss(),
             sound_play: miss(),
             gif_send: miss(),
+            voice_join: miss(),
             resolve_font: miss(),
             pane_commands: miss(),
             user_menu: miss(),

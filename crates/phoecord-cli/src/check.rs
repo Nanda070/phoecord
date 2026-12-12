@@ -274,6 +274,7 @@ mod tests {
             collapse_channels: Err("x".into()),
             sound_play: Err("x".into()),
             gif_send: Err("x".into()),
+            voice_join: Err("x".into()),
             resolve_font: Err("x".into()),
             pane_commands: Err("x".into()),
             user_menu: Err("x".into()),
