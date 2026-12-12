@@ -88,8 +88,12 @@ pub fn trusted_comment(version: &Version) -> String {
 /// Folder in the data folder for downloads and [`State`].
 pub const DIR: &str = "updates";
 const STATE_FILE: &str = "state.json";
-/// Seconds between two automatic checks.
-pub const CHECK_EVERY: u64 = 24 * 60 * 60;
+/// Seconds between two automatic checks (owner, 2026-12-12: was a day, which let a release
+/// miss a restart that came hours after the install). One request an hour per install; the
+/// time is written before the request, so a failing network is not asked again on every start,
+/// and the API list falls back to the unlimited `releases/latest/download/` files, so the
+/// unauthenticated 60-per-hour API limit cannot stop a check.
+pub const CHECK_EVERY: u64 = 60 * 60;
 /// Size caps: the release list, the sums file, an installer.
 const LIST_LIMIT: u64 = 4 << 20;
 const SUMS_LIMIT: u64 = 1 << 20;
@@ -278,28 +282,72 @@ pub struct HttpFetch;
 
 impl Fetch for HttpFetch {
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
-        let local = is_loopback_http(url);
-        if !local && !url.starts_with("https://") {
-            bail!("not an https:// link: {url}");
-        }
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .https_only(!local)
-            .max_redirects(if local { 0 } else { 5 })
-            .timeout_global(Some(std::time::Duration::from_secs(300)))
-            .user_agent(concat!("PhoeCord/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into();
-        let mut resp = agent
-            .get(url)
-            .header("Accept", "application/vnd.github+json")
-            .call()
-            .map_err(|e| anyhow!("{url}: {e}"))?;
-        resp.body_mut()
-            .with_config()
-            .limit(limit)
-            .read_to_vec()
-            .map_err(|e| anyhow!("{url}: {e}"))
+        http_get(url, limit, std::time::Duration::from_secs(300))
     }
+}
+
+/// The network for the check `phoecord launch` makes before the client starts: looking for a
+/// release (the list, `SHA256SUMS` and its signature) shares one short budget, so a slow or dead
+/// network cannot hold Discord's start; the installer itself gets [`LaunchFetch::DOWNLOAD`].
+pub struct LaunchFetch {
+    started: std::time::Instant,
+}
+
+impl LaunchFetch {
+    /// All the lookups of one check together.
+    pub const LOOKUP: std::time::Duration = std::time::Duration::from_secs(5);
+    /// The installer download (the lookups before it are already over).
+    pub const DOWNLOAD: std::time::Duration = std::time::Duration::from_secs(120);
+
+    pub fn new() -> Self {
+        LaunchFetch {
+            started: std::time::Instant::now(),
+        }
+    }
+}
+
+impl Default for LaunchFetch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Fetch for LaunchFetch {
+    fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
+        let timeout = if limit >= ASSET_LIMIT {
+            Self::DOWNLOAD
+        } else {
+            // What is left of the budget, but never so little that a request cannot start.
+            Self::LOOKUP
+                .saturating_sub(self.started.elapsed())
+                .max(std::time::Duration::from_secs(1))
+        };
+        http_get(url, limit, timeout)
+    }
+}
+
+fn http_get(url: &str, limit: u64, timeout: std::time::Duration) -> Result<Vec<u8>> {
+    let local = is_loopback_http(url);
+    if !local && !url.starts_with("https://") {
+        bail!("not an https:// link: {url}");
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .https_only(!local)
+        .max_redirects(if local { 0 } else { 5 })
+        .timeout_global(Some(timeout))
+        .user_agent(concat!("PhoeCord/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into();
+    let mut resp = agent
+        .get(url)
+        .header("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| anyhow!("{url}: {e}"))?;
+    resp.body_mut()
+        .with_config()
+        .limit(limit)
+        .read_to_vec()
+        .map_err(|e| anyhow!("{url}: {e}"))
 }
 
 fn is_loopback_http(url: &str) -> bool {
@@ -751,6 +799,13 @@ pub const NSIS_RUN_PROXY: &str = "/LAUNCHPROXY";
 /// handed over to the setup, with the arguments [`save_relaunch`] kept.
 pub const NSIS_RUN_CLIENT: &str = "/LAUNCHCLIENT";
 
+/// The `/D=<folder>` switch of the setup: the folder of the running install, which `window` (the
+/// installer window binary) sits in, next to `phoecord`. `None` when it has no folder.
+pub fn nsis_install_dir(window: &Path) -> Option<String> {
+    let dir = window.parent().filter(|d| !d.as_os_str().is_empty())?;
+    Some(format!("/D={}", dir.display()))
+}
+
 /// How to install `file` from `who`. `window` is the installer window binary; `autostart` says
 /// whether the proxy starts at login (so it is started again after the update). `None`: this
 /// install cannot be updated from here (Linux packages from `phoecord run`: no one to type the
@@ -762,9 +817,16 @@ pub fn plan(
     window: &Path,
     autostart: bool,
 ) -> Option<Vec<Action>> {
+    // NSIS `/D=` must be the last argument and is not quoted. It pins the setup to the folder
+    // of the running install: without it the setup takes the folder from the registry, and a
+    // stale entry (an install that was moved or removed) sends the update to the wrong place.
     let spawn = |args: &[&str]| Action::Spawn {
         program: file.to_path_buf(),
-        args: args.iter().map(|a| a.to_string()).collect(),
+        args: args
+            .iter()
+            .map(|a| a.to_string())
+            .chain(nsis_install_dir(window))
+            .collect(),
     };
     Some(match (kind, who) {
         // The setup stops PhoeCord's proxies (`phoecord stop`) and the window before it copies
@@ -933,10 +995,20 @@ pub fn now() -> u64 {
         .unwrap_or_default()
 }
 
-/// How often a running `phoecord run` looks again (owner, 2026-12-11): [`Updater::check`] still
-/// reaches GitHub at most once per [`CHECK_EVERY`]; in between it only reports a pending download,
-/// which is then installed if no Discord runs.
-pub const RECHECK_EVERY: u64 = 6 * 60 * 60;
+/// How often a running `phoecord run` looks again (owner, 2026-12-12: every hour, like
+/// [`CHECK_EVERY`]): a found download is installed if no Discord runs.
+pub const RECHECK_EVERY: u64 = CHECK_EVERY;
+
+/// Whether `phoecord launch` looks for a release before it starts the client (owner,
+/// 2026-12-12): automatic updates on, nothing downloaded yet (a download is installed by
+/// [`apply_at_launch`] without a lookup), and the last check at least [`CHECK_EVERY`] ago or
+/// never. `now` and `State::last_check` are Unix seconds.
+pub fn launch_check_due(auto: bool, state: &State, now: u64) -> bool {
+    auto && state.pending.is_none()
+        && state
+            .last_check
+            .is_none_or(|t| now.saturating_sub(t) >= CHECK_EVERY)
+}
 
 /// The file in `<data>/updates/` with the arguments of the launch that handed over to the setup.
 pub const RELAUNCH_FILE: &str = "relaunch.json";
@@ -1581,7 +1653,7 @@ mod tests {
     }
 
     #[test]
-    fn checks_run_once_a_day_unless_forced() {
+    fn checks_run_once_an_hour_unless_forced() {
         let t = tempfile::tempdir().unwrap();
         let f = FakeFetch::default(); // every request fails
         let u = updater(t.path(), Kind::Nsis, &f);
@@ -1594,6 +1666,84 @@ mod tests {
         assert!(u.check(10_000 + CHECK_EVERY, false).is_err());
         assert!(u.check(10_000 + CHECK_EVERY, true).is_err());
         assert_eq!(f.asked.borrow().len(), 3);
+    }
+
+    fn state_at(last_check: Option<u64>, pending: bool) -> State {
+        State {
+            last_check,
+            pending: pending.then(|| Pending {
+                version: "1.0.0".into(),
+                from: "0.9.0".into(),
+                file: "x".into(),
+                sha256: "00".into(),
+                page: "p".into(),
+                attempts: 0,
+            }),
+            ..State::default()
+        }
+    }
+
+    #[test]
+    fn launch_looks_for_a_release_when_the_last_check_is_old() {
+        let now = 1_000_000;
+        // Never checked, or an hour ago: look.
+        assert!(launch_check_due(true, &state_at(None, false), now));
+        assert!(launch_check_due(
+            true,
+            &state_at(Some(now - CHECK_EVERY), false),
+            now
+        ));
+        // The five hours of the owner's report.
+        assert!(launch_check_due(
+            true,
+            &state_at(Some(now - 5 * 3600), false),
+            now
+        ));
+        // Checked a moment ago: not again (also what keeps the GitHub API calls to one an hour).
+        assert!(!launch_check_due(
+            true,
+            &state_at(Some(now - CHECK_EVERY + 1), false),
+            now
+        ));
+        // A clock that went back is not "old".
+        assert!(!launch_check_due(
+            true,
+            &state_at(Some(now + 100), false),
+            now
+        ));
+    }
+
+    #[test]
+    fn launch_does_not_look_with_auto_off_or_a_download_waiting() {
+        let now = 1_000_000;
+        assert!(!launch_check_due(false, &state_at(None, false), now));
+        assert!(!launch_check_due(
+            false,
+            &state_at(Some(now - 10 * 3600), false),
+            now
+        ));
+        // A download waits: `apply_at_launch` installs it, no lookup first.
+        assert!(!launch_check_due(
+            true,
+            &state_at(Some(now - 10 * 3600), true),
+            now
+        ));
+        assert!(!launch_check_due(true, &state_at(None, true), now));
+    }
+
+    #[test]
+    fn a_launch_check_downloads_so_the_same_start_can_install() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"x", None);
+        let u = updater(t.path(), Kind::Nsis, &f);
+        // Checked 5 hours ago, nothing pending: due, and the check leaves a verified download.
+        let now = 1_000_000;
+        u.save(&state_at(Some(now - 5 * 3600), false)).unwrap();
+        assert!(launch_check_due(true, &u.state(), now));
+        assert!(matches!(u.check(now, false).unwrap(), Checked::Ready(_)));
+        let (p, _) = u.ready().unwrap().expect("ready at the same start");
+        assert!(!p.version.is_empty());
+        assert!(!launch_check_due(true, &u.state(), now + 1));
     }
 
     #[test]
@@ -1690,11 +1840,11 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let w = plan(&Kind::Nsis, file, Who::Window, win, true).unwrap();
-        assert_eq!(args(&w), ["/S", "/R", "/LAUNCHPROXY"]);
+        assert_eq!(args(&w), ["/S", "/R", "/LAUNCHPROXY", "/D=/app"]);
         let w = plan(&Kind::Nsis, file, Who::Window, win, false).unwrap();
-        assert_eq!(args(&w), ["/S", "/R"]);
+        assert_eq!(args(&w), ["/S", "/R", "/D=/app"]);
         let p = plan(&Kind::Nsis, file, Who::Proxy, win, true).unwrap();
-        assert_eq!(args(&p), ["/S", "/LAUNCHPROXY"]);
+        assert_eq!(args(&p), ["/S", "/LAUNCHPROXY", "/D=/app"]);
 
         let app = Kind::MacApp {
             app: PathBuf::from("/Applications/PhoeCord.app"),
@@ -1724,9 +1874,14 @@ mod tests {
 
         // A launch: the setup starts the proxy (login autostart) first, then the client again.
         let l = plan(&Kind::Nsis, file, Who::Launch, win, true).unwrap();
-        assert_eq!(args(&l), ["/S", "/LAUNCHPROXY", "/LAUNCHCLIENT"]);
+        assert_eq!(args(&l), ["/S", "/LAUNCHPROXY", "/LAUNCHCLIENT", "/D=/app"]);
         let l = plan(&Kind::Nsis, file, Who::Launch, win, false).unwrap();
-        assert_eq!(args(&l), ["/S", "/LAUNCHCLIENT"]);
+        assert_eq!(args(&l), ["/S", "/LAUNCHCLIENT", "/D=/app"]);
+        // /D= is last, and the folder is not quoted (a space stays inside the one argument).
+        let spaced = Path::new("/My Apps/PhoeCord/phoecord-installer");
+        let l = plan(&Kind::Nsis, file, Who::Launch, spaced, false).unwrap();
+        assert_eq!(args(&l).last().unwrap(), "/D=/My Apps/PhoeCord");
+        assert_eq!(nsis_install_dir(Path::new("phoecord-installer")), None);
         assert_eq!(plan(&app, file, Who::Launch, win, true), None);
         assert_eq!(plan(&Kind::Deb, file, Who::Launch, win, true), None);
         assert_eq!(plan(&Kind::Portable, file, Who::Launch, win, true), None);
