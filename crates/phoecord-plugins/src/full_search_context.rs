@@ -263,7 +263,8 @@ fn run(host: &mut dyn Host, w: &mut Window, hit: &Hit, action: &str) -> Option<(
             let method = if action == PIN { "PUT" } else { "DELETE" };
             let route = format!("/channels/{}/pins/{}", hit.channel, hit.id);
             let pinned = action == PIN;
-            outcome(host, host_call(host, method, &route), |host| {
+            let answer = host_call(host, method, &route);
+            outcome(host, answer, |host| {
                 set_pinned(w, hit.id, pinned);
                 host.t(if pinned { "fsc-pinned" } else { "fsc-unpinned" }, &[])
             })
@@ -275,7 +276,8 @@ fn run(host: &mut dyn Host, w: &mut Window, hit: &Hit, action: &str) -> Option<(
         DELETE => {
             w.confirm_delete = false;
             let route = format!("/channels/{}/messages/{}", hit.channel, hit.id);
-            outcome(host, host_call(host, "DELETE", &route), |host| {
+            let answer = host_call(host, "DELETE", &route);
+            outcome(host, answer, |host| {
                 w.hits.retain(|h| h.id != hit.id);
                 w.picked = w.picked.min(w.hits.len().saturating_sub(1));
                 host.t("fsc-deleted", &[])
@@ -298,7 +300,10 @@ fn outcome(
     match answer {
         Ok(200..=299) => Some((done(host), false)),
         Ok(403) => Some((host.t("fsc-no-permission", &[]), true)),
-        Ok(status) => Some((host.t("fsc-refused", &[("status", &status.to_string())]), true)),
+        Ok(status) => Some((
+            host.t("fsc-refused", &[("status", &status.to_string())]),
+            true,
+        )),
         Err(e) => Some((host.t("fsc-failed", &[("error", &e)]), true)),
     }
 }
@@ -341,7 +346,9 @@ fn render(host: &dyn Host, w: &Window) -> Modal {
     }
     if hit.attachments > 0 {
         let n = hit.attachments.to_string();
-        modal = modal.with(ModalItem::Muted(host.t("fsc-attachments", &[("count", &n)])));
+        modal = modal.with(ModalItem::Muted(
+            host.t("fsc-attachments", &[("count", &n)]),
+        ));
     }
     match &w.note {
         Some((text, true)) => modal = modal.with(ModalItem::Alert(text.clone())),

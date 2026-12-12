@@ -161,6 +161,7 @@ plugin-desc-preview_message = Preview a message in the channel, only for you, be
 plugin-desc-better_search = More message search filters: includeNsfw:, repliedToUserId:, mentionsRoleId:, embedType:, slop: and more
 plugin-desc-jump_to_top = A button and a channel menu entry that link the channel's first message
 plugin-desc-permission_free_will = A channel menu window that edits its permissions without the client's lockout and onboarding checks
+plugin-desc-full_search_context = A window under Home with the last message search's results and the message menu's actions for each
 plugin-desc-better_gif_alt_text = Alt text of GIF attachments from their file name
 plugin-desc-replace_google_search = Search a message's text with the engine you choose
 plugin-desc-open_in_app = Open a message's Spotify, Steam, Epic Games, Tidal or Apple Music link in its app

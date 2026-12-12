@@ -58,6 +58,7 @@ pub mod follow_user;
 pub mod font_changer;
 pub mod force_owner_crown;
 pub mod friend_invites;
+pub mod full_search_context;
 pub mod game_activity_toggle;
 pub mod gif_names;
 pub mod gif_paste;
@@ -513,6 +514,14 @@ pub const I18N: &[(&str, &str, &str)] = &[
             "\n",
             include_str!("../i18n/ru/permissions_viewer.ftl"),
         ),
+        "full_search_context",
+        "en",
+        include_str!("../i18n/en/full_search_context.ftl"),
+    ),
+    (
+        "full_search_context",
+        "ru",
+        include_str!("../i18n/ru/full_search_context.ftl"),
     ),
     (
         "hide_media",
@@ -1523,6 +1532,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(better_search::BetterSearch::new()),
         Box::new(jump_to_top::JumpToTop::new()),
         Box::new(permission_free_will::PermissionFreeWill::new()),
+        Box::new(full_search_context::FullSearchContext::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(open_in_app::OpenInApp::new()),
