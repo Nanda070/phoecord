@@ -330,6 +330,9 @@ pub struct Tweaks {
     /// NoOnboardingDelay: the two 3-second waits of a server's onboarding page, made zero
     /// (`locate::onboarding`), in address order.
     pub onboarding_delay: Found<[Patch; 2]>,
+    /// ColorSighted: the status mark's geometry function made to see every status as online
+    /// (`locate::color_sighted`), in address order.
+    pub status_shape: Found<[Patch; 2]>,
     /// DontRoundMyTimestamps: relative timestamps rounded down (`locate::relative_time`), the
     /// six rounds of `relativeTime` and the next-change one made `floor`, then its `0.5` read at
     /// a `1.0`, in that order.
@@ -382,6 +385,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "no_friend_count",
     "no_message_fade",
     "onboarding_delay",
+    "status_shape",
     "round_down",
     "streamer_mode",
     "stream_gates",
@@ -408,6 +412,7 @@ impl Tweaks {
             no_friend_count: Err(why.to_owned()),
             no_message_fade: Err(why.to_owned()),
             onboarding_delay: Err(why.to_owned()),
+            status_shape: Err(why.to_owned()),
             round_down: Err(why.to_owned()),
             streamer_mode: Err(why.to_owned()),
             stream_gates: Err(why.to_owned()),
@@ -423,8 +428,8 @@ impl Tweaks {
     /// Runs every tweak's locator on `ix`; `rva` turns an address into an RVA.
     fn locate(ix: &Index<'_>, rva: impl Fn(usize) -> usize + Copy) -> Tweaks {
         use crate::locate::{
-            animate, call_idle, composer, counts, forward, message_fade, onboarding, profile_roles,
-            reactions, relative_time, settings_fade, spotify, streamer_mode,
+            animate, call_idle, color_sighted, composer, counts, forward, message_fade, onboarding,
+            profile_roles, reactions, relative_time, settings_fade, spotify, streamer_mode,
         };
         Tweaks {
             spotify_auto_pause: spotify::auto_pause(ix).map(|p| Patch::of(p, rva)),
@@ -438,6 +443,7 @@ impl Tweaks {
             no_friend_count: counts::friend_requests_patch(ix).map(|p| Patch::of(p, rva)),
             no_message_fade: message_fade::fade_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             onboarding_delay: onboarding::delay_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
+            status_shape: color_sighted::shape_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             round_down: relative_time::floor_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             streamer_mode: streamer_mode::set_streamer_mode(ix).map(rva),
             stream_gates: crate::locate::stream::requirement_gates(ix)
@@ -504,6 +510,7 @@ impl Tweaks {
             ("no_friend_count", patch(&self.no_friend_count)),
             ("no_message_fade", pair(&self.no_message_fade)),
             ("onboarding_delay", pair(&self.onboarding_delay)),
+            ("status_shape", pair(&self.status_shape)),
             (
                 "round_down",
                 self.round_down

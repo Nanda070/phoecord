@@ -17,6 +17,7 @@ pub mod channel;
 pub mod chat;
 #[cfg(desktop_locators)]
 pub mod clickable;
+pub mod color_sighted;
 #[cfg(desktop_locators)]
 pub mod commands;
 #[cfg(desktop_locators)]
