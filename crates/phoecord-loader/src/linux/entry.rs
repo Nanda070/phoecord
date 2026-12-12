@@ -185,7 +185,10 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
         }
     }
     if let Some(range) = running.image_range() {
-        crate::hooks::set_image(range);
+        crate::hooks::set_image(range.clone());
+        if !crate::hooks::skip::skipped("tweaks") {
+            crate::worker::install_linux_tweaks(log, running.bias, range);
+        }
     }
     let ui = install_ui(log, &scan, running.bias);
     Some(Report {
