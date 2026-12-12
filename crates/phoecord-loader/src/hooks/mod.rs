@@ -33,6 +33,15 @@ pub fn set_image(range: std::ops::Range<usize>) {
     let _ = IMAGE.set(range);
 }
 
+/// `addr` as the log writes it: `rva 0x…` (from the image's start) where the worker set the
+/// image's range (Linux), else the address itself.
+pub fn rva_text(addr: usize) -> String {
+    match IMAGE.get() {
+        Some(r) if r.contains(&addr) => format!("rva {:#x}", addr - r.start),
+        _ => format!("{addr:#x}"),
+    }
+}
+
 /// Whether `addr` lies in the client's image; `true` when no worker set the range (Windows keeps
 /// its checks as they were).
 pub fn in_image(addr: usize) -> bool {

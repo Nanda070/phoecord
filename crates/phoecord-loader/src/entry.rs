@@ -751,6 +751,7 @@ fn install_context_menus(
             };
             let anchor_id = match ids {
                 IdSource::Dispatcher { .. } => Some(layout::SERVER_ANCHOR_ID),
+                IdSource::BuilderArgs(_) => Some(layout::USER_SECTION_ANCHOR_ID),
                 _ => None,
             };
             match scan.context_menu(kind) {
