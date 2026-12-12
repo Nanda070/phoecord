@@ -2654,94 +2654,6 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
     }
 }
 
-/// Plugin quick toggles on the account panel (2.3.17): registered only when
-/// `[plugins.quick_toggles]` names a plugin at start and the functions they are built with are
-/// found.
-#[cfg(target_arch = "x86_64")]
-fn account_surface(
-    hooks: &mut crate::hooks::view_wrap::ViewHooks,
-    scan: &crate::hooks::found::Scan<'_>,
-    switch_rows: Result<crate::locators::settings_page::SettingsPage, String>,
-    base: usize,
-    log: &Logger,
-) {
-    use crate::hooks::{account, element, switch};
-    use phoecord_transport::config::{Config, Paths};
-    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    let ids = crate::ui::account::wanted(&config);
-    if ids.is_empty() {
-        return;
-    }
-    // The switches are a card pinned over the panel's root: styled, laid out (2.3.17, run on
-    // 0.1.0.2208).
-    let found = scan
-        .element_builders()
-        .and_then(|b| Ok((b, scan.element_styling()?)))
-        .and_then(|both| {
-            scan.element_layout()?;
-            Ok(both)
-        })
-        .map_err(|e| e.to_string())
-        .and_then(|both| {
-            Ok((
-                both,
-                switch_rows?,
-                crate::worker::settings_host_of_process()?,
-            ))
-        });
-    let ((builders, styling), rows, host) = match found {
-        Ok(found) => found,
-        Err(e) => {
-            log.log(&format!("account panel surface: off ({e})"));
-            return;
-        }
-    };
-    let Some(switch_layout) = switch::layout_for_build(Some(scan.build)) else {
-        log.log("account panel surface: off (no switch row layout for this build)");
-        return;
-    };
-    let abs = |rva: u32| base + rva as usize;
-    // SAFETY: each address is the unique match of that function's locator in this image, and the
-    // style's layout was located in it.
-    let (builders, switches) = unsafe {
-        (
-            element::Builders::at(
-                abs(builders.rva),
-                abs(builders.target.push_child_rva),
-                abs(builders.target.into_any_rva),
-            )
-            .with_styling(element::Styling::at(
-                abs(styling.rva),
-                abs(styling.target.interactivity_rva),
-                abs(styling.target.default_style_rva),
-                abs(styling.target.alloc_rva),
-            ))
-            .with_layout(),
-            switch::Switches::at(
-                abs(rows.switch_row_rva),
-                abs(rows.switch_label_rva),
-                abs(rows.switch_into_any_rva),
-                switch_layout,
-            ),
-        )
-    };
-    let out: crate::hooks::guard::LogFn =
-        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
-    // SAFETY: the functions are the client's own, and the surface goes on `PanelView`'s render
-    // only.
-    let surface = unsafe {
-        account::QuickToggles::new(
-            crate::hooks::ProcessMemory,
-            builders,
-            switches,
-            host,
-            ids,
-            out,
-        )
-    };
-    hooks.add(crate::found::View::AccountPanel, surface);
-}
-
 /// CallTimer's hover card on a voice user's row (P.25): placed only when `[plugins.call_timer]`
 /// is enabled at start and the row builder and the functions the card is drawn with are found.
 #[cfg(target_arch = "x86_64")]
@@ -2813,115 +2725,6 @@ fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, lo
         Ok(()) => log.log("call timer: hover card on"),
         Err(e) => log.log(&format!("call timer: no hover card ({e})")),
     }
-}
-
-/// The toolbox over the title bar (2.3.23): registered only when `[plugins.toolbox]` names a
-/// plugin at start and every function it is built and pinned with is found.
-#[cfg(target_arch = "x86_64")]
-fn toolbox_surface(
-    hooks: &mut crate::hooks::view_wrap::ViewHooks,
-    scan: &crate::hooks::found::Scan<'_>,
-    switch_rows: Result<crate::locators::settings_page::SettingsPage, String>,
-    base: usize,
-    log: &Logger,
-) {
-    use crate::hooks::{element, switch, toolbox};
-    use phoecord_transport::config::{Config, Paths};
-    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    let Some(wanted) = crate::ui::toolbox::wanted(&config) else {
-        return;
-    };
-    let found = scan
-        .element_builders()
-        .and_then(|b| Ok((b, scan.element_styling()?)))
-        .map_err(|e| e.to_string())
-        .and_then(|both| {
-            Ok((
-                both,
-                switch_rows?,
-                crate::worker::settings_host_of_process()?,
-            ))
-        });
-    let ((builders, styling), rows, host) = match found {
-        Ok(found) => found,
-        Err(e) => {
-            log.log(&format!("toolbox surface: off ({e})"));
-            return;
-        }
-    };
-    // The row of switches is laid out when the style's layout is found; else one under the
-    // other (the title bar cuts off all but the first).
-    let laid_out = scan.element_layout().is_ok();
-    let Some(switch_layout) = switch::layout_for_build(Some(scan.build)) else {
-        log.log("toolbox surface: off (no switch row layout for this build)");
-        return;
-    };
-    let abs = |rva: u32| base + rva as usize;
-    // SAFETY: each address is the unique match of that function's locator in this image.
-    let (builders, switches) = unsafe {
-        (
-            element::Builders::at(
-                abs(builders.rva),
-                abs(builders.target.push_child_rva),
-                abs(builders.target.into_any_rva),
-            )
-            .with_styling(element::Styling::at(
-                abs(styling.rva),
-                abs(styling.target.interactivity_rva),
-                abs(styling.target.default_style_rva),
-                abs(styling.target.alloc_rva),
-            )),
-            switch::Switches::at(
-                abs(rows.switch_row_rva),
-                abs(rows.switch_label_rva),
-                abs(rows.switch_into_any_rva),
-                switch_layout,
-            ),
-        )
-    };
-    let builders = if laid_out {
-        // SAFETY: the style's layout was located in this image.
-        unsafe { builders.with_layout() }
-    } else {
-        builders
-    };
-    // The button with a menu (2.3.23) needs the text element, the click functions and a route for
-    // the click; without any of them the first switch stays.
-    let builders = match (laid_out, scan.element_text(), scan.element_clicks()) {
-        (true, Ok(text), Ok(clicks)) => {
-            // SAFETY: each address is the unique match of that function's locator in this image.
-            let with_button = unsafe {
-                builders
-                    .with_text(abs(text.rva))
-                    .with_clicks(crate::hooks::click::Clicks::at(
-                        abs(clicks.target.interactivity_rva),
-                        abs(clicks.target.alloc_rva),
-                    ))
-            };
-            if toolbox::route(host.clone()) {
-                with_button
-            } else {
-                log.log("toolbox surface: no button, the click is not routed");
-                builders
-            }
-        }
-        _ => builders,
-    };
-    let out: crate::hooks::guard::LogFn =
-        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
-    // SAFETY: the functions are the client's own, and the surface goes on `ChromeView`'s render
-    // only.
-    let surface = unsafe {
-        toolbox::ToolboxHook::new(
-            crate::hooks::ProcessMemory,
-            builders,
-            switches,
-            host,
-            wanted,
-            out,
-        )
-    };
-    hooks.add(crate::found::View::WindowChrome, surface);
 }
 
 /// The marks after a name in the member list (2.3.13): ForceOwnerCrown's crown and
@@ -3809,8 +3612,20 @@ fn install_view_wraps(
         role_button_surface(&mut hooks, &scan, base, log);
         crate::worker::title_bar_surface(&mut hooks, &scan, base, log);
         if settings.is_ok() {
-            account_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);
-            toolbox_surface(&mut hooks, &scan, find_settings_page(text, v), base, log);
+            crate::worker::account_surface(
+                &mut hooks,
+                &scan,
+                find_settings_page(text, v),
+                base,
+                log,
+            );
+            crate::worker::toolbox_surface(
+                &mut hooks,
+                &scan,
+                find_settings_page(text, v),
+                base,
+                log,
+            );
             // On `PanelView`'s render with the account entries' own builders: it reads none of
             // the panel's fields, only what the render leaves in `out`.
             crate::worker::call_timer_surface(&mut hooks, &scan, base, log);
