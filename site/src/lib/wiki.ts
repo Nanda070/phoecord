@@ -215,7 +215,7 @@ export const WIKI: Record<Lang, Group[]> = {
           title: "Coming from Vencord",
           blocks: [
             { ul: [
-              "`phoecord import-vencord` reads your Vencord, Vesktop or Equicord `settings.json` (found automatically, or `--path FILE`) and switches on the matching PhoeCord plugins and copies their settings of the same name and type. It tells you how many it enabled and how many have no counterpart.",
+              "The \"Import from Vencord\" button on the PhoeCord app's Plugins tab does the same in one click. `phoecord import-vencord` reads your Vencord, Vesktop or Equicord `settings.json` (found automatically, or `--path FILE`) and switches on the matching PhoeCord plugins and copies their settings of the same name and type. It tells you how many it enabled and how many have no counterpart.",
               "`phoecord theme import <theme.css>` converts the colour variables of a Vencord CSS theme into a `theme.toml`, and lists what does not carry over.",
               "Vencord plugins that need DOM or CSS (DevTools helpers, CSS fixes) do not exist on a native client and are marked Not applicable.",
               "Visual plugins and Vencord's panels are in scope for Phoenix: they arrive with the UI layer.",
@@ -662,7 +662,7 @@ export const WIKI: Record<Lang, Group[]> = {
           title: "Переход с Vencord",
           blocks: [
             { ul: [
-              "`phoecord import-vencord` читает `settings.json` вашего Vencord, Vesktop или Equicord (находит сам или `--path FILE`) и включает соответствующие плагины PhoeCord, копируя их настройки с тем же именем и типом. Он сообщает, сколько включил и для скольких нет аналога.",
+              "Кнопка «Import from Vencord» на вкладке Plugins приложения PhoeCord делает то же в один клик. `phoecord import-vencord` читает `settings.json` вашего Vencord, Vesktop или Equicord (находит сам или `--path FILE`) и включает соответствующие плагины PhoeCord, копируя их настройки с тем же именем и типом. Он сообщает, сколько включил и для скольких нет аналога.",
               "`phoecord theme import <theme.css>` превращает цветовые переменные CSS-темы Vencord в `theme.toml` и перечисляет, что не перенеслось.",
               "Плагины Vencord, которым нужны DOM или CSS (помощники DevTools, правки CSS), в нативном клиенте не существуют и помечены как «Неприменимо».",
               "Визуальные плагины и панели Vencord входят в план для Phoenix: они придут вместе с UI-слоем.",

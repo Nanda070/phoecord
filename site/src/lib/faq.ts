@@ -167,6 +167,10 @@ export const FAQ: Bi<Category[]> = {
           a: "Yes. Plugin names match Vencord's, so the \"Import from Vencord\" button on the installer's Plugins tab (or `phoecord import-vencord`) switches on your plugins and copies their settings. Vencord themes convert with `phoecord theme import <theme.css>`; it also lists what does not carry over.",
         },
         {
+          q: "Discord opens without PhoeCord after I sign in to Windows.",
+          a: "Since 1.0 PhoeCord replaces Discord's own autostart with \"Open Discord with PhoeCord at sign-in\" (on by default; a switch in the PhoeCord app's Settings, or `phoecord autostart discord on|off`). If Discord's own \"Open Discord\" setting puts its entry back, PhoeCord removes it again the next time it starts.",
+        },
+        {
           q: "Which plugins are available?",
           a: "Every Vencord plugin that makes sense on a native client, plus extra ones, mapped one by one with its status. See the [plugin list](/plugins) (searchable, always built from the repository).",
         },
@@ -443,6 +447,10 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "Можно перенести настройки Vencord?",
           a: "Да. Названия плагинов совпадают с Vencord, поэтому кнопка «Импорт из Vencord» на вкладке «Плагины» установщика (или `phoecord import-vencord`) включает ваши плагины и переносит их настройки. Темы Vencord конвертируются командой `phoecord theme import <theme.css>`; она же перечислит, что не перенеслось.",
+        },
+        {
+          q: "После входа в Windows Discord открывается без PhoeCord.",
+          a: "С версии 1.0 PhoeCord заменяет автозапуск Discord своим «Открывать Discord с PhoeCord при входе» (включено по умолчанию; переключатель в настройках приложения PhoeCord или `phoecord autostart discord on|off`). Если собственная настройка Discord «Open Discord» вернёт его запись, PhoeCord уберёт её при следующем запуске.",
         },
         {
           q: "Какие плагины есть?",
