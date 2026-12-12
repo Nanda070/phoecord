@@ -9,8 +9,9 @@
 //! message menu, "Quick Mention". It asks Discord for the message (the menu gives its id only),
 //! and puts `<@author> ` in the message box the way GifPaste does: on the clipboard, then Ctrl+V
 //! to the client once the menu has closed (`outside::paste`). The mention stays on the clipboard.
-//! Where that cannot be done (the client is not in front, or the plugins run in `phoecord.exe` on
-//! the proxy transport) the mention is copied and a notification says to paste it. Not ported:
+//! On the proxy transport the plugins run in `phoecord.exe`, which pastes into the client's
+//! window (its process id comes with the loader's `hello`). Where that cannot be done (the client
+//! is not in front) the mention is copied and a notification says to paste it. Not ported:
 //! leaving the entry out where the user may not send (the client refuses the send there anyway).
 
 use crate::copy_file_contents::fetch_message;

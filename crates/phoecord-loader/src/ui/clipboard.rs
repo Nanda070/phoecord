@@ -16,9 +16,28 @@ pub fn copy_text(text: &str) -> bool {
     }
 }
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// The client's process id when the plugins run in another process (the proxy transport: the
+/// loader's `hello` carries it); 0 while unknown or in an in-process launch.
+static CLIENT_PID: AtomicU32 = AtomicU32::new(0);
+
+/// Tells [`paste_text`] which process is the client, for a process that does not host it
+/// (`phoecord.exe` on the proxy transport): a window of that process in front counts as the
+/// client's, as one of this process does.
+pub fn set_client_pid(pid: u32) {
+    CLIENT_PID.store(pid, Ordering::Relaxed);
+}
+
+/// Whether a window owned by process `owner` is the client's: this process's own (an in-process
+/// launch) or the client process the loader named ([`set_client_pid`]).
+pub fn is_client_window(owner: u32, own: u32, client: u32) -> bool {
+    owner != 0 && (owner == own || (client != 0 && owner == client))
+}
+
 /// Puts `text` in the client's message box: on the clipboard, then Ctrl+V to the client after
-/// [`SETTLE`], once a menu or picker that had the keyboard has closed. Only while a window of this
-/// process is in front (the client, on an in-process launch): `false` otherwise, before anything
+/// [`SETTLE`], once a menu or picker that had the keyboard has closed. Only while the client is in
+/// front (a window of this process, or of the client's process on the proxy transport): `false` otherwise, before anything
 /// is copied, and when the copy failed. The text stays on the clipboard. Elsewhere than on
 /// Windows, always `false`.
 pub fn paste_text(text: &str) -> bool {
@@ -49,14 +68,15 @@ mod windows {
 
     const V: u16 = 0x56;
 
-    /// Whether the window in front belongs to this process.
+    /// Whether the window in front belongs to this process or to the client's.
     pub fn ours() -> bool {
         let mut owner = 0;
         // SAFETY: both calls only read; `owner` outlives the second.
-        unsafe {
+        let own = unsafe {
             GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
-            owner == GetCurrentProcessId()
-        }
+            GetCurrentProcessId()
+        };
+        super::is_client_window(owner, own, super::CLIENT_PID.load(super::Ordering::Relaxed))
     }
 
     fn key(vk: u16, flags: u32) -> INPUT {
@@ -143,5 +163,22 @@ mod windows {
             CloseClipboard();
             done
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_client_in_front_is_ours_in_process_and_on_the_proxy() {
+        // In process: the client is this process.
+        assert!(is_client_window(10, 10, 0));
+        // Proxy transport: the client is the process the loader named.
+        assert!(is_client_window(20, 10, 20));
+        // Another program in front is never ours; nor is no window at all.
+        assert!(!is_client_window(30, 10, 20));
+        assert!(!is_client_window(30, 10, 0));
+        assert!(!is_client_window(0, 10, 0));
     }
 }

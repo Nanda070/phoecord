@@ -179,7 +179,11 @@ pub fn serve_connection<R: BufRead, W: Write>(
             Err(e) => break format!("dropped: {e}"),
         };
         match msg {
-            Msg::Hello { .. } => hello = Some(msg),
+            Msg::Hello { pid, .. } => {
+                // QuickMention's paste (P.42) goes to the client's window, not the proxy's.
+                phoecord_loader::ui::clipboard::set_client_pid(pid);
+                hello = Some(msg);
+            }
             Msg::Status { .. } => {
                 status = Some(msg);
                 announce(&hello, &status, &mut announced);
