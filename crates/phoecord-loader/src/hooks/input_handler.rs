@@ -223,20 +223,13 @@ impl HandlerReader {
         ) else {
             return Err("the slot is not readable".to_owned());
         };
-        if vt == f.vtable && pointer_like(data) && is_app_cell(cell, app_ptr) {
-            Ok(())
-        } else {
-            Err(format!(
-                "slot at {:#x}: cell word {cell:#x} (app {app_ptr:#x}, cell ok {}), data {data:#x}, vtable {}",
+        slot_words_ok((cell, data, vt), app_ptr, f.vtable, &self.image).map_err(|why| {
+            format!(
+                "slot at {:#x}: {why}: cell word {cell:#x} (app {app_ptr:#x}), data {data:#x}, vtable image+{:#x}",
                 f.loc,
-                is_app_cell(cell, app_ptr),
-                if vt == f.vtable {
-                    "the same".to_owned()
-                } else {
-                    format!("image+{:#x}", vt.wrapping_sub(self.image.start))
-                }
-            ))
-        }
+                vt.wrapping_sub(self.image.start)
+            )
+        })
     }
 
     /// How many of the vtable's first [`METHODS`] methods begin like a function with a body (a
@@ -569,11 +562,7 @@ impl HandlerReader {
         let seen = mem
             .word(f.loc)
             .filter(|d| mem.read(*d, &mut data))
-            .and_then(|_| {
-                self.field
-                    .entity_in(&data)
-                    .or_else(|| self.field.any_entity_in(&data))
-            });
+            .and_then(|_| self.field.entity_in(&data));
         let editor = seen.map(|(_, id)| id);
         // SAFETY: the caller's contract.
         let present = editor.and_then(|id| unsafe { self.field.entity_present(app, id) });
@@ -615,8 +604,11 @@ impl HandlerReader {
         self.calls += 1;
         if self.calls <= LOGGED_CALLS {
             log(&format!(
-                "input handler: call {} of slot {slot} (editor entity present, end {RANGE_END})",
-                self.calls
+                "input handler: call {} of slot {slot} (editor entity {editor:x?} present; slot {:#x}: cell {:#x?}, data {this:#x}, vtable {:#x?}; end {RANGE_END})",
+                self.calls,
+                f.loc,
+                mem.word(f.loc - HANDLER_PAIR),
+                mem.word(f.loc + 8)
             ));
         }
         // SAFETY: the caller's contract; the arguments are those of `InputHandler::text_for_range`
@@ -665,6 +657,32 @@ impl HandlerReader {
     }
 }
 
+/// Whether the three words of a window state's handler slot, all read in the same round, are a
+/// live handler of this app with the pinned vtable: the cell word a heap pointer a little below
+/// the app, the data word a heap pointer (not an entity id, which has a small index and version
+/// and sits in a handler's data, nor a small integer), the vtable the pinned one.
+fn slot_words_ok(
+    (cell, data, vt): (usize, usize, usize),
+    app: usize,
+    pinned: usize,
+    image: &Range<usize>,
+) -> Result<(), &'static str> {
+    if !is_app_cell(cell, app) || image.contains(&cell) {
+        return Err("no live app cell in the slot");
+    }
+    if !pointer_like(data) || image.contains(&data) || data == cell {
+        return Err("the data word is not a heap pointer");
+    }
+    // An entity id: the index in the low half, the version in the high one, both small.
+    if data >> 32 < 0x1_0000 && data & 0xffff_ffff < 0x1_0000 {
+        return Err("the data word is shaped like an entity id");
+    }
+    if vt != pinned {
+        return Err("the vtable is not the pinned one");
+    }
+    Ok(())
+}
+
 /// Whether `cell` is the `Weak<AppCell>` a `PlatformInputHandler` of this app holds in its first
 /// word: a heap pointer a little below the `&mut App` the client's code derives from it (the
 /// wrapper at image+0x9de5d00 passes `cell + 0x80` on as the app).
@@ -701,6 +719,43 @@ fn image_range() -> Option<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const IMAGE: Range<usize> = 0x7ff6_0000_0000..0x7ff6_2000_0000;
+    const PINNED: usize = 0x7ff6_1000_0000;
+    const APP: usize = 0x1eeb_2b66_0080;
+    const CELL: usize = APP - 0x80;
+    const DATA_PTR: usize = 0x1eec_9b0a_d600;
+
+    fn ok(cell: usize, data: usize, vt: usize) -> Result<(), &'static str> {
+        slot_words_ok((cell, data, vt), APP, PINNED, &IMAGE)
+    }
+
+    #[test]
+    fn a_live_slot_has_a_cell_a_heap_data_pointer_and_the_pinned_vtable() {
+        assert_eq!(ok(CELL, DATA_PTR, PINNED), Ok(()));
+    }
+
+    #[test]
+    fn an_empty_or_stale_slot_is_refused_word_by_word() {
+        // The slot emptied: the cell word is zero, data and vtable still the last handler's.
+        assert!(ok(0, DATA_PTR, PINNED).is_err());
+        // A cell that is not this app's, or points into the image.
+        assert!(ok(APP + 0x2000, DATA_PTR, PINNED).is_err());
+        assert!(ok(PINNED + 8, DATA_PTR, PINNED).is_err());
+        // A data word that is no heap pointer: zero, small, in the image, the cell itself.
+        for data in [0, 0x53, 0x1_0000 - 8, PINNED + 0x100, CELL] {
+            assert!(ok(CELL, data, PINNED).is_err(), "{data:#x}");
+        }
+        // The words that sat in the crashed run's data, `a0020000 53000000`: an entity id (index
+        // 0x2a0, version 0x53) is not a pointer to a handler.
+        assert_eq!(
+            ok(CELL, 0x0000_0053_0000_02a0, PINNED),
+            Err("the data word is shaped like an entity id")
+        );
+        // Another handler's vtable.
+        assert!(ok(CELL, DATA_PTR, PINNED + 0x40).is_err());
+        assert!(ok(CELL, DATA_PTR, 0).is_err());
+    }
 
     #[test]
     fn the_mode_is_a_slot_number_or_locate() {
