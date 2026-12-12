@@ -1635,3 +1635,67 @@ pub fn prepare_linux_menus(
         }
     }
 }
+
+/// The 2.4.23 plugins' client patches on Linux (3.4.4, `hooks::tweaks`): each switch the user
+/// turned on, from the structural locators, checked whole and written with the other threads
+/// held. `base` is the load bias, `image` the client's mapped range. Whether any is in place.
+#[cfg(target_os = "linux")]
+pub fn install_linux_tweaks(log: &Logger, base: usize, image: std::ops::Range<usize>) -> bool {
+    use crate::hooks::tweaks;
+    use phoecord_transport::config::{Config, Paths};
+    let paths = Paths::resolve();
+    if !paths.config.is_file() {
+        return false;
+    }
+    let wanted = match Config::load(&paths.config) {
+        Ok(cfg) => tweaks::wanted(&cfg),
+        Err(e) => {
+            log.log(&format!(
+                "tweaks: off ({} not readable: {e:#})",
+                paths.config.display()
+            ));
+            return false;
+        }
+    };
+    if wanted.is_empty() {
+        return false;
+    }
+    let Some(found) = crate::structural::current().map(|s| &s.targets.tweaks) else {
+        for s in wanted {
+            log.log(&format!(
+                "{}: {} off (no structural locators on this build)",
+                s.plugin(),
+                s.setting()
+            ));
+        }
+        return false;
+    };
+    let mut on = false;
+    for s in wanted {
+        let applied = s.patches(found).and_then(|patches| {
+            // SAFETY: `image` and `base` are the running client's, and `patches` what the
+            // structural locators found on this build; every site is checked before any write.
+            unsafe { tweaks::apply_all(image.clone(), base, &patches) }
+                .map(|()| patches)
+                .map_err(|e| e.to_string())
+        });
+        match applied {
+            Ok(patches) => {
+                on = true;
+                if s == tweaks::Switch::ComposerGift {
+                    crate::hooks::chat_bar::GIFT_HIDDEN
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                let sites: Vec<String> = patches.iter().map(|p| format!("{:#x}", p.site)).collect();
+                log.log(&format!(
+                    "{}: {} on (rva {})",
+                    s.plugin(),
+                    s.setting(),
+                    sites.join(", ")
+                ));
+            }
+            Err(e) => log.log(&format!("{}: {} off ({e})", s.plugin(), s.setting())),
+        }
+    }
+    on
+}

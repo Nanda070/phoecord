@@ -219,11 +219,16 @@ impl Switch {
 fn reactions_patch(site: usize, count: u8) -> Patch {
     let isa = Isa::X86_64 { win64: true };
     let shipped = u32::from(reactions::SHIPPED).to_le_bytes();
+    let wide = |four: [u8; 4]| {
+        let mut b = [0; 8];
+        b[..4].copy_from_slice(&four);
+        b
+    };
     Patch {
         site,
         len: 4,
-        shipped,
-        patched: reactions::with_count(isa, shipped, count),
+        shipped: wide(shipped),
+        patched: wide(reactions::with_count(isa, shipped, count)),
     }
 }
 
@@ -306,7 +311,8 @@ pub fn one_line(addr: usize, len: usize) -> bool {
 /// `Ok(false)` when they already are the patched ones (a second loader start in the same process),
 /// an error for anything else.
 pub fn check(patch: &Patch, live: &[u8]) -> Result<bool, TweakError> {
-    if !matches!(patch.len, 1 | 2 | 4) {
+    // Windows writes 1, 2 or 4 bytes in one store; Linux up to 8 with the threads held.
+    if !matches!(patch.len, 1..=8) {
         return Err(TweakError::Length(patch.len));
     }
     if live == patch.patched() {
@@ -409,8 +415,53 @@ mod idle {
     }
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use linux_write::apply_all;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use write::{apply, verify};
+
+/// Linux (3.4.4): a switch's patches checked whole against the running code, then written with
+/// the other threads held, one patch at a time ([`crate::linux::detour::patch_code`]): no store
+/// needs to be indivisible, so a patch may be up to 8 bytes (AlwaysExpandRoles' `movzx`).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod linux_write {
+    use super::{TweakError, check};
+    use phoecord_sigs::targets::Patch;
+    use std::ops::Range;
+
+    /// Writes every one of `patches` at `base + site` after checking all of them.
+    ///
+    /// # Safety
+    /// `image` must be the client's mapped range and `base` its load bias; `patches` must be what
+    /// the structural locators found on this very build.
+    pub unsafe fn apply_all(
+        image: Range<usize>,
+        base: usize,
+        patches: &[Patch],
+    ) -> Result<(), TweakError> {
+        let mut writes = Vec::new();
+        for patch in patches {
+            let at = base
+                .checked_add(patch.site)
+                .filter(|&at| at >= image.start && at.saturating_add(patch.len) <= image.end)
+                .ok_or(TweakError::OutOfImage)?;
+            let mut live = vec![0u8; patch.len.min(8)];
+            if !crate::linux::memory::ProcessMemory.read(at, &mut live) {
+                return Err(TweakError::OutOfImage);
+            }
+            if check(patch, &live)? {
+                writes.push((at, patch.patched().to_vec()));
+            }
+        }
+        for (at, bytes) in writes {
+            // SAFETY: `at` holds the shipped bytes of one whole instruction the locators found
+            // (checked above); the patch is whole instructions of the same length.
+            unsafe { crate::linux::detour::patch_code(at, at, &bytes) }
+                .map_err(|_| TweakError::Protect)?;
+        }
+        Ok(())
+    }
+}
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod write {
@@ -489,7 +540,7 @@ mod write {
             match len {
                 1 => (at as *mut u8).write_volatile(p[0]),
                 2 => (at as *mut u16).write_unaligned(u16::from_le_bytes([p[0], p[1]])),
-                _ => (at as *mut u32).write_unaligned(u32::from_le_bytes(p)),
+                _ => (at as *mut u32).write_unaligned(u32::from_le_bytes([p[0], p[1], p[2], p[3]])),
             }
         }
         let mut ignored = 0;
@@ -525,8 +576,8 @@ mod tests {
         let mut p = Patch {
             site: 0x1000,
             len: shipped.len(),
-            shipped: [0; 4],
-            patched: [0; 4],
+            shipped: [0; 8],
+            patched: [0; 8],
         };
         p.shipped[..shipped.len()].copy_from_slice(shipped);
         p.patched[..patched.len()].copy_from_slice(patched);
@@ -759,8 +810,12 @@ enabled = true
             Err(TweakError::Changed(vec![0xe9, 0x00])),
             "another mod's bytes"
         );
+        // Any length up to 8 is checked here; Windows' writer takes 1, 2 or 4 only.
         let odd = patch(&[1, 2, 3], &[4, 5, 6]);
-        assert_eq!(check(&odd, &[1, 2, 3]), Err(TweakError::Length(3)));
+        assert_eq!(check(&odd, &[1, 2, 3]), Ok(true));
+        let mut long = patch(&[1; 8], &[2; 8]);
+        long.len = 9;
+        assert_eq!(check(&long, &[1; 8]), Err(TweakError::Length(9)));
     }
 
     /// The bytes of `pe` (a file) at `rva`.
