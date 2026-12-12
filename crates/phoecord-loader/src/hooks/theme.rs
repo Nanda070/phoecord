@@ -297,6 +297,31 @@ pub fn write_theme(
     Ok(resolved.write_all(mem, palette))
 }
 
+/// The client's `text-default` colour as the palette last held it (`0xRRGGBBAA`), 0 before it was
+/// read: what RoleColorEverywhere mixes a message's role colour into (P.57).
+static TEXT_DEFAULT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The palette's `text-default` as `0xRRGGBB`, read at the theme accessor's last call; `None`
+/// when the accessor has not run (no hook, or nothing drawn yet).
+pub fn live_text_default() -> Option<u32> {
+    match TEXT_DEFAULT.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => None,
+        packed => Some(packed >> 8),
+    }
+}
+
+/// Keeps the palette's `text-default` for [`live_text_default`].
+fn remember_text(mem: &impl Memory, global_ptr: usize) {
+    let Some(index) = tokens::token_index("text-default") else {
+        return;
+    };
+    if let Ok(found) = palette_ref(mem, global_ptr)
+        && let Some(packed) = read_u32(mem, found.palette + 4 * index)
+    {
+        TEXT_DEFAULT.store(packed, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// How many default colours the first call's dump lists.
 pub const DUMP_COLOURS: usize = 24;
 
@@ -503,7 +528,9 @@ mod install {
                 let Ok(mut painter) = state.painter.try_lock() else {
                     return;
                 };
-                match painter.apply(&ProcessMemory, &Direct, global_ptr) {
+                let painted = painter.apply(&ProcessMemory, &Direct, global_ptr);
+                super::remember_text(&ProcessMemory, global_ptr);
+                match painted {
                     Ok(Painted::Already) => {}
                     Ok(Painted::Written(n)) => {
                         let seen = state.logged.fetch_add(1, Ordering::Relaxed);
@@ -914,5 +941,50 @@ white = \"#ffffff\"
             dump(&mem, global_ptr, 2),
             Err(ThemeHookError::UnknownTag(7))
         );
+    }
+}
+
+#[cfg(test)]
+mod text_tests {
+    use super::*;
+
+    struct Words(std::collections::HashMap<usize, u32>);
+
+    impl Memory for Words {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            // The global: tag 0 at the tag offset, the inner pointer one word on.
+            let word = |a: usize| -> Option<u64> {
+                if a == 0x1000 + TAG_OFFSET {
+                    Some(0)
+                } else if a == 0x1000 + INNER_OFFSET {
+                    Some(0x2000)
+                } else {
+                    None
+                }
+            };
+            if buf.len() == 8
+                && let Some(w) = word(addr)
+            {
+                buf.copy_from_slice(&w.to_le_bytes());
+                return true;
+            }
+            match self.0.get(&addr) {
+                Some(v) if buf.len() == 4 => {
+                    buf.copy_from_slice(&v.to_le_bytes());
+                    true
+                }
+                _ => false,
+            }
+        }
+    }
+
+    #[test]
+    fn the_palettes_text_default_is_kept_for_the_message_colouring() {
+        let index = tokens::token_index("text-default").unwrap();
+        let mut palette = std::collections::HashMap::new();
+        let base = 0x2000 + palette_offset_for_tag(0).unwrap();
+        palette.insert(base + 4 * index, 0x112233ff);
+        remember_text(&Words(palette), 0x1000);
+        assert_eq!(live_text_default(), Some(0x112233));
     }
 }
