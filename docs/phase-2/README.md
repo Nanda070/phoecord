@@ -189,15 +189,16 @@ Details, files and "done when" in [`ai/plan.md`](ai/plan.md). **This table is th
 
 | Checked | What was seen | Not checked yet |
 |:--|:--|:--|
-| CharacterCounter (P.29, #663), 2026-12-12 | 30 s idle, counts follow typing (`héllo 😀`), right-click menus, switching DMs; no crash | voice call, Ctrl+K, a bot DM |
+| CharacterCounter (P.29, #663), 2026-12-12 | 30 s idle, counts follow typing (`héllo 😀`), right-click menus, switching DMs, a voice call, Ctrl+K, a bot DM; no crash | — |
 | CallTimer (#665, #670), 2026-12-12 | the time on the "Voice Connected" line in a call, the panel does not move | Luna's two-account case (#665) |
 | AlwaysAnimate (P.46, #666, #673), 2026-12-12 | emojis, GIFs, stickers, server icons and avatars move without hovering with the account's animation settings off; Game Mode off | unfocused window, status emojis |
-| HideComposerButtons (#671), 2026-12-12 | the gift hidden, FakeDeafen's and SilentMessageToggle's icons stay; the chat bar row on one line | a reply bar, multi-line text |
+| HideComposerButtons (#671), 2026-12-12 | the gift hidden, FakeDeafen's and SilentMessageToggle's icons stay; the chat bar row on one line, also with a reply bar and multi-line text | — |
 | Experiments (#675), 2026-12-12 | the Variant Override list shows every option and scrolls | — |
 | QuickMention (P.42, #667, #677), AddAttachments (P.26, #668), NoTypingAnimation (P.40, #669), 2026-12-12 | each works as described | — |
 | FakeNitro's HD toggle (#658), ViewIcons on an avatar click, a bot DM, 2026-12-12 | work | — |
 | Updater (#657), fast start (#664), 2026-12-12 | the update to 1.0.1 was offered on launch and installed; the window opens in about 1 s instead of 3 | — |
 | Server menu submenu on Stable (2.4.33, #631), 2026-12-12 | ken's run: one "PhoeCord" submenu | Canary 2.0.101441 |
+| The owner's own plugin set, 2026-12-12 (the owner's word: "works") | AntiRickroll, BetterActivities, BetterSessions, BiggerStreamPreview, BetterYouTubeEmbeds, ClientTheme, Commands, DisableCallIdle, Experiments, ExpressionManager, FakeDeafen, FakeNitro, FakeProfileThemes, FavoriteEmojiFirst, FixCodeblockGap, FixEmbeds, FixImagesQuality, FixSpotifyEmbeds, FollowUser, ForceOwnerCrown, GifProviderSwitcher, GlobalBadges, iLoveSpam, MessageLogger, MoreQuickReactions, MutualGroupDMs, NewGuildSettings, NoBlockedMessages, NoF1, NoOnboardingDelay, NoPendingCount, NoTrack, OnePingPerDM, OverrideForumDefaults, PermissionsViewer, petpet, PinDMs, QuestMaster, RelationshipNotifier, rmcord, ShowConnections, ShowHiddenThings, SilentDelete, SilentMessageToggle, SortFriendRequests, SpotifyShareCommands, UnlockedAvatarZoom, USRBG, ValidReply, ValidUser, VoiceChatUtilities, VoiceDownload, VoiceMessages, VolumeBooster | each plugin's corners (settings, every menu entry) are not listed one by one |
 
 Order: 2.1 → 2.2 → 2.3 → 2.4 → 2.5. Stage 2.1 must finish before 2.2 starts (the loading path, proxy reach and binary findings feed every hook). Stages 2.2 and 2.3 can overlap once the first hooks land (2.2.2–2.2.3). Stage 2.4 starts after 2.3.7 (degradation verified).
 
