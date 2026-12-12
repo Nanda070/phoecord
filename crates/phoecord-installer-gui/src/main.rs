@@ -25,11 +25,16 @@ mod terms;
 mod text;
 mod theme;
 mod update;
+mod update_splash;
 mod widgets;
 mod window;
 
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    // `phoecord launch` shows this while the setup of an update runs; nothing else is done.
+    if let Some(r) = update_splash::maybe_run(&args) {
+        return r;
+    }
     let mode = backend::Mode::from_args(&args);
     // A downloaded PhoeCord update is installed before the window opens (exits when it takes over).
     let notes = update::at_start(&mode);
