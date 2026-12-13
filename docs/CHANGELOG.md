@@ -19,6 +19,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - An update no longer leaves a console window open: the setup starts `phoecord run` and `phoecord resume-launch` hidden, and a copy that inherited the "no window" mark from the old launch still hides its own console.
 - CallTimer: the time sits just left of the voice panel's two icons instead of after the "Voice Connected" text, which ran under it with another font, and while you share your screen it moves down past the stream's panel so it stays on the "Voice Connected" line (reported by Luna, #715).
+- Canary 2.0.101441: the settings sidebar's page rows are found again (task 2.4.32, ken, #574): the row builder copies its closure with `rep movsq`, which the locator now counts like `rep movsb`; four more signatures found on that build, Stable unchanged.
 
 ## [1.0.3] - 2026-12-13
 
