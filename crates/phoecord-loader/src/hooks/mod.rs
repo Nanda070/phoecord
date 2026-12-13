@@ -23,6 +23,9 @@ pub mod abi;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use crate::linux::memory::ProcessMemory;
+/// macOS: `mach_vm_read_overwrite` on its own task (P.89).
+#[cfg(target_os = "macos")]
+pub use crate::macos::memory::ProcessMemory;
 
 /// The client's image, as `start..end` of its mappings, once a worker set it (the Linux worker
 /// does, 3.4.4): what a check of a vtable or code pointer the client handed over compares with.

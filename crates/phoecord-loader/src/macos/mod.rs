@@ -12,3 +12,8 @@
 //! The parsing parts build on every OS and are tested there.
 
 pub mod relocate;
+
+#[cfg(target_os = "macos")]
+pub mod mach;
+#[cfg(target_os = "macos")]
+pub mod memory;
