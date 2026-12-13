@@ -179,6 +179,8 @@ pub mod lists;
 pub mod logger_marks;
 /// The theme from the client's start (task 2.4.20): a detour on `App::set_global::<ManaTheme>`.
 pub mod mana_theme;
+/// MessageLogger's red over a deleted message's media (Vencord parity).
+pub mod media_tint;
 /// The member list's marks on Discord 2.0.x, whose rows are UI nodes.
 #[cfg(feature = "dll")]
 pub mod member_nodes;
