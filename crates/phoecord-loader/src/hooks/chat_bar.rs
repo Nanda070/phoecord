@@ -36,6 +36,7 @@ use crate::ui::chat_buttons::{self, ChatButton};
 use crate::ui::kit::{ICON_BUTTON, Node, Press, Tone};
 use phoecord_core::MenuKind;
 use phoecord_transport::menu::MenuClick;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
@@ -270,7 +271,6 @@ pub struct Icon {
 /// A click's flipped state, shown until the plugin's own catches up.
 #[derive(Clone, Copy, Debug)]
 struct Shown {
-    key: usize,
     on: bool,
     at: Instant,
 }
@@ -282,7 +282,10 @@ pub struct ChatBar {
     texts: Texts,
     /// The plugin buttons shown, from the last refresh.
     buttons: RwLock<Vec<Button>>,
-    shown: Mutex<Option<Shown>>,
+    /// The flipped state of each button clicked lately, by its key: one per button, as the
+    /// plugin's own is read only every [`REFRESH`] and the composer is drawn again on every
+    /// click, so a button clicked a moment ago must keep its state when another is clicked.
+    shown: Mutex<HashMap<usize, Shown>>,
     /// The composer's entity, to redraw it after a click (`0` until it is drawn).
     entity: AtomicU64,
 }
@@ -305,7 +308,7 @@ impl ChatBar {
             states,
             texts,
             buttons: RwLock::new(Vec::new()),
-            shown: Mutex::new(None),
+            shown: Mutex::new(HashMap::new()),
             entity: AtomicU64::new(0),
         })
     }
@@ -350,11 +353,9 @@ impl ChatBar {
     /// The state the button of `key` shows: a recent click's, else the plugin's.
     fn state(&self, key: usize, read: Option<bool>) -> Option<bool> {
         let read = read?;
-        let shown = *self.shown.lock().unwrap_or_else(PoisonError::into_inner);
-        match shown {
-            Some(s) if s.key == key && s.at.elapsed() < SHOWN_FOR => Some(s.on),
-            _ => Some(read),
-        }
+        let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
+        shown.retain(|_, s| s.at.elapsed() < SHOWN_FOR);
+        Some(shown.get(&key).map_or(read, |s| s.on))
     }
 
     /// The row as it should look now; `None` when there is nothing to show. A frame never waits
@@ -419,11 +420,16 @@ impl ChatBar {
             .clone();
         let sink = self.sink.clone()?;
         if let Some(on) = self.state(key, (self.states)(&button.plugin, &button.entry)) {
-            *self.shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(Shown {
-                key,
-                on: !on,
-                at: Instant::now(),
-            });
+            self.shown
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(
+                    key,
+                    Shown {
+                        on: !on,
+                        at: Instant::now(),
+                    },
+                );
         }
         crate::log::Logger::from_env().log(&format!(
             "chat bar: click {} {}",
@@ -958,6 +964,41 @@ mod tests {
         // A key past the buttons does nothing.
         assert_eq!(bar.press(KEY_PLUGIN + 2), None);
         assert!(clicks.recv_timeout(Duration::from_millis(100)).is_err());
+    }
+
+    #[test]
+    fn a_click_on_one_icon_leaves_the_flipped_state_of_the_other_alone() {
+        // The plugins run in the proxy and the bar reads their state only every few seconds, while
+        // the composer is drawn again on every click: the bell clicked, then the glasses within
+        // that time, must not take the bell's shown state back to the stale read.
+        let _guard = shared();
+        let (tx, clicks) = mpsc::channel();
+        let sink: Arc<dyn MenuSink> = Arc::new(Sink {
+            items: vec![
+                item("silent", "toggle", "Silent", "chat_bar"),
+                item(DEAFEN, "toggle", "Deafen", "chat_bar"),
+            ],
+            clicks: Mutex::new(tx),
+        });
+        // Both read off, as the proxy's flipped state has not come yet.
+        let states: States = Box::new(|_, _| Some(false));
+        let bar = ChatBar::new(Some(sink), states);
+        bar.refresh();
+        bar.entity.store(9, Ordering::SeqCst);
+        assert_eq!(bar.press(KEY_PLUGIN), Some(9));
+        clicks.recv_timeout(Duration::from_secs(5)).unwrap();
+        // The glasses' click must not take the bell's shown state back.
+        assert_eq!(bar.press(KEY_PLUGIN + 1), Some(9));
+        clicks.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(bar.state(KEY_PLUGIN, Some(false)), Some(true), "the bell");
+        assert_eq!(
+            bar.state(KEY_PLUGIN + 1, Some(false)),
+            Some(true),
+            "the glasses"
+        );
+        // A button never clicked shows what the plugin says.
+        assert_eq!(bar.state(KEY_PLUGIN + 2, Some(false)), Some(false));
+        assert_eq!(bar.state(KEY_PLUGIN + 2, Some(true)), Some(true));
     }
 
     #[test]
