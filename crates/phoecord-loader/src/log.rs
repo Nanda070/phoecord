@@ -1,5 +1,5 @@
 //! Append-only log file of the loader: `%LOCALAPPDATA%\PhoeCord\loader.log` on Windows,
-//! `loader.log` in PhoeCord's data folder on Linux ([`linux_data_dir`]: where the proxy and the
+//! `loader.log` in PhoeCord's data folder on Linux and macOS ([`linux_data_dir`], [`mac_data_dir`]: where the proxy and the
 //! CLI keep `ca.pem` and the plugins, `~/.local/share/phoecord` by default).
 //!
 //! Plain `std::fs`, no logging framework: the loader lives inside someone else's process and must
@@ -40,8 +40,24 @@ pub fn linux_data_dir(
     Some(base.join("phoecord"))
 }
 
-/// [`linux_data_dir`] from this process's environment.
+/// PhoeCord's data folder on macOS (P.89), as the proxy finds it: `$PHOECORD_DATA`, else
+/// `$HOME/Library/Application Support/phoecord`.
+pub fn mac_data_dir(phoecord_data: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
+    let set = |v: Option<OsString>| v.filter(|v| !v.is_empty()).map(PathBuf::from);
+    set(phoecord_data).or_else(|| {
+        set(home).map(|h| {
+            h.join("Library")
+                .join("Application Support")
+                .join("phoecord")
+        })
+    })
+}
+
+/// [`linux_data_dir`] (or [`mac_data_dir`] on macOS) from this process's environment.
 pub fn data_dir_from_env() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        return mac_data_dir(std::env::var_os("PHOECORD_DATA"), std::env::var_os("HOME"));
+    }
     linux_data_dir(
         std::env::var_os("PHOECORD_DATA"),
         std::env::var_os("XDG_DATA_HOME"),
@@ -52,7 +68,7 @@ pub fn data_dir_from_env() -> Option<PathBuf> {
 /// Default location: from the `LOCALAPPDATA` environment variable on Windows, in PhoeCord's data
 /// folder on Linux.
 pub fn default_log_path() -> Option<PathBuf> {
-    if cfg!(target_os = "linux") {
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
         return data_dir_from_env().map(|d| d.join("loader.log"));
     }
     log_path(phoecord_core::portable::local_app_data())
@@ -98,6 +114,22 @@ impl Logger {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mac_data_dir_is_application_support_unless_set() {
+        use super::mac_data_dir;
+        assert_eq!(
+            mac_data_dir(None, Some("/Users/u".into())),
+            Some(std::path::PathBuf::from(
+                "/Users/u/Library/Application Support/phoecord"
+            ))
+        );
+        assert_eq!(
+            mac_data_dir(Some("/x".into()), Some("/Users/u".into())),
+            Some(std::path::PathBuf::from("/x"))
+        );
+        assert_eq!(mac_data_dir(Some("".into()), None), None);
+    }
+
     use super::*;
     use std::time::Duration;
 
