@@ -6,6 +6,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- RadialStatus (P.85): in the profile popout the ring, the avatar's dark border and the picture are concentric again; the ring sat up and to the left of them.
+
+### Fixed
+
 - RadialStatus (P.85): on a profile, the small circles of the custom status's thought bubble no longer lie over the avatar's ring; the bubble itself stays.
 
 ### Changed

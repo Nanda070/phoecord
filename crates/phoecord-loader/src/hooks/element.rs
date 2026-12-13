@@ -1409,9 +1409,10 @@ impl Builders {
         unsafe { self.centre_in(mem, out, children, None) }
     }
 
-    /// As [`Builders::centre_over`], with the root `side` pixels square instead of as large as
-    /// the element (P.85: an avatar drawn smaller keeps its footprint, its ring at the box's
-    /// edge), the element in its middle.
+    /// As [`Builders::centre_over`], with `pad` pixels of padding on each side of the root (P.85:
+    /// an avatar whose picture is drawn smaller by twice `pad` keeps its footprint, whatever its
+    /// element adds around the picture, such as a profile's cut-out border; the ring stays
+    /// centred on the element, so ring, border and picture are concentric).
     ///
     /// # Safety
     /// As [`Builders::mark`].
@@ -1420,7 +1421,7 @@ impl Builders {
         mem: &dyn Memory,
         out: usize,
         children: &[Child],
-        side: Option<f32>,
+        pad: Option<f32>,
     ) -> Result<bool, ElementError> {
         let Some(styling) = self.styling.filter(|_| self.layout) else {
             return Ok(false);
@@ -1449,10 +1450,7 @@ impl Builders {
             align: Some(style::Align::Center),
             justify: Some(style::Justify::Center),
             shrink: Some(0.0),
-            width: side.map(style::Length::Px),
-            height: side.map(style::Length::Px),
-            min_width: side.map(style::Length::Px),
-            min_height: side.map(style::Length::Px),
+            padding: pad.map(style::Edges::all),
             ..Style::default()
         };
         let holder_style = Style {

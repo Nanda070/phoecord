@@ -19,8 +19,9 @@
 //! * **Gibbu's geometry**: before the render of an avatar that gets a ring its size byte is set
 //!   to [`inset_size`]'s (the client's side nearest the box less the ring and the gap on each
 //!   side: 32 px box, 24 px picture; 40, 32; 80, 72), so the picture is drawn smaller; after it,
-//!   a root of the box's own size (`Builders::centre_in`) holds the picture in its middle and a
-//!   round ring of the status colour on its edge. Nothing grows past the avatar's footprint.
+//!   a root padded by what the picture lost (`Builders::centre_in`) holds it, so the footprint
+//!   stays whatever the element adds around the picture (a profile's cut-out border), and a round
+//!   ring of the status colour, as large as the picture was, is centred on it. Nothing grows past the avatar's footprint.
 //!   Where the client has no near side (16, 20, 96, 120, 152 px) the picture keeps its size and
 //!   the ring lies on its edge (`Builders::centre_over`).
 //! * **The dots beside avatars**: a profile's header, the DM rows and the member list's nodes draw
@@ -75,6 +76,13 @@ pub fn tone_of_byte(byte: u8) -> Option<Tone> {
         4 => Some(Tone::Streaming),
         _ => None,
     }
+}
+
+/// What the picture of an avatar of `side` pixels loses on each side when drawn at
+/// [`inset_size`]'s side: the padding that gives the footprint back.
+pub fn inset_pad(side: u16) -> Option<f32> {
+    let picture = avatar::SIDES.get(usize::from(inset_size(side)?))?;
+    Some((f32::from(side) - f32::from(*picture)) / 2.0)
 }
 
 /// The ring for an avatar box of `side` pixels and `tone`, after Gibbu's theme: a circle of
@@ -372,8 +380,11 @@ where
         // wrote its element to `out`, on the UI thread.
         let done = unsafe {
             self.builders.block(&block).and_then(|built| {
-                // The picture was drawn smaller: the root keeps the box's size.
-                let keep = inset.then_some(f32::from(side));
+                // The picture was drawn smaller: the root's padding gives back what it lost, so
+                // the footprint stays and everything stays centred on the element (a profile's
+                // avatar is larger than its picture by its cut-out border; #746 fixed the root at
+                // the picture's side, which put the ring up and left of the border there).
+                let keep = inset.then(|| inset_pad(side)).flatten();
                 self.builders
                     .centre_in(&self.memory, call.out, &[built.element], keep)
             })
@@ -1016,6 +1027,17 @@ mod tests {
         assert_eq!(at(96), None);
         assert_eq!(at(120), None);
         assert_eq!(at(152), None);
+    }
+
+    #[test]
+    fn the_root_is_padded_by_what_the_picture_lost() {
+        // A list's 32 px avatar: 24 px picture + 4 px each side = 32 px, as before; a profile's
+        // 80 px avatar with its cut-out border keeps border + 80 px, the ring centred on it.
+        assert_eq!(inset_pad(32), Some(4.0));
+        assert_eq!(inset_pad(40), Some(4.0));
+        assert_eq!(inset_pad(72), Some(6.0));
+        assert_eq!(inset_pad(80), Some(4.0));
+        assert_eq!(inset_pad(16), None);
     }
 
     #[test]
