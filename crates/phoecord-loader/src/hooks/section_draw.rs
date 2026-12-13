@@ -146,8 +146,19 @@ fn faded(p: f32) -> f32 {
 /// The restart card's button and border, as Vencord's warm ones.
 const RESTART_BUTTON: u32 = 0xE8C39E;
 const RESTART_BORDER: u32 = 0xE0A458;
-/// The width of the cell a label-less switch sits in, so it ends at the row's right edge.
-const RESET_SWITCH_CELL: f32 = 44.0;
+/// The "\u{21ba}" pill of a switch row with a reset: its size, its distance from the row's top,
+/// and the gap after the label (whose width [`label_width`] estimates).
+const RESET_WIDTH: f32 = 30.0;
+const RESET_HEIGHT: f32 = 24.0;
+const RESET_TOP: f32 = 4.0;
+const RESET_GAP: f32 = 8.0;
+/// A character of a switch label, in pixels (the client's 14 px semibold).
+const LABEL_CHAR: f32 = 7.6;
+
+/// About how wide the client's switch row draws `label`.
+fn label_width(label: &str) -> f32 {
+    label.chars().count() as f32 * LABEL_CHAR
+}
 const MODAL_BODY: &str = "phoecord-page-modal-body";
 /// The scrim's id: the X has the same key, so it needs another id.
 const SCRIM: &str = "phoecord-page-scrim";
@@ -1055,34 +1066,27 @@ impl Draw<'_> {
                 press,
                 reset,
             } => {
-                // One row, the full width: the label and its "↺" together on the left, the switch
-                // (without a label of its own, in a cell of its own width) at the right end.
-                let left_style = Style {
-                    wrap: false,
-                    min_width: Some(Length::Px(0.0)),
-                    ..row(6.0)
+                // The client's own switch row, label and all, so the label has its weight and
+                // the switch its column; the "\u{21ba}" is laid over the row, just past the
+                // label's end, because a pill in the row's flow would push the switch left.
+                let row = unsafe { self.switch(label, *on, press) };
+                let pill = Style {
+                    align: Some(Align::Center),
+                    justify: Some(Justify::Center),
+                    ..pill_style()
                 };
-                let mut left = Vec::new();
-                left.extend(unsafe { self.text(label, Style::default()) });
-                left.extend(unsafe { self.button("\u{21ba}", pill_style(), reset) });
-                let mut children = unsafe { self.block(left_style, None, &left) }
-                    .into_iter()
-                    .collect::<Vec<_>>();
-                let toggle = unsafe { self.switch("", *on, press) }
-                    .into_iter()
-                    .collect::<Vec<_>>();
-                let cell = Style {
-                    width: Some(Length::Px(RESET_SWITCH_CELL)),
-                    shrink: Some(0.0),
-                    ..Style::default()
-                };
-                children.extend(unsafe { self.block(cell, None, &toggle) });
+                let reset_at = at(
+                    RESET_TOP,
+                    label_width(label) + RESET_GAP,
+                    RESET_WIDTH,
+                    RESET_HEIGHT,
+                    pill,
+                );
+                let mut children = Vec::from_iter(row);
+                children.extend(unsafe { self.button("\u{21ba}", reset_at, reset) });
                 let style = Style {
                     width: Some(Length::Fraction(1.0)),
-                    wrap: false,
-                    align: Some(Align::Center),
-                    justify: Some(Justify::SpaceBetween),
-                    ..row(8.0)
+                    ..column(0.0)
                 };
                 unsafe { self.block(style, None, &children) }
             }

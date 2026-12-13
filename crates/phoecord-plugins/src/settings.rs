@@ -604,6 +604,24 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Bool(true),
                 "setting-keep-attachments",
             ),
+            SettingSpec::choice(
+                "deleteStyle",
+                vec![Val::Str("overlay".into()), Val::Str("text".into())],
+                Val::Str("overlay".into()),
+                "setting-delete-style",
+            ),
+            SettingSpec::new(
+                "inlineEdits",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-inline-edits",
+            ),
+            SettingSpec::new(
+                "collapseDeleted",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-collapse-deleted",
+            ),
             SettingSpec::new(
                 "ignoreBots",
                 SettingKind::Bool,

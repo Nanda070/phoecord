@@ -455,8 +455,10 @@ fn a_message_the_client_removed_itself_comes_back() {
         dispatch(
             &p,
             &mut h,
-            r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"120","channel_id":"9","content":"hi <@3>","author":{"id":"1"},"mentions":[{"id":"3"}]}}"#,
+            r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"120","channel_id":"9","content":"hi <@3>","nonce":"77","timestamp":"2026-12-13T10:00:00+00:00","author":{"id":"1"},"mentions":[{"id":"3"}]}}"#,
         );
+        // Sent a while ago (not a pending copy being swapped).
+        p.state.lock().unwrap().born.insert(120, now_ms() - 60_000);
         dispatch(
             &p,
             &mut h,
@@ -467,8 +469,15 @@ fn a_message_the_client_removed_itself_comes_back() {
         let (v, d) = delete(&p, &mut h, 120, 9);
         assert_eq!(v, Verdict::Changed);
         assert_eq!(d.str_at(&["t"]), Some("MESSAGE_CREATE"));
-        let flags = d.at(&["d", "flags"]).and_then(Val::as_i64).unwrap();
-        assert_ne!(flags & SUPPRESS_NOTIFICATIONS, 0);
+        // No "@silent" bell, no nonce, the original flags, timestamp and author.
+        let flags = d.at(&["d", "flags"]).and_then(Val::as_i64).unwrap_or(0);
+        assert_eq!(flags, 0);
+        assert!(d.at(&["d", "nonce"]).is_none());
+        assert_eq!(
+            d.str_at(&["d", "timestamp"]),
+            Some("2026-12-13T10:00:00+00:00")
+        );
+        assert_eq!(d.str_at(&["d", "author", "id"]), Some("1"));
         assert!(d.at(&["d", "mentions"]).unwrap().as_list().is_empty());
         assert!(d.at(&["d", "content"]).is_some());
     }
@@ -483,6 +492,63 @@ fn a_message_the_client_removed_itself_comes_back() {
         &format!(r#"{{"op":0,"t":"{LOCAL_DELETE_EVENT}","d":{{"id":"130","channel_id":"9"}}}}"#),
     );
     assert_eq!(delete(&p, &mut h, 130, 9).0, Verdict::Drop);
+}
+
+/// The client removing the copy of a message it has just sent (a GIF's send path) is not a
+/// deletion: nothing is kept, nothing comes back as a second message.
+#[test]
+fn a_pending_copy_the_client_swaps_is_not_a_deletion() {
+    for rows in [true, false] {
+        let (p, marks) = if rows { in_rows() } else { text_mode() };
+        let mut h = host();
+        dispatch(
+            &p,
+            &mut h,
+            r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"140","channel_id":"9","content":"gif","nonce":"77","author":{"id":"1"}}}"#,
+        );
+        dispatch(
+            &p,
+            &mut h,
+            &format!(
+                r#"{{"op":0,"t":"{LOCAL_DELETE_EVENT}","d":{{"id":"140","channel_id":"9"}}}}"#
+            ),
+        );
+        let (v, d) = delete(&p, &mut h, 140, 9);
+        assert_eq!(v, Verdict::Pass);
+        assert_eq!(d.str_at(&["t"]), Some("MESSAGE_DELETE"));
+        assert!(marks.get(140).is_none());
+        assert!(h.logs.iter().any(|l| l.contains("pending copy swapped")));
+    }
+}
+
+/// A slash command's "App is thinking..." placeholder is replaced by the answer: its deletion is
+/// never kept, and the answer is not an edit of it.
+#[test]
+fn an_interactions_placeholder_is_never_kept() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    dispatch(
+        &p,
+        &mut h,
+        r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"150","channel_id":"9","content":"","flags":128,"author":{"id":"5"}}}"#,
+    );
+    let (v, d) = delete(&p, &mut h, 150, 9);
+    assert_eq!(v, Verdict::Pass);
+    assert_eq!(d.str_at(&["t"]), Some("MESSAGE_DELETE"));
+    assert!(marks.get(150).is_none());
+    // The same placeholder updated into the answer: no edit history.
+    dispatch(
+        &p,
+        &mut h,
+        r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"151","channel_id":"9","content":"","flags":128,"author":{"id":"5"}}}"#,
+    );
+    let (_, d, _) = dispatch(
+        &p,
+        &mut h,
+        r#"{"op":0,"t":"MESSAGE_UPDATE","d":{"id":"151","channel_id":"9","content":"pet!","flags":0,"author":{"id":"5"}}}"#,
+    );
+    assert_eq!(d.str_at(&["d", "content"]), Some("pet!"));
+    assert!(marks.get(151).is_none());
 }
 
 fn history(p: &MessageLogger, h: &mut TestHost, channel: u32, page: &str) -> (Verdict, Val) {

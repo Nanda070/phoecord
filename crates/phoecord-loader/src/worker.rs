@@ -3938,7 +3938,7 @@ pub fn ask_proxy_for_timeouts() {
 }
 
 /// The settings of the 2.4.9 row: `[plugins.message_logger]`'s `deleteStyle`, `inlineEdits` and
-/// `collapseDeleted` (Vencord's names and defaults, but `deleteStyle` defaults to `overlay`),
+/// `collapseDeleted` (Vencord's names; `deleteStyle` defaults to `overlay` and `inlineEdits` to off, as the settings list shows),
 /// the "Translate" button while Translate is on, and where the row's message text starts.
 pub fn row_settings(config: &phoecord_transport::config::Config) -> crate::ui::row_ui::RowSettings {
     use crate::ui::row_ui::{DeleteStyle, RowSettings};
@@ -3954,7 +3954,7 @@ pub fn row_settings(config: &phoecord_transport::config::Config) -> crate::ui::r
             .and_then(|t| t.get("deleteStyle"))
             .and_then(|v| v.as_str())
             .map_or(DeleteStyle::Overlay, DeleteStyle::parse),
-        inline_edits: flag("inlineEdits", true),
+        inline_edits: flag("inlineEdits", false),
         collapse_deleted: flag("collapseDeleted", false),
         translate_button: config.is_enabled("translate"),
         text_column: crate::hooks::message_row::text_column(),

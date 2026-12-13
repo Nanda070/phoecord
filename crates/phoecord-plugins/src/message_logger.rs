@@ -69,6 +69,9 @@ const MIN_CACHE: usize = 100;
 const SAVED_LIMIT: usize = 512;
 const SAVED_CHARS: usize = 1_000_000;
 const DAY_MS: u64 = 86_400_000;
+/// A message the client sent and removes this soon after Discord created it is the client
+/// swapping its pending copy (a GIF's send path), not the user deleting it.
+const SWAP_MS: u64 = 1500;
 /// The kv key of an account's saved history, and of the list of accounts that have one.
 const SAVED: &str = "history:";
 const SAVED_ACCOUNTS: &str = "history_accounts";
@@ -77,8 +80,8 @@ const SAVE_DELAY_MS: u64 = 2000;
 const SAVE_TAG: &str = "save";
 /// The flag of a message only you see.
 const EPHEMERAL: i64 = 1 << 6;
-/// `SUPPRESS_NOTIFICATIONS` ("@silent"): no sound, toast or ping for a message put back.
-const SUPPRESS_NOTIFICATIONS: i64 = 1 << 12;
+/// The flag of an interaction's "App is thinking..." placeholder: the answer replaces it.
+const LOADING: i64 = 1 << 7;
 /// Sunbird's "Remove Deleted Message" and "Clear Message Logs".
 pub const MENU_REMOVE_DELETED: &str = "remove_deleted_message";
 pub const MENU_CLEAR_LOGS: &str = "clear_message_logs";
@@ -819,6 +822,12 @@ struct State {
     /// Messages the client removed itself when you deleted them (the request left; Discord has
     /// not confirmed yet): the confirmation must bring them back, not update them.
     dropped: VecDeque<u64>,
+    /// When (Unix ms) a message that arrived with a `nonce` (one this client sent) was created,
+    /// to tell the client's own swap of a pending copy from a deletion.
+    born: BTreeMap<u64, u64>,
+    /// Removals the client made while it swapped a message it had just sent: not deletions, so
+    /// they are neither kept nor put back.
+    swapped: HashSet<u64>,
     /// The newest message id seen per channel.
     newest: BTreeMap<u64, u64>,
     /// Accounts whose saved history was read in this run.
@@ -1283,6 +1292,7 @@ impl MessageLogger {
         let flags = msg.get("flags").and_then(Val::as_i64).unwrap_or(0);
         let why = why
             .or((flags & EPHEMERAL != 0).then_some("an ephemeral message"))
+            .or((flags & LOADING != 0).then_some("an interaction's placeholder"))
             .or_else(|| Self::skip(host, s, &msg));
         if let Some(why) = why {
             host.log(&format!(
@@ -1335,13 +1345,26 @@ impl MessageLogger {
         let (Some(id), Some(new)) = (m.id_at(&["id"]), content_of(&m)) else {
             return Verdict::Pass;
         };
-        if m.get("flags").and_then(Val::as_i64).unwrap_or(0) & EPHEMERAL != 0 {
+        let flags_of = |v: &Val| v.get("flags").and_then(Val::as_i64).unwrap_or(0);
+        if flags_of(&m) & EPHEMERAL != 0 {
             return Verdict::Pass;
         }
         let Some(old) = st.known(id).cloned() else {
-            self.remember(s, st, &m);
+            if flags_of(&m) & LOADING == 0 {
+                self.remember(s, st, &m);
+            }
             return Verdict::Pass;
         };
+        // The answer replacing an "App is thinking..." placeholder is not an edit.
+        if flags_of(&old) & LOADING != 0 {
+            st.cache.pop(id);
+            st.logged.remove(&id);
+            self.marks.remove(id);
+            if flags_of(&m) & LOADING == 0 {
+                self.remember(s, st, &m);
+            }
+            return Verdict::Pass;
+        }
         // An update need not repeat everything: what it leaves out stays.
         let mut next = slim(&m);
         for key in ["timestamp", "attachments", "guild_id", "author"] {
@@ -1589,6 +1612,9 @@ impl MessageLogger {
         let Some(id) = payload.id_at(&["d", "id"]) else {
             return Verdict::Pass;
         };
+        if st.swapped.remove(&id) {
+            return Verdict::Pass;
+        }
         let channel = payload.id_at(&["d", "channel_id"]);
         let guild = payload.id_at(&["d", "guild_id"]);
         let dropped = {
@@ -1603,17 +1629,18 @@ impl MessageLogger {
             // The client removed the message itself: an update of a message it no longer has
             // shows nothing, so it comes back as a new one (Sunbird's `Restore`). Only the
             // channel's newest message comes back live (an older one would move the read state
-            // and look new; it comes back with the history), and quietly.
+            // and look new; it comes back with the history), with its own flags.
             let channel = shown.id_at(&["channel_id"]).unwrap_or(0);
             let newest = st.newest.get(&channel).copied().unwrap_or(0);
             if id >= newest {
-                let flags = shown.get("flags").and_then(Val::as_i64).unwrap_or(0);
-                shown.set("flags", Val::Int(flags | SUPPRESS_NOTIFICATIONS));
                 for key in ["mentions", "mention_roles"] {
                     shown.set(key, Val::List(Vec::new()));
                 }
                 shown.set("mention_everyone", Val::Bool(false));
-                shown.set("nonce", Val::Null);
+                // The flags, the timestamp and the author stay as they were: an "@silent" flag
+                // would show the client's bell and a field Discord's own messages lack would
+                // start a new group with its own header. The local echo's nonce goes.
+                shown.remove("nonce");
                 rewrite(payload, "MESSAGE_CREATE", shown);
                 return Verdict::Changed;
             }
@@ -1820,6 +1847,14 @@ impl Plugin for MessageLogger {
                 "MESSAGE_CREATE" => {
                     if let Some(m) = payload.get("d") {
                         let m = m.clone();
+                        if let Some(id) = m.id_at(&["id"])
+                            && m.get("nonce").is_some_and(|n| !matches!(n, Val::Null))
+                        {
+                            st.born.insert(id, now_ms());
+                            while st.born.len() > 512 {
+                                st.born.pop_first();
+                            }
+                        }
                         self.remember(&s, st, &m);
                     }
                     Verdict::Pass
@@ -1828,6 +1863,22 @@ impl Plugin for MessageLogger {
                 LOCAL_DELETE_EVENT => {
                     let id = payload.id_at(&["d", "id"]);
                     let channel = payload.id_at(&["d", "channel_id"]);
+                    if let Some(id) = id
+                        && st
+                            .born
+                            .remove(&id)
+                            .is_some_and(|at| now_ms().saturating_sub(at) < SWAP_MS)
+                    {
+                        host.log(&format!(
+                            "message_logger: the client removed message {id} right after sending it (its pending copy swapped): not a deletion, not kept"
+                        ));
+                        st.cache.pop(id);
+                        if st.swapped.len() > 256 {
+                            st.swapped.clear();
+                        }
+                        st.swapped.insert(id);
+                        return Verdict::Pass;
+                    }
                     // A message of yours Phoenix drew from its cache: read it now, before
                     // Phoenix applies its own removal.
                     if let (Some(id), Some(channel)) = (id, channel)
