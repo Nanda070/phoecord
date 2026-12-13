@@ -154,6 +154,9 @@ pub struct Mark {
     pub current: Version,
     /// Attachments edits took off (they stay on the message).
     pub removed_attachments: Vec<Attachment>,
+    /// The names the author's header may show (server nickname, display name, username), for
+    /// the row to put the earlier versions under the header.
+    pub names: Vec<String>,
 }
 
 impl Mark {
@@ -709,6 +712,24 @@ fn taken_away(old: &Val, new: &Val) -> Vec<Attachment> {
         .collect()
 }
 
+/// The names `msg`'s header may show its author under: the server nickname, the display name
+/// and the username, each once.
+fn author_names(msg: &Val) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for path in [
+        &["member", "nick"][..],
+        &["author", "global_name"][..],
+        &["author", "username"][..],
+    ] {
+        if let Some(name) = msg.str_at(path).filter(|n| !n.is_empty())
+            && !names.iter().any(|n| n == name)
+        {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
 /// A copy of `msg` without what a kept copy never draws (Sunbird's `slim_json`), here and in the
 /// message it replies to.
 fn slim(msg: &Val) -> Val {
@@ -1003,6 +1024,7 @@ impl MessageLogger {
                 at: at.map(str::to_string),
             },
             removed_attachments: e.removed.clone(),
+            names: author_names(&e.msg),
         })
     }
 

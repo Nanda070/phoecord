@@ -200,6 +200,8 @@ pub struct RowPlan {
     pub edits: Option<Node>,
     /// The message's text as the client draws it, to put [`RowPlan::edits`] above.
     pub content: Option<String>,
+    /// The names the author's header may show, to put [`RowPlan::edits`] under the header.
+    pub names: Vec<String>,
     pub below: Vec<Node>,
     /// Pixels what is under the message is moved right: the message text's column.
     pub indent: f32,
@@ -465,6 +467,7 @@ fn logged(
         };
         out.edits = Some(edits);
         out.content = Some(mark.current.content.clone()).filter(|c| !c.trim().is_empty());
+        out.names = mark.names.clone();
     }
     if collapsed {
         let at = mark

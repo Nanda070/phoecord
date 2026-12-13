@@ -51,6 +51,7 @@ pub fn mark_of(wire: &WireMark) -> Mark {
             content: wire.current.clone().unwrap_or_default(),
             at: None,
         },
+        names: wire.names.clone(),
         ..Mark::default()
     }
 }
@@ -167,6 +168,7 @@ mod tests {
                 at: 1_796_205_600_000,
             }],
             current: Some("hello".into()),
+            names: vec!["nanda".into()],
         }
     }
 

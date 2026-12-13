@@ -463,6 +463,78 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
 
     /// MessageLogger's earlier versions above the message's text, `content`, in the element at
     /// `out`, as Vencord puts them: whether they went in (else they go under the message).
+    /// MessageLogger's earlier versions under the header, as Vencord has them: the row the
+    /// author's name is drawn in (the name's parent, in a slot its parent owns) goes into a
+    /// column over them, so they come between the header and the message's text. Whether they
+    /// went there.
+    fn place_under_header(&self, out: usize, names: &[String], edits: &Node) -> bool {
+        let Some(&image) = IMAGE.get() else {
+            return false;
+        };
+        if names.is_empty() || self.builders.styling.is_none() {
+            return false;
+        }
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let Some(holder) = header_name::find_name_holder(&self.memory, image, out, &names) else {
+            edits_log(8, || {
+                "message rows: edits: no header with the author's name in the row (a message under another of its author's); the earlier versions go right above the row"
+                    .into()
+            });
+            return false;
+        };
+        let kit = KitDraw {
+            builders: &self.builders,
+            key_base: ROW_KEYS,
+        };
+        // SAFETY: what `new` requires of the builders and of when this runs; `holder` was found
+        // in the element this render just made, in a slot its parent owns, and the drawn child
+        // is used once.
+        let placed = unsafe {
+            kit.draw(edits).map(|child| {
+                header_name::place_below(&self.builders, &self.memory, holder, &[child])
+            })
+        };
+        match placed {
+            Some(Ok(true)) => {
+                edits_log(16, || {
+                    format!(
+                        "message rows: edits: under the header (the name's row at depth {}, parent vt+{:#x} @{:#x})",
+                        holder.depth, holder.parent_rva, holder.offset
+                    )
+                });
+                true
+            }
+            Some(Ok(false)) | None => false,
+            Some(Err(e)) => {
+                edits_log(4, || format!("message rows: edits: not placed ({e:?})"));
+                false
+            }
+        }
+    }
+
+    /// `node` drawn in a column moved `indent` pixels right (the message text's column).
+    ///
+    /// # Safety
+    /// As [`KitDraw::draw`].
+    unsafe fn indented(&self, kit: &KitDraw<'_>, node: &Node, indent: f32) -> Option<Child> {
+        // SAFETY: forwarded.
+        let child = unsafe { kit.draw(node) }?;
+        if indent <= 0.0 {
+            return Some(child);
+        }
+        let children = [child];
+        let block = super::element::Block {
+            style: super::element::indented(indent),
+            children: &children,
+            ..super::element::Block::default()
+        };
+        // SAFETY: forwarded; the drawn child is moved into the column once.
+        match unsafe { self.builders.block(&block) } {
+            Ok(built) => Some(built.element),
+            Err(_) => None,
+        }
+    }
+
     fn place_edits(&self, out: usize, edits: &Node, content: Option<&str>) -> bool {
         let (Some(content), Some(&image)) = (content, IMAGE.get()) else {
             return false;
@@ -661,16 +733,26 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             message_body::withdraw(id);
             return;
         }
+        // The earlier versions stay with the row, whose element the list measures: put into the
+        // body (which the closures lay out later) they grew it over the header instead (live on
+        // 2.0.101321, 2026-12-13).
+        let edits = plan.edits.take();
         self.ask_body(id, call.out, &mut plan);
-        if let Some(edits) = plan.edits.take()
-            && !self.place_edits(call.out, &edits, plan.content.as_deref())
-        {
-            plan.below.insert(0, edits);
-        }
         let kit = KitDraw {
             builders: &self.builders,
             key_base: ROW_KEYS,
         };
+        let mut above: Vec<Child> = Vec::new();
+        if let Some(edits) = edits
+            && !self.place_under_header(call.out, &plan.names, &edits)
+            && !self.place_edits(call.out, &edits, plan.content.as_deref())
+        {
+            // No header (a message under another of its author's) or none found: right above
+            // the row, which is then the message's text, moved into the text's column.
+            // SAFETY: what `new` requires of the builders and of when this runs; the drawn
+            // child is used once.
+            above.extend(unsafe { self.indented(&kit, &edits, plan.indent) });
+        }
         // SAFETY (each draw): what `new` requires of the builders and of when this runs.
         let below: Vec<Child> = plan
             .below
@@ -688,7 +770,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             indent: plan.indent,
             hide: plan.hide,
             group: (!pinned.is_empty() || plan.reveals).then_some(ROW_GROUP),
-            above: &[],
+            above: &above,
             below: &below,
             pinned: (!pinned.is_empty()).then_some((&pinned[..], BUTTON_AT)),
         };

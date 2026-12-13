@@ -504,6 +504,11 @@ fn wire_mark(id: u64, mark: &phoecord_plugins::message_logger::Mark) -> ipc::Wir
             })
             .collect(),
         current: (!mark.changes.is_empty()).then(|| mark.current.content.clone()),
+        names: if mark.changes.is_empty() {
+            Vec::new()
+        } else {
+            mark.names.clone()
+        },
     }
 }
 

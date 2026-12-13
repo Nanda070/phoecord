@@ -266,6 +266,10 @@ pub struct WireMark {
     /// above that text. An older proxy leaves it out (they then go under the message).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
+    /// The names the author's header may show, sent with a history only: the row puts the
+    /// earlier versions under that header. An older proxy leaves them out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
 }
 
 /// One line of a mark's history.

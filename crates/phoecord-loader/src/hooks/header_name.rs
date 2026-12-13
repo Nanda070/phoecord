@@ -193,6 +193,9 @@ struct Walker<'a> {
     max: usize,
     seen: HashSet<usize>,
     nodes: usize,
+    /// The slots from the root down to the element being looked in, each with whether its
+    /// parent owns it.
+    trail: Vec<(Found, bool)>,
 }
 
 impl Walker<'_> {
@@ -232,9 +235,18 @@ impl Walker<'_> {
                     at,
                 });
             }
+            let here = Found {
+                slot,
+                depth: depth + 1,
+                parent_rva: rva,
+                offset,
+                at: 0,
+            };
+            self.trail.push((here, step == Step::Owned));
             if let Some(found) = self.visit(child, depth + 1) {
                 return Some(found);
             }
+            self.trail.pop();
         }
         None
     }
@@ -270,6 +282,21 @@ pub fn find_text(
     if texts.is_empty() {
         return None;
     }
+    find_text_trail(mem, image, out, texts, max).map(|(found, _)| found)
+}
+
+/// [`find_text`], with the slots of the elements above the found one, the root's child first,
+/// each with whether its parent owns it.
+pub fn find_text_trail(
+    mem: &dyn Memory,
+    image: Image,
+    out: usize,
+    texts: &[&str],
+    max: usize,
+) -> Option<(Found, Vec<(Found, bool)>)> {
+    if texts.is_empty() {
+        return None;
+    }
     let root = element_at(mem, image, out)?;
     let mut walker = Walker {
         mem,
@@ -278,8 +305,41 @@ pub fn find_text(
         max,
         seen: HashSet::new(),
         nodes: 0,
+        trail: Vec::new(),
     };
-    walker.visit(root, 0)
+    let found = walker.visit(root, 0)?;
+    Some((found, walker.trail))
+}
+
+/// The name's element in the element at `out` (as [`find`]) and the slot of the element holding
+/// it, when its parent owns that slot: the header's row the name is drawn in.
+pub fn find_name_holder(
+    mem: &dyn Memory,
+    image: Image,
+    out: usize,
+    names: &[&str],
+) -> Option<Found> {
+    let (_, trail) = find_text_trail(mem, image, out, names, MAX_NAME)?;
+    trail
+        .last()
+        .filter(|(_, owned)| *owned)
+        .map(|(found, _)| *found)
+}
+
+/// Moves the element in `found`'s slot into a column `div` over `after`, and writes that `div`
+/// into the slot (MessageLogger's earlier versions under the header's row): as [`place`]
+/// otherwise.
+///
+/// # Safety
+/// As [`place`]; each [`Child::Ready`] in `after` is used here and nowhere else.
+pub unsafe fn place_below(
+    builders: &Builders,
+    mem: &dyn Memory,
+    found: Found,
+    after: &[Child],
+) -> Result<bool, ElementError> {
+    // SAFETY: forwarded.
+    unsafe { wrap(builders, mem, found, &[], after, above_style()) }
 }
 
 /// The row `div` the name is moved into.
@@ -486,6 +546,17 @@ mod tests {
         assert_eq!(found.slot, 0x2300_0000 + 0xe0);
         assert_eq!((found.depth, found.offset, found.at), (2, 0xe0, 0x10));
         assert_eq!(found.parent_rva, DIV - IMAGE.base);
+    }
+
+    /// The header's row holding the name: the name's parent, in the root's slot `+0xe0`.
+    #[test]
+    fn the_names_row_is_its_parents_slot() {
+        let fake = Fake::default();
+        let out = row(&fake, "Bobby");
+        let holder = find_name_holder(&fake, IMAGE, out, &["Bobby"]).unwrap();
+        assert_eq!(holder.slot, 0x2100_0000 + 0xe0);
+        assert_eq!((holder.depth, holder.offset), (1, 0xe0));
+        assert_eq!(find_name_holder(&fake, IMAGE, out, &["Alice"]), None);
     }
 
     #[test]
