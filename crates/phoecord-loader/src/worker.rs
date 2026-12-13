@@ -3548,8 +3548,6 @@ pub fn spotify_player_surface(
     if !crate::ui::spotify_player::wanted(&config) {
         return;
     }
-    // The quick toggles' card leaves room for the player, whether or not it can be drawn.
-    crate::hooks::account::reserve_for_player();
     let found = scan
         .element_builders()
         .and_then(|b| Ok((b, scan.element_text()?, scan.element_styling()?)))

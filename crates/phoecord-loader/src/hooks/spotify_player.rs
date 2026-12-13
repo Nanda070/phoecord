@@ -1,8 +1,7 @@
 //! SpotifyControls' card on the account panel (task 2.3.17; Vencord: SpotifyControls): after
 //! `PanelView`'s render, while a Spotify track plays, a card with its cover, title, artists and
-//! a progress bar between the two times, pinned over the render's root just above the panel, like the timer ([`crate::hooks::call_timer`]) and the quick
-//! toggles' card ([`crate::hooks::account`], which moves up to make room, see
-//! [`crate::hooks::account::reserve_for_player`]).
+//! a progress bar between the two times, as the topmost item of the account panel's stack: in
+//! the layout above it ([`Builders::above`]), so it takes its own room and covers nothing.
 //!
 //! The track comes from the plugin's note (`phoecord_plugins::spotify_controls`), read through
 //! [`NowPlaying`]. Title and artists are text elements whose strings the client never frees, so
@@ -22,14 +21,13 @@
 //! coming.
 
 use crate::hooks::abi::Memory;
-use crate::hooks::account::{PANEL_HEIGHT, PANEL_INSET, PANEL_WIDTH, PLAYER_LIFT, PLAYER_ROOM};
-use crate::hooks::element::{Block, Builders, Child, Click, Placement, holds_element, intern};
+use crate::hooks::account::PANEL_WIDTH;
+use crate::hooks::element::{Block, Builders, Child, Click, holds_element, intern};
 use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
 use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
-use crate::ui::call_timer::{Format, pieces};
-use crate::ui::spotify_player::{ellipsize, filled};
+use crate::ui::spotify_player::{clock, ellipsize, filled};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -115,9 +113,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
 
 const GAP: f32 = 8.0;
 const COVER: f32 = 36.0;
-const BAR_WIDTH: f32 = 240.0;
 const BAR_HEIGHT: f32 = 4.0;
-const CARD_HEIGHT: f32 = PLAYER_ROOM - GAP - PLAYER_LIFT;
 /// What the card's rows have inside the border and the padding, and what a name takes beside
 /// the cover.
 const INNER: f32 = PANEL_WIDTH - 2.0 - 2.0 * GAP;
@@ -130,22 +126,12 @@ const QUIET: u32 = 0xb5_ba_c1;
 const TRACK: u32 = 0x3f_41_45;
 const FILL: u32 = 0x1d_b9_54;
 
-/// The card sits on the panel's left edge, a gap above it.
-fn card_at() -> Placement {
-    Placement {
-        top: PANEL_INSET + PANEL_HEIGHT + PANEL_INSET + PLAYER_LIFT,
-        right: PANEL_INSET,
-        from_bottom: true,
-        from_left: true,
-    }
-}
-
 fn card_style() -> Style {
     Style {
         flex: Some(Direction::Column),
         gap: Some(4.0),
-        width: Some(Length::Px(PANEL_WIDTH)),
-        height: Some(Length::Px(CARD_HEIGHT)),
+        min_width: Some(Length::Px(0.0)),
+        margin: Some(Edges::xy(0.0, 4.0)),
         padding: Some(Edges::all(GAP)),
         background: Some(Hsla::rgb(BACKGROUND, 1.0)),
         border: Some(Border {
@@ -179,12 +165,21 @@ fn line_style(size: f32, color: u32) -> Style {
     }
 }
 
-fn bar_style(width: f32, color: u32) -> Style {
+fn bar_style(width: Length, color: u32) -> Style {
     Style {
-        width: Some(Length::Px(width)),
+        width: Some(width),
         height: Some(Length::Px(BAR_HEIGHT)),
         background: Some(Hsla::rgb(color, 1.0)),
         radius: Some(BAR_HEIGHT / 2.0),
+        ..Style::default()
+    }
+}
+
+/// The time as its pieces side by side with no gap.
+fn time_style() -> Style {
+    Style {
+        flex: Some(Direction::Row),
+        shrink: Some(0.0),
         ..Style::default()
     }
 }
@@ -260,7 +255,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
         let names = block(
             Style {
                 flex: Some(Direction::Column),
-                width: Some(Length::Px(names_width)),
+                grow: Some(1.0),
                 min_width: Some(Length::Px(0.0)),
                 clip: true,
                 ..Style::default()
@@ -314,33 +309,46 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
         }
 
         let fill = block(
-            bar_style(filled(playing.position, playing.length, BAR_WIDTH), FILL),
+            bar_style(
+                Length::Fraction(filled(playing.position, playing.length, 1.0)),
+                FILL,
+            ),
             &[],
         )?;
-        let track = block(bar_style(BAR_WIDTH, TRACK), &[fill])?;
-        let mut bottom: Vec<Child> = pieces(playing.position, Format::Stopwatch)
-            .into_iter()
-            .map(Child::Text)
-            .collect();
-        bottom.push(track);
-        bottom.extend(
-            pieces(playing.length, Format::Stopwatch)
+        let track = block(
+            Style {
+                grow: Some(1.0),
+                min_width: Some(Length::Px(0.0)),
+                ..bar_style(Length::Auto, TRACK)
+            },
+            &[fill],
+        )?;
+        let elapsed = block(
+            time_style(),
+            &clock(playing.position)
                 .into_iter()
-                .map(Child::Text),
-        );
+                .map(Child::Text)
+                .collect::<Vec<_>>(),
+        )?;
+        let length = block(
+            time_style(),
+            &clock(playing.length)
+                .into_iter()
+                .map(Child::Text)
+                .collect::<Vec<_>>(),
+        )?;
         let bottom = block(
             Style {
                 text_size: Some(11.0),
                 text_color: Some(Hsla::rgb(QUIET, 1.0)),
                 ..row_style(GAP)
             },
-            &bottom,
+            &[elapsed, track, length],
         )?;
-
         rows.push(bottom);
         let card = block(card_style(), &rows)?;
         // SAFETY: the caller's contract.
-        unsafe { b.overlay(&self.memory, call.out, &[card], card_at()) }
+        unsafe { b.above(&self.memory, call.out, &[card]) }
             .map_err(|e| format!("nothing added: {e:?}"))
     }
 
@@ -453,7 +461,7 @@ mod tests {
         let drawn = texts();
         assert!(drawn.iter().any(|t| t == "A song"), "{drawn:?}");
         assert!(drawn.iter().any(|t| t == "Someone"), "{drawn:?}");
-        assert_eq!(drawn.concat(), "A songSomeone🔀⏮⏯⏭🔁01:0203:20");
+        assert_eq!(drawn.concat(), "A songSomeone🔀⏮⏯⏭🔁1:023:20");
         assert_ne!(out, [0x11, 0x22, 0x33, 0]);
         assert!(lines.lock().unwrap().is_empty());
     }

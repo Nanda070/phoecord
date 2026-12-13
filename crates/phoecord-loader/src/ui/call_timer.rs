@@ -66,11 +66,11 @@ static PLAIN: [&str; 100] = [
     "97", "98", "99",
 ];
 
-fn padded(n: u64) -> &'static str {
+pub(crate) fn padded(n: u64) -> &'static str {
     PADDED[n.min(99) as usize]
 }
 
-fn plain(n: u64) -> &'static str {
+pub(crate) fn plain(n: u64) -> &'static str {
     PLAIN[n.min(99) as usize]
 }
 

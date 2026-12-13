@@ -46,30 +46,15 @@ const ID_PREFIX: &str = "phoecord-quick";
 pub(crate) const PANEL_INSET: f32 = 8.0;
 pub(crate) const PANEL_HEIGHT: f32 = 58.0;
 pub(crate) const PANEL_WIDTH: f32 = 359.0;
-/// The room the Spotify player's card (2.3.17) takes: its height, the gap above it and the
-/// [`PLAYER_LIFT`] under it. It sits between the panel and the quick toggles' card when it is on.
-pub(crate) const PLAYER_ROOM: f32 = 124.0;
-/// The extra gap between the account panel's top and the player's card, so the card's last row
-/// is never under the panel's rim.
-pub(crate) const PLAYER_LIFT: f32 = 4.0;
-/// Set at start when the Spotify player is wanted: the card then leaves [`PLAYER_ROOM`] under it.
-static PLAYER_RESERVED: AtomicBool = AtomicBool::new(false);
-
-/// Leaves room for the Spotify player's card between the panel's row and the quick toggles'.
-pub fn reserve_for_player() {
-    PLAYER_RESERVED.store(true, Ordering::Release);
-}
-
 /// The card sits on the panel's left edge, a gap above it.
 pub fn card_at() -> Placement {
-    card_placement(PLAYER_RESERVED.load(Ordering::Acquire))
+    card_placement()
 }
 
-/// [`card_at`] with the player's room given.
-fn card_placement(player: bool) -> Placement {
-    let room = if player { PLAYER_ROOM } else { 0.0 };
+/// Where [`card_at`] puts it.
+fn card_placement() -> Placement {
     Placement {
-        top: PANEL_INSET + PANEL_HEIGHT + PANEL_INSET + room,
+        top: PANEL_INSET + PANEL_HEIGHT + PANEL_INSET,
         right: PANEL_INSET,
         from_bottom: true,
         from_left: true,
@@ -206,13 +191,6 @@ fn card_style() -> Style {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_card_moves_up_by_the_players_room_when_it_is_reserved() {
-        assert_eq!(
-            card_placement(true).top,
-            card_placement(false).top + PLAYER_ROOM
-        );
-    }
     use crate::found::View;
     use crate::hooks::element::stand_in;
     use crate::hooks::switch::stand_in as switches;

@@ -1389,6 +1389,69 @@ impl Builders {
         Ok(true)
     }
 
+    /// Puts `children` above the element at `out`, in the layout (the Spotify card over the
+    /// account panel's stack): a new flex-column `div`, as wide as its parent and not shrinking,
+    /// holds the children and then the element, so the stack grows upward by the children's
+    /// height and nothing is drawn over anything. `Ok(false)`, with the element left as it was,
+    /// when there is nothing to add, no styling, or a fresh `Div` does not look as expected.
+    ///
+    /// # Safety
+    /// As [`Builders::mark`].
+    pub unsafe fn above(
+        &self,
+        mem: &dyn Memory,
+        out: usize,
+        children: &[Child],
+    ) -> Result<bool, ElementError> {
+        let Some(styling) = self.styling.filter(|_| self.layout) else {
+            return Ok(false);
+        };
+        if children.is_empty() {
+            return Ok(false);
+        }
+        let mut original = AnySlot([0; 4]);
+        for (i, word) in original.0.iter_mut().enumerate() {
+            *word = mem.word(out + 8 * i).ok_or(ElementError::Unreadable)?;
+        }
+        let [arena, data, vtable, zero] = original.0;
+        if arena == 0 || data == 0 || vtable == 0 || zero != 0 {
+            return Err(ElementError::NotAnElement);
+        }
+        if self.text.is_none() && children.iter().any(|c| matches!(c, Child::Text(_))) {
+            return Err(ElementError::NoText);
+        }
+        let location = (&raw const LOCATION) as usize;
+        let mut root = DivSlot([0; 0x90]);
+        let root_style = Style {
+            flex: Some(style::Direction::Column),
+            width: Some(style::Length::Fraction(1.0)),
+            shrink: Some(0.0),
+            ..Style::default()
+        };
+        // SAFETY: forwarded from the caller's contract; the `Div` has just been made and its
+        // style is its own. Nothing is moved until it took its style.
+        let styled = unsafe {
+            (self.div)(address(&mut root), location);
+            let root_at = (styling.style)(address(&mut root)) as *mut u8;
+            style::write(root_at, &root_style)
+        };
+        if !styled {
+            return Ok(false);
+        }
+        // SAFETY: as in `mark`: each value is moved once, and `original` is moved into the root
+        // before `out` is written over.
+        unsafe {
+            let list = address(&mut root) + CHILDREN;
+            for child in children {
+                let mut element = self.make(*child)?;
+                (self.push_child)(list, address(&mut element));
+            }
+            (self.push_child)(list, address(&mut original));
+            (self.into_any)(out, address(&mut root));
+        }
+        Ok(true)
+    }
+
     /// Puts `children` in the middle of the element at `out`, over it (P.85, RadialStatus's ring
     /// on an avatar): a new `div` as large as the element (not as its parent, unlike
     /// [`Builders::cover`]) holds it and a `div` pinned to all four of its edges that centres the
