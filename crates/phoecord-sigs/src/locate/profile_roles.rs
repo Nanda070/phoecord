@@ -18,13 +18,25 @@ use crate::{
 /// It takes `(out, &ProfileView, profile, cx)` and a fifth argument on the stack, and writes the
 /// section's `AnyElement` (three words) and a flag byte at `+0x18` to `out` (0.1.0.2498
 /// 0x14215c8f2, 0.1.0.2208 0x14b7ff2da). A build whose toggle is split off
-/// ([`expand_roles`]) has no such single builder and misses.
+/// ([`expand_roles`]) gets it by the second route ([`split_builder`]).
 pub fn roles_section(ix: &Index<'_>) -> Found<usize> {
     let func = ix.literal(b"Collapse Roles").one("profile roles")?;
     if matches!(ix.isa, Isa::X86_64 { .. }) && func.size() < SPLIT_TOGGLE {
-        return Err("the roles section's toggle is split off its builder".to_owned());
+        return split_builder(&func);
     }
     Ok(func.start)
+}
+
+/// The second route (P.58), for a build whose toggle is split off its builder (Stable 2.0.101321):
+/// the toggle's one caller builds the toggle from a props struct, and that caller's one caller is
+/// the roles section's builder. It has the old builder's shape: `(out, &ProfileView, ..)` and a
+/// fifth argument on the stack (the section's kind, 4 in the popout and 5 in the full profile),
+/// and its callers copy the four words it writes to `out` (the section's `AnyElement` and a flag).
+/// Read live on 2.0.101321: the viewed user's id sits at `ProfileView + 0x718` in both callers.
+fn split_builder(toggle: &crate::index::Func<'_>) -> Found<usize> {
+    let section = toggle.callers().one("profile roles section")?;
+    let body = section.callers().one("profile roles body")?;
+    Ok(body.start)
 }
 
 /// The most steps between a value and its use here. The button's branch is 3

@@ -21,7 +21,7 @@ PhoeCord 1.0.5: MessageLogger with Vencord's look (red deleted text drawn as Sun
 - PinDMs (P.84): opening a collapsed category now shows all its DMs on the next frame (Stable 2.0.101321). The client keeps the DM list's order from its last refresh and refreshes it only when its DM data changes, so the new order waited for the next message, presence or read-state change, 5 to 8 seconds; a change of the categories (opening, collapsing, pinning into a category) now makes the client refresh its DM list on the next frame, as it does after a new message
 ### Added
 
-- BetterRoleDot (P.58): a row of round dots, one per coloured role of the member, under the roles of a profile; a click copies the role's colour (`#rrggbb`, or a colour-image link with `copyRoleColorInEmbed`). Phoenix draws no role dot beside names, so `bothStyles` has no effect; not checked live yet.
+- BetterRoleDot (P.58): a row of round dots, one per coloured role of the member, under the roles of a profile; a click copies the role's colour (`#rrggbb`, or a colour-image link with `copyRoleColorInEmbed`). Phoenix draws no role dot beside names, so `bothStyles` has no effect; not checked live yet. The roles builder is now found on Stable 2.0.101321 too (a second route in its locator), so PermissionsViewer's shield beside a profile's roles is on there as well.
 
 ### Fixed
 

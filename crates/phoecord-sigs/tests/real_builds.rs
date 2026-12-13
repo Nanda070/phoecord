@@ -163,3 +163,29 @@ fn the_status_shape_patches_are_found_on_the_given_builds() {
         assert_eq!(tested.site, kept.site + 6, "{name}");
     }
 }
+
+/// The roles section's builder (P.58) is found on every given build, once: the one function
+/// loading "Collapse Roles" on a build whose toggle is whole, the toggle's caller's caller on a
+/// build that splits it off (Stable 2.0.101321), and never the toggle itself.
+#[test]
+fn the_profile_roles_builder_is_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let found = phoecord_sigs::locate::profile_roles::roles_section(&ix)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let toggle = ix.literal(b"Collapse Roles").one("toggle").unwrap();
+        assert_ne!(found, toggle.start, "{name}: the toggle is not the builder");
+        // The builder is a whole function that reaches the toggle through its callees.
+        assert!(
+            ix.func(found).is_ok_and(|f| f.size() >= 0x400),
+            "{name}: {found:#x} is too small to be the builder"
+        );
+    }
+}
