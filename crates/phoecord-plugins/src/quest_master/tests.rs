@@ -927,9 +927,12 @@ fn the_title_bar_button_opens_the_picker_with_every_quest_checked() {
             "All (2)",
             "Video (1)",
             "Game (1)",
-            "✓ Auto-enroll in quests",
-            "Auto-claim rewards",
-            "Random 1–30 min delay between cycles",
+            "✓ Enroll in new quests",
+            "Claim rewards",
+            "Random delays",
+            "Game quests at once: 1",
+            "Video quests at once: 3",
+            "Hide the faked game",
         ]
         .map(String::from)
     );
@@ -977,8 +980,16 @@ fn the_picker_toggles_filters_and_starts_only_the_checked_quests_it_shows() {
     press(&p, &mut h, "pick:1");
     press(&p, &mut h, "filter:all");
     press(&p, &mut h, "opt:claim");
+    press(&p, &mut h, "opt:games");
+    press(&p, &mut h, "opt:videos");
+    press(&p, &mut h, "opt:hide");
+    assert!(entries_side(last_window(&h)).contains(&"Game quests at once: 2".to_string()));
     press(&p, &mut h, "start");
     let s = st.lock();
+    assert_eq!(
+        (s.games_at_once, s.videos_at_once, s.hide_activity),
+        (2, 4, true)
+    );
     assert_eq!(s.phase, Phase::Running);
     assert_eq!(s.selected, BTreeSet::from(["2".to_string()]));
     assert!(s.auto_claim, "the picker's option applies to the run");
@@ -1553,4 +1564,14 @@ fn start_never_touches_an_achievement_quest() {
     command(&p, &mut h, "start", Some("1"));
     assert!(st.lock().cards.is_empty());
     assert!(calls(&h, "POST /quests/").is_empty(), "{:?}", h.rest_calls);
+}
+
+fn entries_side(m: &Modal) -> Vec<String> {
+    m.side
+        .iter()
+        .filter_map(|i| match i {
+            ModalItem::Entry { label, .. } => Some(label.clone()),
+            _ => None,
+        })
+        .collect()
 }

@@ -77,7 +77,7 @@ impl Engine {
     /// The presence with the fake games (or, with none left, the real one), sent at once.
     /// `hideActivity` keeps the fake game out of the presence (the script skips `rpc()`).
     fn send_presence(&mut self, host: &mut dyn Host) {
-        if flag(host, "hideActivity", false) {
+        if self.hide_activity {
             return;
         }
         let mut d = self.presence.clone().unwrap_or_else(|| {
@@ -119,7 +119,7 @@ impl Engine {
     }
 
     /// The client's own op 3: remember it (for `restore()`) and keep the fake games in it.
-    pub(super) fn presence_sent(&mut self, host: &dyn Host, payload: &mut Val) -> bool {
+    pub(super) fn presence_sent(&mut self, payload: &mut Val) -> bool {
         let d = presence_data(payload);
         if !matches!(d, Val::Map(_)) {
             return false;
@@ -127,7 +127,7 @@ impl Engine {
         if self.fake_games.is_empty() || !self.has_fakes(d) {
             self.presence = Some(d.clone());
         }
-        if self.fake_games.is_empty() || flag(host, "hideActivity", false) || self.has_fakes(d) {
+        if self.fake_games.is_empty() || self.hide_activity || self.has_fakes(d) {
             return false;
         }
         let d = match payload.get("d") {

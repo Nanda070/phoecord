@@ -119,6 +119,9 @@ pub(super) struct Opts {
     pub(super) enroll: bool,
     pub(super) claim: bool,
     pub(super) delay: bool,
+    pub(super) games: usize,
+    pub(super) videos: usize,
+    pub(super) hide: bool,
 }
 
 /// What the windows remember between draws.
@@ -563,10 +566,11 @@ fn picker(st: &Engine, host: &dyn Host) -> Modal {
         }
     }
     m = m.with_side(ModalItem::Muted(host.t("qm-ui-options-title", &[])));
+    // The settings' own names, in the settings' order.
     for (key, label, on) in [
-        ("enroll", "qm-ui-opt-enroll", ui.opts.enroll),
-        ("claim", "qm-ui-opt-claim", ui.opts.claim),
-        ("delay", "qm-ui-opt-delay", ui.opts.delay),
+        ("enroll", "setting-auto-enroll", ui.opts.enroll),
+        ("claim", "setting-auto-claim", ui.opts.claim),
+        ("delay", "setting-random-delay", ui.opts.delay),
     ] {
         let label = host.t(label, &[]);
         let line = if on {
@@ -576,6 +580,24 @@ fn picker(st: &Engine, host: &dyn Host) -> Modal {
         };
         m = m.with_side(entry(format!("opt:{key}"), line, None, on));
     }
+    // The two limits: a click steps the number up, from the most back to 1.
+    for (key, label, n) in [
+        ("games", "setting-concurrent-games", ui.opts.games),
+        ("videos", "setting-concurrent-videos", ui.opts.videos),
+    ] {
+        let line = host.t(
+            "qm-ui-opt-number",
+            &[("label", &host.t(label, &[])), ("n", &n.to_string())],
+        );
+        m = m.with_side(entry(format!("opt:{key}"), line, None, false));
+    }
+    let label = host.t("setting-hide-activity", &[]);
+    let line = if ui.opts.hide {
+        host.t("qm-ui-opt-on", &[("label", &label)])
+    } else {
+        label
+    };
+    m = m.with_side(entry("opt:hide".into(), line, None, ui.opts.hide));
     let all_on = !shown.is_empty() && picked == shown.len();
     let toggle = if all_on {
         "qm-ui-select-none"
@@ -852,6 +874,9 @@ impl Engine {
                         "enroll" => o.enroll = !o.enroll,
                         "claim" => o.claim = !o.claim,
                         "delay" => o.delay = !o.delay,
+                        "hide" => o.hide = !o.hide,
+                        "games" => o.games = o.games % MAX_GAMES + 1,
+                        "videos" => o.videos = o.videos % MAX_VIDEOS + 1,
                         _ => {}
                     }
                 } else if let Some(id) = other.strip_prefix("claim:") {
@@ -879,6 +904,9 @@ impl Engine {
         self.auto_enroll = o.enroll;
         self.auto_claim = o.claim;
         self.random_delay = o.delay;
+        self.games_at_once = o.games;
+        self.videos_at_once = o.videos;
+        self.hide_activity = o.hide;
         self.choose(host, Sel::Many(chosen));
     }
 
@@ -927,6 +955,9 @@ impl Engine {
             enroll: self.auto_enroll,
             claim: self.auto_claim,
             delay: self.random_delay,
+            games: self.games_at_once,
+            videos: self.videos_at_once,
+            hide: self.hide_activity,
         };
     }
 

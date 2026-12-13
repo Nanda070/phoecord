@@ -456,6 +456,11 @@ struct Engine {
     auto_enroll: bool,
     auto_claim: bool,
     random_delay: bool,
+    /// How many game and video quests run at once, and whether the faked game stays out of the
+    /// presence: the settings, or what the window's options chose for the run.
+    games_at_once: usize,
+    videos_at_once: usize,
+    hide_activity: bool,
     /// The QuestStore copy, in Discord's order.
     quests: Vec<Val>,
     /// Picker ids (in order) and the selection.
@@ -502,6 +507,9 @@ impl Default for Engine {
             auto_enroll: true,
             auto_claim: false,
             random_delay: false,
+            games_at_once: 1,
+            videos_at_once: 3,
+            hide_activity: false,
             quests: Vec::new(),
             picker: Vec::new(),
             selection: None,
@@ -776,6 +784,9 @@ impl Engine {
         self.auto_enroll = flag(host, "autoEnroll", true);
         self.auto_claim = flag(host, "autoClaim", false);
         self.random_delay = flag(host, "randomDelay", false);
+        self.games_at_once = lane_limit(host, "concurrentGames", 1.0, MAX_GAMES);
+        self.videos_at_once = lane_limit(host, "concurrentVideos", 3.0, MAX_VIDEOS);
+        self.hide_activity = flag(host, "hideActivity", false);
         self.skipped.clear();
         self.reset_traffic();
         self.selection = sel;
@@ -1034,8 +1045,7 @@ impl Engine {
             let ms = self.rng.rnd(4000, 6000);
             return self.after(host, ms, "cyc", "post");
         }
-        let game_limit = lane_limit(host, "concurrentGames", 1.0, MAX_GAMES);
-        let video_limit = lane_limit(host, "concurrentVideos", 3.0, MAX_VIDEOS);
+        let (game_limit, video_limit) = (self.games_at_once, self.videos_at_once);
         let args = [
             ("videos", videos.to_string()),
             ("vlimit", video_limit.to_string()),
@@ -2589,7 +2599,7 @@ impl Plugin for QuestMaster {
                 st.voice_seen(payload.get("d").unwrap_or(payload));
             }
             Event::Send { op, payload } if op == spoof::PRESENCE_UPDATE => {
-                if st.presence_sent(&*host, payload) {
+                if st.presence_sent(payload) {
                     return Verdict::Changed;
                 }
             }
