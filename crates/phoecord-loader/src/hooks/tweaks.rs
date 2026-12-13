@@ -17,6 +17,7 @@
 //! | FakeNitro | `enableStreamQualityBypass` | every gated row of Phoenix's Go Live requirements tables is opened (four bytes per row, the premium tier, Source-only and premium-feature gates cleared), so any account passes the client's own quality check for every resolution and frame rate |
 //! | FakeNitro | `enableStreamQualityBypass` | the premium check `can_use_hd_stream` answers true (four bytes at its entry), so the viewer tile's "HD" button is not greyed; logged as `enableStreamQualityBypass (HD button)` |
 //! | SendAndForget | (enabled) | after a forward to one channel or DM, the function that opens it returns at once |
+//! | BetterSettings | `disableFade` | the layer host draws every full-window layer (user, server and channel settings) as one with no motion: it shows at once when it opens and goes at once when it closes, and a settings view's sidebar does not fade in (three branches, written together) |
 //! | AlwaysAnimate | (enabled) | the `animate_emoji` and `gif_auto_play` settings' getters answer true and the `animate_stickers` one "always animate" (four bytes at each entry), so emojis, GIFs and stickers animate whatever the account says; the account's settings and the settings page are left as they are; logged as `enabled (emoji)`, `enabled (GIFs)`, `enabled (stickers)` |
 //!
 //! The rule is the AOB table's, "exactly one match or off": a switch whose locator missed is off,
@@ -59,6 +60,8 @@ pub const REACTIONS_ID: &str = "more_quick_reactions";
 /// AlwaysAnimate's table in `config.toml` (P.46), the same plugin as the picture URL hook's
 /// [`super::cdn::ANIMATE_PLUGIN`].
 pub const ANIMATE_ID: &str = "always_animate";
+/// BetterSettings' table in `config.toml` (P.76).
+pub const BETTER_SETTINGS_ID: &str = "better_settings";
 /// How many quick reactions MoreQuickReactions shows when `reactionCount` is not set (Vencord's
 /// default).
 pub const REACTIONS_DEFAULT: u8 = 5;
@@ -105,13 +108,15 @@ pub enum Switch {
     AnimateGifs,
     /// AlwaysAnimate: stickers animate whatever the account's `animate_stickers` says.
     AnimateStickers,
+    /// BetterSettings `disableFade`: the settings layers show and go with no fade.
+    SettingsFade,
     /// MoreQuickReactions `reactionCount`: how many quick reactions, 1 to [`REACTIONS_MOST`].
     QuickReactions(u8),
 }
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 16] = [
+    pub const SWITCHES: [Switch; 17] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
@@ -128,6 +133,7 @@ impl Switch {
         Switch::AnimateEmoji,
         Switch::AnimateGifs,
         Switch::AnimateStickers,
+        Switch::SettingsFade,
     ];
 
     /// The plugin's table in `config.toml`.
@@ -145,6 +151,7 @@ impl Switch {
             Switch::RoundDown => ROUND_DOWN_ID,
             Switch::StreamQuality | Switch::StreamHd => FAKE_NITRO_ID,
             Switch::AnimateEmoji | Switch::AnimateGifs | Switch::AnimateStickers => ANIMATE_ID,
+            Switch::SettingsFade => BETTER_SETTINGS_ID,
         }
     }
 
@@ -167,6 +174,7 @@ impl Switch {
             Switch::NoFriendCount => "hideFriendRequestsCount",
             Switch::NoMessageFade => "messageFade",
             Switch::StreamQuality | Switch::StreamHd => "enableStreamQualityBypass",
+            Switch::SettingsFade => "disableFade",
         }
     }
 
@@ -188,6 +196,13 @@ impl Switch {
         if self == Switch::RoundDown {
             return tweaks
                 .round_down
+                .as_ref()
+                .map(|all| all.to_vec())
+                .map_err(|e| format!("locator missed: {e}"));
+        }
+        if self == Switch::SettingsFade {
+            return tweaks
+                .settings_fade
                 .as_ref()
                 .map(|all| all.to_vec())
                 .map_err(|e| format!("locator missed: {e}"));
@@ -225,6 +240,9 @@ impl Switch {
             }
             Switch::RoundDown => {
                 return Err("a switch of eight patches".into());
+            }
+            Switch::SettingsFade => {
+                return Err("a switch of three patches".into());
             }
             Switch::StreamQuality => {
                 return Err("a switch of many patches".into());
@@ -781,6 +799,29 @@ enabled = true
         let site = patch(&[0xE8, 1, 2, 3], &[0xB0, 0x01, 0xEB, 0x01]);
         t.no_message_fade = Ok([site, site]);
         assert_eq!(Switch::NoMessageFade.patches(&t), Ok(vec![site, site]));
+    }
+
+    #[test]
+    fn better_settings_is_one_switch_of_three_patches_on_by_default() {
+        let on = |extra: &str| {
+            wanted(&config(&format!(
+                "[plugins.better_settings]\nenabled = true\n{extra}"
+            )))
+        };
+        assert_eq!(on(""), vec![Switch::SettingsFade]);
+        assert!(on("disableFade = false").is_empty());
+        assert!(wanted(&config("[plugins.better_settings]\nenabled = false")).is_empty());
+        let mut t = Tweaks::missed("not found");
+        assert!(Switch::SettingsFade.patches(&t).is_err());
+        let open = patch(&[0x0F, 0x84, 0xDA, 0], &[0, 0, 0, 0]);
+        let close = patch(&[0x0F, 0x85], &[0x90, 0xE9]);
+        let sidebar = patch(&[0x74], &[0xEB]);
+        t.settings_fade = Ok([open, close, sidebar]);
+        assert_eq!(
+            Switch::SettingsFade.patches(&t),
+            Ok(vec![open, close, sidebar])
+        );
+        assert_eq!(Switch::SettingsFade.label(), "disableFade");
     }
 
     #[test]
