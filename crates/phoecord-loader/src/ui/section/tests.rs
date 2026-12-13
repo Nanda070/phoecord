@@ -73,6 +73,7 @@ fn words(nodes: &[Node]) -> Vec<String> {
             | Node::Alert(t) => out.push(t.clone()),
             Node::Switch { label, .. } => out.push(label.clone()),
             Node::Label { text, .. } => out.push(text.clone()),
+            Node::ResetSwitch { label, .. } => out.push(label.clone()),
             Node::Buttons(b) | Node::Tiles(b) => out.extend(b.iter().map(|b| b.label.clone())),
             Node::Field { value, shown, .. } => out.extend([value.clone(), shown.clone()]),
             Node::Card { children, .. } | Node::Columns(children) => out.extend(words(children)),
@@ -365,6 +366,17 @@ fn a_cog_opens_the_plugins_modal_every_time_and_x_or_escape_close_it() {
     // It is the compact label-row arrow, never a button of its own.
     assert!(!words(&open).contains(&"phoenix-settings-reset".to_string()));
     assert!(format!("{open:?}").contains("Label"));
+    // A flag at its default is the plain switch; off it, the label and the arrow come as one node.
+    assert!(!format!("{open:?}").contains("ResetSwitch"));
+    let mut off = config.clone();
+    off.plugins
+        .get_mut("every_kind")
+        .unwrap()
+        .insert("flag".into(), true.into());
+    let flipped = list(&state, &off, 0);
+    assert!(format!("{flipped:?}").contains("ResetSwitch"));
+    assert!(has(&flipped, &reset("flag")) && has(&flipped, &flag("every_kind", "flag")));
+    assert!(words(&flipped).contains(&"s-flag".to_string()));
 
     // 0.9.2 toggled: a second click closed what the first opened.
     state.press(&cog, true);

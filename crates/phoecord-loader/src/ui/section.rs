@@ -212,11 +212,19 @@ pub enum Node {
         on: bool,
         press: Press,
     },
-    /// A setting's label, and at the right of it a compact "↺" that puts the setting back to its
+    /// A setting's label, and right after its text a compact "↺" that puts the setting back to its
     /// default. `reset` is `Some` only while the value differs from the default.
     Label {
         text: String,
         reset: Option<Press>,
+    },
+    /// A flag setting that is off its default: the label with the "↺" right after the text, and
+    /// the client's switch, drawn without a label of its own, at the far end of the row.
+    ResetSwitch {
+        label: String,
+        on: bool,
+        press: Press,
+        reset: Press,
     },
     /// Buttons side by side, wrapping.
     Buttons(Vec<Button>),
@@ -1207,19 +1215,24 @@ fn settings_modal(dialog: Dialog, remove_label: &str, ui: Ui<'_>) -> Node {
             });
         match control.kind {
             SettingKind::Bool => {
-                // The switch has its own label: the arrow gets a row of its own just above it.
-                if reset.is_some() {
-                    children.push(Node::Label {
-                        text: String::new(),
-                        reset: reset.clone(),
-                    });
-                }
-                children.push(Node::Switch {
-                    label: control.label,
-                    on: control.value == Val::Bool(true),
-                    press: Press::Flag {
-                        plugin: plugin.clone(),
-                        key: key.clone(),
+                let press = Press::Flag {
+                    plugin: plugin.clone(),
+                    key: key.clone(),
+                };
+                let on = control.value == Val::Bool(true);
+                // The client's switch has its own label, so with a reset the label and the arrow
+                // are drawn here, together, and the switch without one.
+                children.push(match reset {
+                    Some(reset) => Node::ResetSwitch {
+                        label: control.label,
+                        on,
+                        press,
+                        reset,
+                    },
+                    None => Node::Switch {
+                        label: control.label,
+                        on,
+                        press,
                     },
                 });
             }
@@ -1414,6 +1427,7 @@ pub fn presses(nodes: &[Node]) -> Vec<&Press> {
     for node in nodes {
         match node {
             Node::Switch { press, .. } => out.push(press),
+            Node::ResetSwitch { press, reset, .. } => out.extend([reset, press]),
             Node::Label { reset, .. } => out.extend(reset.as_ref()),
             Node::Buttons(buttons) | Node::Tiles(buttons) => {
                 out.extend(buttons.iter().map(|b| &b.press))

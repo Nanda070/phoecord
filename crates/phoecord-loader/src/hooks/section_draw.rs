@@ -1047,6 +1047,29 @@ impl Draw<'_> {
             },
             Node::NoInput(_) => None,
             Node::Switch { label, on, press } => unsafe { self.switch(label, *on, press) },
+            Node::ResetSwitch {
+                label,
+                on,
+                press,
+                reset,
+            } => {
+                // The label and its "↺" together on the left, the switch (without a label of its
+                // own) at the right end.
+                let mut left = Vec::new();
+                left.extend(unsafe { self.text(label, Style::default()) });
+                left.extend(unsafe { self.button("\u{21ba}", pill_style(), reset) });
+                let mut children = unsafe { self.block(row(6.0), None, &left) }
+                    .into_iter()
+                    .collect::<Vec<_>>();
+                children.extend(unsafe { self.switch("", *on, press) });
+                let style = Style {
+                    wrap: false,
+                    align: Some(Align::Center),
+                    justify: Some(Justify::SpaceBetween),
+                    ..row(8.0)
+                };
+                unsafe { self.block(style, None, &children) }
+            }
             Node::Plugin(tile) => unsafe { self.plugin(tile) },
             // Drawn over the page by `page` and `modal`, never in it.
             Node::Restart { .. } => None,
@@ -1106,10 +1129,9 @@ impl Draw<'_> {
                 unsafe { self.block(row(10.0), None, &children) }
             }
             Node::Label { text, reset } => {
-                // The label on the left, a small "↺" at the right edge.
+                // The label, and a small "↺" right after its text.
                 let mut children = Vec::new();
                 let label = Style {
-                    grow: Some(1.0),
                     min_width: Some(Length::Px(0.0)),
                     ..Style::default()
                 };
@@ -1119,8 +1141,8 @@ impl Draw<'_> {
                 }
                 let style = Style {
                     wrap: false,
-                    justify: Some(Justify::SpaceBetween),
-                    ..row(8.0)
+                    align: Some(Align::Center),
+                    ..row(6.0)
                 };
                 unsafe { self.block(style, None, &children) }
             }
