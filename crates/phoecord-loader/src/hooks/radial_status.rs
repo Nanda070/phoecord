@@ -809,7 +809,7 @@ pub mod dot {
         ///
         /// # Safety
         /// `target` must be the status dot's metrics the structural locator found in this
-        /// image: a Win64 function of [`MetricsFn`]'s signature that writes five `f32`s to `out`.
+        /// image: a Win64 function of `MetricsFn`'s signature that writes five `f32`s to `out`.
         pub unsafe fn prepare(
             set: &mut HookSet,
             target: usize,
