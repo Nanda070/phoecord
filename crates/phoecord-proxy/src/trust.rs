@@ -73,7 +73,8 @@ pub fn pem_text_matches(pem: &str, sha256: &str) -> bool {
 
 /// Is the certificate in `ca_pem` (this exact one, not just one with the same name) in the stores
 /// `install` fills? Windows: Current User > Trusted Root, by SHA-1 thumbprint; macOS: the keychains,
-/// by hash; Linux: every NSS database that exists must hold it.
+/// by hash, and trusted there (`security verify-cert`); Linux: every NSS database that exists must
+/// hold it.
 pub fn is_trusted(ca_pem: &Path) -> Result<bool> {
     let der = read_der(ca_pem)?;
     let (sha1, sha256) = (sha1_hex(&der), sha256_hex(&der));
@@ -93,8 +94,21 @@ pub fn is_trusted(ca_pem: &Path) -> Result<bool> {
             .args(["find-certificate", "-a", "-Z", "-c", CA_NAME])
             .output()
             .context("running security")?;
-        Ok(out.status.success()
+        if !(out.status.success()
             && macos_listing_has(&String::from_utf8_lossy(&out.stdout), &sha1, &sha256))
+        {
+            return Ok(false);
+        }
+        // In the keychain is not trusted: `add-trusted-cert` adds the certificate even when its
+        // trust setting is refused (no password asked, or the dialog cancelled), and then every
+        // connection through the proxy fails. Only the system's own verdict says it is trusted.
+        // `-L`: local only, nothing is fetched.
+        let out = crate::process::command("security")
+            .args(["verify-cert", "-L", "-q", "-c"])
+            .arg(ca_pem)
+            .output()
+            .context("running security")?;
+        Ok(out.status.success())
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -215,6 +229,16 @@ pub fn install(ca: &Path) -> Result<()> {
             .args(["add-trusted-cert", "-r", "trustRoot", "-k"])
             .arg(kc)
             .arg(ca))?;
+        // The trust setting needs the user's password; without it macOS keeps the certificate
+        // and drops the setting, and `security` may still exit 0.
+        if !is_trusted(ca)? {
+            bail!(
+                "macOS added the CA to your login keychain but did not trust it: the password \
+                 prompt was cancelled or could not be shown. Run `phoecord trust` again from \
+                 Terminal and enter your Mac password, or in Keychain Access open \"{CA_NAME}\", \
+                 Trust, When using this certificate: Always Trust"
+            );
+        }
         println!("trusted in your login keychain");
     }
     Ok(())
