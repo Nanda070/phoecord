@@ -311,6 +311,7 @@ pub fn live_text_default() -> Option<u32> {
 }
 
 /// Keeps the palette's `text-default` for [`live_text_default`].
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
 fn remember_text(mem: &impl Memory, global_ptr: usize) {
     let Some(index) = tokens::token_index("text-default") else {
         return;

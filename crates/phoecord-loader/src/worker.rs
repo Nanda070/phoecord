@@ -3629,6 +3629,7 @@ fn user_stack_surface(
 /// `[plugins.spotify_controls]` is enabled at start and the functions it draws with are found.
 /// The cover and the frame functions are optional: without them the card has no picture and the
 /// bar moves only when the panel is drawn anyway.
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub fn spotify_player_surface(
     hooks: &mut crate::hooks::view_wrap::ViewHooks,
     scan: &crate::hooks::found::Scan<'_>,
@@ -3733,14 +3734,8 @@ pub fn spotify_player_surface(
     };
     // The card goes in from the panel stack's wrapper hook (the stack holds the activity card, the
     // voice panel and the account panel), `PanelView`'s render only asks for the next frame.
-    #[cfg(all(windows, target_arch = "x86_64"))]
     if !user_stack_hooks(scan, base, log) {
         log.log("spotify player: off (no panel stack hook)");
-        return;
-    }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
-    {
-        log.log("spotify player: off (no panel stack hook on this platform)");
         return;
     }
     // SAFETY: the functions are the client's own, and the hook goes on `PanelView`'s render and
@@ -3771,9 +3766,26 @@ pub fn spotify_player_surface(
         .with_base(base)
     };
     let hook = std::sync::Arc::new(hook);
-    #[cfg(all(windows, target_arch = "x86_64"))]
     crate::hooks::user_stack::set_top(hook.clone());
     hooks.add(crate::found::View::AccountPanel, hook);
+}
+
+/// Everywhere else the card has no panel stack hook to ride on (the structural hooks are
+/// Windows x64's, 3.4.4): it stays off.
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+pub fn spotify_player_surface(
+    _hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    _scan: &crate::hooks::found::Scan<'_>,
+    _base: usize,
+    log: &Logger,
+) {
+    let config = phoecord_transport::config::Config::load(
+        &phoecord_transport::config::Paths::resolve().config,
+    )
+    .unwrap_or_default();
+    if crate::ui::spotify_player::wanted(&config) {
+        log.log("spotify player: off (no panel stack hook on this platform)");
+    }
 }
 
 /// Whether RoleColorEverywhere's message text is on at start (`colorChatMessages`).
@@ -4082,10 +4094,13 @@ fn message_body_surface(
     // a wrapper only.
     let div_style = builders.styling.and_then(|styling| {
         let mut code = [0u8; 40];
-        crate::hooks::ProcessMemory
-            .read(styling.style as usize, &mut code)
-            .then(|| message_body::DivStyle::decode(&code))
-            .flatten()
+        Memory::read(
+            &crate::hooks::ProcessMemory,
+            styling.style as usize,
+            &mut code,
+        )
+        .then(|| message_body::DivStyle::decode(&code))
+        .flatten()
     });
     message_body::configure(layout);
     log.log(&format!(

@@ -57,6 +57,25 @@ pub fn in_image(addr: usize) -> bool {
 /// ([`crate::linux::memory::ProcessMemory`], 3.4.4). Shared hook code reads through this one.
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use detour::ProcessMemory;
+
+/// Where the loader has no native hooks (macOS, other CPUs) nothing is read: a stand-in so the
+/// shared hook code builds, and every read is refused.
+#[cfg(not(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "x86_64")
+)))]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ProcessMemory;
+
+#[cfg(not(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "linux", target_arch = "x86_64")
+)))]
+impl abi::Memory for ProcessMemory {
+    fn read(&self, _addr: usize, buf: &mut [u8]) -> bool {
+        buf.is_empty()
+    }
+}
 /// `ClientAccessGate`'s reader override (task 2.4.26); see its module doc for status.
 pub mod access_gate;
 pub mod account;
