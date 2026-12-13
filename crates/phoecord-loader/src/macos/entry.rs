@@ -213,22 +213,24 @@ fn image_len(header: usize) -> Result<usize, String> {
 }
 
 /// The on-screen hooks of macOS: prepared first, then installed in one window with the other
-/// threads held. So far the settings section (P.89). Whether any went in.
+/// threads held. So far the overlay's view wrap and the settings section (P.89). Whether any went
+/// in.
 fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_end: usize) -> bool {
     let Ok(mut set) = crate::hook::global().lock() else {
         log.log("UI hooks: off (hook set poisoned)");
         return false;
     };
     let before = set.len();
+    let views = crate::worker::prepare_macos_views(log, &mut set, scan, base);
     let settings = if crate::hooks::skip::skipped("settings") {
         None
     } else {
         crate::worker::prepare_macos_settings(log, &mut set, scan, base, image_end)
     };
-    let Some(settings) = settings else {
+    if views.is_empty() && settings.is_none() {
         log.log("UI hooks: none went in; the client runs untouched");
         return false;
-    };
+    }
     let started = Instant::now();
     match set.install_all() {
         Ok(()) => {
@@ -236,8 +238,13 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
                 "hooks: installed in {} ms with the other threads held",
                 started.elapsed().as_millis()
             ));
-            log.log("settings page: hooked (render, title; the sidebar's list call next)");
-            crate::worker::start_macos_settings(log, settings);
+            if !views.is_empty() {
+                log.log(&format!("view wrap: on ({})", views.join(", ")));
+            }
+            if let Some(settings) = settings {
+                log.log("settings page: hooked (render, title; the sidebar's list call next)");
+                crate::worker::start_macos_settings(log, settings);
+            }
             true
         }
         Err(e) => {

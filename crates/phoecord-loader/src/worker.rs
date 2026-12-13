@@ -325,6 +325,46 @@ pub fn prepare_linux_views(
     on
 }
 
+/// The view wraps on macOS (P.89), prepared in `set`: the surfaces whose client functions are all
+/// reached the arm64 way so far. The overlay (PhoeCord's toasts) for now; the others need the
+/// element styling, frame requests or call shapes not read on arm64 yet, and are added as they
+/// are. Returns the views prepared.
+#[cfg(target_os = "macos")]
+pub fn prepare_macos_views(
+    log: &Logger,
+    set: &mut crate::hook::HookSet,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+) -> Vec<&'static str> {
+    use crate::hooks::view_wrap::{self, ViewHooks};
+    let mut hooks = ViewHooks::new();
+    overlay_surface(&mut hooks, scan, base, log);
+    let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
+    hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
+    if hooks.is_empty() {
+        log.log("view wrap: off (no surface on this build)");
+        return Vec::new();
+    }
+    let locate = |view| {
+        scan.view_render(view)
+            .map(|found| base + found.rva as usize)
+            .map_err(|e| e.to_string())
+    };
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    // SAFETY: each address is the unique match of that view's render locator in this image; the
+    // wrap enters it the arm64 way (`view_wrap`'s `sret_entry` stub).
+    let results = unsafe { view_wrap::prepare(set, hooks, locate, &hook_log) };
+    let mut on = Vec::new();
+    for (view, result) in results {
+        match result {
+            Ok(()) => on.push(view.signature()),
+            Err(e) => log.log(&format!("view wrap: {} off ({e})", view.signature())),
+        }
+    }
+    on
+}
+
 /// The structural theme hook (2.4.20): see [`crate::hooks::mana_theme`].
 pub fn install_mana_theme(
     log: &Logger,
