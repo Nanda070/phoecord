@@ -587,18 +587,45 @@ fn interactivity_getter(ix: &Index<'_>, gpui: &Gpui) -> Found<usize> {
     };
     let ret = ix.isa.ret();
     let mut want = shape(&style_mut.steps());
-    let through = style_mut
-        .steps()
+    let steps = style_mut.steps();
+    // The style's load out of the box: into the return register, through it on x86-64, through
+    // the register the box was loaded into on arm64 (`ldr x8, [x0, #8]; ldr x0, [x8, #0x410]`),
+    // where the getter loads the box into `x0` itself.
+    let through = steps
         .iter()
-        .position(|step| matches!(step.op, Op::Load { reg, base, .. } if reg == ret && base == ret))
+        .position(|step| match step.op {
+            Op::Load { reg, base, .. } if reg == ret => {
+                base == ret || ix.isa == crate::index::Isa::Aarch64
+            }
+            _ => false,
+        })
         .ok_or("Div::style_mut loads nothing out of the box")?;
+    if let Op::Load { base: boxed, .. } = steps[through].op
+        && boxed != ret
+        && let Some(load) = want[..through]
+            .iter_mut()
+            .rev()
+            .find(|op| matches!(op, Op::Load { reg, .. } if *reg == boxed))
+        && let Op::Load { reg, .. } = load
+    {
+        *reg = ret;
+    }
     want.remove(through);
+    // Up to the panic's call: on arm64 the code after it (a cold block `LC_FUNCTION_STARTS` gives
+    // no start of its own) runs into the function's bounds.
+    let upto_panic = |mut ops: Vec<Op>| {
+        if let Some(call) = ops.iter().position(|op| matches!(op, Op::Call(_))) {
+            ops.truncate(call + 1);
+        }
+        ops
+    };
+    let want = upto_panic(want);
     let mut getters = ix
         .call_sites(panic)
         .into_iter()
         .filter_map(|site| ix.function(site))
         .filter(|func| func.start != style_mut.start && func.size() <= SMALL)
-        .filter(|func| shape(&func.steps()) == want)
+        .filter(|func| upto_panic(shape(&func.steps())) == want)
         .map(|func| func.start)
         .collect::<Vec<_>>();
     getters.sort_unstable();
