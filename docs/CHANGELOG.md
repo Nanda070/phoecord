@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-13
+
+PhoeCord 1.0.6: a hotfix for 1.0.5, where Discord crashed when a profile opened.
+
 ### Fixed
 
 - Canary 2.0.101584: four more structural locators find their targets (110 → 114 of 118), plus the media viewer's layout: pane commands (the message menu names its items through a switch), staff flag (its readers moved into `ops/experiments/` modules), relationship counts (the Friends page builds the Pending label in a helper), and header name color (the name goes through builder methods before it is added). ImageZoom reads and writes the viewer's pan where this build keeps it, in an entity of its own (found by reads only; not run live yet). Still missed there: the message context menu (inlined push), the settings sidebar group, favorite media and poster.
