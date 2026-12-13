@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- `phoecord phoenix install --progress` and exit codes (PhoeCord Portable M6): `--progress` prints `progress: <stage> <percent>` lines (`download`, `verify`, `unpack`, `done`; whole percents, not localized) instead of the human download line; a failed install exits with 10 (network), 11 (hash mismatch or bad package), 12 (disk full or not writable) or 1 (other). The exit codes apply with or without `--progress`; the output without it is as before.
 - PlainFolderIcon (built-in plugin `plain_folder_icon`, off by default, P.67): a collapsed server folder shows Discord's own folder picture in its middle instead of the small icons of its first four servers; the folder's colour and its mention badge stay. A restart applies a change. Found on Phoenix 0.1.0.2498 (not on 0.1.0.2208, where the plugin stays off); how the picture looks (its colour is the picture's own, not the folder's) is not checked on Phoenix yet.
 - The app: Settings → Updates has a "Check for updates" button. It checks GitHub right now (not once an hour), says "up to date" or "PhoeCord X is available", and "Update now" downloads, verifies and installs it at once.
 - Portable mode and the proxy certificate (PhoeCord Portable M3): a portable launch that runs the proxy trusts PhoeCord's certificate in Current User > Trusted Root only for that session and removes it (by thumbprint) when Discord closes; after a crash the next start removes the leftover. Installed PhoeCord is unchanged.
