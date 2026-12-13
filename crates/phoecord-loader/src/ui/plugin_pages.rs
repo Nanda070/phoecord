@@ -4,10 +4,14 @@
 //! whose dashboard Vencord opens from its settings): the plugin
 //! still builds a [`Modal`]; it is kept here and `ui::section` lays it out as the page. Opening
 //! the page's row asks the plugin for it, and a button of the page answers as the modal's would.
+//!
+//! A page's plugin may also be asked for its window from elsewhere: QuestMaster's title bar
+//! button. Its window is then a real window ([`as_window`]) until its page is opened again, so
+//! the click does not fill a page nobody looks at.
 
 use crate::ui::modal::Outgoing;
 use phoecord_core::{CloseReason, Modal};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -41,6 +45,40 @@ pub type Say = Arc<dyn Fn(Vec<Outgoing>) + Send + Sync>;
 
 static HOST: OnceLock<(Open, Say)> = OnceLock::new();
 static WINDOWS: Mutex<BTreeMap<String, Modal>> = Mutex::new(BTreeMap::new());
+/// The pages' plugins whose windows are real windows now, not their pages.
+static AS_WINDOW: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// Where the windows go, for the live checks: the log, and what was said once already.
+static LOG: OnceLock<crate::hooks::guard::LogFn> = OnceLock::new();
+static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// Says `line` in the log once per run, when a log was given ([`set_log`]).
+fn say_once(line: String) {
+    let Some(log) = LOG.get() else { return };
+    if SAID
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(line.clone())
+    {
+        log(&line);
+    }
+}
+
+/// Where the pages say where their windows go (once per plugin and kind).
+pub fn set_log(log: crate::hooks::guard::LogFn) {
+    let _ = LOG.set(log);
+}
+
+fn as_window_set() -> std::sync::MutexGuard<'static, BTreeSet<String>> {
+    AS_WINDOW.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `plugin`'s window was asked for outside its page (a title bar button): what it opens next is
+/// a real window, until its page is opened again. Nothing for a plugin without a page.
+pub fn as_window(plugin: &str) {
+    if PAGES.iter().any(|(id, _)| *id == plugin) {
+        as_window_set().insert(plugin.to_string());
+    }
+}
 
 fn awaited() -> std::sync::MutexGuard<'static, Option<(String, Instant)>> {
     AWAITED.lock().unwrap_or_else(PoisonError::into_inner)
@@ -72,14 +110,26 @@ pub fn connect(open: Open, say: Say) {
     let _ = HOST.set((open, say));
 }
 
-/// Keeps `modal` when `plugin`'s windows are pages; whether it did.
+/// Keeps `modal` when `plugin`'s windows are pages; whether it did. A page's plugin asked for a
+/// real window ([`as_window`]) gets one: its page drops what it kept, and asks anew once opened.
 pub fn take(plugin: &str, modal: &Modal) -> bool {
     let page = PAGES.iter().any(|(id, _)| *id == plugin);
-    if page {
-        awaited().take_if(|(id, _)| id == plugin);
-        windows().insert(plugin.to_string(), modal.clone());
+    if !page {
+        return false;
     }
-    page
+    if as_window_set().contains(plugin) {
+        windows().remove(plugin);
+        say_once(format!(
+            "modal: {plugin}'s window opens as a window (asked outside its settings page)"
+        ));
+        return false;
+    }
+    awaited().take_if(|(id, _)| id == plugin);
+    windows().insert(plugin.to_string(), modal.clone());
+    say_once(format!(
+        "modal: {plugin}'s window is kept for its settings page"
+    ));
+    true
 }
 
 /// The plugin closed its window; whether a page had one.
@@ -96,6 +146,10 @@ pub fn window(plugin: &str) -> Option<Modal> {
 /// windows of the pages left are closed (BetterSessions then counts its sessions as seen), and
 /// the opened page's is asked for. Whether one was asked for.
 pub fn selected(plugin: Option<&str>) -> bool {
+    if let Some(id) = plugin {
+        // The page is open: the plugin's window is its page again.
+        as_window_set().remove(id);
+    }
     let Some((open, say)) = HOST.get() else {
         return false;
     };
@@ -121,6 +175,9 @@ pub fn selected(plugin: Option<&str>) -> bool {
         .map(|(id, _)| (id.to_string(), Instant::now()));
     match asked {
         Some(&(id, entry)) => {
+            say_once(format!(
+                "settings page: {id}'s page asks {id}/{entry} for its window"
+            ));
             open(id, entry);
             true
         }
@@ -168,6 +225,25 @@ mod tests {
         assert_eq!(window(SESSIONS), Some(modal));
         assert!(drop_window(SESSIONS));
         assert_eq!(window(SESSIONS), None);
+    }
+
+    #[test]
+    fn a_window_asked_outside_the_page_is_a_window_until_the_page_opens() {
+        let modal = Modal::new("quest_master", "QuestMaster");
+        assert!(take(QUESTS, &modal), "a page's window by default");
+        as_window(QUESTS);
+        assert!(!take(QUESTS, &modal), "the title bar asked: a real window");
+        assert_eq!(window(QUESTS), None, "the page drops what it kept");
+        assert!(!take(QUESTS, &modal), "until the page is opened");
+        // No host connected in tests: `selected` asks nobody, but the page is open again.
+        assert!(!selected(Some(QUESTS)));
+        assert!(take(QUESTS, &modal));
+        assert!(drop_window(QUESTS));
+        as_window("custom_rpc");
+        assert!(
+            !as_window_set().contains("custom_rpc"),
+            "no page, nothing kept"
+        );
     }
 
     #[test]

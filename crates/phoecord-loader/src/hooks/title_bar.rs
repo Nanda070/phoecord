@@ -100,6 +100,7 @@ pub struct TitleButtons {
     sink: Option<Arc<dyn MenuSink>>,
     shown: Shown,
     buttons: RwLock<Vec<Button>>,
+    log: Option<LogFn>,
 }
 
 impl TitleButtons {
@@ -110,6 +111,17 @@ impl TitleButtons {
             sink,
             shown,
             buttons: RwLock::new(Vec::new()),
+            log: None,
+        })
+    }
+
+    /// As [`TitleButtons::new`], saying each click in `log`.
+    pub fn logged(sink: Option<Arc<dyn MenuSink>>, shown: Shown, log: LogFn) -> Arc<TitleButtons> {
+        Arc::new(TitleButtons {
+            sink,
+            shown,
+            buttons: RwLock::new(Vec::new()),
+            log: Some(log),
         })
     }
 
@@ -171,9 +183,19 @@ impl TitleButtons {
         let Some(sink) = self.sink.clone() else {
             return;
         };
+        // A plugin whose window is a settings page (QuestMaster) opens a real window for this.
+        crate::ui::plugin_pages::as_window(&button.plugin);
         let click = MenuClick::TitleBar {
             channel_id: (self.shown)(),
         };
+        // Which button was clicked, for the live checks: the click reaches no log further on in
+        // the client when it goes to the proxy.
+        if let Some(log) = &self.log {
+            log(&format!(
+                "title bar buttons: click {}/{} sent to the plugin",
+                button.plugin, button.entry
+            ));
+        }
         // The plugin may take its time (kv store, IPC): never on the UI thread.
         let _ = std::thread::Builder::new()
             .name("phoecord-title-bar-click".into())
@@ -408,6 +430,59 @@ mod tests {
         assert_eq!(holder.layout.top, (0, PLACE.top));
         assert_eq!(holder.layout.left, (0, PLACE.right), "from the left edge");
         assert!(lines.lock().unwrap().is_empty());
+    }
+
+    /// Hands each click on.
+    struct Heard(Vec<Item>, mpsc::Sender<(String, String, MenuClick)>);
+    impl MenuSink for Heard {
+        fn items(&self) -> Vec<Item> {
+            self.0.clone()
+        }
+        fn click(&self, plugin: &str, entry: &str, click: MenuClick) {
+            let _ = self.1.send((plugin.into(), entry.into(), click));
+        }
+    }
+
+    #[test]
+    fn a_click_reaches_its_plugin_and_a_page_plugin_opens_a_real_window() {
+        use crate::ui::plugin_pages::{IMPLICIT, take, window};
+        use phoecord_core::Modal;
+        let (tx, rx) = mpsc::channel();
+        let items = vec![
+            item("rmcord", "panel", "title_bar"),
+            item(IMPLICIT, "dashboard", "title_bar"),
+        ];
+        let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = lines.clone();
+        let log: LogFn = Arc::new(move |line: &str| sink.lock().unwrap().push(line.into()));
+        let buttons = TitleButtons::logged(Some(Arc::new(Heard(items, tx))), || Some(9), log);
+        buttons.refresh();
+        // A page's window, as QuestMaster's after its autoStart (another page's plugin here: the
+        // pages' tests use QuestMaster's).
+        let modal = Modal::new("implicit", "Implicit Friends");
+        assert!(take(IMPLICIT, &modal));
+        buttons.press(1);
+        let (plugin, entry, click) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!((plugin.as_str(), entry.as_str()), (IMPLICIT, "dashboard"));
+        assert_eq!(
+            click,
+            MenuClick::TitleBar {
+                channel_id: Some(9)
+            }
+        );
+        assert_eq!(
+            lines.lock().unwrap().as_slice(),
+            ["title bar buttons: click implicit_relationships/dashboard sent to the plugin"]
+        );
+        // What it opens now is a window, not the page nobody looks at.
+        assert!(!take(IMPLICIT, &modal));
+        assert_eq!(window(IMPLICIT), None);
+        // rmcord has no page: its click changes nothing there.
+        buttons.press(0);
+        let (plugin, ..) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(plugin, "rmcord");
+        // Back to the page for the other tests.
+        assert!(!crate::ui::plugin_pages::selected(Some(IMPLICIT)));
     }
 
     #[test]

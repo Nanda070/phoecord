@@ -1955,6 +1955,7 @@ pub fn modal_surface(
     });
     // The Sessions, Experiments, Implicit Friends and QuestMaster settings pages open their plugin's
     // window and answer it.
+    crate::ui::plugin_pages::set_log(hook_log.clone());
     crate::ui::plugin_pages::connect(
         std::sync::Arc::new(|plugin, entry| {
             use crate::hooks::context_menu::MenuSink as _;
@@ -3316,9 +3317,12 @@ pub fn title_bar_surface(
             None
         }
     };
-    let buttons = title_bar::TitleButtons::new(
+    let clicks: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    let buttons = title_bar::TitleButtons::logged(
         Some(std::sync::Arc::new(LazyMenu)),
         crate::hooks::typing::shown_channel,
+        clicks,
     );
     if !buttons.route() {
         return log.log("title bar buttons: off, clicks not routed");

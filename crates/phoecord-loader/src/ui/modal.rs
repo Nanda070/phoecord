@@ -399,6 +399,8 @@ pub struct SharedSink;
 impl ModalSink for SharedSink {
     fn open(&self, plugin: &str, modal: Modal) -> Result<(), String> {
         if crate::ui::plugin_pages::take(plugin, &modal) {
+            // A real window of it left from a title bar click goes: the window is its page now.
+            with_shared(|m| m.close(plugin, &modal.id));
             REDRAW.store(true, Ordering::Relaxed);
             return Ok(());
         }
@@ -411,7 +413,9 @@ impl ModalSink for SharedSink {
     }
 
     fn close(&self, plugin: &str, id: &str) {
-        if crate::ui::plugin_pages::drop_window(plugin) || with_shared(|m| m.close(plugin, id)) {
+        // A page's plugin may have both: its page and a real window from a title bar click.
+        let page = crate::ui::plugin_pages::drop_window(plugin);
+        if with_shared(|m| m.close(plugin, id)) || page {
             REDRAW.store(true, Ordering::Relaxed);
         }
     }
