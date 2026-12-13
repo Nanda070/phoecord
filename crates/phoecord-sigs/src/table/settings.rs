@@ -304,19 +304,37 @@ fn row_builder(ix: &Index<'_>, func: &Func<'_>, click_offset: usize) -> Option<(
     let mut addrs = [None::<usize>; 32];
     let mut stored = Vec::new();
     crate::index::flow::follow(ix.isa, &steps, out, |step, holds| {
-        match step.op {
-            Op::Addr { reg, target } => addrs[usize::from(reg)] = Some(target),
+        // arm64 stores the vtable with its neighbour in one `stp`.
+        let pair = match step.op {
             Op::Store {
                 value: Value::Reg(value),
                 base,
                 offset,
                 size: 8,
-            } if holds(base) && usize::try_from(offset).ok() == Some(click_offset) => {
-                if let Some(target) = addrs[usize::from(value)] {
+            } => Some(([Some(value), None], base, offset)),
+            Op::StorePair {
+                values: [first, second],
+                base,
+                offset,
+                size: 8,
+            } => Some(([Some(first), Some(second)], base, offset)),
+            _ => None,
+        };
+        if let Op::Addr { reg, target } = step.op {
+            addrs[usize::from(reg)] = Some(target);
+        }
+        if let Some((values, base, offset)) = pair
+            && holds(base)
+        {
+            for (at, value) in values.into_iter().enumerate() {
+                let here = offset + 8 * at as isize;
+                if let Some(value) = value
+                    && usize::try_from(here).ok() == Some(click_offset)
+                    && let Some(target) = addrs[usize::from(value)]
+                {
                     stored.push(target);
                 }
             }
-            _ => {}
         }
         for reg in 0..32_u8 {
             if step.writes & 1 << reg != 0
