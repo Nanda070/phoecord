@@ -11,6 +11,13 @@
 //! from that slice by index, so the rows follow it. An exit stub in module assembly, with its own
 //! unwind info, carries the 16-byte return, which a Rust function cannot declare.
 //!
+//! The client asks for the ids when it syncs the list, and it syncs when the model the ids come
+//! from notifies (static, Stable 2.0.101321: the list's rows are set again only by a forced
+//! sync; a frame, a row's notify or a width change leave them). A new order made between two
+//! such changes (a header click) showed only at the next one, 5 to 8 s later. So a change of the
+//! categories notifies that model ([`repaint_if_changed`]), whose id the ids function reads from
+//! its first argument at offsets taken from its own loads ([`model_words`]).
+//!
 //! # The pin, or the categories
 //!
 //! On the view-render wrap of `DmRowView` ([`crate::found::View::DmRow`]): a pinned DM's row gets

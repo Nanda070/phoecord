@@ -10,6 +10,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- PinDMs (P.84): opening a collapsed category now shows all its DMs on the next frame (Stable 2.0.101321). The client keeps the DM list's order from its last refresh and refreshes it only when its DM data changes, so the new order waited for the next message, presence or read-state change, 5 to 8 seconds; a change of the categories now tells the client its DM list changed
+
+### Fixed
+
 - PinDMs (P.84): opening a collapsed category shows all its DMs at once; before, only the first one showed and the rest came a few seconds later. Through the proxy the loader kept re-reading the plugin's saved categories before the proxy had written the click, which put the category back to collapsed until the write landed. A click now wins over such reads for up to 10 seconds, and a header click asks Discord for a new frame at once.
 
 ### Fixed
