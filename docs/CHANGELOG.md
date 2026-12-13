@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- ReadAllNotificationsButton: one click now marks every unread server channel, joined thread, DM and group DM as read and the client's badges clear at once. Phoenix asked `READY` only for the read states changed since its own cache, so the plugin saw two or three of them and found almost nothing unread; the proxy now asks for all of them (and every DM) while the plugin is on. Channels without a read state count from the moment you joined, as the client counts them; more than 100 go out in several requests from the same click; each acked channel gets a `MESSAGE_ACK` in the client. Fixes #782
+
 ## [1.0.5] - 2026-12-13
 
 PhoeCord 1.0.5: MessageLogger with Vencord's look (red deleted text drawn as Sunbird does, your own deletions kept in place, edit history under the name), the QuestMaster window, RadialStatus rings, ComposerSelect, BetterSettings, ColorSighted, RoleColorEverywhere, BetterRoleDot, a redone SpotifyControls player, PinDMs fixes (a "Pin DMs ›" submenu, collapsed categories without a gap, instant expand), CallTimer with several accounts, and High Contrast and Light themes that cover the whole window and update themselves.
