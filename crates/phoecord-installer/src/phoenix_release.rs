@@ -49,7 +49,7 @@ pub const fn channel(release: PhoenixRelease) -> Release {
     }
 }
 
-/// The release of a Phoenix build, from its executable's name and version. 0.x builds are
+/// The release of a Phoenix build, from its executable's name (Windows or macOS) and version. 0.x builds are
 /// Development whatever the name (0.1.0.2498 ships `Discord.exe`).
 #[must_use]
 pub fn release_of(exe: &Path, version: &str) -> Release {
@@ -61,10 +61,12 @@ pub fn release_of(exe: &Path, version: &str) -> Release {
         .and_then(|n| n.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    match name.as_str() {
-        "discordcanary.exe" => Release::Canary,
-        "discordptb.exe" => Release::Ptb,
-        "discorddevelopment.exe" => Release::Development,
+    // Windows names the executable `DiscordCanary.exe`, macOS `Discord Canary` (in
+    // `Discord Canary.app`).
+    match name.trim_end_matches(".exe").replace(' ', "").as_str() {
+        "discordcanary" => Release::Canary,
+        "discordptb" => Release::Ptb,
+        "discorddevelopment" => Release::Development,
         _ => Release::Stable,
     }
 }
@@ -541,6 +543,10 @@ mod tests {
             Release::Development
         );
         assert_eq!(r("Discord.exe", "0.1.0.2498"), Release::Development);
+        // macOS: the bundle's executable (`Discord Canary.app/Contents/MacOS/Discord Canary`).
+        assert_eq!(r("Discord", "2.0.101321"), Release::Stable);
+        assert_eq!(r("Discord Canary", "2.0.101586"), Release::Canary);
+        assert_eq!(r("Discord PTB", "2.0.101505"), Release::Ptb);
     }
 
     #[test]

@@ -861,7 +861,9 @@ pub fn mac_bundle_client(app: &Path) -> Option<PathBuf> {
         .filter(|p| p.extension().is_some_and(|x| x == "app"))
         .collect();
     bundles.sort();
-    bundles.into_iter().find_map(|bundle| mac_phoenix_exe(&bundle))
+    bundles
+        .into_iter()
+        .find_map(|bundle| mac_phoenix_exe(&bundle))
 }
 
 /// The executable of `bundle` (a `Discord.app`, `Discord Canary.app`, …) when it is a Phoenix
