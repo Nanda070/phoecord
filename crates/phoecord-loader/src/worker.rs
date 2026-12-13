@@ -2113,6 +2113,8 @@ pub fn message_row_surface(
     {
         return;
     }
+    // On its own hook: the red text needs none of the row's builders.
+    body_tint_hook(base, log, &config);
     let found = match scan.element_builders() {
         Ok(found) => found,
         Err(e) => {
@@ -3782,7 +3784,6 @@ pub fn row_ui_surface(
         );
     }
     message_body_surface(hooks, base, log, builders);
-    body_tint_hook(base, log, config);
 }
 
 /// MessageLogger's red text (`deleteStyle = "text"`) where the client takes the body text's
