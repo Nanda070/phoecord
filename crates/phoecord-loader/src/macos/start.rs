@@ -12,6 +12,9 @@
 use crate::choice::{ENV_GATE_ONLY, Launched, gate_only_value};
 pub use crate::linux::start::{ENV_OFF, Start};
 
+/// Set in the environment of Phoenix's crash handler, the client's own executable started again.
+pub const CRASH_PARENT: &str = "DISCORD_DESKTOP_CRASH_PARENT";
+
 /// Whether `exe` is the client's own executable: `<bundle>.app/Contents/MacOS/<name>`, not one of
 /// the helper apps inside `Contents/Frameworks`.
 pub fn is_client_exe(exe: &str) -> bool {
@@ -46,6 +49,11 @@ pub fn decide(exe: Option<&str>, args: &[String], get: impl Fn(&str) -> Option<S
         .any(|a| crate::version::is_child_process(a.as_str()))
     {
         return Start::StayOut("a helper process of the client");
+    }
+    // Phoenix starts its own executable again as its crash handler, named "Discord Phoenix Crash
+    // Handler" in `argv[0]` and told its parent's pid (live, 2.0.101321).
+    if get(CRASH_PARENT).is_some() || args.first().is_some_and(|a| a.contains("Crash Handler")) {
+        return Start::StayOut("the client's crash handler");
     }
     Start::Run {
         gate_only: gate_only_value(get(ENV_GATE_ONLY).as_deref()),
@@ -83,6 +91,19 @@ mod tests {
                 gate_only: false,
                 launched: None
             }
+        );
+        let crash = |k: &str| (k == CRASH_PARENT).then(|| "25935".to_string());
+        assert_eq!(
+            decide(Some(CLIENT), &[CLIENT.to_string()], crash),
+            Start::StayOut("the client's crash handler")
+        );
+        assert_eq!(
+            decide(
+                Some(CLIENT),
+                &["Discord Phoenix Crash Handler".to_string()],
+                none
+            ),
+            Start::StayOut("the client's crash handler")
         );
         let off = |k: &str| (k == ENV_OFF).then(|| "0".to_string());
         assert!(matches!(decide(Some(CLIENT), &[], off), Start::StayOut(_)));
