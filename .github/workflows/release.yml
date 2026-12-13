@@ -162,7 +162,7 @@ jobs:
           cat SHA256SUMS
           sha256sum -c SHA256SUMS
           # PhoeCord Portable's launcher needs this asset, covered by the owner's signature of SHA256SUMS.
-          grep -Eq '^[0-9a-f]{64}[ *]phoecord-.*-windows-x86_64\.zip$' SHA256SUMS \
+          grep -Eq '^[0-9a-f]{64} [ *]phoecord-.*-windows-x86_64\.zip$' SHA256SUMS \
             || { echo "::error::no phoecord-*-windows-x86_64.zip in SHA256SUMS"; exit 1; }
       - uses: actions/upload-artifact@v7
         with:
