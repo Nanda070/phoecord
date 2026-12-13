@@ -56,6 +56,12 @@ impl Mode {
         self.sandbox.is_some()
     }
 
+    /// Portable mode (`portable.txt` beside the exe, `phoecord_core::portable`). Never in a dry
+    /// run: its sandbox is its own set of folders.
+    pub fn portable(&self) -> bool {
+        !self.is_dry() && phoecord_core::portable::current().is_some()
+    }
+
     /// Config and data paths: the real ones, or inside the sandbox.
     pub fn paths(&self) -> Paths {
         match &self.sandbox {
@@ -268,6 +274,9 @@ pub struct Status {
     pub proxy_exe_found: bool,
     /// PhoeCord's Run value that opens Discord at sign-in is in place (Windows).
     pub discord_autostart: bool,
+    /// Portable mode: nothing is installed on the PC, so every listed client is ready to open
+    /// and there is nothing to repair or remove.
+    pub portable: bool,
 }
 
 impl Status {
@@ -284,7 +293,7 @@ impl Status {
 
     /// PhoeCord is set up for exactly this card: its own shortcut exists.
     pub fn is_client_on(&self, c: &ClientStatus) -> bool {
-        self.installed && c.shortcut
+        self.portable || (self.installed && c.shortcut)
     }
 
     /// [`Status::is_client_on`] of a pick.
@@ -300,7 +309,7 @@ impl Status {
     }
 
     pub fn needs_repair(&self) -> bool {
-        self.installed && self.trusted == Some(false)
+        !self.portable && self.installed && self.trusted == Some(false)
     }
 }
 
@@ -316,8 +325,11 @@ pub fn read_status(mode: &Mode) -> Status {
     };
     let env = mode.env().ok();
     let log = InstallLog::in_dir(&paths.data).read().unwrap_or_default();
-    let installed = log.iter().any(|e| matches!(e.step, Step::CaTrusted { .. }));
+    let portable = mode.portable();
+    let installed = portable || log.iter().any(|e| matches!(e.step, Step::CaTrusted { .. }));
     let trusted = match (&env, installed) {
+        // Portable mode never asks the PC's trust store (the launcher trusts the CA per session).
+        _ if portable => None,
         (Some(env), true) => {
             let pem = env.data_dir.join("ca.pem");
             let sys = mode.system();
@@ -352,9 +364,11 @@ pub fn read_status(mode: &Mode) -> Status {
         listen,
         proxy_exe_found: mode.is_dry() || proxy_exe.is_file(),
         proxy_exe,
-        discord_autostart: log
-            .iter()
-            .any(|e| matches!(e.step, Step::DiscordRunKey { .. })),
+        discord_autostart: !portable
+            && log
+                .iter()
+                .any(|e| matches!(e.step, Step::DiscordRunKey { .. })),
+        portable,
     }
 }
 
@@ -958,6 +972,33 @@ mod tests {
         let r = phoecord_installer::uninstall::uninstall_all(&env, sys.as_ref()).unwrap();
         assert!(r.is_clean());
         assert!(!read_status(&m).installed);
+    }
+
+    #[test]
+    fn a_portable_status_opens_everything_and_repairs_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let mut s = read_status(&dry(t.path()));
+        assert!(!s.portable && !s.installed);
+        // A dry run is never portable, whatever the exe sits beside.
+        assert!(!dry(t.path()).portable());
+        s.portable = true;
+        s.trusted = Some(false);
+        s.installed = true;
+        assert!(!s.needs_repair());
+        let c = ClientStatus {
+            client: Client {
+                channel: Channel::Phoenix,
+                source: Source::Native,
+                root: PathBuf::from("R"),
+                exe: PathBuf::from("R/Discord.exe"),
+                version: None,
+            },
+            shortcut: false,
+            gate_only: false,
+        };
+        assert!(s.is_client_on(&c));
+        s.portable = false;
+        assert!(!s.is_client_on(&c) && s.needs_repair());
     }
 
     #[test]

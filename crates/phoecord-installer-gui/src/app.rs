@@ -173,6 +173,8 @@ pub struct App {
     pub update_error: Option<String>,
     /// The "Check for updates" button's state (`crate::update::check_now`).
     pub update_check: crate::update::CheckState,
+    /// What the window offers (portable mode hides what would write to the PC).
+    pub actions: crate::portable_ui::Actions,
     /// Phoenix Stable and Canary and their downloads (`crate::discord_build`).
     pub discord: crate::discord_build::State,
     pub dialog: Option<Dialog>,
@@ -227,6 +229,7 @@ impl App {
             .filter(|m| chain.uses_gateway(&m.id))
             .map(|m| m.id.clone())
             .collect();
+        let actions = crate::portable_ui::Actions::new(mode.portable());
         let (backend, rx) = Backend::start(mode, cc.egui_ctx.clone());
         let mut app = App {
             backend,
@@ -265,6 +268,7 @@ impl App {
             update_note: None,
             update_error: None,
             update_check: crate::update::CheckState::Idle,
+            actions,
             discord: crate::discord_build::State::default(),
             dialog: None,
             closing: None,

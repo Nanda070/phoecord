@@ -18,6 +18,7 @@ mod motion;
 mod onboarding;
 mod packages;
 mod pds;
+mod portable_ui;
 mod sound;
 mod splash;
 mod tabs;
@@ -52,6 +53,12 @@ fn main() -> eframe::Result<()> {
             .with_min_inner_size([480.0, 520.0])
             .with_icon(theme::icon_data()),
         persist_window: fixed.is_none(),
+        // Portable mode keeps the window's own state in its data folder, not in `%APPDATA%`.
+        persistence_path: portable_ui::storage_path(if mode.portable() {
+            phoecord_core::portable::current()
+        } else {
+            None
+        }),
         ..Default::default()
     };
     eframe::run_native(

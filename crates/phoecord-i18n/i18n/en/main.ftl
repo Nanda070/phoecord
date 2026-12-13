@@ -803,6 +803,7 @@ gui-settings-update-uptodate = PhoeCord is up to date ({ $version }).
 gui-settings-update-available = PhoeCord { $version } is available.
 gui-settings-update-now = Update now
 gui-settings-update-portable = PhoeCord Portable is updated by its launcher, not from this window.
+gui-portable-note = Portable mode: PhoeCord writes nothing to this PC, so this is off. Open Discord from this window or from the PhoeCord Portable launcher.
 gui-settings-update-check-failed = The check failed: { $why }
 gui-settings-update-switch = Install updates automatically
 gui-settings-update-version = This is PhoeCord { $version }.

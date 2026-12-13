@@ -154,6 +154,11 @@ impl App {
         let t = self.tr.t("gui-settings-update");
         let h = self.tr.t("gui-settings-update-hint");
         self.setting(ui, &t, &h, |app, ui| {
+            if !app.actions.self_update {
+                // Portable mode: the launcher updates PhoeCord; no switch, no button.
+                widgets::caption(ui, app.tr.t("gui-settings-update-portable"));
+                return;
+            }
             ui.horizontal(|ui| {
                 let label = app.tr.t("gui-settings-update-switch");
                 let on = phoecord_installer::update::auto_enabled(&app.config.extra);
@@ -236,6 +241,10 @@ impl App {
             let t = self.tr.t("gui-settings-discord-autostart");
             let h = self.tr.t("gui-settings-discord-autostart-hint");
             self.setting(ui, &t, &h, |app, ui| {
+                if !app.actions.discord_autostart {
+                    widgets::caption(ui, app.tr.t("gui-portable-note"));
+                    return;
+                }
                 ui.horizontal(|ui| {
                     let label = app.tr.t("gui-settings-discord-autostart-switch");
                     let on = app.status.as_ref().is_some_and(|s| s.discord_autostart);

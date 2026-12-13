@@ -139,7 +139,7 @@ impl App {
             ];
             let repair = self.tr.t("gui-repair");
             let uninstall = self.tr.t("gui-uninstall");
-            if installed {
+            if installed && self.actions.repair {
                 buttons.push(Button::new(&repair, Kind::Ghost).icon(icon::WRENCH).big());
                 buttons.push(
                     Button::new(&uninstall, Kind::Danger)
@@ -174,6 +174,9 @@ impl App {
                 "gui-open-hint"
             };
             widgets::caption(ui, self.tr.t(hint));
+            if status.portable {
+                widgets::caption(ui, self.tr.t("gui-portable-note"));
+            }
             ui.add_space(theme::S4);
             self.elsewhere_row(ui);
             if let Some(p) = status.client(Channel::Phoenix) {
@@ -1119,6 +1122,7 @@ mod tests {
                 })
                 .collect(),
             installed: true,
+            portable: false,
             trusted: Some(true),
             proxy: Proxy::Stopped,
             listen: String::new(),
