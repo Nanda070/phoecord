@@ -96,6 +96,10 @@ pub enum Surface {
     TypingLine,
     /// A round dot, `size` px across.
     Dot { tone: Tone, size: f32 },
+    /// A thin diagonal line from the top right to the bottom left of a `size` px square, drawn
+    /// over its siblings (out of the flow, at the parent's top left): the red slash over a
+    /// switched-on icon, as Vencord's SilentMessageToggle and SilentTyping draw it.
+    Slash { tone: Tone, size: f32 },
     /// A solid, round-cornered fill of the tone behind a mark that needs one (a white icon on a
     /// light background).
     Backing(Tone),
@@ -283,6 +287,11 @@ impl Node {
 
     pub fn dot(tone: Tone, size: f32) -> Node {
         Node::stack(Axis::Row, 0.0, Vec::new()).surface(Surface::Dot { tone, size })
+    }
+
+    /// A [`Surface::Slash`] of `size` px in `tone`.
+    pub fn slash(tone: Tone, size: f32) -> Node {
+        Node::stack(Axis::Row, 0.0, Vec::new()).surface(Surface::Slash { tone, size })
     }
 
     /// The box's [`Boxed`]; `None` for text.

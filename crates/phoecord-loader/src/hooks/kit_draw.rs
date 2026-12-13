@@ -161,6 +161,13 @@ pub fn surface_style(surface: Surface, axis: Axis, gap: f32) -> Style {
             shrink: Some(0.0),
             ..base
         },
+        Surface::Slash { size, .. } => Style {
+            width: Some(Length::Px(size)),
+            height: Some(Length::Px(size)),
+            inset: Some([Some(0.0), None, None, Some(0.0)]),
+            shrink: Some(0.0),
+            ..base
+        },
         Surface::Backing(tone) => Style {
             padding: Some(Edges::xy(3.0, 3.0)),
             background: tint(tone, 1.0),
@@ -173,6 +180,32 @@ pub fn surface_style(surface: Surface, axis: Axis, gap: f32) -> Style {
             ..base
         },
     }
+}
+
+/// The corners of Vencord's slash (the centre of its line) in its 24 unit icon box.
+const SLASH_FROM: (f32, f32) = (21.9, 2.4);
+const SLASH_TO: (f32, f32) = (3.4, 20.9);
+/// Its thickness in the same units.
+const SLASH_THICK: f32 = 2.0;
+
+/// The round dots that make a [`Surface::Slash`] of `size` px: `(left, top, diameter)` of each,
+/// overlapping so they read as one line (the client's elements have no rotation).
+pub fn slash_dots(size: f32) -> Vec<(f32, f32, f32)> {
+    let scale = size / 24.0;
+    let thick = (SLASH_THICK * scale).max(1.5);
+    let (dx, dy) = (
+        (SLASH_TO.0 - SLASH_FROM.0) * scale,
+        (SLASH_TO.1 - SLASH_FROM.1) * scale,
+    );
+    let steps = ((dx * dx + dy * dy).sqrt() / (thick * 0.4)).ceil().max(1.0) as u32;
+    (0..=steps)
+        .map(|i| {
+            let t = i as f32 / steps as f32;
+            let x = SLASH_FROM.0 * scale + dx * t;
+            let y = SLASH_FROM.1 * scale + dy * t;
+            (x - thick / 2.0, y - thick / 2.0, thick)
+        })
+        .collect()
 }
 
 /// The style of a box with this frame's motion: the opacity, and the offset as a top margin
@@ -277,6 +310,26 @@ impl KitDraw<'_> {
                         children.push(bar.element);
                     }
                 }
+                if let Surface::Slash { tone, size } = b.surface {
+                    for (left, top, d) in slash_dots(size) {
+                        let dot = Block {
+                            style: Style {
+                                width: Some(Length::Px(d)),
+                                height: Some(Length::Px(d)),
+                                radius: Some(d / 2.0),
+                                background: tint(tone, 1.0),
+                                inset: Some([Some(top), None, None, Some(left)]),
+                                shrink: Some(0.0),
+                                ..Style::default()
+                            },
+                            ..Block::default()
+                        };
+                        // SAFETY: forwarded from the caller's contract.
+                        if let Ok(dot) = unsafe { self.builders.block(&dot) } {
+                            children.push(dot.element);
+                        }
+                    }
+                }
                 for child in &b.children {
                     // SAFETY: forwarded from the caller's contract.
                     if let Some(made) = unsafe { self.draw(child) } {
@@ -346,6 +399,22 @@ mod tests {
         assert_eq!(s.radius, Some(4.0));
         assert_eq!(s.shrink, Some(0.0));
         assert_eq!(s.gap, None);
+    }
+
+    #[test]
+    fn a_slash_runs_from_the_top_right_to_the_bottom_left_inside_its_square() {
+        let s = surface_style(Surface::Slash { tone: Tone::Danger, size: 18.0 }, Axis::Row, 0.0);
+        assert_eq!(s.inset, Some([Some(0.0), None, None, Some(0.0)]));
+        assert_eq!((s.width, s.height), (Some(Length::Px(18.0)), Some(Length::Px(18.0))));
+        let dots = slash_dots(18.0);
+        let (first, last) = (dots[0], dots[dots.len() - 1]);
+        assert!(first.0 > last.0 && first.1 < last.1, "{first:?} {last:?}");
+        for (l, t, d) in &dots {
+            assert!(*l >= -1.0 && *t >= -1.0 && l + d <= 19.0 && t + d <= 19.0, "{l} {t}");
+        }
+        // Close enough to overlap: one line, not dots.
+        let step = (dots[1].0 - dots[0].0).hypot(dots[1].1 - dots[0].1);
+        assert!(step < first.2, "{step}");
     }
 
     #[test]
