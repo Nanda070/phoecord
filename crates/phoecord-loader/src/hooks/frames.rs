@@ -550,6 +550,25 @@ impl Frames {
         unsafe { self.push(mem, window, entity, &VTABLE) }.map(drop)
     }
 
+    /// Asks the client to draw `window` again after this frame and render the view of `entity`
+    /// again, outside a render (a click): `entity` is one recorded from a render's context
+    /// ([`entity_of`]), so no context is needed.
+    ///
+    /// # Safety
+    /// The functions must be the client's own; `window` a live window, on the client's UI thread.
+    pub unsafe fn request_entity(
+        &self,
+        mem: &dyn Memory,
+        window: usize,
+        entity: u64,
+    ) -> Result<(), FrameError> {
+        if entity >> 32 == 0 {
+            return Err(FrameError::NoEntity);
+        }
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { self.push(mem, window, entity, &VTABLE) }.map(drop)
+    }
+
     /// As [`Frames::request`], but the view is rendered again only about `delay` from now. In
     /// between the window is not made to render it: a request for the next second costs a
     /// callback per frame, not a render per frame. Where the process memory reader is not (not

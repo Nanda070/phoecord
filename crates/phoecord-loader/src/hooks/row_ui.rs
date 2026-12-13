@@ -231,6 +231,8 @@ struct Inner {
     state: RowState,
     entities: HashMap<u64, u64>,
     order: VecDeque<u64>,
+    /// The window of the last row drawn: a click asks it for a frame (0 before any).
+    window: usize,
 }
 
 impl Shared {
@@ -243,6 +245,7 @@ impl Shared {
                 state: RowState::default(),
                 entities: HashMap::new(),
                 order: VecDeque::new(),
+                window: 0,
             }),
         })
     }
@@ -533,6 +536,9 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             if let Some(entity) = frames::entity_of(&self.memory, call.cx) {
                 inner.note_entity(id, entity);
             }
+            if call.window != 0 {
+                inner.window = call.window;
+            }
             let Inner {
                 motions,
                 actions,
@@ -613,6 +619,16 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
     }
 }
 
+static NOTIFY_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static FRAME_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Logs `line` the first time only.
+fn log_once(flag: &std::sync::atomic::AtomicBool, line: &str) {
+    if !flag.swap(true, Ordering::Relaxed) {
+        crate::log::Logger::from_env().log(line);
+    }
+}
+
 /// What a row's click does.
 pub struct RowClicks {
     shared: Arc<Shared>,
@@ -623,6 +639,8 @@ pub struct RowClicks {
     /// Opens AntiRickroll's window for a message (channel, message); called on the UI thread,
     /// so it must hand the work to another thread.
     rickroll: Box<dyn Fn(u64, u64) + Send + Sync>,
+    /// What asks the window for a frame after the notify, so a click shows at once.
+    frames: Option<Frames>,
 }
 
 impl RowClicks {
@@ -636,7 +654,19 @@ impl RowClicks {
             translate: Box::new(translate),
             dismiss: Box::new(dismiss),
             rickroll: Box::new(|_, _| {}),
+            frames: None,
         }
+    }
+
+    /// A click also asks the window for a frame, not only marks the view dirty.
+    pub fn with_frames(mut self, frames: Option<Frames>) -> RowClicks {
+        self.frames = frames;
+        self
+    }
+
+    /// The window of the last row drawn.
+    fn window(&self) -> usize {
+        self.shared.lock().window
     }
 
     /// Where the "Details" link under a rickroll goes (channel, message).
@@ -680,7 +710,26 @@ impl RowClicks {
             if let Some(entity) = self.press(key) {
                 // SAFETY: a click runs on the UI thread with the client's own app, outside a
                 // draw.
-                unsafe { frames::notify(app, entity) };
+                let notified = unsafe { frames::notify(app, entity) };
+                if !notified {
+                    log_once(&NOTIFY_LOGGED, "message rows: click: no notify function");
+                }
+                // A notify only marks the view dirty: on 2.0.x the window drew it at the next
+                // mouse move. Ask for the next frame too.
+                if let Some(frames) = self.frames {
+                    let window = self.window();
+                    // SAFETY: the client's own functions; a click runs on the UI thread, and
+                    // `window` is the one the row was drawn in.
+                    let pushed = unsafe {
+                        frames.request_entity(&crate::hooks::ProcessMemory, window, entity)
+                    };
+                    if let Err(e) = pushed {
+                        log_once(
+                            &FRAME_LOGGED,
+                            &format!("message rows: click: no frame ({e:?})"),
+                        );
+                    }
+                }
             }
         })
     }
@@ -1127,6 +1176,20 @@ mod tests {
         assert_eq!(clicks.press(key), None, "never drawn: nothing to notify");
         assert!(shared.lock().state.open_history_contains(ID));
         assert_eq!(clicks.press(usize::MAX), None);
+    }
+
+    #[test]
+    fn a_click_on_a_drawn_row_gives_its_entity_and_the_window_to_ask() {
+        let shared = Shared::new(false);
+        let clicks = RowClicks::new(shared.clone(), |_, _| (), |_| ());
+        let key = shared.lock().actions.key(&RowAction::History(ID));
+        {
+            let mut inner = shared.lock();
+            inner.note_entity(ID, 5 << 32 | 3);
+            inner.window = 0x1234;
+        }
+        assert_eq!(clicks.press(key), Some(5 << 32 | 3));
+        assert_eq!(clicks.window(), 0x1234);
     }
 
     /// P.8: the "Details" link under a rickroll opens AntiRickroll's window for that message.

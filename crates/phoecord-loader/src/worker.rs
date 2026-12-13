@@ -3745,6 +3745,7 @@ pub fn row_ui_surface(
             },
             |message| phoecord_plugins::translate::shared_translations().dismiss(message),
         )
+        .with_frames(frames)
         .with_rickroll(|channel, message| {
             // The plugin opens its window: never on the UI thread (P.8).
             std::thread::spawn(move || {

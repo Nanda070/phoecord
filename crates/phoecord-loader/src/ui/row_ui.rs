@@ -452,15 +452,16 @@ fn logged(
             }
             Node::column(4.0, parts)
         } else {
-            let pill = Node::pill(ctx.t("phoenix-message-edited"), Tone::Muted);
-            let mut line = vec![ctx.pop(pill, Key::new("ml-edited", id, 0))];
+            // No "Edited" pill: the client already shows "(edited)" after the text (Vencord
+            // adds nothing there). Only the muted, small "History (n)" link.
             if ctx.clickable {
                 let count = mark.changes.len().to_string();
                 let label = ctx.t1("phoenix-row-history", "count", &count);
                 let press = ctx.press("history", id, RowAction::History(id));
-                line.push(Node::link(label, Tone::Accent, press));
+                Node::row(6.0, vec![Node::link(label, Tone::Muted, press)])
+            } else {
+                Node::row(6.0, vec![])
             }
-            Node::row(6.0, line)
         };
         out.edits = Some(edits);
         out.content = Some(mark.current.content.clone()).filter(|c| !c.trim().is_empty());
@@ -1007,7 +1008,7 @@ mod tests {
         };
         let mut state = RowState::default();
         let plan = f.plan(&row(Some(&mark), None), &s, &state);
-        assert_eq!(texts(&plan), ["Edited", "History (1)"]);
+        assert_eq!(texts(&plan), ["History (1)"]);
         state.toggle_history(ID);
         let plan = f.plan(&row(Some(&mark), None), &s, &state);
         assert_eq!(texts(&plan), ["helo (edited)", "Hide history"]);
