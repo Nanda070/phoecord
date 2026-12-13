@@ -10,7 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
-- PinDMs (P.84): opening a collapsed category now shows all its DMs on the next frame (Stable 2.0.101321). The client keeps the DM list's order from its last refresh and refreshes it only when its DM data changes, so the new order waited for the next message, presence or read-state change, 5 to 8 seconds; a change of the categories now tells the client its DM list changed
+- PinDMs (P.84): opening a collapsed category now shows all its DMs on the next frame (Stable 2.0.101321). The client keeps the DM list's order from its last refresh and refreshes it only when its DM data changes, so the new order waited for the next message, presence or read-state change, 5 to 8 seconds; a change of the categories (opening, collapsing, pinning into a category) now makes the client refresh its DM list on the next frame, as it does after a new message
 
 ### Fixed
 

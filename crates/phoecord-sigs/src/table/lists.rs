@@ -33,7 +33,10 @@ const HEAD: usize = 12;
 /// Every name of this area with its RVA (`rva` turns an address into one), or why it missed.
 pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found<usize>)> {
     let ids = dm_list_ids(ix);
-    let sync = ids.as_ref().map_err(Clone::clone).and_then(|&ids| dm_list_sync(ix, ids));
+    let sync = ids
+        .as_ref()
+        .map_err(Clone::clone)
+        .and_then(|&ids| dm_list_sync(ix, ids));
     vec![
         ("dm_list_ids".to_owned(), ids.map(rva)),
         ("dm_list_sync".to_owned(), sync.map(rva)),
@@ -68,14 +71,18 @@ fn force_forwarded(ix: &Index<'_>, func: &Func<'_>, callee: usize) -> bool {
         return false;
     };
     let mut found = false;
-    crate::index::flow::walk(ix.isa, &crate::locate::framed_steps(func), |_, step, regs| {
-        if step.op == Op::Call(callee)
-            && let crate::index::flow::Val::Spilled { slot, bias: 0 } = regs[usize::from(third)]
-            && crate::locate::stack_arg(ix, slot) == Some(4)
-        {
-            found = true;
-        }
-    });
+    crate::index::flow::walk(
+        ix.isa,
+        &crate::locate::framed_steps(func),
+        |_, step, regs| {
+            if step.op == Op::Call(callee)
+                && let crate::index::flow::Val::Spilled { slot, bias: 0 } = regs[usize::from(third)]
+                && crate::locate::stack_arg(ix, slot) == Some(4)
+            {
+                found = true;
+            }
+        },
+    );
     found
 }
 

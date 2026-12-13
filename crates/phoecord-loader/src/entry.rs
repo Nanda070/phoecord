@@ -3300,6 +3300,23 @@ fn install_list_order(
                 }
             }
         }
+        // The sync step: its `force` set once after a change of the categories, so the list
+        // takes the new order on the next layout (P.84). Without it the order waits for the
+        // client's next change of its DM data.
+        let mut sync = false;
+        if on.pin_dms {
+            match scan.dm_list_sync() {
+                // SAFETY: the target is the unique match of its structural locator, whose
+                // fifth argument it checked is the `force` byte handed to the sync.
+                Ok(found) => match unsafe {
+                    crate::hooks::lists::prepare_dm_sync(&mut set, base + found.rva as usize)
+                } {
+                    Ok(()) => (sync, placed_now) = (true, true),
+                    Err(e) => log.log(&format!("pin_dms: forced DM list sync off ({e})")),
+                },
+                Err(e) => log.log(&format!("pin_dms: forced DM list sync off ({e})")),
+            }
+        }
         if placed_now && let Err(e) = set.install_all() {
             log.log(&format!("lists: order not installed ({e})"));
             return false;
@@ -3309,9 +3326,15 @@ fn install_list_order(
         if !dm {
             return false;
         }
+        if sync {
+            crate::hooks::lists::set_sync_hooked();
+        }
         let mut names = Vec::new();
         if dm {
             names.push("DM list");
+        }
+        if sync {
+            names.push("DM list sync");
         }
         if dm {
             watch_pins();

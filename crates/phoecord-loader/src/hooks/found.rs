@@ -37,6 +37,7 @@
 //! | `voice_user_row` | entry of the builder of a voice user's row under a voice channel (inline hook, calls through, then draws over the element in `out`; static on 0.1.0.2498) | CallTimer's hover card (P.25) |
 //! | `user_panel_render`, `user_panel_wrap` | entry of the user area's panel stack render (`user-panels-host`), and of the function its last call wraps the finished stack `Div` with (inline hooks: the render only marks its return slot, the wrapper pins the call time onto the stack when called with that slot, then calls through; structural only, Discord 2.0.x Windows) | CallTimer's time in the panel stack |
 //! | `dm_list_ids` | entry of the function that returns the DM list's channel ids as a `&[u64]` (inline hook, calls through and may return a reordered copy) | DM list order (2.3.19) |
+//! | `dm_list_sync` | entry of the DM list section's sync step (inline hook: sets its `force` byte, the fifth argument, once after PinDMs' categories changed, then jumps on; structural only, Discord 2.0.x) | PinDMs' order on the next frame (P.84) |
 //! | `<view>_render` ([`View`]) | entry of a view's `Render::render` (no hook yet) | UI surfaces 2.3.4, 2.3.14, 2.3.15, 2.3.17–2.3.19, 2.3.21, 2.3.23 |
 //! | `volume_*` ([`VolumeSite`]) | the instructions that use the 200 % volume ceiling: clamps and sliders, [`VolumeSite::offset`] bytes into the match (per build), the menu slider's [`VolumeSite::in_callee`] bytes into the function called there (operand patch) | VolumeBooster (2.3.16) |
 //! | `picture_url_*`, `picture_size_*`, `picture_attachment_url` ([`PictureUrl`]) | entry of a media library function that builds or sizes a picture URL (the user banner and decoration ones are hooked, `cdn`; the attachment one, `attachment_size`) | CDN pictures (2.3.8, 2.3.9) |
@@ -93,6 +94,7 @@ pub const REACTION_COMMAND_STEP: &str = "reaction_command_step";
 pub const REACTION_COMMAND_STEP_TWIN: &str = "reaction_command_step_twin";
 pub const RAIL_ITEMS_CLONE: &str = "rail_items_clone";
 pub const DM_LIST_IDS: &str = "dm_list_ids";
+pub const DM_LIST_SYNC: &str = "dm_list_sync";
 pub const VOICE_USER_ROW: &str = "voice_user_row";
 /// The user panel render and the wrapper its last call reaches (CallTimer's panel stack).
 pub const USER_PANEL_RENDER: &str = "user_panel_render";
@@ -314,6 +316,10 @@ pub struct RailItemsClone;
 /// gives its rows these ids in this order (2.3.19).
 #[derive(Debug, PartialEq, Eq)]
 pub struct DmListIds;
+/// The DM list section's sync step, `(out, section, at, visible, force: u8, window, cx)`: with
+/// `force` set it syncs the list and hands the virtual list its rows again (P.84).
+#[derive(Debug, PartialEq, Eq)]
+pub struct DmListSync;
 
 /// The builder of a voice user's row in the channel list (P.25).
 #[derive(Debug, PartialEq, Eq)]
@@ -1080,6 +1086,13 @@ impl Scan<'_> {
         Ok(Found {
             rva: self.rva(DM_LIST_IDS)?,
             target: DmListIds,
+        })
+    }
+
+    pub fn dm_list_sync(&self) -> Result<Found<DmListSync>, LocatorError> {
+        Ok(Found {
+            rva: self.rva(DM_LIST_SYNC)?,
+            target: DmListSync,
         })
     }
 
