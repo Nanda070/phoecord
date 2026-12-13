@@ -141,6 +141,10 @@ macOS 13 (Ventura) or later is required (the client starts with `open --env`).
 
 `launch.log` (`~/Library/Application Support/phoecord/`) shows `Reading .../discord/settings.json: Operation not permitted` or `unable to open database file: .../installer.db`, and Discord's updater says "Installation paused". macOS (TCC) denied a client that PhoeCord started as its own child. Fixed in 0.5.1: the client is started with `open -n -a`. On 0.5.0: update PhoeCord; or allow PhoeCord under System Settings, Privacy and Security, App Management / Full Disk Access, then start Discord again.
 
+### macOS: no Discord Phoenix tile and no Discord build row
+
+PhoeCord looks for Phoenix in `~/Library/Application Support/discord/phoenix-<version>/Discord.app` (Canary: `discordcanary/…/Discord Canary.app`; P.92). macOS (TCC) hides Discord's folder from programs that were not allowed to read other apps' data: listing it gives "Operation not permitted", also in Terminal. Allow PhoeCord when macOS asks, or under System Settings, Privacy and Security, Full Disk Access, then press Check again. Phoenix keeps its account data in `~/Library/Application Support/libdiscord`, not in `discord/phoenix` as on Windows. Without access, copy the `phoenix-<version>` folder in Finder and pick the copy with **Choose folder…**.
+
 ### macOS: "PhoeCord is damaged and can't be opened"
 
 The `.app` had no valid signature (0.5.0). From 0.5.1 it is ad-hoc signed and macOS shows "unidentified developer": System Settings, Privacy and Security, **Open Anyway**. On 0.5.0 run `xattr -dr com.apple.quarantine /Applications/PhoeCord.app`, or install 0.5.1.

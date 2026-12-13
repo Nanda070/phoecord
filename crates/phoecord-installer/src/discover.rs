@@ -21,8 +21,11 @@
 //! script and `bin/discord-phoenix`, the ELF the loader is preloaded into: that is the client's
 //! `exe`. PhoeCord's own install ([`linux_phoenix_app_dir`]) is a listed `clients` folder, as on
 //! Windows. On macOS it is `~/Library/Application Support/discord/phoenix-<version>/Discord.app`
-//! (P.89): the client's `root` is the `phoenix-<version>` folder, its `exe` the bundle's
-//! executable.
+//! (Canary: `discordcanary/phoenix-<version>/Discord Canary.app`; P.89, P.92): the client's `root`
+//! is the `phoenix-<version>` folder, its `exe` the bundle's executable. Its data is not beside
+//! it as on Windows (there is no `discord/phoenix`): Phoenix keeps it in
+//! `~/Library/Application Support/libdiscord`, and Discord's handoff in `discord/install-state`
+//! (checked on Stable 2.0.101321, 2026-12-13).
 
 use crate::{Channel, pe_version};
 use std::path::{Path, PathBuf};

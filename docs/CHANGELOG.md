@@ -23,6 +23,7 @@ PhoeCord 1.0.5: MessageLogger with Vencord's look (red deleted text drawn as Sun
 
 ### Added
 
+- macOS: the installer finds Discord Phoenix (P.92): Stable in `~/Library/Application Support/discord/phoenix-<version>/Discord.app`, Canary in `discordcanary/phoenix-<version>/Discord Canary.app`, so the Install tab shows the Discord build row there too (Stable or Canary, the newest build Discord offers for macOS, its download, the builds on this Mac). A Phoenix copy picked with Choose folder… or put in Applications is taken for Phoenix, not for the ordinary Discord, and a Canary build is no longer listed under Stable. macOS may ask once whether PhoeCord can reach other apps' data; without that, nothing is found there.
 - ColorSighted (P.59, built-in plugin `color_sighted`, off by default, Phoenix, needs a client restart): every avatar's status mark is drawn with the round online shape and its own colour, so idle, do not disturb, offline and streaming lose their moon, bar and ring, as in Vencord (which has no settings). It works in the member list, DM list, friends, the account panel and the Accessibility page's preview. Vencord's second patch (the mobile mark) is left out. Found from a live probe on Stable 2.0.101321; the live run is task 2.5.1.
 
 ### Fixed
