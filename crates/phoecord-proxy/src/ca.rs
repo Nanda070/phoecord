@@ -69,9 +69,21 @@ impl Authority {
             std::fs::write(&cert_path, cert.pem())?;
             tracing::info!("created a new local CA at {}", cert_path.display());
         }
-        let pem = std::fs::read_to_string(&cert_path)?;
-        let key =
-            KeyPair::from_pem(&std::fs::read_to_string(&key_path)?).context("reading ca.key")?;
+        Authority::load(dir)
+    }
+
+    /// Load `ca.pem` + `ca.key` from `dir` without creating anything: an error when either is
+    /// missing or unreadable (portable mode uses it to see whether a CA on this PC can be reused).
+    pub fn load(dir: &Path) -> Result<Authority> {
+        let cert_path = dir.join("ca.pem");
+        let key_path = dir.join("ca.key");
+        let pem = std::fs::read_to_string(&cert_path)
+            .with_context(|| format!("reading {}", cert_path.display()))?;
+        let key = KeyPair::from_pem(
+            &std::fs::read_to_string(&key_path)
+                .with_context(|| format!("reading {}", key_path.display()))?,
+        )
+        .context("reading ca.key")?;
         let issuer = Issuer::from_ca_cert_pem(&pem, key).context("reading ca.pem")?;
         let ca_der = pem_to_der(&pem)?;
         Ok(Authority {

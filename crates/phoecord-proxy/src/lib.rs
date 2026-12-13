@@ -39,6 +39,7 @@ use phoecord_plugin_runtime::Chain;
 use phoecord_plugin_runtime::package::PackageSet;
 use phoecord_plugin_runtime::watch::{DebouncedWatcher, is_package_file};
 use std::ops::Deref;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
@@ -121,7 +122,20 @@ pub fn upstream_tls(
 
 impl Proxy {
     pub fn new(paths: Paths, cfg: Config, chain: Chain, force_decode: bool) -> Result<Arc<Proxy>> {
-        let ca = Arc::new(Authority::load_or_create(&paths.data)?);
+        let ca_dir = paths.data.clone();
+        Proxy::with_ca_dir(paths, cfg, chain, force_decode, &ca_dir)
+    }
+
+    /// [`Proxy::new`] with the CA (`ca.pem` + `ca.key`) taken from `ca_dir` instead of the data
+    /// folder: portable mode signs with the one PhoeCord CA of the PC (`phoecord_installer::portable_ca`).
+    pub fn with_ca_dir(
+        paths: Paths,
+        cfg: Config,
+        chain: Chain,
+        force_decode: bool,
+        ca_dir: &Path,
+    ) -> Result<Arc<Proxy>> {
+        let ca = Arc::new(Authority::load_or_create(ca_dir)?);
         let server_tls = ca.server_config();
         let net = Arc::new(Net::new());
         let mut shared = Shared::with_network(paths.data.join("plugins"), net.clone());
