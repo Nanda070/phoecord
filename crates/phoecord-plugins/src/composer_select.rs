@@ -1,11 +1,15 @@
 //! ComposerSelect: Ctrl+Shift+Up and Ctrl+Shift+Down extend the selection in the message box,
-//! as in Electron Discord and browsers (P.88).
+//! and Ctrl+Up and Ctrl+Down move the caret by paragraph, as in Electron Discord and browsers
+//! (P.88).
 //!
 //! Ctrl+Shift+Up selects from the caret to the start of its paragraph, then of the paragraph
 //! before on each further press; Ctrl+Shift+Down to the end of its paragraph, then of the next
 //! one. In a one-line message that is everything before or after the caret. The other end of the
 //! selection stays put. Setting `wholeText` (default `false`): both keys go straight to the
 //! start or the end of the whole message.
+//!
+//! Ctrl+Up and Ctrl+Down take the caret to the same places without selecting. QuickReply uses
+//! Ctrl+Up/Down too: while it is on (when Discord starts) those two keys stay QuickReply's.
 //!
 //! The loader does the work (`phoecord_loader::hooks::line_select`, Windows x64): Phoenix binds
 //! nothing to these keys, so the key-down is replaced by the editor's own extend-selection keys
@@ -29,7 +33,7 @@ impl ComposerSelect {
             PLUGIN_ID,
             "ComposerSelect",
             env!("CARGO_PKG_VERSION"),
-            "Ctrl+Shift+Up and Ctrl+Shift+Down select the text above or below the caret in the message box",
+            "Ctrl+Shift+Up/Down select the text above or below the caret in the message box, Ctrl+Up/Down move the caret by paragraph",
         );
         m.authors = vec!["Cheterin Group".into()];
         ComposerSelect { manifest: m }

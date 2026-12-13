@@ -4,6 +4,14 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- ComposerSelect (P.88): Ctrl+Shift+Up/Down did nothing on Stable 2.0.101321 and said nothing. Each place a press can stop now says why in `loader.log` (a few lines each: the key seen, no focus, the focused editor not a message box, the editor's state, text or selection not read, the caret already at the edge), with a line per press (first 20) telling where the caret went; a key-down that carries a typed character is no longer refused.
+
+### Added
+
+- ComposerSelect (P.88): Ctrl+Up and Ctrl+Down move the caret by paragraph in the message box without selecting (Ctrl+Up to the start of the paragraph, then the one before; Ctrl+Down to its end, then the next one's), as in Electron Discord. While QuickReply is on when Discord starts, Ctrl+Up/Down stay QuickReply's (`loader.log` says so).
+
 ### Added
 
 - ComposerSelect (built-in plugin `composer_select`, off by default, P.88, Windows x64, needs a client restart): in the message box Ctrl+Shift+Up selects from the caret to the start of its paragraph, and to the start of the paragraph before on each further press; Ctrl+Shift+Down to the end, then the end of the next one. The other end of the selection stays, so the keys select everything above or below the caret as in Electron Discord and browsers. Setting `wholeText` goes straight to the start or the end of the whole message. The loader sends the editor's own selection keys through the key dispatch hook CtrlEnterSend uses (both plugins share it); a new structural locator, `composer select` in `phoecord sigs`, finds where the editor keeps its selection.
