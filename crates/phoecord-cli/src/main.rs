@@ -25,9 +25,9 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use phoecord_i18n::{Args, Localizer, Resolved, resolve_language};
 use phoecord_installer::launch::Occupant;
 use phoecord_installer::log::Step;
-use phoecord_installer::portable_ca;
 use phoecord_installer::shortcut::Outcome;
 use phoecord_installer::uninstall::Kept;
+use phoecord_installer::{portable_ca, portable_phoenix_dir};
 use phoecord_plugin_runtime::Chain;
 use phoecord_plugin_runtime::package::PackageSet;
 use phoecord_plugin_runtime::wasm::WasmRuntime;
@@ -814,6 +814,17 @@ async fn run(
             Ok(false) => {}
             Err(e) => tracing::warn!("portable: could not remove the leftover certificate: {e:#}"),
         }
+        // The same for `%LOCALAPPDATA%\DiscordPhoenix` of the PC, which the client made and a
+        // crash kept (M9): only what the marker says PhoeCord saw not exist.
+        if let Some(real) = portable_phoenix_dir::real_dir() {
+            match portable_phoenix_dir::cleanup_leftover(portable, &real, &paths.data) {
+                Ok(true) => tracing::info!(
+                    "portable: removed %LOCALAPPDATA%\\DiscordPhoenix the client created"
+                ),
+                Ok(false) => {}
+                Err(e) => tracing::warn!("portable: could not remove {}: {e:#}", real.display()),
+            }
+        }
     }
     // Held until this launch ends: Discord closing (or a crash, then the marker) takes it back.
     let mut _ca_session: Option<portable_ca::Session<'static>> = None;
@@ -832,11 +843,19 @@ async fn run(
                     tracing::info!("dry run: the client would start in-process now");
                     return Ok(());
                 }
-                let r = start_injected(s, l10n).map(drop);
+                let dir_guard = begin_phoenix_dir(portable, &paths);
+                let r = start_injected(s, l10n);
                 timing::step("client started (in-process)");
                 upgrade::splash_done(&check_paths);
                 let _ = upgrade::spawn_launch_check(&check_paths).join();
-                return r;
+                // Portable: this process stays until the client is gone, to take back the folder
+                // the client made on the PC (M9).
+                if let (Ok(pid), Some(g)) = (&r, dir_guard)
+                    && wait_exit(*pid).is_ok()
+                {
+                    end_phoenix_dir(g);
+                }
+                return r.map(drop);
             }
             // Phoenix on the proxy trusts only the OS store: with PhoeCord's CA not in it, every
             // connection fails and the client never gets past its start. Say so instead.
@@ -965,6 +984,7 @@ async fn run(
                 tracing::info!("portable: the proxy certificate is trusted for this session");
             }
         }
+        let mut _dir_guard = begin_phoenix_dir(portable, &proxy.paths);
         let pid = start_injected(s, l10n)?;
         timing::step("client started (own proxy)");
         upgrade::splash_done(&check_paths);
@@ -982,6 +1002,9 @@ async fn run(
                         "{}",
                         tf(l10n, "cli-client-exited", &[("status", &format!("exit code: {code}"))])
                     );
+                    if let Some(g) = _dir_guard.take() {
+                        end_phoenix_dir(g);
+                    }
                     return Ok(());
                 }
                 // Exited at once: handed over to a Phoenix that was already running.
@@ -1061,6 +1084,30 @@ fn wait_for_old_client(pid: u32, listen: &str) {
         },
         waited.1.as_millis()
     );
+}
+
+/// Portable (M9): notes whether the PC's `%LOCALAPPDATA%\DiscordPhoenix` exists before the client
+/// starts; `Some` only when it does not and the client may create it.
+fn begin_phoenix_dir(portable: bool, paths: &Paths) -> Option<portable_phoenix_dir::Guard> {
+    let real = portable_phoenix_dir::real_dir()?;
+    match portable_phoenix_dir::Guard::begin(portable, &real, &paths.data) {
+        Ok(g) => g,
+        Err(e) => {
+            tracing::warn!("portable: cannot watch {}: {e:#}", real.display());
+            None
+        }
+    }
+}
+
+/// The client is gone: delete the folder it made (M9).
+fn end_phoenix_dir(guard: portable_phoenix_dir::Guard) {
+    match guard.end() {
+        Ok(true) => {
+            tracing::info!("portable: removed %LOCALAPPDATA%\\DiscordPhoenix the client created")
+        }
+        Ok(false) => {}
+        Err(e) => tracing::warn!("portable: could not remove DiscordPhoenix: {e:#}"),
+    }
 }
 
 /// The longest a restart waits for the proxy of the old launch.
