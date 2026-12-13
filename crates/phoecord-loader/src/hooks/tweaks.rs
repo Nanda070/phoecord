@@ -121,7 +121,7 @@ pub enum Switch {
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 17] = [
+    pub const SWITCHES: [Switch; 18] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
