@@ -43,7 +43,7 @@ fn page_size() -> usize {
 
 /// Code in a page of its own: written while read-write, then made read-execute. Never unmapped,
 /// since a thread may still be running it.
-fn place_code(code: &[u8]) -> Result<usize, DetourError> {
+pub fn place_code(code: &[u8]) -> Result<usize, DetourError> {
     let page = page_size();
     let len = code.len().div_ceil(page) * page;
     // SAFETY: an anonymous private mapping the kernel places; nothing else refers to it.

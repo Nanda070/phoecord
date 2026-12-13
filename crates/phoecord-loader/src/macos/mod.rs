@@ -17,6 +17,9 @@ pub mod relocate;
 /// Whether this process is the client, decided in the constructor.
 pub mod start;
 
+/// Thunks for calling the client's functions in the x86-64 shape the hooks use.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub mod call;
 /// The inline detour on arm64: a 16-byte absolute jump and a relocated opening.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod detour;
