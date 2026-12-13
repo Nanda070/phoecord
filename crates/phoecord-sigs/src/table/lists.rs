@@ -12,7 +12,9 @@
 //! or the key changed, calls the section's sync, which reads the ids (three calls of
 //! `dm_list_ids`) and, only when forced, hands the virtual list its new rows. It is the sync's
 //! only caller; the sections' framework calls it through a table each time it lays the section
-//! out (Stable 2.0.101321). PinDMs sets `force` once after a change of its categories, so the
+//! out (Stable 2.0.101321). It syncs only when its `visible` byte (fourth argument) is set and
+//! the first word at its third argument is 0 ([`idle_tested`]); else `force` only resets the
+//! list. PinDMs sets `force` on the first such call after a change of its categories, so the
 //! list takes the new order at once, as it does after a real change of the DM data.
 //!
 //! `rail_items_clone` has no structural locator yet: nothing tells the rail's item copy from the
@@ -61,7 +63,29 @@ fn dm_list_sync(ix: &Index<'_>, ids: usize) -> Found<usize> {
             "{wrapper:?} does not hand {sync:?} its fifth argument as the third"
         ));
     }
+    if !idle_tested(ix, &wrapper) {
+        return Err(format!(
+            "{wrapper:?} does not test the first word at its third argument against 0"
+        ));
+    }
     Ok(wrapper.start)
+}
+
+/// How many steps open the sync step before its idle test.
+const IDLE_HEAD: usize = 24;
+
+/// Whether `func` opens with `cmp qword ptr [third argument], 0`: the "shown and idle" test the
+/// loader's stub repeats before it forces a sync (with its `visible` byte, the fourth argument).
+fn idle_tested(ix: &Index<'_>, func: &Func<'_>) -> bool {
+    let Some(third) = ix.isa.arg(2) else {
+        return false;
+    };
+    func.head(IDLE_HEAD).iter().any(|step| {
+        matches!(
+            step.op,
+            Op::CmpMem { base, offset: 0, size: 8, value: 0 } if base == third
+        )
+    })
 }
 
 /// Whether `func` calls `callee` with, as its third argument, the byte `func` was given as its
