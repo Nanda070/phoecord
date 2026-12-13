@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- PermissionsViewer's 🛡 button beside a profile's role pills and BetterRoleDot's role dots are back on Phoenix Stable 2.0.101321 (off since 1.0.6). Its roles builder takes 13 arguments and PhoeCord's view wrap passed on only 11, which crashed Discord on opening a profile in 1.0.5. The wrap now passes on 16 to every target it wraps
+
 ## [1.0.6] - 2026-12-13
 
 PhoeCord 1.0.6: a hotfix for 1.0.5, where Discord crashed when a profile opened.

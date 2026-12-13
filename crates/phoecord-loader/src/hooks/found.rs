@@ -568,7 +568,9 @@ pub enum View {
     Banner3,
     /// The builder of a profile's roles section, the one function loading "Collapse Roles"
     /// (P.1): no view render, but its first arguments are a render's (`out`, then the
-    /// `ProfileView`), and it writes the section's element to `out`.
+    /// `ProfileView`), and it writes the section's element to `out`. Stable 2.0.101321's takes 13
+    /// arguments, its window and context the last two; [`crate::hooks::view_wrap::RenderCall`]'s
+    /// `window` and `cx` are then not them, and no hook of this view reads them.
     ProfileRoles,
     /// `chat::typing::TypingIndicator`, the "… is typing" line under the chat input (2.3.15).
     Typing,
