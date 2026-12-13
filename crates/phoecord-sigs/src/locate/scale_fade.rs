@@ -188,7 +188,7 @@ impl Frame {
             .byte_imm
             .iter()
             .find_map(|&(slot, val)| {
-                (id_fields.contains(&slot) && slot != ss_slot).then_some((slot - id_tmp, val))
+                (id_fields.contains(&slot) && slot != ss_slot).then(|| (slot - id_tmp, val))
             })
             .ok_or("ScaleFade ElementId tag not found")?;
         let element_id_key = self
@@ -196,7 +196,7 @@ impl Frame {
             .iter()
             .find_map(|&(slot, _)| {
                 (id_fields.contains(&slot) && slot != ptr_slot && slot != ptr_slot + 8)
-                    .then_some(slot - id_tmp)
+                    .then(|| slot - id_tmp)
             })
             .ok_or("ScaleFade ElementId key slot not found")?;
         let child_tmp = self
