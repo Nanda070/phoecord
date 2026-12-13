@@ -212,6 +212,33 @@ export const WIKI: Record<Lang, Group[]> = {
           ],
         },
         {
+          id: "plugin-notes",
+          title: "Plugins that changed in 1.0.5",
+          blocks: [
+            { p: "What the newer on-screen plugins do and where their settings are. All of them are on the [Plugins](/plugins) page; a plugin read at start needs a client restart (Ctrl+R is not enough) after you switch it." },
+            {
+              table: {
+                head: ["Plugin", "What it does"],
+                rows: [
+                  ["MessageLogger", "Looks like Vencord's. A deleted message stays in place under a dim red tint (setting `deleteStyle`: `overlay`, the default, or `text` for red text). Your own deleted messages stay too. Edit history sits under the name when `inlineEdits` is on (off by default); `collapseDeleted` folds deleted messages. Kept messages never ping you."],
+                  ["PinDMs", "All its menu lines are in one **Pin DMs ›** submenu of a DM's menu (up to 15 categories, plus New category and Edit categories). A collapsed category leaves no gap, and opening it shows its DMs at once."],
+                  ["QuestMaster", "Has its own window: a button in the title bar, a page in PhoeCord's settings, or `/phoecord quests open`. Pick quests, set how many run at once (games up to 4, videos up to 8), press START. Quests it cannot do are skipped."],
+                  ["SpotifyControls", "A player above the voice panel: cover, title and artists, five buttons (shuffle, previous, play or pause, next, repeat) and the progress bar. It covers nothing and follows the sidebar's width."],
+                  ["ReadAllNotificationsButton", "One click marks every unread server channel, thread, DM and group DM as read, and the badges clear at once."],
+                  ["CallTimer", "Shows how long you have been in a call, on the \"Voice Connected\" line. Works with several accounts signed in."],
+                  ["RadialStatus", "A status ring around avatars instead of the dot (only avatars that show a status get one)."],
+                  ["ColorSighted", "Every status mark is drawn round with its own colour, as in Vencord. Needs a restart."],
+                  ["RoleColorEverywhere", "Role colours in more places; with `colorChatMessages` on, a message's text takes its author's role colour."],
+                  ["BetterRoleDot", "A row of role colour dots under a profile's roles; a click copies the colour."],
+                  ["ComposerSelect", "In the message box Ctrl+Shift+Up/Down selects by paragraph, Ctrl+Up/Down moves the caret by paragraph. Windows, needs a restart."],
+                  ["BetterSettings", "Settings open and close without the fade (`disableFade`, on). Needs a restart."],
+                  ["ShowMeYourName", "Shows the username next to the nickname; it stays when you open a profile or scroll history."],
+                ],
+              },
+            },
+          ],
+        },
+        {
           id: "vencord-migration",
           title: "Coming from Vencord",
           blocks: [
@@ -254,7 +281,8 @@ export const WIKI: Record<Lang, Group[]> = {
             { ul: [
               "Colours: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`/`rgba()`, `hsl()`/`hsla()`.",
               "A bad entry is skipped and reported; the rest of the theme loads.",
-              "Built-in themes: `default`, `light` and `high-contrast` (every text colour at least 7:1).",
+              "Built-in themes: `default`, `light` and `high-contrast` (every text colour at least 7:1). Since 1.0.5 High Contrast (black) and Light (white) cover the whole window.",
+              "Shipped themes update themselves: when a new PhoeCord ships a newer version of one and you have not edited the file, it is replaced on the next start. A theme you edited is left as it is (to get the new one, delete your copy or copy your changes into a new theme).",
               "Fields every built-in sets: `background`, `background.secondary`, `background.tertiary`, `background.floating`, `text`, `text.muted`, `text.link`, `brand`, and the status dots `online`, `idle`, `dnd`, `offline`.",
             ] },
             { note: "Status: on Phoenix (in-process) a theme now repaints the client's live palette by Phoenix's real token names, and editing `theme.toml` or picking a theme on PhoeCord's Themes page applies it without a restart." },
@@ -661,6 +689,33 @@ export const WIKI: Record<Lang, Group[]> = {
           ],
         },
         {
+          id: "plugin-notes",
+          title: "Плагины, изменившиеся в 1.0.5",
+          blocks: [
+            { p: "Что делают новые экранные плагины и где их настройки. Все они есть на странице [Плагины](/ru/plugins); плагин, который читается при старте, после переключения требует перезапуска клиента (одного Ctrl+R мало)." },
+            {
+              table: {
+                head: ["Плагин", "Что делает"],
+                rows: [
+                  ["MessageLogger", "Выглядит как у Vencord. Удалённое сообщение остаётся на месте под тусклой красной заливкой (настройка `deleteStyle`: `overlay` по умолчанию или `text` для красного текста). Ваши удалённые сообщения тоже остаются. История правок под именем, если включено `inlineEdits` (по умолчанию выключено); `collapseDeleted` сворачивает удалённые. Сохранённые сообщения никогда не пингуют."],
+                  ["PinDMs", "Все его пункты собраны в одно подменю **Pin DMs ›** в меню ЛС (до 15 категорий, плюс New category и Edit categories). Свёрнутая категория не оставляет пустоты, а при раскрытии её ЛС видны сразу."],
+                  ["QuestMaster", "Своё окно: кнопка в заголовке окна, страница в настройках PhoeCord или `/phoecord quests open`. Выберите квесты, задайте, сколько идёт одновременно (игры до 4, видео до 8) и нажмите START. Квесты, которые он не умеет, пропускаются."],
+                  ["SpotifyControls", "Плеер над голосовой панелью: обложка, название и исполнители, пять кнопок (перемешать, назад, пауза или пуск, вперёд, повтор) и полоса прогресса. Ничего не закрывает и следует за шириной боковой панели."],
+                  ["ReadAllNotificationsButton", "Один клик отмечает прочитанными все непрочитанные каналы серверов, ветки, ЛС и групповые ЛС, значки пропадают сразу."],
+                  ["CallTimer", "Показывает, сколько вы в звонке, на строке «Voice Connected». Работает, когда выполнен вход в несколько аккаунтов."],
+                  ["RadialStatus", "Кольцо статуса вокруг аватара вместо точки (кольцо только у аватаров, у которых виден статус)."],
+                  ["ColorSighted", "Каждая отметка статуса круглая и своего цвета, как у Vencord. Нужен перезапуск."],
+                  ["RoleColorEverywhere", "Цвета ролей в большем числе мест; при включённом `colorChatMessages` текст сообщения берёт цвет роли автора."],
+                  ["BetterRoleDot", "Ряд точек цветов ролей под ролями профиля; клик копирует цвет."],
+                  ["ComposerSelect", "В поле ввода Ctrl+Shift+Вверх/Вниз выделяет по абзацам, Ctrl+Вверх/Вниз двигает курсор по абзацам. Windows, нужен перезапуск."],
+                  ["BetterSettings", "Настройки открываются и закрываются без затухания (`disableFade`, включено). Нужен перезапуск."],
+                  ["ShowMeYourName", "Показывает имя пользователя рядом с ником; оно остаётся, когда вы открываете профиль или листаете историю."],
+                ],
+              },
+            },
+          ],
+        },
+        {
           id: "vencord-migration",
           title: "Переход с Vencord",
           blocks: [
@@ -703,7 +758,8 @@ export const WIKI: Record<Lang, Group[]> = {
             { ul: [
               "Цвета: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`/`rgba()`, `hsl()`/`hsla()`.",
               "Неверная запись пропускается с сообщением; остальная тема загружается.",
-              "Встроенные темы: `default`, `light` и `high-contrast` (каждый цвет текста контрастнее 7:1).",
+              "Встроенные темы: `default`, `light` и `high-contrast` (каждый цвет текста контрастнее 7:1). С 1.0.5 High Contrast (чёрная) и Light (белая) закрашивают всё окно.",
+              "Встроенные темы обновляются сами: если вышла новая версия темы и вы не правили файл, он заменяется при следующем запуске. Отредактированная вами тема остаётся как есть (чтобы получить новую, удалите свою копию или перенесите правки в новую тему).",
               "Поля, которые задаёт каждая встроенная тема: `background`, `background.secondary`, `background.tertiary`, `background.floating`, `text`, `text.muted`, `text.link`, `brand` и индикаторы статуса `online`, `idle`, `dnd`, `offline`.",
             ] },
             { note: "Статус: в Phoenix (внутри процесса) тема перекрашивает живую палитру клиента по настоящим именам токенов Phoenix, а правка `theme.toml` или выбор темы на странице Themes в настройках PhoeCord применяется без перезапуска." },

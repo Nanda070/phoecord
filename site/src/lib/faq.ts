@@ -211,6 +211,22 @@ export const FAQ: Bi<Category[]> = {
           a: "In Discord's settings open PhoeCord's **Plugins** page and press **Manage plugin UI elements**: each button a plugin puts over the chat box has a switch there.",
         },
         {
+          q: "MessageLogger: how do I get red text, and where is the edit history?",
+          a: "Open PhoeCord's **Plugins** page, MessageLogger's settings. **Deleted message style** is `overlay` by default (the message stays in place under a dim red tint, as in Vencord); choose `text` for red text. **Show edit history inline** (off by default) puts earlier versions of an edited message above its text, muted; **Collapse deleted messages** folds deleted ones. These are read when the client starts, so restart Discord after changing them. Your own deleted messages stay too, and a kept message never pings you.",
+        },
+        {
+          q: "How do PinDMs categories work?",
+          a: "Right-click a DM: all of PinDMs' lines are in one **Pin DMs ›** submenu (up to 15 categories, plus New category and Edit categories). Click a category's header to collapse or open it: a collapsed category leaves no gap, and opening it shows its DMs at once.",
+        },
+        {
+          q: "Do themes update themselves?",
+          a: "The shipped themes (Default, High Contrast, Light) do, since 1.0.5: when PhoeCord ships a newer version and you have not edited the file, it is replaced on the next start. A theme you edited is left as it is; delete `high-contrast.toml` or `light.toml` in your themes folder to get the new one.",
+        },
+        {
+          q: "Does PhoeCord work in Discord Phoenix on macOS?",
+          a: "Not yet. Phoenix is not supported on macOS: you get the network plugins (on Discord's Electron client, through the proxy), but not PhoeCord's on-screen parts. Phoenix on Windows and on Linux (Stable) is supported.",
+        },
+        {
           q: "Why does a plugin's entry show only on some messages?",
           a: "Since 1.0.3 PhoeCord draws a plugin's entry in a message's menu only where it fits: Silent Delete on your own messages, Image File Names, Search Image and Zoom image on messages with an image, Copy File Contents on messages with a text file, Picture in Picture on messages with a video, Download Attachments on messages with attachments, Hide or Show Media on messages with attachments, embeds, stickers or components, and Copy Emoji Markdown and Emoji... on messages with a custom emoji. Silent Delete does not show on another person's message even if you may manage messages.",
         },
@@ -511,6 +527,22 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "Как скрыть кнопку плагина над полем ввода?",
           a: "В настройках Discord откройте страницу **Plugins** раздела PhoeCord и нажмите **Элементы интерфейса плагинов**: у каждой кнопки, которую плагины добавляют над полем ввода, там есть переключатель.",
+        },
+        {
+          q: "MessageLogger: как получить красный текст и где история правок?",
+          a: "Откройте страницу **Plugins** в настройках PhoeCord, настройки MessageLogger. **Deleted message style** по умолчанию `overlay` (сообщение остаётся на месте под тусклой красной заливкой, как у Vencord); выберите `text`, чтобы текст был красным. **Show edit history inline** (по умолчанию выключено) показывает прежние версии изменённого сообщения над его текстом, приглушённо; **Collapse deleted messages** сворачивает удалённые. Эти настройки читаются при старте клиента, так что после изменения перезапустите Discord. Ваши удалённые сообщения тоже остаются, а сохранённое сообщение никогда не пингует.",
+        },
+        {
+          q: "Как работают категории PinDMs?",
+          a: "Нажмите правой кнопкой на ЛС: все пункты PinDMs собраны в одно подменю **Pin DMs ›** (до 15 категорий, плюс New category и Edit categories). Клик по заголовку категории сворачивает или раскрывает её: свёрнутая категория не оставляет пустоты, а при раскрытии её ЛС видны сразу.",
+        },
+        {
+          q: "Обновляются ли темы сами?",
+          a: "Встроенные темы (Default, High Contrast, Light) с 1.0.5 да: если вышла новая версия и вы не правили файл, он заменяется при следующем запуске. Отредактированная вами тема остаётся как есть; чтобы получить новую, удалите `high-contrast.toml` или `light.toml` в папке тем.",
+        },
+        {
+          q: "Работает ли PhoeCord в Discord Phoenix на macOS?",
+          a: "Пока нет. Phoenix на macOS не поддерживается: работают сетевые плагины (в Electron-клиенте Discord, через прокси), но не экранные части PhoeCord. Phoenix на Windows и на Linux (Stable) поддерживается.",
         },
         {
           q: "Почему пункт плагина есть не у каждого сообщения?",
