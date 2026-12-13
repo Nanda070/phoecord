@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [1.0.5] - 2026-12-13
 
-PhoeCord 1.0.5: MessageLogger with Vencord's look (red deleted text drawn as Sunbird does, your own deletions kept in place, edit history under the name), the QuestMaster window, RadialStatus rings, ComposerSelect, BetterSettings, ColorSighted, a redone SpotifyControls player, PinDMs fixes (a "Pin DMs ›" submenu, collapsed categories without a gap, instant expand), CallTimer with several accounts, and High Contrast and Light themes that cover the whole window and update themselves.
+PhoeCord 1.0.5: MessageLogger with Vencord's look (red deleted text drawn as Sunbird does, your own deletions kept in place, edit history under the name), the QuestMaster window, RadialStatus rings, ComposerSelect, BetterSettings, ColorSighted, RoleColorEverywhere, BetterRoleDot, a redone SpotifyControls player, PinDMs fixes (a "Pin DMs ›" submenu, collapsed categories without a gap, instant expand), CallTimer with several accounts, and High Contrast and Light themes that cover the whole window and update themselves.
 
 ### Fixed
 
