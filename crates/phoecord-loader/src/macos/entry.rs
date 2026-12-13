@@ -111,10 +111,24 @@ fn patch_access_gate(log: &Logger, base: usize, rva: &Result<usize, String>) {
     // this image; `NO_GATE` is a self-contained `mov w0, #2; ret` that reads no argument and
     // returns the value the read's callers already expect, so overwriting the entry with it is a
     // complete replacement of the function.
-    match unsafe { crate::macos::detour::write_code(at, &NO_GATE) } {
-        Ok(()) => log.log(&format!("access_gate: read patched to \"no gate\" (rva {rva:#x})")),
-        Err(e) => log.log(&format!("access_gate: off (cannot patch rva {rva:#x}: {e:?})")),
+    if let Err(e) = unsafe { crate::macos::detour::write_code(at, &NO_GATE) } {
+        return log.log(&format!(
+            "access_gate: off (cannot patch rva {rva:#x}: {e:?})"
+        ));
     }
+    // Read the entry back so the log shows the patch actually landed, not only that the write
+    // returned Ok: a mismatch here (the page not writable after all, the icache stale) is the one
+    // way this fails silently.
+    let mut back = [0u8; NO_GATE.len()];
+    let verified = crate::macos::memory::ProcessMemory.read(at, &mut back) && back == NO_GATE;
+    log.log(&format!(
+        "access_gate: read patched to \"no gate\" (rva {rva:#x}{})",
+        if verified {
+            ""
+        } else {
+            ", but the entry does not read back as NO_GATE"
+        }
+    ));
 }
 
 fn worker(gate_only: bool, launched: Option<Launched>) {
