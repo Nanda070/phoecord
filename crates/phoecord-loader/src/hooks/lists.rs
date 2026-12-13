@@ -55,7 +55,7 @@ use crate::ui::lists::{
 };
 use phoecord_plugins::pin_dms::{MENU_COLLAPSE, MENU_EDIT, MENU_EXPAND, Pins};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 /// Whether the DM rows draw PinDMs' sections (set by [`add`] with `categoryHeaders` on): the
 /// list hook then moves a collapsed category's hidden rows to the end of the list.
@@ -123,8 +123,9 @@ fn remember_row(entity: u64) {
     }
 }
 
-/// Whether the DM list's next sync step is to be forced ([`force_next_sync`]), read and cleared
-/// by the step's entry stub (`phoecord_dm_sync_entry`), which then sets the step's `force` byte.
+/// Whether the DM list's next sync is to be forced ([`force_next_sync`]): read by the sync
+/// step's entry stub (`phoecord_dm_sync_entry`), which sets the step's `force` byte and clears
+/// this only on a call that syncs (the list shown and idle, see [`PHOECORD_DM_SYNC_WAITED`]).
 ///
 /// The client keeps the DM list's rows (their order) from its last forced sync, and forces one
 /// only when its DM data changes (a new message, a read state): a frame, a row's notify, the
@@ -135,6 +136,13 @@ fn remember_row(entity: u64) {
 pub static PHOECORD_DM_SYNC_PENDING: AtomicU8 = AtomicU8::new(0);
 /// How many syncs the stub forced, bumped by the stub itself.
 pub static PHOECORD_DM_SYNC_FORCED: AtomicU64 = AtomicU64::new(0);
+/// How many step calls the stub let pass with a sync pending: calls whose `visible` byte is 0
+/// or whose third argument's first word is not 0. The step does not sync on those; with
+/// `force` set it only resets the list's state (and the next calls sync unforced, which does
+/// not hand the virtual list its rows). Forcing such a call used up the one force of #790: an
+/// opened category (a click inside a DM row) kept its DMs at the end of the list (live,
+/// 2026-12-13).
+pub static PHOECORD_DM_SYNC_WAITED: AtomicU64 = AtomicU64::new(0);
 /// Whether the sync step's stub is in ([`set_sync_hooked`]).
 static SYNC_HOOKED: AtomicBool = AtomicBool::new(false);
 
@@ -156,25 +164,33 @@ pub fn force_next_sync() -> bool {
     true
 }
 
-/// The DM list asked for its ids: logs once how long after a change of the categories it did
-/// and how many syncs were forced by then (the first time, and the first time it took over a
-/// second: a list that waited for its own next change, as before).
+/// How many changes of the categories log their lines ([`log_change`]).
+const CHANGES_LOGGED: u32 = 20;
+/// How many changes logged so far.
+static CHANGES: AtomicU32 = AtomicU32::new(0);
+
+/// Logs a line of a change of the categories, for the first [`CHANGES_LOGGED`] changes.
+fn log_change(line: &str) {
+    if CHANGES.load(Ordering::Relaxed) <= CHANGES_LOGGED {
+        crate::log::Logger::from_env().log(line);
+    }
+}
+
+/// The DM list asked for its ids: logs how long after a change of the categories it did, with
+/// the stub's counts (first [`CHANGES_LOGGED`] changes).
 pub fn note_asked() {
     let at = CHANGED_AT_MS.swap(0, Ordering::AcqRel);
     if at == 0 {
         return;
     }
     let ms = (started().elapsed().as_millis() as u64).saturating_sub(at);
-    static FIRST: AtomicBool = AtomicBool::new(false);
-    static LATE: AtomicBool = AtomicBool::new(false);
-    let flag = if ms > 1000 { &LATE } else { &FIRST };
-    if !flag.swap(true, Ordering::Relaxed) {
-        let forced = PHOECORD_DM_SYNC_FORCED.load(Ordering::Acquire);
-        crate::log::Logger::from_env().log(&format!(
-            "pin_dms: the DM list asked for its ids {ms} ms after the categories changed \
-             ({forced} syncs forced so far)"
-        ));
-    }
+    let forced = PHOECORD_DM_SYNC_FORCED.load(Ordering::Acquire);
+    let waited = PHOECORD_DM_SYNC_WAITED.load(Ordering::Acquire);
+    let pending = PHOECORD_DM_SYNC_PENDING.load(Ordering::Acquire) != 0;
+    log_change(&format!(
+        "pin_dms: the DM list asked for its ids {ms} ms after the categories changed \
+         ({forced} syncs forced, {waited} calls waited, force still pending: {pending})"
+    ));
 }
 
 /// Marks the DM rows dirty when PinDMs' categories changed since the last time (a dialog's Save
@@ -193,6 +209,7 @@ pub unsafe fn repaint_if_changed(app: usize) -> bool {
         (started().elapsed().as_millis() as u64).max(1),
         Ordering::Release,
     );
+    CHANGES.fetch_add(1, Ordering::Relaxed);
     let forced = force_next_sync();
     // Taken: a row that draws again registers itself again.
     let rows: Vec<u64> = std::mem::take(&mut *DM_ROWS.lock().unwrap_or_else(|e| e.into_inner()));
@@ -201,24 +218,15 @@ pub unsafe fn repaint_if_changed(app: usize) -> bool {
         // SAFETY: the caller's contract; ids the client gave PhoeCord's renders.
         unsafe { crate::hooks::frames::notify(app, entity) };
     }
-    log_repaint(forced, count);
-    true
-}
-
-/// Once: what a change of the categories asked the client for.
-fn log_repaint(forced: bool, rows: usize) {
-    static LOGGED: AtomicBool = AtomicBool::new(false);
-    if LOGGED.swap(true, Ordering::Relaxed) {
-        return;
-    }
     let what = if forced {
         "the DM list's next sync forced"
     } else {
         "no forced sync (dm_list_sync not hooked)"
     };
-    crate::log::Logger::from_env().log(&format!(
-        "pin_dms: categories changed: {what}, {rows} DM rows marked dirty"
+    log_change(&format!(
+        "pin_dms: categories changed (version {version}): {what}, {count} DM rows marked dirty"
     ));
+    true
 }
 
 /// Where the element sits in what `DmRowView`'s render leaves in `out`: `+0x40`, as for the
@@ -452,7 +460,10 @@ pub fn route_headers(
         let Some((entry, channel)) = header_action(&pins, key) else {
             return;
         };
-        pins.click_now(entry, 0, None, Some(channel));
+        let changed = pins.click_now(entry, 0, None, Some(channel));
+        log_change(&format!(
+            "pin_dms: header click: {entry} (DM {channel}), pins changed: {changed}"
+        ));
         expect_change();
         send(entry, channel);
         if entry == MENU_EDIT {
@@ -685,10 +696,13 @@ mod install {
     /// The relocated sync step.
     static SYNC_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 
-    // `phoecord_dm_sync_entry`: when a forced sync is pending, takes it and sets the step's fifth
-    // argument (Win64: entry `rsp + 0x28`, a byte the callee owns) to 1, counting it; then jumps
-    // to the original with every register and the stack as they came. It never moves `rsp` and
-    // calls nothing, so it is a leaf for the unwinder (return address at `[rsp]`).
+    // `phoecord_dm_sync_entry`: when a forced sync is pending and the step is about to sync
+    // (its `visible` byte, `r9b`, set and the first word at its third argument, `[r8]`, 0: the
+    // step's own test, read in the same order, so `r8` is only read where the step reads it),
+    // takes it and sets the step's fifth argument (Win64: entry `rsp + 0x28`, a byte the callee
+    // owns) to 1, counting it. Otherwise it leaves the force pending and counts the wait. Then it
+    // jumps to the original with every register and the stack as they came (flags aside). It
+    // never moves `rsp` and calls nothing: a leaf for the unwinder (return address at `[rsp]`).
     std::arch::global_asm!(
         ".pushsection .text",
         ".p2align 4",
@@ -696,14 +710,22 @@ mod install {
         "phoecord_dm_sync_entry:",
         "cmp byte ptr [rip + {pending}], 0",
         "je 2f",
+        "test r9b, r9b",
+        "je 3f",
+        "cmp qword ptr [r8], 0",
+        "jne 3f",
         "mov byte ptr [rip + {pending}], 0",
         "mov byte ptr [rsp + 0x28], 1",
         "lock inc qword ptr [rip + {forced}]",
+        "jmp 2f",
+        "3:",
+        "lock inc qword ptr [rip + {waited}]",
         "2:",
         "jmp qword ptr [rip + {original}]",
         ".popsection",
         pending = sym super::PHOECORD_DM_SYNC_PENDING,
         forced = sym super::PHOECORD_DM_SYNC_FORCED,
+        waited = sym super::PHOECORD_DM_SYNC_WAITED,
         original = sym SYNC_ORIGINAL,
     );
 
@@ -826,28 +848,47 @@ mod install {
             fn phoecord_test_pair();
         }
 
-        extern "C" fn sync_test_original(_: usize, _: usize, _: usize, _: usize, force: u8) -> u8 {
+        extern "C" fn sync_test_original(_: usize, _: usize, _: usize, _: u8, force: u8) -> u8 {
             force
         }
 
         /// P.84: the sync step's stub sets the fifth argument once when asked, else passes it.
         #[test]
-        fn the_sync_stub_forces_the_fifth_argument_once() {
+        fn the_sync_stub_forces_only_a_call_that_syncs() {
+            use super::super::{
+                PHOECORD_DM_SYNC_FORCED as FORCED, PHOECORD_DM_SYNC_PENDING as PENDING,
+                PHOECORD_DM_SYNC_WAITED as WAITED,
+            };
             SYNC_ORIGINAL.store(sync_test_original as *const () as usize, Ordering::Release);
             // SAFETY: the stub jumps to `sync_test_original`, which has this signature; the stub
-            // itself only writes the fifth argument's byte.
-            let stub: extern "C" fn(usize, usize, usize, usize, u8) -> u8 =
+            // itself reads `[r8]` only when `r9b` is set and writes the fifth argument's byte.
+            let stub: extern "C" fn(usize, usize, usize, u8, u8) -> u8 =
                 unsafe { std::mem::transmute(phoecord_dm_sync_entry as *const ()) };
-            assert_eq!(stub(1, 2, 3, 4, 0), 0, "nothing pending: passed through");
-            let before = super::super::PHOECORD_DM_SYNC_FORCED.load(Ordering::Acquire);
-            super::super::PHOECORD_DM_SYNC_PENDING.store(1, Ordering::Release);
-            assert_eq!(stub(1, 2, 3, 4, 0), 1, "forced");
-            assert_eq!(stub(1, 2, 3, 4, 0), 0, "once");
-            assert_eq!(stub(1, 2, 3, 4, 1), 1, "the client's own force stays");
+            let idle = 0u64;
+            let busy = 1u64;
+            let at = |w: &u64| w as *const u64 as usize;
             assert_eq!(
-                super::super::PHOECORD_DM_SYNC_FORCED.load(Ordering::Acquire),
-                before + 1
+                stub(1, 2, at(&idle), 1, 0),
+                0,
+                "nothing pending: passed through"
             );
+            let (forced, waited) = (
+                FORCED.load(Ordering::Acquire),
+                WAITED.load(Ordering::Acquire),
+            );
+            PENDING.store(1, Ordering::Release);
+            assert_eq!(stub(1, 2, 0, 0, 0), 0, "hidden: waits, `r8` not read");
+            assert_eq!(stub(1, 2, at(&busy), 1, 0), 0, "busy: waits");
+            assert_eq!(PENDING.load(Ordering::Acquire), 1, "still pending");
+            assert_eq!(stub(1, 2, at(&idle), 1, 0), 1, "shown and idle: forced");
+            assert_eq!(stub(1, 2, at(&idle), 1, 0), 0, "once");
+            assert_eq!(
+                stub(1, 2, at(&idle), 1, 1),
+                1,
+                "the client's own force stays"
+            );
+            assert_eq!(FORCED.load(Ordering::Acquire), forced + 1);
+            assert_eq!(WAITED.load(Ordering::Acquire), waited + 2);
         }
 
         /// 2.4.25: the exit stub has unwind info, and passes the original's `(rax, rdx)` through

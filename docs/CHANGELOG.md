@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- PinDMs (P.84): opening a collapsed category by clicking its header brings its DMs back under it at once (Stable 2.0.101321); before, they stayed at the end of the DM list until Discord refreshed the list itself. The refresh PhoeCord asks for after a change was spent on a moment Discord does not refresh the list (the click inside a DM row), and is now kept until one where it does
+
 ### Added
 
 - ColorSighted (P.59, built-in plugin `color_sighted`, off by default, Phoenix, needs a client restart): every avatar's status mark is drawn with the round online shape and its own colour, so idle, do not disturb, offline and streaming lose their moon, bar and ring, as in Vencord (which has no settings). It works in the member list, DM list, friends, the account panel and the Accessibility page's preview. Vencord's second patch (the mobile mark) is left out. Found from a live probe on Stable 2.0.101321; the live run is task 2.5.1.
