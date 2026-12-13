@@ -66,8 +66,9 @@ async fn record(args: Args, paths: &Paths, l10n: &Localizer) -> Result<()> {
         config: paths.config.clone(),
         data: paths.data.clone(),
     };
-    let proxy = Proxy::new(own_paths, cfg, Chain::new(Vec::new()), false)?;
-    if let Some(w) = crate::ca_warning(&proxy.paths.data.join("ca.pem"), l10n) {
+    let ca_dir = crate::ca_dir(&own_paths)?;
+    let proxy = Proxy::with_ca_dir(own_paths, cfg, Chain::new(Vec::new()), false, &ca_dir)?;
+    if let Some(w) = crate::ca_warning(&proxy.ca.ca_pem_path, l10n) {
         eprintln!("{w}");
     }
     let listener = server::bind(&listen)

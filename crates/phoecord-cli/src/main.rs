@@ -539,7 +539,7 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
         Cmd::Stop => upgrade::stop(l10n),
         Cmd::Upgrade => upgrade::run(&paths, l10n),
         Cmd::Trust => {
-            let ca = ca::Authority::load_or_create(&paths.data)?;
+            let ca = ca::Authority::load_or_create(&ca_dir(&paths)?)?;
             trust::install(&ca.ca_pem_path)
         }
         Cmd::Untrust => trust::uninstall(),
@@ -566,7 +566,7 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
         Cmd::Paths => {
             for (key, p) in [
                 ("cli-paths-config", paths.config.clone()),
-                ("cli-paths-ca", paths.data.join("ca.pem")),
+                ("cli-paths-ca", ca_dir_shown(&paths).join("ca.pem")),
                 ("cli-paths-plugins", paths.data.join("plugins")),
             ] {
                 println!("{}", paths_line(&l10n.t(key), &p.display().to_string()));
@@ -647,6 +647,41 @@ fn runtime() -> Result<tokio::runtime::Runtime> {
 }
 
 /// The warning for `run` and `launch` when the CA they load is not in the OS trust stores.
+/// The folder of the proxy CA (`ca.pem` + `ca.key`): the data folder, or in portable mode the
+/// PC's one PhoeCord CA (the installed PhoeCord's, else the shared portable one, made once).
+pub(crate) fn ca_dir(paths: &Paths) -> Result<std::path::PathBuf> {
+    if phoecord_core::portable::current().is_none() {
+        return Ok(paths.data.clone());
+    }
+    let c = portable_ca::choose(&portable_ca::RealStore, &portable_ca::Places::system())
+        .context("finding the PhoeCord certificate of this PC")?;
+    match c.source {
+        portable_ca::Source::Installed => {
+            tracing::info!("portable: using the installed PhoeCord's certificate")
+        }
+        portable_ca::Source::Shared => {
+            tracing::info!("portable: using the shared portable certificate of this PC")
+        }
+        portable_ca::Source::SharedNew => tracing::info!(
+            "portable: created the shared portable certificate of this PC in {}",
+            c.dir.display()
+        ),
+    }
+    Ok(c.dir)
+}
+
+/// [`ca_dir`] for display only: creates nothing (the shared folder when the PC has no CA yet).
+fn ca_dir_shown(paths: &Paths) -> std::path::PathBuf {
+    if phoecord_core::portable::current().is_none() {
+        return paths.data.clone();
+    }
+    let places = portable_ca::Places::system();
+    portable_ca::find(&portable_ca::RealStore, &places)
+        .map(|c| c.dir)
+        .or(places.shared)
+        .unwrap_or_else(|| paths.data.clone())
+}
+
 fn ca_warning(ca_pem: &std::path::Path, l10n: &Localizer) -> Option<String> {
     phoecord_installer::ca::is_untrusted(&phoecord_installer::system::RealSystem, ca_pem).then(
         || {
@@ -904,7 +939,9 @@ async fn run(
         }
     }
     let paths_data = paths.data.clone();
-    let proxy = Proxy::new(paths, cfg, chain(), false)?;
+    // Portable: the PC's one PhoeCord CA, never one of this folder's own.
+    let ca_dir = ca_dir(&paths)?;
+    let proxy = Proxy::with_ca_dir(paths, cfg, chain(), false, &ca_dir)?;
     timing::step("proxy: plugin chain built");
     proxy.publish_dev_token()?;
     proxy.shared.set_language_flag(lang_flag);
@@ -913,7 +950,7 @@ async fn run(
     // writes the clipboard, saves files and plays videos for them (on Windows; elsewhere the
     // text is shown as a notification).
     phoecord_loader::shell::register_outside();
-    if !ca_known_trusted && let Some(w) = ca_warning(&proxy.paths.data.join("ca.pem"), l10n) {
+    if !ca_known_trusted && let Some(w) = ca_warning(&proxy.ca.ca_pem_path, l10n) {
         eprintln!("{w}");
     }
     timing::step("proxy: token, strings, CA warning");
@@ -966,18 +1003,35 @@ async fn run(
     }
 
     if let Some(ClientStart::Injected(s)) = &client_start {
-        // Portable: this launch owns the proxy, so the CA is trusted now (once per PC, kept; no
-        // prompt when it is trusted already).
+        // Portable: this launch owns the proxy, so the PC's one CA is trusted now (once per PC,
+        // kept; no prompt when it is trusted already). Then the CA an older portable PhoeCord made
+        // in this folder leaves Trusted Root (that one only, by thumbprint).
         if portable {
             let added = portable_ca::ensure_trusted(
                 portable,
                 &portable_ca::RealStore,
                 &proxy.paths.data,
-                &proxy.paths.data.join("ca.pem"),
+                &proxy.ca.ca_pem_path,
             )
             .context("trusting the proxy certificate")?;
             if added {
                 tracing::info!("portable: the proxy certificate is trusted now and stays trusted");
+            }
+            match portable_ca::retire_legacy(
+                portable,
+                &portable_ca::RealStore,
+                &proxy.paths.data,
+                &proxy.ca.ca_pem_path,
+                &portable_ca::Places::system(),
+            ) {
+                Ok(portable_ca::Legacy::None) => {}
+                Ok(portable_ca::Legacy::Removed) => tracing::info!(
+                    "portable: removed this folder's old certificate from Windows (the PC's one stays)"
+                ),
+                Ok(portable_ca::Legacy::Deleted) => {
+                    tracing::info!("portable: deleted this folder's old, untrusted certificate")
+                }
+                Err(e) => tracing::warn!("portable: {e:#}; trying again on the next start"),
             }
         }
         let mut _dir_guard = begin_phoenix_dir(portable, &proxy.paths);
