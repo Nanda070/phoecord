@@ -7,6 +7,7 @@
 
 use crate::{Found, index::Index, locate};
 
+pub mod body;
 pub mod elements;
 pub mod lists;
 pub mod menus;
@@ -96,6 +97,9 @@ pub const NAMES: &[&str] = &[
     "profile_roles_render",
     "composer_buttons_render",
     "server_tooltip_render",
+    "message_body_render",
+    "message_body_render_2",
+    "message_body_render_3",
     "reaction_add",
     "reaction_command_step",
     "reaction_command_step_twin",
@@ -205,6 +209,18 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
     found.extend(volume::names(ix, rva));
     found.extend(pictures::names(ix, rva));
     found.extend(elements::names(ix, rva));
+    let body = body::message_body(ix, rva);
+    for (at, name) in body::RENDERS.into_iter().enumerate() {
+        found.push((
+            name.to_owned(),
+            body.as_ref().map_err(Clone::clone).and_then(|b| {
+                b.closures
+                    .get(at)
+                    .map(|c| c.rva)
+                    .ok_or_else(|| format!("{} body render closures", b.closures.len()))
+            }),
+        ));
+    }
     found
 }
 
@@ -311,6 +327,10 @@ pub struct Layouts {
     /// window and the app.
     #[serde(default = "not_decoded")]
     pub message_row: Found<MessageRowLayout>,
+    /// The message row's body on 2.0.x (`body::message_body`): the closures that render it during
+    /// layout, and how a row's view element keeps it (`hooks::message_body`).
+    #[serde(default = "not_decoded")]
+    pub message_body: Found<body::MessageBodyLayout>,
 }
 
 /// The message row's render as `hooks::message_row` wraps it where no table names one (2.0.x):
@@ -365,6 +385,7 @@ impl Layouts {
             avatar: Err(why.to_owned()),
             member_nodes: Err(why.to_owned()),
             message_row: Err(why.to_owned()),
+            message_body: Err(why.to_owned()),
         }
     }
 
@@ -387,6 +408,7 @@ impl Layouts {
             avatar: elements::avatar_layout(ix),
             member_nodes: views::member_nodes(ix, rva),
             message_row: message_row(ix, rva),
+            message_body: body::message_body(ix, rva),
         }
     }
 
@@ -479,6 +501,13 @@ impl Layouts {
             (
                 "message row",
                 self.message_row
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "message row body",
+                self.message_body
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),
