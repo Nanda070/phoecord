@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- RadialStatus (P.85) rings every avatar the client knows a status for: the ring takes the status the client gave that avatar (no lookup of the user), so the member list, the friends list and the DM list get theirs, offline users a grey ring and streamers a purple one. The ring looks like Gibbu's theme: 2 px wide, 2 px from the avatar (3 px on profiles), round and centred; it no longer turns oval in the profile popout.
 - QuestMaster: "Game quests at once" is capped at 4 and "Video quests at once" at 8 (defaults stay 1 and 3): the engine cuts whatever the config holds to 1..=4 and 1..=8, and the settings tab clamps what is typed and shows the limit in the label ("max 4", "макс. 8"). `SettingSpec` has optional `min`/`max` for number settings for this (additive).
 - Plugin settings: the big Reset button under every setting is gone. A setting's label row has a small "↺" at its right edge instead, shown only while the value differs from the default (or the file holds a bad one); it resets as before.
 - RadialStatus (P.85) rings the avatars of the DM list and the member list on Stable 2.0.101321: they hold no picture link, so the user is now found as an id among the avatar's own data that a known presence has, and every avatar's own status dot is hidden (before, only those of users with a ring). `loader.log`'s summary counts the users found this way and the dots beside avatars hidden.
