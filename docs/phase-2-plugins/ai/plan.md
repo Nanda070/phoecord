@@ -244,9 +244,9 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left (no locator on 2.0.101321):** mentions, the member list's role-group headers, voice channel users, reactors, poll voters. A probe (2026-12-12, private notes) showed the member name builder and the list builder run, but the group-header builder was never seen running; the others are not views and no inner builder is found. An explicit @mention and a poll cannot be observed without posting from the account. The member list names already carry the role colour from the client. **From:** 3.2.3.
 
-### P.58. BetterRoleDot (owner: not assigned; 1.x)
+### P.58. BetterRoleDot (owner: matvee; 1.x)
 
-**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Left:** a live check (2.5.1): the look of the dots row under a profile's roles and its click. Done: the plugin, both settings, the row of role-colour dots under the profile's roles (a click copies the colour); Phoenix's own dot takes no click (no hook), and `bothStyles` has no effect on Phoenix (no role dot beside names). **Where:** roles of a profile. **From:** 3.2.3.
 
 ### P.59. ColorSighted (owner: matvee; 1.x)
 
