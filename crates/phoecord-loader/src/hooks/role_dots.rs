@@ -44,10 +44,7 @@ const MOST: usize = 24;
 /// The settings, from the `[plugins.better_role_dot]` table of `config.toml`.
 pub fn options(table: Option<&toml::Table>) -> Options {
     let flag = |key: &str| table.and_then(|t| t.get(key)).and_then(|v| v.as_bool());
-    Options::from_flags(
-        flag(plugin::KEY_BOTH_STYLES),
-        flag(plugin::KEY_EMBED),
-    )
+    Options::from_flags(flag(plugin::KEY_BOTH_STYLES), flag(plugin::KEY_EMBED))
 }
 
 /// What a click on a dot does: the colour it copies, as text, for [`DotClicks::press`]'s copier.
@@ -277,7 +274,7 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     fn j(s: &str) -> phoecord_core::Val {
         phoecord_core::Val::from_json(serde_json::from_str(s).unwrap())
     }
@@ -303,7 +300,10 @@ mod tests {
 
     #[test]
     fn a_member_gets_a_dot_per_coloured_role_highest_first() {
-        let member = Member { user: BOB, guild: G };
+        let member = Member {
+            user: BOB,
+            guild: G,
+        };
         assert_eq!(colors(&names(), member), vec![0x0000ff, 0xff0000]);
         let nobody = Member { user: 1, guild: G };
         assert!(colors(&names(), nobody).is_empty());

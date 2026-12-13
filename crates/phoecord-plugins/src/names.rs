@@ -444,7 +444,10 @@ impl Names {
             .collect();
         // Highest position first; equal positions: the lower id is higher, as Discord sorts.
         found.sort_by_key(|&(position, id, _)| (std::cmp::Reverse(position), id));
-        found.into_iter().map(|(_, id, color)| (id, color)).collect()
+        found
+            .into_iter()
+            .map(|(_, id, color)| (id, color))
+            .collect()
     }
 
     /// Keeps `nick` as one ShowMeYourName wrote into the traffic, so it is never read back as a
@@ -638,7 +641,10 @@ mod tests {
         let names = Names::default();
         names.observe("READY", &ready());
         // 303 has no colour; 302 (blue) is above 301 (red).
-        assert_eq!(names.role_colors(G, BOB), vec![(302, 0x0000ff), (301, 0xff0000)]);
+        assert_eq!(
+            names.role_colors(G, BOB),
+            vec![(302, 0x0000ff), (301, 0xff0000)]
+        );
         assert!(names.role_colors(G, ALICE).is_empty(), "roles not known");
         assert!(names.role_colors(G + 1, BOB).is_empty(), "server not known");
     }
