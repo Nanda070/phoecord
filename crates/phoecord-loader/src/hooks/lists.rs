@@ -20,13 +20,15 @@
 //! With PinDMs' `categoryHeaders` on (the default), the glyph gives way to Vencord's sections:
 //! the first listed DM of each category gets the category's header above it
 //! ([`crate::ui::lists::dm_header`], [`Composed::above`]), and the DMs of a collapsed category are
-//! left out ([`Composed::hide`]: the row's root keeps no child, so it takes no height in a list
-//! that lays its rows out by their content). A click on a header (keys from [`DM_HEADER_KEYS`])
+//! left out ([`Composed::hide`]: the row's root keeps no child). The DM list gives every row the
+//! same height and indexes the ids with its own row count, so a hidden row still takes its place:
+//! the list hook moves a collapsed category's rows, but the one its header is drawn on, to the end
+//! of the list ([`SECTIONS`], [`crate::ui::lists::dm_section_order`]), where their empty space is
+//! below the last DM instead of a gap under the header (a user's report, 2026-12-13). A click on a
+//! header (keys from [`DM_HEADER_KEYS`])
 //! collapses or opens the category, or opens its dialog: applied to the shared pins at once and
 //! sent to the plugin as the user-menu entry it stands for ([`route_headers`]), then the row is
-//! drawn again. **Not seen on a running Phoenix** (2.5.1): whether the DM list lays its rows out
-//! by their content (GPUI's `list`) or gives every row the first one's height (`uniform_list`)
-//! is not known; in the second case the setting turns the headers off.
+//! drawn again.
 //!
 //! Each detour catches a panic and then leaves the client's own answer. Checked live on
 //! 0.1.0.2208 (in-process, test account): "Pin
@@ -45,7 +47,11 @@ use crate::ui::lists::{
 };
 use phoecord_plugins::pin_dms::{MENU_COLLAPSE, MENU_EDIT, MENU_EXPAND, Pins};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+/// Whether the DM rows draw PinDMs' sections (set by [`add`] with `categoryHeaders` on): the
+/// list hook then moves a collapsed category's hidden rows to the end of the list.
+pub static SECTIONS: AtomicBool = AtomicBool::new(false);
 
 /// The click keys of PinDMs' category headers: a base of their own.
 pub const DM_HEADER_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (11 << 20);
@@ -285,6 +291,7 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static>(
     // SAFETY: forwarded from the caller's contract.
     let hook = unsafe { DmPinHook::new(memory, builders, pins, on, headers) };
     hooks.add(View::DmRow, hook);
+    SECTIONS.store(headers && on.pin_dms, Ordering::Release);
 }
 
 /// What a click on a category's header does: the user-menu entry it stands for and the channel
@@ -347,7 +354,7 @@ mod install {
     use crate::hook::{HookError, HookSet};
     use crate::hooks::early;
     use crate::signatures::Signature;
-    use crate::ui::lists::{DmCache, MAX_ENTRIES, On, dm_order};
+    use crate::ui::lists::{DmCache, MAX_ENTRIES, On, dm_order, dm_section_order};
     use phoecord_plugins::pin_dms::shared_pins;
     use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
     use std::sync::{Mutex, OnceLock, PoisonError};
@@ -580,16 +587,48 @@ mod install {
             let mut cache = DM_CACHE.lock().unwrap_or_else(PoisonError::into_inner);
             let cache = cache.get_or_insert_with(DmCache::default);
             let pinned = pins.pinned();
+            let sections = super::SECTIONS.load(Ordering::Acquire);
             let reorder = |ids: &[u64]| {
                 // Which pinned DMs the list holds: a category's header goes above the first.
                 pins.note_listed(ids);
-                dm_order(ids, &pinned, on)
+                if !sections {
+                    return dm_order(ids, &pinned, on);
+                }
+                let out = dm_section_order(ids, &pins.categories(), on);
+                log_moved(ids, out.as_deref(), &pins);
+                out
             };
-            if let Some(out) = cache.answer(ids, pins.version(), reorder) {
+            // The sections' switch is part of the key: turned on after the first answers, it
+            // makes a new copy.
+            let key = pins.version().wrapping_mul(2) | u64::from(sections);
+            if let Some(out) = cache.answer(ids, key, reorder) {
                 // SAFETY: as above. The copy has the same ids and lives in the cache.
                 unsafe { *pair = [out.as_ptr() as usize, out.len()] };
             }
         });
+    }
+
+    /// Once: how many hidden rows of collapsed categories went to the end of the list, and how
+    /// long it is. Live, a collapsed category shows its header with the next one right below.
+    fn log_moved(ids: &[u64], out: Option<&[u64]>, pins: &phoecord_plugins::pin_dms::Pins) {
+        static LOGGED: AtomicBool = AtomicBool::new(false);
+        let Some(out) = out else {
+            return;
+        };
+        let hidden = out
+            .iter()
+            .rev()
+            .take_while(|id| {
+                pins.row(**id)
+                    .is_some_and(|r| r.hidden && r.header.is_none())
+            })
+            .count();
+        if hidden > 0 && !LOGGED.swap(true, Ordering::Relaxed) {
+            crate::log::Logger::from_env().log(&format!(
+                "pin_dms: {hidden} collapsed DM rows moved to the end of the DM list ({} rows)",
+                ids.len()
+            ));
+        }
     }
 
     #[cfg(test)]

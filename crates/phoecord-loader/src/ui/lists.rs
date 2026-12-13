@@ -108,6 +108,20 @@ pub fn dm_order(ids: &[u64], pinned: &[u64], on: On) -> Option<Vec<u64>> {
     phoecord_plugins::pin_dms::order(ids, pinned)
 }
 
+/// The DM list's ids in PinDMs' order with its sections drawn ([`dm_header`]): a collapsed
+/// category's rows, but its header's, moved to the end ([`phoecord_plugins::pin_dms::section_order`]).
+/// `None` when it is off or nothing moves.
+pub fn dm_section_order(
+    ids: &[u64],
+    cats: &[phoecord_plugins::pin_dms::categories::Category],
+    on: On,
+) -> Option<Vec<u64>> {
+    if !on.pin_dms || ids.len() > MAX_ENTRIES {
+        return None;
+    }
+    phoecord_plugins::pin_dms::section_order(ids, cats)
+}
+
 /// The mark drawn after a DM's name: a pin for a pinned DM.
 pub fn dm_mark(channel: u64, pinned: &[u64], on: On) -> Option<&'static str> {
     (on.pin_dms && channel != 0 && pinned.contains(&channel)).then_some("📌")
@@ -165,6 +179,20 @@ mod tests {
     use super::*;
 
     const BOTH: On = On { pin_dms: true };
+
+    #[test]
+    fn a_collapsed_categorys_rows_go_to_the_end_and_the_length_stays() {
+        use phoecord_plugins::pin_dms::categories::Category;
+        let mut cat = Category::new("1", "A");
+        cat.channels = vec![10, 11, 12];
+        cat.collapsed = true;
+        let cats = [cat];
+        let ids = [1, 12, 2, 11, 10];
+        let mut cache = DmCache::default();
+        let out = cache.answer(&ids, 1, |ids| dm_section_order(ids, &cats, BOTH));
+        assert_eq!(out, Some(&[10, 1, 2, 11, 12][..]));
+        assert_eq!(dm_section_order(&ids, &cats, On::default()), None, "off");
+    }
 
     #[test]
     fn unpinning_with_an_empty_cache_or_list_hands_back_the_clients_own() {
