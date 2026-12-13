@@ -861,23 +861,36 @@ pub fn mac_bundle_client(app: &Path) -> Option<PathBuf> {
         .filter(|p| p.extension().is_some_and(|x| x == "app"))
         .collect();
     bundles.sort();
-    bundles.into_iter().find_map(|bundle| {
-        let contents = bundle.join("Contents");
-        let plist = fs::read_to_string(contents.join("Info.plist")).ok()?;
-        let id = plist_string(&plist, "CFBundleIdentifier")?;
-        let phoenix = id == "com.discord.DesktopGpui" || id.starts_with("com.hnc.Discord");
-        if !phoenix
-            || contents
-                .join("Frameworks/Electron Framework.framework")
-                .exists()
-            || contents.join("Helpers/updater_bootstrap").exists()
-        {
-            return None;
-        }
-        let name = plist_string(&plist, "CFBundleExecutable")?;
-        let exe = contents.join("MacOS").join(&name);
-        (Path::new(&name).file_name() == Some(name.as_ref()) && exe.is_file()).then_some(exe)
-    })
+    bundles.into_iter().find_map(|bundle| mac_phoenix_exe(&bundle))
+}
+
+/// The executable of `bundle` (a `Discord.app`, `Discord Canary.app`, …) when it is a Phoenix
+/// build ([`mac_bundle_client`] says how one is told from Electron Discord).
+pub fn mac_phoenix_exe(bundle: &Path) -> Option<PathBuf> {
+    let contents = bundle.join("Contents");
+    let plist = fs::read_to_string(contents.join("Info.plist")).ok()?;
+    let id = plist_string(&plist, "CFBundleIdentifier")?;
+    let phoenix = id == "com.discord.DesktopGpui" || id.starts_with("com.hnc.Discord");
+    if !phoenix
+        || contents
+            .join("Frameworks/Electron Framework.framework")
+            .exists()
+        || contents.join("Helpers/updater_bootstrap").exists()
+    {
+        return None;
+    }
+    let name = plist_string(&plist, "CFBundleExecutable")?;
+    let exe = contents.join("MacOS").join(&name);
+    (Path::new(&name).file_name() == Some(name.as_ref()) && exe.is_file()).then_some(exe)
+}
+
+/// `CFBundleVersion` of the app bundle that holds `exe` (`…/Discord.app/Contents/MacOS/Discord`):
+/// a macOS Phoenix's build number (`2.0.101321`), which its `phoenix-<version>` folder repeats.
+#[must_use]
+pub fn mac_bundle_version(exe: &Path) -> Option<String> {
+    let contents = exe.parent()?.parent()?;
+    let plist = fs::read_to_string(contents.join("Info.plist")).ok()?;
+    plist_string(&plist, "CFBundleVersion").filter(|v| !v.is_empty())
 }
 
 /// A `<string>` value of `key` in an XML `Info.plist`.

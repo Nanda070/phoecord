@@ -348,15 +348,18 @@ const PHOENIX_APP: &str = "app";
 
 /// The Phoenix build in `app` (`…\DiscordPhoenix\app`), if its executable is there: `Discord.exe`,
 /// or the name `discord-packaging.json` gives it (later packages ship `DiscordDevelopment.exe`;
-/// `discord_build::client` picks). The version is read from the executable on every call, so a
-/// build that was updated in place shows its new number.
+/// `discord_build::client` picks). The version is read from the executable on every call (on
+/// macOS from its bundle's `Info.plist`), so a build that was updated in place shows its new
+/// number.
 fn phoenix_at(app: &Path) -> Option<Client> {
     let exe = crate::discord_build::client(app)?;
     Some(Client {
         channel: Channel::Phoenix,
         source: Source::Native,
         root: app.to_path_buf(),
-        version: pe_version::file_version(&exe).or_else(|| linux_version(app)),
+        version: pe_version::file_version(&exe)
+            .or_else(|| crate::discord_build::mac_bundle_version(&exe))
+            .or_else(|| linux_version(app)),
         exe,
     })
 }
