@@ -132,3 +132,31 @@ fn the_voice_join_is_found_on_the_given_builds() {
         );
     }
 }
+
+/// ColorSighted (P.59): the status mark's geometry function is found exactly once on each given
+/// build, and its two patches rewrite `mov ebx, r8d` and `test r8b, r8b`.
+#[test]
+fn the_status_shape_patches_are_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let image = parsed.image();
+        let ix = Index::new(image, Isa::X86_64 { win64: true });
+        let (_, targets) = check::desktop(image, &ix);
+        let [kept, tested] = targets
+            .tweaks
+            .status_shape
+            .unwrap_or_else(|e| panic!("{name}: status_shape: {e}"));
+        eprintln!("{name}: status_shape at {:#x} and {:#x}", kept.site, tested.site);
+        assert_eq!(kept.shipped(), [0x44, 0x89, 0xC3], "{name}");
+        assert_eq!(kept.patched(), [0x31, 0xDB, 0x90], "{name}");
+        assert_eq!(tested.shipped(), [0x45, 0x84, 0xC0], "{name}");
+        assert_eq!(tested.patched(), [0x45, 0x31, 0xC0], "{name}");
+        assert_eq!(tested.site, kept.site + 6, "{name}");
+    }
+}
