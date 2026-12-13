@@ -246,7 +246,8 @@ fn control(src: &Source<'_>, plugin: &str, spec: &SettingSpec) -> Control {
         min: spec.min,
         max: spec.max,
         kind: spec.kind,
-        text: input_text(&value),
+        // The field shows what the plugin will use: a stored value out of range reads clamped.
+        text: input_text(&spec.clamped(&value)),
         options: spec
             .options
             .iter()
@@ -808,6 +809,37 @@ mod tests {
             row(&p, "translate").rights,
             ["<phoenix-settings-rights-none>"]
         );
+    }
+
+    #[test]
+    fn an_out_of_range_number_shows_clamped_but_keeps_its_reset() {
+        let spec =
+            SettingSpec::new("games", SettingKind::Number, Val::Int(2), "s-games").ranged(1.0, 4.0);
+        let mut cfg = Config::default();
+        cfg.plugins
+            .entry("translate".into())
+            .or_default()
+            .insert("games".into(), toml::Value::Integer(6));
+        let ms = manifests();
+        let packages = Vec::new();
+        let crashed: Vec<String> = Vec::new();
+        let src = Source {
+            manifests: &ms,
+            packages: &packages,
+            crashed: &crashed,
+            config: &cfg,
+            rights: &rights,
+            ui: &ui,
+            plugin_t: &plugin_t,
+        };
+        let c = control(&src, "translate", &spec);
+        assert_eq!(c.text, "4", "the field reads what the plugin will use");
+        assert_eq!(
+            c.value,
+            Val::Int(6),
+            "the stored value is kept, so the reset stays"
+        );
+        assert_eq!(c.stored, Stored::Set);
     }
 
     #[test]

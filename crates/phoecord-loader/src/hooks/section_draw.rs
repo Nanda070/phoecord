@@ -146,6 +146,8 @@ fn faded(p: f32) -> f32 {
 /// The restart card's button and border, as Vencord's warm ones.
 const RESTART_BUTTON: u32 = 0xE8C39E;
 const RESTART_BORDER: u32 = 0xE0A458;
+/// The width of the cell a label-less switch sits in, so it ends at the row's right edge.
+const RESET_SWITCH_CELL: f32 = 44.0;
 const MODAL_BODY: &str = "phoecord-page-modal-body";
 /// The scrim's id: the X has the same key, so it needs another id.
 const SCRIM: &str = "phoecord-page-scrim";
@@ -1053,16 +1055,30 @@ impl Draw<'_> {
                 press,
                 reset,
             } => {
-                // The label and its "↺" together on the left, the switch (without a label of its
-                // own) at the right end.
+                // One row, the full width: the label and its "↺" together on the left, the switch
+                // (without a label of its own, in a cell of its own width) at the right end.
+                let left_style = Style {
+                    wrap: false,
+                    min_width: Some(Length::Px(0.0)),
+                    ..row(6.0)
+                };
                 let mut left = Vec::new();
                 left.extend(unsafe { self.text(label, Style::default()) });
                 left.extend(unsafe { self.button("\u{21ba}", pill_style(), reset) });
-                let mut children = unsafe { self.block(row(6.0), None, &left) }
+                let mut children = unsafe { self.block(left_style, None, &left) }
                     .into_iter()
                     .collect::<Vec<_>>();
-                children.extend(unsafe { self.switch("", *on, press) });
+                let toggle = unsafe { self.switch("", *on, press) }
+                    .into_iter()
+                    .collect::<Vec<_>>();
+                let cell = Style {
+                    width: Some(Length::Px(RESET_SWITCH_CELL)),
+                    shrink: Some(0.0),
+                    ..Style::default()
+                };
+                children.extend(unsafe { self.block(cell, None, &toggle) });
                 let style = Style {
+                    width: Some(Length::Fraction(1.0)),
                     wrap: false,
                     align: Some(Align::Center),
                     justify: Some(Justify::SpaceBetween),
