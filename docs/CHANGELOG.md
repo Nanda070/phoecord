@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-13
+
+PhoeCord 1.0.4: MessageLogger redone as Sunbird's (deleted messages stay in red, edit history under the message), a "Check for updates" button, updates without a console window, CallTimer next to the call buttons, and the groundwork for PhoeCord Portable.
+
 ### Added
 
 - MessageLogger works like Sunbird's message logger (ported from Sunbird's `message-logger`): a deleted message stays where it was in red with "Deleted · 12:34" under it, an edited one keeps every earlier text under it with its time, an attachment an edit takes off stays on the message, and the message menu has "Remove Deleted Message" and "Clear Message Logs" (asks first). New settings `keepAcrossRestarts` (keep the history after a restart, per account) and `daysToKeep`; the others take Sunbird's names (`keepDeleted`, `keepEdits`, `keepAttachments`, `ignoreBots`, `ignoreSelf`, `ignoreUsers`, `ignoreChannels`, `ignoreGuilds`) and your old values are still read. Bots are now ignored by default, as in Sunbird; your own deletions are kept unless `ignoreSelf` is on. This works on the proxy transport too (Stable 2.0.101321): the loader's message rows get the marks from the proxy, and on Phoenix 2.0.x they are found the way Sunbird finds them; where that is not possible the lines are written into the message's text instead. A message deleted before PhoeCord saw it (one Phoenix showed from its own cache at start) is read from Phoenix's cache, read-only, as Sunbird does. Plugin API (additive): `Host::phoenix_message`. The "View Edit History" window and the channel menu's "Clear message log" are gone. Not run on Phoenix yet.
@@ -22,6 +26,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- PlainFolderIcon stays off on Discord 2.0.x, where it crashed Discord at start (live on Stable 2.0.101321, #727); `loader.log` says so.
 - RadialStatus (P.85) says in `loader.log` why it draws no ring: the first avatar render it sees (no such line means the avatars on screen are not drawn by the closure it hooks), an avatar with no user's avatar link, a user with no status yet, the first ring, and `off` when the build's avatar is not decoded. On 1.0.3 (Stable 2.0.101321) the owner saw no ring in the member list, and the log had nothing past `on`. On Linux it also hooks the two avatar closures ViewIcons does there. No ring drawn yet where there was none.
 - An update no longer leaves a console window open: the setup starts `phoecord run` and `phoecord resume-launch` hidden, and a copy that inherited the "no window" mark from the old launch still hides its own console.
 - CallTimer: the time sits just left of the voice panel's two icons instead of after the "Voice Connected" text, which ran under it with another font, and while you share your screen it moves down past the stream's panel so it stays on the "Voice Connected" line (reported by Luna, #715).
