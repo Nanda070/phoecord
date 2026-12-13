@@ -1,0 +1,8 @@
+- Only touch crates/phoecord-plugins, crates/phoecord-core (additive API only), crates/phoecord-i18n, crates/*/i18n, docs, scripts, tests.
+- Never touch crates/phoecord-loader, crates/phoecord-sigs, crates/phoecord-installer, any `unsafe`, .github, CI workflows, release or signing scripts, LICENSE.
+- No new dependencies unless the PR explains why.
+- When porting from Vencord (GPL-3.0), keep its copyright line in the file header like the existing plugins do. Plugin authors: `vec!["Cheterin Group".into()]`.
+- New plugins are off by default, with en and ru strings (crates/phoecord-plugins/i18n/{en,ru}/<id>.ftl) registered in I18N in crates/phoecord-plugins/src/lib.rs, and a docs/PLUGINS.md entry.
+- Before any PR: cargo fmt --all --check; cargo clippy -q --workspace --all-targets -- -D warnings; cargo test -p phoecord-plugins (plus any crate you touched); python scripts/check_i18n.py; python scripts/gen_decisions.py --check. All must pass.
+- Small commits. One task = one branch codex/<name> = one PR. PR body: what, why, what is NOT done and why, how to test.
+- If a task needs reverse engineering of the Discord binary or a loader hook, stop and say so in the PR instead of guessing.
