@@ -188,8 +188,9 @@ where
     let mut session: Option<u64> = None;
     let mut active = app.chain.enabled_ids();
     // Payloads plugins queue outside a gateway frame (REST events, timers) arrive here while this
-    // connection is the newest one; `_live` unregisters it when the bridge ends.
-    let (_live, mut live_rx) = app.live.register();
+    // connection is the newest one (a voice state: while it is the one the client sent its own on);
+    // `live` unregisters it when the bridge ends.
+    let (live, mut live_rx) = app.live.register();
 
     loop {
         tokio::select! {
@@ -265,8 +266,10 @@ where
                 let mut sends = Vec::new();
                 let msg = match send_codec.decode(&data) {
                     Ok(mut v) => {
-                        if v.get("op").and_then(Val::as_i64) == Some(3) {
-                            last_presence = Some(v.clone());
+                        match v.get("op").and_then(Val::as_i64) {
+                            Some(3) => last_presence = Some(v.clone()),
+                            Some(4) => live.mark_voice(),
+                            _ => {}
                         }
                         session = phoecord_transport::identify_account(&v).or(session);
                         let r = app.on_send_as(session, &mut v);

@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- FakeDeafen: the headphones now show for others when you switch it on with several accounts in the client. Its voice state went to the newest account's connection; it now goes to the connection your own voice state went on.
 - PermissionsViewer's 🛡 button beside a profile's role pills and BetterRoleDot's role dots are back on Phoenix Stable 2.0.101321 (off since 1.0.6). Its roles builder takes 13 arguments and PhoeCord's view wrap passed on only 11, which crashed Discord on opening a profile in 1.0.5. The wrap now passes on 16 to every target it wraps
 
 ## [1.0.6] - 2026-12-13
