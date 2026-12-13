@@ -98,6 +98,7 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
             .map_err(Clone::clone)
             .and_then(|a| a.twin.ok_or_else(|| "one avatar render closure".to_owned())),
     );
+    put("status_dot_metrics", status_dot_metrics(ix));
     for (at, name) in ["avatar_render_3", "avatar_render_4"]
         .into_iter()
         .enumerate()
@@ -1022,6 +1023,39 @@ pub struct AvatarLayout {
     /// 0 for none.
     #[serde(default)]
     pub plain: [usize; 2],
+}
+
+/// The source of `mana_gpui::components::avatar_status`, the status dot.
+const STATUS_SOURCE: &str = "components/avatar_status.rs";
+
+/// The status dot's metrics (`status_dot_metrics`, P.85), `(out: &mut [f32; 5], size: u8, bool,
+/// bool) -> out`: the dot's place, width, height and corner radius for an avatar's size index.
+/// The status dots drawn beside an avatar rather than by it (a profile's header, the DM rows, the
+/// member list's nodes on Stable 2.0.101321) all start with it. The functions that can panic in
+/// [`STATUS_SOURCE`] are the
+/// avatar's render, its own dot, and the status dots drawn outside it (a profile's header, the DM
+/// rows; inlined copies of one builder). The metrics are the first call of two or more of them, a
+/// small function called from few places (not the stack probe every large frame calls first).
+pub fn status_dot_metrics(ix: &Index<'_>) -> Found<usize> {
+    /// The most callers the metrics have (3 on Stable 2.0.101321).
+    const FEW: usize = 8;
+    let mut firsts: HashMap<usize, usize> = HashMap::new();
+    for func in ix.source(STATUS_SOURCE).iter() {
+        if let Some(&first) = func.calls().first() {
+            *firsts.entry(first).or_default() += 1;
+        }
+    }
+    let mut found = firsts
+        .into_iter()
+        .filter(|&(_, n)| n >= 2)
+        .map(|(f, _)| f)
+        .filter(|&f| {
+            ix.func(f)
+                .is_ok_and(|func| func.size() < SMALL && func.callers().iter().count() <= FEW)
+        })
+        .collect::<Vec<_>>();
+    found.sort_unstable();
+    one("status dot metrics", &found)
 }
 
 /// [`AvatarLayout`]: the component render closures take the component out of its cell (the
