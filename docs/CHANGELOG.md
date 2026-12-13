@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- PlainFolderIcon (built-in plugin `plain_folder_icon`, off by default, P.67): a collapsed server folder shows Discord's own folder picture in its middle instead of the small icons of its first four servers; the folder's colour and its mention badge stay. A restart applies a change. Found on Phoenix 0.1.0.2498 (not on 0.1.0.2208, where the plugin stays off); how the picture looks (its colour is the picture's own, not the folder's) is not checked on Phoenix yet.
 - The app: Settings → Updates has a "Check for updates" button. It checks GitHub right now (not once an hour), says "up to date" or "PhoeCord X is available", and "Update now" downloads, verifies and installs it at once.
 - Portable mode and the proxy certificate (PhoeCord Portable M3): a portable launch that runs the proxy trusts PhoeCord's certificate in Current User > Trusted Root only for that session and removes it (by thumbprint) when Discord closes; after a crash the next start removes the leftover. Installed PhoeCord is unchanged.
 - The settings window in portable mode (PhoeCord Portable M5; not user-facing yet): `phoecord-installer.exe` beside `portable.txt` uses the portable config, plugins and themes, keeps its own state in `data\phoecord\window.ron`, and hides Install, Repair, Uninstall, PhoeCord's own update switch and Discord at sign-in (a short note instead). The Windows archive of every release now also holds `phoecord-installer.exe`.

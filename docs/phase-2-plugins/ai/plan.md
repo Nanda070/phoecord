@@ -284,9 +284,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** the live run (2.5.1); the bypass inside the client's own permission editor (to find in RE: the editor's lockout and onboarding checks). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
-### P.67. PlainFolderIcon (owner: not assigned; 1.x)
+### P.67. PlainFolderIcon (owner: meeeooooowwwwwww; 1.x)
 
-**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Done:** `plain_folder_icon`: sigs' `folder_icon::checked` (the folder grid ported from Sunbird, checked for Win64's ten or twelve arguments) is `Targets.folder_grid`; the loader's `hooks::plain_folder_icon` detours it, calls the original with a server count of 0 (the grid walks `guilds.iter().take(4)`, so nothing is drawn and the folder, its colour and its badge stay) and pushes one image layer of `icons/Folder.svg`, 24 px in the middle of the 48 px folder, with the client's `BlobMask::layer`. Found on 0.1.0.2498 (`real_builds`), not on 0.1.0.2208 (its GPUI layouts are not found). Stand-in tests.
+
+**Left:** the live run (2.5.1): the picture's look and colour (an image layer draws the SVG in its own colours) and the folder while it opens. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
 ### P.68. SortFriendRequests (owner: ctyzc; 1.x)
 
