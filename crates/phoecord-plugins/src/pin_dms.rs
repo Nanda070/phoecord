@@ -51,6 +51,7 @@ use phoecord_core::{
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 pub const PLUGIN_ID: &str = "pin_dms";
 /// "Pin DMs › New category".
@@ -220,6 +221,28 @@ pub struct Pins {
     /// The pinned channels the DM list holds, as the list hook last saw it (`None`: not seen,
     /// every pin counts as listed).
     listed: Mutex<Option<HashSet<u64>>>,
+    /// The categories as a click applied here left them ([`Pins::click_now`]), and until when a
+    /// store read that does not show them yet is skipped ([`HOLD`]).
+    hold: Mutex<Option<(Vec<Category>, Instant)>>,
+}
+
+/// How long a click applied in the loader wins over a store that does not show it yet. Through
+/// the proxy the plugin writes the store a moment after the click; the loader's reads in between
+/// (every 100 ms after a click) put the old categories back, so an opened category showed only
+/// its header's DM until the write landed, seconds later (live, Stable 2.0.101321, 2026-12-13).
+pub const HOLD: Duration = Duration::from_secs(10);
+
+/// What a store read did ([`Pins::refresh`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refreshed {
+    /// The store's categories were taken (or matched).
+    Took,
+    /// The store does not show a click applied here yet: kept the click's.
+    KeptClick,
+    /// A click's categories never showed in the store within [`HOLD`]: the store's taken.
+    ClickExpired,
+    /// The store holds no categories.
+    Nothing,
 }
 
 impl Pins {
@@ -309,7 +332,21 @@ impl Pins {
         let Some(channel) = channel.or_else(|| self.dm_of(user)) else {
             return false;
         };
-        guild.is_none() && self.apply(line, channel)
+        let changed = guild.is_none() && self.apply(line, channel);
+        if changed {
+            self.hold_until(Instant::now() + HOLD);
+        }
+        changed
+    }
+
+    fn hold(&self) -> MutexGuard<'_, Option<(Vec<Category>, Instant)>> {
+        self.hold.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps the current categories over store reads that differ, until `until`.
+    fn hold_until(&self, until: Instant) {
+        let cats = self.lock().cats.clone();
+        *self.hold() = Some((cats, until));
     }
 
     /// The one-to-one DM with `user`, if one was seen.
@@ -362,10 +399,31 @@ impl Pins {
     /// category): the loader's list hooks run in the client's process and the menu click in the
     /// proxy's, so the loader re-reads the store the click wrote. A store with neither (or that
     /// did not parse while it was written) changes nothing.
-    pub fn refresh(&self, categories: Option<Val>, pinned: Option<Val>) {
-        if let Some(cats) = saved_categories(categories, pinned, None) {
-            self.set(cats);
+    /// While a click applied here ([`Pins::click_now`]) is not in the store yet, a read that
+    /// differs from it is skipped, for at most [`HOLD`].
+    pub fn refresh(&self, categories: Option<Val>, pinned: Option<Val>) -> Refreshed {
+        self.refresh_at(categories, pinned, Instant::now())
+    }
+
+    fn refresh_at(&self, categories: Option<Val>, pinned: Option<Val>, now: Instant) -> Refreshed {
+        let Some(cats) = saved_categories(categories, pinned, None) else {
+            return Refreshed::Nothing;
+        };
+        let mut hold = self.hold();
+        let mut out = Refreshed::Took;
+        if let Some((held, until)) = hold.as_ref() {
+            if *held == cats {
+                *hold = None;
+            } else if now < *until {
+                return Refreshed::KeptClick;
+            } else {
+                *hold = None;
+                out = Refreshed::ClickExpired;
+            }
         }
+        drop(hold);
+        self.set(cats);
+        out
     }
 
     pub fn is_pinned(&self, channel: u64) -> bool {
@@ -1807,6 +1865,52 @@ mod tests {
         assert_eq!(pins.header_channel(0), Some(11));
         assert_eq!(pins.header_channel(1), Some(20));
         assert_eq!(pins.header_channel(2), None);
+    }
+
+    /// Live, Stable 2.0.101321: an opened category showed its other DMs seconds late, since the
+    /// loader's store reads put the collapsed category back until the proxy wrote the click.
+    #[test]
+    fn a_store_read_older_than_a_click_is_skipped_until_it_shows_the_click() {
+        let pins = Pins::default();
+        pins.update(|c| {
+            let mut a = Category::new("1", "A");
+            a.channels = vec![10, 11];
+            a.collapsed = true;
+            c.push(a);
+            true
+        });
+        let stored = |collapsed: bool| {
+            let mut a = Category::new("1", "A");
+            a.channels = vec![10, 11];
+            a.collapsed = collapsed;
+            Some(categories::categories_value(&[a]))
+        };
+        assert!(pins.click_now(MENU_EXPAND, 0, None, Some(10)));
+        let v = pins.version();
+        let now = Instant::now();
+        assert_eq!(
+            pins.refresh_at(stored(true), None, now),
+            Refreshed::KeptClick
+        );
+        assert!(!pins.categories()[0].collapsed);
+        assert_eq!(pins.version(), v);
+        // The store catches up: the hold ends, nothing changes.
+        assert_eq!(pins.refresh_at(stored(false), None, now), Refreshed::Took);
+        assert_eq!(pins.version(), v);
+        // Later edits from the store (the dialog) are taken at once.
+        assert_eq!(pins.refresh_at(stored(true), None, now), Refreshed::Took);
+        assert!(pins.categories()[0].collapsed);
+        // A click the store never shows gives way after HOLD.
+        assert!(pins.click_now(MENU_EXPAND, 0, None, Some(10)));
+        assert_eq!(
+            pins.refresh_at(stored(true), None, now),
+            Refreshed::KeptClick
+        );
+        assert_eq!(
+            pins.refresh_at(stored(true), None, now + 2 * HOLD),
+            Refreshed::ClickExpired
+        );
+        assert!(pins.categories()[0].collapsed);
     }
 
     #[test]
