@@ -13,6 +13,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - FakeDeafen: the headphones now show for others when you switch it on with several accounts in the client. Its voice state went to the newest account's connection; it now goes to the connection your own voice state went on.
 - PermissionsViewer's 🛡 button beside a profile's role pills and BetterRoleDot's role dots are back on Phoenix Stable 2.0.101321 (off since 1.0.6). Its roles builder takes 13 arguments and PhoeCord's view wrap passed on only 11, which crashed Discord on opening a profile in 1.0.5. The wrap now passes on 16 to every target it wraps
 
+- MessageClickActions works through the PhoeCord proxy (the usual launch): a double click replied to or edited nothing and Backspace+click deleted nothing, because the loader sent the click only to an in-process plugin, which a proxy launch does not have. The click now goes to the proxy's plugin (`message.click`), which deletes through Discord and hands a reply or edit back to the loader to run in the click.
+- ReadAllNotificationsButton follows the big servers Discord sends no new messages for until you open them (`PASSIVE_UPDATE_V1`/`V2`, `CHANNEL_UNREAD_UPDATE`): those servers, often the ones set to mentions only, stayed unread after "Nothing unread.". Forum and media channels are marked read too, as in Vencord.
+- MessageLogger and MessageClickActions say once in the logs when a kept deletion reaches the message rows, how the first deleted row was drawn, and when a click hits a message PhoeCord never saw on the wire.
+
 ## [1.0.6] - 2026-12-13
 
 PhoeCord 1.0.6: a hotfix for 1.0.5, where Discord crashed when a profile opened.

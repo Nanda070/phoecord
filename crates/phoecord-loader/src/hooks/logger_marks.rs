@@ -69,6 +69,21 @@ pub fn apply(marks: &Marks, reset: bool, put: &[WireMark], remove: &[u64]) {
     }
 }
 
+/// Says once per launch that a kept deletion reached the rows, so a report of messages that
+/// "just vanish" shows whether the rows had it to draw.
+#[cfg(not(test))]
+fn say_first_deletion(put: &[WireMark]) {
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if let Some(first) = put.iter().find(|m| m.deleted)
+        && !SAID.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        crate::log::Logger::from_env().log(&format!(
+            "message logger: first kept deletion pushed to the rows (message {}, channel {}; said once)",
+            first.id, first.channel
+        ));
+    }
+}
+
 /// Reads `logger.push` lines from `r` into `marks` until the connection ends. Returns why.
 pub fn read_pushes<R: BufRead>(r: &mut R, marks: &Marks) -> String {
     loop {
@@ -81,7 +96,11 @@ pub fn read_pushes<R: BufRead>(r: &mut R, marks: &Marks) -> String {
                     reset,
                     marks: put,
                     remove,
-                }) => apply(marks, reset, &put, &remove),
+                }) => {
+                    #[cfg(not(test))]
+                    say_first_deletion(&put);
+                    apply(marks, reset, &put, &remove)
+                }
                 Ok(_) => {}
                 Err(e) => return format!("bad line: {e}"),
             },

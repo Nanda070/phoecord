@@ -255,7 +255,29 @@ where
         };
         // SAFETY: what `new` requires of the builders and of when this runs. A refusal (no
         // element at `out`, no text element) leaves the row as the client drew it.
-        let _ = unsafe { self.builders.mark(&self.memory, call.out, &marking) };
+        let marked = unsafe { self.builders.mark(&self.memory, call.out, &marking) };
+        #[cfg(not(test))]
+        if marking.struck {
+            say_first_deleted_row(id, &marked);
+        }
+        let _ = marked;
+    }
+}
+
+/// Says once per launch how the first row of a deleted message was drawn (MessageLogger), so a
+/// report of messages that "just vanish" shows whether a row drew one.
+#[cfg(not(test))]
+fn say_first_deleted_row<T, E: std::fmt::Debug>(id: u64, marked: &Result<T, E>) {
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !SAID.swap(true, Ordering::Relaxed) {
+        crate::log::Logger::from_env().log(&match marked {
+            Ok(_) => {
+                format!("message rows: first deleted message drawn red (message {id}; said once)")
+            }
+            Err(e) => format!(
+                "message rows: first deleted message not marked ({e:?}; message {id}; said once)"
+            ),
+        });
     }
 }
 
