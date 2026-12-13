@@ -7,6 +7,13 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - PhoeCord Portable: the proxy certificate is trusted once per PC and kept (no Windows prompt on every start, nothing removed on exit; a declined prompt now says to press "Yes" and start again), and the portable proxy and loader use their own pipe, so an installed PhoeCord running at the same time no longer blocks the loader IPC.
+### Changed
+
+- MessageLogger on the message row looks like Vencord's: a deleted message keeps its avatar, name and text in place under a dim red tint (Vencord's 15%) that is drawn over the whole row, so it also shows while the row is hovered; no "Deleted · 12:34" line is drawn under it. The red overlay is now the default `deleteStyle` (`text`, red text, is still there and draws no line either). Earlier versions of an edited message go above its text, muted, as "old text (edited)" (where the text is not found in the row they go first under it), and everything PhoeCord draws under a message starts in the message's text column, not at the row's left edge (72 px on Phoenix 2.0.x). Removed attachments read "Removed a.png". Settings keys are unchanged.
+
+### Fixed
+
+- MessageLogger on the proxy transport: a deleted server message PhoeCord knew only from a channel's history (history items carry no server id) is kept with its server, so it no longer vanishes on deletion. The proxy log now says when a loader subscribes to or leaves MessageLogger's marks, and each kept deletion says whether it was dropped for the client (a row draws it) or sent as an update with its lines. `logger.push` carries the message's current text with its history (additive).
 
 ## [1.0.4] - 2026-12-13
 
