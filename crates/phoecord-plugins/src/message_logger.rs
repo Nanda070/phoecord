@@ -335,9 +335,18 @@ impl Marks {
     /// A UI that showed the marks is gone (a loader's push connection ended): when none is
     /// left, the text carries them again.
     pub fn rows_gone(&self) {
-        let _ = self
-            .in_rows
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
+        let mut now = self.in_rows.load(Ordering::Acquire);
+        while now > 0 {
+            match self.in_rows.compare_exchange_weak(
+                now,
+                now - 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(seen) => now = seen,
+            }
+        }
     }
 
     fn in_rows(&self) -> bool {
@@ -1250,10 +1259,18 @@ impl MessageLogger {
         } else {
             None
         };
-        let known = st.known(id).cloned();
+        let known = st.known(id).cloned().or_else(|| {
+            // Sunbird's `fill`: a message Phoenix drew from its own cache never crossed the
+            // network; the cache still has it until the deletion is applied.
+            let found = channel.and_then(|c| host.phoenix_message(c, id))?;
+            host.log(&format!(
+                "message_logger: message {id} read from Phoenix's own cache"
+            ));
+            Some(slim(&found))
+        });
         let Some(msg) = known else {
             host.log(&format!(
-                "message_logger: message {id} deleted but not kept: not seen (sent before PhoeCord saw this session, pushed out of the cache, or loaded from Phoenix's own store)"
+                "message_logger: message {id} deleted but not kept: not seen (sent before PhoeCord saw this session or pushed out of the cache) and not in Phoenix's own cache"
             ));
             return None;
         };
@@ -1771,7 +1788,17 @@ impl Plugin for MessageLogger {
                 }
                 "MESSAGE_UPDATE" => self.on_update(host, &s, st, payload),
                 LOCAL_DELETE_EVENT => {
-                    if let Some(id) = payload.id_at(&["d", "id"])
+                    let id = payload.id_at(&["d", "id"]);
+                    let channel = payload.id_at(&["d", "channel_id"]);
+                    // A message of yours Phoenix drew from its cache: read it now, before
+                    // Phoenix applies its own removal.
+                    if let (Some(id), Some(channel)) = (id, channel)
+                        && st.known(id).is_none()
+                        && let Some(found) = host.phoenix_message(channel, id)
+                    {
+                        self.remember(&s, st, &found);
+                    }
+                    if let Some(id) = id
                         && st.known(id).is_some()
                     {
                         host.log(&format!(

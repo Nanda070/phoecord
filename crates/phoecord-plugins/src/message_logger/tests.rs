@@ -821,3 +821,76 @@ fn a_subscribed_loader_takes_the_rows_and_its_leaving_gives_them_back() {
     assert_eq!(v, Verdict::Changed);
     assert!(d.str_at(&["d", "content"]).unwrap().contains("Deleted"));
 }
+
+/// Sunbird's `fill`: a message deleted before PhoeCord saw it is read from Phoenix's own cache.
+#[test]
+fn a_message_phoenix_drew_from_its_cache_is_kept_too() {
+    #[derive(Default)]
+    struct Store(TestHost);
+    impl Host for Store {
+        fn setting(&self, key: &str) -> Option<Val> {
+            self.0.setting(key)
+        }
+        fn kv_get(&self, key: &str) -> Option<Val> {
+            self.0.kv_get(key)
+        }
+        fn kv_set(&mut self, key: &str, value: Val) {
+            self.0.kv_set(key, value);
+        }
+        fn self_id(&self) -> Option<u64> {
+            self.0.self_id()
+        }
+        fn notify(&mut self, t: &str, b: &str) {
+            self.0.notify(t, b);
+        }
+        fn log(&mut self, m: &str) {
+            self.0.log(m);
+        }
+        fn emit_send(&mut self, _: i64, _: Val) {}
+        fn guild_emojis(&self, _: u64) -> Vec<u64> {
+            Vec::new()
+        }
+        fn channel_guild(&self, _: u64) -> Option<u64> {
+            None
+        }
+        fn schedule(&mut self, after: u64, tag: &str) -> Result<(), String> {
+            self.0.schedule(after, tag)
+        }
+        fn t(&self, key: &str, args: &[(&str, &str)]) -> String {
+            self.0.t(key, args)
+        }
+        fn phoenix_message(&self, channel: u64, id: u64) -> Option<Val> {
+            (channel == 9 && id == 400).then(|| {
+                j(r#"{"id":"400","channel_id":"9","content":"cached","timestamp":"2026-12-13T09:00:00+00:00","author":{"id":"2"},"member":{"nick":"x"}}"#)
+            })
+        }
+    }
+    let (p, marks) = in_rows();
+    let mut h = Store(host());
+    let mut payload = j(r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"400","channel_id":"9"}}"#);
+    let mut extra = Vec::new();
+    let v = p.on_event(
+        &mut h,
+        Event::Dispatch {
+            name: "MESSAGE_DELETE",
+            payload: &mut payload,
+            extra: &mut extra,
+        },
+    );
+    assert_eq!(v, Verdict::Drop);
+    let mark = marks.get(400).unwrap();
+    assert!(mark.deleted);
+    assert_eq!(mark.current.content, "cached");
+    assert!(h.0.logs.iter().any(|l| l.contains("Phoenix's own cache")));
+    // Not in the cache either: the deletion goes through.
+    let mut payload = j(r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"401","channel_id":"9"}}"#);
+    let v = p.on_event(
+        &mut h,
+        Event::Dispatch {
+            name: "MESSAGE_DELETE",
+            payload: &mut payload,
+            extra: &mut extra,
+        },
+    );
+    assert_eq!(v, Verdict::Pass);
+}
