@@ -1492,6 +1492,52 @@ impl Builders {
         Ok(true)
     }
 
+    /// Puts the element at `out` in a new `div` as large as it (a row that neither grows nor
+    /// shrinks, the element in its middle) that draws nothing of it outside its own box (P.85:
+    /// the profile's custom status bubble without the tail circles that stand out of it).
+    /// `Ok(false)`, with the element left as it was, without styling or when a fresh `Div` does
+    /// not look as expected.
+    ///
+    /// # Safety
+    /// As [`Builders::mark`].
+    pub unsafe fn clip(&self, mem: &dyn Memory, out: usize) -> Result<bool, ElementError> {
+        let Some(styling) = self.styling.filter(|_| self.layout) else {
+            return Ok(false);
+        };
+        let mut original = AnySlot([0; 4]);
+        for (i, word) in original.0.iter_mut().enumerate() {
+            *word = mem.word(out + 8 * i).ok_or(ElementError::Unreadable)?;
+        }
+        let [arena, data, vtable, zero] = original.0;
+        if arena == 0 || data == 0 || vtable == 0 || zero != 0 {
+            return Err(ElementError::NotAnElement);
+        }
+        let root_style = Style {
+            flex: Some(style::Direction::Row),
+            align: Some(style::Align::Center),
+            justify: Some(style::Justify::Center),
+            shrink: Some(0.0),
+            clip: true,
+            ..Style::default()
+        };
+        let mut root = DivSlot([0; 0x90]);
+        // SAFETY: forwarded from the caller's contract; the `Div` has just been made and its
+        // style is its own. A `Div` given up here stays in the frame's arena unused.
+        let styled = unsafe {
+            (self.div)(address(&mut root), (&raw const LOCATION) as usize);
+            style::write((styling.style)(address(&mut root)) as *mut u8, &root_style)
+        };
+        if !styled {
+            return Ok(false);
+        }
+        // SAFETY: as in `mark`: `original` is moved into the root before `out` is written over.
+        unsafe {
+            (self.push_child)(address(&mut root) + CHILDREN, address(&mut original));
+            (self.into_any)(out, address(&mut root));
+        }
+        Ok(true)
+    }
+
     unsafe fn pinned(
         &self,
         mem: &dyn Memory,

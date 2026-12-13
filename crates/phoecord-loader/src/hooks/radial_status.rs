@@ -461,6 +461,95 @@ pub unsafe fn add<M>(
     }
 }
 
+/// The profile's custom status bubble without its tail (P.85): the bubble
+/// (`discord_desktop_profile::nav::profile::status_bubble::Hosted`, a leyline tree lowered to
+/// GPUI elements) draws small "thought" circles that stand out of its box toward the avatar, on
+/// the ring. After each render of the bubble (its closures [`View::StatusBubble`] and
+/// [`View::StatusBubble2`], sigs' `status_bubble_closures`) its element is put in a box as large
+/// as itself that draws nothing outside ([`Builders::clip`]): the bubble stays, the circles go.
+/// The bubble only shows on a profile, whose avatar has its ring.
+pub struct BubbleHook<M> {
+    memory: M,
+    builders: Builders,
+    log: LogFn,
+    said: AtomicBool,
+    off: AtomicBool,
+}
+
+impl<M: Memory + Send + Sync + 'static> BubbleHook<M> {
+    /// # Safety
+    /// `builders` must be the client's own functions (with the style functions), and the hook
+    /// may run only after the bubble's render closures, on the thread that draws it.
+    pub unsafe fn new(memory: M, builders: Builders, log: LogFn) -> Self {
+        BubbleHook {
+            memory,
+            builders,
+            log,
+            said: AtomicBool::new(false),
+            off: AtomicBool::new(false),
+        }
+    }
+}
+
+impl<M: Memory + Send + Sync + 'static> ViewHook for BubbleHook<M> {
+    fn after(&self, call: &RenderCall) {
+        if self.off.load(Ordering::Acquire) {
+            return;
+        }
+        // SAFETY: what `new` requires: the client's builders, right after the bubble's render
+        // wrote its element to `out`, on the UI thread.
+        match unsafe { self.builders.clip(&self.memory, call.out) } {
+            Ok(true) => {
+                if !self.said.swap(true, Ordering::AcqRel) {
+                    (self.log)(&format!(
+                        "radial status: the status bubble's tail hidden (its element in a box of \
+                         its own size that clips, {})",
+                        call.view.signature()
+                    ));
+                }
+            }
+            Ok(false) => {
+                if !self.off.swap(true, Ordering::AcqRel) {
+                    (self.log)(
+                        "radial status: the status bubble's tail stays (its box took no clip)",
+                    );
+                }
+            }
+            Err(e) => {
+                if !self.off.swap(true, Ordering::AcqRel) {
+                    (self.log)(&format!(
+                        "radial status: the status bubble's tail stays ({e:?})"
+                    ));
+                }
+            }
+        }
+    }
+}
+
+/// Registers [`BubbleHook`] on both of the bubble's render closures.
+///
+/// # Safety
+/// As [`BubbleHook::new`].
+pub unsafe fn add_bubble<M>(hooks: &mut ViewHooks, memory: M, builders: Builders, log: LogFn)
+where
+    M: Memory + Clone + Send + Sync + 'static,
+{
+    // SAFETY: forwarded from the caller's contract.
+    let hook = Arc::new(unsafe { BubbleHook::new(memory, builders, log) });
+    for view in [View::StatusBubble, View::StatusBubble2] {
+        hooks.add(view, SharedBubble(hook.clone()));
+    }
+}
+
+/// One [`BubbleHook`] on both closures, so it logs and turns off once in all.
+struct SharedBubble<M>(Arc<BubbleHook<M>>);
+
+impl<M: Memory + Send + Sync + 'static> ViewHook for SharedBubble<M> {
+    fn after(&self, call: &RenderCall) {
+        self.0.after(call);
+    }
+}
+
 /// The status dots drawn beside an avatar rather than by it (a profile's header, the DM rows, the
 /// member list's nodes on Stable 2.0.101321): each takes its place and size from one function,
 /// `metrics(out: &mut [f32; 5], size: u8, bool, bool) -> out` (sigs' `status_dot_metrics`): its
@@ -800,6 +889,41 @@ mod tests {
         h.after(&call_on(View::Avatar4, 0x7000));
         assert!(poked().is_empty());
         assert!(stand_in::take().is_empty());
+    }
+
+    #[test]
+    fn the_bubble_is_put_in_a_box_that_clips_and_said_once() {
+        let original = [0x11usize, 0x22, 0x33, 0];
+        let mut out = original;
+        let at = (&raw mut out) as usize;
+        let mut m = Bytes::default();
+        for (i, w) in original.iter().enumerate() {
+            m.put_word(at + 8 * i, *w as u64);
+        }
+        let (log, lines) = logging();
+        // SAFETY: the stand-in builders over buffers of this test.
+        let h = unsafe { BubbleHook::new(m, stand_in::BUILDERS, log) };
+        stand_in::take();
+        h.after(&call_on(View::StatusBubble, at));
+        let calls = stand_in::take();
+        assert_ne!(out, original, "the bubble is wrapped");
+        assert!(calls.iter().any(|c| matches!(
+            c,
+            stand_in::Call::Push {
+                child: [0x11, 0x22, 0x33, 0],
+                ..
+            }
+        )));
+        let lines = lines_of(&lines);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("tail hidden"), "{lines:?}");
+        // Not an element: off, said once.
+        let (log, lines) = logging();
+        // SAFETY: as above.
+        let h = unsafe { BubbleHook::new(Bytes::default(), stand_in::BUILDERS, log) };
+        h.after(&call_on(View::StatusBubble2, 0x7000));
+        h.after(&call_on(View::StatusBubble2, 0x7000));
+        assert_eq!(lines_of(&lines).len(), 1);
     }
 
     #[test]

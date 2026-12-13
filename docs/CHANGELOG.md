@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- RadialStatus (P.85): on a profile, the small circles of the custom status's thought bubble no longer lie over the avatar's ring; the bubble itself stays.
+
 ### Changed
 
 - RadialStatus (P.85) rings only avatars that show a status, as Gibbu's theme does: the voice channel list and message authors, which Discord draws without a status, no longer get rings that came and went.

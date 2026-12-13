@@ -160,6 +160,9 @@ pub struct Style {
     /// What does not fit scrolls up and down (`overflow-y: scroll`); the wheel moves it only on a
     /// block with an id ([`crate::hooks::element::Block::id`]), else it is only cut off.
     pub scroll_y: bool,
+    /// What lies outside the block is not drawn, both ways (`overflow: clip`; P.85: the profile
+    /// status bubble's tail circles, which stand out of the bubble).
+    pub clip: bool,
     pub background: Option<Hsla>,
     pub border: Option<Border>,
     /// Each corner on its own (top left, top right, bottom right, bottom left), in pixels; over
@@ -231,6 +234,9 @@ const MARGIN: [usize; 4] = [0x218, 0x220, 0x228, 0x230];
 /// (found live with the heights above).
 const OVERFLOW_Y: usize = 0x271;
 const SCROLL: u8 = 3;
+/// `overflow.x`, and `Overflow::Clip` (GPUI's `Visible`, `Clip`, `Hidden`, `Scroll`).
+const OVERFLOW_X: usize = 0x270;
+const CLIP: u8 = 1;
 const BORDER_COLOR: usize = 0x250;
 const WRAP: usize = 0x276;
 const DISPLAY: usize = 0x277;
@@ -362,6 +368,12 @@ impl Style {
         if self.scroll_y {
             fields.push(byte(OVERFLOW_Y, SCROLL));
         }
+        if self.clip {
+            fields.push(byte(OVERFLOW_X, CLIP));
+            if !self.scroll_y {
+                fields.push(byte(OVERFLOW_Y, CLIP));
+            }
+        }
         fields.extend(self.height.map(|h| length(HEIGHT, h)));
         if let Some(color) = self.background {
             // A solid fill in sRGB; the gradient's fields stay zero.
@@ -491,7 +503,9 @@ pub(crate) mod stand_in {
         unsafe { at.add(POSITION).write(NO_POSITION) };
         word(BACKGROUND_SPACE, NO_BACKGROUND);
         word(STRIKE, NO_STRIKE);
-        for offset in [WRAP, DISPLAY, DIRECTION, ALIGN, JUSTIFY, CURSOR, OVERFLOW_Y] {
+        for offset in [
+            WRAP, DISPLAY, DIRECTION, ALIGN, JUSTIFY, CURSOR, OVERFLOW_X, OVERFLOW_Y,
+        ] {
             // SAFETY: as above.
             unsafe { at.add(offset).write(NO_ENUM) };
         }
@@ -550,6 +564,7 @@ mod tests {
             min_height: Some(Length::Px(0.0)),
             max_height: Some(Length::Fraction(0.9)),
             scroll_y: true,
+            clip: false,
             background: Some(color),
             border: Some(Border { width: 1.5, color }),
             radius: Some(12.0),
@@ -560,6 +575,18 @@ mod tests {
             pointer: true,
             blocks_hits: false,
         }
+    }
+
+    #[test]
+    fn clip_sets_both_overflows_to_clip() {
+        let mut style = fresh();
+        let clip = Style {
+            clip: true,
+            ..Style::default()
+        };
+        // SAFETY: a stand-in `StyleRefinement`.
+        assert!(unsafe { write(style.0.as_mut_ptr(), &clip) });
+        assert_eq!([style.0[OVERFLOW_X], style.0[OVERFLOW_Y]], [CLIP, CLIP]);
     }
 
     #[test]

@@ -1,5 +1,7 @@
-//! A log-only probe of the custom status's thought bubble on a profile (P.85), for RadialStatus's
-//! next step: the bubble's small tail circles lie on the avatar's ring, and which of the bubble's
+//! A log-only probe of the custom status's thought bubble on a profile (P.85), kept for the next
+//! look at the bubble and not registered (it gave the outline that led to
+//! `radial_status::BubbleHook`; register it on `View::StatusBubble` to log one again). Its first
+//! use: the bubble's small tail circles lie on the avatar's ring, and which of the bubble's
 //! elements they are is not known from the code (the bubble is drawn by the render of the
 //! component `discord_desktop_profile::nav::profile::status_bubble::Hosted`, through the closures
 //! of GPUI's component path, `status_bubble_render` and `_2`, found as `Avatar`'s are).
