@@ -372,6 +372,23 @@ fn closure_arg(
     regs: &[crate::index::flow::Regs],
     site: usize,
 ) -> Found<isize> {
+    // arm64 (macOS, P.89): the closure is the last argument register holding a frame address
+    // (`x5`, the return slot being `x8`).
+    if ix.isa == crate::index::Isa::Aarch64 {
+        return (0..8)
+            .filter_map(|index| ix.isa.arg(index))
+            .filter_map(|reg| match regs[site][usize::from(reg)] {
+                Val::Stack(frame) => Some(frame),
+                _ => None,
+            })
+            .next_back()
+            .ok_or_else(|| {
+                format!(
+                    "the row builder call at {:#x} takes no frame address",
+                    steps[site].at
+                )
+            });
+    }
     let sp = ix.isa.sp();
     let from = steps[..site]
         .iter()
@@ -436,7 +453,8 @@ fn clone_into(
     before: usize,
     frame: isize,
 ) -> Option<(usize, usize)> {
-    let first: Reg = ix.isa.arg(0)?;
+    // The clone's output: its first argument, or arm64's return slot (`x8`).
+    let first: Reg = ix.isa.slot()?;
     let from = before.saturating_sub(LOOP_CALLS * 16);
     (from..before).rev().find_map(|at| match steps[at].op {
         Op::Call(callee) if regs[at][usize::from(first)] == Val::Stack(frame) => ix
@@ -473,6 +491,9 @@ fn xmm_copies(
     from: usize,
     to: usize,
 ) -> Vec<(isize, isize)> {
+    if ix.isa == crate::index::Isa::Aarch64 {
+        return q_copies(ix, steps, regs, from, to);
+    }
     use iced_x86::{OpKind, Register};
     let frame_of = |at: usize, insn: &iced_x86::Instruction| {
         let base = insn.memory_base().full_register();
@@ -509,6 +530,95 @@ fn xmm_copies(
         }
     }
     found
+}
+
+/// [`xmm_copies`] on arm64: the `q` register loads and stores (`ldr`/`ldur`/`ldp` and their
+/// stores, an offset or a pre-index) through a frame address.
+fn q_copies(
+    ix: &Index<'_>,
+    steps: &[Step],
+    regs: &[crate::index::flow::Regs],
+    from: usize,
+    to: usize,
+) -> Vec<(isize, isize)> {
+    let mut loaded = [None::<isize>; 32];
+    let mut found = Vec::new();
+    for (at, step) in steps.iter().enumerate().take(to).skip(from) {
+        let Some(&[a, b, c, d]) = ix.image.read(step.at, 4) else {
+            continue;
+        };
+        let Some(access) = q_access(u32::from_le_bytes([a, b, c, d])) else {
+            continue;
+        };
+        let Val::Stack(frame) = regs[at][usize::from(access.base)] else {
+            for &reg in access.regs.iter().flatten() {
+                if access.load {
+                    loaded[usize::from(reg)] = None;
+                }
+            }
+            continue;
+        };
+        for (index, reg) in access.regs.into_iter().enumerate() {
+            let Some(reg) = reg else { continue };
+            let slot = frame + access.offset + 16 * index as isize;
+            if access.load {
+                loaded[usize::from(reg)] = Some(slot);
+            } else if let Some(source) = loaded[usize::from(reg)] {
+                found.push((slot, source));
+            }
+        }
+    }
+    found
+}
+
+/// A 16-byte SIMD load or store: its registers, base and offset.
+#[derive(Debug, PartialEq, Eq)]
+struct QAccess {
+    load: bool,
+    regs: [Option<Reg>; 2],
+    base: Reg,
+    offset: isize,
+}
+
+/// Decodes `ldr`/`str q` (unsigned offset, unscaled, pre-index) and `ldp`/`stp q` (signed offset,
+/// pre-index). Post-index forms address the base itself.
+fn q_access(word: u32) -> Option<QAccess> {
+    let rt = (word & 0x1F) as Reg;
+    let base = ((word >> 5) & 0x1F) as Reg;
+    let single = |load: bool, offset: isize| {
+        Some(QAccess {
+            load,
+            regs: [Some(rt), None],
+            base,
+            offset,
+        })
+    };
+    let imm9 = || (((word >> 12) & 0x1FF) as i32) << 23 >> 23;
+    match word & 0xFFC0_0000 {
+        0x3DC0_0000 => return single(true, ((word >> 10) & 0xFFF) as isize * 16),
+        0x3D80_0000 => return single(false, ((word >> 10) & 0xFFF) as isize * 16),
+        // `ldp`/`stp q`: signed offset (`0xAD..`), pre-index (`0xAD8.`/`0xADC.`), post-index.
+        0xAD40_0000 | 0xAD00_0000 | 0xADC0_0000 | 0xAD80_0000 | 0xACC0_0000 | 0xAC80_0000 => {
+            let load = word & 0x0040_0000 != 0;
+            let post = word & 0xFF00_0000 == 0xAC00_0000;
+            let imm7 = ((((word >> 15) & 0x7F) as i32) << 25 >> 25) as isize * 16;
+            return Some(QAccess {
+                load,
+                regs: [Some(rt), Some(((word >> 10) & 0x1F) as Reg)],
+                base,
+                offset: if post { 0 } else { imm7 },
+            });
+        }
+        _ => {}
+    }
+    // `ldur`/`stur q` and the pre/post-indexed `ldr`/`str q`.
+    match word & 0xFFE0_0C00 {
+        0x3CC0_0000 | 0x3CC0_0C00 => single(true, imm9() as isize),
+        0x3C80_0000 | 0x3C80_0C00 => single(false, imm9() as isize),
+        0x3CC0_0400 => single(true, 0),
+        0x3C80_0400 => single(false, 0),
+        _ => None,
+    }
 }
 
 /// The offset of the page byte: a byte store into the closure between the context's clone and
@@ -548,25 +658,38 @@ fn page_store(
 /// `lock inc`.
 fn context_clone(ix: &Index<'_>, clone: usize) -> Found<(usize, Vec<usize>)> {
     let func = ix.func(clone)?;
-    let out = ix.isa.arg(0).ok_or("no first argument register")?;
+    let out = ix.isa.slot().ok_or("no first argument register")?;
     let steps = func.steps();
     let mut counted_regs = 0_u32;
     let mut end = 0_isize;
     let mut counted = Vec::new();
-    crate::index::flow::follow(ix.isa, &steps, out, |step, holds| match step.op {
-        Op::Atomic { base, offset: 0 } => counted_regs |= 1 << base,
-        Op::Store {
-            value: Value::Reg(value),
-            base,
-            offset,
-            size: 8,
-        } if holds(base) => {
+    crate::index::flow::follow(ix.isa, &steps, out, |step, holds| {
+        let stored: &[(Reg, isize)] = match step.op {
+            Op::Atomic { base, offset: 0 } => {
+                counted_regs |= 1 << base;
+                &[]
+            }
+            Op::Store {
+                value: Value::Reg(value),
+                base,
+                offset,
+                size: 8,
+            } if holds(base) => &[(value, offset)],
+            // arm64 stores the clone's words in pairs.
+            Op::StorePair {
+                values: [first, second],
+                base,
+                offset,
+                size: 8,
+            } if holds(base) => &[(first, offset), (second, offset + 8)],
+            _ => &[],
+        };
+        for &(value, offset) in stored {
             end = end.max(offset + 8);
             if counted_regs & 1 << value != 0 {
                 counted.push(offset);
             }
         }
-        _ => {}
     });
     let size = usize::try_from(end).map_err(|_| "the context clone stores nothing".to_owned())?;
     let mut counted = counted
@@ -581,4 +704,50 @@ fn context_clone(ix: &Index<'_>, clone: usize) -> Found<(usize, Vec<usize>)> {
         ));
     }
     Ok((size, counted))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn access(load: bool, regs: [Option<Reg>; 2], base: Reg, offset: isize) -> Option<QAccess> {
+        Some(QAccess {
+            load,
+            regs,
+            base,
+            offset,
+        })
+    }
+
+    /// Words from macOS Phoenix 2.0.101321's settings sidebar render.
+    #[test]
+    fn q_accesses_decode() {
+        // ldp q0, q1, [x19, #0xf0]
+        assert_eq!(
+            q_access(0xAD47_8660),
+            access(true, [Some(0), Some(1)], 19, 0xf0)
+        );
+        // stur q0, [x22, #0x38]
+        assert_eq!(
+            q_access(0x3C83_82C0),
+            access(false, [Some(0), None], 22, 0x38)
+        );
+        // str q0, [x8, #0xc0]!
+        assert_eq!(
+            q_access(0x3C8C_0D00),
+            access(false, [Some(0), None], 8, 0xc0)
+        );
+        // ldr q0, [x8, #0x700]
+        assert_eq!(
+            q_access(0x3DC1_C100),
+            access(true, [Some(0), None], 8, 0x700)
+        );
+        // stp q0, q1, [x8]
+        assert_eq!(
+            q_access(0xAD00_0500),
+            access(false, [Some(0), Some(1)], 8, 0)
+        );
+        // add x28, sp, #0x6b0
+        assert_eq!(q_access(0x911A_C3FC), None);
+    }
 }
