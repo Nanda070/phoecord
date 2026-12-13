@@ -89,7 +89,7 @@ impl CustomRpc {
         }
     }
 
-    /// `/phoecord rpc`.
+    /// `/phoecord rpc`. Archived: no longer registered as a slash command.
     pub fn command(&self) -> Box<dyn Subcommand> {
         kept_answer(
             PLUGIN_ID,

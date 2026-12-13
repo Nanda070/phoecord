@@ -1334,7 +1334,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     // Stage 1.2.13 presence plugins (off by default).
     let music_rich_presence = music_rich_presence::MusicRichPresence::new();
     let custom_rpc = custom_rpc::CustomRpc::new();
-    let custom_rpc_command = custom_rpc.command();
     // Stage 1.2.17 plugins (off by default).
     let voice_messages = voice_messages::VoiceMessages::new();
     let voice_messages_command = voice_messages.command();
@@ -1568,7 +1567,6 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
     for c in friend_invites_commands {
         commands = commands.with(c);
     }
-    commands = commands.with(custom_rpc_command);
     for c in translate_commands {
         commands = commands.with(c);
     }
