@@ -28,17 +28,77 @@ use crate::ui::message_logger::{Accessory, MessageState};
 use crate::ui::translation;
 use phoecord_i18n::Localizer;
 use phoecord_plugins::translate::MessageTranslation;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Where `RowView` (the view, [`RenderCall::state`]) keeps its message's id, a `u64`:
 /// `re-2-3-10-render-abi-2026-11-29.md`, "Live read" (checked against "Copy Message ID" on
 /// 0.1.0.2208). Not checked on server-channel rows.
 pub const ROW_MESSAGE_ID: usize = 0x88;
 
-/// The id of the message the row at `view` draws; `None` when it cannot be read or does not
-/// look like a snowflake.
+/// The offset [`row_message`] reads, 0 when no row's id is known on this build: what
+/// [`configure`] chose. 0.1.0.x and Linux keep [`ROW_MESSAGE_ID`].
+static ROW_ID: AtomicUsize = AtomicUsize::new(ROW_MESSAGE_ID);
+
+/// The id of the message the row at `view` draws; `None` when it cannot be read, does not look
+/// like a snowflake or no row's id is known on this build.
 pub fn row_message(memory: &impl Memory, view: usize) -> Option<u64> {
-    let id = memory.word(view.checked_add(ROW_MESSAGE_ID)?)? as u64;
+    let offset = ROW_ID.load(Ordering::Acquire);
+    if offset == 0 {
+        return None;
+    }
+    let id = memory.word(view.checked_add(offset)?)? as u64;
     plausible_snowflake(id).then_some(id)
+}
+
+/// Which render the message row hooks wrap on this build, and where they read its message id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RowTarget {
+    /// `RowView`'s render, the id at [`ROW_MESSAGE_ID`] (read live on 0.1.0.2208; 0.1.0.2498).
+    RowView,
+    /// Sunbird's `MessageRow::render` found structurally (2.0.x): the id at its row's offset,
+    /// the window and the app at the arguments it names.
+    Sunbird(phoecord_sigs::table::MessageRowLayout),
+    /// No row's id is known: the row hooks draw nothing (MessageLogger writes into the text).
+    Off(String),
+}
+
+/// The builds whose `RowView` id offset was read live.
+const ROW_VIEW_BUILDS: &[&str] = &["0.1.0.2208", "0.1.0.2498"];
+
+/// Chooses the row target for `build` from what the structural locators decoded (`row`), and
+/// makes [`row_message`] read its offset. Windows x64 only: the argument indexes are Win64's.
+pub fn configure(
+    build: Option<&str>,
+    row: Option<Result<phoecord_sigs::table::MessageRowLayout, String>>,
+) -> RowTarget {
+    let target = choose(build, row);
+    ROW_ID.store(
+        match &target {
+            RowTarget::RowView => ROW_MESSAGE_ID,
+            RowTarget::Sunbird(layout) => layout.id,
+            RowTarget::Off(_) => 0,
+        },
+        Ordering::Release,
+    );
+    target
+}
+
+/// [`configure`]'s choice, without making it.
+pub fn choose(
+    build: Option<&str>,
+    row: Option<Result<phoecord_sigs::table::MessageRowLayout, String>>,
+) -> RowTarget {
+    match (build, row) {
+        (Some(b), _) if ROW_VIEW_BUILDS.contains(&b) => RowTarget::RowView,
+        (_, Some(Ok(layout))) if layout.id != 0 => RowTarget::Sunbird(layout),
+        (_, Some(Err(why))) => RowTarget::Off(why),
+        _ => RowTarget::Off("the message row was not decoded on this build".into()),
+    }
+}
+
+/// Whether the row hooks can tell which message a row draws on this build.
+pub fn rows_known() -> bool {
+    ROW_ID.load(Ordering::Acquire) != 0
 }
 
 /// What the built-in `message_logger` shows about a message.
@@ -396,5 +456,29 @@ mod tests {
             assert_eq!(out, ORIGINAL);
             assert!(stand_in::take().is_empty(), "no client function is called");
         }
+    }
+
+    #[test]
+    fn the_row_target_is_rowview_on_the_old_builds_and_sunbirds_row_on_2_0() {
+        use phoecord_sigs::table::MessageRowLayout;
+        let stable = MessageRowLayout {
+            render: 0x0e46_4865,
+            id: 0x7d0,
+            window: 9,
+            app: 10,
+        };
+        assert_eq!(
+            choose(Some("0.1.0.2208"), Some(Ok(stable))),
+            RowTarget::RowView
+        );
+        assert_eq!(
+            choose(Some("2.0.101321"), Some(Ok(stable))),
+            RowTarget::Sunbird(stable)
+        );
+        assert!(matches!(
+            choose(Some("2.0.101321"), Some(Err("no helper".into()))),
+            RowTarget::Off(why) if why == "no helper"
+        ));
+        assert!(matches!(choose(Some("2.0.1"), None), RowTarget::Off(_)));
     }
 }

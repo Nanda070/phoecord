@@ -3725,6 +3725,27 @@ fn install_view_wraps(
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        // Which render the message row hooks wrap: `RowView`'s on the 0.1.0.x builds read live,
+        // Sunbird's `MessageRow::render` where the structural locators decoded it (2.0.x).
+        let row = crate::hooks::message_row::configure(
+            v.file_version.as_deref(),
+            crate::structural::layouts().map(|l| l.message_row.clone()),
+        );
+        match &row {
+            crate::hooks::message_row::RowTarget::RowView => {}
+            crate::hooks::message_row::RowTarget::Sunbird(layout) => {
+                view_wrap::set_args(View::MessageRow, layout.window, layout.app);
+                log.log(&format!(
+                    "message rows: Sunbird's MessageRow render at {:#x} (message id +{:#x}, window arg {}, app arg {})",
+                    layout.render, layout.id, layout.window, layout.app
+                ));
+            }
+            crate::hooks::message_row::RowTarget::Off(why) => {
+                log.log(&format!(
+                    "message rows: off (no row's message id on this build: {why}); MessageLogger writes into the text"
+                ));
+            }
+        }
         let mut hooks = view_surfaces();
         if let Some(layout) = views {
             // A field a build does not have decoded (2.0.x: the profile's user id, the gone member
@@ -3813,10 +3834,16 @@ fn install_view_wraps(
             log.log("view wrap: off (hook set poisoned)");
             return false;
         };
-        let locate = |view| {
-            scan.view_render(view)
+        let locate = |view| match (&row, view) {
+            (crate::hooks::message_row::RowTarget::Sunbird(layout), View::MessageRow)
+                if layout.render < image_len() as usize =>
+            {
+                Ok(base + layout.render)
+            }
+            _ => scan
+                .view_render(view)
                 .map(|found| base + found.rva as usize)
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string()),
         };
         let hook_log: crate::hooks::guard::LogFn =
             std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
