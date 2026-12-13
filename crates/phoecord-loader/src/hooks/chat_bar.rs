@@ -1150,7 +1150,7 @@ mod tests {
         named.icon = Some("Eye".into());
         let plain = item("other", "x", "Other", "chat_bar");
         let (bar, _clicks) = plugin_bar(vec![named, plain], Arc::new(AtomicBool::new(false)));
-        let (icons, rest) = bar.split("Translate");
+        let (icons, rest) = bar.split();
         assert_eq!(icons.len(), 1);
         assert_eq!(icons[0].tip.as_deref(), Some("Preview Message"));
         let shown = format!("{:?}", icons[0].node);
@@ -1165,7 +1165,7 @@ mod tests {
         let mut odd = item("p", "x", "Odd", "chat_bar");
         odd.icon = Some("../x".into());
         let (bar, _clicks) = plugin_bar(vec![odd], Arc::new(AtomicBool::new(false)));
-        let (icons, rest) = bar.split("Translate");
+        let (icons, rest) = bar.split();
         assert!(icons.is_empty());
         assert_eq!(rest.unwrap().texts(), ["Odd"]);
     }
