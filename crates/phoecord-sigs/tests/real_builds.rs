@@ -152,7 +152,10 @@ fn the_status_shape_patches_are_found_on_the_given_builds() {
             .tweaks
             .status_shape
             .unwrap_or_else(|e| panic!("{name}: status_shape: {e}"));
-        eprintln!("{name}: status_shape at {:#x} and {:#x}", kept.site, tested.site);
+        eprintln!(
+            "{name}: status_shape at {:#x} and {:#x}",
+            kept.site, tested.site
+        );
         assert_eq!(kept.shipped(), [0x44, 0x89, 0xC3], "{name}");
         assert_eq!(kept.patched(), [0x31, 0xDB, 0x90], "{name}");
         assert_eq!(tested.shipped(), [0x45, 0x84, 0xC0], "{name}");
