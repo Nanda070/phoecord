@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn a_thunk_calls_an_sret_function_the_x86_64_way() {
-        let thunk = sret_thunk(make as usize).unwrap();
+        let thunk = sret_thunk(make as *const () as usize).unwrap();
         // SAFETY: the thunk takes the slot first, then `make`'s three arguments, and returns
         // the slot.
         let call: extern "C" fn(*mut Big, u64, u64, u64) -> *mut Big =
