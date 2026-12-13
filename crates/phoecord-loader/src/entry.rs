@@ -1807,6 +1807,13 @@ fn install_ctrl_enter_send(
                 None => Err("no structural locators on this build".to_owned()),
             };
             let image = crate::hooks::input_handler::image_range();
+            // QuickReply declares Ctrl+Up/Down: while it is on they stay its keys.
+            let quick_reply = cfg.is_enabled("quick_reply");
+            if quick_reply {
+                log.log(&format!(
+                    "{id}: Ctrl+Up/Down are left to QuickReply (on); only Ctrl+Shift+Up/Down are taken"
+                ));
+            }
             match (layout, scan.allocator(), image) {
                 (Ok(layout), Ok(allocator), Some(image)) => Some(line_select::Setup {
                     layout,
@@ -1816,6 +1823,7 @@ fn install_ctrl_enter_send(
                         .and_then(|t| t.get(line_select::WHOLE_TEXT))
                         .and_then(|v| v.as_bool())
                         .unwrap_or(false),
+                    moves: !quick_reply,
                     alloc: base + allocator.rva as usize,
                     drop_event: base + found.drop_event,
                     image,
@@ -1861,7 +1869,7 @@ fn install_ctrl_enter_send(
                 }
                 if selects {
                     log.log(&format!(
-                        "{}: Ctrl+Shift+Up and Ctrl+Shift+Down extend the selection in the message box",
+                        "{}: Ctrl+Shift+Up/Down extend the selection and Ctrl+Up/Down move the caret by paragraph in the message box",
                         line_select::ID
                     ));
                 }

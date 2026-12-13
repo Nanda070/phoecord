@@ -87,6 +87,13 @@ impl Boxes {
             .is_some_and(|entity| self.boxes.contains(&(entity, false)))
     }
 
+    /// The editor entity `focused` is, a message box or not (for the log).
+    pub fn editor_of(&self, focused: FocusId) -> Option<u64> {
+        self.editors
+            .iter()
+            .find_map(|&(known, entity)| (known == focused).then_some(entity))
+    }
+
     /// The editor entity of the message box `focused` is, with or without a suggestion list
     /// (ComposerSelect, P.88). `[0, _]` is no focus.
     pub fn message_box(&self, focused: FocusId) -> Option<u64> {
@@ -154,16 +161,64 @@ pub unsafe fn enter_swap(event: *const u8, key_down: &KeyDown) -> Option<(usize,
     }
 }
 
-/// Which way Ctrl+Shift+Up or Ctrl+Shift+Down goes (ComposerSelect, P.88): `None` for any other
-/// key or modifiers, and for a key-down that carries a typed character.
+/// A key-down's key name (up to 16 bytes) and modifier bytes, for ComposerSelect (P.88).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyRead {
+    pub name: Vec<u8>,
+    pub control: u8,
+    pub alt: u8,
+    pub shift: u8,
+    pub platform: u8,
+}
+
+impl KeyRead {
+    /// ComposerSelect's keys: Ctrl+Shift+Up/Down select, Ctrl+Up/Down move.
+    pub fn selection_key(
+        &self,
+    ) -> Option<(
+        crate::hooks::line_select::Dir,
+        crate::hooks::line_select::Mode,
+    )> {
+        use crate::hooks::line_select::{Dir, Mode};
+        if (self.control, self.alt, self.platform) != (1, 0, 0) {
+            return None;
+        }
+        let mode = match self.shift {
+            1 => Mode::Select,
+            0 => Mode::Move,
+            _ => return None,
+        };
+        let dir = match self.name.as_slice() {
+            b"up" => Dir::Up,
+            b"down" => Dir::Down,
+            _ => return None,
+        };
+        Some((dir, mode))
+    }
+
+    /// For the log: `ctrl+shift+up`.
+    pub fn describe(&self) -> String {
+        let mut s = String::new();
+        for (held, part) in [
+            (self.control, "ctrl+"),
+            (self.alt, "alt+"),
+            (self.shift, "shift+"),
+            (self.platform, "win+"),
+        ] {
+            if held != 0 {
+                s.push_str(part);
+            }
+        }
+        s.push_str(&String::from_utf8_lossy(&self.name));
+        s
+    }
+}
+
+/// Reads a key-down's key and modifiers; `None` for another input event.
 ///
 /// # Safety
 /// As [`enter_swap`].
-pub unsafe fn select_key(
-    event: *const u8,
-    key_down: &KeyDown,
-) -> Option<crate::hooks::line_select::Dir> {
-    use crate::hooks::line_select::Dir;
+pub unsafe fn read_key(event: *const u8, key_down: &KeyDown) -> Option<KeyRead> {
     if event.is_null() {
         return None;
     }
@@ -186,15 +241,33 @@ pub unsafe fn select_key(
             event.add(key_down.platform).read(),
         )
     };
-    if tag != key_down.tag || ptr.is_null() || (control, shift, alt, platform) != (1, 1, 0, 0) {
+    if tag != key_down.tag || ptr.is_null() {
         return None;
     }
-    // SAFETY: the key string owns `len` live bytes until the event is dropped.
-    match unsafe { std::slice::from_raw_parts(ptr, len) } {
-        b"up" => Some(Dir::Up),
-        b"down" => Some(Dir::Down),
-        _ => None,
-    }
+    // SAFETY: the key string owns `len` live bytes until the event is dropped; at most 16 read.
+    let name = unsafe { std::slice::from_raw_parts(ptr, len.min(16)) }.to_vec();
+    Some(KeyRead {
+        name,
+        control,
+        alt,
+        shift,
+        platform,
+    })
+}
+
+/// ComposerSelect's key (P.88): its direction and whether it selects; `None` for any other key.
+///
+/// # Safety
+/// As [`enter_swap`].
+pub unsafe fn select_key(
+    event: *const u8,
+    key_down: &KeyDown,
+) -> Option<(
+    crate::hooks::line_select::Dir,
+    crate::hooks::line_select::Mode,
+)> {
+    // SAFETY: the caller's contract.
+    unsafe { read_key(event, key_down) }?.selection_key()
 }
 
 /// Reads the editor an observer call is for: its focus id and entity id. `state` is the live
@@ -236,7 +309,7 @@ pub use install::prepare;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
-    use super::{FocusId, boxes, enter_swap, observed_editor, select_key};
+    use super::{FocusId, boxes, enter_swap, observed_editor, read_key};
     use crate::hook::{HookError, HookSet};
     use crate::hooks::line_select;
     use phoecord_sigs::locate::ctrl_enter::CtrlEnter;
@@ -283,22 +356,10 @@ mod install {
     ) -> (bool, bool) {
         let state = STATE.get().expect("set before the hook was installed");
         let key_down: &KeyDown = &state.found.key_down;
-        if let Some(live) = state.select.as_ref() {
-            // SAFETY: the dispatcher's live key-down, laid out as the locator verified.
-            let dir = std::panic::catch_unwind(|| unsafe { select_key(event, key_down) })
-                .ok()
-                .flatten();
-            if let Some(dir) = dir
-                && let Some(entity) = focused(window, state.found.focused)
-                    .and_then(|id| boxes().message_box(id))
-                // SAFETY: on the UI thread inside the client's key dispatch, with its own
-                // window, owned key-down and app; `state.dispatch` is the original.
-                && let Some(done) = unsafe {
-                    live.press(state.dispatch, key_down, window, event, app, dir, entity)
-                }
-            {
-                return done;
-            }
+        if let Some(live) = state.select.as_ref()
+            && let Some(done) = select(live, state, window, event, app)
+        {
+            return done;
         }
         // SAFETY: the dispatcher's live key-down, laid out as the locator verified.
         let swap = std::panic::catch_unwind(|| unsafe { enter_swap(event, key_down) })
@@ -313,6 +374,83 @@ mod install {
         }
         // SAFETY: forwards the host's live window, owned event and app.
         unsafe { (state.dispatch)(window, event, app) }
+    }
+
+    /// ComposerSelect's part of a key-down: `Some` with the dispatcher's answer when it took
+    /// the key. Each place it lets the key go says why in `loader.log` (a few lines of each).
+    fn select(
+        live: &line_select::Live,
+        state: &State,
+        window: *mut c_void,
+        event: *mut u8,
+        app: *mut c_void,
+    ) -> Option<(bool, bool)> {
+        let key_down = &state.found.key_down;
+        // SAFETY: the dispatcher's live key-down, laid out as the locator verified.
+        let key = std::panic::catch_unwind(|| unsafe { read_key(event, key_down) })
+            .ok()
+            .flatten()?;
+        if key.control != 1 {
+            return None;
+        }
+        let Some((dir, mode)) = key.selection_key() else {
+            if matches!(key.name.as_slice(), b"up" | b"down") {
+                live.note("other key", || {
+                    format!(
+                        "{} is not one of its keys; left to the client",
+                        key.describe()
+                    )
+                });
+            }
+            return None;
+        };
+        live.note("seen", || format!("{} seen", key.describe()));
+        if mode == line_select::Mode::Move && !live.moves() {
+            live.note("quick reply", || {
+                "Ctrl+Up/Down are QuickReply's (on when Discord started); left to it".to_owned()
+            });
+            return None;
+        }
+        let Some(id) = focused(window, state.found.focused).filter(|id| id[0] != 0) else {
+            live.note("focus", || {
+                format!(
+                    "{}: nothing has the focus; left to the client",
+                    key.describe()
+                )
+            });
+            return None;
+        };
+        let (editor, entity) = {
+            let b = boxes();
+            (b.editor_of(id), b.message_box(id))
+        };
+        let Some(entity) = entity else {
+            live.note("not a box", || match editor {
+                Some(e) => format!(
+                    "{}: the focused editor {e:#x} is not a message box the chat bar drew; left to the client",
+                    key.describe()
+                ),
+                None => format!(
+                    "{}: the focus {id:?} is no editor the focus observer saw; left to the client",
+                    key.describe()
+                ),
+            });
+            return None;
+        };
+        // SAFETY: on the UI thread inside the client's key dispatch, with its own window, owned
+        // key-down and app; `state.dispatch` is the original.
+        unsafe {
+            live.press(
+                state.dispatch,
+                key_down,
+                window,
+                event,
+                app,
+                dir,
+                mode,
+                entity,
+            )
+        }
     }
 
     /// The window's focused `FocusId` (`[0, _]` for none).
@@ -543,6 +681,27 @@ mod tests {
     fn select(e: &[u8; 0x100]) -> Option<crate::hooks::line_select::Dir> {
         // SAFETY: the stand-in is laid out as `layout` says and its key string is static.
         unsafe { select_key(e.as_ptr(), &layout()) }
+            .filter(|(_, mode)| *mode == crate::hooks::line_select::Mode::Select)
+            .map(|(dir, _)| dir)
+    }
+
+    #[test]
+    fn ctrl_up_and_down_move_and_are_told_in_the_log() {
+        use crate::hooks::line_select::{Dir, Mode};
+        let e = event("up", 1, 0, 0);
+        // SAFETY: as in `select`.
+        let key = unsafe { read_key(e.as_ptr(), &layout()) }.unwrap();
+        assert_eq!(key.selection_key(), Some((Dir::Up, Mode::Move)));
+        assert_eq!(key.describe(), "ctrl+up");
+        let e = event("down", 1, 0, 1);
+        // SAFETY: as above.
+        let key = unsafe { read_key(e.as_ptr(), &layout()) }.unwrap();
+        assert_eq!(key.selection_key(), Some((Dir::Down, Mode::Select)));
+        assert_eq!(key.describe(), "ctrl+shift+down");
+        let mut other = event("up", 1, 0, 0);
+        other[..4].copy_from_slice(&9u32.to_ne_bytes());
+        // SAFETY: as above.
+        assert_eq!(unsafe { read_key(other.as_ptr(), &layout()) }, None);
     }
 
     #[test]
@@ -550,11 +709,7 @@ mod tests {
         use crate::hooks::line_select::Dir;
         assert_eq!(select(&event("up", 1, 0, 1)), Some(Dir::Up));
         assert_eq!(select(&event("down", 1, 0, 1)), Some(Dir::Down));
-        assert_eq!(
-            select(&event("up", 1, 0, 0)),
-            None,
-            "Ctrl+Up is QuickReply's"
-        );
+        assert_eq!(select(&event("up", 1, 0, 0)), None, "Ctrl+Up moves");
         assert_eq!(
             select(&event("up", 0, 0, 1)),
             None,

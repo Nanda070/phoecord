@@ -1,11 +1,17 @@
 //! ComposerSelect (P.88): Ctrl+Shift+Up and Ctrl+Shift+Down extend the selection in the message
-//! box, as in Electron Discord and browsers.
+//! box, and Ctrl+Up and Ctrl+Down move the caret by paragraph, as in Electron Discord and
+//! browsers.
 //!
 //! Ctrl+Shift+Up moves the caret end of the selection to the start of its paragraph (a line
 //! ended by Enter or Shift+Enter), or, when it is there already, to the start of the paragraph
 //! before; Ctrl+Shift+Down to the end of its paragraph, then of the next one. The other end (the
 //! anchor) stays where it is. With the setting `wholeText` both keys go straight to the start or
 //! the end of the whole message.
+//!
+//! Ctrl+Up and Ctrl+Down ([`Mode::Move`]) take the caret to the same places without selecting:
+//! the same keys without Shift (Ctrl+Home/End, Ctrl+Left/Right, Left/Right), and never a bare
+//! Up or Down, which the client may take for "edit the last message". QuickReply declares
+//! Ctrl+Up/Down; when it is on when the loader starts, those keys stay QuickReply's.
 //!
 //! Phoenix binds no action to Ctrl+Shift+Up/Down. Its rich-text editor (Windows keymap of
 //! Stable 2.0.101321, context `RichTextEditor`) binds Shift+arrows, Ctrl+Shift+Left/Right and
@@ -35,6 +41,20 @@ pub const MAX_STEPS: usize = 2000;
 pub enum Dir {
     Up,
     Down,
+}
+
+/// Whether the keys select (Ctrl+Shift) or only move the caret (Ctrl).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Select,
+    Move,
+}
+
+impl Mode {
+    /// Whether Shift is held with the keys sent.
+    pub fn shift(self) -> bool {
+        self == Mode::Select
+    }
 }
 
 /// The selection as the editor keeps it: a byte range of its text, and whether the caret is at
@@ -100,19 +120,19 @@ pub fn target(text: &str, head: usize, dir: Dir, whole: bool) -> Option<usize> {
     (to != head).then_some(to)
 }
 
-/// One extend-selection keystroke the editor binds; Shift is held with each.
+/// One caret keystroke the editor binds; Shift is held with each to select ([`Mode`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// Ctrl+Shift+Home and Ctrl+Shift+End.
+    /// Ctrl+(Shift+)Home and Ctrl+(Shift+)End.
     TextStart,
     TextEnd,
-    /// Shift+Up and Shift+Down.
+    /// Shift+Up and Shift+Down (selecting only).
     LineUp,
     LineDown,
-    /// Ctrl+Shift+Left and Ctrl+Shift+Right.
+    /// Ctrl+(Shift+)Left and Ctrl+(Shift+)Right.
     WordLeft,
     WordRight,
-    /// Shift+Left and Shift+Right.
+    /// (Shift+)Left and (Shift+)Right.
     CharLeft,
     CharRight,
 }
@@ -157,6 +177,8 @@ pub struct Seek {
     target: usize,
     len: usize,
     phase: Phase,
+    /// Whether the lines phase runs (not when only moving: a bare Up may edit a message).
+    lines: bool,
     /// The way this phase goes (`true`: back), and the caret before its last step.
     back: Option<bool>,
     last: Option<usize>,
@@ -166,9 +188,15 @@ pub struct Seek {
 impl Seek {
     /// A seek to `target` in a text of `len` bytes.
     pub fn new(target: usize, len: usize) -> Seek {
+        Seek::for_mode(target, len, Mode::Select)
+    }
+
+    /// A seek for `mode`: moving only, it goes by words and characters, never by lines.
+    pub fn for_mode(target: usize, len: usize, mode: Mode) -> Seek {
         Seek {
             target,
             len,
+            lines: mode == Mode::Select,
             phase: Phase::Edge,
             back: None,
             last: None,
@@ -183,7 +211,8 @@ impl Seek {
 
     fn next_phase(&mut self) {
         self.phase = match self.phase {
-            Phase::Edge => Phase::Lines,
+            Phase::Edge if self.lines => Phase::Lines,
+            Phase::Edge => Phase::Words,
             Phase::Lines => Phase::Words,
             Phase::Words => Phase::Chars,
             Phase::Chars | Phase::Done => Phase::Done,
@@ -242,16 +271,17 @@ pub use live::{Dispatch, Live, Setup};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod live {
-    use super::{Dir, Seek, Selection, Step, target};
+    use super::{Dir, Mode, Seek, Selection, Step, target};
     use crate::hooks::abi::Memory;
     use crate::hooks::detour::ProcessMemory;
     use crate::hooks::guard::LogFn;
     use crate::hooks::input_handler::{Slot, entity_slot, is_rich_text_state, rich_text};
     use phoecord_sigs::locate::gpui::KeyDown;
     use phoecord_sigs::locate::text_selection::TextSelection;
+    use std::collections::HashMap;
     use std::ffi::c_void;
     use std::ops::Range;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, PoisonError};
 
     /// The dispatcher: window, owned key-down, app; whether it took the key, and whether it
     /// handled it.
@@ -261,6 +291,9 @@ mod live {
 
     /// `Option<String>::None` in a key-down's `key_char`: the capacity's niche.
     const NO_STRING: usize = 1 << 63;
+    /// How many lines of one kind are logged, and how many presses are told in full.
+    const LINES: u32 = 3;
+    const PRESSES: u32 = 20;
     /// The bytes of a key-down copied into a sent keystroke, and the buffer it is built in
     /// (larger than any `PlatformInput`).
     const EVENT_WORDS: usize = 0x40;
@@ -269,6 +302,8 @@ mod live {
     pub struct Setup {
         pub layout: TextSelection,
         pub whole: bool,
+        /// Whether Ctrl+Up/Down move the caret (not while QuickReply has those keys).
+        pub moves: bool,
         /// The client's allocator shim (`__rust_alloc`) and the key-down's destructor, as
         /// addresses.
         pub alloc: usize,
@@ -282,11 +317,12 @@ mod live {
     pub struct Live {
         layout: TextSelection,
         whole: bool,
+        moves: bool,
         alloc: Alloc,
         drop_event: DropEvent,
         image: Range<usize>,
         log: LogFn,
-        said: [AtomicBool; 4],
+        lines: Mutex<HashMap<&'static str, u32>>,
     }
 
     impl Live {
@@ -305,52 +341,96 @@ mod live {
             Live {
                 layout: setup.layout,
                 whole: setup.whole,
+                moves: setup.moves,
                 alloc,
                 drop_event,
                 image: setup.image,
                 log: setup.log,
-                said: Default::default(),
+                lines: Mutex::new(HashMap::new()),
             }
         }
 
-        fn once(&self, which: usize, line: &str) {
-            if !self.said[which].swap(true, Ordering::Relaxed) {
-                (self.log)(&format!("{}: {line}", super::ID));
+        /// Whether Ctrl+Up/Down are this plugin's.
+        pub fn moves(&self) -> bool {
+            self.moves
+        }
+
+        /// Logs a line of `kind`, at most [`LINES`] of each kind ([`PRESSES`] of `press`), so a
+        /// live run tells where a press stopped without flooding `loader.log`.
+        pub fn note(&self, kind: &'static str, line: impl FnOnce() -> String) {
+            let most = if kind == "press" { PRESSES } else { LINES };
+            let mut lines = self.lines.lock().unwrap_or_else(PoisonError::into_inner);
+            let n = lines.entry(kind).or_insert(0);
+            if *n < most {
+                *n += 1;
+                drop(lines);
+                (self.log)(&format!("{}: {}", super::ID, line()));
             }
         }
 
         /// The editor `entity`'s state, its text and selection, when each checks out.
         fn read(&self, mem: &dyn Memory, app: usize, entity: u64) -> Option<(String, Selection)> {
-            let Slot::Live { state, vtable } = entity_slot(mem, app, entity as usize) else {
-                return None;
+            let (state, vtable) = match entity_slot(mem, app, entity as usize) {
+                Slot::Live { state, vtable } => (state, vtable),
+                other => {
+                    self.note("slot", || {
+                        format!(
+                            "editor {entity:#x} is {other:?} in the entity map of app {app:#x}; key left alone"
+                        )
+                    });
+                    return None;
+                }
             };
             if !is_rich_text_state(mem, &self.image, vtable) {
-                self.once(
-                    0,
-                    "the focused message box is not a RichTextState; key left alone",
-                );
+                self.note("type", || {
+                    format!(
+                        "editor {entity:#x} (state {state:#x}, vtable {vtable:#x}) is not a RichTextState; key left alone"
+                    )
+                });
                 return None;
             }
-            let text = rich_text(mem, state).ok()?;
-            let reversed = {
-                let mut b = [0u8];
-                mem.read(state + self.layout.reversed, &mut b)
-                    .then_some(b[0])?
+            let text = match rich_text(mem, state) {
+                Ok(text) => text,
+                Err(why) => {
+                    self.note("text", || {
+                        format!(
+                            "editor {entity:#x}: its text was not read ({why:?}); key left alone"
+                        )
+                    });
+                    return None;
+                }
             };
-            let sel = Selection {
-                start: mem.word(state + self.layout.start)?,
-                end: mem.word(state + self.layout.end)?,
-                reversed: match reversed {
-                    0 => false,
-                    1 => true,
-                    _ => return None,
+            let mut b = [0u8];
+            let words = (
+                mem.word(state + self.layout.start),
+                mem.word(state + self.layout.end),
+                mem.read(state + self.layout.reversed, &mut b),
+            );
+            let sel = match words {
+                (Some(start), Some(end), true) if b[0] <= 1 => Selection {
+                    start,
+                    end,
+                    reversed: b[0] == 1,
                 },
+                _ => {
+                    self.note("selection", || {
+                        format!(
+                            "editor {entity:#x}: the selection was not read (start {:?}, end {:?}, reversed byte {:?}); key left alone",
+                            words.0,
+                            words.1,
+                            words.2.then_some(b[0])
+                        )
+                    });
+                    return None;
+                }
             };
             if !sel.fits(&text) {
-                self.once(
-                    1,
-                    "the editor's selection does not fit its text; key left alone",
-                );
+                self.note("fit", || {
+                    format!(
+                        "editor {entity:#x}: the selection {sel:?} does not fit its text of {} bytes; key left alone",
+                        text.len()
+                    )
+                });
                 return None;
             }
             Some((text, sel))
@@ -373,45 +453,83 @@ mod live {
             event: *mut u8,
             app: *mut c_void,
             dir: Dir,
+            mode: Mode,
             entity: u64,
         ) -> Option<(bool, bool)> {
             let mem = ProcessMemory;
             let (text, sel) = self.read(&mem, app as usize, entity)?;
-            let to = target(&text, sel.head(), dir, self.whole)?;
+            let Some(to) = target(&text, sel.head(), dir, self.whole) else {
+                self.note("stays", || {
+                    format!(
+                        "{dir:?}: the caret stays (at {} of {} bytes); key left to the client",
+                        sel.head(),
+                        text.len()
+                    )
+                });
+                return None;
+            };
             // The key-down as the client built it: copied into each keystroke sent.
             let mut original = [0u64; EVENT_WORDS];
             let copy = (key_down.held + 8).min(EVENT_WORDS * 8);
             // SAFETY: `original` is plain words, `copy` bytes of it.
             let bytes =
                 unsafe { std::slice::from_raw_parts_mut(original.as_mut_ptr().cast::<u8>(), copy) };
-            if !mem.read(event as usize, bytes)
-                || mem.word(event as usize + key_down.key_char)? != NO_STRING
-            {
+            if !mem.read(event as usize, bytes) {
+                self.note("event", || {
+                    format!(
+                        "the key-down at {:#x} was not read; key left alone",
+                        event as usize
+                    )
+                });
                 return None;
             }
-            let mut seek = Seek::new(to, text.len());
+            let key_char = mem.word(event as usize + key_down.key_char);
+            if key_char != Some(NO_STRING) {
+                // The keys sent carry none: `send` writes `None` over the copy's.
+                self.note("key_char", || {
+                    format!("the key-down carries a key_char (capacity word {key_char:x?}); the keys sent carry none")
+                });
+            }
+            let mut seek = Seek::for_mode(to, text.len(), mode);
             let mut head = sel.head();
             let mut last = None;
             while let Some(step) = seek.next(head) {
                 // SAFETY: the caller's contract; `original` is a key-down of this layout.
-                let Some(result) =
-                    (unsafe { self.send(dispatch, key_down, &original, window, app, step) })
-                else {
-                    self.once(
-                        2,
-                        "the client's allocator refused a keystroke; the selection stops there",
-                    );
+                let Some(result) = (unsafe {
+                    self.send(dispatch, key_down, &original, (window, app), step, mode)
+                }) else {
+                    self.note("alloc", || {
+                        "the client's allocator refused a keystroke; the selection stops there"
+                            .to_owned()
+                    });
                     break;
                 };
                 last = Some(result);
                 // The editor gone, or its text changed under the keys: stop there.
                 match self.read(&mem, app as usize, entity) {
                     Some((now_text, now)) if now_text == text => head = now.head(),
-                    _ => break,
+                    Some(_) => {
+                        self.note("changed", || {
+                            "the text changed under the keys; the selection stops there".to_owned()
+                        });
+                        break;
+                    }
+                    None => break,
                 }
             }
+            self.note("press", || {
+                format!(
+                    "{mode:?} {dir:?}: caret {} (anchor {}) of {} bytes, target {to}, {} keys sent, caret now {head}",
+                    sel.head(),
+                    sel.anchor(),
+                    text.len(),
+                    seek.steps()
+                )
+            });
             if head != to {
-                self.once(3, &format!("the caret stopped at {head}, not {to}"));
+                self.note("stopped", || {
+                    format!("the caret stopped at {head}, not {to}")
+                });
             }
             let result = last?;
             // SAFETY: the dispatcher owns `event` and would have dropped it; it is not passed on.
@@ -419,20 +537,20 @@ mod live {
             Some(result)
         }
 
-        /// Sends `step` as a key-down built from `original`: Shift (and Ctrl when the step
-        /// wants it) held, its key name in a string of the client's own allocator, which the
+        /// Sends `step` as a key-down built from `original`: Shift when `mode` selects, Ctrl
+        /// when the step wants it, its key name in a string of the client's own allocator, which the
         /// dispatcher drops with the event. `None` when the allocator refused.
         ///
         /// # Safety
-        /// As [`Live::press`]; `original` is the key-down's first bytes, with no `key_char`.
+        /// As [`Live::press`]; `original` is the key-down's first bytes.
         unsafe fn send(
             &self,
             dispatch: Dispatch,
             key_down: &KeyDown,
             original: &[u64; EVENT_WORDS],
-            window: *mut c_void,
-            app: *mut c_void,
+            (window, app): (*mut c_void, *mut c_void),
             step: Step,
+            mode: Mode,
         ) -> Option<(bool, bool)> {
             let name = step.key().as_bytes();
             // SAFETY: the client's `__rust_alloc` with a non-zero size and alignment 1.
@@ -456,8 +574,11 @@ mod live {
                 e.add(key_down.key + 16)
                     .cast::<usize>()
                     .write_unaligned(name.len());
+                e.add(key_down.key_char)
+                    .cast::<usize>()
+                    .write_unaligned(NO_STRING);
                 e.add(key_down.control).write(u8::from(step.ctrl()));
-                e.add(key_down.shift).write(1);
+                e.add(key_down.shift).write(u8::from(mode.shift()));
                 e.add(key_down.alt).write(0);
                 e.add(key_down.platform).write(0);
             }
@@ -698,6 +819,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn moving_reaches_every_target_without_a_bare_up_or_down() {
+        for width in [8, 200] {
+            for start in 0..=MESSAGE.len() {
+                for dir in [Dir::Up, Dir::Down] {
+                    let Some(to) = target(MESSAGE, start, dir, false) else {
+                        continue;
+                    };
+                    let mut e = Editor::new(MESSAGE, width, start, start);
+                    let mut seek = Seek::for_mode(to, MESSAGE.len(), Mode::Move);
+                    while let Some(step) = seek.next(e.head) {
+                        assert!(
+                            !matches!(step, Step::LineUp | Step::LineDown),
+                            "a bare Up or Down may edit the last message"
+                        );
+                        e.apply(step);
+                    }
+                    assert_eq!(e.head, to, "width {width}, from {start}, {dir:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_selecting_holds_shift() {
+        assert!(Mode::Select.shift());
+        assert!(!Mode::Move.shift());
     }
 
     #[test]
