@@ -337,9 +337,21 @@ impl Proxy {
         query: Option<&str>,
         body: &mut Option<Val>,
     ) -> RequestOutcome {
+        self.on_request_as(None, method, route, query, body)
+    }
+
+    /// [`Proxy::on_request_with_query`] for the request of one account (its token's owner).
+    pub fn on_request_as(
+        &self,
+        session: Option<u64>,
+        method: &str,
+        route: &str,
+        query: Option<&str>,
+        body: &mut Option<Val>,
+    ) -> RequestOutcome {
         let (outcome, effects) = self
             .engine
-            .on_request_with_query(method, route, query, body);
+            .on_request_as(session, method, route, query, body);
         self.deliver(effects);
         outcome
     }
@@ -358,9 +370,22 @@ impl Proxy {
         status: u16,
         body: &mut Val,
     ) -> bool {
+        self.on_response_as(None, method, route, query, status, body)
+    }
+
+    /// [`Proxy::on_response_with_query`] for the answer to one account's request.
+    pub fn on_response_as(
+        &self,
+        session: Option<u64>,
+        method: &str,
+        route: &str,
+        query: Option<&str>,
+        status: u16,
+        body: &mut Val,
+    ) -> bool {
         let (changed, effects) = self
             .engine
-            .on_response_with_query(method, route, query, status, body);
+            .on_response_as(session, method, route, query, status, body);
         self.deliver(effects);
         changed
     }
@@ -377,9 +402,19 @@ impl Proxy {
         self.engine.on_dispatch(payload)
     }
 
+    /// [`Proxy::on_dispatch`] for the gateway connection of one account.
+    pub fn on_dispatch_as(&self, session: Option<u64>, payload: Val) -> DispatchResult {
+        self.engine.on_dispatch_as(session, payload)
+    }
+
     /// A client → server payload.
     pub fn on_send(&self, payload: &mut Val) -> SendResult {
-        let mut result = self.engine.on_send(payload);
+        self.on_send_as(None, payload)
+    }
+
+    /// [`Proxy::on_send`] for the gateway connection of one account.
+    pub fn on_send_as(&self, session: Option<u64>, payload: &mut Val) -> SendResult {
+        let mut result = self.engine.on_send_as(session, payload);
         self.publish(std::mem::take(&mut result.locals));
         result
     }

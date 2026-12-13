@@ -188,10 +188,14 @@ impl OnePingPerDm {
             return None;
         }
         t.types.insert(channel, kind);
-        if me.is_some() && message.id_at(&["author", "id"]) == me {
-            // Sending a message reads the channel.
+        let author = message.id_at(&["author", "id"]);
+        if author.is_some() && (author == me || host.self_ids().contains(&author.unwrap_or(0))) {
+            // Sending a message reads the channel. The client may hold several accounts: a message
+            // of any of them is never made quiet, even when this dispatch's connection is unknown.
             drop(t);
-            self.flush(host, channel);
+            if author == me {
+                self.flush(host, channel);
+            }
             return None;
         }
         let first = t.unread.insert(channel);
@@ -401,6 +405,35 @@ mod tests {
         dispatch(&p, &mut h, "MESSAGE_CREATE", &message(15, 5, DM, ME));
         let (_, after_mine) = dispatch(&p, &mut h, "MESSAGE_CREATE", &message(16, 5, DM, FRIEND));
         assert!(!quiet(&after_mine));
+    }
+
+    #[test]
+    fn a_message_of_any_own_account_is_never_quiet_whichever_connection_it_came_on() {
+        const ALT: u64 = 3;
+        let p = OnePingPerDm::new();
+        // The dispatch's connection is the alt account's (or unknown): ME is only another account.
+        let mut h = Rec {
+            self_id: Some(ALT),
+            other_accounts: vec![ME],
+            ..Rec::default()
+        };
+        dispatch(&p, &mut h, "MESSAGE_CREATE", &message(10, 5, DM, FRIEND));
+        for id in [11, 12] {
+            let (v, m) = dispatch(&p, &mut h, "MESSAGE_CREATE", &message(id, 5, DM, ME));
+            assert_eq!(v, Verdict::Pass);
+            assert!(!quiet(&m));
+        }
+        // Nothing known about the sender's connection at all: the account list still protects.
+        let mut h = Rec {
+            self_id: None,
+            other_accounts: vec![ME],
+            ..Rec::default()
+        };
+        let (_, m) = dispatch(&p, &mut h, "MESSAGE_CREATE", &message(13, 5, DM, ME));
+        assert!(!quiet(&m));
+        // A friend's second message is still quiet.
+        let (_, m) = dispatch(&p, &mut h, "MESSAGE_CREATE", &message(14, 5, DM, FRIEND));
+        assert!(quiet(&m));
     }
 
     #[test]

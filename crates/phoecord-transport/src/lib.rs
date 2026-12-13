@@ -208,6 +208,13 @@ impl Engine {
             && self.chain.has_menu_conditions()
     }
 
+    /// An account a connection proved (its token) is one of this client's accounts.
+    fn know(&self, account: Option<u64>) {
+        if let Some(id) = account {
+            self.shared.account.lock().unwrap().known_ids.insert(id);
+        }
+    }
+
     /// A REST request: plugins may rewrite `body`, answer it themselves or let it through.
     pub fn on_request(
         &self,
@@ -227,6 +234,20 @@ impl Engine {
         query: Option<&str>,
         body: &mut Option<Val>,
     ) -> (RequestOutcome, Effects) {
+        self.on_request_as(None, method, route, query, body)
+    }
+
+    /// [`Engine::on_request_with_query`] for the request of one account (the owner of the REST
+    /// token, see [`account::token_user_id`]); `None` when it is unknown.
+    pub fn on_request_as(
+        &self,
+        session: Option<u64>,
+        method: &str,
+        route: &str,
+        query: Option<&str>,
+        body: &mut Option<Val>,
+    ) -> (RequestOutcome, Effects) {
+        self.know(session);
         let cfg = self.cfg();
         self.shared
             .dev
@@ -242,7 +263,9 @@ impl Engine {
             .lock()
             .unwrap()
             .record_request(method, route, body.as_ref());
-        let mut host = ProxyHost::new(&self.shared, &cfg).with_query(query);
+        let mut host = ProxyHost::new(&self.shared, &cfg)
+            .with_query(query)
+            .with_session(session);
         let outcome = self
             .chain
             .rest_request(&mut host, method, route, body.as_mut());
@@ -266,7 +289,7 @@ impl Engine {
         if matches!(outcome, RequestOutcome::Forward { .. })
             && let Some((channel, message)) = message_delete(method, route)
         {
-            let local = self.local_delete(channel, message);
+            let local = self.local_delete(session, channel, message);
             effects.locals.extend(local.locals);
             effects.frames.extend(local.frames);
         }
@@ -278,7 +301,7 @@ impl Engine {
     /// optimistic removal in Phoenix is local and fires this same request at once (checked live,
     /// 2026-11-27), so the request is the moment. Only an observation: the payload never reaches
     /// the client, and a verdict on it does not stop the delete.
-    fn local_delete(&self, channel: u64, message: u64) -> Effects {
+    fn local_delete(&self, session: Option<u64>, channel: u64, message: u64) -> Effects {
         let guild = self
             .shared
             .account
@@ -290,7 +313,7 @@ impl Engine {
         let mut payload = local_delete_payload(channel, message, guild);
         let cfg = self.cfg();
         let mut extra = Vec::new();
-        let mut host = ProxyHost::new(&self.shared, &cfg);
+        let mut host = ProxyHost::new(&self.shared, &cfg).with_session(session);
         self.chain
             .dispatch(&mut host, LOCAL_DELETE_EVENT, &mut payload, &mut extra);
         extra.append(&mut host.locals);
@@ -318,9 +341,22 @@ impl Engine {
         status: u16,
         body: &mut Val,
     ) -> (bool, Effects) {
+        self.on_response_as(None, method, route, query, status, body)
+    }
+
+    /// [`Engine::on_response_with_query`] for the answer to one account's request.
+    pub fn on_response_as(
+        &self,
+        session: Option<u64>,
+        method: &str,
+        route: &str,
+        query: Option<&str>,
+        status: u16,
+        body: &mut Val,
+    ) -> (bool, Effects) {
         let cfg = self.cfg();
         if status < 300 && self.wants_message_facts(method, route) {
-            let me = self.shared.account.lock().unwrap().user_id;
+            let me = session.or(self.shared.account.lock().unwrap().user_id);
             message_facts::see_response(route, body, me);
         }
         self.shared
@@ -333,7 +369,9 @@ impl Engine {
                     body: body.clone(),
                 }
             });
-        let mut host = ProxyHost::new(&self.shared, &cfg).with_query(query);
+        let mut host = ProxyHost::new(&self.shared, &cfg)
+            .with_query(query)
+            .with_session(session);
         let outcome = self
             .chain
             .rest_response(&mut host, method, route, status, body);
@@ -342,7 +380,14 @@ impl Engine {
     }
 
     /// A server → client payload: learn from it, then let plugins change it.
-    pub fn on_dispatch(&self, mut payload: Val) -> DispatchResult {
+    pub fn on_dispatch(&self, payload: Val) -> DispatchResult {
+        self.on_dispatch_as(None, payload)
+    }
+
+    /// [`Engine::on_dispatch`] for a dispatch that arrived on the gateway connection of `session`'s
+    /// account (`None`: unknown, the newest READY's account stands in). A `READY` names its own
+    /// account, whatever `session` says.
+    pub fn on_dispatch_as(&self, session: Option<u64>, mut payload: Val) -> DispatchResult {
         let cfg = self.cfg();
         let mut extra = Vec::new();
         let name = if payload.get("op").and_then(Val::as_i64) == Some(0) {
@@ -366,10 +411,14 @@ impl Engine {
                 payload: payload.clone(),
             });
         if let Some(d) = payload.get("d") {
+            let ready_user = (name == "READY")
+                .then(|| d.id_at(&["user", "id"]))
+                .flatten();
+            let session = ready_user.or(session);
             let me = {
                 let mut account = self.shared.account.lock().unwrap();
                 account.track(&name, d);
-                account.user_id
+                session.or(account.user_id)
             };
             if name.starts_with("MESSAGE_") && self.chain.has_menu_conditions() {
                 message_facts::see_dispatch(&name, d, me);
@@ -384,7 +433,8 @@ impl Engine {
                 self.log_ready_servers(d);
             }
         }
-        let mut host = ProxyHost::new(&self.shared, &cfg);
+        let session = ready_user_of(&name, &payload).or(session);
+        let mut host = ProxyHost::new(&self.shared, &cfg).with_session(session);
         let outcome = self
             .chain
             .dispatch(&mut host, &name, &mut payload, &mut extra);
@@ -445,6 +495,14 @@ impl Engine {
 
     /// A client → server payload.
     pub fn on_send(&self, payload: &mut Val) -> SendResult {
+        self.on_send_as(None, payload)
+    }
+
+    /// [`Engine::on_send`] for a payload of one gateway connection's account. An `IDENTIFY`
+    /// names its account by its token, so the plugins see it as that account's even before `READY`.
+    pub fn on_send_as(&self, session: Option<u64>, payload: &mut Val) -> SendResult {
+        let session = identify_account(payload).or(session);
+        self.know(session);
         let cfg = self.cfg();
         let Some(op) = payload.get("op").and_then(Val::as_i64) else {
             return SendResult {
@@ -477,7 +535,7 @@ impl Engine {
             dropped.is_some()
         };
         let dms = cfg.is_enabled("pin_dms") && full_ready::ask_private_channels(payload);
-        let mut host = ProxyHost::new(&self.shared, &cfg);
+        let mut host = ProxyHost::new(&self.shared, &cfg).with_session(session);
         let outcome = self.chain.send(&mut host, op, payload);
         SendResult {
             changed: full || dms || outcome == Outcome::Changed,
@@ -585,6 +643,23 @@ pub fn queued_frame(op: i64, payload: Val) -> Val {
     v.set("op", Val::Int(op));
     v.set("d", payload);
     v
+}
+
+/// The account a `READY` frame names.
+fn ready_user_of(name: &str, payload: &Val) -> Option<u64> {
+    (name == "READY")
+        .then(|| payload.id_at(&["d", "user", "id"]))
+        .flatten()
+}
+
+/// The account an `IDENTIFY` (op 2) frame's token belongs to; remembered as a known account.
+pub fn identify_account(payload: &Val) -> Option<u64> {
+    if payload.get("op").and_then(Val::as_i64) != Some(2) {
+        return None;
+    }
+    payload
+        .str_at(&["d", "token"])
+        .and_then(account::token_user_id)
 }
 
 #[cfg(test)]
@@ -785,6 +860,54 @@ mod tests {
         e.chain.set_enabled(["blocks".to_string()]);
         let (outcome, _) = e.on_request("DELETE", "/channels/11/messages/50", &mut None);
         assert!(matches!(outcome, RequestOutcome::Reply { .. }));
+    }
+
+    #[test]
+    fn two_connections_each_dispatch_sees_its_own_account() {
+        use std::sync::{Arc, Mutex};
+        type Seen = Vec<(Option<u64>, Vec<u64>)>;
+        struct Probe(Arc<Mutex<Seen>>);
+        static M: std::sync::OnceLock<phoecord_core::Manifest> = std::sync::OnceLock::new();
+        impl phoecord_core::Plugin for Probe {
+            fn manifest(&self) -> &phoecord_core::Manifest {
+                M.get_or_init(|| phoecord_core::Manifest::new("probe", "probe", "0", ""))
+            }
+            fn wants(&self, e: &EventKind) -> bool {
+                matches!(e, EventKind::Dispatch { .. })
+            }
+            fn on_event(
+                &self,
+                h: &mut dyn phoecord_core::Host,
+                _: phoecord_core::Event<'_>,
+            ) -> phoecord_core::Verdict {
+                self.0.lock().unwrap().push((h.self_id(), h.self_ids()));
+                phoecord_core::Verdict::Pass
+            }
+        }
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let dir =
+            std::env::temp_dir().join(format!("phoecord-test-two-conn-{}", std::process::id()));
+        let e = Engine::new(
+            Chain::new(vec![Box::new(Probe(seen.clone()))]),
+            Shared::new(dir),
+            Config::default(),
+        );
+        e.chain.set_enabled(["probe".to_string()]);
+        let ready = |id: &str| {
+            Val::from_json(serde_json::json!({"op":0,"t":"READY","d":{"user":{"id":id}}}))
+        };
+        let msg = Val::from_json(serde_json::json!({"op":0,"t":"MESSAGE_CREATE","d":{"id":"9"}}));
+        e.on_dispatch_as(Some(1), ready("1"));
+        e.on_dispatch_as(Some(2), ready("2"));
+        // A message on the first connection, after the second one's READY.
+        e.on_dispatch_as(Some(1), msg.clone());
+        e.on_dispatch_as(Some(2), msg.clone());
+        // A connection that is unknown falls back to the newest READY.
+        e.on_dispatch(msg);
+        let seen = seen.lock().unwrap().clone();
+        let ids: Vec<Option<u64>> = seen.iter().map(|s| s.0).collect();
+        assert_eq!(ids, vec![Some(1), Some(2), Some(1), Some(2), Some(2)]);
+        assert!(seen[2..].iter().all(|s| s.1 == vec![1, 2]));
     }
 
     #[test]

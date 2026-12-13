@@ -1010,6 +1010,12 @@ pub trait Host {
     fn kv_set(&mut self, key: &str, value: Val);
     /// The signed-in user's id, once the gateway READY has been seen.
     fn self_id(&self) -> Option<u64>;
+    /// Every account this client is known to hold (the account switcher keeps several, each with
+    /// its own gateway connection), `self_id` included. For a check that must hold whichever
+    /// connection an event came from: "is this author one of my accounts".
+    fn self_ids(&self) -> Vec<u64> {
+        self.self_id().into_iter().collect()
+    }
     /// Desktop notification (rate-limited by the host).
     fn notify(&mut self, title: &str, body: &str);
     fn log(&mut self, message: &str);

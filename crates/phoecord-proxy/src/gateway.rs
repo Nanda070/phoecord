@@ -183,6 +183,9 @@ where
     // The newest presence update the client sent, and which plugins were on when it went out:
     // when the set changes (config reload) it is replayed through the chain, so a switch applies at once.
     let mut last_presence: Option<Val> = None;
+    // The account of this connection (its IDENTIFY token, then its READY): the client may hold
+    // several accounts, each with its own connection through this proxy.
+    let mut session: Option<u64> = None;
     let mut active = app.chain.enabled_ids();
     // Payloads plugins queue outside a gateway frame (REST events, timers) arrive here while this
     // connection is the newest one; `_live` unregisters it when the bridge ends.
@@ -212,7 +215,10 @@ where
                         name = v.str_at(&["t"]).map(str::to_string);
                         app.stats.decoded.fetch_add(1, Ordering::Relaxed);
                         app.record(codec, &v);
-                        let d = app.on_dispatch(v);
+                        if name.as_deref() == Some("READY") {
+                            session = v.id_at(&["d", "user", "id"]).or(session);
+                        }
+                        let d = app.on_dispatch_as(session, v);
                         if name.as_deref() == Some("READY") && !app.engine.missing_guilds().is_empty() {
                             app.complete_missing_guilds();
                         }
@@ -262,7 +268,8 @@ where
                         if v.get("op").and_then(Val::as_i64) == Some(3) {
                             last_presence = Some(v.clone());
                         }
-                        let r = app.on_send(&mut v);
+                        session = phoecord_transport::identify_account(&v).or(session);
+                        let r = app.on_send_as(session, &mut v);
                         sends = r.sends;
                         if r.drop {
                             None
@@ -297,7 +304,7 @@ where
                 if now != active {
                     active = now;
                     if let Some(mut p) = last_presence.clone() {
-                        let r = app.on_send(&mut p);
+                        let r = app.on_send_as(session, &mut p);
                         if !r.drop {
                             u_tx.send(frame(send_codec, None, send_codec.encode(&p))?).await?;
                             tracing::info!("status re-sent (plugins changed)");

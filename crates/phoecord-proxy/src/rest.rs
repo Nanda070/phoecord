@@ -183,6 +183,12 @@ async fn forward(
     app.net.observe(up.host(), parts.uri.path(), &parts.headers);
     let method = parts.method.as_str().to_string();
     let route = route_of(parts.uri.path());
+    // The account of the token this request carries (several accounts share this proxy).
+    let session = parts
+        .headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(phoecord_transport::account::token_user_id);
     // Plugins see the path as `route` and the query only through `Host::request_query`.
     let query = parts.uri.query().map(str::to_string);
 
@@ -264,7 +270,7 @@ async fn forward(
 
     let read = started.elapsed();
     let chain_at = Instant::now();
-    let changed = match app.on_request_with_query(&method, &route, query.as_deref(), &mut json) {
+    let changed = match app.on_request_as(session, &method, &route, query.as_deref(), &mut json) {
         RequestOutcome::Reply { status, body } => return Ok(local_reply(status, body)),
         RequestOutcome::Forward { changed } => changed,
     };
@@ -349,7 +355,7 @@ async fn forward(
         let mut plain = plain;
         if let Ok(j) = serde_json::from_slice(&plain) {
             let mut v = Val::from_json(j);
-            if app.on_response_with_query(&method, &route, query.as_deref(), status, &mut v) {
+            if app.on_response_as(session, &method, &route, query.as_deref(), status, &mut v) {
                 plain = Bytes::from(serde_json::to_vec(&v.to_json())?);
             }
             crate::profile_cache::remember(&path, query.as_deref(), &v);

@@ -463,6 +463,9 @@ pub struct ProxyHost<'a> {
     pub locals: Vec<Val>,
     /// Query string of the REST call being handled ([`Host::request_query`]).
     query: Option<String>,
+    /// The account of the connection the event arrived on (a gateway session, a REST token),
+    /// when the transport knows it; `Host::self_id` answers it before the newest READY's account.
+    session: Option<u64>,
 }
 
 impl<'a> ProxyHost<'a> {
@@ -475,7 +478,14 @@ impl<'a> ProxyHost<'a> {
             sends: Vec::new(),
             locals: Vec::new(),
             query: None,
+            session: None,
         }
+    }
+
+    /// The same host for an event of the connection that belongs to this account.
+    pub fn with_session(mut self, account: Option<u64>) -> ProxyHost<'a> {
+        self.session = account;
+        self
     }
 
     /// The same host for one REST call with this query string (no leading `?`).
@@ -557,7 +567,17 @@ impl Host for ProxyHost<'_> {
     }
 
     fn self_id(&self) -> Option<u64> {
-        self.shared.account.lock().unwrap().user_id
+        self.session
+            .or_else(|| self.shared.account.lock().unwrap().user_id)
+    }
+
+    fn self_ids(&self) -> Vec<u64> {
+        let account = self.shared.account.lock().unwrap();
+        let mut ids: Vec<u64> = account.known_ids.iter().copied().collect();
+        ids.extend(account.user_id.into_iter().chain(self.session));
+        ids.sort_unstable();
+        ids.dedup();
+        ids
     }
 
     fn request_query(&self) -> Option<String> {
@@ -1275,6 +1295,31 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         assert_eq!(h.setting("missing"), None);
         h.begin_plugin("unknown_plugin");
         assert_eq!(h.setting("emoji_size"), None);
+    }
+
+    #[test]
+    fn two_accounts_each_connection_reads_its_own_self_id() {
+        let shared = Shared::new(temp("two-accounts"));
+        let cfg = Config::default();
+        for id in ["1", "2"] {
+            shared.account.lock().unwrap().track(
+                "READY",
+                &Val::from_json(
+                    serde_json::from_str(&format!(r#"{{"user":{{"id":"{id}"}}}}"#)).unwrap(),
+                ),
+            );
+        }
+        // The newest READY (account 2) is only the fallback for an unknown connection.
+        let unknown = ProxyHost::new(&shared, &cfg);
+        assert_eq!(unknown.self_id(), Some(2));
+        let first = ProxyHost::new(&shared, &cfg).with_session(Some(1));
+        assert_eq!(first.self_id(), Some(1));
+        let second = ProxyHost::new(&shared, &cfg).with_session(Some(2));
+        assert_eq!(second.self_id(), Some(2));
+        // Every host knows both accounts.
+        for h in [&unknown, &first, &second] {
+            assert_eq!(h.self_ids(), vec![1, 2]);
+        }
     }
 
     #[test]
