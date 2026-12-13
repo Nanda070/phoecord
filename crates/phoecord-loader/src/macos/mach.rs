@@ -53,6 +53,7 @@ unsafe extern "C" {
         set_maximum: libc::boolean_t,
         new_protection: vm_prot_t,
     ) -> kern_return_t;
+    pub fn mach_thread_self() -> mach_port_t;
     pub fn thread_suspend(thread: mach_port_t) -> kern_return_t;
     pub fn thread_resume(thread: mach_port_t) -> kern_return_t;
     pub fn thread_get_state(
