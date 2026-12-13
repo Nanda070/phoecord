@@ -911,7 +911,7 @@ mod tests {
             t0 + Duration::from_secs(1),
         );
         assert!((wash(&later) - WASH).abs() < 1e-6);
-        assert!(WASH >= 0.15, "Vencord's hsl(0 85% 61% / 15%)");
+        const { assert!(WASH >= 0.15, "Vencord's hsl(0 85% 61% / 15%)") };
         assert_eq!(later.around.unwrap().text, None);
     }
 
