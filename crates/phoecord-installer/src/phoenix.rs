@@ -348,7 +348,9 @@ pub mod gate_only {
     /// unchecked too.
     #[must_use]
     pub fn unchecked_build(exe: &Path, signatures: Option<&Path>) -> Option<GateOnlyWhy> {
-        let version = crate::pe_version::file_version(exe);
+        // A macOS Phoenix has no PE version: its bundle's Info.plist has it.
+        let version = crate::pe_version::file_version(exe)
+            .or_else(|| crate::discord_build::mac_bundle_version(exe));
         let (set, _) = SignatureSet::load_with_builtin(signatures.filter(|d| d.is_dir()));
         match version {
             Some(v) if has_table(&set, &v) => None,
