@@ -15,6 +15,22 @@ pub fn sret_thunk(target: usize) -> Result<usize, DetourError> {
     place_code(&phoecord_sigs::arm64::sret_caller(target))
 }
 
+/// [`sret_thunk`] of `target`, one per target for the life of the process. Panics when no page
+/// can be mapped for it: the loader's worker runs under `catch_unwind`, so that turns off what
+/// was being set up, not the client.
+pub fn x86_shaped(target: usize) -> usize {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static THUNKS: OnceLock<Mutex<HashMap<usize, usize>>> = OnceLock::new();
+    let mut thunks = THUNKS
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *thunks
+        .entry(target)
+        .or_insert_with(|| sret_thunk(target).expect("a page for a thunk of the client's function"))
+}
+
 /// An executable stub that takes an arm64 call returning through `x8` and jumps to `detour`
 /// with the slot as its first argument and the others one register on, as x86-64 passes them
 /// (`phoecord_sigs::arm64::sret_callee`). The caller's return address is untouched, so `detour`

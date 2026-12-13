@@ -816,6 +816,22 @@ pub fn holds_nothing(mem: &dyn Memory, out: usize) -> bool {
     mem.word(out) == Some(0)
 }
 
+/// How the hooks call a client function that returns a large value, given as `(out, args...)`
+/// the x86-64 way: the function itself on x86-64; on arm64 (macOS, P.89), where the slot goes in
+/// `x8`, a thunk that moves it there (`crate::macos::call::x86_shaped`).
+#[cfg(target_os = "macos")]
+pub fn returns_through_slot(function: usize) -> usize {
+    crate::macos::call::x86_shaped(function)
+}
+
+/// How the hooks call a client function that returns a large value, given as `(out, args...)`
+/// the x86-64 way: the function itself on x86-64; on arm64 (macOS, P.89), where the slot goes in
+/// `x8`, a thunk that moves it there (`crate::macos::call::x86_shaped`).
+#[cfg(not(target_os = "macos"))]
+pub fn returns_through_slot(function: usize) -> usize {
+    function
+}
+
 impl Builders {
     /// The builders at these addresses, without the text element ([`Builders::with_text`]).
     ///
@@ -826,9 +842,9 @@ impl Builders {
         // SAFETY: forwarded from the caller's contract; a function pointer is one address.
         let function = |at: usize| unsafe { std::mem::transmute::<usize, Two>(at) };
         Builders {
-            div: function(div),
+            div: function(returns_through_slot(div)),
             push_child: function(push_child),
-            into_any: function(into_any),
+            into_any: function(returns_through_slot(into_any)),
             text: None,
             styling: None,
             layout: false,
@@ -980,7 +996,7 @@ impl Builders {
     #[cfg(target_pointer_width = "64")]
     pub unsafe fn with_text(self, text: usize) -> Builders {
         // SAFETY: forwarded from the caller's contract; a function pointer is one address.
-        let text = unsafe { std::mem::transmute::<usize, Two>(text) };
+        let text = unsafe { std::mem::transmute::<usize, Two>(returns_through_slot(text)) };
         Builders {
             text: Some(text),
             ..self

@@ -1930,44 +1930,33 @@ pub fn prepare_macos_settings(
     ) else {
         return off("no layouts for this build");
     };
-    // The functions that return a value through `x8`, called the x86-64 way through a thunk each.
-    let thunks = [
-        builders.rva,
-        builders.target.into_any_rva,
-        string.rva,
-        found.switch_row_rva,
-        found.switch_label_rva,
-        found.switch_into_any_rva,
-        sidebar.target.row_rva,
-        sidebar.target.clone_context_rva,
-        sidebar.target.clone_weak_rva,
-    ]
-    .map(|rva| crate::macos::call::sret_thunk(abs(rva)));
-    let [
-        Ok(div),
-        Ok(into_any),
-        Ok(text),
-        Ok(switch_row),
-        Ok(switch_label),
-        Ok(switch_into_any),
-        Ok(row),
-        Ok(clone_context),
-        Ok(clone_weak),
-    ] = thunks
-    else {
-        return off("cannot place the thunks of the client's functions");
-    };
-    // SAFETY: each address is the unique match of that function's locator in this image, or a
-    // thunk that calls it with the arguments in arm64's registers.
+    // `Builders::at` and `Switches::at` call their functions through thunks on arm64; the
+    // sidebar's row functions are given theirs here.
+    let thunk = |rva: u32| element::returns_through_slot(abs(rva));
+    let (row, clone_context, clone_weak) = (
+        thunk(sidebar.target.row_rva),
+        thunk(sidebar.target.clone_context_rva),
+        thunk(sidebar.target.clone_weak_rva),
+    );
+    // SAFETY: each address is the unique match of that function's locator in this image.
     let (builders, switches) = unsafe {
         (
-            element::Builders::at(div, abs(builders.target.push_child_rva), into_any)
-                .with_text(text)
-                .with_clicks(crate::hooks::click::Clicks::at(
-                    abs(clicks.target.interactivity_rva),
-                    abs(clicks.target.alloc_rva),
-                )),
-            switch::Switches::at(switch_row, switch_label, switch_into_any, switch_layout),
+            element::Builders::at(
+                abs(builders.rva),
+                abs(builders.target.push_child_rva),
+                abs(builders.target.into_any_rva),
+            )
+            .with_text(abs(string.rva))
+            .with_clicks(crate::hooks::click::Clicks::at(
+                abs(clicks.target.interactivity_rva),
+                abs(clicks.target.alloc_rva),
+            )),
+            switch::Switches::at(
+                abs(found.switch_row_rva),
+                abs(found.switch_label_rva),
+                abs(found.switch_into_any_rva),
+                switch_layout,
+            ),
         )
     };
     log.log(

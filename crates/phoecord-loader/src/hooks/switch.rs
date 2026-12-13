@@ -19,7 +19,7 @@
 //! shows the change at its next render, which GPUI's click handling asks for (`window.refresh()`
 //! on mouse up); that last part is **not confirmed on a running Phoenix** (2.5.1).
 
-use super::element::{ANY_ELEMENT_WORDS, SharedString};
+use super::element::{ANY_ELEMENT_WORDS, SharedString, returns_through_slot};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -188,7 +188,8 @@ struct Row([u8; ROW_MAX]);
 struct Any([usize; ANY_ELEMENT_WORDS]);
 
 impl Switches {
-    /// The functions at these addresses.
+    /// The functions at these addresses (each called through a thunk on arm64:
+    /// [`returns_through_slot`]).
     ///
     /// # Safety
     /// Each address must be the entry of that client function in this process.
@@ -197,9 +198,9 @@ impl Switches {
         // SAFETY: forwarded from the caller's contract; a function pointer is one address.
         unsafe {
             Switches {
-                row: std::mem::transmute::<usize, RowFn>(row),
-                label: std::mem::transmute::<usize, LabelFn>(label),
-                into_any: std::mem::transmute::<usize, IntoAnyFn>(into_any),
+                row: std::mem::transmute::<usize, RowFn>(returns_through_slot(row)),
+                label: std::mem::transmute::<usize, LabelFn>(returns_through_slot(label)),
+                into_any: std::mem::transmute::<usize, IntoAnyFn>(returns_through_slot(into_any)),
                 layout,
             }
         }
