@@ -25,6 +25,7 @@ pub mod character_counter;
 pub mod clear_urls;
 pub mod client_theme;
 pub mod commands;
+pub mod composer_select;
 pub mod copy_emoji_markdown;
 pub mod copy_file_contents;
 pub mod copy_user_urls;
@@ -1144,6 +1145,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/character_counter.ftl"),
     ),
+    (
+        "composer_select",
+        "en",
+        include_str!("../i18n/en/composer_select.ftl"),
+    ),
+    (
+        "composer_select",
+        "ru",
+        include_str!("../i18n/ru/composer_select.ftl"),
+    ),
 ];
 
 /// Hand [`I18N`] to the host's plugin strings, which answer `Host::t`.
@@ -1354,6 +1365,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(relationship_notifier::RelationshipNotifier::new()),
         Box::new(gif_paste::GifPaste::new()),
         Box::new(ctrl_enter_send::CtrlEnterSend::new()),
+        Box::new(composer_select::ComposerSelect::new()),
         Box::new(fake_nitro::FakeNitro::with_view(
             fake_nitro_view::shared_view(),
         )),
