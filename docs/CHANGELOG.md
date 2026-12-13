@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- macOS: `phoecord launch --channel phoenix` starts Discord's own Phoenix through PhoeCord's proxy (P.93), as Linux does without its loader: the plugins that work on Discord's traffic run on Mac; the ones that draw in Discord's window wait for the macOS UI (P.89). Phoenix starts in place through `open`, and the proxy of the launch stops when it quits. When macOS does not trust PhoeCord's CA, Discord is not started and the launch says to run `phoecord trust`
+
 ### Fixed
 
 - PermissionsViewer's 🛡 button beside a profile's role pills and BetterRoleDot's role dots are back on Phoenix Stable 2.0.101321 (off since 1.0.6). Its roles builder takes 13 arguments and PhoeCord's view wrap passed on only 11, which crashed Discord on opening a profile in 1.0.5. The wrap now passes on 16 to every target it wraps
@@ -15,6 +19,7 @@ PhoeCord 1.0.6: a hotfix for 1.0.5, where Discord crashed when a profile opened.
 ### Fixed
 
 - Portable: one PhoeCord proxy CA per PC. A portable folder no longer makes and trusts a CA of its own: it signs with the installed PhoeCord's CA (`%APPDATA%\phoecord`, only read) or, without an install, with one shared portable CA in `%LOCALAPPDATA%\PhoeCord-Portable` made once for every folder, and never adds a second PhoeCord certificate to Trusted Root. A folder that 1.0.5 gave its own CA removes exactly that certificate from Windows at its next launch and deletes its `ca.pem` / `ca.key`.
+- macOS: PhoeCord counted its CA as trusted when it was only in the login keychain. If the password prompt of `phoecord trust` or `setup` was cancelled, macOS keeps the certificate without trusting it and every connection through the proxy fails; the check now asks macOS itself (`security verify-cert`), `setup` trusts it again, and `phoecord trust` says when the trust did not stick (P.93)
 - Canary 2.0.101584: four more structural locators find their targets (110 → 114 of 118), plus the media viewer's layout: pane commands (the message menu names its items through a switch), staff flag (its readers moved into `ops/experiments/` modules), relationship counts (the Friends page builds the Pending label in a helper), and header name color (the name goes through builder methods before it is added). ImageZoom reads and writes the viewer's pan where this build keeps it, in an entity of its own (found by reads only; not run live yet). Still missed there: the message context menu (inlined push), the settings sidebar group, favorite media and poster.
 
 ## [1.0.5] - 2026-12-13
