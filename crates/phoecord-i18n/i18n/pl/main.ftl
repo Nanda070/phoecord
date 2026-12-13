@@ -928,7 +928,6 @@ cli-phoenix-linux-no-loader = Discord Phoenix (Linux): brak loadera w { $path };
 cli-phoenix-linux-locate-failed = Discord Phoenix (Linux): nie zlokalizowano celów hooków: { $why }
 cli-phoenix-mac-proxy = Discord Phoenix (macOS): tylko przez proxy PhoeCord; działają wtyczki, które przetwarzają ruch Discorda, a te, które rysują w oknie Discorda, nie są jeszcze dostępne na macOS
 cli-phoenix-mac-no-gate = Discord Phoenix (macOS): obejście blokady dostępu wymaga loadera PhoeCord, którego macOS jeszcze nie ma; uruchamianie przez proxy, a jeśli twoje konto nie ma dostępu, pojawi się ekran blokady Discorda
-cli-phoenix-mac-no-inject = Discord Phoenix (macOS): na macOS nic nie jest jeszcze ładowane do Discorda, więc dodatkowe biblioteki z --also-inject lub [phoenix] also_inject nie zostaną załadowane
 cli-err-phoenix-mac-ca-untrusted = Nie uruchomiono Discorda: łączy się przez proxy PhoeCord, ale macOS nie ufa lokalnemu CA PhoeCord ({ $path }), więc nie mógł się połączyć. Uruchom `phoecord trust` w Terminalu i wpisz hasło do Maca, gdy macOS o nie poprosi, a potem uruchom ponownie.
 cli-err-transport-phoenix-only = --transport in-process działa tylko z --channel phoenix
 cli-err-in-process-windows-only = Discord Phoenix działa w procesie tylko w Windowsie; użyj --transport auto lub proxy

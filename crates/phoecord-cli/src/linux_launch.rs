@@ -1,4 +1,5 @@
-//! `phoecord launch --channel phoenix` on Linux (task 3.4.3): Discord Phoenix started with
+//! `phoecord launch --channel phoenix` on Linux (task 3.4.3) and macOS (P.89, the same steps with
+//! `DYLD_INSERT_LIBRARIES` into PhoeCord's re-signed copy, `phoecord_installer::mac_copy`): Discord Phoenix started with
 //! PhoeCord's loader preloaded (`LD_PRELOAD`), the same `PHOECORD_*` variables as the Windows
 //! launch, and the proxy in front of it.
 //!
@@ -94,6 +95,14 @@ pub fn work_dir(exe: &Path) -> Option<PathBuf> {
     }
 }
 
+/// The variable the dynamic linker reads the libraries to insert from: `LD_PRELOAD` on Linux,
+/// `DYLD_INSERT_LIBRARIES` on macOS (colon-separated there).
+pub const PRELOAD_VAR: &str = if cfg!(target_os = "macos") {
+    "DYLD_INSERT_LIBRARIES"
+} else {
+    "LD_PRELOAD"
+};
+
 /// The command for `s`: its exe, arguments and variables, `LD_PRELOAD`, and where the settings
 /// page's "Restart Discord" finds this program again ([`ENV_LAUNCHER`]).
 pub fn command(
@@ -104,7 +113,7 @@ pub fn command(
     let mut c = std::process::Command::new(&s.exe);
     c.args(&s.args);
     c.envs(s.env.iter().map(|(k, v)| (k, v)));
-    c.env("LD_PRELOAD", preload(&s.dll, &s.also, existing_preload));
+    c.env(PRELOAD_VAR, preload(&s.dll, &s.also, existing_preload));
     c.env_remove(ENV_GATE_ONLY);
     if let Some(l) = launcher {
         c.env(ENV_LAUNCHER, l);
@@ -125,7 +134,7 @@ fn children() -> &'static Mutex<HashMap<u32, std::process::Child>> {
 /// Starts `s` with the loader preloaded; returns the process id.
 pub fn spawn(s: &Injected) -> Result<u32> {
     let launcher = std::env::current_exe().ok();
-    let existing = std::env::var("LD_PRELOAD").ok();
+    let existing = std::env::var(PRELOAD_VAR).ok();
     let child = command(s, existing.as_deref(), launcher.as_deref())
         .spawn()
         .with_context(|| format!("starting {}", s.exe.display()))?;
@@ -151,11 +160,25 @@ pub fn wait_exit(pid: u32) -> Result<u32> {
             .unwrap_or(0);
         return Ok(u32::try_from(code).unwrap_or(0));
     }
-    let proc = PathBuf::from(format!("/proc/{pid}"));
-    while proc.exists() && !is_zombie(&proc) {
+    while running(pid) {
         std::thread::sleep(Duration::from_millis(250));
     }
     Ok(0)
+}
+
+/// Whether the process `pid` (not our child) still runs: through `/proc` on Linux, `ps` on macOS.
+fn running(pid: u32) -> bool {
+    if cfg!(target_os = "linux") {
+        let proc = PathBuf::from(format!("/proc/{pid}"));
+        return proc.exists() && !is_zombie(&proc);
+    }
+    std::process::Command::new("/bin/ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .is_ok_and(|o| {
+            let stat = String::from_utf8_lossy(&o.stdout);
+            o.status.success() && !stat.trim().is_empty() && !stat.trim().starts_with('Z')
+        })
 }
 
 /// A process that has ended but was not reaped yet (`Z` in `/proc/<pid>/stat`).
@@ -290,7 +313,7 @@ mod tests {
                 ))
             })
             .collect();
-        assert_eq!(envs["LD_PRELOAD"].as_deref(), Some("/a/l.so:/x.so"));
+        assert_eq!(envs[PRELOAD_VAR].as_deref(), Some("/a/l.so:/x.so"));
         assert_eq!(envs[ENV_LAUNCHER].as_deref(), Some("/usr/bin/phoecord"));
         assert_eq!(envs[ENV_GATE_ONLY], None, "removed: no gate-only on Linux");
         assert_eq!(
