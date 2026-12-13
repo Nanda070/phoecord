@@ -238,6 +238,11 @@ pub struct RecordShape {
     /// one that makes a submenu's row clickable too ([`RecordShape::set_submenu`]); `None` for
     /// records that hold no such bytes.
     pub submenu: Option<(usize, usize)>,
+    /// The 2.0.x server menu's "disabled" byte: the builder sets "Mark As Read" (the anchor
+    /// PhoeCord's records are copied from) to `!has_unread`, so on a server with nothing unread
+    /// a copy would be drawn grey and run nothing. [`RecordShape::build`] clears it; `None` for
+    /// records that hold no such byte.
+    pub disabled: Option<usize>,
 }
 
 /// The first byte of a compact `SharedString` holding a `&'static str` (pointer at `+8`, length at
@@ -257,6 +262,7 @@ impl RecordShape {
         element_id: ELEMENT_ID,
         static_label: false,
         submenu: None,
+        disabled: None,
     };
 
     /// Discord 2.0.x's server menu (2.0.101321, 2.0.101329): the record its item constructor
@@ -271,6 +277,9 @@ impl RecordShape {
         element_id: 0x1a0,
         static_label: true,
         submenu: Some((0x477, 0x47b)),
+        // 2.0.101321: `xor al, 1; mov [record + 0x476], al` right after "Mark As Read" is built,
+        // `al` its server's unread test; the record pass reads it into the item.
+        disabled: Some(0x476),
     };
 
     /// Discord 2.0.101441's server menu record (Canary): [`RecordShape::SERVER_2_0`]'s id and label
@@ -279,6 +288,8 @@ impl RecordShape {
     pub const SERVER_2_0_498: RecordShape = RecordShape {
         size: 0x498,
         submenu: Some((0x487, 0x48b)),
+        // By the same 0x10 shift as the submenu bytes (the flags sit together on 2.0.101321).
+        disabled: Some(0x486),
         ..RecordShape::SERVER_2_0
     };
 
@@ -308,6 +319,14 @@ impl RecordShape {
         true
     }
 
+    /// Whether `record` (a native one, PhoeCord's template) is drawn disabled.
+    #[must_use]
+    pub fn is_disabled(&self, record: &[u8]) -> bool {
+        self.disabled
+            .and_then(|at| record.get(at))
+            .is_some_and(|b| *b != 0)
+    }
+
     /// This shape with `size` (the build's own item size).
     #[must_use]
     pub const fn sized(self, size: usize) -> RecordShape {
@@ -325,7 +344,8 @@ impl RecordShape {
     }
 
     /// PhoeCord's record: `template` with its label, element id and (where records have one) its
-    /// handler; everything else of the native record is kept as it is.
+    /// handler, never disabled (the template's disabled byte cleared); everything else of the
+    /// native record is kept as it is.
     #[must_use]
     pub fn build(
         &self,
@@ -351,6 +371,9 @@ impl RecordShape {
         put(&mut r, self.label_ptr, label_ptr);
         put(&mut r, self.label_len, label_len);
         r[self.element_id..self.element_id + 16].copy_from_slice(id);
+        if let Some(at) = self.disabled.filter(|at| *at < r.len()) {
+            r[at] = 0;
+        }
         r
     }
 }
@@ -528,9 +551,12 @@ mod tests {
         // The label is a whole static-form `SharedString`: 0x18, zeros, pointer, length.
         assert_eq!(r[0x1b8], STATIC_FORM);
         assert!(r[0x1b9..0x1c0].iter().all(|b| *b == 0));
-        // The id's tail and everything past the label are the template's.
+        // The id's tail and everything past the label are the template's, but the disabled
+        // byte: PhoeCord's records are never drawn disabled.
         assert_eq!(r[0x1b0..0x1b8], template[0x1b0..0x1b8]);
-        assert_eq!(r[0x1d0..], template[0x1d0..]);
+        assert_eq!(r[0x1d0..0x476], template[0x1d0..0x476]);
+        assert_eq!(r[0x476], 0);
+        assert_eq!(r[0x477..], template[0x477..]);
     }
 
     #[test]
@@ -629,6 +655,25 @@ mod tests {
             phoecord_entry(SUBMENU_ID.as_bytes(), &[inline_id("phoecord-0").unwrap()]),
             None
         );
+    }
+
+    #[test]
+    fn a_server_record_copied_from_a_disabled_anchor_is_enabled() {
+        // "Mark As Read" on a server with nothing unread: its disabled byte set.
+        for shape in [RecordShape::SERVER_2_0, RecordShape::SERVER_2_0_498] {
+            let mut template = vec![0u8; shape.size];
+            let at = shape.disabled.unwrap();
+            template[at] = 1;
+            template[at - 1] = 0x5a;
+            template[at + 1] = 0x5b;
+            assert!(shape.is_disabled(&template));
+            let id = inline_id(SUBMENU_ID).unwrap();
+            let r = shape.build(&template, (0, 0), 0x3000, SUBMENU_LABEL.len(), &id);
+            assert!(!shape.is_disabled(&r));
+            assert_eq!((r[at - 1], r[at + 1]), (0x5a, 0x5b));
+        }
+        assert_eq!(RecordShape::SERVER_2_0.disabled, Some(0x476));
+        assert!(!RecordShape::ITEM.is_disabled(&[1u8; 0x210]));
     }
 
     #[test]
