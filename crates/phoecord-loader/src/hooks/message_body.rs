@@ -158,6 +158,63 @@ pub fn find_in_row(mem: &dyn Memory, image: Image, out: usize, layout: Layout) -
     })
 }
 
+/// The slot of the body's view element in the row's element at `out`, reached from the row's
+/// element through slots their parents own only (inline, or in a `Vec` they point at): the place
+/// MessageLogger's earlier versions go right under, in the element the list measures. Of several
+/// bodies, the shallowest (the last of those): a reply's quoted preview is drawn before the
+/// message's own content, deeper in the row. `None` when the body is reached only through a
+/// pointer, or not at all (the row is then the place).
+pub fn find_slot_in_row(
+    mem: &dyn Memory,
+    image: Image,
+    out: usize,
+    layout: Layout,
+) -> Option<header_name::Found> {
+    let root = header_name::element_at(mem, image, out)?;
+    let mut seen = HashSet::new();
+    let mut best: Option<header_name::Found> = None;
+    // (element, its slot, depth, the parent's vtable RVA, the slot's offset)
+    let mut stack = vec![(root, out, 0usize, 0usize, 0usize)];
+    while let Some((node, slot, depth, parent_rva, offset)) = stack.pop() {
+        if seen.len() >= NODES || depth > DEPTH || !seen.insert(node.data) {
+            continue;
+        }
+        let mut buf = vec![0u8; node.size.min(header_name::SCAN)];
+        if !mem.read(node.data, &mut buf) {
+            continue;
+        }
+        let is_body = (layout.len..buf.len().saturating_sub(15))
+            .step_by(8)
+            .any(|o| {
+                header_name::word_in(&buf, o) == Some(layout.name)
+                    && header_name::word_in(&buf, o + 8) == Some(layout.name_len)
+            });
+        if is_body {
+            // The body's own elements are not looked into: a body holds no other body.
+            if depth > 0 && best.is_none_or(|b| depth <= b.depth) {
+                best = Some(header_name::Found {
+                    slot,
+                    depth,
+                    parent_rva,
+                    offset,
+                    at: 0,
+                });
+            }
+            continue;
+        }
+        let rva = node.vtable.wrapping_sub(image.base);
+        let children = header_name::children(mem, image, node, &buf);
+        // Reversed, so the first child is looked at first and a later one of the same depth
+        // wins.
+        for (child_slot, child, owned, child_offset) in children.into_iter().rev() {
+            if owned {
+                stack.push((child, child_slot, depth + 1, rva, child_offset));
+            }
+        }
+    }
+    best
+}
+
 /// What a row asks of its body.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ask {
@@ -173,6 +230,8 @@ pub struct Ask {
     /// slot spans the whole row and the body keeps its text in that column itself, so a child
     /// put above it without this went under the avatar (live on 2.0.101321, 2026-12-13).
     pub indent: f32,
+    /// A deleted message: its pictures get MessageLogger's red ([`super::media_tint`]).
+    pub media: bool,
 }
 
 struct Asked {
@@ -614,6 +673,22 @@ impl<M: Memory + Send + Sync + 'static> BodyHook<M> {
 
     /// Does `ask` to the body element at `out`.
     fn apply(&self, out: usize, ask: &Ask) {
+        if ask.media {
+            // Before the body is composed: its pictures are looked for in the closure's own
+            // element.
+            // SAFETY: the builders are the client's own and this runs right after the body's
+            // render closure, on its thread (`new`'s contract); `out` holds its element.
+            unsafe {
+                super::media_tint::tint_in(
+                    &self.builders,
+                    &self.memory,
+                    self.image,
+                    out,
+                    "body",
+                    &*self.log,
+                );
+            }
+        }
         let Some(root) = header_name::element_at(&self.memory, self.image, out) else {
             if once(&SAID_FAILED) {
                 (self.log)("message rows: body: its element could not be read; left as drawn");
@@ -926,6 +1001,41 @@ mod tests {
     }
 
     #[test]
+    fn the_bodys_slot_is_the_shallowest_owned_one_not_a_quoted_previews() {
+        let mem = Bytes::default();
+        let (out, _) = row(&mem);
+        let layout = Layout {
+            name: NAME,
+            name_len: 0x34,
+            len: LEN,
+        };
+        let boxed = 0x20_0000;
+        let found = find_slot_in_row(&mem, IMAGE, out, layout).unwrap();
+        assert_eq!((found.slot, found.depth), (boxed + 0x20, 1));
+        // A quoted preview before it, one box deeper, holding a body of its own.
+        let (inner, view2) = (0x40_0000, 0x41_0000);
+        zeros(&mem, inner, 0x80);
+        zeros(&mem, view2, 0x420);
+        element(&mem, boxed, inner, BOX);
+        element(&mem, inner, view2, VIEW);
+        mem.put(view2 + 0x330, &[5; LEN]);
+        mem.word(view2 + 0x330 + LEN, NAME);
+        mem.word(view2 + 0x330 + LEN + 8, 0x34);
+        let found = find_slot_in_row(&mem, IMAGE, out, layout).unwrap();
+        assert_eq!(
+            (found.slot, found.depth),
+            (boxed + 0x20, 1),
+            "not the preview's"
+        );
+        // Reached through a pointer only: no slot of the row's own.
+        let (out2, ptr_box) = (0x50_0000, 0x51_0000);
+        zeros(&mem, ptr_box, 0x80);
+        element(&mem, out2, ptr_box, BOX);
+        mem.word(ptr_box + 0x40, boxed + 0x20);
+        assert_eq!(find_slot_in_row(&mem, IMAGE, out2, layout), None);
+    }
+
+    #[test]
     fn an_ask_stays_for_every_draw_until_its_row_asks_again_and_the_oldest_go_past_the_limit() {
         let ask_of = |message: u64| Ask {
             message,
@@ -933,6 +1043,7 @@ mod tests {
             edits: None,
             content: None,
             indent: 0.0,
+            media: false,
         };
         let base = 0xABC0_0000_0000;
         let message = 0xABC0_0000;
@@ -1091,6 +1202,7 @@ mod tests {
             edits: Some(KitNode::text("helo (edited)", Tone::Muted, Size::Small)),
             content: None,
             indent: 0.0,
+            media: false,
         };
         ask(key(&mem, cell, LEN).unwrap(), asked);
         stand_in::take();
@@ -1160,6 +1272,7 @@ mod tests {
                     edits: Some(KitNode::text("helo (edited)", Tone::Muted, Size::Small)),
                     content: None,
                     indent,
+                    media: false,
                 },
             );
             hook.before(&call);

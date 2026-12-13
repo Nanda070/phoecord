@@ -6,8 +6,8 @@
 //! What it shows follows Vencord's MessageLogger and Translate (GPL-3.0-or-later, by Vendicated
 //! and contributors): `deleteStyle` (a red overlay over the whole message, Vencord's
 //! `hsl(0 85% 61% / 15%)`, the default here; or red text), with no line of its own under a
-//! deleted message; `inlineEdits` (earlier versions above the message's text, muted, each with
-//! "(edited)" as Vencord's `messagelogger-edited`; otherwise behind a "History" button),
+//! deleted message; `inlineEdits` (earlier versions under the message's content, muted, each
+//! with "(edited)" as Vencord's `messagelogger-edited`; otherwise behind a "History" button),
 //! `collapseDeleted` (a deleted message folded into one line until shown), attachments an edit
 //! removed, the
 //! translation under the message with "Dismiss", and a "Translate" button on hover. Motion: what
@@ -196,13 +196,13 @@ pub struct RowPlan {
     pub around: Option<Around>,
     /// Leave the client's element out.
     pub hide: bool,
-    /// MessageLogger's earlier versions (or its "History" controls): above the message's text,
-    /// as Vencord puts them, where that text ([`RowPlan::content`]) is found in the row;
+    /// MessageLogger's earlier versions (or its "History" controls): right under the message's
+    /// content, in the row (owner's ruling after 1.0.6: never above the text or the header);
     /// otherwise first under the message.
     pub edits: Option<Node>,
-    /// The message's text as the client draws it, to put [`RowPlan::edits`] above.
+    /// The message's text as the client draws it.
     pub content: Option<String>,
-    /// The names the author's header may show, to put [`RowPlan::edits`] under the header.
+    /// The names the author's header may show.
     pub names: Vec<String>,
     pub below: Vec<Node>,
     /// Pixels what is under the message is moved right: the message text's column.
@@ -211,6 +211,9 @@ pub struct RowPlan {
     pub pinned: Option<Node>,
     /// Something below is shown only while the row is hovered: the row is the hover group.
     pub reveals: bool,
+    /// A deleted message shown (not folded): its media get MessageLogger's red, in both
+    /// `deleteStyle`s.
+    pub deleted: bool,
 }
 
 impl RowPlan {
@@ -416,7 +419,7 @@ pub const DELETED_RED: Tone = Tone::Rgb(phoecord_plugins::message_logger::RED & 
 
 /// MessageLogger's row as Vencord draws it: a deleted message keeps its avatar, name and text
 /// in place, under a red overlay (or with its text in red), and gets no line of its own; the
-/// earlier versions go above its text, muted (red once deleted in the text style), each with
+/// earlier versions go under its content, muted (red once deleted in the text style), each with
 /// "(edited)". A collapsed deleted message is one line, "Deleted · 12:34", until shown.
 fn logged(
     id: u64,
@@ -431,6 +434,7 @@ fn logged(
         if collapsed {
             out.hide = true;
         } else {
+            out.deleted = true;
             let tint = ctx
                 .motions
                 .progress(Key::new("ml-tint", id, 0), TINT, ctx.now);

@@ -2,8 +2,8 @@
 //! after `RowView`'s render the row is composed as [`crate::ui::row_ui::plan`] says
 //! ([`Builders::compose`]): the client's element in red or under a red tint painted over the
 //! whole row (so the client's own row background, its hover grey, cannot hide it), or folded
-//! away; MessageLogger's earlier versions above the message's text where that text is found in
-//! the row (else first under it); what goes under the message (the translation, the other
+//! away; MessageLogger's earlier versions right under the message's content, its body in the row
+//! (else first under the row); what goes under the message (the translation, the other
 //! plugins' lines) in the message text's column ([`RowSettings::text_column`]), drawn with the
 //! UI kit ([`super::kit_draw`]); a "Translate" button over its top right while it is hovered.
 //!
@@ -424,7 +424,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             .and_then(|a| a.text)
             .and_then(|t| t.rgb())
             .map(|rgb| Hsla::rgb(rgb, 1.0));
-        if text.is_none() && plan.edits.is_none() {
+        if text.is_none() && plan.edits.is_none() && !plan.deleted {
             message_body::withdraw(id);
             return;
         }
@@ -464,6 +464,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             edits: plan.edits.take(),
             content: plan.content.clone(),
             indent: plan.indent,
+            media: plan.deleted,
         };
         let dropped = message_body::ask(key, ask);
         body_log(1, || {
@@ -481,23 +482,22 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
         }
     }
 
-    /// MessageLogger's earlier versions above the message's text, `content`, in the element at
-    /// `out`, as Vencord puts them: whether they went in (else they go under the message).
-    /// MessageLogger's earlier versions under the header, as Vencord has them: the row the
-    /// author's name is drawn in (the name's parent, in a slot its parent owns) goes into a
-    /// column over them, so they come between the header and the message's text. Whether they
-    /// went there.
-    fn place_under_header(&self, out: usize, names: &[String], edits: &Node) -> bool {
-        let Some(&image) = IMAGE.get() else {
+    /// MessageLogger's earlier versions right under the message's content, as in 1.0.4: the
+    /// body's view element (in a slot its parent owns, in the row's own element, which the list
+    /// measures, so the row grows by them) goes into a column over them, moved into the text's
+    /// column. Never above the text or the header, and never into a reply's quoted preview (its
+    /// author's name or text drew them there, over the header: Luna, live on 1.0.6). Whether they
+    /// went there; else they go under the row.
+    fn place_under_body(&self, out: usize, edits: &Node, indent: f32) -> bool {
+        let (Some(&image), Some(layout)) = (IMAGE.get(), message_body::layout()) else {
             return false;
         };
-        if names.is_empty() || self.builders.styling.is_none() {
+        if self.builders.styling.is_none() {
             return false;
         }
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let Some(holder) = header_name::find_name_holder(&self.memory, image, out, &names) else {
+        let Some(body) = message_body::find_slot_in_row(&self.memory, image, out, layout) else {
             edits_log(8, || {
-                "message rows: edits: no header with the author's name in the row (a message under another of its author's); the earlier versions go right above the row"
+                "message rows: edits: the message's body is not in a slot of the row's own; the earlier versions go under the row"
                     .into()
             });
             return false;
@@ -506,20 +506,19 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             builders: &self.builders,
             key_base: ROW_KEYS,
         };
-        // SAFETY: what `new` requires of the builders and of when this runs; `holder` was found
-        // in the element this render just made, in a slot its parent owns, and the drawn child
-        // is used once.
+        // SAFETY: what `new` requires of the builders and of when this runs; `body` was found in
+        // the element this render just made, in a slot its parent owns, and the drawn child is
+        // used once.
         let placed = unsafe {
-            kit.draw(edits).map(|child| {
-                header_name::place_below(&self.builders, &self.memory, holder, &[child])
-            })
+            self.indented(&kit, edits, indent)
+                .map(|child| header_name::place_below(&self.builders, &self.memory, body, &[child]))
         };
         match placed {
             Some(Ok(true)) => {
                 edits_log(16, || {
                     format!(
-                        "message rows: edits: under the header (the name's row at depth {}, parent vt+{:#x} @{:#x})",
-                        holder.depth, holder.parent_rva, holder.offset
+                        "message rows: edits: under the message's content (the body at depth {}, parent vt+{:#x} @{:#x})",
+                        body.depth, body.parent_rva, body.offset
                     )
                 });
                 true
@@ -552,52 +551,6 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
         match unsafe { self.builders.block(&block) } {
             Ok(built) => Some(built.element),
             Err(_) => None,
-        }
-    }
-
-    fn place_edits(&self, out: usize, edits: &Node, content: Option<&str>) -> bool {
-        let (Some(content), Some(&image)) = (content, IMAGE.get()) else {
-            return false;
-        };
-        if self.builders.styling.is_none() {
-            return false;
-        }
-        let texts = [content, content.trim()];
-        let Some(found) =
-            header_name::find_text(&self.memory, image, out, &texts, content.len().max(1))
-        else {
-            edits_log(2, || {
-                "message rows: edits: the message's text was not found in its row; the earlier versions go under it"
-                    .into()
-            });
-            return false;
-        };
-        let kit = KitDraw {
-            builders: &self.builders,
-            key_base: ROW_KEYS,
-        };
-        // SAFETY: what `new` requires of the builders and of when this runs; `found` was found
-        // in the element this render just made, and the drawn child is used once.
-        let placed = unsafe {
-            kit.draw(edits).map(|child| {
-                header_name::place_above(&self.builders, &self.memory, found, &[child])
-            })
-        };
-        match placed {
-            Some(Ok(true)) => {
-                edits_log(1, || {
-                    format!(
-                        "message rows: edits: above the message's text (depth {}, parent vt+{:#x} @{:#x}, string +{:#x})",
-                        found.depth, found.parent_rva, found.offset, found.at
-                    )
-                });
-                true
-            }
-            Some(Ok(false)) | None => false,
-            Some(Err(e)) => {
-                edits_log(4, || format!("message rows: edits: not placed ({e:?})"));
-                false
-            }
         }
     }
 
@@ -759,26 +712,42 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         // body (which the closures lay out later) they grew it over the header instead (live on
         // 2.0.101321, 2026-12-13).
         let edits = plan.edits.take();
+        // A deleted message's pictures that the row itself holds (the body's are done when its
+        // closure draws it): before the row is composed.
+        if plan.deleted
+            && let Some(&image) = IMAGE.get()
+        {
+            // Each line is said once by `media_tint` itself; tests do not write to the log.
+            let log = |line: &str| {
+                if !cfg!(test) {
+                    crate::log::Logger::from_env().log(line);
+                }
+            };
+            // SAFETY: what `new` requires of the builders and of when this runs; `call.out` holds
+            // the element this render just made.
+            unsafe {
+                super::media_tint::tint_in(
+                    &self.builders,
+                    &self.memory,
+                    image,
+                    call.out,
+                    "row",
+                    &log,
+                );
+            }
+        }
         self.ask_body(id, call.out, &mut plan);
         let kit = KitDraw {
             builders: &self.builders,
             key_base: ROW_KEYS,
         };
-        let mut above: Vec<Child> = Vec::new();
-        if let Some(edits) = edits
-            && !self.place_under_header(call.out, &plan.names, &edits)
-            && !self.place_edits(call.out, &edits, plan.content.as_deref())
-        {
-            // No header (a message under another of its author's) or none found: right above
-            // the row, which is then the message's text, moved into the text's column.
-            // SAFETY: what `new` requires of the builders and of when this runs; the drawn
-            // child is used once.
-            above.extend(unsafe { self.indented(&kit, &edits, plan.indent) });
-        }
+        // Under the message's content, else first under the row (in the text's column, as the
+        // lines below are): never above it.
+        let edits = edits.filter(|edits| !self.place_under_body(call.out, edits, plan.indent));
         // SAFETY (each draw): what `new` requires of the builders and of when this runs.
-        let below: Vec<Child> = plan
-            .below
+        let below: Vec<Child> = edits
             .iter()
+            .chain(&plan.below)
             .filter_map(|node| unsafe { kit.draw(node) })
             .collect();
         let pinned: Vec<Child> = plan
@@ -792,7 +761,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             indent: plan.indent,
             hide: plan.hide,
             group: (!pinned.is_empty() || plan.reveals).then_some(ROW_GROUP),
-            above: &above,
+            above: &[],
             below: &below,
             pinned: (!pinned.is_empty()).then_some((&pinned[..], BUTTON_AT)),
         };
