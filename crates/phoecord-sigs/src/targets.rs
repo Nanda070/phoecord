@@ -678,6 +678,16 @@ impl Targets {
             {
                 0
             }
+            // macOS Phoenix (P.89): RVAs from `__TEXT`, where dyld puts the Mach header. Every
+            // locator runs; the ones that decode x86-64 code answer that they miss.
+            (Isa::Aarch64, _) if ix.image.format == crate::image::Format::MachO => ix
+                .image
+                .segments
+                .iter()
+                .filter(|s| s.executable)
+                .map(|s| s.addr)
+                .min()
+                .unwrap_or(0),
             _ => {
                 return Targets {
                     http: Err(not_x86()),
