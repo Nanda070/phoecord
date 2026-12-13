@@ -115,9 +115,94 @@ fn remember_row(entity: u64) {
     }
 }
 
+/// The entity id of the model the DM list reads its ids from (the `selectors` model behind
+/// [`crate::hooks::found::DmListIds`]), as the list's ids function last read it: its index, then
+/// its version above bit 32; 0 before the list asked.
+///
+/// The client keeps the DM list's rows (their order, the rows' views) from its last sync and
+/// syncs again only when that model notifies (a `CHANNEL_UPDATE`, a new message, a read state):
+/// a new order PinDMs hands the ids function between two such changes was taken only at the
+/// next one, 5 to 8 s after a header click (live, Stable 2.0.101321, 2026-12-13). Notifying the
+/// model is what such a change does: the list syncs and asks for its ids again.
+static DM_MODEL: AtomicU64 = AtomicU64::new(0);
+/// Where the DM list's ids function reads that model's id in its first argument: the offset of
+/// the two `u32` words (index, version), from its own `mov edx, [rcx + disp32]` and
+/// `mov r8d, [rcx + disp32 + 4]` ([`model_words`]); 0 when they were not found.
+static MODEL_AT: AtomicUsize = AtomicUsize::new(0);
+
+/// When the last change of the categories was handed to the client ([`repaint_if_changed`]), in
+/// [`started`] milliseconds; 0 when the list has asked for its ids since.
+static CHANGED_AT_MS: AtomicU64 = AtomicU64::new(0);
+
+/// How far into the DM list's ids function its model's words are read.
+const MODEL_HEAD: usize = 0x20;
+
+/// The offset of the model's id words in the ids function's first argument, from the function's
+/// first bytes `head`: a `mov edx, dword ptr [rcx + d]` (`8B 91 d32`) followed by a
+/// `mov r8d, dword ptr [rcx + d + 4]` (`44 8B 81 d32`), the index and version of an entity id
+/// handed to the model lookup (Stable 2.0.101321: `d = 0xaf0`). `None` for any other shape.
+pub fn model_words(head: &[u8]) -> Option<usize> {
+    let disp = |at: usize| -> Option<usize> {
+        let b = head.get(at..at + 4)?;
+        Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    };
+    let first = head.windows(2).position(|w| w == [0x8B, 0x91])?;
+    let index = disp(first + 2)?;
+    let rest = head.get(first + 6..)?;
+    let second = rest.windows(3).position(|w| w == [0x44, 0x8B, 0x81])?;
+    let version = disp(first + 6 + second + 3)?;
+    // Both inside a plausible state, the version right after the index.
+    (index != 0 && index < 0x10_0000 && version == index + 4).then_some(index)
+}
+
+/// Sets where the model's id words are read ([`model_words`] on the ids function's head).
+pub fn set_model_at(offset: Option<usize>) {
+    MODEL_AT.store(offset.unwrap_or(0), Ordering::Release);
+}
+
+/// Reads the model's id from the ids function's first argument `state`, as the function itself
+/// does, and keeps it for [`repaint_if_changed`]. Called by the list hook while the client's
+/// call runs (the state is alive); an unreadable word or a zero version leaves the last one.
+pub fn note_model(mem: &dyn Memory, state: usize) {
+    let at = MODEL_AT.load(Ordering::Acquire);
+    if at == 0 || state == 0 {
+        return;
+    }
+    let Some(id) = state
+        .checked_add(at)
+        .and_then(|a| mem.word(a))
+        .map(|w| w as u64)
+    else {
+        return;
+    };
+    if id >> 32 != 0 {
+        DM_MODEL.store(id, Ordering::Release);
+    }
+}
+
+/// The DM list asked for its ids: logs once how long after a change of the categories it did
+/// (the first time, and the first time it took over a second: a list that waited for its own
+/// next change, as before this fix).
+pub fn note_asked() {
+    let at = CHANGED_AT_MS.swap(0, Ordering::AcqRel);
+    if at == 0 {
+        return;
+    }
+    let ms = (started().elapsed().as_millis() as u64).saturating_sub(at);
+    static FIRST: AtomicBool = AtomicBool::new(false);
+    static LATE: AtomicBool = AtomicBool::new(false);
+    let flag = if ms > 1000 { &LATE } else { &FIRST };
+    if !flag.swap(true, Ordering::Relaxed) {
+        crate::log::Logger::from_env().log(&format!(
+            "pin_dms: the DM list asked for its ids {ms} ms after the categories changed"
+        ));
+    }
+}
+
 /// Marks the DM rows dirty when PinDMs' categories changed since the last time (a dialog's Save
 /// is applied by the plugin on its own thread, after the click): without it the list shows the
-/// old names until something else repaints it. `true` when it asked.
+/// old names until something else repaints it. Also notifies the model the DM list reads its
+/// ids from ([`DM_MODEL`]), so the list syncs and takes the new order now. `true` when it asked.
 ///
 /// # Safety
 /// On the client's UI thread with its own `app`, outside a draw.
@@ -126,13 +211,46 @@ pub unsafe fn repaint_if_changed(app: usize) -> bool {
     if REPAINTED.swap(version, Ordering::AcqRel) == version {
         return false;
     }
-    // Taken: a row that is still pinned when it draws again registers itself again.
+    CHANGED_AT_MS.store(
+        (started().elapsed().as_millis() as u64).max(1),
+        Ordering::Release,
+    );
+    let model = DM_MODEL.load(Ordering::Acquire);
+    // SAFETY: the caller's contract; an id the client's own ids function read from its state.
+    let notified = model != 0 && unsafe { crate::hooks::frames::notify(app, model) };
+    // Taken: a row that draws again registers itself again.
     let rows: Vec<u64> = std::mem::take(&mut *DM_ROWS.lock().unwrap_or_else(|e| e.into_inner()));
+    let count = rows.len();
     for entity in rows {
         // SAFETY: the caller's contract; ids the client gave PhoeCord's renders.
         unsafe { crate::hooks::frames::notify(app, entity) };
     }
+    log_repaint(notified, model, count);
     true
+}
+
+/// Once: what a change of the categories asked the client for.
+fn log_repaint(notified: bool, model: u64, rows: usize) {
+    static LOGGED: AtomicBool = AtomicBool::new(false);
+    if LOGGED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let what = if notified {
+        format!(
+            "the DM ids model notified (entity {}v{})",
+            model as u32,
+            model >> 32
+        )
+    } else if MODEL_AT.load(Ordering::Acquire) == 0 {
+        "no DM ids model (its words were not found in the ids function)".to_owned()
+    } else if model == 0 {
+        "no DM ids model (the list has not asked for its ids yet)".to_owned()
+    } else {
+        "no DM ids model (app_notify not located)".to_owned()
+    };
+    crate::log::Logger::from_env().log(&format!(
+        "pin_dms: categories changed: {what}, {rows} DM rows marked dirty"
+    ));
 }
 
 /// Where the element sits in what `DmRowView`'s render leaves in `out`: `+0x40`, as for the
@@ -256,6 +374,13 @@ impl<M: Memory + Send + Sync + 'static> DmPinHook<M> {
 
 impl<M: Memory + Send + Sync + 'static> ViewHook for DmPinHook<M> {
     fn after(&self, call: &RenderCall) {
+        if self.headers && self.on.pin_dms {
+            // Every DM row, pinned or not: after a change of the categories a row may have to
+            // show another DM than the one it drew last.
+            if let Some(entity) = crate::hooks::frames::entity_of(&self.memory, call.cx) {
+                remember_row(entity);
+            }
+        }
         let pinned = self.pins.pinned();
         let Some(channel) = pinned_row(&self.memory, call.state, &pinned) else {
             return;
@@ -566,6 +691,11 @@ mod install {
     /// `target` must be the entry of that function, located by its signature, with enough
     /// relocatable bytes at its start.
     pub unsafe fn prepare_dm_order(set: &mut HookSet, target: usize) -> Result<(), HookError> {
+        // Read before the jump goes in: where the function reads its model's id (logged by the
+        // first change of the categories when missing).
+        let mut head = [0u8; super::MODEL_HEAD];
+        let read = crate::hooks::abi::Memory::read(&crate::hooks::ProcessMemory, target, &mut head);
+        super::set_model_at(read.then(|| super::model_words(&head)).flatten());
         // SAFETY: forwarded from the caller's contract; `phoecord_dm_ids_exit` calls the original
         // with the registers it was entered with and returns its 16 bytes, maybe replaced.
         let hook = unsafe { set.add(target as *const (), phoecord_dm_ids_exit as *const ()) }?;
@@ -574,9 +704,10 @@ mod install {
     }
 
     // `phoecord_dm_ids_exit`: calls the original with the registers it was entered with, then
-    // lets [`on_dm_ids`] replace the returned `(rax, rdx)` pair. Written as module assembly, not
-    // a naked function, so it carries its own unwind info (`.seh_*`): a panic or exception that
-    // unwinds through it from the client's original reads its frame right.
+    // lets [`on_dm_ids`] replace the returned `(rax, rdx)` pair, handing it the first argument
+    // too (the state the model's id is read from). Written as module assembly, not a naked
+    // function, so it carries its own unwind info (`.seh_*`): a panic or exception that unwinds
+    // through it from the client's original reads its frame right.
     std::arch::global_asm!(
         ".pushsection .text",
         ".p2align 4",
@@ -584,11 +715,12 @@ mod install {
         ".def phoecord_dm_ids_exit; .scl 2; .type 32; .endef",
         "phoecord_dm_ids_exit:",
         ".seh_proc phoecord_dm_ids_exit",
-        // Entry: rsp = 8 mod 16. 0x38 keeps the calls aligned, with 0x20 of shadow space and the
-        // pair at +0x20.
-        "sub rsp, 0x38",
-        ".seh_stackalloc 0x38",
+        // Entry: rsp = 8 mod 16. 0x48 keeps the calls aligned, with 0x20 of shadow space, the
+        // pair at +0x20 and the first argument at +0x30 (one word of padding after it).
+        "sub rsp, 0x48",
+        ".seh_stackalloc 0x48",
         ".seh_endprologue",
+        "mov qword ptr [rsp + 0x30], rcx",
         "call qword ptr [rip + {original}]",
         "mov qword ptr [rsp + 0x20], rax",
         "mov qword ptr [rsp + 0x28], rdx",
@@ -596,7 +728,7 @@ mod install {
         "call {hook}",
         "mov rax, qword ptr [rsp + 0x20]",
         "mov rdx, qword ptr [rsp + 0x28]",
-        "add rsp, 0x38",
+        "add rsp, 0x48",
         "ret",
         ".seh_endproc",
         ".popsection",
@@ -610,10 +742,12 @@ mod install {
         fn phoecord_dm_ids_exit();
     }
 
-    extern "C" fn on_dm_ids(pair: *mut [usize; 2]) {
+    extern "C" fn on_dm_ids(frame: *mut [usize; 3]) {
         let _ = std::panic::catch_unwind(|| {
-            // SAFETY: `pair` is the 16 bytes the naked exit saved on its own stack.
-            let [ptr, len] = unsafe { *pair };
+            // SAFETY: `frame` is the pair and the first argument the exit stub saved on its own
+            // stack, alive until this returns.
+            let [ptr, len, state] = unsafe { *frame };
+            let pair = frame.cast::<[usize; 2]>();
             let on = on();
             if !on.pin_dms || ptr == 0 || len == 0 || len > MAX_ENTRIES {
                 return;
@@ -625,7 +759,10 @@ mod install {
             let cache = cache.get_or_insert_with(DmCache::default);
             let pinned = pins.pinned();
             let sections = super::SECTIONS.load(Ordering::Acquire);
+            super::note_asked();
             let reorder = |ids: &[u64]| {
+                // The model's id, while the client's call runs: what a change notifies.
+                super::note_model(&crate::hooks::ProcessMemory, state);
                 // Which pinned DMs the list holds: a category's header goes above the first.
                 pins.note_listed(ids);
                 if !sections {
@@ -819,6 +956,39 @@ mod tests {
             })
             .collect();
         (out[WORDS..].try_into().unwrap(), glyphs)
+    }
+
+    /// The ids function's head on Stable 2.0.101321 (the table's 2498 AOB with this build's
+    /// offsets): the model's id words at `+0xaf0`/`+0xaf4` of its first argument.
+    #[test]
+    fn the_models_words_are_read_from_the_ids_functions_own_loads() {
+        let head = [
+            0x56, 0x57, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x8D, 0x42, 0x28, 0x8B, 0x91, 0xF0, 0x0A,
+            0x00, 0x00, 0x44, 0x8B, 0x81, 0xF4, 0x0A, 0x00, 0x00, 0x48, 0x89, 0xC1, 0xE8,
+        ];
+        assert_eq!(model_words(&head), Some(0xaf0));
+        // A version word not right after the index, or 0.1.0.2208's `add rcx, 0xb40`: none.
+        let mut apart = head;
+        apart[19] = 0xF8;
+        assert_eq!(model_words(&apart), None);
+        let old = [
+            0x48, 0x83, 0xEC, 0x28, 0x48, 0x81, 0xC1, 0x40, 0x0B, 0x00, 0x00, 0xE8,
+        ];
+        assert_eq!(model_words(&old), None);
+        assert_eq!(model_words(&head[..14]), None, "cut short");
+    }
+
+    #[test]
+    fn the_model_is_read_from_the_state_and_a_zero_version_is_not_kept() {
+        let mut words = Words::default();
+        words.0.insert(STATE + 0xaf0, 7 | (3 << 32));
+        set_model_at(Some(0xaf0));
+        note_model(&words, STATE);
+        assert_eq!(DM_MODEL.load(Ordering::Acquire), 7 | (3 << 32));
+        words.0.insert(STATE + 0xaf0, 9);
+        note_model(&words, STATE);
+        assert_eq!(DM_MODEL.load(Ordering::Acquire), 7 | (3 << 32), "kept");
+        set_model_at(None);
     }
 
     #[test]
