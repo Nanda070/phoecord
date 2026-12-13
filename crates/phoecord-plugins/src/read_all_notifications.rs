@@ -10,7 +10,9 @@
 //!
 //! How it knows what is unread: the plugin follows `READY` (guilds with their channels and joined
 //! threads, DMs, read states), `GUILD_CREATE`, channel and thread updates, `MESSAGE_CREATE`,
-//! `MESSAGE_ACK` and the client's own acks (`POST …/messages/{id}/ack`, `POST
+//! `MESSAGE_ACK`, the newest message ids of servers the client has not opened (`PASSIVE_UPDATE_V1`,
+//! `PASSIVE_UPDATE_V2`, `CHANNEL_UNREAD_UPDATE`: Discord sends those servers no `MESSAGE_CREATE`)
+//! and the client's own acks (`POST …/messages/{id}/ack`, `POST
 //! /read-states/ack-bulk`), and keeps only ids: for each channel the last message id and the
 //! last read id. A channel counts as unread when its last message is newer than the last read
 //! one. A server channel or thread Discord sent no read state for counts as read up to the moment
@@ -70,11 +72,19 @@ const EVENTS: &[&str] = &[
     "THREAD_LIST_SYNC",
     "MESSAGE_CREATE",
     "MESSAGE_ACK",
+    "PASSIVE_UPDATE_V1",
+    "PASSIVE_UPDATE_V2",
+    "CHANNEL_UNREAD_UPDATE",
 ];
 
-/// Text, voice, announcement and stage channels, the three thread kinds, DMs and group DMs.
+/// Text, voice, announcement, stage, forum and media channels, the three thread kinds, DMs and
+/// group DMs. A forum's (or media channel's) last message is its newest post, and the client shows
+/// it unread until that is acked, as Vencord's `GuildChannelStore` `SELECTABLE` list acks it.
 fn readable_kind(kind: i64) -> bool {
-    matches!(kind, 0 | 2 | 5 | 13 | 10 | 11 | 12 | DM | GROUP_DM)
+    matches!(
+        kind,
+        0 | 2 | 5 | 13 | 15 | 16 | 10 | 11 | 12 | DM | GROUP_DM
+    )
 }
 
 /// The first snowflake of the moment of an ISO 8601 time (`joined_at`, `join_timestamp`).
@@ -294,6 +304,22 @@ impl Reads {
                 // The client acks your own messages itself.
                 if mine {
                     c.read = Some(c.last);
+                }
+            }
+            // A server the client has not opened gets no `MESSAGE_CREATE`: Discord sends its
+            // channels' newest message ids in these instead, and the client's badges follow them
+            // (a user report on 1.0.5: big servers set to mentions only stayed unread after
+            // "Nothing unread.").
+            "PASSIVE_UPDATE_V1" | "PASSIVE_UPDATE_V2" | "CHANNEL_UNREAD_UPDATE" => {
+                for list in ["updated_channels", "channels", "channel_unread_updates"] {
+                    for c in d.get(list).map(Val::as_list).unwrap_or(&[]) {
+                        if let (Some(id), Some(last)) =
+                            (c.id_at(&["id"]), c.id_at(&["last_message_id"]))
+                            && let Some(e) = self.chans.get_mut(&id)
+                        {
+                            e.last = e.last.max(last);
+                        }
+                    }
                 }
             }
             "MESSAGE_ACK" => {
@@ -741,7 +767,7 @@ mod tests {
         {"id":"10","type":0,"last_message_id":"500"},
         {"id":"11","type":0,"last_message_id":"600"},
         {"id":"12","type":4},
-        {"id":"13","type":15,"last_message_id":"700"}]}],
+        {"id":"13","type":14,"last_message_id":"700"}]}],
         "read_state":{"entries":[{"id":"10","last_message_id":"400"},{"id":"11","last_message_id":"600"},{"id":"13","last_message_id":"1"}]}}"#;
 
     #[test]
@@ -938,6 +964,60 @@ mod tests {
             r#"{"id":"31","channel_id":"301","guild_id":"2","author":{"id":"5"}}"#,
         );
         assert_eq!(unread_ids(&p), [(20, 9), (300, 30)]);
+    }
+
+    #[test]
+    fn servers_not_opened_move_by_passive_updates_and_forums_count() {
+        let p = ReadAllNotificationsButton::new();
+        let mut h = Rec::default().answer("POST", "/read-states/ack-bulk", 204, "{}");
+        feed(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"guilds":[{"id":"1","channels":[
+                {"id":"10","type":0,"last_message_id":"500"},
+                {"id":"11","type":0,"last_message_id":"600"},
+                {"id":"14","type":15,"last_message_id":"800"}]},
+                {"id":"2","channels":[{"id":"20","type":5,"last_message_id":"50"}]}],
+                "read_state":{"entries":[{"id":"10","last_message_id":"500"},
+                {"id":"11","last_message_id":"600"},{"id":"14","last_message_id":"700"},
+                {"id":"20","last_message_id":"50"}]}}"#,
+        );
+        // The forum's newest post is past its read state.
+        assert_eq!(unread_ids(&p), [(14, 800)]);
+        feed(
+            &p,
+            &mut h,
+            "PASSIVE_UPDATE_V2",
+            r#"{"guild_id":"1","updated_channels":[
+                {"id":"10","last_message_id":"510","last_pin_timestamp":null},
+                {"id":"99","last_message_id":"999"}],
+                "updated_voice_states":[],"removed_voice_states":[]}"#,
+        );
+        feed(
+            &p,
+            &mut h,
+            "PASSIVE_UPDATE_V1",
+            r#"{"guild_id":"1","channels":[{"id":"11","last_message_id":"590"}]}"#,
+        );
+        feed(
+            &p,
+            &mut h,
+            "CHANNEL_UNREAD_UPDATE",
+            r#"{"guild_id":"2","channel_unread_updates":[{"id":"20","last_message_id":"60"}]}"#,
+        );
+        // An older id does not move a channel back; an unknown channel is not added.
+        assert_eq!(unread_ids(&p), [(10, 510), (14, 800), (20, 60)]);
+        click(&p, &mut h);
+        assert_eq!(
+            acked_ids(h.rest_calls[0].1.as_ref().unwrap()),
+            [
+                ("10".into(), "510".into()),
+                ("14".into(), "800".into()),
+                ("20".into(), "60".into())
+            ]
+        );
+        assert!(unread_ids(&p).is_empty());
     }
 
     #[test]
