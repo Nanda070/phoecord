@@ -1686,7 +1686,6 @@ mod tests {
             ("preview_message", MenuKind::ChatBar, "Eye"),
             ("jump_to_top", MenuKind::ChatBar, "ArrowLargeUp"),
             ("sort_friend_requests", MenuKind::ServerList, "UserCircle"),
-            ("custom_rpc", MenuKind::ServerList, "WindowLaunch"),
         ];
         let plugins = super::builtin();
         for (id, kind, icon) in ICONS {
@@ -1870,7 +1869,12 @@ mod tests {
         for id in &ids {
             let _ = super::settings::specs(id);
         }
-        for known in super::settings::KNOWN {
+        let archived = |id: &str| {
+            phoecord_core::archived::ARCHIVED
+                .iter()
+                .any(|(a, _)| *a == id)
+        };
+        for known in super::settings::KNOWN.iter().filter(|k| !archived(k)) {
             assert!(
                 ids.iter().any(|i| i == known),
                 "{known} is not a built-in plugin"
@@ -1906,6 +1910,12 @@ mod tests {
                 .find_map(|l| l.trim().strip_prefix("const PLUGIN_ID: &str = \""))
                 .and_then(|r| r.strip_suffix("\";"))
                 .unwrap_or_else(|| panic!("{} has no PLUGIN_ID", path.display()));
+            if phoecord_core::archived::ARCHIVED
+                .iter()
+                .any(|(a, _)| *a == id)
+            {
+                continue;
+            }
             assert!(ids.iter().any(|i| i == id), "{id} is not in builtin()");
             checked += 1;
         }
