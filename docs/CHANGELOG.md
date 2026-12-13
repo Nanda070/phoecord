@@ -7,10 +7,17 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - The app: Settings → Updates has a "Check for updates" button. It checks GitHub right now (not once an hour), says "up to date" or "PhoeCord X is available", and "Update now" downloads, verifies and installs it at once.
+- Portable mode and the proxy certificate (PhoeCord Portable M3): a portable launch that runs the proxy trusts PhoeCord's certificate in Current User > Trusted Root only for that session and removes it (by thumbprint) when Discord closes; after a crash the next start removes the leftover. Installed PhoeCord is unchanged.
+- The settings window in portable mode (PhoeCord Portable M5; not user-facing yet): `phoecord-installer.exe` beside `portable.txt` uses the portable config, plugins and themes, keeps its own state in `data\phoecord\window.ron`, and hides Install, Repair, Uninstall, PhoeCord's own update switch and Discord at sign-in (a short note instead). The Windows archive of every release now also holds `phoecord-installer.exe`.
+
+### Removed
+
+- `/phoecord rpc` is no longer registered (CustomRPC is archived), and `Host::speak` with its text-to-speech engine and the `tts` dependency is gone (VcNarrator was removed in 1.0.3); no plugin used them (#712).
 
 ### Fixed
 
 - An update no longer leaves a console window open: the setup starts `phoecord run` and `phoecord resume-launch` hidden, and a copy that inherited the "no window" mark from the old launch still hides its own console.
+- CallTimer: the time sits just left of the voice panel's two icons instead of after the "Voice Connected" text, which ran under it with another font, and while you share your screen it moves down past the stream's panel so it stays on the "Voice Connected" line (reported by Luna, #715).
 
 ## [1.0.3] - 2026-12-13
 
@@ -28,8 +35,6 @@ PhoeCord 1.0.3: new VoiceChatDoubleClick, CtrlEnterSend and MemberCount, copy an
 - The Windows archive of every release, `phoecord-<version>-windows-x86_64.zip`, now has no top folder and carries the loader as `loader\version.dll` (as an installed PhoeCord does) instead of `version.dll` beside `phoecord.exe`; it is built by `scripts/package/windows-zip.sh`, listed in the signed `SHA256SUMS` and meant for PhoeCord Portable's launcher (the release page says so; people use the installer). `phoecord setup --loader` finds the loader in both places.
 
 - Portable mode writes nothing else to the PC (groundwork for PhoeCord Portable, PhoeCord Portable M2): no autostart (the `Run` key, Discord's own start-up entries and settings; `phoecord autostart discord` says it is not available), no Start menu, desktop or `.desktop` shortcuts, no adopting of an install or early-access setup for a Discord of the PC, no self-update (no request, no download, no setup run: "updates come from the PhoeCord Portable launcher"), and `phoecord uninstall` only explains to delete the folder. Each skipped step is said once in the log as `portable: skipped <what>`.
-- Portable mode and the proxy certificate (PhoeCord Portable M3): a portable launch that runs the proxy trusts PhoeCord's certificate in Current User > Trusted Root only for that session and removes it (by thumbprint) when Discord closes; after a crash the next start removes the leftover. Installed PhoeCord is unchanged.
-- The settings window in portable mode (PhoeCord Portable M5; not user-facing yet): `phoecord-installer.exe` beside `portable.txt` uses the portable config, plugins and themes, keeps its own state in `data\phoecord\window.ron`, and hides Install, Repair, Uninstall, PhoeCord's own update switch and Discord at sign-in (a short note instead). The Windows archive of every release now also holds `phoecord-installer.exe`.
 - An update installed by `phoecord launch` now shows a small splash while the setup runs: the logo's flame in its orange gradient on a dark rounded window, "Updating PhoeCord to <version>..." (English and Russian), a smooth sliding bar, fading in and out, centred on the screen, no taskbar button. It closes when Discord starts (or says the update did not install and closes). Windows setups only; nothing else about the update changed.
 ### Changed
 
