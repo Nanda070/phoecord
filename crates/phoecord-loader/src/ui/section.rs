@@ -654,82 +654,7 @@ pub fn plugin_window(
     };
     let mut out = vec![Node::Title(window.title.clone())];
     for item in &window.body {
-        match item {
-            ModalItem::Text(text) => out.push(Node::Text(text.clone())),
-            ModalItem::Muted(text) => out.push(Node::Muted(text.clone())),
-            ModalItem::Alert(text) => out.push(Node::Alert(text.clone())),
-            ModalItem::Field { id, label } => {
-                let value = state
-                    .window_typed
-                    .get(&(plugin.to_string(), id.clone()))
-                    .cloned()
-                    .unwrap_or_default();
-                out.push(Node::Heading(label.clone()));
-                out.push(Node::Field {
-                    id: FieldId::Window {
-                        plugin: plugin.to_string(),
-                        field: id.clone(),
-                    },
-                    shown: value.clone(),
-                    value,
-                });
-            }
-            ModalItem::Row {
-                action,
-                title,
-                detail,
-                tag,
-            } => {
-                let mut children = vec![Node::Text(if tag.is_empty() {
-                    title.clone()
-                } else {
-                    format!("{title}  \u{b7}  {tag}")
-                })];
-                if !detail.is_empty() {
-                    children.push(Node::Muted(detail.clone()));
-                }
-                out.push(Node::Card {
-                    tone: CardTone::Plain,
-                    press: Some(Press::Window {
-                        plugin: plugin.to_string(),
-                        action: action.clone(),
-                    }),
-                    children,
-                });
-            }
-            ModalItem::Choice {
-                action,
-                label,
-                open,
-                options,
-                picked,
-            } => out.push(Node::Dropdown {
-                label: label.clone(),
-                open: *open,
-                toggle: Press::Window {
-                    plugin: plugin.to_string(),
-                    action: action.clone(),
-                },
-                options: options
-                    .iter()
-                    .enumerate()
-                    .map(|(i, option)| Button {
-                        label: option.clone(),
-                        tone: if *picked == Some(i) {
-                            ButtonTone::Selected
-                        } else {
-                            ButtonTone::Plain
-                        },
-                        press: Press::Window {
-                            plugin: plugin.to_string(),
-                            action: format!("{action}:{i}"),
-                        },
-                    })
-                    .collect(),
-            }),
-            // Neither page's window has pictures.
-            _ => {}
-        }
+        window_item(state, plugin, item, &mut out);
     }
     let buttons: Vec<Button> = window
         .buttons
@@ -751,7 +676,123 @@ pub fn plugin_window(
     if !buttons.is_empty() {
         out.push(Node::Buttons(buttons));
     }
+    // The side pane under the buttons: QuestMaster's filter, options and log.
+    for item in &window.side {
+        window_item(state, plugin, item, &mut out);
+    }
     out
+}
+
+/// One item of a plugin's window as page nodes, into `out`.
+fn window_item(state: &State, plugin: &str, item: &ModalItem, out: &mut Vec<Node>) {
+    match item {
+        ModalItem::Text(text) => out.push(Node::Text(text.clone())),
+        ModalItem::Muted(text) => out.push(Node::Muted(text.clone())),
+        ModalItem::Alert(text) => out.push(Node::Alert(text.clone())),
+        ModalItem::Field { id, label } => {
+            let value = state
+                .window_typed
+                .get(&(plugin.to_string(), id.clone()))
+                .cloned()
+                .unwrap_or_default();
+            out.push(Node::Heading(label.clone()));
+            out.push(Node::Field {
+                id: FieldId::Window {
+                    plugin: plugin.to_string(),
+                    field: id.clone(),
+                },
+                shown: value.clone(),
+                value,
+            });
+        }
+        ModalItem::Row {
+            action,
+            title,
+            detail,
+            tag,
+        } => {
+            let mut children = vec![Node::Text(if tag.is_empty() {
+                title.clone()
+            } else {
+                format!("{title}  \u{b7}  {tag}")
+            })];
+            if !detail.is_empty() {
+                children.push(Node::Muted(detail.clone()));
+            }
+            out.push(Node::Card {
+                tone: CardTone::Plain,
+                press: Some(Press::Window {
+                    plugin: plugin.to_string(),
+                    action: action.clone(),
+                }),
+                children,
+            });
+        }
+        ModalItem::Choice {
+            action,
+            label,
+            open,
+            options,
+            picked,
+        } => out.push(Node::Dropdown {
+            label: label.clone(),
+            open: *open,
+            toggle: Press::Window {
+                plugin: plugin.to_string(),
+                action: action.clone(),
+            },
+            options: options
+                .iter()
+                .enumerate()
+                .map(|(i, option)| Button {
+                    label: option.clone(),
+                    tone: if *picked == Some(i) {
+                        ButtonTone::Selected
+                    } else {
+                        ButtonTone::Plain
+                    },
+                    press: Press::Window {
+                        plugin: plugin.to_string(),
+                        action: format!("{action}:{i}"),
+                    },
+                })
+                .collect(),
+        }),
+        // A line of a list (QuestMaster's quests, its filter and options): a card that presses
+        // its action, marked while selected.
+        ModalItem::Entry {
+            action,
+            label,
+            selected,
+            ..
+        } => out.push(Node::Card {
+            tone: if *selected {
+                CardTone::Active
+            } else {
+                CardTone::Plain
+            },
+            press: Some(Press::Window {
+                plugin: plugin.to_string(),
+                action: action.clone(),
+            }),
+            children: vec![Node::Text(label.clone())],
+        }),
+        ModalItem::Flag {
+            label, state, note, ..
+        } => {
+            let mark = match state {
+                Some(true) => "\u{2713} ",
+                Some(false) => "\u{2715} ",
+                None => "",
+            };
+            out.push(Node::Text(format!("{mark}{label}")));
+            if let Some(note) = note {
+                out.push(Node::Muted(note.clone()));
+            }
+        }
+        // No page's window has pictures.
+        _ => {}
+    }
 }
 
 fn draft(src: &Source<'_>, plugin: &str, key: &str) -> Option<plugins_page::Draft> {

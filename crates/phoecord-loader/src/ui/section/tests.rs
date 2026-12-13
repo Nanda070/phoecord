@@ -773,3 +773,57 @@ fn a_windows_rows_and_dropdown_press_their_actions() {
     assert_eq!(options[1].tone, ButtonTone::Selected);
     assert_eq!(options[0].tone, ButtonTone::Plain);
 }
+
+#[test]
+fn a_windows_list_lines_and_side_pane_are_on_its_page() {
+    let window = phoecord_core::Modal::new("quest_master", "QuestMaster")
+        .with(ModalItem::Muted("Pick quests to run".into()))
+        .with(ModalItem::Entry {
+            action: "pick:1".into(),
+            label: "Quest 1".into(),
+            color: Some(0x5865F2),
+            icon: None,
+            selected: true,
+        })
+        .with(ModalItem::Entry {
+            action: "pick:2".into(),
+            label: "Quest 2".into(),
+            color: None,
+            icon: None,
+            selected: false,
+        })
+        .with_side(ModalItem::Muted("Options".into()))
+        .button(phoecord_core::ModalButton::new("start", "START (1)"))
+        .button(phoecord_core::ModalButton::new("close", "Close"));
+    let ui = |key: &str, _: &[(&str, &str)]| key.to_string();
+    let nodes = plugin_window(
+        &State::default(),
+        "quest_master",
+        "n",
+        Some(&window),
+        false,
+        &ui,
+    );
+    let pressed = |action: &str| Press::Window {
+        plugin: "quest_master".into(),
+        action: action.into(),
+    };
+    assert!(
+        matches!(&nodes[2], Node::Card { tone: CardTone::Active, press: Some(p), children }
+        if *p == pressed("pick:1") && children == &[Node::Text("Quest 1".into())])
+    );
+    assert!(
+        matches!(&nodes[3], Node::Card { tone: CardTone::Plain, press: Some(p), .. }
+        if *p == pressed("pick:2"))
+    );
+    let Node::Buttons(buttons) = &nodes[4] else {
+        panic!("{nodes:?}");
+    };
+    assert_eq!(buttons.len(), 1, "no Close on a page");
+    assert_eq!(
+        nodes[5],
+        Node::Muted("Options".into()),
+        "the side pane after the buttons"
+    );
+    assert_eq!(nodes.len(), 6);
+}
