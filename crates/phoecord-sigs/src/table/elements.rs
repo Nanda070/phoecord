@@ -845,6 +845,10 @@ fn id_read(ix: &Index<'_>, gpui: &Gpui) -> Found<usize> {
     let mut found = Vec::new();
     for func in &readers {
         let steps = func.flat_steps();
+        if ix.isa == crate::index::Isa::Aarch64 {
+            found.extend(id_reads_arm64(&steps));
+            continue;
+        }
         for window in steps.windows(4) {
             let (
                 Op::Load {
@@ -881,6 +885,47 @@ fn id_read(ix: &Index<'_>, gpui: &Gpui) -> Found<usize> {
         Some(_) => Err(format!("element id readers disagree: {found:x?}")),
         None => Err("element id reader matched 0 times".to_owned()),
     }
+}
+
+/// [`id_read`]'s pattern on arm64, which has no compare with memory: the box's load, the id
+/// tag's byte load through it, `cmp wN, #0xff`, a branch, and the id's address taken off the box
+/// (macOS 2.0.101321: `0x390`).
+fn id_reads_arm64(steps: &[Step]) -> Vec<(usize, isize)> {
+    const SP: Reg = 31;
+    const FRAME: Reg = 29;
+    steps
+        .windows(5)
+        .filter_map(|window| {
+            let (
+                Op::Load {
+                    reg: boxed,
+                    base: element,
+                    size: 8,
+                    ..
+                },
+                Op::Load {
+                    reg: tag,
+                    base,
+                    offset: id,
+                    size: 1,
+                },
+                Op::Cmp { reg, value: 0xff },
+                Op::Branch(_),
+            ) = (window[0].op, window[1].op, window[2].op, window[3].op)
+            else {
+                return None;
+            };
+            // The box is loaded out of the element, not reloaded from a spill.
+            if base != boxed || reg != tag || id <= 0 || [SP, FRAME].contains(&element) {
+                return None;
+            }
+            let addressed = matches!(
+                window[4].op,
+                Op::Offset { base: b, offset, .. } if b == boxed && offset == id
+            );
+            addressed.then_some((window[0].at, id))
+        })
+        .collect()
 }
 
 /// The copies of `Entity<FieldState>::read`: the small functions naming `FieldState` in their
