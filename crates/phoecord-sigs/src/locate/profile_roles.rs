@@ -21,11 +21,11 @@ use crate::{
 /// ([`expand_roles`]) gets it by the second route ([`split_builder`]).
 ///
 /// The loader wraps it with the view-render detour, which takes and passes on
-/// [`VIEW_WRAP_ARGS`] integer arguments. A builder that reads more (Stable 2.0.101321's split
-/// builder reads 13, its window and context the last two) would get words of the detour's own
-/// frame there and hand GPUI a window that is none: Discord dies with 0xc000041d in
-/// `Window::current_view` as soon as a profile opens (1.0.5). Such a builder is refused here, so
-/// the wrap stays off.
+/// [`VIEW_WRAP_ARGS`] integer arguments. Stable 2.0.101321's split builder reads 13, its window
+/// and context the last two; when the detour passed on only 11 it got words of the detour's own
+/// frame there and handed GPUI a window that was none: Discord died with 0xc000041d in
+/// `Window::current_view` as soon as a profile opened (1.0.5). A builder that reads more than the
+/// detour passes on is refused here, so the wrap stays off.
 pub fn roles_section(ix: &Index<'_>) -> Found<usize> {
     let func = ix.literal(b"Collapse Roles").one("profile roles")?;
     let start = if matches!(ix.isa, Isa::X86_64 { .. }) && func.size() < SPLIT_TOGGLE {
@@ -44,8 +44,9 @@ pub fn roles_section(ix: &Index<'_>) -> Found<usize> {
 }
 
 /// How many integer arguments the loader's view-render detour (`hooks::view_wrap::Render`)
-/// takes and passes on; a wrapped function must read no more.
-pub const VIEW_WRAP_ARGS: usize = 11;
+/// takes and passes on; a wrapped function must read no more. The loader asserts it at compile
+/// time (`hooks::view_wrap::WORDS`).
+pub const VIEW_WRAP_ARGS: usize = 16;
 
 /// The second route (P.58), for a build whose toggle is split off its builder (Stable 2.0.101321):
 /// the toggle's one caller builds the toggle from a props struct, and that caller's one caller is

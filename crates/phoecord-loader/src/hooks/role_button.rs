@@ -19,6 +19,14 @@
 //! Static RE on 0.1.0.2498 (the builder at 0x14215c8f2, its caller passing the `ProfileView`
 //! that the profile header also reads at `+0x2ce1`, the output's layout). Not run on Phoenix
 //! (2.5.1): the row's look beside the section wants a live look.
+//!
+//! Stable 2.0.101321 (static): the split builder at 0x1412033fd takes 13 arguments, `out` in
+//! `rcx`, the `ProfileView` in `rdx` (one caller passes its own second argument on unchanged),
+//! the profile in `r8` (its roles `Vec` at `+0x480`), the window and context as the 12th and
+//! 13th (`rdi`, `r12`). It returns `out` after its last call writes the section's element there:
+//! three words, then a zeroed fourth (`+0x18`), the four words both callers copy. The view wrap
+//! passes all 13 on ([`crate::hooks::view_wrap::WORDS`]); this surface reads only `out` and the
+//! `ProfileView` (`log_first_read`), never the window or context.
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
@@ -82,6 +90,45 @@ pub fn member(
         user,
         guild: guild_of(user)?,
     })
+}
+
+/// Logs, once per surface (`logged`), what it reads of the roles section builder's call: `out`
+/// (argument 0, where the builder wrote the section's three words and a flag) and the
+/// `ProfileView` (argument 1) with the viewed user's id at `user_at`. The other arguments (13 on
+/// Stable 2.0.101321, its window and context the last two) are passed on by the view wrap and
+/// never read here.
+pub(crate) fn log_first_read(
+    logged: &AtomicBool,
+    log: &LogFn,
+    surface: &str,
+    mem: &dyn Memory,
+    call: &RenderCall,
+    user_at: usize,
+    member: Option<Member>,
+) {
+    if logged.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let user = match call.state.checked_add(user_at).and_then(|at| mem.word(at)) {
+        _ if user_at == 0 => "not decoded on this build".to_string(),
+        Some(user) if is_snowflake(user as u64, now_ms()) => "a user id".to_string(),
+        Some(_) => "no user id".to_string(),
+        None => "unreadable".to_string(),
+    };
+    let words = (0..ELEMENT_WORDS)
+        .filter(|i| mem.word(call.out + 8 * i).is_some_and(|w| w != 0))
+        .count();
+    log(&format!(
+        "{surface}: first roles builder call: out {:#x} (arg 0, {words} of {ELEMENT_WORDS} \
+         section words set), ProfileView {:#x} (arg 1), +{user_at:#x} holds {user}, member {}",
+        call.out,
+        call.state,
+        if member.is_some() {
+            "with a known server"
+        } else {
+            "not drawn for"
+        },
+    ));
 }
 
 /// The server the client's profile request for `user` named.
@@ -155,6 +202,7 @@ pub struct RoleButton<M> {
     clicks: Arc<RoleClicks>,
     log: LogFn,
     off: AtomicBool,
+    logged: AtomicBool,
 }
 
 impl<M: Memory + Send + Sync + 'static> RoleButton<M> {
@@ -174,6 +222,7 @@ impl<M: Memory + Send + Sync + 'static> RoleButton<M> {
             clicks,
             log,
             off: AtomicBool::new(false),
+            logged: AtomicBool::new(false),
         }
     }
 
@@ -257,13 +306,18 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RoleButton<M> {
         if self.off.load(Ordering::Acquire) || !self.clicks.has_menu() {
             return;
         }
-        let Some(member) = member(
+        let user_at = crate::hooks::view_layout::current().profile_user;
+        let found = member(&self.memory, call.state, user_at, now_ms(), profile_guild);
+        log_first_read(
+            &self.logged,
+            &self.log,
+            "role pills button",
             &self.memory,
-            call.state,
-            crate::hooks::view_layout::current().profile_user,
-            now_ms(),
-            profile_guild,
-        ) else {
+            call,
+            user_at,
+            found,
+        );
+        let Some(member) = found else {
             return;
         };
         // SAFETY: what `new` requires, right after the builder wrote `out`.

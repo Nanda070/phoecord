@@ -22,7 +22,7 @@ use crate::found::View;
 use crate::hooks::abi::Memory;
 use crate::hooks::element::{Block, Builders, Child, Click, ElementError, intern};
 use crate::hooks::guard::LogFn;
-use crate::hooks::role_button::{Member, member, now_ms, profile_guild};
+use crate::hooks::role_button::{Member, log_first_read, member, now_ms, profile_guild};
 use crate::hooks::style::{Align, Direction, Edges, Hsla, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::actions::Actions;
@@ -115,6 +115,7 @@ pub struct RoleDots<M> {
     names: Arc<Names>,
     log: LogFn,
     off: AtomicBool,
+    logged: AtomicBool,
 }
 
 impl<M: Memory + Send + Sync + 'static> RoleDots<M> {
@@ -136,6 +137,7 @@ impl<M: Memory + Send + Sync + 'static> RoleDots<M> {
             names,
             log,
             off: AtomicBool::new(false),
+            logged: AtomicBool::new(false),
         }
     }
 
@@ -230,13 +232,18 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RoleDots<M> {
         if self.off.load(Ordering::Acquire) {
             return;
         }
-        let Some(member) = member(
+        let user_at = crate::hooks::view_layout::current().profile_user;
+        let found = member(&self.memory, call.state, user_at, now_ms(), profile_guild);
+        log_first_read(
+            &self.logged,
+            &self.log,
+            "role dots",
             &self.memory,
-            call.state,
-            crate::hooks::view_layout::current().profile_user,
-            now_ms(),
-            profile_guild,
-        ) else {
+            call,
+            user_at,
+            found,
+        );
+        let Some(member) = found else {
             return;
         };
         let colors = colors(&self.names, member);

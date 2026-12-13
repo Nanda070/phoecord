@@ -166,8 +166,8 @@ fn the_status_shape_patches_are_found_on_the_given_builds() {
 
 /// The roles section's builder (P.58) is found on every given build, once: the one function
 /// loading "Collapse Roles" on a build whose toggle is whole, the toggle's caller's caller on a
-/// build that splits it off (Stable 2.0.101321), and never the toggle itself. A builder reading
-/// more arguments than the view wrap passes on is refused instead (Stable 2.0.101321).
+/// build that splits it off (Stable 2.0.101321, whose builder reads 13 arguments), and never the
+/// toggle itself. It never reads more arguments than the view wrap passes on.
 #[test]
 fn the_profile_roles_builder_is_found_on_the_given_builds() {
     let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
@@ -179,13 +179,8 @@ fn the_profile_roles_builder_is_found_on_the_given_builds() {
         let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
         let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
         let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
-        let found = match phoecord_sigs::locate::profile_roles::roles_section(&ix) {
-            Ok(found) => found,
-            // Stable 2.0.101321's split builder reads 13 arguments, more than the view wrap passes
-            // on: refused, so wrapping it cannot crash the client (1.0.5).
-            Err(e) if e.contains("more than the") => continue,
-            Err(e) => panic!("{name}: {e}"),
-        };
+        let found = phoecord_sigs::locate::profile_roles::roles_section(&ix)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
         let builder = ix.func(found).unwrap();
         assert!(
             phoecord_sigs::locate::stack_arity(&ix, &builder)

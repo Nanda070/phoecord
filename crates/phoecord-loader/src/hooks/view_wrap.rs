@@ -108,7 +108,7 @@ impl ViewHooks {
 }
 
 #[cfg(native_hooks)]
-pub use install::{Render, prepare, set_args};
+pub use install::{Render, WORDS, prepare, set_args};
 
 #[cfg(native_hooks)]
 mod install {
@@ -119,17 +119,31 @@ mod install {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, OnceLock};
 
-    /// Windows x64: a view's `render(out, self, window, cx)`, which returns what the client's
-    /// function leaves in `rax` (its `out`), and a fifth and sixth argument on the stack for a
-    /// hooked function that takes them (the roles section's builder, P.1; the chat input's
-    /// button row, whose window and context are its fifth and sixth).
+    /// How many integer arguments every detour takes and passes on: [`Render`]'s words.
     ///
-    /// Every detour takes and passes on eleven: under the Windows x64 convention the words past
-    /// the fourth are the caller's stack words past the four home slots, which are there whether
-    /// or not the caller meant them, and a render of four arguments never reads them. Eleven is
-    /// Sunbird's `MessageRow::render` (2.0.x), whose window and app are its tenth and eleventh
-    /// ([`set_args`]); Sunbird hooks it with the same eleven words.
+    /// Under the Windows x64 convention the words past the fourth are the caller's stack words
+    /// past the four home slots (on x86-64 Linux, past the sixth argument register, the words
+    /// above the return address). They are there whether or not the caller meant them: they are
+    /// the caller's own frame (its outgoing arguments, then its locals), always mapped, and the
+    /// detour only reads them and copies them into its own call of the original, never writes
+    /// them. A target that takes fewer never reads the extra words.
+    ///
+    /// Sixteen covers every target found so far with room: four arguments for a view's render,
+    /// six for the chat input's button row, eleven for Sunbird's `MessageRow::render` (2.0.x),
+    /// thirteen for Stable 2.0.101321's roles section builder (its window and context the last
+    /// two, `phoecord_sigs::locate::profile_roles::roles_section`). The locators refuse a target
+    /// that reads more ([`phoecord_sigs::locate::profile_roles::VIEW_WRAP_ARGS`]).
+    pub const WORDS: usize = 16;
+    const _: () = assert!(WORDS == phoecord_sigs::locate::profile_roles::VIEW_WRAP_ARGS);
+
+    /// A wrapped function as the detour sees it: [`WORDS`] integer arguments, returning what the
+    /// client's function leaves in `rax` (a render's `out`).
     pub type Render = unsafe extern "C-unwind" fn(
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
         usize,
         usize,
         usize,
@@ -152,8 +166,8 @@ mod install {
     /// [`prepare`].
     pub fn set_args(view: View, window: usize, cx: usize) {
         if let Some(index) = View::ALL.iter().position(|v| *v == view)
-            && window < 11
-            && cx < 11
+            && window < WORDS
+            && cx < WORDS
         {
             ARGS[index].store(window | cx << 8, Ordering::Release);
         }
@@ -227,8 +241,15 @@ mod install {
         a8: usize,
         a9: usize,
         a10: usize,
+        a11: usize,
+        a12: usize,
+        a13: usize,
+        a14: usize,
+        a15: usize,
     ) -> usize {
-        let all = [out, state, a2, a3, a4, a5, a6, a7, a8, a9, a10];
+        let all = [
+            out, state, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15,
+        ];
         let (window, cx) = match ARGS[SLOT].load(Ordering::Acquire) {
             0 => (a2, a3),
             packed => (all[packed & 0xff], all[(packed >> 8) & 0xff]),
@@ -250,7 +271,11 @@ mod install {
             wrap.run(call, |hook, call| hook.before(call));
         }
         // SAFETY: the client's own call, with the arguments it made it with.
-        let ret = unsafe { original(out, state, a2, a3, a4, a5, a6, a7, a8, a9, a10) };
+        let ret = unsafe {
+            original(
+                out, state, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15,
+            )
+        };
         if let (Some(wrap), Some(call)) = (wrap, &call) {
             wrap.run(call, |hook, call| hook.after(call));
         }
@@ -425,6 +450,11 @@ mod detour_tests {
                 _: usize,
                 _: usize,
                 _: usize,
+                _: usize,
+                _: usize,
+                _: usize,
+                _: usize,
+                _: usize,
             ) -> usize {
                 // SAFETY: the test passes a valid buffer.
                 unsafe {
@@ -455,6 +485,11 @@ mod detour_tests {
         _: usize,
         window: usize,
         cx: usize,
+        _: usize,
+        _: usize,
+        _: usize,
+        _: usize,
+        _: usize,
     ) -> usize {
         // SAFETY: the test passes a valid buffer.
         unsafe { (out as *mut usize).write(black_box(5000 + state + a2 + window * 10 + cx * 100)) };
@@ -482,7 +517,7 @@ mod detour_tests {
         let mut out = 0usize;
         let at = &raw mut out as usize;
         // SAFETY: `out` is a valid buffer.
-        unsafe { black_box(wide as Render)(at, 1, 2, 0, 0, 0, 0, 0, 0, 7, 8) };
+        unsafe { black_box(wide as Render)(at, 1, 2, 0, 0, 0, 0, 0, 0, 7, 8, 0, 0, 0, 0, 0) };
         assert_eq!(out, 5000 + 1 + 2 + 70 + 800);
         assert_eq!(
             take(&journal),
@@ -494,13 +529,263 @@ mod detour_tests {
         set.uninstall_all().unwrap();
     }
 
+    /// A callback that writes down the arguments the detour named.
+    struct Named(Journal);
+
+    impl ViewHook for Named {
+        fn after(&self, call: &RenderCall) {
+            note(
+                &self.0,
+                format!(
+                    "{:?} state={:#x} window={:#x} cx={:#x}",
+                    call.view, call.state, call.window, call.cx
+                ),
+            );
+        }
+    }
+
+    /// A distinct value for every argument slot: no slot can stand in for another unseen.
+    const fn sentinel(slot: usize) -> usize {
+        0x5e17_0000_0000_0000 | (slot << 8) | slot
+    }
+
+    /// Whether this frame's 16-byte aligned local sits on a 16-byte boundary: the compiler lays
+    /// it out assuming the stack was aligned at the call (Win64 and SysV both require it), so a
+    /// misaligned call leaves it off by eight.
+    #[inline(always)]
+    fn stack_aligned() -> bool {
+        #[repr(align(16))]
+        struct Aligned([u8; 16]);
+        let probe = Aligned([0; 16]);
+        (black_box(&probe).0.as_ptr() as usize).is_multiple_of(16)
+    }
+
+    /// Stable 2.0.101321's roles section builder's shape: thirteen words, the window and the
+    /// context the last two. It writes every argument it got to `out[0..13]` and whether its stack
+    /// was aligned to `out[13]`.
+    type Render13 = unsafe extern "C-unwind" fn(
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+    ) -> usize;
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    unsafe extern "C-unwind" fn thirteen(
+        a0: usize,
+        a1: usize,
+        a2: usize,
+        a3: usize,
+        a4: usize,
+        a5: usize,
+        a6: usize,
+        a7: usize,
+        a8: usize,
+        a9: usize,
+        a10: usize,
+        a11: usize,
+        a12: usize,
+    ) -> usize {
+        let got = [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12];
+        let aligned = stack_aligned() as usize;
+        // SAFETY: the test passes a buffer of at least fourteen words as `out`.
+        unsafe {
+            let out = a0 as *mut usize;
+            for (i, word) in got.into_iter().enumerate() {
+                out.add(i).write(black_box(word));
+            }
+            out.add(13).write(aligned);
+        }
+        a0
+    }
+
+    /// Every word the detour passes on, as [`thirteen`] with sixteen.
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    unsafe extern "C-unwind" fn sixteen(
+        a0: usize,
+        a1: usize,
+        a2: usize,
+        a3: usize,
+        a4: usize,
+        a5: usize,
+        a6: usize,
+        a7: usize,
+        a8: usize,
+        a9: usize,
+        a10: usize,
+        a11: usize,
+        a12: usize,
+        a13: usize,
+        a14: usize,
+        a15: usize,
+    ) -> usize {
+        let got = [
+            a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15,
+        ];
+        let aligned = stack_aligned() as usize;
+        // SAFETY: the test passes a buffer of at least seventeen words as `out`.
+        unsafe {
+            let out = a0 as *mut usize;
+            for (i, word) in got.into_iter().enumerate() {
+                out.add(i).write(black_box(word));
+            }
+            out.add(16).write(aligned);
+        }
+        a0
+    }
+
+    /// Calls [`thirteen`] as its client caller does, passing exactly thirteen words: the detour
+    /// reads three more of the caller's frame and must hand the thirteen on unchanged.
+    fn call_thirteen(depth: usize) -> [usize; 17] {
+        if depth > 0 {
+            // A frame of another size between the test and the call.
+            let pad = black_box([depth; 3]);
+            return black_box(call_thirteen(pad[0] - 1));
+        }
+        let mut out = [0usize; 17];
+        let at = out.as_mut_ptr() as usize;
+        // SAFETY: `out` has room for what `thirteen` writes.
+        let back = unsafe {
+            black_box(thirteen as Render13)(
+                at,
+                sentinel(1),
+                sentinel(2),
+                sentinel(3),
+                sentinel(4),
+                sentinel(5),
+                sentinel(6),
+                sentinel(7),
+                sentinel(8),
+                sentinel(9),
+                sentinel(10),
+                sentinel(11),
+                sentinel(12),
+            )
+        };
+        assert_eq!(back, at);
+        out[0] = 0;
+        out
+    }
+
+    #[test]
+    fn a_builder_of_thirteen_arguments_gets_every_one_on_an_aligned_stack() {
+        let journal = Journal::default();
+        let mut hooks = ViewHooks::new();
+        hooks.add(View::ProfileRoles, Named(journal.clone()));
+        set_args(View::ProfileRoles, 11, 12);
+        let mut set = HookSet::new();
+        // SAFETY: the target is a function of this test that takes thirteen words.
+        let results = unsafe {
+            prepare(
+                &mut set,
+                hooks,
+                |_| Ok(thirteen as Render13 as usize),
+                &logger(&journal),
+            )
+        };
+        assert_eq!(results, [(View::ProfileRoles, Ok(()))]);
+        let mut want = [0usize; 17];
+        for (slot, word) in want.iter_mut().enumerate().take(13).skip(1) {
+            *word = sentinel(slot);
+        }
+        want[13] = 1;
+        // Unhooked, then hooked, at two stack depths.
+        assert_eq!(call_thirteen(0), want);
+        set.install_all().unwrap();
+        for depth in [0, 1, 2] {
+            assert_eq!(call_thirteen(depth), want, "depth {depth}");
+        }
+        let line = format!(
+            "ProfileRoles state={:#x} window={:#x} cx={:#x}",
+            sentinel(1),
+            sentinel(11),
+            sentinel(12)
+        );
+        assert_eq!(take(&journal), [line.clone(), line.clone(), line]);
+        set.uninstall_all().unwrap();
+        assert_eq!(call_thirteen(0), want);
+        assert!(take(&journal).is_empty());
+    }
+
+    #[test]
+    fn every_one_of_sixteen_arguments_reaches_the_original_on_an_aligned_stack() {
+        assert_eq!(WORDS, 16);
+        let journal = Journal::default();
+        let mut hooks = ViewHooks::new();
+        hooks.add(View::Typing, Named(journal.clone()));
+        set_args(View::Typing, 14, 15);
+        let mut set = HookSet::new();
+        // SAFETY: the target is a function of this test that takes sixteen words.
+        let results = unsafe {
+            prepare(
+                &mut set,
+                hooks,
+                |_| Ok(sixteen as Render as usize),
+                &logger(&journal),
+            )
+        };
+        assert_eq!(results, [(View::Typing, Ok(()))]);
+        set.install_all().unwrap();
+        let mut out = [0usize; 17];
+        let at = out.as_mut_ptr() as usize;
+        let s = sentinel;
+        // SAFETY: `out` has room for what `sixteen` writes.
+        let back = unsafe {
+            black_box(sixteen as Render)(
+                at,
+                s(1),
+                s(2),
+                s(3),
+                s(4),
+                s(5),
+                s(6),
+                s(7),
+                s(8),
+                s(9),
+                s(10),
+                s(11),
+                s(12),
+                s(13),
+                s(14),
+                s(15),
+            )
+        };
+        assert_eq!(back, at);
+        assert_eq!(out[0], at);
+        for (slot, word) in out.iter().enumerate().take(16).skip(1) {
+            assert_eq!(*word, s(slot), "argument {slot}");
+        }
+        assert_eq!(out[16], 1, "the original's stack is 16-byte aligned");
+        assert_eq!(
+            take(&journal),
+            [format!(
+                "Typing state={:#x} window={:#x} cx={:#x}",
+                s(1),
+                s(14),
+                s(15)
+            )]
+        );
+        set.uninstall_all().unwrap();
+    }
+
     /// Calls `render` and returns what it wrote; it must return its output's address.
     fn render(render: Render) -> usize {
         let mut out = 0usize;
         let at = &raw mut out as usize;
         // The second argument is the view, the third the window.
         // SAFETY: `out` is a valid buffer for every stand-in.
-        let back = unsafe { black_box(render)(at, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0) };
+        let back = unsafe { black_box(render)(at, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) };
         assert_eq!(back, at);
         out
     }
@@ -510,7 +795,7 @@ mod detour_tests {
         let mut out = 0usize;
         let at = &raw mut out as usize;
         // SAFETY: `out` is a valid buffer for every stand-in.
-        unsafe { black_box(render)(at, 1, 2, 3, fifth, sixth, 0, 0, 0, 0, 0) };
+        unsafe { black_box(render)(at, 1, 2, 3, fifth, sixth, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) };
         out
     }
 
