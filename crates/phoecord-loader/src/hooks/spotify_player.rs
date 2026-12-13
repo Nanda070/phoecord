@@ -159,8 +159,14 @@ const TIMES_ROW: f32 = 14.0;
 const ROW_GAP: f32 = 4.0;
 /// The card's height: border, padding and the three rows with their gaps.
 const CARD_HEIGHT: f32 = 2.0 + 2.0 * GAP + COVER + BUTTONS_ROW + TIMES_ROW + 2.0 * ROW_GAP;
-/// What the stack grows by: the card and a gap under it.
-const ROOM: f32 = CARD_HEIGHT + 8.0;
+/// The stack's own gap between its panels, as measured on a screenshot (2026-12-13, owner): the
+/// card ended 12 px above the voice panel with a room of the card and 8 more, so the stack puts
+/// about 4 between its children itself, and the gap of the voice and account panels is as small.
+const STACK_GAP: f32 = 4.0;
+/// The room's own height: the card exactly, the stack's gap below it (between the room and the
+/// voice panel) is the stack's, so the card is as far from the voice panel as the panels are from
+/// each other.
+const ROOM: f32 = CARD_HEIGHT;
 /// The card sits on the stack's top left edge, as wide as the stack.
 const CARD_AT: Placement = Placement {
     top: 0.0,
@@ -278,7 +284,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> StackTop for SpotifyPlaye
         if self.off.load(Ordering::Acquire) || self.now.playing().is_none() {
             0.0
         } else {
-            ROOM
+            ROOM + STACK_GAP
         }
     }
 
