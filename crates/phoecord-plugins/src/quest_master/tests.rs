@@ -119,27 +119,19 @@ fn detects_every_quest_type_like_the_script() {
             .0,
         Kind::Stream
     );
-    // Exact keys first: PLAY never steals PLAY_ACTIVITY.
+    // Not a game, stream or video quest: ignored.
+    assert_eq!(d(r#"{"PLAY_ACTIVITY":{"target":600}}"#, None), None);
     assert_eq!(
-        d(r#"{"PLAY_ACTIVITY":{"target":600}}"#, None).unwrap().0,
-        Kind::Activity
-    );
-    assert_eq!(
-        d(r#"{"ACHIEVEMENT_IN_ACTIVITY":{"target":1}}"#, None)
-            .unwrap()
-            .0,
-        Kind::Achievement
+        d(r#"{"ACHIEVEMENT_IN_ACTIVITY":{"target":1}}"#, Some("1")),
+        None
     );
     // Fuzzy pass on the long keys.
     assert_eq!(
         d(r#"{"PLAY_ON_DESKTOP_XL":{"target":5}}"#, None),
         Some((Kind::Game, "PLAY_ON_DESKTOP_XL".into(), 5.0))
     );
-    // Unknown key: GAME when the quest has an application, else nothing.
-    assert_eq!(
-        d(r#"{"SOMETHING":{"target":7}}"#, Some("1")),
-        Some((Kind::Game, "SOMETHING".into(), 7.0))
-    );
+    // Unknown key: ignored, even when the quest has an application.
+    assert_eq!(d(r#"{"SOMETHING":{"target":7}}"#, Some("1")), None);
     assert_eq!(d(r#"{"SOMETHING":{"target":7}}"#, None), None);
     assert_eq!(d(r#"[]"#, Some("1")), None);
 }
@@ -477,215 +469,6 @@ fn soft_heartbeat_rotates_the_key_on_404() {
         beats[1],
         Some(j(r#"{"stream_key":"game:555","terminal":false}"#))
     );
-}
-
-#[test]
-fn activity_quest_heartbeats_on_the_latest_dm() {
-    let (p, st) = plugin();
-    let mut ready = j(r#"{"op":0,"t":"READY","d":{"private_channels":[
-        {"id":"10","type":1,"last_message_id":"100"},{"id":"11","type":1,"last_message_id":"900"}],
-        "guilds":[]}}"#);
-    let mut h = Rec::default().with("autoStart", Val::Bool(false));
-    p.on_event(
-        &mut h,
-        Event::Dispatch {
-            name: "READY",
-            payload: &mut ready,
-            extra: &mut Vec::new(),
-        },
-    );
-    let q = quest("6", r#"{"PLAY_ACTIVITY":{"target":30}}"#, true, "");
-    set_answer(&mut h, "GET", "/quests/@me", &quests_body(&[q]));
-    set_answer(&mut h, "POST", "/quests/6/heartbeat", "{}");
-    command(&p, &mut h, "start", None);
-    let beats = calls(&h, "POST /quests/6/heartbeat");
-    let key = beats[0]
-        .as_ref()
-        .unwrap()
-        .str_at(&["stream_key"])
-        .unwrap()
-        .to_string();
-    assert!(key.starts_with("call:11:"), "{key}");
-    let suffix: u64 = key.rsplit(':').next().unwrap().parse().unwrap();
-    assert!((1000..=9999).contains(&suffix));
-    // No progress in the answer: +20 s per beat.
-    assert_eq!(st.lock().cards["6"].cur, 20.0);
-    fire_last(&p, &mut h, "task");
-    fire_last(&p, &mut h, "traffic");
-    fire_last(&p, &mut h, "traffic");
-    let beats = calls(&h, "POST /quests/6/heartbeat");
-    assert_eq!(
-        beats.last().unwrap().as_ref().unwrap().get("terminal"),
-        Some(&Val::Bool(true))
-    );
-    assert_eq!(st.lock().cards["6"].status, Status::Completed);
-}
-
-#[test]
-fn achievement_with_a_non_numeric_app_fails_cannot_auto_complete() {
-    let (p, st) = plugin();
-    let q = quest("7", r#"{"ACHIEVEMENT_IN_ACTIVITY":{"target":1}}"#, true, "")
-        .replace(r#""id":"555""#, r#""id":"5x5""#);
-    let mut h = Rec::default().answer("GET", "/quests/@me", 200, &quests_body(&[q]));
-    command(&p, &mut h, "start", None);
-    assert!(calls(&h, "POST").is_empty());
-    assert!(calls(&h, "GET /oauth2").is_empty());
-    let s = st.lock();
-    assert_eq!(s.cards["7"].status, Status::Failed);
-    assert!(s.skipped.contains("7"));
-    assert!(
-        h.logs
-            .iter()
-            .any(|l| l.contains("non-numeric appId \"5x5\""))
-    );
-    assert!(h.logs.iter().any(|l| l.contains("Cannot auto-complete")));
-}
-
-#[test]
-fn achievement_bypass_runs_the_discord_says_flow_and_revokes_its_grant() {
-    let (p, st) = plugin();
-    let q = quest("7", r#"{"ACHIEVEMENT_IN_ACTIVITY":{"target":1}}"#, true, "");
-    let authorize = "/oauth2/authorize?response_type=code&client_id=555&scope=identify%20applications.commands%20applications.entitlements";
-    let mut h = Rec::default()
-        .answer("GET", "/quests/@me", 200, &quests_body(&[q]))
-        .answer(
-            "GET",
-            "/oauth2/tokens",
-            200,
-            r#"[{"id":"old","application":{"id":"555"}},{"id":"x","application":{"id":"9"}}]"#,
-        )
-        .answer(
-            "GET",
-            "/applications/public?application_ids=555",
-            200,
-            r#"[{"name":"Quest App"}]"#,
-        )
-        .answer(
-            "POST",
-            authorize,
-            200,
-            r#"{"location":"https://555.discordsays.com/cb?code=CODE1&state=s"}"#,
-        )
-        .answer(
-            "POST",
-            "/applications/555/proxy-tickets",
-            200,
-            r#"{"ticket":"t/1+"}"#,
-        )
-        .answer("DELETE", "/oauth2/tokens/new", 204, "{}")
-        .answer_fetch(
-            "POST",
-            "https://555.discordsays.com/.proxy/acf/authorize",
-            200,
-            r#"{"token":"TOK"}"#,
-        )
-        .answer_fetch(
-            "POST",
-            "https://555.discordsays.com/.proxy/acf/quest/progress",
-            200,
-            "{}",
-        );
-    command(&p, &mut h, "start", None);
-    // No channel: straight to the bypass, which waits 60 s for consent.
-    assert_eq!(calls(&h, "GET /oauth2/tokens").len(), 1);
-    assert!(
-        h.notes.iter().any(|(_, b)| b.contains("Quest App (555)")),
-        "{:?}",
-        h.notes
-    );
-    let wait = last_tag(&h, "task");
-    assert_eq!(
-        h.scheduled.iter().find(|(_, t)| *t == wait).unwrap().0,
-        60_000
-    );
-    assert!(calls(&h, "POST").is_empty());
-    // The grant list now also has the run's grant.
-    set_answer(
-        &mut h,
-        "GET",
-        "/oauth2/tokens",
-        r#"[{"id":"old","application":{"id":"555"}},{"id":"new","application":{"id":"555"}}]"#,
-    );
-    assert_eq!(
-        command(&p, &mut h, "consent", Some("1")),
-        h.t("quest_master-consent-other", &[("id", "555")])
-    );
-    command(&p, &mut h, "consent", Some("555"));
-    let auth = calls(&h, &format!("POST {authorize}"));
-    assert_eq!(
-        auth[0],
-        Some(j(
-            r#"{"permissions":"0","authorize":true,"integration_type":1,
-            "location_context":{"guild_id":"10000","channel_id":"10000","channel_type":10000}}"#
-        ))
-    );
-    assert_eq!(
-        calls(&h, "POST /applications/555/proxy-tickets")[0],
-        Some(j("{}"))
-    );
-    let referrer = "https://555.discordsays.com/?instance_id=example-cl-instance&platform=desktop&discord_proxy_ticket=t%2F1%2B";
-    let (url, headers, body) = &h.fetch_calls[0];
-    assert_eq!(url, "POST https://555.discordsays.com/.proxy/acf/authorize");
-    let hv = |hs: &Vec<(String, String)>, n: &str| {
-        hs.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone())
-    };
-    assert_eq!(
-        hv(headers, "Content-Type").as_deref(),
-        Some("application/json")
-    );
-    assert_eq!(hv(headers, "X-Auth-Token").as_deref(), Some(""));
-    assert_eq!(hv(headers, "X-Discord-Quest-ID").as_deref(), Some("7"));
-    assert_eq!(hv(headers, "Referer").as_deref(), Some(referrer));
-    assert_eq!(body, &Some(j(r#"{"code":"CODE1"}"#)));
-    let (url, headers, body) = &h.fetch_calls[1];
-    assert_eq!(
-        url,
-        "POST https://555.discordsays.com/.proxy/acf/quest/progress"
-    );
-    assert_eq!(hv(headers, "X-Auth-Token").as_deref(), Some("TOK"));
-    assert_eq!(body, &Some(j(r#"{"progress":1}"#)));
-    // finally: only the grant the run created is revoked.
-    assert_eq!(calls(&h, "DELETE /oauth2/tokens/").len(), 1);
-    assert_eq!(calls(&h, "DELETE /oauth2/tokens/new").len(), 1);
-    assert!(
-        h.logs
-            .iter()
-            .any(|l| l.contains("completed via Discord Says"))
-    );
-    assert_eq!(st.lock().cards["7"].status, Status::Completed);
-}
-
-#[test]
-fn achievement_consent_timeout_or_deny_still_cleans_up_and_fails() {
-    let (p, st) = plugin();
-    let qs = [
-        quest("7", r#"{"ACHIEVEMENT_IN_ACTIVITY":{"target":1}}"#, true, ""),
-        quest("8", r#"{"ACHIEVEMENT_IN_ACTIVITY":{"target":1}}"#, true, ""),
-    ];
-    let mut h = Rec::default()
-        .with("concurrentGames", Val::Int(1))
-        .answer("GET", "/quests/@me", 200, &quests_body(&qs))
-        .answer("GET", "/oauth2/tokens", 200, "[]");
-    command(&p, &mut h, "start", Some("7"));
-    // No answer in 60 s: declined, the grants are checked again, the quest fails.
-    fire_last(&p, &mut h, "task");
-    assert_eq!(calls(&h, "GET /oauth2/tokens").len(), 2);
-    assert!(h.logs.iter().any(|l| l.contains("Consent declined")));
-    assert!(calls(&h, "POST").is_empty());
-    assert_eq!(st.lock().cards["7"].status, Status::Failed);
-    assert_eq!(
-        command(&p, &mut h, "deny", None),
-        h.t("quest_master-consent-none", &[])
-    );
-    // `deny` answers a waiting prompt the same way.
-    command(&p, &mut h, "retry", None);
-    fire_last(&p, &mut h, "open");
-    command(&p, &mut h, "start", Some("8"));
-    assert!(st.lock().consent_wait.is_some());
-    command(&p, &mut h, "deny", None);
-    assert!(st.lock().consent_wait.is_none());
-    assert_eq!(st.lock().cards["8"].status, Status::Failed);
-    assert!(h.fetch_calls.is_empty());
 }
 
 #[test]
@@ -1558,87 +1341,6 @@ fn consent_buttons_and_closing_map_to_yes_always_and_no() {
 }
 
 #[test]
-fn the_consent_prompt_opens_for_the_bypass_and_answers_like_the_commands() {
-    let (p, st) = plugin();
-    let qs = [
-        quest("7", r#"{"ACHIEVEMENT_IN_ACTIVITY":{"target":1}}"#, true, ""),
-        quest("8", r#"{"ACHIEVEMENT_IN_ACTIVITY":{"target":1}}"#, true, ""),
-    ];
-    let mut h = Rec::default()
-        .answer("GET", "/quests/@me", 200, &quests_body(&qs))
-        .answer("GET", "/oauth2/tokens", 200, "[]")
-        .answer(
-            "GET",
-            "/applications/public?application_ids=555",
-            200,
-            r#"[{"name":"Quest App"}]"#,
-        );
-    h.draws_modals = true;
-    command(&p, &mut h, "start", Some("7"));
-    let m = h.modals.iter().rev().find(|m| m.id == ui::CONSENT).unwrap();
-    assert_eq!(m.check(), Ok(()));
-    assert_eq!(m.title, "QuestMaster: authorize application?");
-    assert!(m.body.contains(&ModalItem::Text("Quest App (555)".into())));
-    assert!(m.body.iter().any(|i| matches!(i, ModalItem::Muted(t)
-        if t == "Scopes requested: identify, applications.commands, applications.entitlements")));
-    assert_eq!(
-        button_labels(m),
-        [
-            "Authorize",
-            "Authorize, don't ask again this session",
-            "Cancel"
-        ]
-        .map(String::from)
-    );
-    // Escape is Cancel: declined, the task fails, the prompt is gone.
-    ui(
-        &p,
-        &mut h,
-        UiEvent::ModalClosed {
-            modal: ui::CONSENT,
-            reason: CloseReason::Escape,
-        },
-    );
-    assert!(st.lock().consent_wait.is_none());
-    assert_eq!(st.lock().cards["7"].status, Status::Failed);
-    // "Don't ask again": authorized and remembered for the session.
-    command(&p, &mut h, "retry", None);
-    fire_last(&p, &mut h, "open");
-    command(&p, &mut h, "start", Some("8"));
-    assert!(st.lock().consent_wait.is_some());
-    ui(
-        &p,
-        &mut h,
-        UiEvent::ModalAction {
-            modal: ui::CONSENT,
-            action: "always",
-        },
-    );
-    let s = st.lock();
-    assert!(s.consent_wait.is_none());
-    assert!(s.granted.contains("555"));
-    assert!(h.logs.iter().any(|l| l.contains("Trying Discord Says")));
-}
-
-#[test]
-fn a_consent_answered_by_command_or_timeout_closes_the_prompt() {
-    let (p, st) = plugin();
-    let q = quest("7", r#"{"ACHIEVEMENT_IN_ACTIVITY":{"target":1}}"#, true, "");
-    let mut h = Rec::default()
-        .answer("GET", "/quests/@me", 200, &quests_body(&[q]))
-        .answer("GET", "/oauth2/tokens", 200, "[]");
-    h.draws_modals = true;
-    command(&p, &mut h, "start", None);
-    assert!(h.modals.iter().any(|m| m.id == ui::CONSENT));
-    // The app name is unknown here: `App <id>`.
-    let m = h.modals.iter().find(|m| m.id == ui::CONSENT).unwrap();
-    assert!(m.body.contains(&ModalItem::Text("App 555".into())));
-    fire_last(&p, &mut h, "task");
-    assert!(st.lock().consent_wait.is_none());
-    assert_eq!(h.closed_modals, vec![ui::CONSENT.to_string()]);
-}
-
-#[test]
 fn autostart_opens_the_picker_window_where_the_host_draws_windows() {
     let (p, st) = plugin();
     let mut h = picker_host();
@@ -1801,4 +1503,51 @@ fn the_settings_declare_the_same_caps() {
         assert_eq!((s.min, s.max), (Some(1.0), Some(max as f64)), "{key}");
         assert_eq!(s.clamped(&Val::Int(99)), Val::Int(max as i64));
     }
+}
+
+/// An achievement ("Launch Quest") quest as Discord sends it: an application, a numeric target.
+fn achievement_quest(id: &str) -> String {
+    quest(
+        id,
+        r#"{"ACHIEVEMENT_IN_ACTIVITY":{"event_name":"ACHIEVEMENT_IN_ACTIVITY","target":1}}"#,
+        false,
+        "",
+    )
+}
+
+#[test]
+fn only_game_stream_and_video_quests_are_listed_counted_and_started() {
+    let (p, st) = plugin();
+    let body = quests_body(&[
+        achievement_quest("1"),
+        achievement_quest("2"),
+        quest("3", r#"{"WATCH_VIDEO_ON_MOBILE":{"target":60}}"#, true, ""),
+        quest("4", r#"{"PLAY_ON_DESKTOP":{"target":900}}"#, true, ""),
+        quest("5", r#"{"PLAY_ACTIVITY":{"target":600}}"#, true, ""),
+        quest("6", r#"{"SOMETHING_NEW":{"target":9}}"#, true, ""),
+    ]);
+    let mut h = Rec::default().answer("GET", "/quests/@me", 200, &body);
+    let list = command(&p, &mut h, "list", None);
+    let ids: Vec<String> = st
+        .lock()
+        .picker_items()
+        .iter()
+        .map(|i| i.0.clone())
+        .collect();
+    assert_eq!(ids, ["3", "4"], "{list}");
+    assert!(
+        !list.contains("Quest 1") && !list.contains("Quest 5"),
+        "{list}"
+    );
+}
+
+#[test]
+fn start_never_touches_an_achievement_quest() {
+    let (p, st) = plugin();
+    let body = quests_body(&[achievement_quest("1"), achievement_quest("2")]);
+    let mut h = Rec::default().answer("GET", "/quests/@me", 200, &body);
+    command(&p, &mut h, "start", None);
+    command(&p, &mut h, "start", Some("1"));
+    assert!(st.lock().cards.is_empty());
+    assert!(calls(&h, "POST /quests/").is_empty(), "{:?}", h.rest_calls);
 }

@@ -975,13 +975,8 @@ impl Engine {
                 continue;
             };
             let app = q_app_id(&q);
+            // Not a game, stream or video quest: ignored, no card and no log line.
             let Some((kind, key, target)) = detect_type(cfg, app.as_deref()) else {
-                let name = q_config(&q)
-                    .and_then(|c| get(c, "messages"))
-                    .and_then(|m| pick(m, "questName", "quest_name"))
-                    .and_then(text)
-                    .unwrap_or_else(|| id.clone());
-                self.say(host, Lvl::Warn, "qm-unknown-type", &[("name", &name)]);
                 continue;
             };
             if target <= 0.0 {

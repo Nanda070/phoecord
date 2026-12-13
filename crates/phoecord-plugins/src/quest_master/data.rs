@@ -320,8 +320,23 @@ impl Kind {
     }
 }
 
-/// `Tasks.detectType`: exact keys first, then fuzzy (never the short tokens), then GAME by app id.
-pub(super) fn detect_type(cfg: &Val, app_id: Option<&str>) -> Option<(Kind, String, f64)> {
+impl Kind {
+    /// The only kinds QuestMaster runs: play or stream on desktop, and watch a video (mobile
+    /// included). Every other quest (achievement, activity, anything unknown) is ignored.
+    pub(super) fn handled(self) -> bool {
+        matches!(self, Kind::Video | Kind::Game | Kind::Stream)
+    }
+}
+
+/// The quest's kind, when QuestMaster handles it: a game, stream or video quest. This is the one
+/// classification the picker, the cards, `/phoecord quests` and the run loop all use.
+pub(super) fn detect_type(cfg: &Val, _app_id: Option<&str>) -> Option<(Kind, String, f64)> {
+    classify(cfg).filter(|(kind, _, _)| kind.handled())
+}
+
+/// `Tasks.detectType`: exact keys first, then fuzzy (never the short tokens). A key that is
+/// none of the known task types gives nothing: no guessing a game from the app id.
+fn classify(cfg: &Val) -> Option<(Kind, String, f64)> {
     const MAP: [(&str, Kind); 11] = [
         ("ACHIEVEMENT_IN_ACTIVITY", Kind::Achievement),
         ("WATCH_VIDEO_ON_MOBILE", Kind::Video),
@@ -358,15 +373,6 @@ pub(super) fn detect_type(cfg: &Val, app_id: Option<&str>) -> Option<(Kind, Stri
         if let Some(k) = keys.iter().find(|k| k.contains(key)) {
             return Some((kind, k.clone(), target(k)));
         }
-    }
-    if app_id.is_some_and(|a| !a.is_empty()) {
-        let first = keys.first().cloned();
-        let t = first.as_deref().map_or(0.0, target);
-        return Some((
-            Kind::Game,
-            first.unwrap_or_else(|| "PLAY_ON_DESKTOP".into()),
-            t,
-        ));
     }
     None
 }
