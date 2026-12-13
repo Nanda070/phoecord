@@ -2275,7 +2275,9 @@ mod sidebar_tests {
         }
     }
 
+    /// x86-64 encodings; an arm64 client's call is a `blr` (`calls_register`).
     #[test]
+    #[cfg(target_arch = "x86_64")]
     fn the_settings_sidebar_takes_the_list_call_where_the_list_function_is_inlined() {
         // As above, without `settings_sidebar_list`, and a `call [rip + slot]` at 0x1070.
         let mut text = vec![0xCCu8; 0x100];

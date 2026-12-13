@@ -468,6 +468,7 @@ mod detour_tests {
     stand_in!(composer, 1000);
     stand_in!(panel, 2000);
     stand_in!(viewer, 3000);
+    #[cfg(target_arch = "x86_64")]
     stand_in!(tile, 4000);
 
     /// Sunbird's `MessageRow::render` shape: eleven words, the window and the app the last two.
@@ -878,7 +879,9 @@ mod detour_tests {
         set.uninstall_all().unwrap();
     }
 
+    /// x86-64: retour refuses a target that is not code; the arm64 detour takes any whole words.
     #[test]
+    #[cfg(target_arch = "x86_64")]
     fn a_miss_or_a_refused_target_turns_off_only_its_view() {
         // Not code: retour refuses it.
         static NOT_CODE: [u8; 64] = [0; 64];
