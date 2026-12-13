@@ -837,6 +837,9 @@ pub fn client(app: &Path) -> Option<PathBuf> {
     if linux.is_file() {
         return Some(linux);
     }
+    if let Some(exe) = mac_bundle_client(app) {
+        return Some(exe);
+    }
     packaged(app).or_else(|| {
         CLIENTS
             .iter()
@@ -844,6 +847,49 @@ pub fn client(app: &Path) -> Option<PathBuf> {
             .filter(|exe| exe.is_file())
             .max_by_key(|exe| pe_version::file_version(exe).and_then(|v| supported::parts(&v)))
     })
+}
+
+/// macOS Phoenix (P.89): a `phoenix-<version>` folder holds one app bundle (`Discord.app`), whose
+/// `Info.plist` names the executable. Only Phoenix is taken: its bundle id is `com.hnc.Discord*`
+/// (since 2.0.x, the ids Electron Discord also uses) or `com.discord.DesktopGpui` (0.1.0.x), and
+/// it has no `Electron Framework.framework` nor the updater's `updater_bootstrap`.
+pub fn mac_bundle_client(app: &Path) -> Option<PathBuf> {
+    let mut bundles: Vec<PathBuf> = fs::read_dir(app)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "app"))
+        .collect();
+    bundles.sort();
+    bundles.into_iter().find_map(|bundle| {
+        let contents = bundle.join("Contents");
+        let plist = fs::read_to_string(contents.join("Info.plist")).ok()?;
+        let id = plist_string(&plist, "CFBundleIdentifier")?;
+        let phoenix = id == "com.discord.DesktopGpui" || id.starts_with("com.hnc.Discord");
+        if !phoenix
+            || contents
+                .join("Frameworks/Electron Framework.framework")
+                .exists()
+            || contents.join("Helpers/updater_bootstrap").exists()
+        {
+            return None;
+        }
+        let name = plist_string(&plist, "CFBundleExecutable")?;
+        let exe = contents.join("MacOS").join(&name);
+        (Path::new(&name).file_name() == Some(name.as_ref()) && exe.is_file()).then_some(exe)
+    })
+}
+
+/// A `<string>` value of `key` in an XML `Info.plist`.
+pub fn plist_string(text: &str, key: &str) -> Option<String> {
+    let after = text.split(&format!("<key>{key}</key>")).nth(1)?;
+    let start = after.find("<string>")? + "<string>".len();
+    // The value must be the key's own: no other key between them.
+    if after[..start].contains("<key>") {
+        return None;
+    }
+    let end = after[start..].find("</string>")?;
+    Some(after[start..start + end].trim().to_string())
 }
 
 /// The executable `discord-packaging.json` names, when it is a bare file name in `app`.

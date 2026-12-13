@@ -20,7 +20,9 @@
 //! and under Flatpak `~/.var/app/com.discordapp.Discord/config/discord`), with a `Discord` shell
 //! script and `bin/discord-phoenix`, the ELF the loader is preloaded into: that is the client's
 //! `exe`. PhoeCord's own install ([`linux_phoenix_app_dir`]) is a listed `clients` folder, as on
-//! Windows. Where Phoenix lives on macOS is not known yet, so nothing is looked for there.
+//! Windows. On macOS it is `~/Library/Application Support/discord/phoenix-<version>/Discord.app`
+//! (P.89): the client's `root` is the `phoenix-<version>` folder, its `exe` the bundle's
+//! executable.
 
 use crate::{Channel, pe_version};
 use std::path::{Path, PathBuf};
@@ -74,6 +76,9 @@ pub struct Roots {
     pub config_dirs: Vec<PathBuf>,
     /// Linux: the same for Flatpak (`~/.var/app/com.discordapp.Discord/config`).
     pub flatpak_config_dirs: Vec<PathBuf>,
+    /// macOS: folders holding Discord's channel folders (`discord`, …) with its
+    /// `phoenix-<version>/Discord.app` builds (`~/Library/Application Support`, P.89).
+    pub mac_support_dirs: Vec<PathBuf>,
 }
 
 impl Roots {
@@ -107,6 +112,12 @@ impl Roots {
                 Some(h) if cfg!(target_os = "linux") => vec![h.join(FLATPAK_CONFIG)],
                 _ => Vec::new(),
             },
+            mac_support_dirs: match &home {
+                Some(h) if cfg!(target_os = "macos") => {
+                    vec![h.join("Library/Application Support")]
+                }
+                _ => Vec::new(),
+            },
         }
     }
 }
@@ -122,6 +133,7 @@ pub fn discover_in(roots: &Roots) -> Vec<Client> {
     windows(roots, &mut found);
     phoenix(roots, &mut found);
     linux_phoenix(roots, &mut found);
+    macos_phoenix(roots, &mut found);
     macos(roots, &mut found);
     linux_path(roots, &mut found);
     flatpak(roots, &mut found);
@@ -370,6 +382,18 @@ fn linux_phoenix(roots: &Roots, out: &mut Vec<Client>) {
             for dir in LINUX_CONFIG_DIRS {
                 out.extend(early_access_in(&base.join(dir)).map(|c| Client { source, ..c }));
             }
+        }
+    }
+}
+
+/// Discord's early-access Phoenix on macOS (P.89): the newest `phoenix-<version>` with a Phoenix
+/// app bundle in each channel's folder under `~/Library/Application Support`. macOS may refuse to
+/// list those folders to a program the user has not allowed to read other apps' data; then
+/// nothing is found there, and `clients` in `config.toml` can name a copy instead.
+fn macos_phoenix(roots: &Roots, out: &mut Vec<Client>) {
+    for base in &roots.mac_support_dirs {
+        for dir in LINUX_CONFIG_DIRS {
+            out.extend(early_access_in(&base.join(dir)));
         }
     }
 }
@@ -699,6 +723,42 @@ mod tests {
         );
         let canary = got.iter().find(|c| c.channel == Channel::Canary).unwrap();
         assert_eq!(canary.version.as_deref(), Some("1.0.500"));
+    }
+
+    #[test]
+    fn macos_finds_the_newest_early_access_phoenix_bundle() {
+        let t = tempfile::tempdir().unwrap();
+        let support = t.path();
+        let plist = |id: &str| {
+            format!(
+                "<dict><key>CFBundleExecutable</key><string>Discord</string>\n\
+                 <key>CFBundleIdentifier</key><string>{id}</string></dict>"
+            )
+        };
+        for ver in ["2.0.100825", "2.0.101321"] {
+            let app = support.join(format!("discord/phoenix-{ver}/Discord.app/Contents"));
+            touch(&app.join("MacOS/Discord"));
+            write(&app.join("Info.plist"), &plist("com.hnc.Discord"));
+        }
+        // Electron Discord's own bundle carries the same id, and is not Phoenix.
+        let electron = support.join("discordptb/phoenix-9.9.9/Discord.app/Contents");
+        touch(&electron.join("MacOS/Discord"));
+        touch(&electron.join("Frameworks/Electron Framework.framework/x"));
+        write(&electron.join("Info.plist"), &plist("com.hnc.DiscordPTB"));
+        let got = discover_in(&Roots {
+            mac_support_dirs: vec![support.to_path_buf()],
+            ..Roots::default()
+        });
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].channel, Channel::Phoenix);
+        assert_eq!(got[0].version.as_deref(), Some("2.0.101321"));
+        assert!(got[0].root.ends_with("discord/phoenix-2.0.101321"));
+        assert!(
+            got[0]
+                .exe
+                .ends_with("phoenix-2.0.101321/Discord.app/Contents/MacOS/Discord")
+        );
+        assert!(is_early_access(&got[0]));
     }
 
     #[test]
@@ -1056,7 +1116,8 @@ mod tests {
             flatpak_roots: vec![p.clone()],
             snap_roots: vec![p.clone()],
             config_dirs: vec![p.clone()],
-            flatpak_config_dirs: vec![p],
+            flatpak_config_dirs: vec![p.clone()],
+            mac_support_dirs: vec![p],
         });
         assert!(got.is_empty());
     }
