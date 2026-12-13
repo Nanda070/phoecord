@@ -573,6 +573,8 @@ impl ipc::UiHost for Proxy {
                             default: s.default.to_json(),
                             options: s.options.iter().map(|o| o.to_json()).collect(),
                             label: self.engine.plugin_text(&m.id, &s.label),
+                            min: s.min,
+                            max: s.max,
                             option_labels: s
                                 .options
                                 .iter()

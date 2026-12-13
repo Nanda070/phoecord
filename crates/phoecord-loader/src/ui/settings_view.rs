@@ -283,6 +283,8 @@ mod tests {
 
     fn control(key: &str, kind: SettingKind, value: Val, stored: Stored) -> Control {
         Control {
+            min: None,
+            max: None,
             key: key.into(),
             label: key.to_uppercase(),
             kind,

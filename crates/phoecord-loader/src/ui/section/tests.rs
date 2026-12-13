@@ -72,6 +72,7 @@ fn words(nodes: &[Node]) -> Vec<String> {
             | Node::NoInput(t)
             | Node::Alert(t) => out.push(t.clone()),
             Node::Switch { label, .. } => out.push(label.clone()),
+            Node::Label { text, .. } => out.push(text.clone()),
             Node::Buttons(b) | Node::Tiles(b) => out.extend(b.iter().map(|b| b.label.clone())),
             Node::Field { value, shown, .. } => out.extend([value.clone(), shown.clone()]),
             Node::Card { children, .. } | Node::Columns(children) => out.extend(words(children)),
@@ -361,6 +362,9 @@ fn a_cog_opens_the_plugins_modal_every_time_and_x_or_escape_close_it() {
         key: key.into(),
     };
     assert!(has(&open, &reset("count")) && !has(&open, &reset("name")));
+    // It is the compact label-row arrow, never a button of its own.
+    assert!(!words(&open).contains(&"phoenix-settings-reset".to_string()));
+    assert!(format!("{open:?}").contains("Label"));
 
     // 0.9.2 toggled: a second click closed what the first opened.
     state.press(&cog, true);

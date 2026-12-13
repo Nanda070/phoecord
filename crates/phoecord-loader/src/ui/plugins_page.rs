@@ -13,7 +13,7 @@
 use super::packages::{self, RemoveConfirm};
 use super::settings::{self, Control, Edit, EditError, Row, Source, Stored};
 use phoecord_catalog::store::{Error, Store};
-use phoecord_core::{Layer, SettingKind, Val};
+use phoecord_core::{Layer, SettingKind, SettingSpec, Val};
 use std::collections::BTreeSet;
 
 /// The keys of the page's own strings, so a test can check both languages have them. The cards
@@ -309,6 +309,8 @@ pub struct Draft {
     pub input: Input,
     /// The value the plugin uses now.
     saved: Val,
+    /// For a number: the limits its value is brought into.
+    limits: (Option<f64>, Option<f64>),
     /// The file holds a broken value: saving even the shown one repairs it.
     broken: bool,
 }
@@ -337,6 +339,7 @@ impl Draft {
             key: control.key.clone(),
             input,
             saved: control.value.clone(),
+            limits: (control.min, control.max),
             broken: control.stored == Stored::Invalid,
         }
     }
@@ -347,7 +350,12 @@ impl Draft {
         match &self.input {
             Input::Switch(on) => Ok(Val::Bool(*on)),
             Input::Text(s) => settings::parse_input(SettingKind::Text, s),
-            Input::Number(s) => settings::parse_input(SettingKind::Number, s),
+            Input::Number(s) => {
+                let v = settings::parse_input(SettingKind::Number, s)?;
+                let spec = SettingSpec::new("x", SettingKind::Number, v.clone(), "x")
+                    .limits(self.limits.0, self.limits.1);
+                Ok(spec.clamped(&v))
+            }
             Input::Choice { options, selected } => selected
                 .and_then(|i| options.get(i))
                 .map(|(v, _)| v.clone())

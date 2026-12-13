@@ -73,6 +73,9 @@ pub struct Control {
     pub stored: Stored,
     /// For a text, number or list control: [`input_text`] of [`Control::value`].
     pub text: String,
+    /// For a number: the lowest and highest value; the label already names them.
+    pub min: Option<f64>,
+    pub max: Option<f64>,
 }
 
 /// Where a control's value comes from.
@@ -113,6 +116,8 @@ pub const KEYS: &[&str] = &[
     "phoenix-settings-crashed",
     "phoenix-settings-invalid",
     "phoenix-settings-reset",
+    "phoenix-settings-min",
+    "phoenix-settings-max",
     "phoenix-settings-on",
     "phoenix-settings-off",
     "phoenix-settings-list-hint",
@@ -237,7 +242,9 @@ fn control(src: &Source<'_>, plugin: &str, spec: &SettingSpec) -> Control {
     };
     Control {
         key: spec.key.clone(),
-        label: (src.plugin_t)(plugin, &spec.label),
+        label: limited_label(src, (src.plugin_t)(plugin, &spec.label), spec),
+        min: spec.min,
+        max: spec.max,
         kind: spec.kind,
         text: input_text(&value),
         options: spec
@@ -251,6 +258,32 @@ fn control(src: &Source<'_>, plugin: &str, spec: &SettingSpec) -> Control {
         default: spec.default.clone(),
         value,
         stored,
+    }
+}
+
+/// `label` followed by the limits of a number setting, "(max 4)" or "(min 1, max 4)".
+fn limited_label(src: &Source<'_>, label: String, spec: &SettingSpec) -> String {
+    if spec.kind != SettingKind::Number {
+        return label;
+    }
+    let mut parts = Vec::new();
+    for (limit, key) in [
+        (spec.min, "phoenix-settings-min"),
+        (spec.max, "phoenix-settings-max"),
+    ] {
+        if let Some(x) = limit {
+            let n = if x.fract() == 0.0 {
+                format!("{}", x as i64)
+            } else {
+                x.to_string()
+            };
+            parts.push(format!("{} {n}", (src.ui)(key)));
+        }
+    }
+    if parts.is_empty() {
+        label
+    } else {
+        format!("{label} ({})", parts.join(", "))
     }
 }
 
@@ -360,7 +393,7 @@ pub fn apply(cfg: &mut Config, manifests: &[Manifest], edit: &Edit) -> Result<()
                     _ => EditError::WrongKind,
                 });
             }
-            let v = to_toml(value).ok_or(EditError::WrongKind)?;
+            let v = to_toml(&spec.clamped(value)).ok_or(EditError::WrongKind)?;
             cfg.plugins
                 .entry(plugin.clone())
                 .or_default()
@@ -507,7 +540,7 @@ pub fn from_ipc(infos: &[crate::ipc::PluginInfo]) -> FromIpc {
                     let options = s.options.iter().cloned().map(Val::from_json).collect();
                     SettingSpec::choice(&s.key, options, default, &s.label)
                 } else {
-                    SettingSpec::new(&s.key, kind, default, &s.label)
+                    SettingSpec::new(&s.key, kind, default, &s.label).limits(s.min, s.max)
                 })
             })
             .collect();
@@ -1143,6 +1176,8 @@ mod tests {
                         default: json!("en"),
                         options: vec![json!("en"), json!("ru")],
                         label: "Target language".into(),
+                        min: None,
+                        max: None,
                     },
                     SettingInfo {
                         option_labels: Vec::new(),
@@ -1151,6 +1186,8 @@ mod tests {
                         default: json!("#fff"),
                         options: vec![],
                         label: "From a newer proxy".into(),
+                        min: None,
+                        max: None,
                     },
                 ],
             },

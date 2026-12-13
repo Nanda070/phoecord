@@ -1747,3 +1747,54 @@ fn a_window_the_host_refuses_is_logged_and_notified_not_dropped_silently() {
             .any(|(_, body)| body.contains("no modals on this host"))
     );
 }
+
+#[test]
+fn lane_limits_are_cut_to_the_owners_caps() {
+    let limit = |key: &str, default: f64, v: Option<Val>, max: usize| {
+        let mut h = Rec::default();
+        if let Some(v) = v {
+            h = h.with(key, v);
+        }
+        lane_limit(&h, key, default, max)
+    };
+    assert_eq!(limit("concurrentGames", 1.0, None, MAX_GAMES), 1);
+    assert_eq!(limit("concurrentVideos", 3.0, None, MAX_VIDEOS), 3);
+    assert_eq!(
+        limit("concurrentGames", 1.0, Some(Val::Int(99)), MAX_GAMES),
+        4
+    );
+    assert_eq!(
+        limit("concurrentVideos", 3.0, Some(Val::Int(99)), MAX_VIDEOS),
+        8
+    );
+    assert_eq!(
+        limit("concurrentGames", 1.0, Some(Val::Int(-5)), MAX_GAMES),
+        1
+    );
+    assert_eq!(
+        limit("concurrentGames", 1.0, Some(Val::Int(3)), MAX_GAMES),
+        3
+    );
+    assert_eq!(
+        limit(
+            "concurrentVideos",
+            3.0,
+            Some(Val::Str("1e9".into())),
+            MAX_VIDEOS
+        ),
+        8
+    );
+}
+
+#[test]
+fn the_settings_declare_the_same_caps() {
+    let specs = crate::settings::specs("quest_master");
+    for (key, max) in [
+        ("concurrentGames", MAX_GAMES),
+        ("concurrentVideos", MAX_VIDEOS),
+    ] {
+        let s = specs.iter().find(|s| s.key == key).unwrap();
+        assert_eq!((s.min, s.max), (Some(1.0), Some(max as f64)), "{key}");
+        assert_eq!(s.clamped(&Val::Int(99)), Val::Int(max as i64));
+    }
+}

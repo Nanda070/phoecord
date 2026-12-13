@@ -399,6 +399,11 @@ pub struct SettingInfo {
     /// older proxy.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub option_labels: Vec<String>,
+    /// A number's lowest and highest value; absent when unlimited or from an older proxy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
 }
 
 /// The string key naming option `value` of the setting labelled `label`: `<label>-option-<value>`,
@@ -1217,6 +1222,8 @@ mod tests {
                 default: Value::Bool(true),
                 options: vec![],
                 label: "On".into(),
+                min: None,
+                max: None,
             }],
         }
     }

@@ -475,6 +475,10 @@ pub struct SettingSpec {
     /// A key of the plugin's own `i18n/<lang>.ftl`, shown through [`Host::t`] (the key itself
     /// when the bundle lacks it).
     pub label: String,
+    /// The lowest value a [`SettingKind::Number`] accepts; a lower one is raised to it.
+    pub min: Option<f64>,
+    /// The highest value a [`SettingKind::Number`] accepts; a higher one is cut to it.
+    pub max: Option<f64>,
 }
 
 impl SettingSpec {
@@ -490,6 +494,51 @@ impl SettingSpec {
             default,
             options: Vec::new(),
             label: label.into(),
+            min: None,
+            max: None,
+        }
+    }
+
+    /// A [`SettingKind::Number`] limited to `min..=max`: the settings tab clamps what the user
+    /// types and shows the limit beside the label.
+    pub fn ranged(self, min: f64, max: f64) -> SettingSpec {
+        SettingSpec {
+            min: Some(min),
+            max: Some(max),
+            ..self
+        }
+    }
+
+    /// The limits as they came over a wire, either side open.
+    pub fn limits(self, min: Option<f64>, max: Option<f64>) -> SettingSpec {
+        SettingSpec { min, max, ..self }
+    }
+
+    /// `value` brought into [`SettingSpec::min`]..=[`SettingSpec::max`]; anything but a number,
+    /// and every value of a spec without limits, comes back unchanged. A whole number stays one.
+    pub fn clamped(&self, value: &Val) -> Val {
+        if self.kind != SettingKind::Number {
+            return value.clone();
+        }
+        let x = match value {
+            Val::Int(i) => *i as f64,
+            Val::Big(i) => *i as f64,
+            Val::Float(f) => *f,
+            _ => return value.clone(),
+        };
+        let mut y = x;
+        if let Some(min) = self.min {
+            y = y.max(min);
+        }
+        if let Some(max) = self.max {
+            y = y.min(max);
+        }
+        if y == x {
+            value.clone()
+        } else if y.fract() == 0.0 && y.abs() < 9e15 {
+            Val::Int(y as i64)
+        } else {
+            Val::Float(y)
         }
     }
 
@@ -514,6 +563,17 @@ impl SettingSpec {
         }
         if self.label.trim().is_empty() {
             return Some(format!("setting {:?} has an empty label", self.key));
+        }
+        if (self.min.is_some() || self.max.is_some()) && self.kind != SettingKind::Number {
+            return Some(format!(
+                "setting {:?} has limits but is not a number",
+                self.key
+            ));
+        }
+        if let (Some(lo), Some(hi)) = (self.min, self.max)
+            && lo > hi
+        {
+            return Some(format!("setting {:?}: min is above max", self.key));
         }
         match self.kind {
             SettingKind::Choice => {
@@ -1565,6 +1625,26 @@ mod tests {
         for spec in &bad {
             assert!(spec.problem().is_some(), "{spec:?}");
         }
+        let ranged =
+            SettingSpec::new("n", SettingKind::Number, Val::Int(1), "s-n").ranged(1.0, 4.0);
+        assert!(ranged.problem().is_none());
+        assert_eq!(ranged.clamped(&Val::Int(99)), Val::Int(4));
+        assert_eq!(ranged.clamped(&Val::Int(-3)), Val::Int(1));
+        assert_eq!(ranged.clamped(&Val::Float(2.5)), Val::Float(2.5));
+        assert_eq!(ranged.clamped(&Val::Float(9.5)), Val::Int(4));
+        assert_eq!(ranged.clamped(&Val::Int(3)), Val::Int(3));
+        assert!(
+            SettingSpec::new("n", SettingKind::Number, Val::Int(1), "s")
+                .ranged(5.0, 1.0)
+                .problem()
+                .is_some()
+        );
+        assert!(
+            SettingSpec::new("b", SettingKind::Bool, Val::Bool(true), "s")
+                .ranged(0.0, 1.0)
+                .problem()
+                .is_some()
+        );
         assert_eq!(SettingKind::from_name("slider"), None);
         assert!(Manifest::new("p", "P", "0", "").settings.is_empty());
     }

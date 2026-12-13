@@ -212,6 +212,12 @@ pub enum Node {
         on: bool,
         press: Press,
     },
+    /// A setting's label, and at the right of it a compact "↺" that puts the setting back to its
+    /// default. `reset` is `Some` only while the value differs from the default.
+    Label {
+        text: String,
+        reset: Option<Press>,
+    },
     /// Buttons side by side, wrapping.
     Buttons(Vec<Button>),
     /// Vencord's quick action tiles: buttons of one width, wrapping.
@@ -1192,17 +1198,36 @@ fn settings_modal(dialog: Dialog, remove_label: &str, ui: Ui<'_>) -> Node {
         let control = field.control;
         let plugin = dialog.id.clone();
         let key = control.key.clone();
+        // The compact reset: only where the value is not the default (or the file holds a bad one).
+        let reset = (control.stored == Stored::Invalid
+            || (control.stored != Stored::Default && control.value != control.default))
+            .then(|| Press::Reset {
+                plugin: plugin.clone(),
+                key: key.clone(),
+            });
         match control.kind {
-            SettingKind::Bool => children.push(Node::Switch {
-                label: control.label,
-                on: control.value == Val::Bool(true),
-                press: Press::Flag {
-                    plugin: plugin.clone(),
-                    key: key.clone(),
-                },
-            }),
+            SettingKind::Bool => {
+                // The switch has its own label: the arrow gets a row of its own just above it.
+                if reset.is_some() {
+                    children.push(Node::Label {
+                        text: String::new(),
+                        reset: reset.clone(),
+                    });
+                }
+                children.push(Node::Switch {
+                    label: control.label,
+                    on: control.value == Val::Bool(true),
+                    press: Press::Flag {
+                        plugin: plugin.clone(),
+                        key: key.clone(),
+                    },
+                });
+            }
             SettingKind::Choice => {
-                children.push(Node::Text(control.label));
+                children.push(Node::Label {
+                    text: control.label,
+                    reset,
+                });
                 let buttons = control.options.iter().enumerate().map(|(index, option)| {
                     let tone = if option.0 == control.value {
                         ButtonTone::Selected
@@ -1220,7 +1245,10 @@ fn settings_modal(dialog: Dialog, remove_label: &str, ui: Ui<'_>) -> Node {
             }
             _ => {
                 read_only = true;
-                children.push(Node::Text(control.label));
+                children.push(Node::Label {
+                    text: control.label,
+                    reset,
+                });
                 let shown = if control.text.is_empty() {
                     plain("phoenix-section-empty")
                 } else if field.secret {
@@ -1245,13 +1273,6 @@ fn settings_modal(dialog: Dialog, remove_label: &str, ui: Ui<'_>) -> Node {
             }
         }
         children.extend(field.warning.map(Node::Alert));
-        if control.stored != Stored::Default {
-            children.push(Node::Buttons(vec![button(
-                plain("phoenix-settings-reset"),
-                ButtonTone::Plain,
-                Press::Reset { plugin, key },
-            )]));
-        }
     }
     if read_only {
         children.push(Node::NoInput(plain("phoenix-section-read-only")));
@@ -1393,6 +1414,7 @@ pub fn presses(nodes: &[Node]) -> Vec<&Press> {
     for node in nodes {
         match node {
             Node::Switch { press, .. } => out.push(press),
+            Node::Label { reset, .. } => out.extend(reset.as_ref()),
             Node::Buttons(buttons) | Node::Tiles(buttons) => {
                 out.extend(buttons.iter().map(|b| &b.press))
             }

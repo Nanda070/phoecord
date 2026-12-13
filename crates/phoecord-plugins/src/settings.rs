@@ -1060,13 +1060,15 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Number,
                 Val::Int(1),
                 "setting-concurrent-games",
-            ),
+            )
+            .ranged(1.0, super::quest_master::MAX_GAMES as f64),
             SettingSpec::new(
                 "concurrentVideos",
                 SettingKind::Number,
                 Val::Int(3),
                 "setting-concurrent-videos",
-            ),
+            )
+            .ranged(1.0, super::quest_master::MAX_VIDEOS as f64),
             SettingSpec::new(
                 "hideActivity",
                 SettingKind::Bool,

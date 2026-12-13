@@ -1105,6 +1105,25 @@ impl Draw<'_> {
                 }
                 unsafe { self.block(row(10.0), None, &children) }
             }
+            Node::Label { text, reset } => {
+                // The label on the left, a small "↺" at the right edge.
+                let mut children = Vec::new();
+                let label = Style {
+                    grow: Some(1.0),
+                    min_width: Some(Length::Px(0.0)),
+                    ..Style::default()
+                };
+                children.extend(unsafe { self.text(text, label) });
+                if let Some(press) = reset {
+                    children.extend(unsafe { self.button("\u{21ba}", pill_style(), press) });
+                }
+                let style = Style {
+                    wrap: false,
+                    justify: Some(Justify::SpaceBetween),
+                    ..row(8.0)
+                };
+                unsafe { self.block(style, None, &children) }
+            }
             Node::Buttons(buttons) => {
                 let mut children = Vec::with_capacity(buttons.len());
                 for Button { label, tone, press } in buttons {

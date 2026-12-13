@@ -126,6 +126,10 @@ const CLIENT_ERRORS: [u16; 5] = [400, 403, 404, 409, 410];
 const VIDEO_SPEED: f64 = 7.0;
 const VIDEO_MAX_FUTURE: i64 = 10;
 const TICK_MS: u64 = 1000;
+/// The most game quests run at once; `concurrentGames` is cut to 1..=this, as the settings tab does.
+pub const MAX_GAMES: usize = 4;
+/// The most video quests run at once; `concurrentVideos` is cut to 1..=this.
+pub const MAX_VIDEOS: usize = 8;
 /// Dispatches that feed the channel lookup and `autoStart`.
 const DISPATCHES: &[&str] = &[
     "READY",
@@ -192,6 +196,17 @@ impl ApiErr {
 }
 
 /// `Mods.API.<method>(...)`: a 2xx body, or the error the RestAPI would throw.
+/// How many quests of one lane run at once: the setting `key` (`default` when unset or unusable)
+/// brought into `1..=max`, whatever the config file holds.
+fn lane_limit(host: &dyn Host, key: &str, default: f64, max: usize) -> usize {
+    let n = setting_num(host, key, default);
+    if n.is_finite() {
+        (n.max(1.0) as usize).min(max)
+    } else {
+        max
+    }
+}
+
 fn call(host: &mut dyn Host, method: &str, route: &str, body: Option<&Val>) -> Result<Val, ApiErr> {
     match host.rest(method, route, body) {
         Ok(r) if (200..300).contains(&r.status) => Ok(r.body.unwrap_or(Val::Null)),
@@ -1017,8 +1032,8 @@ impl Engine {
             let ms = self.rng.rnd(4000, 6000);
             return self.after(host, ms, "cyc", "post");
         }
-        let game_limit = setting_num(host, "concurrentGames", 1.0).max(1.0) as usize;
-        let video_limit = setting_num(host, "concurrentVideos", 3.0).max(1.0) as usize;
+        let game_limit = lane_limit(host, "concurrentGames", 1.0, MAX_GAMES);
+        let video_limit = lane_limit(host, "concurrentVideos", 3.0, MAX_VIDEOS);
         let args = [
             ("videos", videos.to_string()),
             ("vlimit", video_limit.to_string()),
