@@ -60,11 +60,19 @@ struct Report {
     reason: Option<String>,
 }
 
-/// The main image's Mach header in memory: where `__TEXT` was loaded.
+/// The main image's Mach header in memory: where `__TEXT` was loaded. The image whose header says
+/// `MH_EXECUTE`: with `DYLD_INSERT_LIBRARIES` set, image 0 is not always the program.
 fn main_header() -> Option<usize> {
-    // SAFETY: dyld's own bookkeeping; image 0 is the main executable.
-    let header = unsafe { mach::_dyld_get_image_header(0) };
-    (!header.is_null()).then_some(header as usize)
+    const MH_EXECUTE: usize = 2;
+    let mem = crate::macos::memory::ProcessMemory;
+    // SAFETY: dyld's own bookkeeping, read while it holds the images.
+    let count = unsafe { mach::_dyld_image_count() };
+    (0..count).find_map(|i| {
+        // SAFETY: `i` is below the count dyld gave.
+        let header = unsafe { mach::_dyld_get_image_header(i) } as usize;
+        let filetype = mem.word(header + 12)? & 0xFFFF_FFFF;
+        (header != 0 && filetype == MH_EXECUTE).then_some(header)
+    })
 }
 
 fn worker(gate_only: bool, launched: Option<Launched>) {
@@ -116,17 +124,22 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
         log.log(&line);
     }
     crate::structural::set_current(s);
-    let Some(image_len) = image_len(header) else {
-        log.log("cannot read the client's load commands; no hook goes in");
-        return report_to_proxy(
-            &log,
-            &Report {
-                version: v,
-                detect_ms,
-                ui: false,
-                reason: Some("macOS: the client's image is not readable".into()),
-            },
-        );
+    let image_len = match image_len(header) {
+        Ok(len) => len,
+        Err(e) => {
+            log.log(&format!(
+                "cannot read the client's load commands ({e}); no hook goes in"
+            ));
+            return report_to_proxy(
+                &log,
+                &Report {
+                    version: v,
+                    detect_ms,
+                    ui: false,
+                    reason: Some("macOS: the client's image is not readable".into()),
+                },
+            );
+        }
     };
     crate::hooks::set_image(header..header + image_len);
     // SAFETY: the client's code, mapped read-execute by dyld for the life of the process.
@@ -158,14 +171,19 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
 
 /// The span of the image whose Mach header is at `header`, from `__TEXT` to the end of its last
 /// segment, read from its load commands in memory.
-fn image_len(header: usize) -> Option<usize> {
+fn image_len(header: usize) -> Result<usize, String> {
     use crate::macos::memory::ProcessMemory;
     const MH_MAGIC_64: usize = 0xFEED_FACF;
     const LC_SEGMENT_64: usize = 0x19;
     let mem = ProcessMemory;
-    let word32 = |at: usize| mem.word(at).map(|w| w & 0xFFFF_FFFF);
-    if word32(header)? != MH_MAGIC_64 {
-        return None;
+    let word = |at: usize| {
+        mem.word(at)
+            .ok_or_else(|| format!("{at:#x} is not readable"))
+    };
+    let word32 = |at: usize| word(at).map(|w| w & 0xFFFF_FFFF);
+    let magic = word32(header)?;
+    if magic != MH_MAGIC_64 {
+        return Err(format!("magic {magic:#x} at {header:#x}"));
     }
     let commands = word32(header + 16)?;
     let mut at = header + 32;
@@ -173,9 +191,9 @@ fn image_len(header: usize) -> Option<usize> {
     for _ in 0..commands {
         let (cmd, size) = (word32(at)?, word32(at + 4)?);
         if cmd == LC_SEGMENT_64 {
-            let (addr, len) = (mem.word(at + 24)?, mem.word(at + 32)?);
-            let file = mem.word(at + 40)?;
-            let name = mem.word(at + 8)?;
+            let (addr, len) = (word(at + 24)?, word(at + 32)?);
+            let file = word(at + 40)?;
+            let name = word(at + 8)?;
             // `__TEXT` holds the header: its file offset is 0 and it has a size.
             if text.is_none() && file == 0 && len != 0 && name != 0 && addr != 0 {
                 text = Some(addr);
@@ -185,11 +203,13 @@ fn image_len(header: usize) -> Option<usize> {
             }
         }
         if size < 8 {
-            return None;
+            return Err(format!("a load command of {size} bytes"));
         }
         at += size;
     }
-    end.checked_sub(text?)
+    let text = text.ok_or("no __TEXT segment")?;
+    end.checked_sub(text)
+        .ok_or_else(|| "segments end before __TEXT".to_owned())
 }
 
 /// The on-screen hooks of macOS: prepared first, then installed in one window with the other
@@ -261,5 +281,18 @@ fn report_to_proxy(log: &Logger, r: &Report) {
         log.log(&format!(
             "ipc: no proxy reachable on {name} ({e}); giving up, the client runs without it"
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_running_image_has_a_span() {
+        let header = super::main_header().unwrap();
+        let len = super::image_len(header);
+        assert!(
+            len.as_ref().is_ok_and(|l| *l > 0x1000),
+            "{header:#x} {len:?}"
+        );
     }
 }
