@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- RadialStatus (P.85): the ring sits on the avatar (it was at the top left of the avatar's parent, off the picture in a profile), stays put from frame to frame (a user's id is learned from avatars with a link, a status is kept 30 s), shows the status the client shows (do not disturb stays red with the phone online) and bots' too, and the status dots the profile header, the DM list and the member list draw beside an avatar are hidden (Windows). `loader.log` has the ring's geometry, what the status byte held, the first hidden dot and a summary every 10 s.
 - PhoeCord Portable: the proxy certificate is trusted once per PC and kept (no Windows prompt on every start, nothing removed on exit; a declined prompt now says to press "Yes" and start again), and the portable proxy and loader use their own pipe, so an installed PhoeCord running at the same time no longer blocks the loader IPC.
 ### Changed
 
