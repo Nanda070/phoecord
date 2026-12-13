@@ -687,6 +687,9 @@ fn style_default(ix: &Index<'_>, layout: &GpuiLayout) -> Found<usize> {
 /// `0x18` bytes apart (mouse down, click, mouse up: `0x2d0`, `0x2e8`, `0x300` on 2498 and
 /// 2.0.101321); the click list is the middle one.
 fn click_take(ix: &Index<'_>, layout: &GpuiLayout) -> Found<usize> {
+    if ix.isa == crate::index::Isa::Aarch64 {
+        return click_take_arm64(ix, layout);
+    }
     const BACK: usize = 6;
     let max = isize::try_from(layout.div.interactivity_size).map_err(|e| e.to_string())?;
     let sp = ix.isa.sp();
@@ -743,6 +746,82 @@ fn click_take(ix: &Index<'_>, layout: &GpuiLayout) -> Found<usize> {
             Ok(site)
         }
         _ => Err(format!("Interactivity::paint takes {takes:x?}")),
+    }
+}
+
+/// [`click_take`] on arm64 (macOS, P.89), where the takes are interleaved and the empty `Vec`s
+/// partly written with `q` stores: a list at `o` is taken when its length is loaded from
+/// `[base, o + 0x10]` and its pointer set to the alignment 8 (a register holding 8 stored at
+/// `o + 8`). The click list is the middle of three such lists `0x18` apart (macOS 2.0.101321:
+/// `0x2d0`, `0x2e8`, `0x300`), and the site is its length's load.
+fn click_take_arm64(ix: &Index<'_>, layout: &GpuiLayout) -> Found<usize> {
+    let max = isize::try_from(layout.div.interactivity_size).map_err(|e| e.to_string())?;
+    let sp = ix.isa.sp();
+    let frame: Reg = 29;
+    let mut found = Vec::new();
+    for func in ix.source("div.rs").iter() {
+        let steps = func.flat_steps();
+        let mut eights = [false; 32];
+        let mut lengths = HashMap::<(Reg, isize), usize>::new();
+        let mut pointers = Vec::<(Reg, isize)>::new();
+        for step in &steps {
+            match step.op {
+                Op::Load {
+                    base,
+                    offset,
+                    size: 8,
+                    ..
+                } if base != sp && base != frame => {
+                    lengths.entry((base, offset)).or_insert(step.at);
+                }
+                Op::Store {
+                    value: Value::Reg(value),
+                    base,
+                    offset,
+                    size: 8,
+                } if base != sp && base != frame && eights[usize::from(value)] => {
+                    pointers.push((base, offset));
+                }
+                _ => {}
+            }
+            if let Op::Imm { reg, value } = step.op {
+                eights[usize::from(reg)] = value == 8;
+            } else {
+                for reg in 0..32_u8 {
+                    if step.writes & 1 << reg != 0 {
+                        eights[usize::from(reg)] = false;
+                    }
+                }
+            }
+        }
+        let taken = |base: Reg, list: isize| {
+            pointers
+                .contains(&(base, list + 8))
+                .then(|| lengths.get(&(base, list + 0x10)).copied())
+                .flatten()
+        };
+        let mut takes = pointers
+            .iter()
+            .map(|&(base, at)| (base, at - 8))
+            .filter(|&(_, list)| list > 0 && list + 0x48 <= max)
+            .filter_map(|(base, list)| {
+                let site = taken(base, list + 0x18)?;
+                (taken(base, list).is_some() && taken(base, list + 0x30).is_some())
+                    .then_some((list + 0x18, site))
+            })
+            .collect::<Vec<_>>();
+        takes.sort_unstable();
+        takes.dedup();
+        if !takes.is_empty() {
+            found.push(takes);
+        }
+    }
+    match &found[..] {
+        [takes] => match takes[..] {
+            [(_, site)] => Ok(site),
+            _ => Err(format!("Interactivity::paint takes {takes:x?}")),
+        },
+        _ => Err(format!("{} functions take listener lists", found.len())),
     }
 }
 
