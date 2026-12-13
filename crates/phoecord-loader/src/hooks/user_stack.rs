@@ -51,10 +51,11 @@ pub const AT: Placement = Placement {
 /// 2026-12-13): the stream's line and the voice line are 60 pixels apart.
 pub const STREAM_PANEL: f32 = 60.0;
 
-/// Where the time goes in a stack whose top holds the stream's panel when `streaming`.
-pub fn at(streaming: bool) -> Placement {
+/// Where the time goes in a stack whose top holds the stream's panel when `streaming`, and
+/// `room` pixels of PhoeCord's own (the Spotify card's room, first in the stack).
+pub fn at(streaming: bool, room: f32) -> Placement {
     Placement {
-        top: AT.top + if streaming { STREAM_PANEL } else { 0.0 },
+        top: AT.top + room + if streaming { STREAM_PANEL } else { 0.0 },
         ..AT
     }
 }
@@ -86,6 +87,7 @@ pub unsafe fn draw(
     stack: usize,
     elapsed: Duration,
     streaming: bool,
+    room: f32,
     format: Format,
 ) -> Result<bool, ElementError> {
     // A pointer to a `Div` is readable and aligned; anything else is not the stack.
@@ -104,7 +106,9 @@ pub unsafe fn draw(
     // SAFETY: forwarded from the caller's contract; the row is used once, right here.
     unsafe {
         match builders.block(&block)? {
-            built if built.styled => builders.pin_into(stack, &[built.element], at(streaming)),
+            built if built.styled => {
+                builders.pin_into(stack, &[built.element], at(streaming, room))
+            }
             _ => Ok(false),
         }
     }
@@ -118,6 +122,7 @@ pub struct Drawing<M> {
     pub format: Format,
     pub log: LogFn,
     failed: AtomicBool,
+    said: std::sync::atomic::AtomicU32,
 }
 
 impl<M: Memory> Drawing<M> {
@@ -135,6 +140,7 @@ impl<M: Memory> Drawing<M> {
             format,
             log,
             failed: AtomicBool::new(false),
+            said: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -143,7 +149,7 @@ impl<M: Memory> Drawing<M> {
     ///
     /// # Safety
     /// As [`draw`].
-    pub unsafe fn on_wrap(&self, stack: usize) {
+    pub unsafe fn on_wrap(&self, stack: usize, room: f32) {
         let Some(elapsed) = self.elapsed.elapsed() else {
             return;
         };
@@ -156,10 +162,25 @@ impl<M: Memory> Drawing<M> {
                 stack,
                 elapsed,
                 streaming,
+                room,
                 self.format,
             )
         } {
-            Ok(true) => DREW.store(true, Ordering::Release),
+            Ok(true) => {
+                DREW.store(true, Ordering::Release);
+                // Said when the place changes (a stream or the card's room came or went), with
+                // the stack's own style, so a live run shows where and why.
+                let top = at(streaming, room).top;
+                if self.said.swap(top.to_bits(), Ordering::AcqRel) != top.to_bits() {
+                    // SAFETY: as above.
+                    let style = unsafe { self.builders.describe_div(&self.memory, stack) }
+                        .unwrap_or_default();
+                    (self.log)(&format!(
+                        "call timer: pinned in the panel stack at top {top} right {} (streaming {streaming}, room {room}); stack style: {style}",
+                        AT.right
+                    ));
+                }
+            }
             Ok(false) => self.fail("the stack cannot be pinned onto in this client".into()),
             Err(e) => self.fail(format!("nothing added: {e:?}")),
         }
@@ -183,6 +204,10 @@ pub trait StackTop: Send + Sync {
     /// # Safety
     /// `stack` is the live `Div` of the user panel render that is running, on its thread.
     unsafe fn begin(&self, stack: usize);
+
+    /// How many pixels `begin` adds at the top of the stack in this render (0 for none), asked
+    /// before the call time is pinned, which moves down by it.
+    fn room(&self) -> f32;
 
     /// Sees the words of the return slot the client's call has filled (for the log; nothing is
     /// written there).
@@ -306,10 +331,11 @@ mod install {
         if slot != 0 && SLOT.get() == slot {
             SLOT.set(0);
             if let Some(drawing) = DRAWING.get() {
+                let room = TOP.get().map_or(0.0, |top| top.room());
                 // SAFETY: the render that is running hands the wrapper its finished stack `Div`
                 // here, on this thread; the builders are the client's own.
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
-                    drawing.on_wrap(stack)
+                    drawing.on_wrap(stack, room)
                 }));
             }
             if let Some(placed) = TOP.get() {
@@ -359,6 +385,15 @@ mod tests {
         }
     }
 
+    /// A stand-in `Div`, leaked: its address is a live stack.
+    fn div() -> usize {
+        let div = Box::leak(Box::new([0u64; 0x90 / 8]));
+        let location = [0u64; 4];
+        // SAFETY: the stand-in `div` fills the slot and reads the location's line.
+        unsafe { (stand_in::BUILDERS.div)(div.as_mut_ptr() as usize, location.as_ptr() as usize) };
+        div.as_ptr() as usize
+    }
+
     fn texts() -> Vec<String> {
         stand_in::take()
             .into_iter()
@@ -395,6 +430,7 @@ mod tests {
                 0x2000,
                 Duration::from_secs(3600 + 62),
                 false,
+                0.0,
                 Format::Stopwatch,
             )
         };
@@ -425,6 +461,7 @@ mod tests {
                 0x2000,
                 Duration::from_secs(5),
                 true,
+                0.0,
                 Format::Stopwatch,
             )
         };
@@ -439,6 +476,31 @@ mod tests {
     }
 
     #[test]
+    fn the_time_moves_down_by_the_room_of_the_card_above_the_voice_panel() {
+        stand_in::take();
+        stand_in::take_looks();
+        // SAFETY: as above.
+        let drawn = unsafe {
+            draw(
+                &stand_in::BUILDERS,
+                &Anywhere,
+                0x2000,
+                Duration::from_secs(5),
+                false,
+                112.0,
+                Format::Stopwatch,
+            )
+        };
+        assert_eq!(drawn, Ok(true));
+        let looks = stand_in::take_looks();
+        let pinned = looks
+            .iter()
+            .find(|l| l.layout.position == ABSOLUTE)
+            .expect("one div is pinned");
+        assert_eq!(pinned.layout.top, (PIXELS, AT.top + 112.0));
+    }
+
+    #[test]
     fn the_pieces_of_the_time_are_the_calls_pieces() {
         stand_in::take();
         // SAFETY: as above.
@@ -449,6 +511,7 @@ mod tests {
                 0x2000,
                 Duration::from_secs(65),
                 false,
+                0.0,
                 Format::Stopwatch,
             )
         };
@@ -468,6 +531,7 @@ mod tests {
                     stack,
                     Duration::from_secs(1),
                     false,
+                    0.0,
                     Format::Stopwatch,
                 )
             }
@@ -493,6 +557,7 @@ mod tests {
                 0x2000,
                 Duration::from_secs(5),
                 false,
+                0.0,
                 Format::Stopwatch,
             )
         };
@@ -507,11 +572,11 @@ mod tests {
         take_drawn();
         let (idle, lines) = drawing(None, stand_in::BUILDERS);
         // SAFETY: the stand-in builders over an address they only record.
-        unsafe { idle.on_wrap(0x2000) };
+        unsafe { idle.on_wrap(div(), 0.0) };
         assert!(!take_drawn());
         let (busy, _) = drawing(Some(7), stand_in::BUILDERS);
         // SAFETY: as above.
-        unsafe { busy.on_wrap(0x2000) };
+        unsafe { busy.on_wrap(div(), 0.0) };
         assert!(take_drawn());
         assert!(!take_drawn(), "reading it clears it");
         assert!(lines.lock().unwrap().is_empty());
@@ -527,8 +592,8 @@ mod tests {
         let (hook, lines) = drawing(Some(7), plain);
         // SAFETY: as above.
         unsafe {
-            hook.on_wrap(0x2000);
-            hook.on_wrap(0x2000);
+            hook.on_wrap(div(), 0.0);
+            hook.on_wrap(div(), 0.0);
         }
         assert!(!take_drawn());
         let lines = lines.lock().unwrap();

@@ -27,7 +27,7 @@
 
 use crate::hooks::abi::Memory;
 use crate::hooks::account::PANEL_WIDTH;
-use crate::hooks::element::{Block, Builders, Child, Click, Placement, intern};
+use crate::hooks::element::{Block, Builders, Child, ChildrenLayout, Click, Placement, intern};
 use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
 use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
@@ -91,6 +91,7 @@ pub struct SpotifyPlayerHook<M, N> {
     /// track's current second at that time, plus one; 0 when it did not.
     drawn: AtomicU32,
     told: AtomicBool,
+    layout: std::sync::OnceLock<Option<ChildrenLayout>>,
     slot_told: AtomicBool,
 }
 
@@ -117,6 +118,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             base: 0,
             drawn: AtomicU32::new(0),
             told: AtomicBool::new(false),
+            layout: std::sync::OnceLock::new(),
             slot_told: AtomicBool::new(false),
         }
     }
@@ -271,6 +273,15 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> StackTop for SpotifyPlaye
         }
     }
 
+    fn room(&self) -> f32 {
+        // What `begin` will add: the room, when a track plays and the card is not off.
+        if self.off.load(Ordering::Acquire) || self.now.playing().is_none() {
+            0.0
+        } else {
+            ROOM
+        }
+    }
+
     unsafe fn end(&self, slot: usize) {
         if self.slot_told.swap(true, Ordering::AcqRel) || self.drawn.load(Ordering::Acquire) == 0 {
             return;
@@ -303,10 +314,32 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
         let b = &self.builders;
         // SAFETY: the caller's contract.
         let (card, room) = unsafe { self.build_card(playing)? };
+        // How the client keeps children, found from its own push, once.
+        let layout = self.layout.get_or_init(|| {
+            // SAFETY: as above; the probe's `Div` is of this render's frame.
+            let found = unsafe { b.probe_children(&self.memory) };
+            match &found {
+                Ok(layout) => (self.log)(&format!("spotify player: children layout {layout:?}")),
+                Err(why) => {
+                    (self.log)(&format!("spotify player: children layout not found: {why}"))
+                }
+            }
+            found.ok()
+        });
+        let Some(layout) = layout else {
+            return Err("the layout of a div's children was not found".into());
+        };
         // SAFETY: as above.
-        match unsafe { b.push_first(&self.memory, stack, room) } {
+        match unsafe { b.push_first(&self.memory, layout, stack, room) } {
             Ok(true) => {}
-            Ok(false) => return Err("the stack's children are not as expected".into()),
+            Ok(false) => {
+                // SAFETY: as above.
+                let style = unsafe { b.describe_div(&self.memory, stack) }.unwrap_or_default();
+                let seen = b.explain_children(&self.memory, stack, Some(layout), self.base);
+                return Err(format!(
+                    "the stack's children are not as expected: {seen}; stack style: {style}"
+                ));
+            }
             Err(e) => return Err(format!("no room made at the top of the stack: {e:?}")),
         }
         // SAFETY: as above.
@@ -586,14 +619,15 @@ mod tests {
         assert_eq!(drawn.concat(), "A songSomeone🔀⏮⏯⏭🔁1:023:20");
         // The room is first among the stack's children, the pinned card after it.
         let (ptr, len) = (stack[9] as *const [u64; 4], stack[10] as usize);
-        assert_eq!(len, 2);
+        assert_eq!(len, 2, "{:?}", lines.lock().unwrap());
         // SAFETY: the stand-in push keeps `len` elements at `ptr`.
         let first = unsafe { ptr.read() };
         assert_ne!(first, [0; 4]);
         let lines = lines.lock().unwrap();
-        assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].contains("room made first"), "{lines:?}");
-        assert!(lines[0].contains("stack style"), "{lines:?}");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].contains("children layout"), "{lines:?}");
+        assert!(lines[1].contains("room made first"), "{lines:?}");
+        assert!(lines[1].contains("stack style"), "{lines:?}");
     }
 
     #[test]
@@ -701,7 +735,7 @@ mod tests {
         // SAFETY: as above.
         unsafe { h.begin(stack.as_mut_ptr() as usize) };
         assert_eq!(h.drawn.load(Ordering::Acquire), 0);
-        assert_eq!(lines.lock().unwrap().len(), 1);
+        assert_eq!(lines.lock().unwrap().len(), 2);
         let at = stack.as_ptr() as usize + crate::hooks::element::CHILDREN;
         assert!(
             !stand_in::take()
@@ -725,7 +759,7 @@ mod tests {
             h.end(at);
         }
         let lines = lines.lock().unwrap();
-        assert_eq!(lines.len(), 2, "{lines:?}");
-        assert!(lines[1].contains("0x1234 (rva 0x234)"), "{lines:?}");
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[2].contains("0x1234 (rva 0x234)"), "{lines:?}");
     }
 }
