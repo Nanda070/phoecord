@@ -5,7 +5,7 @@
 //! the client ([`super::start`]) and starts the worker; it does not log. The worker reads where
 //! dyld put the image, identifies the build from the file, has the structural locators run (or
 //! reads their cached result), logs what they found and reports to the proxy over the socket.
-//! No hook goes in yet: the on-screen hooks need arm64 entries (P.89, next steps).
+//! Then the on-screen hooks whose arm64 entries are written go in: the settings section so far.
 //!
 //! Every step runs under `catch_unwind`; a failure is a log line and the client goes on as if the
 //! loader were not there.
@@ -116,16 +116,118 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
         log.log(&line);
     }
     crate::structural::set_current(s);
-    log.log("UI hooks: none on macOS yet; the client runs untouched");
+    let Some(image_len) = image_len(header) else {
+        log.log("cannot read the client's load commands; no hook goes in");
+        return report_to_proxy(
+            &log,
+            &Report {
+                version: v,
+                detect_ms,
+                ui: false,
+                reason: Some("macOS: the client's image is not readable".into()),
+            },
+        );
+    };
+    crate::hooks::set_image(header..header + image_len);
+    // SAFETY: the client's code, mapped read-execute by dyld for the life of the process.
+    let text = unsafe {
+        std::slice::from_raw_parts(
+            (header + v.text_rva as usize) as *const u8,
+            v.text_len as usize,
+        )
+    };
+    let scan = crate::found::Scan {
+        sigs: &[],
+        text,
+        text_rva: v.text_rva,
+        image_len: u32::try_from(image_len).unwrap_or(u32::MAX),
+        structural: crate::structural::current(),
+        build: &build,
+    };
+    let ui = install_ui(&log, &scan, header, header + image_len);
     report_to_proxy(
         &log,
         &Report {
             version: v,
             detect_ms,
-            ui: false,
-            reason: Some("macOS: the on-screen hooks are not in yet".into()),
+            ui,
+            reason: (!ui).then(|| "macOS: no on-screen hook went in".into()),
         },
     );
+}
+
+/// The span of the image whose Mach header is at `header`, from `__TEXT` to the end of its last
+/// segment, read from its load commands in memory.
+fn image_len(header: usize) -> Option<usize> {
+    use crate::macos::memory::ProcessMemory;
+    const MH_MAGIC_64: usize = 0xFEED_FACF;
+    const LC_SEGMENT_64: usize = 0x19;
+    let mem = ProcessMemory;
+    let word32 = |at: usize| mem.word(at).map(|w| w & 0xFFFF_FFFF);
+    if word32(header)? != MH_MAGIC_64 {
+        return None;
+    }
+    let commands = word32(header + 16)?;
+    let mut at = header + 32;
+    let (mut text, mut end) = (None, 0usize);
+    for _ in 0..commands {
+        let (cmd, size) = (word32(at)?, word32(at + 4)?);
+        if cmd == LC_SEGMENT_64 {
+            let (addr, len) = (mem.word(at + 24)?, mem.word(at + 32)?);
+            let file = mem.word(at + 40)?;
+            let name = mem.word(at + 8)?;
+            // `__TEXT` holds the header: its file offset is 0 and it has a size.
+            if text.is_none() && file == 0 && len != 0 && name != 0 && addr != 0 {
+                text = Some(addr);
+            }
+            if addr != 0 {
+                end = end.max(addr + len);
+            }
+        }
+        if size < 8 {
+            return None;
+        }
+        at += size;
+    }
+    end.checked_sub(text?)
+}
+
+/// The on-screen hooks of macOS: prepared first, then installed in one window with the other
+/// threads held. So far the settings section (P.89). Whether any went in.
+fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_end: usize) -> bool {
+    let Ok(mut set) = crate::hook::global().lock() else {
+        log.log("UI hooks: off (hook set poisoned)");
+        return false;
+    };
+    let before = set.len();
+    let settings = if crate::hooks::skip::skipped("settings") {
+        None
+    } else {
+        crate::worker::prepare_macos_settings(log, &mut set, scan, base, image_end)
+    };
+    let Some(settings) = settings else {
+        log.log("UI hooks: none went in; the client runs untouched");
+        return false;
+    };
+    let started = Instant::now();
+    match set.install_all() {
+        Ok(()) => {
+            log.log(&format!(
+                "hooks: installed in {} ms with the other threads held",
+                started.elapsed().as_millis()
+            ));
+            log.log("settings page: hooked (render; the sidebar's list call next)");
+            crate::worker::start_macos_settings(log, settings);
+            true
+        }
+        Err(e) => {
+            let _ = set.roll_back(before);
+            log.log(&format!(
+                "UI hooks: not installed ({e}); the client runs untouched"
+            ));
+            false
+        }
+    }
 }
 
 /// As on Linux: retries in the background a few times, then gives up quietly.
