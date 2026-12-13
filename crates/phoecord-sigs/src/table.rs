@@ -58,6 +58,7 @@ pub const NAMES: &[&str] = &[
     "jump_rejection",
     "last_editable_pick",
     "dm_list_ids",
+    "dm_list_sync",
     "volume_user_ceiling",
     "volume_stream_ceiling",
     "volume_engine_ceiling",
