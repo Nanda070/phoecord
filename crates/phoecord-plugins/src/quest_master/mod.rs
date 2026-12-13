@@ -100,6 +100,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 mod bypass;
 mod data;
+pub(crate) use data::parse_iso;
 mod spoof;
 #[cfg(test)]
 mod tests;

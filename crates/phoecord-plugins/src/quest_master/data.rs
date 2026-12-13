@@ -117,7 +117,7 @@ pub(super) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 }
 
 /// `new Date(s).getTime()` for Discord's ISO 8601 times; `None` is JS `NaN`.
-pub(super) fn parse_iso(s: &str) -> Option<i64> {
+pub(crate) fn parse_iso(s: &str) -> Option<i64> {
     let b = s.trim().as_bytes();
     let dig = |r: std::ops::Range<usize>| -> Option<i64> {
         let part = b.get(r)?;
