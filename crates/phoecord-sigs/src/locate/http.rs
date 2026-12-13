@@ -182,6 +182,7 @@ pub fn http_transport(ix: &Index<'_>) -> Found<HttpTransport> {
         .and_then(|poll| response_layout(ix, poll.flat_steps()));
     let (host_alloc, host_dealloc) = match (ix.isa, boxer) {
         (Isa::X86_64 { .. }, Some(boxer)) => x86_allocator(ix, &send, boxer),
+        (Isa::Aarch64, _) => arm64_allocator(ix),
         _ => (None, None),
     };
     Ok(HttpTransport {
@@ -1094,6 +1095,41 @@ fn x86_allocator(ix: &Index<'_>, send: &Func<'_>, boxer: usize) -> (Option<usize
             (None, None)
         }
         pair => pair,
+    }
+}
+
+/// `__rust_alloc` and `__rust_dealloc` on arm64 (macOS, P.89), from the allocation helper
+/// `Switch::on_change` calls first (`Gpui::alloc_or_oom`): the callee of it that hands the global
+/// allocator static to its implementation in `x0` and is followed by a shim that counts the freed
+/// bytes down. macOS 2.0.101321: `0x1036a2c90` and `0x1036a2ccc`, the static `0x114245c00`
+/// (`+0x40` handed on, the byte count at `+0x8`).
+fn arm64_allocator(ix: &Index<'_>) -> (Option<usize>, Option<usize>) {
+    let Ok(gpui) = crate::locate::gpui::gpui(ix) else {
+        return (None, None);
+    };
+    let Ok(helper) = ix.func(gpui.alloc_or_oom) else {
+        return (None, None);
+    };
+    let mut callees = helper
+        .flat_steps()
+        .iter()
+        .filter_map(|step| match step.op {
+            Op::Call(target) => Some(target),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    // `alloc_or_oom` may itself be `__rust_alloc`, where it is inlined.
+    callees.insert(0, gpui.alloc_or_oom);
+    callees.dedup();
+    let found = callees
+        .into_iter()
+        .filter(|&callee| small(ix, callee, 0x60).is_some())
+        .filter(|&callee| !allocator_statics(ix, callee).is_empty())
+        .filter_map(|alloc| dealloc_after(ix, alloc).map(|dealloc| (alloc, dealloc)))
+        .collect::<Vec<_>>();
+    match found[..] {
+        [(alloc, dealloc)] => (Some(alloc), Some(dealloc)),
+        _ => (None, None),
     }
 }
 
