@@ -207,6 +207,12 @@ fn names_rich_text_state(mem: &dyn Memory, at: usize) -> bool {
     mem.read(at + 16, &mut name) && name == RICH_TEXT_STATE
 }
 
+/// Whether an `Any` vtable is `RichTextState`'s: its `type_id` loads an id followed by the type's
+/// name. Reads only.
+pub fn is_rich_text_state(mem: &dyn Memory, image: &Range<usize>, vtable: usize) -> bool {
+    type_id_of(mem, image, vtable).is_some_and(|(at, _)| names_rich_text_state(mem, at))
+}
+
 /// Why a state's text was not taken.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BadText {
@@ -742,7 +748,7 @@ impl DraftReader {
 
 /// The running exe's mapped image.
 #[cfg(windows)]
-fn image_range() -> Option<Range<usize>> {
+pub fn image_range() -> Option<Range<usize>> {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     // SAFETY: a null name is the host exe, mapped for the life of the process; its headers are in
     // the first page.
@@ -758,7 +764,7 @@ fn image_range() -> Option<Range<usize>> {
 }
 
 #[cfg(not(windows))]
-fn image_range() -> Option<Range<usize>> {
+pub fn image_range() -> Option<Range<usize>> {
     None
 }
 
