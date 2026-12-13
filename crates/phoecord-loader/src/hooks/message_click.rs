@@ -18,7 +18,10 @@
 //! A double click that is no delete (no Backspace) is carried out inside the click's listener,
 //! on the UI thread: the plugin decides at once (it calls no REST for a reply or an edit), and
 //! what it asks of the client's own reply and edit commands ([`super::message_command`]) runs
-//! with the listener's window and app, as the client's own menu items run it.
+//! with the listener's window and app, as the client's own menu items run it. On the proxy
+//! transport the plugin runs in the proxy: the click goes there by pipe (`message.click`), and
+//! the listener waits a moment for the commands the plugin answers with
+//! (`crate::worker::message_click_to_proxy`).
 //!
 //! The row's message id is read as in [`super::message_row::row_message`]. Not run on Phoenix
 //! (2.5.1): whether the wrapper changes the row's layout, and the click event's layout.

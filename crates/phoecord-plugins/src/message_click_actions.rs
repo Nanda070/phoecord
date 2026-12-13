@@ -27,7 +27,9 @@
 //! `Edit` and `Reply` are the client's own commands (`Host::message_command`): the ones its
 //! message menu's "Edit Message" and "Reply" run, found structurally on both builds. The loader
 //! queues the command and runs it in the click's own listener (see
-//! `phoecord-loader::hooks::message_command`); whether the reply pings its author is the client's
+//! `phoecord-loader::hooks::message_command`). On the proxy transport the plugin runs in the
+//! proxy: the loader sends the click by pipe (`message.click`), and the commands the plugin asks
+//! for go back in the answer, to be run in the same listener; whether the reply pings its author is the client's
 //! default, Shift does not change it. A moderator's delete of someone else's message uses the
 //! permission model of PermissionsViewer ([`shared_permissions`], which this plugin keeps itself
 //! while PermissionsViewer is off): guild roles, the member's roles, the channel's overwrites and
@@ -319,6 +321,8 @@ pub struct MessageClickActions {
     manifest: Manifest,
     notes: Arc<MessageNotes>,
     permissions: Arc<Permissions>,
+    /// A click on a message the plugin knows nothing of was logged.
+    unknown_said: std::sync::atomic::AtomicBool,
 }
 
 impl MessageClickActions {
@@ -348,6 +352,7 @@ impl MessageClickActions {
             manifest,
             notes,
             permissions,
+            unknown_said: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -369,6 +374,20 @@ impl MessageClickActions {
             .or(mark.as_ref().map(|m| m.channel_id))
             .filter(|c| *c != 0);
         let (Some(channel), Some(me)) = (channel, host.self_id()) else {
+            // Said once: a click that does nothing is otherwise not in the log at all.
+            if !self
+                .unknown_said
+                .swap(true, std::sync::atomic::Ordering::Relaxed)
+            {
+                host.log(&format!(
+                    "message {message}: click not acted on: {} (said once)",
+                    if channel.is_none() {
+                        "the message was not seen on the wire (shown from the client's own cache)"
+                    } else {
+                        "the account is not known yet"
+                    }
+                ));
+            }
             return;
         };
         let note = note.unwrap_or_default();

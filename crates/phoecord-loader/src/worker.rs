@@ -2335,11 +2335,18 @@ pub fn message_click_surface(
             && let Some((window, app)) = crate::hooks::click::last_context()
             && crate::hooks::message_command::shared().is_configured()
         {
-            let Some(transport) = in_process() else {
-                return;
-            };
-            if let Err(e) = transport.message_click(&press) {
-                Logger::from_env().log(&format!("message row clicks: {e}"));
+            match in_process() {
+                Some(transport) => {
+                    if let Err(e) = transport.message_click(&press) {
+                        Logger::from_env().log(&format!("message row clicks: {e}"));
+                    }
+                }
+                // Through the proxy the plugin runs there: it answers with the commands, which
+                // are queued here for this listener to run.
+                None => match message_click_waiting(press) {
+                    Ok(commands) => queue_message_commands(&commands),
+                    Err(e) => say_row_click_failed(&e),
+                },
             }
             // SAFETY: inside a click listener the client called, on its UI thread, with this
             // window and app; the commands' addresses are the structural locator's.
@@ -2349,10 +2356,19 @@ pub fn message_click_surface(
         let spawned = std::thread::Builder::new()
             .name("phoecord-row-click".into())
             .spawn(move || {
-                let Some(transport) = in_process() else {
-                    return;
+                let sent = match in_process() {
+                    Some(transport) => transport.message_click(&press),
+                    // A delete (or a reply or edit with no listener to run it): the proxy's
+                    // plugin deletes through REST; a command it asks for has nowhere to run.
+                    None => message_click_to_proxy(&press).map(|commands| {
+                        if !commands.is_empty() {
+                            say_row_click_failed(
+                                "a reply or edit came back outside the click's listener; not run",
+                            );
+                        }
+                    }),
                 };
-                if let Err(e) = transport.message_click(&press) {
+                if let Err(e) = sent {
                     Logger::from_env().log(&format!("message row clicks: {e}"));
                 }
             });
@@ -4256,6 +4272,77 @@ pub fn player_action_to_proxy(action: &str) -> Result<(), String> {
     pipe::current_pipe_name()
         .and_then(|name| pipe::send_all(&name, &[msg]))
         .map_err(|e| format!("the proxy was not told ({e})"))
+}
+
+/// A click on a message row on a proxy launch (MessageClickActions runs in the proxy, which
+/// knows the messages from the wire): the proxy runs the plugin and answers with the client's
+/// own commands it asked for (`message.click`, `message.commands`).
+pub fn message_click_to_proxy(
+    press: &crate::hooks::message_click::Press,
+) -> Result<Vec<(phoecord_core::MessageCommand, u64)>, String> {
+    let msg = Msg::MessageClick {
+        id: 1,
+        message: press.message,
+        count: press.count,
+        ctrl: press.ctrl,
+        shift: press.shift,
+        backspace: press.backspace,
+    };
+    let answer = pipe::current_pipe_name()
+        .and_then(|name| pipe::request(&name, &msg))
+        .map_err(|e| {
+            format!("the proxy was not told ({e}; an older proxy does not know message clicks)")
+        })?;
+    match answer {
+        Msg::MessageCommands { error: Some(e), .. } => Err(format!("the proxy ran nothing ({e})")),
+        Msg::MessageCommands { commands, .. } => Ok(commands
+            .iter()
+            .filter_map(|c| Some((c.command()?, c.message)))
+            .collect()),
+        other => Err(format!("the proxy answered {other:?}")),
+    }
+}
+
+/// How long a double click's listener waits for the proxy's answer: the plugin decides a reply
+/// or an edit at once, so a longer wait is a stuck proxy, and the UI thread must not hang on it.
+const ROW_CLICK_WAIT: Duration = Duration::from_millis(400);
+
+/// [`message_click_to_proxy`] on a thread of its own, waited for at most [`ROW_CLICK_WAIT`].
+fn message_click_waiting(
+    press: crate::hooks::message_click::Press,
+) -> Result<Vec<(phoecord_core::MessageCommand, u64)>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("phoecord-row-click".into())
+        .spawn(move || {
+            let _ = tx.send(message_click_to_proxy(&press));
+        })
+        .map_err(|e| format!("no thread ({e})"))?;
+    rx.recv_timeout(ROW_CLICK_WAIT).map_err(|_| {
+        format!(
+            "the proxy did not answer within {} ms",
+            ROW_CLICK_WAIT.as_millis()
+        )
+    })?
+}
+
+/// Queues the commands the proxy's plugin asked for, for the listener that is running.
+fn queue_message_commands(commands: &[(phoecord_core::MessageCommand, u64)]) {
+    for (command, message) in commands {
+        if let Err(e) = crate::hooks::message_command::shared().queue(*command, *message) {
+            say_row_click_failed(&format!("message {message}: {command:?} not run ({e})"));
+        }
+    }
+}
+
+/// Says why a message row click did nothing: the first time, then every 50th, so a click that
+/// keeps failing is in the log without filling it.
+fn say_row_click_failed(why: &str) {
+    static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if n % 50 == 0 {
+        Logger::from_env().log(&format!("message row clicks: {why} ({} so far)", n + 1));
+    }
 }
 
 /// Whether the background surface (3.1.4) is registered: the theme's `[background]` is then

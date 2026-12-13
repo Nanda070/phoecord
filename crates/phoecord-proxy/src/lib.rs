@@ -13,6 +13,7 @@ pub mod gateway;
 pub mod hostnet;
 pub mod ipc;
 pub mod live;
+pub mod message_relay;
 pub mod modal_relay;
 pub mod multipart;
 pub mod pool;
@@ -141,6 +142,8 @@ impl Proxy {
         let mut shared = Shared::with_network(paths.data.join("plugins"), net.clone());
         shared.config_path = paths.config.clone();
         shared.modals = modal_relay::shared();
+        // MessageClickActions' reply and edit go back to the loader that asked (`message.click`).
+        shared.message_commands = message_relay::shared();
         let dev_token = dev::new_token()?;
         Ok(Arc::new(Proxy {
             paths,

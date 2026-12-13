@@ -201,6 +201,32 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         body: Option<String>,
     },
+    /// A click on a message row for MessageClickActions on the proxy transport, where the plugin
+    /// runs (it knows the messages from the wire and calls REST to delete). The proxy runs it
+    /// and answers with `message.commands`.
+    #[serde(rename = "message.click")]
+    MessageClick {
+        id: u64,
+        message: u64,
+        count: u32,
+        #[serde(default)]
+        ctrl: bool,
+        #[serde(default)]
+        shift: bool,
+        #[serde(default)]
+        backspace: bool,
+    },
+    /// The proxy's answer to `message.click`: the client's own commands the plugin asked for
+    /// (`reply` or `edit`, each with its message), which only the loader can run, in the click's
+    /// listener; `error` when the plugin did not run.
+    #[serde(rename = "message.commands")]
+    MessageCommands {
+        id: u64,
+        #[serde(default)]
+        commands: Vec<WireCommand>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
     /// Ask for every plugin the settings tab lists (2.3.3, on the proxy transport, where the
     /// loader has no engine of its own).
     #[serde(rename = "plugins.get")]
@@ -245,6 +271,36 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         remove: Vec<u64>,
     },
+}
+
+/// One of the client's own message commands on the pipe (`message.commands`): `command` is
+/// `reply` or `edit`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireCommand {
+    pub command: String,
+    pub message: u64,
+}
+
+impl WireCommand {
+    pub fn of(command: phoecord_core::MessageCommand, message: u64) -> Option<WireCommand> {
+        let command = match command {
+            phoecord_core::MessageCommand::Reply => "reply",
+            phoecord_core::MessageCommand::Edit => "edit",
+            _ => return None,
+        };
+        Some(WireCommand {
+            command: command.into(),
+            message,
+        })
+    }
+
+    pub fn command(&self) -> Option<phoecord_core::MessageCommand> {
+        match self.command.as_str() {
+            "reply" => Some(phoecord_core::MessageCommand::Reply),
+            "edit" => Some(phoecord_core::MessageCommand::Edit),
+            _ => None,
+        }
+    }
 }
 
 /// One MessageLogger mark on the pipe (`phoecord_plugins::message_logger::Mark`, what the row
@@ -1085,6 +1141,51 @@ mod tests {
         let wire = super::encode_line(&reply).unwrap();
         assert!(!String::from_utf8_lossy(&wire).contains("online"));
         assert_eq!(super::decode_line(&wire).unwrap(), reply);
+    }
+
+    #[test]
+    fn a_message_click_and_its_commands_cross_the_pipe() {
+        use phoecord_core::MessageCommand;
+        let ask = super::Msg::MessageClick {
+            id: 1,
+            message: 1_581_803_382_526_578_721,
+            count: 2,
+            ctrl: false,
+            shift: true,
+            backspace: false,
+        };
+        let wire = super::encode_line(&ask).unwrap();
+        assert!(String::from_utf8_lossy(&wire).contains("\"message.click\""));
+        assert_eq!(super::decode_line(&wire).unwrap(), ask);
+        let commands: Vec<super::WireCommand> =
+            [(MessageCommand::Reply, 9), (MessageCommand::Edit, 7)]
+                .into_iter()
+                .filter_map(|(c, m)| super::WireCommand::of(c, m))
+                .collect();
+        let reply = super::Msg::MessageCommands {
+            id: 1,
+            commands,
+            error: None,
+        };
+        let wire = super::encode_line(&reply).unwrap();
+        assert!(!String::from_utf8_lossy(&wire).contains("error"));
+        let super::Msg::MessageCommands { commands, .. } = super::decode_line(&wire).unwrap()
+        else {
+            panic!("not message.commands")
+        };
+        let back: Vec<_> = commands.iter().map(|c| (c.command(), c.message)).collect();
+        assert_eq!(
+            back,
+            [
+                (Some(MessageCommand::Reply), 9),
+                (Some(MessageCommand::Edit), 7)
+            ]
+        );
+        let unknown = super::WireCommand {
+            command: "pin".into(),
+            message: 1,
+        };
+        assert_eq!(unknown.command(), None);
     }
 
     #[test]
