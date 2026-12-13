@@ -82,6 +82,7 @@ pub const KNOWN: &[&str] = &[
     "no_f1",
     "no_pending_count",
     "no_animations",
+    "better_settings",
     "voice_chat_double_click",
     "fix_spotify_embeds",
     "better_youtube_embeds",
@@ -1622,6 +1623,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-spotify-keep-activity",
             ),
         ],
+        "better_settings" => vec![SettingSpec::new(
+            "disableFade",
+            SettingKind::Bool,
+            Val::Bool(true),
+            "setting-better-settings-disable-fade",
+        )],
         "no_animations" => vec![SettingSpec::new(
             "messageFade",
             SettingKind::Bool,

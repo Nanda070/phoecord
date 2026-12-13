@@ -16,6 +16,7 @@ pub mod better_activities;
 pub mod better_gif_alt_text;
 pub mod better_search;
 pub mod better_sessions;
+pub mod better_settings;
 pub mod better_youtube_embeds;
 pub mod bigger_stream_preview;
 pub mod block_keywords;
@@ -1054,6 +1055,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/no_animations.ftl"),
     ),
     (
+        "better_settings",
+        "en",
+        include_str!("../i18n/en/better_settings.ftl"),
+    ),
+    (
+        "better_settings",
+        "ru",
+        include_str!("../i18n/ru/better_settings.ftl"),
+    ),
+    (
         "fix_spotify_embeds",
         "en",
         include_str!("../i18n/en/fix_spotify_embeds.ftl"),
@@ -1466,6 +1477,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(disable_call_idle::DisableCallIdle::new()),
         Box::new(streamer_mode_on_stream::StreamerModeOnStream::new()),
         Box::new(no_animations::NoAnimations::new()),
+        Box::new(better_settings::BetterSettings::new()),
         Box::new(voice_chat_double_click::VoiceChatDoubleClick::new()),
         Box::new(fix_spotify_embeds::FixSpotifyEmbeds::new()),
         Box::new(better_youtube_embeds::BetterYouTubeEmbeds::new()),
