@@ -3766,6 +3766,12 @@ fn install_view_wraps(
         if avatar_known {
             avatar_surface(&mut hooks, &scan, base, log);
             crate::worker::radial_status_surface(&mut hooks, &scan, base, log);
+        } else if phoecord_transport::config::Config::load(
+            &phoecord_transport::config::Paths::resolve().config,
+        )
+        .is_ok_and(|cfg| cfg.is_enabled(phoecord_plugins::radial_status::PLUGIN_ID))
+        {
+            log.log("radial status: off (the avatar's size byte was not decoded on this build)");
         }
         role_button_surface(&mut hooks, &scan, base, log);
         crate::worker::title_bar_surface(&mut hooks, &scan, base, log);

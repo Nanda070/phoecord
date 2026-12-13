@@ -14,11 +14,17 @@
 //!
 //! Avatars with no link of a user's own picture (Discord's default ones) and users with no status
 //! seen are left as the client draws them. Where the status byte was not decoded the ring is
-//! drawn and the client's dot stays. Not run on Phoenix (2.5.1).
+//! drawn and the client's dot stays.
+//!
+//! The log says once each what the hook saw (`radial status: …`): the first render of an avatar
+//! (none means the avatars on screen are not drawn by this closure, so the hook never runs), an
+//! avatar it could not read, one with no user's avatar link (its words, as ViewIcons logs them),
+//! a user with no status in the model yet, and the first ring. On 1.0.3 (Stable 2.0.101321, a
+//! proxy launch) the owner saw no ring in the member list, and the log had no line past `on`.
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
-use crate::hooks::avatar::{self, Cell};
+use crate::hooks::avatar::{self, AVATAR_AT, Cell, Seen};
 use crate::hooks::element::{Block, Builders};
 use crate::hooks::guard::LogFn;
 use crate::hooks::style::{Border, Hsla, Length, Style};
@@ -71,9 +77,22 @@ pub struct RingHook<M, S> {
     poke: Poke,
     cell: Cell,
     log: LogFn,
-    said: AtomicBool,
+    /// Whether each of [`Said`]'s lines was logged.
+    said: [AtomicBool; SAID],
     off: AtomicBool,
 }
+
+/// The lines the hook logs once each.
+#[derive(Clone, Copy)]
+enum Said {
+    Render,
+    NoAvatar,
+    NoLink,
+    NoStatus,
+    Ring,
+}
+
+const SAID: usize = 5;
 
 impl<M, S> RingHook<M, S>
 where
@@ -103,8 +122,15 @@ where
             poke,
             cell: Cell::Ref,
             log,
-            said: AtomicBool::new(false),
+            said: [const { AtomicBool::new(false) }; SAID],
             off: AtomicBool::new(false),
+        }
+    }
+
+    /// Logs `line` the first time `which` is seen.
+    fn once(&self, which: Said, line: impl FnOnce() -> String) {
+        if !self.said[which as usize].swap(true, Ordering::AcqRel) {
+            (self.log)(&line());
         }
     }
 }
@@ -119,13 +145,54 @@ where
         if self.off.load(Ordering::Acquire) {
             return;
         }
-        let Ok((at, side)) = avatar::avatar_of(&self.memory, call.state, self.cell) else {
-            return;
+        let read = avatar::avatar_of(&self.memory, call.state, self.cell);
+        self.once(Said::Render, || {
+            format!(
+                "radial status: first avatar render ({:?} cell: {})",
+                self.cell,
+                match &read {
+                    Ok((_, side)) => format!("{side} px"),
+                    Err(seen) => format!("{seen:?}"),
+                }
+            )
+        });
+        let (at, side) = match read {
+            Ok(read) => read,
+            Err(seen) => {
+                // An empty or borrowed cell is common; only a size past the table is news.
+                if let Seen::OddSize(_) = seen {
+                    self.once(Said::NoAvatar, || {
+                        format!("radial status: an avatar was not read ({seen:?})")
+                    });
+                }
+                return;
+            }
         };
         let Some(picture) = avatar::find_link(&self.memory, at) else {
+            self.once(Said::NoLink, || {
+                let start = self
+                    .memory
+                    .word(call.state)
+                    .map(|cell| match self.cell {
+                        Cell::Ref => cell + AVATAR_AT,
+                        Cell::Plain => cell,
+                    })
+                    .unwrap_or(0);
+                format!(
+                    "radial status: an avatar of {side} px holds no user's avatar link (its \
+                     words: {})",
+                    avatar::word_kinds(&self.memory, start, avatar::layout().len)
+                )
+            });
             return;
         };
         let Some(status) = (self.status)(picture.user) else {
+            self.once(Said::NoStatus, || {
+                format!(
+                    "radial status: no status known yet for an avatar's user ({side} px); the \
+                     presences come from the gateway (PlatformIndicators' model)"
+                )
+            });
             return;
         };
         if let Some(byte) = self.status_at {
@@ -154,15 +221,16 @@ where
             })
         };
         match done {
-            Ok(true) => {
-                if !self.said.swap(true, Ordering::AcqRel) {
-                    (self.log)(&format!(
-                        "radial status: first ring drawn ({side} px, {})",
-                        status.id()
-                    ));
-                }
-            }
-            Ok(false) => {}
+            Ok(true) => self.once(Said::Ring, || {
+                format!(
+                    "radial status: first ring drawn ({side} px, {})",
+                    status.id()
+                )
+            }),
+            Ok(false) => self.once(Said::Ring, || {
+                "radial status: the ring was built but the avatar's element took no cover"
+                    .to_owned()
+            }),
             Err(e) => {
                 if !self.off.swap(true, Ordering::AcqRel) {
                     (self.log)(&format!("radial status: off ({e:?})"));
@@ -172,7 +240,9 @@ where
     }
 }
 
-/// Registers the surface on [`View::Avatar`] and its twin ([`View::Avatar2`]).
+/// Registers the surface on the avatar closures ViewIcons hooks ([`avatar::add`]):
+/// [`View::Avatar`] and its twin ([`View::Avatar2`]), and on Linux the two that keep the avatar
+/// in a plain cell ([`View::Avatar3`], [`View::Avatar4`]).
 ///
 /// # Safety
 /// As [`RingHook::new`].
@@ -187,9 +257,19 @@ pub unsafe fn add<M, S>(
     M: Memory + Clone + Send + Sync + 'static,
     S: Fn(u64) -> Option<Status> + Clone + Send + Sync + 'static,
 {
-    for view in [View::Avatar, View::Avatar2] {
+    let views: &[(View, Cell)] = if cfg!(target_os = "linux") {
+        &[
+            (View::Avatar, Cell::Ref),
+            (View::Avatar2, Cell::Ref),
+            (View::Avatar3, Cell::Plain),
+            (View::Avatar4, Cell::Plain),
+        ]
+    } else {
+        &[(View::Avatar, Cell::Ref), (View::Avatar2, Cell::Ref)]
+    };
+    for &(view, cell) in views {
         // SAFETY: forwarded from the caller's contract; `poke` writes this process.
-        let hook = unsafe {
+        let mut hook = unsafe {
             RingHook::new(
                 memory.clone(),
                 builders,
@@ -199,6 +279,7 @@ pub unsafe fn add<M, S>(
                 log.clone(),
             )
         };
+        hook.cell = cell;
         hooks.add(view, hook);
     }
 }
@@ -262,10 +343,18 @@ mod tests {
         m
     }
 
-    static POKED: Mutex<Vec<(usize, u8)>> = Mutex::new(Vec::new());
+    thread_local! {
+        /// The bytes `record` was asked to write, per test thread (tests run in parallel).
+        static POKED: std::cell::RefCell<Vec<(usize, u8)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
 
     fn record(at: usize, value: u8) {
-        POKED.lock().unwrap().push((at, value));
+        POKED.with(|p| p.borrow_mut().push((at, value)));
+    }
+
+    fn poked() -> Vec<(usize, u8)> {
+        POKED.with(|p| std::mem::take(&mut *p.borrow_mut()))
     }
 
     fn call(out: usize) -> RenderCall {
@@ -296,18 +385,13 @@ mod tests {
         for (i, w) in original.iter().enumerate() {
             m.put_word(at + 8 * i, *w as u64);
         }
-        POKED.lock().unwrap().clear();
+        poked();
         let h = hook(m, |u| (u == USER).then_some(Status::Idle));
         stand_in::take();
         h.before(&call(at));
         h.after(&call(at));
         let calls = stand_in::take();
-        assert!(
-            POKED
-                .lock()
-                .unwrap()
-                .contains(&(CELL + AVATAR_AT + STATUS_AT, NO_STATUS))
-        );
+        assert!(poked().contains(&(CELL + AVATAR_AT + STATUS_AT, NO_STATUS)));
         assert_ne!(out, original, "the avatar is covered");
         assert!(calls.iter().any(|c| matches!(
             c,
@@ -328,14 +412,55 @@ mod tests {
             ),
             (Bytes::default(), |_| Some(Status::Online)),
         ] {
-            POKED.lock().unwrap().clear();
+            poked();
             let h = hook(m, status);
             stand_in::take();
             h.before(&call(0x7000));
             h.after(&call(0x7000));
-            assert!(POKED.lock().unwrap().is_empty());
+            assert!(poked().is_empty());
             assert!(stand_in::take().is_empty());
         }
+    }
+
+    #[test]
+    fn what_the_hook_saw_is_logged_once_each() {
+        let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log: LogFn = {
+            let lines = lines.clone();
+            Arc::new(move |l: &str| lines.lock().unwrap().push(l.to_owned()))
+        };
+        let say = |m: Bytes, status: fn(u64) -> Option<Status>| {
+            // SAFETY: as in `hook`.
+            let h = unsafe {
+                RingHook::new(
+                    m,
+                    stand_in::BUILDERS,
+                    status,
+                    Some(STATUS_AT),
+                    record,
+                    log.clone(),
+                )
+            };
+            for _ in 0..3 {
+                h.before(&call(0x7000));
+                h.after(&call(0x7000));
+            }
+            stand_in::take();
+            std::mem::take(&mut *lines.lock().unwrap())
+        };
+        let no_status = say(avatar(LINK), |_| None);
+        assert_eq!(no_status.len(), 2, "{no_status:?}");
+        assert!(no_status[0].contains("first avatar render (Ref cell: 40 px)"));
+        assert!(no_status[1].contains("no status known yet"));
+        let no_link = say(
+            avatar("https://cdn.discordapp.com/embed/avatars/1.png?size=40&xxxxxxxxxxxx"),
+            |_| Some(Status::Online),
+        );
+        assert_eq!(no_link.len(), 2, "{no_link:?}");
+        assert!(no_link[1].contains("holds no user's avatar link"));
+        let empty = say(Bytes::default(), |_| Some(Status::Online));
+        assert_eq!(empty.len(), 1, "{empty:?}");
+        assert!(empty[0].contains("NoAvatar"), "{empty:?}");
     }
 
     #[test]

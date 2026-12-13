@@ -19,6 +19,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- RadialStatus (P.85) says in `loader.log` why it draws no ring: the first avatar render it sees (no such line means the avatars on screen are not drawn by the closure it hooks), an avatar with no user's avatar link, a user with no status yet, the first ring, and `off` when the build's avatar is not decoded. On 1.0.3 (Stable 2.0.101321) the owner saw no ring in the member list, and the log had nothing past `on`. On Linux it also hooks the two avatar closures ViewIcons does there. No ring drawn yet where there was none.
 - An update no longer leaves a console window open: the setup starts `phoecord run` and `phoecord resume-launch` hidden, and a copy that inherited the "no window" mark from the old launch still hides its own console.
 - CallTimer: the time sits just left of the voice panel's two icons instead of after the "Voice Connected" text, which ran under it with another font, and while you share your screen it moves down past the stream's panel so it stays on the "Voice Connected" line (reported by Luna, #715).
 - Canary 2.0.101441: the settings sidebar's page rows are found again (task 2.4.32, ken, #574): the row builder copies its closure with `rep movsq`, which the locator now counts like `rep movsb`; four more signatures found on that build, Stable unchanged.
