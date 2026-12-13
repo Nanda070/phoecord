@@ -11,21 +11,25 @@
 //! made per second. It asks for a frame every second like the timer, so the bar moves while a
 //! track plays and the requests stop when it ends.
 //!
-//! **Buttons**: previous, play or pause, and next, as clickable blocks right of the names
-//! ([`BUTTONS`], keys from [`SPOTIFY_KEYS`], routed by the loader to the plugin's
+//! **Layout** (as Vencord's): the cover and the title and artists on top, each line cut to the
+//! card's width with an ellipsis so a long title never moves anything, then the buttons row, then
+//! the progress bar between the times.
+//!
+//! **Buttons**: shuffle, previous, play or pause, next and repeat, as clickable blocks in a row
+//! under the names ([`BUTTONS`], keys from [`SPOTIFY_KEYS`], routed by the loader to the plugin's
 //! `UiEvent::PlayerAction`). Without the click functions the card has no buttons. **Not run on
 //! Phoenix** (2.5.1): where the card lands, the cover, the buttons and that the frames keep
 //! coming.
 
 use crate::hooks::abi::Memory;
-use crate::hooks::account::{PANEL_HEIGHT, PANEL_INSET, PANEL_WIDTH, PLAYER_ROOM};
+use crate::hooks::account::{PANEL_HEIGHT, PANEL_INSET, PANEL_WIDTH, PLAYER_LIFT, PLAYER_ROOM};
 use crate::hooks::element::{Block, Builders, Child, Click, Placement, holds_element, intern};
 use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
-use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Length, Style};
+use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
 use crate::ui::call_timer::{Format, pieces};
-use crate::ui::spotify_player::filled;
+use crate::ui::spotify_player::{ellipsize, filled};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -34,10 +38,12 @@ pub const SPOTIFY_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (6 << 20);
 
 /// The buttons, left to right: what the plugin is told (`UiEvent::PlayerAction`), the glyph and
 /// the element id of the block.
-pub const BUTTONS: [(&str, &str, &str); 3] = [
+pub const BUTTONS: [(&str, &str, &str); 5] = [
+    ("shuffle", "🔀", "spotify-shuffle"),
     ("previous", "⏮", "spotify-previous"),
     ("toggle", "⏯", "spotify-toggle"),
     ("next", "⏭", "spotify-next"),
+    ("repeat", "🔁", "spotify-repeat"),
 ];
 
 /// What is playing, as the card draws it.
@@ -111,7 +117,12 @@ const GAP: f32 = 8.0;
 const COVER: f32 = 36.0;
 const BAR_WIDTH: f32 = 240.0;
 const BAR_HEIGHT: f32 = 4.0;
-const CARD_HEIGHT: f32 = PLAYER_ROOM - GAP;
+const CARD_HEIGHT: f32 = PLAYER_ROOM - GAP - PLAYER_LIFT;
+/// What the card's rows have inside the border and the padding, and what a name takes beside
+/// the cover.
+const INNER: f32 = PANEL_WIDTH - 2.0 - 2.0 * GAP;
+const TITLE_SIZE: f32 = 14.0;
+const ARTIST_SIZE: f32 = 12.0;
 const BACKGROUND: u32 = 0x161618;
 const BORDER: u32 = 0x2b2b2e;
 const TEXT: u32 = 0xf2_f3_f5;
@@ -122,7 +133,7 @@ const FILL: u32 = 0x1d_b9_54;
 /// The card sits on the panel's left edge, a gap above it.
 fn card_at() -> Placement {
     Placement {
-        top: PANEL_INSET + PANEL_HEIGHT + PANEL_INSET,
+        top: PANEL_INSET + PANEL_HEIGHT + PANEL_INSET + PLAYER_LIFT,
         right: PANEL_INSET,
         from_bottom: true,
         from_left: true,
@@ -142,6 +153,7 @@ fn card_style() -> Style {
             color: Hsla::rgb(BORDER, 1.0),
         }),
         radius: Some(8.0),
+        clip: true,
         blocks_hits: true,
         ..Style::default()
     }
@@ -156,10 +168,11 @@ fn row_style(gap: f32) -> Style {
     }
 }
 
-fn text_style(size: f32, color: u32) -> Style {
+/// One line of the names: a fixed height and clipped, so it never wraps or widens its column.
+fn line_style(size: f32, color: u32) -> Style {
     Style {
-        flex: Some(Direction::Column),
-        grow: Some(1.0),
+        height: Some(Length::Px(size + 4.0)),
+        clip: true,
         text_size: Some(size),
         text_color: Some(Hsla::rgb(color, 1.0)),
         ..Style::default()
@@ -229,14 +242,31 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
         };
         let text = |s: &str| intern(s).map(Child::Text);
 
+        let has_cover = playing.cover.is_some();
+        let names_width = if has_cover {
+            INNER - COVER - GAP
+        } else {
+            INNER
+        };
         let mut lines = Vec::new();
-        lines.extend(text(&playing.title).map(|t| (t, 14.0, TEXT)));
-        lines.extend(text(&playing.artists).map(|t| (t, 12.0, QUIET)));
-        let lines = lines
-            .into_iter()
-            .map(|(t, size, color)| block(text_style(size, color), &[t]))
-            .collect::<Result<Vec<_>, _>>()?;
-        let names = block(text_style(14.0, TEXT), &lines)?;
+        for (line, size, color) in [
+            (&playing.title, TITLE_SIZE, TEXT),
+            (&playing.artists, ARTIST_SIZE, QUIET),
+        ] {
+            let t = text(&ellipsize(line, names_width, size))
+                .ok_or_else(|| "the interned strings are full".to_string())?;
+            lines.push(block(line_style(size, color), &[t])?);
+        }
+        let names = block(
+            Style {
+                flex: Some(Direction::Column),
+                width: Some(Length::Px(names_width)),
+                min_width: Some(Length::Px(0.0)),
+                clip: true,
+                ..Style::default()
+            },
+            &lines,
+        )?;
 
         let mut top = Vec::new();
         if let Some(cover) = &playing.cover
@@ -246,10 +276,14 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             top.push(image);
         }
         top.push(names);
+        let top = block(row_style(GAP), &top)?;
+
+        let mut rows = vec![top];
         if b.clicks.is_some() {
+            let mut buttons = Vec::new();
             for (i, (_, glyph, id)) in BUTTONS.iter().enumerate() {
                 let style = Style {
-                    padding: Some(Edges::xy(6.0, 4.0)),
+                    padding: Some(Edges::xy(8.0, 4.0)),
                     pointer: true,
                     text_size: Some(16.0),
                     text_color: Some(Hsla::rgb(TEXT, 1.0)),
@@ -268,10 +302,16 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
                     })
                 }
                 .map_err(|e| format!("nothing added: {e:?}"))?;
-                top.push(built.element);
+                buttons.push(built.element);
             }
+            rows.push(block(
+                Style {
+                    justify: Some(Justify::Center),
+                    ..row_style(GAP)
+                },
+                &buttons,
+            )?);
         }
-        let top = block(row_style(GAP), &top)?;
 
         let fill = block(
             bar_style(filled(playing.position, playing.length, BAR_WIDTH), FILL),
@@ -297,7 +337,8 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             &bottom,
         )?;
 
-        let card = block(card_style(), &[top, bottom])?;
+        rows.push(bottom);
+        let card = block(card_style(), &rows)?;
         // SAFETY: the caller's contract.
         unsafe { b.overlay(&self.memory, call.out, &[card], card_at()) }
             .map_err(|e| format!("nothing added: {e:?}"))
@@ -412,7 +453,7 @@ mod tests {
         let drawn = texts();
         assert!(drawn.iter().any(|t| t == "A song"), "{drawn:?}");
         assert!(drawn.iter().any(|t| t == "Someone"), "{drawn:?}");
-        assert_eq!(drawn.concat(), "A songSomeone⏮⏯⏭01:0203:20");
+        assert_eq!(drawn.concat(), "A songSomeone🔀⏮⏯⏭🔁01:0203:20");
         assert_ne!(out, [0x11, 0x22, 0x33, 0]);
         assert!(lines.lock().unwrap().is_empty());
     }
@@ -429,7 +470,10 @@ mod tests {
         for (_, glyph, _) in BUTTONS {
             assert!(drawn.iter().any(|t| t == glyph), "{glyph}: {drawn:?}");
         }
-        assert_eq!(BUTTONS.map(|b| b.0), ["previous", "toggle", "next"]);
+        assert_eq!(
+            BUTTONS.map(|b| b.0),
+            ["shuffle", "previous", "toggle", "next", "repeat"]
+        );
         // No click functions, no buttons; the card itself stays.
         let none = Builders {
             clicks: None,

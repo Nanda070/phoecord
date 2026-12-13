@@ -2,7 +2,7 @@
 //! (Vencord: SpotifyControls).
 //!
 //! Vencord draws a player with the cover, the title, the artists, a progress bar and
-//! previous / pause / next buttons. This plugin only knows *what is playing*: it reads your own
+//! shuffle / previous / pause / next / repeat buttons. This plugin only knows *what is playing*: it reads your own
 //! Spotify activity from the gateway: the presence the client sends (`op 3`, where the client
 //! puts the Spotify activity it builds itself), `PRESENCE_UPDATE` of your user, and the
 //! sessions of `SESSIONS_REPLACE`. The gateway does not echo your own presence back as a
@@ -10,7 +10,7 @@
 //! same process draws (Phoenix, [`phoecord_loader`'s `hooks::spotify_player`]). The progress is
 //! computed from the activity's timestamps, so nothing is polled.
 //!
-//! **The buttons** (previous, play or pause, next) reach the plugin as a
+//! **The buttons** (shuffle, previous, play or pause, next, repeat) reach the plugin as a
 //! [`UiEvent::PlayerAction`]. As in Vencord, the plugin takes the Spotify token Discord holds
 //! for the user (`GET /users/@me/connections/spotify/{id}/access-token`, through the client's
 //! session) and calls Spotify's player API with it. [`Host::fetch_with`] carries that
@@ -272,6 +272,25 @@ impl SpotifyControls {
                 ));
                 self.api(host, "PUT", command)?
             }
+            "shuffle" => {
+                let state = self.api(host, "GET", "")?;
+                let on = state
+                    .body
+                    .as_ref()
+                    .and_then(|b| b.at(&["shuffle_state"]))
+                    .and_then(Val::as_bool)
+                    == Some(true);
+                self.api(host, "PUT", &format!("/shuffle?state={}", !on))?
+            }
+            "repeat" => {
+                let state = self.api(host, "GET", "")?;
+                let now = state
+                    .body
+                    .as_ref()
+                    .and_then(|b| b.str_at(&["repeat_state"]))
+                    .unwrap_or("off");
+                self.api(host, "PUT", &format!("/repeat?state={}", next_repeat(now)))?
+            }
             other => return Err(format!("unknown player action {other:?}")),
         };
         if answer.status / 100 == 2 {
@@ -279,6 +298,15 @@ impl SpotifyControls {
         } else {
             Err(format!("Spotify answered {}", answer.status))
         }
+    }
+}
+
+/// What a click on repeat sets, as in Spotify's own button: off, then the context, then the track.
+fn next_repeat(now: &str) -> &'static str {
+    match now {
+        "off" => "context",
+        "context" => "track",
+        _ => "off",
     }
 }
 
@@ -558,6 +586,38 @@ mod tests {
         assert_eq!(
             h.fetch_calls[3].0,
             "PUT https://api.spotify.com/v1/me/player/play"
+        );
+    }
+
+    #[test]
+    fn shuffle_flips_the_state_and_repeat_cycles_it() {
+        let (p, mut h) = linked();
+        h.fetch_answers.insert(
+            "GET https://api.spotify.com/v1/me/player".into(),
+            answer(200, r#"{"shuffle_state":false,"repeat_state":"context"}"#),
+        );
+        h.fetch_answers.insert(
+            "PUT https://api.spotify.com/v1/me/player/shuffle?state=true".into(),
+            answer(204, ""),
+        );
+        h.fetch_answers.insert(
+            "PUT https://api.spotify.com/v1/me/player/repeat?state=track".into(),
+            answer(204, ""),
+        );
+        click(&p, &mut h, "shuffle");
+        click(&p, &mut h, "repeat");
+        assert_eq!(
+            h.fetch_calls[1].0,
+            "PUT https://api.spotify.com/v1/me/player/shuffle?state=true"
+        );
+        assert_eq!(
+            h.fetch_calls[3].0,
+            "PUT https://api.spotify.com/v1/me/player/repeat?state=track"
+        );
+        assert!(h.logs.is_empty(), "{:?}", h.logs);
+        assert_eq!(
+            ["off", "context", "track"].map(next_repeat),
+            ["context", "track", "off"]
         );
     }
 

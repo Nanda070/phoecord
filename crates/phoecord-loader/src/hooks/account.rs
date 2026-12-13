@@ -46,9 +46,12 @@ const ID_PREFIX: &str = "phoecord-quick";
 pub(crate) const PANEL_INSET: f32 = 8.0;
 pub(crate) const PANEL_HEIGHT: f32 = 58.0;
 pub(crate) const PANEL_WIDTH: f32 = 359.0;
-/// The height of the Spotify player's card (2.3.17) and the gap above it: it sits between the
-/// panel and the quick toggles' card when it is on.
-pub(crate) const PLAYER_ROOM: f32 = 76.0;
+/// The room the Spotify player's card (2.3.17) takes: its height, the gap above it and the
+/// [`PLAYER_LIFT`] under it. It sits between the panel and the quick toggles' card when it is on.
+pub(crate) const PLAYER_ROOM: f32 = 124.0;
+/// The extra gap between the account panel's top and the player's card, so the card's last row
+/// is never under the panel's rim.
+pub(crate) const PLAYER_LIFT: f32 = 4.0;
 /// Set at start when the Spotify player is wanted: the card then leaves [`PLAYER_ROOM`] under it.
 static PLAYER_RESERVED: AtomicBool = AtomicBool::new(false);
 

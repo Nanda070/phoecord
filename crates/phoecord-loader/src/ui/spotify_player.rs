@@ -25,9 +25,38 @@ pub fn filled(position: u64, length: u64, full: f32) -> f32 {
     (position.min(length) as f32 / length as f32) * full
 }
 
+/// `text` cut to fit `width` pixels at `size` pixels a letter, ending in `…` when it was cut
+/// (GPUI's text has no ellipsis of its own here, and a long title would otherwise wrap and push
+/// the card's rows). Counted in letters at an average width, so a wide script may still run a
+/// little over: the line's block clips that.
+pub fn ellipsize(text: &str, width: f32, size: f32) -> String {
+    let fits = ((width / (size * 0.56)).floor() as usize).max(1);
+    if text.chars().count() <= fits {
+        return text.to_string();
+    }
+    let mut cut: String = text.chars().take(fits.saturating_sub(1)).collect();
+    let kept = cut.trim_end().len();
+    cut.truncate(kept);
+    cut.push('…');
+    cut
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_line_is_cut_with_an_ellipsis_and_a_short_one_is_left() {
+        assert_eq!(ellipsize("short", 280.0, 14.0), "short");
+        let cut = ellipsize(
+            "ERROR: Soul Not Found (FNAF: Secret of the Mimic)",
+            200.0,
+            14.0,
+        );
+        assert!(cut.ends_with('…'), "{cut}");
+        assert!(cut.chars().count() <= 25, "{cut}");
+        assert_eq!(ellipsize("ééééé", 1.0, 14.0), "…");
+    }
 
     #[test]
     fn the_bar_fills_with_the_position() {
