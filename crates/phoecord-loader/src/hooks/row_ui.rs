@@ -405,12 +405,25 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             .and_then(|t| t.rgb())
             .map(|rgb| Hsla::rgb(rgb, 1.0));
         if text.is_none() && plan.edits.is_none() {
+            message_body::withdraw(id);
             return;
         }
-        let (Some(layout), Some(&image)) = (message_body::layout(), IMAGE.get()) else {
+        let Some(layout) = message_body::layout() else {
+            body_log(8, || {
+                "message rows: body: no body hook (its closures are not wrapped); red text and earlier versions on the row as before"
+                    .into()
+            });
+            return;
+        };
+        let Some(&image) = IMAGE.get() else {
+            body_log(16, || {
+                "message rows: body: the client's image is not known; red text and earlier versions on the row as before"
+                    .into()
+            });
             return;
         };
         let Some(found) = message_body::find_in_row(&self.memory, image, out, layout) else {
+            message_body::withdraw(id);
             body_log(2, || {
                 "message rows: body: the message's body was not found in its row; red text and earlier versions as before"
                     .into()
@@ -418,12 +431,18 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             return;
         };
         let Some(key) = message_body::key(&self.memory, found.lowered, layout.len) else {
+            message_body::withdraw(id);
+            body_log(32, || {
+                "message rows: body: found in the row, but its value could not be read (or is empty); red text and earlier versions on the row as before"
+                    .into()
+            });
             return;
         };
         let ask = message_body::Ask {
             message: id,
             text,
             edits: plan.edits.take(),
+            indent: plan.indent,
         };
         let dropped = message_body::ask(key, ask);
         body_log(1, || {
@@ -638,6 +657,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             (plan, motions.moving(now))
         };
         if plan.is_empty() {
+            message_body::withdraw(id);
             return;
         }
         self.ask_body(id, call.out, &mut plan);

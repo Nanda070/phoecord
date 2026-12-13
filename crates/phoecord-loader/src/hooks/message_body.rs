@@ -19,10 +19,12 @@
 //! for whatever inherits. Without a body hook or a body in the row the row hook does as before.
 //!
 //! [`OUTLINE_VAR`] logs the element of one body, and of the first one asked for, as vtable RVAs,
-//! for the next look. Not run live yet (2.5.1).
+//! for the next look. Live on Stable 2.0.101321 (2026-12-13): the body is found and coloured;
+//! the asks are kept for every later draw of the body and the earlier versions go into the
+//! text's column.
 
 use super::abi::Memory;
-use super::element::{Builders, Child, Composed};
+use super::element::{self, Block, Builders, Child, Composed};
 use super::guard::LogFn;
 use super::header_name::{self, Image, Node};
 use super::kit_draw::KitDraw;
@@ -159,14 +161,41 @@ pub struct Ask {
     pub text: Option<Hsla>,
     /// MessageLogger's earlier versions, above the body.
     pub edits: Option<KitNode>,
+    /// Pixels the earlier versions are moved right, into the message text's column: the body's
+    /// slot spans the whole row and the body keeps its text in that column itself, so a child
+    /// put above it without this went under the avatar (live on 2.0.101321, 2026-12-13).
+    pub indent: f32,
 }
 
+struct Asked {
+    ask: Ask,
+    /// Times a closure has drawn it.
+    drawn: usize,
+}
+
+/// The asks, kept until their message's row asks again (or asks nothing): a body's closures
+/// draw it again on later frames without its row rendering again, and an ask answered only once
+/// left the red text white from the second draw on (red for about a second, live on
+/// 2.0.101321, 2026-12-13).
 #[derive(Default)]
 struct Asks {
-    map: HashMap<u64, Ask>,
+    map: HashMap<u64, Asked>,
+    /// The key each message's row asked under last.
+    by_message: HashMap<u64, u64>,
     order: VecDeque<u64>,
     /// Asks dropped before their body was drawn.
     dropped: usize,
+}
+
+impl Asks {
+    fn remove(&mut self, key: u64) {
+        if let Some(old) = self.map.remove(&key) {
+            if self.by_message.get(&old.ask.message) == Some(&key) {
+                self.by_message.remove(&old.ask.message);
+            }
+            self.order.retain(|&k| k != key);
+        }
+    }
 }
 
 fn asks() -> std::sync::MutexGuard<'static, Asks> {
@@ -177,26 +206,58 @@ fn asks() -> std::sync::MutexGuard<'static, Asks> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Asks `ask` of the body whose key is `key`, for when a closure draws it. The number of asks
-/// dropped unanswered so far (the oldest goes past [`ASKS`]).
+/// Asks `ask` of the body whose key is `key`, for each time a closure draws it, in place of what
+/// the same message's row asked before. The number of asks dropped undrawn so far (the oldest
+/// goes past [`ASKS`]).
 pub fn ask(key: u64, ask: Ask) -> usize {
     let mut asks = asks();
-    if asks.map.insert(key, ask).is_none() {
-        asks.order.push_back(key);
+    if let Some(&old) = asks.by_message.get(&ask.message)
+        && old != key
+    {
+        asks.remove(old);
+    }
+    asks.by_message.insert(ask.message, key);
+    match asks.map.get_mut(&key) {
+        Some(asked) => asked.ask = ask,
+        None => {
+            asks.map.insert(key, Asked { ask, drawn: 0 });
+            asks.order.push_back(key);
+        }
     }
     while asks.order.len() > ASKS {
-        if let Some(old) = asks.order.pop_front()
-            && asks.map.remove(&old).is_some()
-        {
-            asks.dropped += 1;
+        let Some(old) = asks.order.pop_front() else {
+            break;
+        };
+        if let Some(gone) = asks.map.remove(&old) {
+            if asks.by_message.get(&gone.ask.message) == Some(&old) {
+                asks.by_message.remove(&gone.ask.message);
+            }
+            if gone.drawn == 0 {
+                asks.dropped += 1;
+            }
         }
     }
     asks.dropped
 }
 
-/// What was asked of the body whose key is `key`, taken.
-fn answer(key: u64) -> Option<Ask> {
-    asks().map.remove(&key)
+/// The row of `message` asks nothing of its body any more (the mark is gone, or the body was not
+/// found): what it asked before is dropped.
+pub fn withdraw(message: u64) {
+    let mut asks = asks();
+    if asks.by_message.is_empty() {
+        return;
+    }
+    if let Some(key) = asks.by_message.remove(&message) {
+        asks.remove(key);
+    }
+}
+
+/// What was asked of the body whose key is `key`, and how many times it was drawn before.
+fn answer(key: u64) -> Option<(Ask, usize)> {
+    let mut asks = asks();
+    let asked = asks.map.get_mut(&key)?;
+    asked.drawn += 1;
+    Some((asked.ask.clone(), asked.drawn - 1))
 }
 
 thread_local! {
@@ -425,6 +486,7 @@ static SAID_OUTLINE_ASKED: AtomicBool = AtomicBool::new(false);
 static SAID_EDITS: AtomicBool = AtomicBool::new(false);
 static SAID_RED: AtomicBool = AtomicBool::new(false);
 static SAID_FAILED: AtomicBool = AtomicBool::new(false);
+static SAID_AGAIN: AtomicBool = AtomicBool::new(false);
 
 fn once(flag: &AtomicBool) -> bool {
     !flag.swap(true, Ordering::Relaxed)
@@ -483,11 +545,26 @@ impl<M: Memory + Send + Sync + 'static> BodyHook<M> {
         };
         // SAFETY: the builders are the client's own and this runs right after the body's render
         // closure, on its thread (`new`'s contract); the drawn child is used once.
-        let edits: Vec<Child> = ask
+        let mut edits: Vec<Child> = ask
             .edits
             .iter()
             .filter_map(|node| unsafe { kit.draw(node) })
             .collect();
+        // Into the text's column: the body's own slot starts at the row's left edge.
+        let mut indented = false;
+        if ask.indent > 0.0 && !edits.is_empty() {
+            let block = Block {
+                style: element::indented(ask.indent),
+                children: &edits,
+                ..Block::default()
+            };
+            // SAFETY: as above; each drawn child is moved into the column once, and the column
+            // replaces them.
+            if let Ok(built) = unsafe { self.builders.block(&block) } {
+                indented = built.styled;
+                edits = vec![built.element];
+            }
+        }
         let composed = Composed {
             around: ask.text.map(|color| Style {
                 text_color: Some(color),
@@ -510,9 +587,16 @@ impl<M: Memory + Send + Sync + 'static> BodyHook<M> {
         // Our root is a `Div`: its vtable tells the client's `Div`s.
         let div = self.memory.word(out + 16);
         if !edits.is_empty() && once(&SAID_EDITS) {
-            (self.log)(
-                "message rows: edits: above the message's body (drawn by the body's render closure)",
-            );
+            (self.log)(&format!(
+                "message rows: edits: above the message's body (drawn by the body's render closure; {})",
+                if indented {
+                    format!("moved {}px right, into the text's column", ask.indent)
+                } else if ask.indent > 0.0 {
+                    "the text's column could not be styled: at the row's left edge".to_string()
+                } else {
+                    "no text column on this build".to_string()
+                },
+            ));
         }
         if let Some(color) = ask.text {
             let done = match (div, self.div_style) {
@@ -549,7 +633,14 @@ impl<M: Memory + Send + Sync + 'static> BodyHook<M> {
 
 impl<M: Memory + Send + Sync + 'static> ViewHook for BodyHook<M> {
     fn before(&self, call: &RenderCall) {
-        let asked = self.key_of(call).and_then(answer);
+        let asked = self.key_of(call).and_then(answer).map(|(ask, before)| {
+            if before > 0 && once(&SAID_AGAIN) {
+                (self.log)(
+                    "message rows: body: an asked body drawn again without its row (its ask is kept, so the red text and the earlier versions stay)",
+                );
+            }
+            ask
+        });
         DRAWING.with(|d| d.borrow_mut().push(asked));
     }
 
@@ -738,23 +829,33 @@ mod tests {
     }
 
     #[test]
-    fn an_ask_is_answered_once_and_the_oldest_go_past_the_limit() {
-        let first = Ask {
-            message: 1,
-            text: None,
+    fn an_ask_stays_for_every_draw_until_its_row_asks_again_and_the_oldest_go_past_the_limit() {
+        let ask_of = |message: u64| Ask {
+            message,
+            text: Some(Hsla::rgb(0xF23F43, 1.0)),
             edits: None,
+            indent: 0.0,
         };
         let base = 0xABC0_0000_0000;
-        ask(base, first.clone());
-        assert_eq!(answer(base), Some(first.clone()));
+        let message = 0xABC0_0000;
+        ask(base, ask_of(message));
+        // Every draw of the body gets it: a later frame keeps the red.
+        assert_eq!(answer(base), Some((ask_of(message), 0)));
+        assert_eq!(answer(base), Some((ask_of(message), 1)));
+        // The row asks again under another key (a new body value): the old one goes.
+        ask(base + 1, ask_of(message));
         assert_eq!(answer(base), None);
+        assert!(answer(base + 1).is_some());
+        // The row asks nothing any more.
+        withdraw(message);
+        assert_eq!(answer(base + 1), None);
         let before = asks().dropped;
         for i in 0..(ASKS as u64 + 2) {
-            ask(base + 1 + i, first.clone());
+            ask(base + 10 + i, ask_of(message + 10 + i));
         }
         assert!(asks().dropped >= before + 2);
-        assert_eq!(answer(base + 1), None, "dropped");
-        assert!(answer(base + ASKS as u64 + 2).is_some());
+        assert_eq!(answer(base + 10), None, "dropped");
+        assert!(answer(base + 10 + ASKS as u64 + 1).is_some());
     }
 
     #[test]
@@ -830,6 +931,7 @@ mod tests {
             message: 7,
             text: None,
             edits: Some(KitNode::text("helo (edited)", Tone::Muted, Size::Small)),
+            indent: 0.0,
         };
         ask(key(&mem, cell, LEN).unwrap(), asked);
         stand_in::take();
@@ -869,10 +971,43 @@ mod tests {
             .collect();
         assert_eq!(texts, ["helo (edited)"]);
         assert_ne!(out, [1, data as u64, BOX as u64, 0], "the body is wrapped");
-        // Answered once: the next draw of the same body is left alone.
+        // A later draw of the same body, without its row, gets them again.
+        hook.before(&call);
+        hook.after(&call);
+        let again = stand_in::take()
+            .into_iter()
+            .filter(|c| matches!(c, stand_in::Call::Text { .. }))
+            .count();
+        assert_eq!(again, 1);
+        // Its row asks nothing any more: left alone.
+        withdraw(7);
         hook.before(&call);
         hook.after(&call);
         assert!(stand_in::take().is_empty());
+        // With the text's column, the earlier versions go into one more `div` (the column).
+        let divs = |calls: Vec<stand_in::Call>| {
+            calls
+                .into_iter()
+                .filter(|c| matches!(c, stand_in::Call::Div { .. }))
+                .count()
+        };
+        let mut counts = Vec::new();
+        for indent in [0.0, 72.0] {
+            ask(
+                key(&mem, cell, LEN).unwrap(),
+                Ask {
+                    message: 7,
+                    text: None,
+                    edits: Some(KitNode::text("helo (edited)", Tone::Muted, Size::Small)),
+                    indent,
+                },
+            );
+            hook.before(&call);
+            hook.after(&call);
+            counts.push(divs(stand_in::take()));
+        }
+        withdraw(7);
+        assert_eq!(counts[1], counts[0] + 1, "{counts:?}");
     }
 
     #[test]
