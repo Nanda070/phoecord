@@ -108,7 +108,7 @@ impl ViewHooks {
 }
 
 #[cfg(native_hooks)]
-pub use install::{Render, prepare};
+pub use install::{Render, prepare, set_args};
 
 #[cfg(native_hooks)]
 mod install {
@@ -124,11 +124,40 @@ mod install {
     /// hooked function that takes them (the roles section's builder, P.1; the chat input's
     /// button row, whose window and context are its fifth and sixth).
     ///
-    /// Every detour takes and passes on both: under the Windows x64 convention they are the
-    /// caller's stack words past the four home slots, which are there whether or not the caller
-    /// meant them, and a render of four arguments never reads them.
-    pub type Render =
-        unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize) -> usize;
+    /// Every detour takes and passes on eleven: under the Windows x64 convention the words past
+    /// the fourth are the caller's stack words past the four home slots, which are there whether
+    /// or not the caller meant them, and a render of four arguments never reads them. Eleven is
+    /// Sunbird's `MessageRow::render` (2.0.x), whose window and app are its tenth and eleventh
+    /// ([`set_args`]); Sunbird hooks it with the same eleven words.
+    pub type Render = unsafe extern "C-unwind" fn(
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+    ) -> usize;
+
+    /// Which arguments of a view's render are the window and the app, by slot: `window | cx << 8`,
+    /// 0 for the usual third and fourth.
+    static ARGS: [AtomicUsize; SLOTS_LEN] = [const { AtomicUsize::new(0) }; SLOTS_LEN];
+
+    /// Says that `view`'s render takes the window and the app as its arguments `window` and `cx`
+    /// (counted from 0, the output first), as Sunbird's `MessageRow::render` does. Call before
+    /// [`prepare`].
+    pub fn set_args(view: View, window: usize, cx: usize) {
+        if let Some(index) = View::ALL.iter().position(|v| *v == view)
+            && window < 11
+            && cx < 11
+        {
+            ARGS[index].store(window | cx << 8, Ordering::Release);
+        }
+    }
 
     struct Wrap {
         view: View,
@@ -184,14 +213,25 @@ mod install {
     ///
     /// # Safety
     /// Called only as the replacement of the render [`prepare`] put in that slot.
+    #[allow(clippy::too_many_arguments)]
     unsafe extern "C-unwind" fn entry<const SLOT: usize>(
         out: usize,
         state: usize,
-        window: usize,
-        cx: usize,
-        fifth: usize,
-        sixth: usize,
+        a2: usize,
+        a3: usize,
+        a4: usize,
+        a5: usize,
+        a6: usize,
+        a7: usize,
+        a8: usize,
+        a9: usize,
+        a10: usize,
     ) -> usize {
+        let all = [out, state, a2, a3, a4, a5, a6, a7, a8, a9, a10];
+        let (window, cx) = match ARGS[SLOT].load(Ordering::Acquire) {
+            0 => (a2, a3),
+            packed => (all[packed & 0xff], all[(packed >> 8) & 0xff]),
+        };
         let slot = &SLOTS[SLOT];
         // SAFETY: `prepare` stored the trampoline of this slot's target before the detour could
         // be installed; it has the target's signature.
@@ -209,7 +249,7 @@ mod install {
             wrap.run(call, |hook, call| hook.before(call));
         }
         // SAFETY: the client's own call, with the arguments it made it with.
-        let ret = unsafe { original(out, state, window, cx, fifth, sixth) };
+        let ret = unsafe { original(out, state, a2, a3, a4, a5, a6, a7, a8, a9, a10) };
         if let (Some(wrap), Some(call)) = (wrap, &call) {
             wrap.run(call, |hook, call| hook.after(call));
         }
@@ -371,6 +411,7 @@ mod detour_tests {
     macro_rules! stand_in {
         ($name:ident, $base:literal) => {
             #[inline(never)]
+            #[allow(clippy::too_many_arguments)]
             unsafe extern "C-unwind" fn $name(
                 out: usize,
                 state: usize,
@@ -378,6 +419,11 @@ mod detour_tests {
                 cx: usize,
                 fifth: usize,
                 sixth: usize,
+                _: usize,
+                _: usize,
+                _: usize,
+                _: usize,
+                _: usize,
             ) -> usize {
                 // SAFETY: the test passes a valid buffer.
                 unsafe {
@@ -393,13 +439,67 @@ mod detour_tests {
     stand_in!(viewer, 3000);
     stand_in!(tile, 4000);
 
+    /// Sunbird's `MessageRow::render` shape: eleven words, the window and the app the last two.
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    unsafe extern "C-unwind" fn wide(
+        out: usize,
+        state: usize,
+        a2: usize,
+        _: usize,
+        _: usize,
+        _: usize,
+        _: usize,
+        _: usize,
+        _: usize,
+        window: usize,
+        cx: usize,
+    ) -> usize {
+        // SAFETY: the test passes a valid buffer.
+        unsafe { (out as *mut usize).write(black_box(5000 + state + a2 + window * 10 + cx * 100)) };
+        out
+    }
+
+    #[test]
+    fn a_render_with_eleven_arguments_gets_them_all_and_names_its_window_and_app() {
+        let journal = Journal::default();
+        let mut hooks = ViewHooks::new();
+        hooks.add(View::ServerTooltip, Recorder::new("w", &journal));
+        set_args(View::ServerTooltip, 9, 10);
+        let mut set = HookSet::new();
+        // SAFETY: the target is a function of this test with the wide render's ABI.
+        let results = unsafe {
+            prepare(
+                &mut set,
+                hooks,
+                |_| Ok(wide as Render as usize),
+                &logger(&journal),
+            )
+        };
+        assert_eq!(results, [(View::ServerTooltip, Ok(()))]);
+        set.install_all().unwrap();
+        let mut out = 0usize;
+        let at = &raw mut out as usize;
+        // SAFETY: `out` is a valid buffer.
+        unsafe { black_box(wide as Render)(at, 1, 2, 0, 0, 0, 0, 0, 0, 7, 8) };
+        assert_eq!(out, 5000 + 1 + 2 + 70 + 800);
+        assert_eq!(
+            take(&journal),
+            [
+                "w before ServerTooltip",
+                "w after out=5873 state=1 window=7 cx=8",
+            ]
+        );
+        set.uninstall_all().unwrap();
+    }
+
     /// Calls `render` and returns what it wrote; it must return its output's address.
     fn render(render: Render) -> usize {
         let mut out = 0usize;
         let at = &raw mut out as usize;
         // The second argument is the view, the third the window.
         // SAFETY: `out` is a valid buffer for every stand-in.
-        let back = unsafe { black_box(render)(at, 1, 2, 3, 0, 0) };
+        let back = unsafe { black_box(render)(at, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0) };
         assert_eq!(back, at);
         out
     }
@@ -409,7 +509,7 @@ mod detour_tests {
         let mut out = 0usize;
         let at = &raw mut out as usize;
         // SAFETY: `out` is a valid buffer for every stand-in.
-        unsafe { black_box(render)(at, 1, 2, 3, fifth, sixth) };
+        unsafe { black_box(render)(at, 1, 2, 3, fifth, sixth, 0, 0, 0, 0, 0) };
         out
     }
 
