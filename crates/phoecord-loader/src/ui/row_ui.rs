@@ -165,6 +165,8 @@ pub struct Row<'a> {
     pub fake: Option<&'a Transformed>,
     /// Its rickroll link, as AntiRickroll found it.
     pub rickroll: Option<&'a Rickroll>,
+    /// RoleColorEverywhere's colour for the message's text (P.57), already mixed.
+    pub role_color: Option<u32>,
 }
 
 /// What a plan is made with, for one draw.
@@ -276,6 +278,16 @@ pub fn plan(row: &Row<'_>, s: &RowSettings, state: &RowState, ctx: &mut Ctx<'_>)
     };
     if let Some(mark) = row.mark {
         logged(row.id, mark, s, state, ctx, &mut out);
+    }
+    // The author's role colour on the text, unless a deleted message is already drawn red.
+    if let Some(rgb) = row.role_color
+        && out.around.as_ref().is_none_or(|a| a.text.is_none())
+    {
+        let around = out.around.get_or_insert(Around {
+            text: None,
+            wash: None,
+        });
+        around.text = Some(Tone::Rgb(rgb));
     }
     if let Some(fake) = row.fake.filter(|f| !f.is_empty())
         && !out.hide
@@ -649,6 +661,7 @@ mod tests {
             channel: None,
             fake: None,
             rickroll: None,
+            role_color: None,
         }
     }
 
@@ -686,6 +699,7 @@ mod tests {
         let r = Row {
             fake: Some(&fake),
             rickroll: None,
+            role_color: None,
             ..row(None, None)
         };
         let out = f.plan(&r, &RowSettings::default(), &RowState::default());
@@ -731,6 +745,7 @@ mod tests {
         let r = Row {
             fake: Some(&stickers),
             rickroll: None,
+            role_color: None,
             ..row(None, None)
         };
         let out = f.plan(&r, &RowSettings::default(), &RowState::default());
@@ -744,6 +759,7 @@ mod tests {
         let r = Row {
             fake: Some(&many),
             rickroll: None,
+            role_color: None,
             ..row(None, None)
         };
         let out = f.plan(&r, &RowSettings::default(), &RowState::default());
@@ -753,6 +769,7 @@ mod tests {
         let r = Row {
             fake: Some(&none),
             rickroll: None,
+            role_color: None,
             ..row(None, None)
         };
         assert!(
@@ -769,6 +786,7 @@ mod tests {
         let r = Row {
             fake: Some(&fake),
             rickroll: None,
+            role_color: None,
             ..row(Some(&mark), None)
         };
         let s = RowSettings {
@@ -1143,6 +1161,25 @@ mod tests {
         }
     }
 
+    /// P.57: the author's role colour becomes the row's text colour; a deleted message keeps
+    /// its own.
+    #[test]
+    fn a_role_colour_is_the_rows_text_colour() {
+        let mut f = Fixture::new(false);
+        let r = Row {
+            role_color: Some(0x11_2233),
+            ..row(None, None)
+        };
+        let out = f.plan(&r, &RowSettings::default(), &RowState::default());
+        assert_eq!(out.around.and_then(|a| a.text), Some(Tone::Rgb(0x11_2233)));
+        let plain = f.plan(
+            &row(None, None),
+            &RowSettings::default(),
+            &RowState::default(),
+        );
+        assert!(plain.around.is_none());
+    }
+
     /// P.8: the script's red line under a rickroll, by kind, with "Details" only where clicks
     /// reach PhoeCord.
     #[test]
@@ -1155,6 +1192,7 @@ mod tests {
         let mut f = Fixture::new(true);
         let r = Row {
             rickroll: Some(&known),
+            role_color: None,
             ..row(None, None)
         };
         let out = f.plan(&r, &RowSettings::default(), &RowState::default());
@@ -1181,6 +1219,7 @@ mod tests {
         f.clickable = false;
         let r = Row {
             rickroll: Some(&custom),
+            role_color: None,
             ..row(None, None)
         };
         let out = f.plan(&r, &RowSettings::default(), &RowState::default());

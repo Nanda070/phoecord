@@ -2114,6 +2114,7 @@ pub fn message_row_surface(
         && !timeouts
         && !marks.0
         && !marks.1
+        && !role_colors_on(&config)
     {
         return;
     }
@@ -3703,6 +3704,12 @@ pub fn spotify_player_surface(
     hooks.add(crate::found::View::AccountPanel, hook);
 }
 
+/// Whether RoleColorEverywhere's message text is on at start (`colorChatMessages`).
+pub fn role_colors_on(config: &phoecord_transport::config::Config) -> bool {
+    config.is_enabled("role_color_everywhere")
+        && plugin_flag(config, "role_color_everywhere", "colorChatMessages", false)
+}
+
 /// Whether the header marks are on at start: (UserVoiceShow's speaker, MessageLatency's clock).
 pub fn header_marks_on(config: &phoecord_transport::config::Config) -> (bool, bool) {
     (
@@ -3832,6 +3839,7 @@ pub fn row_ui_surface(
             row_ui::Plugins {
                 voice: crate::worker::header_marks_on(config).0,
                 latency: crate::worker::header_marks_on(config).1,
+                role_colors: role_colors_on(config),
             },
             shared,
         );

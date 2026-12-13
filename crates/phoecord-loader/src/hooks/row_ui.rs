@@ -82,6 +82,10 @@ pub trait RowSource: Send + Sync + 'static {
     fn rickroll(&self, _id: u64) -> Option<Rickroll> {
         None
     }
+    /// RoleColorEverywhere's colour for the text of the message (P.57).
+    fn role_color(&self, _id: u64) -> Option<u32> {
+        None
+    }
     /// What the message-row plugins of task 2.4.13 keep about it, `now_ms` being now in
     /// milliseconds since the Unix epoch.
     fn extras(&self, _id: u64, _now_ms: i64) -> Extras {
@@ -114,6 +118,8 @@ pub struct Plugins {
     pub voice: bool,
     /// `message_latency` is on.
     pub latency: bool,
+    /// `role_color_everywhere` is on with `colorChatMessages`.
+    pub role_colors: bool,
 }
 
 impl RowSource for Plugins {
@@ -135,6 +141,20 @@ impl RowSource for Plugins {
 
     fn rickroll(&self, id: u64) -> Option<Rickroll> {
         phoecord_plugins::anti_rickroll::rickroll_of(id)
+    }
+
+    fn role_color(&self, id: u64) -> Option<u32> {
+        if !self.role_colors {
+            return None;
+        }
+        let base = crate::hooks::theme::live_text_default().unwrap_or(0xdbdee1);
+        phoecord_plugins::role_color_everywhere::message_color(
+            &phoecord_plugins::names::shared_names(),
+            phoecord_plugins::role_color_everywhere::shared_options().options(),
+            id,
+            base,
+            false,
+        )
     }
 
     fn extras(&self, id: u64, now_ms: i64) -> Extras {
@@ -665,6 +685,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         let translation = self.source.translation(id);
         let fake = self.source.fake_nitro(id);
         let rickroll = self.source.rickroll(id);
+        let role_color = self.source.role_color(id);
         let now_ms = clock::now() * 1000;
         let mut extras = self.source.extras(id, now_ms);
         // The pronouns go after the name in the header; once that worked, a row whose header
@@ -713,6 +734,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
                 channel,
                 fake: fake.as_ref(),
                 rickroll: rickroll.as_ref(),
+                role_color,
             };
             let mut plan = row_ui::plan(&row, &self.settings, state, &mut ctx);
             if !extras.is_empty() {
