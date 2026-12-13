@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Changed
+
+- RadialStatus (P.85) rings only avatars that show a status, as Gibbu's theme does: the voice channel list and message authors, which Discord draws without a status, no longer get rings that came and went.
+
 ### Fixed
 
 - MessageLogger: a message it keeps (after a deletion, restored into a history page, put back, or sent in an update) never carries mentions, role mentions, `@everyone` or channel mentions, so it no longer makes the client ping or count a mention (live: a bot's deleted voice-log embeds pinged the owner on Stable 2.0.101321).
