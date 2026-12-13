@@ -43,6 +43,8 @@ use std::time::{Duration, Instant};
 /// The click keys of the chat bar: past the modals'.
 pub const CHAT_BAR_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (3 << 20);
 
+/// The prefix of an icon's tooltip hover group (the icon's key follows).
+const TIP_GROUP: &str = "phoecord-chat-bar-tip";
 /// The first plugin button's key (less [`CHAT_BAR_KEYS`]); the others follow.
 const KEY_PLUGIN: usize = 0;
 
@@ -260,6 +262,9 @@ pub struct Icon {
     /// `None` for the bell, whose tooltips the hook holds.
     pub tip: Option<String>,
     pub on: bool,
+    /// The button's click key (less [`CHAT_BAR_KEYS`]): what its tooltip's hover group is named by,
+    /// so no two icons share one.
+    pub key: usize,
 }
 
 /// A click's flipped state, shown until the plugin's own catches up.
@@ -374,6 +379,7 @@ impl ChatBar {
                 // The bell's own label is not a tooltip; the hook has its two.
                 tip: (b.plugin != SILENT).then_some(b.label),
                 on: on == Some(true),
+                key: KEY_PLUGIN + i,
             })
             .collect();
         (icons, row(&rest))
@@ -523,6 +529,12 @@ impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
             let Some(element) = (unsafe { kit.draw(&icon.node) }) else {
                 continue;
             };
+            // A hover group of its own: icons sharing one name share the client's hover state, and
+            // the tooltip (and the pointer) of one icon answered for its neighbour.
+            let Some(group) = crate::hooks::element::intern(&format!("{TIP_GROUP}-{}", icon.key))
+            else {
+                continue;
+            };
             let tip = icon
                 .tip
                 .as_deref()
@@ -534,7 +546,7 @@ impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
                     &self.memory,
                     element,
                     &Tip {
-                        group: "phoecord-chat-bar-tip",
+                        group,
                         text: tip,
                         width: TIP_WIDTH,
                         top: -34.0,
@@ -1149,6 +1161,7 @@ mod tests {
                 node: bell,
                 tip: None,
                 on: false,
+                ..
             },
         ] = &bell[..]
         else {
@@ -1314,5 +1327,32 @@ mod tests {
         let (out, calls) = draw(builders, bar);
         assert_eq!(out, ORIGINAL);
         assert!(calls.is_empty());
+    }
+
+    #[test]
+    fn each_icon_has_a_tooltip_group_of_its_own() {
+        let _guard = shared();
+        let (bar, _clicks) = plugin_bar(
+            vec![
+                item(SILENT, "toggle", "Silent", "chat_bar"),
+                item(DEAFEN, "toggle", "Turn it", "chat_bar"),
+            ],
+            Arc::new(AtomicBool::new(false)),
+        );
+        let (icons, _) = bar.split();
+        let keys: Vec<usize> = icons.iter().map(|i| i.key).collect();
+        assert_eq!(keys.len(), 2);
+        assert_ne!(keys[0], keys[1]);
+        stand_in::take_looks();
+        let _ = draw(stand_in::BUILDERS, bar);
+        let mut groups: Vec<String> = stand_in::take_looks()
+            .into_iter()
+            .filter_map(|l| l.group)
+            .filter(|g| g.starts_with(TIP_GROUP))
+            .collect();
+        assert_eq!(groups.len(), 2, "{groups:?}");
+        groups.sort();
+        groups.dedup();
+        assert_eq!(groups.len(), 2, "one group each: {groups:?}");
     }
 }
