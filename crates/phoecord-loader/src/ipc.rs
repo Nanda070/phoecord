@@ -214,6 +214,106 @@ pub enum Msg {
         #[serde(default)]
         more: bool,
     },
+    /// Subscribe to MessageLogger's marks: this connection stays open and the proxy pushes every
+    /// mark (`logger.push`), so the loader's message rows draw deleted and edited messages as an
+    /// in-process launch does. While a loader is subscribed the proxy's MessageLogger leaves the
+    /// messages' text alone and drops the deletions it keeps, as Sunbird does. An older proxy
+    /// drops the connection (an unknown `type`), and the text stays marked.
+    #[serde(rename = "logger.sub")]
+    LoggerSub { id: u64 },
+    /// A change to MessageLogger's marks (pushed on a `logger.sub` connection): `reset` first
+    /// empties the loader's copy; `marks` are put (a new one or a changed one, whole), `remove`
+    /// are ids that no longer have one. A line with nothing in it is a keep-alive.
+    #[serde(rename = "logger.push")]
+    LoggerPush {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        reset: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        marks: Vec<WireMark>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        remove: Vec<u64>,
+    },
+}
+
+/// One MessageLogger mark on the pipe (`phoecord_plugins::message_logger::Mark`, what the row
+/// draws): times in Unix milliseconds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireMark {
+    pub id: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<u64>,
+    #[serde(default)]
+    pub channel: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<WireChange>,
+}
+
+/// One line of a mark's history.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireChange {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+    pub at: u64,
+}
+
+/// What one `logger.push` line may hold of marks, leaving room for the rest of the line.
+const LOGGER_BUDGET: usize = MAX_LINE - 1024;
+
+/// The `logger.push` lines that put `marks` and remove `remove`, `reset` on the first. A mark too
+/// long for one line loses its oldest history lines until it fits. Always at least one line.
+pub fn logger_lines(reset: bool, marks: Vec<WireMark>, remove: &[u64]) -> Vec<Msg> {
+    let size = |m: &WireMark| serde_json::to_vec(m).map_or(usize::MAX, |v| v.len() + 1);
+    let mut out = Vec::new();
+    let mut batch: Vec<WireMark> = Vec::new();
+    let mut used = 0;
+    for mut mark in marks {
+        while size(&mark) > LOGGER_BUDGET && !mark.changes.is_empty() {
+            mark.changes.remove(0);
+        }
+        let len = size(&mark);
+        if len > LOGGER_BUDGET {
+            continue;
+        }
+        if used + len > LOGGER_BUDGET {
+            out.push(std::mem::take(&mut batch));
+            used = 0;
+        }
+        used += len;
+        batch.push(mark);
+    }
+    if !batch.is_empty() {
+        out.push(batch);
+    }
+    let mut lines: Vec<Msg> = out
+        .into_iter()
+        .map(|marks| Msg::LoggerPush {
+            reset: false,
+            marks,
+            remove: Vec::new(),
+        })
+        .collect();
+    for chunk in remove.chunks(GATE_CHUNK) {
+        lines.push(Msg::LoggerPush {
+            reset: false,
+            marks: Vec::new(),
+            remove: chunk.to_vec(),
+        });
+    }
+    if lines.is_empty() && reset {
+        lines.push(Msg::LoggerPush {
+            reset: true,
+            marks: Vec::new(),
+            remove: Vec::new(),
+        });
+    } else if let Some(Msg::LoggerPush { reset: r, .. }) = lines.first_mut() {
+        *r = reset;
+    }
+    lines
 }
 
 /// The most ids one `menu.gate.push` line carries (20 digits and a comma each fit [`MAX_LINE`]
