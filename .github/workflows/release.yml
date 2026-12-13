@@ -97,6 +97,9 @@ jobs:
       - name: Build the loader (version.dll, libphoecord_loader.so)
         if: matrix.windows || runner.os == 'Linux'
         run: cargo build --release --locked -p phoecord-loader
+      - name: Build the settings window (phoecord-installer.exe, in the portable zip)
+        if: matrix.windows
+        run: cargo build --release --locked -p phoecord-installer-gui
       - name: Archive
         shell: bash
         env:

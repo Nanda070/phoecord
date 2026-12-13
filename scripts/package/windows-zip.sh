@@ -6,15 +6,16 @@
 # Usage: scripts/package/windows-zip.sh <tag> <out-dir> [<release-dir>]
 #   <tag>          the release tag, e.g. v1.0.3 (a dev build uses dev-<sha>)
 #   <out-dir>      where the .zip is written
-#   <release-dir>  where phoecord.exe and phoecord_loader.dll are (default: target/release)
+#   <release-dir>  where phoecord.exe, phoecord-installer.exe and phoecord_loader.dll are (default: target/release)
 #
 # The zip has NO top-level folder (unpack it straight into the target folder) and the same layout
 # as an installed PhoeCord, so `phoecord.exe` finds the loader the same way (`loader::default_source`):
 #   phoecord.exe
+#   phoecord-installer.exe the settings window; beside phoecord.exe it finds it and, with a
+#                          portable.txt next to or above it, runs on the portable folders only
 #   loader\version.dll     the loader, built as phoecord_loader.dll; never beside phoecord.exe,
 #                          where the DLL search order would load it into PhoeCord's own programs
 #   LICENSE, NOTICE, TERMS.md, TERMS.ru.md, LICENSES\...
-# The window (phoecord-installer.exe) is not in it.
 set -euo pipefail
 
 tag=${1:?usage: windows-zip.sh <tag> <out-dir> [<release-dir>]}
@@ -32,6 +33,7 @@ done
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 cp "$rel/phoecord.exe" "$stage/"
+cp "$rel/phoecord-installer.exe" "$stage/"
 mkdir "$stage/loader"
 cp "$rel/phoecord_loader.dll" "$stage/loader/version.dll"
 for f in LICENSE NOTICE TERMS.md TERMS.ru.md; do
@@ -56,11 +58,11 @@ with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as z:
 PY
 fi
 
-# The launcher needs these two at fixed places; fail the release build if they are not there.
+# The launcher needs these three at fixed places; fail the release build if they are not there.
 "$py" - "$out/$name" <<'PY'
 import sys, zipfile
 names = zipfile.ZipFile(sys.argv[1]).namelist()
-for need in ("phoecord.exe", "loader/version.dll"):
+for need in ("phoecord.exe", "phoecord-installer.exe", "loader/version.dll"):
     if need not in names:
         sys.exit(f"::error::{need} is not in {sys.argv[1]}")
 if "version.dll" in names:
