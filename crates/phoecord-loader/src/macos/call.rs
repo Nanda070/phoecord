@@ -15,6 +15,14 @@ pub fn sret_thunk(target: usize) -> Result<usize, DetourError> {
     place_code(&phoecord_sigs::arm64::sret_caller(target))
 }
 
+/// An executable stub that takes an arm64 call returning through `x8` and jumps to `detour`
+/// with the slot as its first argument and the others one register on, as x86-64 passes them
+/// (`phoecord_sigs::arm64::sret_callee`). The caller's return address is untouched, so `detour`
+/// returns to it. Seven arguments at most reach `detour`.
+pub fn sret_entry(detour: usize) -> Result<usize, DetourError> {
+    place_code(&phoecord_sigs::arm64::sret_callee(detour, None))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -37,6 +45,36 @@ mod tests {
             c,
             d: a + b + c,
         }
+    }
+
+    /// The x86-64-shaped detour an [`sret_entry`] stub hands `make`'s call to.
+    extern "C" fn shaped(out: *mut Big, a: u64, b: u64, c: u64) -> *mut Big {
+        // SAFETY: `out` is the caller's return slot, writable for a `Big`.
+        unsafe {
+            out.write(Big {
+                a: a * 10,
+                b: b * 10,
+                c: c * 10,
+                d: 0,
+            });
+        }
+        out
+    }
+
+    #[test]
+    fn an_entry_takes_an_arm64_sret_call_the_x86_64_way() {
+        let stub = sret_entry(shaped as *const () as usize).unwrap();
+        // SAFETY: the stub has `make`'s arm64 signature: it returns a `Big` through `x8`.
+        let call: extern "C" fn(u64, u64, u64) -> Big = unsafe { std::mem::transmute(stub) };
+        assert_eq!(
+            call(1, 2, 3),
+            Big {
+                a: 10,
+                b: 20,
+                c: 30,
+                d: 0
+            }
+        );
     }
 
     #[test]

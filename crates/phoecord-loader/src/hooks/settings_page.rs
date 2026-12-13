@@ -204,10 +204,21 @@ pub unsafe fn prepare(
             "the settings page hook is already prepared".into(),
         ));
     }
+    // macOS (P.89): the render returns through `x8`. A stub moves the slot to the first argument
+    // so [`entry`] takes the render as System V passes it, and the original is called back
+    // through a thunk that moves it to `x8` again.
+    #[cfg(target_os = "macos")]
+    let detour = crate::macos::call::sret_entry(entry as *const () as usize)?;
+    #[cfg(not(target_os = "macos"))]
+    let detour = entry as *const () as usize;
     // SAFETY: forwarded from the caller's contract; `entry` calls the original with every
     // argument register and both stack arguments re-homed, then runs the hook.
-    let hook = unsafe { set.add(render as *const (), entry as *const ()) }?;
-    ORIGINAL.store(hook.original() as usize, Ordering::Release);
+    let hook = unsafe { set.add(render as *const (), detour as *const ()) }?;
+    #[cfg(target_os = "macos")]
+    let original = crate::macos::call::sret_thunk(hook.original() as usize)?;
+    #[cfg(not(target_os = "macos"))]
+    let original = hook.original() as usize;
+    ORIGINAL.store(original, Ordering::Release);
     Ok(())
 }
 
@@ -260,7 +271,9 @@ unsafe extern "C" fn entry() {
 /// The render on Linux (System V, 3.4.4): `(sret, self, _, _, window, cx)`, all six in registers
 /// (`rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`; Linux 2.0.101321 reads the page byte through `rsi` and
 /// the app through `[r9]`), so a plain function takes them, calls the original and then the hook.
-#[cfg(target_os = "linux")]
+/// On macOS (P.89) the same, from the stub that moves `x8` first (macOS 2.0.101321 reads the
+/// window from `x3` and the app through `[x4]`).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 unsafe extern "C-unwind" fn entry(
     sret: usize,
     this: usize,
