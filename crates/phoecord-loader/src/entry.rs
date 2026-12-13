@@ -254,6 +254,13 @@ fn report_to_proxy(log: &Logger, r: Report) {
         Ok(n) => n,
         Err(e) => return log.log(&format!("ipc: cannot name the pipe: {e}")),
     };
+    // MessageLogger reads a message deleted before PhoeCord saw it from Phoenix's own cache:
+    // in this process (in-process launch) and, over the pipe, in the proxy.
+    let store_dir =
+        phoecord_transport::phoenix_store::data_dir_here().map(|d| d.display().to_string());
+    if let Some(dir) = &store_dir {
+        phoecord_transport::phoenix_store::set_data_dir(std::path::PathBuf::from(dir));
+    }
     let msgs = [
         Msg::Hello {
             loader_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -265,6 +272,10 @@ fn report_to_proxy(log: &Logger, r: Report) {
         Msg::Status {
             ui: r.ui,
             reason: r.reason,
+        },
+        // Last: an older proxy drops the connection at a type it does not know.
+        Msg::PhoenixStore {
+            dir: store_dir.clone().unwrap_or_default(),
         },
     ];
     let mut last = None;

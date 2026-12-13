@@ -214,6 +214,11 @@ pub enum Msg {
         #[serde(default)]
         more: bool,
     },
+    /// Where Phoenix keeps its data (the folder holding `store/<account>/cache.sqlite`), as the
+    /// loader inside it found it: the proxy's MessageLogger reads a message deleted before
+    /// PhoeCord saw it from there, read-only. No answer. An older proxy drops the connection.
+    #[serde(rename = "phoenix.store")]
+    PhoenixStore { dir: String },
     /// Subscribe to MessageLogger's marks: this connection stays open and the proxy pushes every
     /// mark (`logger.push`), so the loader's message rows draw deleted and edited messages as an
     /// in-process launch does. While a loader is subscribed the proxy's MessageLogger leaves the

@@ -338,6 +338,13 @@ pub fn serve_connection<R: BufRead, W: Write>(
                 );
                 break end;
             }
+            Msg::PhoenixStore { dir } => {
+                // An absolute folder only: what the loader inside Phoenix found.
+                let dir = PathBuf::from(dir);
+                if dir.is_absolute() {
+                    phoecord_transport::phoenix_store::set_data_dir(dir);
+                }
+            }
             Msg::LoggerSub { .. } => {
                 // This connection now only carries MessageLogger's marks, until the loader goes;
                 // meanwhile its rows draw them, so the plugin leaves the text alone.
