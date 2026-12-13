@@ -1,135 +1,206 @@
-//! MessageLogger: keep deleted messages on screen and show what edited messages used to say.
+//! MessageLogger: deleted messages stay on screen in red and edited messages keep their earlier
+//! versions under them, as Sunbird's `message-logger` does.
 //!
-//! Adapted from the v0 implementation and from Vencord's MessageLogger
-//! (Copyright (c) Vendicated and contributors, GPL-3.0-or-later).
+//! Ported from Sunbird's `message-logger` (github.com/sunbird-tools/plugins, `message-logger/`,
+//! by amaanq; EUPL-1.2, taken with the owner's leave; PhoeCord's LICENSE stays GPL-3.0) on top of
+//! PhoeCord's earlier MessageLogger (adapted from the v0 implementation and Vencord's, Copyright
+//! (c) Vendicated and contributors, GPL-3.0-or-later).
 //!
-//! The plugin remembers recent messages. When Discord says one was deleted, the client gets an edit
-//! instead, with a "deleted" line on top; edits get their earlier versions underneath. Like Vencord,
-//! this only lasts until the client reloads the channel. With `write_log` every deletion and edit is
-//! also appended to `data/plugins/message_logger/messages.jsonl` (read it with `phoecord log`).
-//! What it showed is also kept as [`Marks`], which the loader's hook on Phoenix's message row reads.
-//! While that hook is on in the same process ([`Marks::show_in_rows`], an in-process launch), the
-//! rows say it instead and the text is left as it was: a deletion becomes an update with the
-//! message's own text, and an edit passes unchanged. Through the proxy the hook cannot see the
-//! marks, so the text is marked.
+//! # What it does (Sunbird's behaviour)
 //!
-//! # For a UI (task 2.4.9)
+//! * A deleted message stays where it was: in red, with "Deleted · 12:34" under it. Its deletion
+//!   never reaches the client (Sunbird drops `MESSAGE_DELETE`). A message you deleted yourself,
+//!   which Phoenix takes off the screen before Discord confirms, comes back when the deletion
+//!   arrives.
+//! * An edited message keeps each earlier text under it, "old text · edited 12:34", oldest first,
+//!   at most [`CHANGES_LIMIT`]; red too when the message was then deleted.
+//! * An attachment an edit took off stays on the message, with "Removed a.png · 12:34" in its
+//!   history (`keepAttachments`).
+//! * A deleted message is put back into the history the client loads later (a closed channel, a
+//!   restart with `keepAcrossRestarts`), at its place.
+//! * The message menu has "Remove Deleted Message" (on a deleted message: takes it off the screen
+//!   and out of the log) and "Clear Message Logs" (on any message it kept something of: after a
+//!   confirmation, forgets everything, the saved history too).
+//! * `keepAcrossRestarts` saves what it kept, per account, in the plugin's `kv.json` and loads it
+//!   when that account signs in; `daysToKeep` days (0: until newer history pushes it out).
+//! * The ignore settings apply to what is already kept as well: a message they now skip is shown
+//!   plainly, and shown again when the setting is undone.
 //!
-//! A [`Mark`] has what Vencord's row, edit lines and history window show: every logged
-//! [`Version`] with the time it was written, the current one, when the message was posted (so
-//! [`Mark::has_unlogged_versions`] can say an earlier state was missed) and the attachments an
-//! edit removed. [`Marks::in_channel`] lists a channel's marked messages. Vencord's "Clear
-//! Message History" (a message) and "Clear Message Log" (a channel) are menu entries of this
-//! plugin: they forget the history, and a message kept after its deletion goes from the screen.
+//! Where it is drawn: in a launch where the loader's message row hook runs in the same process
+//! ([`Marks::show_in_rows`]) the row draws the red text and the lines from [`Mark`], and the
+//! message's text is left alone. Elsewhere (the proxy transport) the lines are written into the
+//! message's text as Discord markup (`-# Deleted · <t:…:t>`), since nothing else reaches the
+//! screen; red cannot be written into text.
 //!
-//! The history window (task 2.4.10): the message menu's "View Edit History" opens Vencord's
-//! window as a modal where the host draws modals: each logged version with its time, oldest first,
-//! then the current one, the attachments edits removed, and a line when earlier states were
-//! missed. A message with nothing logged, or a host without modals, gets a notification.
+//! Not as in Sunbird: Sunbird reads a message deleted before it saw it from Phoenix's own message
+//! store (SQLite) and names mentions in the history from it; PhoeCord has no access to that store,
+//! so such a deletion goes through (the log says why). Sunbird has no `messages.jsonl`: PhoeCord
+//! keeps `write_log` and `phoecord log`.
 //!
-//! Settings (`[plugins.message_logger]`): `cache_size` (5000), `ignore_self` (false, as Vencord's `ignoreSelf`; Vencord's own key is read too), `ignore_bots`
-//! (false), `show_edits` (true), `write_log` (true), and Vencord's `logDeletes` (true),
-//! `logDeletedAttachments` (true), `ignoreUsers`, `ignoreChannels` and `ignoreGuilds` (ids
-//! separated by commas or spaces). A channel's category does not count for `ignoreChannels`.
-//! Ephemeral messages (only you saw them) are never kept after their deletion.
+//! Settings (`[plugins.message_logger]`), Sunbird's keys, each also read under its earlier
+//! PhoeCord or Vencord name when the new one is not set: `keepDeleted` (`logDeletes`, true),
+//! `keepEdits` (`show_edits`, true), `keepAttachments` (`logDeletedAttachments`, true),
+//! `ignoreBots` (`ignore_bots`, true), `ignoreSelf` (`ignore_self`, false: your own deletions and
+//! edits are kept), `ignoreUsers`, `ignoreChannels`, `ignoreGuilds` (ids separated by commas or
+//! spaces), `keepAcrossRestarts` (false), `daysToKeep` (30); PhoeCord's own `cache_size` (5000
+//! messages remembered before an edit or deletion) and `write_log` (true). Ephemeral messages are
+//! never kept.
 
-use phoecord_core::modal::{MAX_PARTS, MAX_TEXT};
 use phoecord_core::route::message_route_channel;
 use phoecord_core::{
-    Event, EventKind, Host, LOCAL_DELETE_EVENT, Manifest, MenuEntry, MenuKind, Modal, ModalButton,
-    ModalItem, Plugin, UiEvent, Val, Verdict,
+    ButtonTone, Event, EventKind, Host, LOCAL_DELETE_EVENT, Manifest, MenuEntry, Modal,
+    ModalButton, ModalItem, Plugin, TIMER_EVENT, UiEvent, Val, Verdict,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// File name inside the plugin's data folder.
 pub const LOG_FILE: &str = "messages.jsonl";
-const DELETED: &str = "-# 🗑 deleted";
-const MAX_HISTORY: usize = 5;
+/// Sunbird's red (`#F23F43`), as ARGB.
+pub const RED: u32 = 0xFFF2_3F43;
+/// Earlier versions kept per message (Sunbird's `CHANGES_LIMIT`).
+pub const CHANGES_LIMIT: usize = 50;
+/// Messages with a deletion or history kept (Sunbird's `LIMIT`).
+const LOGGED_LIMIT: usize = 8192;
 const DEFAULT_CACHE: usize = 5000;
 const MIN_CACHE: usize = 100;
+/// Saved rows per account and their size (Sunbird's `SAVED_LIMIT`, `SAVED_CHARS`).
+const SAVED_LIMIT: usize = 512;
+const SAVED_CHARS: usize = 1_000_000;
+const DAY_MS: u64 = 86_400_000;
+/// The kv key of an account's saved history, and of the list of accounts that have one.
+const SAVED: &str = "history:";
+const SAVED_ACCOUNTS: &str = "history_accounts";
+/// Saving waits this long so a burst of deletions writes `kv.json` once.
+const SAVE_DELAY_MS: u64 = 2000;
+const SAVE_TAG: &str = "save";
 /// The flag of a message only you see.
 const EPHEMERAL: i64 = 1 << 6;
 /// `SUPPRESS_NOTIFICATIONS` ("@silent"): no sound, toast or ping for a message put back.
 const SUPPRESS_NOTIFICATIONS: i64 = 1 << 12;
-pub const MENU_CLEAR_MESSAGE: &str = "clear_message_history";
-const MENU_CLEAR_CHANNEL: &str = "clear_channel_log";
-pub const MENU_HISTORY: &str = "view_edit_history";
-/// The history window's modal id.
-const WINDOW: &str = "history";
+/// Sunbird's "Remove Deleted Message" and "Clear Message Logs".
+pub const MENU_REMOVE_DELETED: &str = "remove_deleted_message";
+pub const MENU_CLEAR_LOGS: &str = "clear_message_logs";
+/// The confirmation of "Clear Message Logs".
+const CONFIRM: &str = "clear_logs";
+const CONFIRM_CLEAR: &str = "clear";
+const CONFIRM_CANCEL: &str = "cancel";
 
-/// A server time (ISO 8601) as `2026-12-03 15:10`; empty when not known.
-fn short_time(at: Option<&str>) -> String {
-    at.map(|t| t.chars().take(16).collect::<String>().replace('T', " "))
-        .unwrap_or_default()
+/// What a message's own JSON carries that a kept copy never needs (Sunbird's `UNUSED_FIELDS`):
+/// `member` would put stale roles back, the rest is never drawn from a kept copy.
+const UNUSED_FIELDS: [&str; 10] = [
+    "member",
+    "reactions",
+    "interaction",
+    "interaction_metadata",
+    "components",
+    "resolved",
+    "thread",
+    "application",
+    "activity",
+    "call",
+];
+const UNUSED_AUTHOR_FIELDS: [&str; 5] = [
+    "avatar_decoration_data",
+    "collectibles",
+    "clan",
+    "primary_guild",
+    "display_name_styles",
+];
+
+/// One earlier state of a message (Sunbird's `Change`): its text before an edit, or the names of
+/// the attachments an edit took off (`removed`), and when, in Unix milliseconds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Change {
+    pub text: String,
+    pub removed: bool,
+    pub at: u64,
 }
 
-/// Vencord's history window of `mark`.
-pub fn history_window(host: &dyn Host, mark: &Mark) -> Modal {
-    let cut = |s: &str| -> String { s.chars().take(MAX_TEXT).collect() };
-    let mut items: Vec<ModalItem> = Vec::new();
-    if mark.deleted {
-        items.push(ModalItem::Alert(host.t("window-deleted", &[])));
-    }
-    if mark.has_unlogged_versions() {
-        items.push(ModalItem::Muted(host.t("window-unlogged", &[])));
-    }
-    let current = host.t("window-current", &[]);
-    let versions = mark
-        .history
-        .iter()
-        .map(|v| (v, None))
-        .chain([(&mark.current, Some(current))]);
-    // Two items a version, the newest kept when there are too many: room for the head, the
-    // removed attachments' line and one "earlier versions not shown".
-    let room = (MAX_PARTS - items.len() - 2) / 2;
-    let all: Vec<_> = versions.collect();
-    let skipped = all.len().saturating_sub(room);
-    if skipped > 0 {
-        let more = host.t("window-earlier", &[("count", &skipped.to_string())]);
-        items.push(ModalItem::Muted(more));
-    }
-    for (version, label) in all.into_iter().skip(skipped) {
-        let mut time = short_time(version.at.as_deref());
-        if let Some(label) = label {
-            time = if time.is_empty() {
-                label
-            } else {
-                format!("{time} · {label}")
-            };
-        }
-        if !time.is_empty() {
-            items.push(ModalItem::Muted(time));
-        }
-        let text = if version.content.is_empty() {
-            host.t("window-empty", &[])
-        } else {
-            cut(&version.content)
-        };
-        items.push(ModalItem::Text(text));
-    }
-    if !mark.removed_attachments.is_empty() {
-        let names: Vec<&str> = mark
-            .removed_attachments
-            .iter()
-            .map(|a| a.filename.as_str())
-            .collect();
-        let line = host.t("window-removed", &[("files", &names.join(", "))]);
-        items.push(ModalItem::Muted(cut(&line)));
-    }
-    let mut modal = Modal::new(WINDOW, host.t("history-title", &[]));
-    for item in items {
-        modal = modal.with(item);
-    }
-    modal.button(ModalButton::new("close", host.t("window-close", &[])))
+/// One state of a message's text, for the 2.3.4 row: the text and when it changed (ISO 8601).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Version {
+    pub content: String,
+    pub at: Option<String>,
 }
 
-struct Entry {
+/// An attachment an edit took off a message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attachment {
+    pub id: u64,
+    pub filename: String,
+    pub url: String,
+    pub content_type: Option<String>,
+}
+
+/// What the row of a message shows: deleted (red, "Deleted · time") and its history.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mark {
+    pub deleted: bool,
+    /// When the deletion arrived, Unix milliseconds.
+    pub deleted_at: Option<u64>,
+    pub channel_id: u64,
+    /// When the message was posted (ISO 8601).
+    pub posted_at: Option<String>,
+    /// The history lines, oldest first; empty with `keepEdits` off.
+    pub changes: Vec<Change>,
+    /// The text versions of `changes` (no attachment lines), for the older row.
+    pub history: Vec<Version>,
+    /// What it says now, or said when it was deleted.
+    pub current: Version,
+    /// Attachments edits took off (they stay on the message).
+    pub removed_attachments: Vec<Attachment>,
+}
+
+impl Mark {
+    /// Whether the message had states before the oldest one logged.
+    pub fn has_unlogged_versions(&self) -> bool {
+        let oldest = self.history.first().unwrap_or(&self.current);
+        self.posted_at.is_some() && oldest.at != self.posted_at
+    }
+}
+
+/// A message kept with a deletion or a history (Sunbird's `Entry`).
+#[derive(Clone, Debug)]
+struct Logged {
+    /// The message as it is now (or was when deleted), fields a copy never needs left out.
     msg: Val,
-    history: Vec<Version>,
-    /// Attachments edits took away.
+    changes: Vec<Change>,
     removed: Vec<Attachment>,
+    deleted_at: Option<u64>,
+}
+
+impl Logged {
+    fn new(msg: Val) -> Logged {
+        Logged {
+            msg,
+            changes: Vec::new(),
+            removed: Vec::new(),
+            deleted_at: None,
+        }
+    }
+
+    fn channel(&self) -> u64 {
+        self.msg.id_at(&["channel_id"]).unwrap_or(0)
+    }
+
+    fn has_history(&self) -> bool {
+        self.deleted_at.is_some() || !self.changes.is_empty()
+    }
+
+    fn last_at(&self) -> u64 {
+        self.changes
+            .iter()
+            .map(|c| c.at)
+            .chain(self.deleted_at)
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+struct CacheEntry {
+    msg: Val,
     tick: u64,
 }
 
@@ -138,7 +209,7 @@ struct Entry {
 struct Lru {
     cap: usize,
     tick: u64,
-    items: HashMap<u64, Entry>,
+    items: HashMap<u64, CacheEntry>,
     order: BTreeMap<u64, u64>,
 }
 
@@ -157,43 +228,34 @@ impl Lru {
         }
     }
 
-    fn touch(&mut self, id: u64) {
+    fn put(&mut self, id: u64, msg: Val) {
         self.tick += 1;
         if let Some(e) = self.items.get_mut(&id) {
             self.order.remove(&e.tick);
             e.tick = self.tick;
-            self.order.insert(self.tick, id);
-        }
-    }
-
-    fn get_mut(&mut self, id: u64) -> Option<&mut Entry> {
-        self.touch(id);
-        self.items.get_mut(&id)
-    }
-
-    fn put(&mut self, id: u64, msg: Val) {
-        if let Some(e) = self.get_mut(id) {
             e.msg = msg;
+            self.order.insert(self.tick, id);
             return;
         }
-        self.tick += 1;
         self.order.insert(self.tick, id);
         self.items.insert(
             id,
-            Entry {
+            CacheEntry {
                 msg,
-                history: Vec::new(),
-                removed: Vec::new(),
                 tick: self.tick,
             },
         );
         self.evict();
     }
 
-    fn pop(&mut self, id: u64) -> Option<Entry> {
+    fn get(&self, id: u64) -> Option<&Val> {
+        self.items.get(&id).map(|e| &e.msg)
+    }
+
+    fn pop(&mut self, id: u64) -> Option<Val> {
         let e = self.items.remove(&id)?;
         self.order.remove(&e.tick);
-        Some(e)
+        Some(e.msg)
     }
 }
 
@@ -226,81 +288,12 @@ impl Cache {
         }
     }
 
-    fn get_mut(&mut self, id: u64) -> Option<&mut Entry> {
-        if self.guild.items.contains_key(&id) {
-            self.guild.get_mut(id)
-        } else {
-            self.dm.get_mut(id)
-        }
+    fn get(&self, id: u64) -> Option<&Val> {
+        self.guild.get(id).or_else(|| self.dm.get(id))
     }
 
-    fn pop(&mut self, id: u64) -> Option<Entry> {
+    fn pop(&mut self, id: u64) -> Option<Val> {
         self.guild.pop(id).or_else(|| self.dm.pop(id))
-    }
-}
-
-/// One state of a message's text.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Version {
-    pub content: String,
-    /// When it was written, as the server's ISO 8601 text: the message's time for its first
-    /// state, else the edit's. `None` when the server did not say.
-    pub at: Option<String>,
-}
-
-impl Version {
-    fn of(msg: &Val) -> Version {
-        let at = msg
-            .str_at(&["edited_timestamp"])
-            .or_else(|| msg.str_at(&["timestamp"]));
-        Version {
-            content: content_of(msg).unwrap_or_default(),
-            at: at.map(str::to_string),
-        }
-    }
-}
-
-/// An attachment an edit took off a message.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Attachment {
-    pub id: u64,
-    pub filename: String,
-    pub url: String,
-    pub content_type: Option<String>,
-}
-
-/// A message the plugin shows as deleted or edited.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Mark {
-    pub deleted: bool,
-    pub channel_id: u64,
-    /// When the message was posted.
-    pub posted_at: Option<String>,
-    /// Earlier versions, oldest first, the last few only.
-    pub history: Vec<Version>,
-    /// What it says now, or said when it was deleted.
-    pub current: Version,
-    /// Attachments edits took away; a mark can have these and no history.
-    pub removed_attachments: Vec<Attachment>,
-}
-
-impl Mark {
-    /// Whether the message had states before the oldest one logged: it was edited before the
-    /// plugin saw it, or more often than the history keeps.
-    pub fn has_unlogged_versions(&self) -> bool {
-        let oldest = self.history.first().unwrap_or(&self.current);
-        self.posted_at.is_some() && oldest.at != self.posted_at
-    }
-
-    fn of(msg: &Val, deleted: bool, history: Vec<Version>, removed: Vec<Attachment>) -> Mark {
-        Mark {
-            deleted,
-            channel_id: msg.id_at(&["channel_id"]).unwrap_or(0),
-            posted_at: msg.str_at(&["timestamp"]).map(str::to_string),
-            history,
-            current: Version::of(msg),
-            removed_attachments: removed,
-        }
     }
 }
 
@@ -311,8 +304,8 @@ struct MarkMap {
     order: VecDeque<u64>,
 }
 
-/// The deleted and edited messages by id, for a UI that marks their rows. Unlike the cache it
-/// keeps a message after its deletion.
+/// The deleted and edited messages by id, for a UI that marks their rows, as the settings show
+/// them (a message the ignore settings skip has no mark).
 #[derive(Default)]
 pub struct Marks {
     map: Mutex<MarkMap>,
@@ -326,10 +319,6 @@ pub struct Marks {
 /// Live messages kept per channel, and channels kept.
 const LIVE_PER_CHANNEL: usize = 64;
 const LIVE_CHANNELS: usize = 256;
-
-/// Deleted messages kept per channel to put back into a history loaded later, and channels kept.
-const GHOSTS_PER_CHANNEL: usize = 100;
-const GHOST_CHANNELS: usize = 256;
 
 impl Marks {
     fn lock(&self) -> std::sync::MutexGuard<'_, MarkMap> {
@@ -351,7 +340,7 @@ impl Marks {
     }
 
     /// Whether `id` is a message kept after its deletion: the client's own logic must not pick
-    /// it (edit-last, task 2.4.11).
+    /// it (edit-last, task 2.4.11), and "Remove Deleted Message" is drawn on it.
     pub fn is_deleted(&self, id: u64) -> bool {
         self.lock().items.get(&id).is_some_and(|mark| mark.deleted)
     }
@@ -399,7 +388,6 @@ impl Marks {
 
     /// The newest message of `channel` older than `before` that the plugin saw and that is not
     /// deleted: what the client's `+:emoji:` reacts to instead of a deleted message (2.4.11).
-    /// `None` when none is known.
     pub fn newest_live_before(&self, channel: u64, before: u64) -> Option<u64> {
         let candidates: Vec<u64> = self
             .live()
@@ -417,6 +405,16 @@ impl Marks {
         self.lock().order.iter().copied().collect()
     }
 
+    /// Every message marked deleted.
+    pub fn deleted_ids(&self) -> Vec<u64> {
+        let map = self.lock();
+        map.order
+            .iter()
+            .copied()
+            .filter(|id| map.items.get(id).is_some_and(|m| m.deleted))
+            .collect()
+    }
+
     fn remove(&self, id: u64) -> Option<Mark> {
         let mark = {
             let mut map = self.lock();
@@ -431,6 +429,9 @@ impl Marks {
     /// Replace the mark of `id`, keeping at most `cap` marks.
     fn set(&self, id: u64, mark: Mark, cap: usize) {
         let mut map = self.lock();
+        if map.items.get(&id) == Some(&mark) {
+            return;
+        }
         if map.items.insert(id, mark).is_some() {
             map.order.retain(|&known| known != id);
         }
@@ -444,6 +445,14 @@ impl Marks {
         drop(map);
         crate::menu_gate::changed();
     }
+
+    fn clear(&self) {
+        let mut map = self.lock();
+        map.items.clear();
+        map.order.clear();
+        drop(map);
+        crate::menu_gate::changed();
+    }
 }
 
 /// The marks of the built-in plugin, which a UI hook in the same process reads.
@@ -452,127 +461,98 @@ pub fn shared_marks() -> Arc<Marks> {
     SHARED.get_or_init(Arc::default).clone()
 }
 
-pub struct MessageLogger {
-    manifest: Manifest,
-    cache: Mutex<Cache>,
-    /// Messages kept after their deletion, by channel, to put back into a history the client
-    /// loads later (it never had them when the channel was closed).
-    ghosts: Mutex<BTreeMap<u64, BTreeMap<u64, Val>>>,
-    /// Messages the client removed itself when you deleted them (the request left; Discord has
-    /// not confirmed yet): the confirmation must bring them back, not update them.
-    dropped: Mutex<VecDeque<u64>>,
-    /// The newest message id seen per channel (its `last_message_id`).
-    newest: Mutex<BTreeMap<u64, u64>>,
-    marks: Arc<Marks>,
-}
-
-impl MessageLogger {
-    pub fn new() -> MessageLogger {
-        MessageLogger::with_marks(Arc::default())
-    }
-
-    /// The plugin, recording what it shows in `marks`.
-    pub fn with_marks(marks: Arc<Marks>) -> MessageLogger {
-        MessageLogger {
-            manifest: {
-                let mut m = Manifest::new(
-                    "message_logger",
-                    "MessageLogger",
-                    env!("CARGO_PKG_VERSION"),
-                    "Keep deleted messages visible and show edit history",
-                );
-                m.authors = vec!["Cheterin Group".into()];
-                m.vencord = Some("MessageLogger".into());
-                m.menu = vec![
-                    MenuEntry::new(MENU_HISTORY, "menu-view-edit-history").with_icon("Clock"),
-                    MenuEntry::new(MENU_CLEAR_MESSAGE, "menu-clear-message-history")
-                        .with_icon("Trash"),
-                    MenuEntry::new(MENU_CLEAR_CHANNEL, "menu-clear-channel-log")
-                        .with_icon("Trash")
-                        .in_menu(MenuKind::Channel),
-                ];
-                m
-            },
-            cache: Mutex::new(Cache::default()),
-            ghosts: Mutex::default(),
-            dropped: Mutex::default(),
-            newest: Mutex::default(),
-            marks,
-        }
-    }
-}
-
-impl Default for MessageLogger {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Gateway events the plugin reacts to.
-fn wants_dispatch(name: &str) -> bool {
-    matches!(
-        name,
-        "MESSAGE_CREATE"
-            | "MESSAGE_UPDATE"
-            | "MESSAGE_DELETE"
-            | "MESSAGE_DELETE_BULK"
-            | LOCAL_DELETE_EVENT
-    )
-}
-
-/// `GET /channels/{id}/messages`: history the client loaded, which we learn from.
-fn wants_history(method: &str, route: &str) -> bool {
-    method == "GET"
-        && route.trim_end_matches('/').ends_with("/messages")
-        && message_route_channel(route).is_some()
-}
-
+#[derive(Clone, Debug, PartialEq)]
 struct Settings {
     cache_size: usize,
-    ignore_self: bool,
+    keep_deleted: bool,
+    keep_edits: bool,
+    keep_attachments: bool,
     ignore_bots: bool,
-    show_edits: bool,
-    write_log: bool,
-    log_deletes: bool,
-    log_deleted_attachments: bool,
+    ignore_self: bool,
     ignore_users: Vec<u64>,
     ignore_channels: Vec<u64>,
     ignore_guilds: Vec<u64>,
+    keep_across_restarts: bool,
+    days_to_keep: u64,
+    write_log: bool,
 }
 
 impl Settings {
     fn read(host: &dyn Host) -> Settings {
-        let flag = |k: &str, d: bool| host.setting(k).and_then(|v| v.as_bool()).unwrap_or(d);
+        // Sunbird's key, else the earlier PhoeCord or Vencord one, else the default.
+        let flag = |keys: &[&str], d: bool| {
+            keys.iter()
+                .find_map(|k| host.setting(k).and_then(|v| v.as_bool()))
+                .unwrap_or(d)
+        };
         let ids = |k: &str| -> Vec<u64> {
-            match host.setting(k) {
-                Some(v) => v.as_str().map_or_else(Vec::new, |text| {
+            host.setting(k)
+                .and_then(|v| v.as_str().map(str::to_string))
+                .map(|text| {
                     text.split(|c: char| !c.is_ascii_digit())
                         .filter_map(|part| part.parse().ok())
                         .collect()
-                }),
-                None => Vec::new(),
-            }
+                })
+                .unwrap_or_default()
+        };
+        let number = |k: &str| {
+            host.setting(k).and_then(|v| {
+                v.as_i64().or_else(|| match &v {
+                    Val::Float(f) if f.is_finite() => Some(f.floor() as i64),
+                    _ => None,
+                })
+            })
         };
         Settings {
-            cache_size: host
-                .setting("cache_size")
-                .and_then(|v| v.as_i64())
+            cache_size: number("cache_size")
                 .map_or(DEFAULT_CACHE, |n| (n.max(0) as usize).max(MIN_CACHE)),
-            // Vencord's `ignoreSelf` is off: your own deleted messages are logged too.
-            ignore_self: host
-                .setting("ignore_self")
-                .or_else(|| host.setting("ignoreSelf"))
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false),
-            ignore_bots: flag("ignore_bots", false),
-            show_edits: flag("show_edits", true),
-            write_log: flag("write_log", true),
-            log_deletes: flag("logDeletes", true),
-            log_deleted_attachments: flag("logDeletedAttachments", true),
+            keep_deleted: flag(&["keepDeleted", "logDeletes"], true),
+            keep_edits: flag(&["keepEdits", "show_edits"], true),
+            keep_attachments: flag(&["keepAttachments", "logDeletedAttachments"], true),
+            ignore_bots: flag(&["ignoreBots", "ignore_bots"], true),
+            ignore_self: flag(&["ignoreSelf", "ignore_self"], false),
             ignore_users: ids("ignoreUsers"),
             ignore_channels: ids("ignoreChannels"),
             ignore_guilds: ids("ignoreGuilds"),
+            keep_across_restarts: flag(&["keepAcrossRestarts"], false),
+            days_to_keep: number("daysToKeep").map_or(30, |n| n.max(0) as u64),
+            write_log: flag(&["write_log"], true),
         }
+    }
+
+    /// The oldest change time saved history keeps (0: everything).
+    fn cutoff(&self, now: u64) -> u64 {
+        if self.days_to_keep > 0 {
+            now.saturating_sub(self.days_to_keep.saturating_mul(DAY_MS))
+        } else {
+            0
+        }
+    }
+}
+
+/// Why a message is not kept or not shown (the setting's name), or `None`. Sunbird's
+/// `excluded_entry`: under `ignoreSelf` a message whose author or account is not known is
+/// skipped, since it may be yours.
+fn skip_reason(
+    s: &Settings,
+    account: Option<u64>,
+    msg: &Val,
+    guild: Option<u64>,
+) -> Option<&'static str> {
+    let author = msg.id_at(&["author", "id"]);
+    let listed = |ids: &[u64], id: Option<u64>| id.is_some_and(|i| ids.contains(&i));
+    if s.ignore_self && !matches!((author, account), (Some(a), Some(me)) if a != me) {
+        Some("ignoreSelf")
+    } else if s.ignore_bots && msg.at(&["author", "bot"]).and_then(Val::as_bool) == Some(true) {
+        Some("ignoreBots")
+    } else if listed(&s.ignore_users, author) {
+        Some("ignoreUsers")
+    } else if listed(&s.ignore_channels, msg.id_at(&["channel_id"])) {
+        Some("ignoreChannels")
+    } else if listed(&s.ignore_guilds, guild) {
+        Some("ignoreGuilds")
+    } else {
+        None
     }
 }
 
@@ -592,25 +572,8 @@ fn like(like: &Val, text: &str) -> Val {
     }
 }
 
-fn one_line(s: &str, max: usize) -> String {
-    let flat: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.chars().count() > max {
-        format!("{}…", flat.chars().take(max).collect::<String>())
-    } else {
-        flat
-    }
-}
-
-fn annotate(content: &str, history: &[Version]) -> String {
-    let mut out = content.to_string();
-    for old in history.iter().rev() {
-        out.push_str(&format!("\n-# ✏ was: {}", one_line(&old.content, 300)));
-    }
-    out
-}
-
 /// `2026-11-23T12:00:00Z` from unix seconds (civil-from-days, no time crate needed).
-fn rfc3339(secs: u64) -> String {
+pub fn rfc3339(secs: u64) -> String {
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
     let z = days + 719_468;
@@ -630,14 +593,30 @@ fn rfc3339(secs: u64) -> String {
     )
 }
 
-fn now_secs() -> u64 {
+fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// The attachments of `old` that `new` no longer has; none when `new` does not list any field
-/// (a partial update).
+fn attachments_of(msg: &Val) -> Vec<Attachment> {
+    msg.get("attachments")
+        .map(Val::as_list)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|a| {
+            Some(Attachment {
+                id: a.id_at(&["id"])?,
+                filename: a.str_at(&["filename"]).unwrap_or_default().to_string(),
+                url: a.str_at(&["url"]).unwrap_or_default().to_string(),
+                content_type: a.str_at(&["content_type"]).map(str::to_string),
+            })
+        })
+        .collect()
+}
+
+/// The attachments of `old` that `new` no longer has; none when `new` does not list any (a
+/// partial update).
 fn taken_away(old: &Val, new: &Val) -> Vec<Attachment> {
     let Some(kept) = new.get("attachments") else {
         return Vec::new();
@@ -647,20 +626,101 @@ fn taken_away(old: &Val, new: &Val) -> Vec<Attachment> {
         .iter()
         .filter_map(|a| a.id_at(&["id"]))
         .collect();
-    old.get("attachments")
-        .map(Val::as_list)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|a| {
-            let id = a.id_at(&["id"]).filter(|id| !kept.contains(id))?;
-            Some(Attachment {
-                id,
-                filename: a.str_at(&["filename"]).unwrap_or_default().to_string(),
-                url: a.str_at(&["url"]).unwrap_or_default().to_string(),
-                content_type: a.str_at(&["content_type"]).map(str::to_string),
-            })
-        })
+    attachments_of(old)
+        .into_iter()
+        .filter(|a| !kept.contains(&a.id))
         .collect()
+}
+
+/// A copy of `msg` without what a kept copy never draws (Sunbird's `slim_json`), here and in the
+/// message it replies to.
+fn slim(msg: &Val) -> Val {
+    fn strip(v: &mut Val, author: bool) {
+        let keys: &[&str] = if author {
+            &UNUSED_AUTHOR_FIELDS
+        } else {
+            &UNUSED_FIELDS
+        };
+        for key in keys {
+            v.remove(key);
+        }
+    }
+    let mut copy = msg.clone();
+    strip(&mut copy, false);
+    if let Some(author) = copy.get_mut("author") {
+        strip(author, true);
+    }
+    if let Some(parent) = copy.get_mut("referenced_message") {
+        strip(parent, false);
+        if let Some(author) = parent.get_mut("author") {
+            strip(author, true);
+        }
+    }
+    copy
+}
+
+/// `text` with Discord's markdown and token characters escaped (Sunbird's `escape`), for file
+/// names shown as they are.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if "\\*_~|`<>[]#-:@".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `text` then `note` (Sunbird's `after`): on a line of its own after a heading, subtext or code
+/// block, which would otherwise draw it in their style.
+fn after(text: &str, note: &str) -> String {
+    let last = text.lines().last().unwrap_or_default().trim();
+    if last.starts_with('#') || last.starts_with("-# ") || last.ends_with("```") {
+        format!("{text}\n{note}")
+    } else {
+        format!("{text} · {note}")
+    }
+}
+
+/// A Discord timestamp of `ms` in the reader's own time zone, as Sunbird writes it.
+fn stamp(ms: u64) -> String {
+    format!("<t:{}:t>", ms / 1000)
+}
+
+/// The history as Discord markup, one line per change (Sunbird's `history_markup`), each a
+/// subtext line when it is one line of plain text.
+fn history_markup(host: &dyn Host, changes: &[Change]) -> String {
+    changes
+        .iter()
+        .map(|change| {
+            let at = stamp(change.at);
+            if change.removed {
+                format!(
+                    "-# {}",
+                    host.t(
+                        "note-removed",
+                        &[("files", &escape(&change.text)), ("time", &at)]
+                    )
+                )
+            } else if change.text.trim().is_empty() {
+                let empty = host.t("note-empty", &[]);
+                format!(
+                    "-# {}",
+                    after(&empty, &host.t("note-edited", &[("time", &at)]))
+                )
+            } else {
+                let note = host.t("note-edited", &[("time", &at)]);
+                let line = after(&change.text, &note);
+                if change.text.contains('\n') || change.text.contains("```") {
+                    line
+                } else {
+                    format!("-# {line}")
+                }
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Replace the event name and data of a gateway frame, keeping everything else (`s`, `op`).
@@ -679,50 +739,395 @@ fn frame_like(template: &Val, name: &str, data: Val) -> Val {
     p
 }
 
+fn local_frame(name: &str, data: Val) -> Val {
+    Val::Map(vec![
+        (Val::Str("op".into()), Val::Int(0)),
+        (Val::Str("t".into()), Val::Str(name.into())),
+        (Val::Str("d".into()), data),
+    ])
+}
+
+/// Gateway events the plugin reacts to.
+fn wants_dispatch(name: &str) -> bool {
+    matches!(
+        name,
+        "MESSAGE_CREATE"
+            | "MESSAGE_UPDATE"
+            | "MESSAGE_DELETE"
+            | "MESSAGE_DELETE_BULK"
+            | "READY"
+            | LOCAL_DELETE_EVENT
+            | TIMER_EVENT
+    )
+}
+
+/// `GET /channels/{id}/messages`: history the client loaded, which we learn from.
+fn wants_history(method: &str, route: &str) -> bool {
+    method == "GET"
+        && route.trim_end_matches('/').ends_with("/messages")
+        && message_route_channel(route).is_some()
+}
+
+#[derive(Default)]
+struct State {
+    cache: Cache,
+    /// Messages kept with a deletion or a history.
+    logged: HashMap<u64, Logged>,
+    /// Messages the client removed itself when you deleted them (the request left; Discord has
+    /// not confirmed yet): the confirmation must bring them back, not update them.
+    dropped: VecDeque<u64>,
+    /// The newest message id seen per channel.
+    newest: BTreeMap<u64, u64>,
+    /// Accounts whose saved history was read in this run.
+    loaded: HashSet<u64>,
+    /// Saved history was erased in this run because `keepAcrossRestarts` is off.
+    erased: bool,
+    /// The settings the marks were last made with, and the account.
+    shown_with: Option<(Settings, Option<u64>)>,
+    save_pending: bool,
+}
+
+impl State {
+    /// Drops the oldest eighth of the logged messages (Sunbird's `evict`).
+    fn evict(&mut self) {
+        if self.logged.len() < LOGGED_LIMIT {
+            return;
+        }
+        let mut ids: Vec<(u64, u64)> = self
+            .logged
+            .iter()
+            .map(|(id, e)| (e.last_at(), *id))
+            .collect();
+        ids.sort_unstable();
+        for (_, id) in ids.into_iter().take(LOGGED_LIMIT / 8) {
+            self.logged.remove(&id);
+        }
+    }
+
+    /// The message as last seen, logged or only cached.
+    fn known(&self, id: u64) -> Option<&Val> {
+        self.logged.get(&id).map(|e| &e.msg).or(self.cache.get(id))
+    }
+}
+
+pub struct MessageLogger {
+    manifest: Manifest,
+    state: Mutex<State>,
+    marks: Arc<Marks>,
+}
+
 impl MessageLogger {
-    /// Why a message is not kept (the name of the setting), or `None` when it is.
-    fn skip_reason(&self, host: &dyn Host, s: &Settings, msg: &Val) -> Option<&'static str> {
-        let mine = host.self_id().is_some() && msg.id_at(&["author", "id"]) == host.self_id();
-        let listed = |ids: &[u64], path: &[&str]| msg.id_at(path).is_some_and(|i| ids.contains(&i));
-        if s.ignore_self && mine {
-            Some("ignore_self")
-        } else if s.ignore_bots && msg.at(&["author", "bot"]).and_then(Val::as_bool) == Some(true) {
-            Some("ignore_bots")
-        } else if listed(&s.ignore_users, &["author", "id"]) {
-            Some("ignoreUsers")
-        } else if listed(&s.ignore_channels, &["channel_id"]) {
-            Some("ignoreChannels")
-        } else if listed(&s.ignore_guilds, &["guild_id"]) {
-            Some("ignoreGuilds")
+    pub fn new() -> MessageLogger {
+        MessageLogger::with_marks(Arc::default())
+    }
+
+    /// The plugin, recording what it shows in `marks`.
+    pub fn with_marks(marks: Arc<Marks>) -> MessageLogger {
+        MessageLogger {
+            manifest: {
+                let mut m = Manifest::new(
+                    "message_logger",
+                    "MessageLogger",
+                    env!("CARGO_PKG_VERSION"),
+                    "Keeps deleted messages and edit history",
+                );
+                m.authors = vec!["Sunbird".into(), "Cheterin Group".into()];
+                m.vencord = Some("MessageLogger".into());
+                m.menu = vec![
+                    MenuEntry::new(MENU_REMOVE_DELETED, "menu-remove-deleted").with_icon("Trash"),
+                    MenuEntry::new(MENU_CLEAR_LOGS, "menu-clear-logs").with_icon("Trash"),
+                ];
+                m
+            },
+            state: Mutex::default(),
+            marks,
+        }
+    }
+}
+
+impl Default for MessageLogger {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MessageLogger {
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn guild_of(host: &dyn Host, msg: &Val) -> Option<u64> {
+        msg.id_at(&["guild_id"]).or_else(|| {
+            msg.id_at(&["channel_id"])
+                .and_then(|c| host.channel_guild(c))
+        })
+    }
+
+    /// Why `msg` is skipped, with the account of `host`.
+    fn skip(host: &dyn Host, s: &Settings, msg: &Val) -> Option<&'static str> {
+        skip_reason(s, host.self_id(), msg, Self::guild_of(host, msg))
+    }
+
+    /// The mark of a logged message as the settings show it; `None` when they skip it.
+    fn mark_of(host: &dyn Host, s: &Settings, e: &Logged) -> Option<Mark> {
+        if Self::skip(host, s, &e.msg).is_some() {
+            return None;
+        }
+        let changes = if s.keep_edits {
+            e.changes.clone()
         } else {
-            None
+            Vec::new()
+        };
+        if e.deleted_at.is_none() && changes.is_empty() {
+            return None;
         }
+        let history = changes
+            .iter()
+            .filter(|c| !c.removed)
+            .map(|c| Version {
+                content: c.text.clone(),
+                at: Some(rfc3339(c.at / 1000)),
+            })
+            .collect();
+        let at = e
+            .msg
+            .str_at(&["edited_timestamp"])
+            .or_else(|| e.msg.str_at(&["timestamp"]));
+        Some(Mark {
+            deleted: e.deleted_at.is_some(),
+            deleted_at: e.deleted_at,
+            channel_id: e.channel(),
+            posted_at: e.msg.str_at(&["timestamp"]).map(str::to_string),
+            changes,
+            history,
+            current: Version {
+                content: content_of(&e.msg).unwrap_or_default(),
+                at: at.map(str::to_string),
+            },
+            removed_attachments: e.removed.clone(),
+        })
     }
 
-    fn skip(&self, host: &dyn Host, s: &Settings, msg: &Val) -> bool {
-        self.skip_reason(host, s, msg).is_some()
-    }
-
-    fn with_cache<R>(&self, s: &Settings, f: impl FnOnce(&mut Cache) -> R) -> R {
-        let mut c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        if c.cap != s.cache_size {
-            c.set_cap(s.cache_size);
-        }
-        f(&mut c)
-    }
-
-    fn remember(&self, s: &Settings, msg: &Val) {
-        if let Some(id) = msg.id_at(&["id"]) {
-            if let Some(channel) = msg.id_at(&["channel_id"]) {
-                self.marks.seen_live(channel, id);
-                let mut newest = self.newest.lock().unwrap_or_else(|e| e.into_inner());
-                let top = newest.entry(channel).or_insert(id);
-                *top = (*top).max(id);
-                while newest.len() > 1024 {
-                    newest.pop_first();
-                }
+    /// Puts the mark of `id` as the settings show it.
+    fn sync_mark(&self, host: &dyn Host, s: &Settings, st: &State, id: u64) {
+        match st.logged.get(&id).and_then(|e| Self::mark_of(host, s, e)) {
+            Some(mark) => self.marks.set(id, mark, LOGGED_LIMIT),
+            None => {
+                self.marks.remove(id);
             }
-            self.with_cache(s, |c| c.put(id, msg.clone()));
+        }
+    }
+
+    /// Every mark made again, when the settings or the account changed: an ignore setting
+    /// turned on hides what is kept, turned off shows it again (Sunbird re-checks each render).
+    fn refresh(&self, host: &mut dyn Host, s: &Settings, st: &mut State) {
+        let account = host.self_id();
+        let now = (s.clone(), account);
+        if st.shown_with.as_ref() == Some(&now) {
+            return;
+        }
+        let before = st.shown_with.replace(now);
+        if let Some((old, _)) = &before
+            && old.keep_across_restarts != s.keep_across_restarts
+        {
+            if s.keep_across_restarts {
+                self.save_soon(host, st);
+            } else {
+                Self::erase(host, st);
+            }
+        }
+        self.marks.clear();
+        let ids: Vec<u64> = st.logged.keys().copied().collect();
+        for id in ids {
+            self.sync_mark(host, s, st, id);
+        }
+    }
+
+    /// Reads the saved history of the account signed in, once per account (Sunbird's `bind`).
+    fn load(&self, host: &mut dyn Host, s: &Settings, st: &mut State) {
+        if !s.keep_across_restarts {
+            if !st.erased {
+                st.erased = true;
+                Self::erase(host, st);
+            }
+            // An account first seen later in the run (READY, a switch) loses its saved copy too.
+            if let Some(account) = host.self_id()
+                && st.loaded.insert(account)
+                && host.kv_get(&format!("{SAVED}{account}")).is_some()
+            {
+                host.kv_set(&format!("{SAVED}{account}"), Val::Null);
+            }
+            return;
+        }
+        let Some(account) = host.self_id() else {
+            return;
+        };
+        if !st.loaded.insert(account) {
+            return;
+        }
+        let Some(rows) = host.kv_get(&format!("{SAVED}{account}")) else {
+            return;
+        };
+        let oldest = s.cutoff(now_ms());
+        let mut added = Vec::new();
+        for row in rows.as_list() {
+            let (Some(id), Some(msg)) = (row.id_at(&["id"]), row.get("msg")) else {
+                continue;
+            };
+            if st.logged.contains_key(&id) || msg.id_at(&["id"]) != Some(id) {
+                continue;
+            }
+            let changes: Vec<Change> = row
+                .get("changes")
+                .map(Val::as_list)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|c| {
+                    Some(Change {
+                        text: c.str_at(&["text"]).unwrap_or_default().to_string(),
+                        removed: c.get("removed").and_then(Val::as_bool).unwrap_or(false),
+                        at: c.get("at").and_then(Val::as_i64).filter(|at| *at > 0)? as u64,
+                    })
+                })
+                .collect();
+            let removed = row
+                .get("removed")
+                .map(|r| {
+                    attachments_of(&Val::Map(vec![(Val::Str("attachments".into()), r.clone())]))
+                })
+                .unwrap_or_default();
+            let e = Logged {
+                msg: msg.clone(),
+                changes,
+                removed,
+                deleted_at: row
+                    .get("deleted_at")
+                    .and_then(Val::as_i64)
+                    .map(|t| t as u64),
+            };
+            if !e.has_history() || e.last_at() < oldest {
+                continue;
+            }
+            st.cache.pop(id);
+            st.logged.insert(id, e);
+            added.push(id);
+        }
+        st.evict();
+        for id in &added {
+            self.sync_mark(host, s, st, *id);
+        }
+        if !added.is_empty() {
+            host.log(&format!(
+                "message_logger: {} kept messages of account {account} read back",
+                added.len()
+            ));
+        }
+    }
+
+    /// Every account's saved history goes (Sunbird's `erase`): the accounts listed as having
+    /// one, and the one signed in.
+    fn erase(host: &mut dyn Host, st: &mut State) {
+        let mut accounts: Vec<u64> = host
+            .kv_get(SAVED_ACCOUNTS)
+            .map(|v| v.as_list().iter().filter_map(Val::snowflake).collect())
+            .unwrap_or_default();
+        accounts.extend(host.self_id());
+        for a in accounts {
+            if host.kv_get(&format!("{SAVED}{a}")).is_some() {
+                host.kv_set(&format!("{SAVED}{a}"), Val::Null);
+            }
+        }
+        if host
+            .kv_get(SAVED_ACCOUNTS)
+            .is_some_and(|v| !v.as_list().is_empty())
+        {
+            host.kv_set(SAVED_ACCOUNTS, Val::List(Vec::new()));
+        }
+        st.loaded.clear();
+    }
+
+    /// Saves in a moment, so a burst writes once.
+    fn save_soon(&self, host: &mut dyn Host, st: &mut State) {
+        if st.save_pending {
+            return;
+        }
+        st.save_pending = true;
+        if host.schedule(SAVE_DELAY_MS, SAVE_TAG).is_err() {
+            let s = Settings::read(host);
+            self.save_now(host, &s, st);
+        }
+    }
+
+    /// What is kept, under the account signed in (Sunbird's `save`): every account's messages,
+    /// since memory holds them all; the newest [`SAVED_LIMIT`] within `daysToKeep`.
+    fn save_now(&self, host: &mut dyn Host, s: &Settings, st: &mut State) {
+        st.save_pending = false;
+        if !s.keep_across_restarts {
+            return;
+        }
+        let Some(account) = host.self_id() else {
+            return;
+        };
+        let oldest = s.cutoff(now_ms());
+        let mut rows: Vec<(u64, Val)> = st
+            .logged
+            .iter()
+            .filter(|(_, e)| {
+                e.has_history() && e.last_at() >= oldest && Self::skip(host, s, &e.msg).is_none()
+            })
+            .map(|(id, e)| {
+                let changes = e
+                    .changes
+                    .iter()
+                    .map(|c| {
+                        Val::Map(vec![
+                            (Val::Str("text".into()), Val::Str(c.text.clone())),
+                            (Val::Str("removed".into()), Val::Bool(c.removed)),
+                            (Val::Str("at".into()), Val::Int(c.at as i64)),
+                        ])
+                    })
+                    .collect();
+                let removed = e
+                    .removed
+                    .iter()
+                    .map(|a| {
+                        Val::Map(vec![
+                            (Val::Str("id".into()), Val::Str(a.id.to_string())),
+                            (Val::Str("filename".into()), Val::Str(a.filename.clone())),
+                            (Val::Str("url".into()), Val::Str(a.url.clone())),
+                        ])
+                    })
+                    .collect();
+                let mut row = vec![
+                    (Val::Str("id".into()), Val::Str(id.to_string())),
+                    (Val::Str("msg".into()), e.msg.clone()),
+                    (Val::Str("changes".into()), Val::List(changes)),
+                    (Val::Str("removed".into()), Val::List(removed)),
+                ];
+                if let Some(at) = e.deleted_at {
+                    row.push((Val::Str("deleted_at".into()), Val::Int(at as i64)));
+                }
+                (e.last_at(), Val::Map(row))
+            })
+            .collect();
+        rows.sort_by_key(|(at, _)| *at);
+        if rows.len() > SAVED_LIMIT {
+            rows.drain(..rows.len() - SAVED_LIMIT);
+        }
+        let mut rows: Vec<Val> = rows.into_iter().map(|(_, row)| row).collect();
+        while !rows.is_empty() && Val::List(rows.clone()).to_json().to_string().len() > SAVED_CHARS
+        {
+            let drop = rows.len().div_ceil(8);
+            rows.drain(..drop);
+        }
+        host.kv_set(&format!("{SAVED}{account}"), Val::List(rows));
+        let mut accounts: Vec<Val> = host
+            .kv_get(SAVED_ACCOUNTS)
+            .map(|v| v.as_list().to_vec())
+            .unwrap_or_default();
+        if !accounts.iter().any(|a| a.snowflake() == Some(account)) {
+            accounts.push(Val::Str(account.to_string()));
+            host.kv_set(SAVED_ACCOUNTS, Val::List(accounts));
         }
     }
 
@@ -736,129 +1141,369 @@ impl MessageLogger {
         }
     }
 
-    /// The message to show instead of its deletion, or `None` to let the deletion through.
-    fn deleted(&self, host: &mut dyn Host, s: &Settings, id: u64) -> Option<Val> {
+    /// A message the client holds: remembered until it is edited or deleted.
+    fn remember(&self, s: &Settings, st: &mut State, msg: &Val) {
+        let Some(id) = msg.id_at(&["id"]) else {
+            return;
+        };
+        if let Some(channel) = msg.id_at(&["channel_id"]) {
+            self.marks.seen_live(channel, id);
+            let top = st.newest.entry(channel).or_insert(id);
+            *top = (*top).max(id);
+            while st.newest.len() > 1024 {
+                st.newest.pop_first();
+            }
+        }
+        if st.cache.cap != s.cache_size {
+            st.cache.set_cap(s.cache_size);
+        }
+        match st.logged.get_mut(&id) {
+            // A newer copy of a message with history (Sunbird's `remember` refresh).
+            Some(e) if e.deleted_at.is_none() => e.msg = slim(msg),
+            Some(_) => {}
+            None => st.cache.put(id, slim(msg)),
+        }
+    }
+
+    /// The message as the client should show it: as it is where the rows mark it, else with the
+    /// history lines and "Deleted · time" written under its text.
+    fn shown(&self, host: &dyn Host, s: &Settings, e: &Logged) -> Val {
+        let mut shown = e.msg.clone();
+        if self.marks.in_rows() {
+            return shown;
+        }
+        let Some(mark) = Self::mark_of(host, s, e) else {
+            return shown;
+        };
+        let text = content_of(&e.msg).unwrap_or_default();
+        let mut lines = vec![text];
+        if !mark.changes.is_empty() {
+            lines.push(history_markup(host, &mark.changes));
+        }
+        if let Some(at) = mark.deleted_at {
+            lines.push(format!(
+                "-# {}",
+                host.t("note-deleted", &[("time", &stamp(at))])
+            ));
+        }
+        let body = lines
+            .into_iter()
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let content = e
+            .msg
+            .get("content")
+            .map(|c| like(c, &body))
+            .unwrap_or(Val::Str(body));
+        shown.set("content", content);
+        shown
+    }
+
+    /// `id` was deleted: `Some(the message to keep showing)`, or `None` to let the deletion
+    /// through.
+    fn deleted(
+        &self,
+        host: &mut dyn Host,
+        s: &Settings,
+        st: &mut State,
+        id: u64,
+        channel: Option<u64>,
+    ) -> Option<Val> {
         self.marks.forget_live(id);
-        let Some(e) = self.with_cache(s, |c| c.pop(id)) else {
+        if let Some(e) = st.logged.get(&id)
+            && e.deleted_at.is_some()
+        {
+            return Some(self.shown(host, s, e));
+        }
+        let why = if !s.keep_deleted {
+            Some("keepDeleted is off")
+        } else {
+            None
+        };
+        let known = st.known(id).cloned();
+        let Some(msg) = known else {
             host.log(&format!(
-                "message_logger: message {id} deleted but not logged: not cached (sent before the \
-                 proxy saw this session, evicted, or its channel is unknown)"
+                "message_logger: message {id} deleted but not kept: not seen (sent before PhoeCord saw this session, pushed out of the cache, or loaded from Phoenix's own store)"
             ));
             return None;
         };
-        let (msg, history) = (e.msg, e.history);
         let flags = msg.get("flags").and_then(Val::as_i64).unwrap_or(0);
-        let why = if !s.log_deletes {
-            Some("logDeletes is off")
-        } else if flags & EPHEMERAL != 0 {
-            Some("ephemeral message")
-        } else {
-            self.skip_reason(host, s, &msg)
-        };
+        let why = why
+            .or((flags & EPHEMERAL != 0).then_some("an ephemeral message"))
+            .or_else(|| Self::skip(host, s, &msg));
         if let Some(why) = why {
             host.log(&format!(
-                "message_logger: message {id} deleted but not logged: ignored by {why}"
+                "message_logger: message {id} deleted but not kept: {why}"
             ));
+            st.cache.pop(id);
+            st.logged.remove(&id);
+            self.marks.remove(id);
             return None;
         }
-        self.write(host, s, "deleted", &msg, None);
-        let mark = Mark::of(&msg, true, history.clone(), e.removed);
-        self.marks.set(id, mark, s.cache_size);
-        let shown = if self.marks.in_rows() {
-            msg.clone()
-        } else {
-            let text = content_of(&msg).unwrap_or_default();
-            let body = if text.is_empty() {
-                DELETED.to_string()
-            } else {
-                format!("{DELETED}\n{text}")
-            };
-            let body = annotate(&body, &history);
-            let mut shown = msg.clone();
-            let content = msg
-                .get("content")
-                .map(|c| like(c, &body))
-                .unwrap_or(Val::Str(body));
-            shown.set("content", content);
-            shown
-        };
-        if let Some(channel) = shown.id_at(&["channel_id"]) {
-            let mut ghosts = self.ghosts.lock().unwrap_or_else(|e| e.into_inner());
-            let kept = ghosts.entry(channel).or_default();
-            kept.insert(id, shown.clone());
-            while kept.len() > GHOSTS_PER_CHANNEL {
-                kept.pop_first();
-            }
-            while ghosts.len() > GHOST_CHANNELS {
-                ghosts.pop_first();
-            }
+        st.cache.pop(id);
+        let mut e = st
+            .logged
+            .remove(&id)
+            .unwrap_or_else(|| Logged::new(msg.clone()));
+        if e.msg.get("channel_id").is_none()
+            && let Some(channel) = channel
+        {
+            e.msg.set("channel_id", Val::Str(channel.to_string()));
         }
+        e.deleted_at = Some(now_ms());
+        self.write(host, s, "deleted", &e.msg, None);
+        let shown = self.shown(host, s, &e);
+        st.evict();
+        st.logged.insert(id, e);
+        self.sync_mark(host, s, st, id);
+        self.save_soon(host, st);
         Some(shown)
     }
 
-    /// The client dropped `id` itself (you deleted it): remember that, so the confirmation puts
-    /// the message back instead of updating one the client no longer has.
-    fn client_dropped(&self, host: &mut dyn Host, s: &Settings, id: u64) {
-        let known = self.with_cache(s, |c| c.get_mut(id).is_some());
-        if !known {
-            return;
+    fn on_update(
+        &self,
+        host: &mut dyn Host,
+        s: &Settings,
+        st: &mut State,
+        payload: &mut Val,
+    ) -> Verdict {
+        let Some(m) = payload.get("d").cloned() else {
+            return Verdict::Pass;
+        };
+        let (Some(id), Some(new)) = (m.id_at(&["id"]), content_of(&m)) else {
+            return Verdict::Pass;
+        };
+        if m.get("flags").and_then(Val::as_i64).unwrap_or(0) & EPHEMERAL != 0 {
+            return Verdict::Pass;
         }
-        host.log(&format!(
-            "message_logger: you deleted message {id}; the client removed it, so it comes back as a new message when the deletion arrives"
-        ));
-        let mut dropped = self.dropped.lock().unwrap_or_else(|e| e.into_inner());
-        dropped.push_back(id);
-        while dropped.len() > 256 {
-            dropped.pop_front();
+        let Some(old) = st.known(id).cloned() else {
+            self.remember(s, st, &m);
+            return Verdict::Pass;
+        };
+        // An update need not repeat everything: what it leaves out stays.
+        let mut next = slim(&m);
+        for key in ["timestamp", "attachments", "guild_id", "author"] {
+            if next.get(key).is_none()
+                && let Some(kept) = old.get(key)
+            {
+                next.set(key, kept.clone());
+            }
+        }
+        if Self::skip(host, s, &next).is_some() {
+            self.remember(s, st, &next);
+            return Verdict::Pass;
+        }
+        let at = now_ms();
+        let mut changes = st
+            .logged
+            .get(&id)
+            .map(|e| e.changes.clone())
+            .unwrap_or_default();
+        let mut removed_all = st
+            .logged
+            .get(&id)
+            .map(|e| e.removed.clone())
+            .unwrap_or_default();
+        let known = changes.len();
+        let old_text = content_of(&old).unwrap_or_default();
+        if old_text != new {
+            changes.push(Change {
+                text: old_text.clone(),
+                removed: false,
+                at,
+            });
+        }
+        let mut verdict = Verdict::Pass;
+        let removed = taken_away(&old, &m);
+        if !removed.is_empty() && s.keep_attachments {
+            // The attachments stay on the message (Sunbird puts them back into the update).
+            let gone: Vec<u64> = removed.iter().map(|a| a.id).collect();
+            let back: Vec<Val> = old
+                .get("attachments")
+                .map(Val::as_list)
+                .unwrap_or_default()
+                .iter()
+                .filter(|a| a.id_at(&["id"]).is_some_and(|i| gone.contains(&i)))
+                .cloned()
+                .collect();
+            let mut list = m
+                .get("attachments")
+                .map(|a| a.as_list().to_vec())
+                .unwrap_or_default();
+            list.extend(back);
+            next.set("attachments", Val::List(list.clone()));
+            if let Some(d) = payload.get_mut("d") {
+                d.set("attachments", Val::List(list));
+            }
+            verdict = Verdict::Changed;
+            changes.push(Change {
+                text: removed
+                    .iter()
+                    .map(|a| a.filename.clone())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                removed: true,
+                at,
+            });
+            removed_all.extend(removed);
+        }
+        if changes.len() > CHANGES_LIMIT {
+            changes.drain(..changes.len() - CHANGES_LIMIT);
+        }
+        if changes.len() == known && !st.logged.contains_key(&id) {
+            self.remember(s, st, &next);
+            return verdict;
+        }
+        if old_text != new {
+            self.write(host, s, "edited", &m, Some(&old_text));
+        }
+        st.cache.pop(id);
+        let e = Logged {
+            msg: next,
+            changes,
+            removed: removed_all,
+            deleted_at: None,
+        };
+        let changed = e.changes.len() != known;
+        let text = (!self.marks.in_rows() && s.keep_edits && !e.changes.is_empty())
+            .then(|| self.shown(host, s, &e));
+        st.evict();
+        st.logged.insert(id, e);
+        self.sync_mark(host, s, st, id);
+        if changed {
+            self.save_soon(host, st);
+        }
+        if let (Some(shown), Some(data)) = (text, payload.get_mut("d")) {
+            if let Some(content) = shown.get("content") {
+                data.set("content", content.clone());
+            }
+            verdict = Verdict::Changed;
+        }
+        verdict
+    }
+
+    /// Takes message `id`'s deletion and history away (Sunbird's `forget`): a deleted one goes
+    /// from the screen, a live one keeps its text without the history. Returns whether there was
+    /// anything.
+    fn forget(&self, host: &mut dyn Host, s: &Settings, st: &mut State, id: u64) -> bool {
+        let Some(e) = st.logged.remove(&id) else {
+            return false;
+        };
+        self.marks.remove(id);
+        if e.deleted_at.is_some() {
+            let text = |id: u64| Val::Str(id.to_string());
+            let mut data = vec![
+                (Val::Str("id".into()), text(id)),
+                (Val::Str("channel_id".into()), text(e.channel())),
+            ];
+            if let Some(guild) = e.msg.id_at(&["guild_id"]) {
+                data.push((Val::Str("guild_id".into()), text(guild)));
+            }
+            host.emit_dispatch(local_frame("MESSAGE_DELETE", Val::Map(data)));
+        } else {
+            let msg = e.msg.clone();
+            st.cache.put(id, msg.clone());
+            if !self.marks.in_rows() {
+                host.emit_dispatch(local_frame("MESSAGE_UPDATE", msg));
+            }
+        }
+        let _ = s;
+        true
+    }
+
+    /// "Clear Message Logs": everything kept goes, the saved history of every account too.
+    fn clear_all(&self, host: &mut dyn Host, s: &Settings, st: &mut State) {
+        let ids: Vec<u64> = st.logged.keys().copied().collect();
+        for id in ids {
+            self.forget(host, s, st, id);
+        }
+        self.marks.clear();
+        Self::erase(host, st);
+        if let Some(account) = host.self_id() {
+            st.loaded.insert(account);
         }
     }
 
-    /// Whether the client dropped `id` itself (and forgets that).
-    fn take_dropped(&self, id: u64) -> bool {
-        let mut dropped = self.dropped.lock().unwrap_or_else(|e| e.into_inner());
-        let before = dropped.len();
-        dropped.retain(|&d| d != id);
-        dropped.len() != before
+    fn confirm_clear(&self, host: &mut dyn Host, s: &Settings, st: &mut State) {
+        let modal = Modal::new(CONFIRM, host.t("confirm-title", &[]))
+            .with(ModalItem::Text(host.t("confirm-body", &[])))
+            .button(
+                ModalButton::new(CONFIRM_CLEAR, host.t("confirm-clear", &[]))
+                    .tone(ButtonTone::Danger),
+            )
+            .button(ModalButton::new(
+                CONFIRM_CANCEL,
+                host.t("confirm-cancel", &[]),
+            ));
+        if let Err(e) = host.open_modal(modal) {
+            // No window to ask in: the menu entry clears at once.
+            host.log(&format!(
+                "message_logger: no confirmation window ({e}), cleared"
+            ));
+            self.clear_all(host, s, st);
+            let body = host.t("cleared", &[]);
+            host.notify("MessageLogger", &body);
+        }
     }
 
     /// A page of `channel`'s history the client is about to load: the deleted messages that
-    /// belong in it are put back (the server no longer has them). Returns whether it changed.
-    fn restore_ghosts(&self, channel: u64, query: Option<&str>, body: &mut Val) -> bool {
-        let ghosts = {
-            let g = self.ghosts.lock().unwrap_or_else(|e| e.into_inner());
-            match g.get(&channel) {
-                Some(kept) if !kept.is_empty() => kept.clone(),
-                _ => return false,
-            }
-        };
+    /// belong in it are put back (Sunbird's `deleted_in`). Returns whether it changed.
+    fn restore_ghosts(
+        &self,
+        host: &dyn Host,
+        s: &Settings,
+        st: &State,
+        channel: u64,
+        query: Option<&str>,
+        body: &mut Val,
+    ) -> bool {
+        if !s.keep_deleted {
+            return false;
+        }
+        let ghosts: Vec<(u64, &Logged)> = st
+            .logged
+            .iter()
+            .filter(|(_, e)| e.deleted_at.is_some() && e.channel() == channel)
+            .filter(|(_, e)| Self::skip(host, s, &e.msg).is_none())
+            .map(|(id, e)| (*id, e))
+            .collect();
+        if ghosts.is_empty() {
+            return false;
+        }
         let page: Vec<Val> = body.as_list().to_vec();
         let ids: Vec<u64> = page.iter().filter_map(|m| m.id_at(&["id"])).collect();
-        let (Some(&min), Some(&max)) = (ids.iter().min(), ids.iter().max()) else {
-            return false;
-        };
         let pairs = query
             .map(phoecord_core::route::query_pairs)
             .unwrap_or_default();
-        let has = |k: &str| pairs.iter().any(|(key, _)| key == k);
-        let limit = pairs
-            .iter()
-            .find(|(k, _)| k == "limit")
-            .and_then(|(_, v)| v.parse::<usize>().ok())
+        let param = |k: &str| {
+            pairs
+                .iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.clone())
+        };
+        let limit = param("limit")
+            .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(50);
         let full = page.len() >= limit;
-        let newest_page = !has("before") && !has("around") && !(has("after") && full);
-        let mut add: Vec<(u64, Val)> = Vec::new();
-        for (&id, ghost) in &ghosts {
-            if ids.contains(&id) {
-                continue;
-            }
-            let fits = (id > min && id < max)
-                || (id > max && newest_page)
-                || (id < min && !full && !has("after"));
-            if fits {
-                add.push((id, ghost.clone()));
-            }
+        let (oldest, newest) = (ids.iter().min().copied(), ids.iter().max().copied());
+        let mut low = if full { oldest } else { None };
+        let mut high = None;
+        if let Some(after) = param("after").and_then(|v| v.parse::<u64>().ok()) {
+            low = Some(after);
+            high = if full { newest } else { None };
+        } else if let Some(before) = param("before").and_then(|v| v.parse::<u64>().ok()) {
+            high = Some(before);
+        } else if param("around").is_some() {
+            low = oldest;
+            high = newest;
         }
+        let add: Vec<(u64, Val)> = ghosts
+            .into_iter()
+            .filter(|(id, _)| !ids.contains(id))
+            .filter(|(id, _)| low.is_none_or(|l| *id > l) && high.is_none_or(|h| *id < h))
+            .map(|(id, e)| (id, self.shown(host, s, e)))
+            .collect();
         if add.is_empty() {
             return false;
         }
@@ -873,123 +1518,60 @@ impl MessageLogger {
         true
     }
 
-    fn on_update(&self, host: &mut dyn Host, s: &Settings, payload: &mut Val) -> Verdict {
-        let Some(m) = payload.get("d").cloned() else {
+    fn on_delete(
+        &self,
+        host: &mut dyn Host,
+        s: &Settings,
+        st: &mut State,
+        payload: &mut Val,
+    ) -> Verdict {
+        let Some(id) = payload.id_at(&["d", "id"]) else {
             return Verdict::Pass;
         };
-        let (Some(id), Some(new)) = (m.id_at(&["id"]), content_of(&m)) else {
+        let channel = payload.id_at(&["d", "channel_id"]);
+        let dropped = {
+            let before = st.dropped.len();
+            st.dropped.retain(|&d| d != id);
+            st.dropped.len() != before
+        };
+        let Some(mut shown) = self.deleted(host, s, st, id, channel) else {
             return Verdict::Pass;
         };
-        let skip = self.skip(host, s, &m);
-        let change = self.with_cache(s, |c| {
-            let e = c.get_mut(id)?;
-            let taken = if skip || !s.log_deleted_attachments {
-                Vec::new()
-            } else {
-                taken_away(&e.msg, &m)
-            };
-            let attachments_changed = !taken.is_empty();
-            e.removed.extend(taken);
-            let old = Version::of(&e.msg);
-            // An update need not repeat everything: what it leaves out stays.
-            let mut next = m.clone();
-            for key in ["timestamp", "attachments", "guild_id"] {
-                if next.get(key).is_none()
-                    && let Some(kept) = e.msg.get(key)
-                {
-                    next.set(key, kept.clone());
+        if dropped {
+            // The client removed the message itself: an update of a message it no longer has
+            // shows nothing, so it comes back as a new one (Sunbird's `Restore`). Only the
+            // channel's newest message comes back live (an older one would move the read state
+            // and look new; it comes back with the history), and quietly.
+            let channel = shown.id_at(&["channel_id"]).unwrap_or(0);
+            let newest = st.newest.get(&channel).copied().unwrap_or(0);
+            if id >= newest {
+                let flags = shown.get("flags").and_then(Val::as_i64).unwrap_or(0);
+                shown.set("flags", Val::Int(flags | SUPPRESS_NOTIFICATIONS));
+                for key in ["mentions", "mention_roles"] {
+                    shown.set(key, Val::List(Vec::new()));
                 }
+                shown.set("mention_everyone", Val::Bool(false));
+                shown.set("nonce", Val::Null);
+                rewrite(payload, "MESSAGE_CREATE", shown);
+                return Verdict::Changed;
             }
-            e.msg = next;
-            let edited = (old.content != new && !skip).then(|| {
-                e.history.push(old.clone());
-                if e.history.len() > MAX_HISTORY {
-                    e.history.remove(0);
-                }
-                old.content.clone()
-            });
-            if edited.is_none() && !attachments_changed {
-                return None;
-            }
-            Some((edited, e.msg.clone(), e.history.clone(), e.removed.clone()))
-        });
-        let Some((edited, msg, history, removed)) = change else {
-            return Verdict::Pass;
-        };
-        if let Some(old) = &edited {
-            self.write(host, s, "edited", &m, Some(old));
+            host.log(&format!(
+                "message_logger: message {id} is not the newest of channel {channel}: kept for its history, not added back live"
+            ));
         }
-        // With edits not shown, only the attachments an edit took away are.
-        let shown_history = if s.show_edits {
-            history.clone()
-        } else {
-            Vec::new()
-        };
-        if shown_history.is_empty() && removed.is_empty() {
-            return Verdict::Pass;
+        if self.marks.in_rows() {
+            // The row draws it: the deletion never reaches the client (Sunbird drops it).
+            return Verdict::Drop;
         }
-        let mark = Mark::of(&msg, false, shown_history, removed);
-        self.marks.set(id, mark, s.cache_size);
-        if edited.is_none() || !s.show_edits || self.marks.in_rows() {
-            return Verdict::Pass;
-        }
-        let shown = annotate(&new, &history);
-        let Some(data) = payload.get_mut("d") else {
-            return Verdict::Pass;
-        };
-        let v = data
-            .get("content")
-            .map(|c| like(c, &shown))
-            .unwrap_or(Val::Str(shown));
-        data.set("content", v);
+        rewrite(payload, "MESSAGE_UPDATE", shown);
         Verdict::Changed
-    }
-
-    /// "Clear Message History": forgets what the message said before. One kept on screen after
-    /// its deletion is deleted there now; one whose text carries the marks gets its own back.
-    fn clear(&self, host: &mut dyn Host, s: &Settings, id: u64) {
-        let plain = self.with_cache(s, |c| {
-            let e = c.get_mut(id)?;
-            e.history.clear();
-            e.removed.clear();
-            Some(e.msg.clone())
-        });
-        let Some(mark) = self.marks.remove(id) else {
-            return;
-        };
-        if let Some(kept) = self
-            .ghosts
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get_mut(&mark.channel_id)
-        {
-            kept.remove(&id);
-        }
-        let local = |name: &str, data: Val| {
-            Val::Map(vec![
-                (Val::Str("op".into()), Val::Int(0)),
-                (Val::Str("t".into()), Val::Str(name.into())),
-                (Val::Str("d".into()), data),
-            ])
-        };
-        if mark.deleted {
-            let text = |id: u64| Val::Str(id.to_string());
-            let data = Val::Map(vec![
-                (Val::Str("id".into()), text(id)),
-                (Val::Str("channel_id".into()), text(mark.channel_id)),
-            ]);
-            host.emit_dispatch(local("MESSAGE_DELETE", data));
-        } else if !self.marks.in_rows()
-            && let Some(msg) = plain
-        {
-            host.emit_dispatch(local("MESSAGE_UPDATE", msg));
-        }
     }
 
     fn on_bulk(
         &self,
         host: &mut dyn Host,
         s: &Settings,
+        st: &mut State,
         payload: &mut Val,
         extra: &mut Vec<Val>,
     ) -> Verdict {
@@ -997,14 +1579,31 @@ impl MessageLogger {
             .at(&["d", "ids"])
             .map(|l| l.as_list().to_vec())
             .unwrap_or_default();
+        let channel = payload.id_at(&["d", "channel_id"]);
         let template = payload.clone();
         let mut shown = Vec::new();
         let mut gone = Vec::new();
         for v in ids {
-            match v.snowflake().and_then(|id| self.deleted(host, s, id)) {
+            match v
+                .snowflake()
+                .and_then(|id| self.deleted(host, s, st, id, channel))
+            {
                 Some(m) => shown.push(m),
                 None => gone.push(v),
             }
+        }
+        if shown.is_empty() {
+            return Verdict::Pass;
+        }
+        if self.marks.in_rows() {
+            // Sunbird: the kept ids leave the bulk deletion, the rest go through.
+            if gone.is_empty() {
+                return Verdict::Drop;
+            }
+            if let Some(d) = payload.get_mut("d") {
+                d.set("ids", Val::List(gone));
+            }
+            return Verdict::Changed;
         }
         let mut shown = shown.into_iter();
         let Some(first) = shown.next() else {
@@ -1012,7 +1611,7 @@ impl MessageLogger {
         };
         rewrite(payload, "MESSAGE_UPDATE", first);
         extra.extend(shown.map(|m| frame_like(&template, "MESSAGE_UPDATE", m)));
-        // Messages we did not have (or that you deleted yourself) are still deleted.
+        // Messages not kept are still deleted.
         if !gone.is_empty() {
             let mut data = template.get("d").cloned().unwrap_or_else(Val::map);
             data.set("ids", Val::List(gone));
@@ -1035,7 +1634,7 @@ fn serde_json_line(kind: &str, msg: &Val, was: Option<&str>) -> String {
     let s = |v: Option<&str>| v.map_or(V::Null, |x| V::Str(x.into()));
     let id = |v: Option<u64>| v.map_or(V::Null, |x| V::Str(x.to_string()));
     let line = V::Map(vec![
-        (V::Str("time".into()), V::Str(rfc3339(now_secs()))),
+        (V::Str("time".into()), V::Str(rfc3339(now_ms() / 1000))),
         (V::Str("kind".into()), V::Str(kind.into())),
         (V::Str("id".into()), id(msg.id_at(&["id"]))),
         (V::Str("channel".into()), id(msg.id_at(&["channel_id"]))),
@@ -1062,7 +1661,7 @@ impl Plugin for MessageLogger {
         match event {
             EventKind::Dispatch { name } => wants_dispatch(name),
             EventKind::RestResponse { method, route } => wants_history(method, route),
-            EventKind::Ui { name } => matches!(*name, "menu_action" | "channel_menu_action"),
+            EventKind::Ui { name } => matches!(*name, "menu_action" | "modal_action"),
             _ => false,
         }
     }
@@ -1072,47 +1671,39 @@ impl Plugin for MessageLogger {
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
+        let s = Settings::read(host);
+        let mut st = self.lock();
+        let st = &mut *st;
+        self.load(host, &s, st);
+        self.refresh(host, &s, st);
         match event {
             Event::Ui(UiEvent::MenuAction {
-                entry: MENU_HISTORY,
+                entry: MENU_REMOVE_DELETED,
                 message_id,
                 ..
             }) => {
-                let opened = match self.marks.get(message_id) {
-                    Some(mark) => host.open_modal(history_window(host, &mark)).map_err(Some),
-                    None => Err(None),
-                };
-                if let Err(e) = opened {
-                    let key = match e {
-                        Some(e) => {
-                            host.log(&format!("message_logger: no window ({e})"));
-                            "history-no-window"
-                        }
-                        None => "history-none",
-                    };
-                    let body = host.t(key, &[]);
-                    host.notify("MessageLogger", &body);
+                if st
+                    .logged
+                    .get(&message_id)
+                    .is_some_and(|e| e.deleted_at.is_some())
+                    && self.forget(host, &s, st, message_id)
+                {
+                    self.save_soon(host, st);
                 }
                 Verdict::Pass
             }
             Event::Ui(UiEvent::MenuAction {
-                entry: MENU_CLEAR_MESSAGE,
-                message_id,
+                entry: MENU_CLEAR_LOGS,
                 ..
             }) => {
-                let s = Settings::read(host);
-                self.clear(host, &s, message_id);
+                self.confirm_clear(host, &s, st);
                 Verdict::Pass
             }
-            Event::Ui(UiEvent::ChannelMenuAction {
-                entry: MENU_CLEAR_CHANNEL,
-                channel_id,
-                ..
+            Event::Ui(UiEvent::ModalAction {
+                modal: CONFIRM,
+                action: CONFIRM_CLEAR,
             }) => {
-                let s = Settings::read(host);
-                for id in self.marks.in_channel(channel_id) {
-                    self.clear(host, &s, id);
-                }
+                self.clear_all(host, &s, st);
                 Verdict::Pass
             }
             Event::RestResponse {
@@ -1121,15 +1712,14 @@ impl Plugin for MessageLogger {
                 body,
                 ..
             } if wants_history(method, route) => {
-                let s = Settings::read(host);
                 for m in body.as_list() {
-                    self.remember(&s, m);
+                    self.remember(&s, st, m);
                 }
                 let Some(channel) = message_route_channel(route) else {
                     return Verdict::Pass;
                 };
                 let query = host.request_query();
-                if self.restore_ghosts(channel, query.as_deref(), body) {
+                if self.restore_ghosts(host, &s, st, channel, query.as_deref(), body) {
                     host.log(&format!(
                         "message_logger: put the deleted messages of channel {channel} back into the history the client loaded"
                     ));
@@ -1142,1166 +1732,44 @@ impl Plugin for MessageLogger {
                 name,
                 payload,
                 extra,
-            } if wants_dispatch(name) => {
-                let s = Settings::read(host);
-                match name {
-                    "MESSAGE_CREATE" => {
-                        if let Some(m) = payload.get("d") {
-                            self.remember(&s, m);
-                        }
-                        Verdict::Pass
+            } if wants_dispatch(name) => match name {
+                "MESSAGE_CREATE" => {
+                    if let Some(m) = payload.get("d") {
+                        let m = m.clone();
+                        self.remember(&s, st, &m);
                     }
-                    "MESSAGE_UPDATE" => self.on_update(host, &s, payload),
-                    LOCAL_DELETE_EVENT => {
-                        if let Some(id) = payload.id_at(&["d", "id"]) {
-                            self.client_dropped(host, &s, id);
-                        }
-                        Verdict::Pass
-                    }
-                    "MESSAGE_DELETE" => {
-                        let Some(id) = payload.id_at(&["d", "id"]) else {
-                            return Verdict::Pass;
-                        };
-                        let dropped = self.take_dropped(id);
-                        match self.deleted(host, &s, id) {
-                            Some(mut shown) if dropped && !self.marks.in_rows() => {
-                                // The client removed the message itself: an update of a message
-                                // it no longer has shows nothing. Only the channel's newest
-                                // message is added again (older ones would move the read state
-                                // and look new; they come back with the history), and quietly:
-                                // @silent, no mentions, its own id and timestamp.
-                                let channel = shown.id_at(&["channel_id"]).unwrap_or(0);
-                                let newest = self
-                                    .newest
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .get(&channel)
-                                    .copied()
-                                    .unwrap_or(0);
-                                if id < newest {
-                                    host.log(&format!(
-                                        "message_logger: message {id} is not the newest of channel {channel}: kept for its history, not added back live"
-                                    ));
-                                    rewrite(payload, "MESSAGE_UPDATE", shown);
-                                    return Verdict::Changed;
-                                }
-                                let flags = shown.get("flags").and_then(Val::as_i64).unwrap_or(0);
-                                shown.set("flags", Val::Int(flags | SUPPRESS_NOTIFICATIONS));
-                                for key in ["mentions", "mention_roles"] {
-                                    shown.set(key, Val::List(Vec::new()));
-                                }
-                                shown.set("mention_everyone", Val::Bool(false));
-                                rewrite(payload, "MESSAGE_CREATE", shown);
-                                Verdict::Changed
-                            }
-                            Some(shown) => {
-                                rewrite(payload, "MESSAGE_UPDATE", shown);
-                                Verdict::Changed
-                            }
-                            None => Verdict::Pass,
-                        }
-                    }
-                    _ => self.on_bulk(host, &s, payload, extra),
+                    Verdict::Pass
                 }
-            }
+                "MESSAGE_UPDATE" => self.on_update(host, &s, st, payload),
+                LOCAL_DELETE_EVENT => {
+                    if let Some(id) = payload.id_at(&["d", "id"])
+                        && st.known(id).is_some()
+                    {
+                        host.log(&format!(
+                            "message_logger: you deleted message {id}; the client removed it, so it comes back when the deletion arrives"
+                        ));
+                        st.dropped.push_back(id);
+                        while st.dropped.len() > 256 {
+                            st.dropped.pop_front();
+                        }
+                    }
+                    Verdict::Pass
+                }
+                "MESSAGE_DELETE" => self.on_delete(host, &s, st, payload),
+                "MESSAGE_DELETE_BULK" => self.on_bulk(host, &s, st, payload, extra),
+                TIMER_EVENT => {
+                    if payload.str_at(&["d", "tag"]) == Some(SAVE_TAG) {
+                        self.save_now(host, &s, st);
+                    }
+                    Verdict::Pass
+                }
+                // READY: the account is known now; `load` above read its history.
+                _ => Verdict::Pass,
+            },
             _ => Verdict::Pass,
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use phoecord_plugin_runtime::{Chain, Outcome};
-
-    /// A host with settings, an own user id and a captured log file.
-    #[derive(Default)]
-    struct TestHost {
-        settings: HashMap<String, Val>,
-        me: Option<u64>,
-        lines: Vec<String>,
-        /// What was shown to the client alone.
-        local: Vec<Val>,
-        draws_modals: bool,
-        modals: Vec<Modal>,
-        notes: Vec<String>,
-        logs: Vec<String>,
-        query: Option<String>,
-    }
-
-    impl Host for TestHost {
-        fn setting(&self, key: &str) -> Option<Val> {
-            self.settings.get(key).cloned()
-        }
-        fn kv_get(&self, _: &str) -> Option<Val> {
-            None
-        }
-        fn kv_set(&mut self, _: &str, _: Val) {}
-        fn self_id(&self) -> Option<u64> {
-            self.me
-        }
-        fn notify(&mut self, _: &str, body: &str) {
-            self.notes.push(body.into());
-        }
-        fn log(&mut self, m: &str) {
-            self.logs.push(m.to_string());
-        }
-        fn request_query(&self) -> Option<String> {
-            self.query.clone()
-        }
-        fn emit_send(&mut self, _: i64, _: Val) {}
-        fn emit_dispatch(&mut self, payload: Val) {
-            self.local.push(payload);
-        }
-        fn open_modal(&mut self, modal: Modal) -> Result<(), String> {
-            modal.check().map_err(|e| e.to_string())?;
-            if !self.draws_modals {
-                return Err("no modals".into());
-            }
-            self.modals.push(modal);
-            Ok(())
-        }
-        fn t(&self, key: &str, args: &[(&str, &str)]) -> String {
-            crate::testutil::tr("", key, args)
-        }
-        fn guild_emojis(&self, _: u64) -> Vec<u64> {
-            Vec::new()
-        }
-        fn channel_guild(&self, _: u64) -> Option<u64> {
-            None
-        }
-        fn append_data(&mut self, file: &str, line: &str) -> Result<(), String> {
-            assert_eq!(file, LOG_FILE);
-            self.lines.push(line.to_string());
-            Ok(())
-        }
-    }
-
-    impl phoecord_core::ChainHost for TestHost {}
-
-    fn host() -> TestHost {
-        let mut h = TestHost {
-            me: Some(1),
-            ..TestHost::default()
-        };
-        h.settings.insert("write_log".into(), Val::Bool(false));
-        h
-    }
-
-    fn j(s: &str) -> Val {
-        Val::from_json(serde_json::from_str(s).unwrap())
-    }
-
-    /// Run one gateway frame through the plugin; returns the (possibly rewritten) frame and extras.
-    fn dispatch(p: &MessageLogger, h: &mut TestHost, json: &str) -> (Verdict, Val, Vec<Val>) {
-        let mut payload = j(json);
-        let name = payload.str_at(&["t"]).unwrap().to_string();
-        let mut extra = Vec::new();
-        let v = p.on_event(
-            h,
-            Event::Dispatch {
-                name: &name,
-                payload: &mut payload,
-                extra: &mut extra,
-            },
-        );
-        (v, payload, extra)
-    }
-
-    #[test]
-    fn matching_rules() {
-        assert!(wants_dispatch("MESSAGE_DELETE"));
-        assert!(wants_dispatch("MESSAGE_DELETE_BULK"));
-        assert!(!wants_dispatch("TYPING_START"));
-        assert!(wants_history("GET", "/channels/9/messages"));
-        assert!(!wants_history("POST", "/channels/9/messages"));
-        assert!(!wants_history("GET", "/channels/9/pins"));
-        let p = MessageLogger::new();
-        assert!(p.wants(&EventKind::Dispatch {
-            name: "MESSAGE_CREATE"
-        }));
-        assert!(!p.wants(&EventKind::Send { op: 3 }));
-    }
-
-    #[test]
-    fn delete_becomes_marked_edit() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"s":5,"t":"MESSAGE_CREATE","d":{"id":"50","channel_id":"9","content":"hej","author":{"id":"2"}}}"#,
-        );
-        let (v, d, _) = dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"s":6,"t":"MESSAGE_DELETE","d":{"id":"50","channel_id":"9"}}"#,
-        );
-        assert_eq!(v, Verdict::Changed);
-        assert_eq!(d.str_at(&["t"]), Some("MESSAGE_UPDATE"));
-        assert_eq!(d.str_at(&["d", "content"]), Some("-# 🗑 deleted\nhej"));
-        assert_eq!(d.get("s").and_then(Val::as_i64), Some(6));
-        // Unknown messages are left alone.
-        let (v, d, _) = dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"51","channel_id":"9"}}"#,
-        );
-        assert_eq!(v, Verdict::Pass);
-        assert_eq!(d.str_at(&["t"]), Some("MESSAGE_DELETE"));
-    }
-
-    /// `+:emoji:` (2.4.11): the client reacts to the channel's newest message; when that is one
-    /// kept after its deletion, the loader asks for the newest live one before it.
-    #[test]
-    fn the_newest_live_message_before_a_deleted_one_is_known() {
-        let marks: Arc<Marks> = Arc::default();
-        let p = MessageLogger::with_marks(marks.clone());
-        let mut h = host();
-        for (id, ch) in [("40", "9"), ("45", "8"), ("50", "9"), ("60", "9")] {
-            dispatch(
-                &p,
-                &mut h,
-                &format!(
-                    r#"{{"op":0,"t":"MESSAGE_CREATE","d":{{"id":"{id}","channel_id":"{ch}","content":"x","author":{{"id":"2"}}}}}}"#
-                ),
-            );
-        }
-        // 60 is kept on screen after its deletion; then 50 is deleted too.
-        dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"60","channel_id":"9"}}"#,
-        );
-        assert!(marks.is_deleted(60));
-        assert_eq!(marks.newest_live_before(9, 60), Some(50));
-        dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"50","channel_id":"9"}}"#,
-        );
-        assert_eq!(
-            marks.newest_live_before(9, 60),
-            Some(40),
-            "both deletions skipped"
-        );
-        assert_eq!(marks.newest_live_before(9, 40), None);
-        assert_eq!(marks.newest_live_before(7, 60), None, "an unknown channel");
-    }
-
-    /// Vencord keeps a reply's preview of a deleted message by making the client's
-    /// `ReferencedMessageStore` ignore deletions. Here the client never gets the deletion of a
-    /// kept message, only an update with the message itself, so the preview stays as it was.
-    #[test]
-    fn a_replys_preview_keeps_its_deleted_message() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"52","channel_id":"9","content":"parent","author":{"id":"2"}}}"#,
-        );
-        dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"53","channel_id":"9","content":"reply","author":{"id":"3"},"message_reference":{"message_id":"52","channel_id":"9"}}}"#,
-        );
-        let (v, d, extra) = dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"52","channel_id":"9"}}"#,
-        );
-        assert_eq!(v, Verdict::Changed);
-        assert_eq!(d.str_at(&["t"]), Some("MESSAGE_UPDATE"));
-        assert_eq!(d.str_at(&["d", "id"]), Some("52"));
-        assert!(
-            extra.iter().all(|f| !f
-                .str_at(&["t"])
-                .is_some_and(|t| t.starts_with("MESSAGE_DELETE"))),
-            "no deletion reaches the client"
-        );
-    }
-
-    #[test]
-    fn works_with_snowflake_ints_and_atoms() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        let key = |s: &str| Val::Atom(s.into());
-        let msg = Val::Map(vec![
-            (key("id"), Val::Int(50)),
-            (key("channel_id"), Val::Int(9)),
-            (key("content"), Val::Bin(b"hej".to_vec())),
-            (key("author"), Val::Map(vec![(key("id"), Val::Int(2))])),
-        ]);
-        let frame = |t: &str, d: Val| {
-            Val::Map(vec![
-                (key("op"), Val::Int(0)),
-                (key("t"), Val::Atom(t.into())),
-                (key("d"), d),
-            ])
-        };
-        let mut create = frame("MESSAGE_CREATE", msg);
-        let mut extra = vec![];
-        p.on_event(
-            &mut h,
-            Event::Dispatch {
-                name: "MESSAGE_CREATE",
-                payload: &mut create,
-                extra: &mut extra,
-            },
-        );
-        let mut del = frame(
-            "MESSAGE_DELETE",
-            Val::Map(vec![
-                (key("id"), Val::Int(50)),
-                (key("channel_id"), Val::Int(9)),
-            ]),
-        );
-        let v = p.on_event(
-            &mut h,
-            Event::Dispatch {
-                name: "MESSAGE_DELETE",
-                payload: &mut del,
-                extra: &mut extra,
-            },
-        );
-        assert_eq!(v, Verdict::Changed);
-        assert_eq!(del.get("t"), Some(&Val::Atom("MESSAGE_UPDATE".into())));
-        // The content stays a binary, the way the client sent it.
-        assert_eq!(
-            del.at(&["d", "content"]),
-            Some(&Val::Bin(
-                "-# 🗑 deleted
-hej"
-                .as_bytes()
-                .to_vec()
-            ))
-        );
-    }
-
-    #[test]
-    fn edits_show_history_and_own_messages_are_ignored() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"60","channel_id":"9","content":"v1","author":{"id":"2"}}}"#,
-        );
-        let (v, d, _) = dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_UPDATE","d":{"id":"60","channel_id":"9","content":"v2","author":{"id":"2"}}}"#,
-        );
-        assert_eq!(v, Verdict::Changed);
-        assert_eq!(d.str_at(&["d", "content"]), Some("v2\n-# ✏ was: v1"));
-        // Embed-only updates (no content) do not count as edits.
-        let (v, _, _) = dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_UPDATE","d":{"id":"60","channel_id":"9","embeds":[]}}"#,
-        );
-        assert_eq!(v, Verdict::Pass);
-
-        h.settings.insert("ignore_self".into(), Val::Bool(true));
-        dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"61","channel_id":"9","content":"mine","author":{"id":"1"}}}"#,
-        );
-        let (v, _, _) = dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"61","channel_id":"9"}}"#,
-        );
-        assert_eq!(
-            v,
-            Verdict::Pass,
-            "own deletions stay deleted with ignore_self"
-        );
-
-        h.settings.insert("ignore_self".into(), Val::Bool(false));
-        dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"62","channel_id":"9","content":"mine","author":{"id":"1"}}}"#,
-        );
-        let (v, _, _) = dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"62","channel_id":"9"}}"#,
-        );
-        assert_eq!(v, Verdict::Changed);
-    }
-
-    #[test]
-    fn show_edits_off_keeps_the_edit_plain_but_remembers_it() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        h.settings.insert("show_edits".into(), Val::Bool(false));
-        dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"63","channel_id":"9","content":"v1","author":{"id":"2"}}}"#,
-        );
-        let (v, d, _) = dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_UPDATE","d":{"id":"63","channel_id":"9","content":"v2","author":{"id":"2"}}}"#,
-        );
-        assert_eq!(v, Verdict::Pass);
-        assert_eq!(d.str_at(&["d", "content"]), Some("v2"));
-        // The deletion still shows the history.
-        let (_, d, _) = dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"63","channel_id":"9"}}"#,
-        );
-        assert_eq!(
-            d.str_at(&["d", "content"]),
-            Some("-# 🗑 deleted\nv2\n-# ✏ was: v1")
-        );
-    }
-
-    #[test]
-    fn bulk_delete_keeps_every_known_message() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        for id in ["70", "71"] {
-            dispatch(
-                &p,
-                &mut h,
-                &format!(
-                    r#"{{"op":0,"t":"MESSAGE_CREATE","d":{{"id":"{id}","channel_id":"9","content":"m{id}","author":{{"id":"2"}}}}}}"#
-                ),
-            );
-        }
-        let (v, d, extra) = dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_DELETE_BULK","d":{"ids":["70","71","72"],"channel_id":"9"}}"#,
-        );
-        assert_eq!(v, Verdict::Changed);
-        assert_eq!(d.str_at(&["t"]), Some("MESSAGE_UPDATE"));
-        assert_eq!(d.str_at(&["d", "content"]), Some("-# 🗑 deleted\nm70"));
-        assert_eq!(extra.len(), 2);
-        assert_eq!(
-            extra[0].str_at(&["d", "content"]),
-            Some("-# 🗑 deleted\nm71")
-        );
-        assert_eq!(extra[1].str_at(&["t"]), Some("MESSAGE_DELETE_BULK"));
-        assert_eq!(extra[1].at(&["d", "ids"]).unwrap().as_list().len(), 1);
-    }
-
-    #[test]
-    fn learns_from_fetched_history() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        let body = j(r#"[{"id":"80","channel_id":"9","content":"old","author":{"id":"2"}}]"#);
-        let mut body_mut = body;
-        p.on_event(
-            &mut h,
-            Event::RestResponse {
-                method: "GET",
-                route: "/channels/9/messages",
-                status: 200,
-                body: &mut body_mut,
-            },
-        );
-        let (v, _, _) = dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"80","channel_id":"9"}}"#,
-        );
-        assert_eq!(v, Verdict::Changed);
-    }
-
-    #[test]
-    fn cache_evicts_the_least_recently_used() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        h.settings.insert("cache_size".into(), Val::Int(100));
-        for id in 1000..1101 {
-            dispatch(
-                &p,
-                &mut h,
-                &format!(
-                    r#"{{"op":0,"t":"MESSAGE_CREATE","d":{{"id":"{id}","channel_id":"9","content":"x","author":{{"id":"2"}}}}}}"#
-                ),
-            );
-        }
-        let del = |id: u32| {
-            format!(r#"{{"op":0,"t":"MESSAGE_DELETE","d":{{"id":"{id}","channel_id":"9"}}}}"#)
-        };
-        let (v, _, _) = dispatch(&p, &mut h, &del(1000));
-        assert_eq!(v, Verdict::Pass, "the oldest message was evicted");
-        let (v, _, _) = dispatch(&p, &mut h, &del(1100));
-        assert_eq!(v, Verdict::Changed);
-    }
-
-    #[test]
-    fn write_log_appends_json_lines() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        h.settings.insert("write_log".into(), Val::Bool(true));
-        dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"90","channel_id":"9","guild_id":"7","content":"a","author":{"id":"2","username":"bob"}}}"#,
-        );
-        dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_UPDATE","d":{"id":"90","channel_id":"9","guild_id":"7","content":"b","author":{"id":"2","username":"bob"}}}"#,
-        );
-        dispatch(
-            &p,
-            &mut h,
-            r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"90","channel_id":"9"}}"#,
-        );
-        assert_eq!(h.lines.len(), 2);
-        let edit: serde_json::Value = serde_json::from_str(&h.lines[0]).unwrap();
-        assert_eq!(edit["kind"], "edited");
-        assert_eq!(edit["was"], "a");
-        assert_eq!(edit["content"], "b");
-        assert_eq!(edit["author"], "bob");
-        assert_eq!(edit["guild"], "7");
-        let del: serde_json::Value = serde_json::from_str(&h.lines[1]).unwrap();
-        assert_eq!(del["kind"], "deleted");
-        assert_eq!(del["channel"], "9");
-    }
-
-    #[test]
-    fn runs_in_a_chain_with_null_host() {
-        let chain = Chain::new(vec![Box::new(MessageLogger::new())]);
-        let mut h = phoecord_plugin_runtime::NullHost::default();
-        let mut create = j(
-            r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"5","channel_id":"9","content":"hi","author":{"id":"2"}}}"#,
-        );
-        let mut extra = vec![];
-        let out = chain.dispatch(&mut h, "MESSAGE_CREATE", &mut create, &mut extra);
-        assert_eq!(out, Outcome::Untouched);
-        let mut del = j(r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"5","channel_id":"9"}}"#);
-        let out = chain.dispatch(&mut h, "MESSAGE_DELETE", &mut del, &mut extra);
-        assert_eq!(out, Outcome::Changed);
-        assert_eq!(del.str_at(&["d", "content"]), Some("-# 🗑 deleted\nhi"));
-    }
-
-    const CREATE: &str = r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"95","channel_id":"9","content":"v1","author":{"id":"2"}}}"#;
-    const EDIT: &str = r#"{"op":0,"t":"MESSAGE_UPDATE","d":{"id":"95","channel_id":"9","content":"v2","author":{"id":"2"}}}"#;
-    const DELETE: &str = r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"95","channel_id":"9"}}"#;
-
-    /// Whether the message is marked deleted, and its earlier texts.
-    fn summary(marks: &Marks, id: u64) -> Option<(bool, Vec<String>)> {
-        let mark = marks.get(id)?;
-        let texts = mark.history.into_iter().map(|v| v.content).collect();
-        Some((mark.deleted, texts))
-    }
-
-    fn msg(kind: &str, d: &str) -> String {
-        format!(r#"{{"op":0,"t":"{kind}","d":{d}}}"#)
-    }
-
-    #[test]
-    fn a_mark_has_each_version_with_its_time_for_the_history_window() {
-        let marks = Arc::new(Marks::default());
-        let p = MessageLogger::with_marks(marks.clone());
-        let mut h = host();
-        for (kind, d) in [
-            (
-                "MESSAGE_CREATE",
-                r#"{"id":"96","channel_id":"9","content":"v1","timestamp":"T1","author":{"id":"2"}}"#,
-            ),
-            // An update need not repeat the time the message was posted.
-            (
-                "MESSAGE_UPDATE",
-                r#"{"id":"96","channel_id":"9","content":"v2","edited_timestamp":"T2","author":{"id":"2"}}"#,
-            ),
-            (
-                "MESSAGE_UPDATE",
-                r#"{"id":"96","channel_id":"9","content":"v3","edited_timestamp":"T3","author":{"id":"2"}}"#,
-            ),
-        ] {
-            dispatch(&p, &mut h, &msg(kind, d));
-        }
-        let version = |content: &str, at: &str| Version {
-            content: content.into(),
-            at: Some(at.into()),
-        };
-        let mark = marks.get(96).unwrap();
-        assert_eq!(mark.history, [version("v1", "T1"), version("v2", "T2")]);
-        assert_eq!(mark.current, version("v3", "T3"));
-        assert_eq!(
-            (mark.channel_id, mark.posted_at.as_deref()),
-            (9, Some("T1"))
-        );
-        assert!(!mark.has_unlogged_versions());
-        assert_eq!(marks.in_channel(9), [96]);
-        assert!(marks.in_channel(8).is_empty());
-    }
-
-    #[test]
-    fn a_message_first_seen_edited_says_versions_are_missing() {
-        let marks = Arc::new(Marks::default());
-        let p = MessageLogger::with_marks(marks.clone());
-        let mut h = host();
-        let seen = r#"{"id":"96","channel_id":"9","content":"v2","timestamp":"T1","edited_timestamp":"T2","author":{"id":"2"}}"#;
-        dispatch(&p, &mut h, &msg("MESSAGE_CREATE", seen));
-        dispatch(
-            &p,
-            &mut h,
-            &msg("MESSAGE_DELETE", r#"{"id":"96","channel_id":"9"}"#),
-        );
-        assert!(marks.get(96).unwrap().has_unlogged_versions());
-    }
-
-    const WITH_FILES: &str = r#"{"id":"97","channel_id":"9","content":"see","author":{"id":"2"},
-        "attachments":[{"id":"1","filename":"a.png","url":"https://cdn/a","content_type":"image/png"},
-                       {"id":"2","filename":"b.txt","url":"https://cdn/b"}]}"#;
-    const ONE_FILE: &str = r#"{"id":"97","channel_id":"9","content":"see","author":{"id":"2"},
-        "attachments":[{"id":"2","filename":"b.txt","url":"https://cdn/b"}]}"#;
-
-    #[test]
-    fn attachments_an_edit_takes_away_are_kept_and_the_text_is_not_touched() {
-        let marks = Arc::new(Marks::default());
-        let p = MessageLogger::with_marks(marks.clone());
-        let mut h = host();
-        dispatch(&p, &mut h, &msg("MESSAGE_CREATE", WITH_FILES));
-        // A partial update says nothing about attachments.
-        dispatch(
-            &p,
-            &mut h,
-            &msg(
-                "MESSAGE_UPDATE",
-                r#"{"id":"97","channel_id":"9","content":"see"}"#,
-            ),
-        );
-        assert_eq!(marks.get(97), None);
-        let (verdict, _, _) = dispatch(&p, &mut h, &msg("MESSAGE_UPDATE", ONE_FILE));
-        assert_eq!(verdict, Verdict::Pass);
-        let mark = marks.get(97).unwrap();
-        assert!(!mark.deleted && mark.history.is_empty());
-        assert_eq!(
-            mark.removed_attachments,
-            [Attachment {
-                id: 1,
-                filename: "a.png".into(),
-                url: "https://cdn/a".into(),
-                content_type: Some("image/png".into()),
-            }]
-        );
-        dispatch(
-            &p,
-            &mut h,
-            &msg("MESSAGE_DELETE", r#"{"id":"97","channel_id":"9"}"#),
-        );
-        assert_eq!(marks.get(97).unwrap().removed_attachments.len(), 1);
-    }
-
-    #[test]
-    fn removed_attachments_are_not_kept_with_the_setting_off() {
-        let marks = Arc::new(Marks::default());
-        let p = MessageLogger::with_marks(marks.clone());
-        let mut h = host();
-        h.settings
-            .insert("logDeletedAttachments".into(), Val::Bool(false));
-        dispatch(&p, &mut h, &msg("MESSAGE_CREATE", WITH_FILES));
-        dispatch(&p, &mut h, &msg("MESSAGE_UPDATE", ONE_FILE));
-        assert_eq!(marks.get(97), None);
-    }
-
-    #[test]
-    fn ignored_ids_ephemeral_messages_and_log_deletes_off_stay_deleted() {
-        let create =
-            r#"{"id":"98","channel_id":"9","guild_id":"7","content":"x","author":{"id":"2"}}"#;
-        let delete = r#"{"id":"98","channel_id":"9"}"#;
-        for (key, value) in [
-            ("ignoreUsers", Val::Str("5, 2".into())),
-            ("ignoreChannels", Val::Str("9".into())),
-            ("ignoreGuilds", Val::Str("1 7".into())),
-            ("logDeletes", Val::Bool(false)),
-        ] {
-            let p = MessageLogger::new();
-            let mut h = host();
-            h.settings.insert(key.into(), value);
-            dispatch(&p, &mut h, &msg("MESSAGE_CREATE", create));
-            let (verdict, _, _) = dispatch(&p, &mut h, &msg("MESSAGE_DELETE", delete));
-            assert_eq!(verdict, Verdict::Pass, "{key}");
-        }
-        let p = MessageLogger::new();
-        let mut h = host();
-        let own = r#"{"id":"98","channel_id":"9","content":"x","flags":64,"author":{"id":"2"}}"#;
-        dispatch(&p, &mut h, &msg("MESSAGE_CREATE", own));
-        let (verdict, _, _) = dispatch(&p, &mut h, &msg("MESSAGE_DELETE", delete));
-        assert_eq!(verdict, Verdict::Pass, "ephemeral");
-    }
-
-    fn create_json(id: u32, channel: u32, guild: bool, author: u32) -> String {
-        let guild = if guild { r#","guild_id":"7""# } else { "" };
-        format!(
-            r#"{{"op":0,"t":"MESSAGE_CREATE","d":{{"id":"{id}","channel_id":"{channel}"{guild},"content":"hi","author":{{"id":"{author}"}}}}}}"#
-        )
-    }
-
-    fn delete_json(id: u32, channel: u32) -> String {
-        format!(r#"{{"op":0,"t":"MESSAGE_DELETE","d":{{"id":"{id}","channel_id":"{channel}"}}}}"#)
-    }
-
-    fn history(p: &MessageLogger, h: &mut TestHost, channel: u32, page: &str) -> (Verdict, Val) {
-        let mut body = j(page);
-        let route = format!("/channels/{channel}/messages");
-        let v = p.on_event(
-            h,
-            Event::RestResponse {
-                method: "GET",
-                route: &route,
-                status: 200,
-                body: &mut body,
-            },
-        );
-        (v, body)
-    }
-
-    #[test]
-    fn a_dm_message_deleted_while_its_channel_is_closed_is_logged_and_put_back_on_open() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        dispatch(&p, &mut h, &create_json(500, 33, false, 2));
-        let (v, d, _) = dispatch(&p, &mut h, &delete_json(500, 33));
-        assert_eq!(
-            v,
-            Verdict::Changed,
-            "kept even if the client ignores the update"
-        );
-        assert_eq!(d.str_at(&["t"]), Some("MESSAGE_UPDATE"));
-        // The channel is opened later: the server no longer has the message.
-        let (v, page) = history(
-            &p,
-            &mut h,
-            33,
-            r#"[{"id":"600","channel_id":"33","content":"new","author":{"id":"2"}},{"id":"400","channel_id":"33","content":"old","author":{"id":"2"}}]"#,
-        );
-        assert_eq!(v, Verdict::Changed);
-        let ids: Vec<_> = page
-            .as_list()
-            .iter()
-            .filter_map(|m| m.id_at(&["id"]))
-            .collect();
-        assert_eq!(ids, vec![600, 500, 400], "newest first, the ghost in place");
-        let ghost = &page.as_list()[1];
-        assert!(ghost.str_at(&["content"]).unwrap().starts_with(DELETED));
-        // Another channel's history is left alone.
-        let (v, _) = history(&p, &mut h, 34, r#"[{"id":"1","channel_id":"34"}]"#);
-        assert_eq!(v, Verdict::Pass);
-    }
-
-    #[test]
-    fn a_ghost_is_put_into_the_newest_page_and_the_last_page_only_where_it_belongs() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        dispatch(&p, &mut h, &create_json(500, 33, false, 2));
-        dispatch(&p, &mut h, &delete_json(500, 33));
-        // The newest page (no query), older than nothing in it: the ghost is the newest.
-        let (v, page) = history(&p, &mut h, 33, r#"[{"id":"400","channel_id":"33"}]"#);
-        assert_eq!(v, Verdict::Changed);
-        assert_eq!(page.as_list().len(), 2);
-        // A page of older messages (before=...) that does not reach it.
-        h.query = Some("before=450&limit=50".into());
-        let (v, _) = history(&p, &mut h, 33, r#"[{"id":"400","channel_id":"33"}]"#);
-        assert_eq!(v, Verdict::Pass);
-        // A full page between two messages around it holds it.
-        h.query = Some("limit=2".into());
-        let (v, page) = history(
-            &p,
-            &mut h,
-            33,
-            r#"[{"id":"600","channel_id":"33"},{"id":"400","channel_id":"33"}]"#,
-        );
-        assert_eq!(v, Verdict::Changed);
-        assert_eq!(page.as_list().len(), 3);
-        // Clearing the message forgets the ghost.
-        let clear = UiEvent::MenuAction {
-            entry: MENU_CLEAR_MESSAGE,
-            message_id: 500,
-            channel_id: 33,
-        };
-        click(&p, &mut h, clear);
-        h.query = None;
-        let (v, _) = history(&p, &mut h, 33, r#"[{"id":"400","channel_id":"33"}]"#);
-        assert_eq!(v, Verdict::Pass);
-    }
-
-    #[test]
-    fn own_deletions_follow_ignore_self_and_default_to_logged() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        dispatch(&p, &mut h, &create_json(510, 9, true, 1));
-        let (v, _, _) = dispatch(&p, &mut h, &delete_json(510, 9));
-        assert_eq!(
-            v,
-            Verdict::Changed,
-            "ignore_self is off by default, as Vencord's"
-        );
-
-        h.settings.insert("ignore_self".into(), Val::Bool(true));
-        dispatch(&p, &mut h, &create_json(511, 9, true, 1));
-        let (v, _, _) = dispatch(&p, &mut h, &delete_json(511, 9));
-        assert_eq!(v, Verdict::Pass);
-        assert!(
-            h.logs
-                .iter()
-                .any(|l| l.contains("511") && l.contains("ignore_self")),
-            "{:?}",
-            h.logs
-        );
-        // Others' messages are logged either way.
-        dispatch(&p, &mut h, &create_json(512, 9, true, 2));
-        let (v, _, _) = dispatch(&p, &mut h, &delete_json(512, 9));
-        assert_eq!(v, Verdict::Changed);
-
-        // Vencord's own key (an import) counts when ours is not set.
-        let mut h = host();
-        h.settings.insert("ignoreSelf".into(), Val::Bool(true));
-        dispatch(&p, &mut h, &create_json(513, 9, true, 1));
-        let (v, _, _) = dispatch(&p, &mut h, &delete_json(513, 9));
-        assert_eq!(v, Verdict::Pass);
-    }
-
-    fn local_delete(p: &MessageLogger, h: &mut TestHost, id: u32, channel: u32) {
-        dispatch(
-            p,
-            h,
-            &format!(
-                r#"{{"op":0,"t":"{LOCAL_DELETE_EVENT}","d":{{"id":"{id}","channel_id":"{channel}"}}}}"#
-            ),
-        );
-    }
-
-    #[test]
-    fn a_message_the_client_removed_itself_comes_back_as_a_new_one() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        let mut create = j(&create_json(520, 9, true, 1));
-        create
-            .get_mut("d")
-            .unwrap()
-            .set("mentions", j(r#"[{"id":"2"}]"#));
-        create.get_mut("d").unwrap().set("flags", Val::Int(1));
-        create.get_mut("d").unwrap().set(
-            "timestamp",
-            Val::Str("2026-01-01T00:00:00.000000+00:00".into()),
-        );
-        let mut payload = create;
-        let mut extra = Vec::new();
-        p.on_event(
-            &mut h,
-            Event::Dispatch {
-                name: "MESSAGE_CREATE",
-                payload: &mut payload,
-                extra: &mut extra,
-            },
-        );
-        local_delete(&p, &mut h, 520, 9);
-        let (v, d, _) = dispatch(&p, &mut h, &delete_json(520, 9));
-        assert_eq!(v, Verdict::Changed);
-        assert_eq!(d.str_at(&["t"]), Some("MESSAGE_CREATE"));
-        assert!(d.str_at(&["d", "content"]).unwrap().starts_with(DELETED));
-        assert_eq!(d.at(&["d", "mentions"]).map(|m| m.as_list().len()), Some(0));
-        assert_eq!(
-            d.at(&["d", "flags"])
-                .and_then(Val::as_i64)
-                .map(|f| f & SUPPRESS_NOTIFICATIONS),
-            Some(SUPPRESS_NOTIFICATIONS),
-            "@silent"
-        );
-        assert_eq!(d.str_at(&["d", "id"]), Some("520"));
-        assert_eq!(
-            d.str_at(&["d", "timestamp"]),
-            Some("2026-01-01T00:00:00.000000+00:00")
-        );
-        // A message with a newer one after it is not added back live (history only).
-        dispatch(&p, &mut h, &create_json(523, 9, true, 1));
-        dispatch(&p, &mut h, &create_json(524, 9, true, 2));
-        local_delete(&p, &mut h, 523, 9);
-        let (v, d, _) = dispatch(&p, &mut h, &delete_json(523, 9));
-        assert_eq!(v, Verdict::Changed);
-        assert_eq!(d.str_at(&["t"]), Some("MESSAGE_UPDATE"));
-        // A deletion the client did not make itself stays an update.
-        dispatch(&p, &mut h, &create_json(521, 9, true, 2));
-        let (_, d, _) = dispatch(&p, &mut h, &delete_json(521, 9));
-        assert_eq!(d.str_at(&["t"]), Some("MESSAGE_UPDATE"));
-        // With ignore_self on, your own deletion stays a deletion.
-        h.settings.insert("ignore_self".into(), Val::Bool(true));
-        dispatch(&p, &mut h, &create_json(522, 9, true, 1));
-        local_delete(&p, &mut h, 522, 9);
-        let (v, _, _) = dispatch(&p, &mut h, &delete_json(522, 9));
-        assert_eq!(v, Verdict::Pass);
-    }
-
-    #[test]
-    fn a_busy_server_does_not_push_a_dm_message_out_of_the_cache() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        h.settings.insert("cache_size".into(), Val::Int(100));
-        dispatch(&p, &mut h, &create_json(2000, 33, false, 2));
-        for id in 3000..3300 {
-            dispatch(&p, &mut h, &create_json(id, 9, true, 2));
-        }
-        let (v, _, _) = dispatch(&p, &mut h, &delete_json(2000, 33));
-        assert_eq!(v, Verdict::Changed);
-        // The server's own old messages still age out.
-        let (v, _, _) = dispatch(&p, &mut h, &delete_json(3000, 9));
-        assert_eq!(v, Verdict::Pass);
-        assert!(
-            h.logs
-                .iter()
-                .any(|l| l.contains("3000") && l.contains("not cached")),
-            "{:?}",
-            h.logs
-        );
-    }
-
-    #[test]
-    fn the_log_says_why_a_deletion_was_not_logged() {
-        let p = MessageLogger::new();
-        let mut h = host();
-        h.settings
-            .insert("ignoreChannels".into(), Val::Str("9".into()));
-        dispatch(&p, &mut h, &create_json(530, 9, true, 2));
-        dispatch(&p, &mut h, &delete_json(530, 9));
-        assert!(
-            h.logs
-                .iter()
-                .any(|l| l.contains("530") && l.contains("ignoreChannels")),
-            "{:?}",
-            h.logs
-        );
-    }
-
-    fn click(p: &MessageLogger, h: &mut TestHost, event: UiEvent<'_>) {
-        assert_eq!(p.on_event(h, Event::Ui(event)), Verdict::Pass);
-    }
-
-    fn clear_message(message_id: u64) -> UiEvent<'static> {
-        UiEvent::MenuAction {
-            entry: MENU_CLEAR_MESSAGE,
-            channel_id: 9,
-            message_id,
-        }
-    }
-
-    #[test]
-    fn the_history_entries_are_drawn_only_on_messages_it_kept_something_of() {
-        let p = MessageLogger::with_marks(shared_marks());
-        let mut h = host();
-        let create = r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"7771","channel_id":"9","content":"a","author":{"id":"2"}}}"#;
-        let edit = r#"{"op":0,"t":"MESSAGE_UPDATE","d":{"id":"7771","channel_id":"9","content":"b","author":{"id":"2"}}}"#;
-        let shown = |entry| crate::menu_gate::applies("message_logger", entry, 7771);
-        assert!(!shown(MENU_HISTORY) && !shown(MENU_CLEAR_MESSAGE));
-        dispatch(&p, &mut h, create);
-        assert!(
-            !shown(MENU_HISTORY) && !shown(MENU_CLEAR_MESSAGE),
-            "no edit yet"
-        );
-        dispatch(&p, &mut h, edit);
-        assert!(shown(MENU_HISTORY) && shown(MENU_CLEAR_MESSAGE));
-        assert!(!crate::menu_gate::applies(
-            "message_logger",
-            MENU_HISTORY,
-            7772
-        ));
-    }
-
-    #[test]
-    fn the_history_window_shows_each_version_and_the_deletion() {
-        let marks = Arc::new(Marks::default());
-        let p = MessageLogger::with_marks(marks.clone());
-        let mut h = TestHost {
-            draws_modals: true,
-            ..host()
-        };
-        let open = UiEvent::MenuAction {
-            entry: MENU_HISTORY,
-            channel_id: 9,
-            message_id: 95,
-        };
-        assert!(p.wants(&EventKind::Ui {
-            name: "menu_action"
-        }));
-        click(&p, &mut h, open);
-        assert!(h.modals.is_empty());
-        assert_eq!(h.notes, [crate::testutil::tr("", "history-none", &[])]);
-        dispatch(&p, &mut h, CREATE);
-        dispatch(&p, &mut h, EDIT);
-        dispatch(&p, &mut h, DELETE);
-        click(&p, &mut h, open);
-        let window = &h.modals[0];
-        assert_eq!(window.id, WINDOW);
-        let body: Vec<String> = window
-            .body
-            .iter()
-            .map(|item| match item {
-                ModalItem::Text(t) => format!("text {t}"),
-                ModalItem::Muted(t) => format!("muted {t}"),
-                ModalItem::Alert(t) => format!("alert {t}"),
-                other => format!("{other:?}"),
-            })
-            .collect();
-        assert_eq!(body[0], "alert This message was deleted.");
-        assert!(body.contains(&"text v1".to_string()), "{body:?}");
-        assert_eq!(body.last().unwrap(), "text v2");
-        assert!(body.contains(&"muted current".to_string()), "{body:?}");
-        // Without modals the plugin says where the window works.
-        let mut plain = host();
-        dispatch(&p, &mut plain, CREATE);
-        click(&p, &mut plain, open);
-        assert_eq!(
-            plain.notes,
-            [crate::testutil::tr("", "history-no-window", &[])]
-        );
-    }
-
-    #[test]
-    fn a_long_history_keeps_the_newest_versions_in_one_modal() {
-        let mark = Mark {
-            history: (0..100)
-                .map(|n| Version {
-                    content: format!("v{n}"),
-                    at: Some("2026-12-03T15:10:00.000+00:00".into()),
-                })
-                .collect(),
-            current: Version {
-                content: "now".into(),
-                at: None,
-            },
-            ..Mark::default()
-        };
-        let modal = history_window(&host(), &mark);
-        assert_eq!(modal.check(), Ok(()));
-        assert!(modal.body.len() <= MAX_PARTS);
-        assert_eq!(modal.body.last(), Some(&ModalItem::Text("now".into())));
-        assert!(
-            modal
-                .body
-                .contains(&ModalItem::Muted("2026-12-03 15:10".into()))
-        );
-    }
-
-    #[test]
-    fn clearing_a_deleted_message_takes_it_off_the_screen() {
-        let marks = Arc::new(Marks::default());
-        let p = MessageLogger::with_marks(marks.clone());
-        let mut h = host();
-        dispatch(&p, &mut h, CREATE);
-        dispatch(&p, &mut h, DELETE);
-        click(&p, &mut h, clear_message(95));
-        assert_eq!(marks.get(95), None);
-        let [sent] = &h.local[..] else {
-            panic!("one local event: {:?}", h.local);
-        };
-        assert_eq!(sent.str_at(&["t"]), Some("MESSAGE_DELETE"));
-        assert_eq!(sent.str_at(&["d", "id"]), Some("95"));
-        assert_eq!(sent.str_at(&["d", "channel_id"]), Some("9"));
-        // Nothing marked: nothing happens.
-        click(&p, &mut h, clear_message(95));
-        assert_eq!(h.local.len(), 1);
-    }
-
-    #[test]
-    fn clearing_a_channel_forgets_edit_history_and_restores_marked_text() {
-        for in_rows in [false, true] {
-            let marks = Arc::new(Marks::default());
-            if in_rows {
-                marks.show_in_rows();
-            }
-            let p = MessageLogger::with_marks(marks.clone());
-            let mut h = host();
-            dispatch(&p, &mut h, CREATE);
-            dispatch(&p, &mut h, EDIT);
-            let all = UiEvent::ChannelMenuAction {
-                entry: MENU_CLEAR_CHANNEL,
-                channel_id: 9,
-                guild_id: None,
-            };
-            click(&p, &mut h, all);
-            assert_eq!(marks.get(95), None);
-            if in_rows {
-                assert!(h.local.is_empty(), "the text was never changed");
-            } else {
-                assert_eq!(h.local[0].str_at(&["t"]), Some("MESSAGE_UPDATE"));
-                assert_eq!(h.local[0].str_at(&["d", "content"]), Some("v2"));
-            }
-            // The history does not come back with the next deletion.
-            dispatch(&p, &mut h, DELETE);
-            assert_eq!(summary(&marks, 95), Some((true, Vec::new())));
-        }
-    }
-
-    #[test]
-    fn edits_and_deletions_are_marked_for_the_ui() {
-        let marks = Arc::new(Marks::default());
-        let p = MessageLogger::with_marks(marks.clone());
-        let mut h = host();
-        dispatch(&p, &mut h, CREATE);
-        assert_eq!(marks.get(95), None, "nothing happened to it yet");
-        dispatch(&p, &mut h, EDIT);
-        assert_eq!(summary(&marks, 95), Some((false, vec!["v1".into()])));
-        // The mark outlives the cache entry, which a deletion removes.
-        dispatch(&p, &mut h, DELETE);
-        assert_eq!(summary(&marks, 95), Some((true, vec!["v1".into()])));
-    }
-
-    #[test]
-    fn with_the_rows_marked_the_messages_text_is_left_alone() {
-        let marks = Arc::new(Marks::default());
-        marks.show_in_rows();
-        let p = MessageLogger::with_marks(marks.clone());
-        let mut h = host();
-        dispatch(&p, &mut h, CREATE);
-        let (verdict, payload, _) = dispatch(&p, &mut h, EDIT);
-        assert_eq!((verdict, payload), (Verdict::Pass, j(EDIT)));
-        // The deletion still becomes an update, so the message stays on screen, as it was.
-        let (verdict, payload, _) = dispatch(&p, &mut h, DELETE);
-        assert_eq!(verdict, Verdict::Changed);
-        assert_eq!(payload.str_at(&["t"]), Some("MESSAGE_UPDATE"));
-        assert_eq!(payload.at(&["d"]), j(EDIT).at(&["d"]));
-        assert_eq!(summary(&marks, 95), Some((true, vec!["v1".into()])));
-    }
-
-    #[test]
-    fn what_the_plugin_does_not_show_is_not_marked() {
-        let marks = Arc::new(Marks::default());
-        let p = MessageLogger::with_marks(marks.clone());
-        let mut h = host();
-        h.settings.insert("show_edits".into(), Val::Bool(false));
-        dispatch(&p, &mut h, CREATE);
-        dispatch(&p, &mut h, EDIT);
-        assert_eq!(marks.get(95), None, "edits are not shown");
-        h.me = Some(2);
-        h.settings.insert("ignore_self".into(), Val::Bool(true));
-        dispatch(&p, &mut h, DELETE);
-        assert_eq!(marks.get(95), None, "your own deletion with ignore_self");
-    }
-
-    #[test]
-    fn marks_forget_the_message_they_have_not_heard_of_for_longest() {
-        let marks = Marks::default();
-        let gone = || Mark {
-            deleted: true,
-            ..Mark::default()
-        };
-        marks.set(1, gone(), 2);
-        marks.set(2, gone(), 2);
-        marks.set(1, gone(), 2);
-        marks.set(3, gone(), 2);
-        assert_eq!(marks.get(2), None);
-        assert!(marks.get(1).is_some() && marks.get(3).is_some());
-    }
-
-    #[test]
-    fn timestamps_are_rfc3339() {
-        assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
-        assert_eq!(rfc3339(1_700_000_000), "2023-11-14T22:13:20Z");
-        assert_eq!(rfc3339(1_709_164_800), "2024-02-29T00:00:00Z");
-    }
-}
+mod tests;

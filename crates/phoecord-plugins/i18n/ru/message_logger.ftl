@@ -1,31 +1,30 @@
-# Settings tab labels (2.4.2)
-setting-cache-size = Сообщений в памяти
-setting-ignore-self = Не сохранять свои сообщения
+# Settings tab labels (Sunbird's settings)
+setting-keep-deleted = Сохранять удалённые сообщения, красным
+setting-keep-edits = Хранить историю правок (прежние версии под изменённым сообщением)
+setting-keep-attachments = Сохранять убранные вложения (оставлять на месте вложения, убранные при правке)
 setting-ignore-bots = Не сохранять ботов
-setting-show-edits = Хранить историю правок
+setting-ignore-self = Не сохранять свои сообщения (правки и удаления твоих сообщений)
+setting-ignore-users = Игнорируемые пользователи (ID через запятую или пробел)
+setting-ignore-channels = Игнорируемые каналы (ID через запятую или пробел)
+setting-ignore-guilds = Игнорируемые серверы (ID через запятую или пробел)
+setting-keep-across-restarts = Хранить историю после перезапуска (на этом устройстве; выключение стирает сохранённое)
+setting-days-to-keep = Сколько дней хранить сохранённую историю (0: пока её не вытеснит новая)
+setting-cache-size = Сколько сообщений помнить до правки или удаления
 setting-write-log = Писать messages.jsonl
-setting-delete-style = Как выглядят удалённые сообщения
-setting-delete-style-option-text = Красный текст
-setting-delete-style-option-overlay = Красная подложка
-setting-inline-edits = Показывать прежние версии под изменёнными сообщениями (иначе за кнопкой «История»)
-setting-collapse-deleted = Сворачивать удалённые сообщения в одну строку
-setting-log-deletes = Сохранять удалённые сообщения
-setting-log-deleted-attachments = Сохранять вложения, убранные при изменении
-setting-ignore-users = ID игнорируемых пользователей
-setting-ignore-channels = ID игнорируемых каналов
-setting-ignore-guilds = ID игнорируемых серверов
-menu-clear-message-history = Очистить историю сообщения
-menu-clear-channel-log = Очистить журнал сообщений
 
-# The history window (2.4.10)
-menu-view-edit-history = История правок
-history-title = История правок сообщения
-window-deleted = Это сообщение удалено.
-window-unlogged = Более ранние версии не записаны.
-window-current = сейчас
-window-earlier = Не показано ранних версий: { $count }
-window-empty = (без текста)
-window-removed = Удалённые вложения: { $files }
-window-close = Закрыть
-history-none = Для этого сообщения ничего не записано: ни правок, ни удаления.
-history-no-window = Окну истории нужен PhoeCord внутри Phoenix.
+# Message menu
+menu-remove-deleted = Убрать удалённое сообщение
+menu-clear-logs = Очистить журнал сообщений
+
+# "Clear Message Logs" confirmation
+confirm-title = Очистить журнал сообщений?
+confirm-body = Забудет все удалённые сообщения и историю правок, что сохранил Message Logger, включая сохранённые на диске
+confirm-clear = Очистить
+confirm-cancel = Отмена
+cleared = Журнал сообщений очищен.
+
+# Lines under a message, written into its text where the row cannot draw them
+note-deleted = Удалено · { $time }
+note-edited = изменено { $time }
+note-removed = Убрано { $files } · { $time }
+note-empty = (пусто)

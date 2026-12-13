@@ -6,8 +6,9 @@
 //! only add them where they fit:
 //!
 //! * VoiceDownload's "Download voice message": voice messages only;
-//! * MessageLogger's "View Edit History" and "Clear message history": messages it kept
-//!   something of (an edit, a deletion);
+//! * MessageLogger's "Remove Deleted Message": messages it kept after their deletion; its
+//!   "Clear Message Logs": messages it kept something of (an edit, a deletion), as Sunbird's
+//!   `action_visible` has them;
 //! * VoiceChatUtilities' "Voice Tools": voice and stage channels;
 //! * any entry that declares a condition ([`MenuEntry::when`](phoecord_core::MenuEntry), a
 //!   [`MenuWhen`]): "Silent Delete" on your own messages, "Image File Names" on messages with an
@@ -51,13 +52,16 @@ pub enum Kind {
     WithEmoji = 9,
     /// Messages with attachments, embeds, stickers or components ([`MenuWhen::HasMedia`]).
     WithMedia = 10,
+    /// Messages MessageLogger kept after their deletion: "Remove Deleted Message" is drawn on
+    /// these. A loader that does not know this kind leaves it out of its copy and asks per target.
+    DeletedMessages = 11,
 }
 
 /// The first [`code`] of a condition: the code of [`Kind`] `k` (4 and up) is `k + 12`.
 const WHEN_CODE: u8 = 12;
 
 impl Kind {
-    pub const ALL: [Kind; 10] = [
+    pub const ALL: [Kind; 11] = [
         Kind::VoiceMessages,
         Kind::LoggedMessages,
         Kind::NonVoiceChannels,
@@ -68,6 +72,7 @@ impl Kind {
         Kind::WithTextFiles,
         Kind::WithEmoji,
         Kind::WithMedia,
+        Kind::DeletedMessages,
     ];
 
     /// The kind of message flag this is, `None` for the three plugin-fed sets.
@@ -99,7 +104,8 @@ impl Kind {
     pub fn of_code(code: u8) -> Option<Kind> {
         match code {
             1 => Some(Kind::VoiceMessages),
-            2 | 3 => Some(Kind::LoggedMessages),
+            2 => Some(Kind::DeletedMessages),
+            3 => Some(Kind::LoggedMessages),
             4 => Some(Kind::NonVoiceChannels),
             c if c > WHEN_CODE => Kind::from_u8(c - WHEN_CODE).filter(|k| k.flag().is_some()),
             _ => None,
@@ -112,7 +118,7 @@ impl Kind {
     pub fn cap(self) -> usize {
         match self {
             Kind::VoiceMessages => 8_192,
-            Kind::LoggedMessages => 20_000,
+            Kind::LoggedMessages | Kind::DeletedMessages => 20_000,
             Kind::NonVoiceChannels => 50_000,
             _ => message_facts::KEPT,
         }
@@ -124,6 +130,7 @@ pub fn snapshot(kind: Kind) -> Vec<u64> {
     match kind {
         Kind::VoiceMessages => voice_download::shared_voice().ids(),
         Kind::LoggedMessages => message_logger::shared_marks().ids(),
+        Kind::DeletedMessages => message_logger::shared_marks().deleted_ids(),
         Kind::NonVoiceChannels => voice_chat_utilities::non_voice_channels(),
         other => other
             .flag()
@@ -163,8 +170,8 @@ pub fn wait_changed(seen: u64, limit: Duration) -> u64 {
 pub fn code(plugin: &str, entry: &str) -> Option<u8> {
     match (plugin, entry) {
         (voice_download::PLUGIN_ID, voice_download::MENU_DOWNLOAD) => Some(1),
-        ("message_logger", message_logger::MENU_HISTORY) => Some(2),
-        ("message_logger", message_logger::MENU_CLEAR_MESSAGE) => Some(3),
+        ("message_logger", message_logger::MENU_REMOVE_DELETED) => Some(2),
+        ("message_logger", message_logger::MENU_CLEAR_LOGS) => Some(3),
         (voice_chat_utilities::PLUGIN_ID, voice_chat_utilities::MENU_TOOLS) => Some(4),
         _ => None,
     }
@@ -180,7 +187,8 @@ pub fn code_for(plugin: &str, entry: &str, when: MenuWhen) -> Option<u8> {
 pub fn answer(code: u8, target: u64) -> bool {
     match code {
         1 => voice_download::is_voice(target),
-        2 | 3 => message_logger::shared_marks().get(target).is_some(),
+        2 => message_logger::shared_marks().is_deleted(target),
+        3 => message_logger::shared_marks().get(target).is_some(),
         4 => voice_chat_utilities::is_voice_channel(target),
         c => Kind::of_code(c)
             .and_then(Kind::flag)
@@ -212,8 +220,8 @@ mod tests {
     fn each_gated_entry_has_a_code() {
         for (p, e) in [
             ("voice_download", "voice_download"),
-            ("message_logger", "view_edit_history"),
-            ("message_logger", "clear_message_history"),
+            ("message_logger", "remove_deleted_message"),
+            ("message_logger", "clear_message_logs"),
             ("voice_chat_utilities", "voice_tools"),
         ] {
             assert!(code(p, e).is_some(), "{p}/{e}");
@@ -224,15 +232,21 @@ mod tests {
     fn the_sets_decide_as_the_plugins_do() {
         let sets = |kind: Kind, id: u64| match kind {
             Kind::VoiceMessages => id == 10,
-            Kind::LoggedMessages => id == 20,
+            Kind::LoggedMessages => id == 20 || id == 21,
+            Kind::DeletedMessages => id == 21,
             Kind::NonVoiceChannels => id == 30,
             Kind::OwnMessages => id == 40,
             _ => false,
         };
         assert!(answer_from(1, 10, sets));
         assert!(!answer_from(1, 20, sets));
-        assert!(answer_from(2, 20, sets));
+        assert!(
+            !answer_from(2, 20, sets),
+            "an edited message is not deleted"
+        );
+        assert!(answer_from(2, 21, sets));
         assert!(answer_from(3, 20, sets));
+        assert!(answer_from(3, 21, sets));
         assert!(!answer_from(3, 10, sets));
         // Voice Tools: left out on a known text channel, kept on any other.
         assert!(!answer_from(4, 30, sets));
@@ -357,7 +371,11 @@ mod tests {
 
     #[test]
     fn a_message_with_nothing_kept_has_no_history_entries() {
-        assert!(!applies("message_logger", "view_edit_history", 777_001));
-        assert!(!applies("message_logger", "clear_message_history", 777_001));
+        assert!(!applies(
+            "message_logger",
+            "remove_deleted_message",
+            777_001
+        ));
+        assert!(!applies("message_logger", "clear_message_logs", 777_001));
     }
 }

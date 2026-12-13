@@ -586,35 +586,35 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             ),
         ],
         "message_logger" => vec![
-            SettingSpec::choice(
-                "deleteStyle",
-                vec![Val::Str("text".into()), Val::Str("overlay".into())],
-                Val::Str("text".into()),
-                "setting-delete-style",
-            ),
             SettingSpec::new(
-                "inlineEdits",
+                "keepDeleted",
                 SettingKind::Bool,
                 Val::Bool(true),
-                "setting-inline-edits",
+                "setting-keep-deleted",
             ),
             SettingSpec::new(
-                "collapseDeleted",
+                "keepEdits",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-keep-edits",
+            ),
+            SettingSpec::new(
+                "keepAttachments",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-keep-attachments",
+            ),
+            SettingSpec::new(
+                "ignoreBots",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-ignore-bots",
+            ),
+            SettingSpec::new(
+                "ignoreSelf",
                 SettingKind::Bool,
                 Val::Bool(false),
-                "setting-collapse-deleted",
-            ),
-            SettingSpec::new(
-                "logDeletes",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-log-deletes",
-            ),
-            SettingSpec::new(
-                "logDeletedAttachments",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-log-deleted-attachments",
+                "setting-ignore-self",
             ),
             SettingSpec::new(
                 "ignoreUsers",
@@ -635,28 +635,22 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-ignore-guilds",
             ),
             SettingSpec::new(
+                "keepAcrossRestarts",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-keep-across-restarts",
+            ),
+            SettingSpec::new(
+                "daysToKeep",
+                SettingKind::Number,
+                Val::Int(30),
+                "setting-days-to-keep",
+            ),
+            SettingSpec::new(
                 "cache_size",
                 SettingKind::Number,
                 Val::Int(5000),
                 "setting-cache-size",
-            ),
-            SettingSpec::new(
-                "ignore_self",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-ignore-self",
-            ),
-            SettingSpec::new(
-                "ignore_bots",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-ignore-bots",
-            ),
-            SettingSpec::new(
-                "show_edits",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-show-edits",
             ),
             SettingSpec::new(
                 "write_log",
