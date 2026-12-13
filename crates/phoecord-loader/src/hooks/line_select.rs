@@ -399,7 +399,7 @@ mod live {
                 else {
                     self.once(
                         2,
-                        "the client's allocator refused a keystroke; key left alone",
+                        "the client's allocator refused a keystroke; the selection stops there",
                     );
                     break;
                 };
@@ -410,7 +410,7 @@ mod live {
                     _ => break,
                 }
             }
-            if seek.steps() > 1 && head != to {
+            if head != to {
                 self.once(3, &format!("the caret stopped at {head}, not {to}"));
             }
             let result = last?;

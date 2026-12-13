@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- ComposerSelect (built-in plugin `composer_select`, off by default, P.88, Windows x64, needs a client restart): in the message box Ctrl+Shift+Up selects from the caret to the start of its paragraph, and to the start of the paragraph before on each further press; Ctrl+Shift+Down to the end, then the end of the next one. The other end of the selection stays, so the keys select everything above or below the caret as in Electron Discord and browsers. Setting `wholeText` goes straight to the start or the end of the whole message. The loader sends the editor's own selection keys through the key dispatch hook CtrlEnterSend uses (both plugins share it); a new structural locator, `composer select` in `phoecord sigs`, finds where the editor keeps its selection.
+
 ### Fixed
 
 - ShowMeYourName: the username next to the nickname stays when you open a profile popout, search or scroll message history: the plugin now rewrites the member objects in REST answers (profile `guild_member`, `/guilds/{id}/members`, message history, search, pins) too, not only the gateway.
