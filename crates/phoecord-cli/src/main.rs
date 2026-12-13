@@ -1505,10 +1505,11 @@ fn phoenix_start(
 
 /// The start of the Phoenix in `client` on macOS (P.93): proxy-only, as Linux starts it without
 /// its loader. Discord's Phoenix is started in place through LaunchServices with the proxy in its
-/// environment (`launch::client_command`); macOS Phoenix has no access screen, so there is no
-/// gate-only start, and the loader (PhoeCord's on-screen layer, P.89) is not put in yet, so the
-/// plugins that work on traffic run and the ones that draw in the client do not. With PhoeCord's
-/// CA not trusted in the keychain every connection would fail: then nothing starts.
+/// environment (`launch::client_command`). The loader (PhoeCord's on-screen layer, P.89) is not
+/// put in yet, so the plugins that work on traffic run and the ones that draw in the client do
+/// not, and there is no gate-only start: Discord's own access screen shows for an account that
+/// has no access, with or without PhoeCord (seen on Stable 2.0.101321). With PhoeCord's CA not
+/// trusted in the keychain every connection would fail: then nothing starts.
 #[cfg(target_os = "macos")]
 fn phoenix_start(
     l: &Launch,
