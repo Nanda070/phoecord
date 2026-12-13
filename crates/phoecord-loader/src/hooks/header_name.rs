@@ -28,7 +28,7 @@ pub const MAX_NODES: usize = 600;
 /// The deepest element looked at.
 pub const MAX_DEPTH: usize = 24;
 /// The bytes of an element's data read.
-const SCAN: usize = 0x400;
+pub(crate) const SCAN: usize = 0x400;
 /// The name's string must start this near the element's start (`+0x10` on 0.1.0.2208).
 pub const NAME_WITHIN: usize = 0x40;
 /// The longest name compared (Discord's names are at most 32 characters).
@@ -71,16 +71,17 @@ fn pointer(p: usize) -> bool {
     (0x10000..0x8000_0000_0000).contains(&p)
 }
 
+/// An element in the tree: its data, its vtable and the size the vtable gives.
 #[derive(Clone, Copy, Debug)]
-struct Node {
-    data: usize,
-    vtable: usize,
-    size: usize,
+pub(crate) struct Node {
+    pub data: usize,
+    pub vtable: usize,
+    pub size: usize,
 }
 
 /// The four words at `addr` as an `AnyElement` (arena, data, vtable, 0) whose vtable is in the
 /// image and gives a sane size and alignment.
-fn element_at(mem: &dyn Memory, image: Image, addr: usize) -> Option<Node> {
+pub(crate) fn element_at(mem: &dyn Memory, image: Image, addr: usize) -> Option<Node> {
     let arena = mem.word(addr)?;
     let data = mem.word(addr + 8)?;
     let vtable = mem.word(addr + 16)?;
@@ -96,7 +97,7 @@ fn element_at(mem: &dyn Memory, image: Image, addr: usize) -> Option<Node> {
     Some(Node { data, vtable, size })
 }
 
-fn word_in(buf: &[u8], o: usize) -> Option<usize> {
+pub(crate) fn word_in(buf: &[u8], o: usize) -> Option<usize> {
     let b = buf.get(o..o + 8)?;
     Some(u64::from_le_bytes(b.try_into().ok()?) as usize)
 }
@@ -129,6 +130,52 @@ fn name_at(mem: &dyn Memory, buf: &[u8], o: usize, names: &[&str], max: usize) -
     }
 }
 
+/// The children of `node`, whose first bytes are `buf`: (slot, whether its parent owns the
+/// slot, the offset in the parent or in its `Vec`). Children are `AnyElement`s inline in the
+/// parent's data, in a `Vec` it points at (owned), or one pointer away (not owned).
+pub(crate) fn children(
+    mem: &dyn Memory,
+    image: Image,
+    node: Node,
+    buf: &[u8],
+) -> Vec<(usize, Node, bool, usize)> {
+    let mut out = Vec::new();
+    let mut o = 0;
+    while o + 8 <= buf.len() {
+        if o + 32 <= buf.len()
+            && let Some(child) = element_at(mem, image, node.data + o)
+        {
+            out.push((node.data + o, child, true, o));
+        }
+        // A `Vec` as (cap, ptr, len) or (ptr, cap, len).
+        if let (Some(a), Some(b), Some(len)) =
+            (word_in(buf, o), word_in(buf, o + 8), word_in(buf, o + 16))
+        {
+            for (cap, ptr) in [(a, b), (b, a)] {
+                if len == 0 || len > MAX_LIST || cap < len || cap > 1 << 20 || !pointer(ptr) {
+                    continue;
+                }
+                for i in 0..len {
+                    let slot = ptr + 32 * i;
+                    let Some(child) = element_at(mem, image, slot) else {
+                        break;
+                    };
+                    out.push((slot, child, true, 32 * i));
+                }
+            }
+        }
+        if let Some(p) = word_in(buf, o)
+            && pointer(p)
+            && p != node.data
+            && let Some(child) = element_at(mem, image, p)
+        {
+            out.push((p, child, false, o));
+        }
+        o += 8;
+    }
+    out
+}
+
 /// How a child was reached.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -151,41 +198,13 @@ struct Walker<'a> {
 impl Walker<'_> {
     /// The children of `node`: (slot, how reached, offset in the parent or its `Vec`).
     fn children(&self, node: Node, buf: &[u8]) -> Vec<(usize, Node, Step, usize)> {
-        let mut out = Vec::new();
-        let mut o = 0;
-        while o + 8 <= buf.len() {
-            if o + 32 <= buf.len()
-                && let Some(child) = element_at(self.mem, self.image, node.data + o)
-            {
-                out.push((node.data + o, child, Step::Owned, o));
-            }
-            // A `Vec` as (cap, ptr, len) or (ptr, cap, len).
-            if let (Some(a), Some(b), Some(len)) =
-                (word_in(buf, o), word_in(buf, o + 8), word_in(buf, o + 16))
-            {
-                for (cap, ptr) in [(a, b), (b, a)] {
-                    if len == 0 || len > MAX_LIST || cap < len || cap > 1 << 20 || !pointer(ptr) {
-                        continue;
-                    }
-                    for i in 0..len {
-                        let slot = ptr + 32 * i;
-                        let Some(child) = element_at(self.mem, self.image, slot) else {
-                            break;
-                        };
-                        out.push((slot, child, Step::Owned, 32 * i));
-                    }
-                }
-            }
-            if let Some(p) = word_in(buf, o)
-                && pointer(p)
-                && p != node.data
-                && let Some(child) = element_at(self.mem, self.image, p)
-            {
-                out.push((p, child, Step::Pointer, o));
-            }
-            o += 8;
-        }
-        out
+        children(self.mem, self.image, node, buf)
+            .into_iter()
+            .map(|(slot, child, owned, offset)| {
+                let step = if owned { Step::Owned } else { Step::Pointer };
+                (slot, child, step, offset)
+            })
+            .collect()
     }
 
     fn visit(&mut self, node: Node, depth: usize) -> Option<Found> {

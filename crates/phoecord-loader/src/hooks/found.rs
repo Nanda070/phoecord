@@ -581,10 +581,17 @@ pub enum View {
     /// (`phoecord_sigs::table::elements::status_bubble_closures`).
     StatusBubble,
     StatusBubble2,
+    /// The closures that render the message row's body on 2.0.x
+    /// (`discord_desktop_message_row::chat::row_body::Lowered`, `phoecord_sigs::table::body`),
+    /// `(out, env, window, cx)`: the message's content, made while GPUI lays the row out, after
+    /// [`View::MessageRow`]'s render returned (`hooks::message_body`). Found structurally only.
+    MessageBody,
+    MessageBody2,
+    MessageBody3,
 }
 
 impl View {
-    pub const ALL: [View; 32] = [
+    pub const ALL: [View; 35] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -617,6 +624,9 @@ impl View {
         View::ServerTooltip,
         View::StatusBubble,
         View::StatusBubble2,
+        View::MessageBody,
+        View::MessageBody2,
+        View::MessageBody3,
     ];
 
     /// The name of the signature that finds this view's render function.
@@ -654,6 +664,9 @@ impl View {
             View::ServerTooltip => "server_tooltip_render",
             View::StatusBubble => "status_bubble_render",
             View::StatusBubble2 => "status_bubble_render_2",
+            View::MessageBody => "message_body_render",
+            View::MessageBody2 => "message_body_render_2",
+            View::MessageBody3 => "message_body_render_3",
         }
     }
 }
@@ -2463,6 +2476,9 @@ mod view_tests {
                     | View::ServerTooltip
                     | View::StatusBubble
                     | View::StatusBubble2
+                    | View::MessageBody
+                    | View::MessageBody2
+                    | View::MessageBody3
                     | View::Avatar2
                     | View::Avatar3
                     | View::Avatar4

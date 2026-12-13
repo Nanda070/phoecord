@@ -1,0 +1,809 @@
+//! The message row's body on 2.0.x (`discord_desktop_message_row::chat::row_body::Lowered`):
+//! MessageLogger's red text and earlier versions where the message's text really is.
+//!
+//! Sunbird's `MessageRow::render`, which the row hooks wrap, does not draw the message's content:
+//! it moves a `Lowered` value into a `gpui::view::ViewElement<Lowered>`, and the body's elements
+//! (the markdown text among them) are made only when GPUI lays the row out, by one of the closures
+//! `phoecord_sigs::table::body` finds ([`View::MessageBody`] and the two after it). So when the
+//! row's render returns its element holds no text: `header_name::find_text` cannot find the
+//! message's text there ("the message's text was not found in its row"), and a text colour on a
+//! wrapper around the row loses to the colour the body's own `Div`s set (the red text stayed
+//! white live on Stable 2.0.101321, 2026-12-13).
+//!
+//! So the row hook ([`super::row_ui`]) looks for the body's view element in the row's element (it
+//! keeps the body's type name, `(pointer, length)`, right after the value), and asks ([`ask`]) for
+//! what the body should get under the body's key: the bytes of its `Lowered`, which the closures
+//! move unchanged. When a closure renders that body ([`BodyHook`]), the asked for is done to the
+//! body's own element: the earlier versions above it, and for the red text the colour written into
+//! every `Div` of the body ([`DivStyle`]), over the colour the client gave it, with a red wrapper
+//! for whatever inherits. Without a body hook or a body in the row the row hook does as before.
+//!
+//! [`OUTLINE_VAR`] logs the element of one body, and of the first one asked for, as vtable RVAs,
+//! for the next look. Not run live yet (2.5.1).
+
+use super::abi::Memory;
+use super::element::{Builders, Child, Composed};
+use super::guard::LogFn;
+use super::header_name::{self, Image, Node};
+use super::kit_draw::KitDraw;
+use super::style::{self, Hsla, Style};
+use super::view_wrap::{RenderCall, ViewHook, ViewHooks};
+use crate::found::View;
+use crate::ui::kit::Node as KitNode;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
+
+/// The views of the body's render closures, in `phoecord_sigs::table::body::RENDERS`' order.
+pub const VIEWS: [View; 3] = [View::MessageBody, View::MessageBody2, View::MessageBody3];
+
+/// Set (to anything but `0`) to log the element of the first body drawn and of the first body a
+/// row asked something of: each element as its vtable's RVA and size, `div` for a `Div` (`div*`
+/// when it sets a text colour of its own), and the elements found in it at their offsets.
+pub const OUTLINE_VAR: &str = "PHOECORD_BODY_OUTLINE";
+
+/// The most bodies waiting for their closure; the oldest is dropped past it.
+const ASKS: usize = 256;
+/// How deep and how many elements a row or a body is looked through.
+const DEPTH: usize = header_name::MAX_DEPTH;
+const NODES: usize = header_name::MAX_NODES;
+/// How deep and how many elements an outline shows.
+const OUTLINE_DEPTH: usize = 6;
+const OUTLINE_NODES: usize = 96;
+
+/// What the loader knows about the body on this build, as addresses of this process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    /// The type name the view element keeps right after the value.
+    pub name: usize,
+    pub name_len: usize,
+    /// The size of a `Lowered`.
+    pub len: usize,
+}
+
+static LAYOUT: OnceLock<Layout> = OnceLock::new();
+static ON: AtomicBool = AtomicBool::new(false);
+
+/// Sets the layout (once).
+pub fn configure(layout: Layout) {
+    let _ = LAYOUT.set(layout);
+}
+
+/// The body's closures are wrapped: from now on the row hook hands the body what is its.
+pub fn set_on() {
+    ON.store(true, Ordering::Release);
+}
+
+/// The layout, while the body's closures are wrapped.
+pub fn layout() -> Option<Layout> {
+    ON.load(Ordering::Acquire).then(|| LAYOUT.get().copied())?
+}
+
+/// FNV-1a, 64 bits.
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// The key of the `Lowered` at `at`: a hash of its `len` bytes. `None` when unreadable or `None`
+/// (its first byte `0xff`, the `Option`'s niche).
+pub fn key(mem: &dyn Memory, at: usize, len: usize) -> Option<u64> {
+    let mut bytes = vec![0u8; len];
+    (mem.read(at, &mut bytes) && bytes.first() != Some(&0xff)).then(|| fnv(&bytes))
+}
+
+/// Where the body was found in a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InRow {
+    /// The address of its `Lowered`.
+    pub lowered: usize,
+    /// How deep its view element is, the row's element being 0.
+    pub depth: usize,
+}
+
+/// Walks the element tree at `out` depth first: `visit(node, depth)` for each element reached,
+/// until it returns `Some`.
+fn walk<T>(
+    mem: &dyn Memory,
+    image: Image,
+    root: Node,
+    mut visit: impl FnMut(Node, usize, &[u8]) -> Option<T>,
+) -> Option<T> {
+    let mut seen = HashSet::new();
+    let mut stack = vec![(root, 0usize)];
+    while let Some((node, depth)) = stack.pop() {
+        if seen.len() >= NODES || depth > DEPTH || !seen.insert(node.data) {
+            continue;
+        }
+        let mut buf = vec![0u8; node.size.min(header_name::SCAN)];
+        if !mem.read(node.data, &mut buf) {
+            continue;
+        }
+        if let Some(found) = visit(node, depth, &buf) {
+            return Some(found);
+        }
+        let children = header_name::children(mem, image, node, &buf);
+        // Reversed, so the first child is looked at first.
+        for (_, child, _, _) in children.into_iter().rev() {
+            stack.push((child, depth + 1));
+        }
+    }
+    None
+}
+
+/// The body in the row's element at `out`: the view element whose data keeps the body's type
+/// name, `(pointer, length)`, the `Lowered` right before it.
+pub fn find_in_row(mem: &dyn Memory, image: Image, out: usize, layout: Layout) -> Option<InRow> {
+    let root = header_name::element_at(mem, image, out)?;
+    walk(mem, image, root, |node, depth, buf| {
+        (layout.len..buf.len().saturating_sub(15))
+            .step_by(8)
+            .find(|&o| {
+                header_name::word_in(buf, o) == Some(layout.name)
+                    && header_name::word_in(buf, o + 8) == Some(layout.name_len)
+            })
+            .map(|o| InRow {
+                lowered: node.data + o - layout.len,
+                depth,
+            })
+    })
+}
+
+/// What a row asks of its body.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ask {
+    pub message: u64,
+    /// The text's colour (a deleted message's red).
+    pub text: Option<Hsla>,
+    /// MessageLogger's earlier versions, above the body.
+    pub edits: Option<KitNode>,
+}
+
+#[derive(Default)]
+struct Asks {
+    map: HashMap<u64, Ask>,
+    order: VecDeque<u64>,
+    /// Asks dropped before their body was drawn.
+    dropped: usize,
+}
+
+fn asks() -> std::sync::MutexGuard<'static, Asks> {
+    static ASKED: OnceLock<Mutex<Asks>> = OnceLock::new();
+    ASKED
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Asks `ask` of the body whose key is `key`, for when a closure draws it. The number of asks
+/// dropped unanswered so far (the oldest goes past [`ASKS`]).
+pub fn ask(key: u64, ask: Ask) -> usize {
+    let mut asks = asks();
+    if asks.map.insert(key, ask).is_none() {
+        asks.order.push_back(key);
+    }
+    while asks.order.len() > ASKS {
+        if let Some(old) = asks.order.pop_front()
+            && asks.map.remove(&old).is_some()
+        {
+            asks.dropped += 1;
+        }
+    }
+    asks.dropped
+}
+
+/// What was asked of the body whose key is `key`, taken.
+fn answer(key: u64) -> Option<Ask> {
+    asks().map.remove(&key)
+}
+
+thread_local! {
+    /// What the bodies being drawn on this thread were asked, innermost last.
+    static DRAWING: RefCell<Vec<Option<Ask>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// How the client's `Styled::style` of a `Div` reaches its `StyleRefinement`, read from that
+/// function's own code (Stable 2.0.101321, `0x149e02830`):
+///
+/// ```text
+/// sub rsp, 0x28; mov rax, [rcx]; test rax, rax; je ok
+/// cmp byte [rax + flag], 0; je panic          ; a taken Div
+/// ok: mov rax, [rcx + boxed]; mov rax, [rax + style]; add rsp, 0x28; ret
+/// ```
+///
+/// Read without calling it: a `Div` it would panic on is skipped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DivStyle {
+    flag: usize,
+    boxed: usize,
+    style: usize,
+}
+
+impl DivStyle {
+    /// The shape above in `code`, the accessor's first bytes.
+    pub fn decode(code: &[u8]) -> Option<DivStyle> {
+        let head: &[u8] = &[
+            0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x01, 0x48, 0x85, 0xC0, 0x74, 0x06, 0x80, 0x78,
+        ];
+        let rest = code.strip_prefix(head)?;
+        let (&[flag, 0x00, 0x74, _, 0x48, 0x8B, 0x41, boxed, 0x48, 0x8B, 0x80], rest) =
+            rest.split_first_chunk::<11>()?
+        else {
+            return None;
+        };
+        let style = u32::from_le_bytes(*rest.first_chunk::<4>()?) as usize;
+        let tail = rest.get(4..9)?;
+        (tail == [0x48, 0x83, 0xC4, 0x28, 0xC3]).then_some(DivStyle {
+            flag: flag.into(),
+            boxed: boxed.into(),
+            style,
+        })
+    }
+
+    /// The `StyleRefinement` of the `Div` at `div`; `None` where the accessor would panic or a
+    /// word is unreadable.
+    pub fn of(self, mem: &dyn Memory, div: usize) -> Option<usize> {
+        let head = mem.word(div)?;
+        if head != 0 {
+            let mut flag = [0u8];
+            if !mem.read(head.checked_add(self.flag)?, &mut flag) || flag[0] == 0 {
+                return None;
+            }
+        }
+        let boxed = mem.word(div.checked_add(self.boxed)?)?;
+        let style = mem.word(boxed.checked_add(self.style)?)?;
+        (style >= 0x10000).then_some(style)
+    }
+}
+
+/// Where an element vtable's `inner_element` (its fourth word) finds the element in its data:
+/// `lea rax, [rcx + n]` (`n`), or `mov rax, rcx` (0).
+pub fn inner_offset(mem: &dyn Memory, vtable: usize) -> Option<usize> {
+    let inner = mem.word(vtable.checked_add(24)?)?;
+    let mut code = [0u8; 7];
+    if !mem.read(inner, &mut code) {
+        return None;
+    }
+    match code {
+        [0x48, 0x8D, 0x81, a, b, c, d] => Some(u32::from_le_bytes([a, b, c, d]) as usize),
+        [0x48, 0x8D, 0x41, n, ..] => Some(n.into()),
+        [0x48, 0x89, 0xC8, ..] => Some(0),
+        _ => None,
+    }
+}
+
+/// The text colour forced into the body's `Div`s.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Recoloured {
+    /// `Div`s whose text colour was written.
+    pub divs: usize,
+    /// Of them, those that had a colour of their own.
+    pub had_colour: usize,
+}
+
+/// Writes `color` as the text colour of every `Div` (an element whose vtable is `div_vtable`) in
+/// the tree at `root`.
+///
+/// # Safety
+/// `root` is an element the client has just made and not yet laid out, on its UI thread, and
+/// `how` decodes this build's `Styled::style`.
+pub(crate) unsafe fn recolour(
+    mem: &dyn Memory,
+    image: Image,
+    root: Node,
+    div_vtable: usize,
+    how: DivStyle,
+    color: Hsla,
+) -> Recoloured {
+    let Some(inner) = inner_offset(mem, div_vtable) else {
+        return Recoloured::default();
+    };
+    let mut done = Recoloured::default();
+    walk::<()>(mem, image, root, |node, _, _| {
+        if node.vtable != div_vtable {
+            return None;
+        }
+        let Some(style) = node.data.checked_add(inner).and_then(|div| how.of(mem, div)) else {
+            return None;
+        };
+        // SAFETY: `style` is this `Div`'s own `StyleRefinement`, as the client's accessor would
+        // return it, in an element not yet laid out (the caller's contract); the colour is an
+        // `Option<Hsla>`, written in place.
+        unsafe {
+            if style::has_text_color(style as *const u8) {
+                done.had_colour += 1;
+            }
+            style::force_text_color(style as *mut u8, color);
+        }
+        done.divs += 1;
+        None
+    });
+    done
+}
+
+/// The element tree at `root` as one line: each element's vtable RVA and size.
+pub(crate) fn outline(
+    mem: &dyn Memory,
+    image: Image,
+    root: Node,
+    div: Option<(usize, DivStyle)>,
+) -> String {
+    fn one(
+        mem: &dyn Memory,
+        image: Image,
+        node: Node,
+        depth: usize,
+        div: Option<(usize, DivStyle)>,
+        seen: &mut HashSet<usize>,
+        out: &mut String,
+    ) {
+        use std::fmt::Write;
+        let _ = write!(
+            out,
+            "{:#x}/{:#x}",
+            node.vtable.wrapping_sub(image.base),
+            node.size
+        );
+        if let Some((vtable, how)) = div
+            && vtable == node.vtable
+        {
+            let own = inner_offset(mem, vtable)
+                .and_then(|inner| how.of(mem, node.data + inner))
+                // SAFETY: a `Div`'s own style, only read.
+                .is_some_and(|style| unsafe { style::has_text_color(style as *const u8) });
+            out.push_str(if own { " div*" } else { " div" });
+        }
+        if depth >= OUTLINE_DEPTH || seen.len() >= OUTLINE_NODES || !seen.insert(node.data) {
+            return;
+        }
+        let mut buf = vec![0u8; node.size.min(header_name::SCAN)];
+        if !mem.read(node.data, &mut buf) {
+            return;
+        }
+        let children = header_name::children(mem, image, node, &buf);
+        if children.is_empty() {
+            return;
+        }
+        out.push_str(" {");
+        for (i, (slot, child, owned, offset)) in children.into_iter().enumerate() {
+            if seen.contains(&child.data) {
+                continue;
+            }
+            let at = if owned && slot == node.data + offset {
+                format!("+{offset:#x}")
+            } else if owned {
+                format!("[]+{offset:#x}")
+            } else {
+                format!("*+{offset:#x}")
+            };
+            let _ = write!(out, "{}{at}: ", if i == 0 { " " } else { ", " });
+            one(mem, image, child, depth + 1, div, seen, out);
+        }
+        out.push_str(" }");
+    }
+    let mut out = String::new();
+    one(mem, image, root, 0, div, &mut HashSet::new(), &mut out);
+    out
+}
+
+/// The hook on one of the body's closures.
+pub struct BodyHook<M> {
+    memory: M,
+    builders: Builders,
+    image: Image,
+    /// Where the `Option<Lowered>` is in what `env` points at.
+    cell: usize,
+    layout: Layout,
+    /// How a `Div`'s style is reached; `None`: the red goes on a wrapper only.
+    div_style: Option<DivStyle>,
+    key_base: usize,
+    outline: bool,
+    log: LogFn,
+}
+
+/// What was logged, once each.
+static SAID_OUTLINE_ANY: AtomicBool = AtomicBool::new(false);
+static SAID_OUTLINE_ASKED: AtomicBool = AtomicBool::new(false);
+static SAID_EDITS: AtomicBool = AtomicBool::new(false);
+static SAID_RED: AtomicBool = AtomicBool::new(false);
+static SAID_FAILED: AtomicBool = AtomicBool::new(false);
+
+fn once(flag: &AtomicBool) -> bool {
+    !flag.swap(true, Ordering::Relaxed)
+}
+
+impl<M: Memory + Send + Sync + 'static> BodyHook<M> {
+    /// # Safety
+    /// `builders` must be the client's own functions (with the style functions), the hook may
+    /// run only around the body's render closure whose cell is at `cell`, on the thread that
+    /// draws it, and `layout` must be this build's.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn new(
+        memory: M,
+        builders: Builders,
+        image: Image,
+        cell: usize,
+        layout: Layout,
+        div_style: Option<DivStyle>,
+        key_base: usize,
+        log: LogFn,
+    ) -> Self {
+        BodyHook {
+            memory,
+            builders,
+            image,
+            cell,
+            layout,
+            div_style,
+            key_base,
+            outline: std::env::var(OUTLINE_VAR).is_ok_and(|v| !v.is_empty() && v != "0"),
+            log,
+        }
+    }
+
+    /// The key of the body this call renders.
+    fn key_of(&self, call: &RenderCall) -> Option<u64> {
+        let cell = self.memory.word(call.state)?.checked_add(self.cell)?;
+        key(&self.memory, cell, self.layout.len)
+    }
+
+    fn outline_of(&self, root: Node, div: Option<usize>) -> String {
+        outline(
+            &self.memory,
+            self.image,
+            root,
+            div.zip(self.div_style),
+        )
+    }
+
+    /// Does `ask` to the body element at `out`.
+    fn apply(&self, out: usize, ask: &Ask) {
+        let Some(root) = header_name::element_at(&self.memory, self.image, out) else {
+            if once(&SAID_FAILED) {
+                (self.log)("message rows: body: its element could not be read; left as drawn");
+            }
+            return;
+        };
+        let kit = KitDraw {
+            builders: &self.builders,
+            key_base: self.key_base,
+        };
+        // SAFETY: the builders are the client's own and this runs right after the body's render
+        // closure, on its thread (`new`'s contract); the drawn child is used once.
+        let edits: Vec<Child> = ask
+            .edits
+            .iter()
+            .filter_map(|node| unsafe { kit.draw(node) })
+            .collect();
+        let composed = Composed {
+            around: ask.text.map(|color| Style {
+                text_color: Some(color),
+                ..Style::default()
+            }),
+            above: &edits,
+            ..Composed::default()
+        };
+        // SAFETY: as above; `out` holds the element the closure has just written.
+        match unsafe { self.builders.compose(&self.memory, out, &composed) } {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(e) => {
+                if once(&SAID_FAILED) {
+                    (self.log)(&format!("message rows: body: not composed ({e:?})"));
+                }
+                return;
+            }
+        }
+        // Our root is a `Div`: its vtable tells the client's `Div`s.
+        let div = self.memory.word(out + 16);
+        if !edits.is_empty() && once(&SAID_EDITS) {
+            (self.log)(
+                "message rows: edits: above the message's body (drawn by the body's render closure)",
+            );
+        }
+        if let Some(color) = ask.text {
+            let done = match (div, self.div_style) {
+                // SAFETY: `root` is the body's element as the closure made it, not laid out yet,
+                // on this thread; `how` was decoded from this build's accessor.
+                (Some(div), Some(how)) => unsafe {
+                    recolour(&self.memory, self.image, root, div, how, color)
+                },
+                _ => Recoloured::default(),
+            };
+            if once(&SAID_RED) {
+                (self.log)(&format!(
+                    "message rows: deleted text: red in the body ({} of its divs coloured, {} had a colour of their own{})",
+                    done.divs,
+                    done.had_colour,
+                    if self.div_style.is_some() {
+                        ""
+                    } else {
+                        "; the div style accessor was not recognised, only a red wrapper"
+                    },
+                ));
+            }
+        }
+        if self.outline && once(&SAID_OUTLINE_ASKED) {
+            (self.log)(&format!(
+                "message rows: body outline (asked: red {}, edits {}): {}",
+                ask.text.is_some(),
+                ask.edits.is_some(),
+                self.outline_of(root, div)
+            ));
+        }
+    }
+}
+
+impl<M: Memory + Send + Sync + 'static> ViewHook for BodyHook<M> {
+    fn before(&self, call: &RenderCall) {
+        let asked = self.key_of(call).and_then(answer);
+        DRAWING.with(|d| d.borrow_mut().push(asked));
+    }
+
+    fn after(&self, call: &RenderCall) {
+        let asked = DRAWING.with(|d| d.borrow_mut().pop()).flatten();
+        if self.outline
+            && once(&SAID_OUTLINE_ANY)
+            && let Some(root) = header_name::element_at(&self.memory, self.image, call.out)
+        {
+            (self.log)(&format!(
+                "message rows: body outline (first body, {}): {}",
+                call.view.signature(),
+                self.outline_of(root, None)
+            ));
+        }
+        if let Some(ask) = asked {
+            self.apply(call.out, &ask);
+        }
+    }
+}
+
+/// Registers a [`BodyHook`] on each closure, `cells` in [`VIEWS`]' order.
+///
+/// # Safety
+/// As [`BodyHook::new`], for each closure and its cell.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn add<M: Memory + Clone + Send + Sync + 'static>(
+    hooks: &mut ViewHooks,
+    memory: M,
+    builders: Builders,
+    image: Image,
+    cells: &[usize],
+    layout: Layout,
+    div_style: Option<DivStyle>,
+    key_base: usize,
+    log: LogFn,
+) {
+    for (&view, &cell) in VIEWS.iter().zip(cells) {
+        // SAFETY: forwarded from the caller's contract.
+        let hook = unsafe {
+            BodyHook::new(
+                memory.clone(),
+                builders,
+                image,
+                cell,
+                layout,
+                div_style,
+                key_base,
+                log.clone(),
+            )
+        };
+        hooks.add(view, hook);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first bytes of `Styled::style` of a `Div` on Stable 2.0.101321 (`0x149e02830`).
+    const STABLE_STYLE: [u8; 34] = [
+        0x48, 0x83, 0xec, 0x28, 0x48, 0x8b, 0x01, 0x48, 0x85, 0xc0, 0x74, 0x06, 0x80, 0x78, 0x10,
+        0x00, 0x74, 0x10, 0x48, 0x8b, 0x41, 0x08, 0x48, 0x8b, 0x80, 0x10, 0x04, 0x00, 0x00, 0x48,
+        0x83, 0xc4, 0x28, 0xc3,
+    ];
+
+    #[test]
+    fn the_div_style_accessor_of_stable_is_read() {
+        let how = DivStyle::decode(&STABLE_STYLE).unwrap();
+        assert_eq!(
+            how,
+            DivStyle {
+                flag: 0x10,
+                boxed: 8,
+                style: 0x410
+            }
+        );
+        let mut other = STABLE_STYLE;
+        other[3] = 0x38;
+        assert_eq!(DivStyle::decode(&other), None);
+        assert_eq!(DivStyle::decode(&STABLE_STYLE[..30]), None);
+    }
+
+    /// Stand-in memory: bytes at addresses.
+    #[derive(Default, Clone)]
+    struct Bytes(std::sync::Arc<Mutex<HashMap<usize, u8>>>);
+
+    impl Bytes {
+        fn put(&self, at: usize, bytes: &[u8]) {
+            let mut map = self.0.lock().unwrap();
+            for (i, b) in bytes.iter().enumerate() {
+                map.insert(at + i, *b);
+            }
+        }
+        fn word(&self, at: usize, w: usize) {
+            self.put(at, &(w as u64).to_le_bytes());
+        }
+    }
+
+    impl Memory for Bytes {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            let map = self.0.lock().unwrap();
+            buf.iter_mut().enumerate().all(|(i, b)| {
+                map.get(&(addr + i)).is_some_and(|v| {
+                    *b = *v;
+                    true
+                })
+            })
+        }
+    }
+
+    const IMAGE: Image = Image {
+        base: 0x1_4000_0000,
+        len: 0x1000_0000,
+    };
+    /// A box element's vtable, the body view element's, a `Div`'s.
+    const BOX: usize = 0x1_4100_0000;
+    const VIEW: usize = 0x1_4100_1000;
+    const DIV: usize = 0x1_4100_2000;
+    const NAME: usize = 0x1_4200_0000;
+    const LEN: usize = 0x48;
+
+    fn vtable(mem: &Bytes, at: usize, size: usize, inner: &[u8]) {
+        let code = at + 0x800;
+        mem.word(at, code);
+        mem.word(at + 8, size);
+        mem.word(at + 16, 8);
+        mem.word(at + 24, code);
+        mem.put(code, inner);
+    }
+
+    /// Zeroed data of `len` bytes at `at`.
+    fn zeros(mem: &Bytes, at: usize, len: usize) {
+        mem.put(at, &vec![0u8; len]);
+    }
+
+    /// `[arena, data, vtable, 0]` at `slot`.
+    fn element(mem: &Bytes, slot: usize, data: usize, vtable: usize) {
+        mem.word(slot, 1);
+        mem.word(slot + 8, data);
+        mem.word(slot + 16, vtable);
+        mem.word(slot + 24, 0);
+    }
+
+    /// A row: a box holding the body's view element at +0x20 of its data.
+    fn row(mem: &Bytes) -> (usize, usize) {
+        vtable(mem, BOX, 0x80, &[0x48, 0x89, 0xC8]);
+        vtable(mem, VIEW, 0x420, &[0x48, 0x89, 0xC8]);
+        let (out, boxed, view) = (0x10_0000, 0x20_0000, 0x30_0000);
+        zeros(mem, boxed, 0x80);
+        zeros(mem, view, 0x420);
+        element(mem, out, boxed, BOX);
+        element(mem, boxed + 0x20, view, VIEW);
+        // The `Lowered` at +0x330, the name after it.
+        let lowered = view + 0x330;
+        mem.put(lowered, &[7; LEN]);
+        mem.word(lowered + LEN, NAME);
+        mem.word(lowered + LEN + 8, 0x34);
+        (out, lowered)
+    }
+
+    #[test]
+    fn the_body_is_found_in_its_row_by_the_name_beside_it() {
+        let mem = Bytes::default();
+        let (out, lowered) = row(&mem);
+        let layout = Layout {
+            name: NAME,
+            name_len: 0x34,
+            len: LEN,
+        };
+        assert_eq!(
+            find_in_row(&mem, IMAGE, out, layout),
+            Some(InRow { lowered, depth: 1 })
+        );
+        let other = Layout {
+            name: NAME + 8,
+            ..layout
+        };
+        assert_eq!(find_in_row(&mem, IMAGE, out, other), None);
+        // The key is the value's: the same bytes moved elsewhere give the same key.
+        let moved = 0x50_0000;
+        mem.put(moved, &[7; LEN]);
+        assert_eq!(key(&mem, lowered, LEN), key(&mem, moved, LEN));
+        mem.put(moved, &[0xff]);
+        assert_eq!(key(&mem, moved, LEN), None, "a taken Option");
+    }
+
+    #[test]
+    fn an_ask_is_answered_once_and_the_oldest_go_past_the_limit() {
+        let first = Ask {
+            message: 1,
+            text: None,
+            edits: None,
+        };
+        let base = 0xABC0_0000_0000;
+        ask(base, first.clone());
+        assert_eq!(answer(base), Some(first.clone()));
+        assert_eq!(answer(base), None);
+        let before = asks().dropped;
+        for i in 0..(ASKS as u64 + 2) {
+            ask(base + 1 + i, first.clone());
+        }
+        assert!(asks().dropped >= before + 2);
+        assert_eq!(answer(base + 1), None, "dropped");
+        assert!(answer(base + ASKS as u64 + 2).is_some());
+    }
+
+    #[test]
+    fn every_div_of_the_body_gets_the_colour() {
+        let mem = Bytes::default();
+        // A `Div` element: its `Div` at +0x88 of its data, the `Div`'s first word 0, its box
+        // pointer at +8, the style pointer at +0x410 of the box. The styles are real buffers:
+        // `recolour` writes through raw pointers.
+        vtable(&mem, DIV, 0x110, &[0x48, 0x8D, 0x81, 0x88, 0, 0, 0]);
+        vtable(&mem, BOX, 0x80, &[0x48, 0x89, 0xC8]);
+        let mut styles = [vec![0u8; 0x280], vec![0u8; 0x280]];
+        // The second has a colour of its own.
+        styles[1][0x88] = 1;
+        let root_data = 0x60_0000;
+        zeros(&mem, root_data, 0x80);
+        for (i, style) in styles.iter_mut().enumerate() {
+            let (data, boxed) = (0x61_0000 + i * 0x1_0000, 0x80_0000 + i * 0x1_0000);
+            zeros(&mem, data, 0x110);
+            mem.word(data + 0x88 + 8, boxed);
+            zeros(&mem, boxed, 0x420);
+            mem.word(boxed + 0x410, style.as_mut_ptr() as usize);
+            element(&mem, root_data + 0x20 * i, data, DIV);
+        }
+        let root = Node {
+            data: root_data,
+            vtable: BOX,
+            size: 0x80,
+        };
+        let how = DivStyle::decode(&STABLE_STYLE).unwrap();
+        let line = outline(&mem, IMAGE, root, Some((DIV, how)));
+        assert!(line.starts_with("0x1000000/0x80 {"), "{line}");
+        assert!(line.contains("0x1002000/0x110 div,"), "{line}");
+        assert!(line.contains("0x1002000/0x110 div* }"), "{line}");
+        let red = Hsla::rgb(0xF23F43, 1.0);
+        // SAFETY: both `Div`s point at writable 0x280-byte buffers.
+        let done = unsafe { recolour(&mem, IMAGE, root, DIV, how, red) };
+        assert_eq!(
+            done,
+            Recoloured {
+                divs: 2,
+                had_colour: 1
+            }
+        );
+        for style in &styles {
+            // SAFETY: a refinement of 0x280 bytes.
+            assert!(unsafe { style::has_text_color(style.as_ptr()) });
+        }
+    }
+
+    #[test]
+    fn a_taken_div_is_skipped() {
+        let mem = Bytes::default();
+        let how = DivStyle::decode(&STABLE_STYLE).unwrap();
+        let (div, head) = (0x90_0000, 0x91_0000);
+        mem.word(div, head);
+        zeros(&mem, head, 0x20);
+        assert_eq!(how.of(&mem, div), None, "the accessor would panic");
+        mem.put(head + 0x10, &[1]);
+        mem.word(div + 8, 0x92_0000);
+        mem.word(0x92_0000 + 0x410, 0x93_0000);
+        assert_eq!(how.of(&mem, div), Some(0x93_0000));
+    }
+}

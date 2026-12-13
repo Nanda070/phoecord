@@ -454,6 +454,30 @@ pub unsafe fn write(into: *mut u8, style: &Style) -> bool {
     true
 }
 
+/// Whether the `StyleRefinement` at `from` sets a text colour of its own.
+///
+/// # Safety
+/// As [`write()`]: `from` is a `StyleRefinement` of the matched build, readable.
+pub unsafe fn has_text_color(from: *const u8) -> bool {
+    // SAFETY: the tag is inside the style, by the caller's contract; read unaligned.
+    unsafe { from.add(TEXT_COLOR).cast::<u32>().read_unaligned() != NONE }
+}
+
+/// Sets the text colour of the `StyleRefinement` at `into` to `color`, whatever it was (a
+/// deleted message's text in red over the colour the client's own `Div` gives it).
+/// `Option<Hsla>` owns nothing, so the old value is written over without a drop.
+///
+/// # Safety
+/// As [`write()`]: `into` is a `StyleRefinement` of the matched build, readable and writable,
+/// not borrowed elsewhere while this runs.
+pub unsafe fn force_text_color(into: *mut u8, color: Hsla) {
+    let field = words(TEXT_COLOR, NONE, SOME, &parts(color));
+    // SAFETY: the field lies inside the style, by the caller's contract.
+    unsafe {
+        std::ptr::copy_nonoverlapping(field.bytes.as_ptr(), into.add(field.at), field.bytes.len())
+    };
+}
+
 #[cfg(test)]
 pub(crate) mod stand_in {
     //! The unset tags the client's `StyleRefinement::default` writes, for every field here.
@@ -642,6 +666,33 @@ mod tests {
             [0.1, 0.2, 0.3, 0.4]
         );
         assert!(style.0[0x168..0x198].iter().all(|b| *b == 0));
+    }
+
+    #[test]
+    fn a_text_colour_is_forced_over_one_already_set() {
+        let mut style = fresh();
+        let green = Style {
+            text_color: Some(Hsla::rgb(0x00ff00, 1.0)),
+            ..Style::default()
+        };
+        // SAFETY: a fresh refinement of `SIZE` bytes.
+        unsafe {
+            assert!(!has_text_color(style.0.as_ptr()));
+            assert!(write(style.0.as_mut_ptr(), &green));
+            assert!(has_text_color(style.0.as_ptr()));
+            let red = Hsla::rgb(0xF23F43, 1.0);
+            force_text_color(style.0.as_mut_ptr(), red);
+            assert_eq!(word(&style, TEXT_COLOR), SOME);
+            assert_eq!(
+                [4, 8, 12, 16].map(|o| float(&style, TEXT_COLOR + o)),
+                parts(red)
+            );
+        }
+        // Nothing else moved: the rest is as a fresh one.
+        let mut other = fresh();
+        let at = TEXT_COLOR..TEXT_COLOR + 20;
+        other.0[at.clone()].copy_from_slice(&style.0[at]);
+        assert_eq!(other.0, style.0);
     }
 
     #[test]
