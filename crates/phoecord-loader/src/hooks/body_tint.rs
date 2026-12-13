@@ -6,23 +6,33 @@
 //! `message-logger` plugin draws deleted messages in red with. `MessageRow::render` calls the
 //! body's builder (`build_message_body(&message, &mut config, ..)`, sigs'
 //! `locate::message::message_body`) with a config on its own stack; the config keeps the body
-//! text's colours as `0xRRGGBBAA` words (`row_colors`): the default one at `+0` and the one of a
-//! message still sending at `+0x34`. The builder bakes them into the text it lays out, so a colour
-//! written onto the body's `Div`s afterwards loses to them (the text stayed white live on Stable
-//! 2.0.101321, 2026-12-13). For a deleted message the hook puts the red into both words while the
-//! builder runs and puts the client's colours back after. Links, mentions and code keep their own
+//! text's colours as `0xRRGGBBAA` words (`row_colors`), the body text's own at `+0`. The builder
+//! bakes it into the text it lays out, so a colour written onto the body's `Div`s afterwards loses
+//! to it (the text stayed white live on Stable 2.0.101321, 2026-12-13). For a deleted message the
+//! hook puts the red into that word while the builder runs and puts the client's colour back
+//! after. Links, mentions and code keep their own
 //! colours (they are not the body's default text colour), as in Sunbird.
 //!
 //! On Stable 2.0.101321 the builder is the one function `MessageRow::render` calls with the
 //! config (the message id at `+0x1f8`, the colours at `config + 0xd0`), and the caller fills the
-//! colours by copying 0x48 bytes (18 colours) out of a theme global, so `+0x34` is inside it.
+//! colours by copying 0x48 bytes (18 colours) out of a theme global.
+//!
+//! Sunbird also writes `+0x34`, which it calls the colour of a message still sending. On Stable
+//! 2.0.101321 it is not a text colour: the row's background helper (called through the builder
+//! with the colours, the message's flags and the row's state) takes `+0x34` as the fill it falls
+//! back to (`+0x8` for a message flagged at `+0x261`, `+0x20`/`+0x2c` for the other states,
+//! `+0x38`/`+0x40` for a gradient), which is the hover background: written red, a hovered deleted
+//! row turned solid red over its red text (live, 2026-12-13). So only `+0` is written ([`TEXT`]),
+//! and every background word keeps the client's colour.
 //!
 //! Nothing but the config the builder is handed is written, at offsets decoded from this image,
 //! and only when the default colour read there is not a transparent one.
 
-/// The colour of a message still sending, after the default one in `row_colors` (Sunbird's
-/// `ROW_COLORS_MUTED_DELTA`).
-pub const MUTED_DELTA: usize = 0x34;
+/// The body text's colour in `row_colors`.
+pub const TEXT: usize = 0;
+
+/// The row's hover fill in `row_colors` (Sunbird's `ROW_COLORS_MUTED_DELTA`), never written.
+pub const HOVER_FILL: usize = 0x34;
 
 /// Sunbird's red as GPUI packs a colour, `0xRRGGBBAA`.
 pub const RED_RGBA: u32 = rgba(phoecord_plugins::message_logger::RED);
@@ -44,11 +54,11 @@ pub struct Layout {
 }
 
 /// Runs `build` with the body text in `color` when `red(id)` says the message is drawn in red,
-/// and puts the config's colours back after.
+/// and puts the config's colour back after.
 ///
 /// # Safety
 /// `message` and `config` must be the builder's live arguments, `message + layout.message_id`
-/// 8 readable bytes and `config + layout.row_colors + MUTED_DELTA + 4` writable (the layout
+/// 8 readable bytes and `config + layout.row_colors + TEXT + 4` writable (the layout
 /// decoded from this image's builder).
 pub unsafe fn tinting<R>(
     message: *const u8,
@@ -71,21 +81,18 @@ pub unsafe fn tinting<R>(
     if id == 0 || !red(id) {
         return build();
     }
-    // SAFETY: what the caller promises; the two words are the config's own, put back below.
+    // SAFETY: what the caller promises; the word is the config's own, put back below.
     unsafe {
-        let default = config.add(layout.row_colors).cast::<u32>();
-        let muted = config.add(layout.row_colors + MUTED_DELTA).cast::<u32>();
-        let (saved_default, saved_muted) = (default.read_unaligned(), muted.read_unaligned());
+        let text = config.add(layout.row_colors + TEXT).cast::<u32>();
+        let saved = text.read_unaligned();
         // A text colour the client draws with is not transparent: anything else is not the
         // block this hook was written against, and is left alone.
-        if saved_default & 0xFF == 0 {
+        if saved & 0xFF == 0 {
             return build();
         }
-        default.write_unaligned(color);
-        muted.write_unaligned(color);
+        text.write_unaligned(color);
         let out = build();
-        default.write_unaligned(saved_default);
-        muted.write_unaligned(saved_muted);
+        text.write_unaligned(saved);
         out
     }
 }
@@ -196,15 +203,15 @@ mod tests {
     const WHITE: u32 = 0xDBDE_E1FF;
     const GREY: u32 = 0x8080_80FF;
 
-    /// Runs the hook on a message `id` and a config with the client's colours; what the build saw
-    /// and what the config holds after.
+    /// Runs the hook on a message `id` and a config with the client's text colour and hover
+    /// fill; what the build saw and what the config holds after.
     fn run(id: u64, red: bool) -> ([u32; 2], [u32; 2]) {
         let mut message = [0u8; 0x18];
         message[0x10..].copy_from_slice(&id.to_le_bytes());
-        let mut config = [0u8; 0x20 + MUTED_DELTA + 4];
+        let mut config = [0u8; 0x20 + HOVER_FILL + 4];
         let word = |c: &[u8], at: usize| u32::from_le_bytes(c[at..at + 4].try_into().unwrap());
         config[0x20..0x24].copy_from_slice(&WHITE.to_le_bytes());
-        config[0x20 + MUTED_DELTA..].copy_from_slice(&GREY.to_le_bytes());
+        config[0x20 + HOVER_FILL..].copy_from_slice(&GREY.to_le_bytes());
         let ptr = config.as_mut_ptr();
         // SAFETY: buffers of the sizes the layout asks for; the build reads the live config.
         let seen = unsafe {
@@ -218,20 +225,21 @@ mod tests {
                     red
                 },
                 || {
-                    let c = std::slice::from_raw_parts(ptr, 0x20 + MUTED_DELTA + 4);
-                    [word(c, 0x20), word(c, 0x20 + MUTED_DELTA)]
+                    let c = std::slice::from_raw_parts(ptr, 0x20 + HOVER_FILL + 4);
+                    [word(c, 0x20), word(c, 0x20 + HOVER_FILL)]
                 },
             )
         };
         (
             seen,
-            [word(&config, 0x20), word(&config, 0x20 + MUTED_DELTA)],
+            [word(&config, 0x20), word(&config, 0x20 + HOVER_FILL)],
         )
     }
 
     #[test]
-    fn a_deleted_message_is_built_in_red_and_the_colours_go_back() {
-        assert_eq!(run(ID, true), ([RED_RGBA; 2], [WHITE, GREY]));
+    fn a_deleted_message_is_built_with_red_text_only_and_the_colour_goes_back() {
+        // The hover fill keeps the client's colour while the body is built, too.
+        assert_eq!(run(ID, true), ([RED_RGBA, GREY], [WHITE, GREY]));
     }
 
     #[test]
@@ -243,7 +251,7 @@ mod tests {
     fn a_block_without_a_visible_text_colour_is_left_alone() {
         let mut message = [0u8; 0x18];
         message[0x10..].copy_from_slice(&ID.to_le_bytes());
-        let mut config = [0u8; 0x20 + MUTED_DELTA + 4];
+        let mut config = [0u8; 0x20 + HOVER_FILL + 4];
         // SAFETY: buffers of the sizes the layout asks for.
         unsafe {
             tinting(
