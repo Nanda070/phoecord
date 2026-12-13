@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- RadialStatus (P.85): the ring no longer makes avatars bigger. As in Gibbu's theme it lies on the avatar's own edge and the picture is drawn a little smaller inside it (a 32 px avatar: 24 px picture, a 2 px gap, a 2 px ring), so rings in the lists no longer nearly touch.
 - RadialStatus (P.85) rings every avatar the client knows a status for: the ring takes the status the client gave that avatar (no lookup of the user), so the member list, the friends list and the DM list get theirs, offline users a grey ring and streamers a purple one. The ring looks like Gibbu's theme: 2 px wide, 2 px from the avatar (3 px on profiles), round and centred; it no longer turns oval in the profile popout.
 - QuestMaster: "Game quests at once" is capped at 4 and "Video quests at once" at 8 (defaults stay 1 and 3): the engine cuts whatever the config holds to 1..=4 and 1..=8, and the settings tab clamps what is typed and shows the limit in the label ("max 4", "макс. 8"). `SettingSpec` has optional `min`/`max` for number settings for this (additive).
 - Plugin settings: the big Reset button under every setting is gone. A setting's label row has a small "↺" at its right edge instead, shown only while the value differs from the default (or the file holds a bad one); it resets as before.

@@ -82,17 +82,16 @@ pub fn width(side: u16) -> f32 {
     if side >= 32 { 2.0 } else { 1.5 }
 }
 
-/// The gap between the avatar and its ring: Gibbu's `--rs-small-spacing` (2 px), and
+/// The gap between the ring and the picture: Gibbu's `--rs-small-spacing` (2 px), and
 /// `--rs-large-spacing` (3 px) on the popouts' and profiles' avatars (80 px and more).
 pub fn gap(side: u16) -> f32 {
     if side >= 80 { 3.0 } else { 2.0 }
 }
 
-/// The ring's outer side for an avatar of `side` pixels: the avatar keeps its full size, the gap
-/// and the ring lie around it (the theme shrinks the picture inside the same box instead, which
-/// a native client cannot; the proportions are the same).
-pub fn outer(side: u16) -> f32 {
-    f32::from(side) + 2.0 * (gap(side) + width(side))
+/// The side the picture is drawn at inside an avatar box of `side` pixels, as Gibbu's theme
+/// insets it (the ring on the box's edge, then the gap): `side - 2 * (width + gap)`.
+pub fn picture(side: u16) -> f32 {
+    f32::from(side) - 2.0 * (width(side) + gap(side))
 }
 
 pub struct RadialStatus {

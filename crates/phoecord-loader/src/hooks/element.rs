@@ -1403,6 +1403,23 @@ impl Builders {
         out: usize,
         children: &[Child],
     ) -> Result<bool, ElementError> {
+        // SAFETY: forwarded.
+        unsafe { self.centre_in(mem, out, children, None) }
+    }
+
+    /// As [`Builders::centre_over`], with the root `side` pixels square instead of as large as
+    /// the element (P.85: an avatar drawn smaller keeps its footprint, its ring at the box's
+    /// edge), the element in its middle.
+    ///
+    /// # Safety
+    /// As [`Builders::mark`].
+    pub unsafe fn centre_in(
+        &self,
+        mem: &dyn Memory,
+        out: usize,
+        children: &[Child],
+        side: Option<f32>,
+    ) -> Result<bool, ElementError> {
         let Some(styling) = self.styling.filter(|_| self.layout) else {
             return Ok(false);
         };
@@ -1430,6 +1447,10 @@ impl Builders {
             align: Some(style::Align::Center),
             justify: Some(style::Justify::Center),
             shrink: Some(0.0),
+            width: side.map(style::Length::Px),
+            height: side.map(style::Length::Px),
+            min_width: side.map(style::Length::Px),
+            min_height: side.map(style::Length::Px),
             ..Style::default()
         };
         let holder_style = Style {

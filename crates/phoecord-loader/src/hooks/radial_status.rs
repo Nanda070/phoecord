@@ -21,12 +21,14 @@
 //!   agree on it, and a place that holds the same id in every avatar (the viewer's own) is never
 //!   taken. A user with a status (the model's, else the last one seen within [`STICKY`]) gets a
 //!   ring.
-//! * **After the render** a round ring of the status colour, as large as the avatar, is centred
-//!   over its element ([`Builders::centre_over`]: a root as large as the element, not as its
-//!   parent, so a profile's avatar with its cut-out border keeps the ring on the picture). It
-//!   takes no room in the layout. Live on 1.0.4+#733 the ring sat at the top left of the avatar's
-//!   parent ([`Builders::cover`]'s root fills the parent): off the picture in a profile, and in
-//!   the member list's rows wherever the row put it.
+//! * **Gibbu's geometry**: before the render of an avatar that gets a ring its size byte is set
+//!   to [`inset_size`]'s (the client's side nearest the box less the ring and the gap on each
+//!   side: 32 px box, 24 px picture; 40, 32; 80, 72), so the picture is drawn smaller; after it,
+//!   a root of the box's own size (`Builders::centre_in`) holds the picture in its middle and a
+//!   round ring of the status colour on its edge. Nothing grows past the avatar's footprint
+//!   (#745 drew the ring outside it, 4 to 5 px around). Where the client has no near side (16,
+//!   20, 96, 120, 152 px) the picture keeps its size and the ring lies on its edge
+//!   (`Builders::centre_over`).
 //! * **The dots beside avatars**: a profile's header, the DM rows and the member list's nodes draw
 //!   their own status dot next to an `Avatar` that has none ([`dot`]); their metrics are made
 //!   empty, for every user.
@@ -51,7 +53,7 @@ use crate::hooks::guard::LogFn;
 use crate::hooks::style::{Border, Hsla, Length, Style};
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use phoecord_plugins::platform_indicators::Status;
-use phoecord_plugins::radial_status::{Tone, outer, width};
+use phoecord_plugins::radial_status::{Tone, picture, width};
 use std::cell::Cell as StdCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -86,25 +88,43 @@ pub fn tone_of_byte(byte: u8) -> Option<Tone> {
     }
 }
 
-/// The ring for an avatar of `side` pixels and `tone`, after Gibbu's theme: a circle of
-/// [`width`] around the avatar, [`phoecord_plugins::radial_status::gap`] away from it, centred
-/// over the avatar's element. It never shrinks (in a box narrower than itself it would turn
-/// oval, as on #735's profile popout): it may stand out of the element by its gap and width.
+/// The ring for an avatar box of `side` pixels and `tone`, after Gibbu's theme: a circle of
+/// [`width`] on the box's own edge (nothing grows past the avatar's footprint), centred over the
+/// avatar's element; the picture inside is drawn smaller ([`inset_size`]). It never shrinks (in
+/// a box narrower than itself it would turn oval, as on #735's profile popout).
 pub fn ring(side: u16, tone: Tone) -> Style {
-    let outer = outer(side);
+    let side = f32::from(side);
     Style {
-        width: Some(Length::Px(outer)),
-        height: Some(Length::Px(outer)),
-        min_width: Some(Length::Px(outer)),
-        min_height: Some(Length::Px(outer)),
+        width: Some(Length::Px(side)),
+        height: Some(Length::Px(side)),
+        min_width: Some(Length::Px(side)),
+        min_height: Some(Length::Px(side)),
         shrink: Some(0.0),
         border: Some(Border {
-            width: width(side),
+            width: width(side as u16),
             color: Hsla::rgb(tone.rgb(), 1.0),
         }),
-        radius: Some(outer / 2.0),
+        radius: Some(side / 2.0),
         ..Style::default()
     }
+}
+
+/// The size index the picture of an avatar box of `side` pixels is drawn at inside its ring:
+/// the client's side nearest below Gibbu's inset ([`picture`]: the box less the ring and the gap
+/// on each side), within 4 px under it or 2 px over (a gap of 1 to 5 px). `None` where the
+/// client has no such side (16, 20, 96, 120 and 152 px): there the picture keeps its size and
+/// the ring lies on its edge.
+pub fn inset_size(side: u16) -> Option<u8> {
+    let target = picture(side);
+    avatar::SIDES
+        .iter()
+        .enumerate()
+        .filter(|&(_, &s)| {
+            let s = f32::from(s);
+            s < f32::from(side) && s >= target - 4.0 && s <= target + 2.0
+        })
+        .max_by_key(|&(_, &s)| s)
+        .and_then(|(i, _)| u8::try_from(i).ok())
 }
 
 /// How long a user's last status seen in the model is kept when a later render finds none there
@@ -123,7 +143,7 @@ pub type Clock = fn() -> Instant;
 
 thread_local! {
     /// The side and status `before` read, for the `after` of the same render.
-    static PENDING: StdCell<Option<(u16, Tone)>> = const { StdCell::new(None) };
+    static PENDING: StdCell<Option<(u16, Tone, bool)>> = const { StdCell::new(None) };
 }
 
 /// What the hooks of all the avatar closures share: the user id's place in the avatar, learned
@@ -180,6 +200,7 @@ struct Counts {
     renders: Vec<(View, usize)>,
     rings: usize,
     by_byte: usize,
+    inset: usize,
     by_id: usize,
     by_scan: usize,
     kept: usize,
@@ -206,11 +227,12 @@ impl Counts {
             .collect::<Vec<_>>()
             .join(", ");
         format!(
-            "radial status: last {} s: {renders} avatar renders ({views}), {} rings, {} by the \
-             avatar's own status, {} users by the learned id, {} by an id found among the words, {} by a kept status, {} without \
+            "radial status: last {} s: {renders} avatar renders ({views}), {} rings ({} with the \
+             picture drawn smaller), {} by the avatar's own status, {} users by the learned id, {} by an id found among the words, {} by a kept status, {} without \
              a user, {} with no status; dots: {} hidden, {} had none, {} beside avatars emptied",
             every.as_secs(),
             self.rings,
+            self.inset,
             self.by_byte,
             self.by_id,
             self.by_scan,
@@ -491,6 +513,20 @@ where
         (self.log)(&line);
     }
 
+    /// Rings the avatar at `at` after its render: first its picture is made smaller (its size
+    /// byte set to [`inset_size`]'s, where the client has such a side), so the ring and the gap
+    /// fit inside the box as in Gibbu's theme.
+    fn pend(&self, at: usize, side: u16, tone: Tone) {
+        let inset = inset_size(side).is_some_and(|index| {
+            (self.poke)(at + avatar::layout().size_at, index);
+            true
+        });
+        if inset {
+            self.memo().counts.inset += 1;
+        }
+        PENDING.with(|p| p.set(Some((side, tone, inset))));
+    }
+
     /// Hides the dot: `0xff` in the status byte; logs once what the byte held, and returns it.
     fn hide_dot(&self, at: usize) -> Option<u8> {
         let byte = self.status_at?;
@@ -564,7 +600,7 @@ where
         // avatar: the ring's, when it held one.
         if let Some(tone) = self.hide_dot(at).and_then(tone_of_byte) {
             self.memo().counts.by_byte += 1;
-            PENDING.with(|p| p.set(Some((side, tone))));
+            self.pend(at, side, tone);
             return;
         }
         let Some(user) = self.user_of(at) else {
@@ -596,11 +632,11 @@ where
             });
             return;
         };
-        PENDING.with(|p| p.set(Some((side, status.into()))));
+        self.pend(at, side, status.into());
     }
 
     fn after(&self, call: &RenderCall) {
-        let Some((side, tone)) = PENDING.with(|p| p.take()) else {
+        let Some((side, tone, inset)) = PENDING.with(|p| p.take()) else {
             return;
         };
         let style = ring(side, tone);
@@ -619,22 +655,33 @@ where
         // wrote its element to `out`, on the UI thread.
         let done = unsafe {
             self.builders.block(&block).and_then(|built| {
+                // The picture was drawn smaller: the root keeps the box's size.
+                let keep = inset.then_some(f32::from(side));
                 self.builders
-                    .centre_over(&self.memory, call.out, &[built.element])
+                    .centre_in(&self.memory, call.out, &[built.element], keep)
             })
         };
         match done {
             Ok(true) => {
                 self.memo().counts.rings += 1;
-                let o = outer(side);
                 self.once(Said::Ring, || {
                     format!(
-                        "radial status: first ring drawn ({side} px, {}; a {o}x{o} px circle, \
-                         border {} px #{:06x}, centred over the avatar's element {:#x} (vtable \
-                         {:#x}) in a root as large as it, {})",
+                        "radial status: first ring drawn ({side} px, {}; a {side}x{side} px \
+                         circle, border {} px #{:06x}, {}, centred over the avatar's element \
+                         {:#x} (vtable {:#x}), {})",
                         tone.id(),
                         width(side),
                         tone.rgb(),
+                        match inset {
+                            true => format!(
+                                "the picture drawn at {} px in a {side} px box",
+                                inset_size(side)
+                                    .and_then(|i| avatar::SIDES.get(usize::from(i)))
+                                    .copied()
+                                    .unwrap_or(side)
+                            ),
+                            false => "the picture at its own size".to_owned(),
+                        },
                         element[0],
                         element[1],
                         call.view.signature()
@@ -966,7 +1013,11 @@ mod tests {
         h.before(&call_on(View::Avatar3, at));
         h.after(&call_on(View::Avatar3, at));
         stand_in::take();
-        assert_eq!(poked(), [(CELL + STATUS_AT, NO_STATUS)]);
+        // The dot goes, and the 40 px picture is drawn at 32 px (size index 3) inside the ring.
+        assert_eq!(
+            poked(),
+            [(CELL + STATUS_AT, NO_STATUS), (CELL + SIZE_AT, 3)]
+        );
         assert_ne!(out, original, "the avatar is covered");
     }
 
@@ -1305,8 +1356,12 @@ mod tests {
             // No user and no model: the byte alone decides.
             let mut h = hook(m, |_| None);
             h.cell = Cell::Plain;
-            assert_eq!(render(&mut h), [(CELL + STATUS_AT, NO_STATUS)]);
+            assert_eq!(
+                render(&mut h),
+                [(CELL + STATUS_AT, NO_STATUS), (CELL + SIZE_AT, 3)]
+            );
             assert_eq!(h.memo().counts.by_byte, 1, "{tone:?}");
+            assert_eq!(h.memo().counts.inset, 1, "{tone:?}");
             assert_eq!(h.memo().counts.rings, 1, "{tone:?}");
             assert_eq!(tone_of_byte(byte), Some(tone));
         }
@@ -1319,6 +1374,26 @@ mod tests {
     }
 
     #[test]
+    fn the_picture_is_drawn_at_the_clients_side_nearest_gibbus_inset() {
+        // (box, picture): the box less a 2 px ring and a 2 px gap (3 px from 80 px up) on each
+        // side, at the client's nearest side.
+        let at = |side: u16| inset_size(side).map(|i| avatar::SIDES[usize::from(i)]);
+        assert_eq!(at(16), None);
+        assert_eq!(at(20), None);
+        assert_eq!(at(24), Some(16));
+        assert_eq!(at(32), Some(24));
+        assert_eq!(at(40), Some(32));
+        assert_eq!(at(48), Some(40));
+        assert_eq!(at(56), Some(48));
+        assert_eq!(at(72), Some(60));
+        assert_eq!(at(80), Some(72));
+        // No side of the client's near enough: the picture keeps its size.
+        assert_eq!(at(96), None);
+        assert_eq!(at(120), None);
+        assert_eq!(at(152), None);
+    }
+
+    #[test]
     fn a_dot_beside_an_avatar_keeps_its_place_and_loses_its_size() {
         assert_eq!(
             dot::hidden([28.0, 28.0, 12.0, 12.0, 6.0]),
@@ -1328,15 +1403,13 @@ mod tests {
 
     #[test]
     fn the_ring_is_as_large_as_the_avatar_and_round() {
-        // 40 px, a 2 px gap, a 2 px ring: 48 px across, round, never shrunk.
+        // On the 40 px box's own edge: 40 px across, round, never shrunk.
         let style = ring(40, Tone::DoNotDisturb);
-        assert_eq!(style.width, Some(Length::Px(48.0)));
-        assert_eq!(style.height, Some(Length::Px(48.0)));
-        assert_eq!(style.min_width, Some(Length::Px(48.0)));
+        assert_eq!(style.width, Some(Length::Px(40.0)));
+        assert_eq!(style.height, Some(Length::Px(40.0)));
+        assert_eq!(style.min_width, Some(Length::Px(40.0)));
         assert_eq!(style.shrink, Some(0.0));
-        assert_eq!(style.radius, Some(24.0));
-        // A profile's 80 px avatar: a 3 px gap.
-        assert_eq!(ring(80, Tone::Online).width, Some(Length::Px(90.0)));
+        assert_eq!(style.radius, Some(20.0));
         let border = style.border.unwrap();
         assert_eq!(border.width, 2.0);
         assert_eq!(border.color, Hsla::rgb(0xf23f43, 1.0));
