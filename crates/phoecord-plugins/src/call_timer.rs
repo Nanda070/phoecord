@@ -29,7 +29,7 @@
 
 use crate::state::Bounded;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -49,6 +49,24 @@ pub struct Call {
     /// You share your screen in the call (`self_stream`): the client then draws the stream's
     /// panel above the voice panel.
     streaming: AtomicBool,
+    /// Which of the once-a-launch diagnostic lines were said (bit per [`Said`]).
+    said: AtomicU8,
+}
+
+/// The once-a-launch lines of [`CallTimer::state`], so a timer that never starts says why.
+#[derive(Clone, Copy)]
+enum Said {
+    Seen = 1,
+    NoSelf = 2,
+    OtherDevice = 4,
+    Joined = 8,
+}
+
+impl Call {
+    /// `true` the first time `line` is asked for.
+    fn first(&self, line: Said) -> bool {
+        self.said.fetch_or(line as u8, Ordering::AcqRel) & line as u8 == 0
+    }
 }
 
 impl Default for Call {
@@ -58,6 +76,7 @@ impl Default for Call {
             session: Mutex::default(),
             users: Mutex::new(Bounded::new(MAX_USERS)),
             streaming: AtomicBool::new(false),
+            said: AtomicU8::new(0),
         }
     }
 }
@@ -140,6 +159,14 @@ impl Call {
         self.leave();
     }
 
+    fn session_len(&self) -> usize {
+        self.session
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_deref()
+            .map_or(0, str::len)
+    }
+
     /// Whether a voice state with this `session_id` is another device's.
     fn is_other_device(&self, id: Option<&str>) -> bool {
         let session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
@@ -178,7 +205,7 @@ impl CallTimer {
 
     /// One voice state. `leaving` says that a state without a channel means you left: a state
     /// listed in a `GUILD_CREATE` only ever names channels.
-    fn state(&self, host: &dyn Host, state: &Val, leaving: bool) {
+    fn state(&self, host: &mut dyn Host, state: &Val, leaving: bool) {
         // The member's user when the state has no `user_id` of its own.
         let user = state
             .id_at(&["user_id"])
@@ -186,21 +213,42 @@ impl CallTimer {
         if let Some(user) = user {
             self.call.note(user, state.id_at(&["channel_id"]), leaving);
         }
-        let Some(me) = host.self_id() else {
+        let me = host.self_id();
+        if self.call.first(Said::Seen) {
+            host.log(&format!(
+                "call timer: first voice state (user known: {}, own id known: {}, yours: {}, channel: {}, leaving-capable: {leaving})",
+                user.is_some(),
+                me.is_some(),
+                user.is_some() && user == me,
+                state.id_at(&["channel_id"]).is_some()
+            ));
+        }
+        let Some(me) = me else {
+            if self.call.first(Said::NoSelf) {
+                host.log("call timer: no own account id known, voice states are not yours");
+            }
             return;
         };
         if user != Some(me) {
             return;
         }
-        if self
-            .call
-            .is_other_device(state.at(&["session_id"]).and_then(Val::as_str))
-        {
+        let session = state.at(&["session_id"]).and_then(Val::as_str);
+        if self.call.is_other_device(session) {
+            if self.call.first(Said::OtherDevice) {
+                host.log(&format!(
+                    "call timer: your voice state is another device's (its session id is {} chars, this client's {} chars)",
+                    session.map_or(0, str::len),
+                    self.call.session_len()
+                ));
+            }
             return;
         }
         match state.id_at(&["channel_id"]) {
             Some(channel) => {
                 self.call.join(channel);
+                if self.call.first(Said::Joined) {
+                    host.log("call timer: joined, the timer runs");
+                }
                 let streaming = state
                     .at(&["self_stream"])
                     .and_then(Val::as_bool)
@@ -215,19 +263,22 @@ impl CallTimer {
 
 impl CallTimer {
     /// The voice states a guild object lists.
-    fn states(&self, host: &dyn Host, guild: &Val) {
+    fn states(&self, host: &mut dyn Host, guild: &Val) {
         if let Some(states) = guild.at(&["voice_states"]) {
             states
                 .as_list()
                 .iter()
-                .for_each(|s| self.state(host, s, false));
+                .for_each(|s| self.state(&mut *host, s, false));
         }
     }
 
     /// The guilds of a `READY` or `READY_SUPPLEMENTAL`, if they list voice states.
-    fn guilds(&self, host: &dyn Host, d: &Val) {
+    fn guilds(&self, host: &mut dyn Host, d: &Val) {
         if let Some(guilds) = d.at(&["guilds"]) {
-            guilds.as_list().iter().for_each(|g| self.states(host, g));
+            guilds
+                .as_list()
+                .iter()
+                .for_each(|g| self.states(&mut *host, g));
         }
     }
 }
@@ -309,6 +360,46 @@ mod tests {
             ..Rec::default()
         };
         (CallTimer::with_call(call.clone()), call, host)
+    }
+
+    #[test]
+    fn a_timer_that_does_not_start_says_why_once() {
+        let call = Arc::new(Call::default());
+        let p = CallTimer::with_call(call.clone());
+        // No own account id: nothing is yours.
+        let mut h = Rec::default();
+        let state = r#"{"user_id":"7","channel_id":"20","session_id":"abc"}"#;
+        dispatch(&p, &mut h, "VOICE_STATE_UPDATE", state);
+        dispatch(&p, &mut h, "VOICE_STATE_UPDATE", state);
+        assert!(call.elapsed().is_none());
+        assert_eq!(h.logs.len(), 2, "{:?}", h.logs);
+        assert!(h.logs[1].contains("no own account id"), "{:?}", h.logs);
+        // Another device's session.
+        let mut h = Rec {
+            self_id: Some(7),
+            ..Rec::default()
+        };
+        call.new_session(Some("mine".into()));
+        dispatch(&p, &mut h, "VOICE_STATE_UPDATE", state);
+        assert!(call.elapsed().is_none());
+        assert!(
+            h.logs.iter().any(|l| l.contains("another device's")),
+            "{:?}",
+            h.logs
+        );
+        // Yours, in this session: it runs, and says so once.
+        let mut h = Rec {
+            self_id: Some(7),
+            ..Rec::default()
+        };
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":"20","session_id":"mine"}"#,
+        );
+        assert!(call.elapsed().is_some());
+        assert!(h.logs.iter().any(|l| l.contains("joined, the timer runs")));
     }
 
     #[test]
