@@ -980,9 +980,137 @@ pub fn observe_stub(observer: usize, ctx: usize, slot: usize) -> Vec<u8> {
     code
 }
 
+/// `adrp xd, page` at `pc`, or `None` when `page` is out of its ±4 GiB reach
+/// or not 4 KiB aligned.
+#[must_use]
+pub fn adrp(pc: usize, page: usize, d: u32) -> Option<u32> {
+    if page & 0xFFF != 0 || d > 30 {
+        return None;
+    }
+    let delta = (page as i64 - (pc & !0xFFF) as i64) >> 12;
+    if !(-(1 << 20)..(1 << 20)).contains(&delta) {
+        return None;
+    }
+    let imm = (delta as u32) & 0x1F_FFFF;
+    Some(0x9000_0000 | (imm & 3) << 29 | (imm >> 2) << 5 | d)
+}
+
+/// Whether `word` may run somewhere else than where it was found, inside a
+/// call-site stub ([`call_site_stub`]): not pc-relative, not a branch, and
+/// naming none of `x16`, `x17` (the stub's scratch) or `x30` (the link
+/// register the stub's call has just set) in any of its register fields.
+#[must_use]
+pub fn movable(word: u32) -> bool {
+    let pc_relative = word & 0x1F00_0000 == 0x1000_0000 // adr, adrp
+        || word & 0x3B00_0000 == 0x1800_0000 // ldr (literal)
+        || word & 0x7C00_0000 == 0x1400_0000 // b, bl
+        || word & 0xFF00_0010 == 0x5400_0000 // b.cond
+        || word & 0x7E00_0000 == 0x3400_0000 // cbz, cbnz
+        || word & 0x7E00_0000 == 0x3600_0000 // tbz, tbnz
+        || word & 0xFE00_0000 == 0xD600_0000; // br, blr, ret, eret
+    let fields = [
+        word & 0x1F,
+        (word >> 5) & 0x1F,
+        (word >> 10) & 0x1F,
+        (word >> 16) & 0x1F,
+    ];
+    !pc_relative && !fields.iter().any(|r| matches!(r, 16 | 17 | 30))
+}
+
+/// Bytes [`call_site_stub`] needs before the [`observe_stub`] it ends with.
+const CALL_SITE_HEAD: usize = 32;
+
+/// The stub a call `blr xN` (with the instruction before it, `displaced`)
+/// becomes a call of, through `adrp x16, stub; blr x16` in their place: it
+/// runs `displaced`, keeps the method `xN` holds in `slot`, then lets
+/// `observer(ctx, &regs)` see the call's arguments and jumps to the method
+/// with every argument register and `x30` (the caller's return address) as
+/// the original call would have had them. `None` when `displaced` cannot
+/// move ([`movable`]) or `xN` is a register the stub needs.
+#[must_use]
+pub fn call_site_stub(
+    displaced: u32,
+    n: u32,
+    slot: usize,
+    observer: usize,
+    ctx: usize,
+) -> Option<Vec<u8>> {
+    if !movable(displaced) || matches!(n, 16 | 17 | 30 | 31) {
+        return None;
+    }
+    let words = [
+        displaced,
+        0x5800_0051,     // ldr x17, #8: the slot below
+        0x1400_0003,     // b #12: over it
+        0,               // (the slot, low word)
+        0,               // (the slot, high word)
+        0xF900_0220 | n, // str xN, [x17]
+        NOP,
+        NOP,
+    ];
+    let mut code = words
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect::<Vec<u8>>();
+    code[12..20].copy_from_slice(&(slot as u64).to_le_bytes());
+    debug_assert_eq!(code.len(), CALL_SITE_HEAD);
+    code.extend(observe_stub(observer, ctx, slot));
+    Some(code)
+}
+
+/// The two words `call_site_stub`'s caller writes over `displaced` (at
+/// `site`) and the `blr` after it: `adrp x16, stub; blr x16`. `None` when the
+/// stub is out of reach or not 4 KiB aligned.
+#[must_use]
+pub fn call_site_patch(site: usize, stub: usize) -> Option<[u8; 8]> {
+    let mut patch = [0; 8];
+    patch[..4].copy_from_slice(&adrp(site, stub, 16)?.to_le_bytes());
+    patch[4..].copy_from_slice(&0xD63F_0200u32.to_le_bytes());
+    Some(patch)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adrp_reaches_pages_both_ways() {
+        // adrp x16, 0x2000 at 0x1000 is +1 page.
+        assert_eq!(adrp(0x1004, 0x2000, 16), Some(0xB000_0010));
+        assert_eq!(adrp(0x1_0000_0000, 0x1_0000_0000, 16), Some(0x9000_0010));
+        // One page back: imm = -1 (all ones in 21 bits).
+        assert_eq!(adrp(0x2000, 0x1000, 16), Some(0xF0FF_FFF0));
+        assert_eq!(adrp(0, 0x1_0000_0000, 16), None);
+        assert_eq!(adrp(0, 0x1001, 16), None);
+    }
+
+    #[test]
+    fn only_plain_instructions_move() {
+        assert!(movable(mov(5, 26))); // mov x5, x26
+        assert!(movable(0xF940_0D29)); // ldr x9, [x9, #0x18]
+        assert!(!movable(0x9000_0010)); // adrp x16, ...
+        assert!(!movable(0x5800_0049)); // ldr x9, literal
+        assert!(!movable(0x9400_0001)); // bl
+        assert!(!movable(mov(5, 30))); // mov x5, x30
+        assert!(!movable(mov(17, 1))); // mov x17, x1
+    }
+
+    #[test]
+    fn a_call_site_stub_runs_the_displaced_word_and_keeps_the_method() {
+        let stub = call_site_stub(mov(5, 26), 9, 0x1122_3344_5566, 0xAA, 0xBB).unwrap();
+        let word = |i: usize| u32::from_le_bytes(stub[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(word(0), mov(5, 26));
+        assert_eq!(&stub[12..20], &0x1122_3344_5566u64.to_le_bytes());
+        assert_eq!(word(5), 0xF900_0229); // str x9, [x17]
+        assert_eq!(
+            &stub[CALL_SITE_HEAD..],
+            &observe_stub(0xAA, 0xBB, 0x1122_3344_5566)[..]
+        );
+        assert!(call_site_stub(0x9000_0010, 9, 0, 0, 0).is_none());
+        assert!(call_site_stub(mov(5, 26), 16, 0, 0, 0).is_none());
+        let patch = call_site_patch(0x1_0033_cfc8, 0x1_0800_0000).unwrap();
+        assert_eq!(&patch[4..], &0xD63F_0200u32.to_le_bytes());
+    }
 
     #[test]
     fn sret_thunks_reach_their_targets() {
