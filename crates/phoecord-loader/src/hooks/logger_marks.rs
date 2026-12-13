@@ -108,7 +108,9 @@ fn subscribe_forever() {
         }
         if let Ok(mut f) = crate::pipe::connect_waiting(&name) {
             id += 1;
-            if let Ok(line) = ipc::encode_line(&Msg::LoggerSub { id })
+            let keeps_own =
+                super::pending_delete::KEEPS_OWN.load(std::sync::atomic::Ordering::Acquire);
+            if let Ok(line) = ipc::encode_line(&Msg::LoggerSub { id, keeps_own })
                 && f.write_all(&line).and_then(|()| f.flush()).is_ok()
             {
                 let why = read_pushes(&mut BufReader::new(f), &marks);

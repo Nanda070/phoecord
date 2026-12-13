@@ -276,6 +276,7 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "message row",
     "message row body",
     "message body colors",
+    "pending delete",
 ];
 
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
@@ -339,6 +340,11 @@ pub struct Layouts {
     /// message keeps its id and where the config it is given keeps the body text's colours.
     #[serde(default = "not_decoded")]
     pub body_colors: Found<BodyColorsLayout>,
+    /// Sunbird's pending message actions (`locate::pending::pending_delete`) as
+    /// `hooks::pending_delete` hooks them: the record of your own message's delete and the
+    /// removal once the server confirms it, as RVAs.
+    #[serde(default = "not_decoded")]
+    pub pending_delete: Found<locate::pending::PendingDelete>,
 }
 
 /// The message body's builder as `hooks::body_tint` hooks it: `build` an RVA (its first argument
@@ -416,6 +422,7 @@ impl Layouts {
             message_row: Err(why.to_owned()),
             message_body: Err(why.to_owned()),
             body_colors: Err(why.to_owned()),
+            pending_delete: Err(why.to_owned()),
         }
     }
 
@@ -440,6 +447,13 @@ impl Layouts {
             message_row: message_row(ix, rva),
             message_body: body::message_body(ix, rva),
             body_colors: body_colors(ix, rva),
+            pending_delete: locate::pending::pending_delete(ix).map(|p| {
+                locate::pending::PendingDelete {
+                    record: rva(p.record),
+                    remove: rva(p.remove),
+                    replay_remove: p.replay_remove.map(rva),
+                }
+            }),
         }
     }
 
@@ -546,6 +560,13 @@ impl Layouts {
             (
                 "message body colors",
                 self.body_colors
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "pending delete",
+                self.pending_delete
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),

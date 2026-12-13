@@ -315,6 +315,10 @@ pub struct Marks {
     /// How many UIs show the marks (the row hook in this process, or each loader subscribed to
     /// them over the proxy's pipe), so the messages' text need not.
     in_rows: AtomicUsize,
+    /// How many clients keep your own deleted message on screen themselves (a loader whose
+    /// pending-delete hook is in, Sunbird's `pending_delete`): there the deletion of your own
+    /// message is dropped like any other, never brought back as a new message.
+    keeps_own: AtomicUsize,
     /// The newest messages seen in each channel and not deleted since, for a client patch that
     /// must pick another message than a deleted one (`+:emoji:`, task 2.4.11).
     live: Mutex<HashMap<u64, BTreeSet<u64>>>,
@@ -354,6 +358,33 @@ impl Marks {
 
     fn in_rows(&self) -> bool {
         self.rows() > 0
+    }
+
+    /// Says that a client now keeps your own deleted messages on screen (its pending-delete hook
+    /// is in): their deletions are kept in place like anyone else's.
+    pub fn client_keeps_own(&self) {
+        self.keeps_own.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// A client that kept your own deleted messages is gone.
+    pub fn own_keeper_gone(&self) {
+        let mut now = self.keeps_own.load(Ordering::Acquire);
+        while now > 0 {
+            match self.keeps_own.compare_exchange_weak(
+                now,
+                now - 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(seen) => now = seen,
+            }
+        }
+    }
+
+    /// Whether a client keeps your own deleted messages on screen itself.
+    pub fn own_kept(&self) -> bool {
+        self.keeps_own.load(Ordering::Acquire) > 0
     }
 
     /// How many UIs show the marks now (for the proxy's log).
@@ -1660,7 +1691,13 @@ impl MessageLogger {
                 "message_logger: your message {id} was deleted with no DELETE request seen by PhoeCord before (deleted elsewhere, or the request went around the proxy): taken as removed by the client"
             ));
         }
-        if dropped || own {
+        if (dropped || own) && self.marks.own_kept() {
+            // The client never took it off (the loader's pending-delete hook): it stays where
+            // it is, drawn red, like anyone else's deleted message.
+            host.log(&format!(
+                "message_logger: your message {id} was kept on screen by the client: its deletion is kept in place"
+            ));
+        } else if dropped || own {
             // The client removed the message itself: an update of a message it no longer has
             // shows nothing, so it comes back as a new one (Sunbird's `Restore`). Only the
             // channel's newest message comes back live (an older one would move the read state

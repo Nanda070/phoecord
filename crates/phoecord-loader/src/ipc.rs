@@ -224,8 +224,15 @@ pub enum Msg {
     /// in-process launch does. While a loader is subscribed the proxy's MessageLogger leaves the
     /// messages' text alone and drops the deletions it keeps, as Sunbird does. An older proxy
     /// drops the connection (an unknown `type`), and the text stays marked.
+    /// `keeps_own`: this client keeps your own deleted messages on screen itself (its
+    /// pending-delete hook is in), so the plugin keeps their deletions in place instead of bringing
+    /// them back as new messages. An older proxy ignores it.
     #[serde(rename = "logger.sub")]
-    LoggerSub { id: u64 },
+    LoggerSub {
+        id: u64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        keeps_own: bool,
+    },
     /// A change to MessageLogger's marks (pushed on a `logger.sub` connection): `reset` first
     /// empties the loader's copy; `marks` are put (a new one or a changed one, whole), `remove`
     /// are ids that no longer have one. A line with nothing in it is a keep-alive.

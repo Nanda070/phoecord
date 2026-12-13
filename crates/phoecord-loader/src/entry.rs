@@ -4052,6 +4052,14 @@ fn install_view_wraps(
                         crate::hooks::logger_marks::start();
                     }
                     phoecord_plugins::message_logger::shared_marks().show_in_rows();
+                    // In this process the plugin learns here that the client keeps your own
+                    // deleted messages (on the proxy transport, with the marks' subscription).
+                    if crate::worker::in_process().is_some()
+                        && crate::hooks::pending_delete::KEEPS_OWN
+                            .load(std::sync::atomic::Ordering::Acquire)
+                    {
+                        phoecord_plugins::message_logger::shared_marks().client_keeps_own();
+                    }
                     phoecord_plugins::translate::shared_translations().show_in_rows();
                     phoecord_plugins::message_link_embeds::shared_previews().show_in_rows();
                     if crate::worker::ROW_IMAGES.load(std::sync::atomic::Ordering::Relaxed) {

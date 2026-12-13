@@ -184,6 +184,9 @@ pub mod overlay;
 pub mod owner_crown;
 /// What stands at a function's entry beside a mod that patched it (task 2.3.24).
 pub mod patched_entry;
+/// MessageLogger keeps your own deleted message in place: Phoenix's pending delete.
+#[cfg(feature = "dll")]
+pub mod pending_delete;
 pub mod plain_folder_icon;
 pub mod portable;
 pub mod profile;

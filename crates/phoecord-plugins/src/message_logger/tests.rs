@@ -395,6 +395,41 @@ fn an_own_deletion_without_its_request_is_taken_as_removed_by_the_client() {
     );
 }
 
+/// A client that keeps your own deleted messages on screen (the loader's pending-delete hook):
+/// every own deletion, the newest or an older one, with or without its request seen, is kept in
+/// place like anyone's, never brought back as a new message.
+#[test]
+fn own_deletions_stay_in_place_where_the_client_keeps_them() {
+    let (p, marks) = in_rows();
+    marks.client_keeps_own();
+    let mut h = host();
+    create(&p, &mut h, 400, 9, 1, "older, mine");
+    create(&p, &mut h, 401, 9, 2, "theirs");
+    create(&p, &mut h, 402, 9, 1, "newest, mine");
+    dispatch(
+        &p,
+        &mut h,
+        &format!(r#"{{"op":0,"t":"{LOCAL_DELETE_EVENT}","d":{{"id":"400","channel_id":"9"}}}}"#),
+    );
+    for id in [400, 402] {
+        assert_eq!(delete(&p, &mut h, id, 9).0, Verdict::Drop, "{id}");
+        assert!(marks.is_deleted(id), "{id}");
+    }
+    assert!(
+        h.logs
+            .iter()
+            .any(|l| l.contains("kept on screen by the client"))
+    );
+    // The client is gone: your newest deletion comes back as a new message again.
+    marks.own_keeper_gone();
+    assert!(!marks.own_kept());
+    create(&p, &mut h, 403, 9, 1, "newest, mine");
+    assert_eq!(
+        delete(&p, &mut h, 403, 9).1.str_at(&["t"]),
+        Some("MESSAGE_CREATE")
+    );
+}
+
 #[test]
 fn ignore_lists_and_ephemeral_messages() {
     let (p, marks) = in_rows();

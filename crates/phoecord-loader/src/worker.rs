@@ -2119,6 +2119,7 @@ pub fn message_row_surface(
     }
     // On its own hook: the red text needs none of the row's builders.
     body_tint_hook(base, log, &config);
+    pending_delete_hook(base, log, &config);
     let found = match scan.element_builders() {
         Ok(found) => found,
         Err(e) => {
@@ -3801,6 +3802,80 @@ fn body_tint_hook(
 ) -> bool {
     log.log("message rows: body colour: off (Windows only for now)");
     false
+}
+
+/// MessageLogger keeps your own deleted message in place ([`crate::hooks::pending_delete`],
+/// Sunbird's way): hooks on Phoenix's pending delete, where the structural locators found it.
+/// Whether the hooks are in.
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+fn pending_delete_hook(
+    _base: usize,
+    log: &Logger,
+    _config: &phoecord_transport::config::Config,
+) -> bool {
+    log.log("message logger: own deletions: not kept in place (Windows only for now)");
+    false
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn pending_delete_hook(
+    base: usize,
+    log: &Logger,
+    config: &phoecord_transport::config::Config,
+) -> bool {
+    use crate::hooks::pending_delete;
+    let ignore_self = config
+        .plugins
+        .get("message_logger")
+        .and_then(|t| t.get("ignoreSelf").or_else(|| t.get("ignore_self")))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    // Under `ignoreSelf` your own deletions are not kept: the client takes them off itself.
+    if !config.is_enabled("message_logger")
+        || ignore_self
+        || crate::hooks::skip::skipped("pending_delete")
+    {
+        return false;
+    }
+    let Some(layouts) = crate::structural::layouts() else {
+        log.log("message logger: own deletions: not kept in place (no structural layouts)");
+        return false;
+    };
+    let found = match &layouts.pending_delete {
+        Ok(found) => *found,
+        Err(e) => {
+            log.log(&format!(
+                "message logger: own deletions: not kept in place ({e})"
+            ));
+            return false;
+        }
+    };
+    let Ok(mut set) = crate::hook::global().lock() else {
+        log.log("message logger: own deletions: not kept in place (hook set poisoned)");
+        return false;
+    };
+    // SAFETY: both targets are the unique matches of their structural locator in this image.
+    let placed =
+        unsafe { pending_delete::prepare(&mut set, base + found.record, base + found.remove) }
+            .and_then(|()| set.install_all());
+    match placed {
+        Ok(()) => {
+            // Told to the plugin with the marks' subscription (`hooks::logger_marks`), or in
+            // this process once the rows draw the marks.
+            pending_delete::KEEPS_OWN.store(true, std::sync::atomic::Ordering::Release);
+            log.log(&format!(
+                "message logger: own deletions: kept in place (pending delete record rva {:#x}, removal rva {:#x})",
+                found.record, found.remove
+            ));
+            true
+        }
+        Err(e) => {
+            log.log(&format!(
+                "message logger: own deletions: not kept in place ({e})"
+            ));
+            false
+        }
+    }
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
