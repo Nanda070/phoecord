@@ -322,6 +322,13 @@ pub struct Marks {
     /// pending-delete hook is in, Sunbird's `pending_delete`): there the deletion of your own
     /// message is dropped like any other, never brought back as a new message.
     keeps_own: AtomicUsize,
+    /// How many of those clients say which of your deletions they kept
+    /// ([`Marks::note_client_kept`]); while one does, a deletion it did not report was taken off
+    /// by the client after all (Shift+click on the trash button skips the pending delete the
+    /// loader's hook keeps), so it is brought back like one the client removed.
+    kept_reports: AtomicUsize,
+    /// Your messages a client said it kept on screen, newest last.
+    client_kept: Mutex<VecDeque<u64>>,
     /// The newest messages seen in each channel and not deleted since, for a client patch that
     /// must pick another message than a deleted one (`+:emoji:`, task 2.4.11).
     live: Mutex<HashMap<u64, BTreeSet<u64>>>,
@@ -388,6 +395,42 @@ impl Marks {
     /// Whether a client keeps your own deleted messages on screen itself.
     pub fn own_kept(&self) -> bool {
         self.keeps_own.load(Ordering::Acquire) > 0
+    }
+
+    /// A client that keeps your own deleted messages now says which ones it kept.
+    pub fn kept_reports_on(&self) {
+        self.kept_reports.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// A client that said which deletions it kept is gone.
+    pub fn kept_reports_gone(&self) {
+        let _ = self
+            .kept_reports
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
+    }
+
+    /// The client kept your message `id` on screen when you deleted it (its pending delete was
+    /// given up).
+    pub fn note_client_kept(&self, id: u64) {
+        let mut kept = self.client_kept.lock().unwrap_or_else(|e| e.into_inner());
+        if !kept.contains(&id) {
+            kept.push_back(id);
+            while kept.len() > 256 {
+                kept.pop_front();
+            }
+        }
+    }
+
+    /// Whether the client kept your deleted message `id` on screen: it said so, or it keeps them
+    /// all and says nothing of each (an older loader).
+    pub fn own_kept_this(&self, id: u64) -> bool {
+        self.own_kept()
+            && (self.kept_reports.load(Ordering::Acquire) == 0
+                || self
+                    .client_kept
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .contains(&id))
     }
 
     /// How many UIs show the marks now (for the proxy's log).
@@ -1713,13 +1756,18 @@ impl MessageLogger {
                 "message_logger: your message {id} was deleted with no DELETE request seen by PhoeCord before (deleted elsewhere, or the request went around the proxy): taken as removed by the client"
             ));
         }
-        if (dropped || own) && self.marks.own_kept() {
+        if (dropped || own) && self.marks.own_kept_this(id) {
             // The client never took it off (the loader's pending-delete hook): it stays where
             // it is, drawn red, like anyone else's deleted message.
             host.log(&format!(
                 "message_logger: your message {id} was kept on screen by the client: its deletion is kept in place"
             ));
         } else if dropped || own {
+            if self.marks.own_kept() {
+                host.log(&format!(
+                    "message_logger: your message {id} was taken off by the client although it keeps deletions (a delete that skipped its pending record, such as Shift+click on the trash button): brought back"
+                ));
+            }
             // The client removed the message itself: an update of a message it no longer has
             // shows nothing, so it comes back as a new one (Sunbird's `Restore`). Only the
             // channel's newest message comes back live (an older one would move the read state

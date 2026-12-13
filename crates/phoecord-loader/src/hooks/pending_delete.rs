@@ -52,6 +52,39 @@ pub fn note_given_up(message: u64) {
     }
 }
 
+/// Tells MessageLogger that the client keeps `message` on screen: in this process directly, on the
+/// proxy transport by pipe (`logger.kept_own`), off the calling thread (the client's UI thread).
+/// A delete this hook never saw (Shift+click on the trash button skips the pending record) is
+/// then known to MessageLogger as one the client took off, and brought back.
+pub fn report_kept(message: u64) {
+    #[cfg(not(test))]
+    {
+        if crate::worker::in_process().is_some() {
+            phoecord_plugins::message_logger::shared_marks().note_client_kept(message);
+            return;
+        }
+        let spawned = std::thread::Builder::new()
+            .name("phoecord-kept-own".into())
+            .spawn(move || {
+                let msg = crate::ipc::Msg::LoggerKeptOwn { message };
+                if let Err(e) = crate::pipe::current_pipe_name()
+                    .and_then(|name| crate::pipe::send_all(&name, &[msg]))
+                {
+                    crate::log::Logger::from_env().log(&format!(
+                        "message logger: the proxy was not told that message {message} stays ({e})"
+                    ));
+                }
+            });
+        if let Err(e) = spawned {
+            crate::log::Logger::from_env().log(&format!(
+                "message logger: no thread to tell the proxy ({e})"
+            ));
+        }
+    }
+    #[cfg(test)]
+    let _ = message;
+}
+
 /// Whether the removal of `message` is skipped: its delete was given up.
 pub fn skips_removal(message: u64) -> bool {
     GIVEN_UP
@@ -108,6 +141,7 @@ mod install {
         });
         if gives_up(channel, message, first) {
             note_given_up(message);
+            report_kept(message);
             return (0, 0);
         }
         // SAFETY: stored before the hook was enabled, so it is the trampoline.

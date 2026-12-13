@@ -363,13 +363,24 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     phoecord_transport::phoenix_store::set_data_dir(dir);
                 }
             }
-            Msg::LoggerSub { id, keeps_own } => {
+            Msg::LoggerKeptOwn { message } => {
+                phoecord_plugins::message_logger::shared_marks().note_client_kept(message);
+            }
+            Msg::LoggerSub {
+                id,
+                keeps_own,
+                reports_kept,
+            } => {
                 // This connection now only carries MessageLogger's marks, until the loader goes;
                 // meanwhile its rows draw them, so the plugin leaves the text alone.
                 let marks = phoecord_plugins::message_logger::shared_marks();
                 marks.show_in_rows();
                 if keeps_own {
                     marks.client_keeps_own();
+                }
+                let reports_kept = keeps_own && reports_kept;
+                if reports_kept {
+                    marks.kept_reports_on();
                 }
                 tracing::info!(
                     "message logger: loader subscribed (subscription {id}; {} now draw the rows, kept deletions are dropped for the client; the client keeps your own deleted messages: {keeps_own})",
@@ -379,6 +390,9 @@ pub fn serve_connection<R: BufRead, W: Write>(
                 marks.rows_gone();
                 if keeps_own {
                     marks.own_keeper_gone();
+                }
+                if reports_kept {
+                    marks.kept_reports_gone();
                 }
                 tracing::info!(
                     "message logger: loader unsubscribed (subscription {id}: {end}; {} left{})",

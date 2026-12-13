@@ -15,6 +15,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - MessageClickActions works through the PhoeCord proxy (the usual launch): a double click replied to or edited nothing and Backspace+click deleted nothing, because the loader sent the click only to an in-process plugin, which a proxy launch does not have. The click now goes to the proxy's plugin (`message.click`), which deletes through Discord and hands a reply or edit back to the loader to run in the click.
 - ReadAllNotificationsButton follows the big servers Discord sends no new messages for until you open them (`PASSIVE_UPDATE_V1`/`V2`, `CHANNEL_UNREAD_UPDATE`): those servers, often the ones set to mentions only, stayed unread after "Nothing unread.". Forum and media channels are marked read too, as in Vencord.
+- MessageLogger: your own message deleted with Shift+click on the trash button (no confirmation) no longer vanishes. That delete skips the pending record the loader keeps your messages with, yet the proxy took it as kept by the client and dropped the deletion. The loader now tells the proxy each delete it kept (`logger.kept_own`); any other own deletion is brought back as one the client removed (the channel's newest at once, an older one with the history).
 - MessageLogger and MessageClickActions say once in the logs when a kept deletion reaches the message rows, how the first deleted row was drawn, and when a click hits a message PhoeCord never saw on the wire.
 
 ## [1.0.6] - 2026-12-13

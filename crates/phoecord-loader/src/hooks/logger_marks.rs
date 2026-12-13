@@ -130,8 +130,11 @@ fn subscribe_forever() {
             id += 1;
             let keeps_own =
                 super::pending_delete::KEEPS_OWN.load(std::sync::atomic::Ordering::Acquire);
-            if let Ok(line) = ipc::encode_line(&Msg::LoggerSub { id, keeps_own })
-                && f.write_all(&line).and_then(|()| f.flush()).is_ok()
+            if let Ok(line) = ipc::encode_line(&Msg::LoggerSub {
+                id,
+                keeps_own,
+                reports_kept: keeps_own,
+            }) && f.write_all(&line).and_then(|()| f.flush()).is_ok()
             {
                 let why = read_pushes(&mut BufReader::new(f), &marks);
                 if !said || began.elapsed() > RECONNECT_MAX {

@@ -4107,7 +4107,10 @@ fn install_view_wraps(
                         && crate::hooks::pending_delete::KEEPS_OWN
                             .load(std::sync::atomic::Ordering::Acquire)
                     {
-                        phoecord_plugins::message_logger::shared_marks().client_keeps_own();
+                        let marks = phoecord_plugins::message_logger::shared_marks();
+                        marks.client_keeps_own();
+                        // The record detour says each delete it gave up.
+                        marks.kept_reports_on();
                     }
                     phoecord_plugins::translate::shared_translations().show_in_rows();
                     phoecord_plugins::message_link_embeds::shared_previews().show_in_rows();

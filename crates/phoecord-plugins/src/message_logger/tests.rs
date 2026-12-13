@@ -430,6 +430,43 @@ fn own_deletions_stay_in_place_where_the_client_keeps_them() {
     );
 }
 
+/// A client that says which of your deletions it kept (the loader's pending-delete hook reports
+/// each one it gave up): a deletion it did not report was taken off the screen by the client
+/// (Shift+click on the trash button skips the pending record), so it comes back as one the client
+/// removed; a reported one stays in place.
+#[test]
+fn an_own_deletion_the_client_did_not_keep_comes_back() {
+    let (p, marks) = in_rows();
+    marks.client_keeps_own();
+    marks.kept_reports_on();
+    let mut h = host();
+    create(&p, &mut h, 500, 9, 1, "kept by the popup's delete");
+    create(&p, &mut h, 501, 9, 1, "quick deleted");
+    for id in [500, 501] {
+        dispatch(
+            &p,
+            &mut h,
+            &format!(
+                r#"{{"op":0,"t":"{LOCAL_DELETE_EVENT}","d":{{"id":"{id}","channel_id":"9"}}}}"#
+            ),
+        );
+    }
+    marks.note_client_kept(500);
+    assert!(marks.own_kept_this(500) && !marks.own_kept_this(501));
+    assert_eq!(delete(&p, &mut h, 500, 9).0, Verdict::Drop);
+    let (v, frame) = delete(&p, &mut h, 501, 9);
+    assert_eq!(v, Verdict::Changed);
+    assert_eq!(frame.str_at(&["t"]), Some("MESSAGE_CREATE"));
+    assert!(
+        h.logs
+            .iter()
+            .any(|l| l.contains("taken off by the client although it keeps deletions"))
+    );
+    // Without reports (an older loader) every own deletion is taken as kept.
+    marks.kept_reports_gone();
+    assert!(marks.own_kept_this(501));
+}
+
 #[test]
 fn ignore_lists_and_ephemeral_messages() {
     let (p, marks) = in_rows();

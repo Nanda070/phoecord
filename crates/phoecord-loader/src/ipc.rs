@@ -258,7 +258,15 @@ pub enum Msg {
         id: u64,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         keeps_own: bool,
+        /// The loader says each of your deletions it kept on screen (`logger.kept_own`), so one
+        /// the client took off all the same (Shift+click on the trash button) is brought back.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        reports_kept: bool,
     },
+    /// The client kept your message on screen when you deleted it (the loader's pending-delete
+    /// hook gave up its pending delete). One line, no answer; an older proxy drops it.
+    #[serde(rename = "logger.kept_own")]
+    LoggerKeptOwn { message: u64 },
     /// A change to MessageLogger's marks (pushed on a `logger.sub` connection): `reset` first
     /// empties the loader's copy; `marks` are put (a new one or a changed one, whole), `remove`
     /// are ids that no longer have one. A line with nothing in it is a keep-alive.
