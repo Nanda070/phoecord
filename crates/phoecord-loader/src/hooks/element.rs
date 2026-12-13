@@ -589,6 +589,13 @@ fn address<T>(slot: &mut T) -> usize {
     (&raw mut *slot) as usize
 }
 
+/// What [`Builders::above_stack_begin`] made, until [`Builders::above_stack_end`] finishes it.
+pub struct Above {
+    root: Box<DivSlot>,
+    /// What the stack's style held and whether its place moved, for the log.
+    pub report: String,
+}
+
 /// The words of an `AnyElement`.
 pub const ANY_ELEMENT_WORDS: usize = 4;
 
@@ -1389,26 +1396,95 @@ impl Builders {
         Ok(true)
     }
 
-    /// Puts `children` above the element at `out`, in the layout (the Spotify card over the
-    /// account panel's stack): a new flex-column `div`, as wide as its parent and not shrinking,
-    /// holds the children and then the element, so the stack grows upward by the children's
-    /// height and nothing is drawn over anything. `Ok(false)`, with the element left as it was,
-    /// when there is nothing to add, no styling, or a fresh `Div` does not look as expected.
+    /// The first half of putting `children` above the user panel stack (the Spotify card, the
+    /// topmost item of the bottom-left stack): while the stack is still a `Div` (the render's last
+    /// call is about to turn it into the element it returns), a flex-column `div` of its own is
+    /// made and given the children. When the stack is placed absolutely (a bottom-anchored
+    /// stack), its place (position, insets, width, margins) moves to the new `div`, and the stack
+    /// becomes a normal child of it: the pair keeps the anchoring and grows by the children's
+    /// height. [`Builders::above_stack_end`] then puts the finished element in. `Ok(None)`, with
+    /// the stack as it was, when there is nothing to add, no styling, or a fresh `Div` does not
+    /// look as expected. [`Above::report`] says what the stack's style held, for the log.
     ///
     /// # Safety
-    /// As [`Builders::mark`].
-    pub unsafe fn above(
+    /// As [`Builders::mark`], with `stack` the live `Div` of the render that is running; the
+    /// result is used in [`Builders::above_stack_end`] for the same render, and only there.
+    pub unsafe fn above_stack_begin(
         &self,
         mem: &dyn Memory,
-        out: usize,
+        stack: usize,
         children: &[Child],
-    ) -> Result<bool, ElementError> {
+    ) -> Result<Option<Above>, ElementError> {
         let Some(styling) = self.styling.filter(|_| self.layout) else {
-            return Ok(false);
+            return Ok(None);
         };
         if children.is_empty() {
-            return Ok(false);
+            return Ok(None);
         }
+        if stack == 0 || !stack.is_multiple_of(8) || mem.word(stack).is_none() {
+            return Err(ElementError::Unreadable);
+        }
+        if self.text.is_none() && children.iter().any(|c| matches!(c, Child::Text(_))) {
+            return Err(ElementError::NoText);
+        }
+        // SAFETY: the caller's contract: `stack` is a live `Div`.
+        let stack_style = unsafe { (styling.style)(stack) };
+        let mut bytes = vec![0u8; STYLE_SIZE];
+        if !mem.read(stack_style, &mut bytes) {
+            return Err(ElementError::Unreadable);
+        }
+        if !style::looks_like_refinement(&bytes) {
+            return Err(ElementError::NotAnElement);
+        }
+        let report = style::describe(&bytes);
+        let location = (&raw const LOCATION) as usize;
+        let mut root = Box::new(DivSlot([0; 0x90]));
+        let root_style = Style {
+            flex: Some(style::Direction::Column),
+            shrink: Some(0.0),
+            ..Style::default()
+        };
+        // SAFETY: forwarded from the caller's contract; the `Div` has just been made and its
+        // style is its own. Nothing is moved until it took its style.
+        let root_at = unsafe {
+            (self.div)(address(&mut *root), location);
+            let root_at = (styling.style)(address(&mut *root)) as *mut u8;
+            if !style::write(root_at, &root_style) {
+                return Ok(None);
+            }
+            root_at
+        };
+        // SAFETY: each child is moved once, onto the root's own children.
+        unsafe {
+            let list = address(&mut *root) + CHILDREN;
+            for child in children {
+                let mut element = self.make(*child)?;
+                (self.push_child)(list, address(&mut element));
+            }
+        }
+        // Last, so nothing before it can fail with the stack's place already moved.
+        // SAFETY: both are `Div` styles of this build, validated above for the stack and written
+        // just now for the root; the stack's is not borrowed elsewhere.
+        let carried = unsafe { style::carry_placement(stack_style as *mut u8, root_at) };
+        Ok(Some(Above {
+            root,
+            report: format!("{report}; place moved to the wrapper: {carried}"),
+        }))
+    }
+
+    /// The second half of [`Builders::above_stack_begin`]: the element the render's last call
+    /// put at `out` goes into the new `div` after the children, and the `div` takes its place at
+    /// `out`. `Ok(false)`, with `out` left as it was, when it does not hold an element.
+    ///
+    /// # Safety
+    /// As [`Builders::mark`], with `above` made by `above_stack_begin` for the render that
+    /// produced the element at `out`.
+    pub unsafe fn above_stack_end(
+        &self,
+        mem: &dyn Memory,
+        mut above: Above,
+        out: usize,
+    ) -> Result<bool, ElementError> {
         let mut original = AnySlot([0; 4]);
         for (i, word) in original.0.iter_mut().enumerate() {
             *word = mem.word(out + 8 * i).ok_or(ElementError::Unreadable)?;
@@ -1417,37 +1493,11 @@ impl Builders {
         if arena == 0 || data == 0 || vtable == 0 || zero != 0 {
             return Err(ElementError::NotAnElement);
         }
-        if self.text.is_none() && children.iter().any(|c| matches!(c, Child::Text(_))) {
-            return Err(ElementError::NoText);
-        }
-        let location = (&raw const LOCATION) as usize;
-        let mut root = DivSlot([0; 0x90]);
-        let root_style = Style {
-            flex: Some(style::Direction::Column),
-            width: Some(style::Length::Fraction(1.0)),
-            shrink: Some(0.0),
-            ..Style::default()
-        };
-        // SAFETY: forwarded from the caller's contract; the `Div` has just been made and its
-        // style is its own. Nothing is moved until it took its style.
-        let styled = unsafe {
-            (self.div)(address(&mut root), location);
-            let root_at = (styling.style)(address(&mut root)) as *mut u8;
-            style::write(root_at, &root_style)
-        };
-        if !styled {
-            return Ok(false);
-        }
-        // SAFETY: as in `mark`: each value is moved once, and `original` is moved into the root
-        // before `out` is written over.
+        // SAFETY: as in `above`: the element is moved into the root once, before `out` is
+        // written over.
         unsafe {
-            let list = address(&mut root) + CHILDREN;
-            for child in children {
-                let mut element = self.make(*child)?;
-                (self.push_child)(list, address(&mut element));
-            }
-            (self.push_child)(list, address(&mut original));
-            (self.into_any)(out, address(&mut root));
+            (self.push_child)(address(&mut *above.root) + CHILDREN, address(&mut original));
+            (self.into_any)(out, address(&mut *above.root));
         }
         Ok(true)
     }

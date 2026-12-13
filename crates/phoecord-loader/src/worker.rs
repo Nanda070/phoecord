@@ -3474,10 +3474,59 @@ pub fn call_timer_surface(
     hooks.add(crate::found::View::AccountPanel, hook);
 }
 
-/// The call time inside the user area's panel stack (Sunbird's way): inline hooks on the user
-/// panel render and on the wrapper its last call reaches, both found structurally. Without
-/// either, or when a hook is refused, the overlay of [`call_timer_surface`] stays the only place
-/// the time is drawn, and `loader.log` says why.
+/// The inline hooks on the user panel render and on the wrapper its last call reaches, both found
+/// structurally (Sunbird's way), installed once for what draws in the user area's panel stack:
+/// the call time ([`call_timer_surface`]) and the Spotify card ([`spotify_player_surface`]).
+/// `false`, with `loader.log` saying why, when they are not there; each surface then falls back
+/// or stays off.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn user_stack_hooks(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) -> bool {
+    use crate::hooks::user_stack;
+    use std::sync::atomic::{AtomicU8, Ordering};
+    // 0 not tried, 1 installed, 2 refused.
+    static STATE: AtomicU8 = AtomicU8::new(0);
+    match STATE.load(Ordering::Acquire) {
+        1 => return true,
+        2 => return false,
+        _ => {}
+    }
+    let ok = (|| {
+        if crate::hooks::skip::skipped("call_timer_stack") {
+            return false;
+        }
+        let found = scan.user_panel().map(|f| (f.rva, f.target.wrap_rva));
+        let (render, wrap) = match found {
+            Ok(found) => found,
+            Err(e) => {
+                log.log(&format!("panel stack: no hook ({e})"));
+                return false;
+            }
+        };
+        let Ok(mut set) = crate::hook::global().lock() else {
+            log.log("panel stack: no hook (hook set poisoned)");
+            return false;
+        };
+        // SAFETY: both addresses are the unique matches of their locators in this image.
+        let placed =
+            unsafe { user_stack::prepare(&mut set, base + render as usize, base + wrap as usize) }
+                .and_then(|()| set.install_all());
+        match placed {
+            Ok(()) => {
+                log.log("panel stack: hooked");
+                true
+            }
+            Err(e) => {
+                log.log(&format!("panel stack: no hook ({e})"));
+                false
+            }
+        }
+    })();
+    STATE.store(if ok { 1 } else { 2 }, Ordering::Release);
+    ok
+}
+
+/// The call time inside the user area's panel stack (Sunbird's way). Without the hooks, or when
+/// one is refused, the overlay of [`call_timer_surface`] stays the only place the time is drawn.
 #[cfg(all(windows, target_arch = "x86_64"))]
 fn user_stack_surface(
     scan: &crate::hooks::found::Scan<'_>,
@@ -3489,47 +3538,18 @@ fn user_stack_surface(
     log: &Logger,
 ) {
     use crate::hooks::user_stack;
-    if crate::hooks::skip::skipped("call_timer_stack") {
+    if !user_stack_hooks(scan, base, log) {
+        log.log("call timer: no panel stack hook, the overlay draws the time");
         return;
     }
-    let found = scan.user_panel().map(|f| (f.rva, f.target.wrap_rva));
-    let (render, wrap) = match found {
-        Ok(found) => found,
-        Err(e) => {
-            log.log(&format!(
-                "call timer: no panel stack hook ({e}), the overlay draws the time"
-            ));
-            return;
-        }
-    };
-    let Ok(mut set) = crate::hook::global().lock() else {
-        log.log("call timer: no panel stack hook (hook set poisoned), the overlay draws the time");
-        return;
-    };
-    let drawing = user_stack::Drawing::new(
+    user_stack::set_drawing(user_stack::Drawing::new(
         crate::hooks::ProcessMemory,
         builders,
         elapsed.clone(),
         format,
         out.clone(),
-    );
-    // SAFETY: both addresses are the unique matches of their locators in this image, and the
-    // builders are the client's own.
-    let placed = unsafe {
-        user_stack::prepare(
-            &mut set,
-            base + render as usize,
-            base + wrap as usize,
-            drawing,
-        )
-    }
-    .and_then(|()| set.install_all());
-    match placed {
-        Ok(()) => log.log("call timer: panel stack hooked"),
-        Err(e) => log.log(&format!(
-            "call timer: no panel stack hook ({e}), the overlay draws the time"
-        )),
-    }
+    ));
+    log.log("call timer: panel stack hooked");
 }
 
 /// The Spotify player's card on the account panel (2.3.17): registered only when
@@ -3638,7 +3658,20 @@ pub fn spotify_player_surface(
             .map(|e| e.cfg().is_enabled(crate::ui::spotify_player::ID))
             .unwrap_or(true)
     };
-    // SAFETY: the functions are the client's own, and the hook goes on `PanelView`'s render only.
+    // The card goes in from the panel stack's wrapper hook (the stack holds the activity card, the
+    // voice panel and the account panel), `PanelView`'s render only asks for the next frame.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if !user_stack_hooks(scan, base, log) {
+        log.log("spotify player: off (no panel stack hook)");
+        return;
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        log.log("spotify player: off (no panel stack hook on this platform)");
+        return;
+    }
+    // SAFETY: the functions are the client's own, and the hook goes on `PanelView`'s render and
+    // the panel stack's wrapper only.
     let hook = unsafe {
         spotify_player::SpotifyPlayerHook::new(
             crate::hooks::ProcessMemory,
@@ -3662,7 +3695,11 @@ pub fn spotify_player_surface(
             },
             out,
         )
+        .with_base(base)
     };
+    let hook = std::sync::Arc::new(hook);
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    crate::hooks::user_stack::set_top(hook.clone());
     hooks.add(crate::found::View::AccountPanel, hook);
 }
 

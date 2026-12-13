@@ -27,7 +27,7 @@
 
 use crate::hooks::abi::Memory;
 use crate::hooks::call_timer::{Elapsed, row_style};
-use crate::hooks::element::{Block, Builders, Child, ElementError, Placement};
+use crate::hooks::element::{Above, Block, Builders, Child, ElementError, Placement};
 use crate::hooks::guard::LogFn;
 use crate::ui::call_timer::{Format, pieces};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -174,8 +174,25 @@ impl<M: Memory> Drawing<M> {
     }
 }
 
+/// Something put above the stack, as its topmost item (the Spotify card): the wrapper asks it
+/// before the client's own call turns the stack into an element, and hands it the finished
+/// element after.
+pub trait StackTop: Send + Sync {
+    /// Makes what goes above the stack `stack`; `None` for nothing this render.
+    ///
+    /// # Safety
+    /// `stack` is the live `Div` of the user panel render that is running, on its thread.
+    unsafe fn begin(&self, stack: usize) -> Option<Above>;
+
+    /// Puts the element the render returned through `slot` under what [`StackTop::begin`] made.
+    ///
+    /// # Safety
+    /// `slot` is that render's return slot, filled by the client's own call just now.
+    unsafe fn end(&self, above: Above, slot: usize);
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use install::prepare;
+pub use install::{prepare, set_drawing, set_top};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
@@ -206,6 +223,17 @@ mod install {
     static RENDER: AtomicUsize = AtomicUsize::new(0);
     static WRAP: AtomicUsize = AtomicUsize::new(0);
     static DRAWING: OnceLock<Drawing<ProcessMemory>> = OnceLock::new();
+    static TOP: OnceLock<std::sync::Arc<dyn StackTop>> = OnceLock::new();
+
+    /// What draws the call time into the stack; set once.
+    pub fn set_drawing(drawing: Drawing<ProcessMemory>) {
+        let _ = DRAWING.set(drawing);
+    }
+
+    /// What goes above the stack; set once.
+    pub fn set_top(top: std::sync::Arc<dyn StackTop>) {
+        let _ = TOP.set(top);
+    }
 
     thread_local! {
         /// The slot the user panel render running on this thread returns through, until the
@@ -223,22 +251,13 @@ mod install {
     }
 
     /// Prepares the two hooks; the caller installs the set. Both or none: on an error the set
-    /// is as it was.
+    /// is as it was. What they draw is given by [`set_drawing`] and [`set_top`].
     ///
     /// # Safety
     /// `render` and `wrap` must be the entries `phoecord_sigs::locate::user_panel` found (the
-    /// user panel render, and the function its last call reaches), and `drawing` built from the
-    /// client's own functions.
-    pub unsafe fn prepare(
-        set: &mut HookSet,
-        render: usize,
-        wrap: usize,
-        drawing: Drawing<ProcessMemory>,
-    ) -> Result<(), HookError> {
+    /// user panel render, and the function its last call reaches).
+    pub unsafe fn prepare(set: &mut HookSet, render: usize, wrap: usize) -> Result<(), HookError> {
         let kept = set.len();
-        if DRAWING.set(drawing).is_err() {
-            return Ok(());
-        }
         // SAFETY: forwarded from the caller's contract; `marked_render` and `wrapped` have the
         // ABI of the functions they cover and pass their arguments on unchanged.
         let hooks = unsafe {
@@ -282,6 +301,7 @@ mod install {
 
     unsafe extern "C-unwind" fn wrapped(slot: usize, stack: usize, rc: usize) -> usize {
         // Only the render's own last call, and only once per render.
+        let mut above = None;
         if slot != 0 && SLOT.get() == slot {
             SLOT.set(0);
             if let Some(drawing) = DRAWING.get() {
@@ -291,12 +311,28 @@ mod install {
                     drawing.on_wrap(stack)
                 }));
             }
+            if let Some(top) = TOP.get() {
+                // SAFETY: as above.
+                above = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                    top.begin(stack)
+                }))
+                .ok()
+                .flatten();
+            }
         }
         // SAFETY: the trampoline stored before install, called with the arguments given here.
-        unsafe {
+        let returned = unsafe {
             let original: WrapFn = std::mem::transmute(WRAP.load(Ordering::Acquire));
             original(slot, stack, rc)
+        };
+        if let (Some(above), Some(top)) = (above, TOP.get()) {
+            // SAFETY: `slot` is the return slot of the render `begin` was told about, which the
+            // client's call has just filled.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                top.end(above, slot)
+            }));
         }
+        returned
     }
 }
 

@@ -1,7 +1,12 @@
 //! SpotifyControls' card on the account panel (task 2.3.17; Vencord: SpotifyControls): after
 //! `PanelView`'s render, while a Spotify track plays, a card with its cover, title, artists and
 //! a progress bar between the two times, as the topmost item of the account panel's stack: in
-//! the layout above it ([`Builders::above`]), so it takes its own room and covers nothing.
+//! the layout above the user panel stack ([`Builders::above_stack_begin`]), the `div` that holds
+//! the activity card, the voice panel and the account panel, so it takes its own room and covers
+//! nothing. It is drawn from the stack's wrapper hook ([`crate::hooks::user_stack`], as the call
+//! time is), not from `PanelView`'s root: that root is as large as the window with the panel
+//! placed at its bottom left, so a wrapper made there put the card at the top of the window, in
+//! the height of one line (#780, 2026-12-13). `PanelView`'s render only asks for the next frame.
 //!
 //! The track comes from the plugin's note (`phoecord_plugins::spotify_controls`), read through
 //! [`NowPlaying`]. Title and artists are text elements whose strings the client never frees, so
@@ -22,10 +27,11 @@
 
 use crate::hooks::abi::Memory;
 use crate::hooks::account::PANEL_WIDTH;
-use crate::hooks::element::{Block, Builders, Child, Click, holds_element, intern};
+use crate::hooks::element::{Above, Block, Builders, Child, Click, intern};
 use crate::hooks::frames::{Frames, has_come, now_ms};
 use crate::hooks::guard::LogFn;
 use crate::hooks::style::{Align, Border, Direction, Edges, Hsla, Justify, Length, Style};
+use crate::hooks::user_stack::StackTop;
 use crate::hooks::view_wrap::{RenderCall, ViewHook};
 use crate::ui::spotify_player::{clock, ellipsize, filled};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -79,6 +85,12 @@ pub struct SpotifyPlayerHook<M, N> {
     unasked: AtomicBool,
     /// When the next frame is due ([`now_ms`]); 0 when none is pending.
     due: AtomicU32,
+    /// The client image's base, to tell the wrapped element's vtable as an RVA in the log.
+    base: usize,
+    /// The card went into the stack during the render that is running: the milliseconds into the
+    /// track's current second at that time, plus one; 0 when it did not.
+    drawn: AtomicU32,
+    told: AtomicBool,
 }
 
 impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
@@ -101,7 +113,17 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             off: AtomicBool::new(false),
             unasked: AtomicBool::new(false),
             due: AtomicU32::new(0),
+            base: 0,
+            drawn: AtomicU32::new(0),
+            told: AtomicBool::new(false),
         }
+    }
+
+    /// The client image's base, for the log's RVAs.
+    #[must_use]
+    pub fn with_base(mut self, base: usize) -> Self {
+        self.base = base;
+        self
     }
 
     fn turn_off(&self, why: &str) {
@@ -185,41 +207,102 @@ fn time_style() -> Style {
 }
 
 impl<M: Memory + Send + Sync + 'static, N: NowPlaying> ViewHook for SpotifyPlayerHook<M, N> {
+    /// The card itself is put in by the stack's wrapper, inside this render; this only asks for
+    /// the next second's frame when it was.
     fn after(&self, call: &RenderCall) {
-        if self.off.load(Ordering::Acquire) {
-            return;
+        let drawn = self.drawn.swap(0, Ordering::AcqRel);
+        if drawn != 0 && !self.off.load(Ordering::Acquire) {
+            self.ask_for_next_second(call, drawn - 1);
         }
-        let Some(playing) = self.now.playing() else {
-            return;
-        };
-        // Checked before anything is built: an element made for nothing would never be dropped.
-        if !holds_element(&self.memory, call.out) {
-            self.turn_off("the render's output is not an element");
-            return;
+    }
+}
+
+/// The same hook shared with the stack's wrapper ([`crate::hooks::user_stack::set_top`]) and
+/// `PanelView`'s render.
+impl<M: Memory + Send + Sync + 'static, N: NowPlaying> ViewHook
+    for std::sync::Arc<SpotifyPlayerHook<M, N>>
+{
+    fn after(&self, call: &RenderCall) {
+        (**self).after(call);
+    }
+}
+
+impl<M: Memory + Send + Sync + 'static, N: NowPlaying> StackTop for SpotifyPlayerHook<M, N> {
+    unsafe fn begin(&self, stack: usize) -> Option<Above> {
+        if self.off.load(Ordering::Acquire) {
+            return None;
+        }
+        let playing = self.now.playing()?;
+        // Checked before anything is built.
+        if stack == 0 || !stack.is_multiple_of(8) || self.memory.word(stack).is_none() {
+            self.turn_off("the panel stack is not a div");
+            return None;
         }
         // SAFETY: `new`'s contract: the functions are the client's own, and this runs from the
-        // wrap of `PanelView`'s render, right after it, on the UI thread. Each element built here
-        // is used once, in the card.
-        let drawn = unsafe { self.draw(call, &playing) };
-        match drawn {
-            Ok(true) => {}
-            Ok(false) => {
-                self.turn_off("the card cannot be pinned in this client");
-                return;
-            }
+        // wrapper of the user panel render, before its last call, on the UI thread. Each element
+        // built here is used once, in the card.
+        let card = match unsafe { self.build_card(&playing) } {
+            Ok(card) => card,
             Err(why) => {
                 self.turn_off(&why);
-                return;
+                return None;
+            }
+        };
+        // SAFETY: as above; `stack` is that render's live `Div`.
+        match unsafe {
+            self.builders
+                .above_stack_begin(&self.memory, stack, &[card])
+        } {
+            Ok(Some(above)) => {
+                self.drawn.store(playing.subsec_ms + 1, Ordering::Release);
+                Some(above)
+            }
+            Ok(None) => {
+                self.turn_off("the card cannot be put above the stack in this client");
+                None
+            }
+            Err(e) => {
+                self.turn_off(&format!("nothing added: {e:?}"));
+                None
             }
         }
-        self.ask_for_next_second(call, playing.subsec_ms);
+    }
+
+    unsafe fn end(&self, above: Above, slot: usize) {
+        let report = above.report.clone();
+        // SAFETY: the caller's contract: `slot` is the render's return slot, filled just now.
+        match unsafe { self.builders.above_stack_end(&self.memory, above, slot) } {
+            Ok(true) => {
+                if !self.told.swap(true, Ordering::AcqRel) {
+                    let vtable = self.memory.word(slot + 16).unwrap_or(0);
+                    (self.log)(&format!(
+                        "spotify player: card put above the panel stack (element vtable rva {:#x}, arena {:#x}, data {:#x}); stack style: {report}",
+                        vtable.wrapping_sub(self.base),
+                        self.memory.word(slot).unwrap_or(0),
+                        self.memory.word(slot + 8).unwrap_or(0),
+                    ));
+                }
+            }
+            Ok(false) => {
+                self.drawn.store(0, Ordering::Release);
+                self.turn_off("the stack's element was not put in the wrapper");
+            }
+            Err(e) => {
+                self.drawn.store(0, Ordering::Release);
+                self.turn_off(&format!(
+                    "the stack's element was not put in the wrapper: {e:?}"
+                ));
+            }
+        }
     }
 }
 
 impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
+    /// The card for `playing`, built (not yet put anywhere) as an element.
+    ///
     /// # Safety
-    /// As [`ViewHook::after`] of this hook.
-    unsafe fn draw(&self, call: &RenderCall, playing: &Playing) -> Result<bool, String> {
+    /// As [`StackTop::begin`].
+    unsafe fn build_card(&self, playing: &Playing) -> Result<Child, String> {
         let b = &self.builders;
         let block = |style: Style, children: &[Child]| -> Result<Child, String> {
             // SAFETY: the caller's contract.
@@ -346,10 +429,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
             &[elapsed, track, length],
         )?;
         rows.push(bottom);
-        let card = block(card_style(), &rows)?;
-        // SAFETY: the caller's contract.
-        unsafe { b.above(&self.memory, call.out, &[card]) }
-            .map_err(|e| format!("nothing added: {e:?}"))
+        block(card_style(), &rows)
     }
 
     /// Asks for this view to be rendered at the next whole second of the track, unless a request
@@ -385,21 +465,19 @@ mod tests {
     use crate::hooks::element::stand_in;
     use std::sync::{Arc, Mutex};
 
-    struct Out(usize);
+    /// Reads the test's own memory: the stand-in `Div`s and elements are real allocations here.
+    struct Local;
 
-    impl Memory for Out {
+    impl Memory for Local {
         fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
-            let word = addr
-                .checked_sub(self.0)
-                .filter(|off| *off < 32 && off % 8 == 0)
-                .map(|off| [0x11u64, 0x22, 0x33, 0][off / 8]);
-            match word {
-                Some(w) if buf.len() == 8 => {
-                    buf.copy_from_slice(&w.to_le_bytes());
-                    true
-                }
-                _ => false,
+            if addr == 0 {
+                return false;
             }
+            // SAFETY: the tests only pass addresses of live stand-in `Div`s and arrays.
+            unsafe {
+                std::ptr::copy_nonoverlapping(addr as *const u8, buf.as_mut_ptr(), buf.len())
+            };
+            true
         }
     }
 
@@ -418,7 +496,7 @@ mod tests {
         builders: Builders,
         now: Option<Playing>,
     ) -> (
-        SpotifyPlayerHook<Out, impl NowPlaying>,
+        SpotifyPlayerHook<Local, impl NowPlaying>,
         Arc<Mutex<Vec<String>>>,
     ) {
         let lines = Arc::new(Mutex::new(Vec::new()));
@@ -426,18 +504,17 @@ mod tests {
         let log: LogFn = Arc::new(move |line: &str| sink.lock().unwrap().push(line.into()));
         // SAFETY: the builders are the stand-ins; nothing is registered in a client.
         let hook =
-            unsafe { SpotifyPlayerHook::new(Out(0), builders, None, move || now.clone(), log) };
+            unsafe { SpotifyPlayerHook::new(Local, builders, None, move || now.clone(), log) };
         (hook, lines)
     }
 
-    fn call(out: usize) -> RenderCall {
-        RenderCall {
-            view: View::AccountPanel,
-            out,
-            state: 0x10,
-            window: 0x20,
-            cx: 0x40,
-        }
+    /// A stand-in `Div` (what the user panel render's last call is given).
+    fn stack() -> Box<[u64; 0x90 / 8]> {
+        let mut div = Box::new([0u64; 0x90 / 8]);
+        let location = [0u64; 4];
+        // SAFETY: the stand-in `div` fills the slot and reads the location's line.
+        unsafe { (stand_in::BUILDERS.div)(div.as_mut_ptr() as usize, location.as_ptr() as usize) };
+        div
     }
 
     fn texts() -> Vec<String> {
@@ -451,29 +528,98 @@ mod tests {
     }
 
     #[test]
-    fn a_playing_track_draws_its_names_and_both_times() {
-        let mut out = [0x11u64, 0x22, 0x33, 0];
-        let at = (&raw mut out) as usize;
-        let (mut h, lines) = hook(stand_in::BUILDERS, Some(playing()));
-        h.memory = Out(at);
+    fn a_playing_track_goes_above_the_stack_with_its_names_and_both_times() {
+        let mut stack = stack();
+        let mut slot = [0x11u64, 0x22, 0x33, 0];
+        let at = (&raw mut slot) as usize;
+        let (h, lines) = hook(stand_in::BUILDERS, Some(playing()));
         stand_in::take();
-        h.after(&call(at));
+        // SAFETY: the stand-in builders over the stand-in stack and a slot of four words.
+        unsafe {
+            let above = h.begin(stack.as_mut_ptr() as usize).expect("a card");
+            h.end(above, at);
+        }
         let drawn = texts();
         assert!(drawn.iter().any(|t| t == "A song"), "{drawn:?}");
         assert!(drawn.iter().any(|t| t == "Someone"), "{drawn:?}");
         assert_eq!(drawn.concat(), "A songSomeone🔀⏮⏯⏭🔁1:023:20");
-        assert_ne!(out, [0x11, 0x22, 0x33, 0]);
-        assert!(lines.lock().unwrap().is_empty());
+        assert_ne!(slot, [0x11, 0x22, 0x33, 0]);
+        let lines = lines.lock().unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].contains("card put above the panel stack"),
+            "{lines:?}"
+        );
+        assert!(lines[0].contains("vtable rva"), "{lines:?}");
+    }
+
+    #[test]
+    fn the_wrapper_holds_the_card_first_and_the_stack_element_after_it() {
+        let mut stack = stack();
+        let mut slot = [0x11u64, 0x22, 0x33, 0];
+        let at = (&raw mut slot) as usize;
+        let (h, _) = hook(stand_in::BUILDERS, Some(playing()));
+        stand_in::take();
+        // SAFETY: as above.
+        unsafe {
+            let above = h.begin(stack.as_mut_ptr() as usize).expect("a card");
+            h.end(above, at);
+        }
+        let calls = stand_in::take();
+        // The last push onto a div is the original element, after the card; then the div is made
+        // into the element at the slot.
+        let pushes: Vec<_> = calls
+            .iter()
+            .filter_map(|c| match c {
+                stand_in::Call::Push { children, child } => Some((*children, *child)),
+                _ => None,
+            })
+            .collect();
+        let (_, last) = pushes.last().expect("pushes");
+        assert_eq!(
+            *last,
+            [0x11, 0x22, 0x33, 0],
+            "the stack's element goes last"
+        );
+        assert!(matches!(
+            calls.last(),
+            Some(stand_in::Call::IntoAny { out, .. }) if *out == at
+        ));
+    }
+
+    #[test]
+    fn the_render_asks_for_a_frame_only_when_the_card_went_in() {
+        let mut stack = stack();
+        let mut slot = [0x11u64, 0x22, 0x33, 0];
+        let at = (&raw mut slot) as usize;
+        let (h, _) = hook(stand_in::BUILDERS, Some(playing()));
+        let call = RenderCall {
+            view: View::AccountPanel,
+            out: 0,
+            state: 0x10,
+            window: 0x20,
+            cx: 0x40,
+        };
+        // No frame functions in the test: nothing to ask, but the mark is read and cleared.
+        h.after(&call);
+        assert_eq!(h.drawn.load(Ordering::Acquire), 0);
+        // SAFETY: as above.
+        unsafe {
+            let above = h.begin(stack.as_mut_ptr() as usize).expect("a card");
+            assert_eq!(h.drawn.load(Ordering::Acquire), 251);
+            h.end(above, at);
+        }
+        h.after(&call);
+        assert_eq!(h.drawn.load(Ordering::Acquire), 0);
     }
 
     #[test]
     fn the_buttons_are_drawn_when_clicks_are_there_and_key_to_their_actions() {
-        let mut out = [0x11u64, 0x22, 0x33, 0];
-        let at = (&raw mut out) as usize;
-        let (mut h, _) = hook(stand_in::BUILDERS, Some(playing()));
-        h.memory = Out(at);
+        let mut stack = stack();
+        let (h, _) = hook(stand_in::BUILDERS, Some(playing()));
         stand_in::take();
-        h.after(&call(at));
+        // SAFETY: as above.
+        assert!(unsafe { h.begin(stack.as_mut_ptr() as usize) }.is_some());
         let drawn = texts();
         for (_, glyph, _) in BUTTONS {
             assert!(drawn.iter().any(|t| t == glyph), "{glyph}: {drawn:?}");
@@ -487,10 +633,11 @@ mod tests {
             clicks: None,
             ..stand_in::BUILDERS
         };
-        let (mut h, _) = hook(none, Some(playing()));
-        h.memory = Out(at);
+        let mut stack = self::stack();
+        let (h, _) = hook(none, Some(playing()));
         stand_in::take();
-        h.after(&call(at));
+        // SAFETY: as above.
+        assert!(unsafe { h.begin(stack.as_mut_ptr() as usize) }.is_some());
         let drawn = texts();
         assert!(drawn.iter().any(|t| t == "A song"));
         assert!(!drawn.iter().any(|t| t == "⏯"), "{drawn:?}");
@@ -498,43 +645,56 @@ mod tests {
 
     #[test]
     fn with_nothing_playing_nothing_is_built() {
-        let mut out = [0x11u64, 0x22, 0x33, 0];
-        let at = (&raw mut out) as usize;
-        let (mut h, lines) = hook(stand_in::BUILDERS, None);
-        h.memory = Out(at);
+        let mut stack = stack();
+        let (h, lines) = hook(stand_in::BUILDERS, None);
         stand_in::take();
-        h.after(&call(at));
+        // SAFETY: as above.
+        assert!(unsafe { h.begin(stack.as_mut_ptr() as usize) }.is_none());
         assert!(stand_in::take().is_empty());
-        assert_eq!(out, [0x11, 0x22, 0x33, 0]);
         assert!(lines.lock().unwrap().is_empty());
     }
 
     #[test]
     fn without_the_style_layout_nothing_is_drawn_and_it_says_so_once() {
-        let mut out = [0x11u64, 0x22, 0x33, 0];
-        let at = (&raw mut out) as usize;
+        let mut stack = stack();
         let plain = Builders {
             layout: false,
             ..stand_in::BUILDERS
         };
-        let (mut h, lines) = hook(plain, Some(playing()));
-        h.memory = Out(at);
-        h.after(&call(at));
-        h.after(&call(at));
-        assert_eq!(out, [0x11, 0x22, 0x33, 0]);
+        let (h, lines) = hook(plain, Some(playing()));
+        // SAFETY: as above.
+        unsafe {
+            assert!(h.begin(stack.as_mut_ptr() as usize).is_none());
+            assert!(h.begin(stack.as_mut_ptr() as usize).is_none());
+        }
         assert_eq!(lines.lock().unwrap().len(), 1);
     }
 
     #[test]
-    fn an_output_that_is_no_element_turns_the_surface_off_before_building() {
-        let mut out = [0x11u64, 0x22, 0x33, 0];
-        let at = (&raw mut out) as usize;
-        let (mut h, lines) = hook(stand_in::BUILDERS, Some(playing()));
-        h.memory = Out(at);
+    fn a_stack_that_is_no_div_turns_the_surface_off_before_building() {
+        let (h, lines) = hook(stand_in::BUILDERS, Some(playing()));
         stand_in::take();
-        h.after(&call(0xdead_0000));
-        h.after(&call(at));
+        // SAFETY: nothing is read at address 0 and 4.
+        unsafe {
+            assert!(h.begin(0).is_none());
+            assert!(h.begin(4).is_none());
+        }
         assert!(stand_in::take().is_empty());
+        assert_eq!(lines.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_return_slot_that_holds_no_element_is_left_alone_and_turns_it_off() {
+        let mut stack = stack();
+        let mut slot = [0u64; 4];
+        let at = (&raw mut slot) as usize;
+        let (h, lines) = hook(stand_in::BUILDERS, Some(playing()));
+        // SAFETY: as above.
+        unsafe {
+            let above = h.begin(stack.as_mut_ptr() as usize).expect("a card");
+            h.end(above, at);
+        }
+        assert_eq!(slot, [0; 4]);
         assert_eq!(lines.lock().unwrap().len(), 1);
     }
 }

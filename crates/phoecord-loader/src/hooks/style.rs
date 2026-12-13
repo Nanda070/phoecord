@@ -496,6 +496,99 @@ pub fn looks_like_refinement(bytes: &[u8]) -> bool {
     colour_ok && opacity_ok && font_ok && position_ok && overflow_ok
 }
 
+/// How an `Option<Length>` at `at` reads, for the log: `unset`, `auto`, `12px` or `0.5 of parent`.
+fn describe_length(bytes: &[u8], at: usize) -> String {
+    let (Some(tag), Some(value)) = (bytes.get(at..at + 4), bytes.get(at + 4..at + 8)) else {
+        return "?".into();
+    };
+    let tag = u32::from_le_bytes(tag.try_into().unwrap_or_default());
+    let value = f32::from_le_bytes(value.try_into().unwrap_or_default());
+    match tag {
+        PIXELS => format!("{value}px"),
+        FRACTION => format!("{value} of parent"),
+        AUTO => "auto".into(),
+        NO_LENGTH => "unset".into(),
+        other => format!("tag {other:#x}"),
+    }
+}
+
+/// The layout fields of the `StyleRefinement` read into `bytes`, as one line for the log
+/// (SpotifyControls: which element the card went above): position, display and direction,
+/// insets (top right bottom left), width, height, margins and grow.
+#[must_use]
+pub fn describe(bytes: &[u8]) -> String {
+    let byte = |at: usize| bytes.get(at).map_or("?".to_string(), |b| b.to_string());
+    let lengths = |fields: [usize; 4]| {
+        fields
+            .iter()
+            .map(|&at| describe_length(bytes, at))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let grow = match bytes.get(GROW..GROW + 8) {
+        Some(b) if b[..4] == SOME.to_le_bytes() => {
+            f32::from_le_bytes(b[4..8].try_into().unwrap_or_default()).to_string()
+        }
+        _ => "unset".into(),
+    };
+    format!(
+        "position {} (1 absolute, 2 unset), display {}, direction {}, inset [{}], width {}, height {}, margin [{}], grow {grow}",
+        byte(POSITION),
+        byte(DISPLAY),
+        byte(DIRECTION),
+        lengths(INSETS),
+        describe_length(bytes, WIDTH),
+        describe_length(bytes, HEIGHT),
+        lengths(MARGIN),
+    )
+}
+
+/// Moves where an absolutely placed element stands (position, insets, width and margins) from the
+/// `StyleRefinement` at `from` to the one at `to`, which must be fresh, and unsets them at `from`:
+/// a wrapper made to take the element's place in its parent's layout takes its place, and the
+/// element becomes a normal child of the wrapper. `false`, with both left as they were, when
+/// `from` is not placed absolutely (the wrapper then needs nothing from it), neither looks like a
+/// refinement, or `to` has a place already.
+///
+/// # Safety
+/// `from` and `to` are `StyleRefinement`s of the matched build ([`SIZE`] readable and writable
+/// bytes, aligned to 8), not borrowed elsewhere while this runs.
+pub unsafe fn carry_placement(from: *mut u8, to: *mut u8) -> bool {
+    // SAFETY: by the caller's contract both are `SIZE` readable bytes.
+    let (source, target) = unsafe {
+        (
+            std::slice::from_raw_parts(from, SIZE),
+            std::slice::from_raw_parts(to, SIZE),
+        )
+    };
+    if !looks_like_refinement(source) || !looks_like_refinement(target) {
+        return false;
+    }
+    let fresh = target[POSITION] == NO_POSITION
+        && INSETS
+            .iter()
+            .chain(&MARGIN)
+            .chain(&[WIDTH])
+            .all(|&at| target[at..at + 4] == NO_LENGTH.to_le_bytes());
+    if source[POSITION] != ABSOLUTE || !fresh {
+        return false;
+    }
+    // Each `Option<Length>` is a tag and an `f32`: eight bytes, and nothing it owns.
+    let places: Vec<usize> = INSETS.into_iter().chain(MARGIN).chain([WIDTH]).collect();
+    // SAFETY: every field lies inside both styles; the two do not overlap (two `Div`s' styles).
+    unsafe {
+        to.add(POSITION).write(ABSOLUTE);
+        for &at in &places {
+            std::ptr::copy_nonoverlapping(from.add(at), to.add(at), 8);
+        }
+        from.add(POSITION).write(NO_POSITION);
+        for &at in INSETS.iter().chain(&MARGIN) {
+            from.add(at).cast::<u32>().write_unaligned(NO_LENGTH);
+        }
+    }
+    true
+}
+
 /// Whether the `StyleRefinement` read into `bytes` sets a text colour (`false` when it does not
 /// read as one).
 #[must_use]
@@ -591,6 +684,47 @@ mod tests {
         // SAFETY: `SIZE` zeroed bytes.
         unsafe { stand_in::unset(style.0.as_mut_ptr()) };
         style
+    }
+
+    #[test]
+    fn an_absolute_places_moves_to_the_wrapper_and_leaves_the_element_in_the_flow() {
+        let mut from = fresh();
+        let mut to = fresh();
+        // Absolute, 8 from the left and the bottom, 359 wide.
+        from.0[POSITION] = ABSOLUTE;
+        for (at, px) in [(INSETS[2], 8.0f32), (INSETS[3], 8.0), (WIDTH, 359.0)] {
+            from.0[at..at + 4].copy_from_slice(&PIXELS.to_le_bytes());
+            from.0[at + 4..at + 8].copy_from_slice(&px.to_le_bytes());
+        }
+        let line = describe(&from.0);
+        assert!(line.contains("position 1"), "{line}");
+        assert!(line.contains("inset [unset unset 8px 8px]"), "{line}");
+        assert!(line.contains("width 359px"), "{line}");
+        // SAFETY: two fresh refinements of `SIZE` bytes.
+        assert!(unsafe { carry_placement(from.0.as_mut_ptr(), to.0.as_mut_ptr()) });
+        assert_eq!(to.0[POSITION], ABSOLUTE);
+        assert_eq!(to.0[INSETS[2] + 4..INSETS[2] + 8], 8.0f32.to_le_bytes());
+        assert_eq!(to.0[INSETS[0]..INSETS[0] + 4], NO_LENGTH.to_le_bytes());
+        assert_eq!(from.0[POSITION], NO_POSITION);
+        assert_eq!(from.0[INSETS[2]..INSETS[2] + 4], NO_LENGTH.to_le_bytes());
+        // The width stays on the element too.
+        assert_eq!(from.0[WIDTH + 4..WIDTH + 8], 359.0f32.to_le_bytes());
+        assert_eq!(to.0[WIDTH + 4..WIDTH + 8], 359.0f32.to_le_bytes());
+    }
+
+    #[test]
+    fn an_element_in_the_flow_keeps_everything_and_gives_the_wrapper_nothing() {
+        let mut from = fresh();
+        let mut to = fresh();
+        // SAFETY: two fresh refinements of `SIZE` bytes.
+        assert!(!unsafe { carry_placement(from.0.as_mut_ptr(), to.0.as_mut_ptr()) });
+        assert_eq!(to.0[POSITION], NO_POSITION);
+        // A wrapper that has a place already takes nothing.
+        from.0[POSITION] = ABSOLUTE;
+        to.0[POSITION] = ABSOLUTE;
+        // SAFETY: as above.
+        assert!(!unsafe { carry_placement(from.0.as_mut_ptr(), to.0.as_mut_ptr()) });
+        assert_eq!(from.0[POSITION], ABSOLUTE);
     }
 
     #[test]
