@@ -1000,6 +1000,7 @@ pub fn radial_status_surface(
     });
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    radial_status_dots(base, log, out.clone());
     // SAFETY: the builders are the client's own, `add` puts the hook on `Avatar`'s render
     // closures only, and its writes go to the status byte of the avatar being rendered.
     unsafe {
@@ -1011,6 +1012,49 @@ pub fn radial_status_surface(
             status_at,
             out,
         );
+    }
+}
+
+/// RadialStatus's hiding of the status dots drawn beside an avatar (P.85): a detour over the
+/// dot's metrics (sigs' `status_dot_metrics`), added to the global hook set, which the view wrap
+/// installs with its own.
+fn radial_status_dots(base: usize, log: &Logger, out: crate::hooks::guard::LogFn) {
+    let metrics = match crate::structural::current().and_then(|s| s.rva("status_dot_metrics")) {
+        Some(Ok(rva)) => rva as usize,
+        Some(Err(e)) => return log.log(&format!("radial status: dots beside avatars stay ({e})")),
+        None => {
+            return log.log(
+                "radial status: dots beside avatars stay (no structural locators on this build)",
+            );
+        }
+    };
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let added = match crate::hook::global().lock() {
+            // SAFETY: the metrics are the unique match of their structural locator in this image,
+            // a Win64 function writing five `f32`s to its first argument.
+            Ok(mut set) => {
+                unsafe { crate::hooks::radial_status::dot::prepare(&mut set, base + metrics, out) }
+                    .and_then(|()| set.install_all())
+            }
+            Err(_) => {
+                return log.log("radial status: dots beside avatars stay (hook set poisoned)");
+            }
+        };
+        match added {
+            Ok(()) => log.log(&format!(
+                "radial status: dots beside avatars hidden (metrics at rva {metrics:#x})"
+            )),
+            Err(e) => log.log(&format!("radial status: dots beside avatars stay ({e})")),
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (base, out);
+        log.log(&format!(
+            "radial status: dots beside avatars stay (the metrics at rva {metrics:#x} are hooked on \
+             Windows only)"
+        ));
     }
 }
 
