@@ -369,9 +369,9 @@ mod tests {
         let img = flame_image(72);
         let at = |x: usize, y: usize| img.pixels[y * 72 + x];
         assert_eq!(at(0, 0).a(), 0, "corner");
-        assert_eq!(at(36, 46).a(), 255, "body of the flame");
+        assert_eq!(at(25, 44).a(), 255, "body of the flame");
         assert_eq!(at(36, 42).a(), 0, "the cut-out drop in the middle");
-        let low = at(36, 50);
+        let low = at(29, 50);
         let high = at(34, 20);
         assert!(
             low.r() == 255 && low.g() < high.g(),

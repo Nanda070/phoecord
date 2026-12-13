@@ -90,6 +90,7 @@ impl Clicks {
 }
 
 /// The process's clicks.
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 static CLICKS: Mutex<Clicks> = Mutex::new(Clicks::new());
 
 #[cfg(all(windows, target_arch = "x86_64"))]

@@ -89,8 +89,10 @@ impl Boxes {
 }
 
 /// The editors seen, shared by the hooks.
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 static BOXES: Mutex<Boxes> = Mutex::new(Boxes::new());
 
+#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
 fn boxes() -> std::sync::MutexGuard<'static, Boxes> {
     BOXES.lock().unwrap_or_else(PoisonError::into_inner)
 }
