@@ -160,9 +160,9 @@ pub mod member_nodes;
 /// PlatformIndicators on the member list, drawn with the UI kit (task 2.4.9).
 #[cfg(feature = "dll")]
 pub mod member_row;
+pub mod message_body;
 pub mod message_click;
 pub mod message_command;
-pub mod message_body;
 pub mod message_row;
 /// The modals plugins open, over the layer stack (task 2.3.12).
 pub mod modal;

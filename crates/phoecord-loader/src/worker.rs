@@ -3781,6 +3781,74 @@ pub fn row_ui_surface(
             shared,
         );
     }
+    message_body_surface(hooks, base, log, builders);
+}
+
+/// MessageLogger's red text and earlier versions in the message row's body on 2.0.x
+/// ([`crate::hooks::message_body`]): hooks the closures that render the body, where the
+/// structural locators found them; without them the row keeps both as before.
+fn message_body_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    base: usize,
+    log: &Logger,
+    builders: crate::hooks::element::Builders,
+) {
+    use crate::hooks::{abi::Memory, message_body};
+    let Some(layouts) = crate::structural::layouts() else {
+        return;
+    };
+    let body = match &layouts.message_body {
+        Ok(body) => body,
+        Err(e) => return log.log(&format!("message rows: body: off ({e})")),
+    };
+    let layout = message_body::Layout {
+        name: base + body.name,
+        name_len: body.name_len,
+        len: body.len,
+    };
+    // How a `Div`'s style is reached, from the client's own accessor: without it the red text is
+    // a wrapper only.
+    let div_style = builders.styling.and_then(|styling| {
+        let mut code = [0u8; 40];
+        crate::hooks::ProcessMemory
+            .read(styling.style as usize, &mut code)
+            .then(|| message_body::DivStyle::decode(&code))
+            .flatten()
+    });
+    message_body::configure(layout);
+    log.log(&format!(
+        "message rows: body: {} render closures (cells {:?}, value {:#x} bytes; div style {})",
+        body.closures.len(),
+        body.closures.iter().map(|c| c.cell).collect::<Vec<_>>(),
+        body.len,
+        if div_style.is_some() {
+            "read"
+        } else {
+            "not recognised: red on a wrapper only"
+        },
+    ));
+    let cells = body.closures.iter().map(|c| c.cell).collect::<Vec<_>>();
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    // SAFETY: the builders are the client's own; `add` puts each hook on the body closure whose
+    // cell it is given (sigs' `message_body`, in `message_body_render`'s order), and the layout
+    // was decoded from this image.
+    unsafe {
+        message_body::add(
+            hooks,
+            crate::hooks::ProcessMemory,
+            builders,
+            crate::hooks::header_name::Image {
+                base,
+                len: client_image_len(),
+            },
+            &cells,
+            layout,
+            div_style,
+            crate::hooks::row_ui::ROW_KEYS,
+            out,
+        );
+    }
 }
 
 /// ForceOwnerCrown on the client's own crown: sets the "is owner" flag of the owner's member row

@@ -228,8 +228,22 @@ impl DivStyle {
             0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x01, 0x48, 0x85, 0xC0, 0x74, 0x06, 0x80, 0x78,
         ];
         let rest = code.strip_prefix(head)?;
-        let (&[flag, 0x00, 0x74, _, 0x48, 0x8B, 0x41, boxed, 0x48, 0x8B, 0x80], rest) =
-            rest.split_first_chunk::<11>()?
+        let (
+            &[
+                flag,
+                0x00,
+                0x74,
+                _,
+                0x48,
+                0x8B,
+                0x41,
+                boxed,
+                0x48,
+                0x8B,
+                0x80,
+            ],
+            rest,
+        ) = rest.split_first_chunk::<11>()?
         else {
             return None;
         };
@@ -305,9 +319,11 @@ pub(crate) unsafe fn recolour(
         if node.vtable != div_vtable {
             return None;
         }
-        let Some(style) = node.data.checked_add(inner).and_then(|div| how.of(mem, div)) else {
-            return None;
-        };
+        // A `Div` the accessor would panic on is passed by (`None` here just skips it).
+        let style = node
+            .data
+            .checked_add(inner)
+            .and_then(|div| how.of(mem, div))?;
         // SAFETY: `style` is this `Div`'s own `StyleRefinement`, as the client's accessor would
         // return it, in an element not yet laid out (the caller's contract); the colour is an
         // `Option<Hsla>`, written in place.
@@ -450,12 +466,7 @@ impl<M: Memory + Send + Sync + 'static> BodyHook<M> {
     }
 
     fn outline_of(&self, root: Node, div: Option<usize>) -> String {
-        outline(
-            &self.memory,
-            self.image,
-            root,
-            div.zip(self.div_style),
-        )
+        outline(&self.memory, self.image, root, div.zip(self.div_style))
     }
 
     /// Does `ask` to the body element at `out`.
@@ -791,6 +802,77 @@ mod tests {
             // SAFETY: a refinement of 0x280 bytes.
             assert!(unsafe { style::has_text_color(style.as_ptr()) });
         }
+    }
+
+    #[test]
+    fn a_body_asked_for_gets_the_earlier_versions_above_it() {
+        use crate::hooks::element::stand_in;
+        use crate::ui::kit::{Size, Tone};
+        let mem = Bytes::default();
+        vtable(&mem, BOX, 0x80, &[0x48, 0x89, 0xC8]);
+        let layout = Layout {
+            name: NAME,
+            name_len: 0x34,
+            len: LEN,
+        };
+        // The closure's env points at a pointer to the `Option<Lowered>` (a plain cell).
+        let (state, cell, data) = (0xA0_0000, 0xA1_0000, 0xA2_0000);
+        mem.word(state, cell);
+        mem.put(cell, &[9; LEN]);
+        zeros(&mem, data, 0x80);
+        // What the closure left at `out`: an element the stand-in builders wrap in place.
+        let mut out: [u64; 4] = [1, data as u64, BOX as u64, 0];
+        let at = (&raw mut out) as usize;
+        for (i, word) in out.into_iter().enumerate() {
+            mem.word(at + 8 * i, word as usize);
+        }
+        let asked = Ask {
+            message: 7,
+            text: None,
+            edits: Some(KitNode::text("helo (edited)", Tone::Muted, Size::Small)),
+        };
+        ask(key(&mem, cell, LEN).unwrap(), asked);
+        stand_in::take();
+        let said = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let log: LogFn = {
+            let said = said.clone();
+            std::sync::Arc::new(move |line: &str| said.lock().unwrap().push(line.to_owned()))
+        };
+        // SAFETY: the stand-in builders over this test's buffers.
+        let hook = unsafe {
+            BodyHook::new(
+                mem.clone(),
+                stand_in::BUILDERS,
+                IMAGE,
+                0,
+                layout,
+                None,
+                0,
+                log,
+            )
+        };
+        let call = RenderCall {
+            view: View::MessageBody,
+            out: at,
+            state,
+            window: 0,
+            cx: 0,
+        };
+        hook.before(&call);
+        hook.after(&call);
+        let texts: Vec<String> = stand_in::take()
+            .into_iter()
+            .filter_map(|c| match c {
+                stand_in::Call::Text { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, ["helo (edited)"]);
+        assert_ne!(out, [1, data as u64, BOX as u64, 0], "the body is wrapped");
+        // Answered once: the next draw of the same body is left alone.
+        hook.before(&call);
+        hook.after(&call);
+        assert!(stand_in::take().is_empty());
     }
 
     #[test]

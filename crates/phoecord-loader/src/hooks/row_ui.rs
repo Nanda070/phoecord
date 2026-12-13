@@ -29,6 +29,7 @@ use super::element::{Builders, Child, Composed, Placement};
 use super::frames::{self, Frames};
 use super::header_name::{self, Image};
 use super::kit_draw::KitDraw;
+use super::message_body;
 use super::message_row::row_message;
 use super::style::{Hsla, Style};
 use super::view_wrap::{RenderCall, ViewHook, ViewHooks};
@@ -190,6 +191,8 @@ static CODE_LOGGED: AtomicU8 = AtomicU8::new(0);
 /// What was logged about MessageLogger's earlier versions: bit 0 above the text, bit 1 the text
 /// not found, bit 2 a refusal.
 static EDITS_LOGGED: AtomicU8 = AtomicU8::new(0);
+/// What was logged about the message's body (2.0.x, [`message_body`]), a bit per line.
+static BODY_LOGGED: AtomicU8 = AtomicU8::new(0);
 
 /// Where the client's image is, so the header's elements can be told by their vtables.
 pub fn set_image(base: usize, len: usize) {
@@ -208,6 +211,14 @@ fn header_log(bit: u8, line: impl FnOnce() -> String) {
 fn edits_log(bit: u8, line: impl FnOnce() -> String) {
     // Tests do not write to the user's log.
     if !cfg!(test) && EDITS_LOGGED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+        crate::log::Logger::from_env().log(&line());
+    }
+}
+
+/// Logs `line` once for `bit`, about the message's body.
+fn body_log(bit: u8, line: impl FnOnce() -> String) {
+    // Tests do not write to the user's log.
+    if !cfg!(test) && BODY_LOGGED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
         crate::log::Logger::from_env().log(&line());
     }
 }
@@ -378,6 +389,55 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
                 header_log(4, || format!("message rows: pronouns: not placed ({e:?})"));
                 false
             }
+        }
+    }
+
+    /// On 2.0.x the message's content is the row's body, which its own closures draw after the
+    /// row's render ([`message_body`]): there the red text goes into the body's own `Div`s and
+    /// the earlier versions above it. Asks the body for them when it is found in the row (the
+    /// earlier versions are then taken out of `plan`); else the row keeps both, as before. The
+    /// red wrapper around the row stays either way, for a body its closures do not draw (a
+    /// cached one).
+    fn ask_body(&self, id: u64, out: usize, plan: &mut row_ui::RowPlan) {
+        let text = plan
+            .around
+            .and_then(|a| a.text)
+            .and_then(|t| t.rgb())
+            .map(|rgb| Hsla::rgb(rgb, 1.0));
+        if text.is_none() && plan.edits.is_none() {
+            return;
+        }
+        let (Some(layout), Some(&image)) = (message_body::layout(), IMAGE.get()) else {
+            return;
+        };
+        let Some(found) = message_body::find_in_row(&self.memory, image, out, layout) else {
+            body_log(2, || {
+                "message rows: body: the message's body was not found in its row; red text and earlier versions as before"
+                    .into()
+            });
+            return;
+        };
+        let Some(key) = message_body::key(&self.memory, found.lowered, layout.len) else {
+            return;
+        };
+        let ask = message_body::Ask {
+            message: id,
+            text,
+            edits: plan.edits.take(),
+        };
+        let dropped = message_body::ask(key, ask);
+        body_log(1, || {
+            format!(
+                "message rows: body: found in the row (depth {}); red text and earlier versions go to the body's render",
+                found.depth
+            )
+        });
+        if dropped > 0 {
+            body_log(4, || {
+                format!(
+                    "message rows: body: {dropped} asked bodies were not drawn after their row (a cached body?)"
+                )
+            });
         }
     }
 
@@ -580,6 +640,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         if plan.is_empty() {
             return;
         }
+        self.ask_body(id, call.out, &mut plan);
         if let Some(edits) = plan.edits.take()
             && !self.place_edits(call.out, &edits, plan.content.as_deref())
         {

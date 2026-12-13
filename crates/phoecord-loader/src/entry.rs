@@ -3923,6 +3923,14 @@ fn install_view_wraps(
                 if on.contains(&View::App.signature()) {
                     crate::ui::modal::set_available(true);
                 }
+                // The row hands MessageLogger's red text and earlier versions to the message's
+                // body only once a closure that draws it is wrapped.
+                if crate::hooks::message_body::VIEWS
+                    .iter()
+                    .any(|view| on.contains(&view.signature()))
+                {
+                    crate::hooks::message_body::set_on();
+                }
                 if on.contains(&View::MessageRow.signature()) {
                     // On the proxy transport the marks come from the proxy's MessageLogger,
                     // where the rows know which message they draw (Sunbird's row on 2.0.x).
