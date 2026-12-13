@@ -233,11 +233,16 @@ pub fn serve_connection<R: BufRead, W: Write>(
                         // A click that reached no plugin is said at info: with the click not
                         // logged, a menu entry that does nothing could not be told from one
                         // that was never clicked.
-                        if let Err(e) = ui.menu_action(&plugin, &entry, &click) {
-                            tracing::info!(
+                        match ui.menu_action(&plugin, &entry, &click) {
+                            // Said for the live checks: which plugin heard which entry (no ids).
+                            Ok(()) => tracing::info!(
+                                "loader {} menu click {plugin}/{entry} given to {plugin}",
+                                click.menu
+                            ),
+                            Err(e) => tracing::info!(
                                 "loader {} menu click {plugin}/{entry} ran nothing: {e}",
                                 click.menu
-                            );
+                            ),
                         }
                     }
                     (None, _) => {
