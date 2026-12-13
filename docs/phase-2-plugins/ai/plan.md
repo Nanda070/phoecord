@@ -332,9 +332,9 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
 
-### P.76. BetterSettings (owner: not assigned; 1.x)
+### P.76. BetterSettings (owner: Nanda, Claude session; from ctyzc, 2026-12-13; 1.x)
 
-**Left:** everything. **Where:** search, settings, the rest. **From:** 3.2.6.
+**Done:** `better_settings` with `disableFade` (the settings layers open and close with no fade; three branch patches found by `locate::settings_fade` and written by `hooks::tweaks`). **Left:** `organizeMenu` (the settings cog menu as submenus: its builder cannot be called from outside with layouts read only statically; needs a probe on Phoenix); a live check (2.5.1); `eagerLoad` has nothing to port. **Where:** search, settings, the rest. **From:** 3.2.6.
 
 ### P.77. FullSearchContext (owner: ctyzc; 1.x)
 
@@ -356,7 +356,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** the icon or dots in the channel list while someone types (the data and `/phoecord typing` are done); needs a GPUI decoration on the channel row. **Where:** channel list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
 
-### P.81. MemberCount (owner: buslan; v1.0)
+### P.81. MemberCount (owner: Nanda, Claude session, port from Sunbird; v1.0)
 
 **Left:** the live run (2.5.1) of the counts under the server list's tooltip (done 2026-12-13, ported from Sunbird: `hooks/server_tooltip.rs` on the view wrap, the `server_tooltip` locator, `members.get` over the pipe); the member list's counters are not done. **Where:** server rail tooltip, member list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
 
