@@ -164,8 +164,11 @@ pub struct Ask {
     pub message: u64,
     /// The text's colour (a deleted message's red).
     pub text: Option<Hsla>,
-    /// MessageLogger's earlier versions, above the body.
+    /// MessageLogger's earlier versions: above the message's text when [`Ask::content`] is
+    /// found in the body (under the header, as Vencord has them), else above the body.
     pub edits: Option<KitNode>,
+    /// The message's current text, which the earlier versions go right above.
+    pub content: Option<String>,
     /// Pixels the earlier versions are moved right, into the message text's column: the body's
     /// slot spans the whole row and the body keeps its text in that column itself, so a child
     /// put above it without this went under the avatar (live on 2.0.101321, 2026-12-13).
@@ -506,6 +509,8 @@ pub struct BodyHook<M> {
 static SAID_OUTLINE_ANY: AtomicBool = AtomicBool::new(false);
 static SAID_OUTLINE_ASKED: AtomicBool = AtomicBool::new(false);
 static SAID_EDITS: AtomicBool = AtomicBool::new(false);
+static SAID_EDITS_TEXT: AtomicBool = AtomicBool::new(false);
+static SAID_NO_TEXT: AtomicBool = AtomicBool::new(false);
 static SAID_RED: AtomicBool = AtomicBool::new(false);
 static SAID_FAILED: AtomicBool = AtomicBool::new(false);
 static SAID_AGAIN: AtomicBool = AtomicBool::new(false);
@@ -554,6 +559,59 @@ impl<M: Memory + Send + Sync + 'static> BodyHook<M> {
         outline(&self.memory, self.image, root, div.zip(self.div_style))
     }
 
+    /// Puts `edits` right above the body's leaf holding `content` (the message's text, in a slot
+    /// its parent owns); whether they went there.
+    fn edits_over_text(
+        &self,
+        out: usize,
+        kit: &KitDraw<'_>,
+        edits: &KitNode,
+        content: &str,
+    ) -> bool {
+        if content.trim().is_empty() {
+            return false;
+        }
+        let texts = [content, content.trim()];
+        let Some(found) =
+            header_name::find_text(&self.memory, self.image, out, &texts, content.len().max(1))
+        else {
+            if once(&SAID_NO_TEXT) {
+                (self.log)(
+                    "message rows: edits: the message's text was not found in its body; the earlier versions go above the body",
+                );
+            }
+            return false;
+        };
+        // SAFETY: the builders are the client's own and this runs right after the body's render
+        // closure, on its thread (`new`'s contract); `found` is a slot its parent owns in the
+        // element the closure has just made, and the drawn child is used once.
+        let placed = unsafe {
+            kit.draw(edits).map(|child| {
+                header_name::place_above(&self.builders, &self.memory, found, &[child])
+            })
+        };
+        match placed {
+            Some(Ok(true)) => {
+                if once(&SAID_EDITS_TEXT) {
+                    (self.log)(&format!(
+                        "message rows: edits: above the message's text in its body, under the header (depth {}, parent vt+{:#x} @{:#x})",
+                        found.depth, found.parent_rva, found.offset
+                    ));
+                }
+                true
+            }
+            Some(Err(e)) => {
+                if once(&SAID_NO_TEXT) {
+                    (self.log)(&format!(
+                        "message rows: edits: not placed over the text ({e:?}); above the body"
+                    ));
+                }
+                false
+            }
+            Some(Ok(false)) | None => false,
+        }
+    }
+
     /// Does `ask` to the body element at `out`.
     fn apply(&self, out: usize, ask: &Ask) {
         let Some(root) = header_name::element_at(&self.memory, self.image, out) else {
@@ -566,11 +624,20 @@ impl<M: Memory + Send + Sync + 'static> BodyHook<M> {
             builders: &self.builders,
             key_base: self.key_base,
         };
+        // Under the header, right above the message's text, as Vencord has them: the body's
+        // element holds the header too, so above the body they went over the name (live on
+        // 2.0.101321, 2026-12-13).
+        let over_text = ask
+            .edits
+            .as_ref()
+            .zip(ask.content.as_deref())
+            .is_some_and(|(node, content)| self.edits_over_text(out, &kit, node, content));
         // SAFETY: the builders are the client's own and this runs right after the body's render
         // closure, on its thread (`new`'s contract); the drawn child is used once.
         let mut edits: Vec<Child> = ask
             .edits
             .iter()
+            .filter(|_| !over_text)
             .filter_map(|node| unsafe { kit.draw(node) })
             .collect();
         // Into the text's column: the body's own slot starts at the row's left edge.
@@ -864,6 +931,7 @@ mod tests {
             message,
             text: Some(Hsla::rgb(0xF23F43, 1.0)),
             edits: None,
+            content: None,
             indent: 0.0,
         };
         let base = 0xABC0_0000_0000;
@@ -1021,6 +1089,7 @@ mod tests {
             message: 7,
             text: None,
             edits: Some(KitNode::text("helo (edited)", Tone::Muted, Size::Small)),
+            content: None,
             indent: 0.0,
         };
         ask(key(&mem, cell, LEN).unwrap(), asked);
@@ -1089,6 +1158,7 @@ mod tests {
                     message: 7,
                     text: None,
                     edits: Some(KitNode::text("helo (edited)", Tone::Muted, Size::Small)),
+                    content: None,
                     indent,
                 },
             );

@@ -442,6 +442,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             message: id,
             text,
             edits: plan.edits.take(),
+            content: plan.content.clone(),
             indent: plan.indent,
         };
         let dropped = message_body::ask(key, ask);
