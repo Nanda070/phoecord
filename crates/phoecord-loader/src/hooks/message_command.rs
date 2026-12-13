@@ -50,6 +50,10 @@ const HANDLE_WEAK: usize = 0x08;
 const HANDLE_TYPE: usize = 0x10;
 /// How much of a row's state is searched for a handle.
 pub const SCAN_LEN: usize = 0x400;
+/// How much of a struct one pointer away from a view's state is searched for a handle.
+pub const DEEP_LEN: usize = 0x200;
+/// The most pointers of a view's state that are followed.
+const DEEP_POINTERS: usize = 96;
 /// The most commands waiting for the click that runs them.
 const QUEUE_MAX: usize = 4;
 
@@ -87,10 +91,15 @@ pub fn find_handle(
     if !memory.read(at, &mut buf) {
         return None;
     }
+    find_handle_in(&buf, pane_type)
+}
+
+/// The first handle of the chat pane in `buf`, searched on 8-byte steps.
+fn find_handle_in(buf: &[u8], pane_type: &[u8; 16]) -> Option<Handle> {
     // The type id sits at `+0x10` of the handle: the handle starts 0x10 before it.
-    (HANDLE_TYPE..=len.saturating_sub(16))
+    (HANDLE_TYPE..=buf.len().saturating_sub(16))
         .step_by(8)
-        .filter(|at| buf[*at..*at + 16] == pane_type[..])
+        .filter(|at| buf.get(*at..*at + 16) == Some(&pane_type[..]))
         .find_map(|at| {
             let start = at - HANDLE_TYPE;
             let bytes = buf.get(start..start + HANDLE_SIZE)?;
@@ -157,6 +166,34 @@ impl Commands {
         }
     }
 
+    /// As [`Commands::scan`], and when the view's own state holds no handle, the structs its
+    /// words point to (one level, [`DEEP_LEN`] bytes each, at most [`DEEP_POINTERS`]) are searched
+    /// too: the row or composer may keep the pane in a field of a child struct. This is how the
+    /// pane is learned without any menu being opened. Only reads, through `memory`.
+    pub fn scan_deep(&self, memory: &impl Memory, state: usize) -> bool {
+        let Some(entries) = self.entries.get() else {
+            return false;
+        };
+        let mut buf = vec![0u8; SCAN_LEN];
+        if !memory.read(state, &mut buf) {
+            return false;
+        }
+        let found = find_handle_in(&buf, &entries.pane_type).or_else(|| {
+            buf.chunks_exact(8)
+                .map(|w| u64::from_le_bytes(w.try_into().unwrap_or_default()) as usize)
+                .filter(|p| (0x1_0000..0x8000_0000_0000).contains(p) && p % 8 == 0)
+                .take(DEEP_POINTERS)
+                .find_map(|p| find_handle(memory, p, DEEP_LEN, &entries.pane_type))
+        });
+        match found {
+            Some(handle) => {
+                *self.handle.lock().unwrap_or_else(PoisonError::into_inner) = Some(handle);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Takes the pane handle from a pair of handles at `pair` (a message menu's build call gets
     /// one, its context's two weak entities), the first when it is the chat pane's.
     pub fn offer_pair(&self, memory: &impl Memory, pair: usize) -> bool {
@@ -180,7 +217,9 @@ impl Commands {
             return Err("the client's reply and edit commands were not found on this build".into());
         }
         if !self.has_handle() {
-            return Err("no chat pane is known yet (open a message's menu once)".into());
+            return Err(
+                "no chat pane is known yet (no message row or composer has drawn yet)".into(),
+            );
         }
         let mut queue = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         if queue.len() >= QUEUE_MAX {
@@ -304,6 +343,41 @@ mod tests {
         let dangling = handle(5, u64::MAX, PANE);
         let row = row_with(0x40, dangling);
         assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), Some(dangling));
+    }
+
+    /// A state of `SCAN_LEN` bytes at `0x7000_0000` whose word at `+0x20` points to a struct at
+    /// `0x7100_0000` holding `handle` at `at`; the image holds both blocks.
+    struct Two(Block, Block);
+
+    impl Memory for Two {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            self.0.read(addr, buf) || self.1.read(addr, buf)
+        }
+    }
+
+    #[test]
+    fn a_handle_one_pointer_away_from_the_state_is_found_deeply_only() {
+        let commands = Commands::default();
+        commands.configure(0x1000, 0x2000, PANE);
+        let mut state = vec![0x11u8; SCAN_LEN];
+        state[0x20..0x28].copy_from_slice(&0x7100_0000u64.to_le_bytes());
+        let mut child = vec![0x22u8; DEEP_LEN];
+        let want = handle(9, 0x2000_0000, PANE);
+        child[0x40..0x40 + HANDLE_SIZE].copy_from_slice(&want);
+        let memory = Two(
+            Block {
+                at: 0x7000_0000,
+                bytes: state,
+            },
+            Block {
+                at: 0x7100_0000,
+                bytes: child,
+            },
+        );
+        assert!(!commands.scan(&memory, 0x7000_0000));
+        assert!(!commands.has_handle());
+        assert!(commands.scan_deep(&memory, 0x7000_0000));
+        assert_eq!(commands.handle(), Some(want));
     }
 
     #[test]
