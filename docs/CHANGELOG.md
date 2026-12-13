@@ -6,6 +6,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- ComposerSelect (P.88): the first Ctrl+Up in the message box crashed Discord (Stable 2.0.101321). The keys it sends are copies of your key-down, and it wrote what it took for "no typed character" into them; on this build that value is `u64::MAX`, so the client freed a string that was never there. The copies now keep the client's own value, read at start from the client's key-down destructor (a key-down laid out otherwise leaves the plugin off, `loader.log` says why), and a key-down whose character or key string does not check out is left to the client. This is also why Ctrl+Shift+Up/Down did nothing before.
+
+### Fixed
+
 - ComposerSelect (P.88): Ctrl+Shift+Up/Down did nothing on Stable 2.0.101321 and said nothing. Each place a press can stop now says why in `loader.log` (a few lines each: the key seen, no focus, the focused editor not a message box, the editor's state, text or selection not read, the caret already at the edge), with a line per press (first 20) telling where the caret went; a key-down that carries a typed character is no longer refused.
 
 ### Added

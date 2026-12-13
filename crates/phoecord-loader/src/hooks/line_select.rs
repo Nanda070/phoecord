@@ -266,6 +266,54 @@ impl Seek {
     }
 }
 
+/// What the client's key-down destructor says about the key-down's layout: the value of
+/// `key_char`'s first word that means `None`.
+///
+/// The destructor (`drop_event`) drops a key-down's `Keystroke` with `add rcx, KEY; jmp drop`,
+/// and that drop frees the key (`(cap, ptr, len)` at `KEY`), then skips `key_char` when its first
+/// word is the `None` value: `cmp qword [rax + (KEY_CHAR - KEY)], imm8; je`. On Stable 2.0.101321
+/// that value is `-1` (`u64::MAX`), not the `1 << 63` an `Option<String>` of a newer Rust uses,
+/// which is why the keys sent copy the client's own `None` and never write one. Anything else in
+/// the bytes: `Err`, and ComposerSelect stays off.
+pub fn key_char_none(
+    mem: &dyn crate::hooks::abi::Memory,
+    drop_event: usize,
+    key: usize,
+    key_char: usize,
+) -> Result<usize, String> {
+    let rel = key_char
+        .checked_sub(key)
+        .filter(|r| *r < 0x80)
+        .ok_or("key_char is not after key")?;
+    let (key, rel) = (
+        u8::try_from(key).map_err(|_| "key is too far in")?,
+        rel as u8,
+    );
+    let mut code = [0u8; 0x80];
+    if !mem.read(drop_event, &mut code) {
+        return Err("the key-down destructor was not read".into());
+    }
+    // `add rcx, KEY; jmp rel32`.
+    let at = code
+        .windows(9)
+        .position(|w| w[..5] == [0x48, 0x83, 0xC1, key, 0xE9])
+        .ok_or("the destructor does not pass the keystroke on")?;
+    let disp = i32::from_le_bytes(code[at + 5..at + 9].try_into().unwrap());
+    let keystroke = (drop_event + at + 9)
+        .checked_add_signed(disp as isize)
+        .ok_or("bad jump")?;
+    let mut drop = [0u8; 0x60];
+    if !mem.read(keystroke, &mut drop) {
+        return Err("the keystroke's drop was not read".into());
+    }
+    // `cmp qword [rax + rel], imm8; je`.
+    let at = drop
+        .windows(6)
+        .position(|w| w[..4] == [0x48, 0x83, 0x78, rel] && w[5] == 0x74)
+        .ok_or("the keystroke's drop does not test key_char for None")?;
+    Ok(i64::from(drop[at + 4] as i8) as usize)
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use live::{Dispatch, Live, Setup};
 
@@ -289,8 +337,6 @@ mod live {
     type Alloc = unsafe extern "C" fn(usize, usize) -> *mut u8;
     type DropEvent = unsafe extern "C" fn(*mut u8);
 
-    /// `Option<String>::None` in a key-down's `key_char`: the capacity's niche.
-    const NO_STRING: usize = 1 << 63;
     /// How many lines of one kind are logged, and how many presses are told in full.
     const LINES: u32 = 3;
     const PRESSES: u32 = 20;
@@ -308,6 +354,8 @@ mod live {
         /// addresses.
         pub alloc: usize,
         pub drop_event: usize,
+        /// `key_char`'s `None`, as [`super::key_char_none`] read it from the destructor.
+        pub key_char_none: usize,
         /// The exe's mapped image, where `Any` vtables and type ids are.
         pub image: Range<usize>,
         pub log: LogFn,
@@ -320,6 +368,7 @@ mod live {
         moves: bool,
         alloc: Alloc,
         drop_event: DropEvent,
+        key_char_none: usize,
         image: Range<usize>,
         log: LogFn,
         lines: Mutex<HashMap<&'static str, u32>>,
@@ -344,6 +393,7 @@ mod live {
                 moves: setup.moves,
                 alloc,
                 drop_event,
+                key_char_none: setup.key_char_none,
                 image: setup.image,
                 log: setup.log,
                 lines: Mutex::new(HashMap::new()),
@@ -483,12 +533,34 @@ mod live {
                 });
                 return None;
             }
-            let key_char = mem.word(event as usize + key_down.key_char);
-            if key_char != Some(NO_STRING) {
-                // The keys sent carry none: `send` writes `None` over the copy's.
+            // Each key sent is a copy of this key-down with its own key: the copy must own
+            // nothing else, so `key_char` has to be the client's `None`; and the key must be
+            // the string the dispatcher would free, as the destructor reads it.
+            let word = |at: usize| original.get(at / 8).copied().map(|w| w as usize);
+            let key_char = word(key_down.key_char);
+            if key_char != Some(self.key_char_none) {
                 self.note("key_char", || {
-                    format!("the key-down carries a key_char (capacity word {key_char:x?}); the keys sent carry none")
+                    format!(
+                        "the key-down's key_char is not None (first word {key_char:x?}, None is {:#x}); key left to the client",
+                        self.key_char_none
+                    )
                 });
+                return None;
+            }
+            let (cap, ptr, len) = (
+                word(key_down.key),
+                word(key_down.key + 8),
+                word(key_down.key + 16),
+            );
+            let shaped = matches!((cap, ptr, len), (Some(c), Some(p), Some(l))
+                if (2..=4).contains(&l) && l <= c && c <= isize::MAX as usize && p != 0);
+            if !shaped || !key_down.key.is_multiple_of(8) || !key_down.key_char.is_multiple_of(8) {
+                self.note("key", || {
+                    format!(
+                        "the key-down's key is not a plain string (cap {cap:x?}, ptr {ptr:x?}, len {len:x?}); key left to the client"
+                    )
+                });
+                return None;
             }
             let mut seek = Seek::for_mode(to, text.len(), mode);
             let mut head = sel.head();
@@ -574,9 +646,6 @@ mod live {
                 e.add(key_down.key + 16)
                     .cast::<usize>()
                     .write_unaligned(name.len());
-                e.add(key_down.key_char)
-                    .cast::<usize>()
-                    .write_unaligned(NO_STRING);
                 e.add(key_down.control).write(u8::from(step.ctrl()));
                 e.add(key_down.shift).write(u8::from(mode.shift()));
                 e.add(key_down.alt).write(0);
@@ -842,6 +911,55 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Memory of one block at a fixed address.
+    struct Code(usize, Vec<u8>);
+
+    impl crate::hooks::abi::Memory for Code {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            let Some(off) = addr.checked_sub(self.0) else {
+                return false;
+            };
+            match self.1.get(off..off + buf.len()) {
+                Some(b) => {
+                    buf.copy_from_slice(b);
+                    true
+                }
+                None => false,
+            }
+        }
+    }
+
+    /// A destructor at 0x1000 that hands the keystroke (at `key`) to a drop at 0x1100, which
+    /// tests the word at `key_char - key` against `none`.
+    fn glue(key: u8, rel: u8, none: i8) -> Code {
+        let mut code = vec![0xCCu8; 0x200];
+        // mov eax,[rcx]; ...; add rcx, key; jmp 0x1100
+        code[..2].copy_from_slice(&[0x8B, 0x01]);
+        let at = 0x20;
+        code[at..at + 4].copy_from_slice(&[0x48, 0x83, 0xC1, key]);
+        code[at + 4] = 0xE9;
+        let disp = 0x100i32 - (at as i32 + 9);
+        code[at + 5..at + 9].copy_from_slice(&disp.to_le_bytes());
+        // In the drop: cmp qword [rax + rel], none; je.
+        let d = 0x100 + 0x28;
+        code[d..d + 6].copy_from_slice(&[0x48, 0x83, 0x78, rel, none as u8, 0x74]);
+        Code(0x1000, code)
+    }
+
+    #[test]
+    fn key_char_s_none_is_read_off_the_destructor() {
+        assert_eq!(
+            key_char_none(&glue(8, 0x18, -1), 0x1000, 8, 0x20),
+            Ok(usize::MAX)
+        );
+        assert_eq!(key_char_none(&glue(8, 0x18, 0), 0x1000, 8, 0x20), Ok(0));
+        // Another layout than the locator's: refused.
+        assert!(key_char_none(&glue(8, 0x18, -1), 0x1000, 0x10, 0x28).is_err());
+        assert!(key_char_none(&glue(8, 0x10, -1), 0x1000, 8, 0x20).is_err());
+        assert!(key_char_none(&glue(8, 0x18, -1), 0x5000, 8, 0x20).is_err());
+        assert!(key_char_none(&glue(8, 0x18, -1), 0x1000, 0x20, 8).is_err());
     }
 
     #[test]

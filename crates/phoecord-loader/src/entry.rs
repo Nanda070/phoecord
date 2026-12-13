@@ -1814,30 +1814,51 @@ fn install_ctrl_enter_send(
                     "{id}: Ctrl+Up/Down are left to QuickReply (on); only Ctrl+Shift+Up/Down are taken"
                 ));
             }
-            match (layout, scan.allocator(), image) {
-                (Ok(layout), Ok(allocator), Some(image)) => Some(line_select::Setup {
-                    layout,
-                    whole: cfg
-                        .plugins
-                        .get(id)
-                        .and_then(|t| t.get(line_select::WHOLE_TEXT))
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(false),
-                    moves: !quick_reply,
-                    alloc: base + allocator.rva as usize,
-                    drop_event: base + found.drop_event,
-                    image,
-                    log: std::sync::Arc::new(|l: &str| Logger::from_env().log(l)),
-                }),
-                (Err(e), _, _) => {
+            // The key-down's layout, checked against the client's own destructor: the keys
+            // sent are copies of it, so anything unsure leaves ComposerSelect off.
+            let none = line_select::key_char_none(
+                &crate::hooks::detour::ProcessMemory,
+                base + found.drop_event,
+                found.key_down.key,
+                found.key_down.key_char,
+            );
+            match (layout, scan.allocator(), image, none) {
+                (Ok(layout), Ok(allocator), Some(image), Ok(key_char_none)) => {
+                    log.log(&format!(
+                        "{id}: key-down checked (key +{:#x}, key_char +{:#x}, None {key_char_none:#x})",
+                        found.key_down.key, found.key_down.key_char
+                    ));
+                    Some(line_select::Setup {
+                        layout,
+                        whole: cfg
+                            .plugins
+                            .get(id)
+                            .and_then(|t| t.get(line_select::WHOLE_TEXT))
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false),
+                        moves: !quick_reply,
+                        alloc: base + allocator.rva as usize,
+                        drop_event: base + found.drop_event,
+                        image,
+                        key_char_none,
+                        log: std::sync::Arc::new(|l: &str| Logger::from_env().log(l)),
+                    })
+                }
+                (_, _, _, Err(e)) => {
+                    log.log(&format!(
+                        "{id}: off (the key-down's layout does not match its destructor: {e})"
+                    ));
+                    None
+                }
+                (Err(e), _, _, _) => {
                     log.log(&format!("{id}: off (the editor's selection: {e})"));
                     None
                 }
-                (_, Err(e), _) => {
+                (_, Err(e), _, _) => {
                     log.log(&format!("{id}: off (no allocator: {e})"));
                     None
                 }
-                (_, _, None) => {
+                (_, _, None, _) => {
                     log.log(&format!("{id}: off (no image range)"));
                     None
                 }
