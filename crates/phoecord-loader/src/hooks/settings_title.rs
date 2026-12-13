@@ -10,8 +10,6 @@
 //!
 //! **Not run on Phoenix** (static, RE note `settings-sidebar-2.3.24-2026-12-01.md`, later live
 //! runs of the section).
-// macOS (P.89): the arm64 entries are not written yet, so most of this is unused there.
-#![cfg_attr(target_os = "macos", allow(dead_code))]
 
 use super::element::SharedString;
 use super::guard::{Breaker, LogFn};
@@ -63,22 +61,33 @@ pub unsafe fn prepare(
         breaker: Breaker::new("settings_title"),
         host,
     };
-    if cfg!(target_os = "macos") {
-        return Err(HookError::Detour(
-            "the title hooks have no arm64 entries yet (macOS, P.89)".into(),
-        ));
-    }
     if STATE.set(state).is_err() {
         return Err(HookError::Detour(
             "the settings title hook is already prepared".into(),
         ));
     }
+    // macOS (P.89): both return through `x8`; a stub hands each call to its entry with the slot
+    // first, and the originals are called back through thunks that move it to `x8` again.
+    #[cfg(target_os = "macos")]
+    let (header_detour, title_detour) = (
+        crate::macos::call::sret_entry(header_entry as *const () as usize)?,
+        crate::macos::call::sret_entry(title_entry as *const () as usize)?,
+    );
+    #[cfg(not(target_os = "macos"))]
+    let (header_detour, title_detour) = (
+        header_entry as *const () as usize,
+        title_entry as *const () as usize,
+    );
+    #[cfg(target_os = "macos")]
+    let original = |at: *const ()| crate::macos::call::sret_thunk(at as usize);
+    #[cfg(not(target_os = "macos"))]
+    let original = |at: *const ()| Ok::<usize, HookError>(at as usize);
     // SAFETY: forwarded from the caller's contract; the entries pass every argument on.
     unsafe {
-        let hook = set.add(header as *const (), header_entry as *const ())?;
-        HEADER_ORIGINAL.store(hook.original() as usize, Ordering::Release);
-        let hook = set.add(title as *const (), title_entry as *const ())?;
-        TITLE_ORIGINAL.store(hook.original() as usize, Ordering::Release);
+        let hook = set.add(header as *const (), header_detour as *const ())?;
+        HEADER_ORIGINAL.store(original(hook.original())?, Ordering::Release);
+        let hook = set.add(title as *const (), title_detour as *const ())?;
+        TITLE_ORIGINAL.store(original(hook.original())?, Ordering::Release);
     }
     Ok(())
 }
@@ -173,11 +182,59 @@ extern "C" fn title_after(out: usize, page: usize) {
     );
 }
 
-/// macOS (P.89): no arm64 entries yet; [`prepare`] refuses before they are used.
+/// The header and the title on macOS, as an `sret_entry` stub hands them over: the slot (`x8`)
+/// first, then `x0`..`x6`. Their originals are thunks taking the same shape back.
 #[cfg(target_os = "macos")]
-unsafe extern "C" fn header_entry() {}
+type Eight =
+    unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize, usize, usize) -> usize;
+
+/// The header on macOS: every register argument passes to the original with the flag set around it.
 #[cfg(target_os = "macos")]
-unsafe extern "C" fn title_entry() {}
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C-unwind" fn header_entry(
+    out: usize,
+    a: usize,
+    b: usize,
+    c: usize,
+    d: usize,
+    e: usize,
+    f: usize,
+    g: usize,
+) -> usize {
+    header_enter();
+    // SAFETY: the thunk of the relocated header, stored before the hook was enabled, called with
+    // what the client called this with.
+    let r = unsafe {
+        std::mem::transmute::<usize, Eight>(HEADER_ORIGINAL.load(Ordering::Acquire))(
+            out, a, b, c, d, e, f, g,
+        )
+    };
+    header_leave();
+    r
+}
+
+/// The page title on macOS: `x8` = the title's output, `w0` = the page.
+#[cfg(target_os = "macos")]
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C-unwind" fn title_entry(
+    out: usize,
+    page: usize,
+    b: usize,
+    c: usize,
+    d: usize,
+    e: usize,
+    f: usize,
+    g: usize,
+) -> usize {
+    // SAFETY: as in `header_entry`.
+    let r = unsafe {
+        std::mem::transmute::<usize, Eight>(TITLE_ORIGINAL.load(Ordering::Acquire))(
+            out, page, b, c, d, e, f, g,
+        )
+    };
+    title_after(out, page);
+    r
+}
 
 /// Two return registers (`rax`, `rdx`), as System V returns a 16-byte value: whatever the
 /// original gives back passes through whole.

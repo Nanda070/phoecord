@@ -236,7 +236,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
                 "hooks: installed in {} ms with the other threads held",
                 started.elapsed().as_millis()
             ));
-            log.log("settings page: hooked (render; the sidebar's list call next)");
+            log.log("settings page: hooked (render, title; the sidebar's list call next)");
             crate::worker::start_macos_settings(log, settings);
             true
         }

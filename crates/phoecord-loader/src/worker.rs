@@ -1971,8 +1971,8 @@ pub fn prepare_macos_settings(
         )
     };
     log.log(
-        "settings page: unstyled, without text fields, frame requests, the dismiss stack or the \
-         pane's title (their arm64 shapes are not read yet)",
+        "settings page: unstyled, without text fields, frame requests or the dismiss stack (their \
+         arm64 shapes are not read yet)",
     );
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
@@ -2023,10 +2023,31 @@ pub fn prepare_macos_settings(
             hook_log.clone(),
         )
     }
-    .and_then(|()| settings_sidebar::prepare_list_call(rows, host, hook_log));
+    .and_then(|()| settings_sidebar::prepare_list_call(rows, host.clone(), hook_log.clone()));
     if let Err(e) = prepared {
         let _ = set.roll_back(before);
         return off(&e.to_string());
+    }
+    // The pane's title is a nicety: a miss logs its own line and nothing else.
+    match scan.settings_title() {
+        Ok(t) => {
+            let at = set.len();
+            // SAFETY: the header and the title function are unique matches of their locators in
+            // this image; their entries take the arm64 calls through stubs that move `x8` first.
+            if let Err(e) = unsafe {
+                crate::hooks::settings_title::prepare(
+                    set,
+                    abs(t.rva),
+                    abs(t.target.title_rva),
+                    host,
+                    hook_log,
+                )
+            } {
+                let _ = set.roll_back(at);
+                log.log(&format!("settings title: off ({e})"));
+            }
+        }
+        Err(e) => log.log(&format!("settings title: off ({e})")),
     }
     Some(MacSettings {
         list_call: sidebar.rva,
