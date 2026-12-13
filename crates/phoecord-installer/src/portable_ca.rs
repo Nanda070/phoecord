@@ -157,7 +157,11 @@ pub fn find(store: &dyn CaStore, places: &Places) -> Option<Choice> {
     installed
         .filter(|d| trusted(d))
         .map(|d| pick(d, Source::Installed))
-        .or_else(|| shared.filter(|d| trusted(d)).map(|d| pick(d, Source::Shared)))
+        .or_else(|| {
+            shared
+                .filter(|d| trusted(d))
+                .map(|d| pick(d, Source::Shared))
+        })
         .or_else(|| installed.map(|d| pick(d, Source::Installed)))
         .or_else(|| shared.map(|d| pick(d, Source::Shared)))
 }
@@ -434,7 +438,10 @@ mod tests {
             assert_eq!(std::fs::read(c.ca_pem()).unwrap(), first);
         }
         assert_eq!(*f.adds.borrow(), 1);
-        assert!(!pc.places.installed.as_ref().unwrap().exists(), "%APPDATA% untouched");
+        assert!(
+            !pc.places.installed.as_ref().unwrap().exists(),
+            "%APPDATA% untouched"
+        );
         assert!(!pc.places.shared.as_ref().unwrap().join(LOCK).exists());
     }
 
@@ -492,7 +499,10 @@ mod tests {
         assert_eq!(l, Legacy::Removed);
         assert_eq!(*f.removes.borrow(), vec![id_a.clone()]);
         assert!(!f.certs.borrow().contains(&id_a));
-        assert!(f.certs.borrow().contains(&id_b), "another folder's CA stays");
+        assert!(
+            f.certs.borrow().contains(&id_b),
+            "another folder's CA stays"
+        );
         assert!(f.certs.borrow().contains(&id_i));
         assert!(!pc.folder_a.join("ca.pem").exists() && !pc.folder_a.join("ca.key").exists());
         // Folder b's turn comes when it starts.
