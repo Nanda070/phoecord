@@ -3357,14 +3357,25 @@ pub fn call_timer_surface(
             .unwrap_or(true)
     };
     // Shared by the panel's view hook and the panel stack's wrapper hook.
-    let elapsed: std::sync::Arc<dyn call_timer::Elapsed> = std::sync::Arc::new(move || {
-        if enabled() {
-            call.elapsed()
-        } else {
-            call.leave();
-            None
+    struct Shared<F> {
+        call: std::sync::Arc<phoecord_plugins::call_timer::Call>,
+        enabled: F,
+    }
+    impl<F: Fn() -> bool + Send + Sync + 'static> call_timer::Elapsed for Shared<F> {
+        fn elapsed(&self) -> Option<std::time::Duration> {
+            if (self.enabled)() {
+                self.call.elapsed()
+            } else {
+                self.call.leave();
+                None
+            }
         }
-    });
+        fn streaming(&self) -> bool {
+            self.call.streaming()
+        }
+    }
+    let elapsed: std::sync::Arc<dyn call_timer::Elapsed> =
+        std::sync::Arc::new(Shared { call, enabled });
     #[cfg(all(windows, target_arch = "x86_64"))]
     user_stack_surface(scan, base, builders, &elapsed, format, &out, log);
     let seen = elapsed.clone();

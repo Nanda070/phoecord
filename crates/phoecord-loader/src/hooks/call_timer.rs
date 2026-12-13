@@ -84,6 +84,11 @@ pub unsafe fn user_card(
 /// How long you have been in a call; `None` when you are in none.
 pub trait Elapsed: Send + Sync + 'static {
     fn elapsed(&self) -> Option<Duration>;
+    /// Whether you share your screen in the call: the client then draws the stream's panel at
+    /// the top of the panel stack, over the voice panel.
+    fn streaming(&self) -> bool {
+        false
+    }
 }
 
 impl<F: Fn() -> Option<Duration> + Send + Sync + 'static> Elapsed for F {

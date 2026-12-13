@@ -29,6 +29,7 @@
 
 use crate::state::Bounded;
 use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Val, Verdict};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,9 @@ pub struct Call {
     /// This client's gateway session, from `READY`; `None` before one.
     session: Mutex<Option<String>>,
     users: Mutex<Bounded<u64, Stay>>,
+    /// You share your screen in the call (`self_stream`): the client then draws the stream's
+    /// panel above the voice panel.
+    streaming: AtomicBool,
 }
 
 impl Default for Call {
@@ -53,6 +57,7 @@ impl Default for Call {
             connected: Mutex::default(),
             session: Mutex::default(),
             users: Mutex::new(Bounded::new(MAX_USERS)),
+            streaming: AtomicBool::new(false),
         }
     }
 }
@@ -67,6 +72,11 @@ impl Call {
     /// How long you have been connected; `None` when you are not.
     pub fn elapsed(&self) -> Option<Duration> {
         self.lock().map(|(_, since)| since.elapsed())
+    }
+
+    /// Whether you share your screen in the call you are in.
+    pub fn streaming(&self) -> bool {
+        self.lock().is_some() && self.streaming.load(Ordering::Acquire)
     }
 
     /// Notes a connection to `channel`: the timer keeps running in the same channel and starts
@@ -114,6 +124,7 @@ impl Call {
     /// You left the call.
     fn end(&self) {
         *self.lock() = None;
+        self.streaming.store(false, Ordering::Release);
     }
 
     /// Forgets every note: the plugin was switched off (a timer that nobody ends would count
@@ -188,7 +199,14 @@ impl CallTimer {
             return;
         }
         match state.id_at(&["channel_id"]) {
-            Some(channel) => self.call.join(channel),
+            Some(channel) => {
+                self.call.join(channel);
+                let streaming = state
+                    .at(&["self_stream"])
+                    .and_then(Val::as_bool)
+                    .unwrap_or(false);
+                self.call.streaming.store(streaming, Ordering::Release);
+            }
             None if leaving => self.call.end(),
             None => {}
         }
@@ -291,6 +309,38 @@ mod tests {
             ..Rec::default()
         };
         (CallTimer::with_call(call.clone()), call, host)
+    }
+
+    #[test]
+    fn sharing_the_screen_is_noted_and_ends_with_the_call() {
+        let (p, call, mut h) = plugin();
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":"20","self_stream":true}"#,
+        );
+        assert!(call.streaming());
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":"20","self_stream":false}"#,
+        );
+        assert!(!call.streaming());
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":"20","self_stream":true}"#,
+        );
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":null}"#,
+        );
+        assert!(!call.streaming());
     }
 
     #[test]
