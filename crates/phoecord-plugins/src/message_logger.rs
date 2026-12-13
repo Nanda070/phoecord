@@ -52,7 +52,7 @@ use phoecord_core::{
     ModalButton, ModalItem, Plugin, TIMER_EVENT, UiEvent, Val, Verdict,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// File name inside the plugin's data folder.
@@ -309,8 +309,9 @@ struct MarkMap {
 #[derive(Default)]
 pub struct Marks {
     map: Mutex<MarkMap>,
-    /// A UI in this process shows the marks, so the messages' text need not.
-    in_rows: AtomicBool,
+    /// How many UIs show the marks (the row hook in this process, or each loader subscribed to
+    /// them over the proxy's pipe), so the messages' text need not.
+    in_rows: AtomicUsize,
     /// The newest messages seen in each channel and not deleted since, for a client patch that
     /// must pick another message than a deleted one (`+:emoji:`, task 2.4.11).
     live: Mutex<HashMap<u64, BTreeSet<u64>>>,
@@ -328,11 +329,38 @@ impl Marks {
     /// Says that a UI in this process now shows these marks. From then on the plugin keeping
     /// them no longer writes them into the messages' text.
     pub fn show_in_rows(&self) {
-        self.in_rows.store(true, Ordering::Release);
+        self.in_rows.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// A UI that showed the marks is gone (a loader's push connection ended): when none is
+    /// left, the text carries them again.
+    pub fn rows_gone(&self) {
+        let _ = self
+            .in_rows
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
     }
 
     fn in_rows(&self) -> bool {
-        self.in_rows.load(Ordering::Acquire)
+        self.in_rows.load(Ordering::Acquire) > 0
+    }
+
+    /// Every mark with its id, the one set longest ago first: what the proxy pushes to the loader.
+    pub fn all(&self) -> Vec<(u64, Mark)> {
+        let map = self.lock();
+        map.order
+            .iter()
+            .filter_map(|id| map.items.get(id).map(|m| (*id, m.clone())))
+            .collect()
+    }
+
+    /// Puts a mark the proxy pushed (the loader's copy on the proxy transport).
+    pub fn put(&self, id: u64, mark: Mark) {
+        self.set(id, mark, LOGGED_LIMIT);
+    }
+
+    /// Takes away a mark the proxy no longer has.
+    pub fn forget(&self, id: u64) {
+        self.remove(id);
     }
 
     pub fn get(&self, id: u64) -> Option<Mark> {
@@ -446,7 +474,8 @@ impl Marks {
         crate::menu_gate::changed();
     }
 
-    fn clear(&self) {
+    /// Every mark goes.
+    pub fn clear(&self) {
         let mut map = self.lock();
         map.items.clear();
         map.order.clear();

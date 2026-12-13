@@ -801,3 +801,23 @@ fn runs_in_a_chain_with_null_host() {
             .starts_with("hi\n-# ")
     );
 }
+
+/// On the proxy a loader subscribed to the marks draws the rows: while it is there deletions are
+/// dropped, and once it goes the text carries the lines again.
+#[test]
+fn a_subscribed_loader_takes_the_rows_and_its_leaving_gives_them_back() {
+    let (p, marks) = text_mode();
+    let mut h = host();
+    marks.show_in_rows();
+    create(&p, &mut h, 300, 9, 2, "x");
+    assert_eq!(delete(&p, &mut h, 300, 9).0, Verdict::Drop);
+    let all = marks.all();
+    assert_eq!(all.len(), 1);
+    assert!(all[0].0 == 300 && all[0].1.deleted);
+    marks.rows_gone();
+    marks.rows_gone();
+    create(&p, &mut h, 301, 9, 2, "y");
+    let (v, d) = delete(&p, &mut h, 301, 9);
+    assert_eq!(v, Verdict::Changed);
+    assert!(d.str_at(&["d", "content"]).unwrap().contains("Deleted"));
+}

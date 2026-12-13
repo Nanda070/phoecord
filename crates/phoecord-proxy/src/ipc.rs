@@ -338,6 +338,15 @@ pub fn serve_connection<R: BufRead, W: Write>(
                 );
                 break end;
             }
+            Msg::LoggerSub { .. } => {
+                // This connection now only carries MessageLogger's marks, until the loader goes;
+                // meanwhile its rows draw them, so the plugin leaves the text alone.
+                let marks = phoecord_plugins::message_logger::shared_marks();
+                marks.show_in_rows();
+                let end = serve_logger(&mut writer, &|| marks.all(), GATE_TICK);
+                marks.rows_gone();
+                break end;
+            }
             Msg::ProfileGet { id, user } => {
                 let (url, body) = crate::profile_cache::get(user).unzip();
                 if let Err(e) = reply_to(&mut writer, &Msg::ProfileData { id, url, body }) {
@@ -353,6 +362,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::TimeoutValue { .. }
             | Msg::MenuShowValue { .. }
             | Msg::MenuGatePush { .. }
+            | Msg::LoggerPush { .. }
             | Msg::ProfileData { .. } => {
                 break "dropped: a reply sent to the proxy".to_string();
             }
@@ -438,6 +448,97 @@ fn serve_gate<W: Write>(
         }
         if let Err(e) = lines.iter().try_for_each(|m| reply_to(writer, m)) {
             return format!("gate push: write failed: {e}");
+        }
+        if menu_gate::wait_changed(seen, tick) != seen {
+            std::thread::sleep(GATE_DEBOUNCE);
+        }
+    }
+}
+
+/// A MessageLogger mark as the pipe carries it.
+fn wire_mark(id: u64, mark: &phoecord_plugins::message_logger::Mark) -> ipc::WireMark {
+    ipc::WireMark {
+        id,
+        deleted: mark.deleted,
+        deleted_at: mark.deleted_at,
+        channel: mark.channel_id,
+        posted_at: mark.posted_at.clone(),
+        changes: mark
+            .changes
+            .iter()
+            .map(|c| ipc::WireChange {
+                text: c.text.clone(),
+                removed: c.removed,
+                at: c.at,
+            })
+            .collect(),
+    }
+}
+
+type MarkList = Vec<(u64, phoecord_plugins::message_logger::Mark)>;
+
+/// What this connection's loader holds of MessageLogger's marks.
+#[derive(Default)]
+struct LoggerPusher {
+    sent: Option<HashMap<u64, ipc::WireMark>>,
+}
+
+impl LoggerPusher {
+    /// The lines that bring the loader's copy to `now`: everything the first time, then the
+    /// marks that changed and the ids that lost theirs. Empty when nothing changed.
+    fn next(&mut self, now: &MarkList) -> Vec<Msg> {
+        let now: HashMap<u64, ipc::WireMark> = now
+            .iter()
+            .map(|(id, mark)| (*id, wire_mark(*id, mark)))
+            .collect();
+        let lines = match &self.sent {
+            None => {
+                let mut all: Vec<ipc::WireMark> = now.values().cloned().collect();
+                all.sort_by_key(|m| m.id);
+                ipc::logger_lines(true, all, &[])
+            }
+            Some(sent) => {
+                let mut put: Vec<ipc::WireMark> = now
+                    .values()
+                    .filter(|m| sent.get(&m.id) != Some(*m))
+                    .cloned()
+                    .collect();
+                put.sort_by_key(|m| m.id);
+                let mut gone: Vec<u64> = sent
+                    .keys()
+                    .copied()
+                    .filter(|id| !now.contains_key(id))
+                    .collect();
+                gone.sort_unstable();
+                if put.is_empty() && gone.is_empty() {
+                    Vec::new()
+                } else {
+                    ipc::logger_lines(false, put, &gone)
+                }
+            }
+        };
+        self.sent = Some(now);
+        lines
+    }
+}
+
+/// Pushes MessageLogger's marks to the loader on `writer`: all of them at once, then what changed
+/// after each change (the marks wake the menu gate's counter), until a write fails. Returns why
+/// it ended, for the log.
+fn serve_logger<W: Write>(writer: &mut W, marks: &dyn Fn() -> MarkList, tick: Duration) -> String {
+    let mut pusher = LoggerPusher::default();
+    loop {
+        let seen = menu_gate::generation();
+        let mut lines = pusher.next(&marks());
+        if lines.is_empty() {
+            lines.push(Msg::LoggerPush {
+                reset: false,
+                marks: Vec::new(),
+                remove: Vec::new(),
+            });
+        }
+        if let Err(e) = lines.iter().try_for_each(|m| reply_to(writer, m)) {
+            return format!("logger push: write failed: {e}");
         }
         if menu_gate::wait_changed(seen, tick) != seen {
             std::thread::sleep(GATE_DEBOUNCE);
@@ -585,6 +686,63 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn the_logger_push_sends_every_mark_first_then_what_changed() {
+        use phoecord_plugins::message_logger::{Change, Mark};
+        let mark = |deleted: bool, text: &str| Mark {
+            deleted,
+            deleted_at: deleted.then_some(5_000),
+            channel_id: 9,
+            changes: vec![Change {
+                text: text.into(),
+                removed: false,
+                at: 1_000,
+            }],
+            ..Mark::default()
+        };
+        let mut p = LoggerPusher::default();
+        let first = p.next(&vec![(1, mark(false, "a")), (2, mark(true, "b"))]);
+        assert_eq!(first.len(), 1);
+        let Msg::LoggerPush {
+            reset,
+            marks,
+            remove,
+        } = &first[0]
+        else {
+            panic!("{first:?}")
+        };
+        assert!(*reset && remove.is_empty());
+        assert_eq!(marks.iter().map(|m| m.id).collect::<Vec<_>>(), [1, 2]);
+        assert!(marks[1].deleted && marks[1].deleted_at == Some(5_000));
+        assert_eq!(marks[0].changes[0].text, "a");
+        // Nothing changed: nothing to say.
+        assert!(
+            p.next(&vec![(1, mark(false, "a")), (2, mark(true, "b"))])
+                .is_empty()
+        );
+        // 1 deleted now, 2 cleared.
+        let next = p.next(&vec![(1, mark(true, "a"))]);
+        let Msg::LoggerPush {
+            reset,
+            marks,
+            remove,
+        } = &next[0]
+        else {
+            panic!("{next:?}")
+        };
+        assert!(!*reset);
+        assert_eq!(marks.len(), 1);
+        assert!(marks[0].id == 1 && marks[0].deleted);
+        assert!(remove.is_empty());
+        let Msg::LoggerPush { remove, .. } = &next[1] else {
+            panic!("{next:?}")
+        };
+        assert_eq!(remove, &[2]);
+        // The first push of nothing still says the copy is empty.
+        let empty = LoggerPusher::default().next(&Vec::new());
+        assert!(matches!(&empty[..], [Msg::LoggerPush { reset: true, .. }]));
     }
 
     #[test]
