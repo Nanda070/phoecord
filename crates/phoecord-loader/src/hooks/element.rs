@@ -486,11 +486,11 @@ pub struct Composed<'a> {
     pub below: &'a [Child],
     /// Pinned over the element at this place (a hover button).
     pub pinned: Option<(&'a [Child], Placement)>,
-    /// A tint over the element and the children below it (MessageLogger's red overlay on a
-    /// deleted message): an absolutely placed `div` that covers the root, painted after them, so
-    /// the client's own background on its element (its hover grey) cannot hide it, as a
-    /// background behind the element was hidden (live on 2.0.101321, 2026-12-13). It has no
-    /// handler, so GPUI gives it no hitbox and the pointer goes through to the row.
+    /// A tint behind the element and the children (MessageLogger's red overlay on a deleted
+    /// message): an absolutely placed `div` that covers the root, the root's first child, so the
+    /// client's element and its floating children (the hover toolbar, which lay under a tint
+    /// painted last: live on 2.0.101321, 2026-12-13) are drawn over it. It has no handler, so
+    /// GPUI gives it no hitbox and the pointer goes through to the row.
     pub tint: Option<style::Hsla>,
     /// Pixels the children below are moved right, into the message text's column: they go into
     /// one column `div` with this left padding. `0.0`: straight into the root.
@@ -1158,6 +1158,19 @@ impl Builders {
                 }
             }
             let list = address(&mut root) + CHILDREN;
+            if let (Some(color), Some(styling)) = (tint, styling) {
+                let mut layer = DivSlot([0; 0x90]);
+                (self.div)(address(&mut layer), location);
+                style::write(
+                    (styling.style)(address(&mut layer)) as *mut u8,
+                    &tint_style(color),
+                );
+                let mut element = AnySlot([0; 4]);
+                (self.into_any)(address(&mut element), address(&mut layer));
+                // First in the root, so everything after it (the client's element with its hover
+                // toolbar, the lines) is painted over it.
+                (self.push_child)(list, address(&mut element));
+            }
             for element in &mut made_above {
                 (self.push_child)(list, address(element));
             }
@@ -1184,17 +1197,6 @@ impl Builders {
                         (self.push_child)(list, address(element));
                     }
                 }
-            }
-            if let (Some(color), Some(styling)) = (tint, styling) {
-                let mut layer = DivSlot([0; 0x90]);
-                (self.div)(address(&mut layer), location);
-                style::write(
-                    (styling.style)(address(&mut layer)) as *mut u8,
-                    &tint_style(color),
-                );
-                let mut element = AnySlot([0; 4]);
-                (self.into_any)(address(&mut element), address(&mut layer));
-                (self.push_child)(list, address(&mut element));
             }
             if let (Some((children, at)), Some(styling)) = (pinned, styling) {
                 let mut holder = DivSlot([0; 0x90]);
@@ -2279,10 +2281,11 @@ mod tests {
     }
 
     /// MessageLogger's overlay (live on 2.0.101321, 2026-12-13: a background behind the row was
-    /// hidden by the row's own): a `div` placed at every edge of the root, after the element and
-    /// the lines below, so it is painted over them, with the tint as its background.
+    /// hidden by the row's own; then the tint over the row dimmed the hover toolbar): a `div` placed
+    /// at every edge of the root, pushed before the element and the lines below, so they are
+    /// painted over it, with the tint as its background.
     #[test]
-    fn a_tint_is_a_layer_over_the_element_and_the_lines_below() {
+    fn a_tint_is_a_layer_under_the_element_and_the_lines_below() {
         let mut out = ORIGINAL;
         let at = (&raw mut out) as usize;
         let mem = Words {
@@ -2313,7 +2316,7 @@ mod tests {
         }
         let alpha = style::stand_in::background_alpha(&raw[layer].0).expect("a background");
         assert!((alpha - 0.15).abs() < 1e-6, "{alpha}");
-        // Pushed into the root after the element and the line below it.
+        // Pushed into the root before the element and the line below it.
         let calls = stand_in::take();
         // The root is what ends up in `out`.
         let root = calls
@@ -2333,7 +2336,11 @@ mod tests {
             })
             .collect();
         assert_eq!(pushed.len(), 3, "{pushed:?}");
-        assert_eq!(pushed[0], ORIGINAL);
+        assert_ne!(pushed[0], ORIGINAL, "the tint layer comes first");
+        assert_eq!(
+            pushed[1], ORIGINAL,
+            "then the client's element, with its toolbar"
+        );
         // A tint alone is something to do; without styling it is left out.
         let tint_only = Composed {
             tint: Some(style::Hsla::rgb(0xF2_3F43, 0.15)),

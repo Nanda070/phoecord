@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- MessageLogger: the red tint of a kept deleted message no longer covers the client's hover toolbar (ID, link, reactions, pin, reply, more) or the "Translate" button; the tint is now the row's lowest layer, behind the message and everything floating on it (live on Stable 2.0.101321).
 - RadialStatus (P.85): the ring no longer makes avatars bigger. As in Gibbu's theme it lies on the avatar's own edge and the picture is drawn a little smaller inside it (a 32 px avatar: 24 px picture, a 2 px gap, a 2 px ring), so rings in the lists no longer nearly touch.
 - RadialStatus (P.85) rings every avatar the client knows a status for: the ring takes the status the client gave that avatar (no lookup of the user), so the member list, the friends list and the DM list get theirs, offline users a grey ring and streamers a purple one. The ring looks like Gibbu's theme: 2 px wide, 2 px from the avatar (3 px on profiles), round and centred; it no longer turns oval in the profile popout.
 - QuestMaster: "Game quests at once" is capped at 4 and "Video quests at once" at 8 (defaults stay 1 and 3): the engine cuts whatever the config holds to 1..=4 and 1..=8, and the settings tab clamps what is typed and shows the limit in the label ("max 4", "макс. 8"). `SettingSpec` has optional `min`/`max` for number settings for this (additive).
@@ -15,7 +16,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - PhoeCord Portable: the proxy certificate is trusted once per PC and kept (no Windows prompt on every start, nothing removed on exit; a declined prompt now says to press "Yes" and start again), and the portable proxy and loader use their own pipe, so an installed PhoeCord running at the same time no longer blocks the loader IPC.
 ### Changed
 
-- MessageLogger on the message row looks like Vencord's: a deleted message keeps its avatar, name and text in place under a dim red tint (Vencord's 15%) that is drawn over the whole row, so it also shows while the row is hovered; no "Deleted · 12:34" line is drawn under it. The red overlay is now the default `deleteStyle` (`text`, red text, is still there and draws no line either). Earlier versions of an edited message go above its text, muted, as "old text (edited)" (where the text is not found in the row they go first under it), and everything PhoeCord draws under a message starts in the message's text column, not at the row's left edge (72 px on Phoenix 2.0.x). Removed attachments read "Removed a.png". Settings keys are unchanged.
+- MessageLogger on the message row looks like Vencord's: a deleted message keeps its avatar, name and text in place under a dim red tint (Vencord's 15%) that is drawn behind the whole row; no "Deleted · 12:34" line is drawn under it. The red overlay is now the default `deleteStyle` (`text`, red text, is still there and draws no line either). Earlier versions of an edited message go above its text, muted, as "old text (edited)" (where the text is not found in the row they go first under it), and everything PhoeCord draws under a message starts in the message's text column, not at the row's left edge (72 px on Phoenix 2.0.x). Removed attachments read "Removed a.png". Settings keys are unchanged.
 
 ### Fixed
 
