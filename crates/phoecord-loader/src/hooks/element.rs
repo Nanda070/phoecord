@@ -1387,6 +1387,88 @@ impl Builders {
         Ok(true)
     }
 
+    /// Puts `children` in the middle of the element at `out`, over it (P.85, RadialStatus's ring
+    /// on an avatar): a new `div` as large as the element (not as its parent, unlike
+    /// [`Builders::cover`]) holds it and a `div` pinned to all four of its edges that centres the
+    /// children both ways. The children take no room; an element larger than its picture (a
+    /// profile's avatar with its cut-out border) keeps them centred on it. `Ok(false)`, with the
+    /// element left as it was, when there is nothing to add, no styling, or a fresh `Div` does not
+    /// look as expected.
+    ///
+    /// # Safety
+    /// As [`Builders::mark`].
+    pub unsafe fn centre_over(
+        &self,
+        mem: &dyn Memory,
+        out: usize,
+        children: &[Child],
+    ) -> Result<bool, ElementError> {
+        let Some(styling) = self.styling.filter(|_| self.layout) else {
+            return Ok(false);
+        };
+        if children.is_empty() {
+            return Ok(false);
+        }
+        let mut original = AnySlot([0; 4]);
+        for (i, word) in original.0.iter_mut().enumerate() {
+            *word = mem.word(out + 8 * i).ok_or(ElementError::Unreadable)?;
+        }
+        let [arena, data, vtable, zero] = original.0;
+        if arena == 0 || data == 0 || vtable == 0 || zero != 0 {
+            return Err(ElementError::NotAnElement);
+        }
+        if self.text.is_none() && children.iter().any(|c| matches!(c, Child::Text(_))) {
+            return Err(ElementError::NoText);
+        }
+        let location = (&raw const LOCATION) as usize;
+        let mut root = DivSlot([0; 0x90]);
+        let mut holder = DivSlot([0; 0x90]);
+        // The root is a row as large as the element: it neither grows nor shrinks in its parent,
+        // and the element sits in its middle should the parent stretch it.
+        let root_style = Style {
+            flex: Some(style::Direction::Row),
+            align: Some(style::Align::Center),
+            justify: Some(style::Justify::Center),
+            shrink: Some(0.0),
+            ..Style::default()
+        };
+        let holder_style = Style {
+            flex: Some(style::Direction::Row),
+            align: Some(style::Align::Center),
+            justify: Some(style::Justify::Center),
+            inset: Some([Some(0.0); 4]),
+            ..Style::default()
+        };
+        // SAFETY: forwarded from the caller's contract; both `Div`s have just been made, and
+        // their styles are theirs. Nothing is moved until both took their styles: a `Div` given
+        // up here stays in the frame's arena unused.
+        let styled = unsafe {
+            (self.div)(address(&mut root), location);
+            (self.div)(address(&mut holder), location);
+            let root_at = (styling.style)(address(&mut root)) as *mut u8;
+            let holder_at = (styling.style)(address(&mut holder)) as *mut u8;
+            style::write(root_at, &root_style) && style::write(holder_at, &holder_style)
+        };
+        if !styled {
+            return Ok(false);
+        }
+        // SAFETY: as in `mark`: each value is moved once, and `original` is moved into the root
+        // before `out` is written over; the pinned holder comes last, so it is drawn over it.
+        unsafe {
+            for child in children {
+                let mut element = self.make(*child)?;
+                (self.push_child)(address(&mut holder) + CHILDREN, address(&mut element));
+            }
+            let mut element = AnySlot([0; 4]);
+            (self.into_any)(address(&mut element), address(&mut holder));
+            let list = address(&mut root) + CHILDREN;
+            (self.push_child)(list, address(&mut original));
+            (self.push_child)(list, address(&mut element));
+            (self.into_any)(out, address(&mut root));
+        }
+        Ok(true)
+    }
+
     unsafe fn pinned(
         &self,
         mem: &dyn Memory,
