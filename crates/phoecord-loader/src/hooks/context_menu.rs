@@ -1841,8 +1841,14 @@ fn record_label(shape: &layout::RecordShape, at: usize) -> Option<String> {
         return None;
     }
     let mut b = vec![0u8; n];
-    mem.read(p, &mut b)
-        .then(|| String::from_utf8_lossy(&b).into_owned())
+    if !mem.read(p, &mut b) {
+        return None;
+    }
+    // A record that is not a labelled item (the message menu's first one has no id) holds other
+    // words where a label would be: shown as "-", not as the bytes they point at.
+    String::from_utf8(b)
+        .ok()
+        .filter(|s| !s.chars().any(char::is_control))
 }
 
 /// Drop of the handler value: nothing to free (it lives in PhoeCord's `RcBox`).
