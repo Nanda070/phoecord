@@ -4,10 +4,6 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
-### Fixed
-
-- ReadAllNotificationsButton: one click now marks every unread server channel, joined thread, DM and group DM as read and the client's badges clear at once. Phoenix asked `READY` only for the read states changed since its own cache, so the plugin saw two or three of them and found almost nothing unread; the proxy now asks for all of them (and every DM) while the plugin is on. Channels without a read state count from the moment you joined, as the client counts them; more than 100 go out in several requests from the same click; each acked channel gets a `MESSAGE_ACK` in the client. Fixes #782
-
 ## [1.0.5] - 2026-12-13
 
 PhoeCord 1.0.5: MessageLogger with Vencord's look (red deleted text drawn as Sunbird does, your own deletions kept in place, edit history under the name), the QuestMaster window, RadialStatus rings, ComposerSelect, BetterSettings, ColorSighted, RoleColorEverywhere, BetterRoleDot, a redone SpotifyControls player, PinDMs fixes (a "Pin DMs ›" submenu, collapsed categories without a gap, instant expand), CallTimer with several accounts, and High Contrast and Light themes that cover the whole window and update themselves.
@@ -95,6 +91,20 @@ PhoeCord 1.0.5: MessageLogger with Vencord's look (red deleted text drawn as Sun
 ### Added
 
 - QuestMaster has its window, as the script's dashboard: a "QuestMaster" button in the title bar, a QuestMaster page in PhoeCord's settings and `/phoecord quests open` open it (`autoStart` now opens it once the client is connected). The picker lists the incomplete quests (name, type, reward; all checked), filters them by type, takes this run's options (auto-enroll, auto-claim, random delay between cycles) and starts the checked ones with START; the dashboard shows the phase and loop, one line per task with its status first and then its progress (`45% · 6/15 min`), what needs you (accept a quest, a captcha, an authorization) as warnings, a claim line per finished task and CLAIM ALL when auto-claim is off, RETRY and STOP, and the last 30 log lines beside it. It is drawn again at most every 1.5 s while open and not after you close it. The achievement bypass asks in a window too (Authorize, "don't ask again this session", Cancel; no answer in 60 s or Escape is Cancel). The commands still work as before. Not ported: the completion sound (no sound in the Plugin API), the Shift+. hide key and GO TO QUESTS. The loader now registers the title bar while QuestMaster is on (it did for rmcord only) and lists QuestMaster's page in PhoeCord's settings while the plugin is on. A window that cannot be shown is now said in the log and a notification instead of nothing. Run live on Stable 2.0.101321: a video quest completed through the commands and Discord offered its reward; a claim that Discord answers with a captcha has to be made by hand on the Quests page.
+
+### Added
+
+- BetterSettings (P.76, built-in plugin `better_settings`, off by default, Phoenix, needs a client restart): the settings open and close with no fade (setting `disableFade`, on). Phoenix's layer host fades and scales a full-window layer (the user, server and channel settings) in and out and fades a settings view's sidebar in; three branch patches (found by the new locator `settings_fade`) send every layer down the host's own "no motion" path. A modal with a scrim keeps its own motion. Vencord's `organizeMenu` is not ported yet and `eagerLoad` has nothing to port. `loader.log`: `better_settings: disableFade on (rva …)`.
+- RoleColorEverywhere (P.57): with `colorChatMessages` on, the text of a message takes its author's role colour (mixed with the text colour by `messageSaturation`, 30 by default) on Stable 2.0.101321; the names model also reads a history's authors and each channel's server. Mentions, the member list's role headers, voice users, reactors and poll voters are not done: no locator for them on this build yet.
+
+### Changed
+
+- SpotifyControls' player is redone as Vencord's: the cover and, beside it, the title and the artists (cut to the card's width), a row of five buttons (shuffle, previous, play or pause, next, repeat), and the progress bar between the times as `2:13`. It sits above the voice panel as the first item of the account area's stack, takes its own room, covers nothing and follows the sidebar's width; the call time moves down by its room (#780, #788).
+
+### Fixed
+
+- CallTimer: the gateway sessions are kept per account, so another account's `READY` (the account switcher) or a reconnect no longer makes your own voice state look like another device's and the timer start; when it does not start it says once why in the log (`call timer: no own account id known…`, `your voice state is another device's…`, `first voice state…`, `joined, the timer runs`). Where a quest card above the voice panel puts the time is not fixed yet.
+- ReadAllNotificationsButton: one click now marks every unread server channel, joined thread, DM and group DM as read and the client's badges clear at once. Phoenix asked `READY` only for the read states changed since its own cache, so the plugin saw two or three of them and found almost nothing unread; the proxy now asks for all of them (and every DM) while the plugin is on. Channels without a read state count from the moment you joined, as the client counts them; more than 100 go out in several requests from the same click; each acked channel gets a `MESSAGE_ACK` in the client. Fixes #782
 
 ## [1.0.4] - 2026-12-13
 

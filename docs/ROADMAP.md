@@ -9,7 +9,7 @@ The plan from rebuilding the v0 codebase to a v1.0 release on Project Phoenix. H
 | **2. Phoenix Canary release** | 25.11.2026 – 12.12.2026 ✅ v1.0 released | Reverse engineering, signatures, UI hooks and themes, v1.0 (checks after the release: 2.5.1) | `0.7` – `1.0` |
 | **3. After v1.0** | from 04.12.2026; 3.1.2, 3.1.3 and Linux (3.4.1–3.4.5) shipped in `1.0.0` | PDSTheme in the setup; the `1.x` plugins (3.2); Discord Phoenix on Linux (3.4, proxy-only in 1.0.0); macOS next, no tasks yet | `1.0` (themes tab, saving as a PhoeCord theme, Linux), then `1.x` |
 
-Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`; release notes [`docs/releases/1.0.0.md`](releases/1.0.0.md)); fixes and new plugins since then shipped in `1.0.1` (12.12.2026), `1.0.2` (12.12.2026) and `1.0.3` (13.12.2026; release notes [`docs/releases/1.0.3.md`](releases/1.0.3.md)); what is still open in Phase 2 is 2.4.34 (the rest of Canary's locators, 1.x) and the checks of 2.5.1. Task-level detail: [`docs/phase-2/`](phase-2/README.md).
+Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. **v1.0 was released as `1.0.0` on 12.12.2026** (tag `v1.0.0`; release notes [`docs/releases/1.0.0.md`](releases/1.0.0.md)); fixes and new plugins since then shipped in `1.0.1` (12.12.2026), `1.0.2` (12.12.2026), `1.0.3`, `1.0.4` and `1.0.5` (all three 13.12.2026; release notes [`docs/releases/1.0.5.md`](releases/1.0.5.md) for the newest); what is still open in Phase 2 is 2.4.34 (the rest of Canary's locators, 1.x) and the checks of 2.5.1. Task-level detail: [`docs/phase-2/`](phase-2/README.md).
 
 ---
 
