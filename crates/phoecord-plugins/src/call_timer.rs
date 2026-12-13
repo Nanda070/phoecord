@@ -19,10 +19,14 @@
 //! time until they move or rejoin. The loader draws the card over the voice user's row
 //! (`hooks::voice_user_card`, task P.25; not run on Phoenix).
 //!
-//! Only this client's own call counts: a voice state of yours whose `session_id` is not the
-//! gateway session of this client (`READY`'s) is another device's (a phone), and is ignored. A
-//! new `READY` starts from nothing, as the old session's note says nothing about the new one.
-//! Until a `READY` has been seen the session is unknown and no state is ruled out.
+//! Only this client's own call counts: a voice state of yours whose `session_id` is none of the
+//! gateway sessions this client's `READY`s gave for your account is another device's (a phone),
+//! and is ignored. The sessions are kept per account (the account switcher keeps several
+//! connections, and a `READY` of another account must not make the active one's state "another
+//! device's"), and every one of an account stays known (a reconnect's new session does not
+//! rule out a state of the old one). A new `READY` of your account starts from nothing, as the
+//! old session's note says nothing about the new one. Until a `READY` has been seen for your
+//! account no state is ruled out.
 //!
 //! A timer that is not running when PhoeCord starts begins when it next learns of a connection;
 //! being in a call at start is only noticed through a state that lists you.
@@ -36,6 +40,8 @@ use std::time::{Duration, Instant};
 const PLUGIN_ID: &str = "call_timer";
 /// The most voice users noted at once; the oldest notes are dropped first.
 const MAX_USERS: usize = 20_000;
+/// The most gateway sessions kept (several accounts, each with its reconnects).
+const MAX_SESSIONS: usize = 16;
 
 /// A user's channel and, when the join was seen, since when.
 type Stay = (u64, Option<Instant>);
@@ -43,8 +49,11 @@ type Stay = (u64, Option<Instant>);
 /// Since when you are connected, and to which channel; and the same for everyone seen in voice.
 pub struct Call {
     connected: Mutex<Option<(u64, Instant)>>,
-    /// This client's gateway session, from `READY`; `None` before one.
-    session: Mutex<Option<String>>,
+    /// The gateway sessions the `READY`s of this client gave, with their account, newest last.
+    sessions: Mutex<Vec<(String, u64)>>,
+    /// Why the last voice state of yours went as it did, for the log of a process whose plugin
+    /// host has no log of its own (the loader's).
+    verdict: Mutex<&'static str>,
     users: Mutex<Bounded<u64, Stay>>,
     /// You share your screen in the call (`self_stream`): the client then draws the stream's
     /// panel above the voice panel.
@@ -73,7 +82,8 @@ impl Default for Call {
     fn default() -> Call {
         Call {
             connected: Mutex::default(),
-            session: Mutex::default(),
+            sessions: Mutex::default(),
+            verdict: Mutex::new("no voice state of yours seen"),
             users: Mutex::new(Bounded::new(MAX_USERS)),
             streaming: AtomicBool::new(false),
             said: AtomicU8::new(0),
@@ -153,24 +163,49 @@ impl Call {
         self.users().clear();
     }
 
-    /// A new gateway session: nothing known about the old one is true.
-    fn new_session(&self, id: Option<String>) {
-        *self.session.lock().unwrap_or_else(PoisonError::into_inner) = id;
-        self.leave();
+    /// A `READY` of `user` with gateway session `id`: the session is remembered for that
+    /// account, and when it is `me`'s (or nobody's is known) nothing known about the old session
+    /// is true.
+    fn new_session(&self, id: Option<String>, user: Option<u64>, me: Option<u64>) {
+        if let (Some(id), Some(user)) = (id, user.or(me)) {
+            let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+            sessions.retain(|(known, _)| *known != id);
+            sessions.push((id, user));
+            let extra = sessions.len().saturating_sub(MAX_SESSIONS);
+            sessions.drain(..extra);
+        }
+        if user.is_none() || me.is_none() || user == me {
+            self.leave();
+        }
     }
 
-    fn session_len(&self) -> usize {
-        self.session
+    fn sessions_of(&self, user: u64) -> usize {
+        self.sessions
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .as_deref()
-            .map_or(0, str::len)
+            .iter()
+            .filter(|(_, u)| *u == user)
+            .count()
     }
 
-    /// Whether a voice state with this `session_id` is another device's.
-    fn is_other_device(&self, id: Option<&str>) -> bool {
-        let session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
-        matches!((session.as_deref(), id), (Some(mine), Some(theirs)) if mine != theirs)
+    fn say(&self, verdict: &'static str) {
+        *self.verdict.lock().unwrap_or_else(PoisonError::into_inner) = verdict;
+    }
+
+    /// Why the last voice state of yours went as it did.
+    pub fn verdict(&self) -> &'static str {
+        *self.verdict.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether a voice state of `user` with this `session_id` is another device's: some
+    /// session of that account is known, and this is none of them.
+    fn is_other_device(&self, user: u64, id: Option<&str>) -> bool {
+        let sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut mine = sessions.iter().filter(|(_, u)| *u == user).peekable();
+        match id {
+            Some(theirs) if mine.peek().is_some() => !mine.any(|(known, _)| known == theirs),
+            _ => false,
+        }
     }
 }
 
@@ -224,6 +259,7 @@ impl CallTimer {
             ));
         }
         let Some(me) = me else {
+            self.call.say("no own account id known");
             if self.call.first(Said::NoSelf) {
                 host.log("call timer: no own account id known, voice states are not yours");
             }
@@ -233,12 +269,13 @@ impl CallTimer {
             return;
         }
         let session = state.at(&["session_id"]).and_then(Val::as_str);
-        if self.call.is_other_device(session) {
+        if self.call.is_other_device(me, session) {
+            self.call.say("another device's session");
             if self.call.first(Said::OtherDevice) {
                 host.log(&format!(
-                    "call timer: your voice state is another device's (its session id is {} chars, this client's {} chars)",
+                    "call timer: your voice state is another device's (its session id is {} chars, none of this client's {} for your account)",
                     session.map_or(0, str::len),
-                    self.call.session_len()
+                    self.call.sessions_of(me)
                 ));
             }
             return;
@@ -246,6 +283,7 @@ impl CallTimer {
         match state.id_at(&["channel_id"]) {
             Some(channel) => {
                 self.call.join(channel);
+                self.call.say("joined");
                 if self.call.first(Said::Joined) {
                     host.log("call timer: joined, the timer runs");
                 }
@@ -255,7 +293,10 @@ impl CallTimer {
                     .unwrap_or(false);
                 self.call.streaming.store(streaming, Ordering::Release);
             }
-            None if leaving => self.call.end(),
+            None if leaving => {
+                self.call.say("left");
+                self.call.end();
+            }
             None => {}
         }
     }
@@ -324,6 +365,8 @@ impl Plugin for CallTimer {
                         d.at(&["session_id"])
                             .and_then(Val::as_str)
                             .map(str::to_string),
+                        d.id_at(&["user", "id"]),
+                        host.self_id(),
                     );
                     self.guilds(host, d);
                 }
@@ -363,6 +406,77 @@ mod tests {
     }
 
     #[test]
+    fn another_accounts_ready_does_not_make_the_active_accounts_state_another_devices() {
+        let (p, call, mut h) = plugin();
+        dispatch(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"session_id":"seven","user":{"id":"7"},"guilds":[]}"#,
+        );
+        // The account switcher's other connection says READY after.
+        dispatch(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"session_id":"eight","user":{"id":"8"},"guilds":[]}"#,
+        );
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":"20","session_id":"seven"}"#,
+        );
+        assert!(call.elapsed().is_some());
+        assert_eq!(call.verdict(), "joined");
+        // The other account's READY did not end the call either.
+        dispatch(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"session_id":"eight2","user":{"id":"8"},"guilds":[]}"#,
+        );
+        assert!(call.elapsed().is_some());
+        // A phone of account 7 is still not this client.
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":"21","session_id":"phone"}"#,
+        );
+        assert_eq!(call.verdict(), "another device's session");
+        assert_eq!(
+            call.channel_of(7),
+            Some(21),
+            "its note is kept, its call is not"
+        );
+    }
+
+    #[test]
+    fn a_reconnects_new_session_does_not_rule_out_the_old_ones_states() {
+        let (p, call, mut h) = plugin();
+        dispatch(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"session_id":"first","user":{"id":"7"},"guilds":[]}"#,
+        );
+        dispatch(
+            &p,
+            &mut h,
+            "READY",
+            r#"{"session_id":"second","user":{"id":"7"},"guilds":[]}"#,
+        );
+        dispatch(
+            &p,
+            &mut h,
+            "VOICE_STATE_UPDATE",
+            r#"{"user_id":"7","channel_id":"20","session_id":"first"}"#,
+        );
+        assert!(call.elapsed().is_some());
+    }
+
+    #[test]
     fn a_timer_that_does_not_start_says_why_once() {
         let call = Arc::new(Call::default());
         let p = CallTimer::with_call(call.clone());
@@ -379,7 +493,7 @@ mod tests {
             self_id: Some(7),
             ..Rec::default()
         };
-        call.new_session(Some("mine".into()));
+        call.new_session(Some("mine".into()), Some(7), Some(7));
         dispatch(&p, &mut h, "VOICE_STATE_UPDATE", state);
         assert!(call.elapsed().is_none());
         assert!(

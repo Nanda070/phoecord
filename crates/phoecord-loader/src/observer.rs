@@ -91,10 +91,10 @@ pub fn is_yours(me: Option<u64>, user: Option<u64>) -> bool {
 /// What a `VOICE_STATE_UPDATE` told the observer, without ids: whether it is this account's and
 /// whether it names a channel, and whether CallTimer counts a call after it (CallTimer drew
 /// nothing in the first live run).
-fn voice_line(me: Option<u64>, d: &[u8], timing: bool) -> String {
+fn voice_line(me: Option<u64>, d: &[u8], timing: bool, why: &str) -> String {
     let d: serde_json::Value = serde_json::from_slice(d).unwrap_or_default();
     format!(
-        "gateway observer: voice state, account known: {}, yours: {}, in a channel: {}, call timer running: {timing}",
+        "gateway observer: voice state, account known: {}, yours: {}, in a channel: {}, call timer running: {timing} (last state of yours: {why})",
         me.is_some(),
         is_yours(me, voice_user(&d)),
         d["channel_id"].is_string() || d["channel_id"].is_u64()
@@ -352,10 +352,9 @@ impl ObserverSink {
                 .lock()
                 .ok()
                 .and_then(|a| a.user_id);
-            let timing = phoecord_plugins::call_timer::shared_call()
-                .elapsed()
-                .is_some();
-            (watch.log)(&voice_line(me, d, timing));
+            let call = phoecord_plugins::call_timer::shared_call();
+            let timing = call.elapsed().is_some();
+            (watch.log)(&voice_line(me, d, timing, call.verdict()));
         }
         (GatewayAction::Pass, Vec::new(), Vec::new())
     }
@@ -450,10 +449,15 @@ mod tests {
 
     #[test]
     fn a_voice_state_is_logged_without_its_ids() {
-        let line = voice_line(Some(7), br#"{"user_id":"7","channel_id":"20"}"#, true);
+        let line = voice_line(
+            Some(7),
+            br#"{"user_id":"7","channel_id":"20"}"#,
+            true,
+            "joined",
+        );
         assert!(line.contains("yours: true, in a channel: true, call timer running: true"));
         assert!(!line.contains("20"));
-        let unknown = voice_line(None, br#"{"user_id":"7","channel_id":null}"#, false);
+        let unknown = voice_line(None, br#"{"user_id":"7","channel_id":null}"#, false, "left");
         assert!(unknown.contains("account known: false, yours: false, in a channel: false"));
     }
 
@@ -479,7 +483,7 @@ mod tests {
             "nobody is anyone before the account is known"
         );
         // A numeric user id and a numeric channel are read as well as strings.
-        let line = voice_line(Some(7), br#"{"user_id":7,"channel_id":20}"#, false);
+        let line = voice_line(Some(7), br#"{"user_id":7,"channel_id":20}"#, false, "x");
         assert!(line.contains("yours: true, in a channel: true"), "{line}");
     }
 
