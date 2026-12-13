@@ -34,8 +34,18 @@ fn plist_string(text: &str, key: &str) -> Option<String> {
     Some(after[start..start + end].trim().to_string())
 }
 
-/// `__TEXT`'s link address: the lowest executable segment of the image.
+/// `__TEXT`'s link address, where the Mach header sits: the base `LC_FUNCTION_STARTS` counts
+/// from, or else the first code section's page-less start.
 pub fn text_base(image: &phoecord_sigs::image::Image<'_>) -> Option<usize> {
+    image
+        .function_starts
+        .as_ref()
+        .map(|starts| starts.text)
+        .or_else(|| code_start(image))
+}
+
+/// The first byte of code: the lowest instruction section (`__text`).
+fn code_start(image: &phoecord_sigs::image::Image<'_>) -> Option<usize> {
     image
         .segments
         .iter()
@@ -56,8 +66,9 @@ fn parse<'a>(path: &Path, data: &'a [u8]) -> Result<phoecord_sigs::file::MachOFi
 pub fn version_of(path: &Path, data: &[u8]) -> Result<ClientVersion, String> {
     let file = parse(path, data)?;
     let base = text_base(&file.image).ok_or("no executable segment")?;
+    let start = code_start(&file.image).ok_or("no executable segment")?;
     let mut hasher = Sha256::new();
-    let mut end = base;
+    let mut end = start;
     for s in file.image.segments.iter().filter(|s| s.executable) {
         hasher.update(&s.bytes);
         end = end.max(s.addr + s.bytes.len());
@@ -69,8 +80,8 @@ pub fn version_of(path: &Path, data: &[u8]) -> Result<ClientVersion, String> {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect(),
-        text_rva: 0,
-        text_len: u32::try_from(end - base).map_err(|_| "the code is larger than 4 GB")?,
+        text_rva: u32::try_from(start - base).map_err(|_| "the code is past 4 GB")?,
+        text_len: u32::try_from(end - start).map_err(|_| "the code is larger than 4 GB")?,
     })
 }
 

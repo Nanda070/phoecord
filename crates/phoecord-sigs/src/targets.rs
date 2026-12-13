@@ -666,11 +666,49 @@ impl Targets {
             && self.layouts.settings_page_byte.is_ok()
     }
 
+    /// Targets that all miss with `why`.
+    fn missed_all(why: &str) -> Targets {
+        let not_x86 = || why.to_owned();
+        Targets {
+            http: Err(not_x86()),
+            allocator: Err(not_x86()),
+            gateway_frames: Err(not_x86()),
+            gateway_send: Err(not_x86()),
+            gateway_send_text: Err(not_x86()),
+            frames: Err(not_x86()),
+            bytes_static: Err(not_x86()),
+            client_state: Err(not_x86()),
+            mana_theme: Err(not_x86()),
+            overlay_render: Err(not_x86()),
+            tweaks: Tweaks::missed(&not_x86()),
+            calls: Err(not_x86()),
+            collapse_channels: Err(not_x86()),
+            sound_play: Err(not_x86()),
+            gif_send: Err(not_x86()),
+            voice_join: Err(not_x86()),
+            ctrl_enter: Err(not_x86()),
+            text_selection: Err(not_x86()),
+            resolve_font: Err(not_x86()),
+            pane_commands: Err(not_x86()),
+            user_menu: Err(not_x86()),
+            rail: Err(not_x86()),
+            open_server: Err(not_x86()),
+            server_tooltip: Err(not_x86()),
+            mosaic: Err(not_x86()),
+            folder_grid: Err(not_x86()),
+            avatar_viewer: Err(not_x86()),
+            image_into_any: Err(not_x86()),
+            view_renders: Vec::new(),
+            table: Vec::new(),
+            layouts: crate::table::Layouts::missed(&not_x86()),
+            settings_page: Err(not_x86()),
+        }
+    }
+
     /// Runs every target's locator on `ix`: an x86-64 Windows image whose function table carries
     /// its image base, or an x86-64 Linux ELF (System V), a PIE linked at 0, whose RVAs are its
     /// link addresses (task 3.4.2).
     pub fn locate(ix: &Index<'_>) -> Targets {
-        let not_x86 = || "not an x86-64 Windows or Linux image".to_owned();
         let base = match (ix.isa, ix.image.pdata) {
             (Isa::X86_64 { win64: true }, Some(pdata)) => pdata.image_base,
             (Isa::X86_64 { win64: false }, None)
@@ -678,53 +716,18 @@ impl Targets {
             {
                 0
             }
-            // macOS Phoenix (P.89): RVAs from `__TEXT`, where dyld puts the Mach header. Every
-            // locator runs; the ones that decode x86-64 code answer that they miss.
-            (Isa::Aarch64, _) if ix.image.format == crate::image::Format::MachO => ix
-                .image
-                .segments
-                .iter()
-                .filter(|s| s.executable)
-                .map(|s| s.addr)
-                .min()
-                .unwrap_or(0),
-            _ => {
-                return Targets {
-                    http: Err(not_x86()),
-                    allocator: Err(not_x86()),
-                    gateway_frames: Err(not_x86()),
-                    gateway_send: Err(not_x86()),
-                    gateway_send_text: Err(not_x86()),
-                    frames: Err(not_x86()),
-                    bytes_static: Err(not_x86()),
-                    client_state: Err(not_x86()),
-                    mana_theme: Err(not_x86()),
-                    overlay_render: Err(not_x86()),
-                    tweaks: Tweaks::missed(&not_x86()),
-                    calls: Err(not_x86()),
-                    collapse_channels: Err(not_x86()),
-                    sound_play: Err(not_x86()),
-                    gif_send: Err(not_x86()),
-                    voice_join: Err(not_x86()),
-                    ctrl_enter: Err(not_x86()),
-                    text_selection: Err(not_x86()),
-                    resolve_font: Err(not_x86()),
-                    pane_commands: Err(not_x86()),
-                    user_menu: Err(not_x86()),
-                    rail: Err(not_x86()),
-                    open_server: Err(not_x86()),
-                    server_tooltip: Err(not_x86()),
-                    mosaic: Err(not_x86()),
-                    folder_grid: Err(not_x86()),
-                    mention_avatars: Err(not_x86()),
-                    avatar_viewer: Err(not_x86()),
-                    image_into_any: Err(not_x86()),
-                    view_renders: Vec::new(),
-                    table: Vec::new(),
-                    layouts: crate::table::Layouts::missed(&not_x86()),
-                    settings_page: Err(not_x86()),
-                };
+            // macOS Phoenix (P.89): RVAs from `__TEXT`, where dyld puts the Mach header (the
+            // base `LC_FUNCTION_STARTS` counts from; the image's segments are its sections).
+            // Every locator runs; the ones that decode x86-64 code answer that they miss.
+            (Isa::Aarch64, _) if ix.image.format == crate::image::Format::MachO => {
+                match ix.image.function_starts.as_ref() {
+                    Some(starts) => starts.text,
+                    None => {
+                        return Targets::missed_all("a Mach-O without LC_FUNCTION_STARTS");
+                    }
+                }
             }
+            _ => return Targets::missed_all("not an x86-64 Windows or Linux image"),
         };
         let rva = |addr: usize| addr.wrapping_sub(base);
         let http = crate::locate::http::http_transport(ix);
