@@ -191,9 +191,20 @@ pub struct Targets {
     /// ([`crate::locate::settings_page`]), where the loader's own AOBs miss (Discord 2.0.x).
     #[serde(default = "settings_page_not_run")]
     pub settings_page: Found<SettingsPageFns>,
+    /// The `ClientAccessGate` read (`locate::access_gate`), an RVA: the loader patches it to
+    /// [`crate::locate::NO_GATE`] so Phoenix's sign-in path always sees "no gate" (P.89, the macOS
+    /// access screen; Windows has its own early hook, `hooks::access_gate`). Kept apart from
+    /// [`Targets::report`] like `tweaks`: a miss turns this one feature off, it is not a failed
+    /// build check.
+    #[serde(default = "access_gate_not_run")]
+    pub access_gate: Found<usize>,
 }
 
 fn text_selection_not_run() -> Found<TextSelection> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn access_gate_not_run() -> Found<usize> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -702,6 +713,7 @@ impl Targets {
             table: Vec::new(),
             layouts: crate::table::Layouts::missed(&not_x86()),
             settings_page: Err(not_x86()),
+            access_gate: Err(not_x86()),
         }
     }
 
@@ -865,6 +877,7 @@ impl Targets {
                     switch_into_any: rva(s.switch_into_any),
                 }
             }),
+            access_gate: crate::locate::access_gate(ix).map(|f| rva(f.start)),
             layouts: crate::table::Layouts::locate(ix, &rva),
         }
     }
@@ -1025,6 +1038,13 @@ impl Targets {
                             m.walk, m.run_push, m.user_runs, m.inline_push, m.emoji_url
                         )
                     })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "access_gate",
+                self.access_gate
+                    .as_ref()
+                    .map(|&v| format!("{v:#010x}"))
                     .map_err(Clone::clone),
             ),
         ]
