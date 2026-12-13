@@ -29,7 +29,7 @@ use super::translation;
 use phoecord_i18n::{Args, Localizer};
 use phoecord_plugins::anti_rickroll::Rickroll;
 use phoecord_plugins::fake_nitro_view::Transformed;
-use phoecord_plugins::message_logger::Mark;
+use phoecord_plugins::message_logger::{Mark, rfc3339};
 use phoecord_plugins::translate::MessageTranslation;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -43,12 +43,13 @@ pub const KEYS: &[&str] = &[
     "phoenix-message-edited",
     "phoenix-row-history",
     "phoenix-row-hide-history",
-    "phoenix-row-unlogged",
-    "phoenix-row-removed",
+    "phoenix-row-deleted-at",
+    "phoenix-row-edited-at",
+    "phoenix-row-removed-at",
+    "phoenix-row-empty",
     "phoenix-row-hidden",
     "phoenix-row-show",
     "phoenix-row-hide",
-    "phoenix-row-sent",
     "phoenix-translate-dismiss",
     "phoenix-translate-button",
     "phoenix-row-rickroll-known",
@@ -369,6 +370,11 @@ fn fake_line(id: u64, fake: &Transformed, ctx: &mut Ctx<'_>) -> Node {
     .wrap_children()
 }
 
+/// Sunbird's red (`#F23F43`) for a deleted message's text and lines.
+pub const DELETED_RED: Tone = Tone::Rgb(phoecord_plugins::message_logger::RED & 0x00FF_FFFF);
+
+/// MessageLogger's row as Sunbird draws it: a deleted message's text in red, its history under
+/// it ("old text · edited 12:34", red too once deleted), then "Deleted · 12:34" in red.
 fn logged(
     id: u64,
     mark: &Mark,
@@ -377,62 +383,36 @@ fn logged(
     ctx: &mut Ctx<'_>,
     out: &mut RowPlan,
 ) {
+    let collapsed = mark.deleted && s.collapse_deleted && !state.revealed.contains(&id);
     if mark.deleted {
-        let collapsed = s.collapse_deleted && !state.revealed.contains(&id);
-        let pill = Node::pill(
-            format!("🗑 {}", ctx.t("phoenix-message-deleted")),
-            Tone::Danger,
-        );
-        let pill = ctx.pop(pill, Key::new("ml-deleted", id, 0));
-        let mut line = vec![pill];
         if collapsed {
             out.hide = true;
-            line.push(Node::text(
-                ctx.t("phoenix-row-hidden"),
-                Tone::Muted,
-                Size::Small,
-            ));
         } else {
             let tint = ctx
                 .motions
                 .progress(Key::new("ml-tint", id, 0), TINT, ctx.now);
             out.around = Some(match s.delete_style {
                 DeleteStyle::Text => Around {
-                    text: Some(Tone::Danger),
+                    text: Some(DELETED_RED),
                     wash: None,
                 },
                 DeleteStyle::Overlay => Around {
                     text: None,
-                    wash: Some((Tone::Danger, mix(0.0, 0.12, tint))),
+                    wash: Some((DELETED_RED, mix(0.0, 0.12, tint))),
                 },
             });
-            if let Some(at) = mark.posted_at.as_deref().and_then(|t| (ctx.time)(t)) {
-                line.push(Node::text(
-                    ctx.t1("phoenix-row-sent", "time", &at),
-                    Tone::Muted,
-                    Size::Caption,
-                ));
-            }
-        }
-        if s.collapse_deleted && ctx.clickable {
-            let label = if collapsed {
-                "phoenix-row-show"
-            } else {
-                "phoenix-row-hide"
-            };
-            let press = ctx.press("reveal", id, RowAction::Reveal(id));
-            line.push(Node::link(ctx.t(label), Tone::Accent, press));
-        }
-        out.below.push(Node::row(6.0, line));
-        if collapsed {
-            return;
         }
     }
-    if !mark.history.is_empty() {
+    if !collapsed && !mark.changes.is_empty() {
         let open = s.inline_edits || state.open_history.contains(&id);
         if open {
-            let history = history_quote(id, mark, ctx);
-            let key = Key::new("ml-history", id, mark.history.len() as u64);
+            let tone = if mark.deleted {
+                DELETED_RED
+            } else {
+                Tone::Muted
+            };
+            let history = history_lines(mark, tone, ctx);
+            let key = Key::new("ml-history", id, mark.changes.len() as u64);
             let mut parts = vec![ctx.enter(history, key)];
             if !s.inline_edits && ctx.clickable {
                 let press = ctx.press("history", id, RowAction::History(id));
@@ -447,7 +427,7 @@ fn logged(
             let pill = Node::pill(ctx.t("phoenix-message-edited"), Tone::Muted);
             let mut line = vec![ctx.pop(pill, Key::new("ml-edited", id, 0))];
             if ctx.clickable {
-                let count = mark.history.len().to_string();
+                let count = mark.changes.len().to_string();
                 let label = ctx.t1("phoenix-row-history", "count", &count);
                 let press = ctx.press("history", id, RowAction::History(id));
                 line.push(Node::link(label, Tone::Accent, press));
@@ -455,47 +435,65 @@ fn logged(
             out.below.push(Node::row(6.0, line));
         }
     }
-    for (i, gone) in mark.removed_attachments.iter().enumerate() {
-        let line = Node::row(
-            6.0,
-            vec![
-                Node::text(format!("📎 {}", gone.filename), Tone::Muted, Size::Small),
-                Node::pill(ctx.t("phoenix-row-removed"), Tone::Muted),
-            ],
-        )
-        .dim(0.7);
-        let key = Key::new("ml-removed", id, i as u64);
-        let line = ctx.enter(line, key);
-        out.below.push(line);
+    if mark.deleted {
+        let at = mark
+            .deleted_at
+            .and_then(|ms| (ctx.time)(&rfc3339(ms / 1000)));
+        let text = match at {
+            Some(at) => ctx.t1("phoenix-row-deleted-at", "time", &at),
+            None => ctx.t("phoenix-message-deleted"),
+        };
+        let deleted = Node::text(text, DELETED_RED, Size::Small);
+        let mut line = vec![ctx.pop(deleted, Key::new("ml-deleted", id, 0))];
+        if collapsed {
+            line.push(Node::text(
+                ctx.t("phoenix-row-hidden"),
+                Tone::Muted,
+                Size::Small,
+            ));
+        }
+        if s.collapse_deleted && ctx.clickable {
+            let label = if collapsed {
+                "phoenix-row-show"
+            } else {
+                "phoenix-row-hide"
+            };
+            let press = ctx.press("reveal", id, RowAction::Reveal(id));
+            line.push(Node::link(ctx.t(label), Tone::Accent, press));
+        }
+        out.below.push(Node::row(6.0, line));
     }
 }
 
-/// The earlier versions, oldest first, each with its time, in a muted quote.
-fn history_quote(id: u64, mark: &Mark, ctx: &mut Ctx<'_>) -> Node {
+/// The history, oldest first, one line per change with its local time (Sunbird's
+/// `history_text`): "old text · edited 12:34", "Removed a.png · 12:34", "(empty) · edited 12:34".
+fn history_lines(mark: &Mark, tone: Tone, ctx: &mut Ctx<'_>) -> Node {
     let mut lines = Vec::new();
-    if mark.has_unlogged_versions() {
-        lines.push(Node::text(
-            ctx.t("phoenix-row-unlogged"),
-            Tone::Muted,
-            Size::Caption,
-        ));
-    }
-    for version in &mark.history {
-        let mut text: String = version.content.chars().take(VERSION_CHARS).collect();
-        if version.content.chars().count() > VERSION_CHARS {
-            text.push('…');
-        }
-        let mut line = Vec::new();
-        if let Some(at) = version.at.as_deref().and_then(|t| (ctx.time)(t)) {
-            line.push(Node::text(at, Tone::Muted, Size::Caption));
-        }
+    for change in &mark.changes {
+        let time = (ctx.time)(&rfc3339(change.at / 1000)).unwrap_or_default();
+        let text = if change.removed {
+            let mut args = Args::new();
+            args.set("files", change.text.clone());
+            args.set("time", time);
+            ctx.tr.t_args("phoenix-row-removed-at", &args)
+        } else {
+            let mut body: String = change.text.chars().take(VERSION_CHARS).collect();
+            if change.text.chars().count() > VERSION_CHARS {
+                body.push('…');
+            }
+            if body.trim().is_empty() {
+                body = ctx.t("phoenix-row-empty");
+            }
+            format!(
+                "{body} · {}",
+                ctx.t1("phoenix-row-edited-at", "time", &time)
+            )
+        };
         for part in translation::wrapped(&text) {
-            line.push(Node::text(part, Tone::Muted, Size::Small));
+            lines.push(Node::text(part, tone, Size::Small));
         }
-        lines.push(Node::row(8.0, line));
     }
-    let _ = id;
-    Node::column(2.0, lines).surface(Surface::Quote(Tone::Muted))
+    Node::column(2.0, lines)
 }
 
 /// What goes under a message Translate keeps something for.
@@ -574,7 +572,7 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use phoecord_plugins::message_logger::{Attachment, Version};
+    use phoecord_plugins::message_logger::{Change, Version};
 
     const ID: u64 = 1_576_002_719_922_262_037;
 
@@ -762,9 +760,14 @@ mod tests {
         );
     }
 
+    /// 2026-12-02 10:31:00 and 10:00:00 / 10:01:00 UTC, in milliseconds.
+    const DELETED_AT: u64 = 1_796_207_460_000;
+    const EDITED_AT: u64 = 1_796_205_600_000;
+
     fn deleted() -> Mark {
         Mark {
             deleted: true,
+            deleted_at: Some(DELETED_AT),
             channel_id: 9,
             posted_at: Some("2026-12-02T10:31:00+00:00".into()),
             ..Mark::default()
@@ -775,9 +778,14 @@ mod tests {
         Mark {
             channel_id: 9,
             posted_at: Some("2026-12-02T10:00:00+00:00".into()),
+            changes: vec![Change {
+                text: "helo".into(),
+                removed: false,
+                at: EDITED_AT,
+            }],
             history: vec![Version {
                 content: "helo".into(),
-                at: Some("2026-12-02T10:00:00+00:00".into()),
+                at: Some("2026-12-02T10:00:00Z".into()),
             }],
             current: Version {
                 content: "hello".into(),
@@ -806,8 +814,9 @@ mod tests {
         assert!(plan.is_empty());
     }
 
+    /// Sunbird: the text in `#F23F43` and "Deleted · time" under it in the same red.
     #[test]
-    fn a_deleted_message_is_red_with_a_pill_and_its_time() {
+    fn a_deleted_message_is_red_with_its_time() {
         let mut f = Fixture::new(false);
         let mark = deleted();
         let plan = f.plan(
@@ -815,15 +824,16 @@ mod tests {
             &RowSettings::default(),
             &RowState::default(),
         );
+        assert_eq!(DELETED_RED, Tone::Rgb(0xF2_3F43));
         assert_eq!(
             plan.around,
             Some(Around {
-                text: Some(Tone::Danger),
+                text: Some(DELETED_RED),
                 wash: None
             })
         );
         assert!(!plan.hide);
-        assert_eq!(texts(&plan), ["🗑 Deleted", "sent 10:31"]);
+        assert_eq!(texts(&plan), ["Deleted · 10:31"]);
     }
 
     #[test]
@@ -860,7 +870,7 @@ mod tests {
         let mut state = RowState::default();
         let plan = f.plan(&row(Some(&mark), None), &s, &state);
         assert!(plan.hide && plan.around.is_none());
-        assert_eq!(texts(&plan), ["🗑 Deleted", "Deleted message", "Show"]);
+        assert_eq!(texts(&plan), ["Deleted · 10:31", "Deleted message", "Show"]);
         let key = plan.below[0].presses()[0].key;
         assert_eq!(f.actions.get(key), Some(&RowAction::Reveal(ID)));
         state.toggle_revealed(ID);
@@ -869,8 +879,10 @@ mod tests {
         assert_eq!(texts(&plan).last().map(String::as_str), Some("Hide"));
     }
 
+    /// Sunbird's history: each earlier text then "edited" and its time, muted while the message
+    /// lives, red once it is deleted, above "Deleted · time".
     #[test]
-    fn inline_edits_show_each_earlier_version_with_its_time() {
+    fn edits_show_each_earlier_version_with_its_time() {
         let mut f = Fixture::new(false);
         let mark = edited();
         let plan = f.plan(
@@ -879,9 +891,18 @@ mod tests {
             &RowState::default(),
         );
         assert_eq!(plan.around, None);
-        assert_eq!(texts(&plan), ["10:00", "helo"]);
-        let quote = plan.below[0].boxed().unwrap().children[0].boxed().unwrap();
-        assert_eq!(quote.surface, Surface::Quote(Tone::Muted));
+        assert_eq!(texts(&plan), ["helo · edited 10:00"]);
+        let deleted = Mark {
+            deleted: true,
+            deleted_at: Some(DELETED_AT),
+            ..edited()
+        };
+        let plan = f.plan(
+            &row(Some(&deleted), None),
+            &RowSettings::default(),
+            &RowState::default(),
+        );
+        assert_eq!(texts(&plan), ["helo · edited 10:00", "Deleted · 10:31"]);
     }
 
     #[test]
@@ -897,32 +918,25 @@ mod tests {
         assert_eq!(texts(&plan), ["Edited", "History (1)"]);
         state.toggle_history(ID);
         let plan = f.plan(&row(Some(&mark), None), &s, &state);
-        assert_eq!(texts(&plan), ["10:00", "helo", "Hide history"]);
+        assert_eq!(texts(&plan), ["helo · edited 10:00", "Hide history"]);
     }
 
     #[test]
-    fn an_edit_older_than_the_log_is_said() {
-        let mut f = Fixture::new(false);
-        let mut mark = edited();
-        mark.history[0].at = Some("2026-12-02T10:00:30+00:00".into());
-        let plan = f.plan(
-            &row(Some(&mark), None),
-            &RowSettings::default(),
-            &RowState::default(),
-        );
-        assert_eq!(texts(&plan)[0], "Earlier versions were not logged");
-    }
-
-    #[test]
-    fn removed_attachments_are_listed_dimmed() {
+    fn removed_attachments_and_empty_versions_have_their_lines() {
         let mut f = Fixture::new(false);
         let mark = Mark {
-            removed_attachments: vec![Attachment {
-                id: 1,
-                filename: "cat.png".into(),
-                url: "https://cdn.discordapp.com/x".into(),
-                content_type: None,
-            }],
+            changes: vec![
+                Change {
+                    text: "cat.png".into(),
+                    removed: true,
+                    at: EDITED_AT,
+                },
+                Change {
+                    text: " ".into(),
+                    removed: false,
+                    at: EDITED_AT,
+                },
+            ],
             ..edited()
         };
         let plan = f.plan(
@@ -930,9 +944,10 @@ mod tests {
             &RowSettings::default(),
             &RowState::default(),
         );
-        let last = plan.below.last().unwrap();
-        assert_eq!(last.texts(), ["📎 cat.png", "Removed"]);
-        assert_eq!(last.boxed().unwrap().dim, 0.7);
+        assert_eq!(
+            texts(&plan),
+            ["Removed cat.png · 10:00", "(empty) · edited 10:00"]
+        );
     }
 
     #[test]

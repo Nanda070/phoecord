@@ -271,7 +271,7 @@ mod tests {
     #[test]
     fn in_process_the_plugins_answer_and_on_the_proxy_the_answer_asked() {
         // Message 1 was never seen by MessageLogger.
-        let code = menu_gate::code("message_logger", "clear_message_history").unwrap();
+        let code = menu_gate::code("message_logger", "clear_message_logs").unwrap();
         assert!(!decide(code, 1, true, &no_push, &|_| Some(true)));
         assert!(decide(code, 1, false, &no_push, &|_| Some(true)));
         assert!(!decide(code, 1, false, &no_push, &|_| Some(false)));
@@ -287,15 +287,20 @@ mod tests {
     fn the_pushed_sets_decide_at_once_and_the_proxy_is_not_asked() {
         let mut sets = Sets::default();
         sets.apply(Kind::VoiceMessages as u8, true, &[10], &[]);
-        sets.apply(Kind::LoggedMessages as u8, true, &[20], &[]);
+        sets.apply(Kind::LoggedMessages as u8, true, &[20, 22], &[]);
+        sets.apply(Kind::DeletedMessages as u8, true, &[22], &[]);
         sets.apply(Kind::NonVoiceChannels as u8, true, &[30], &[]);
         let pushed = |k: Kind, id: u64| sets.known(k).then(|| sets.contains(k, id));
         let never = |_: (u8, u64)| -> Option<bool> { panic!("asked the proxy") };
         // Download voice message: voice messages only.
         assert!(decide(1, 10, false, &pushed, &never));
         assert!(!decide(1, 11, false, &pushed, &never));
-        // Message history entries: kept messages only.
-        assert!(decide(2, 20, false, &pushed, &never));
+        // MessageLogger: "Remove Deleted Message" on deleted messages only, "Clear Message Logs"
+        // on any message it kept something of.
+        assert!(!decide(2, 20, false, &pushed, &never));
+        assert!(decide(2, 22, false, &pushed, &never));
+        assert!(decide(3, 20, false, &pushed, &never));
+        assert!(decide(3, 22, false, &pushed, &never));
         assert!(!decide(3, 21, false, &pushed, &never));
         // Voice Tools: not on a known text channel, on any other.
         assert!(!decide(4, 30, false, &pushed, &never));
