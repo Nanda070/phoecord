@@ -11,7 +11,11 @@
 //!
 //! The parsing parts build on every OS and are tested there.
 
+/// The structural locators on the client's Mach-O file, cached per build.
+pub mod locate;
 pub mod relocate;
+/// Whether this process is the client, decided in the constructor.
+pub mod start;
 
 /// The inline detour on arm64: a 16-byte absolute jump and a relocated opening.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
