@@ -126,12 +126,32 @@ mod tests {
     }
 
     #[test]
-    fn the_plugin_feeds_the_presences_and_the_most_present_status_wins() {
+    fn the_plugin_feeds_the_presences_and_the_shown_status_wins() {
         let model = fed(false);
-        // Online on the phone wins over do not disturb on the desktop.
-        assert_eq!(model.status(ANN), Some(Status::Online));
+        // The presence's own status, as the client shows it: do not disturb, though the phone
+        // is online.
+        assert_eq!(model.status(ANN), Some(Status::DoNotDisturb));
         assert_eq!(model.status(BOB), Some(Status::Idle));
         assert_eq!(model.status(1), None);
+    }
+
+    #[test]
+    fn bots_get_their_status_too() {
+        let model = Arc::new(Presences::default());
+        let chain = Chain::new(vec![Box::new(RadialStatus::with_model(model.clone()))]);
+        let mut h = Rec::default();
+        h.plugins.insert("platform_indicators".into(), false);
+        // A bot's presence from the member list: a status, no `client_status`.
+        let mut d = j(
+            r#"{"guild_id":"1","ops":[{"op":"SYNC","items":[{"member":{"user":{"id":"77","bot":true},
+               "presence":{"user":{"id":"77"},"status":"online","client_status":{}}}}]}]}"#,
+        );
+        chain.dispatch(&mut h, "GUILD_MEMBER_LIST_UPDATE", &mut d, &mut Vec::new());
+        assert_eq!(model.status(77), Some(Status::Online));
+        // Offline: no status, no ring.
+        let mut d = j(r#"{"user":{"id":"77"},"status":"offline","client_status":{}}"#);
+        chain.dispatch(&mut h, "PRESENCE_UPDATE", &mut d, &mut Vec::new());
+        assert_eq!(model.status(77), None);
     }
 
     #[test]

@@ -168,6 +168,9 @@ impl Platforms {
 
 struct State {
     online: Bounded<u64, Platforms>,
+    /// Each user's status as the client shows it (the presence's own `status`), bots included:
+    /// RadialStatus's ring (P.85). A bot's presence often has no `client_status` at all.
+    shown: Bounded<u64, Status>,
     bots: Bounded<u64, ()>,
     /// Your id and what your sessions say; kept apart, and never forgotten.
     me: Option<u64>,
@@ -179,6 +182,7 @@ impl Default for State {
     fn default() -> Self {
         State {
             online: Bounded::new(CAP),
+            shown: Bounded::new(CAP),
             bots: Bounded::new(CAP),
             me: None,
             mine: None,
@@ -210,7 +214,21 @@ impl State {
             self.learn(u);
         }
         if let Some(id) = p.id_at(&["user", "id"]).or_else(|| p.id_at(&["user_id"])) {
-            self.set(id, Platforms::from_presence(p));
+            let platforms = Platforms::from_presence(p);
+            // The presence's own status, else the most present platform's.
+            match p
+                .str_at(&["status"])
+                .map(Status::from_id)
+                .unwrap_or_else(|| platforms.indicators().iter().map(|i| i.status).min())
+            {
+                Some(status) => {
+                    self.shown.insert(id, status);
+                }
+                None => {
+                    self.shown.remove(&id);
+                }
+            }
+            self.set(id, platforms);
         }
     }
 
@@ -262,6 +280,7 @@ impl State {
                 if name == "READY" {
                     // A new session: what the old one said no longer holds.
                     self.online.clear();
+                    self.shown.clear();
                     self.me = d.id_at(&["user", "id"]).or(self.me);
                     self.mine = d.get("sessions").map(Platforms::from_sessions);
                     for u in d.get("users").map(Val::as_list).unwrap_or(&[]) {
@@ -277,6 +296,15 @@ impl State {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The status the client shows for `user` (bots too): your own from your sessions, else the
+    /// last presence's.
+    fn shown_of(&self, user: u64) -> Option<Status> {
+        match self.mine {
+            Some(mine) if self.me == Some(user) => mine.indicators().iter().map(|i| i.status).min(),
+            _ => self.shown.get(&user).copied(),
         }
     }
 
@@ -332,11 +360,12 @@ impl Presences {
         self.lock().platforms_of(user).indicators()
     }
 
-    /// `user`'s status on any platform, the most present first (online, then idle, then do not
-    /// disturb: Vencord's order between sessions); `None` while offline or unseen (RadialStatus,
-    /// P.85).
+    /// `user`'s status as the client shows it: the presence's own `status` (do not disturb on
+    /// the desktop stays do not disturb with the phone online), bots included; your own from
+    /// your sessions, the most present first; `None` while offline, invisible or unseen
+    /// (RadialStatus, P.85).
     pub fn status(&self, user: u64) -> Option<Status> {
-        self.indicators(user).iter().map(|i| i.status).min()
+        self.lock().shown_of(user)
     }
 
     /// Reads one dispatch's data `d`, as the built-in plugin does (RadialStatus feeds the model
