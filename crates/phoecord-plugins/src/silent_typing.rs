@@ -1,14 +1,44 @@
 //! SilentTyping: your typing indicator is never sent (Vencord: SilentTyping).
+//!
+//! Settings (`[plugins.silent_typing]`, Vencord's names and defaults): `isEnabled` (`true`:
+//! the typing request is answered locally; `false`: it passes) and `showIcon` (`false`: whether
+//! the chat bar has Vencord's keyboard button; a click flips `isEnabled`, and the button shows a
+//! red slash over the keyboard while it is on).
 
-use phoecord_core::{Event, EventKind, Host, Manifest, Plugin, Verdict};
+use phoecord_core::{
+    Event, EventKind, Host, Manifest, MenuEntry, MenuKind, Plugin, UiEvent, Val, Verdict,
+};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
+/// The chat bar button's entry id.
+pub const BUTTON: &str = "toggle";
+
+/// The switch (`isEnabled`), for the chat bar's button to read; on until switched off.
+pub fn shared_on() -> Arc<AtomicBool> {
+    static SHARED: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+    SHARED
+        .get_or_init(|| Arc::new(AtomicBool::new(true)))
+        .clone()
+}
 
 pub struct SilentTyping {
     manifest: Manifest,
+    on: Arc<AtomicBool>,
+    /// The last `isEnabled` read from the config, so a change there is noticed.
+    seen: Mutex<Option<bool>>,
 }
 
 impl SilentTyping {
     pub fn new() -> SilentTyping {
+        SilentTyping::with_on(Arc::new(AtomicBool::new(true)))
+    }
+
+    /// A plugin over the switch `on` ([`shared_on`] for the built-in one).
+    pub fn with_on(on: Arc<AtomicBool>) -> SilentTyping {
         SilentTyping {
+            on,
+            seen: Mutex::new(None),
             manifest: {
                 let mut m = Manifest::new(
                     "silent_typing",
@@ -18,6 +48,9 @@ impl SilentTyping {
                 );
                 m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("SilentTyping".into());
+                m.menu = vec![
+                    MenuEntry::new(BUTTON, "chat-bar-silent-typing").in_menu(MenuKind::ChatBar),
+                ];
                 m
             },
         }
@@ -36,21 +69,55 @@ fn matches(method: &str, route: &str) -> bool {
     method == "POST" && matches!(seg.as_slice(), ["channels", _, "typing"])
 }
 
+impl SilentTyping {
+    /// The switch now: the config's `isEnabled` when it changed since last read, else what a
+    /// click left (the config is applied again only within seconds of a click's write).
+    fn enabled(&self, host: &dyn Host) -> bool {
+        let setting = host.setting("isEnabled").and_then(|v| v.as_bool());
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if *seen != setting {
+            *seen = setting;
+            if let Some(v) = setting {
+                self.on.store(v, Ordering::Relaxed);
+            }
+        }
+        self.on.load(Ordering::Relaxed)
+    }
+}
+
 impl Plugin for SilentTyping {
     fn manifest(&self) -> &Manifest {
         &self.manifest
     }
 
     fn wants(&self, event: &EventKind) -> bool {
-        matches!(event, EventKind::RestRequest { method, route } if matches(method, route))
+        match event {
+            EventKind::RestRequest { method, route } => matches(method, route),
+            EventKind::Ui { name } => *name == "chat_bar_action",
+            _ => false,
+        }
     }
 
-    fn on_event(&self, _host: &mut dyn Host, event: Event<'_>) -> Verdict {
+    fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
         match event {
-            Event::RestRequest { method, route, .. } if matches(method, route) => Verdict::Reply {
-                status: 204,
-                body: None,
-            },
+            Event::Ui(UiEvent::ChatBarAction { entry }) => {
+                if entry == BUTTON {
+                    let want = !self.enabled(host);
+                    self.on.store(want, Ordering::Relaxed);
+                    if host.set_setting("isEnabled", Val::Bool(want)).is_ok() {
+                        *self.seen.lock().unwrap_or_else(PoisonError::into_inner) = Some(want);
+                    }
+                }
+                Verdict::Pass
+            }
+            Event::RestRequest { method, route, .. }
+                if matches(method, route) && self.enabled(host) =>
+            {
+                Verdict::Reply {
+                    status: 204,
+                    body: None,
+                }
+            }
             _ => Verdict::Pass,
         }
     }
@@ -60,6 +127,32 @@ impl Plugin for SilentTyping {
 mod tests {
     use super::*;
     use phoecord_plugin_runtime::{Chain, NullHost, Outcome};
+
+    #[test]
+    fn the_button_is_a_chat_bar_entry_and_a_click_flips_the_switch() {
+        let p = SilentTyping::new();
+        let entry = &p.manifest().menu[0];
+        assert_eq!((entry.id.as_str(), entry.menu), (BUTTON, MenuKind::ChatBar));
+        let mut host = NullHost::default();
+        assert!(p.enabled(&host));
+        let click = Event::Ui(UiEvent::ChatBarAction { entry: BUTTON });
+        assert_eq!(p.on_event(&mut host, click), Verdict::Pass);
+        assert!(!p.on.load(Ordering::Relaxed));
+        // Off: the request passes.
+        let typing = Event::RestRequest {
+            method: "POST",
+            route: "/channels/1/typing",
+            body: None,
+        };
+        assert_eq!(p.on_event(&mut host, typing), Verdict::Pass);
+        let click = Event::Ui(UiEvent::ChatBarAction { entry: BUTTON });
+        p.on_event(&mut host, click);
+        assert!(p.on.load(Ordering::Relaxed));
+        // Another entry does nothing.
+        let other = Event::Ui(UiEvent::ChatBarAction { entry: "other" });
+        p.on_event(&mut host, other);
+        assert!(p.on.load(Ordering::Relaxed));
+    }
 
     #[test]
     fn matches_only_the_typing_route() {

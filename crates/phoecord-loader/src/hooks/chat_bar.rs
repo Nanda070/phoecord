@@ -127,19 +127,23 @@ pub struct Button {
 
 /// SilentMessageToggle's plugin id: its button is an icon, as in Vencord.
 const SILENT: &str = "silent_message_toggle";
-/// FakeDeafen's plugin id: an icon too, filled red while on.
+/// FakeDeafen's plugin id: an icon too, with a red slash over it while on.
 const DEAFEN: &str = "fake_deafen";
-/// The client's own input icons' colour, and the red of a silent send.
+/// SilentTyping's plugin id: a keyboard, with a red slash over it while on.
+const SILENT_TYPING: &str = "silent_typing";
+/// The client's own input icons' colour.
 const ICON_GREY: u32 = 0x00b5_bac1;
-const ICON_RED: u32 = 0x00f2_3f43;
+/// The size of a plugin icon, and so of the slash over it.
+const ICON_SIZE: f32 = 18.0;
 /// A plugin's icon while its state is on (the blurple, lightened for the dark background).
 const ICON_ON: u32 = 0x0094_9cf7;
 
-/// Whether `b` is drawn as an icon button beside the client's: the bell, the glasses, or a
-/// plugin that names an icon.
+/// Whether `b` is drawn as an icon button beside the client's: the bell, the glasses, the
+/// keyboard, or a plugin that names an icon.
 fn is_icon(b: &Button) -> bool {
     b.plugin == SILENT
         || b.plugin == DEAFEN
+        || b.plugin == SILENT_TYPING
         || b.icon
             .as_deref()
             .and_then(crate::ui::kit::icon_path)
@@ -153,15 +157,17 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
         key: KEY_PLUGIN + index,
     };
     if b.plugin == DEAFEN {
-        let surface = if on == Some(true) {
-            crate::ui::kit::Surface::IconSwitch(Tone::Danger)
-        } else {
-            crate::ui::kit::Surface::IconButton
-        };
         let glyph = Node::text("\u{1F576}", Tone::Text, crate::ui::kit::Size::Body);
-        return Node::stack(crate::ui::kit::Axis::Row, 0.0, vec![glyph])
-            .surface(surface)
-            .press(press);
+        return struck(glyph, on == Some(true)).press(press);
+    }
+    if b.plugin == SILENT_TYPING {
+        let icon = Node::Icon {
+            path: "icons/Keyboard.svg",
+            size: ICON_SIZE,
+            color: ICON_GREY,
+            text: "\u{2328}".into(),
+        };
+        return struck(icon, on == Some(true)).press(press);
     }
     if b.plugin != SILENT {
         // A plugin's own icon, drawn as the client's: the label is its tooltip.
@@ -172,7 +178,7 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
             };
             let icon = Node::Icon {
                 path,
-                size: 18.0,
+                size: ICON_SIZE,
                 color,
                 text: crate::ui::kit::icon_fallback(&b.label),
             };
@@ -182,21 +188,31 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
         }
         return Node::button(b.label.clone(), tone(on), press);
     }
+    // As Vencord's: the same grey bell as the client's icons, a red slash over it while on.
     let silent = on == Some(true);
     let icon = Node::Icon {
-        path: if silent {
-            "icons/BellSlash.svg"
-        } else {
-            "icons/Bell.svg"
-        },
-        size: 18.0,
-        color: if silent { ICON_RED } else { ICON_GREY },
+        path: "icons/Bell.svg",
+        size: ICON_SIZE,
+        color: ICON_GREY,
         // Never the plugin's label: without the client's icons it is still a lone bell.
         text: if silent { "\u{1F515}" } else { "\u{1F514}" }.into(),
     };
-    Node::stack(crate::ui::kit::Axis::Row, 0.0, vec![icon])
-        .surface(crate::ui::kit::Surface::IconButton)
-        .press(press)
+    struck(icon, silent).press(press)
+}
+
+/// An icon button holding `glyph`; with `slash` a red diagonal line over it, as Vencord draws a
+/// switch that is on (no box, no fill).
+fn struck(glyph: Node, slash: bool) -> Node {
+    let mut layers = vec![glyph];
+    if slash {
+        layers.push(Node::slash(Tone::Danger, ICON_SIZE));
+    }
+    Node::stack(
+        crate::ui::kit::Axis::Row,
+        0.0,
+        vec![Node::stack(crate::ui::kit::Axis::Row, 0.0, layers)],
+    )
+    .surface(crate::ui::kit::Surface::IconButton)
 }
 
 /// The whole row: the plugin buttons, each with its state and its index among the shown ones (a
@@ -1145,6 +1161,49 @@ mod tests {
     }
 
     #[test]
+    fn the_bell_is_grey_and_a_red_slash_crosses_it_while_on_with_no_box() {
+        let button = |plugin: &str| Button {
+            plugin: plugin.into(),
+            entry: "toggle".into(),
+            label: "Silent".into(),
+            icon: None,
+        };
+        for (plugin, icon) in [
+            (SILENT, "icons/Bell.svg"),
+            (SILENT_TYPING, "icons/Keyboard.svg"),
+        ] {
+            let off = format!("{:?}", plugin_button(0, &button(plugin), Some(false)));
+            let on = format!("{:?}", plugin_button(0, &button(plugin), Some(true)));
+            for shown in [&off, &on] {
+                assert!(shown.contains(icon), "{shown}");
+                assert!(shown.contains("IconButton"), "{shown}");
+                assert!(shown.contains(&format!("{ICON_GREY}")), "{shown}");
+                assert!(
+                    !shown.contains("IconSwitch") && !shown.contains("Border"),
+                    "{shown}"
+                );
+            }
+            assert!(!off.contains("Slash"), "{off}");
+            assert!(on.contains("Slash") && on.contains("Danger"), "{on}");
+            // Only the slash is red: the glyph keeps its grey while on.
+            assert_eq!(on.matches(&format!("{ICON_GREY}")).count(), 1, "{on}");
+        }
+    }
+
+    #[test]
+    fn silent_typing_is_a_keyboard_icon_with_its_label_as_tooltip() {
+        let _guard = shared();
+        let (bar, _clicks) = plugin_bar(
+            vec![item(SILENT_TYPING, "toggle", "Silent typing", "chat_bar")],
+            Arc::new(AtomicBool::new(false)),
+        );
+        let (icons, rest) = bar.split();
+        assert_eq!(icons.len(), 1);
+        assert_eq!(icons[0].tip.as_deref(), Some("Silent typing"));
+        assert!(rest.is_none(), "it is not in the row too");
+    }
+
+    #[test]
     fn a_plugin_that_names_an_icon_gets_an_icon_button_with_its_label_as_tooltip() {
         let _guard = shared();
         let mut named = item("preview_message", "preview", "Preview Message", "chat_bar");
@@ -1192,6 +1251,37 @@ mod tests {
         let (icons, rest) = bar.split();
         assert_eq!(icons[0].tip.as_deref(), Some("Turn it"));
         assert!(rest.is_none(), "it is not in the row too");
+    }
+
+    #[test]
+    fn a_switch_that_is_on_is_the_grey_icon_with_a_red_slash_and_no_box() {
+        let _guard = shared();
+        let bell = Button {
+            plugin: SILENT.into(),
+            entry: "toggle".into(),
+            label: "Silent".into(),
+            icon: None,
+        };
+        let keys = Button {
+            plugin: SILENT_TYPING.into(),
+            entry: "toggle".into(),
+            label: "Silent typing".into(),
+            icon: None,
+        };
+        for b in [&bell, &keys] {
+            let off = format!("{:?}", plugin_button(0, b, Some(false)));
+            let on = format!("{:?}", plugin_button(0, b, Some(true)));
+            assert!(!off.contains("Slash") && !off.contains("Danger"), "{off}");
+            assert!(on.contains("Slash") && on.contains("Danger"), "{on}");
+            for shown in [&off, &on] {
+                assert!(shown.contains("IconButton"), "{shown}");
+                assert!(!shown.contains("IconSwitch"), "no fill: {shown}");
+                assert!(shown.contains("11909825"), "grey glyph: {shown}");
+            }
+        }
+        let shown = format!("{:?}", plugin_button(0, &keys, Some(true)));
+        assert!(shown.contains("icons/Keyboard.svg"), "{shown}");
+        assert!(is_icon(&keys));
     }
 
     #[test]

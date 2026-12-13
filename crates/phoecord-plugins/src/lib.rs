@@ -987,6 +987,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/silent_message_toggle.ftl"),
     ),
     (
+        "silent_typing",
+        "en",
+        include_str!("../i18n/en/silent_typing.ftl"),
+    ),
+    (
+        "silent_typing",
+        "ru",
+        include_str!("../i18n/ru/silent_typing.ftl"),
+    ),
+    (
         "valid_reply",
         "en",
         include_str!("../i18n/en/valid_reply.ftl"),
@@ -1398,7 +1408,9 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(dearrow::Dearrow::new()),
         Box::new(fix_images_quality::FixImagesQuality::new()),
         Box::new(gif_provider_switcher::GifProviderSwitcher::new()),
-        Box::new(silent_typing::SilentTyping::new()),
+        Box::new(silent_typing::SilentTyping::with_on(
+            silent_typing::shared_on(),
+        )),
         Box::new(clear_urls::ClearUrls::new()),
         Box::new(fix_embeds::FixEmbeds::new()),
         Box::new(unindent::Unindent::new()),

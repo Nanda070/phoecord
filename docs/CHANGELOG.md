@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- Chat bar icons look like Vencord's: SilentMessageToggle's bell and FakeDeafen's icon are plain grey icons with a red slash over them while on (no red box any more). SilentTyping gets Vencord's keyboard button (`showIcon`, off by default; `isEnabled`, on by default): a click flips whether your typing is hidden
 - macOS: `phoecord launch --channel phoenix` starts Discord's own Phoenix through PhoeCord's proxy (P.93), as Linux does without its loader: the plugins that work on Discord's traffic run on Mac; the ones that draw in Discord's window wait for the macOS UI (P.89). Phoenix starts in place through `open`, and the proxy of the launch stops when it quits. When macOS does not trust PhoeCord's CA, Discord is not started and the launch says to run `phoecord trust`
 
 ### Fixed

@@ -403,14 +403,27 @@ mod tests {
 
     #[test]
     fn a_slash_runs_from_the_top_right_to_the_bottom_left_inside_its_square() {
-        let s = surface_style(Surface::Slash { tone: Tone::Danger, size: 18.0 }, Axis::Row, 0.0);
+        let s = surface_style(
+            Surface::Slash {
+                tone: Tone::Danger,
+                size: 18.0,
+            },
+            Axis::Row,
+            0.0,
+        );
         assert_eq!(s.inset, Some([Some(0.0), None, None, Some(0.0)]));
-        assert_eq!((s.width, s.height), (Some(Length::Px(18.0)), Some(Length::Px(18.0))));
+        assert_eq!(
+            (s.width, s.height),
+            (Some(Length::Px(18.0)), Some(Length::Px(18.0)))
+        );
         let dots = slash_dots(18.0);
         let (first, last) = (dots[0], dots[dots.len() - 1]);
         assert!(first.0 > last.0 && first.1 < last.1, "{first:?} {last:?}");
         for (l, t, d) in &dots {
-            assert!(*l >= -1.0 && *t >= -1.0 && l + d <= 19.0 && t + d <= 19.0, "{l} {t}");
+            assert!(
+                *l >= -1.0 && *t >= -1.0 && l + d <= 19.0 && t + d <= 19.0,
+                "{l} {t}"
+            );
         }
         // Close enough to overlap: one line, not dots.
         let step = (dots[1].0 - dots[0].0).hypot(dots[1].1 - dots[0].1);

@@ -1193,6 +1193,20 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-purge-interval",
             ),
         ],
+        "silent_typing" => vec![
+            SettingSpec::new(
+                "isEnabled",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-is-enabled",
+            ),
+            SettingSpec::new(
+                "showIcon",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-show-icon",
+            ),
+        ],
         "silent_message_toggle" => vec![
             SettingSpec::new(
                 "always_silent",
