@@ -68,6 +68,21 @@ pub const DLL_DIR: &str = "loader";
 /// The Linux loader, a shared object `phoecord launch` preloads into Phoenix (`LD_PRELOAD`).
 pub const SO_NAME: &str = "libphoecord_loader.so";
 
+/// The macOS loader (P.89), a dynamic library `phoecord launch` inserts into a re-signed copy of
+/// Phoenix (`DYLD_INSERT_LIBRARIES`).
+pub const DYLIB_NAME: &str = "libphoecord_loader.dylib";
+
+/// The places macOS looks for [`DYLIB_NAME`], first match wins: next to the running `phoecord`
+/// binary (a build from source, `target/<profile>`), in its `loader` folder, and in
+/// `PhoeCord.app/Contents/Frameworks` beside `Contents/MacOS/phoecord`.
+fn mac_sources(dir: &Path) -> [PathBuf; 3] {
+    [
+        dir.join(DYLIB_NAME),
+        dir.join(DLL_DIR).join(DYLIB_NAME),
+        dir.join("../Frameworks").join(DYLIB_NAME),
+    ]
+}
+
 /// Where the packages put [`SO_NAME`] relative to `/usr/bin` (the `.deb` and `.rpm`).
 pub const PACKAGED_SO_DIR: &str = "../lib/phoecord-installer";
 
@@ -85,13 +100,14 @@ fn linux_sources(dir: &Path) -> [PathBuf; 3] {
 /// Where the DLL to install is: `version.dll` next to the running `phoecord` binary (the release
 /// `.zip`, a build from source), else in its `loader` folder (the installed copy). When neither
 /// exists, the first, so the error names the place the archive uses. On Linux the shared object
-/// ([`SO_NAME`]), searched in [`linux_sources`].
+/// ([`SO_NAME`]), searched in [`linux_sources`]; on macOS the dynamic library ([`DYLIB_NAME`]) in
+/// [`mac_sources`].
 pub fn default_source(env: &Env) -> PathBuf {
     let Some(dir) = env.proxy_exe.parent() else {
-        return PathBuf::from(if env.os == Os::Linux {
-            SO_NAME
-        } else {
-            DLL_NAME
+        return PathBuf::from(match env.os {
+            Os::Linux => SO_NAME,
+            Os::MacOs => DYLIB_NAME,
+            _ => DLL_NAME,
         });
     };
     if env.os == Os::Linux {
@@ -99,6 +115,12 @@ pub fn default_source(env: &Env) -> PathBuf {
             .into_iter()
             .find(|p| p.is_file())
             .unwrap_or_else(|| dir.join(SO_NAME));
+    }
+    if env.os == Os::MacOs {
+        return mac_sources(dir)
+            .into_iter()
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| dir.join(DYLIB_NAME));
     }
     let beside = dir.join(DLL_NAME);
     let installed = dir.join(DLL_DIR).join(DLL_NAME);
