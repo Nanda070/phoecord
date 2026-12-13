@@ -246,9 +246,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
-### P.59. ColorSighted (owner: not assigned; 1.x)
+### P.59. ColorSighted (owner: matvee; 1.x)
 
-**Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Done:** `color_sighted`, Vencord's port (status shapes only; Vencord has no settings): the avatar status mark's geometry function (`components/avatar_status.rs`, status in `r8`: 0 online, 1 idle, 2 do not disturb, 3 offline, 4 streaming) made to see every status as online by two patches (`locate::color_sighted`: `mov ebx, r8d` → `xor ebx, ebx`, `test r8b, r8b` → `xor r8d, r8d`), the colours (chosen elsewhere) kept; the member list, other avatars and the Accessibility preview change together; found from a live probe on Stable 2.0.101321; stand-in tests. **Left:** a live check (2.5.1); Vencord's mobile patch is left out (the phone mark is not drawn by that function).
+
+**Was left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
 ### P.60. JumpToTop (owner: ctyzc; 1.x)
 

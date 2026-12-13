@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- ColorSighted (P.59, built-in plugin `color_sighted`, off by default, Phoenix, needs a client restart): every avatar's status mark is drawn with the round online shape and its own colour, so idle, do not disturb, offline and streaming lose their moon, bar and ring, as in Vencord (which has no settings). It works in the member list, DM list, friends, the account panel and the Accessibility page's preview. Vencord's second patch (the mobile mark) is left out. Found from a live probe on Stable 2.0.101321; the live run is task 2.5.1.
+
 ### Fixed
 
 - PinDMs (P.84): opening a collapsed category shows all its DMs at once; before, only the first one showed and the rest came a few seconds later. Through the proxy the loader kept re-reading the plugin's saved categories before the proxy had written the click, which put the category back to collapsed until the write landed. A click now wins over such reads for up to 10 seconds, and a header click asks Discord for a new frame at once.
