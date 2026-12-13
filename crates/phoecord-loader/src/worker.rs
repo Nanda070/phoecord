@@ -4340,7 +4340,7 @@ fn queue_message_commands(commands: &[(phoecord_core::MessageCommand, u64)]) {
 fn say_row_click_failed(why: &str) {
     static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    if n % 50 == 0 {
+    if n.is_multiple_of(50) {
         Logger::from_env().log(&format!("message row clicks: {why} ({} so far)", n + 1));
     }
 }
