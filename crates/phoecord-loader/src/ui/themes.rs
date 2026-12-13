@@ -252,17 +252,197 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("light", include_str!("../../../../themes/light.toml")),
 ];
 
+/// SHA-256 (hex) of every earlier version of each [`SHIPPED`] theme, line endings as LF, taken
+/// from the git history of `themes/*.toml`. An install made before the record
+/// ([`RECORD_FILE`]) existed has no record of what PhoeCord wrote, so a file equal to one of
+/// these counts as never edited. Append the hash of a shipped theme's new text here whenever
+/// it changes again (the test `previous_hashes_cover_the_shipped_text` fails until you do).
+const PREVIOUS: &[(&str, &[&str])] = &[
+    (
+        "default",
+        &[
+            "8051650cc75a6af1876e75a43d912d6c01907b845f9b66c9795dd7b289aab147",
+            "4a495740377ae942339a70f41fc531e4580a8df2b1440caa666cd54c0b7395c0",
+        ],
+    ),
+    (
+        "high-contrast",
+        &[
+            "73876bbefa0d3dc23c5fa256553a4361e7320f84a49fed9bdc23a273c30c6bd0",
+            "4f37ea0f746751780061fadac7edc0a95ae2b2b07e912362de6d2a04cbefdda3",
+            "32cce3fce4341d7e8670ed45714f364782d8d74093bbe32b173f649faa3c51e9",
+        ],
+    ),
+    (
+        "light",
+        &[
+            "5690faba9cdf13dbb35315967bdcc1037438cb46e621c3070c65d304c3ba0cd6",
+            "2fe0fc09f56e5f377cec10127e0235da0690fe5e093364a2b26d7edc6d19c35b",
+            "b1c831e0cfa015b672d766e59689f5cd9ea40ecb7855faa2fbed9c412b6395f5",
+        ],
+    ),
+];
+
+/// What PhoeCord last wrote for each shipped theme, in the themes folder. Not a `.toml`, so the
+/// themes list never picks it up.
+const RECORD_FILE: &str = ".shipped";
+
+/// SHA-256 of `bytes` with CR removed (so a CRLF checkout hashes like the LF one), as hex.
+fn digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let lf: Vec<u8> = bytes.iter().copied().filter(|b| *b != b'\r').collect();
+    Sha256::digest(&lf)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// One line of the record: the hash PhoeCord last wrote (`-` when it never did, i.e. the file was
+/// already hand-edited), and the shipped hash a "kept your edit" line was last logged for.
+#[derive(Clone, Default, PartialEq, Debug)]
+struct Written {
+    hash: String,
+    noted: String,
+}
+
+fn read_record(dir: &Path) -> std::collections::BTreeMap<String, Written> {
+    let mut map = std::collections::BTreeMap::new();
+    let Ok(text) = std::fs::read_to_string(dir.join(RECORD_FILE)) else {
+        return map;
+    };
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        if let (Some(id), Some(hash)) = (parts.next(), parts.next()) {
+            map.insert(
+                id.to_string(),
+                Written {
+                    hash: hash.to_string(),
+                    noted: parts.next().unwrap_or("-").to_string(),
+                },
+            );
+        }
+    }
+    map
+}
+
+fn write_record(dir: &Path, record: &std::collections::BTreeMap<String, Written>) {
+    let text: String = record
+        .iter()
+        .map(|(id, w)| format!("{id} {} {}\n", w.hash, w.noted))
+        .collect();
+    let _ = std::fs::write(dir.join(RECORD_FILE), text);
+}
+
 /// Writes every [`SHIPPED`] theme that `dir` has no file for, and returns their ids. A file that
-/// is there, edited or not, is left alone.
+/// is there, edited or not, is left alone ([`refresh`] updates the unedited ones).
 pub fn load_missing(dir: &Path) -> Result<Vec<String>, ThemeError> {
     std::fs::create_dir_all(dir)?;
     let mut written = Vec::new();
+    let mut record = read_record(dir);
     for (id, text) in SHIPPED {
         if create(&dir.join(format!("{id}.toml")), text)? {
+            record.insert(
+                (*id).to_string(),
+                Written {
+                    hash: digest(text.as_bytes()),
+                    noted: "-".into(),
+                },
+            );
             written.push((*id).to_string());
         }
     }
+    write_record(dir, &record);
     Ok(written)
+}
+
+/// What [`refresh`] did.
+#[derive(Debug, Default, PartialEq)]
+pub struct Refreshed {
+    /// Shipped themes rewritten with PhoeCord's newer text (they were not edited).
+    pub updated: Vec<String>,
+    /// Of those, the ones the active file was copied from and refreshed too.
+    pub active: Vec<String>,
+    /// Shipped themes with a newer text that were left alone because the user edited them
+    /// (reported once per new text).
+    pub kept: Vec<String>,
+}
+
+/// Brings the shipped themes in `dir` up to date. A theme file that PhoeCord wrote and the user
+/// has not touched (it equals the record, or, with no record yet, an earlier shipped text) is
+/// overwritten with the current text; the active file (`active_path`) is refreshed too when it
+/// is still a byte-for-byte copy of that old file. An edited file is kept. A missing file stays
+/// missing (the user deleted it; [`load_missing`] brings it back on request).
+pub fn refresh(dir: &Path, active_path: &Path) -> Result<Refreshed, ThemeError> {
+    let mut record = read_record(dir);
+    let before = record.clone();
+    let mut out = Refreshed::default();
+    for (id, text) in SHIPPED {
+        let path = dir.join(format!("{id}.toml"));
+        let Ok(disk) = std::fs::read(&path) else {
+            continue;
+        };
+        let new_hash = digest(text.as_bytes());
+        let disk_hash = digest(&disk);
+        let entry = record.entry((*id).to_string()).or_default();
+        if disk_hash == new_hash {
+            entry.hash = new_hash;
+            continue;
+        }
+        let unedited = if entry.hash.is_empty() {
+            PREVIOUS
+                .iter()
+                .any(|(i, hs)| i == id && hs.contains(&disk_hash.as_str()))
+        } else {
+            entry.hash == disk_hash
+        };
+        if !unedited {
+            if entry.hash.is_empty() {
+                entry.hash = "-".into();
+            }
+            if entry.noted != new_hash {
+                entry.noted = new_hash;
+                out.kept.push((*id).to_string());
+            }
+            continue;
+        }
+        let active_old = std::fs::read(active_path).ok().filter(|a| *a == disk);
+        std::fs::write(&path, text)?;
+        if active_old.is_some() {
+            std::fs::write(active_path, text)?;
+            out.active.push((*id).to_string());
+        }
+        entry.hash = new_hash;
+        entry.noted = "-".into();
+        out.updated.push((*id).to_string());
+    }
+    if record != before {
+        write_record(dir, &record);
+    }
+    Ok(out)
+}
+
+/// [`refresh`], one `log` line per updated theme and per kept-edited one.
+pub fn refresh_logged(dir: &Path, active_path: &Path, log: &mut dyn FnMut(String)) {
+    match refresh(dir, active_path) {
+        Ok(r) => {
+            for id in &r.updated {
+                let also = if r.active.contains(id) {
+                    " (the active theme too)"
+                } else {
+                    ""
+                };
+                log(format!(
+                    "theme {id} updated to the new shipped version{also}"
+                ));
+            }
+            for id in &r.kept {
+                log(format!(
+                    "theme {id} has a newer shipped version, kept your edited file"
+                ));
+            }
+        }
+        Err(e) => log(format!("shipped themes not refreshed ({e})")),
+    }
 }
 
 /// [`load_missing`] when the themes folder itself is not there, so a shipped theme the user
@@ -498,6 +678,141 @@ mod tests {
             Err(ThemeError::NothingImported)
         ));
         assert!(!dir.join("empty.toml").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn shipped(id: &str) -> &'static str {
+        SHIPPED.iter().find(|(i, _)| *i == id).unwrap().1
+    }
+
+    const OLD_LIGHT: &str =
+        "name = \"Discord Light\"\n[colors]\nbackground-base-low = \"#ffffff\"\n";
+
+    /// Pretends `OLD_LIGHT` is an earlier shipped text by checking through `refresh` with the
+    /// record, which is how every install after the first start behaves.
+    fn with_record(dir: &Path, id: &str, written: &str) {
+        let mut rec = read_record(dir);
+        rec.insert(
+            id.to_string(),
+            Written {
+                hash: digest(written.as_bytes()),
+                noted: "-".into(),
+            },
+        );
+        write_record(dir, &rec);
+    }
+
+    #[test]
+    fn previous_hashes_cover_the_shipped_text() {
+        for (id, text) in SHIPPED {
+            let hs = PREVIOUS.iter().find(|(i, _)| i == id).unwrap().1;
+            assert!(
+                hs.contains(&digest(text.as_bytes()).as_str()),
+                "add the hash of themes/{id}.toml to PREVIOUS: {}",
+                digest(text.as_bytes())
+            );
+        }
+    }
+
+    #[test]
+    fn refresh_leaves_a_missing_theme_missing_and_load_missing_records_what_it_writes() {
+        let dir = temp_dir("rf-missing");
+        let active = dir.join("..").join("rf-missing-active.toml");
+        assert_eq!(load_missing(&dir).unwrap().len(), SHIPPED.len());
+        let rec = read_record(&dir);
+        assert_eq!(rec["light"].hash, digest(shipped("light").as_bytes()));
+        std::fs::remove_file(dir.join("light.toml")).unwrap();
+        assert_eq!(refresh(&dir, &active).unwrap(), Refreshed::default());
+        assert!(!dir.join("light.toml").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refresh_updates_an_unedited_old_version_and_syncs_the_record() {
+        let dir = temp_dir("rf-old");
+        let active = dir.join("active.toml");
+        // PhoeCord wrote an earlier text of `light` on a previous start.
+        let prev = OLD_LIGHT;
+        write_theme(&dir, "light.toml", prev);
+        with_record(&dir, "light", prev);
+        let r = refresh(&dir, &active).unwrap();
+        assert_eq!(r.updated, ["light"]);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("light.toml")).unwrap(),
+            shipped("light")
+        );
+        assert_eq!(
+            read_record(&dir)["light"].hash,
+            digest(shipped("light").as_bytes())
+        );
+        // A second start changes nothing.
+        assert_eq!(refresh(&dir, &active).unwrap(), Refreshed::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refresh_without_a_record_updates_a_file_equal_to_any_earlier_shipped_text() {
+        let dir = temp_dir("rf-legacy");
+        let active = dir.join("active.toml");
+        // The very first shipped Light (8156a851); its hash is in PREVIOUS.
+        let first = include_str!("../../tests/data/light-first.toml");
+        assert!(PREVIOUS[2].1.contains(&digest(first.as_bytes()).as_str()));
+        write_theme(&dir, "light.toml", first);
+        let r = refresh(&dir, &active).unwrap();
+        assert_eq!(r.updated, ["light"]);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("light.toml")).unwrap(),
+            shipped("light")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refresh_keeps_an_edited_theme_and_reports_it_once() {
+        let dir = temp_dir("rf-edited");
+        let active = dir.join("active.toml");
+        write_theme(&dir, "light.toml", "name = \"mine\"\n[colors]\n");
+        let r = refresh(&dir, &active).unwrap();
+        assert!(r.updated.is_empty());
+        assert_eq!(r.kept, ["light"]);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("light.toml")).unwrap(),
+            "name = \"mine\"\n[colors]\n"
+        );
+        assert!(
+            refresh(&dir, &active).unwrap().kept.is_empty(),
+            "logged once"
+        );
+        // Also with a record: PhoeCord wrote OLD_LIGHT, the user then edited it.
+        write_theme(&dir, "light.toml", "edited after the write");
+        with_record(&dir, "light", OLD_LIGHT);
+        assert!(refresh(&dir, &active).unwrap().updated.is_empty());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("light.toml")).unwrap(),
+            "edited after the write"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refresh_updates_the_active_theme_only_when_it_is_an_unedited_copy() {
+        let dir = temp_dir("rf-active");
+        let active = dir.join("active.toml");
+        write_theme(&dir, "light.toml", OLD_LIGHT);
+        with_record(&dir, "light", OLD_LIGHT);
+        std::fs::write(&active, OLD_LIGHT).unwrap();
+        let r = refresh(&dir, &active).unwrap();
+        assert_eq!(r.active, ["light"]);
+        assert_eq!(std::fs::read_to_string(&active).unwrap(), shipped("light"));
+
+        // The user changed theme.toml by hand: it stays.
+        write_theme(&dir, "light.toml", OLD_LIGHT);
+        with_record(&dir, "light", OLD_LIGHT);
+        std::fs::write(&active, "hand edited").unwrap();
+        let r = refresh(&dir, &active).unwrap();
+        assert_eq!(r.updated, ["light"]);
+        assert!(r.active.is_empty());
+        assert_eq!(std::fs::read_to_string(&active).unwrap(), "hand edited");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

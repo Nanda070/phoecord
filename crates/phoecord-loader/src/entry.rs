@@ -3617,6 +3617,10 @@ fn install_theme(log: &Logger) -> bool {
             log.log(&format!("{ID}: shipped themes not written ({e})"));
         }
         let path = crate::theme::user_theme_path(&paths.config);
+        // Shipped themes the user never edited get PhoeCord's newer text.
+        crate::ui::themes::refresh_logged(&paths.data.join("themes"), &path, &mut |m| {
+            log.log(&format!("{ID}: {m}"))
+        });
         let mut theme = match crate::theme::Theme::at_start(&path) {
             Ok((theme, problems)) => {
                 for p in problems {

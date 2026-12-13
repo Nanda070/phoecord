@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Shipped themes (Default, High Contrast, Light) now update themselves: when PhoeCord ships a new version and you have not edited the file, it is replaced on the next start (and the active theme too, if it was picked from it), so fixes like the High Contrast and Light colours arrive without deleting anything. A theme you edited is left as it is.
 - High Contrast and Light themes (Stable 2.0.101321): they only changed the chat and the member list properly; the server rail, channel list, title bar and chat header were a lighter grey (#141414) and the chat input, selected channel and menus kept the client's own colours. Both are now black (white for Light) on every main surface, and the chat input, hover and selected rows get their own shade. Confirmed on the client: `background-base-lower` is the chat and member list, `background-base-lowest` the rail, channel list, title bar and header; the input, menu and selected-row tokens are best guesses until checked live. Themes already in your themes folder are not rewritten: delete `high-contrast.toml` / `light.toml` there (or reinstall the theme) to get the new ones.
 - PinDMs (P.84): a collapsed category no longer leaves an empty gap the size of its DMs under its header in the DM list. The client gives every DM row the same height, so the hidden rows now go to the end of the list, below the last DM; the next category follows right under the header.
 
