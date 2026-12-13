@@ -14,11 +14,13 @@
 //! ([`categories::migrate`]); the flat list is still written beside the categories, so an older
 //! PhoeCord keeps the pins.
 //!
-//! **The menu.** Phoenix's context menu has no submenu PhoeCord can build yet (Phase 2's 2.4.33),
-//! so Vencord's "Pin DMs" submenu is flat in the DM's user menu ([`menu_lines`], the one place
-//! that decides it): "Pin DMs › New category", then "Pin DMs › <name>" for the first
-//! [`MENU_CATEGORIES`] categories; on a pinned DM "Pin DMs › Unpin DM" and "Pin DMs › Edit
-//! category". A menu opened on a server shows none. "New category" pins the DM into a new
+//! **The menu.** Vencord's "Pin DMs" submenu in the DM's user menu ([`menu_lines`], the one place
+//! that decides it): "New category", then one line per category, the first [`MENU_CATEGORIES`];
+//! on a pinned DM "Unpin DM" and "Edit category"; both end with "Edit categories". Every label
+//! starts with "Pin DMs ›": where the client's build lets the loader make a submenu row, the lines
+//! are the items of one "Pin DMs" submenu (the loader groups labels by that prefix); elsewhere
+//! they are flat in the menu, with only the first [`FLAT_CATEGORIES`] categories, since Phoenix's
+//! menu does not scroll. A menu opened on a server shows none. "New category" pins the DM into a new
 //! category "Pin Category N" at once and opens Vencord's dialog as a modal (name, colour; Save,
 //! Move up, Move down, Delete); where the host has no modals the category keeps its default name.
 //!
@@ -63,8 +65,12 @@ const MENU_MANAGE: &str = "manage_categories";
 pub const MENU_COLLAPSE: &str = "collapse_category";
 /// A click on a collapsed category's header: open it. Never shown in a menu.
 pub const MENU_EXPAND: &str = "expand_category";
-/// How many categories the DM menu offers a line of ("Pin DMs › <name>").
-pub const MENU_CATEGORIES: usize = 5;
+/// How many categories the DM menu's "Pin DMs" submenu offers a line of ("Pin DMs › <name>"):
+/// with "New category" and "Edit categories", 17 items, which fit the window.
+pub const MENU_CATEGORIES: usize = 15;
+/// How many of them a flat menu offers (a build where the loader makes no submenu): Phoenix's
+/// menu does not scroll, so a longer one runs off the window.
+pub const FLAT_CATEGORIES: usize = 5;
 /// The key/value store's key of the categories ([`categories::categories_value`]).
 pub const KV_CATEGORIES: &str = "categories";
 /// The store's key of the pinned channels as one list of ids (strings): before the categories,
@@ -162,17 +168,16 @@ impl Line {
     }
 }
 
-/// The lines of a DM's menu, in order: Vencord's "Pin DMs" submenu, flat. On a DM not pinned
-/// (or not known: the click looks it up), "New category" and one line per category, the first
-/// [`MENU_CATEGORIES`] (the rest are reached by moving them up in the dialog); on a pinned one
-/// "Unpin DM" and "Edit category"; both end with "Edit categories". When Phoenix's menu gets submenus (2.4.33), these become the
-/// submenu's items.
-pub fn menu_lines(cats: &[Category], channel: Option<u64>) -> Vec<Line> {
+/// The lines of a DM's menu, in order: Vencord's "Pin DMs" submenu. On a DM not pinned (or not
+/// known: the click looks it up), "New category" and one line per category, the first
+/// `categories` (at most [`MENU_CATEGORIES`]; the rest are reached by moving them up in the
+/// dialog); on a pinned one "Unpin DM" and "Edit category"; both end with "Edit categories".
+pub fn menu_lines(cats: &[Category], channel: Option<u64>, categories: usize) -> Vec<Line> {
     if channel.is_some_and(|c| categories::is_pinned(cats, c)) {
         return vec![Line::Unpin, Line::Edit, Line::Manage];
     }
     let mut lines = vec![Line::New];
-    lines.extend((0..cats.len().min(MENU_CATEGORIES)).map(Line::To));
+    lines.extend((0..cats.len().min(categories.min(MENU_CATEGORIES))).map(Line::To));
     lines.push(Line::Manage);
     lines
 }
@@ -322,11 +327,24 @@ impl Pins {
     /// [`menu_lines`] gives for the DM. A DM not known yet reads as not pinned; the click then
     /// looks it up.
     pub fn shows(&self, entry: &str, user: u64, guild: Option<u64>, channel: Option<u64>) -> bool {
+        self.shows_in(entry, user, guild, channel, MENU_CATEGORIES)
+    }
+
+    /// [`Pins::shows`] in a menu that offers the first `categories` categories
+    /// ([`FLAT_CATEGORIES`] in a flat menu).
+    pub fn shows_in(
+        &self,
+        entry: &str,
+        user: u64,
+        guild: Option<u64>,
+        channel: Option<u64>,
+        categories: usize,
+    ) -> bool {
         let Some(line) = Line::of(entry) else {
             return false;
         };
         let channel = channel.or_else(|| self.dm_of(user));
-        guild.is_none() && menu_lines(&self.lock().cats, channel).contains(&line)
+        guild.is_none() && menu_lines(&self.lock().cats, channel, categories).contains(&line)
     }
 
     /// The label entry `entry` shows, made from its translated label `base`: "Pin DMs ›" and
@@ -1305,25 +1323,47 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_is_vencords_submenu_made_flat() {
+    fn the_menu_is_vencords_submenu() {
         let mut cats = vec![Category::new("1", "Test"), Category::new("2", "Two")];
         cats[0].channels.push(10);
         assert_eq!(
-            menu_lines(&cats, Some(30)),
+            menu_lines(&cats, Some(30), MENU_CATEGORIES),
             [Line::New, Line::To(0), Line::To(1), Line::Manage]
         );
         assert_eq!(
-            menu_lines(&cats, None),
+            menu_lines(&cats, None, MENU_CATEGORIES),
             [Line::New, Line::To(0), Line::To(1), Line::Manage],
             "a DM not known reads as not pinned"
         );
         assert_eq!(
-            menu_lines(&cats, Some(10)),
+            menu_lines(&cats, Some(10), MENU_CATEGORIES),
             [Line::Unpin, Line::Edit, Line::Manage]
         );
-        assert_eq!(menu_lines(&[], Some(30)), [Line::New, Line::Manage]);
-        let many: Vec<Category> = (0..9).map(|i| Category::new(i.to_string(), "c")).collect();
-        assert_eq!(menu_lines(&many, Some(30)).len(), 2 + MENU_CATEGORIES);
+        assert_eq!(
+            menu_lines(&[], Some(30), MENU_CATEGORIES),
+            [Line::New, Line::Manage]
+        );
+        let many: Vec<Category> = (0..20).map(|i| Category::new(i.to_string(), "c")).collect();
+        assert_eq!(
+            menu_lines(&many, Some(30), MENU_CATEGORIES).len(),
+            2 + MENU_CATEGORIES
+        );
+        // A user's ten categories: all in the submenu, the first five in a flat menu.
+        let ten = &many[..10];
+        assert_eq!(menu_lines(ten, Some(30), MENU_CATEGORIES).len(), 12);
+        assert_eq!(
+            menu_lines(ten, Some(30), FLAT_CATEGORIES),
+            [
+                Line::New,
+                Line::To(0),
+                Line::To(1),
+                Line::To(2),
+                Line::To(3),
+                Line::To(4),
+                Line::Manage
+            ]
+        );
+        assert!(menu_lines(ten, Some(30), 99).len() <= 2 + MENU_CATEGORIES);
         // Every line's entry is declared, and reads back as the same line.
         let p = PinDms::with_model(Arc::new(Pins::default()));
         for line in [
@@ -1343,7 +1383,8 @@ mod tests {
                     .any(|e| e.id == line.entry() && e.menu == MenuKind::User)
             );
         }
-        assert_eq!(Line::of("pin_dm_to_5"), None, "past the menu's lines");
+        assert_eq!(Line::of("pin_dm_to_14"), Some(Line::To(14)));
+        assert_eq!(Line::of("pin_dm_to_15"), None, "past the menu's lines");
         assert_eq!(Line::of("pin_dm"), None);
     }
 

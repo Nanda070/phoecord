@@ -1,5 +1,5 @@
-# PinDMs (2.3.19): menu entries. The DM menu has no submenu yet (2.4.33), so Vencord's "Pin DMs"
-# submenu is flat: each line starts with "Pin DMs ›".
+# PinDMs (2.3.19): menu entries. Each line starts with "Pin DMs ›": the loader makes the lines
+# one "Pin DMs" submenu by that prefix (the text before " › "), or shows them flat where it cannot.
 menu-pin-dms = Pin DMs
 menu-pin-dm-new = Pin DMs › New category
 # A category's line: the category's name follows.
