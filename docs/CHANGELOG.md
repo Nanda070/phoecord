@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- PhoeCord Portable: the proxy certificate is trusted once per PC and kept (no Windows prompt on every start, nothing removed on exit; a declined prompt now says to press "Yes" and start again), and the portable proxy and loader use their own pipe, so an installed PhoeCord running at the same time no longer blocks the loader IPC.
+
 ## [1.0.4] - 2026-12-13
 
 PhoeCord 1.0.4: MessageLogger redone as Sunbird's (deleted messages stay in red, edit history under the message), a "Check for updates" button, updates without a console window, CallTimer next to the call buttons, and the groundwork for PhoeCord Portable.
