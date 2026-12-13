@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [1.0.3] - 2026-12-13
 
-PhoeCord 1.0.3: new VoiceChatDoubleClick, CtrlEnterSend and MemberCount, copy and save in the avatar viewer; the message menu shows plugin entries only where they fit; CallTimer sits on the "Voice Connected" line on every screen; plugin buttons are icons; an update now shows a splash and says it is ready within seconds; NoReplyMention, ImageFilename and ServerListIndicators fixes; 13 plugins removed and CustomRPC archived.
+PhoeCord 1.0.3: new VoiceChatDoubleClick, CtrlEnterSend and MemberCount, copy and save in the avatar viewer; the message menu shows plugin entries only where they fit; CallTimer sits on the "Voice Connected" line on every screen; plugin buttons are icons; an update now shows a splash and says it is ready within seconds; NoReplyMention, ImageFilename and ServerListIndicators fixes; 16 plugins removed and CustomRPC archived.
 
 ### Added
 
