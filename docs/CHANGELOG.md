@@ -14,6 +14,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - MessageLogger on the proxy transport: a deleted server message PhoeCord knew only from a channel's history (history items carry no server id) is kept with its server, so it no longer vanishes on deletion. The proxy log now says when a loader subscribes to or leaves MessageLogger's marks, and each kept deletion says whether it was dropped for the client (a row draws it) or sent as an update with its lines. `logger.push` carries the message's current text with its history (additive).
+- RadialStatus (P.85) draws its ring on Windows: the member list's, the DM list's and the messages' avatars on Stable 2.0.101321 are drawn through the two closures that take the avatar from a plain cell (`avatar_render_3`, `avatar_render_4`), which the ring hooked on Linux only; the closure it was on never ran there. `loader.log` names the closures in `radial status: on (…)` and the closure of each first avatar render.
 
 ## [1.0.4] - 2026-12-13
 
