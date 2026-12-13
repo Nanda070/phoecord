@@ -262,8 +262,9 @@ static USER_PENDING: AtomicBool = AtomicBool::new(false);
 static USER_PUSHES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The most pushes kept for that line.
 const USER_PUSHES_MAX: usize = 48;
-const LOG_SUBMENU: u32 = 8192;
+const LOG_SUBMENU: u32 = 32768;
 const LOG_NO_TEMPLATE: u32 = 16384;
+const LOG_DISABLED_ANCHOR: u32 = 65536;
 
 /// How often the entry list is asked for again (plugins turned on or off, a language change).
 const REFRESH: Duration = Duration::from_secs(3);
@@ -275,6 +276,16 @@ pub const MAX_HELPERS: usize = 4;
 fn once(state: &State, kind: u32, line: impl FnOnce() -> String) {
     if LOGGED.fetch_or(kind, Ordering::Relaxed) & kind == 0 {
         (state.log)(&line());
+    }
+}
+
+/// Says once that the server menu's anchor ("Mark As Read") was disabled (nothing unread on that
+/// server): PhoeCord's records copied from it are drawn enabled all the same.
+fn note_disabled_anchor(state: &State, shape: &layout::RecordShape, template: &[u8]) {
+    if shape.is_disabled(template) {
+        once(state, LOG_DISABLED_ANCHOR, || {
+            "context menu: server menu: Mark As Read is disabled here (nothing unread); the PhoeCord submenu and its entries are drawn enabled".into()
+        });
     }
 }
 
@@ -1093,6 +1104,7 @@ fn insert_record(state: &State, vec: usize) {
     if let Ok(mut kept) = state.server_template.lock() {
         *kept = Some(template.to_vec());
     }
+    note_disabled_anchor(state, &shape, template);
     let Some(id) = layout::inline_id(layout::SUBMENU_ID) else {
         return;
     };
@@ -1736,6 +1748,7 @@ fn append_from(state: &State, menu: &Menu, vec: usize, template_at: Option<usize
         if let Ok(mut kept) = state.server_template.lock() {
             *kept = Some(template.to_vec());
         }
+        note_disabled_anchor(state, &shape, template);
         let Some(id) = layout::inline_id(layout::SUBMENU_ID) else {
             return;
         };
