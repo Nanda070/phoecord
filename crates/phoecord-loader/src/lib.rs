@@ -45,6 +45,9 @@ pub mod ipc;
 pub mod linux;
 pub mod locators;
 pub mod log;
+/// The macOS loader (P.89): its constructor, the arm64 detours and the re-signed copy it runs in.
+/// The parsing parts build on every OS.
+pub mod macos;
 /// oneko's cat window (P.79).
 pub mod oneko_window;
 /// A server's owner the gateway never told, asked of the proxy.
