@@ -27,7 +27,7 @@
 
 use crate::hooks::abi::Memory;
 use crate::hooks::call_timer::{Elapsed, row_style};
-use crate::hooks::element::{Above, Block, Builders, Child, ElementError, Placement};
+use crate::hooks::element::{Block, Builders, Child, ElementError, Placement};
 use crate::hooks::guard::LogFn;
 use crate::ui::call_timer::{Format, pieces};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -174,21 +174,22 @@ impl<M: Memory> Drawing<M> {
     }
 }
 
-/// Something put above the stack, as its topmost item (the Spotify card): the wrapper asks it
-/// before the client's own call turns the stack into an element, and hands it the finished
-/// element after.
+/// Something put at the top of the stack, as its topmost item (the Spotify card): the wrapper
+/// asks it before the client's own call turns the stack into an element, while the stack is
+/// still a `Div`, and lets it look at what the call returned after.
 pub trait StackTop: Send + Sync {
-    /// Makes what goes above the stack `stack`; `None` for nothing this render.
+    /// Puts what goes at the top into the stack `stack`.
     ///
     /// # Safety
     /// `stack` is the live `Div` of the user panel render that is running, on its thread.
-    unsafe fn begin(&self, stack: usize) -> Option<Above>;
+    unsafe fn begin(&self, stack: usize);
 
-    /// Puts the element the render returned through `slot` under what [`StackTop::begin`] made.
+    /// Sees the words of the return slot the client's call has filled (for the log; nothing is
+    /// written there).
     ///
     /// # Safety
     /// `slot` is that render's return slot, filled by the client's own call just now.
-    unsafe fn end(&self, above: Above, slot: usize);
+    unsafe fn end(&self, slot: usize);
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -301,7 +302,7 @@ mod install {
 
     unsafe extern "C-unwind" fn wrapped(slot: usize, stack: usize, rc: usize) -> usize {
         // Only the render's own last call, and only once per render.
-        let mut above = None;
+        let mut top = None;
         if slot != 0 && SLOT.get() == slot {
             SLOT.set(0);
             if let Some(drawing) = DRAWING.get() {
@@ -311,13 +312,12 @@ mod install {
                     drawing.on_wrap(stack)
                 }));
             }
-            if let Some(top) = TOP.get() {
+            if let Some(placed) = TOP.get() {
                 // SAFETY: as above.
-                above = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
-                    top.begin(stack)
-                }))
-                .ok()
-                .flatten();
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                    placed.begin(stack)
+                }));
+                top = Some(placed);
             }
         }
         // SAFETY: the trampoline stored before install, called with the arguments given here.
@@ -325,12 +325,11 @@ mod install {
             let original: WrapFn = std::mem::transmute(WRAP.load(Ordering::Acquire));
             original(slot, stack, rc)
         };
-        if let (Some(above), Some(top)) = (above, TOP.get()) {
+        if let Some(top) = top {
             // SAFETY: `slot` is the return slot of the render `begin` was told about, which the
             // client's call has just filled.
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
-                top.end(above, slot)
-            }));
+            let _ =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { top.end(slot) }));
         }
         returned
     }

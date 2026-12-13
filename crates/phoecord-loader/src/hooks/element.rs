@@ -437,6 +437,55 @@ unsafe fn set_opacity(style: *mut u8, opacity: f32) {
     }
 }
 
+/// The children of a `Div` as read from memory.
+struct ChildList {
+    /// Where the elements are.
+    ptr: usize,
+    len: usize,
+    items: Vec<[u64; ANY_ELEMENT_WORDS]>,
+}
+
+impl ChildList {
+    fn last(&self) -> Option<[u64; ANY_ELEMENT_WORDS]> {
+        self.items.last().copied()
+    }
+}
+
+/// The most children a `Div` is believed to have; more is a wrong reading.
+const MOST_CHILDREN: usize = 4096;
+
+/// Reads the `SmallVec<[AnyElement; 2]>` at `div + CHILDREN`: `None` unless it is readable and
+/// every child reads as an element (first, second and third word set, the fourth zero).
+fn children_of(mem: &dyn Memory, div: usize) -> Option<ChildList> {
+    let at = div + CHILDREN;
+    let first = mem.word(at)?;
+    let (ptr, len) = if first <= 2 {
+        (at + 8, first)
+    } else {
+        let (ptr, len) = (mem.word(at + 8)?, mem.word(at + 16)?);
+        if len > first || len > MOST_CHILDREN || ptr == 0 || !ptr.is_multiple_of(8) {
+            return None;
+        }
+        (ptr, len)
+    };
+    let mut raw = vec![0u8; len * 8 * ANY_ELEMENT_WORDS];
+    if !mem.read(ptr, &mut raw) {
+        return None;
+    }
+    let word = |i: usize| {
+        let mut bytes = [0u8; 8];
+        bytes.copy_from_slice(&raw[8 * i..8 * i + 8]);
+        u64::from_le_bytes(bytes)
+    };
+    let items: Vec<[u64; ANY_ELEMENT_WORDS]> = (0..len)
+        .map(|n| std::array::from_fn(|k| word(n * ANY_ELEMENT_WORDS + k)))
+        .collect();
+    items
+        .iter()
+        .all(|[a, d, v, z]| *a != 0 && *d != 0 && *v != 0 && *z == 0)
+        .then_some(ChildList { ptr, len, items })
+}
+
 /// Where [`Builders::overlay`] pins its children: pixels from the top (or, with `from_bottom`,
 /// the bottom) and the right (or, with `from_left`, the left) edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -587,13 +636,6 @@ struct AnySlot([usize; 4]);
 
 fn address<T>(slot: &mut T) -> usize {
     (&raw mut *slot) as usize
-}
-
-/// What [`Builders::above_stack_begin`] made, until [`Builders::above_stack_end`] finishes it.
-pub struct Above {
-    root: Box<DivSlot>,
-    /// What the stack's style held and whether its place moved, for the log.
-    pub report: String,
 }
 
 /// The words of an `AnyElement`.
@@ -917,6 +959,34 @@ impl Builders {
         children: &[Child],
         at: Placement,
     ) -> Result<bool, ElementError> {
+        // SAFETY: forwarded.
+        unsafe { self.pin_children(div, children, at, false) }
+    }
+
+    /// As [`Builders::pin_into`], with the pinned `div` as wide as `div` (a card that fills the
+    /// stack's width, pinned from its left edge).
+    ///
+    /// # Safety
+    /// As [`Builders::push_into`].
+    pub unsafe fn pin_into_wide(
+        &self,
+        div: usize,
+        children: &[Child],
+        at: Placement,
+    ) -> Result<bool, ElementError> {
+        // SAFETY: forwarded.
+        unsafe { self.pin_children(div, children, at, true) }
+    }
+
+    /// # Safety
+    /// As [`Builders::push_into`].
+    unsafe fn pin_children(
+        &self,
+        div: usize,
+        children: &[Child],
+        at: Placement,
+        wide: bool,
+    ) -> Result<bool, ElementError> {
         let Some(styling) = self.styling else {
             return Ok(false);
         };
@@ -934,6 +1004,16 @@ impl Builders {
             (self.div)(address(&mut holder), location);
             if !styling.pin(address(&mut holder), at) {
                 return Ok(false);
+            }
+            if wide {
+                let wide = Style {
+                    width: Some(style::Length::Fraction(1.0)),
+                    ..Style::default()
+                };
+                let holder_style = (styling.style)(address(&mut holder)) as *mut u8;
+                if !self.layout || !style::write(holder_style, &wide) {
+                    return Ok(false);
+                }
             }
         }
         let mut made = Vec::with_capacity(children.len());
@@ -1396,108 +1476,64 @@ impl Builders {
         Ok(true)
     }
 
-    /// The first half of putting `children` above the user panel stack (the Spotify card, the
-    /// topmost item of the bottom-left stack): while the stack is still a `Div` (the render's last
-    /// call is about to turn it into the element it returns), a flex-column `div` of its own is
-    /// made and given the children. When the stack is placed absolutely (a bottom-anchored
-    /// stack), its place (position, insets, width, margins) moves to the new `div`, and the stack
-    /// becomes a normal child of it: the pair keeps the anchoring and grows by the children's
-    /// height. [`Builders::above_stack_end`] then puts the finished element in. `Ok(None)`, with
-    /// the stack as it was, when there is nothing to add, no styling, or a fresh `Div` does not
-    /// look as expected. [`Above::report`] says what the stack's style held, for the log.
+    /// The layout fields of the style of the `Div` at `div`, as a line for the log; `None` when
+    /// it cannot be read or does not look like a style.
     ///
     /// # Safety
-    /// As [`Builders::mark`], with `stack` the live `Div` of the render that is running; the
-    /// result is used in [`Builders::above_stack_end`] for the same render, and only there.
-    pub unsafe fn above_stack_begin(
-        &self,
-        mem: &dyn Memory,
-        stack: usize,
-        children: &[Child],
-    ) -> Result<Option<Above>, ElementError> {
-        let Some(styling) = self.styling.filter(|_| self.layout) else {
-            return Ok(None);
-        };
-        if children.is_empty() {
-            return Ok(None);
-        }
-        if stack == 0 || !stack.is_multiple_of(8) || mem.word(stack).is_none() {
-            return Err(ElementError::Unreadable);
-        }
-        if self.text.is_none() && children.iter().any(|c| matches!(c, Child::Text(_))) {
-            return Err(ElementError::NoText);
-        }
-        // SAFETY: the caller's contract: `stack` is a live `Div`.
-        let stack_style = unsafe { (styling.style)(stack) };
+    /// As [`Builders::push_into`].
+    pub unsafe fn describe_div(&self, mem: &dyn Memory, div: usize) -> Option<String> {
+        let styling = self.styling?;
+        // SAFETY: the caller's contract: `div` is a live `Div`.
+        let at = unsafe { (styling.style)(div) };
         let mut bytes = vec![0u8; STYLE_SIZE];
-        if !mem.read(stack_style, &mut bytes) {
-            return Err(ElementError::Unreadable);
-        }
-        if !style::looks_like_refinement(&bytes) {
-            return Err(ElementError::NotAnElement);
-        }
-        let report = style::describe(&bytes);
-        let location = (&raw const LOCATION) as usize;
-        let mut root = Box::new(DivSlot([0; 0x90]));
-        let root_style = Style {
-            flex: Some(style::Direction::Column),
-            shrink: Some(0.0),
-            ..Style::default()
-        };
-        // SAFETY: forwarded from the caller's contract; the `Div` has just been made and its
-        // style is its own. Nothing is moved until it took its style.
-        let root_at = unsafe {
-            (self.div)(address(&mut *root), location);
-            let root_at = (styling.style)(address(&mut *root)) as *mut u8;
-            if !style::write(root_at, &root_style) {
-                return Ok(None);
-            }
-            root_at
-        };
-        // SAFETY: each child is moved once, onto the root's own children.
-        unsafe {
-            let list = address(&mut *root) + CHILDREN;
-            for child in children {
-                let mut element = self.make(*child)?;
-                (self.push_child)(list, address(&mut element));
-            }
-        }
-        // Last, so nothing before it can fail with the stack's place already moved.
-        // SAFETY: both are `Div` styles of this build, validated above for the stack and written
-        // just now for the root; the stack's is not borrowed elsewhere.
-        let carried = unsafe { style::carry_placement(stack_style as *mut u8, root_at) };
-        Ok(Some(Above {
-            root,
-            report: format!("{report}; place moved to the wrapper: {carried}"),
-        }))
+        (mem.read(at, &mut bytes) && style::looks_like_refinement(&bytes))
+            .then(|| style::describe(&bytes))
     }
 
-    /// The second half of [`Builders::above_stack_begin`]: the element the render's last call
-    /// put at `out` goes into the new `div` after the children, and the `div` takes its place at
-    /// `out`. `Ok(false)`, with `out` left as it was, when it does not hold an element.
+    /// Puts `child` first among the children of the `Div` at `div`, which is not yet an element
+    /// (the Spotify card's room at the top of the user panel stack). The client's push only
+    /// appends, so the child is pushed and then moved to the front in the children's own
+    /// storage. The children are a `SmallVec<[AnyElement; 2]>` at [`CHILDREN`]: up to two inline,
+    /// their count in the first word, else a capacity, a pointer and a length. All of it is
+    /// checked first, read-only (every child must read as an element), and `Ok(false)` leaves
+    /// `div` as it was when it does not look like that. An `Err` after the push cannot happen
+    /// unless the client's push did something else than append.
     ///
     /// # Safety
-    /// As [`Builders::mark`], with `above` made by `above_stack_begin` for the render that
-    /// produced the element at `out`.
-    pub unsafe fn above_stack_end(
+    /// As [`Builders::push_into`].
+    pub unsafe fn push_first(
         &self,
         mem: &dyn Memory,
-        mut above: Above,
-        out: usize,
+        div: usize,
+        child: Child,
     ) -> Result<bool, ElementError> {
-        let mut original = AnySlot([0; 4]);
-        for (i, word) in original.0.iter_mut().enumerate() {
-            *word = mem.word(out + 8 * i).ok_or(ElementError::Unreadable)?;
+        if div == 0 || !div.is_multiple_of(8) || mem.word(div).is_none() {
+            return Err(ElementError::Unreadable);
         }
-        let [arena, data, vtable, zero] = original.0;
-        if arena == 0 || data == 0 || vtable == 0 || zero != 0 {
+        let Some(before) = children_of(mem, div) else {
+            return Ok(false);
+        };
+        // SAFETY: forwarded from the caller's contract; the push consumes the element made here.
+        let words = unsafe {
+            let mut element = self.make(child)?;
+            let words = element.0.map(|w| w as u64);
+            (self.push_child)(div + CHILDREN, address(&mut element));
+            words
+        };
+        let after = children_of(mem, div).ok_or(ElementError::NotAnElement)?;
+        if after.len != before.len + 1 || after.last() != Some(words) {
             return Err(ElementError::NotAnElement);
         }
-        // SAFETY: as in `above`: the element is moved into the root once, before `out` is
-        // written over.
+        let mut moved = vec![words];
+        moved.extend(&after.items[..before.len]);
+        // SAFETY: `after.ptr` holds `after.len` elements (read just now), owned by the `Div`; the
+        // same words, in a new order, are written back over them, so nothing is lost or doubled.
         unsafe {
-            (self.push_child)(address(&mut *above.root) + CHILDREN, address(&mut original));
-            (self.into_any)(out, address(&mut *above.root));
+            std::ptr::copy_nonoverlapping(
+                moved.as_ptr().cast::<u8>(),
+                after.ptr as *mut u8,
+                moved.len() * 8 * ANY_ELEMENT_WORDS,
+            );
         }
         Ok(true)
     }
@@ -2251,6 +2287,29 @@ pub(crate) mod stand_in {
         note(Call::Push { children, child });
     }
 
+    /// As `push_child`, and the element is kept in the `Div`'s children as the client keeps it
+    /// (a spilled `SmallVec`: capacity, pointer, length), for what reads them back.
+    unsafe extern "C-unwind" fn push_child_stored(children: usize, child: usize) {
+        // SAFETY: the code under test passes the children of a `Div` it made in real memory (at
+        // least `CHILDREN + 24` bytes) and an `AnyElement` it owns.
+        unsafe {
+            let words = children as *mut u64;
+            if words.read() == 0 {
+                let heap = Box::leak(Box::new([[0u64; 4]; 64]));
+                words.write(64);
+                words.add(1).write(heap.as_mut_ptr() as u64);
+                words.add(2).write(0);
+            }
+            let len = words.add(2).read() as usize;
+            (words.add(1).read() as *mut [u64; 4])
+                .add(len)
+                .write(*(child as *const [u64; 4]));
+            words.add(2).write(len as u64 + 1);
+        }
+        // SAFETY: as above.
+        unsafe { push_child(children, child) };
+    }
+
     unsafe extern "C-unwind" fn into_any(out: usize, div: usize) {
         // SAFETY: the code under test passes a slot of four words and a `Div` slot it filled.
         unsafe {
@@ -2292,6 +2351,12 @@ pub(crate) mod stand_in {
         inputs: Some(crate::hooks::input::stand_in::INPUTS),
         images: None,
         icons: None,
+    };
+
+    /// [`BUILDERS`] whose pushes are kept in the `Div`'s children.
+    pub const STORING: Builders = Builders {
+        push_child: push_child_stored,
+        ..BUILDERS
     };
 
     /// The calls of one append onto the element `original`, checked; panics when they differ.
@@ -3466,5 +3531,85 @@ mod tests {
         let (result, _, _) = run([0x11, 0x22, 0x33, 0], false);
         assert_eq!(result, Err(ElementError::Unreadable));
         assert!(stand_in::take().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod push_first_tests {
+    use super::*;
+
+    struct Local;
+
+    impl Memory for Local {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            if addr == 0 {
+                return false;
+            }
+            // SAFETY: only addresses of live stand-in `Div`s and their children are passed.
+            unsafe {
+                std::ptr::copy_nonoverlapping(addr as *const u8, buf.as_mut_ptr(), buf.len())
+            };
+            true
+        }
+    }
+
+    fn div() -> Box<[u64; 0x90 / 8]> {
+        let mut div = Box::new([0u64; 0x90 / 8]);
+        let location = [0u64; 4];
+        // SAFETY: the stand-in `div` fills the slot and reads the location's line.
+        unsafe { (stand_in::STORING.div)(div.as_mut_ptr() as usize, location.as_ptr() as usize) };
+        div
+    }
+
+    fn kept(div: &[u64; 0x90 / 8]) -> Vec<[u64; 4]> {
+        let (ptr, len) = (div[9] as *const [u64; 4], div[10] as usize);
+        // SAFETY: the stand-in push keeps `len` elements at `ptr`.
+        (0..len).map(|i| unsafe { ptr.add(i).read() }).collect()
+    }
+
+    #[test]
+    fn a_child_goes_first_and_the_others_keep_their_order() {
+        let mut div = div();
+        let at = div.as_mut_ptr() as usize;
+        // SAFETY: the stand-in builders over a stand-in `Div`.
+        unsafe {
+            for text in ["a", "b", "c"] {
+                stand_in::STORING.push_into(at, Child::Text(text)).unwrap();
+            }
+            let before = kept(&div);
+            assert_eq!(before.len(), 3);
+            assert_eq!(
+                stand_in::STORING.push_first(&Local, at, Child::Text("first")),
+                Ok(true)
+            );
+        }
+        let after = kept(&div);
+        assert_eq!(after.len(), 4);
+        assert_eq!(after[0], stand_in::text_element("first"));
+        assert_eq!(after[1], stand_in::text_element("a"));
+        assert_eq!(after[3], stand_in::text_element("c"));
+    }
+
+    #[test]
+    fn children_that_do_not_read_as_elements_are_left_alone() {
+        let mut div = div();
+        let at = div.as_mut_ptr() as usize;
+        div[8] = 7; // a capacity, with no pointer behind it
+        div[9] = 0;
+        div[10] = 2;
+        stand_in::take();
+        // SAFETY: as above.
+        let done = unsafe { stand_in::STORING.push_first(&Local, at, Child::Text("x")) };
+        assert_eq!(done, Ok(false));
+        assert!(stand_in::take().is_empty());
+        // A non-zero but wrong layout is not touched either.
+        let mut div = self::div();
+        let at = div.as_mut_ptr() as usize;
+        div[8] = 9;
+        div[9] = 0x1000;
+        div[10] = 1_000_000;
+        // SAFETY: as above.
+        let done = unsafe { stand_in::STORING.push_first(&Local, at, Child::Text("x")) };
+        assert_eq!(done, Ok(false));
     }
 }
