@@ -218,7 +218,31 @@ struct State {
     /// The client's allocator, `(alloc, dealloc)`, where the server menu has no push helper
     /// ([`Records`]).
     alloc: Option<(usize, usize)>,
+    /// `MenuItem::Submenu` in this build's 0x210 records: where it is known, a group of entries
+    /// ("Pin DMs › …") is one row that opens a submenu of its own ([`group_row`]); `None`: flat.
+    submenu: Option<layout::SubmenuShape>,
+    /// The submenu rows made so far (kept for the life of the process, as [`Slot`]s are).
+    groups: Mutex<Vec<Arc<Group>>>,
+    /// The vtable of their builders' `Rc<dyn Fn() -> Vec<MenuItem>>` ([`build_group`]).
+    group_vtable: usize,
+    /// Per menu ([`kind_index`]), the plain record a submenu's items are copies of, as last seen.
+    group_look: Mutex<[Option<Vec<u8>>; MenuKind::ALL.len()]>,
 }
+
+/// One of PhoeCord's submenu rows in a 0x210-record menu: the entries of `menu` whose labels start
+/// with `name` and [`layout::GROUP_SEPARATOR`].
+struct Group {
+    menu: MenuKind,
+    name: &'static str,
+    /// Its index among the groups, the value in its builder's `RcBox`.
+    index: usize,
+    /// The `RcBox` of its builder: strong, weak, then the value (this group's index).
+    rc: usize,
+    id: [u8; 16],
+}
+
+/// The most submenu rows ever made (a new group name makes one; names rarely change).
+const MAX_GROUPS: usize = 64;
 
 static STATE: OnceLock<State> = OnceLock::new();
 /// The build function of the message menu (the old target of the patched `call`).
@@ -265,11 +289,17 @@ const USER_PUSHES_MAX: usize = 48;
 const LOG_SUBMENU: u32 = 32768;
 const LOG_NO_TEMPLATE: u32 = 16384;
 const LOG_DISABLED_ANCHOR: u32 = 65536;
+const LOG_GROUP_OPEN: u32 = 1 << 17;
+const LOG_GROUP_CUT: u32 = 1 << 18;
+const LOG_GROUP_FLAT: u32 = 1 << 19;
+const LOG_GROUP_ROW: u32 = 1 << 20;
+const LOG_GROUP_EMPTY: u32 = 1 << 21;
 
 /// How often the entry list is asked for again (plugins turned on or off, a language change).
 const REFRESH: Duration = Duration::from_secs(3);
-/// More than this many PhoeCord entries in one menu is a mistake; the rest are left out.
-const MAX_SHOWN: usize = 32;
+/// More than this many PhoeCord entries in one menu is a mistake; the rest are left out (PinDMs
+/// alone declares 21 user menu entries, most never shown together).
+const MAX_SHOWN: usize = 64;
 /// How many different helper copies the hook can detour.
 pub const MAX_HELPERS: usize = 4;
 
@@ -403,6 +433,16 @@ pub unsafe fn prepare(
         on_click as *const () as usize,
         on_click as *const () as usize,
     ]));
+    // A submenu row's builder, `Fn() -> Vec<MenuItem>`: its call slots (`call_once`, `call_mut`,
+    // `call`) all fill the return slot from PhoeCord's entries.
+    let group_vtable: &'static [usize; 6] = Box::leak(Box::new([
+        noop_drop as *const () as usize,
+        16, // size of the value: the group index and a spare word
+        8,  // its alignment
+        build_group as *const () as usize,
+        build_group as *const () as usize,
+        build_group as *const () as usize,
+    ]));
     let mut helpers: Vec<usize> = Vec::new();
     let mut menus = Vec::new();
     let mut build_call = None;
@@ -483,6 +523,8 @@ pub unsafe fn prepare(
             appends_said: AtomicU32::new(0),
         });
     }
+    let icons = icons.filter(|i| i.field.checked_add(2).is_some_and(|end| end <= item_size));
+    let group_shape = submenu_shape(item_size, icons.as_ref().map(|i| i.field), &log);
     let state = State {
         sink,
         log,
@@ -494,9 +536,13 @@ pub unsafe fn prepare(
         vtable: vtable.as_ptr() as usize,
         item_size,
         hide,
-        icons: icons.filter(|i| i.field.checked_add(2).is_some_and(|end| end <= item_size)),
+        icons,
         server_template: Mutex::new(None),
         alloc: records.map(|r| (r.alloc, r.dealloc)),
+        submenu: group_shape,
+        groups: Mutex::new(Vec::new()),
+        group_vtable: group_vtable.as_ptr() as usize,
+        group_look: Mutex::new([const { None }; MenuKind::ALL.len()]),
     };
     if STATE.set(state).is_err() {
         return Err(HookError::Detour(
@@ -558,6 +604,44 @@ pub unsafe fn prepare(
         )));
     }
     Ok(())
+}
+
+/// `MenuItem::Submenu` of this build's 0x210 records, from the structural layouts
+/// (`phoecord sigs`: `menu submenu item`), checked against the hook's record size; `None` (and a
+/// line saying why) leaves PhoeCord's entries flat, as before.
+fn submenu_shape(
+    item_size: usize,
+    icon: Option<usize>,
+    log: &LogFn,
+) -> Option<layout::SubmenuShape> {
+    let found = crate::structural::layouts().map(|l| &l.menu_submenu);
+    let shape = match found {
+        None => Err("no structural layouts for this build".to_owned()),
+        Some(Err(e)) => Err(e.clone()),
+        Some(Ok(item)) => layout::SubmenuShape::new(item, item_size, icon),
+    };
+    match shape {
+        Ok(s) => {
+            log(&format!(
+                "context menu: plugin submenus on (Action tag {} props {:#x}, Submenu tag {} builder {:#x} kind {:#x}={} props {:#x}, {:#x} bytes)",
+                s.action_tag,
+                s.action_props,
+                s.tag,
+                s.builder,
+                s.kind,
+                s.kind_value,
+                s.props,
+                s.props_size
+            ));
+            Some(s)
+        }
+        Err(e) => {
+            log(&format!(
+                "context menu: plugin submenus off, grouped entries stay flat ({e})"
+            ));
+            None
+        }
+    }
 }
 
 /// Asks the sink for the entries and makes a slot for each new one (labels and handlers are never
@@ -947,7 +1031,7 @@ fn fill_submenu(state: &State, vec: usize) {
     let click = MenuClick::Server { guild_id: 0 };
     let items: Vec<Vec<u8>> = shown
         .iter()
-        .filter(|s| s.menu == menu.kind && offered(s, &click))
+        .filter(|s| s.menu == menu.kind && offered(s, &click, false))
         .map(|slot| {
             let mut record = menu.shape.build(
                 &template,
@@ -1393,6 +1477,13 @@ fn before_separator(state: &State, menu: &Menu, vec: usize) {
     if !mem.read(record_at(len - 1), separator) || shape.id_of(separator).is_some() {
         return;
     }
+    // One of PhoeCord's submenu rows keeps its id elsewhere: it is no separator.
+    if state
+        .submenu
+        .is_some_and(|s| s.size == size && s.id_of(separator).is_some())
+    {
+        return;
+    }
     let kind = &separator[..8];
     let mut record = [0u8; ITEM_MAX];
     let record = &mut record[..size];
@@ -1569,11 +1660,12 @@ fn click_of(menu: &Menu, template: &[u8]) -> Option<MenuClick> {
 }
 
 /// Whether `slot` belongs in the menu of `click`: PinDMs shows the lines of
-/// `pin_dms::menu_lines` (Vencord's "Pin DMs" submenu, flat until 2.4.33 gives a submenu),
+/// `pin_dms::menu_lines` (Vencord's "Pin DMs" submenu: one where `grouped`, the build's
+/// Submenu record known, flat and shorter otherwise),
 /// PermissionsViewer's user entry needs a server (Vencord adds it only with a `guildId`), and
 /// some entries fit only some messages or channels ([`super::menu_gate`]), and a message entry may
 /// declare a condition ([`MenuWhen`]).
-fn offered(slot: &Slot, click: &MenuClick) -> bool {
+fn offered(slot: &Slot, click: &MenuClick, grouped: bool) -> bool {
     let target = match click {
         MenuClick::Message { message_id, .. } => Some(*message_id),
         MenuClick::Channel { channel_id, .. } => Some(*channel_id),
@@ -1598,7 +1690,20 @@ fn offered(slot: &Slot, click: &MenuClick) -> bool {
             guild_id,
             channel_id,
         } if slot.plugin == pin_dms::PLUGIN_ID => {
-            pin_dms::shared_pins().shows(&slot.entry, *user_id, *guild_id, *channel_id)
+            // In a submenu PinDMs offers more of its categories than in the flat menu, which
+            // Phoenix does not scroll.
+            let categories = if grouped {
+                pin_dms::MENU_CATEGORIES
+            } else {
+                pin_dms::FLAT_CATEGORIES
+            };
+            pin_dms::shared_pins().shows_in(
+                &slot.entry,
+                *user_id,
+                *guild_id,
+                *channel_id,
+                categories,
+            )
         }
         _ => true,
     }
@@ -1639,9 +1744,16 @@ fn already_appended(state: &State, shape: &layout::RecordShape, vec: usize) -> b
     };
     let mut record = [0u8; ITEM_MAX];
     let record = &mut record[..shape.size];
+    // A submenu row PhoeCord made keeps its id where a Submenu record does.
+    let submenu = state
+        .submenu
+        .filter(|s| s.size == shape.size && shape.handler.is_some());
     let seen = (0..len.min(SCAN_MAX)).any(|i| {
         mem.read(ptr + i * shape.size, record)
-            && shape.id_of(record).is_some_and(layout::is_phoecord_id)
+            && (shape.id_of(record).is_some_and(layout::is_phoecord_id)
+                || submenu
+                    .and_then(|s| s.id_of(record))
+                    .is_some_and(layout::is_phoecord_id))
     });
     if seen {
         once(state, LOG_DUPLICATE, || {
@@ -1764,27 +1876,65 @@ fn append_from(state: &State, menu: &Menu, vec: usize, template_at: Option<usize
         unsafe { push(vec, parent.as_ptr()) };
         n = 1;
     }
-    for slot in shown
+    // A group of entries ("Pin DMs › …") is one row that opens a submenu of its own, where this
+    // build's Submenu record is known and the copied entry is a plain Action; flat otherwise.
+    let sub = state
+        .submenu
+        .filter(|s| !menu.dispatched && s.is_action(look));
+    if !menu.dispatched && state.submenu.is_some() && sub.is_none() {
+        once(state, LOG_GROUP_FLAT, || {
+            format!(
+                "context menu: the {} menu's copied entry is not an Action record; its grouped entries stay flat",
+                menu.kind.name()
+            )
+        });
+    }
+    let entries: Vec<&Arc<Slot>> = shown
         .iter()
-        .filter(|s| !menu.dispatched && s.menu == menu.kind && offered(s, &click))
+        .filter(|s| !menu.dispatched && s.menu == menu.kind && offered(s, &click, sub.is_some()))
+        .collect();
+    let rows = if sub.is_some() {
+        let labels: Vec<&'static str> = entries.iter().map(|s| s.label).collect();
+        layout::rows(&labels)
+    } else {
+        (0..entries.len()).map(layout::Row::Entry).collect()
+    };
+    if rows
+        .iter()
+        .any(|r| matches!(r, layout::Row::Submenu { .. }))
+        && let Ok(mut looks) = state.group_look.lock()
     {
-        let mut record = shape.build(
-            look,
-            (slot.rc, state.vtable),
-            slot.label.as_ptr() as usize,
-            slot.label.len(),
-            &slot.id,
-        );
-        // Its own icon, or none: never the copied entry's (issue #497). Only the 0x210 records
-        // have the field located; the 2.0.x server menu's are of another type.
-        if !menu.dispatched
-            && let Some(icons) = &state.icons
-        {
-            layout::write_icon(&mut record, icons.field, slot.icon.unwrap_or(icons.none));
+        looks[kind_index(menu.kind)] = Some(look.to_vec());
+    }
+    for row in rows {
+        let records = match row {
+            layout::Row::Entry(i) => vec![entry_record(
+                state,
+                menu,
+                look,
+                entries[i],
+                entries[i].label,
+            )],
+            layout::Row::Submenu {
+                group,
+                entries: items,
+            } => {
+                let icon = entries[items[0]].icon;
+                match sub.and_then(|s| group_row(state, menu.kind, &s, look, group, icon)) {
+                    Some(record) => vec![record],
+                    // No row (too many groups): the group's entries flat, as before.
+                    None => items
+                        .iter()
+                        .map(|&i| entry_record(state, menu, look, entries[i], entries[i].label))
+                        .collect(),
+                }
+            }
+        };
+        for record in &records {
+            // SAFETY: see above; `record` is a complete record of the menu's size for the call.
+            unsafe { push(vec, record.as_ptr()) };
+            n += 1;
         }
-        // SAFETY: see above; `record` is a complete record on our stack for the call.
-        unsafe { push(vec, record.as_ptr()) };
-        n += 1;
     }
     if menu.appends_said.fetch_add(1, Ordering::Relaxed) < APPENDS_SAID {
         let after = mem.word(vec + 0x10).unwrap_or(0);
@@ -1828,6 +1978,182 @@ fn append_from(state: &State, menu: &Menu, vec: usize, template_at: Option<usize
             labels.join(" | ")
         ));
     }
+}
+
+/// PhoeCord's record for `slot` in `menu`: a copy of `look` with the slot's handler, `label` (its
+/// whole label, or its own text in a submenu) and element id, and its own icon or none, never the
+/// copied entry's (issue #497; only the 0x210 records have the field located, the 2.0.x server
+/// menu's are of another type).
+fn entry_record(
+    state: &State,
+    menu: &Menu,
+    look: &[u8],
+    slot: &Slot,
+    label: &'static str,
+) -> Vec<u8> {
+    let mut record = menu.shape.build(
+        look,
+        (slot.rc, state.vtable),
+        label.as_ptr() as usize,
+        label.len(),
+        &slot.id,
+    );
+    if !menu.dispatched
+        && let Some(icons) = &state.icons
+    {
+        layout::write_icon(&mut record, icons.field, slot.icon.unwrap_or(icons.none));
+    }
+    record
+}
+
+/// The submenu row of the group `name` in a `kind` menu: a Submenu record made from `look` (a
+/// plain Action) with the group's name as its label, `icon` (its first entry's) and the group's
+/// builder, whose call fills the submenu ([`build_group`]). `None` when no row can be made: the
+/// caller appends the group's entries flat.
+fn group_row(
+    state: &State,
+    kind: MenuKind,
+    shape: &layout::SubmenuShape,
+    look: &[u8],
+    name: &'static str,
+    icon: Option<u16>,
+) -> Option<Vec<u8>> {
+    let group = {
+        let mut groups = state.groups.lock().unwrap_or_else(|e| e.into_inner());
+        match groups.iter().find(|g| g.menu == kind && g.name == name) {
+            Some(g) => g.clone(),
+            None if groups.len() >= MAX_GROUPS => {
+                once(state, LOG_GROUP_CUT, || {
+                    format!(
+                        "context menu: more than {MAX_GROUPS} submenu rows made; \"{name}\" stays flat"
+                    )
+                });
+                return None;
+            }
+            None => {
+                let index = groups.len();
+                let id = layout::inline_id(&layout::group_id(index))?;
+                let rc: &'static mut [u64; 4] =
+                    Box::leak(Box::new([1 << 40, 1 << 40, index as u64, 0]));
+                let g = Arc::new(Group {
+                    menu: kind,
+                    name,
+                    index,
+                    rc: rc.as_ptr() as usize,
+                    id,
+                });
+                groups.push(g.clone());
+                g
+            }
+        }
+    };
+    let icon = state.icons.as_ref().map(|i| icon.unwrap_or(i.none));
+    let record = shape.build(
+        look,
+        (group.rc, state.group_vtable),
+        (name.as_ptr() as usize, name.len()),
+        &group.id,
+        icon,
+    );
+    if record.is_some() {
+        once(state, LOG_GROUP_ROW, || {
+            format!(
+                "context menu: {} menu: the entries of \"{name}\" are one submenu row (id {})",
+                kind.name(),
+                layout::group_id(group.index)
+            )
+        });
+    }
+    record
+}
+
+/// The call slots of a submenu row's builder (`Rc<dyn Fn() -> Vec<MenuItem>>`): the return slot
+/// `out` and `self` (the value in the group's `RcBox`), as the client's own builders take them
+/// ("Add to Group" on 2.0.101321: `rcx` the out Vec, `rdx` its closure). An empty Vec goes into
+/// `out` first, then the group's entries are pushed into it through the menu's own push helper.
+extern "C" fn build_group(out: usize, value: usize) -> usize {
+    // SAFETY: `out` is the builder's return slot, a `Vec<MenuItem>` the client reads after the
+    // call: an empty one goes there first, so the slot holds a valid Vec whatever follows.
+    unsafe { (out as *mut [usize; 3]).write([0, EMPTY_VEC_PTR, 0]) };
+    if let Some(state) = STATE.get() {
+        state
+            .breaker
+            .guard(&state.log, || (), || fill_group(state, out, value));
+    }
+    out
+}
+
+/// Pushes the entries of the group whose builder value is at `value` into the empty
+/// `Vec<MenuItem>` at `out`: copies of the menu's plain entry with each entry's own text (the
+/// label past the group's name), handler and icon, at most [`layout::SUBMENU_MAX`].
+fn fill_group(state: &State, out: usize, value: usize) {
+    let group = {
+        let groups = state.groups.lock().unwrap_or_else(|e| e.into_inner());
+        groups.iter().find(|g| g.rc + 0x10 == value).cloned()
+    };
+    let Some(group) = group else {
+        return once(state, LOG_GROUP_EMPTY, || {
+            "context menu: a submenu builder was called with a value that is no group of PhoeCord's; empty".into()
+        });
+    };
+    let Some(menu) = state
+        .menus
+        .iter()
+        .find(|m| m.kind == group.menu && !m.dispatched && m.append != 0)
+    else {
+        return;
+    };
+    let kind = kind_index(group.menu);
+    let look = state.group_look.lock().ok().and_then(|l| l[kind].clone());
+    let click = state.current.lock().ok().and_then(|c| c[kind]);
+    let (Some(look), Some(click)) = (look.filter(|l| l.len() == menu.shape.size), click) else {
+        return once(state, LOG_GROUP_EMPTY, || {
+            format!(
+                "context menu: the submenu \"{}\" opened before its menu was seen; empty",
+                group.name
+            )
+        });
+    };
+    let Ok(shown) = state.shown.try_read() else {
+        return;
+    };
+    let items: Vec<(Arc<Slot>, &'static str)> = shown
+        .iter()
+        .filter(|s| s.menu == group.menu && offered(s, &click, true))
+        .filter_map(|s| {
+            let (name, own) = layout::group_of(s.label)?;
+            (name == group.name).then(|| (s.clone(), own))
+        })
+        .collect();
+    drop(shown);
+    if items.len() > layout::SUBMENU_MAX {
+        once(state, LOG_GROUP_CUT, || {
+            format!(
+                "context menu: the submenu \"{}\" has {} entries; the first {} are shown",
+                group.name,
+                items.len(),
+                layout::SUBMENU_MAX
+            )
+        });
+    }
+    // SAFETY: `menu.append` is the menu's push helper `push(vec: &mut Vec<MenuItem>, item)`, which
+    // copies one record from `item` (growing the Vec through the client's allocator first); `out`
+    // holds a valid empty `Vec<MenuItem>`, on the client's UI thread, which calls the builder.
+    let push: unsafe extern "C" fn(usize, *const u8) = unsafe { std::mem::transmute(menu.append) };
+    let mut n = 0;
+    for (slot, own) in items.iter().take(layout::SUBMENU_MAX) {
+        let record = entry_record(state, menu, &look, slot, own);
+        // SAFETY: see above; `record` is a complete record of the menu's size.
+        unsafe { push(out, record.as_ptr()) };
+        n += 1;
+    }
+    once(state, LOG_GROUP_OPEN, || {
+        format!(
+            "context menu: {} menu: the submenu \"{}\" opened with {n} entr(y/ies)",
+            group.menu.name(),
+            group.name
+        )
+    });
 }
 
 /// The label of the record at `at`, when it has a readable one.
@@ -2068,9 +2394,12 @@ mod tests {
             guild_id,
             channel_id: None,
         };
-        assert!(offered(&viewer, &click(Some(3))));
-        assert!(!offered(&viewer, &click(None)), "a DM or the friends list");
-        assert!(offered(&other, &click(None)));
+        assert!(offered(&viewer, &click(Some(3)), false));
+        assert!(
+            !offered(&viewer, &click(None), false),
+            "a DM or the friends list"
+        );
+        assert!(offered(&other, &click(None), false));
     }
 
     #[test]

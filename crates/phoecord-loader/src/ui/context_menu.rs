@@ -436,13 +436,14 @@ pub fn element_id(n: usize) -> String {
     format!("{ID_PREFIX}{n}")
 }
 
-/// Whether `id` is the element id of one of PhoeCord's entries ([`element_id`]) or of the
-/// server menu's PhoeCord submenu ([`SUBMENU_ID`]).
+/// Whether `id` is the element id of one of PhoeCord's entries ([`element_id`]), of the server
+/// menu's PhoeCord submenu ([`SUBMENU_ID`]) or of one of its submenu rows ([`group_id`]).
 pub fn is_phoecord_id(id: &str) -> bool {
-    id == SUBMENU_ID
-        || id
-            .strip_prefix(ID_PREFIX)
+    let numbered = |prefix: &str| {
+        id.strip_prefix(prefix)
             .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    id == SUBMENU_ID || numbered(ID_PREFIX) || numbered(GROUP_ID_PREFIX)
 }
 
 /// The element id of the one record that holds PhoeCord's entries in Discord 2.0.x's server menu
@@ -454,6 +455,209 @@ pub const SUBMENU_LABEL: &str = "PhoeCord";
 /// Whether the id a submenu builder was handed (`id_len` bytes) is PhoeCord's submenu.
 pub fn is_submenu_id(id: &[u8]) -> bool {
     id == SUBMENU_ID.as_bytes()
+}
+
+/// What separates a group's name from an entry's own text in a label ("Pin DMs › New category").
+pub const GROUP_SEPARATOR: &str = " › ";
+
+/// A label's group and its own text ("Pin DMs › Work" is `("Pin DMs", "Work")`); `None` for a
+/// label of no group, or with an empty side.
+pub fn group_of(label: &str) -> Option<(&str, &str)> {
+    let (group, rest) = label.split_once(GROUP_SEPARATOR)?;
+    let (group, rest) = (group.trim(), rest.trim());
+    (!group.is_empty() && !rest.is_empty()).then_some((group, rest))
+}
+
+/// What a group needs to go into a submenu of its own: at least this many entries in one menu
+/// (one alone keeps its full label in the menu).
+pub const SUBMENU_MIN: usize = 2;
+/// The most entries one of PhoeCord's submenus shows: Phoenix's menus do not scroll, so a longer
+/// one would run off the window as the flat entries did (PinDMs offers 17 at most).
+pub const SUBMENU_MAX: usize = 20;
+
+/// What the element id of one of PhoeCord's submenu rows starts with (then its index).
+pub const GROUP_ID_PREFIX: &str = "phoecord-g";
+
+/// The element id of PhoeCord's `n`-th submenu row in the 0x210-record menus.
+pub fn group_id(n: usize) -> String {
+    format!("{GROUP_ID_PREFIX}{n}")
+}
+
+/// The entries of one menu build, in order, as rows: an entry of no group (or of a group with
+/// fewer than [`SUBMENU_MIN`] entries) is a row of its own; the entries of a larger group are one
+/// row, a submenu, where the group's first entry was. Each item is the index of an entry in
+/// `labels`; a submenu row's are the group's, in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Row<'a> {
+    Entry(usize),
+    Submenu { group: &'a str, entries: Vec<usize> },
+}
+
+/// [`Row`]s of the entries labelled `labels`, in order.
+pub fn rows<'a>(labels: &[&'a str]) -> Vec<Row<'a>> {
+    let groups: Vec<Option<&str>> = labels.iter().map(|l| group_of(l).map(|g| g.0)).collect();
+    let count = |g: &str| groups.iter().filter(|x| **x == Some(g)).count();
+    let mut rows: Vec<Row<'a>> = Vec::new();
+    for (i, group) in groups.iter().enumerate() {
+        match group {
+            Some(g) if count(g) >= SUBMENU_MIN => {
+                let open = rows
+                    .iter_mut()
+                    .find(|r| matches!(r, Row::Submenu { group, .. } if group == g));
+                match open {
+                    Some(Row::Submenu { entries, .. }) => entries.push(i),
+                    _ => rows.push(Row::Submenu {
+                        group: g,
+                        entries: vec![i],
+                    }),
+                }
+            }
+            _ => rows.push(Row::Entry(i)),
+        }
+    }
+    rows
+}
+
+/// `MenuItem::Submenu` beside `MenuItem::Action` in one 0x210 menu record
+/// (`phoecord_sigs::locate::menu::SubmenuItem`, found from the code), with the Action's label,
+/// element id and icon offsets: how PhoeCord turns a copy of a plain entry into a row that opens a
+/// submenu of its own (Vencord's "Pin DMs ›").
+///
+/// 2.0.101321: Action tag 2 with its props at `+0x20`; Submenu tag 1, its builder's
+/// `Rc<dyn Fn() -> Vec<MenuItem>>` at `+0x8`/`+0x10`, the kind word 2 (no click of the row itself)
+/// at `+0x18`, its props at `+0x30`: the same props 0x10 bytes further on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SubmenuShape {
+    pub size: usize,
+    pub action_tag: u64,
+    pub action_props: usize,
+    pub tag: u64,
+    pub builder: usize,
+    pub kind: usize,
+    pub kind_value: u64,
+    pub props: usize,
+    pub props_size: usize,
+    /// The icon `u16` in an Action record, when entries get their own (issue #497).
+    pub icon: Option<usize>,
+}
+
+impl SubmenuShape {
+    /// The shape for records of `item_size` bytes (the hook's [`RecordShape::ITEM`] sized so), when
+    /// the decoded layout is of that size and the Action's label, element id and icon lie inside
+    /// its props; why not, else.
+    pub fn new(
+        item: &phoecord_sigs::locate::menu::SubmenuItem,
+        item_size: usize,
+        icon: Option<usize>,
+    ) -> Result<SubmenuShape, String> {
+        let s = item.submenu;
+        if item.size != item_size {
+            return Err(format!(
+                "the decoded record is {:#x} bytes, the hook's {item_size:#x}",
+                item.size
+            ));
+        }
+        let props = item.action_props..item.action_props.saturating_add(s.props_size);
+        let inside = |at: usize, len: usize| {
+            props.start <= at && at.checked_add(len).is_some_and(|end| end <= props.end)
+        };
+        if !inside(LABEL_PTR - 8, 0x18) || !inside(ELEMENT_ID, 16) {
+            return Err(format!(
+                "the label ({LABEL_PTR:#x}) or element id ({ELEMENT_ID:#x}) is outside the Action's props {props:#x?}"
+            ));
+        }
+        if icon.is_some_and(|f| !inside(f, 2)) {
+            return Err(format!(
+                "the icon field {icon:#x?} is outside the Action's props {props:#x?}"
+            ));
+        }
+        let fits = s
+            .props
+            .checked_add(s.props_size)
+            .is_some_and(|e| e <= item_size)
+            && props.end <= item_size
+            && s.builder + 16 <= s.kind
+            && s.kind + 8 <= s.props
+            && s.builder >= 8;
+        if !fits {
+            return Err(format!(
+                "the Submenu's words do not fit a {item_size:#x}-byte record: {s:x?}"
+            ));
+        }
+        Ok(SubmenuShape {
+            size: item_size,
+            action_tag: item.action_tag,
+            action_props: item.action_props,
+            tag: s.tag,
+            builder: s.builder,
+            kind: s.kind,
+            kind_value: s.kind_value,
+            props: s.props,
+            props_size: s.props_size,
+            icon,
+        })
+    }
+
+    /// Whether `record` is an Action ([`SubmenuShape::action_tag`] in its first word): the only
+    /// kind of record a submenu row is made from.
+    #[must_use]
+    pub fn is_action(&self, record: &[u8]) -> bool {
+        record
+            .get(..8)
+            .and_then(|w| w.try_into().ok())
+            .is_some_and(|w| u64::from_le_bytes(w) == self.action_tag)
+    }
+
+    /// The inline element id of `record` when it is a Submenu of this shape (its tag in the first
+    /// word): where a row PhoeCord made keeps its [`group_id`].
+    #[must_use]
+    pub fn id_of<'a>(&self, record: &'a [u8]) -> Option<&'a str> {
+        let tag = u64::from_le_bytes(record.get(..8)?.try_into().ok()?);
+        if tag != self.tag {
+            return None;
+        }
+        let at = ELEMENT_ID - self.action_props + self.props;
+        let len = *record.get(at)? as usize;
+        if len == 0 || len > ID_MAX {
+            return None;
+        }
+        std::str::from_utf8(record.get(at + 1..=at + len)?).ok()
+    }
+
+    /// A Submenu record: `template`'s props (an Action's, a plain entry PhoeCord copies) moved to
+    /// the Submenu's place with PhoeCord's label, element id and icon, the builder `(rc, vtable)`
+    /// and the kind word; every other byte zero. `None` when `template` is no Action of this
+    /// size.
+    #[must_use]
+    pub fn build(
+        &self,
+        template: &[u8],
+        builder: (usize, usize),
+        label: (usize, usize),
+        id: &[u8; 16],
+        icon: Option<u16>,
+    ) -> Option<Vec<u8>> {
+        if template.len() < self.size || !self.is_action(template) {
+            return None;
+        }
+        let mut r = vec![0u8; self.size];
+        r[self.props..self.props + self.props_size]
+            .copy_from_slice(&template[self.action_props..self.action_props + self.props_size]);
+        // An offset of the Action's props, in the Submenu's.
+        let moved = |at: usize| at - self.action_props + self.props;
+        let put = |r: &mut [u8], at: usize, v: u64| r[at..at + 8].copy_from_slice(&v.to_le_bytes());
+        put(&mut r, moved(LABEL_PTR), label.0 as u64);
+        put(&mut r, moved(LABEL_LEN), label.1 as u64);
+        r[moved(ELEMENT_ID)..moved(ELEMENT_ID) + 16].copy_from_slice(id);
+        if let (Some(field), Some(icon)) = (self.icon, icon) {
+            write_icon(&mut r, moved(field), icon);
+        }
+        put(&mut r, 0, self.tag);
+        put(&mut r, self.builder, builder.0 as u64);
+        put(&mut r, self.builder + 8, builder.1 as u64);
+        put(&mut r, self.kind, self.kind_value);
+        Some(r)
+    }
 }
 
 /// PhoeCord's record: `template` (the native record just appended) with PhoeCord's handler
@@ -654,6 +858,145 @@ mod tests {
         assert_eq!(
             phoecord_entry(SUBMENU_ID.as_bytes(), &[inline_id("phoecord-0").unwrap()]),
             None
+        );
+    }
+
+    #[test]
+    fn labels_with_a_group_prefix_are_told_apart() {
+        assert_eq!(
+            group_of("Pin DMs › New category"),
+            Some(("Pin DMs", "New category"))
+        );
+        assert_eq!(
+            group_of("Закрепить ЛС › Работа"),
+            Some(("Закрепить ЛС", "Работа"))
+        );
+        assert_eq!(group_of("View Raw"), None);
+        assert_eq!(group_of("Pin DMs ›"), None, "nothing after the prefix");
+        assert_eq!(group_of(" › x"), None, "no group name");
+    }
+
+    #[test]
+    fn a_group_of_two_or_more_is_one_row_where_its_first_entry_was() {
+        let labels = [
+            "View Raw",
+            "Pin DMs › New category",
+            "Copy User URL",
+            "Pin DMs › Work",
+            "Pin DMs › Edit categories",
+            "Solo › Alone",
+        ];
+        assert_eq!(
+            rows(&labels),
+            vec![
+                Row::Entry(0),
+                Row::Submenu {
+                    group: "Pin DMs",
+                    entries: vec![1, 3, 4]
+                },
+                Row::Entry(2),
+                Row::Entry(5),
+            ]
+        );
+        assert_eq!(rows(&[]), vec![]);
+        assert_eq!(rows(&["a", "b"]), vec![Row::Entry(0), Row::Entry(1)]);
+    }
+
+    /// 2.0.101321's layouts, as `phoecord sigs` decodes them.
+    fn stable_submenu() -> phoecord_sigs::locate::menu::SubmenuItem {
+        phoecord_sigs::locate::menu::SubmenuItem {
+            size: 0x210,
+            action_tag: 2,
+            action_props: 0x20,
+            submenu: phoecord_sigs::locate::menu::SubmenuLayout {
+                tag: 1,
+                builder: 8,
+                kind: 0x18,
+                kind_value: 2,
+                props: 0x30,
+                props_size: 0x1e0,
+            },
+        }
+    }
+
+    #[test]
+    fn a_submenu_row_carries_the_entrys_props_moved_and_its_builder() {
+        let shape = SubmenuShape::new(&stable_submenu(), 0x210, Some(0x1e8)).unwrap();
+        // A plain Action: tag 2, its handler, the props from +0x20 with a recognisable pattern.
+        let mut action: Vec<u8> = (0..0x210).map(|i| (i * 3) as u8).collect();
+        action[..8].copy_from_slice(&2u64.to_le_bytes());
+        assert!(shape.is_action(&action));
+        let id = inline_id(&group_id(0)).unwrap();
+        let r = shape
+            .build(&action, (0x5000, 0x6000), (0x7000, 7), &id, Some(0x42))
+            .unwrap();
+        assert_eq!(r.len(), 0x210);
+        assert_eq!(word_at(&r, 0), 1, "Submenu tag");
+        assert_eq!(word_at(&r, 8), 0x5000, "builder Rc");
+        assert_eq!(word_at(&r, 0x10), 0x6000, "builder vtable");
+        assert_eq!(word_at(&r, 0x18), 2, "no click of the row itself");
+        assert!(r[0x20..0x30].iter().all(|b| *b == 0));
+        // The label, id and icon 0x10 further on than in the Action.
+        assert_eq!(word_at(&r, LABEL_PTR + 0x10), 0x7000);
+        assert_eq!(word_at(&r, LABEL_LEN + 0x10), 7);
+        assert_eq!(&r[ELEMENT_ID + 0x10..ELEMENT_ID + 0x20], &id);
+        assert_eq!(u16::from_le_bytes([r[0x1f8], r[0x1f9]]), 0x42);
+        // Everything else of the props is the Action's: the label's tag word, the tail.
+        assert_eq!(r[0x30..LABEL_PTR + 0x10], action[0x20..LABEL_PTR]);
+        assert_eq!(
+            r[ELEMENT_ID + 0x20..0x1f8],
+            action[ELEMENT_ID + 0x10..0x1e8]
+        );
+        assert_eq!(r[0x1fa..0x210], action[0x1ea..0x200]);
+        // Its id is PhoeCord's, so a menu holding it gets no second set of entries.
+        assert_eq!(shape.id_of(&r), Some("phoecord-g0"));
+        assert_eq!(
+            shape.id_of(&action),
+            None,
+            "an Action is read by its own shape"
+        );
+        assert!(is_phoecord_id(&group_id(3)));
+        assert!(!is_phoecord_id("phoecord-g"));
+        // A record that is no Action (a separator, a native submenu) makes no row.
+        let mut other = action.clone();
+        other[..8].copy_from_slice(&4u64.to_le_bytes());
+        assert!(shape.build(&other, (1, 2), (3, 4), &id, None).is_none());
+        assert!(
+            shape
+                .build(&action[..0x200], (1, 2), (3, 4), &id, None)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_submenu_layout_that_does_not_fit_the_records_is_refused() {
+        let item = stable_submenu();
+        assert!(SubmenuShape::new(&item, 0x210, None).is_ok());
+        assert!(
+            SubmenuShape::new(&item, 0x1f8, None).is_err(),
+            "another record size"
+        );
+        assert!(
+            SubmenuShape::new(&item, 0x210, Some(0x200)).is_err(),
+            "icon past the props"
+        );
+        let mut late = item;
+        late.action_props = 0xc0;
+        assert!(
+            SubmenuShape::new(&late, 0x210, None).is_err(),
+            "label before the props"
+        );
+        let mut long = item;
+        long.submenu.props = 0x40;
+        assert!(
+            SubmenuShape::new(&long, 0x210, None).is_err(),
+            "props past the record"
+        );
+        let mut tight = item;
+        tight.submenu.kind = 0x10;
+        assert!(
+            SubmenuShape::new(&tight, 0x210, None).is_err(),
+            "kind over the vtable"
         );
     }
 
