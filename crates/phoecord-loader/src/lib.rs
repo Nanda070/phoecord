@@ -36,6 +36,7 @@ pub mod choice;
 /// Phoenix's transport (2.2.8).
 #[path = "hooks/found.rs"]
 pub mod found;
+pub mod iat;
 #[cfg(windows)]
 pub mod inject;
 pub mod ipc;
@@ -51,6 +52,8 @@ pub mod oneko_window;
 pub mod owner_fetch;
 pub mod pe;
 pub mod plan;
+/// Portable mode's credential store (M8).
+pub mod portable_store;
 pub mod signatures;
 pub mod structural;
 pub mod supported;

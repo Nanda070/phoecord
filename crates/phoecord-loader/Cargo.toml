@@ -55,6 +55,8 @@ windows-sys = { version = "0.101", features = [
     "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_Security_Authorization",
+    # `CREDENTIALW`: portable mode's credential redirect (M8).
+    "Win32_Security_Credentials",
     # The microphone for VoiceMessages' recording (P.14): winmm's waveIn.
     "Win32_Media",
     "Win32_Media_Audio",
