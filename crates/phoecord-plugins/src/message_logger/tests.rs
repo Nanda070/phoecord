@@ -349,7 +349,6 @@ fn own_deletions_are_kept_unless_ignore_self() {
     assert!(marks.get(90).is_none(), "hidden by the setting");
     // The earlier PhoeCord key is read when Sunbird's is not set.
     h.settings.remove("ignoreSelf");
-    assert!(marks.get(90).is_none() || marks.get(90).is_some());
     h.settings.insert("ignore_self".into(), Val::Bool(true));
     create(&p, &mut h, 92, 9, 1, "x");
     assert_eq!(delete(&p, &mut h, 92, 9).0, Verdict::Pass);
@@ -471,7 +470,7 @@ fn a_message_the_client_removed_itself_comes_back() {
         let flags = d.at(&["d", "flags"]).and_then(Val::as_i64).unwrap();
         assert_ne!(flags & SUPPRESS_NOTIFICATIONS, 0);
         assert!(d.at(&["d", "mentions"]).unwrap().as_list().is_empty());
-        assert_eq!(d.at(&["d", "content"]).is_some(), true);
+        assert!(d.at(&["d", "content"]).is_some());
     }
     // An older message is not added back live.
     let (p, _) = in_rows();
