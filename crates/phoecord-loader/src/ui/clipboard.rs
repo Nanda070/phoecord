@@ -128,6 +128,9 @@ mod windows {
 
     /// `CF_UNICODETEXT`.
     const UNICODE_TEXT: u32 = 13;
+    /// How many times [`copy`] tries to open the clipboard, and the pause between tries.
+    const OPEN_ATTEMPTS: u32 = 10;
+    const OPEN_PAUSE: std::time::Duration = std::time::Duration::from_millis(15);
 
     pub fn copy(text: &str) -> bool {
         let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
@@ -136,7 +139,19 @@ mod windows {
         // block is allocated, filled within its `bytes` and unlocked before it is handed over, and
         // freed only when the clipboard did not take it.
         unsafe {
-            if OpenClipboard(std::ptr::null_mut()) == 0 {
+            // Another program (a clipboard manager, the client itself) may hold the clipboard for
+            // a moment, most often right after it changed: try again a few times before giving up.
+            let mut opened = false;
+            for attempt in 0..OPEN_ATTEMPTS {
+                if OpenClipboard(std::ptr::null_mut()) != 0 {
+                    opened = true;
+                    break;
+                }
+                if attempt + 1 < OPEN_ATTEMPTS {
+                    std::thread::sleep(OPEN_PAUSE);
+                }
+            }
+            if !opened {
                 return false;
             }
             let done = 'copy: {

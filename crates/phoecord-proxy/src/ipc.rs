@@ -230,8 +230,14 @@ pub fn serve_connection<R: BufRead, W: Write>(
             Msg::UiEvent { name, payload } if name == "menu_action" => {
                 match (ipc::parse_menu_action(&payload), UI.get()) {
                     (Some((plugin, entry, click)), Some(ui)) => {
+                        // A click that reached no plugin is said at info: with the click not
+                        // logged, a menu entry that does nothing could not be told from one
+                        // that was never clicked.
                         if let Err(e) = ui.menu_action(&plugin, &entry, &click) {
-                            tracing::debug!("loader menu_action {plugin}/{entry}: {e}");
+                            tracing::info!(
+                                "loader {} menu click {plugin}/{entry} ran nothing: {e}",
+                                click.menu
+                            );
                         }
                     }
                     (None, _) => {
@@ -607,6 +613,32 @@ mod tests {
         assert_eq!(next.len(), 2);
     }
 
+    #[test]
+    fn the_message_flag_sets_are_pushed_like_the_others() {
+        let mut p = GatePusher::default();
+        let own = |ids: &'static [u64]| {
+            move |k: Kind| match k {
+                Kind::OwnMessages => ids.to_vec(),
+                _ => Vec::new(),
+            }
+        };
+        let first = p.next(&own(&[5, 6]));
+        assert_eq!(
+            pushes(&first, Kind::OwnMessages),
+            vec![(true, vec![5, 6], vec![])]
+        );
+        // Every other flag is said whole and empty: the loader knows it is known.
+        assert_eq!(
+            pushes(&first, Kind::WithImages),
+            vec![(true, vec![], vec![])]
+        );
+        let next = p.next(&own(&[6, 7]));
+        assert_eq!(
+            pushes(&next, Kind::OwnMessages),
+            vec![(false, vec![7], vec![]), (false, vec![], vec![5])]
+        );
+    }
+
     /// A writer that takes `left` lines and then fails, as a closed pipe does.
     struct Limited {
         left: usize,
@@ -629,8 +661,9 @@ mod tests {
 
     #[test]
     fn a_subscribed_loader_gets_the_sets_at_once_and_keep_alives_until_the_pipe_breaks() {
+        let sets_sent = Kind::ALL.len();
         let mut w = Limited {
-            left: 5,
+            left: sets_sent + 2,
             lines: Vec::new(),
         };
         let end = serve_gate(&mut w, &sets(&[7], &[8], &[]), Duration::from_millis(5));
@@ -641,14 +674,14 @@ mod tests {
             .filter(|l| !l.is_empty())
             .map(|l| ipc::decode_line(l).unwrap())
             .collect();
-        // Three sets whole, then keep-alives with nothing in them.
-        assert_eq!(msgs.len(), 5);
+        // Every set whole, then keep-alives with nothing in them.
+        assert_eq!(msgs.len(), sets_sent + 2);
         assert_eq!(
             pushes(&msgs, Kind::VoiceMessages)[0],
             (true, vec![7], vec![])
         );
         assert!(matches!(
-            &msgs[4],
+            &msgs[sets_sent + 1],
             Msg::MenuGatePush { reset: false, add, remove, .. } if add.is_empty() && remove.is_empty()
         ));
     }

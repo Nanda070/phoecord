@@ -277,6 +277,49 @@ mod tests {
     }
 
     #[test]
+    fn the_entries_that_fit_some_messages_declare_it() {
+        use phoecord_core::Plugin;
+        let when = |p: &dyn Plugin| p.manifest().menu[0].when;
+        assert_eq!(
+            when(&crate::silent_delete::SilentDelete::new()),
+            MenuWhen::OwnMessage
+        );
+        assert_eq!(
+            when(&crate::image_filename::ImageFilename::new()),
+            MenuWhen::HasImages
+        );
+        assert_eq!(
+            when(&crate::copy_file_contents::CopyFileContents::new()),
+            MenuWhen::HasTextFiles
+        );
+        assert_eq!(
+            when(&crate::hide_media::HideMedia::new()),
+            MenuWhen::HasMedia
+        );
+        assert_eq!(
+            when(&crate::picture_in_picture::PictureInPicture::new()),
+            MenuWhen::HasVideos
+        );
+        assert_eq!(
+            when(&crate::copy_emoji_markdown::CopyEmojiMarkdown::new()),
+            MenuWhen::HasCustomEmoji
+        );
+        assert_eq!(
+            when(&crate::expression_manager::ExpressionManager::new()),
+            MenuWhen::HasCustomEmoji
+        );
+        assert_eq!(
+            when(&crate::direct_file_download::DirectFileDownload::new()),
+            MenuWhen::HasAttachments
+        );
+        // An entry that fits every message says nothing.
+        assert_eq!(
+            when(&crate::quick_mention::QuickMention::new()),
+            MenuWhen::Always
+        );
+    }
+
+    #[test]
     fn a_condition_is_decided_from_the_message_facts() {
         let id = 8_300_001u64;
         let other = id + 1;

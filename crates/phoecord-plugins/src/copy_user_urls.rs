@@ -69,7 +69,12 @@ impl Plugin for CopyUserUrls {
         }) = event
         {
             let title = host.t("menu-copy-user-url", &[]);
-            outside::copy_or_tell(host, &title, &user_url(user_id));
+            let copied = outside::copy_or_tell(host, &title, &user_url(user_id));
+            // Said in the log, so a click that copies nothing can be told from one that never came.
+            host.log(&format!(
+                "user {user_id}: {}",
+                if copied { "copied" } else { "not copied" }
+            ));
         }
         Verdict::Pass
     }
@@ -122,6 +127,9 @@ mod tests {
                 "<https://discord.com/users/343383572805058560>".to_string()
             )]
         );
+        // The log says what the click did, so a silent one can be told from none.
+        assert_eq!(host.logs.len(), 2);
+        assert!(host.logs[1].ends_with("not copied"), "{:?}", host.logs);
         // Another plugin's entry is not this one's.
         p.on_event(
             &mut host,
