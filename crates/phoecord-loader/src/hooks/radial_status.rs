@@ -8,14 +8,16 @@
 //! there with avatars on screen (1.0.4's log, #723). The hook is on all of them, on every OS.
 //!
 //! * **Before the render** the avatar is read from its cell ([`avatar::avatar_of`]: its side from
-//!   the size byte) and its user from its picture's link ([`avatar::find_link`], as ViewIcons
-//!   reads it). From the avatars with a link the hooks learn where the avatar keeps its user's id
-//!   ([`LEARN_FROM`] of them agree on a word); an avatar with no link is then read there, so the
-//!   same user gets the same answer whatever its picture holds on that frame.
-//!   A user with a status (the model's, else the last one seen within [`STICKY`], so a presence
-//!   list being replaced does not make the ring flicker) gets `0xff` in the avatar's status byte
-//!   ([`avatar::Layout::status_at`], decoded from the render's code), the `None` the render draws
-//!   no status dot for.
+//!   the size byte), and its status byte gets `0xff` ([`avatar::Layout::status_at`], decoded from
+//!   the render's code): the `None` the render draws no status dot for, on every avatar (the
+//!   plugin's look has no dots). Its user is its picture's link's ([`avatar::find_link`]), else
+//!   the id at the place learned, else an id among its words ([`Place`]: its own words, and what
+//!   each points at) that the model has a status for. On Stable 2.0.101321 the lists' avatars
+//!   hold no link (1.0.4+#735: 477 renders, all without one), so the id is looked for: a place is
+//!   learned once [`LEARN_FROM`] avatars with different users agree on it, and a place that holds
+//!   the same id in every avatar (the viewer's own) is never taken. A user with a status (the
+//!   model's, else the last one seen within [`STICKY`], so a presence list being replaced does not
+//!   make the ring flicker) gets a ring.
 //! * **After the render** a round ring of the status colour, as large as the avatar, is centred
 //!   over its element ([`Builders::centre_over`]: a root as large as the element, not as its
 //!   parent, so a profile's avatar with its cut-out border keeps the ring on the picture). It
@@ -26,17 +28,17 @@
 //!   their own status dot next to an `Avatar` that has none ([`dot`]); their metrics are made
 //!   empty, for every user.
 //!
-//! Avatars with no user (Discord's default pictures, before the id is learned) and users with no
-//! status seen keep the avatar's own look. Where the status byte was not decoded the ring is drawn
-//! and the avatar's own dot stays.
+//! Avatars with no user found and users with no status seen get no ring, and no dot either. Where
+//! the status byte was not decoded the ring is drawn and the avatar's own dot stays.
 //!
 //! The log says once each what the hooks saw (`radial status: …`): the first render of each
 //! closure with its name, an avatar it could not read, one with no user (its words, as ViewIcons
-//! logs them), a user with no status yet, where the user id was learned (or that no word holds
-//! it), the first dot hidden (with what the status byte held: `0xff` means the avatar draws no dot
+//! logs them, and where its id-like words are), a user with no status yet, where the user id was
+//! learned, the first dot hidden (with what the status byte held: `0xff` means the avatar draws no dot
 //! itself) and the first dot beside an avatar hidden, and the first ring with its geometry. Every
 //! [`SUMMARY_EVERY`] ([`SUMMARIES`] times) a line counts the renders per closure, the rings, the
-//! users found by the learned id or a kept status, the misses and the dots hidden.
+//! users found by the learned id, by an id among the words or by a kept status, the misses, the
+//! avatars' own dots hidden and the dots beside avatars emptied.
 
 use crate::found::View;
 use crate::hooks::abi::Memory;
@@ -88,7 +90,7 @@ pub const STICKY: Duration = Duration::from_secs(30);
 /// How often the hook sums up what it did in `loader.log`, and how many times at most.
 pub const SUMMARY_EVERY: Duration = Duration::from_secs(10);
 pub const SUMMARIES: usize = 6;
-/// Renders with a link the user id's place in the avatar is learned from.
+/// Avatars (with different users) that must agree on the user id's place before it is learned.
 pub const LEARN_FROM: u32 = 3;
 /// The most avatar words looked through for the user id.
 const WORDS: usize = 64;
@@ -105,22 +107,56 @@ thread_local! {
 /// from the renders whose avatar has a link, the statuses seen, and the counts for the summary.
 #[derive(Default)]
 pub struct Memo {
-    /// The words equal to the user's id on every render with a link so far (bit `i`: word `i`).
-    mask: u64,
-    links: u32,
-    /// `Some(offset)` once learned.
-    user_at: Option<usize>,
+    /// Each place an avatar held an id the model has a status for (or its link's user), how many
+    /// avatars did, and whether the ids there differed (the viewer's own id, the same in every
+    /// avatar, is not a user's place).
+    places: HashMap<Place, Seat>,
+    /// The place once [`LEARN_FROM`] avatars with different ids agreed on it.
+    learned: Option<Place>,
     statuses: HashMap<u64, (Status, Instant)>,
     counts: Counts,
     since: Option<Instant>,
     summaries: usize,
 }
 
+/// Where an avatar may keep its user's id: one of its own words, or a word of what one of its
+/// words points at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Place {
+    Word(usize),
+    Inner(usize, usize),
+}
+
+impl Place {
+    fn describe(self) -> String {
+        match self {
+            Place::Word(i) => format!("+{:#x}", i * 8),
+            Place::Inner(i, j) => format!("[+{:#x}]+{:#x}", i * 8, j * 8),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Seat {
+    avatars: u32,
+    first: u64,
+    varied: bool,
+}
+
+/// Whether `value` looks like a Discord id: past 2^50 (no pointer is) and below the sign bit.
+pub fn snowflake(value: u64) -> bool {
+    value > 1 << 50 && value < 1 << 62
+}
+
+/// The most words of a pointed-at value looked through.
+const INNER: usize = 16;
+
 #[derive(Default)]
 struct Counts {
     renders: Vec<(View, usize)>,
     rings: usize,
     by_id: usize,
+    by_scan: usize,
     kept: usize,
     no_user: usize,
     no_status: usize,
@@ -146,16 +182,18 @@ impl Counts {
             .join(", ");
         format!(
             "radial status: last {} s: {renders} avatar renders ({views}), {} rings, {} users by \
-             the learned id, {} by a kept status, {} without a user, {} with no status; dots: {} \
-             hidden, {} had none",
+             the learned id, {} by an id found among the words, {} by a kept status, {} without \
+             a user, {} with no status; dots: {} hidden, {} had none, {} beside avatars emptied",
             every.as_secs(),
             self.rings,
             self.by_id,
+            self.by_scan,
             self.kept,
             self.no_user,
             self.no_status,
             self.hidden,
-            self.no_dot
+            self.no_dot,
+            dot::emptied()
         )
     }
 }
@@ -255,48 +293,136 @@ where
             .collect()
     }
 
-    /// Learns where the avatar keeps its user's id from a render whose link named `user`.
-    fn learn(&self, at: usize, user: u64) {
-        let bits = self
-            .words(at)
-            .iter()
-            .enumerate()
-            .filter(|(_, w)| **w as u64 == user)
-            .fold(0u64, |mask, (i, _)| mask | 1 << i);
-        let mut memo = self.memo();
-        memo.mask = if memo.links == 0 {
-            bits
-        } else {
-            memo.mask & bits
+    /// Every id-like value of the avatar at `at`, with its place: its own words, and the first
+    /// [`INNER`] words of what each of them points at.
+    fn ids(&self, at: usize) -> Vec<(Place, u64)> {
+        let words = self.words(at);
+        let mut out = Vec::new();
+        for (i, &w) in words.iter().enumerate() {
+            let w64 = w as u64;
+            if snowflake(w64) {
+                out.push((Place::Word(i), w64));
+                continue;
+            }
+            if w < 0x1_0000 || w % 8 != 0 {
+                continue;
+            }
+            let mut inner = [0u8; INNER * 8];
+            if !self.memory.read(w, &mut inner) {
+                continue;
+            }
+            for (j, v) in inner.as_chunks::<8>().0.iter().enumerate() {
+                let v = u64::from_le_bytes(*v);
+                if snowflake(v) {
+                    out.push((Place::Inner(i, j), v));
+                }
+            }
+        }
+        out
+    }
+
+    /// The id at `place` in the avatar at `at`.
+    fn id_at(&self, at: usize, place: Place) -> Option<u64> {
+        let id = match place {
+            Place::Word(i) => self.memory.word(at + i * 8)? as u64,
+            Place::Inner(i, j) => self.memory.word(self.memory.word(at + i * 8)? + j * 8)? as u64,
         };
-        memo.links = memo.links.saturating_add(1);
-        let (mask, links) = (memo.mask, memo.links);
-        memo.user_at =
-            (links >= LEARN_FROM && mask != 0).then(|| mask.trailing_zeros() as usize * 8);
-        let user_at = memo.user_at;
-        drop(memo);
-        match user_at {
-            Some(off) => self.once(Said::Learned, || {
+        snowflake(id).then_some(id)
+    }
+
+    /// Notes that the avatar held a user's id at each of `places`; learns the place once
+    /// [`LEARN_FROM`] avatars with different ids agree.
+    fn note(&self, places: &[(Place, u64)]) {
+        let mut memo = self.memo();
+        if memo.learned.is_some() {
+            return;
+        }
+        for &(place, id) in places {
+            let seat = memo.places.entry(place).or_insert(Seat {
+                avatars: 0,
+                first: id,
+                varied: false,
+            });
+            seat.avatars = seat.avatars.saturating_add(1);
+            seat.varied |= seat.first != id;
+        }
+        let learned = memo
+            .places
+            .iter()
+            .filter(|(_, seat)| seat.varied && seat.avatars >= LEARN_FROM)
+            .max_by_key(|(place, seat)| (seat.avatars, std::cmp::Reverse(**place)))
+            .map(|(place, seat)| (*place, seat.avatars));
+        if let Some((place, avatars)) = learned {
+            memo.learned = Some(place);
+            drop(memo);
+            self.once(Said::Learned, || {
                 format!(
-                    "radial status: an avatar keeps its user's id at +{off:#x} (learned from \
-                     {links} avatars with a link); avatars without a link are read there"
+                    "radial status: an avatar keeps its user's id at {} (learned from {avatars} \
+                     avatars with different users)",
+                    place.describe()
                 )
-            }),
-            None if mask == 0 && links >= LEARN_FROM => self.once(Said::NotLearned, || {
-                "radial status: no avatar word holds its user's id: only avatars with a link of \
-                 their own get a ring"
-                    .to_owned()
-            }),
-            None => {}
+            });
         }
     }
 
-    /// The user of an avatar with no link, at the learned place.
-    fn learned_user(&self, at: usize) -> Option<u64> {
-        let off = self.memo().user_at?;
-        let id = self.memory.word(at + off)? as u64;
-        // A snowflake: past 2015 and below the sign bit.
-        (id > 1 << 40 && id < 1 << 62).then_some(id)
+    /// The avatar's user: its link's, else the id at the learned place, else an id among its
+    /// words that the model has a status for (not one that is the same in every avatar).
+    fn user_of(&self, at: usize) -> Option<u64> {
+        if let Some(picture) = avatar::find_link(&self.memory, at) {
+            let places = self
+                .ids(at)
+                .into_iter()
+                .filter(|&(_, id)| id == picture.user)
+                .collect::<Vec<_>>();
+            self.note(&places);
+            return Some(picture.user);
+        }
+        let learned = self.memo().learned;
+        if let Some(place) = learned {
+            let user = self.id_at(at, place);
+            if user.is_some() {
+                self.memo().counts.by_id += 1;
+            }
+            return user;
+        }
+        let ids = self.ids(at);
+        let known = ids
+            .iter()
+            .copied()
+            .filter(|&(_, id)| (self.status)(id).is_some())
+            .collect::<Vec<_>>();
+        self.note(&known);
+        let memo = self.memo();
+        // A place whose id was the same in several avatars holds no user's id of its own.
+        let constant = |place: Place| {
+            memo.places
+                .get(&place)
+                .is_some_and(|seat| !seat.varied && seat.avatars >= LEARN_FROM)
+        };
+        let user = known
+            .iter()
+            .find(|(place, _)| !constant(*place))
+            .map(|&(_, id)| id);
+        drop(memo);
+        if user.is_some() {
+            self.memo().counts.by_scan += 1;
+        } else {
+            self.once(Said::NotLearned, || {
+                format!(
+                    "radial status: an avatar with no link and no id the model knows; its id-like \
+                     words are at {}",
+                    if ids.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        ids.iter()
+                            .map(|(place, _)| place.describe())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }
+                )
+            });
+        }
+        user
     }
 
     /// The user's status: the model's, else the last one seen within [`STICKY`].
@@ -406,20 +532,10 @@ where
                 return;
             }
         };
-        let user = match avatar::find_link(&self.memory, at) {
-            Some(picture) => {
-                self.learn(at, picture.user);
-                Some(picture.user)
-            }
-            None => {
-                let user = self.learned_user(at);
-                if user.is_some() {
-                    self.memo().counts.by_id += 1;
-                }
-                user
-            }
-        };
-        let Some(user) = user else {
+        // The plugin's look has no status dots: the avatar's own goes for every user, as the
+        // dots beside avatars do ([`dot`]).
+        self.hide_dot(at);
+        let Some(user) = self.user_of(at) else {
             self.memo().counts.no_user += 1;
             self.once(Said::NoLink, || {
                 let start = self
@@ -448,7 +564,6 @@ where
             });
             return;
         };
-        self.hide_dot(at);
         PENDING.with(|p| p.set(Some((side, status))));
     }
 
@@ -582,18 +697,32 @@ pub mod dot {
     #[cfg(all(windows, target_arch = "x86_64"))]
     pub use install::prepare;
 
+    /// How many dots beside avatars the detour emptied since the last call (0 where it is not
+    /// in place).
+    pub fn emptied() -> usize {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            install::EMPTIED.swap(0, std::sync::atomic::Ordering::Relaxed)
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        {
+            0
+        }
+    }
+
     #[cfg(all(windows, target_arch = "x86_64"))]
     mod install {
         use super::{FLOATS, hidden};
         use crate::hook::{HookError, HookSet};
         use crate::hooks::guard::LogFn;
         use std::sync::OnceLock;
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
         /// `metrics(out, size, bool, bool) -> out`, Win64.
         type MetricsFn = unsafe extern "C" fn(*mut f32, u8, u8, u8) -> *mut f32;
 
         static ORIGINAL: OnceLock<MetricsFn> = OnceLock::new();
+        pub(super) static EMPTIED: AtomicUsize = AtomicUsize::new(0);
         static LOG: OnceLock<LogFn> = OnceLock::new();
         static SAID: AtomicBool = AtomicBool::new(false);
 
@@ -633,6 +762,7 @@ pub mod dot {
                 let floats = out.cast::<[f32; FLOATS]>();
                 let was = floats.read_unaligned();
                 floats.write_unaligned(hidden(was));
+                EMPTIED.fetch_add(1, Ordering::Relaxed);
                 if !SAID.swap(true, Ordering::AcqRel)
                     && let Some(log) = LOG.get()
                 {
@@ -853,11 +983,18 @@ mod tests {
             (Bytes::default(), |_| Some(Status::Online)),
         ] {
             poked();
+            let readable = m.0.contains_key(&STATE);
             let h = hook(m, status);
             stand_in::take();
             h.before(&call(0x7000));
             h.after(&call(0x7000));
-            assert!(poked().is_empty());
+            // The avatar's own dot goes whoever it is; no ring without a user and a status.
+            let expected = if readable {
+                vec![(CELL + AVATAR_AT + STATUS_AT, NO_STATUS)]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(poked(), expected);
             assert!(stand_in::take().is_empty());
         }
     }
@@ -894,25 +1031,37 @@ mod tests {
             no_status[0].contains("first avatar render (avatar_render, Ref cell: 40 px)"),
             "{no_status:?}"
         );
-        assert!(no_status[1].contains("no status known yet"));
-        // The link's id is in no word of this avatar: said once three links are seen.
-        assert!(no_status[2].contains("no avatar word holds its user's id"));
+        assert!(no_status[1].contains("first dot hidden (status byte +0x175 was 0x00"));
+        assert!(no_status[2].contains("no status known yet"));
         let no_link = say(
             avatar("https://cdn.discordapp.com/embed/avatars/1.png?size=40&xxxxxxxxxxxx"),
             |_| Some(Status::Online),
         );
-        assert_eq!(no_link.len(), 2, "{no_link:?}");
-        assert!(no_link[1].contains("holds no user's avatar link"));
+        assert_eq!(no_link.len(), 4, "{no_link:?}");
+        assert!(
+            no_link[2].contains("no link and no id the model knows; its id-like words are at none"),
+            "{no_link:?}"
+        );
+        assert!(no_link[3].contains("holds no user's avatar link"));
         let empty = say(Bytes::default(), |_| Some(Status::Online));
         assert_eq!(empty.len(), 1, "{empty:?}");
         assert!(empty[0].contains("NoAvatar"), "{empty:?}");
     }
 
-    /// Where the stand-in avatars keep their user's id, when they do.
-    const ID_WORD: usize = 9;
+    /// Where the stand-in avatars keep their user's id, when they do: behind a pointer at
+    /// word 9 (as `[+0x48]+0x10`), and the viewer's id at word 12 of every avatar.
+    const ID_PTR: usize = 9;
+    const ID_INNER: usize = 0x2_0000;
+    const ME: u64 = 1_219_803_151_180_370_021;
+    const OTHER: u64 = 1_446_978_881_566_412_850;
 
-    fn with_id(mut m: Bytes, avatar: usize) -> Bytes {
-        m.put_word(avatar + ID_WORD * 8, USER);
+    fn holding(link: &str, user: u64) -> Bytes {
+        let mut m = avatar(link);
+        let at = CELL + AVATAR_AT;
+        m.put_word(at + ID_PTR * 8, ID_INNER as u64);
+        m.put(ID_INNER, &[0u8; 16 * 8]);
+        m.put_word(ID_INNER + 2 * 8, user);
+        m.put_word(at + 12 * 8, ME);
         m
     }
 
@@ -945,15 +1094,56 @@ mod tests {
     }
 
     #[test]
-    fn the_user_id_is_learned_from_linked_avatars_and_read_where_there_is_no_link() {
+    fn an_avatar_without_a_link_is_known_by_an_id_among_its_words_then_by_the_learned_place() {
+        const NO_LINK: &str = "https://cdn.discordapp.com/embed/avatars/1.png?size=40&xxxxxxxxxxxx";
         let (log, lines) = logging();
-        let avatar_at = CELL + AVATAR_AT;
         // SAFETY: as in `hook`.
         let mut h = unsafe {
             RingHook::new(
-                with_id(avatar(LINK), avatar_at),
+                holding(NO_LINK, USER),
                 stand_in::BUILDERS,
-                (|u| (u == USER).then_some(Status::Idle)) as fn(u64) -> Option<Status>,
+                (|u| [USER, OTHER, ME].contains(&u).then_some(Status::Idle))
+                    as fn(u64) -> Option<Status>,
+                Some(STATUS_AT),
+                record,
+                log,
+            )
+        };
+        let rings = |h: &mut RingHook<Bytes, fn(u64) -> Option<Status>>| {
+            let before = h.memo().counts.rings;
+            render(h);
+            h.memo().counts.rings - before
+        };
+        // Found by the scan before anything is learned (the viewer's id comes later in the words).
+        assert_eq!(rings(&mut h), 1);
+        assert_eq!(h.memo().counts.by_scan, 1);
+        for user in [OTHER, USER] {
+            h.memory = holding(NO_LINK, user);
+            assert_eq!(rings(&mut h), 1);
+        }
+        // Three avatars, two users at `[+0x48]+0x10`; the viewer's id never varied.
+        assert_eq!(h.memo().learned, Some(Place::Inner(ID_PTR, 2)));
+        assert!(
+            lines_of(&lines)
+                .iter()
+                .any(|l| l.contains("user's id at [+0x48]+0x10 (learned from 3 avatars")),
+        );
+        h.memory = holding(NO_LINK, OTHER);
+        assert_eq!(rings(&mut h), 1);
+        assert_eq!(h.memo().counts.by_id, 1);
+    }
+
+    #[test]
+    fn a_place_that_holds_the_same_id_in_every_avatar_is_not_the_users() {
+        const NO_LINK: &str = "https://cdn.discordapp.com/embed/avatars/1.png?size=40&xxxxxxxxxxxx";
+        let (log, _lines) = logging();
+        // Only the viewer has a status: the scan finds `ME` in every avatar.
+        // SAFETY: as in `hook`.
+        let mut h = unsafe {
+            RingHook::new(
+                holding(NO_LINK, USER),
+                stand_in::BUILDERS,
+                (|u| (u == ME).then_some(Status::Online)) as fn(u64) -> Option<Status>,
                 Some(STATUS_AT),
                 record,
                 log,
@@ -962,22 +1152,18 @@ mod tests {
         for _ in 0..LEARN_FROM {
             render(&mut h);
         }
-        assert!(
-            lines_of(&lines)
-                .iter()
-                .any(|l| l.contains(&format!("user's id at +{:#x}", ID_WORD * 8))),
-        );
-        // The same user's avatar, now without a link (its picture already decoded).
-        h.memory = with_id(
-            avatar("https://cdn.discordapp.com/embed/avatars/1.png?size=40&xxxxxxxxxxxx"),
-            avatar_at,
-        );
-        assert_eq!(
-            render(&mut h),
-            [(avatar_at + STATUS_AT, NO_STATUS)],
-            "a ring by the id"
-        );
-        assert_eq!(h.memo().counts.by_id, 1);
+        assert_eq!(h.memo().learned, None);
+        let before = h.memo().counts.rings;
+        render(&mut h);
+        assert_eq!(h.memo().counts.rings, before, "no ring by the viewer's id");
+    }
+
+    #[test]
+    fn ids_are_told_from_pointers() {
+        assert!(snowflake(USER));
+        assert!(snowflake(ME));
+        assert!(!snowflake(0x7ff6_1234_5678));
+        assert!(!snowflake(u64::MAX - 1));
     }
 
     thread_local! {
@@ -1009,7 +1195,17 @@ mod tests {
             )
         };
         h.clock = now;
-        let rings = |h: &mut RingHook<Bytes, fn(u64) -> Option<Status>>| render(h).len();
+        // The rings of one render (a summary in between starts the count again).
+        let rings = |h: &mut RingHook<Bytes, fn(u64) -> Option<Status>>| {
+            let before = h.memo().counts.rings;
+            render(h);
+            let after = h.memo().counts.rings;
+            if after >= before {
+                after - before
+            } else {
+                after
+            }
+        };
         KNOWN.with(|k| k.set(true));
         assert_eq!(rings(&mut h), 1);
         KNOWN.with(|k| k.set(false));
