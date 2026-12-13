@@ -1108,6 +1108,10 @@ fn the_title_bar_button_opens_the_picker_with_every_quest_checked() {
         },
     );
     assert_eq!(st.lock().phase, Phase::Picker);
+    // Each hop is said once for the live checks: the click came, the window left the plugin.
+    let said = |h: &Rec, key: &str| h.logs.iter().filter(|l| l.contains(key)).count();
+    assert_eq!(said(&h, "window was asked for (title_bar)"), 1);
+    assert_eq!(said(&h, "window went to the client"), 1);
     let m = last_window(&h);
     assert_eq!(m.title, "QuestMaster v2.0.0");
     assert_eq!(m.check(), Ok(()));

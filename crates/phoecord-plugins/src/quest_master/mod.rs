@@ -683,7 +683,7 @@ impl Engine {
                     self.claim_wake_now(host, &id);
                 }
                 Cmd::Refresh => self.refresh(host),
-                Cmd::Open => self.ui_ask(host),
+                Cmd::Open => self.ui_ask(host, "command"),
                 Cmd::Consent { app, yes, remember } => self.consent_cmd(host, app, yes, remember),
             }
         }

@@ -755,7 +755,10 @@ impl Engine {
 
     /// The user asked for the window: [`Engine::ui_show`], and a notification if it cannot be
     /// shown.
-    pub(super) fn ui_ask(&mut self, host: &mut dyn Host) {
+    pub(super) fn ui_ask(&mut self, host: &mut dyn Host, from: &str) {
+        // Said for the live checks: a click that reached the plugin (one per click).
+        let line = host.t("qm-ui-asked", &[("from", from)]);
+        host.log(&line);
         self.ui_show(host);
         self.ui.asked = true;
     }
@@ -765,8 +768,8 @@ impl Engine {
             UiEvent::TitleBarAction {
                 entry: TITLE_BUTTON,
                 ..
-            }
-            | UiEvent::SettingsPageAction { entry: PAGE } => self.ui_ask(host),
+            } => self.ui_ask(host, "title_bar"),
+            UiEvent::SettingsPageAction { entry: PAGE } => self.ui_ask(host, "settings_page"),
             UiEvent::ModalAction {
                 modal: WINDOW,
                 action,
@@ -971,6 +974,11 @@ impl Engine {
                 Ok(()) => {
                     self.ui.drawn = Some(modal);
                     self.ui.drawn_at = Some(now);
+                    // Once per ask, for the live checks: the window left the plugin.
+                    if std::mem::take(&mut self.ui.asked) {
+                        let line = host.t("qm-ui-window-sent", &[]);
+                        host.log(&line);
+                    }
                 }
                 // The host draws no windows: the commands and the log remain. Say why, once per
                 // try, so a window that never shows is not silent.
