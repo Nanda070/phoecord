@@ -1882,9 +1882,187 @@ pub fn prepare_linux_settings(
     })
 }
 
-/// The settings section's render and switch row functions from the structural locators (Linux,
-/// where the Windows AOBs do not apply).
-#[cfg(target_os = "linux")]
+/// The settings section on macOS (P.89): as [`prepare_linux_settings`], with every client function
+/// that returns through `x8` called through a thunk (`crate::macos::call::sret_thunk`). The
+/// page's extras whose arm64 shapes are not read yet (styling, text fields, frame requests, the
+/// dismiss stack, the pane's title) stay off; the page works without them.
+#[cfg(target_os = "macos")]
+pub fn prepare_macos_settings(
+    log: &Logger,
+    set: &mut crate::hook::HookSet,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    image_end: usize,
+) -> Option<MacSettings> {
+    use crate::hooks::found::SidebarList;
+    use crate::hooks::{element, settings_page, settings_sidebar, switch};
+    let abs = |rva: u32| base + rva as usize;
+    let off = |why: &str| -> Option<MacSettings> {
+        log.log(&format!("settings page: off ({why})"));
+        None
+    };
+    let found = match structural_settings_page() {
+        Ok(found) => found,
+        Err(e) => return off(&e),
+    };
+    let (builders, string, sidebar, clicks) = match scan.element_builders().and_then(|b| {
+        Ok((
+            b,
+            scan.element_text()?,
+            scan.settings_sidebar()?,
+            scan.element_clicks()?,
+        ))
+    }) {
+        Ok(all) => all,
+        Err(e) => return off(&e.to_string()),
+    };
+    if sidebar.target.list != SidebarList::Register {
+        return off(&format!(
+            "the sidebar's list is caught as {:?}, not a blr",
+            sidebar.target.list
+        ));
+    }
+    let build = Some(scan.build);
+    let (Some(switch_layout), Some(page_byte), Some(captures)) = (
+        switch::layout_for_build(build),
+        settings_page::page_byte_for_build(build),
+        settings_sidebar::captures_for_build(build),
+    ) else {
+        return off("no layouts for this build");
+    };
+    // The functions that return a value through `x8`, called the x86-64 way through a thunk each.
+    let thunks = [
+        builders.rva,
+        builders.target.into_any_rva,
+        string.rva,
+        found.switch_row_rva,
+        found.switch_label_rva,
+        found.switch_into_any_rva,
+        sidebar.target.row_rva,
+        sidebar.target.clone_context_rva,
+        sidebar.target.clone_weak_rva,
+    ]
+    .map(|rva| crate::macos::call::sret_thunk(abs(rva)));
+    let [
+        Ok(div),
+        Ok(into_any),
+        Ok(text),
+        Ok(switch_row),
+        Ok(switch_label),
+        Ok(switch_into_any),
+        Ok(row),
+        Ok(clone_context),
+        Ok(clone_weak),
+    ] = thunks
+    else {
+        return off("cannot place the thunks of the client's functions");
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, or a
+    // thunk that calls it with the arguments in arm64's registers.
+    let (builders, switches) = unsafe {
+        (
+            element::Builders::at(div, abs(builders.target.push_child_rva), into_any)
+                .with_text(text)
+                .with_clicks(crate::hooks::click::Clicks::at(
+                    abs(clicks.target.interactivity_rva),
+                    abs(clicks.target.alloc_rva),
+                )),
+            switch::Switches::at(switch_row, switch_label, switch_into_any, switch_layout),
+        )
+    };
+    log.log(
+        "settings page: unstyled, without text fields, frame requests, the dismiss stack or the \
+         pane's title (their arm64 shapes are not read yet)",
+    );
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    let host = match settings_host_of_process() {
+        Ok(host) => host,
+        Err(e) => return off(&e),
+    };
+    let page = settings_page::Page {
+        fields: std::sync::Mutex::default(),
+        builders,
+        switches,
+        host: host.clone(),
+        frames: None,
+        escape: crate::hooks::modal::escape_down,
+        dismiss: None,
+        viewport: crate::hooks::modal::client_height,
+        transitions: std::sync::Mutex::new(crate::ui::transitions::Transitions::new(false)),
+    };
+    // SAFETY: each address is the unique match of its locator in this image (or a thunk calling
+    // it), and the vtable is the one the row builder loads.
+    let rows = unsafe {
+        let function = |at: usize| std::mem::transmute::<usize, element::Two>(at);
+        settings_sidebar::Sidebar::new(
+            &crate::hooks::ProcessMemory,
+            settings_sidebar::Functions {
+                row: std::mem::transmute::<usize, settings_sidebar::RowFn>(row),
+                push: function(abs(sidebar.target.push_rva)),
+                clone_context: function(clone_context),
+                clone_weak: function(clone_weak),
+            },
+            abs(sidebar.target.row_vtable_rva),
+            captures,
+        )
+    };
+    let rows = match rows {
+        Ok(rows) => rows,
+        Err(e) => return off(&format!("sidebar: {e:?}")),
+    };
+    let before = set.len();
+    // SAFETY: the render is the unique match of its locator in this image; its entry takes the
+    // arm64 call through a stub that moves `x8` first.
+    let prepared = unsafe {
+        settings_page::prepare(
+            set,
+            abs(found.render_rva),
+            page_byte,
+            page,
+            hook_log.clone(),
+        )
+    }
+    .and_then(|()| settings_sidebar::prepare_list_call(rows, host, hook_log));
+    if let Err(e) = prepared {
+        let _ = set.roll_back(before);
+        return off(&e.to_string());
+    }
+    Some(MacSettings {
+        list_call: sidebar.rva,
+        base,
+        image_end,
+    })
+}
+
+/// A prepared macOS settings section, to finish once its set is installed.
+#[cfg(target_os = "macos")]
+pub struct MacSettings {
+    list_call: u32,
+    base: usize,
+    image_end: usize,
+}
+
+/// Points the sidebar's list call at PhoeCord's section, once the page render it opens is hooked.
+#[cfg(target_os = "macos")]
+pub fn start_macos_settings(log: &Logger, s: MacSettings) {
+    let site = s.base + s.list_call as usize;
+    // SAFETY: `site` is the sidebar render's `blr` to the list's method in this client
+    // (`SidebarList::Register` checked), and the section's state is prepared.
+    match unsafe { crate::hooks::settings_sidebar::redirect_blr(site, s.image_end) } {
+        Ok(()) => log.log(&format!(
+            "settings sidebar: list caught at the render's blr (rva {:#x})",
+            s.list_call
+        )),
+        Err(e) => log.log(&format!(
+            "settings sidebar: not installed ({e}); PhoeCord's pages cannot be opened"
+        )),
+    }
+}
+
+/// The settings section's render and switch row functions from the structural locators (Linux
+/// and macOS, where the Windows AOBs do not apply).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn structural_settings_page() -> Result<crate::locators::settings_page::SettingsPage, String> {
     let fns = match crate::structural::current().map(|s| s.targets.settings_page.clone()) {
         Some(Ok(fns)) => fns,
