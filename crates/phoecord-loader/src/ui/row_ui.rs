@@ -440,9 +440,8 @@ fn logged(
             } else {
                 Tone::Muted
             };
-            let history = history_lines(mark, tone, ctx);
-            let key = Key::new("ml-history", id, mark.changes.len() as u64);
-            let mut parts = vec![ctx.enter(history, key)];
+            // Shown at once on a click: an entrance here read as a lag (owner, live 2026-12-13).
+            let mut parts = vec![history_lines(mark, tone, ctx)];
             if !s.inline_edits && ctx.clickable {
                 let press = ctx.press("history", id, RowAction::History(id));
                 parts.push(Node::link(
