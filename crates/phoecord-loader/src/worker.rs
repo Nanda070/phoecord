@@ -1262,6 +1262,7 @@ impl crate::hooks::menu_sink::MenuSink for IpcMenu {
                                 }
                                 "spoiler_mode" => phoecord_plugins::spoiler_mode::shared_armed(),
                                 "fake_deafen" => phoecord_plugins::fake_deafen::shared_on(),
+                                "silent_typing" => phoecord_plugins::silent_typing::shared_on(),
                                 _ => return,
                             };
                             flag.store(on, std::sync::atomic::Ordering::Relaxed);
@@ -2924,6 +2925,20 @@ pub fn chat_bar_surface(
         .and_then(|t| t.get("showButton"))
         .and_then(toml::Value::as_bool)
         == Some(false);
+    let typing = phoecord_plugins::silent_typing::shared_on();
+    let typing_setting = |key: &str| {
+        config
+            .plugins
+            .get("silent_typing")
+            .and_then(|t| t.get(key))
+            .and_then(toml::Value::as_bool)
+    };
+    // The button starts as the config's `isEnabled` (Vencord's default: on).
+    if let Some(v) = typing_setting("isEnabled") {
+        typing.store(v, std::sync::atomic::Ordering::Relaxed);
+    }
+    // SilentTyping's button is shown only with `showIcon = true`, as in Vencord (default off).
+    let typing_hidden = typing_setting("showIcon") != Some(true);
     let states: chat_bar::States = Box::new(move |plugin, entry| {
         let on =
             |flag: &std::sync::atomic::AtomicBool| flag.load(std::sync::atomic::Ordering::Relaxed);
@@ -2933,13 +2948,16 @@ pub fn chat_bar_surface(
             }
             ("spoiler_mode", phoecord_plugins::spoiler_mode::BUTTON) => Some(on(&spoiler)),
             ("fake_deafen", phoecord_plugins::fake_deafen::BUTTON) => Some(on(&deafen)),
+            ("silent_typing", phoecord_plugins::silent_typing::BUTTON) => Some(on(&typing)),
             _ => None,
         }
     });
     // QuickReply's button shows the message picked ("↩ name") and is hidden while none is.
     let reply = phoecord_plugins::quick_reply::shared_reply();
     let texts: chat_bar::Texts = Box::new(move |plugin, entry| {
-        if deafen_hidden && plugin == "fake_deafen" {
+        if (deafen_hidden && plugin == "fake_deafen")
+            || (typing_hidden && plugin == "silent_typing")
+        {
             return Some(None);
         }
         (plugin == "quick_reply" && entry == phoecord_plugins::quick_reply::CANCEL)
