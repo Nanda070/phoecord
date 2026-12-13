@@ -919,8 +919,12 @@ pub fn execute(actions: &[Action], restart_proxy: &dyn Fn() -> Result<()>) -> Re
     for a in actions {
         match a {
             Action::Spawn { program, args } => {
+                // The setup must not inherit the "this is the copy without a window" mark of a
+                // `phoecord launch` that started it: what it starts has to decide for itself
+                // (`phoecord-cli`'s `detach`).
                 Command::new(program)
                     .args(args)
+                    .env_remove("PHOECORD_DETACHED")
                     .spawn()
                     .with_context(|| format!("starting {}", program.display()))?;
                 exit = true;
@@ -1948,7 +1952,9 @@ mod tests {
                 "{switch}"
             );
         }
-        assert!(nsi.contains("phoecord.exe\" resume-launch"));
+        // The console programs are started hidden (a plain `Exec` opens a visible console).
+        assert!(nsi.contains("phoecord.exe' 'resume-launch' SW_HIDE"));
+        assert!(nsi.contains("phoecord.exe' 'run' SW_HIDE"));
         assert!(nsi.contains("Function .onInstFailed"));
     }
 

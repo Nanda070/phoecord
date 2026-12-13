@@ -529,7 +529,9 @@ SectionEnd
   ${GetOptions} $CMDLINE "/LAUNCHCLIENT" $R0
   ${IfNot} ${Errors}
   ${AndIf} ${FileExists} "$INSTDIR\phoecord.exe"
-    Exec '"$INSTDIR\phoecord.exe" resume-launch'
+    ; Hidden: phoecord.exe is a console program and a plain `Exec` opens a console window that
+    ; the user then sees through the whole start (owner, 2026-12-13).
+    ExecShell "open" '$INSTDIR\phoecord.exe' 'resume-launch' SW_HIDE
   ${EndIf}
 !macroend
 
@@ -655,7 +657,7 @@ Function .onInstSuccess
   ClearErrors
   ${GetOptions} $CMDLINE "/LAUNCHPROXY" $R0
   IfErrors proxy_done 0
-    Exec '"$INSTDIR\phoecord.exe" run'
+    ExecShell "open" '$INSTDIR\phoecord.exe' 'run' SW_HIDE
     ; The client's launch below finds this proxy instead of starting its own.
     Sleep 1500
   proxy_done:

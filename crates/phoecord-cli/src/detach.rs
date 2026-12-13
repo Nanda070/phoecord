@@ -27,6 +27,14 @@ pub fn wanted(console_processes: Option<u32>, already: bool) -> bool {
     !already && console_processes == Some(1)
 }
 
+/// Whether the copy's mark ([`ENV`]) still counts: a mark that is set but whose process sits on
+/// a visible console was inherited (from the `phoecord launch` that started the setup that started
+/// this) and not set by [`relaunch_hidden`], whose copy has a console without a window.
+#[cfg(any(windows, test))]
+pub fn already_hidden(marked: bool, console_visible: bool) -> bool {
+    marked && !console_visible
+}
+
 /// The log file of the copy without a window.
 #[cfg(any(windows, test))]
 pub fn log_path(data: &Path) -> PathBuf {
@@ -47,13 +55,26 @@ fn console_processes() -> Option<u32> {
     (n > 0).then_some(n)
 }
 
+/// Whether this process's console has a window the user can see.
+#[cfg(windows)]
+fn console_visible() -> bool {
+    use windows_sys::Win32::System::Console::GetConsoleWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+    // SAFETY: both calls take no pointers; a null window is "no console window".
+    unsafe {
+        let w = GetConsoleWindow();
+        !w.is_null() && IsWindowVisible(w) != 0
+    }
+}
+
 /// Starts this program again without a window when [`wanted`], and then returns `true`: the
 /// caller exits. Any failure leaves this process running in its window, as before.
 #[cfg(windows)]
 pub fn relaunch_hidden(data: &Path) -> bool {
     use std::os::windows::process::CommandExt;
     use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
-    if !wanted(console_processes(), std::env::var_os(ENV).is_some()) {
+    let already = already_hidden(std::env::var_os(ENV).is_some(), console_visible());
+    if !wanted(console_processes(), already) {
         return false;
     }
     let Ok(exe) = std::env::current_exe() else {
@@ -97,6 +118,12 @@ mod tests {
             "no console at all (the installer window, a restart)"
         );
         assert!(!wanted(Some(1), true), "the copy never starts another");
+        assert!(already_hidden(true, false), "the copy's own hidden console");
+        assert!(
+            !already_hidden(true, true),
+            "a mark inherited into a visible console"
+        );
+        assert!(!already_hidden(false, false));
         assert_eq!(
             log_path(Path::new("d")),
             Path::new("d").join("phoecord.log")

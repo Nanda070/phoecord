@@ -4,6 +4,14 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- The app: Settings → Updates has a "Check for updates" button. It checks GitHub right now (not once an hour), says "up to date" or "PhoeCord X is available", and "Update now" downloads, verifies and installs it at once.
+
+### Fixed
+
+- An update no longer leaves a console window open: the setup starts `phoecord run` and `phoecord resume-launch` hidden, and a copy that inherited the "no window" mark from the old launch still hides its own console.
+
 ## [1.0.3] - 2026-12-13
 
 PhoeCord 1.0.3: new VoiceChatDoubleClick, CtrlEnterSend and MemberCount, copy and save in the avatar viewer; the message menu shows plugin entries only where they fit; CallTimer sits on the "Voice Connected" line on every screen; plugin buttons are icons; an update now shows a splash and says it is ready within seconds; NoReplyMention, ImageFilename and ServerListIndicators fixes; 16 plugins removed and CustomRPC archived.

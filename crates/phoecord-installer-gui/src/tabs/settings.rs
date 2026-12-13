@@ -184,10 +184,39 @@ impl App {
                 }
                 _ => {}
             }
-            widgets::caption(ui, &line);
-            if let Some(crate::update::Note::Ready(v)) = &app.update_note {
+            let checked = match &app.update_check {
+                crate::update::CheckState::Checking => {
+                    Some(app.tr.t("gui-settings-update-checking"))
+                }
+                crate::update::CheckState::UpToDate(v) => {
+                    Some(app.tr.f("gui-settings-update-uptodate", &[("version", v)]))
+                }
+                crate::update::CheckState::Available(v) => {
+                    Some(app.tr.f("gui-settings-update-available", &[("version", v)]))
+                }
+                crate::update::CheckState::Portable => {
+                    Some(app.tr.t("gui-settings-update-portable"))
+                }
+                crate::update::CheckState::Failed(why) => Some(
+                    app.tr
+                        .f("gui-settings-update-check-failed", &[("why", why)]),
+                ),
+                _ => None,
+            };
+            widgets::caption(ui, checked.as_deref().unwrap_or(&line));
+            ui.add_space(theme::S1);
+            let label = app.tr.t("gui-settings-update-check");
+            if Button::new(&label, Kind::Secondary)
+                .enabled(!app.update_check.is_checking())
+                .show(ui)
+                .clicked()
+            {
+                app.update_check = crate::update::CheckState::Checking;
+                crate::update::check_now(&app.backend);
+            }
+            if let Some(crate::update::Note::Ready(_)) = &app.update_note {
                 // A newer release is downloaded and checked: install it now.
-                let label = app.tr.f("gui-update-to", &[("version", v)]);
+                let label = app.tr.t("gui-settings-update-now");
                 ui.add_space(theme::S1);
                 if Button::new(&label, Kind::Primary).show(ui).clicked()
                     && let Err(why) = crate::update::install_now(&app.backend.mode)

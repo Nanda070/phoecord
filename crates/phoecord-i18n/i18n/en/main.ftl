@@ -796,14 +796,20 @@ cli-upgrade-check-failed = the update check failed: { $why }
 
 # Updates of PhoeCord itself (task 2.4.5)
 gui-settings-update = Updates
-gui-settings-update-hint = PhoeCord checks GitHub for a new release once an hour, downloads it, checks it against the release's SHA256SUMS and installs it the next time this window opens. The check tells GitHub your IP address.
+gui-settings-update-hint = PhoeCord checks GitHub for a new release once an hour, downloads it, checks it against the release's SHA256SUMS and installs it the next time this window opens. "Check for updates" does the same right now. The check tells GitHub your IP address.
+gui-settings-update-check = Check for updates
+gui-settings-update-checking = Checking…
+gui-settings-update-uptodate = PhoeCord is up to date ({ $version }).
+gui-settings-update-available = PhoeCord { $version } is available.
+gui-settings-update-now = Update now
+gui-settings-update-portable = PhoeCord Portable is updated by its launcher, not from this window.
+gui-settings-update-check-failed = The check failed: { $why }
 gui-settings-update-switch = Install updates automatically
 gui-settings-update-version = This is PhoeCord { $version }.
 gui-settings-update-manual = PhoeCord { $version } is out. This copy is not updated automatically: { $page }
 gui-update-applied = PhoeCord was updated from { $from } to { $to }.
 gui-update-failed = The update could not be installed: { $why }
 gui-update-ready = PhoeCord { $version } is downloaded. It is installed the next time this window opens.
-gui-update-to = Update to { $version }
 gui-update-manual = PhoeCord { $version } is out. See Settings.
 gui-splash-updating = Updating PhoeCord to { $version }…
 gui-splash-failed = The update did not install. Starting Discord anyway.

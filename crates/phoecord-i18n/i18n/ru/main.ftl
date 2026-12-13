@@ -801,14 +801,20 @@ cli-upgrade-check-failed = проверка обновлений не удала
 
 # Обновления самого PhoeCord (задача 2.4.5)
 gui-settings-update = Обновления
-gui-settings-update-hint = Раз в час PhoeCord проверяет новый релиз на GitHub, скачивает его, сверяет с SHA256SUMS релиза и устанавливает при следующем открытии этого окна. Проверка сообщает GitHub ваш IP-адрес.
+gui-settings-update-hint = Раз в час PhoeCord проверяет новый релиз на GitHub, скачивает его, сверяет с SHA256SUMS релиза и устанавливает при следующем открытии этого окна. «Проверить обновления» делает то же самое прямо сейчас. Проверка сообщает GitHub ваш IP-адрес.
+gui-settings-update-check = Проверить обновления
+gui-settings-update-checking = Проверяю…
+gui-settings-update-uptodate = У вас последняя версия PhoeCord ({ $version }).
+gui-settings-update-available = Вышел PhoeCord { $version }.
+gui-settings-update-now = Обновить сейчас
+gui-settings-update-portable = PhoeCord Portable обновляет его лаунчер, а не это окно.
+gui-settings-update-check-failed = Не удалось проверить: { $why }
 gui-settings-update-switch = Устанавливать обновления автоматически
 gui-settings-update-version = Это PhoeCord { $version }.
 gui-settings-update-manual = Вышел PhoeCord { $version }. Эта копия не обновляется сама: { $page }
 gui-update-applied = PhoeCord обновлён с { $from } до { $to }.
 gui-update-failed = Обновление не установилось: { $why }
 gui-update-ready = PhoeCord { $version } скачан. Он установится при следующем открытии этого окна.
-gui-update-to = Обновить до { $version }
 gui-update-manual = Вышел PhoeCord { $version }. Подробнее в настройках.
 gui-splash-updating = Обновляем PhoeCord до { $version }…
 gui-splash-failed = Обновление не установилось. Всё равно запускаем Discord.
