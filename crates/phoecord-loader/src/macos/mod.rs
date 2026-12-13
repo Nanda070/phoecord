@@ -20,6 +20,9 @@ pub mod start;
 /// The inline detour on arm64: a 16-byte absolute jump and a relocated opening.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod detour;
+/// The constructor and the worker thread.
+#[cfg(all(target_os = "macos", target_arch = "aarch64", feature = "dll"))]
+pub mod entry;
 #[cfg(target_os = "macos")]
 pub mod mach;
 #[cfg(target_os = "macos")]
