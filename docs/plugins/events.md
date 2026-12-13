@@ -155,13 +155,13 @@ List `"ui:user_menu_action"` (and so on) in `events`. Rust: `Event::Ui(UiEvent::
 
 ### `chat_bar_action`
 
-A click on a button your plugin put over the chat input (task 2.3.15): a `[[menu]]` entry with `kind = "chat_bar"` (`MenuEntry::in_menu(MenuKind::ChatBar)` in Rust). Its label is the button's text, so put an emoji in it if you want an icon. Phoenix shows at most four plugin buttons, in run order, left of the client's own; delivered only to the plugin that declared the button. Payload: `{"entry"}`. List `"ui:chat_bar_action"` in `events`. Rust: `Event::Ui(UiEvent::ChatBarAction { entry })`.
+A click on a button your plugin put over the chat input (task 2.3.15): a `[[menu]]` entry with `kind = "chat_bar"` (`MenuEntry::in_menu(MenuKind::ChatBar)` in Rust). Its label is the button's text; add `icon = "<client icon name>"` (as the context-menu entries use) and since 1.0.3 the button is drawn as that icon instead, with the label as its tooltip. Phoenix shows at most four plugin buttons, in run order, left of the client's own; delivered only to the plugin that declared the button. Payload: `{"entry"}`. List `"ui:chat_bar_action"` in `events`. Rust: `Event::Ui(UiEvent::ChatBarAction { entry })`.
 
 
 
 ### `server_list_action`
 
-A click on a button your plugin put under Home in the server list (task 2.4.24): a `[[menu]]` entry with `kind = "server_list"` (`MenuEntry::in_menu(MenuKind::ServerList)` in Rust). Its label is the button's text. Phoenix shows at most four plugin buttons, in run order; delivered only to the plugin that declared the button. Payload: `{"entry"}`. List `"ui:server_list_action"` in `events`. Rust: `Event::Ui(UiEvent::ServerListAction { entry })`. Built-in plugins only switch the wrap on for now.
+A click on a button your plugin put under Home in the server list (task 2.4.24): a `[[menu]]` entry with `kind = "server_list"` (`MenuEntry::in_menu(MenuKind::ServerList)` in Rust). Its label is the button's text; with `icon = "<client icon name>"` (1.0.3) it is a round icon button and the label is its tooltip. Phoenix shows at most four plugin buttons, in run order; delivered only to the plugin that declared the button. Payload: `{"entry"}`. List `"ui:server_list_action"` in `events`. Rust: `Event::Ui(UiEvent::ServerListAction { entry })`. Built-in plugins only switch the wrap on for now.
 
 ### `title_bar_action`
 

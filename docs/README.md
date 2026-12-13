@@ -14,7 +14,7 @@ One index page for `docs/`. The working rules are in [`AGENTS.md`](AGENTS.md) (t
 | Phase 1 (closed 26.11.2026, history) | [`phase-1/README.md`](phase-1/README.md) (tasks and where the open ones went), [`phase-1/ai/`](phase-1/ai/) (spec, plan, ledger) |
 | What is planned overall | [`ROADMAP.md`](ROADMAP.md) (stages; task status lives in the plan's README) |
 | Something broke | [`RUNBOOK.md`](RUNBOOK.md) |
-| What a release says to users | [`releases/`](releases/) (`<version>.md`: the short release notes of 0.10.2 and later, 1.0.0 the newest; the long history is in [`CHANGELOG.md`](CHANGELOG.md)) |
+| What a release says to users | [`releases/`](releases/) (`<version>.md`: the short release notes of 0.10.2 and later, 1.0.3 the newest; the long history is in [`CHANGELOG.md`](CHANGELOG.md)) |
 | Live checks of Phase 2 (task 2.5.1) | [`phase-2/checks-2.5.1.md`](phase-2/checks-2.5.1.md) (Windows), [`phase-2/checks-2.5.1-macos.md`](phase-2/checks-2.5.1-macos.md), [`phase-2/live-plan-2.4.30.md`](phase-2/live-plan-2.4.30.md) |
 | Looking for a past decision | [`DECISIONS.md`](DECISIONS.md) (every `Ruling:` from the ledgers, by plan), [`CHANGELOG.md`](CHANGELOG.md) (what shipped and when) |
 | Who owns what, access and secrets | [`GOVERNANCE.md`](GOVERNANCE.md) |
