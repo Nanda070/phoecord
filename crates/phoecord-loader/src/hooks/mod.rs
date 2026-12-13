@@ -131,6 +131,9 @@ pub mod status_bubble_probe;
 /// VoiceChatDoubleClick (P.74): a voice channel joins on the second click.
 pub mod voice_join;
 pub use crate::found;
+/// MessageLogger's red text where the client takes the body's colour: the body builder.
+#[cfg(feature = "dll")]
+pub mod body_tint;
 /// CtrlEnterSend (P.87): Enter and Ctrl+Enter swap in the message box.
 pub mod ctrl_enter;
 /// Env switches to find which half of the settings section a crash needs (task 2.3.24).

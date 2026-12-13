@@ -273,6 +273,9 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "modifier state",
     "avatar",
     "member nodes",
+    "message row",
+    "message row body",
+    "message body colors",
 ];
 
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
@@ -331,6 +334,32 @@ pub struct Layouts {
     /// layout, and how a row's view element keeps it (`hooks::message_body`).
     #[serde(default = "not_decoded")]
     pub message_body: Found<body::MessageBodyLayout>,
+    /// Sunbird's body builder (`locate::message::message_body`) as `hooks::body_tint` hooks it on
+    /// 2.0.x: the function `MessageRow::render` calls to build the message's body, where the
+    /// message keeps its id and where the config it is given keeps the body text's colours.
+    #[serde(default = "not_decoded")]
+    pub body_colors: Found<BodyColorsLayout>,
+}
+
+/// The message body's builder as `hooks::body_tint` hooks it: `build` an RVA (its first argument
+/// is the message, the second the row's config), `message_id` the offset of the id in the
+/// message, `row_colors` the offset in the config of the body text's `0xRRGGBBAA` colours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BodyColorsLayout {
+    pub build: usize,
+    pub message_id: usize,
+    pub row_colors: usize,
+}
+
+/// [`BodyColorsLayout`] from Sunbird's locators: the builder `MessageRow::render` calls.
+fn body_colors(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<BodyColorsLayout> {
+    let row = locate::message::message_row(ix)?;
+    let body = locate::message::message_body(ix, row.func)?;
+    Ok(BodyColorsLayout {
+        build: rva(body.func),
+        message_id: body.message_id,
+        row_colors: body.row_colors,
+    })
 }
 
 /// The message row's render as `hooks::message_row` wraps it where no table names one (2.0.x):
@@ -386,6 +415,7 @@ impl Layouts {
             member_nodes: Err(why.to_owned()),
             message_row: Err(why.to_owned()),
             message_body: Err(why.to_owned()),
+            body_colors: Err(why.to_owned()),
         }
     }
 
@@ -409,6 +439,7 @@ impl Layouts {
             member_nodes: views::member_nodes(ix, rva),
             message_row: message_row(ix, rva),
             message_body: body::message_body(ix, rva),
+            body_colors: body_colors(ix, rva),
         }
     }
 
@@ -508,6 +539,13 @@ impl Layouts {
             (
                 "message row body",
                 self.message_body
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "message body colors",
+                self.body_colors
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),

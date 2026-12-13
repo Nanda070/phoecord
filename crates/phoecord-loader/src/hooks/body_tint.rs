@@ -1,0 +1,267 @@
+//! MessageLogger's red text (`deleteStyle = "text"`) where the client takes the body text's
+//! colour: an inline hook on the message body's builder.
+//!
+//! Ported from Sunbird's message body tint (`runtime-desktop/src/accessories.rs`,
+//! `install_body_tint` / `tinting_body`; github.com/sunbird-tools/sunbird, EUPL-1.2), which its
+//! `message-logger` plugin draws deleted messages in red with. `MessageRow::render` calls the
+//! body's builder (`build_message_body(&message, &mut config, ..)`, sigs'
+//! `locate::message::message_body`) with a config on its own stack; the config keeps the body
+//! text's colours as `0xRRGGBBAA` words (`row_colors`): the default one at `+0` and the one of a
+//! message still sending at `+0x34`. The builder bakes them into the text it lays out, so a colour
+//! written onto the body's `Div`s afterwards loses to them (the text stayed white live on Stable
+//! 2.0.101321, 2026-12-13). For a deleted message the hook puts the red into both words while the
+//! builder runs and puts the client's colours back after. Links, mentions and code keep their own
+//! colours (they are not the body's default text colour), as in Sunbird.
+//!
+//! On Stable 2.0.101321 the builder is the one function `MessageRow::render` calls with the
+//! config (the message id at `+0x1f8`, the colours at `config + 0xd0`), and the caller fills the
+//! colours by copying 0x48 bytes (18 colours) out of a theme global, so `+0x34` is inside it.
+//!
+//! Nothing but the config the builder is handed is written, at offsets decoded from this image,
+//! and only when the default colour read there is not a transparent one.
+
+/// The colour of a message still sending, after the default one in `row_colors` (Sunbird's
+/// `ROW_COLORS_MUTED_DELTA`).
+pub const MUTED_DELTA: usize = 0x34;
+
+/// Sunbird's red as GPUI packs a colour, `0xRRGGBBAA`.
+pub const RED_RGBA: u32 = rgba(phoecord_plugins::message_logger::RED);
+
+/// A `0xAARRGGBB` colour (`0x00RRGGBB` taken as opaque) as GPUI's `0xRRGGBBAA`.
+pub const fn rgba(argb: u32) -> u32 {
+    let a = (argb >> 24) & 0xFF;
+    let a = if a == 0 && argb != 0 { 0xFF } else { a };
+    ((argb & 0x00FF_FFFF) << 8) | a
+}
+
+/// Where the builder's arguments keep what the hook reads and writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    /// The message id in the message (the first argument).
+    pub message_id: usize,
+    /// The body text's colours in the config (the second argument).
+    pub row_colors: usize,
+}
+
+/// Runs `build` with the body text in `color` when `red(id)` says the message is drawn in red,
+/// and puts the config's colours back after.
+///
+/// # Safety
+/// `message` and `config` must be the builder's live arguments, `message + layout.message_id`
+/// 8 readable bytes and `config + layout.row_colors + MUTED_DELTA + 4` writable (the layout
+/// decoded from this image's builder).
+pub unsafe fn tinting<R>(
+    message: *const u8,
+    config: *mut u8,
+    layout: Layout,
+    color: u32,
+    red: impl FnOnce(u64) -> bool,
+    build: impl FnOnce() -> R,
+) -> R {
+    if message.is_null() || config.is_null() {
+        return build();
+    }
+    // SAFETY: what the caller promises.
+    let id = unsafe {
+        message
+            .add(layout.message_id)
+            .cast::<u64>()
+            .read_unaligned()
+    };
+    if id == 0 || !red(id) {
+        return build();
+    }
+    // SAFETY: what the caller promises; the two words are the config's own, put back below.
+    unsafe {
+        let default = config.add(layout.row_colors).cast::<u32>();
+        let muted = config.add(layout.row_colors + MUTED_DELTA).cast::<u32>();
+        let (saved_default, saved_muted) = (default.read_unaligned(), muted.read_unaligned());
+        // A text colour the client draws with is not transparent: anything else is not the
+        // block this hook was written against, and is left alone.
+        if saved_default & 0xFF == 0 {
+            return build();
+        }
+        default.write_unaligned(color);
+        muted.write_unaligned(color);
+        let out = build();
+        default.write_unaligned(saved_default);
+        muted.write_unaligned(saved_muted);
+        out
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use install::prepare;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod install {
+    use super::*;
+    use crate::hook::{HookError, HookSet};
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Windows x64: the builder takes the message and the config, then up to five more words
+    /// (Sunbird passes seven). Twelve words are passed on; the spare ones are the caller's own
+    /// stack, which the builder never looks at.
+    type BuildFn = unsafe extern "C-unwind" fn(
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+    ) -> usize;
+
+    type Red = Box<dyn Fn(u64) -> bool + Send + Sync>;
+
+    static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+    static STATE: OnceLock<(Layout, Red)> = OnceLock::new();
+
+    /// Prepares the hook over the body builder at `target`; the caller installs the set. `red`
+    /// says whether a message's body is drawn in red.
+    ///
+    /// # Safety
+    /// `target` must be the entry of the message body builder located in this image, `layout`
+    /// decoded from it.
+    pub unsafe fn prepare(
+        set: &mut HookSet,
+        target: usize,
+        layout: Layout,
+        red: Red,
+    ) -> Result<(), HookError> {
+        if STATE.set((layout, red)).is_err() {
+            return Ok(());
+        }
+        // SAFETY: what the caller promises; the detour has the target's ABI.
+        let hook = unsafe { set.add(target as *const (), detour as BuildFn as *const ()) }?;
+        ORIGINAL.store(hook.original() as usize, Ordering::Release);
+        Ok(())
+    }
+
+    unsafe extern "C-unwind" fn detour(
+        message: usize,
+        config: usize,
+        c: usize,
+        d: usize,
+        e: usize,
+        f: usize,
+        g: usize,
+        h: usize,
+        i: usize,
+        j: usize,
+        k: usize,
+        l: usize,
+    ) -> usize {
+        // SAFETY: stored before the hook was enabled, so it is the trampoline.
+        let original: BuildFn = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
+        // SAFETY: the client's own arguments, unchanged.
+        let build = || unsafe { original(message, config, c, d, e, f, g, h, i, j, k, l) };
+        let Some((layout, red)) = STATE.get() else {
+            return build();
+        };
+        // A panic must not reach the client: asking is done before the build, outside of it.
+        let red = |id| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| red(id))).unwrap_or(false)
+        };
+        // SAFETY: the builder's own first two arguments, at offsets decoded from this image's
+        // builder.
+        unsafe {
+            tinting(
+                message as *const u8,
+                config as *mut u8,
+                *layout,
+                RED_RGBA,
+                red,
+                build,
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LAYOUT: Layout = Layout {
+        message_id: 0x10,
+        row_colors: 0x20,
+    };
+    const ID: u64 = 1_576_002_719_922_262_037;
+    const WHITE: u32 = 0xDBDE_E1FF;
+    const GREY: u32 = 0x8080_80FF;
+
+    /// Runs the hook on a message `id` and a config with the client's colours; what the build saw
+    /// and what the config holds after.
+    fn run(id: u64, red: bool) -> ([u32; 2], [u32; 2]) {
+        let mut message = [0u8; 0x18];
+        message[0x10..].copy_from_slice(&id.to_le_bytes());
+        let mut config = [0u8; 0x20 + MUTED_DELTA + 4];
+        let word = |c: &[u8], at: usize| u32::from_le_bytes(c[at..at + 4].try_into().unwrap());
+        config[0x20..0x24].copy_from_slice(&WHITE.to_le_bytes());
+        config[0x20 + MUTED_DELTA..].copy_from_slice(&GREY.to_le_bytes());
+        let ptr = config.as_mut_ptr();
+        // SAFETY: buffers of the sizes the layout asks for; the build reads the live config.
+        let seen = unsafe {
+            tinting(
+                message.as_ptr(),
+                ptr,
+                LAYOUT,
+                RED_RGBA,
+                |asked| {
+                    assert_eq!(asked, ID);
+                    red
+                },
+                || {
+                    let c = std::slice::from_raw_parts(ptr, 0x20 + MUTED_DELTA + 4);
+                    [word(c, 0x20), word(c, 0x20 + MUTED_DELTA)]
+                },
+            )
+        };
+        (
+            seen,
+            [word(&config, 0x20), word(&config, 0x20 + MUTED_DELTA)],
+        )
+    }
+
+    #[test]
+    fn a_deleted_message_is_built_in_red_and_the_colours_go_back() {
+        assert_eq!(run(ID, true), ([RED_RGBA; 2], [WHITE, GREY]));
+    }
+
+    #[test]
+    fn other_messages_keep_the_clients_colours() {
+        assert_eq!(run(ID, false), ([WHITE, GREY], [WHITE, GREY]));
+    }
+
+    #[test]
+    fn a_block_without_a_visible_text_colour_is_left_alone() {
+        let mut message = [0u8; 0x18];
+        message[0x10..].copy_from_slice(&ID.to_le_bytes());
+        let mut config = [0u8; 0x20 + MUTED_DELTA + 4];
+        // SAFETY: buffers of the sizes the layout asks for.
+        unsafe {
+            tinting(
+                message.as_ptr(),
+                config.as_mut_ptr(),
+                LAYOUT,
+                RED_RGBA,
+                |_| true,
+                || (),
+            )
+        };
+        assert!(config.iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn sunbirds_red_packs_as_gpui_takes_it() {
+        assert_eq!(RED_RGBA, 0xF23F_43FF);
+        assert_eq!(rgba(0x00F2_3F43), 0xF23F_43FF);
+        assert_eq!(rgba(0x8058_65F2), 0x5865_F280);
+    }
+}

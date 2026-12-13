@@ -3782,6 +3782,70 @@ pub fn row_ui_surface(
         );
     }
     message_body_surface(hooks, base, log, builders);
+    body_tint_hook(base, log, config);
+}
+
+/// MessageLogger's red text (`deleteStyle = "text"`) where the client takes the body text's
+/// colour ([`crate::hooks::body_tint`], Sunbird's way): a hook on the body's builder, where the
+/// structural locators found it. Whether the hook is in.
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+fn body_tint_hook(
+    _base: usize,
+    log: &Logger,
+    _config: &phoecord_transport::config::Config,
+) -> bool {
+    log.log("message rows: body colour: off (Windows only for now)");
+    false
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn body_tint_hook(base: usize, log: &Logger, config: &phoecord_transport::config::Config) -> bool {
+    use crate::hooks::body_tint;
+    use crate::ui::row_ui::DeleteStyle;
+    if !config.is_enabled("message_logger")
+        || row_settings(config).delete_style != DeleteStyle::Text
+        || crate::hooks::skip::skipped("body_tint")
+    {
+        return false;
+    }
+    let Some(layouts) = crate::structural::layouts() else {
+        log.log("message rows: body colour: off (no structural layouts)");
+        return false;
+    };
+    let found = match &layouts.body_colors {
+        Ok(found) => *found,
+        Err(e) => {
+            log.log(&format!("message rows: body colour: off ({e})"));
+            return false;
+        }
+    };
+    let layout = body_tint::Layout {
+        message_id: found.message_id,
+        row_colors: found.row_colors,
+    };
+    // The same marks the row hook draws from: collapsed deleted messages are hidden anyway.
+    let red = |id| phoecord_plugins::message_logger::shared_marks().is_deleted(id);
+    let Ok(mut set) = crate::hook::global().lock() else {
+        log.log("message rows: body colour: off (hook set poisoned)");
+        return false;
+    };
+    // SAFETY: the target is the unique match of its structural locator in this image, and the
+    // layout was decoded from it.
+    let placed = unsafe { body_tint::prepare(&mut set, base + found.build, layout, Box::new(red)) }
+        .and_then(|()| set.install_all());
+    match placed {
+        Ok(()) => {
+            log.log(&format!(
+                "message rows: body colour: deleted text red in the body's builder (rva {:#x}, message id +{:#x}, colours +{:#x})",
+                found.build, found.message_id, found.row_colors
+            ));
+            true
+        }
+        Err(e) => {
+            log.log(&format!("message rows: body colour: off ({e})"));
+            false
+        }
+    }
 }
 
 /// MessageLogger's red text and earlier versions in the message row's body on 2.0.x
