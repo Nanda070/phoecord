@@ -19,8 +19,8 @@
 //!   is pinned onto `stack` ([`Builders::pin_into`]), after the client's children, so it is
 //!   painted over the account area's background, and the original is called.
 //!
-//! The time sits at [`AT`] from the stack's bottom right edge: the voice panel's first line is a
-//! fixed distance above the stack's bottom, whatever the stack holds above the voice panel. The overlay on `PanelView`'s root at
+//! The time sits at [`AT`] from the stack's top left edge: the voice panel's first line is the
+//! top of the stack, whatever the panel holds under it. The overlay on `PanelView`'s root at
 //! fixed pixels from the bottom ([`crate::hooks::call_timer`]) stays as the fallback: it draws
 //! when this does not (the locators missed, a hook was refused, or a frame where the wrapper did
 //! not draw), see [`take_drawn`].
@@ -33,25 +33,31 @@ use crate::ui::call_timer::{Format, pieces};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-/// Where the time goes, from the stack's bottom and right edges: on the voice panel's first
-/// line, just left of its two icons (noise suppression, disconnect). Anchored to the bottom, not
-/// the top: what the stack holds above the voice panel varies (a quest card, the activity card,
-/// the stream's panel, PhoeCord's own Spotify room), and each moved a top-anchored time off the
-/// "Voice Connected" line (Luna, 2026-12-13: CallTimer "bugs" with a quest card), while the voice
-/// panel and the account panel under it are always the stack's last two items, so their distance
-/// to the stack's bottom is the same. 103 is the distance the overlay on `PanelView`'s root
-/// measured live ([`crate::hooks::call_timer`]: the line's bottom edge, 103 above the panel
-/// region) and agrees with the 8 pixels from the stack's top on a stack that held only the voice
-/// and account panels (a 131 pixel stack, a 20 pixel line). Anchored to the right edge, not after
-/// the "Voice Connected" text: that text is wider with another font (156 from the left in Luna's
-/// screenshot), while the icons keep their place at the panel's right edge. 80 leaves the two
-/// icons and a gap.
+/// Where the time goes, from the stack's top and right edges: on the voice panel's first line,
+/// just left of its two icons (noise suppression, disconnect). Anchored to the right edge, not
+/// after the "Voice Connected" text: that text is wider with another font (Luna's screenshot of
+/// 2026-12-13 had the time over "Connected" at 156 from the left), while the icons keep their
+/// place at the panel's right edge whatever its width. 80 leaves the two icons and a gap.
 pub const AT: Placement = Placement {
-    top: 103.0,
+    top: 8.0,
     right: 80.0,
-    from_bottom: true,
+    from_bottom: false,
     from_left: false,
 };
+
+/// How tall the stream's panel ("Screen 1", resolution and fps) is: while you share your screen
+/// the client draws it at the top of the stack, above the voice panel, so the time moves down by
+/// it to stay on the "Voice Connected" line. Measured on a 1920x1080 screenshot at 100% (Luna,
+/// 2026-12-13): the stream's line and the voice line are 60 pixels apart.
+pub const STREAM_PANEL: f32 = 60.0;
+
+/// Where the time goes in a stack whose top holds the stream's panel when `streaming`.
+pub fn at(streaming: bool) -> Placement {
+    Placement {
+        top: AT.top + if streaming { STREAM_PANEL } else { 0.0 },
+        ..AT
+    }
+}
 
 /// Both hooks are in: the wrapper may draw.
 static ARMED: AtomicBool = AtomicBool::new(false);
@@ -79,6 +85,7 @@ pub unsafe fn draw(
     mem: &dyn Memory,
     stack: usize,
     elapsed: Duration,
+    streaming: bool,
     format: Format,
 ) -> Result<bool, ElementError> {
     // A pointer to a `Div` is readable and aligned; anything else is not the stack.
@@ -97,7 +104,7 @@ pub unsafe fn draw(
     // SAFETY: forwarded from the caller's contract; the row is used once, right here.
     unsafe {
         match builders.block(&block)? {
-            built if built.styled => builders.pin_into(stack, &[built.element], AT),
+            built if built.styled => builders.pin_into(stack, &[built.element], at(streaming)),
             _ => Ok(false),
         }
     }
@@ -141,7 +148,17 @@ impl<M: Memory> Drawing<M> {
             return;
         };
         // SAFETY: forwarded from the caller's contract.
-        match unsafe { draw(&self.builders, &self.memory, stack, elapsed, self.format) } {
+        let streaming = self.elapsed.streaming();
+        match unsafe {
+            draw(
+                &self.builders,
+                &self.memory,
+                stack,
+                elapsed,
+                streaming,
+                self.format,
+            )
+        } {
             Ok(true) => DREW.store(true, Ordering::Release),
             Ok(false) => self.fail("the stack cannot be pinned onto in this client".into()),
             Err(e) => self.fail(format!("nothing added: {e:?}")),
@@ -367,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn the_time_is_pinned_onto_the_stack_from_its_bottom_right() {
+    fn the_time_is_pinned_onto_the_stack_from_its_top_left() {
         stand_in::take();
         stand_in::take_looks();
         // SAFETY: the stand-in builders; the stack is only an address they record.
@@ -377,6 +394,7 @@ mod tests {
                 &Anywhere,
                 0x2000,
                 Duration::from_secs(3600 + 62),
+                false,
                 Format::Stopwatch,
             )
         };
@@ -386,13 +404,38 @@ mod tests {
             .iter()
             .find(|l| l.layout.position == ABSOLUTE)
             .expect("one div is pinned");
-        assert_eq!(pinned.layout.bottom, (PIXELS, AT.top));
+        assert_eq!(pinned.layout.top, (PIXELS, AT.top));
         assert_eq!(pinned.layout.right, (PIXELS, AT.right));
         let calls = stand_in::take();
         assert!(matches!(
             calls.last(),
             Some(stand_in::Call::Push { children, .. }) if *children == 0x2000 + CHILDREN
         ));
+    }
+
+    #[test]
+    fn while_streaming_the_time_moves_down_past_the_streams_panel() {
+        stand_in::take();
+        stand_in::take_looks();
+        // SAFETY: as above.
+        let drawn = unsafe {
+            draw(
+                &stand_in::BUILDERS,
+                &Anywhere,
+                0x2000,
+                Duration::from_secs(5),
+                true,
+                Format::Stopwatch,
+            )
+        };
+        assert_eq!(drawn, Ok(true));
+        let looks = stand_in::take_looks();
+        let pinned = looks
+            .iter()
+            .find(|l| l.layout.position == ABSOLUTE)
+            .expect("one div is pinned");
+        assert_eq!(pinned.layout.top, (PIXELS, AT.top + STREAM_PANEL));
+        assert_eq!(pinned.layout.right, (PIXELS, AT.right));
     }
 
     #[test]
@@ -405,6 +448,7 @@ mod tests {
                 &Anywhere,
                 0x2000,
                 Duration::from_secs(65),
+                false,
                 Format::Stopwatch,
             )
         };
@@ -423,6 +467,7 @@ mod tests {
                     mem,
                     stack,
                     Duration::from_secs(1),
+                    false,
                     Format::Stopwatch,
                 )
             }
@@ -447,6 +492,7 @@ mod tests {
                 &Anywhere,
                 0x2000,
                 Duration::from_secs(5),
+                false,
                 Format::Stopwatch,
             )
         };
