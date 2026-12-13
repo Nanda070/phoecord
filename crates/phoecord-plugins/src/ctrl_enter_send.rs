@@ -25,7 +25,7 @@ impl CtrlEnterSend {
             env!("CARGO_PKG_VERSION"),
             "Enter starts a new line in the message box and Ctrl+Enter sends",
         );
-        m.authors = vec!["Sunbird".into()];
+        m.authors = vec!["Cheterin Group".into()];
         CtrlEnterSend { manifest: m }
     }
 }

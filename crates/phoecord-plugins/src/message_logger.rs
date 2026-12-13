@@ -874,7 +874,7 @@ impl MessageLogger {
                     env!("CARGO_PKG_VERSION"),
                     "Keeps deleted messages and edit history",
                 );
-                m.authors = vec!["Sunbird".into(), "Cheterin Group".into()];
+                m.authors = vec!["Cheterin Group".into()];
                 m.vencord = Some("MessageLogger".into());
                 m.menu = vec![
                     MenuEntry::new(MENU_REMOVE_DELETED, "menu-remove-deleted").with_icon("Trash"),
