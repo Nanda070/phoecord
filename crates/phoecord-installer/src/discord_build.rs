@@ -70,6 +70,24 @@ pub trait Http: Sync {
     }
 }
 
+/// A failed request of [`HttpRange`] (connection, TLS, HTTP status, a body cut short). It is only
+/// a marker for callers that sort errors (`phoecord phoenix install` exit code 10); the text is
+/// the one the request failed with.
+#[derive(Debug)]
+pub struct NetworkError(pub String);
+
+impl std::fmt::Display for NetworkError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NetworkError {}
+
+fn net(text: String) -> anyhow::Error {
+    anyhow::Error::new(NetworkError(text))
+}
+
 /// The real network, through the same client as PhoeCord's own updates: `https://` only, no
 /// redirects (Discord's download host answers ranges itself).
 pub struct HttpRange;
@@ -91,12 +109,12 @@ impl Http for HttpRange {
         let mut resp = HttpRange::agent(3)
             .get(url)
             .call()
-            .map_err(|e| anyhow!("{url}: {e}"))?;
+            .map_err(|e| net(format!("{url}: {e}")))?;
         resp.body_mut()
             .with_config()
             .limit(limit)
             .read_to_vec()
-            .map_err(|e| anyhow!("{url}: {e}"))
+            .map_err(|e| net(format!("{url}: {e}")))
     }
 
     fn range(&self, url: &str, start: u64, end: u64) -> Result<Vec<u8>> {
@@ -107,7 +125,7 @@ impl Http for HttpRange {
             .get(url)
             .header("Range", format!("bytes={start}-{end}"))
             .call()
-            .map_err(|e| anyhow!("{e}"))?;
+            .map_err(|e| net(e.to_string()))?;
         // A server that ignores the range would send the whole file.
         if resp.status().as_u16() != 206 {
             bail!("the server answered {} to a range request", resp.status());
@@ -116,7 +134,7 @@ impl Http for HttpRange {
             .with_config()
             .limit(end - start + 1)
             .read_to_vec()
-            .map_err(|e| anyhow!("{e}"))
+            .map_err(|e| net(e.to_string()))
     }
 
     fn size(&self, url: &str) -> Result<u64> {
@@ -126,7 +144,7 @@ impl Http for HttpRange {
         let resp = HttpRange::agent(0)
             .head(url)
             .call()
-            .map_err(|e| anyhow!("{url}: {e}"))?;
+            .map_err(|e| net(format!("{url}: {e}")))?;
         resp.headers()
             .get("content-length")
             .and_then(|v| v.to_str().ok())
