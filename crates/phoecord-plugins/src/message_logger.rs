@@ -705,6 +705,21 @@ fn slim(msg: &Val) -> Val {
     copy
 }
 
+/// A message PhoeCord shows again (kept after a deletion, restored into a history page, put
+/// back, sent in an update) must never make the client notify or count a mention: the client
+/// pings from `mentions`, `mention_roles` and `mention_everyone`, so they go, here and in the
+/// message it replies to. The text keeps its `<@id>` pictures; no visible flag is added.
+fn inert(msg: &mut Val) {
+    for key in ["mentions", "mention_roles"] {
+        msg.set(key, Val::List(Vec::new()));
+    }
+    msg.set("mention_everyone", Val::Bool(false));
+    msg.remove("mention_channels");
+    if let Some(parent) = msg.get_mut("referenced_message") {
+        inert(parent);
+    }
+}
+
 /// `text` with Discord's markdown and token characters escaped (Sunbird's `escape`), for file
 /// names shown as they are.
 fn escape(text: &str) -> String {
@@ -1220,6 +1235,12 @@ impl MessageLogger {
     /// The message as the client should show it: as it is where the rows mark it, else with the
     /// history lines and "Deleted · time" written under its text.
     fn shown(&self, host: &dyn Host, s: &Settings, e: &Logged) -> Val {
+        let mut shown = self.shown_with_lines(host, s, e);
+        inert(&mut shown);
+        shown
+    }
+
+    fn shown_with_lines(&self, host: &dyn Host, s: &Settings, e: &Logged) -> Val {
         let mut shown = e.msg.clone();
         if self.marks.in_rows() {
             return shown;
@@ -1489,6 +1510,8 @@ impl MessageLogger {
             let msg = e.msg.clone();
             st.cache.put(id, msg.clone());
             if !self.marks.in_rows() {
+                let mut msg = msg;
+                inert(&mut msg);
                 host.emit_dispatch(local_frame("MESSAGE_UPDATE", msg));
             }
         }
@@ -1633,10 +1656,7 @@ impl MessageLogger {
             let channel = shown.id_at(&["channel_id"]).unwrap_or(0);
             let newest = st.newest.get(&channel).copied().unwrap_or(0);
             if id >= newest {
-                for key in ["mentions", "mention_roles"] {
-                    shown.set(key, Val::List(Vec::new()));
-                }
-                shown.set("mention_everyone", Val::Bool(false));
+                inert(&mut shown);
                 // The flags, the timestamp and the author stay as they were: an "@silent" flag
                 // would show the client's bell and a field Discord's own messages lack would
                 // start a new group with its own header. The local echo's nonce goes.

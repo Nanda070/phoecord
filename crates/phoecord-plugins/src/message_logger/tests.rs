@@ -1015,3 +1015,95 @@ fn a_server_message_known_from_history_keeps_its_server_when_deleted() {
     assert_eq!(v, Verdict::Drop);
     assert!(h.logs.iter().any(|l| l.contains("dropped for the client")));
 }
+
+const PINGING: &str = r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"140","channel_id":"9","content":"<@1> joined","timestamp":"2026-12-13T10:00:00+00:00","author":{"id":"2","bot":false},"mentions":[{"id":"1"}],"mention_roles":["5"],"mention_everyone":true,"mention_channels":[{"id":"9"}],"embeds":[{"description":"<@1>"}],"referenced_message":{"id":"139","channel_id":"9","content":"<@1>","author":{"id":"2"},"mentions":[{"id":"1"}]}}}"#;
+
+fn assert_inert(msg: &Val) {
+    assert!(msg.at(&["mentions"]).unwrap().as_list().is_empty());
+    assert!(msg.at(&["mention_roles"]).unwrap().as_list().is_empty());
+    assert_eq!(
+        msg.at(&["mention_everyone"]).and_then(Val::as_bool),
+        Some(false)
+    );
+    assert!(msg.at(&["mention_channels"]).is_none());
+    assert!(
+        msg.at(&["referenced_message", "mentions"])
+            .unwrap()
+            .as_list()
+            .is_empty()
+    );
+}
+
+/// A message kept after its deletion never pings: not as the update in the deletion's place, not
+/// in a bulk deletion's updates, not restored into a history page.
+#[test]
+fn a_kept_message_never_carries_a_mention() {
+    let (p, _) = text_mode();
+    let mut h = host();
+    dispatch(&p, &mut h, PINGING);
+    let (v, d) = delete(&p, &mut h, 140, 9);
+    assert_eq!(v, Verdict::Changed);
+    assert_eq!(d.str_at(&["t"]), Some("MESSAGE_UPDATE"));
+    assert_inert(d.at(&["d"]).unwrap());
+    assert!(d.at(&["d", "embeds"]).is_some());
+    // Restored into a history page.
+    h.query = Some("limit=50".into());
+    let (v, body) = history(
+        &p,
+        &mut h,
+        9,
+        r#"[{"id":"150","channel_id":"9","content":"new","author":{"id":"2"}}]"#,
+    );
+    assert_eq!(v, Verdict::Changed);
+    let ghost = body
+        .as_list()
+        .iter()
+        .find(|m| m.id_at(&["id"]) == Some(140))
+        .unwrap();
+    assert_inert(ghost);
+    // In a bulk deletion.
+    let (p, _) = text_mode();
+    let mut h = host();
+    dispatch(&p, &mut h, PINGING);
+    let (_, d, _) = dispatch(
+        &p,
+        &mut h,
+        r#"{"op":0,"t":"MESSAGE_DELETE_BULK","d":{"ids":["140"],"channel_id":"9"}}"#,
+    );
+    assert_inert(d.at(&["d"]).unwrap());
+}
+
+/// Where a row draws the marks, the history page and the put-back are still inert.
+#[test]
+fn a_restored_message_never_carries_a_mention_in_rows_either() {
+    let (p, _) = in_rows();
+    let mut h = host();
+    dispatch(&p, &mut h, PINGING);
+    assert_eq!(delete(&p, &mut h, 140, 9).0, Verdict::Drop);
+    h.query = Some("limit=50".into());
+    let (_, body) = history(
+        &p,
+        &mut h,
+        9,
+        r#"[{"id":"150","channel_id":"9","content":"new","author":{"id":"2"}}]"#,
+    );
+    let ghost = body
+        .as_list()
+        .iter()
+        .find(|m| m.id_at(&["id"]) == Some(140))
+        .unwrap();
+    assert_inert(ghost);
+    // The put-back of a message the client removed itself.
+    let (p, _) = in_rows();
+    let mut h = host();
+    dispatch(&p, &mut h, PINGING);
+    p.state.lock().unwrap().born.insert(140, now_ms() - 60_000);
+    dispatch(
+        &p,
+        &mut h,
+        &format!(r#"{{"op":0,"t":"{LOCAL_DELETE_EVENT}","d":{{"id":"140","channel_id":"9"}}}}"#),
+    );
+    let (_, d) = delete(&p, &mut h, 140, 9);
+    assert_eq!(d.str_at(&["t"]), Some("MESSAGE_CREATE"));
+    assert_inert(d.at(&["d"]).unwrap());
+}
