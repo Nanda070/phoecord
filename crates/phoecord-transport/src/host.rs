@@ -423,11 +423,7 @@ impl Shared {
         shared
     }
 
-    fn with_parts(
-        plugins_dir: PathBuf,
-        notifier: Notifier,
-        net: Arc<dyn Network>,
-    ) -> Shared {
+    fn with_parts(plugins_dir: PathBuf, notifier: Notifier, net: Arc<dyn Network>) -> Shared {
         Shared {
             account: Mutex::new(Account::default()),
             net,

@@ -67,7 +67,7 @@ Source: `docs/phase-1/ai/ledger.md`, decisions: 56.
 
 ## Phase 2. Phoenix Canary release
 
-Source: `docs/phase-2/ai/ledger.md`, decisions: 147.
+Source: `docs/phase-2/ai/ledger.md`, decisions: 148.
 
 - Ruling: task 2.2.1 (Ghidra / IDA project) is reassigned from matvee to Nanda (owner Nanda, 2026-11-25, "move 2.2.1 to Nanda" (translated)) — why: the project feeds the hook targets of 2.1.5–2.1.6 and 2.2.2, which Nanda owns — risk: Nanda's RE load grows; 2.2.5 (matvee) depends on the project
 - Ruling: the local Phase 2 work and the open pull requests go straight into main without a new PR, and other local branches and worktrees are deleted (owner Nanda, 2026-11-26, "Влей в main и запушь все на гитхаб (сразу в main, без PR) после проверь все открытые PR и тоже влей их в мейн" (translated: "merge into main and push everything to GitHub (straight into main, no PR), then check all open PRs and merge them into main too")) — why: the owner wants one up-to-date main — risk: the local work gets no PR review and CI runs only after the push
@@ -216,6 +216,7 @@ Source: `docs/phase-2/ai/ledger.md`, decisions: 147.
 - Ruling: PhoeCord's self-update (2.4.5) also installs a ready update when `phoecord launch` starts Discord and no Discord runs (the new build then starts the client), a running `phoecord run` looks again every 6 h and installs when no Discord uses it, and Discord shows a toast once after an update ("PhoeCord updated to {version}" with the release link) and once per version while one waits ("PhoeCord {version} is ready: it installs the next time you start Discord"); `[update] auto = false` still turns all of it off (owner Nanda, 2026-12-11, "all three", choosing among apply on launch, periodic checks in the proxy and a toast in Discord) — why: users rarely open the PhoeCord window or reboot, so updates landed days late and nothing in Discord said so — risk: a click on the shortcut waits for the setup (a few seconds) before Discord opens
 - Ruling: v1.0 (2.4.7) is released now as 1.0.0, together with what was prepared as 0.10.5 (Linux 3.4.4, Discord autostart, Import from Vencord); 2.4.32 closes with Stable 2.0.101321 at 113 of 113 and Canary 2.0.101441 at 107 of 113 and more, and the rest of Canary's locators and draft #574 become 2.4.34 (ken, 1.x) (owner Nanda, 2026-12-12, "выпускаем 1.0" (translated: "we release 1.0")) — why: Phase 2's other open tasks are closed and the remaining Canary misses are drift on one build — risk: a few hooks stay off on Canary 2.0.101441 until 2.4.34 lands
 - Ruling: task 2.5.1 is closed with the plugins not checked left unchecked (owner Nanda, 2026-12-13, "похуй на проверку оставляем не проверенными и закрываем этап без них" (translated: "skip the check, leave them unchecked and close the stage without them")) — why: the owner will not wait for the rest of the live checks — risk: the unchecked plugins (TextReplace, BlockKeywords, KeywordNotify, CustomCommands and the others not in the 2.5.1 table) may not work on Phoenix; what ships in 1.0.3 is checked live with that release
+- Ruling: the fixes of RadialStatus, ReviewDB and CopyUserURLs are Pinky's (owner Nanda, 2026-12-13, "все три на пинки" (translated: "all three to Pinky")) — why: Pinky owns RadialStatus already and the other two are the remaining broken plugins of 2.5.1 — risk: none
 
 ## Phase 2 plugins
 
