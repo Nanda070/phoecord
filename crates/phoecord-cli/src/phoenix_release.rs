@@ -296,6 +296,7 @@ pub(crate) fn install_command(
     paths: &Paths,
     release: Option<PhoenixRelease>,
     l10n: &Localizer,
+    machine: bool,
 ) -> Result<()> {
     let cfg = Config::load_or_init(&paths.config)?;
     let release = release.unwrap_or(cfg.phoenix.release);
@@ -334,6 +335,9 @@ pub(crate) fn install_command(
         if !windows {
             linux_shortcuts(paths, &cfg);
         }
+        if machine {
+            print_lines(&[done_line()]);
+        }
         return Ok(());
     }
     let app = phoecord_installer::discover::own_phoenix_dir(&local);
@@ -346,9 +350,13 @@ pub(crate) fn install_command(
                 &[("path", &app.display().to_string())]
             )
         );
+        if machine {
+            print_lines(&[done_line()]);
+        }
         return Ok(());
     }
     let mut said = None;
+    let mut lines = ProgressLines::default();
     let version = rules::install_fresh(
         &HttpRange,
         release,
@@ -356,8 +364,17 @@ pub(crate) fn install_command(
         &app,
         &AtomicBool::new(false),
         RETRY_WAIT,
-        &mut |p| say_progress(l10n, release, p, &mut said),
+        &mut |p| {
+            if machine {
+                print_lines(&lines.feed(p));
+            } else {
+                say_progress(l10n, release, p, &mut said);
+            }
+        },
     )?;
+    if machine {
+        print_lines(&lines.unpacked());
+    }
     // PhoeCord's install is "installed somewhere else" for discovery: listed in `clients`.
     let mut chosen = cfg.clone();
     chosen.phoenix.release = release;
@@ -383,19 +400,105 @@ pub(crate) fn install_command(
             &[("version", &version), ("path", &app.display().to_string())]
         )
     );
+    if machine {
+        print_lines(&[done_line()]);
+    }
     Ok(())
 }
 
-/// The Linux `.desktop` entries for the Phoenix clients `cfg` lists, best effort.
-fn linux_shortcuts(_paths: &Paths, cfg: &Config) {
-    let clients = phoecord_installer::discover::discover_with(&cfg.clients);
-    match phoecord_installer::system::Env::system()
-        .and_then(|env| phoecord_installer::early_access::linux_shortcuts(&env, &clients))
-    {
-        Ok(files) if !files.is_empty() => tracing::info!("Phoenix entries: {files:?}"),
-        Ok(_) => {}
-        Err(e) => tracing::warn!("Phoenix .desktop entries: {e:#}"),
+/// `progress: <stage> <percent>`: the machine lines of `phoenix install --progress` (PhoeCord
+/// Portable's launcher reads them). Stage and format are not localized.
+fn progress_line(stage: &str, percent: u64) -> String {
+    format!("progress: {stage} {percent}")
+}
+
+fn done_line() -> String {
+    progress_line("done", 100)
+}
+
+/// Prints and flushes each line at once, so a reader of the pipe sees it now.
+fn print_lines(lines: &[String]) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    for l in lines {
+        let _ = writeln!(out, "{l}");
     }
+    let _ = out.flush();
+}
+
+/// Turns [`Progress`] into `progress:` lines, one per change of a stage's whole percent.
+#[derive(Default)]
+struct ProgressLines {
+    last: Option<(&'static str, u64)>,
+}
+
+impl ProgressLines {
+    fn push(&mut self, out: &mut Vec<String>, stage: &'static str, percent: u64) {
+        let percent = percent.min(100);
+        if self.last != Some((stage, percent)) {
+            self.last = Some((stage, percent));
+            out.push(progress_line(stage, percent));
+        }
+    }
+
+    /// The lines `progress` earns; empty when the percent did not change.
+    fn feed(&mut self, progress: Progress) -> Vec<String> {
+        let mut out = Vec::new();
+        match progress {
+            Progress::Downloading { done, total } => {
+                self.push(
+                    &mut out,
+                    "download",
+                    done.saturating_mul(100) / total.max(1),
+                );
+            }
+            // The SHA-256 is checked as the last bytes arrive: the download has ended well.
+            Progress::Unpacking if matches!(self.last, Some(("verify" | "unpack", _))) => {}
+            Progress::Unpacking => {
+                self.push(&mut out, "download", 100);
+                self.push(&mut out, "verify", 100);
+                self.push(&mut out, "unpack", 0);
+            }
+        }
+        out
+    }
+
+    /// The unpacking has no percent of its own: it is 0 until it is over.
+    fn unpacked(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        self.push(&mut out, "unpack", 100);
+        out
+    }
+}
+
+/// The exit code of a failed `phoecord phoenix install` (the contract of PhoeCord Portable's
+/// launcher): 10 network, 11 hash mismatch or a package that is not one, 12 disk (full, not
+/// writable), 1 anything else.
+pub(crate) fn install_exit_code(e: &anyhow::Error) -> i32 {
+    use phoecord_installer::discord_build::{Error, NetworkError};
+    for cause in e.chain() {
+        if let Some(err) = cause.downcast_ref::<Error>() {
+            return match err {
+                Error::Network(_) | Error::Server(_) => 10,
+                Error::HashMismatch | Error::Unpack(_) | Error::Refused(_) => 11,
+                Error::DiskFull | Error::Io(_) => 12,
+                Error::Cancelled => 1,
+            };
+        }
+        if cause.downcast_ref::<NetworkError>().is_some() {
+            return 10;
+        }
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            return match io.kind() {
+                std::io::ErrorKind::StorageFull
+                | std::io::ErrorKind::PermissionDenied
+                | std::io::ErrorKind::ReadOnlyFilesystem
+                | std::io::ErrorKind::QuotaExceeded => 12,
+                _ => 1,
+            };
+        }
+    }
+    1
 }
 
 fn say_progress(
@@ -454,4 +557,109 @@ pub(crate) fn update_command(
         });
     }
     result.map(drop).context("phoenix-update")
+}
+
+/// The Linux `.desktop` entries for the Phoenix clients `cfg` lists, best effort.
+fn linux_shortcuts(_paths: &Paths, cfg: &Config) {
+    let clients = phoecord_installer::discover::discover_with(&cfg.clients);
+    match phoecord_installer::system::Env::system()
+        .and_then(|env| phoecord_installer::early_access::linux_shortcuts(&env, &clients))
+    {
+        Ok(files) if !files.is_empty() => tracing::info!("Phoenix entries: {files:?}"),
+        Ok(_) => {}
+        Err(e) => tracing::warn!("Phoenix .desktop entries: {e:#}"),
+    }
+}
+
+#[cfg(test)]
+mod install_tests {
+    use super::*;
+    use anyhow::anyhow;
+    use phoecord_installer::discord_build::{Error, NetworkError};
+
+    fn lines(steps: &[Progress]) -> Vec<String> {
+        let mut p = ProgressLines::default();
+        steps.iter().flat_map(|s| p.feed(*s)).collect()
+    }
+
+    #[test]
+    fn a_line_has_the_stage_and_a_whole_percent() {
+        assert_eq!(progress_line("download", 7), "progress: download 7");
+        assert_eq!(done_line(), "progress: done 100");
+    }
+
+    #[test]
+    fn only_a_changed_percent_prints() {
+        let d = |done| Progress::Downloading { done, total: 1000 };
+        let got = lines(&[
+            d(0),
+            d(1),
+            d(9),
+            d(10),
+            d(11),
+            d(19),
+            d(20),
+            d(1000),
+            d(1000),
+        ]);
+        assert_eq!(
+            got,
+            [
+                "progress: download 0",
+                "progress: download 1",
+                "progress: download 2",
+                "progress: download 100",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_zero_total_does_not_divide_by_zero_and_percent_is_capped() {
+        let got = lines(&[Progress::Downloading { done: 5, total: 0 }]);
+        assert_eq!(got, ["progress: download 100"]);
+    }
+
+    #[test]
+    fn unpacking_closes_the_download_and_names_verify_and_unpack() {
+        let mut p = ProgressLines::default();
+        let mut got = p.feed(Progress::Downloading {
+            done: 500,
+            total: 1000,
+        });
+        got.extend(p.feed(Progress::Unpacking));
+        got.extend(p.feed(Progress::Unpacking));
+        got.extend(p.unpacked());
+        assert_eq!(
+            got,
+            [
+                "progress: download 50",
+                "progress: download 100",
+                "progress: verify 100",
+                "progress: unpack 0",
+                "progress: unpack 100",
+            ]
+        );
+    }
+
+    #[test]
+    fn errors_map_to_the_documented_exit_codes() {
+        let code = |e: Error| install_exit_code(&anyhow::Error::new(e));
+        assert_eq!(code(Error::Network("x".into())), 10);
+        assert_eq!(code(Error::Server("x".into())), 10);
+        assert_eq!(code(Error::HashMismatch), 11);
+        assert_eq!(code(Error::Unpack("x".into())), 11);
+        assert_eq!(code(Error::DiskFull), 12);
+        assert_eq!(code(Error::Io("x".into())), 12);
+        assert_eq!(code(Error::Cancelled), 1);
+        let manifest = anyhow::Error::new(NetworkError("https://x: timed out".into()));
+        assert_eq!(install_exit_code(&manifest), 10);
+        let io = anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(install_exit_code(&io.context("moving the build")), 12);
+        let other = anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::NotFound));
+        assert_eq!(install_exit_code(&other), 1);
+        assert_eq!(
+            install_exit_code(&anyhow!("another Phoenix download is running")),
+            1
+        );
+    }
 }

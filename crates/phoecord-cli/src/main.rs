@@ -131,6 +131,10 @@ enum PhoenixCmd {
         release: Option<ReleaseArg>,
         #[arg(long)]
         accept_terms: bool,
+        /// Print `progress: <stage> <percent>` lines (not localized) instead of the human
+        /// download line, and exit with 10 (network), 11 (bad package), 12 (disk) on failure.
+        #[arg(long)]
+        progress: bool,
     },
 }
 
@@ -509,10 +513,22 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
                 PhoenixCmd::Install {
                     release,
                     accept_terms,
+                    progress,
                 },
         } => {
             ask_terms(l10n, &resolved.lang, accept_terms)?;
-            phoenix_release::install_command(&paths, release.map(Into::into), l10n)
+            let done =
+                phoenix_release::install_command(&paths, release.map(Into::into), l10n, progress);
+            if let Err(e) = &done {
+                // The exit code is part of the contract of `phoenix install` (RUNBOOK).
+                eprintln!(
+                    "{}: {}",
+                    l10n.t("cli-error-prefix"),
+                    describe_error(e, l10n)
+                );
+                std::process::exit(phoenix_release::install_exit_code(e));
+            }
+            done
         }
         Cmd::PhoenixUpdate { release } => {
             phoenix_release::update_command(&paths, release.map(Into::into), l10n)
