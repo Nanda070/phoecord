@@ -457,7 +457,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_no_accidental_calls(log);
             patched |= install_voice_join(log);
             patched |= install_gif_paste(log);
-            patched |= install_ctrl_enter_send(log);
+            patched |= install_ctrl_enter_send(log, sigs, text, &v);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
             patched |= install_plain_folder_icon(log, v.file_version.as_deref());
@@ -1740,28 +1740,43 @@ fn install_gif_paste(log: &Logger) -> bool {
     }
 }
 
-/// CtrlEnterSend (P.87), if the user switched it on, from the structural `ctrl_enter` targets:
-/// all four hooks or none. Returns whether it is in place.
-fn install_ctrl_enter_send(log: &Logger) -> bool {
+/// CtrlEnterSend (P.87) and ComposerSelect (P.88), if the user switched either on, from the
+/// structural `ctrl_enter` targets: all four hooks or none, shared by both. ComposerSelect also
+/// needs the `text_selection` layout and the client's allocator; without them it stays off and
+/// CtrlEnterSend is installed alone. Returns whether the hooks are in place.
+fn install_ctrl_enter_send(
+    log: &Logger,
+    sigs: &[signatures::Signature],
+    text: &[u8],
+    v: &version::ClientVersion,
+) -> bool {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        use crate::hooks::ctrl_enter;
+        use crate::hooks::{ctrl_enter, line_select};
         use phoecord_transport::config::{Config, Paths};
-        let id = ctrl_enter::ID;
         let Ok(cfg) = Config::load(&Paths::resolve().config) else {
             return false;
         };
-        if !cfg.is_enabled(id) {
+        let enter = cfg.is_enabled(ctrl_enter::ID);
+        let select_on = cfg.is_enabled(line_select::ID);
+        if !enter && !select_on {
             return false;
         }
+        let ids = match (enter, select_on) {
+            (true, true) => format!("{}, {}", ctrl_enter::ID, line_select::ID),
+            (true, false) => ctrl_enter::ID.to_owned(),
+            _ => line_select::ID.to_owned(),
+        };
         let found = match structural().map(|s| &s.targets.ctrl_enter) {
             Some(Ok(v)) => *v,
             Some(Err(e)) => {
-                log.log(&format!("{id}: off ({e})"));
+                log.log(&format!("{ids}: off ({e})"));
                 return false;
             }
             None => {
-                log.log(&format!("{id}: off (no structural locators on this build)"));
+                log.log(&format!(
+                    "{ids}: off (no structural locators on this build)"
+                ));
                 return false;
             }
         };
@@ -1769,38 +1784,98 @@ fn install_ctrl_enter_send(log: &Logger) -> bool {
             // The button row's render is wrapped by the chat bar's hooks already; a second
             // detour on it is not made.
             log.log(&format!(
-                "{id}: off (this build draws the message box in the button row's render)"
+                "{ids}: off (this build draws the message box in the button row's render)"
             ));
             return false;
         }
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let select = if select_on {
+            let id = line_select::ID;
+            let scan = crate::hooks::found::Scan {
+                sigs,
+                text,
+                text_rva: v.text_rva,
+                image_len: image_len(),
+                structural: structural(),
+                build: v.file_version.as_deref().unwrap_or(""),
+            };
+            let layout = match structural().map(|s| &s.targets.text_selection) {
+                Some(Ok(l)) => Ok(*l),
+                Some(Err(e)) => Err(e.clone()),
+                None => Err("no structural locators on this build".to_owned()),
+            };
+            let image = crate::hooks::input_handler::image_range();
+            match (layout, scan.allocator(), image) {
+                (Ok(layout), Ok(allocator), Some(image)) => Some(line_select::Setup {
+                    layout,
+                    whole: cfg
+                        .plugins
+                        .get(id)
+                        .and_then(|t| t.get(line_select::WHOLE_TEXT))
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                    alloc: base + allocator.rva as usize,
+                    drop_event: base + found.drop_event,
+                    image,
+                    log: std::sync::Arc::new(|l: &str| Logger::from_env().log(l)),
+                }),
+                (Err(e), _, _) => {
+                    log.log(&format!("{id}: off (the editor's selection: {e})"));
+                    None
+                }
+                (_, Err(e), _) => {
+                    log.log(&format!("{id}: off (no allocator: {e})"));
+                    None
+                }
+                (_, _, None) => {
+                    log.log(&format!("{id}: off (no image range)"));
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let selects = select.is_some();
+        if !enter && !selects {
+            return false;
+        }
         let installed = match crate::hook::global().lock() {
-            // SAFETY: the targets are the unique matches of their locators in this image.
-            Ok(mut set) => unsafe { ctrl_enter::prepare(&mut set, base, &found) }
+            // SAFETY: the targets are the unique matches of their locators in this image; the
+            // allocator shim and the key-down destructor are the client's own.
+            Ok(mut set) => unsafe { ctrl_enter::prepare(&mut set, base, &found, enter, select) }
                 .and_then(|()| set.install_all()),
             Err(_) => {
-                log.log(&format!("{id}: off (hook set poisoned)"));
+                log.log(&format!("{ids}: off (hook set poisoned)"));
                 return false;
             }
         };
         match installed {
             Ok(()) => {
-                log.log(&format!(
-                    "{id}: Enter starts a new line and Ctrl+Enter sends in the message box"
-                ));
+                if enter {
+                    log.log(&format!(
+                        "{}: Enter starts a new line and Ctrl+Enter sends in the message box",
+                        ctrl_enter::ID
+                    ));
+                }
+                if selects {
+                    log.log(&format!(
+                        "{}: Ctrl+Shift+Up and Ctrl+Shift+Down extend the selection in the message box",
+                        line_select::ID
+                    ));
+                }
                 true
             }
             Err(e) => {
-                log.log(&format!("{id}: not installed ({e})"));
+                log.log(&format!("{ids}: not installed ({e})"));
                 false
             }
         }
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = log;
+        let _ = (log, sigs, text, v);
         false
     }
 }

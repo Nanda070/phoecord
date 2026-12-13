@@ -56,6 +56,7 @@ pub const AT_START: &[&str] = &[
     "no_f1",
     "gif_paste",
     "ctrl_enter_send",
+    "composer_select",
     "view_icons",
     "message_click_actions",
     "show_connections",
