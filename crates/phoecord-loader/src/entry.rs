@@ -3892,6 +3892,17 @@ fn install_view_wraps(
                     crate::ui::modal::set_available(true);
                 }
                 if on.contains(&View::MessageRow.signature()) {
+                    // On the proxy transport the marks come from the proxy's MessageLogger,
+                    // where the rows know which message they draw (Sunbird's row on 2.0.x).
+                    if crate::worker::in_process().is_none()
+                        && crate::hooks::message_row::rows_known()
+                        && phoecord_transport::config::Config::load(
+                            &phoecord_transport::config::Paths::resolve().config,
+                        )
+                        .is_ok_and(|cfg| cfg.is_enabled("message_logger"))
+                    {
+                        crate::hooks::logger_marks::start();
+                    }
                     phoecord_plugins::message_logger::shared_marks().show_in_rows();
                     phoecord_plugins::translate::shared_translations().show_in_rows();
                     phoecord_plugins::message_link_embeds::shared_previews().show_in_rows();

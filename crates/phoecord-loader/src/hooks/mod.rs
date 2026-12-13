@@ -147,6 +147,10 @@ pub mod input_handler;
 /// The rail's and the DM list's order, and PinDMs' pin on a DM row (task 2.3.19).
 #[cfg(feature = "dll")]
 pub mod lists;
+/// MessageClickActions' click and Backspace on a message row (task 2.4.18).
+/// MessageLogger's marks pushed by the proxy for the message rows.
+#[cfg(feature = "dll")]
+pub mod logger_marks;
 /// The theme from the client's start (task 2.4.20): a detour on `App::set_global::<ManaTheme>`.
 pub mod mana_theme;
 /// The member list's marks on Discord 2.0.x, whose rows are UI nodes.
@@ -155,7 +159,6 @@ pub mod member_nodes;
 /// PlatformIndicators on the member list, drawn with the UI kit (task 2.4.9).
 #[cfg(feature = "dll")]
 pub mod member_row;
-/// MessageClickActions' click and Backspace on a message row (task 2.4.18).
 pub mod message_click;
 pub mod message_command;
 pub mod message_row;
