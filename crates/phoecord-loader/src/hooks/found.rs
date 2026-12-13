@@ -575,10 +575,16 @@ pub enum View {
     /// line, `(out: &mut Option<AnyElement>, &self, window, cx)`, whose `self` keeps the
     /// server's id (`phoecord_sigs::locate::server_tooltip`). Found structurally only.
     ServerTooltip,
+    /// `discord_desktop_profile::nav::profile::status_bubble::Hosted`, the custom status's
+    /// thought bubble on a profile (P.85's probe, `hooks::status_bubble_probe`): a component like
+    /// [`View::Avatar`], the closures of GPUI's component path that render it
+    /// (`phoecord_sigs::table::elements::status_bubble_closures`).
+    StatusBubble,
+    StatusBubble2,
 }
 
 impl View {
-    pub const ALL: [View; 30] = [
+    pub const ALL: [View; 32] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -609,6 +615,8 @@ impl View {
         View::Typing,
         View::ComposerButtons,
         View::ServerTooltip,
+        View::StatusBubble,
+        View::StatusBubble2,
     ];
 
     /// The name of the signature that finds this view's render function.
@@ -644,6 +652,8 @@ impl View {
             View::Typing => "typing_render",
             View::ComposerButtons => "composer_buttons_render",
             View::ServerTooltip => "server_tooltip_render",
+            View::StatusBubble => "status_bubble_render",
+            View::StatusBubble2 => "status_bubble_render_2",
         }
     }
 }
@@ -2451,6 +2461,8 @@ mod view_tests {
                 v,
                 View::ComposerButtons
                     | View::ServerTooltip
+                    | View::StatusBubble
+                    | View::StatusBubble2
                     | View::Avatar2
                     | View::Avatar3
                     | View::Avatar4

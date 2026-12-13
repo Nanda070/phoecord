@@ -99,6 +99,20 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
             .and_then(|a| a.twin.ok_or_else(|| "one avatar render closure".to_owned())),
     );
     put("status_dot_metrics", status_dot_metrics(ix));
+    let bubble = status_bubble_closures(ix);
+    for (at, name) in ["status_bubble_render", "status_bubble_render_2"]
+        .into_iter()
+        .enumerate()
+    {
+        put(
+            name,
+            bubble.as_ref().map_err(Clone::clone).and_then(|c| {
+                c.get(at)
+                    .copied()
+                    .ok_or_else(|| format!("{} bubble render closures", c.len()))
+            }),
+        );
+    }
     for (at, name) in ["avatar_render_3", "avatar_render_4"]
         .into_iter()
         .enumerate()
@@ -1023,6 +1037,53 @@ pub struct AvatarLayout {
     /// 0 for none.
     #[serde(default)]
     pub plain: [usize; 2],
+}
+
+/// The type name of the custom status's thought bubble on a profile, a component.
+const STATUS_BUBBLE: &str = "discord_desktop_profile::nav::profile::status_bubble::Hosted";
+
+/// The closures GPUI's component path calls to render the profile's custom status bubble
+/// (`status_bubble_render`, `status_bubble_render_2`; P.85's probe), `(out, &cell, window, cx)
+/// -> out`, as [`AvatarLayout::render_closure`] and its plain-cell twins are for `Avatar`. The
+/// component's layout path loads its type name, and beside it the vtables of the closures it
+/// hands GPUI: of those, the ones of 8 bytes (a pointer to the component's cell) whose
+/// `call_mut` is small (it takes the component out of the cell, renders it and turns the element
+/// into an `AnyElement`). Two on Stable 2.0.101321 (`0x14118dce0`, `0x1411b6650`), in address
+/// order.
+pub fn status_bubble_closures(ix: &Index<'_>) -> Found<Vec<usize>> {
+    let image = ix.image;
+    let mut closures = Vec::new();
+    // 2.0.x pools names without a NUL (the bubble's is followed by the next one's letters), so a
+    // hit is not told from a longer name by what follows it: the closures' shape is the check.
+    for hit in ix.text(STATUS_BUBBLE.as_bytes()) {
+        for (site, _) in ix.loads_of(hit..hit + 1) {
+            let Some(func) = ix.function(site) else {
+                continue;
+            };
+            for vtable in func.loads() {
+                let read = |at: usize| image.read_usize(vtable.checked_add(at)?);
+                let (Some(size), Some(align), Some(call_mut)) = (read(8), read(16), read(32))
+                else {
+                    continue;
+                };
+                if size != 8 || align != 8 {
+                    continue;
+                }
+                if ix
+                    .func(call_mut)
+                    .is_ok_and(|f| f.start == call_mut && f.size() < SMALL)
+                {
+                    closures.push(call_mut);
+                }
+            }
+        }
+    }
+    closures.sort_unstable();
+    closures.dedup();
+    if closures.is_empty() || closures.len() > 2 {
+        return Err(format!("status bubble render closures: {closures:x?}"));
+    }
+    Ok(closures)
 }
 
 /// The source of `mana_gpui::components::avatar_status`, the status dot.

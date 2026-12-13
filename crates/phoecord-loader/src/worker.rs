@@ -1001,16 +1001,36 @@ pub fn radial_status_surface(
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
     radial_status_dots(base, log, out.clone());
+    status_bubble_probe(hooks, base, log, out.clone());
     // SAFETY: the builders are the client's own, `add` puts the hook on `Avatar`'s render
     // closures only, and its writes go to the status byte of the avatar being rendered.
     unsafe {
-        radial_status::add(
-            hooks,
-            crate::hooks::ProcessMemory,
-            builders,
-            radial_status::plugin_status,
-            status_at,
-            out,
+        radial_status::add(hooks, crate::hooks::ProcessMemory, builders, status_at, out);
+    }
+}
+
+/// P.85's log-only probe of the custom status's thought bubble on a profile
+/// (`hooks::status_bubble_probe`): its element's outline, once. Where the bubble's render is not
+/// found the view wrap turns it off with its own log line.
+fn status_bubble_probe(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    base: usize,
+    log: &Logger,
+    out: crate::hooks::guard::LogFn,
+) {
+    use crate::hooks::status_bubble_probe::{BubbleProbe, Image};
+    let Some(image) = Image::read(&crate::hooks::ProcessMemory, base) else {
+        return log.log("radial status probe: off (the image's size was not read)");
+    };
+    log.log("radial status probe: on (status_bubble_render, status_bubble_render_2; logs once)");
+    let probe = std::sync::Arc::new(BubbleProbe::new(crate::hooks::ProcessMemory, image, out));
+    for view in [
+        crate::found::View::StatusBubble,
+        crate::found::View::StatusBubble2,
+    ] {
+        hooks.add(
+            view,
+            crate::hooks::status_bubble_probe::Shared(probe.clone()),
         );
     }
 }

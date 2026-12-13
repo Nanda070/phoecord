@@ -88,6 +88,8 @@ pub const NAMES: &[&str] = &[
     "avatar_render_3",
     "avatar_render_4",
     "status_dot_metrics",
+    "status_bubble_render",
+    "status_bubble_render_2",
     "banner_render",
     "banner_render_2",
     "banner_render_3",
