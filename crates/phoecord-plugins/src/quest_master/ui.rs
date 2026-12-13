@@ -128,7 +128,7 @@ pub(super) struct Ui {
     pub(super) open: bool,
     /// The last window given to the host, and when.
     drawn: Option<Modal>,
-    drawn_at: Option<u64>,
+    pub(super) drawn_at: Option<u64>,
     /// A [`TIMER_TAG`] timer is pending.
     pub(super) timer: bool,
     /// The picker's checked quests, and the picker they belong to.
@@ -739,9 +739,15 @@ impl Engine {
     /// A click on the title bar button or the settings page, or `/phoecord quests open`: show
     /// the window, starting QuestMaster (the picker) when it is not running.
     pub(super) fn ui_show(&mut self, host: &mut dyn Host) {
+        self.ui_show_as(host, false);
+    }
+
+    fn ui_show_as(&mut self, host: &mut dyn Host, asked: bool) {
         self.ui.open = true;
-        self.ui.asked = false;
+        self.ui.asked = asked;
         self.ui.drawn = None;
+        // The first draw is never held back by the throttle of an earlier one.
+        self.ui.drawn_at = None;
         if !self.active() {
             self.open(host, None);
         }
@@ -753,8 +759,7 @@ impl Engine {
         // Said for the live checks: a click that reached the plugin (one per click).
         let line = host.t("qm-ui-asked", &[("from", from)]);
         host.log(&line);
-        self.ui_show(host);
-        self.ui.asked = true;
+        self.ui_show_as(host, true);
     }
 
     pub(super) fn ui_event(&mut self, host: &mut dyn Host, event: UiEvent<'_>) {

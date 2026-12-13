@@ -895,6 +895,9 @@ fn the_title_bar_button_opens_the_picker_with_every_quest_checked() {
     let said = |h: &Rec, key: &str| h.logs.iter().filter(|l| l.contains(key)).count();
     assert_eq!(said(&h, "window was asked for (title_bar)"), 1);
     assert_eq!(said(&h, "window went to the client"), 1);
+    // Loading first (before the quest list is asked for), then the picker, neither held back by
+    // the redraw throttle.
+    assert_eq!(h.modals.len(), 2, "{:?}", h.modals.len());
     let m = last_window(&h);
     assert_eq!(m.title, "QuestMaster v2.0.0");
     assert_eq!(m.check(), Ok(()));

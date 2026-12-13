@@ -784,6 +784,13 @@ impl Engine {
             let line = host.t("qm-session-start", &[("version", PLUGIN_VERSION)]);
             self.file_log(host, Lvl::Info, &line);
         }
+        // The window asked for shows "loading" at once: the quest list below is a Discord call
+        // that can take a moment, and the window used to wait for it.
+        if self.ui.open {
+            self.ui_sync(host, true);
+            // The list that follows is drawn at once too, not after the throttle.
+            self.ui.drawn_at = None;
+        }
         self.load(host);
         true
     }
