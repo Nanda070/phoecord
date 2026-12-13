@@ -303,6 +303,39 @@ pub struct Layouts {
     /// `hooks::member_nodes`).
     #[serde(default = "not_decoded")]
     pub member_nodes: Found<views::MemberNodes>,
+    /// Sunbird's `MessageRow::render` (`locate::message::message_row`) as the message row hooks
+    /// wrap it on 2.0.x: its RVA, where the row keeps the message id, and which arguments are the
+    /// window and the app.
+    #[serde(default = "not_decoded")]
+    pub message_row: Found<MessageRowLayout>,
+}
+
+/// The message row's render as `hooks::message_row` wraps it where no table names one (2.0.x):
+/// `render` an RVA, `id` the offset of the message id in the row (its second argument), `window`
+/// and `app` the indexes of those arguments, the return slot counted as 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MessageRowLayout {
+    pub render: usize,
+    pub id: usize,
+    pub window: usize,
+    pub app: usize,
+}
+
+/// [`MessageRowLayout`] from Sunbird's locator: only a render that hands back an `AnyElement`
+/// (a wrapper may only wrap that) and whose window and app arguments are known.
+fn message_row(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<MessageRowLayout> {
+    let row = locate::message::message_row(ix)?;
+    if !row.any_element {
+        return Err("the row's render builds its element in place, not an AnyElement".into());
+    }
+    let args = row.redraw.ok_or("the row's window argument is not known")?;
+    let app = args.app.ok_or("the row's app argument is not known")?;
+    Ok(MessageRowLayout {
+        render: rva(row.func),
+        id: row.id,
+        window: args.window,
+        app,
+    })
 }
 
 fn not_decoded<T>() -> Found<T> {
@@ -328,6 +361,7 @@ impl Layouts {
             modifier_state: Err(why.to_owned()),
             avatar: Err(why.to_owned()),
             member_nodes: Err(why.to_owned()),
+            message_row: Err(why.to_owned()),
         }
     }
 
@@ -349,6 +383,7 @@ impl Layouts {
             modifier_state: elements::modifier_update(ix).map(|update| update.state),
             avatar: elements::avatar_layout(ix),
             member_nodes: views::member_nodes(ix, rva),
+            message_row: message_row(ix, rva),
         }
     }
 
@@ -434,6 +469,13 @@ impl Layouts {
             (
                 "member nodes",
                 self.member_nodes
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "message row",
+                self.message_row
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),
