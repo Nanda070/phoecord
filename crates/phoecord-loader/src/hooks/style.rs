@@ -463,6 +463,49 @@ pub unsafe fn has_text_color(from: *const u8) -> bool {
     unsafe { from.add(TEXT_COLOR).cast::<u32>().read_unaligned() != NONE }
 }
 
+/// How many bytes of a `StyleRefinement` [`looks_like_refinement`] reads.
+pub const REFINEMENT_LEN: usize = SIZE;
+
+/// Whether `bytes` (the first [`REFINEMENT_LEN`] bytes at an address) read as a
+/// `StyleRefinement` of the matched build: the tags of the text colour, the opacity and the
+/// font size hold one of their few values, a set text colour is a colour, and the one-byte enums
+/// (position, overflow) are in range. A pointer that only looked like a `Div`'s style (an element
+/// reached through a stale word) fails it far more often than not, so nothing is written there.
+#[must_use]
+pub fn looks_like_refinement(bytes: &[u8]) -> bool {
+    let word = |at: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+    };
+    let float = |at: usize| word(at).map(f32::from_bits);
+    if bytes.len() < SIZE {
+        return false;
+    }
+    let colour_ok = match word(TEXT_COLOR) {
+        Some(NONE) => true,
+        Some(SOME) => (1..=4).all(|i| {
+            float(TEXT_COLOR + 4 * i).is_some_and(|v| v.is_finite() && (-0.01..=1.01).contains(&v))
+        }),
+        _ => false,
+    };
+    let opacity_ok = matches!(word(OPACITY), Some(NONE | SOME));
+    let font_ok = matches!(word(FONT_SIZE), Some(PIXELS | 1 | NO_ABSOLUTE));
+    let position_ok = matches!(bytes[POSITION], 0 | ABSOLUTE | NO_POSITION);
+    let overflow_ok = [OVERFLOW_X, OVERFLOW_Y]
+        .iter()
+        .all(|&at| matches!(bytes[at], 0..=SCROLL | NO_ENUM));
+    colour_ok && opacity_ok && font_ok && position_ok && overflow_ok
+}
+
+/// Whether the `StyleRefinement` read into `bytes` sets a text colour (`false` when it does not
+/// read as one).
+#[must_use]
+pub fn text_color_in(bytes: &[u8]) -> bool {
+    looks_like_refinement(bytes)
+        && bytes
+            .get(TEXT_COLOR..TEXT_COLOR + 4)
+            .is_some_and(|tag| tag != NONE.to_le_bytes())
+}
+
 /// Sets the text colour of the `StyleRefinement` at `into` to `color`, whatever it was (a
 /// deleted message's text in red over the colour the client's own `Div` gives it).
 /// `Option<Hsla>` owns nothing, so the old value is written over without a drop.
@@ -548,6 +591,27 @@ mod tests {
         // SAFETY: `SIZE` zeroed bytes.
         unsafe { stand_in::unset(style.0.as_mut_ptr()) };
         style
+    }
+
+    #[test]
+    fn a_refinement_looks_like_one_and_stray_bytes_do_not() {
+        let mut style = fresh();
+        assert!(looks_like_refinement(&style.0));
+        // SAFETY: a fresh refinement of `SIZE` bytes.
+        unsafe {
+            assert!(write(style.0.as_mut_ptr(), &all()));
+        }
+        assert!(looks_like_refinement(&style.0));
+        assert!(!looks_like_refinement(&style.0[..SIZE - 1]));
+        // Text (a label, a path) where a style was hoped for.
+        assert!(!looks_like_refinement(&[b'a'; SIZE]));
+        assert!(!looks_like_refinement(&[0xff; SIZE]));
+        let mut bad = fresh();
+        bad.0[TEXT_COLOR..TEXT_COLOR + 4].copy_from_slice(&7u32.to_le_bytes());
+        assert!(!looks_like_refinement(&bad.0));
+        let mut bad = fresh();
+        bad.0[POSITION] = 9;
+        assert!(!looks_like_refinement(&bad.0));
     }
 
     fn word(style: &Refinement, at: usize) -> u32 {

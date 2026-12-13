@@ -106,11 +106,13 @@ pub struct InRow {
 }
 
 /// Walks the element tree at `out` depth first: `visit(node, depth)` for each element reached,
-/// until it returns `Some`.
+/// until it returns `Some`. With `owned_only` only children the parent owns (inline, or in a
+/// `Vec` it points at) are followed, not words that merely point at something element-shaped.
 fn walk<T>(
     mem: &dyn Memory,
     image: Image,
     root: Node,
+    owned_only: bool,
     mut visit: impl FnMut(Node, usize, &[u8]) -> Option<T>,
 ) -> Option<T> {
     let mut seen = HashSet::new();
@@ -128,7 +130,10 @@ fn walk<T>(
         }
         let children = header_name::children(mem, image, node, &buf);
         // Reversed, so the first child is looked at first.
-        for (_, child, _, _) in children.into_iter().rev() {
+        for (_, child, owned, _) in children.into_iter().rev() {
+            if owned_only && !owned {
+                continue;
+            }
             stack.push((child, depth + 1));
         }
     }
@@ -139,7 +144,7 @@ fn walk<T>(
 /// name, `(pointer, length)`, the `Lowered` right before it.
 pub fn find_in_row(mem: &dyn Memory, image: Image, out: usize, layout: Layout) -> Option<InRow> {
     let root = header_name::element_at(mem, image, out)?;
-    walk(mem, image, root, |node, depth, buf| {
+    walk(mem, image, root, false, |node, depth, buf| {
         (layout.len..buf.len().saturating_sub(15))
             .step_by(8)
             .find(|&o| {
@@ -356,6 +361,8 @@ pub struct Recoloured {
     pub divs: usize,
     /// Of them, those that had a colour of their own.
     pub had_colour: usize,
+    /// `Div`s left alone: their style was unreadable or did not read as a `StyleRefinement`.
+    pub skipped: usize,
 }
 
 /// Writes `color` as the text colour of every `Div` (an element whose vtable is `div_vtable`) in
@@ -376,7 +383,12 @@ pub(crate) unsafe fn recolour(
         return Recoloured::default();
     };
     let mut done = Recoloured::default();
-    walk::<()>(mem, image, root, |node, _, _| {
+    // Only the body's own elements: a word that merely points at something element-shaped (a
+    // stale arena slot from an earlier frame, now another view's memory, such as an open context
+    // menu's) is not followed. Writing the red through such a word corrupted the client and
+    // crashed it on a message's right-click (main ceed5aaf, 2026-12-13: an access violation
+    // reading the "style" of such a `Div` in this function).
+    walk::<()>(mem, image, root, true, |node, _, _| {
         if node.vtable != div_vtable {
             return None;
         }
@@ -385,8 +397,16 @@ pub(crate) unsafe fn recolour(
             .data
             .checked_add(inner)
             .and_then(|div| how.of(mem, div))?;
+        // Read through the guarded reader first: never dereferenced unless the whole
+        // `StyleRefinement` is readable and reads as one.
+        let mut bytes = vec![0u8; style::REFINEMENT_LEN];
+        if !mem.read(style, &mut bytes) || !style::looks_like_refinement(&bytes) {
+            done.skipped += 1;
+            return None;
+        }
         // SAFETY: `style` is this `Div`'s own `StyleRefinement`, as the client's accessor would
-        // return it, in an element not yet laid out (the caller's contract); the colour is an
+        // return it, readable and shaped as one (checked just above), in an element not yet
+        // laid out and owned by the body's tree (the caller's contract); the colour is an
         // `Option<Hsla>`, written in place.
         unsafe {
             if style::has_text_color(style as *const u8) {
@@ -428,8 +448,10 @@ pub(crate) fn outline(
         {
             let own = inner_offset(mem, vtable)
                 .and_then(|inner| how.of(mem, node.data + inner))
-                // SAFETY: a `Div`'s own style, only read.
-                .is_some_and(|style| unsafe { style::has_text_color(style as *const u8) });
+                .is_some_and(|style| {
+                    let mut bytes = vec![0u8; style::REFINEMENT_LEN];
+                    mem.read(style, &mut bytes) && style::text_color_in(&bytes)
+                });
             out.push_str(if own { " div*" } else { " div" });
         }
         if depth >= OUTLINE_DEPTH || seen.len() >= OUTLINE_NODES || !seen.insert(node.data) {
@@ -487,6 +509,7 @@ static SAID_EDITS: AtomicBool = AtomicBool::new(false);
 static SAID_RED: AtomicBool = AtomicBool::new(false);
 static SAID_FAILED: AtomicBool = AtomicBool::new(false);
 static SAID_AGAIN: AtomicBool = AtomicBool::new(false);
+static SAID_SKIPPED: AtomicBool = AtomicBool::new(false);
 
 fn once(flag: &AtomicBool) -> bool {
     !flag.swap(true, Ordering::Relaxed)
@@ -607,11 +630,18 @@ impl<M: Memory + Send + Sync + 'static> BodyHook<M> {
                 },
                 _ => Recoloured::default(),
             };
+            if done.skipped > 0 && once(&SAID_SKIPPED) {
+                (self.log)(&format!(
+                    "message rows: deleted text: {} div(s) of a body left alone (their style unreadable or not shaped as one; only the body's own elements are coloured)",
+                    done.skipped
+                ));
+            }
             if once(&SAID_RED) {
                 (self.log)(&format!(
-                    "message rows: deleted text: red in the body ({} of its divs coloured, {} had a colour of their own{})",
+                    "message rows: deleted text: red in the body ({} of its divs coloured, {} had a colour of their own, {} left alone{})",
                     done.divs,
                     done.had_colour,
+                    done.skipped,
                     if self.div_style.is_some() {
                         ""
                     } else {
@@ -858,12 +888,20 @@ mod tests {
         assert!(answer(base + 10 + ASKS as u64 + 1).is_some());
     }
 
+    /// A `Div` element at `data` whose style pointer is `style`: its `Div` at +0x88 of its data,
+    /// the `Div`'s first word 0, its box pointer at +8, the style pointer at +0x410 of the box.
+    fn div_element(mem: &Bytes, data: usize, boxed: usize, style: usize) {
+        zeros(mem, data, 0x110);
+        mem.word(data + 0x88 + 8, boxed);
+        zeros(mem, boxed, 0x420);
+        mem.word(boxed + 0x410, style);
+    }
+
     #[test]
     fn every_div_of_the_body_gets_the_colour() {
         let mem = Bytes::default();
-        // A `Div` element: its `Div` at +0x88 of its data, the `Div`'s first word 0, its box
-        // pointer at +8, the style pointer at +0x410 of the box. The styles are real buffers:
-        // `recolour` writes through raw pointers.
+        // The styles are real buffers, mirrored into the stand-in memory: `recolour` checks them
+        // through it, then writes through raw pointers.
         vtable(&mem, DIV, 0x110, &[0x48, 0x8D, 0x81, 0x88, 0, 0, 0]);
         vtable(&mem, BOX, 0x80, &[0x48, 0x89, 0xC8]);
         let mut styles = [vec![0u8; 0x280], vec![0u8; 0x280]];
@@ -873,10 +911,8 @@ mod tests {
         zeros(&mem, root_data, 0x80);
         for (i, style) in styles.iter_mut().enumerate() {
             let (data, boxed) = (0x61_0000 + i * 0x1_0000, 0x80_0000 + i * 0x1_0000);
-            zeros(&mem, data, 0x110);
-            mem.word(data + 0x88 + 8, boxed);
-            zeros(&mem, boxed, 0x420);
-            mem.word(boxed + 0x410, style.as_mut_ptr() as usize);
+            mem.put(style.as_ptr() as usize, style);
+            div_element(&mem, data, boxed, style.as_mut_ptr() as usize);
             element(&mem, root_data + 0x20 * i, data, DIV);
         }
         let root = Node {
@@ -896,13 +932,67 @@ mod tests {
             done,
             Recoloured {
                 divs: 2,
-                had_colour: 1
+                had_colour: 1,
+                skipped: 0
             }
         );
         for style in &styles {
             // SAFETY: a refinement of 0x280 bytes.
             assert!(unsafe { style::has_text_color(style.as_ptr()) });
         }
+    }
+
+    /// The crash on a message's right-click (main ceed5aaf): a `Div` reached through a stray
+    /// word, or one whose style is unreadable or not a style, is never written.
+    #[test]
+    fn only_the_bodys_own_divs_with_real_styles_are_coloured() {
+        let mem = Bytes::default();
+        vtable(&mem, DIV, 0x110, &[0x48, 0x8D, 0x81, 0x88, 0, 0, 0]);
+        vtable(&mem, BOX, 0x80, &[0x48, 0x89, 0xC8]);
+        let root_data = 0x60_0000;
+        zeros(&mem, root_data, 0x80);
+        // Owned: a good style, one not readable through the reader, one that is text.
+        let mut good = vec![0u8; 0x280];
+        let mut unread = vec![0u8; 0x280];
+        let mut text = vec![b'a'; 0x280];
+        mem.put(good.as_ptr() as usize, &good);
+        mem.put(text.as_ptr() as usize, &text);
+        for (i, style) in [&mut good, &mut unread, &mut text].into_iter().enumerate() {
+            let (data, boxed) = (0x61_0000 + i * 0x1_0000, 0x80_0000 + i * 0x1_0000);
+            div_element(&mem, data, boxed, style.as_mut_ptr() as usize);
+            element(&mem, root_data + 0x20 * i, data, DIV);
+        }
+        // Not owned: a word of the root pointing at an element-shaped slot elsewhere.
+        let mut stray = vec![0u8; 0x280];
+        mem.put(stray.as_ptr() as usize, &stray);
+        let (slot, data, boxed) = (0x70_0000, 0x71_0000, 0x88_0000);
+        div_element(&mem, data, boxed, stray.as_mut_ptr() as usize);
+        element(&mem, slot, data, DIV);
+        mem.word(root_data + 0x70, slot);
+        let root = Node {
+            data: root_data,
+            vtable: BOX,
+            size: 0x80,
+        };
+        let how = DivStyle::decode(&STABLE_STYLE).unwrap();
+        let red = Hsla::rgb(0xF23F43, 1.0);
+        // SAFETY: every style pointer is a writable 0x280-byte buffer.
+        let done = unsafe { recolour(&mem, IMAGE, root, DIV, how, red) };
+        assert_eq!(
+            done,
+            Recoloured {
+                divs: 1,
+                had_colour: 0,
+                skipped: 2
+            }
+        );
+        // SAFETY: refinements of 0x280 bytes.
+        unsafe {
+            assert!(style::has_text_color(good.as_ptr()));
+            assert!(!style::has_text_color(unread.as_ptr()));
+            assert!(!style::has_text_color(stray.as_ptr()));
+        }
+        assert!(text.iter().all(|b| *b == b'a'));
     }
 
     #[test]
