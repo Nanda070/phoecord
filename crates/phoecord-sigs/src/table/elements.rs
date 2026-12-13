@@ -650,6 +650,9 @@ fn shape(steps: &[Step]) -> Vec<Op> {
 /// `StyleRefinement::default(out)`: the function whose opening stores auto ([`NO_LENGTH`]) into
 /// each inset and size of the style its first argument points to.
 fn style_default(ix: &Index<'_>, layout: &GpuiLayout) -> Found<usize> {
+    if ix.isa == crate::index::Isa::Aarch64 {
+        return style_default_arm64(ix, layout);
+    }
     const HEAD: usize = 24;
     let out = ix.isa.arg(0).ok_or("no first argument register")?;
     let want = layout
@@ -679,6 +682,70 @@ fn style_default(ix: &Index<'_>, layout: &GpuiLayout) -> Found<usize> {
         .map(|func| func.start)
         .collect::<Vec<_>>();
     one("StyleRefinement::default", &defaults)
+}
+
+/// [`style_default`] on arm64: the style comes back through `x8`, and auto is a register set to
+/// [`NO_LENGTH`] (`mov w9, #-2`) stored by `str` or `stp`, through `x8` or a copy of it.
+fn style_default_arm64(ix: &Index<'_>, layout: &GpuiLayout) -> Found<usize> {
+    const HEAD: usize = 64;
+    let slot = ix.isa.slot().ok_or("no return slot register")?;
+    let want = layout
+        .style
+        .inset
+        .iter()
+        .chain(&layout.style.size)
+        .filter_map(|&at| isize::try_from(at).ok())
+        .collect::<Vec<_>>();
+    let defaults = ix
+        .heads(HEAD, |head| {
+            let autos = auto_stores(head, slot);
+            want.iter().all(|at| autos.contains(at))
+        })
+        .iter()
+        .map(|func| func.start)
+        .collect::<Vec<_>>();
+    one("StyleRefinement::default", &defaults)
+}
+
+/// The offsets from `out` (or a register copied from it) that `steps` store [`NO_LENGTH`] at, four
+/// bytes each, from registers set to it.
+fn auto_stores(steps: &[Step], out: Reg) -> Vec<isize> {
+    let mut values: std::collections::HashMap<Reg, u64> = std::collections::HashMap::new();
+    let mut outs = vec![out];
+    let mut autos = Vec::new();
+    let mut put = |value: Option<&u64>, offset: isize, size: u8| {
+        let Some(&value) = value else { return };
+        for i in 0..usize::from(size / 4).min(2) {
+            if (value >> (32 * i)) & 0xffff_ffff == NO_LENGTH {
+                autos.push(offset + 4 * i as isize);
+            }
+        }
+    };
+    for step in steps {
+        match step.op {
+            Op::Imm { reg, value } => {
+                values.insert(reg, value);
+            }
+            Op::Move { dst, src } if outs.contains(&src) => outs.push(dst),
+            Op::Store {
+                value: Value::Reg(reg),
+                base,
+                offset,
+                size,
+            } if outs.contains(&base) => put(values.get(&reg), offset, size),
+            Op::StorePair {
+                values: [a, b],
+                base,
+                offset,
+                size,
+            } if outs.contains(&base) => {
+                put(values.get(&a), offset, size);
+                put(values.get(&b), offset + isize::from(size), size);
+            }
+            _ => {}
+        }
+    }
+    autos
 }
 
 /// Where `Interactivity::paint` takes a `Div`'s click listeners out (`element_click`): the one
