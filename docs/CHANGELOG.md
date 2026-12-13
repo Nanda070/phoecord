@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-13
+
+PhoeCord 1.0.5: MessageLogger with Vencord's look (red deleted text drawn as Sunbird does, your own deletions kept in place, edit history under the name), the QuestMaster window, RadialStatus rings, ComposerSelect, BetterSettings, ColorSighted, a redone SpotifyControls player, PinDMs fixes (a "Pin DMs ›" submenu, collapsed categories without a gap, instant expand), CallTimer with several accounts, and High Contrast and Light themes that cover the whole window and update themselves.
+
 ### Fixed
 
 - PinDMs (P.84): opening a collapsed category by clicking its header brings its DMs back under it at once (Stable 2.0.101321); before, they stayed at the end of the DM list until Discord refreshed the list itself. The refresh PhoeCord asks for after a change was spent on a moment Discord does not refresh the list (the click inside a DM row), and is now kept until one where it does
