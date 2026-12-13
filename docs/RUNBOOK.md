@@ -145,6 +145,14 @@ macOS 13 (Ventura) or later is required (the client starts with `open --env`).
 
 PhoeCord looks for Phoenix in `~/Library/Application Support/discord/phoenix-<version>/Discord.app` (Canary: `discordcanary/…/Discord Canary.app`; P.92). macOS (TCC) hides Discord's folder from programs that were not allowed to read other apps' data: listing it gives "Operation not permitted", also in Terminal. Allow PhoeCord when macOS asks, or under System Settings, Privacy and Security, Full Disk Access, then press Check again. Phoenix keeps its account data in `~/Library/Application Support/libdiscord`, not in `discord/phoenix` as on Windows. Without access, copy the `phoenix-<version>` folder in Finder and pick the copy with **Choose folder…**.
 
+### macOS: Discord Phoenix is not started, "macOS does not trust PhoeCord's local CA"
+
+`phoecord launch --channel phoenix` stops before Discord starts (P.93): Phoenix goes through PhoeCord's proxy, and without the CA trusted every connection would fail. Run `phoecord trust` in Terminal and enter your Mac password when macOS asks. The certificate can be in the login keychain and still not be trusted (the password prompt was cancelled once): `security verify-cert -L -c ~/Library/Application\ Support/phoecord/ca.pem` prints `CSSMERR_TP_NOT_TRUSTED` then. If `phoecord trust` cannot set it, open Keychain Access, login, Certificates, double-click "PhoeCord local CA (this computer only)", Trust, "When using this certificate": **Always Trust**, close and enter the password.
+
+### macOS: Discord Phoenix through PhoeCord, what works
+
+The launch prints `Discord Phoenix (macOS): through PhoeCord's proxy only`. Plugins that work on Discord's traffic (NoTrack, MessageLogger's text marks, the gateway and REST plugins) run; PhoeCord's settings page and the plugins that draw in Discord's window do not, because nothing is loaded into Discord on macOS yet (P.89). Quit Discord first: `open -n` starts a new Phoenix, and one already running does not use the proxy. The proxy of the launch stops when that Phoenix quits. Phoenix opened from Finder or the Dock instead of `phoecord launch` does not go through PhoeCord.
+
 ### macOS: "PhoeCord is damaged and can't be opened"
 
 The `.app` had no valid signature (0.5.0). From 0.5.1 it is ad-hoc signed and macOS shows "unidentified developer": System Settings, Privacy and Security, **Open Anyway**. On 0.5.0 run `xattr -dr com.apple.quarantine /Applications/PhoeCord.app`, or install 0.5.1.
