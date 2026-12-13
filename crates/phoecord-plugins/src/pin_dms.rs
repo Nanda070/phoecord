@@ -467,6 +467,37 @@ pub fn order(ids: &[u64], pinned: &[u64]) -> Option<Vec<u64>> {
     Some(out)
 }
 
+/// The DM list's order with PinDMs' sections drawn ([`order`] first): the DMs of a collapsed
+/// category, all but the one its header is drawn on (its first listed DM, as [`Pins::row`]
+/// picks it), go to the end of the list. The client gives every DM row the same height and
+/// indexes the list with its own row count, so a hidden row cannot be removed, only drawn empty:
+/// left in place it kept its height and the collapsed category showed as a gap (a user, 2026-12-13).
+/// At the end that space is below the last DM. `None` when nothing moves.
+pub fn section_order(ids: &[u64], cats: &[Category]) -> Option<Vec<u64>> {
+    let out = order(ids, &categories::flatten(cats)).unwrap_or_else(|| ids.to_vec());
+    let tail: HashSet<u64> = cats
+        .iter()
+        .filter(|c| c.collapsed)
+        .flat_map(|c| {
+            c.channels
+                .iter()
+                .copied()
+                .filter(|ch| ids.contains(ch))
+                .skip(1)
+        })
+        .collect();
+    let (mut out, moved): (Vec<u64>, Vec<u64>) = out.into_iter().partition(|id| !tail.contains(id));
+    out.extend(moved);
+    (out != ids).then_some(out)
+}
+
+impl Pins {
+    /// [`section_order`] on the current categories.
+    pub fn section_order(&self, ids: &[u64]) -> Option<Vec<u64>> {
+        section_order(ids, &self.lock().cats)
+    }
+}
+
 /// Ids out of a list of strings or numbers, or a text of ids with anything between them.
 fn ids_of(v: &Val) -> Vec<u64> {
     let mut out = Vec::new();
@@ -1735,5 +1766,40 @@ mod tests {
         assert_eq!(pins.header_channel(0), Some(11));
         assert_eq!(pins.header_channel(1), Some(20));
         assert_eq!(pins.header_channel(2), None);
+    }
+
+    #[test]
+    fn a_collapsed_categorys_rows_but_its_header_go_to_the_end() {
+        let mut a = Category::new("1", "A");
+        a.channels = vec![10, 11, 12];
+        a.collapsed = true;
+        let mut b = Category::new("2", "B");
+        b.channels = vec![20, 21];
+        let cats = vec![a.clone(), b.clone()];
+        // DM 10 is not listed: the header is on 11, 12 goes after the unpinned 5 and 6.
+        assert_eq!(
+            section_order(&[5, 21, 6, 12, 20, 11], &cats),
+            Some(vec![11, 20, 21, 5, 6, 12])
+        );
+        // Same length, same ids, whatever moves.
+        let ids = [1, 10, 2, 11, 12, 20, 21, 3];
+        let mut out = section_order(&ids, &cats).unwrap();
+        assert_eq!(out, [10, 20, 21, 1, 2, 3, 11, 12]);
+        out.sort_unstable();
+        let mut sorted = ids.to_vec();
+        sorted.sort_unstable();
+        assert_eq!(out, sorted);
+        // Open categories: the plain pin order.
+        a.collapsed = false;
+        let open = vec![a, b];
+        assert_eq!(
+            section_order(&ids, &open),
+            order(&ids, &[10, 11, 12, 20, 21])
+        );
+        // Nothing to move.
+        assert_eq!(section_order(&[10, 11, 12, 20, 21, 1], &open), None);
+        assert_eq!(section_order(&[1, 2], &cats), None);
+        // A collapsed category with one listed DM keeps it in place under its header.
+        assert_eq!(section_order(&[11, 20, 21, 1], &cats), None);
     }
 }
