@@ -564,6 +564,10 @@ impl Host for ProxyHost<'_> {
         self.query.clone()
     }
 
+    fn phoenix_message(&self, channel_id: u64, message_id: u64) -> Option<Val> {
+        crate::phoenix_store::message(channel_id, message_id).map(Val::from_json)
+    }
+
     fn open_modal(&mut self, modal: Modal) -> Result<(), String> {
         modal.check().map_err(|e| e.to_string())?;
         self.shared.modals.open(&self.plugin, modal)

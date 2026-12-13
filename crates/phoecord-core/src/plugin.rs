@@ -1109,6 +1109,16 @@ pub trait Host {
         let _ = (command, message_id);
         Err("Host::message_command is not supported by this host".into())
     }
+    /// Message `message_id` of `channel_id` as the client keeps it in its own cache (Phoenix's
+    /// `store/<account>/cache.sqlite`, read-only), its JSON as Discord sends it; `None` when the
+    /// client keeps no such message or the host cannot read its cache. MessageLogger takes a
+    /// message deleted before PhoeCord saw it from there, as Sunbird does. Added to v1 as an
+    /// additive method (MessageLogger as Sunbird's, 2026-12-13); not in the WIT; the default
+    /// (a host without it) is `None`.
+    fn phoenix_message(&self, channel_id: u64, message_id: u64) -> Option<Val> {
+        let _ = (channel_id, message_id);
+        None
+    }
 }
 
 /// The host side of [`Host`] that only the plugin chain uses: plugins get `&mut dyn Host` and
