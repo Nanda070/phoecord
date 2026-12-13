@@ -404,9 +404,20 @@ impl Marks {
 
     /// A client that said which deletions it kept is gone.
     pub fn kept_reports_gone(&self) {
-        let _ = self
-            .kept_reports
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
+        // A compare-exchange loop: `fetch_update` is deprecated on new toolchains and its
+        // replacement `try_update` is newer than the MSRV.
+        let mut n = self.kept_reports.load(Ordering::Acquire);
+        while n > 0 {
+            match self.kept_reports.compare_exchange_weak(
+                n,
+                n - 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(now) => n = now,
+            }
+        }
     }
 
     /// The client kept your message `id` on screen when you deleted it (its pending delete was
