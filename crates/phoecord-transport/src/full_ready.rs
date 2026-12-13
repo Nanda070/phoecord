@@ -62,15 +62,31 @@ pub fn ask_full_ready(payload: &mut Val) -> Option<usize> {
 
 /// Sets `d.client_state.private_channels_version` of an `IDENTIFY` to "none cached" the same way,
 /// so `READY` carries every DM channel: PinDMs finds a user's DM among them, since the user menu
-/// of Phoenix 0.1.0.2498 gives no channel. Whether it changed.
+/// of Phoenix 0.1.0.2498 gives no channel, and ReadAllNotificationsButton sees every DM's last
+/// message. Whether it changed.
 pub fn ask_private_channels(payload: &mut Val) -> bool {
+    ask_none_cached(payload, "private_channels_version")
+}
+
+/// Sets `d.client_state.read_state_version` of an `IDENTIFY` to "none cached", so `READY` carries
+/// every read state (`read_state.partial: false`) instead of only the ones changed since the
+/// client's cache (#782: ReadAllNotificationsButton saw two or three read states of hundreds and
+/// so found almost nothing unread). The client takes a full list as on a first sign-in. Whether
+/// it changed.
+pub fn ask_full_read_state(payload: &mut Val) -> bool {
+    ask_none_cached(payload, "read_state_version")
+}
+
+/// Sets `d.client_state.<field>` of an `IDENTIFY` to `0`, keeping the type the client sent (a
+/// string or a number). Whether it changed; an `IDENTIFY` without the field is left alone.
+fn ask_none_cached(payload: &mut Val, field: &str) -> bool {
     if payload.get("op").and_then(Val::as_i64) != Some(2) {
         return false;
     }
     let Some(version) = payload
         .get_mut("d")
         .and_then(|d| d.get_mut("client_state"))
-        .and_then(|s| s.get_mut("private_channels_version"))
+        .and_then(|s| s.get_mut(field))
     else {
         return false;
     };
@@ -118,6 +134,34 @@ mod tests {
         assert!(!ask_private_channels(&mut p), "already none");
         let mut n = j(r#"{"op":2,"d":{"client_state":{"private_channels_version":12}}}"#);
         assert!(ask_private_channels(&mut n));
+    }
+
+    #[test]
+    fn an_identify_with_cached_read_states_asks_for_all_of_them() {
+        let mut p =
+            j(r#"{"op":2,"d":{"client_state":{"read_state_version":51362,"guild_versions":{}}}}"#);
+        assert!(ask_full_read_state(&mut p));
+        assert_eq!(
+            p.at(&["d", "client_state", "read_state_version"])
+                .and_then(Val::as_i64),
+            Some(0)
+        );
+        assert!(!ask_full_read_state(&mut p), "already none");
+        let mut s = j(r#"{"op":2,"d":{"client_state":{"read_state_version":"7"}}}"#);
+        assert!(ask_full_read_state(&mut s));
+        assert_eq!(
+            s.str_at(&["d", "client_state", "read_state_version"]),
+            Some("0")
+        );
+        for other in [
+            r#"{"op":2,"d":{"client_state":{}}}"#,
+            r#"{"op":3,"d":{"client_state":{"read_state_version":5}}}"#,
+        ] {
+            let mut o = j(other);
+            let before = o.clone();
+            assert!(!ask_full_read_state(&mut o), "{other}");
+            assert_eq!(o, before);
+        }
     }
 
     #[test]

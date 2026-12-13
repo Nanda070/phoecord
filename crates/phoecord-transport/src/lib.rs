@@ -534,11 +534,18 @@ impl Engine {
             }
             dropped.is_some()
         };
-        let dms = cfg.is_enabled("pin_dms") && full_ready::ask_private_channels(payload);
+        // ReadAllNotificationsButton needs every read state and every DM's last message (#782).
+        let read_all = cfg.is_enabled("read_all_notifications_button");
+        let dms =
+            (cfg.is_enabled("pin_dms") || read_all) && full_ready::ask_private_channels(payload);
+        let reads = read_all && full_ready::ask_full_read_state(payload);
+        if reads {
+            tracing::info!("IDENTIFY: asked for every read state (ReadAllNotificationsButton)");
+        }
         let mut host = ProxyHost::new(&self.shared, &cfg).with_session(session);
         let outcome = self.chain.send(&mut host, op, payload);
         SendResult {
-            changed: full || dms || outcome == Outcome::Changed,
+            changed: full || dms || reads || outcome == Outcome::Changed,
             drop: matches!(outcome, Outcome::Dropped { .. } | Outcome::Replied { .. }),
             sends: host.sends,
             locals: host.locals,
