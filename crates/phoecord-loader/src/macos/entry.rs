@@ -75,6 +75,48 @@ fn main_header() -> Option<usize> {
     })
 }
 
+/// Whether `[phoenix] access_gate` is on (the default when there is no readable config).
+fn access_gate_enabled() -> bool {
+    use phoecord_transport::config::{Config, Paths};
+    let paths = Paths::resolve();
+    if !paths.config.is_file() {
+        return true;
+    }
+    Config::load(&paths.config).map_or(true, |c| c.phoenix.access_gate)
+}
+
+/// Patches `ClientAccessGate`'s read to [`NO_GATE`] so Phoenix's sign-in path always sees "no
+/// gate" (P.89). Unlike Windows, where a missing account's gate is hooked from `DllMain` before
+/// the client starts, macOS Phoenix shows the same access screen (found live by P.93, with and
+/// without PhoeCord) and the read is patched here, once the structural scan has its RVA. The
+/// client reads the gate on every render of the sign-in path, so a patch that lands after the
+/// first render still flips the screen on the next one.
+///
+/// A whole-function overwrite of three instructions, not a detour: the read takes no argument and
+/// its result is the only thing its caller sees change, so `mov w0, #2; ret` is a complete and
+/// safe stand-in. `[phoenix] access_gate = false` leaves the read as it is.
+fn patch_access_gate(log: &Logger, base: usize, rva: &Result<usize, String>) {
+    use phoecord_sigs::locate::NO_GATE;
+    let rva = match rva {
+        Ok(rva) => *rva,
+        Err(e) => return log.log(&format!("access_gate: off (read not found: {e})")),
+    };
+    if !access_gate_enabled() {
+        return log.log(&format!(
+            "access_gate: left as it is (rva {rva:#x}; [phoenix] access_gate = false)"
+        ));
+    }
+    let at = base + rva;
+    // SAFETY: `at` is the entry of the `ClientAccessGate` read the structural locator found in
+    // this image; `NO_GATE` is a self-contained `mov w0, #2; ret` that reads no argument and
+    // returns the value the read's callers already expect, so overwriting the entry with it is a
+    // complete replacement of the function.
+    match unsafe { crate::macos::detour::write_code(at, &NO_GATE) } {
+        Ok(()) => log.log(&format!("access_gate: read patched to \"no gate\" (rva {rva:#x})")),
+        Err(e) => log.log(&format!("access_gate: off (cannot patch rva {rva:#x}: {e:?})")),
+    }
+}
+
 fn worker(gate_only: bool, launched: Option<Launched>) {
     let log = Logger::from_env();
     let exe = std::env::current_exe().unwrap_or_default();
@@ -123,7 +165,9 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
     for line in s.report() {
         log.log(&line);
     }
+    let access_gate = s.targets.access_gate.clone();
     crate::structural::set_current(s);
+    patch_access_gate(&log, header, &access_gate);
     let image_len = match image_len(header) {
         Ok(len) => len,
         Err(e) => {
