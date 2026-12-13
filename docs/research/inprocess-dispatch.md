@@ -16,7 +16,7 @@ something other than a gateway event:
 | Plugin | Emits after |
 |:--|:--|
 | `commands` (slash command answers) | a REST request (the command message the client sends) |
-| `server_info`, `view_raw`, `unsuppress_embeds` | a message context menu click, a command |
+| `view_raw`, `unsuppress_embeds` | a message context menu click, a command |
 | `silent_delete` (purge report) | a plugin timer |
 
 So the client needs a **new** frame at a moment of the plugin's choosing, not a change to an
