@@ -762,7 +762,9 @@ pub enum SidebarList {
     Call,
     /// System V (Linux 2.0.x, 3.4.4): the render's `call reg` to the list's method, the list in
     /// `r8`; the instruction that loads the register is redirected
-    /// (`hooks::settings_sidebar::redirect_dyn_call`).
+    /// (`hooks::settings_sidebar::redirect_dyn_call`). On arm64 (macOS, P.89) the render's
+    /// `blr xN`, the list in `x3`: it and the instruction before it are redirected
+    /// (`hooks::settings_sidebar::redirect_blr`).
     Register,
 }
 
@@ -1216,6 +1218,17 @@ impl Scan<'_> {
     /// Whether a `call qword ptr [rip + disp32]` is at `rva`, inside `.text`.
     /// Whether a `call r64` (`FF D0+r`, or `41 FF D0+r` for `r8`..`r15`) is at `rva`.
     fn calls_register(&self, rva: u32) -> bool {
+        // arm64 (macOS, P.89): `blr xN`.
+        if cfg!(target_arch = "aarch64") {
+            return rva
+                .checked_sub(self.text_rva)
+                .map(|at| at as usize)
+                .and_then(|at| self.text.get(at..at.checked_add(4)?))
+                .is_some_and(|code| {
+                    let word = u32::from_le_bytes([code[0], code[1], code[2], code[3]]);
+                    word & 0xFFFF_FC1F == 0xD63F_0000
+                });
+        }
         rva.checked_sub(self.text_rva)
             .map(|at| at as usize)
             .and_then(|at| self.text.get(at..at.checked_add(3)?))

@@ -1001,9 +1001,97 @@ fn add_section(state: &State, list: usize) {
     }
 }
 
-/// The method the render's `call reg` was to reach, kept by the stub that loads it (Linux).
-#[cfg(target_os = "linux")]
+/// The method the render's `call reg` was to reach, kept by the stub that loads it (Linux), or by
+/// the stub its `blr` calls (macOS).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 static LIST_TARGET: AtomicUsize = AtomicUsize::new(0);
+
+/// How far around the render's `blr` the branches are read: none may land on it, since it becomes
+/// the second word of the redirect.
+#[cfg(target_os = "macos")]
+const BRANCH_WINDOW: usize = 0x4_0000;
+
+/// Whether a branch in the `code` read at `at` lands on `site`.
+#[cfg(target_os = "macos")]
+pub fn lands_on(code: &[u8], at: usize, site: usize) -> bool {
+    use phoecord_sigs::arm64::{Insn, decode_all};
+    decode_all(code, at).any(|(_, insn)| match insn {
+        Insn::B { target }
+        | Insn::Bl { target }
+        | Insn::BCond { target, .. }
+        | Insn::Cbz { target, .. }
+        | Insn::Tbz { target, .. } => target == site,
+        _ => false,
+    })
+}
+
+/// The stub's observer: the list is the call's fourth argument (`x3`).
+#[cfg(target_os = "macos")]
+extern "C" fn list_observed(_ctx: usize, regs: &phoecord_sigs::arm64::Regs) {
+    on_entry(regs.x[3] as usize);
+}
+
+/// Points the render's list call (macOS, `blr xN` at `site`, the list in `x3`) at PhoeCord's
+/// section: the call and the instruction before it become `adrp x16, stub; blr x16`, and the stub
+/// runs that instruction, keeps the method, lets [`on_entry`] see the list and jumps on with every
+/// argument register as the call had them. `image_end` is where the client's image ends: the stub
+/// is placed after it, within `adrp`'s reach. Called after [`prepare_list_call`], once every other
+/// hook of the section is installed.
+///
+/// # Safety
+/// `site` must be that call of this running client's sidebar render
+/// (`crate::found::SidebarList::Register`), and [`prepare_list_call`] done.
+#[cfg(target_os = "macos")]
+pub unsafe fn redirect_blr(site: usize, image_end: usize) -> Result<(), HookError> {
+    use crate::macos::{detour, suspend::Suspended};
+    use phoecord_sigs::arm64::{Insn, call_site_patch, call_site_stub, decode};
+    let fail = |why: &str| Err(HookError::Detour(why.to_owned()));
+    if STATE.get().is_none() {
+        return fail("the settings sidebar list call has no state");
+    }
+    let displaced_at = site - 4;
+    let mut words = [0u8; 8];
+    if !ProcessMemory.read(displaced_at, &mut words) {
+        return fail("the list call is not readable");
+    }
+    let displaced = u32::from_le_bytes([words[0], words[1], words[2], words[3]]);
+    let call = u32::from_le_bytes([words[4], words[5], words[6], words[7]]);
+    let Insn::Blr { rn } = decode(call, site) else {
+        return fail("the list call is not a blr");
+    };
+    let mut around = vec![0u8; 2 * BRANCH_WINDOW];
+    let from = site - BRANCH_WINDOW;
+    if !ProcessMemory.read(from, &mut around) {
+        return fail("the code around the list call is not readable");
+    }
+    if lands_on(&around, from, site) {
+        return fail("a branch lands on the list call");
+    }
+    let Some(stub) = call_site_stub(
+        displaced,
+        u32::from(rn),
+        (&raw const LIST_TARGET) as usize,
+        list_observed as *const () as usize,
+        0,
+    ) else {
+        return fail("the instruction before the list call cannot move");
+    };
+    let stub = detour::place_code_near(displaced_at, image_end, &stub)
+        .map_err(|e| HookError::Detour(format!("{e:?}")))?;
+    let Some(patch) = call_site_patch(displaced_at, stub) else {
+        return fail("the stub is out of adrp's reach");
+    };
+    let Some(held) = Suspended::all_other_threads() else {
+        return fail("cannot hold the other threads");
+    };
+    if held.any_inside(&[displaced_at], 8) {
+        return fail("a thread is at the list call; try again");
+    }
+    // SAFETY: the two words are this client's own code, every other thread is held and none is
+    // between them, and no branch lands on the second (`lands_on`).
+    unsafe { detour::write_code(displaced_at, &patch) }
+        .map_err(|e| HookError::Detour(format!("{e:?}")))
+}
 
 /// The 64-bit register number (0 = `rax` .. 15 = `r15`) of `reg`, or `None`.
 #[cfg(target_os = "linux")]
@@ -1221,6 +1309,22 @@ mod list_call_tests {
 mod stand_in;
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, target_os = "macos"))]
+mod macos_tests {
+    use super::lands_on;
+
+    #[test]
+    fn a_branch_onto_the_call_is_seen() {
+        // b #8 at 0x1000 lands on 0x1008; cbz x0, #4 at 0x1004 lands on 0x1008 too.
+        let b = 0x1400_0002u32.to_le_bytes();
+        let cbz = 0xB400_0020u32.to_le_bytes();
+        let nop = 0xD503_201Fu32.to_le_bytes();
+        assert!(lands_on(&[b, nop].concat(), 0x1000, 0x1008));
+        assert!(lands_on(&[nop, cbz].concat(), 0x1000, 0x1008));
+        assert!(!lands_on(&[nop, nop].concat(), 0x1000, 0x1008));
+    }
+}
 
 #[cfg(all(test, target_os = "linux"))]
 mod dyn_call_tests {

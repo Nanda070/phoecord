@@ -73,6 +73,53 @@ pub fn place_code(code: &[u8]) -> Result<usize, DetourError> {
     Ok(at as usize)
 }
 
+/// [`place_code`] at a page within `adrp`'s reach (±4 GiB) of `near`: the kernel is asked for
+/// pages from `from` (the end of the image that holds `near`) upwards, in 64 MiB steps, and a
+/// mapping out of reach is given back.
+pub fn place_code_near(near: usize, from: usize, code: &[u8]) -> Result<usize, DetourError> {
+    const STEP: usize = 64 << 20;
+    const REACH: usize = (4 << 30) - (1 << 20);
+    let page = page_size();
+    let len = code.len().div_ceil(page) * page;
+    let first = from.div_ceil(page) * page;
+    for i in 0..48 {
+        let hint = first + i * STEP;
+        // SAFETY: an anonymous private mapping; `hint` is only a hint (no MAP_FIXED), so nothing
+        // mapped is replaced.
+        let at = unsafe {
+            libc::mmap(
+                hint as *mut c_void,
+                len,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANON,
+                -1,
+                0,
+            )
+        };
+        if at == libc::MAP_FAILED {
+            continue;
+        }
+        let addr = at as usize;
+        if addr.abs_diff(near) >= REACH || addr + len > near + REACH {
+            // SAFETY: the mapping just made, never handed out.
+            unsafe { libc::munmap(at, len) };
+            continue;
+        }
+        // SAFETY: `at` is a fresh read-write mapping of `len >= code.len()` bytes; it is made
+        // read-execute before its address is handed out.
+        unsafe {
+            std::ptr::copy_nonoverlapping(code.as_ptr(), at.cast::<u8>(), code.len());
+            if libc::mprotect(at, len, libc::PROT_READ | libc::PROT_EXEC) != 0 {
+                libc::munmap(at, len);
+                return Err(setup("cannot make the stub executable"));
+            }
+            mach::sys_icache_invalidate(at, code.len());
+        }
+        return Ok(addr);
+    }
+    Err(setup("no free page within reach of the call"))
+}
+
 /// One prepared detour of a function in this process.
 pub struct RawDetour {
     target: usize,
@@ -235,5 +282,13 @@ mod tests {
         assert_eq!(call(5, 9), plain + 1);
         set.uninstall_all().unwrap();
         assert_eq!(call(5, 9), plain);
+    }
+
+    #[test]
+    fn code_placed_near_stays_within_adrp_reach() {
+        let near = code_placed_near_stays_within_adrp_reach as *const () as usize;
+        let at = super::place_code_near(near, near, &[0x1F, 0x20, 0x03, 0xD5]).unwrap();
+        assert_eq!(at % 0x1000, 0);
+        assert!(phoecord_sigs::arm64::adrp(near, at, 16).is_some());
     }
 }
