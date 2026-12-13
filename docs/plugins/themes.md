@@ -36,14 +36,15 @@ background-brand = "#8c9eff"
 - The first time the client reads its palette, the loader log gets one `theme: first call:` line
   with the palette's tag and the first 24 default colours by token name.
 
-The tokens the built-in themes set (which token paints which surface is read from the names and
-from Discord's own `--background-base-*` variables, not yet checked on a running client):
+The tokens the built-in themes set (the three `background-base-*` rows are checked on 2.0.101321;
+the built-in themes also set the chat input, hover/selected row and panel tokens, guessed from
+Discord's own variable names):
 
 | Token | What it paints |
 |:---|:---|
-| `background-base-low` | The chat and the main panels |
-| `background-base-lower` | The channel list and side panels |
-| `background-base-lowest` | The server list |
+| `background-base-low` | Not seen painting anything on 2.0.101321 (set anyway) |
+| `background-base-lower` | The chat and the member list (confirmed on 2.0.101321) |
+| `background-base-lowest` | The server rail, channel list, title bar and chat header (confirmed on 2.0.101321) |
 | `background-surface-high` | Menus, popouts, tooltips |
 | `text-default` | Normal text |
 | `text-muted` | Secondary text, timestamps |

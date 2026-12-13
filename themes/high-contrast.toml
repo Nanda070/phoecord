@@ -1,18 +1,26 @@
 # Built-in high-contrast theme (task 2.3.2, on real tokens since 2.3.1).
 #
-# Black surfaces, white text, saturated status colours; every text colour is at least 7:1 on the
-# base background (WCAG AAA).
+# Black surfaces, white text, saturated status colours; every text colour is at least 7:1 on every
+# surface below (WCAG AAA; white on #1a1a1a is 17:1, #d0d0d0 on #1a1a1a 11:1).
 # The keys are Phoenix's own palette tokens (`crates/phoecord-loader/src/theme/tokens_data.txt`), so
-# they are read by the real client. Which token paints which surface is read from the names and from
-# Discord's own `--background-base-*` variables, not yet checked on a running client (2.5.1); a
-# wrong guess shows up as the wrong panel changing colour, never as a crash.
+# they are read by the real client.
+#
+# Checked on Phoenix Stable 2.0.101321 (a screenshot of this theme's first version): the chat and
+# the member list were painted by `background-base-lower`, and the server rail, the channel list,
+# the title bar and the chat header by `background-base-lowest`, so those two are confirmed and now
+# both black (the first version made the left side #141414, which looked grey next to the right).
+# The chat input (#222327), the selected channel row (#2e2e30) and the menus were not themed by any
+# token of the first version. The tokens under "guessed" are the likely owners of those surfaces
+# (Discord's own `--channeltextarea-background`, `--background-surface-*`, `--background-secondary-alt`
+# variables); a wrong guess shows up as the wrong panel changing colour, never as a crash.
 
 name = "High Contrast"
 
 [colors]
+# Confirmed on 2.0.101321.
 background-base-low = "#000000"
-background-base-lower = "#0a0a0a"
-background-base-lowest = "#141414"
+background-base-lower = "#000000"
+background-base-lowest = "#000000"
 background-surface-high = "#000000"
 text-default = "#ffffff"
 text-muted = "#d0d0d0"
@@ -21,3 +29,22 @@ background-brand = "#8c9eff"
 status-online = "#3ddc84"
 status-warning = "#ffd400"
 status-danger = "#ff6b6b"
+# Guessed (not checked live yet): the other surfaces.
+background-surface-higher = "#000000"
+background-surface-highest = "#0d0d0d"
+bg-surface-raised = "#0d0d0d"
+background-secondary-alt = "#000000"
+channel-background-default = "#000000"
+chat-background = "#000000"
+chat-background-default = "#000000"
+panel-bg = "#000000"
+app-frame-background = "#000000"
+modal-background = "#000000"
+modal-footer-background = "#000000"
+tab-bar-background = "#000000"
+card-background-default = "#0d0d0d"
+chat-input-background = "#1a1a1a"
+channeltextarea-background = "#1a1a1a"
+input-background-default = "#1a1a1a"
+interactive-background-hover = "#1a1a1a"
+interactive-background-selected = "#262626"

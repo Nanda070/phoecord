@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- High Contrast and Light themes (Stable 2.0.101321): they only changed the chat and the member list properly; the server rail, channel list, title bar and chat header were a lighter grey (#141414) and the chat input, selected channel and menus kept the client's own colours. Both are now black (white for Light) on every main surface, and the chat input, hover and selected rows get their own shade. Confirmed on the client: `background-base-lower` is the chat and member list, `background-base-lowest` the rail, channel list, title bar and header; the input, menu and selected-row tokens are best guesses until checked live. Themes already in your themes folder are not rewritten: delete `high-contrast.toml` / `light.toml` there (or reinstall the theme) to get the new ones.
 - ComposerSelect (P.88): the first Ctrl+Up in the message box crashed Discord (Stable 2.0.101321). The keys it sends are copies of your key-down, and it wrote what it took for "no typed character" into them; on this build that value is `u64::MAX`, so the client freed a string that was never there. The copies now keep the client's own value, read at start from the client's key-down destructor (a key-down laid out otherwise leaves the plugin off, `loader.log` says why), and a key-down whose character or key string does not check out is left to the client. This is also why Ctrl+Shift+Up/Down did nothing before.
 
 ### Fixed

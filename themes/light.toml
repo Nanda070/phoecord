@@ -2,16 +2,18 @@
 #
 # Discord's published light surface colours.
 # The keys are Phoenix's own palette tokens (`crates/phoecord-loader/src/theme/tokens_data.txt`), so
-# they are read by the real client. Which token paints which surface is read from the names and from
-# Discord's own `--background-base-*` variables, not yet checked on a running client (2.5.1); a
-# wrong guess shows up as the wrong panel changing colour, never as a crash.
+# they are read by the real client. On Phoenix Stable 2.0.101321 `background-base-lower` paints the
+# chat and the member list, and `background-base-lowest` the server rail, the channel list, the
+# title bar and the chat header (confirmed from a screenshot of the high-contrast theme); the chat
+# input, the selected row and the menus have their own tokens, set below (guessed, not checked
+# live yet; a wrong guess shows up as the wrong panel changing colour, never as a crash).
 
 name = "Discord Light"
 
 [colors]
 background-base-low = "#ffffff"
-background-base-lower = "#f2f3f5"
-background-base-lowest = "#e3e5e8"
+background-base-lower = "#ffffff"
+background-base-lowest = "#f2f3f5"
 background-surface-high = "#ffffff"
 text-default = "#313338"
 text-muted = "#5c5e66"
@@ -20,3 +22,21 @@ background-brand = "#5865f2"
 status-online = "#23a55a"
 status-warning = "#f0b232"
 status-danger = "#f23f43"
+background-surface-higher = "#ffffff"
+background-surface-highest = "#ffffff"
+bg-surface-raised = "#ffffff"
+background-secondary-alt = "#f2f3f5"
+channel-background-default = "#f2f3f5"
+chat-background = "#ffffff"
+chat-background-default = "#ffffff"
+panel-bg = "#f2f3f5"
+app-frame-background = "#f2f3f5"
+modal-background = "#ffffff"
+modal-footer-background = "#f2f3f5"
+tab-bar-background = "#f2f3f5"
+card-background-default = "#f2f3f5"
+chat-input-background = "#ebedef"
+channeltextarea-background = "#ebedef"
+input-background-default = "#ebedef"
+interactive-background-hover = "#ebedef"
+interactive-background-selected = "#e0e1e5"
