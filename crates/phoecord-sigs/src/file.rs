@@ -559,6 +559,8 @@ impl<'a> BinaryFile<'a> {
             (Self::Elf(_), Machine::X86_64) if image.eh_frame_hdr.is_some() => {
                 Some(crate::index::Isa::X86_64 { win64: false })
             }
+            // macOS Phoenix: arm64 Mach-O, its functions from `LC_FUNCTION_STARTS` (P.89).
+            (Self::MachO(_), Machine::Aarch64) => Some(crate::index::Isa::Aarch64),
             _ => None,
         }
     }
