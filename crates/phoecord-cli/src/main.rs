@@ -1215,7 +1215,9 @@ fn reuse_proxy(start: ClientStart, listen: &str, version: &str, l10n: &Localizer
         ClientStart::Injected(s) | ClientStart::InProcess(s) => start_injected(&s, l10n).map(drop),
     }
 }
-/// How `launch` starts the client.
+/// How `launch` starts the client. On macOS every start is a `Command` until the loader goes in
+/// (P.89).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 enum ClientStart {
     /// A plain process (Electron clients, an explicit command, Phoenix without the loader).
     Command(std::process::Command),
@@ -1424,7 +1426,7 @@ fn build_env(build: Option<&str>, data: Option<&Path>) -> Vec<(String, String)> 
 }
 
 /// The start of the Phoenix in `client`: gate-only, or the transport [`phoenix::choose`] picks.
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 fn phoenix_start(
     l: &Launch,
     asked: Option<bool>,
@@ -1499,6 +1501,57 @@ fn phoenix_start(
             }
         },
     )
+}
+
+/// The start of the Phoenix in `client` on macOS (P.93): proxy-only, as Linux starts it without
+/// its loader. Discord's Phoenix is started in place through LaunchServices with the proxy in its
+/// environment (`launch::client_command`); macOS Phoenix has no access screen, so there is no
+/// gate-only start, and the loader (PhoeCord's on-screen layer, P.89) is not put in yet, so the
+/// plugins that work on traffic run and the ones that draw in the client do not. With PhoeCord's
+/// CA not trusted in the keychain every connection would fail: then nothing starts.
+#[cfg(target_os = "macos")]
+fn phoenix_start(
+    l: &Launch,
+    asked: Option<bool>,
+    cfg: &Config,
+    client: &phoecord_installer::discover::Client,
+    listen: &str,
+    paths: &Paths,
+    l10n: &Localizer,
+) -> Result<ClientStart> {
+    use phoecord_proxy::config::GateOnly;
+    if l.transport.unwrap_or(cfg.phoenix.transport) == PhoenixTransport::InProcess {
+        anyhow::bail!(l10n.t("cli-err-in-process-windows-only"));
+    }
+    let gate_only = asked == Some(true)
+        || phoecord_loader::choice::gate_only_from_env()
+        || cfg.phoenix.gate_only == GateOnly::On;
+    if gate_only {
+        println!("{}", l10n.t("cli-phoenix-mac-no-gate"));
+    }
+    let also = if l.also_inject.is_empty() {
+        &cfg.phoenix.also_inject
+    } else {
+        &l.also_inject
+    };
+    if !also.is_empty() {
+        println!("{}", l10n.t("cli-phoenix-mac-no-inject"));
+    }
+    // No CA yet: the proxy would make one now, and macOS would not trust it either.
+    let ca_pem = paths.data.join("ca.pem");
+    if !ca_pem.is_file()
+        || phoecord_installer::ca::is_untrusted(&phoecord_installer::system::RealSystem, &ca_pem)
+    {
+        anyhow::bail!(tf(
+            l10n,
+            "cli-err-phoenix-mac-ca-untrusted",
+            &[("path", &ca_pem.display().to_string())],
+        ));
+    }
+    println!("{}", l10n.t("cli-phoenix-mac-proxy"));
+    Ok(ClientStart::Command(
+        phoecord_installer::launch::client_command(client, listen),
+    ))
 }
 
 /// The start of the Phoenix in `client` on Linux (3.4.3): the loader preloaded with the transport
@@ -1659,7 +1712,7 @@ fn restore_moved_data(client: &phoecord_installer::discover::Client, l10n: &Loca
 /// else, when `--gate-only`, a gate-only start before this one (Phoenix's own restart passes
 /// [`phoecord_loader::choice::ENV_GATE_ONLY`] on), `[phoenix] gate_only = "on"`, or `"auto"` on a
 /// build no signature table names. `None`: a full start. `--full` and `"off"` never go gate-only.
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 fn gate_only_start(
     l: &Launch,
     asked: Option<bool>,
@@ -1742,7 +1795,7 @@ fn apply_staged_build(data: &Path, app: &Path, l10n: &Localizer) -> bool {
 }
 
 /// The line `launch` prints about Phoenix's transport.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code))]
 fn choice_line(l10n: &Localizer, c: &phoecord_installer::phoenix::Choice) -> String {
     use phoecord_installer::phoenix::Why;
     let why = match &c.why {
@@ -1775,7 +1828,7 @@ fn choice_line(l10n: &Localizer, c: &phoecord_installer::phoenix::Choice) -> Str
 }
 
 /// Why `--transport in-process` cannot run here, in words.
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 fn unavailable_line(l10n: &Localizer, e: &phoecord_installer::phoenix::Unavailable) -> String {
     use phoecord_installer::phoenix::Why;
     match &e.0 {
