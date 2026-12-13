@@ -47,7 +47,7 @@ use crate::ui::lists::{
 };
 use phoecord_plugins::pin_dms::{MENU_COLLAPSE, MENU_EDIT, MENU_EXPAND, Pins};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 /// Whether the DM rows draw PinDMs' sections (set by [`add`] with `categoryHeaders` on): the
 /// list hook then moves a collapsed category's hidden rows to the end of the list.
@@ -59,6 +59,16 @@ pub const DM_HEADER_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (11 << 20);
 /// The entity whose render drew a pinned DM's row last, 0 before the first: what a header click
 /// asks to draw again.
 static DM_ROW: AtomicU64 = AtomicU64::new(0);
+/// The window the last pinned DM row was drawn in, 0 before the first.
+static DM_WINDOW: AtomicUsize = AtomicUsize::new(0);
+/// What asks the DM list's window for a frame after a header click ([`set_frames`]).
+static FRAMES: std::sync::OnceLock<crate::hooks::frames::Frames> = std::sync::OnceLock::new();
+
+/// A header click also asks the window for a frame: a notify only marks the rows dirty, and on
+/// 2.0.x the window drew them at the next mouse move (as message rows' clicks, #752).
+pub fn set_frames(frames: crate::hooks::frames::Frames) {
+    let _ = FRAMES.set(frames);
+}
 
 /// The entities of the pinned DM rows drawn so far (a few dozen at most): what a change of the
 /// categories asks to draw again, since a row is only rendered when something marks it dirty.
@@ -196,6 +206,9 @@ impl<M: Memory + Send + Sync + 'static> DmPinHook<M> {
             DM_ROW.store(entity, Ordering::Release);
             remember_row(entity);
         }
+        if call.window != 0 {
+            DM_WINDOW.store(call.window, Ordering::Release);
+        }
         if row.header.is_none() && !row.hidden {
             return;
         }
@@ -308,6 +321,32 @@ pub fn header_action(pins: &Pins, key: usize) -> Option<(&'static str, u64)> {
     }
 }
 
+/// Asks the DM rows' window for the next frame, drawing the row of `entity` again: the rows a
+/// click marked dirty are drawn at once, not at the next mouse move. Logs once how it went.
+fn ask_frame(entity: u64) {
+    static LOGGED: AtomicBool = AtomicBool::new(false);
+    let window = DM_WINDOW.load(Ordering::Acquire);
+    let line = match FRAMES.get() {
+        None => "pin_dms: header click: no frame requests located (redraw waits for input)".into(),
+        Some(_) if window == 0 || entity == 0 => {
+            "pin_dms: header click: no DM row drawn yet".into()
+        }
+        Some(frames) => {
+            // SAFETY: the client's own functions; a click handler runs on its UI thread outside
+            // a draw, and `window` is the one the DM rows were drawn in.
+            let asked =
+                unsafe { frames.request_entity(&crate::hooks::ProcessMemory, window, entity) };
+            match asked {
+                Ok(()) => "pin_dms: header click: next frame asked".into(),
+                Err(e) => format!("pin_dms: header click: no frame ({e:?})"),
+            }
+        }
+    };
+    if !LOGGED.swap(true, Ordering::Relaxed) {
+        crate::log::Logger::from_env().log(&line);
+    }
+}
+
 /// Routes the headers' clicks: each is applied to `pins` at once (collapse, open) and handed to
 /// `send(entry, channel)`, which delivers it to the plugin as that user-menu entry of that
 /// channel (on a thread of its own: never the UI thread); then the DM rows are drawn again.
@@ -330,16 +369,14 @@ pub fn route_headers(
             // window the client passed it.
             unsafe { crate::hooks::modal::watch(window) };
         }
-        // SAFETY: as below, a click handler on the UI thread with the client's app.
-        if unsafe { repaint_if_changed(app) } {
-            return;
-        }
         let entity = DM_ROW.load(Ordering::Acquire);
-        if entity != 0 {
+        // SAFETY: as below, a click handler on the UI thread with the client's app.
+        if !unsafe { repaint_if_changed(app) } && entity != 0 {
             // SAFETY: a click handler runs on the client's UI thread with its own app, outside a
             // draw; the id is one the client gave a render.
             unsafe { crate::hooks::frames::notify(app, entity) };
         }
+        ask_frame(entity);
     })
 }
 

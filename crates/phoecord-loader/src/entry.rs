@@ -3205,13 +3205,38 @@ fn watch_pins() {
             loop {
                 std::thread::sleep(crate::hooks::lists::read_every());
                 let mut store = phoecord_transport::host::KvStore::new(dir.clone());
-                shared_pins().refresh(
+                let read = shared_pins().refresh(
                     store.get(PLUGIN_ID, KV_CATEGORIES),
                     store.get(PLUGIN_ID, KV_PINNED),
                 );
+                note_pins_read(read);
                 shared_pins().refresh_dms(store.get(PLUGIN_ID, phoecord_plugins::pin_dms::KV_DMS));
             }
         });
+}
+
+/// Logs once each way a store read met a click applied in the loader: kept over a read the
+/// proxy had not written yet (expected after a header click), or given up after the hold.
+#[cfg(target_arch = "x86_64")]
+fn note_pins_read(read: phoecord_plugins::pin_dms::Refreshed) {
+    use phoecord_plugins::pin_dms::Refreshed;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static KEPT: AtomicBool = AtomicBool::new(false);
+    static EXPIRED: AtomicBool = AtomicBool::new(false);
+    let (flag, line) = match read {
+        Refreshed::KeptClick => (
+            &KEPT,
+            "pin_dms: a store read older than the click was skipped (the click stays)",
+        ),
+        Refreshed::ClickExpired => (
+            &EXPIRED,
+            "pin_dms: the store never showed the click within the hold; took the store's",
+        ),
+        Refreshed::Took | Refreshed::Nothing => return,
+    };
+    if !flag.swap(true, Ordering::Relaxed) {
+        Logger::from_env().log(line);
+    }
 }
 
 /// The DM list's order (2.3.19), for PinDMs when on at start. Returns whether it is installed.

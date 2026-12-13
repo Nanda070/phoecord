@@ -2701,6 +2701,19 @@ pub fn dm_pin_surface(
     let headers = pin_headers_on();
     let mut builders = builders;
     if headers {
+        match scan.frame_requests() {
+            // SAFETY: each address is the unique match of that function's locator in this image.
+            Ok(found) => crate::hooks::lists::set_frames(unsafe {
+                crate::hooks::frames::Frames::at(
+                    base + found.rva as usize,
+                    base + found.target.notify_rva as usize,
+                    found.target.callbacks,
+                )
+            }),
+            Err(e) => log.log(&format!(
+                "pin_dms: header clicks without frame requests ({e})"
+            )),
+        }
         match scan.element_clicks() {
             Ok(clicks) => {
                 // SAFETY: each address is the unique match of that function's locator in this
