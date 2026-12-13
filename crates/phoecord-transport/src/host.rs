@@ -263,101 +263,6 @@ pub fn desktop_notify(title: &str, body: &str) {
 
 type Notifier = Box<dyn Fn(&str, &str) + Send + Sync>;
 
-/// A `Host::speak` request, played in order on [`speak_thread`].
-#[cfg(any(windows, target_os = "macos"))]
-struct SpeakRequest {
-    text: String,
-    voice: Option<String>,
-    rate: f64,
-    volume: f64,
-}
-
-/// One background thread that owns the text-to-speech engine for the life of the process: the
-/// `tts` crate's backends (WinRT on Windows, AVFoundation on macOS) are not meant to be driven
-/// from a fresh thread on every call, so every [`desktop_speak`] call is handed to this one
-/// thread's queue instead of spawning its own (unlike [`desktop_notify`], which is fire-and-forget).
-#[cfg(any(windows, target_os = "macos"))]
-fn speak_thread() -> &'static std::sync::mpsc::Sender<SpeakRequest> {
-    static SENDER: OnceLock<std::sync::mpsc::Sender<SpeakRequest>> = OnceLock::new();
-    SENDER.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<SpeakRequest>();
-        std::thread::spawn(move || {
-            let mut engine = tts::Tts::default().ok();
-            if engine.is_none() {
-                tracing::warn!("speech failed: no text-to-speech engine on this system");
-            }
-            for req in rx {
-                let Some(engine) = engine.as_mut() else {
-                    continue;
-                };
-                if let Some(name) = &req.voice
-                    && let Ok(voices) = engine.voices()
-                    && let Some(v) = voices.into_iter().find(|v| v.name() == *name)
-                {
-                    let _ = engine.set_voice(&v);
-                }
-                let normal = f64::from(engine.normal_rate());
-                let abs_rate = (normal * req.rate.max(0.0))
-                    .clamp(engine.min_rate().into(), engine.max_rate().into());
-                let _ = engine.set_rate(abs_rate as f32);
-                let abs_volume = req
-                    .volume
-                    .clamp(engine.min_volume().into(), engine.max_volume().into());
-                let _ = engine.set_volume(abs_volume as f32);
-                if let Err(e) = engine.speak(&req.text, false) {
-                    tracing::warn!("speech failed: {e}");
-                }
-            }
-        });
-        tx
-    })
-}
-
-/// [`Host::speak`]'s default engine: queued on [`speak_thread`], so joins and leaves announced in
-/// a busy voice channel are spoken one after another instead of overlapping.
-#[cfg(any(windows, target_os = "macos"))]
-pub fn desktop_speak(
-    text: &str,
-    voice: Option<&str>,
-    rate: f64,
-    volume: f64,
-) -> Result<(), String> {
-    tracing::info!("speak: {text}");
-    if std::env::var_os("PHOECORD_NO_SPEAK").is_some() {
-        return Ok(());
-    }
-    let req = SpeakRequest {
-        text: text.to_string(),
-        voice: voice.map(str::to_string),
-        rate,
-        volume,
-    };
-    speak_thread()
-        .send(req)
-        .map_err(|_| "speech failed: the speech thread is gone".to_string())
-}
-
-/// [`Host::speak`]'s default engine on platforms without a backend wired up. The `tts` crate's
-/// Linux backend needs the speech-dispatcher C headers on the build machine, which our Linux
-/// CI image and most Linux dev boxes don't have, so this build has no TTS engine at all there:
-/// log once (not once per announcement, which a busy voice channel would spam) and fail.
-#[cfg(not(any(windows, target_os = "macos")))]
-pub fn desktop_speak(
-    text: &str,
-    _voice: Option<&str>,
-    _rate: f64,
-    _volume: f64,
-) -> Result<(), String> {
-    static WARNED: std::sync::Once = std::sync::Once::new();
-    WARNED.call_once(|| {
-        tracing::warn!("speech failed: no text-to-speech engine on this platform");
-    });
-    let _ = text;
-    Err("no TTS engine on this platform".into())
-}
-
-type Speaker = Box<dyn Fn(&str, Option<&str>, f64, f64) -> Result<(), String> + Send + Sync>;
-
 /// Discord API calls (`Host::rest`, `Host::rest_files`) one plugin may make per
 /// [`PLUGIN_REST_WINDOW`]: the same 1 a second on average, with room for a short burst.
 pub const PLUGIN_REST_BURST: usize = 5;
@@ -377,9 +282,7 @@ pub struct Shared {
     config_lock: Mutex<()>,
     notify_limit: Mutex<RateLimiter>,
     rest_limit: Mutex<RateLimiter>,
-    speak_limit: Mutex<RateLimiter>,
     notifier: Notifier,
-    speaker: Speaker,
     /// Pending plugin timers (`Host::schedule`), fired by the proxy's timer driver.
     pub timers: Arc<Timers>,
     /// What the dev console is attached to (task 1.3.9): log lines, plugin runs, replayable events.
@@ -486,32 +389,12 @@ impl Shared {
     }
 
     pub fn with_notifier(plugins_dir: PathBuf, notifier: Notifier) -> Shared {
-        Shared::with_parts(
-            plugins_dir,
-            notifier,
-            Box::new(desktop_speak),
-            Arc::new(NoNetwork),
-        )
-    }
-
-    /// [`Shared::new`] with a speaker of the caller's own behind `Host::speak` (tests).
-    pub fn with_speaker(plugins_dir: PathBuf, speaker: Speaker) -> Shared {
-        Shared::with_parts(
-            plugins_dir,
-            Box::new(desktop_notify),
-            speaker,
-            Arc::new(NoNetwork),
-        )
+        Shared::with_parts(plugins_dir, notifier, Arc::new(NoNetwork))
     }
 
     /// State with the transport's `net` behind `Host::rest` and `Host::fetch`.
     pub fn with_network(plugins_dir: PathBuf, net: Arc<dyn Network>) -> Shared {
-        Shared::with_parts(
-            plugins_dir,
-            Box::new(desktop_notify),
-            Box::new(desktop_speak),
-            net,
-        )
+        Shared::with_parts(plugins_dir, Box::new(desktop_notify), net)
     }
 
     /// [`Shared::with_network`] with a notifier of the caller's own behind `Host::notify`.
@@ -520,11 +403,11 @@ impl Shared {
         net: Arc<dyn Network>,
         notifier: Notifier,
     ) -> Shared {
-        Shared::with_parts(plugins_dir, notifier, Box::new(desktop_speak), net)
+        Shared::with_parts(plugins_dir, notifier, net)
     }
 
     /// State for an observer that only lets plugins learn UI state from what the client decodes
-    /// (task 2.4.28): no network ([`NoNetwork`]), a silent notifier and speaker, and read-only.
+    /// (task 2.4.28): no network ([`NoNetwork`]), a silent notifier, and read-only.
     /// `Host::kv_set` and `Host::append_data` succeed without touching the disk (the key/value
     /// store keeps the value in memory), `Host::schedule` and `Host::set_plugin_enabled` fail,
     /// and [`Shared::persist`] refuses, so the transport that owns the wire stays the only one
@@ -533,7 +416,6 @@ impl Shared {
         let mut shared = Shared::with_parts(
             plugins_dir.clone(),
             Box::new(|_, _| {}),
-            Box::new(|_, _, _, _| Ok(())),
             Arc::new(NoNetwork),
         );
         shared.kv = Mutex::new(KvStore::memory_only(plugins_dir));
@@ -544,7 +426,6 @@ impl Shared {
     fn with_parts(
         plugins_dir: PathBuf,
         notifier: Notifier,
-        speaker: Speaker,
         net: Arc<dyn Network>,
     ) -> Shared {
         Shared {
@@ -559,10 +440,7 @@ impl Shared {
             notify_limit: Mutex::new(RateLimiter::new(5, Duration::from_secs(60))),
             // Discord API calls per plugin: 1 a second on average, in bursts of up to 5.
             rest_limit: Mutex::new(RateLimiter::new(PLUGIN_REST_BURST, PLUGIN_REST_WINDOW)),
-            // 20 announcements a minute per plugin: a busy voice channel speaks often.
-            speak_limit: Mutex::new(RateLimiter::new(20, Duration::from_secs(60))),
             notifier,
-            speaker,
             timers: Arc::new(Timers::default()),
             dev: Arc::new(crate::dev::DevBus::default()),
             strings: Arc::new(PluginStrings::new()),
@@ -721,28 +599,6 @@ impl Host for ProxyHost<'_> {
         } else {
             tracing::debug!(plugin = %self.plugin, "notification dropped: rate limit");
         }
-    }
-
-    fn speak(
-        &mut self,
-        text: &str,
-        voice: Option<&str>,
-        rate: f64,
-        volume: f64,
-    ) -> Result<(), String> {
-        if text.trim().is_empty() {
-            return Ok(());
-        }
-        let ok = self
-            .shared
-            .speak_limit
-            .lock()
-            .unwrap()
-            .allow(&self.plugin, Instant::now());
-        if !ok {
-            return Err("rate limited: at most 20 speak calls a minute per plugin".into());
-        }
-        (self.shared.speaker)(text, voice, rate, volume)
     }
 
     fn log(&mut self, message: &str) {
@@ -1105,9 +961,8 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         assert!(h.schedule(10, "tag").is_err());
         assert!(h.set_plugin_enabled("message_logger", true).is_err());
         assert!(shared.persist_enabled("message_logger", true).is_err());
-        // Silent: no toast, no speech.
+        // Silent: no toast.
         h.notify("title", "body");
-        assert_eq!(h.speak("hello", None, 1.0, 1.0), Ok(()));
         assert!(h.rest("GET", "/users/@me", None).is_err());
         assert!(
             std::fs::read_dir(&dir).unwrap().next().is_none(),
@@ -1390,43 +1245,6 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
         h.begin_plugin("q");
         h.notify("t", "b");
         assert_eq!(*seen.lock().unwrap(), 6);
-    }
-
-    #[test]
-    fn speak_is_limited_to_twenty_a_minute_per_plugin_and_skips_blank_text() {
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let into = seen.clone();
-        let shared = Shared::with_speaker(
-            temp("speak"),
-            Box::new(move |text, voice, rate, volume| {
-                into.lock().unwrap().push((
-                    text.to_string(),
-                    voice.map(str::to_string),
-                    rate,
-                    volume,
-                ));
-                Ok(())
-            }),
-        );
-        let cfg = Config::default();
-        let mut h = ProxyHost::new(&shared, &cfg);
-        h.begin_plugin("p");
-        h.speak("", None, 1.0, 1.0).unwrap();
-        assert!(seen.lock().unwrap().is_empty(), "blank text is a no-op");
-        for i in 0..20 {
-            h.speak(&format!("hi {i}"), Some("Default"), 1.5, 0.5)
-                .unwrap();
-        }
-        assert_eq!(seen.lock().unwrap().len(), 20);
-        assert!(h.speak("one more", None, 1.0, 1.0).is_err());
-        assert_eq!(seen.lock().unwrap().len(), 20);
-        assert_eq!(
-            seen.lock().unwrap()[0],
-            ("hi 0".to_string(), Some("Default".to_string()), 1.5, 0.5)
-        );
-        h.begin_plugin("q");
-        h.speak("other plugin", None, 1.0, 1.0).unwrap();
-        assert_eq!(seen.lock().unwrap().len(), 21, "q has its own budget");
     }
 
     #[test]
