@@ -85,48 +85,75 @@ fn access_gate_enabled() -> bool {
     Config::load(&paths.config).map_or(true, |c| c.phoenix.access_gate)
 }
 
-/// Patches `ClientAccessGate`'s read to [`NO_GATE`] so Phoenix's sign-in path always sees "no
-/// gate" (P.89). Unlike Windows, where a missing account's gate is hooked from `DllMain` before
-/// the client starts, macOS Phoenix shows the same access screen (found live by P.93, with and
-/// without PhoeCord) and the read is patched here, once the structural scan has its RVA. The
-/// client reads the gate on every render of the sign-in path, so a patch that lands after the
-/// first render still flips the screen on the next one.
+/// Carries macOS Phoenix's sign-in path past the access screen (P.89). Unlike Windows, where a
+/// gated account's read is hooked from `DllMain` before the client starts, macOS Phoenix shows the
+/// same screen (found live by P.93, with and without PhoeCord) yet the worker assumed there was
+/// none. Both reads are patched here, once the structural scan has their RVAs:
 ///
-/// A whole-function overwrite of three instructions, not a detour: the read takes no argument and
-/// its result is the only thing its caller sees change, so `mov w0, #2; ret` is a complete and
-/// safe stand-in. `[phoenix] access_gate = false` leaves the read as it is.
-fn patch_access_gate(log: &Logger, base: usize, rva: &Result<usize, String>) {
-    use phoecord_sigs::locate::NO_GATE;
+/// - `ClientAccessGate`'s read to [`NO_GATE`] (`mov w0, #2; ret`), so the path always sees "no
+///   gate";
+/// - `client_access::enforced` to [`RETURN_FALSE`] (`mov w0, #0; ret`), so a gated account past
+///   the screen still gets its message alerts, which that function drops while it is true.
+///
+/// Both are whole-function overwrites, not detours: each reads no argument and its result is all
+/// its caller sees, so a self-contained constant is a complete stand-in. The sign-in path re-reads
+/// the gate on every render, so a patch landing after the first render still flips the screen.
+/// `[phoenix] access_gate = false` leaves both as they are.
+fn patch_access(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Targets) {
+    use phoecord_sigs::locate::{NO_GATE, RETURN_FALSE};
+    if !access_gate_enabled() {
+        return log.log("access_gate: left as it is ([phoenix] access_gate = false)");
+    }
+    patch_const(
+        log,
+        "access_gate",
+        "no gate",
+        base,
+        &targets.access_gate,
+        &NO_GATE,
+    );
+    patch_const(
+        log,
+        "access_enforced",
+        "not enforced",
+        base,
+        &targets.access_enforced,
+        &RETURN_FALSE,
+    );
+}
+
+/// Overwrites the function at `base + rva` with `bytes` (a self-contained `mov w0, #k; ret`) and
+/// reads it back so the log shows the patch landed, not only that the write returned `Ok` — a
+/// mismatch (the page not writable after all, the icache stale) is the one silent failure.
+fn patch_const(
+    log: &Logger,
+    name: &str,
+    answer: &str,
+    base: usize,
+    rva: &Result<usize, String>,
+    bytes: &[u8],
+) {
     let rva = match rva {
         Ok(rva) => *rva,
-        Err(e) => return log.log(&format!("access_gate: off (read not found: {e})")),
+        Err(e) => return log.log(&format!("{name}: off (not found: {e})")),
     };
-    if !access_gate_enabled() {
-        return log.log(&format!(
-            "access_gate: left as it is (rva {rva:#x}; [phoenix] access_gate = false)"
-        ));
-    }
     let at = base + rva;
-    // SAFETY: `at` is the entry of the `ClientAccessGate` read the structural locator found in
-    // this image; `NO_GATE` is a self-contained `mov w0, #2; ret` that reads no argument and
-    // returns the value the read's callers already expect, so overwriting the entry with it is a
-    // complete replacement of the function.
-    if let Err(e) = unsafe { crate::macos::detour::write_code(at, &NO_GATE) } {
-        return log.log(&format!(
-            "access_gate: off (cannot patch rva {rva:#x}: {e:?})"
-        ));
+    // SAFETY: `at` is the entry of the function the structural locator found in this image; `bytes`
+    // is a self-contained `mov w0, #k; ret` that reads no argument and returns the value the
+    // function's callers already expect, so overwriting the entry with it is a complete
+    // replacement of the function.
+    if let Err(e) = unsafe { crate::macos::detour::write_code(at, bytes) } {
+        return log.log(&format!("{name}: off (cannot patch rva {rva:#x}: {e:?})"));
     }
-    // Read the entry back so the log shows the patch actually landed, not only that the write
-    // returned Ok: a mismatch here (the page not writable after all, the icache stale) is the one
-    // way this fails silently.
-    let mut back = [0u8; NO_GATE.len()];
-    let verified = crate::macos::memory::ProcessMemory.read(at, &mut back) && back == NO_GATE;
+    let mut buf = [0u8; 8];
+    let back = &mut buf[..bytes.len().min(8)];
+    let verified = crate::macos::memory::ProcessMemory.read(at, back) && back == bytes;
     log.log(&format!(
-        "access_gate: read patched to \"no gate\" (rva {rva:#x}{})",
+        "{name}: read patched to \"{answer}\" (rva {rva:#x}{})",
         if verified {
             ""
         } else {
-            ", but the entry does not read back as NO_GATE"
+            ", but the entry does not read back as the patch"
         }
     ));
 }
@@ -179,9 +206,9 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
     for line in s.report() {
         log.log(&line);
     }
-    let access_gate = s.targets.access_gate.clone();
+    let access = s.targets.clone();
     crate::structural::set_current(s);
-    patch_access_gate(&log, header, &access_gate);
+    patch_access(&log, header, &access);
     let image_len = match image_len(header) {
         Ok(len) => len,
         Err(e) => {

@@ -198,6 +198,12 @@ pub struct Targets {
     /// build check.
     #[serde(default = "access_gate_not_run")]
     pub access_gate: Found<usize>,
+    /// `client_access::enforced` (`locate::access_enforced`), an RVA: while it answers true the
+    /// client drops every message alert. On macOS the loader patches it to
+    /// [`crate::locate::RETURN_FALSE`] so a gated account, once past the access screen, still gets
+    /// its alerts. Kept apart from [`Targets::report`] like `access_gate`.
+    #[serde(default = "access_gate_not_run")]
+    pub access_enforced: Found<usize>,
 }
 
 fn text_selection_not_run() -> Found<TextSelection> {
@@ -714,6 +720,7 @@ impl Targets {
             layouts: crate::table::Layouts::missed(&not_x86()),
             settings_page: Err(not_x86()),
             access_gate: Err(not_x86()),
+            access_enforced: Err(not_x86()),
         }
     }
 
@@ -878,6 +885,7 @@ impl Targets {
                 }
             }),
             access_gate: crate::locate::access_gate(ix).map(|f| rva(f.start)),
+            access_enforced: crate::locate::access_enforced(ix).map(|f| rva(f.start)),
             layouts: crate::table::Layouts::locate(ix, &rva),
         }
     }
@@ -1043,6 +1051,13 @@ impl Targets {
             (
                 "access_gate",
                 self.access_gate
+                    .as_ref()
+                    .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "access_enforced",
+                self.access_enforced
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
                     .map_err(Clone::clone),
