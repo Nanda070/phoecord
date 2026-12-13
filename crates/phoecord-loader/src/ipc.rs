@@ -255,6 +255,10 @@ pub struct WireMark {
     pub posted_at: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<WireChange>,
+    /// The message's text now, sent with its history only: the row puts the earlier versions
+    /// above that text. An older proxy leaves it out (they then go under the message).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
 }
 
 /// One line of a mark's history.
@@ -279,6 +283,9 @@ pub fn logger_lines(reset: bool, marks: Vec<WireMark>, remove: &[u64]) -> Vec<Ms
     for mut mark in marks {
         while size(&mark) > LOGGER_BUDGET && !mark.changes.is_empty() {
             mark.changes.remove(0);
+        }
+        if size(&mark) > LOGGER_BUDGET || mark.changes.is_empty() {
+            mark.current = None;
         }
         let len = size(&mark);
         if len > LOGGER_BUDGET {
