@@ -944,8 +944,10 @@ pub fn avatar_surface(
 }
 
 /// RadialStatus's ring around avatars (P.85): registered only when `radial_status` is on at
-/// start and the element and style functions are found; it hooks `Avatar`'s render closure, as
-/// ViewIcons does. Without the avatar's status byte the ring is drawn and the client's dot stays.
+/// start and the element and style functions are found; it hooks every closure that renders
+/// `Avatar` (`radial_status::VIEWS`: the `RefCell` one ViewIcons hooks and the two plain-cell
+/// ones the lists draw through on Windows Stable 2.0.101321). Without the avatar's status byte
+/// the ring is drawn and the client's dot stays.
 pub fn radial_status_surface(
     hooks: &mut crate::hooks::view_wrap::ViewHooks,
     scan: &crate::hooks::found::Scan<'_>,
@@ -985,9 +987,16 @@ pub fn radial_status_surface(
         .with_layout()
     };
     let status_at = avatar::layout().status_at;
+    let closures = radial_status::VIEWS
+        .iter()
+        .map(|(view, _)| view.signature())
+        .collect::<Vec<_>>()
+        .join(", ");
     log.log(&match status_at {
-        Some(at) => format!("radial status: on (status byte +{at:#x})"),
-        None => "radial status: on (no status byte: the client's dot stays)".to_owned(),
+        Some(at) => format!("radial status: on (status byte +{at:#x}; on {closures})"),
+        None => {
+            format!("radial status: on (no status byte: the client's dot stays; on {closures})")
+        }
     });
     let out: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
