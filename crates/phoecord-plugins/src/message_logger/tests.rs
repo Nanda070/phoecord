@@ -340,7 +340,10 @@ fn own_deletions_are_kept_unless_ignore_self() {
     let (p, marks) = in_rows();
     let mut h = host();
     create(&p, &mut h, 90, 9, 1, "mine");
-    assert_eq!(delete(&p, &mut h, 90, 9).0, Verdict::Drop);
+    // No local delete was seen before: Phoenix removed it itself, so it comes back.
+    let (v, d) = delete(&p, &mut h, 90, 9);
+    assert_eq!(v, Verdict::Changed);
+    assert_eq!(d.str_at(&["t"]), Some("MESSAGE_CREATE"));
     assert!(marks.is_deleted(90));
     // Turning it on hides what is kept, as Sunbird re-checks each render.
     h.settings.insert("ignoreSelf".into(), Val::Bool(true));
@@ -354,8 +357,42 @@ fn own_deletions_are_kept_unless_ignore_self() {
     assert_eq!(delete(&p, &mut h, 92, 9).0, Verdict::Pass);
     h.settings.insert("ignoreSelf".into(), Val::Bool(false));
     create(&p, &mut h, 93, 9, 1, "x");
-    assert_eq!(delete(&p, &mut h, 93, 9).0, Verdict::Drop);
+    assert_eq!(delete(&p, &mut h, 93, 9).0, Verdict::Changed);
     assert!(marks.get(90).is_some(), "shown again");
+}
+
+/// Your own message deleted with no `DELETE` request seen (live on 2.0.101321: your deletions
+/// just disappeared): Phoenix removed it itself, so it is taken as one the client removed. Someone
+/// else's deletion is dropped for the client as before.
+#[test]
+fn an_own_deletion_without_its_request_is_taken_as_removed_by_the_client() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    create(&p, &mut h, 200, 9, 1, "older, mine");
+    create(&p, &mut h, 201, 9, 2, "theirs");
+    create(&p, &mut h, 202, 9, 1, "newest, mine");
+    let (v, d) = delete(&p, &mut h, 202, 9);
+    assert_eq!(
+        (v, d.str_at(&["t"])),
+        (Verdict::Changed, Some("MESSAGE_CREATE"))
+    );
+    assert!(h.logs.iter().any(|l| l.contains("no DELETE request seen")));
+    // Not the newest: kept for its history (the row cannot draw a message the client dropped).
+    assert_eq!(delete(&p, &mut h, 200, 9).0, Verdict::Drop);
+    assert!(h.logs.iter().any(|l| l.contains("200 is not the newest")));
+    assert_eq!(delete(&p, &mut h, 201, 9).0, Verdict::Drop);
+    assert!(marks.is_deleted(201));
+    // A local delete of a message PhoeCord never saw says so.
+    dispatch(
+        &p,
+        &mut h,
+        &format!(r#"{{"op":0,"t":"{LOCAL_DELETE_EVENT}","d":{{"id":"300","channel_id":"9"}}}}"#),
+    );
+    assert!(
+        h.logs
+            .iter()
+            .any(|l| l.contains("300, which PhoeCord never saw"))
+    );
 }
 
 #[test]

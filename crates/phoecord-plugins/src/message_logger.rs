@@ -1648,7 +1648,19 @@ impl MessageLogger {
         let Some(mut shown) = self.deleted(host, s, st, id, channel, guild) else {
             return Verdict::Pass;
         };
-        if dropped {
+        // Your own message whose `DELETE` request PhoeCord did not see go out (no local delete
+        // came before): Phoenix removed it all the same (live on 2.0.101321, 2026-12-13: your
+        // own deletions just disappeared), so it is brought back as one the client removed.
+        let own = !dropped
+            && host
+                .self_id()
+                .is_some_and(|me| shown.id_at(&["author", "id"]) == Some(me));
+        if own {
+            host.log(&format!(
+                "message_logger: your message {id} was deleted with no DELETE request seen by PhoeCord before (deleted elsewhere, or the request went around the proxy): taken as removed by the client"
+            ));
+        }
+        if dropped || own {
             // The client removed the message itself: an update of a message it no longer has
             // shows nothing, so it comes back as a new one (Sunbird's `Restore`). Only the
             // channel's newest message comes back live (an older one would move the read state
@@ -1907,15 +1919,19 @@ impl Plugin for MessageLogger {
                     {
                         self.remember(&s, st, &found);
                     }
-                    if let Some(id) = id
-                        && st.known(id).is_some()
-                    {
-                        host.log(&format!(
-                            "message_logger: you deleted message {id}; the client removed it, so it comes back when the deletion arrives"
-                        ));
-                        st.dropped.push_back(id);
-                        while st.dropped.len() > 256 {
-                            st.dropped.pop_front();
+                    if let Some(id) = id {
+                        if st.known(id).is_some() {
+                            host.log(&format!(
+                                "message_logger: you deleted message {id}; the client removed it, so it comes back when the deletion arrives"
+                            ));
+                            st.dropped.push_back(id);
+                            while st.dropped.len() > 256 {
+                                st.dropped.pop_front();
+                            }
+                        } else {
+                            host.log(&format!(
+                                "message_logger: you deleted message {id}, which PhoeCord never saw (not in its cache nor in Phoenix's): it cannot be kept"
+                            ));
                         }
                     }
                     Verdict::Pass
