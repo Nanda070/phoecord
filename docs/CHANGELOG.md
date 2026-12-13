@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- ShowMeYourName: the username next to the nickname stays when you open a profile popout, search or scroll message history: the plugin now rewrites the member objects in REST answers (profile `guild_member`, `/guilds/{id}/members`, message history, search, pins) too, not only the gateway.
 - RadialStatus (P.85): in the profile popout the ring, the avatar's dark border and the picture are concentric again; the ring sat up and to the left of them.
 
 ### Fixed
