@@ -92,6 +92,68 @@ pub fn submenu(ix: &Index<'_>) -> Found<SubmenuLayout> {
     pick(found.iter().map(|&(_, layout)| layout).collect(), anchored)
 }
 
+/// `MenuItem::Submenu` next to `MenuItem::Action` in one record of the menus'
+/// `Vec<MenuItem>` (0x210 bytes on 2.0.101321): what the loader needs to turn
+/// a plain entry it copied into a row that opens a submenu of its own
+/// (`hooks::context_menu`, PinDMs' "Pin DMs ›"). Both variants carry the same
+/// `MenuItemProps`, at their own offset.
+///
+/// 2.0.101321: an Action is tag 2 at `+0`, its click handler at `+0x10`
+/// (`+0x8` the handler's kind), its props at `+0x20`; a Submenu is tag 1 at
+/// `+0` (0 is the other builder kind), the builder's `Rc<dyn Fn() ->
+/// Vec<MenuItem>>` at `+0x8`, its vtable at `+0x10`, `2` at `+0x18` (no
+/// click of the row itself: the record's drop glue skips `+0x18..0x30` then)
+/// and its props at `+0x30`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SubmenuItem {
+    /// The record's size.
+    pub size: usize,
+    /// `MenuItem::Action`'s tag and props.
+    pub action_tag: u64,
+    pub action_props: usize,
+    /// `MenuItem::Submenu`, from its constructor ([`submenu`]).
+    pub submenu: SubmenuLayout,
+}
+
+/// [`SubmenuItem`] from the message menu's Action layout and the Submenu
+/// constructor; refused when the two do not fit one record.
+pub fn submenu_item(
+    size: usize,
+    action_tag: u64,
+    action_props: usize,
+    props_size: usize,
+    submenu: SubmenuLayout,
+) -> Found<SubmenuItem> {
+    let fits = |at: usize, len: usize| at.checked_add(len).is_some_and(|end| end <= size);
+    let s = submenu;
+    if s.props_size != props_size {
+        return Err(format!(
+            "the Submenu's props are {:#x} bytes, the Action's {props_size:#x}",
+            s.props_size
+        ));
+    }
+    if !fits(s.props, s.props_size) || !fits(action_props, props_size) {
+        return Err(format!(
+            "the props ({:#x} / {action_props:#x}, {props_size:#x} bytes) do not fit a {size:#x}-byte record",
+            s.props
+        ));
+    }
+    // The tag, the builder and its vtable, the kind word: all before the props, apart.
+    let words_ok =
+        s.builder >= 8 && s.builder + 16 <= s.kind && s.kind + 8 <= s.props && s.tag != action_tag;
+    if !words_ok {
+        return Err(format!(
+            "the Submenu's words do not fit before its props: {s:x?} (Action tag {action_tag})"
+        ));
+    }
+    Ok(SubmenuItem {
+        size,
+        action_tag,
+        action_props,
+        submenu: s,
+    })
+}
+
 /// The element id of the item whose constructor stands for `MenuItem::Submenu`:
 /// "Add to Group" in a DM's menu, the one traced live on Stable 2.0.101321
 /// (0x142e70dfd, ledger 2026-12-11).

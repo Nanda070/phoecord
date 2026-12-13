@@ -264,6 +264,7 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "text input size",
     "menu item size",
     "menu icon",
+    "menu submenu item",
     "sidebar captures",
     "sidebar list call",
     "view layout",
@@ -295,6 +296,10 @@ pub struct Layouts {
     /// (`hooks::context_menu`, issue #497).
     #[serde(default = "not_decoded")]
     pub menu_icon: Found<locate::menu::MenuIcon>,
+    /// `MenuItem::Submenu` beside `MenuItem::Action` in one menu record, for PhoeCord's own
+    /// submenus in the 0x210-record menus (`hooks::context_menu`, PinDMs' "Pin DMs ›").
+    #[serde(default = "not_decoded")]
+    pub menu_submenu: Found<locate::menu::SubmenuItem>,
     /// A settings sidebar row's click closure (`hooks::settings_sidebar::CaptureLayout`).
     #[serde(default = "not_decoded")]
     pub sidebar_captures: Found<settings::Captures>,
@@ -410,6 +415,7 @@ impl Layouts {
             text_input_len: Err(why.to_owned()),
             menu_item_size: Err(why.to_owned()),
             menu_icon: Err(why.to_owned()),
+            menu_submenu: Err(why.to_owned()),
             sidebar_captures: Err(why.to_owned()),
             sidebar_list_call: Err(why.to_owned()),
             view_layout: Err(why.to_owned()),
@@ -434,6 +440,15 @@ impl Layouts {
             settings_page_byte: locate::settings::settings_section(ix).map(|s| s.page_offset),
             text_input_len: locate::fields::text_fields(ix).map(|f| f.layout.text_input_size),
             menu_item_size: menu.as_ref().map(|m| m.layout.size).map_err(Clone::clone),
+            menu_submenu: menu.as_ref().map_err(Clone::clone).and_then(|m| {
+                locate::menu::submenu_item(
+                    m.layout.size,
+                    m.layout.action_tag,
+                    m.layout.props,
+                    m.layout.props_size,
+                    locate::menu::submenu(ix)?,
+                )
+            }),
             menu_icon: menu.and_then(|m| locate::menu::menu_icon(ix, &m)),
             sidebar_captures: settings::captures(ix),
             sidebar_list_call: settings::list_call(ix).map(rva),
@@ -484,6 +499,13 @@ impl Layouts {
                             i.names.len()
                         )
                     })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "menu submenu item",
+                self.menu_submenu
+                    .as_ref()
+                    .map(|s| format!("{s:x?}"))
                     .map_err(Clone::clone),
             ),
             (
