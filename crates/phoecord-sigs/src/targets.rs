@@ -206,6 +206,10 @@ fn animate_not_run() -> Found<Patch> {
     Err("not run on this cached result".into())
 }
 
+fn settings_fade_not_run() -> Found<[Patch; 3]> {
+    Err("not run on this cached result".into())
+}
+
 fn avatar_viewer_not_run() -> Found<AvatarViewer> {
     Err("not located by this locator code".to_owned())
 }
@@ -355,6 +359,11 @@ pub struct Tweaks {
     /// (`locate::animate::sticker_patch`).
     #[serde(default = "animate_not_run")]
     pub animate_stickers: Found<Patch>,
+    /// BetterSettings `disableFade`: the layer host's open, close and sidebar fade branches
+    /// rewritten so the settings layers show and go at once (`locate::settings_fade`), in that
+    /// order.
+    #[serde(default = "settings_fade_not_run")]
+    pub settings_fade: Found<[Patch; 3]>,
     /// The `Svg` element builders, as RVAs: what draws PhoeCord's icon buttons with the client's
     /// bundled icons (`locate::svg`). Not a patch; here so a miss is no failed build check.
     pub svg: Found<crate::locate::svg::SvgBuilders>,
@@ -380,6 +389,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "animate_emoji",
     "animate_gifs",
     "animate_stickers",
+    "settings_fade",
     "svg",
 ];
 
@@ -405,6 +415,7 @@ impl Tweaks {
             animate_emoji: Err(why.to_owned()),
             animate_gifs: Err(why.to_owned()),
             animate_stickers: Err(why.to_owned()),
+            settings_fade: Err(why.to_owned()),
             svg: Err(why.to_owned()),
         }
     }
@@ -413,7 +424,7 @@ impl Tweaks {
     fn locate(ix: &Index<'_>, rva: impl Fn(usize) -> usize + Copy) -> Tweaks {
         use crate::locate::{
             animate, call_idle, composer, counts, forward, message_fade, onboarding, profile_roles,
-            reactions, relative_time, spotify, streamer_mode,
+            reactions, relative_time, settings_fade, spotify, streamer_mode,
         };
         Tweaks {
             spotify_auto_pause: spotify::auto_pause(ix).map(|p| Patch::of(p, rva)),
@@ -435,6 +446,7 @@ impl Tweaks {
             animate_emoji: animate::emoji_patch(ix).map(|p| Patch::of(p, rva)),
             animate_gifs: animate::gif_patch(ix).map(|p| Patch::of(p, rva)),
             animate_stickers: animate::sticker_patch(ix).map(|p| Patch::of(p, rva)),
+            settings_fade: settings_fade::fade_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             svg: crate::locate::svg::svg_builders(ix).map(|s| crate::locate::svg::SvgBuilders {
                 new: rva(s.new),
                 path: rva(s.path),
@@ -540,6 +552,25 @@ impl Tweaks {
             ("animate_emoji", patch(&self.animate_emoji)),
             ("animate_gifs", patch(&self.animate_gifs)),
             ("animate_stickers", patch(&self.animate_stickers)),
+            (
+                "settings_fade",
+                self.settings_fade
+                    .as_ref()
+                    .map(|all| {
+                        all.iter()
+                            .map(|p| {
+                                format!(
+                                    "{:#010x} {:02x?} -> {:02x?}",
+                                    p.site,
+                                    p.shipped(),
+                                    p.patched()
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    })
+                    .map_err(Clone::clone),
+            ),
             (
                 "svg",
                 self.svg
