@@ -474,6 +474,39 @@ mod tests {
         }
     }
 
+    /// The two palette-wide built-in themes paint every main surface, not only the chat: the
+    /// three `background-base-*` (rail, channel list, title bar, chat, members) and the chat
+    /// input, menus and selected row, so one side of the window cannot stay the client's own grey.
+    #[test]
+    fn the_shipped_light_and_high_contrast_themes_cover_every_main_surface() {
+        const SURFACES: [&str; 12] = [
+            "background-base-low",
+            "background-base-lower",
+            "background-base-lowest",
+            "background-surface-high",
+            "background-surface-higher",
+            "background-surface-highest",
+            "background-secondary-alt",
+            "chat-input-background",
+            "channeltextarea-background",
+            "input-background-default",
+            "interactive-background-hover",
+            "interactive-background-selected",
+        ];
+        for (text, name) in [
+            (include_str!("../../../../themes/light.toml"), "light"),
+            (
+                include_str!("../../../../themes/high-contrast.toml"),
+                "high-contrast",
+            ),
+        ] {
+            let (theme, _) = Theme::from_toml(text, "x").unwrap();
+            for key in SURFACES {
+                assert!(theme.colors.contains_key(key), "{name} misses {key}");
+            }
+        }
+    }
+
     #[test]
     fn the_user_theme_sits_next_to_the_config() {
         assert_eq!(
