@@ -107,6 +107,8 @@ pub mod streamer_mode;
 #[cfg(desktop_locators)]
 pub mod svg;
 #[cfg(desktop_locators)]
+pub mod text_selection;
+#[cfg(desktop_locators)]
 pub mod titlebar;
 #[cfg(desktop_locators)]
 pub mod tokio;
@@ -645,6 +647,12 @@ pub const LOCATORS: &[Locator] = &[
         name: "ctrl enter send",
         families: DESKTOP,
         run: |ix| ctrl_enter::ctrl_enter(ix).map(|found| format!("{found:x?}")),
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "composer select",
+        families: DESKTOP,
+        run: |ix| text_selection::text_selection(ix.image).map(|found| format!("{found:x?}")),
     },
     #[cfg(desktop_locators)]
     Locator {

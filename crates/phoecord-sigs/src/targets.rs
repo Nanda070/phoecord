@@ -22,6 +22,7 @@ use crate::{
         media_viewer::AvatarViewer,
         mosaic::Mosaic,
         settings_page::SettingsPageFns,
+        text_selection::TextSelection,
         transport,
         voice_join::VoiceJoin,
     },
@@ -122,6 +123,11 @@ pub struct Targets {
     /// (`locate::ctrl_enter`), as RVAs; the layouts are offsets. Kept apart from
     /// [`Targets::report`] like `tweaks`.
     pub ctrl_enter: Found<CtrlEnter>,
+    /// Where a rich-text editor keeps its selection (`locate::text_selection`), offsets in its
+    /// state; ComposerSelect (P.88) reads the caret there. Kept apart from [`Targets::report`]
+    /// like `tweaks`.
+    #[serde(default = "text_selection_not_run")]
+    pub text_selection: Found<TextSelection>,
     /// GPUI's `TextSystem::resolve_font` RVA (`locate::resolve_font`); FontChanger (2.4.27)
     /// rewrites the family it is given. Kept apart from [`Targets::report`] like `tweaks`.
     pub resolve_font: Found<usize>,
@@ -178,6 +184,10 @@ pub struct Targets {
     /// ([`crate::locate::settings_page`]), where the loader's own AOBs miss (Discord 2.0.x).
     #[serde(default = "settings_page_not_run")]
     pub settings_page: Found<SettingsPageFns>,
+}
+
+fn text_selection_not_run() -> Found<TextSelection> {
+    Err("not located by this locator code".to_owned())
 }
 
 fn settings_page_not_run() -> Found<SettingsPageFns> {
@@ -590,6 +600,7 @@ impl Targets {
                     gif_send: Err(not_x86()),
                     voice_join: Err(not_x86()),
                     ctrl_enter: Err(not_x86()),
+                    text_selection: Err(not_x86()),
                     resolve_font: Err(not_x86()),
                     pane_commands: Err(not_x86()),
                     user_menu: Err(not_x86()),
@@ -680,6 +691,7 @@ impl Targets {
                 div_id: rva(c.div_id),
                 ..c
             }),
+            text_selection: crate::locate::text_selection::text_selection(ix.image),
             resolve_font: crate::locate::resolve_font(ix).map(|f| rva(f.start)),
             pane_commands: crate::locate::chat::pane_commands(ix).map(|p| PaneCommands {
                 reply: rva(p.reply),
