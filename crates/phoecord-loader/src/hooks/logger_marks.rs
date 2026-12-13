@@ -12,10 +12,14 @@
 use crate::ipc::{self, Msg, WireMark};
 use phoecord_plugins::message_logger::{Change, Mark, Marks, Version, rfc3339};
 use std::io::BufRead;
+#[cfg(native_hooks)]
 use std::sync::OnceLock;
+#[cfg(native_hooks)]
 use std::time::{Duration, Instant};
 
+#[cfg(native_hooks)]
 const RECONNECT: Duration = Duration::from_secs(2);
+#[cfg(native_hooks)]
 const RECONNECT_MAX: Duration = Duration::from_secs(30);
 
 /// The mark a pushed one stands for.
