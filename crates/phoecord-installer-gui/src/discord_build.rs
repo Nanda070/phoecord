@@ -176,7 +176,9 @@ impl State {
         let client = phoenix.clone();
         backend.spawn_job("discord-build-check", move || {
             let dry = mode.is_dry();
-            let latest = if dry || !cfg!(any(windows, target_os = "linux")) {
+            // Discord publishes Phoenix for Windows, Linux and macOS (`platform=osx`, arm64 and
+            // x64); elsewhere there is nothing to read.
+            let latest = if dry || !cfg!(any(windows, target_os = "linux", target_os = "macos")) {
                 Ok(dry_distro())
             } else {
                 discord_build::latest(&HttpRange, rules::channel(release))
