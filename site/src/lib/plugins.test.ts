@@ -12,7 +12,7 @@ const md = `# Plugins
 | ClearURLs | Strip tracking parameters | 🌐 Network | v1.0 | done |
 | ConsoleJanitor | Silence console noise | ⛔ N/A | — | web console only |
 | FakeDeafen | Look deafened | 🌐 Network | v1.0 | done: data — \`/phoecord fakedeafen [on\\|off]\` |
-| BetterFolders | Server folders | 🎨 UI | v1.0 | 2 |
+| BetterGifPicker | Server folders | 🎨 UI | v1.0 | 2 |
 | Detector | Flag members | 🌐 + 🎨 | — | partial: data |
 
 ## Vencord core modules
@@ -50,7 +50,7 @@ test("maps status", () => {
   const by = Object.fromEntries(parsePluginsMd(md).map((x) => [x.name, x]));
   assert.equal(by.ClearURLs.status, "done");
   assert.equal(by.ConsoleJanitor.status, "na");
-  assert.equal(by.BetterFolders.status, "planned");
+  assert.equal(by.BetterGifPicker.status, "planned");
   assert.equal(by.Detector.status, "partial");
   assert.equal(by.Settings.status, "replaced");
   assert.equal(by.ClearURLs.layer, "network");
@@ -68,7 +68,7 @@ test("keeps the note, the release and a slug", () => {
   assert.equal(by.FakeDeafen.note, "done: data — `/phoecord fakedeafen [on|off]`");
   assert.equal(by.Settings.note, "settings tab");
   assert.equal(releaseOf(by.ClearURLs.target), "v1.0");
-  assert.equal(releaseOf(by.BetterFolders.target), "v1.0");
+  assert.equal(releaseOf(by.BetterGifPicker.target), "v1.0");
   assert.equal(releaseOf(by.Detector.target), "none");
   assert.equal(by.ClearURLs.slug, "ClearURLs");
   assert.equal(slugOf("WebRichPresence (arRPC)"), "WebRichPresence-arRPC");
@@ -110,7 +110,7 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             ),
             SettingSpec::new("consistent", SettingKind::Text, Val::Str("image".into()), "setting-consistent"),
         ],
-        "auto_dnd_while_playing" => vec![SettingSpec::choice(
+        "gif_provider_switcher" => vec![SettingSpec::choice(
             "statusToSet",
             vec![Val::Str("online".into()), Val::Str("dnd".into())],
             Val::Str("dnd".into()),
@@ -135,14 +135,14 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
 
 test("parses settings.rs: keys, kinds, defaults and options", () => {
   const m = parseSettingsRs(rs);
-  assert.deepEqual([...m.keys()], ["anonymise_file_names", "auto_dnd_while_playing", "fix_embeds"]);
+  assert.deepEqual([...m.keys()], ["anonymise_file_names", "gif_provider_switcher", "fix_embeds"]);
   assert.deepEqual(m.get("anonymise_file_names"), [
     { key: "anonymise_by_default", kind: "bool", default: "true", options: [], label: "setting-anonymise-by-default" },
     { key: "method", kind: "choice", default: "0", options: ["0", "1", "2"], label: "setting-method" },
     { key: "consistent", kind: "text", default: '"image"', options: [], label: "setting-consistent" },
   ]);
-  assert.deepEqual(m.get("auto_dnd_while_playing")![0].options, ['"online"', '"dnd"']);
-  assert.equal(m.get("auto_dnd_while_playing")![0].default, '"dnd"');
+  assert.deepEqual(m.get("gif_provider_switcher")![0].options, ['"online"', '"dnd"']);
+  assert.equal(m.get("gif_provider_switcher")![0].default, '"dnd"');
   // Computed options and defaults are left out, never guessed.
   const [domain, rules] = m.get("fix_embeds")!;
   assert.equal(domain.default, null);
@@ -160,7 +160,7 @@ test("parses .ftl messages", () => {
 
 test("plugin names meet module ids", () => {
   assert.equal(idKey("ClearURLs"), idKey("clear_urls"));
-  assert.equal(idKey("AutoDNDWhilePlaying"), idKey("auto_dnd_while_playing"));
+  assert.equal(idKey("GifProviderSwitcher"), idKey("gif_provider_switcher"));
 });
 
 test("every plugin module with settings has a row and labels in both languages", () => {

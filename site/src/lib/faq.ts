@@ -106,7 +106,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Does it update itself?",
-          a: "Yes. Once an hour (and when you start Discord through the shortcut) an installed PhoeCord checks GitHub for a new published release, downloads the installer, checks it against `SHA256SUMS` and the owner's signature, and installs it the next time you start Discord through PhoeCord's shortcut while no Discord is open (Discord then opens on the new version), or when the PhoeCord window or its background proxy starts; the background proxy also looks every 6 hours and installs once Discord is closed. It never updates in the middle of a session, and Discord shows a short note after an update with a link to what's new. Command-line archives and source builds are never updated automatically.",
+          a: "Yes. At most once an hour an installed PhoeCord checks GitHub for a new published release (in the background of the PhoeCord window and of its proxy, and a few seconds after Discord has started through the shortcut), downloads the installer and checks it against `SHA256SUMS` and the owner's signature. It installs it the next time you start Discord through PhoeCord's shortcut while no Discord is open (Windows shows a small \"Updating PhoeCord\" window while the setup runs, then Discord opens on the new version), or when the PhoeCord window or its background proxy starts, or in the background once Discord is closed. It never updates in the middle of a session. Inside Discord a note says **PhoeCord <version> is ready** within seconds of the download and how to get it (restart Discord with Ctrl+R: the update installs before the client starts), and after an update another one links to what's new. Command-line archives and source builds are never updated automatically.",
         },
         {
           q: "How do I stop automatic updates?",
@@ -140,7 +140,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "What works on Phoenix?",
-          a: "PhoeCord's own section in Discord's settings (**Plugins** with Vencord's filters, **Themes**, **Backup & Restore**, **Experiments** and **Sessions**), themes, PhoeCord's entries with their own icons in the message, user and channel menus, buttons in the chat bar, toasts, plugin windows, and many on-screen plugins such as MessageLogger, PinDMs, BetterFolders, PermissionsViewer, CallTimer, ShowConnections and ViewIcons, besides every network plugin. The [plugin list](/plugins) shows each plugin's status.",
+          a: "PhoeCord's own section in Discord's settings (**Plugins** with Vencord's filters, **Themes**, **Backup & Restore**, **Experiments** and **Sessions**), themes, PhoeCord's entries with their own icons in the message, user and channel menus, buttons in the chat bar, toasts, plugin windows, and many on-screen plugins such as MessageLogger, PinDMs, PermissionsViewer, CallTimer, ShowConnections and ViewIcons, besides every network plugin. The [plugin list](/plugins) shows each plugin's status.",
         },
         {
           q: "What does not work yet?",
@@ -156,7 +156,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "What do the `/phoecord` commands do?",
-          a: "Many plugins with a data side answer in chat through a `/phoecord ...` command (for example `/phoecord members`, `/phoecord tags`, `/phoecord rpc`). The answer is a local message that only you see.",
+          a: "Many plugins with a data side answer in chat through a `/phoecord ...` command (for example `/phoecord members`, `/phoecord tags`, `/phoecord sessions`). The answer is a local message that only you see.",
         },
         {
           q: "Where are my settings?",
@@ -200,7 +200,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Why is a plugin or a section gone?",
-          a: "Some were removed because Phoenix does the job itself or they no longer did anything: the QuickDelete plugin in 0.10.3 (deleting your own message by click is MessageClickActions' job), and in 0.10.4 BetterActivities' \"Activities\" section in profiles (Phoenix's profile card shows the activity) and MutualGroupDMs' section in the profile popout (Phoenix's full profile has its own \"Mutual Groups\" tab). Settings left for them in `config.toml` are ignored.",
+          a: "Some were removed because Phoenix does the job itself or they no longer did anything: the QuickDelete plugin in 0.10.3 (deleting your own message by click is MessageClickActions' job), in 0.10.4 BetterActivities' \"Activities\" section in profiles (Phoenix's profile card shows the activity) and MutualGroupDMs' section in the profile popout (Phoenix's full profile has its own \"Mutual Groups\" tab), and in 1.0.3 sixteen plugins the owner chose not to keep: ServerInfo, FavoriteAnything (Discord has favorites itself), localDevBadges, NotificationVolume, VcNarrator, Questify, OpenInApp, BetterRoleContext, BetterFolders, CollapseChannels, BlurNSFW, FontChanger, GameActivityToggle, IgnoreActivities, AutoDNDWhilePlaying and CustomIdle, with their `/phoecord` commands. CustomRPC is archived: not listed and impossible to switch on, its code is kept. Translate's button in the chat bar is gone too; its entry in a message's menu stays. Settings left for them in `config.toml` are ignored.",
         },
         {
           q: "Where are Experiments and Sessions?",
@@ -209,6 +209,26 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "How do I hide a plugin's chat bar button?",
           a: "In Discord's settings open PhoeCord's **Plugins** page and press **Manage plugin UI elements**: each button a plugin puts over the chat box has a switch there.",
+        },
+        {
+          q: "Why does a plugin's entry show only on some messages?",
+          a: "Since 1.0.3 PhoeCord draws a plugin's entry in a message's menu only where it fits: Silent Delete on your own messages, Image File Names, Search Image and Zoom image on messages with an image, Copy File Contents on messages with a text file, Picture in Picture on messages with a video, Download Attachments on messages with attachments, Hide or Show Media on messages with attachments, embeds, stickers or components, and Copy Emoji Markdown and Emoji... on messages with a custom emoji. Silent Delete does not show on another person's message even if you may manage messages.",
+        },
+        {
+          q: "My Nitro colour theme turned grey.",
+          a: "That is ClientTheme. With its default colour it repaints Discord's own Nitro colour theme grey. Turn ClientTheme off on the **Plugins** page (restart Discord with Ctrl+R if the grey stays) and your theme comes back.",
+        },
+        {
+          q: "Emojis and GIFs say they are off while Game Mode is active.",
+          a: "Turn on AlwaysAnimate and restart Discord. Animated emojis, GIFs, stickers, server icons and banners then move whatever your settings say, also when Discord is not the focused window, and PhoeCord switches Game Mode off inside the client. Your account's own settings are not changed: turn the plugin off and restart to get them back.",
+        },
+        {
+          q: "Is there a character counter?",
+          a: "Yes: CharacterCounter (off by default) shows a muted \"152/2000\" in the chat bar's button row (4000 with Nitro), turning yellow, orange and red as you near the limit. It works on Windows in Discord Phoenix Stable 2.0.101321; it is not on Linux. If it ever misbehaves, start Discord with the environment variable `PHOECORD_DRAFT_READER=off`.",
+        },
+        {
+          q: "Is there a portable version?",
+          a: "Not yet. PhoeCord Portable (Windows only: Discord Phoenix with PhoeCord in one folder, no installer, no admin rights) is being made in its own [repository](https://github.com/Nanda070/phoecord-portable) and has not been released. The [Download](/download) page will carry it when it is.",
         },
         {
           q: "What languages does it speak?",
@@ -388,7 +408,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Он обновляется сам?",
-          a: "Да. Раз в час (и при запуске Discord через ярлык) установленный PhoeCord проверяет на GitHub новый опубликованный релиз, скачивает установщик, сверяет его с `SHA256SUMS` и подписью владельца и ставит при следующем запуске Discord через ярлык PhoeCord, если другой Discord не открыт (Discord откроется уже на новой версии), или при запуске окна PhoeCord или его фонового прокси; фоновый прокси ещё и проверяет каждые 6 часов и ставит обновление, когда Discord закрыт. В середине сессии он никогда не обновляется, а после обновления Discord показывает короткое уведомление со ссылкой на список изменений. Консольные архивы и сборки из исходников автоматически не обновляются.",
+          a: "Да. Не чаще раза в час установленный PhoeCord проверяет на GitHub новый опубликованный релиз (в фоне окна PhoeCord и его прокси, и через несколько секунд после запуска Discord ярлыком), скачивает установщик и сверяет его с `SHA256SUMS` и подписью владельца. Ставит его при следующем запуске Discord через ярлык PhoeCord, если другой Discord не открыт (в Windows на время установки виден маленький экран «Updating PhoeCord», потом Discord открывается уже на новой версии), или при запуске окна PhoeCord или его фонового прокси, или в фоне, когда Discord закрыт. В середине сессии он никогда не обновляется. Внутри Discord уведомление **PhoeCord <версия> is ready** появляется через несколько секунд после загрузки и говорит, как получить обновление (перезапустите Discord через Ctrl+R: обновление ставится до старта клиента), а после обновления второе уведомление даёт ссылку на список изменений. Консольные архивы и сборки из исходников автоматически не обновляются.",
         },
         {
           q: "Как отключить автообновление?",
@@ -422,7 +442,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Что работает в Phoenix?",
-          a: "Свой раздел PhoeCord в настройках Discord (**Plugins** с фильтрами как в Vencord, **Themes**, **Backup & Restore**, **Experiments** и **Sessions**), темы, пункты PhoeCord со своими иконками в меню сообщения, пользователя и канала, кнопки в поле ввода, уведомления, окна плагинов и много экранных плагинов: MessageLogger, PinDMs, BetterFolders, PermissionsViewer, CallTimer, ShowConnections, ViewIcons и другие. Плюс все сетевые плагины. Статус каждого плагина есть в [списке плагинов](/ru/plugins).",
+          a: "Свой раздел PhoeCord в настройках Discord (**Plugins** с фильтрами как в Vencord, **Themes**, **Backup & Restore**, **Experiments** и **Sessions**), темы, пункты PhoeCord со своими иконками в меню сообщения, пользователя и канала, кнопки в поле ввода, уведомления, окна плагинов и много экранных плагинов: MessageLogger, PinDMs, PermissionsViewer, CallTimer, ShowConnections, ViewIcons и другие. Плюс все сетевые плагины. Статус каждого плагина есть в [списке плагинов](/ru/plugins).",
         },
         {
           q: "Что пока не работает?",
@@ -438,7 +458,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Что делают команды `/phoecord`?",
-          a: "Многие плагины с «данными» отвечают в чате командой `/phoecord ...` (например, `/phoecord members`, `/phoecord tags`, `/phoecord rpc`). Ответ приходит локальным сообщением, которое видите только вы.",
+          a: "Многие плагины с «данными» отвечают в чате командой `/phoecord ...` (например, `/phoecord members`, `/phoecord tags`, `/phoecord sessions`). Ответ приходит локальным сообщением, которое видите только вы.",
         },
         {
           q: "Где мои настройки?",
@@ -482,7 +502,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Куда пропал плагин или раздел?",
-          a: "Некоторые убраны, потому что Phoenix делает это сам или они больше ничего не делали: плагин QuickDelete в 0.10.3 (удалять своё сообщение кликом умеет MessageClickActions), а в 0.10.4 раздел «Activities» плагина BetterActivities в профиле (карточка профиля Phoenix сама показывает активность) и раздел MutualGroupDMs во всплывающем профиле (в полном профиле Phoenix есть своя вкладка «Mutual Groups»). Оставшиеся для них настройки в `config.toml` игнорируются.",
+          a: "Некоторые убраны, потому что Phoenix делает это сам или они больше ничего не делали: плагин QuickDelete в 0.10.3 (удалять своё сообщение кликом умеет MessageClickActions), в 0.10.4 раздел «Activities» плагина BetterActivities в профиле (карточка профиля Phoenix сама показывает активность) и раздел MutualGroupDMs во всплывающем профиле (в полном профиле Phoenix есть своя вкладка «Mutual Groups»), а в 1.0.3 шестнадцать плагинов, которые владелец решил не держать: ServerInfo, FavoriteAnything (избранное есть в самом Discord), localDevBadges, NotificationVolume, VcNarrator, Questify, OpenInApp, BetterRoleContext, BetterFolders, CollapseChannels, BlurNSFW, FontChanger, GameActivityToggle, IgnoreActivities, AutoDNDWhilePlaying и CustomIdle, вместе с их командами `/phoecord`. CustomRPC в архиве: его нет в списке и включить нельзя, код сохранён. Кнопки Translate в поле ввода тоже больше нет; пункт в меню сообщения остался. Оставшиеся для них настройки в `config.toml` игнорируются.",
         },
         {
           q: "Где Эксперименты и Сеансы?",
@@ -491,6 +511,26 @@ export const FAQ: Bi<Category[]> = {
         {
           q: "Как скрыть кнопку плагина над полем ввода?",
           a: "В настройках Discord откройте страницу **Plugins** раздела PhoeCord и нажмите **Элементы интерфейса плагинов**: у каждой кнопки, которую плагины добавляют над полем ввода, там есть переключатель.",
+        },
+        {
+          q: "Почему пункт плагина есть не у каждого сообщения?",
+          a: "С 1.0.3 PhoeCord рисует пункт плагина в меню сообщения только там, где он подходит: Silent Delete у ваших сообщений, Image File Names, Search Image и Zoom image у сообщений с картинкой, Copy File Contents у сообщений с текстовым файлом, Picture in Picture у сообщений с видео, Download Attachments у сообщений с вложениями, Hide or Show Media у сообщений с вложениями, эмбедами, стикерами или компонентами, а Copy Emoji Markdown и Emoji... у сообщений с кастомным эмодзи. Silent Delete не показывается на чужом сообщении, даже если у вас есть право управлять сообщениями.",
+        },
+        {
+          q: "Моя Nitro-тема цветов стала серой.",
+          a: "Это ClientTheme. С цветом по умолчанию он перекрашивает Nitro-тему Discord в серый. Выключите ClientTheme на странице **Plugins** (если серый остался, перезапустите Discord через Ctrl+R), и тема вернётся.",
+        },
+        {
+          q: "Эмодзи и GIF пишут, что выключены, пока включён Game Mode.",
+          a: "Включите AlwaysAnimate и перезапустите Discord. Анимированные эмодзи, GIF, стикеры, иконки и баннеры серверов тогда двигаются независимо от ваших настроек, в том числе когда окно Discord не в фокусе, а Game Mode PhoeCord выключает внутри клиента. Настройки самого аккаунта не меняются: выключите плагин и перезапустите, и всё вернётся.",
+        },
+        {
+          q: "Есть ли счётчик символов?",
+          a: "Да: CharacterCounter (по умолчанию выключен) показывает тусклое «152/2000» в ряду кнопок над полем ввода (4000 с Nitro), жёлтое, оранжевое и красное по мере приближения к лимиту. Работает на Windows в Discord Phoenix Stable 2.0.101321, в Linux его нет. Если он когда-нибудь глючит, запустите Discord с переменной окружения `PHOECORD_DRAFT_READER=off`.",
+        },
+        {
+          q: "Есть ли портативная версия?",
+          a: "Пока нет. PhoeCord Portable (только Windows: Discord Phoenix с PhoeCord в одной папке, без установщика и прав администратора) делается в отдельном [репозитории](https://github.com/Nanda070/phoecord-portable) и ещё не вышла. Когда выйдет, она появится на странице [Скачать](/ru/download).",
         },
         {
           q: "На каких языках он работает?",

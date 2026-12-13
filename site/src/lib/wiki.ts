@@ -92,7 +92,7 @@ export const WIKI: Record<Lang, Group[]> = {
                 ],
               },
             },
-            { note: "Status: 1.0 (released 12 December 2026). The network layer runs on today's Discord with 60+ plugins, WASM plugins load without a restart, and releases install and update themselves on Windows, macOS and Linux. On Discord Phoenix **Stable 2.0.101321** (the default, also Discord's early-access Phoenix) on Windows PhoeCord finds every hook from the client's own code and draws inside it: its settings section, themes, menu entries, chat bar buttons, toasts, plugin windows and many on-screen plugins; **Canary 2.0.101441** is supported with most hooks found. A newer Canary may start gate-only until it is supported. Since 1.0.0 the same UI layer runs in Discord Phoenix Stable 2.0.101321 on Linux, through the proxy (not on Linux yet: the in-process transport, the owner crown, streamer mode's automatic switch). CharacterCounter is switched off on every build for now. The full check on every platform is task 2.5.1." },
+            { note: "Status: 1.0.3 (released 13 December 2026). The network layer runs on today's Discord with 60+ plugins, WASM plugins load without a restart, and releases install and update themselves on Windows, macOS and Linux. On Discord Phoenix **Stable 2.0.101321** (the default, also Discord's early-access Phoenix) on Windows PhoeCord finds every hook from the client's own code and draws inside it: its settings section, themes, menu entries, chat bar buttons, toasts, plugin windows and many on-screen plugins; **Canary 2.0.101441** is supported with most hooks found. A newer Canary may start gate-only until it is supported. Since 1.0.0 the same UI layer runs in Discord Phoenix Stable 2.0.101321 on Linux, through the proxy (not on Linux yet: the in-process transport, the owner crown, streamer mode's automatic switch, CharacterCounter). CharacterCounter (off by default) works on Windows Stable only. The full check on every platform is task 2.5.1." },
           ],
         },
         {
@@ -146,7 +146,7 @@ export const WIKI: Record<Lang, Group[]> = {
             { p: "**Check before you run.** Releases have no publisher certificate. Compare the file with `SHA256SUMS` from the same release:" },
             { code: "# Windows\nGet-FileHash .\\<file> -Algorithm SHA256\n# macOS\nshasum -a 256 <file>\n# Linux\nsha256sum -c SHA256SUMS --ignore-missing" },
             { p: "`SHA256SUMS` itself is signed with the owner's minisign key: `minisign -Vm SHA256SUMS -p update-key.pub` must print \"Signature and comment signature verified\"." },
-            { p: "**Automatic updates.** Once an hour (and when you start Discord through the shortcut) an installed PhoeCord checks GitHub for a newer published release (no drafts, no prereleases), downloads the installer, `SHA256SUMS` and `SHA256SUMS.minisig` and verifies them. It installs the update when you start Discord with the **Discord Phoenix (PhoeCord)** shortcut while no Discord is open (Discord then opens on the new version), or when the PhoeCord window or the background proxy starts; the background proxy also looks every 6 hours and installs once Discord is closed. Never mid-session. Discord shows a toast after an update, with a \"What's new\" link. On Linux the window asks for your password." },
+            { p: "**Automatic updates.** At most once an hour an installed PhoeCord checks GitHub for a newer published release (no drafts, no prereleases), in the background of the window and of the proxy and a few seconds after Discord has started through the shortcut. It downloads the installer, `SHA256SUMS` and `SHA256SUMS.minisig` and verifies them. It installs the update when you start Discord with the **Discord Phoenix (PhoeCord)** shortcut while no Discord is open (on Windows a small \"Updating PhoeCord\" window shows while the setup runs, then Discord opens on the new version), or when the PhoeCord window or the background proxy starts, or in the background once Discord is closed. Never mid-session. In Discord a toast says \"PhoeCord <version> is ready\" within seconds of the download and how to get it (restart Discord with Ctrl+R: it installs before the client starts), and after an update another one links to \"What's new\". On Linux the window asks for your password." },
             { ul: [
               "Turn it off: Settings in the window, or `[update] auto = false` in `config.toml`.",
               "Check now: `phoecord upgrade`. State is in `updates/state.json` in the data folder.",
@@ -185,6 +185,7 @@ export const WIKI: Record<Lang, Group[]> = {
               "A **Gateway plugin** takes effect when Discord reconnects: press Ctrl+R in Discord.",
               "Plugin settings live in `config.toml` (section `[plugins.<id>]`) and in the window's Settings; the file is reloaded on change, and a mistake is reported as `config not reloaded` in the log.",
               "Many plugins answer in chat to a `/phoecord ...` command with a local message only you see.",
+              "A plugin's entry in a message's right-click menu is drawn only where it fits (Silent Delete on your own messages, image entries on messages with an image, and so on). Plugin buttons in the chat bar and under Home in the server list are icons; hover one for its name.",
               "Browse everything, with status and layer, on the [Plugins](/plugins) page.",
             ] },
             {
@@ -257,6 +258,7 @@ export const WIKI: Record<Lang, Group[]> = {
               "Fields every built-in sets: `background`, `background.secondary`, `background.tertiary`, `background.floating`, `text`, `text.muted`, `text.link`, `brand`, and the status dots `online`, `idle`, `dnd`, `offline`.",
             ] },
             { note: "Status: on Phoenix (in-process) a theme now repaints the client's live palette by Phoenix's real token names, and editing `theme.toml` or picking a theme on PhoeCord's Themes page applies it without a restart." },
+            { note: "ClientTheme (a plugin, off by default) recolours the client's grey from one colour. With its default colour it also repaints Discord's own Nitro colour theme grey: turn ClientTheme off if you use a Nitro colour theme." },
           ],
         },
       ],
@@ -539,7 +541,7 @@ export const WIKI: Record<Lang, Group[]> = {
                 ],
               },
             },
-            { note: "Статус: 1.0 (вышла 12 декабря 2026). Сетевой слой работает на нынешнем Discord с 60+ плагинами, WASM-плагины загружаются без перезапуска, релизы ставятся и обновляются сами в Windows, macOS и Linux. В Discord Phoenix **Stable 2.0.101321** (по умолчанию, в том числе Phoenix раннего доступа от Discord) на Windows PhoeCord находит все хуки по коду самого клиента и рисует внутри него: свой раздел настроек, темы, пункты меню, кнопки в поле ввода, уведомления, окна плагинов и много экранных плагинов; **Canary 2.0.101441** поддерживается, большинство хуков находится. Более новый Canary может запускаться только с обходом, пока его не поддержат. С 1.0.0 тот же UI-слой работает в Discord Phoenix Stable 2.0.101321 на Linux, через прокси (в Linux пока нет: работы внутри процесса, короны владельца, автоматического переключения режима стримера). CharacterCounter пока выключен на всех сборках. Полная проверка на всех платформах это задача 2.5.1." },
+            { note: "Статус: 1.0.3 (вышла 13 декабря 2026). Сетевой слой работает на нынешнем Discord с 60+ плагинами, WASM-плагины загружаются без перезапуска, релизы ставятся и обновляются сами в Windows, macOS и Linux. В Discord Phoenix **Stable 2.0.101321** (по умолчанию, в том числе Phoenix раннего доступа от Discord) на Windows PhoeCord находит все хуки по коду самого клиента и рисует внутри него: свой раздел настроек, темы, пункты меню, кнопки в поле ввода, уведомления, окна плагинов и много экранных плагинов; **Canary 2.0.101441** поддерживается, большинство хуков находится. Более новый Canary может запускаться только с обходом, пока его не поддержат. С 1.0.0 тот же UI-слой работает в Discord Phoenix Stable 2.0.101321 на Linux, через прокси (в Linux пока нет: работы внутри процесса, короны владельца, автоматического переключения режима стримера, CharacterCounter). CharacterCounter (по умолчанию выключен) работает только в Windows Stable. Полная проверка на всех платформах это задача 2.5.1." },
           ],
         },
         {
@@ -593,7 +595,7 @@ export const WIKI: Record<Lang, Group[]> = {
             { p: "**Проверьте перед запуском.** У релизов нет сертификата издателя. Сверьте файл с `SHA256SUMS` из того же релиза:" },
             { code: "# Windows\nGet-FileHash .\\<файл> -Algorithm SHA256\n# macOS\nshasum -a 256 <файл>\n# Linux\nsha256sum -c SHA256SUMS --ignore-missing" },
             { p: "Сам `SHA256SUMS` подписан ключом minisign владельца: `minisign -Vm SHA256SUMS -p update-key.pub` должен вывести «Signature and comment signature verified»." },
-            { p: "**Автообновление.** Раз в час (и при запуске Discord через ярлык) установленный PhoeCord проверяет на GitHub более новый опубликованный релиз (не черновик и не пре-релиз), скачивает установщик, `SHA256SUMS` и `SHA256SUMS.minisig` и проверяет их. Ставит обновление, когда вы запускаете Discord ярлыком **Discord Phoenix (PhoeCord)** и другой Discord не открыт (Discord откроется уже на новой версии), или при запуске окна PhoeCord или фонового прокси; фоновый прокси ещё и проверяет каждые 6 часов и ставит обновление, когда Discord закрыт. Посреди сессии никогда. После обновления Discord показывает уведомление со ссылкой «What's new». В Linux окно спросит пароль." },
+            { p: "**Автообновление.** Не чаще раза в час установленный PhoeCord проверяет на GitHub более новый опубликованный релиз (не черновик и не пре-релиз): в фоне окна и прокси и через несколько секунд после запуска Discord ярлыком. Он скачивает установщик, `SHA256SUMS` и `SHA256SUMS.minisig` и проверяет их. Ставит обновление, когда вы запускаете Discord ярлыком **Discord Phoenix (PhoeCord)** и другой Discord не открыт (в Windows на время установки виден маленький экран «Updating PhoeCord», потом Discord откроется уже на новой версии), или при запуске окна PhoeCord или фонового прокси, или в фоне, когда Discord закрыт. Посреди сессии никогда. В Discord уведомление «PhoeCord <версия> is ready» появляется через несколько секунд после загрузки и говорит, как получить обновление (перезапустите Discord через Ctrl+R: оно ставится до старта клиента), а после обновления второе уведомление даёт ссылку «What's new». В Linux окно спросит пароль." },
             { ul: [
               "Отключить: настройки окна или `[update] auto = false` в `config.toml`.",
               "Проверить сейчас: `phoecord upgrade`. Состояние лежит в `updates/state.json` в папке данных.",
@@ -632,6 +634,7 @@ export const WIKI: Record<Lang, Group[]> = {
               "**Плагин Gateway** вступает в силу при переподключении Discord: нажмите Ctrl+R в Discord.",
               "Настройки плагинов лежат в `config.toml` (раздел `[plugins.<id>]`) и в настройках окна; файл перечитывается при изменении, а ошибка отмечается в логе как `config not reloaded`.",
               "Многие плагины отвечают в чате на команду `/phoecord ...` локальным сообщением, видимым только вам.",
+              "Пункт плагина в меню сообщения рисуется только там, где он подходит (Silent Delete у ваших сообщений, пункты про картинки у сообщений с картинкой и так далее). Кнопки плагинов в поле ввода и под Home в списке серверов это иконки; наведите на неё, чтобы увидеть название.",
               "Все плагины со статусом и слоем есть на странице [Плагины](/ru/plugins).",
             ] },
             {
@@ -704,6 +707,7 @@ export const WIKI: Record<Lang, Group[]> = {
               "Поля, которые задаёт каждая встроенная тема: `background`, `background.secondary`, `background.tertiary`, `background.floating`, `text`, `text.muted`, `text.link`, `brand` и индикаторы статуса `online`, `idle`, `dnd`, `offline`.",
             ] },
             { note: "Статус: в Phoenix (внутри процесса) тема перекрашивает живую палитру клиента по настоящим именам токенов Phoenix, а правка `theme.toml` или выбор темы на странице Themes в настройках PhoeCord применяется без перезапуска." },
+            { note: "ClientTheme (плагин, по умолчанию выключен) перекрашивает серые цвета клиента из одного цвета. С цветом по умолчанию он перекрашивает в серый и Nitro-тему цветов Discord: выключите ClientTheme, если пользуетесь ей." },
           ],
         },
       ],
