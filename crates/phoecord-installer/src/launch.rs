@@ -349,13 +349,28 @@ fn app_bundle(exe: &std::path::Path) -> Option<PathBuf> {
 /// as PhoeCord.app reaching into another app's data, and deny them. `open` returns at once; the
 /// environment goes with `--env` because `open` does not pass its own on.
 fn mac_open_command(app: &std::path::Path, url: &str, flag: &str) -> Command {
+    mac_open(app, url, flag, false)
+}
+
+/// macOS Phoenix (P.93): started like [`mac_open_command`], with `ALL_PROXY` too (as on Linux) and
+/// `open -W`, so `open` returns only when that Phoenix quits and the proxy of the launch stops
+/// with it, as it does with the Phoenix it starts on Windows and Linux.
+fn mac_phoenix_command(app: &std::path::Path, url: &str, flag: &str) -> Command {
+    mac_open(app, url, flag, true)
+}
+
+fn mac_open(app: &std::path::Path, url: &str, flag: &str, phoenix: bool) -> Command {
     let mut c = Command::new("open");
+    if phoenix {
+        c.arg("-W");
+    }
     c.args(["-n", "-a"]).arg(app);
-    for (k, v) in [
-        ("HTTPS_PROXY", url),
-        ("HTTP_PROXY", url),
-        ("NO_PROXY", "localhost,127.0.0.1,::1"),
-    ] {
+    let mut env = vec![("HTTPS_PROXY", url), ("HTTP_PROXY", url)];
+    if phoenix {
+        env.push(("ALL_PROXY", url));
+    }
+    env.push(("NO_PROXY", "localhost,127.0.0.1,::1"));
+    for (k, v) in env {
         c.arg("--env").arg(format!("{k}={v}"));
     }
     c.args(["--args", flag]);
@@ -373,6 +388,18 @@ pub fn client_command(client: &Client, addr: &str) -> Command {
         .unwrap_or_default();
     let update = client.root.parent().map(|p| p.join("Update.exe"));
     let mut cmd = match (client.source, update) {
+        // macOS Phoenix (P.93): through LaunchServices, as the Electron clients below; Discord's
+        // folder is the user's to open (TCC), not PhoeCord's.
+        (Source::Native, _)
+            if client.channel == Channel::Phoenix
+                && cfg!(target_os = "macos")
+                && app_bundle(&client.exe).is_some() =>
+        {
+            let app = app_bundle(&client.exe).unwrap_or_default();
+            let mut c = mac_phoenix_command(&app, &url, &flag);
+            phoecord_proxy::process::hide_console(&mut c);
+            return c;
+        }
         // Phoenix has no Update.exe and no app-x.y.z folders: start its executable, from its own
         // folder as its Start-menu shortcut does. A plain launch: used when there is no loader
         // to inject (`phoenix::injected` starts it otherwise, 2.2.8).
@@ -735,6 +762,47 @@ mod tests {
             ]
         );
         assert!(app_bundle(std::path::Path::new("/apps/x/discord")).is_none());
+    }
+
+    #[test]
+    fn macos_phoenix_waits_for_its_app_with_the_proxy_in_its_env() {
+        let app = std::path::Path::new(
+            "/Users/u/Library/Application Support/discord/phoenix-2.0.101321/Discord.app",
+        );
+        let flag = "--proxy-server=http://127.0.0.1:18463";
+        let cmd = mac_phoenix_command(app, "http://127.0.0.1:18463", flag);
+        assert_eq!(cmd.get_program().to_string_lossy(), "open");
+        assert_eq!(
+            args(&cmd),
+            [
+                "-W",
+                "-n",
+                "-a",
+                &app.display().to_string(),
+                "--env",
+                "HTTPS_PROXY=http://127.0.0.1:18463",
+                "--env",
+                "HTTP_PROXY=http://127.0.0.1:18463",
+                "--env",
+                "ALL_PROXY=http://127.0.0.1:18463",
+                "--env",
+                "NO_PROXY=localhost,127.0.0.1,::1",
+                "--args",
+                flag
+            ]
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_phoenix_client_command_goes_through_open() {
+        let root = "/Users/u/Library/Application Support/discord/phoenix-2.0.101321";
+        let exe = format!("{root}/Discord.app/Contents/MacOS/Discord");
+        let c = client(Channel::Phoenix, Source::Native, root, &exe);
+        let cmd = client_command(&c, "127.0.0.1:18463");
+        assert_eq!(cmd.get_program().to_string_lossy(), "open");
+        assert_eq!(args(&cmd)[..3], ["-W", "-n", "-a"]);
+        assert_eq!(args(&cmd)[3], format!("{root}/Discord.app"));
     }
 
     #[test]
