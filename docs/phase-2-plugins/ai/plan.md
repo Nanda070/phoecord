@@ -246,7 +246,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.58. BetterRoleDot (owner: matvee; 1.x)
 
-**Left:** a live check (2.5.1): the look of the dots row under a profile's roles and its click. Done: the plugin, both settings, the row of role-colour dots under the profile's roles (a click copies the colour); Phoenix's own dot takes no click (no hook), and `bothStyles` has no effect on Phoenix (no role dot beside names). **Where:** roles of a profile. **From:** 3.2.3.
+**Left:** a live check (2.5.1): the look of the dots row under a profile's roles and its click. Done: the plugin, both settings, the row of role-colour dots under the profile's roles (a click copies the colour); Phoenix's own dot takes no click (no hook), and `bothStyles` has no effect on Phoenix (no role dot beside names). **Left, found by `phoecord sigs` on 2.0.101321:** `profile_roles_render` is not found there (the toggle is split off its builder), so the row is off on Stable, like P.1's shield; a locator for the split builder (the toggle's caller `section` or its caller `body`, which one takes `(out, ProfileView)` is not read yet) is the first thing to do. **Where:** roles of a profile. **From:** 3.2.3.
 
 ### P.59. ColorSighted (owner: matvee; 1.x)
 
