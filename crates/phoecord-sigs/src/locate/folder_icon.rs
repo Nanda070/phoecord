@@ -18,7 +18,7 @@ const MAX_SOURCE: isize = 0x40;
 /// One for a collapsed folder and one while it opens.
 const GRID_SITES: usize = 2;
 
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FolderGrid {
     /// `fn(out: &mut BlobMask, id: &ElementId, color: &(u32, Hsla), guilds:
     /// *const Arc<Guild>, count: usize, badge: &Badge, slide: f32, usize,
@@ -47,7 +47,7 @@ pub struct FolderGrid {
     pub takes_name: bool,
 }
 
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct IdLayout {
     pub tag_at: usize,
     pub tag: u8,
@@ -57,7 +57,7 @@ pub struct IdLayout {
 /// A layer is its `ImageSource`, then [`FIELDS`] `u16`s: its kind, four
 /// corner radii, its offset and its size. 2.0.100825 puts a field Discord
 /// leaves zero between them.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LayerLayout {
     /// The bytes [`FolderGrid::layer`] reads.
     pub size: usize,
@@ -146,6 +146,21 @@ struct Put {
     at: isize,
     size: u8,
     value: Option<u64>,
+}
+
+/// The grid with what it needs found first ([`img_builders`](crate::locate::image::img_builders)),
+/// taken only when [`FolderGrid::check`] passes for this image's ABI, with the id layout it read:
+/// the target PlainFolderIcon (P.67) hooks.
+pub fn checked(ix: &Index<'_>) -> Found<FolderGrid> {
+    use crate::locate::{gpui, gpui_layout, image, scale_fade};
+    let layouts = gpui_layout::gpui_layouts(ix, &gpui::gpui(ix)?)?;
+    let img = image::img_builders(ix, layouts.div.interactivity_size)?;
+    let found = folder_grid(ix, img.new)?;
+    let id = found.check(ix.isa, || Ok(scale_fade::scale_fade(ix)?.layout))?;
+    Ok(FolderGrid {
+        id: Some(id),
+        ..found
+    })
 }
 
 /// The grid is the loader of [`MEDIA_BADGE`] that only the loader of

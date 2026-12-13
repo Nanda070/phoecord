@@ -1,0 +1,371 @@
+//! PlainFolderIcon (task P.67): a collapsed server folder shows a folder picture instead of the
+//! small icons of its first four servers.
+//!
+//! The client draws a collapsed folder's icons with one function, `grid(out: &mut BlobMask, id,
+//! color, guilds: *const Arc<Guild>, count, badge, slide: f32, usize, usize, [name: &str,] cx) ->
+//! out` (`phoecord_sigs::locate::folder_icon`, structural, ported from Sunbird). It walks
+//! `guilds[..count].iter().take(4)` and pushes one image layer per server, 19 px each at 4 or 25
+//! px into the 48 px folder (read on 0.1.0.2498). The detour calls the original with `count` 0,
+//! so the folder's background, colour and badge are drawn with no server icon, into a buffer of
+//! its own, and then pushes one layer of its own with the client's `BlobMask::layer`: the
+//! client's folder picture ([`ICON`], an asset path `ImageSource::from(&str)` reads), [`SIZE`] px
+//! in the middle. The mention badge comes from `badge`, which is passed on as it is.
+//!
+//! Not checked live: how the picture looks (an image layer draws the SVG in its own colours, not
+//! the folder's) and the folder's look while it opens (`slide`). Off until
+//! `[plugins.plain_folder_icon] enabled = true`. Read when the client starts: a change needs a
+//! client restart.
+
+use phoecord_transport::config::Config;
+
+/// The plugin's table in `config.toml`.
+pub const ID: &str = "plain_folder_icon";
+
+/// The client's folder picture, an asset of the client (0.1.0.2498 holds it).
+pub const ICON: &str = "icons/Folder.svg";
+
+/// A collapsed folder's side in pixels: two 19 px icons with 4 px around and 2 px between them.
+pub const FOLDER: u16 = 48;
+
+/// The picture's side in pixels.
+pub const SIZE: u16 = 24;
+
+/// How many `u16` fields a layer has after its source (`phoecord_sigs::locate::folder_icon`).
+pub const FIELDS: usize = 9;
+
+/// Whether the user switched it on.
+pub fn wanted(cfg: &Config) -> bool {
+    cfg.is_enabled(ID)
+}
+
+/// The fields of the picture's layer: its kind (`image`, the kind the client gives its server
+/// icons), four corner radii of 0, its offset and its size, centred in the folder.
+pub fn fields(image: u16) -> [u16; FIELDS] {
+    let at = (FOLDER - SIZE) / 2;
+    [image, 0, 0, 0, 0, at, at, SIZE, SIZE]
+}
+
+/// Writes `fields` as little-endian `u16`s into `layer` from byte `at`. `false` (and nothing
+/// written) when they do not fit.
+pub fn write_fields(layer: &mut [u8], at: usize, fields: [u16; FIELDS]) -> bool {
+    let Some(end) = at.checked_add(2 * FIELDS) else {
+        return false;
+    };
+    let Some(slot) = layer.get_mut(at..end) else {
+        return false;
+    };
+    for (pair, field) in slot.as_chunks_mut::<2>().0.iter_mut().zip(fields) {
+        *pair = field.to_le_bytes();
+    }
+    true
+}
+
+/// What the detour needs to know of the grid and its layers, from the locator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    /// The `BlobMask`'s size, which the original writes and `layer` reads.
+    pub mask_size: usize,
+    /// The bytes of a layer `layer` reads.
+    pub layer_size: usize,
+    /// Where a layer's fields start (its kind).
+    pub fields: usize,
+    /// The kind of an image layer.
+    pub image: u16,
+    /// Whether the grid takes the badge's name as a `&str` before `cx` (Discord 2.0.x).
+    pub takes_name: bool,
+}
+
+/// The largest mask the detour has room for (`phoecord_sigs::locate::folder_icon::MASK_SIZES`).
+pub const MASK_MAX: usize = 0x1E0;
+/// The largest layer the detour has room for (`phoecord_sigs::locate::folder_icon::LAYER_BYTES`).
+pub const LAYER_MAX: usize = 0x40;
+/// The size of the `ImageSource` that starts a layer.
+pub const SOURCE_BYTES: usize = 0x20;
+
+impl Layout {
+    /// Why the detour cannot draw with this layout, if it cannot: a buffer too small or fields
+    /// past the layer.
+    pub fn unfit(&self) -> Option<String> {
+        if self.mask_size == 0 || self.mask_size > MASK_MAX {
+            return Some(format!(
+                "a mask of {:#x} bytes, not up to {MASK_MAX:#x}",
+                self.mask_size
+            ));
+        }
+        if self.layer_size > LAYER_MAX || self.fields < SOURCE_BYTES {
+            return Some(format!(
+                "a layer of {:#x} bytes with fields at {:#x}",
+                self.layer_size, self.fields
+            ));
+        }
+        if self.fields + 2 * FIELDS > self.layer_size {
+            return Some(format!(
+                "fields at {:#x} past a {:#x} byte layer",
+                self.fields, self.layer_size
+            ));
+        }
+        None
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use install::{Fns, prepare};
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod install {
+    use super::{ICON, LAYER_MAX, Layout, MASK_MAX, fields, write_fields};
+    use crate::hook::{HookError, HookSet};
+    use std::sync::OnceLock;
+
+    /// `grid(out, id, color, guilds, count, badge, slide, usize, usize, cx) -> out`, Win64 (the
+    /// slide takes its own stack slot).
+    type GridFn = unsafe extern "C" fn(
+        *mut u8,
+        *const u8,
+        *const u8,
+        *const u8,
+        usize,
+        *const u8,
+        f32,
+        usize,
+        usize,
+        *mut u8,
+    ) -> *mut u8;
+    /// The same with the badge's name, `name: &str`, before `cx` (Discord 2.0.x).
+    type GridNamedFn = unsafe extern "C" fn(
+        *mut u8,
+        *const u8,
+        *const u8,
+        *const u8,
+        usize,
+        *const u8,
+        f32,
+        usize,
+        usize,
+        *const u8,
+        usize,
+        *mut u8,
+    ) -> *mut u8;
+    /// `BlobMask::layer(out, self: &mut BlobMask, layer: &Layer) -> out`, moving `self` and the
+    /// layer into `out`.
+    type LayerFn = unsafe extern "C" fn(*mut u8, *mut u8, *const u8) -> *mut u8;
+    /// `<ImageSource as From<&str>>::from(out, ptr, len) -> out`.
+    type SourceFn = unsafe extern "C" fn(*mut u8, *const u8, usize) -> *mut u8;
+
+    /// The client's functions the detour calls, as addresses in this process.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Fns {
+        pub layer: usize,
+        pub source: usize,
+    }
+
+    enum Original {
+        Plain(GridFn),
+        Named(GridNamedFn),
+    }
+
+    struct State {
+        original: Original,
+        layer: LayerFn,
+        source: SourceFn,
+        layout: Layout,
+    }
+
+    static STATE: OnceLock<State> = OnceLock::new();
+
+    /// A buffer with the alignment the client's values have.
+    #[repr(C, align(16))]
+    struct Buf<const N: usize>([u8; N]);
+
+    /// Prepares PlainFolderIcon's detour over the grid at `target`.
+    ///
+    /// # Safety
+    /// `target` and `fns` must be the folder grid, `BlobMask::layer` and `ImageSource::from` the
+    /// structural locator found in this image, and `layout` what it read for them, checked for
+    /// Win64 (ten arguments, or twelve with the name).
+    pub unsafe fn prepare(
+        set: &mut HookSet,
+        target: usize,
+        fns: Fns,
+        layout: Layout,
+    ) -> Result<(), HookError> {
+        let detour = if layout.takes_name {
+            grid_named as GridNamedFn as *const ()
+        } else {
+            grid as GridFn as *const ()
+        };
+        // SAFETY: forwarded from the caller's contract; the detour has the signature and ABI of
+        // the function it replaces, picked by `takes_name`.
+        let hook = unsafe { set.add(target as *const (), detour) }?;
+        // SAFETY: the trampoline runs the original with its signature; `layer` and `source` are
+        // the client's functions of these signatures (the caller's contract).
+        let state = unsafe {
+            State {
+                original: if layout.takes_name {
+                    Original::Named(std::mem::transmute::<*const (), GridNamedFn>(
+                        hook.original(),
+                    ))
+                } else {
+                    Original::Plain(std::mem::transmute::<*const (), GridFn>(hook.original()))
+                },
+                layer: std::mem::transmute::<usize, LayerFn>(fns.layer),
+                source: std::mem::transmute::<usize, SourceFn>(fns.source),
+                layout,
+            }
+        };
+        // A second `prepare` keeps the first state: the hook set holds one detour per target.
+        let _ = STATE.set(state);
+        Ok(())
+    }
+
+    /// The original drawn into a mask of the detour's own by `draw`, then the picture pushed
+    /// onto it into `out`.
+    ///
+    /// # Safety
+    /// `out` is the client's return slot for a mask; `draw` calls the original with the client's
+    /// arguments but the mask buffer it is given and a count of 0.
+    unsafe fn picture(state: &State, out: *mut u8, draw: impl FnOnce(*mut u8)) -> *mut u8 {
+        let l = state.layout;
+        let mut mask = Buf([0u8; MASK_MAX]);
+        let mut layer = Buf([0u8; LAYER_MAX]);
+        if !write_fields(&mut layer.0[..l.layer_size], l.fields, fields(l.image)) {
+            // Not reachable: `prepare`'s caller checked the layout (`Layout::unfit`).
+            draw(out);
+            return out;
+        }
+        draw(mask.0.as_mut_ptr());
+        // SAFETY: `source` writes an `ImageSource` (0x20 bytes, the layer's start) for the
+        // asset path, a `&'static str`; `layer` takes the mask the original just wrote (moved,
+        // never read here again) and the layer (moved too), and writes the mask into `out`.
+        unsafe {
+            (state.source)(layer.0.as_mut_ptr(), ICON.as_ptr(), ICON.len());
+            (state.layer)(out, mask.0.as_mut_ptr(), layer.0.as_ptr());
+        }
+        out
+    }
+
+    /// The detour where the grid takes ten arguments.
+    #[allow(clippy::too_many_arguments)]
+    unsafe extern "C" fn grid(
+        out: *mut u8,
+        id: *const u8,
+        color: *const u8,
+        guilds: *const u8,
+        count: usize,
+        badge: *const u8,
+        slide: f32,
+        a: usize,
+        b: usize,
+        cx: *mut u8,
+    ) -> *mut u8 {
+        let Some(state) = STATE.get() else {
+            // Not reachable: the detour is installed after the state is set. Without the
+            // original there is nothing to call, so the slot is handed back as it is.
+            return out;
+        };
+        let Original::Plain(original) = state.original else {
+            return out;
+        };
+        // The folder's own server count is not drawn: the original is given 0.
+        let _ = count;
+        // SAFETY: the original with the client's arguments, an empty server list (the slice
+        // iterator it builds from `guilds` and 0 yields nothing) and a mask buffer of the size it
+        // writes.
+        unsafe {
+            picture(state, out, |mask| {
+                original(mask, id, color, guilds, 0, badge, slide, a, b, cx);
+            })
+        }
+    }
+
+    /// The detour where the grid also takes the badge's name (Discord 2.0.x).
+    #[allow(clippy::too_many_arguments)]
+    unsafe extern "C" fn grid_named(
+        out: *mut u8,
+        id: *const u8,
+        color: *const u8,
+        guilds: *const u8,
+        count: usize,
+        badge: *const u8,
+        slide: f32,
+        a: usize,
+        b: usize,
+        name: *const u8,
+        name_len: usize,
+        cx: *mut u8,
+    ) -> *mut u8 {
+        let Some(state) = STATE.get() else {
+            return out;
+        };
+        let Original::Named(original) = state.original else {
+            return out;
+        };
+        let _ = count;
+        // SAFETY: as in `grid`, with the name passed on.
+        unsafe {
+            picture(state, out, |mask| {
+                original(
+                    mask, id, color, guilds, 0, badge, slide, a, b, name, name_len, cx,
+                );
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_picture_is_centred_in_the_folder_as_an_image_layer() {
+        assert_eq!(fields(1), [1, 0, 0, 0, 0, 12, 12, 24, 24]);
+    }
+
+    #[test]
+    fn fields_are_written_little_endian_where_they_fit() {
+        let mut layer = [0xAAu8; 0x38];
+        assert!(write_fields(&mut layer, 0x20, fields(1)));
+        assert_eq!(&layer[0x20..0x22], &[1, 0]);
+        assert_eq!(&layer[0x2A..0x2E], &[12, 0, 12, 0]);
+        assert_eq!(&layer[0x2E..0x32], &[24, 0, 24, 0]);
+        assert_eq!(layer[0x1F], 0xAA);
+        assert_eq!(layer[0x32], 0xAA);
+        assert!(!write_fields(&mut layer, 0x30, fields(1)));
+        assert!(!write_fields(&mut layer, usize::MAX, fields(1)));
+    }
+
+    #[test]
+    fn only_layouts_with_room_are_taken() {
+        let ok = Layout {
+            mask_size: 0x1B8,
+            layer_size: 0x38,
+            fields: 0x20,
+            image: 1,
+            takes_name: false,
+        };
+        assert_eq!(ok.unfit(), None);
+        assert!(
+            Layout {
+                mask_size: 0x200,
+                ..ok
+            }
+            .unfit()
+            .is_some()
+        );
+        assert!(
+            Layout {
+                layer_size: 0x48,
+                ..ok
+            }
+            .unfit()
+            .is_some()
+        );
+        assert!(Layout { fields: 0x2C, ..ok }.unfit().is_some());
+        assert!(Layout { fields: 0x10, ..ok }.unfit().is_some());
+    }
+
+    #[test]
+    fn off_by_default() {
+        assert!(!wanted(&Config::default()));
+    }
+}

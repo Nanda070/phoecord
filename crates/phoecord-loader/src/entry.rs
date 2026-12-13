@@ -442,6 +442,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_ctrl_enter_send(log);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
+            patched |= install_plain_folder_icon(log);
             patched |= install_avatar_viewer(log);
         }
     } else {
@@ -1850,6 +1851,84 @@ fn install_voice_join(log: &Logger) -> bool {
                     "{id}: hooked {} join(s), window {} ms",
                     targets.len(),
                     window.as_millis()
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// PlainFolderIcon (P.67), if the user switched it on, from the structural `folder_grid` target.
+/// Returns whether it is in place.
+fn install_plain_folder_icon(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::plain_folder_icon;
+        use phoecord_transport::config::{Config, Paths};
+        let id = plain_folder_icon::ID;
+        let paths = Paths::resolve();
+        if !paths.config.is_file() {
+            return false;
+        }
+        if !Config::load(&paths.config).is_ok_and(|cfg| plain_folder_icon::wanted(&cfg)) {
+            return false;
+        }
+        let Some(found) = structural().map(|s| &s.targets.folder_grid) else {
+            log.log(&format!("{id}: off (no structural locators on this build)"));
+            return false;
+        };
+        let g = match found {
+            Ok(v) => *v,
+            Err(e) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+        };
+        let layout = plain_folder_icon::Layout {
+            mask_size: g.mask_size,
+            layer_size: g.layout.size,
+            fields: g.layout.fields,
+            image: g.layout.image,
+            takes_name: g.takes_name,
+        };
+        if let Some(why) = layout.unfit() {
+            log.log(&format!("{id}: off ({why})"));
+            return false;
+        }
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let fns = plain_folder_icon::Fns {
+            layer: base + g.layer,
+            source: base + g.source,
+        };
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the grid, `BlobMask::layer` and `ImageSource::from` are the unique matches
+            // of the structural locator in this image, checked for Win64's arguments, and the
+            // layout is what it read for them (and fits the detour's buffers, above).
+            Ok(mut set) => {
+                unsafe { plain_folder_icon::prepare(&mut set, base + g.grid, fns, layout) }
+                    .and_then(|()| set.install_all())
+            }
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: patched (mask {:#x}, layer {:#x}, fields +{:#x}, name {})",
+                    g.mask_size, g.layout.size, g.layout.fields, g.takes_name
                 ));
                 true
             }

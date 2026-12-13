@@ -173,6 +173,7 @@ pub mod overlay;
 pub mod owner_crown;
 /// What stands at a function's entry beside a mod that patched it (task 2.3.24).
 pub mod patched_entry;
+pub mod plain_folder_icon;
 pub mod profile;
 /// A log-only probe of `ProfileView`'s state where the viewed user's offset is not known.
 pub mod profile_probe;

@@ -407,6 +407,7 @@ mod tests {
             open_server: miss(),
             server_tooltip: miss(),
             mosaic: miss(),
+            folder_grid: miss(),
             avatar_viewer: miss(),
             image_into_any: miss(),
             view_renders: Vec::new(),

@@ -16,6 +16,7 @@ use crate::{
         calls::CallButtons,
         chat::PaneCommands,
         ctrl_enter::CtrlEnter,
+        folder_icon::FolderGrid,
         http::{RequestLayout, ResponseLayout},
         mana_theme::ManaTheme,
         media_viewer::AvatarViewer,
@@ -149,6 +150,11 @@ pub struct Targets {
     /// The message's media mosaic (`locate::mosaic::mosaic`), `func` and `child` as RVAs;
     /// NoMosaic (2.4.15) detours `func`. Kept apart from [`Targets::report`] like `tweaks`.
     pub mosaic: Found<Mosaic>,
+    /// The grid a collapsed server folder draws its servers' icons in (`locate::folder_icon`),
+    /// checked for the arguments a Win64 hook takes, its functions as RVAs; PlainFolderIcon (P.67)
+    /// detours `grid`. Kept apart from [`Targets::report`] like `tweaks`.
+    #[serde(default = "folder_grid_not_run")]
+    pub folder_grid: Found<FolderGrid>,
     /// The builder of the media viewer's start for an avatar (`locate::media_viewer`), `build` as
     /// an RVA, and where its flags sit; ViewIcons (P.1) turns copy and save on once it returns.
     /// Kept apart from [`Targets::report`] like `tweaks`.
@@ -191,6 +197,10 @@ fn animate_not_run() -> Found<Patch> {
 }
 
 fn avatar_viewer_not_run() -> Found<AvatarViewer> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn folder_grid_not_run() -> Found<FolderGrid> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -587,6 +597,7 @@ impl Targets {
                     open_server: Err(not_x86()),
                     server_tooltip: Err(not_x86()),
                     mosaic: Err(not_x86()),
+                    folder_grid: Err(not_x86()),
                     avatar_viewer: Err(not_x86()),
                     image_into_any: Err(not_x86()),
                     view_renders: Vec::new(),
@@ -699,6 +710,13 @@ impl Targets {
                 child: rva(m.child),
                 ..m
             }),
+            folder_grid: crate::locate::folder_icon::checked(ix).map(|g| FolderGrid {
+                grid: rva(g.grid),
+                layer: rva(g.layer),
+                source: rva(g.source),
+                folder_id: rva(g.folder_id),
+                ..g
+            }),
             avatar_viewer: crate::locate::media_viewer::avatar_viewer(ix).map(|v| AvatarViewer {
                 build: rva(v.build),
                 ..v
@@ -719,7 +737,8 @@ impl Targets {
         }
     }
 
-    /// `call_buttons`, `channel_sidebar`'s column, `pane_commands`, `avatar_viewer` and `mosaic`, apart from [`Targets::report`] like
+    /// `call_buttons`, `channel_sidebar`'s column, `pane_commands`, `avatar_viewer`, `mosaic` and
+    /// `folder_grid`, apart from [`Targets::report`] like
     /// [`Tweaks::report`]: a plugin's miss is not a failed build check.
     pub fn calls_report(&self) -> Vec<(&'static str, Result<String, String>)> {
         vec![
@@ -840,6 +859,25 @@ impl Targets {
                         format!(
                             "{:#010x}, child {:#010x}, items +{:#x}/+{:#x}, stride {:#x}",
                             m.func, m.child, m.items_ptr, m.items_len, m.stride
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "folder_grid",
+                self.folder_grid
+                    .as_ref()
+                    .map(|g| {
+                        format!(
+                            "{:#010x} ({:?} args{}), layer {:#010x} (mask {:#x}), source {:#010x}, \
+                             {:x?}",
+                            g.grid,
+                            g.args,
+                            if g.takes_name { ", with the name" } else { "" },
+                            g.layer,
+                            g.mask_size,
+                            g.source,
+                            g.layout
                         )
                     })
                     .map_err(Clone::clone),

@@ -100,6 +100,7 @@ pub mod petpet;
 pub mod picture_in_picture;
 pub mod picture_overrides;
 pub mod pin_dms;
+pub mod plain_folder_icon;
 pub mod platform_indicators;
 pub mod presence;
 pub mod preview_message;
@@ -1441,6 +1442,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(fix_codeblock_gap::FixCodeblockGap::new()),
         Box::new(image_link::ImageLink::new()),
         Box::new(no_mosaic::NoMosaic::new()),
+        Box::new(plain_folder_icon::PlainFolderIcon::new()),
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),
         Box::new(send_and_forget::SendAndForget::new()),
         Box::new(no_onboarding_delay::NoOnboardingDelay::new()),

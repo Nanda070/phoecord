@@ -78,6 +78,37 @@ fn the_avatars_status_byte_is_found_on_the_given_builds() {
     }
 }
 
+/// PlainFolderIcon (P.67): the server folder grid and what its hook calls are found with the
+/// Win64 arguments the hook takes (ten, or twelve with the badge's name), a mask buffer size it
+/// knows and an image layer kind. 0.1.0.2208's GPUI layouts are not found, so it is skipped there.
+#[test]
+fn the_server_folder_grid_is_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let gpui = phoecord_sigs::locate::gpui::gpui(&ix);
+        if let Err(why) =
+            gpui.and_then(|g| phoecord_sigs::locate::gpui_layout::gpui_layouts(&ix, &g))
+        {
+            eprintln!("{name}: no GPUI layouts ({why}), no folder grid");
+            continue;
+        }
+        let found = phoecord_sigs::locate::folder_icon::checked(&ix)
+            .unwrap_or_else(|why| panic!("{name}: {why}"));
+        eprintln!("{name}: folder grid {found:x?}");
+        let args = if found.takes_name { 12 } else { 10 };
+        assert_eq!(found.args, Some(args), "{name}");
+        assert_eq!(found.layout.source, 0x20, "{name}");
+        assert!(found.layout.image != 0, "{name}");
+    }
+}
+
 /// VoiceChatDoubleClick (P.74): one join function with the channel id at argument 1 on Phoenix
 /// 2.0.x. The RVAs are printed (`--nocapture`) for the live check.
 #[test]
