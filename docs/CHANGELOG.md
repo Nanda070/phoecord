@@ -41,6 +41,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - SendAndForget logs each forward that went out through the proxy (`send_and_forget: forward sent ...`), next to `loader.log`'s `send_and_forget: enabled on`, so a live run shows whether the forward is seen and the patch is in.
 - The "PhoeCord <version> is ready" toast inside Discord now shows within seconds of the background download finishing, not at the next 5-minute look (it was minutes late on the first launch after a release), and says how to get the update: restart Discord (Ctrl+R), which installs it before the client starts. The overlay has no buttons yet, so there is no "Restart now" button.
 - ServerListIndicators showed "0 online" with friends online on the proxy transport: a friend's presence with a null `guild_id` was taken for a server's, and the presences in `READY_SUPPLEMENTAL` and `PRESENCES_REPLACE` were not read.
+- CallTimer's time sits on the "Voice Connected" line on every screen: it was placed by pixels from the window's bottom, so on a PC whose voice panel is taller or shorter it landed over the user name. It is now drawn inside the account area's panel stack, measured from the stack's top (found from Discord's code like Sunbird's call timer does; the fixed-pixel placement stays as the fallback when that is not found, and `loader.log` says which is used).
 - QuickMention's card in PhoeCord's settings says "Mention a message's author from its menu" (it is an entry of the message menu, not a button on the actions bar).
 
 ## [1.0.2] - 2026-12-12
