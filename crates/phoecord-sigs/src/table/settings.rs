@@ -148,8 +148,21 @@ fn dyn_call(ix: &Index<'_>, func: &Func<'_>) -> bool {
     reads(0) && reads(0x10) && method && !indirect_calls(ix, &steps).is_empty()
 }
 
-/// The `call [mem]` and `call reg` among `steps`, Control Flow Guard's dispatch included.
+/// The `call [mem]` and `call reg` among `steps`, Control Flow Guard's dispatch included, or
+/// arm64's `blr`.
 fn indirect_calls(ix: &Index<'_>, steps: &[Step]) -> Vec<usize> {
+    if ix.isa == crate::index::Isa::Aarch64 {
+        return steps
+            .iter()
+            .filter(|step| {
+                matches!(
+                    step.native,
+                    crate::index::Native::Arm64(crate::arm64::Insn::Blr { .. })
+                )
+            })
+            .map(|step| step.at)
+            .collect();
+    }
     steps
         .iter()
         .filter(|step| {
@@ -195,8 +208,10 @@ pub fn list_call(ix: &Index<'_>) -> Found<usize> {
             .any(|&(into, from)| into == frame && from == items)
     };
     let sp = ix.isa.sp();
-    // System V: the fifth argument's register (Win64 has four).
-    let fifth = ix.isa.arg(4);
+    // System V: the fifth argument's register (Win64 has four). arm64 passes the output in `x8`,
+    // so the list is the fourth register argument, `x3` (macOS 2.0.101321: `blr x9` at
+    // 0x10033cfcc, the list copied to `sp + 0x10c0`).
+    let fifth = ix.isa.slot_arg(3);
     let sites = indirect_calls(ix, &steps[last + 1..])
         .into_iter()
         .filter(|&site| {
