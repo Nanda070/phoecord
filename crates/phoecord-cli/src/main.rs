@@ -12,6 +12,7 @@ mod help;
 mod linux_launch;
 mod log;
 mod phoenix_release;
+mod portable_proxy;
 mod selftest;
 mod signatures;
 mod sigs;
@@ -788,10 +789,22 @@ async fn run(
     // once, and the "Discord Phoenix (PhoeCord)" shortcut for it.
     let cfg = early_access::startup(&paths, &cfg, l10n).unwrap_or(cfg);
     timing::step("config and early-access shortcuts");
-    let listen = cfg.listen.clone();
+    // Portable mode (M7): a launch never goes through a proxy this folder did not start (the
+    // installed PhoeCord's, with the PC's config and plugins). It reuses its own recorded proxy
+    // or listens on a free port of its own; the client is told that address.
+    let portable = phoecord_core::portable::current().is_some();
+    let (listen, _reuses_own) = if portable && launch.is_some() {
+        portable_proxy::choose(
+            &paths.data,
+            phoecord_installer::launch::probe_proxy,
+            portable_proxy::process_alive,
+            portable_proxy::free_port,
+        )?
+    } else {
+        (cfg.listen.clone(), false)
+    };
     // Portable mode: the proxy CA is trusted only for a session that uses the proxy. A crash leaves
     // its marker behind; remove that certificate now, unless a proxy of this folder still runs.
-    let portable = phoecord_core::portable::current().is_some();
     if portable
         && launch.is_some()
         && phoecord_installer::launch::probe_proxy(&listen) == Occupant::Nobody
@@ -875,6 +888,7 @@ async fn run(
             Occupant::Nobody => {}
         }
     }
+    let paths_data = paths.data.clone();
     let proxy = Proxy::new(paths, cfg, chain(), false)?;
     timing::step("proxy: plugin chain built");
     proxy.publish_dev_token()?;
@@ -906,6 +920,19 @@ async fn run(
         .await
         .with_context(|| tf(l10n, "cli-err-listen", &[("listen", &listen)]))?;
     timing::step("proxy: listener bound");
+    // Portable: say where this folder's proxy listens, so a second launch from it reuses it.
+    let _portable_record = if portable && client_start.is_some() {
+        let port = listener.local_addr()?.port();
+        match portable_proxy::Published::write(&paths_data, port) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                tracing::warn!("portable: cannot record the proxy port: {e:#}");
+                None
+            }
+        }
+    } else {
+        None
+    };
     tracing::info!(
         "{}",
         tf(
