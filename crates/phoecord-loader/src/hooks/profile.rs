@@ -37,7 +37,7 @@ use crate::found::View;
 #[cfg(native_hooks)]
 use crate::hooks::ProcessMemory;
 use crate::hooks::abi::Memory;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(all(windows, target_arch = "x86_64"), target_os = "macos"))]
 use crate::hooks::context_menu::redirect_call;
 use crate::hooks::element::{Builders, Child, ElementError, Two, intern};
 use crate::hooks::guard::LogFn;
@@ -680,6 +680,17 @@ fn footer_site(
         Callee::Slot(slot) => ProcessMemory.word(slot),
     };
     footer_call_sysv(code, at, frame, named, &pushes, &target)
+}
+
+/// macOS (P.89): the footer's call is not read from arm64 code yet.
+#[cfg(target_os = "macos")]
+fn footer_site(
+    _code: &[u8],
+    _at: usize,
+    _frame: usize,
+    _named: &dyn Fn(usize, &[u8]) -> bool,
+) -> Option<usize> {
+    None
 }
 
 /// Turns every row that wraps into a column, so that nothing is wider than one chip.

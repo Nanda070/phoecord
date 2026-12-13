@@ -36,6 +36,8 @@
 //! appended one of them (told by its element id, [`layout::HIDDEN_WHEN_DELETED`]), the `Vec` is
 //! made one shorter and the record is dropped with the client's own drop glue, as the client
 //! drops any record it does not keep.
+// macOS (P.89): the arm64 entries are not written yet, so most of this is unused there.
+#![cfg_attr(target_os = "macos", allow(dead_code))]
 
 use super::ProcessMemory;
 use super::abi::Memory;
@@ -387,6 +389,24 @@ macro_rules! helper_slot {
     };
 }
 
+/// macOS (P.89): the menus' arm64 entries are not written yet. [`prepare`] refuses before any
+/// detour goes in, so these only stand in for the names the shared code uses.
+#[cfg(target_os = "macos")]
+macro_rules! helper_slot {
+    ($entry:ident, $original:ident, $index:literal) => {
+        static $original: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "C" fn $entry() {}
+    };
+}
+#[cfg(target_os = "macos")]
+unsafe extern "C" fn user_entry() {}
+#[cfg(target_os = "macos")]
+unsafe extern "C" fn dispatch_entry() {}
+#[cfg(target_os = "macos")]
+unsafe extern "C" fn submenu_entry() {}
+#[cfg(target_os = "macos")]
+unsafe extern "C" fn build_entry() {}
+
 helper_slot!(push_entry_0, ORIGINAL_0, "0");
 helper_slot!(push_entry_1, ORIGINAL_1, "1");
 helper_slot!(push_entry_2, ORIGINAL_2, "2");
@@ -420,6 +440,11 @@ pub unsafe fn prepare(
     sink: Arc<dyn MenuSink>,
     log: LogFn,
 ) -> Result<(), HookError> {
+    if cfg!(target_os = "macos") {
+        return Err(HookError::Detour(
+            "context menus have no arm64 entries yet (macOS, P.89)".into(),
+        ));
+    }
     if item_size == 0 || item_size > ITEM_MAX {
         return Err(HookError::Detour(format!(
             "the entry record of {item_size:#x} bytes does not fit the hook's buffers"
@@ -2231,6 +2256,17 @@ extern "C" fn on_click(value: *const u64, _event: usize, window: usize, _app: us
             unsafe { crate::hooks::modal::watch(window) };
         },
     );
+}
+
+/// macOS (P.89): no call is redirected yet.
+///
+/// # Safety
+/// None: it changes nothing.
+#[cfg(target_os = "macos")]
+pub(crate) unsafe fn redirect_call(_site: usize, _to: usize) -> Result<usize, HookError> {
+    Err(HookError::Detour(
+        "calls are not redirected on macOS yet (P.89)".into(),
+    ))
 }
 
 #[cfg(windows)]

@@ -831,11 +831,17 @@ mod install {
             true
         }
 
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         unsafe fn write(&self, addr: usize, bytes: &[u8]) -> bool {
             // SAFETY: the trait's contract; written on the client's UI thread, the one that
             // reads its colours.
             unsafe { crate::linux::memory::write_protected(addr, bytes) }.is_ok()
+        }
+
+        /// macOS (P.89): the theme is not written yet.
+        #[cfg(target_os = "macos")]
+        unsafe fn write(&self, _addr: usize, _bytes: &[u8]) -> bool {
+            false
         }
 
         unsafe fn set_global(&self, app: usize, theme: *mut u8) {

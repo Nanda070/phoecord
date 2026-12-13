@@ -10,6 +10,8 @@
 //!
 //! **Not run on Phoenix** (static, RE note `settings-sidebar-2.3.24-2026-12-01.md`, later live
 //! runs of the section).
+// macOS (P.89): the arm64 entries are not written yet, so most of this is unused there.
+#![cfg_attr(target_os = "macos", allow(dead_code))]
 
 use super::element::SharedString;
 use super::guard::{Breaker, LogFn};
@@ -61,6 +63,11 @@ pub unsafe fn prepare(
         breaker: Breaker::new("settings_title"),
         host,
     };
+    if cfg!(target_os = "macos") {
+        return Err(HookError::Detour(
+            "the title hooks have no arm64 entries yet (macOS, P.89)".into(),
+        ));
+    }
     if STATE.set(state).is_err() {
         return Err(HookError::Detour(
             "the settings title hook is already prepared".into(),
@@ -165,6 +172,12 @@ extern "C" fn title_after(out: usize, page: usize) {
         },
     );
 }
+
+/// macOS (P.89): no arm64 entries yet; [`prepare`] refuses before they are used.
+#[cfg(target_os = "macos")]
+unsafe extern "C" fn header_entry() {}
+#[cfg(target_os = "macos")]
+unsafe extern "C" fn title_entry() {}
 
 /// Two return registers (`rax`, `rdx`), as System V returns a 16-byte value: whatever the
 /// original gives back passes through whole.

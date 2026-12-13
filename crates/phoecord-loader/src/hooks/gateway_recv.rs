@@ -23,6 +23,8 @@
 //! ([`super::gateway_frame`]), which the inflate wrapper calls right after the inflater: those
 //! queued before this frame go in ahead of it, those queued while handling it after. Without that
 //! detour they are counted, logged once and dropped.
+// macOS (P.89): the arm64 entries are not written yet, so most of this is unused there.
+#![cfg_attr(target_os = "macos", allow(dead_code))]
 
 use super::ProcessMemory;
 use super::abi::Memory;
@@ -127,6 +129,11 @@ unsafe fn prepare_with(
     log: LogFn,
     read_only: bool,
 ) -> Result<(), HookError> {
+    if cfg!(target_os = "macos") {
+        return Err(HookError::Detour(
+            "the gateway inflater has no arm64 entry yet (macOS, P.89)".into(),
+        ));
+    }
     let state = State {
         sink,
         log,
@@ -155,6 +162,12 @@ fn entry() -> *const () {
 #[cfg(target_os = "linux")]
 fn entry() -> *const () {
     phoecord_inflate_entry_sysv as *const ()
+}
+
+/// macOS (P.89): no arm64 entry yet; [`prepare_with`] refuses before asking for it.
+#[cfg(target_os = "macos")]
+fn entry() -> *const () {
+    std::ptr::null()
 }
 
 /// The detour (Win64): the original first (`rdx`, `r8`, `r9` untouched), then [`on_inflated`]

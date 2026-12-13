@@ -12,7 +12,9 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(native_hooks)");
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-    if arch == "x86_64" && (os == "windows" || os == "linux") {
+    if (arch == "x86_64" && (os == "windows" || os == "linux"))
+        || (arch == "aarch64" && os == "macos")
+    {
         println!("cargo::rustc-cfg=native_hooks");
     }
     let list = fs::read_to_string("exports.txt").expect("exports.txt");

@@ -756,9 +756,9 @@ pub fn profile_surface(
     };
     let into_any = base + found.target.into_any_rva as usize;
     // Linux (3.4.4): the client calls `into_any` through GOT slots, found by their value.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     let slots: Vec<usize> = Vec::new();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     let slots = match crate::linux::running::Running::read() {
         Ok(running) => running.slots_of(into_any),
         Err(e) => {
@@ -4416,7 +4416,7 @@ fn message_body_surface(
     log: &Logger,
     builders: crate::hooks::element::Builders,
 ) {
-    use crate::hooks::{abi::Memory, message_body};
+    use crate::hooks::{abi, message_body};
     let Some(layouts) = crate::structural::layouts() else {
         return;
     };
@@ -4433,7 +4433,7 @@ fn message_body_surface(
     // a wrapper only.
     let div_style = builders.styling.and_then(|styling| {
         let mut code = [0u8; 40];
-        Memory::read(
+        abi::Memory::read(
             &crate::hooks::ProcessMemory,
             styling.style as usize,
             &mut code,
