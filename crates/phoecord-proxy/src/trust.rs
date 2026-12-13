@@ -35,6 +35,25 @@ pub fn fingerprint(ca_pem: &Path) -> Result<String> {
     Ok(sha256_hex(&read_der(ca_pem)?))
 }
 
+/// The SHA-1 thumbprint (lower-case hex) of the certificate in `ca_pem`: what Windows lists and
+/// what [`uninstall_thumbprint`] removes by.
+pub fn thumbprint(ca_pem: &Path) -> Result<String> {
+    Ok(sha1_hex(&read_der(ca_pem)?))
+}
+
+/// Remove exactly the certificate with this SHA-1 thumbprint from Current User > Trusted Root, and
+/// nothing else (no name match): portable mode takes back only the certificate it added.
+#[cfg(windows)]
+pub fn uninstall_thumbprint(sha1: &str) -> Result<()> {
+    run(crate::process::command("certutil").args(["-user", "-delstore", "Root", sha1]))
+}
+
+/// Only Windows has a portable mode, so there is no per-session trust to take back elsewhere.
+#[cfg(not(windows))]
+pub fn uninstall_thumbprint(_sha1: &str) -> Result<()> {
+    bail!("removing a certificate by thumbprint is only implemented on Windows")
+}
+
 /// Does the `security find-certificate -a -Z` listing hold a certificate with this SHA-1 or SHA-256?
 pub fn macos_listing_has(listing: &str, sha1: &str, sha256: &str) -> bool {
     listing.lines().any(|l| {

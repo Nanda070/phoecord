@@ -24,6 +24,7 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use phoecord_i18n::{Args, Localizer, Resolved, resolve_language};
 use phoecord_installer::launch::Occupant;
 use phoecord_installer::log::Step;
+use phoecord_installer::portable_ca;
 use phoecord_installer::shortcut::Outcome;
 use phoecord_installer::uninstall::Kept;
 use phoecord_plugin_runtime::Chain;
@@ -772,6 +773,21 @@ async fn run(
     let cfg = early_access::startup(&paths, &cfg, l10n).unwrap_or(cfg);
     timing::step("config and early-access shortcuts");
     let listen = cfg.listen.clone();
+    // Portable mode: the proxy CA is trusted only for a session that uses the proxy. A crash leaves
+    // its marker behind; remove that certificate now, unless a proxy of this folder still runs.
+    let portable = phoecord_core::portable::current().is_some();
+    if portable
+        && launch.is_some()
+        && phoecord_installer::launch::probe_proxy(&listen) == Occupant::Nobody
+    {
+        match portable_ca::cleanup_leftover(portable, &portable_ca::RealStore, &paths.data) {
+            Ok(true) => tracing::info!("portable: removed the proxy certificate a crash left"),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("portable: could not remove the leftover certificate: {e:#}"),
+        }
+    }
+    // Held until this launch ends: Discord closing (or a crash, then the marker) takes it back.
+    let mut _ca_session: Option<portable_ca::Session<'static>> = None;
     // The trust check is a store lookup of some 50 ms: one per launch (a start that passed it
     // needs no warning from it again below).
     let mut ca_known_trusted = false;
@@ -797,10 +813,13 @@ async fn run(
             // connection fails and the client never gets past its start. Say so instead.
             if let ClientStart::Injected(_) = &start {
                 let ca_pem = paths.data.join("ca.pem");
-                if phoecord_installer::ca::is_untrusted(
-                    &phoecord_installer::system::RealSystem,
-                    &ca_pem,
-                ) {
+                // Portable: trusted below, once this launch owns the proxy, and only for it.
+                if !portable
+                    && phoecord_installer::ca::is_untrusted(
+                        &phoecord_installer::system::RealSystem,
+                        &ca_pem,
+                    )
+                {
                     anyhow::bail!(tf(
                         l10n,
                         "cli-err-phoenix-ca-untrusted",
@@ -889,6 +908,20 @@ async fn run(
     }
 
     if let Some(ClientStart::Injected(s)) = &client_start {
+        // Portable: this launch owns the proxy, so the CA is trusted now and taken back when the
+        // client ends (the `?` paths below drop the session too).
+        if portable {
+            _ca_session = portable_ca::Session::start(
+                portable,
+                &portable_ca::RealStore,
+                &proxy.paths.data,
+                &proxy.paths.data.join("ca.pem"),
+            )
+            .context("trusting the proxy certificate for this session")?;
+            if _ca_session.is_some() {
+                tracing::info!("portable: the proxy certificate is trusted for this session");
+            }
+        }
         let pid = start_injected(s, l10n)?;
         timing::step("client started (own proxy)");
         upgrade::splash_done(&check_paths);

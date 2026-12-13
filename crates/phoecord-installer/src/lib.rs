@@ -40,6 +40,7 @@ pub mod log;
 pub mod pe_version;
 pub mod phoenix;
 pub mod phoenix_release;
+pub mod portable_ca;
 pub mod shortcut;
 pub mod signatures;
 pub mod system;
