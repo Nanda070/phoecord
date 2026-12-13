@@ -15,6 +15,8 @@
 
 #[cfg(target_os = "linux")]
 use crate::linux::detour::RawDetour;
+#[cfg(target_os = "macos")]
+use crate::macos::detour::RawDetour;
 #[cfg(windows)]
 use retour::RawDetour;
 use std::{
@@ -68,6 +70,17 @@ impl std::error::Error for HookError {}
 impl From<crate::linux::detour::DetourError> for HookError {
     fn from(e: crate::linux::detour::DetourError) -> Self {
         use crate::linux::detour::DetourError;
+        match e {
+            DetourError::Setup(s) => HookError::Detour(s),
+            DetourError::Patch(s) => HookError::Patch(s),
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl From<crate::macos::detour::DetourError> for HookError {
+    fn from(e: crate::macos::detour::DetourError) -> Self {
+        use crate::macos::detour::DetourError;
         match e {
             DetourError::Setup(s) => HookError::Detour(s),
             DetourError::Patch(s) => HookError::Patch(s),
@@ -279,6 +292,24 @@ struct Suspended(crate::linux::suspend::Suspended);
 impl Suspended {
     fn all_other_threads() -> Result<Suspended, HookError> {
         crate::linux::suspend::Suspended::all_other_threads().map(Suspended)
+    }
+
+    fn any_inside(&self, sites: &[usize]) -> bool {
+        self.0.any_inside(sites, PATCH_SPAN)
+    }
+}
+
+/// macOS: the other threads held by Mach's `thread_suspend` ([`crate::macos::suspend`]), resumed
+/// on drop.
+#[cfg(target_os = "macos")]
+struct Suspended(crate::macos::suspend::Suspended);
+
+#[cfg(target_os = "macos")]
+impl Suspended {
+    fn all_other_threads() -> Result<Suspended, HookError> {
+        crate::macos::suspend::Suspended::all_other_threads()
+            .map(Suspended)
+            .ok_or(HookError::Suspend)
     }
 
     fn any_inside(&self, sites: &[usize]) -> bool {

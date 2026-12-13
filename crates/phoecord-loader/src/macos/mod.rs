@@ -13,3 +13,13 @@
 
 pub mod relocate;
 
+/// The inline detour on arm64: a 16-byte absolute jump and a relocated opening.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub mod detour;
+#[cfg(target_os = "macos")]
+pub mod mach;
+#[cfg(target_os = "macos")]
+pub mod memory;
+/// Holding the other threads while code is patched.
+#[cfg(target_os = "macos")]
+pub mod suspend;
