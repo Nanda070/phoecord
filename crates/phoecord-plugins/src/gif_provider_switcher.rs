@@ -16,8 +16,9 @@
 //!
 //! Differences: Vencord shows an error in the picker when the provider fails; here the call goes
 //! on to Discord, and the provider is not asked again for [`PAUSE`] so that every keystroke does
-//! not wait for a timeout. The provider selector in the picker, the wording of its placeholder,
-//! the `/tenor` command and integration search are client UI (Phase 2).
+//! not wait for a timeout. The provider selector in the picker is the loader's
+//! `hooks::gif_provider` (P.12). The wording of the picker's placeholder, the `/tenor` command and
+//! integration search are client UI and are not ported.
 //!
 //! Privacy: the chosen provider receives the search text and the locale instead of Discord. The
 //! search text is never logged. Unverified against a live client, including whether the client

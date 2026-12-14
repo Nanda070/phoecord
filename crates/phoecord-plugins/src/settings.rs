@@ -484,7 +484,11 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
         )],
         "gif_provider_switcher" => vec![SettingSpec::choice(
             "provider",
-            vec![Val::Str("tenor".into()), Val::Str("giphy".into())],
+            vec![
+                Val::Str("tenor".into()),
+                Val::Str("giphy".into()),
+                Val::Str("klipy".into()),
+            ],
             Val::Str("tenor".into()),
             "setting-provider",
         )],

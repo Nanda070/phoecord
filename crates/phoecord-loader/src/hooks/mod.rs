@@ -162,6 +162,7 @@ pub mod dismiss;
 pub mod gateway;
 /// GifPaste: the picker's GIF send is taken.
 pub mod gif_paste;
+pub mod gif_provider;
 pub mod guard;
 pub mod http;
 /// The client's text field on PhoeCord's pages (task 2.3.24).

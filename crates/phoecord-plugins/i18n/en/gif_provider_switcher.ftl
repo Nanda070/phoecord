@@ -2,3 +2,4 @@
 setting-provider = GIF provider
 setting-provider-option-tenor = Tenor
 setting-provider-option-giphy = GIPHY
+setting-provider-option-klipy = Klipy

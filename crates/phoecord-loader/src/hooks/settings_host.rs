@@ -812,6 +812,34 @@ impl crate::hooks::toolbox::ToolboxSource for Arc<Host> {
     }
 }
 
+impl crate::hooks::gif_provider::ProviderSource for Arc<Host> {
+    fn provider(&self) -> Option<&'static str> {
+        self.ask_the_proxy();
+        let config = self.config();
+        if !config.is_enabled(GIF_PROVIDER) {
+            return None;
+        }
+        let setting = config
+            .plugins
+            .get(GIF_PROVIDER)
+            .and_then(|t| t.get("provider"))
+            .and_then(|v| v.as_str());
+        Some(crate::hooks::gif_provider::shown(setting))
+    }
+
+    fn pick(&self, value: &str) {
+        self.save(Ok(Some(settings::Edit::Set {
+            plugin: GIF_PROVIDER.to_owned(),
+            key: "provider".to_owned(),
+            value: phoecord_core::Val::Str(value.to_owned()),
+        })));
+        lock(&self.cache).section = None;
+        lock(&self.cache).items = None;
+    }
+}
+
+const GIF_PROVIDER: &str = "gif_provider_switcher";
+
 /// Linux's message boxes: the desktop's, through `zenity` or `kdialog` (3.4.4).
 #[cfg(not(windows))]
 mod dialogs {

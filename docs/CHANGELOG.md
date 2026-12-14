@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- GifProviderSwitcher (P.12): Tenor / GIPHY / Klipy buttons on the GIF picker, and `klipy` as a choice of the `provider` setting. Synthetic tests only; not run on Phoenix.
+
 ### Fixed
 
 - ValidUser: a bot's embed that only mentions you (`<@your id>`, e.g. a voice log) pinged you with several accounts in the client: your own id was added to the message's `mentions` whenever the connection belonged to another account. None of the client's accounts is ever added now

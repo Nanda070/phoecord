@@ -147,6 +147,11 @@ pub fn names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found
         "composer_buttons_render",
         locate::composer::composer_buttons(ix),
     );
+    // The GIF picker, which GifProviderSwitcher's selector goes on (P.12).
+    put(
+        "gif_picker_render",
+        locate::gif_picker::gif_picker(ix).map(|p| p.render),
+    );
     // The server list's tooltip, which MemberCount's counts go under.
     put(
         "server_tooltip_render",

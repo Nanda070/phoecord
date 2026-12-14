@@ -596,10 +596,13 @@ pub enum View {
     MessageBody,
     MessageBody2,
     MessageBody3,
+    /// The GIF picker's render, `(out, picker, window, cx)`, which writes the whole picker's
+    /// element to `out` (`phoecord_sigs::locate::gif_picker`, P.12). Found structurally only.
+    GifPicker,
 }
 
 impl View {
-    pub const ALL: [View; 35] = [
+    pub const ALL: [View; 36] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -635,6 +638,7 @@ impl View {
         View::MessageBody,
         View::MessageBody2,
         View::MessageBody3,
+        View::GifPicker,
     ];
 
     /// The name of the signature that finds this view's render function.
@@ -675,6 +679,7 @@ impl View {
             View::MessageBody => "message_body_render",
             View::MessageBody2 => "message_body_render_2",
             View::MessageBody3 => "message_body_render_3",
+            View::GifPicker => "gif_picker_render",
         }
     }
 }
@@ -2497,6 +2502,7 @@ mod view_tests {
                     | View::Avatar2
                     | View::Avatar3
                     | View::Avatar4
+                    | View::GifPicker
             )
         }) {
             assert!(

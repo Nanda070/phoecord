@@ -258,6 +258,7 @@ pub fn prepare_linux_views(
         toolbox_surface(&mut hooks, scan, structural_settings_page(), base, log);
     }
     call_timer_surface(&mut hooks, scan, base, log);
+    gif_provider_surface(&mut hooks, scan, base, log);
     spotify_player_surface(&mut hooks, scan, base, log);
     avatar_surface(&mut hooks, scan, base, log);
     radial_status_surface(&mut hooks, scan, base, log);
@@ -4525,6 +4526,71 @@ pub fn account_surface(
         )
     };
     hooks.add(crate::found::View::AccountPanel, surface);
+}
+
+/// GifProviderSwitcher's selector on the GIF picker (P.12): registered only when the plugin is on
+/// at start and every function it is built, pinned and clicked with is found.
+pub fn gif_provider_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::{element, gif_provider};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("gif_provider_switcher") {
+        return;
+    }
+    let text = |e: crate::hooks::found::LocatorError| e.to_string();
+    let found = (|| {
+        let builders = scan.element_builders().map_err(text)?;
+        let styling = scan.element_styling().map_err(text)?;
+        scan.element_layout().map_err(text)?;
+        let label = scan.element_text().map_err(text)?;
+        let clicks = scan.element_clicks().map_err(text)?;
+        let host = settings_host_of_process()?;
+        Ok::<_, String>((builders, styling, label, clicks, host))
+    })();
+    let (builders, styling, label, clicks, host) = match found {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("gif provider selector: off ({e})")),
+    };
+    let abs = |rva: u32| base + rva as usize;
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        element::Builders::at(
+            abs(builders.rva),
+            abs(builders.target.push_child_rva),
+            abs(builders.target.into_any_rva),
+        )
+        .with_text(abs(label.rva))
+        .with_styling(element::Styling::at(
+            abs(styling.rva),
+            abs(styling.target.interactivity_rva),
+            abs(styling.target.default_style_rva),
+            abs(styling.target.alloc_rva),
+        ))
+        .with_layout()
+        .with_clicks(crate::hooks::click::Clicks::at(
+            abs(clicks.target.interactivity_rva),
+            abs(clicks.target.alloc_rva),
+        ))
+    };
+    let picker = gif_provider::Picker::default();
+    let drawn = picker.clone();
+    if !gif_provider::route(host.clone(), move |app| drawn.redraw(app)) {
+        return log.log("gif provider selector: off (the click is not routed)");
+    }
+    let out: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|line: &str| Logger::from_env().log(line));
+    // SAFETY: the functions are the client's own, and the surface goes on the picker's render
+    // only.
+    let surface = unsafe {
+        gif_provider::GifProviderHook::new(crate::hooks::ProcessMemory, builders, host, picker, out)
+    };
+    hooks.add(crate::found::View::GifPicker, surface);
 }
 
 /// The toolbox over the title bar (2.3.23): registered only when `[plugins.toolbox]` names a
