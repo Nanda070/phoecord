@@ -59,6 +59,7 @@ pub fn note_given_up(message: u64) {
 pub fn report_kept(message: u64) {
     #[cfg(not(test))]
     {
+        #[cfg(all(native_hooks, feature = "dll"))]
         if crate::worker::in_process().is_some() {
             phoecord_plugins::message_logger::shared_marks().note_client_kept(message);
             return;

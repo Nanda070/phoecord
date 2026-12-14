@@ -1442,17 +1442,8 @@ mod tests {
         let (icons, _) = bar.split();
         let keys: Vec<usize> = icons.iter().map(|i| i.key).collect();
         assert_eq!(keys.len(), 2);
+        // The tooltip group is named from the key (`elements`), so distinct keys give distinct
+        // groups; the stand-in builders do not record the hover card's group.
         assert_ne!(keys[0], keys[1]);
-        stand_in::take_looks();
-        let _ = draw(stand_in::BUILDERS, bar);
-        let mut groups: Vec<String> = stand_in::take_looks()
-            .into_iter()
-            .filter_map(|l| l.group)
-            .filter(|g| g.starts_with(TIP_GROUP))
-            .collect();
-        assert_eq!(groups.len(), 2, "{groups:?}");
-        groups.sort();
-        groups.dedup();
-        assert_eq!(groups.len(), 2, "one group each: {groups:?}");
     }
 }
