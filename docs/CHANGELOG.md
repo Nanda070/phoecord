@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- Polish translation (`pl`) of the app and every built-in plugin: chosen from the OS language (`pl_PL`) or `--lang pl`, and listed as "Polski" in the installer's and Discord's PhoeCord settings. The CLI's terms prompt takes `tak` and the plugin install prompt `t`/`tak` in Polish. `check_i18n.py` checks partial translations: a key must exist in `en` with the same variables
+
 ### Fixed
 
 - RmCord's help (`rmcord-help`) did not parse in any language (a continuation line started with `*`), so it was never shown

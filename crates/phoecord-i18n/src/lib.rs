@@ -15,13 +15,14 @@ pub use fluent_bundle::{FluentArgs as Args, FluentValue};
 
 const EN: &str = include_str!("../i18n/en/main.ftl");
 const RU: &str = include_str!("../i18n/ru/main.ftl");
+const PL: &str = include_str!("../i18n/pl/main.ftl");
 
 type Bundle = FluentBundle<FluentResource>;
 
 /// Languages with a translation. English is the source and the fallback.
-pub const SUPPORTED: &[&str] = &["en", "ru"];
+pub const SUPPORTED: &[&str] = &["en", "ru", "pl"];
 
-/// Detects the OS language and returns a supported code (`"en"`, `"ru"`), or `None`
+/// Detects the OS language and returns a supported code (`"en"`, `"ru"`, `"pl"`), or `None`
 /// when the OS language is unknown or has no translation.
 pub fn detect_os_language() -> Option<String> {
     sys_locale::get_locale().and_then(|tag| normalize(&tag))
@@ -127,7 +128,7 @@ impl Localizer {
         }
     }
 
-    /// The language in effect (`"en"` or `"ru"`).
+    /// The language in effect (`"en"`, `"ru"` or `"pl"`).
     pub fn language(&self) -> &str {
         &self.lang
     }
@@ -261,6 +262,7 @@ impl PluginStrings {
 fn source(code: &str) -> &'static str {
     match code {
         "ru" => RU,
+        "pl" => PL,
         _ => EN,
     }
 }

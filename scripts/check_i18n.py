@@ -5,9 +5,13 @@ For every crates/*/i18n/en/*.ftl, the matching crates/*/i18n/ru/<same name> must
 every message (and term) id of the English file, and each one must use exactly the same
 set of `{ $variables }`. Ids that exist only in `ru` are reported as warnings.
 
+Other translations (`pl`, ...) may be partial: a missing message falls back to English. Their
+files must still have an English source, and every message they do have must exist in English
+with the same set of `{ $variables }`.
+
 Plugin bundles (`crates/phoecord-plugins/i18n/<lang>/<plugin id>.ftl`, behind `Host::t`) get two
-more checks: a `ru` file without an `en` source is an error, and every bundle must be listed in
-`I18N` in `crates/phoecord-plugins/src/lib.rs`, or the plugin would never see its strings.
+more checks: a translated file without an `en` source is an error, and every bundle must be listed
+in `I18N` in `crates/phoecord-plugins/src/lib.rs`, or the plugin would never see its strings.
 
 Usage: python -I scripts/check_i18n.py
 Exit code 1 and a list of problems when a check fails.
@@ -57,7 +61,7 @@ def check_plugin_bundles(errors):
     for path in sorted((base / "i18n").glob("*/*.ftl")):
         lang, plugin = path.parent.name, path.stem
         found.add((lang, plugin))
-        if lang == "ru" and not (base / "i18n" / "en" / path.name).is_file():
+        if lang != "en" and not (base / "i18n" / "en" / path.name).is_file():
             errors.append(
                 f"{path.relative_to(ROOT).as_posix()}: no English source "
                 f"crates/phoecord-plugins/i18n/en/{path.name}"
@@ -69,6 +73,27 @@ def check_plugin_bundles(errors):
             )
     for lang, plugin in sorted(registered - found):
         errors.append(f"crates/phoecord-plugins/src/lib.rs: `I18N` lists missing file i18n/{lang}/{plugin}.ftl")
+
+
+def check_partial_translations(errors, warnings):
+    """Translations other than `ru`: no file without an English source, no unknown message,
+    and the same variables as English for every message they translate."""
+    for path in sorted(ROOT.glob("crates/*/i18n/*/*.ftl")):
+        lang = path.parent.name
+        if lang in ("en", "ru"):
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        en_path = path.parent.parent / "en" / path.name
+        if not en_path.is_file():
+            errors.append(f"{rel}: no English source {en_path.relative_to(ROOT).as_posix()}")
+            continue
+        en = parse(en_path.read_text(encoding="utf-8"))
+        tr = parse(path.read_text(encoding="utf-8"))
+        for key, names in tr.items():
+            if key not in en:
+                warnings.append(f"{rel}: `{key}` has no English source")
+            elif names != en[key]:
+                errors.append(f"{rel}: `{key}` uses {fmt(names)}, but English uses {fmt(en[key])}")
 
 
 def main():
@@ -94,6 +119,7 @@ def main():
             if key not in en:
                 warnings.append(f"{rel_ru}: `{key}` has no English source in {rel_en}")
 
+    check_partial_translations(errors, warnings)
     check_plugin_bundles(errors)
 
     for w in warnings:
