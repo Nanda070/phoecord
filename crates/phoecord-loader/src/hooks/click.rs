@@ -48,6 +48,11 @@ pub const EVENT_COUNT: usize = 0x00;
 /// In the `ClickEvent`: the five modifier bytes, `control, alt, shift, platform, function`.
 pub const EVENT_MODIFIERS: usize = 0x11;
 
+/// In the `ClickEvent`'s mouse-up: its window position, two `f32` (x, y) between the count and
+/// the button. Inferred from GPUI's `MouseUpEvent` (count, position, button, modifiers) and the
+/// modifiers' offset; not confirmed live, so [`read_position`] only gives plausible numbers.
+pub const EVENT_POSITION: usize = 0x08;
+
 /// The count and the modifiers of one click.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Detail {
@@ -78,6 +83,26 @@ pub unsafe fn read_event(event: usize) -> Option<Detail> {
     decode(count, mods)
 }
 
+/// The mouse-up's window position of the `ClickEvent` at `event`, for diagnostics; `None` for no
+/// event, an event [`read_event`] does not trust, or numbers that cannot be a window position.
+///
+/// # Safety
+/// As [`read_event`].
+pub unsafe fn read_position(event: usize) -> Option<(f32, f32)> {
+    // SAFETY: the caller's contract; the position lies before the modifiers.
+    unsafe { read_event(event) }?;
+    // SAFETY: as above.
+    let (x, y) = unsafe {
+        let base = (event as *const u8).add(EVENT_POSITION);
+        (
+            base.cast::<f32>().read_unaligned(),
+            base.add(4).cast::<f32>().read_unaligned(),
+        )
+    };
+    let plausible = |v: f32| v.is_finite() && (-1.0..=20_000.0).contains(&v);
+    (plausible(x) && plausible(y)).then_some((x, y))
+}
+
 fn decode(count: usize, mods: [u8; 5]) -> Option<Detail> {
     if !(1..=64).contains(&count) || mods.iter().any(|b| *b > 1) {
         return None;
@@ -93,6 +118,8 @@ fn decode(count: usize, mods: [u8; 5]) -> Option<Detail> {
 thread_local! {
     /// The click a handler is being called for.
     static LAST: std::cell::Cell<Option<Detail>> = const { std::cell::Cell::new(None) };
+    /// Where that click's mouse-up was, in window pixels, when it could be read.
+    static POSITION: std::cell::Cell<Option<(f32, f32)>> = const { std::cell::Cell::new(None) };
     /// The `&mut Window` and `&mut App` of that click's listener call.
     static CONTEXT: std::cell::Cell<Option<(usize, usize)>> = const { std::cell::Cell::new(None) };
 }
@@ -101,6 +128,12 @@ thread_local! {
 /// `None` outside a handler or when the event could not be read.
 pub fn last_click() -> Option<Detail> {
     LAST.with(|l| l.get())
+}
+
+/// The window position of the click whose handler is running (its mouse-up), for diagnostics;
+/// `None` outside a handler or when it could not be read.
+pub fn last_position() -> Option<(f32, f32)> {
+    POSITION.with(|p| p.get())
 }
 
 /// The window and app of the click whose handler is running, on the client's UI thread, as the
@@ -209,9 +242,12 @@ unsafe extern "C-unwind" fn on_click(data: *const usize, event: usize, window: u
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         // SAFETY: `event` is the `&ClickEvent` the client passes its listeners.
         LAST.with(|l| l.set(unsafe { read_event(event) }));
+        // SAFETY: as above.
+        POSITION.with(|p| p.set(unsafe { read_position(event) }));
         CONTEXT.with(|c| c.set(Some((window, app))));
         dispatch(key, app);
         CONTEXT.with(|c| c.set(None));
+        POSITION.with(|p| p.set(None));
         LAST.with(|l| l.set(None));
     }));
 }

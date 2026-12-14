@@ -55,9 +55,12 @@ pub const MAX_BUTTONS: usize = 4;
 /// How often the plugin buttons are asked for.
 const REFRESH: Duration = Duration::from_secs(3);
 
-/// How long a click's flipped state is shown before the plugin's own is read again: longer than
-/// [`REFRESH`], which brings the state of a plugin that runs in the proxy.
-const SHOWN_FOR: Duration = Duration::from_secs(4);
+/// How long a click's flipped state is shown at most while the plugin's own has not caught up. It
+/// is dropped as soon as the plugin's read agrees with it; a fixed few seconds were too short for
+/// a plugin in the proxy: its state comes with the next [`REFRESH`], after the proxy handled the
+/// click (an IPC round of its own), so the icon flipped back for a moment and then on again by
+/// itself, which read as "the other icon's click switched this one".
+const CATCH_UP: Duration = Duration::from_secs(12);
 
 /// The entity of the composer drawn last; 0 before.
 static COMPOSER: AtomicU64 = AtomicU64::new(0);
@@ -288,6 +291,9 @@ pub struct ChatBar {
     shown: Mutex<HashMap<usize, Shown>>,
     /// The composer's entity, to redraw it after a click (`0` until it is drawn).
     entity: AtomicU64,
+    /// The icons and buttons last drawn, as logged (`chat bar: icons drawn: ...`): logged again
+    /// only when that changes.
+    drawn: Mutex<String>,
 }
 
 impl ChatBar {
@@ -310,6 +316,7 @@ impl ChatBar {
             buttons: RwLock::new(Vec::new()),
             shown: Mutex::new(HashMap::new()),
             entity: AtomicU64::new(0),
+            drawn: Mutex::new(String::new()),
         })
     }
 
@@ -350,12 +357,21 @@ impl ChatBar {
             .is_ok()
     }
 
-    /// The state the button of `key` shows: a recent click's, else the plugin's.
+    /// The state the button of `key` shows: a recent click's until the plugin's own agrees with
+    /// it (or [`CATCH_UP`] passed), else the plugin's.
     fn state(&self, key: usize, read: Option<bool>) -> Option<bool> {
         let read = read?;
         let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
-        shown.retain(|_, s| s.at.elapsed() < SHOWN_FOR);
-        Some(shown.get(&key).map_or(read, |s| s.on))
+        shown.retain(|_, s| s.at.elapsed() < CATCH_UP);
+        match shown.get(&key) {
+            // The plugin caught up: its own state is shown from now on.
+            Some(s) if s.on == read => {
+                shown.remove(&key);
+                Some(read)
+            }
+            Some(s) => Some(s.on),
+            None => Some(read),
+        }
     }
 
     /// The row as it should look now; `None` when there is nothing to show. A frame never waits
@@ -373,6 +389,7 @@ impl ChatBar {
             .partition(|(i, b, _)| is_icon(b) && *i < MAX_BUTTONS);
         // The bell stays nearest the client's icons.
         icons.sort_by_key(|(_, b, _)| b.plugin != SILENT);
+        self.log_drawn(&icons, &rest);
         let icons = icons
             .into_iter()
             .map(|(i, b, on)| Icon {
@@ -384,6 +401,31 @@ impl ChatBar {
             })
             .collect();
         (icons, row(&rest))
+    }
+
+    /// Logs the bar as it is drawn, left to right (the row of text buttons, then the icons, the
+    /// bell last), each as `[key plugin state]`; only when that changed since the last draw.
+    fn log_drawn(
+        &self,
+        icons: &[(usize, Button, Option<bool>)],
+        rest: &[(usize, Button, Option<bool>)],
+    ) {
+        let one = |(i, b, on): &(usize, Button, Option<bool>)| {
+            let on = match on {
+                Some(true) => "on",
+                Some(false) => "off",
+                None => "-",
+            };
+            format!("[{} {} {on}]", KEY_PLUGIN + i, b.plugin)
+        };
+        let row: Vec<String> = rest.iter().take(MAX_BUTTONS).map(one).collect();
+        let icons: Vec<String> = icons.iter().rev().map(one).collect();
+        let now = format!("row {} | icons {}", row.join(" "), icons.join(" "));
+        let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+        if *drawn != now {
+            crate::log::Logger::from_env().log(&format!("chat bar: icons drawn: {now}"));
+            *drawn = now;
+        }
     }
 
     fn buttons_now(&self) -> Vec<(usize, Button, Option<bool>)> {
@@ -419,7 +461,9 @@ impl ChatBar {
             .get(index)?
             .clone();
         let sink = self.sink.clone()?;
-        if let Some(on) = self.state(key, (self.states)(&button.plugin, &button.entry)) {
+        let read = (self.states)(&button.plugin, &button.entry);
+        let showing = self.state(key, read);
+        if let Some(on) = showing {
             self.shown
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -431,9 +475,22 @@ impl ChatBar {
                     },
                 );
         }
+        // Where the click was (the mouse-up, window px) and what the bar thought of the button:
+        // one live run tells a click routed to the wrong icon from a state shown wrong.
+        let at = crate::hooks::click::last_position()
+            .map_or_else(|| "unread".to_string(), |(x, y)| format!("({x:.0}, {y:.0})"));
+        let state = |s: Option<bool>| match s {
+            Some(true) => "on",
+            Some(false) => "off",
+            None => "-",
+        };
         crate::log::Logger::from_env().log(&format!(
-            "chat bar: click {} {}",
-            button.plugin, button.entry
+            "chat bar: click {} {} (key {key}, at {at}, plugin read {}, shown {} -> {})",
+            button.plugin,
+            button.entry,
+            state(read),
+            state(showing),
+            state(showing.map(|on| !on)),
         ));
         // The plugin may take its time (kv store, IPC): never on the UI thread.
         let _ = std::thread::Builder::new()
