@@ -221,6 +221,12 @@ impl Switch {
                 .clone()
                 .map_err(|e| format!("locator missed: {e}"));
         }
+        if self == Switch::NoFriendCount {
+            return tweaks
+                .no_friend_count
+                .clone()
+                .map_err(|e| format!("locator missed: {e}"));
+        }
         let pair = match self {
             Switch::ExpandRoles => Some(&tweaks.expand_roles),
             Switch::CallIdleAfk => Some(&tweaks.call_idle_afk),
@@ -254,7 +260,7 @@ impl Switch {
             Switch::SettingsFade => {
                 return Err("a switch of three patches".into());
             }
-            Switch::StreamQuality => {
+            Switch::StreamQuality | Switch::NoFriendCount => {
                 return Err("a switch of many patches".into());
             }
             Switch::StreamHd => &tweaks.stream_hd,
@@ -262,7 +268,6 @@ impl Switch {
             Switch::AnimateGifs => &tweaks.animate_gifs,
             Switch::AnimateStickers => &tweaks.animate_stickers,
             Switch::CallIdleDm => &tweaks.call_idle_dm,
-            Switch::NoFriendCount => &tweaks.no_friend_count,
             Switch::SpotifyAutoPause => &tweaks.spotify_auto_pause,
             Switch::SpotifyIdleActivity => &tweaks.spotify_idle_activity,
             Switch::ComposerGift => &tweaks.composer_gift,
@@ -886,7 +891,7 @@ enabled = true
         let mut t = Tweaks::missed("not found");
         assert!(Switch::NoFriendCount.patches(&t).is_err());
         let zero = patch(&[0x48, 0x89, 0x5c, 0x24], &[0x31, 0xc0, 0xc3, 0x90]);
-        t.no_friend_count = Ok(zero);
+        t.no_friend_count = Ok(vec![zero]);
         assert_eq!(Switch::NoFriendCount.patches(&t), Ok(vec![zero]));
     }
 

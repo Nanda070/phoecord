@@ -351,9 +351,10 @@ pub struct Tweaks {
     /// DisableCallIdle `guildAfk`: the entries of the server AFK move and disconnect timers'
     /// `poll`s, made to end their futures at once, in that order.
     pub call_idle_afk: Found<[Patch; 2]>,
-    /// NoPendingCount `hideFriendRequestsCount`: the entry of the friend requests count, made to
-    /// answer 0.
-    pub no_friend_count: Found<Patch>,
+    /// NoPendingCount `hideFriendRequestsCount`: the friend requests count made to answer 0, at
+    /// its entry on x86-64, and on macOS arm64 at the end of it and of the Home count's and badge's
+    /// copies of it (`locate::counts::friend_requests_patches`), in that order.
+    pub no_friend_count: Found<Vec<Patch>>,
     /// NoAnimations `messageFade`: the two calls to Mana's instant-motion check in the message
     /// arrival and deleted row renders, made to answer true, in that order.
     pub no_message_fade: Found<[Patch; 2]>,
@@ -502,7 +503,8 @@ impl Tweaks {
             expand_roles: profile_roles::expand_roles(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             call_idle_dm: call_idle::dm_idle_patch(ix).map(|p| Patch::of(p, rva)),
             call_idle_afk: call_idle::guild_afk_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
-            no_friend_count: counts::friend_requests_patch(ix).map(|p| Patch::of(p, rva)),
+            no_friend_count: counts::friend_requests_patches(ix)
+                .map(|all| all.into_iter().map(|p| Patch::of(p, rva)).collect()),
             no_message_fade: message_fade::fade_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             onboarding_delay: onboarding::delay_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             status_shape: color_sighted::shape_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
@@ -573,7 +575,18 @@ impl Tweaks {
             ("expand_roles", pair(&self.expand_roles)),
             ("call_idle_dm", patch(&self.call_idle_dm)),
             ("call_idle_afk", pair(&self.call_idle_afk)),
-            ("no_friend_count", patch(&self.no_friend_count)),
+            (
+                "no_friend_count",
+                self.no_friend_count
+                    .as_ref()
+                    .map(|all| {
+                        all.iter()
+                            .map(|p| format!("{:#010x}", p.site))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .map_err(Clone::clone),
+            ),
             ("no_message_fade", pair(&self.no_message_fade)),
             ("onboarding_delay", pair(&self.onboarding_delay)),
             ("status_shape", pair(&self.status_shape)),
