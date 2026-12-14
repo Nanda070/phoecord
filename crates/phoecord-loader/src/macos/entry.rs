@@ -163,11 +163,11 @@ fn patch_const(
 /// their sites on this build, the function's entry is overwritten with a self-contained stand-in
 /// (as `patch_access` does the gate), checked against the shipped bytes first and read back after.
 ///
-/// AlwaysAnimate's three getters and NoAnimations' two message-fade call sites (a `bl` that
-/// becomes `mov w0, #1`) are located on arm64 so far; any other switch's patches are
-/// `Err` on this build and it is logged off and skipped, so porting a locator later turns its
-/// switch on here with no change. Each switch holds one getter, so a failure leaves nothing half
-/// patched.
+/// AlwaysAnimate's three getters, NoAnimations' two message-fade call sites (a `bl` that becomes
+/// `mov w0, #1`) and ShowAllRoles' read and `csel` are located on arm64 so far; any other
+/// switch's patches are `Err` on this build and it is logged off and skipped, so porting a
+/// locator later turns its switch on here with no change. Every site of a switch is checked for
+/// its shipped bytes before any is written, so a switch whose sites have moved is left whole.
 fn patch_tweaks(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Targets) {
     use crate::hooks::tweaks;
     use phoecord_transport::config::{Config, Paths};
@@ -196,6 +196,17 @@ fn patch_tweaks(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
                 continue;
             }
         };
+        if let Some(e) = patches
+            .iter()
+            .find_map(|patch| shipped_at(base, patch).err())
+        {
+            log.log(&format!(
+                "{}: {} off ({e})",
+                switch.plugin(),
+                switch.label()
+            ));
+            continue;
+        }
         let mut sites = Vec::new();
         let mut failed = None;
         for patch in &patches {
@@ -219,6 +230,21 @@ fn patch_tweaks(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
             )),
         }
     }
+}
+
+/// Whether `base + site` still holds the shipped bytes the locator saw.
+fn shipped_at(base: usize, patch: &phoecord_sigs::targets::Patch) -> Result<(), String> {
+    let len = patch.shipped().len();
+    let mut live = [0u8; 8];
+    if len > live.len()
+        || !crate::macos::memory::ProcessMemory.read(base + patch.site, &mut live[..len])
+    {
+        return Err(format!("rva {:#x} unreadable", patch.site));
+    }
+    if &live[..len] != patch.shipped() {
+        return Err(format!("rva {:#x} is not the shipped bytes", patch.site));
+    }
+    Ok(())
 }
 
 /// Writes one tweak patch at `base + site`, after checking the entry still holds the shipped bytes
