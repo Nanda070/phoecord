@@ -1060,6 +1060,15 @@ fn decode(ix: &Index<'_>, step: &Step) -> Option<Instruction> {
 
 /// Whether `Image::hook_call` can redirect the x86 call `step`.
 pub(crate) fn hookable(ix: &Index<'_>, step: &Step) -> bool {
+    if ix.isa == Isa::Aarch64 {
+        // A direct `bl` (opcode `100101`) is one four-byte instruction the writer can overwrite
+        // whole, the same way the x86 call opcodes below are. An indirect `blr` cannot be.
+        return step.len == 4
+            && ix
+                .image
+                .read_u32(step.at)
+                .is_some_and(|word| word & 0xFC00_0000 == 0x9400_0000);
+    }
     match ix.image.read(step.at, 2) {
         Some([0xE8, _]) => step.len == 5,
         Some([0xFF, 0x15]) => step.len == 6,
