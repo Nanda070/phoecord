@@ -1924,8 +1924,8 @@ pub fn prepare_linux_settings(
 
 /// The settings section on macOS (P.89): as [`prepare_linux_settings`], with every client function
 /// that returns through `x8` called through a thunk (`crate::macos::call::sret_thunk`). The
-/// page's extras whose arm64 shapes are not read yet (frame requests, the dismiss stack) stay
-/// off; the page works without them.
+/// page's extra whose arm64 shape is not read yet (the dismiss stack) stays off; the page works
+/// without it.
 #[cfg(target_os = "macos")]
 pub fn prepare_macos_settings(
     log: &Logger,
@@ -2054,10 +2054,26 @@ pub fn prepare_macos_settings(
             builders
         }
     };
-    log.log(
-        "settings page: without frame requests or the dismiss stack (their arm64 shapes are not \
-         read yet)",
-    );
+    // Frame requests: `frame_schedule(window, word)` and `App::notify(app, index, version)` return
+    // nothing large, so they are called as they are; the boxed closure's `call_once` takes `(data,
+    // window, app)` the same way on arm64.
+    let frames = match scan.frame_requests() {
+        // SAFETY: each address is the unique match of that function's locator in this image.
+        Ok(found) => Some(unsafe {
+            crate::hooks::frames::Frames::at(
+                abs(found.rva),
+                abs(found.target.notify_rva),
+                found.target.callbacks,
+            )
+        }),
+        Err(e) => {
+            log.log(&format!("settings page: no frame requests ({e})"));
+            None
+        }
+    };
+    let transitions =
+        std::sync::Mutex::new(crate::ui::transitions::Transitions::new(frames.is_some()));
+    log.log("settings page: without the dismiss stack (its arm64 shape is not read yet)");
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
     let host = match settings_host_of_process() {
@@ -2069,11 +2085,11 @@ pub fn prepare_macos_settings(
         builders,
         switches,
         host: host.clone(),
-        frames: None,
+        frames,
         escape: crate::hooks::modal::escape_down,
         dismiss: None,
         viewport: crate::hooks::modal::client_height,
-        transitions: std::sync::Mutex::new(crate::ui::transitions::Transitions::new(false)),
+        transitions,
     };
     // SAFETY: each address is the unique match of its locator in this image (or a thunk calling
     // it), and the vtable is the one the row builder loads.
