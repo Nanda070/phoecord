@@ -61,6 +61,14 @@ fn remove_file(path: &Path) -> Result<Outcome> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(Outcome::Removed),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Outcome::Kept(Kept::AlreadyGone)),
+        // A logged "file" that is really a folder: the macOS launcher `.app` bundle. Remove it whole.
+        Err(_) if path.is_dir() => match std::fs::remove_dir_all(path) {
+            Ok(()) => Ok(Outcome::Removed),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Ok(Outcome::Kept(Kept::AlreadyGone))
+            }
+            Err(e) => Err(e.into()),
+        },
         Err(e) => Err(e.into()),
     }
 }
