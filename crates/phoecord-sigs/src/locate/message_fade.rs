@@ -20,6 +20,9 @@ const MOST: usize = 0x30;
 /// displacement, the jump skipping the displacement's last byte.
 const TRUE_X86: [u8; 4] = [0xB0, 0x01, 0xEB, 0x01];
 
+/// `mov w0, #1` over the `bl`: the check answers true without being called.
+const TRUE_ARM64: [u8; 4] = 0x5280_0020_u32.to_le_bytes();
+
 /// Upper bound on the instant-motion check's size on arm64, where the global's lookup is inlined
 /// (0x168 bytes on macOS 2.0.101321).
 const MOST_ARM64: usize = 0x200;
@@ -58,10 +61,11 @@ pub fn message_fade(ix: &Index<'_>) -> Found<MessageFade> {
 /// The patches that make both call sites answer true, in the order to write them.
 pub fn fade_patches(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
     let found = message_fade(ix)?;
-    if ix.isa == Isa::Aarch64 {
-        return Err("the arm64 patch is not written yet".to_owned());
-    }
-    let answer: &[u8] = &TRUE_X86;
+    let answer: &[u8] = if ix.isa == Isa::Aarch64 {
+        &TRUE_ARM64
+    } else {
+        &TRUE_X86
+    };
     for site in [found.arrival, found.deletion] {
         // The writer takes a patch inside one cache line.
         if site / 64 != (site + answer.len() - 1) / 64 {
