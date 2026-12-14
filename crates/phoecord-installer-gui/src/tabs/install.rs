@@ -716,11 +716,7 @@ impl App {
             ),
             Phase::Shortcut => {
                 let cap = if skipped {
-                    if Os::current() == Os::MacOs && channel.is_some() {
-                        self.tr.t("gui-phase-shortcut-mac")
-                    } else {
-                        self.tr.t("gui-phase-shortcut-none")
-                    }
+                    self.tr.t("gui-phase-shortcut-none")
                 } else {
                     self.tr.f(
                         "gui-phase-shortcut-sub",

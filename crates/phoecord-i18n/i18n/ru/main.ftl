@@ -382,7 +382,6 @@ gui-phase-autostart = Запуск при входе в систему
 gui-phase-autostart-sub = Прокси запускается вместе с компьютером.
 gui-phase-shortcut = Ярлык в меню
 gui-phase-shortcut-sub = Открывает { $name } через PhoeCord.
-gui-phase-shortcut-mac = На macOS не нужен: открывайте Discord из этого окна.
 gui-phase-shortcut-none = Пропущено: Discord не выбран.
 gui-err-cert-title = Сертификат не добавлен в доверенные
 gui-err-cert = Система отклонила или отменила сертификат. Попробуйте ещё раз и подтвердите системный запрос. Если запроса нет, перезагрузите компьютер и попробуйте снова.
@@ -518,7 +517,7 @@ gui-terms-sub = Версия { $version }. Прочитайте до конца 
 gui-terms-accept = Принимаю
 gui-terms-quit = Выйти
 gui-terms-scroll = Прокрутите до конца, чтобы принять
-gui-open-hint-mac = Открывайте его из этого окна: на macOS нет ярлыка PhoeCord.
+gui-open-hint-mac = PhoeCord добавил лаунчер в Applications: открывайте Discord из Launchpad, Spotlight или этого окна.
 gui-ready-sub-mac = Открывайте { $name } из этого окна, когда нужен PhoeCord.
 
 ## Installer window: first start

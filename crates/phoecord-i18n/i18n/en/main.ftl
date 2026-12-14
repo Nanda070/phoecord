@@ -377,7 +377,6 @@ gui-phase-autostart = Start when you sign in
 gui-phase-autostart-sub = The proxy starts with your computer.
 gui-phase-shortcut = Menu shortcut
 gui-phase-shortcut-sub = Opens { $name } through PhoeCord.
-gui-phase-shortcut-mac = Not needed on macOS: open Discord from this window.
 gui-phase-shortcut-none = Skipped: no Discord was picked.
 gui-err-cert-title = The certificate was not trusted
 gui-err-cert = Your system refused or cancelled the certificate. Try again and confirm the system prompt. If no prompt appears, restart your computer and try once more.
@@ -513,7 +512,7 @@ gui-terms-sub = Version { $version }. Read to the end, then accept to continue.
 gui-terms-accept = I accept
 gui-terms-quit = Quit
 gui-terms-scroll = Scroll to the end to accept
-gui-open-hint-mac = Open it from this window each time: macOS has no PhoeCord shortcut.
+gui-open-hint-mac = PhoeCord added a launcher to your Applications: open Discord from Launchpad, Spotlight or this window.
 gui-ready-sub-mac = Open { $name } from this window whenever you want it with PhoeCord.
 
 ## Installer window: first start
