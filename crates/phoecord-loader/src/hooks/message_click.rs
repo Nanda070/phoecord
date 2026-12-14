@@ -236,9 +236,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RowClickHook<M> {
         if commands.is_configured() {
             let nth = self.drawn.fetch_add(1, Ordering::Relaxed);
             if !commands.has_handle() || nth.is_multiple_of(RESCAN_EVERY) {
-                if commands.scan_deep(&self.memory, call.state) {
-                    (self.log)("message row clicks: chat pane found from a message row");
-                }
+                commands.scan(&self.memory, call.state);
             }
         }
         let key = self.clicks.key(message);
@@ -270,7 +268,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RowClickHook<M> {
 ///
 /// # Safety
 /// As [`RowClickHook::new`].
-pub unsafe fn add<M: Memory + Clone + Send + Sync + 'static>(
+pub unsafe fn add<M: Memory + Send + Sync + 'static>(
     hooks: &mut ViewHooks,
     memory: M,
     builders: Builders,
@@ -278,29 +276,8 @@ pub unsafe fn add<M: Memory + Clone + Send + Sync + 'static>(
     log: LogFn,
 ) {
     // SAFETY: forwarded from the caller's contract.
-    let hook = unsafe { RowClickHook::new(memory.clone(), builders, clicks, log.clone()) };
+    let hook = unsafe { RowClickHook::new(memory, builders, clicks, log) };
     hooks.add(View::MessageRow, hook);
-    // The composer is drawn with the chat pane: it learns the pane's handle too, so a double
-    // click works before any message menu was opened.
-    hooks.add(View::Composer, PaneScan { memory, log });
-}
-
-/// Looks for the chat pane's handle in the composer's state, until one is known.
-struct PaneScan<M> {
-    memory: M,
-    log: LogFn,
-}
-
-impl<M: Memory + Send + Sync + 'static> ViewHook for PaneScan<M> {
-    fn after(&self, call: &RenderCall) {
-        let commands = crate::hooks::message_command::shared();
-        if commands.is_configured()
-            && !commands.has_handle()
-            && commands.scan_deep(&self.memory, call.state)
-        {
-            (self.log)("message row clicks: chat pane found from the composer");
-        }
-    }
 }
 
 #[cfg(test)]
