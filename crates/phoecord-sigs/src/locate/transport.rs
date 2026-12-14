@@ -204,8 +204,12 @@ pub struct FrameRequests {
 /// The `Window` field `steps` reads through the window argument and then checks for a borrow
 /// (`cmp qword [list + 0x10], 0`): `mov rsi, rcx; …; mov r, [rsi + disp]; cmp [r + 0x10], 0` on
 /// Win64. On System V the window arrives in `rdi` and is read through `rdi` or a copy of it.
-fn callbacks_read(steps: &[Step], win64: bool) -> Option<usize> {
+fn callbacks_read(steps: &[Step], isa: crate::index::Isa) -> Option<usize> {
     const RDI: u8 = 7;
+    if isa == crate::index::Isa::Aarch64 {
+        return callbacks_read_arm64(steps);
+    }
+    let win64 = matches!(isa, crate::index::Isa::X86_64 { win64: true });
     let mut window = Vec::new();
     if win64 {
         if steps
@@ -239,6 +243,38 @@ fn callbacks_read(steps: &[Step], win64: bool) -> Option<usize> {
                     offset: 0x10,
                     size: 8,
                     value: 0,
+                },
+            ) if base == reg && window.contains(&from) && offset >= 0x1000 => {
+                usize::try_from(offset).ok()
+            }
+            _ => None,
+        })
+}
+
+/// [`callbacks_read`] on arm64, where the borrow check is a load and a branch: the window
+/// arrives in `x0` and is read through it or a copy, `ldr x23, [x19, #0x3830]; ldr x8, [x23,
+/// #0x10]` on macOS 2.0.101321 (P.89).
+fn callbacks_read_arm64(steps: &[Step]) -> Option<usize> {
+    let mut window = vec![0];
+    window.extend(steps.iter().filter_map(|step| match step.op {
+        Op::Move { dst, src: 0 } => Some(dst),
+        _ => None,
+    }));
+    steps
+        .windows(2)
+        .find_map(|pair| match (pair[0].op, pair[1].op) {
+            (
+                Op::Load {
+                    reg,
+                    base: from,
+                    offset,
+                    size: 8,
+                },
+                Op::Load {
+                    base,
+                    offset: 0x10,
+                    size: 8,
+                    ..
                 },
             ) if base == reg && window.contains(&from) && offset >= 0x1000 => {
                 usize::try_from(offset).ok()
@@ -294,7 +330,7 @@ pub fn frame_requests(ix: &Index<'_>, alloc: usize) -> Found<FrameRequests> {
             )
         });
         if let (true, true, Some(callbacks)) =
-            (sized, fills_u32, callbacks_read(&head[..at], win64))
+            (sized, fills_u32, callbacks_read(&head[..at], ix.isa))
         {
             found.push((func.start, callbacks));
         }
