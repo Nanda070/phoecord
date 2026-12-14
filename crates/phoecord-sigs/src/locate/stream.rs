@@ -106,12 +106,25 @@ pub fn requirement_gates(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
 /// Four bytes, so the writer stores them in one go.
 const ALLOWED_X86: [u8; 4] = [0x6A, 0x01, 0x58, 0xC3];
 
-/// Whether the first 4 bytes of a function at `start` can be replaced: no branch or jump of the
+/// `mov w0, #1; ret`: the arm64 `bool` check that answers true (`w0` is 1, `x0`'s top half zeroed
+/// by the 32-bit move). Eight bytes, two instructions.
+const ALLOWED_ARM64: [u8; 8] = [0x20, 0x00, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6];
+
+/// The bytes that make a `bool` check at a function entry answer true on this image's ISA.
+fn allowed(ix: &Index<'_>) -> &'static [u8] {
+    if ix.isa == Isa::Aarch64 {
+        &ALLOWED_ARM64
+    } else {
+        &ALLOWED_X86
+    }
+}
+
+/// Whether the first `len` bytes of a function at `start` can be replaced: no branch or jump of the
 /// function lands inside them (past its first byte), so nothing runs the bytes left behind.
-fn entry_is_free(start: usize, targets: impl IntoIterator<Item = usize>) -> bool {
+fn entry_is_free(start: usize, len: usize, targets: impl IntoIterator<Item = usize>) -> bool {
     targets
         .into_iter()
-        .all(|target| !(start + 1..start + ALLOWED_X86.len()).contains(&target))
+        .all(|target| !(start + 1..start + len).contains(&target))
 }
 
 /// The patch that makes the premium check `can_use_hd_stream(store, high_quality) -> bool` answer
@@ -125,9 +138,7 @@ fn entry_is_free(start: usize, targets: impl IntoIterator<Item = usize>) -> bool
 /// [`HdGate::Check`] shape is patched: a build where the locator found the bare feature check
 /// (`HdGate::Feature`) would open every premium feature, which is not what this is for.
 pub fn hd_gate_patch(ix: &Index<'_>) -> Found<CodePatch> {
-    let Isa::X86_64 { .. } = ix.isa else {
-        return Err("the HD stream check is patched on x86-64 only".into());
-    };
+    let answer = allowed(ix);
     let at = match locate_hd(ix)? {
         HdGate::Check(at) => at,
         HdGate::Feature(at) => {
@@ -147,12 +158,13 @@ pub fn hd_gate_patch(ix: &Index<'_>) -> Found<CodePatch> {
         Op::Branch(target) | Op::Jump(target) => Some(target),
         _ => None,
     });
-    if !entry_is_free(at, targets) {
+    if !entry_is_free(at, answer.len(), targets) {
         return Err(format!(
-            "a branch of the HD stream check at {at:#x} lands in its first 4 bytes"
+            "a branch of the HD stream check at {at:#x} lands in its first {} bytes",
+            answer.len()
         ));
     }
-    CodePatch::at(ix, at, &ALLOWED_X86)
+    CodePatch::at(ix, at, answer)
 }
 
 /// The premium features for Go Live's mid (720p 60 FPS, 1080p) and high
@@ -484,12 +496,13 @@ mod tests {
     #[test]
     fn an_entry_is_free_unless_a_branch_lands_in_its_first_bytes() {
         let start = 0x1000;
+        let len = ALLOWED_X86.len();
         // Loops back to the entry itself or into the body are fine.
-        assert!(entry_is_free(start, [start, start + 4, start + 0x30]));
-        assert!(entry_is_free(start, []));
-        for inside in 1..4 {
+        assert!(entry_is_free(start, len, [start, start + 4, start + 0x30]));
+        assert!(entry_is_free(start, len, []));
+        for inside in 1..len {
             assert!(
-                !entry_is_free(start, [start + 0x30, start + inside]),
+                !entry_is_free(start, len, [start + 0x30, start + inside]),
                 "{inside}"
             );
         }
