@@ -192,7 +192,7 @@ A mod that injects code into a chat client must not become a way to ship code to
 2. the signature's trusted comment names exactly that release (`phoecord <version>`), so an old signed file cannot be replayed under a new tag;
 3. the downloaded file's hash is listed and matches.
 
-The signing key is kept offline, so a compromised GitHub account cannot ship an update. Updates install at the next start, never in the middle of a session. The binaries themselves are not code-signed yet, so Windows shows a SmartScreen warning on first run. PhoeCord sends no telemetry, and its built-in NoTrack plugin, on by default, blocks Discord's analytics requests.
+The signing key is not in GitHub, so a compromised GitHub account alone cannot ship an update. Updates install at the next start, never in the middle of a session. The binaries themselves are not code-signed yet, so Windows shows a SmartScreen warning on first run. PhoeCord sends no telemetry, and its built-in NoTrack plugin, on by default, blocks Discord's analytics requests.
 
 ## A note on Discord's Terms
 
