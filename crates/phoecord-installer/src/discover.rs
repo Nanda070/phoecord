@@ -961,6 +961,38 @@ mod tests {
     }
 
     #[test]
+    fn macos_clients_at_takes_a_standalone_phoenix_bundle_or_its_folder() {
+        let t = tempfile::tempdir().unwrap();
+        // A Phoenix copy the user keeps outside Discord's own folders (P.89): a folder that holds
+        // `Discord.app`, not a `phoenix-<version>` or `DiscordPhoenix` folder.
+        let folder = t.path().join("phoenix-re");
+        let contents = folder.join("Discord.app/Contents");
+        touch(&contents.join("MacOS/Discord"));
+        write(
+            &contents.join("Info.plist"),
+            "<dict><key>CFBundleExecutable</key><string>Discord</string>\n\
+             <key>CFBundleIdentifier</key><string>com.hnc.Discord</string></dict>",
+        );
+
+        // The folder that holds the bundle.
+        let by_folder = clients_at(&folder);
+        assert_eq!(by_folder.len(), 1, "{by_folder:?}");
+        assert_eq!(by_folder[0].channel, Channel::Phoenix);
+        assert!(
+            by_folder[0]
+                .exe
+                .ends_with("Discord.app/Contents/MacOS/Discord")
+        );
+        assert!(!is_early_access(&by_folder[0]), "a kept copy, not early access");
+
+        // The `.app` bundle itself.
+        let by_bundle = clients_at(&folder.join("Discord.app"));
+        assert_eq!(by_bundle.len(), 1, "{by_bundle:?}");
+        assert_eq!(by_bundle[0].channel, Channel::Phoenix);
+        assert_eq!(by_bundle[0].exe, by_folder[0].exe);
+    }
+
+    #[test]
     fn macos_reads_the_bundle_version() {
         let t = tempfile::tempdir().unwrap();
         let apps = t.path();

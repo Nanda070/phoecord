@@ -96,16 +96,24 @@ pub fn choose(clients: &[Client], want: Option<Channel>) -> Result<Client> {
 /// PhoeCord's own Phoenix install next to the early-access one). A folder that holds no such
 /// client any more (Discord replaced an early-access build) falls back to [`choose`].
 pub fn choose_in(clients: &[Client], want: Option<Channel>, root: Option<&Path>) -> Result<Client> {
-    if let Some(root) = root
-        && let Some(c) = clients.iter().find(|c| {
+    if let Some(root) = root {
+        if let Some(c) = clients.iter().find(|c| {
             want.is_none_or(|w| c.channel == w)
                 && (c.root == root
                     || crate::discover::clients_at(root)
                         .iter()
                         .any(|r| r.root == c.root))
-        })
-    {
-        return Ok(c.clone());
+        }) {
+            return Ok(c.clone());
+        }
+        // A Phoenix copy the user points `--client` at directly that global discovery did not list
+        // (one kept outside Discord's own folders, e.g. to get past the TCC block on macOS, P.89).
+        if let Some(c) = crate::discover::clients_at(root)
+            .into_iter()
+            .find(|c| want.is_none_or(|w| c.channel == w))
+        {
+            return Ok(c);
+        }
     }
     choose(clients, want)
 }
@@ -209,18 +217,25 @@ pub fn phoenix_requested(
         }
     }
     let at = crate::discover::clients_at(dir);
-    let Some(c) = phoenix().find(|c| same_dir(&c.root, dir) || at.iter().any(|a| a.root == c.root))
-    else {
-        return Err(BuildError::NoClient(dir.to_path_buf()));
-    };
+    // A client in the global list at (or beside) `dir`, else one `clients_at(dir)` finds there
+    // directly that global discovery did not list (a Phoenix copy kept outside Discord's folders,
+    // P.89).
+    let c: Client =
+        match phoenix().find(|c| same_dir(&c.root, dir) || at.iter().any(|a| a.root == c.root)) {
+            Some(c) => c.clone(),
+            None => match at.into_iter().find(|a| a.channel == Channel::Phoenix) {
+                Some(a) => a,
+                None => return Err(BuildError::NoClient(dir.to_path_buf())),
+            },
+        };
     if let Some(v) = version
-        && !is_build(c, v)
-        && (crate::discover::is_early_access(c) || !keeps(c, v))
+        && !is_build(&c, v)
+        && (crate::discover::is_early_access(&c) || !keeps(&c, v))
     {
         return Err(missing(clients, v));
     }
     Ok(Some(Requested {
-        client: c.clone(),
+        client: c,
         build: build.map(str::to_string),
     }))
 }
