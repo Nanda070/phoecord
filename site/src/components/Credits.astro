@@ -1,6 +1,8 @@
 ---
 import { t, type Lang } from "../i18n";
 import { REPO } from "../lib/release";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import Icon from "./Icon.astro";
 import {
   CONTRIBUTORS,
@@ -15,6 +17,21 @@ import {
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const s = t(lang).creditsPage;
+
+// public/contributors.json is written by scripts/contributors.mjs before every build. Missing,
+// unreadable or empty: the section falls back to the plain GitHub link.
+interface Contributor { login: string; avatar: string; url: string; commits: number }
+let people: Contributor[] = [];
+try {
+  const raw = JSON.parse(readFileSync(join(process.cwd(), "public", "contributors.json"), "utf8"));
+  if (Array.isArray(raw.contributors)) people = raw.contributors;
+} catch {}
+const commitWord = (n: number) => {
+  const w = s.commits;
+  if (w.length === 2) return n === 1 ? w[0] : w[1];
+  const m10 = n % 10, m100 = n % 100;
+  return m10 === 1 && m100 !== 11 ? w[0] : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? w[1] : w[2];
+};
 ---
 <div class="wrap credits">
   <header class="cr-hero">
@@ -52,7 +69,25 @@ const s = t(lang).creditsPage;
         </li>
       ))}
     </ul>
-    <p class="cr-others"><a href={CONTRIBUTORS} rel="noopener">{OTHERS[lang]} →</a></p>
+    {people.length > 0 ? (
+      <details class="cr-others cr-contrib">
+        <summary>{OTHERS[lang]}</summary>
+        <ul class="cr-cards">
+          {people.map((p) => (
+            <li class="cr-card">
+              <img src={p.avatar} width="44" height="44" alt="" loading="lazy" decoding="async" />
+              <div class="cr-card-body">
+                <a class="cr-card-name" href={p.url} rel="noopener">{p.login}</a>
+                <p class="cr-card-stats">{p.commits} {commitWord(p.commits)}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <p class="cr-note"><a href={CONTRIBUTORS} rel="noopener">{s.viewOnGithub} →</a></p>
+      </details>
+    ) : (
+      <p class="cr-others"><a href={CONTRIBUTORS} rel="noopener">{OTHERS[lang]} →</a></p>
+    )}
 
     <div class="cr-helped">
       <p class="cr-role">{s.helped}</p>

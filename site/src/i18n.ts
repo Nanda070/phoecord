@@ -164,6 +164,8 @@ const en = {
     contactLead: "Questions about PhoeCord, plugins or the project — write to Nanda.",
     security: "A vulnerability or a leak? Report it privately, as SECURITY.md says.",
     open: "Open",
+    viewOnGithub: "View on GitHub",
+    commits: ["commit", "commits"],
   },
 };
 
@@ -326,6 +328,8 @@ const ru: typeof en = {
     contactLead: "По вопросам PhoeCord, плагинов и проекта — пишите Nanda.",
     security: "Нашли уязвимость или утечку? Сообщите приватно, как описано в SECURITY.md.",
     open: "Открыть",
+    viewOnGithub: "Смотреть на GitHub",
+    commits: ["коммит", "коммита", "коммитов"],
   },
 };
 

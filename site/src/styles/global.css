@@ -363,6 +363,27 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 .cr-others { margin: 18px 0 0; }
 .cr-others a { color: var(--muted); }
 .cr-others a:hover { color: var(--flame-3); }
+.cr-contrib { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); transition: border-color .2s var(--ease-out); }
+.cr-contrib[open] { border-color: var(--rim); }
+.cr-contrib summary { position: relative; padding: 15px 48px 15px 18px; list-style: none; cursor: pointer; color: var(--muted); font-weight: 600; }
+.cr-contrib summary::-webkit-details-marker { display: none; }
+.cr-contrib summary::after { content: "+"; position: absolute; right: 18px; top: 50%; translate: 0 -50%; color: var(--flame-2); font-size: 24px; font-weight: 400; transition: rotate .2s var(--ease-out); }
+.cr-contrib summary:hover, .cr-contrib[open] summary { color: var(--flame-3); }
+.cr-contrib[open] summary::after { rotate: 45deg; }
+.cr-contrib summary:focus-visible { outline: 2px solid var(--flame-2); outline-offset: 2px; border-radius: 12px; }
+.cr-contrib > .cr-note { margin: 0; padding: 0 18px 18px; }
+.cr-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 4px 18px 18px; list-style: none; }
+.cr-card { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-tile); background: var(--raised); }
+.cr-card img { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--surface); }
+.cr-card-body { flex: 1; min-width: 0; }
+.cr-card-name { display: block; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.cr-card-name:hover { color: var(--flame-3); }
+.cr-card-stats { margin: 2px 0 0; color: var(--muted); font-size: 14.5px; }
+@supports (interpolate-size: allow-keywords) {
+  .cr-contrib { interpolate-size: allow-keywords; }
+  .cr-contrib::details-content { block-size: 0; overflow: clip; transition: block-size .3s var(--ease-out), content-visibility .3s allow-discrete; }
+  .cr-contrib[open]::details-content { block-size: auto; }
+}
 .cr-helped { margin-top: 34px; }
 .cr-helped ul { margin: 10px 0 0; padding: 0; list-style: none; color: var(--muted); }
 .cr-helped li { padding: 2px 0; }
@@ -441,6 +462,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 
 /* ---------- Tablet: 640–1023 px ---------- */
 @media (max-width: 1023px) {
+  .cr-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .links, .nav-inner > .lang { display: none; }
   .menu { display: block; margin-left: auto; }
   .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 44px; }
@@ -527,6 +549,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .os .btn { width: 100%; }
   .cr-hero { padding: 32px 24px; }
   .cr-name { font-size: 30px; }
+  .cr-cards { grid-template-columns: minmax(0, 1fr); }
   .read-progress { top: 64px; }
 
   /* The plugin's settings table as stacked rows. */

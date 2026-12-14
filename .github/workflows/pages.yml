@@ -3,7 +3,8 @@ name: Website
 # Builds the Astro site in site/ and deploys it to GitHub Pages at https://phoecord.dev.
 # The plugin list comes from docs/PLUGINS.md and catalog/plugins.json, the plugin pages' settings
 # from crates/phoecord-plugins (settings.rs and the .ftl labels), the download buttons from
-# the latest release, so the site rebuilds when any of them changes and once a day for new releases.
+# the latest release and the contributors list from the GitHub API (scripts/contributors.mjs
+# refreshes public/contributors.json; the committed copy is the fallback), so the site rebuilds when any of them changes and once a day for new releases.
 # Pull requests touching the site only build and test it.
 
 on:
@@ -52,6 +53,9 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: npm ci
       - run: npm test
+      - run: node scripts/contributors.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: npm run build
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
