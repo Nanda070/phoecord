@@ -7,7 +7,9 @@
 //! builder is pointed at [`builder_detour`], which notes the user id on this thread, and each call
 //! of `add` at [`add_detour`], which runs the add and then appends PhoeCord's marks to the row as
 //! text nodes, with the message header's own node functions (`node_new`, `text_color`,
-//! `push_text`, `child_node`). The approach follows the member decorations of an upstream
+//! `push_text`, `child_node`). A platform is drawn as the client's bundled gray vector icon tinted
+//! in the status colour (as Vencord's), a node SVG leaf of the message header's (`svg_new`,
+//! `push_svg`); where the leaf is not located it stays a text glyph. The approach follows the member decorations of an upstream
 //! Phoenix mod (EUPL-1.2).
 //!
 //! What is drawn comes from the same plugin state the 0.1.0.2498 member-row surfaces read:
@@ -17,12 +19,20 @@
 use crate::ui::name::Icon;
 use phoecord_plugins::platform_indicators::{Indicator, Status};
 
-/// One piece of text after the name, in `color` (`0xRRGGBBAA`) or the row's own.
+/// One thing after the name, in `color` (`0xRRGGBBAA`) or the row's own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Piece {
     pub text: String,
     pub color: Option<u32>,
+    /// A bundled icon drawn instead of `text` where the node SVG leaf is located.
+    pub icon: Option<&'static str>,
 }
+
+/// The side of a platform icon, in pixels.
+pub const ICON_SIZE: f32 = 14.0;
+
+/// The largest node SVG leaf a build may have.
+pub const LEAF: usize = 0x100;
 
 /// The longest text a node holds inline: what is appended is cut to it.
 pub const INLINE: usize = 23;
@@ -36,8 +46,8 @@ pub fn status_rgba(status: Status) -> u32 {
     }
 }
 
-/// The pieces after a member's name: a space, the name marks, then one glyph per platform the
-/// member is on, in its status colour. Empty when there is nothing to show.
+/// The pieces after a member's name: a space, the name marks, then one icon (or glyph) per
+/// platform the member is on, in its status colour. Empty when there is nothing to show.
 pub fn pieces(marks: &[Icon], platforms: &[Indicator]) -> Vec<Piece> {
     let mut out = Vec::new();
     if marks.is_empty() && platforms.is_empty() {
@@ -50,11 +60,13 @@ pub fn pieces(marks: &[Icon], platforms: &[Indicator]) -> Vec<Piece> {
     out.push(Piece {
         text: lead,
         color: None,
+        icon: None,
     });
     for indicator in platforms {
         out.push(Piece {
             text: crate::hooks::member_row::platform_glyph(indicator.platform).to_owned(),
             color: Some(status_rgba(indicator.status)),
+            icon: Some(crate::hooks::member_row::platform_icon(indicator.platform)),
         });
     }
     out
@@ -75,7 +87,7 @@ pub fn inline_text(text: &str) -> [u8; 24] {
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use install::{Decorate, Explain, NodeFns, prepare};
+pub use install::{Decorate, Explain, NodeFns, SvgFns, prepare};
 
 /// What the plugins know about one member row, for the log of the first rows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -133,7 +145,7 @@ pub fn explain_row(user: u64, facts: RowFacts) -> String {
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
-    use super::{Piece, inline_text};
+    use super::{ICON_SIZE, LEAF, Piece, inline_text};
     use crate::hook::HookError;
     use crate::hooks::guard::{Breaker, LogFn};
     use std::cell::Cell;
@@ -151,6 +163,14 @@ mod install {
     type NodeNewFn = unsafe extern "C" fn() -> *mut c_void;
     type TextColorFn = unsafe extern "C" fn(*mut c_void, u32) -> *mut c_void;
     type PushTextFn = unsafe extern "C" fn(*mut c_void, *const [u8; 24]) -> *mut c_void;
+    /// `svg_new(out, path ptr, path len, size) -> out`.
+    type SvgNewFn = unsafe extern "C" fn(*mut u8, *const u8, usize, f32) -> *mut u8;
+    /// `push_svg(node, &leaf) -> node`, moving the leaf.
+    type PushSvgFn = unsafe extern "C" fn(*mut c_void, *mut u8) -> *mut c_void;
+
+    /// Room for the client to build a node SVG leaf in.
+    #[repr(C, align(16))]
+    struct Leaf([u8; LEAF]);
 
     /// What to draw after a member's name, from the user id.
     pub type Decorate = Box<dyn Fn(u64) -> Vec<Piece> + Send + Sync>;
@@ -165,6 +185,25 @@ mod install {
         pub node_new: usize,
         pub text_color: usize,
         pub push_text: usize,
+        /// The node SVG leaf; without it platforms are text glyphs.
+        pub svg: Option<SvgFns>,
+    }
+
+    /// The client's node SVG leaf: absolute addresses, and offsets into the leaf.
+    #[derive(Clone, Copy, Debug)]
+    pub struct SvgFns {
+        pub new: usize,
+        pub push: usize,
+        /// The leaf's colour tag; the packed colour follows it.
+        pub color: usize,
+        pub size: usize,
+    }
+
+    impl SvgFns {
+        /// Whether the leaf fits [`Leaf`] and holds its colour.
+        fn fits(self) -> bool {
+            self.size <= LEAF && self.color >= 4 && self.color + 8 <= self.size
+        }
     }
 
     struct State {
@@ -174,10 +213,18 @@ mod install {
         node_new: NodeNewFn,
         text_color: TextColorFn,
         push_text: PushTextFn,
+        svg: Option<Svg>,
         decorate: Decorate,
         explain: Explain,
         log: LogFn,
         breaker: Breaker,
+    }
+
+    #[derive(Clone, Copy)]
+    struct Svg {
+        new: SvgNewFn,
+        push: PushSvgFn,
+        color: usize,
     }
 
     /// How many distinct members' rows are logged with [`Explain`].
@@ -254,6 +301,11 @@ mod install {
                 node_new: std::mem::transmute::<usize, NodeNewFn>(fns.node_new),
                 text_color: std::mem::transmute::<usize, TextColorFn>(fns.text_color),
                 push_text: std::mem::transmute::<usize, PushTextFn>(fns.push_text),
+                svg: fns.svg.filter(|svg| svg.fits()).map(|svg| Svg {
+                    new: std::mem::transmute::<usize, SvgNewFn>(svg.new),
+                    push: std::mem::transmute::<usize, PushSvgFn>(svg.push),
+                    color: svg.color,
+                }),
                 decorate,
                 explain,
                 log,
@@ -387,6 +439,15 @@ mod install {
             )
         });
         for piece in pieces {
+            if let (Some(svg), Some(path)) = (state.svg, piece.icon) {
+                // SAFETY: as below, on the render thread inside the row renderer.
+                let next = unsafe { push_icon(svg, row, path, piece.color) };
+                if next.is_null() {
+                    break;
+                }
+                row = next;
+                continue;
+            }
             let text = inline_text(&piece.text);
             // SAFETY: on the render thread inside the row renderer, where the client makes its own
             // nodes; each call takes a live handle and returns one, and `push_text` moves 24 bytes
@@ -414,6 +475,33 @@ mod install {
             }
         }
         row
+    }
+
+    /// Adds the bundled icon at `path`, in `rgba` (`0xRRGGBBAA`), to `row` as a node SVG leaf;
+    /// returns the row's handle.
+    ///
+    /// # Safety
+    /// `svg` must hold the client's leaf functions, `row` be a live node handle, and the call be
+    /// on the render thread while the client builds its nodes.
+    unsafe fn push_icon(
+        svg: Svg,
+        row: *mut c_void,
+        path: &'static str,
+        rgba: Option<u32>,
+    ) -> *mut c_void {
+        let mut leaf = Leaf([0; LEAF]);
+        let out = leaf.0.as_mut_ptr();
+        // SAFETY: the caller's contract; the leaf is at least the client's size and holds the
+        // colour at `color` (checked in `prepare`), and `push` moves it out, so it is not dropped
+        // here.
+        unsafe {
+            (svg.new)(out, path.as_ptr(), path.len(), ICON_SIZE);
+            if let Some(rgba) = rgba {
+                out.add(svg.color).cast::<u32>().write_unaligned(1);
+                out.add(svg.color + 4).cast::<u32>().write_unaligned(rgba);
+            }
+            (svg.push)(row, out)
+        }
     }
 }
 
@@ -479,7 +567,9 @@ mod tests {
         );
         assert_eq!(p[0].text, " 👑⏱");
         assert_eq!(p[0].color, None);
+        assert_eq!(p[0].icon, None);
         assert_eq!(p[1].text, "📱");
+        assert_eq!(p[1].icon, Some("icons/MobilePhone.svg"));
         assert_eq!(p[1].color, Some(0xf0b2_32ff));
         // Platforms alone still get the space before them.
         let only = pieces(

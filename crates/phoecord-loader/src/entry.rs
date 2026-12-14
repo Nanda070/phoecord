@@ -3134,7 +3134,14 @@ fn member_nodes_surface(base: usize, log: &Logger) {
         node_new: at(nodes.node_new),
         text_color: at(nodes.text_color),
         push_text: at(nodes.push_text),
+        svg: nodes.svg.map(|svg| member_nodes::SvgFns {
+            new: at(svg.new),
+            push: at(svg.push),
+            color: svg.color,
+            size: svg.size,
+        }),
     };
+    let icons = fns.svg.is_some();
     let sites: Vec<usize> = nodes.sites.iter().copied().map(at).collect();
     let adds: Vec<usize> = nodes.adds.iter().copied().map(at).collect();
     let hook_log: crate::hooks::guard::LogFn =
@@ -3156,7 +3163,7 @@ fn member_nodes_surface(base: usize, log: &Logger) {
     };
     match done {
         Ok(n) => log.log(&format!(
-            "member nodes: on ({n} calls; crown: {}, timeouts: {}, platforms: {platforms})",
+            "member nodes: on ({n} calls; crown: {}, timeouts: {}, platforms: {platforms}, icons: {icons})",
             on.force_owner_crown, on.show_hidden_things
         )),
         Err(e) => log.log(&format!("member nodes: off ({e})")),
