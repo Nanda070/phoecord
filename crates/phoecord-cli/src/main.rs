@@ -3,8 +3,8 @@
 //! Every user-facing string comes from the `.ftl` bundles of `phoecord-i18n` through one `Localizer`.
 
 mod catalog;
-mod client_watch;
 mod check;
+mod client_watch;
 mod detach;
 mod dev;
 mod early_access;

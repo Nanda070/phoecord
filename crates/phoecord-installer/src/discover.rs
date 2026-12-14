@@ -754,7 +754,13 @@ mod tests {
         assert_eq!(p.exe, exe);
         assert_eq!(p.root, phoenix_app_dir(&local));
         // Outside portable mode it is still not looked for.
-        assert!(discover_in(&Roots { portable_phoenix_app: None, ..roots }).is_empty());
+        assert!(
+            discover_in(&Roots {
+                portable_phoenix_app: None,
+                ..roots
+            })
+            .is_empty()
+        );
     }
 
     #[test]
@@ -1248,6 +1254,7 @@ mod tests {
             config_dirs: vec![p.clone()],
             flatpak_config_dirs: vec![p.clone()],
             mac_support_dirs: vec![p],
+            portable_phoenix_app: None,
         });
         assert!(got.is_empty());
     }
