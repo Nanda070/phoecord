@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Changed
+
+- PlatformIndicators and SpotifyControls draw Discord's own gray vector icons instead of emoji (the profile's platform pills and the Spotify card's buttons; the emoji stays where an icon cannot be drawn)
+
 ## [1.0.10] - 2026-12-14
 
 Linux: the settings' links work; ShikiCodeblocks leaves plain code blocks alone; no false gate-only warning on macOS and Linux.
