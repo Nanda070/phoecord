@@ -20,6 +20,10 @@ const MOST: usize = 0x30;
 /// displacement, the jump skipping the displacement's last byte.
 const TRUE_X86: [u8; 4] = [0xB0, 0x01, 0xEB, 0x01];
 
+/// Upper bound on the instant-motion check's size on arm64, where the global's lookup is inlined
+/// (0x168 bytes on macOS 2.0.101321).
+const MOST_ARM64: usize = 0x200;
+
 /// The two call sites to Mana's instant-motion check (`fn(&App) -> bool`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MessageFade {
@@ -30,9 +34,6 @@ pub struct MessageFade {
 }
 
 pub fn message_fade(ix: &Index<'_>) -> Found<MessageFade> {
-    if ix.isa == Isa::Aarch64 {
-        return Err("arm64 not supported yet".to_owned());
-    }
     let arrival = ix
         .source("features_ui/message_arrival.rs")
         .one("MessageArrival::render")?;
@@ -57,15 +58,19 @@ pub fn message_fade(ix: &Index<'_>) -> Found<MessageFade> {
 /// The patches that make both call sites answer true, in the order to write them.
 pub fn fade_patches(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
     let found = message_fade(ix)?;
+    if ix.isa == Isa::Aarch64 {
+        return Err("the arm64 patch is not written yet".to_owned());
+    }
+    let answer: &[u8] = &TRUE_X86;
     for site in [found.arrival, found.deletion] {
         // The writer takes a patch inside one cache line.
-        if site / 64 != (site + TRUE_X86.len() - 1) / 64 {
+        if site / 64 != (site + answer.len() - 1) / 64 {
             return Err(format!("the call at {site:#x} crosses a cache line"));
         }
     }
     Ok([
-        CodePatch::at(ix, found.arrival, &TRUE_X86)?,
-        CodePatch::at(ix, found.deletion, &TRUE_X86)?,
+        CodePatch::at(ix, found.arrival, answer)?,
+        CodePatch::at(ix, found.deletion, answer)?,
     ])
 }
 
@@ -92,6 +97,9 @@ fn call_site(ix: &Index<'_>, func: &Func<'_>, target: usize, what: &str) -> Foun
 /// value. Rejecting memory comparisons and tests excludes Reduced Motion's check, which reads a
 /// flag from the window first.
 fn is_instant_check(ix: &Index<'_>, start: usize) -> bool {
+    if ix.isa == Isa::Aarch64 {
+        return is_instant_check_arm64(ix, start);
+    }
     let Some(func) = ix.function(start) else {
         return false;
     };
@@ -117,4 +125,36 @@ fn is_instant_check(ix: &Index<'_>, start: usize) -> bool {
             Op::Load { reg, base, size: 1, .. } if reg == ret && base == ret
         )
     })
+}
+
+/// [`is_instant_check`] on arm64, where `cx.try_global::<T>()` is inlined (macOS 2.0.101321):
+/// the check opens by reading the app's globals map through `x0` (`ldr x8, [x0, #0x4d0]`) and
+/// answers with the global's byte at 8 (`ldrb w8, [x19, #0x8]`) once its type id compares equal.
+/// Reduced Motion's check takes the window, not the app, and reads no global's byte.
+fn is_instant_check_arm64(ix: &Index<'_>, start: usize) -> bool {
+    /// The app's globals sit past its first fields; a getter on a small struct reads lower.
+    const GLOBALS_FROM: isize = 0x100;
+    let Some(func) = ix.function(start) else {
+        return false;
+    };
+    if func.start != start || func.size() > MOST_ARM64 {
+        return false;
+    }
+    let steps = func.steps();
+    let app = ix.isa.arg(0);
+    let reads_globals = steps.iter().take(16).any(|step| {
+        matches!(step.op, Op::Load { base, offset, size: 8, .. }
+            if Some(base) == app && offset >= GLOBALS_FROM)
+    });
+    let answers_byte = steps.iter().any(|step| {
+        matches!(
+            step.op,
+            Op::Load {
+                offset: 8,
+                size: 1,
+                ..
+            }
+        )
+    });
+    reads_globals && answers_byte
 }
