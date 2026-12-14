@@ -124,6 +124,25 @@ pub fn command(
     c
 }
 
+/// Bakes `s`'s variables into the copy's bundle as `LSEnvironment` (`mac_copy::bake_run_env`), so a
+/// relaunch through LaunchServices (Phoenix's Cmd+R / "Restart Discord") carries the loader and the
+/// proxy and does not fall to "No Access". The same set [`command`] applies: `s.env`, the loader in
+/// [`PRELOAD_VAR`], and the launcher. Best-effort — a failure is logged, never fatal.
+#[cfg(target_os = "macos")]
+fn bake_macos_restart_env(s: &Injected, existing: Option<&str>, launcher: Option<&Path>) {
+    let Some(bundle) = phoecord_installer::mac_copy::bundle_of(&s.exe) else {
+        return;
+    };
+    let mut vars: Vec<(String, String)> = s.env.clone();
+    vars.push((PRELOAD_VAR.to_string(), preload(&s.dll, &s.also, existing)));
+    if let Some(l) = launcher.and_then(Path::to_str) {
+        vars.push((ENV_LAUNCHER.to_string(), l.to_string()));
+    }
+    if let Err(e) = phoecord_installer::mac_copy::bake_run_env(&bundle, &vars) {
+        eprintln!("phoecord: could not prepare the copy for Cmd+R restart: {e:#}");
+    }
+}
+
 /// The clients this process started, so [`wait_exit`] can reap them.
 fn children() -> &'static Mutex<HashMap<u32, std::process::Child>> {
     static C: std::sync::OnceLock<Mutex<HashMap<u32, std::process::Child>>> =
@@ -135,6 +154,12 @@ fn children() -> &'static Mutex<HashMap<u32, std::process::Child>> {
 pub fn spawn(s: &Injected) -> Result<u32> {
     let launcher = std::env::current_exe().ok();
     let existing = std::env::var(PRELOAD_VAR).ok();
+    // macOS: bake the same variables into the copy's bundle so Phoenix's own restart (Cmd+R, which
+    // reopens the bundle through LaunchServices and does not inherit this process's environment)
+    // brings the loader back instead of falling to "No Access" (P.89). Best-effort: a failure here
+    // only costs the restart's loader, not the launch.
+    #[cfg(target_os = "macos")]
+    bake_macos_restart_env(s, existing.as_deref(), launcher.as_deref());
     let child = command(s, existing.as_deref(), launcher.as_deref())
         .spawn()
         .with_context(|| format!("starting {}", s.exe.display()))?;

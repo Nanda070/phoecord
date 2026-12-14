@@ -290,6 +290,8 @@ mod tests {
             image_into_any: Err("x".into()),
             view_renders: Vec::new(),
             settings_page: Err("not in this test".into()),
+            access_gate: Err("not in this test".into()),
+            access_enforced: Err("not in this test".into()),
             table: Vec::new(),
             layouts: phoecord_sigs::table::Layouts::missed("not in this test"),
         };
