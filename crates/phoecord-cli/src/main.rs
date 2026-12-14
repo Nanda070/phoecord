@@ -3,6 +3,7 @@
 //! Every user-facing string comes from the `.ftl` bundles of `phoecord-i18n` through one `Localizer`.
 
 mod catalog;
+mod client_watch;
 mod check;
 mod detach;
 mod dev;
@@ -1065,9 +1066,18 @@ async fn run(
                 Err(e) => tracing::warn!("cannot follow Discord Phoenix: {e:#}"),
             },
         }
+        // The process we started handed over to another Discord of the same folder: serve while
+        // any process of that folder runs, then end like a normal exit (cleanup included).
+        let dir = s.exe.parent().map(std::path::Path::to_path_buf);
         tokio::select! {
             r = server => r??,
             _ = interrupted() => {}
+            () = watch_dir(dir) => {
+                tracing::info!("no Discord of the launched folder is left; stopping");
+                if let Some(g) = _dir_guard.take() {
+                    end_phoenix_dir(g);
+                }
+            }
         }
         return Ok(());
     }
@@ -1081,6 +1091,10 @@ async fn run(
             )
         );
         let started = Instant::now();
+        let dir = std::path::Path::new(cmd.get_program())
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .map(std::path::Path::to_path_buf);
         let mut child = tokio::process::Command::from(cmd)
             .spawn()
             .with_context(|| l10n.t("cli-err-start-discord"))?;
@@ -1096,6 +1110,9 @@ async fn run(
                     tokio::select! {
                         r = server => r??,
                         _ = interrupted() => {}
+                        () = watch_dir(dir) => {
+                            tracing::info!("no Discord of the launched folder is left; stopping");
+                        }
                     }
                 } else {
                     tracing::info!("{}", tf(l10n, "cli-client-exited", &[("status", &status)]));
@@ -1110,6 +1127,15 @@ async fn run(
         _ = interrupted() => {}
     }
     Ok(())
+}
+
+/// Resolves when no process of the launched client folder is left (see [`client_watch`]); never
+/// when the folder is unknown or the process list cannot be read.
+async fn watch_dir(dir: Option<std::path::PathBuf>) {
+    match dir {
+        Some(d) => client_watch::gone(d).await,
+        None => std::future::pending::<()>().await,
+    }
 }
 
 /// `--after-exit`: returns once the client that asked for the restart is gone. One that is

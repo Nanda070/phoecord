@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- PhoeCord Portable (and `launch` in general): when Phoenix's launcher handed over to another Discord process and exited, the launch served forever and its cleanup (CA untrust, `%LOCALAPPDATA%\DiscordPhoenix`) never ran. It now follows the Discord processes of the launched folder and stops, cleanup included, 10 s after the last one ends (other folders' Discords are ignored)
 - PhoeCord Portable: a folder with `phoenix\DiscordPhoenix\app` but no (or a new) `data` folder failed with "Discord Phoenix is not installed"; portable mode now always finds its own Phoenix, whatever `clients` says
 - RmCord's help (`rmcord-help`) did not parse in any language (a continuation line started with `*`), so it was never shown
 - VoiceChatDoubleClick: a single click on the voice channel you are already in opens it again (like Vencord's); only channels you would join need the double click
