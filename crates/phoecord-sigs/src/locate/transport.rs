@@ -396,6 +396,8 @@ pub fn frame_requests(ix: &Index<'_>, alloc: usize) -> Found<FrameRequests> {
     // call fed from the `(index, version)` pairs counts.
     let notifies = if win64 {
         notifies
+    } else if ix.isa == crate::index::Isa::Aarch64 {
+        arm64_notify(ix, &outer, index, version)
     } else {
         sysv_notify(ix, &outer, index, version)
     };
@@ -406,6 +408,52 @@ pub fn frame_requests(ix: &Index<'_>, alloc: usize) -> Found<FrameRequests> {
         closure_vtable,
         notify,
     })
+}
+
+/// `App::notify` as macOS arm64 2.0.101321 calls it (P.89): in a loop over `(index, version)`
+/// pairs, `ldp w1, w2, [x24], #8; mov x0, x19; bl notify`, where `notify` spills the two as one
+/// pair as it opens (`stp w1, w2, [sp, #8]`).
+fn arm64_notify(ix: &Index<'_>, outer: &Func<'_>, index: u8, version: u8) -> Vec<usize> {
+    let steps = outer.steps();
+    let mut found = Vec::new();
+    for (at, step) in steps.iter().enumerate() {
+        let Op::LoadPair {
+            regs: [first, second],
+            size: 4,
+            ..
+        } = step.op
+        else {
+            continue;
+        };
+        if first != index || second != version {
+            continue;
+        }
+        let Some(target) = steps[at + 1..]
+            .iter()
+            .take(3)
+            .find_map(|step| match step.op {
+                Op::Call(target) => Some(target),
+                _ => None,
+            })
+        else {
+            continue;
+        };
+        let spills = ix.func(target).is_ok_and(|func| {
+            func.head(HEAD_NOTIFY).iter().any(|step| {
+                matches!(step.op, Op::StorePair {
+                    values: [a, b],
+                    size: 4,
+                    ..
+                } if a == index && b == version)
+            })
+        });
+        if spills {
+            found.push(target);
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    found
 }
 
 /// `App::notify` as the Linux build calls it: in a loop over `(index, version)` pairs, `mov esi,
