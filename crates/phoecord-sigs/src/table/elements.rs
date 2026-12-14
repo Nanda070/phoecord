@@ -1163,7 +1163,8 @@ fn input_read(ix: &Index<'_>, value: usize, reads: &[Func<'_>]) -> Found<usize> 
         }
     }
     if found.is_empty() {
-        found = handed_reads(ix, value, &starts, ret, second);
+        let state = ix.isa.slot_arg(0).ok_or("no state argument register")?;
+        found = handed_reads(ix, value, &starts, ret, state);
     }
     // The copies are one function compiled many times; any behaves the same. The first in the
     // image is taken, which on 2498 is the AOB table's.
@@ -1173,16 +1174,14 @@ fn input_read(ix: &Index<'_>, value: usize, reads: &[Func<'_>]) -> Found<usize> 
         .ok_or_else(|| "Entity<FieldState>::read matched 0 times".to_owned())
 }
 
-/// The read copies whose result a caller of any size hands straight to `value` as its second
+/// The read copies whose result a caller of any size hands straight to `value` as its state
 /// argument: Canary 2.0.101441 inlines the small readers, and its two read copies left are
 /// called from inside large views.
-fn handed_reads(
-    ix: &Index<'_>,
-    value: usize,
-    reads: &[usize],
-    ret: Reg,
-    second: Reg,
-) -> Vec<usize> {
+///
+/// On arm64 the state argument is `x0`, the register the read returns in, so the result is
+/// handed on by leaving it there: nothing between the two calls writes it (P.89, macOS
+/// 2.0.101321, whose readers open with outlined prologue calls the small-reader shape misses).
+fn handed_reads(ix: &Index<'_>, value: usize, reads: &[usize], ret: Reg, state: Reg) -> Vec<usize> {
     let mut found = Vec::new();
     for &read in reads {
         for site in ix.call_sites(read) {
@@ -1200,13 +1199,18 @@ fn handed_reads(
                 continue;
             };
             let at_value = at_read + 1 + next;
-            let handed = steps[at_read + 1..at_value].iter().any(|step| {
-                step.op
-                    == Op::Move {
-                        dst: second,
-                        src: ret,
-                    }
-            });
+            let between = &steps[at_read + 1..at_value];
+            let handed = if state == ret {
+                between.iter().all(|step| step.writes & (1 << ret) == 0)
+            } else {
+                between.iter().any(|step| {
+                    step.op
+                        == Op::Move {
+                            dst: state,
+                            src: ret,
+                        }
+                })
+            };
             if steps[at_value].op == Op::Call(value) && handed {
                 found.push(read);
             }
