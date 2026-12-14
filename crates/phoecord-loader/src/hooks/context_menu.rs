@@ -294,6 +294,8 @@ const LOG_GROUP_CUT: u32 = 1 << 18;
 const LOG_GROUP_FLAT: u32 = 1 << 19;
 const LOG_GROUP_ROW: u32 = 1 << 20;
 const LOG_GROUP_EMPTY: u32 = 1 << 21;
+const LOG_PANE_PAIR: u32 = 1 << 22;
+const LOG_PANE_ITEMS: u32 = 1 << 23;
 
 /// How often the entry list is asked for again (plugins turned on or off, a language change).
 const REFRESH: Duration = Duration::from_secs(3);
@@ -1314,8 +1316,16 @@ extern "C" fn on_build(ctx: usize, pair: usize) {
             CHANNEL.store(c, Ordering::Relaxed);
             MESSAGE.store(m, Ordering::Relaxed);
             // The build call's third argument holds the chat pane's weak handle, which the
-            // reply and edit commands of MessageClickActions need (2.4.18).
-            crate::hooks::message_command::shared().offer_pair(&ProcessMemory, pair);
+            // reply and edit commands of MessageClickActions need (2.4.18); said once either way
+            // (on Stable 2.0.101321 nothing ever said whether it was found).
+            let commands = crate::hooks::message_command::shared();
+            if commands.is_configured() {
+                let offered = commands.offer_pair_why(&ProcessMemory, pair);
+                once(state, LOG_PANE_PAIR, || match offered {
+                    Ok(()) => "message row clicks: chat pane seen in a message menu's build call (a copied handle; the menu's Reply item gives the counted one)".into(),
+                    Err(why) => format!("message row clicks: no chat pane in a message menu's build call: {why}"),
+                });
+            }
         },
     );
 }
@@ -1763,6 +1773,56 @@ fn already_appended(state: &State, shape: &layout::RecordShape, vec: usize) -> b
     seen
 }
 
+/// MessageClickActions' double click (2.4.18): the client's own Reply and Edit items of the
+/// message menu being built carry the chat pane's handle in their closures and show how the
+/// command is called; [`crate::hooks::message_command::Commands::learn_item`] reads them.
+fn learn_pane(state: &State, shape: &layout::RecordShape, vec: usize) {
+    // The item's call is read as Windows x64 code; elsewhere the documented ABI stands.
+    if !cfg!(all(windows, target_arch = "x86_64")) {
+        return;
+    }
+    let commands = crate::hooks::message_command::shared();
+    let Some((rc_at, vtable_at)) = shape.handler else {
+        return;
+    };
+    if !commands.is_configured() {
+        return;
+    }
+    let mem = ProcessMemory;
+    let (Some(ptr), Some(len)) = (mem.word(vec + 8), mem.word(vec + 0x10)) else {
+        return;
+    };
+    let message = MESSAGE.load(Ordering::Relaxed);
+    let mut record = [0u8; ITEM_MAX];
+    let record = &mut record[..shape.size];
+    let word = |r: &[u8], at: usize| {
+        r.get(at..at + 8)
+            .map_or(0, |b| usize::from_le_bytes(b.try_into().unwrap_or_default()))
+    };
+    let mut seen = false;
+    for i in 0..len.min(SCAN_MAX) {
+        if !mem.read(ptr + i * shape.size, record) {
+            break;
+        }
+        let Some(id) = shape.id_of(record).filter(|id| matches!(*id, "reply" | "edit")) else {
+            continue;
+        };
+        seen = true;
+        let (rc, vtable) = (word(record, rc_at), word(record, vtable_at));
+        // SAFETY: inside the message menu's build, on the client's UI thread; `rc` and `vtable`
+        // are the handler of a native record of this menu's Vec, read just now.
+        let said = unsafe { commands.learn_item(&mem, id, rc, vtable, message) };
+        if let Some(line) = said {
+            (state.log)(&line);
+        }
+    }
+    if !seen {
+        once(state, LOG_PANE_ITEMS, || {
+            "message row clicks: a message menu has no Reply or Edit item in this Vec (the pane is learnt from one that has)".into()
+        });
+    }
+}
+
 fn append(state: &State, menu: &Menu, vec: usize) {
     append_from(state, menu, vec, None);
 }
@@ -1770,6 +1830,9 @@ fn append(state: &State, menu: &Menu, vec: usize) {
 /// Appends PhoeCord's entries to `vec`, each a copy of the record at `template_at` (the anchor),
 /// or of the last record when `None`, so they take its row height and layout.
 fn append_from(state: &State, menu: &Menu, vec: usize, template_at: Option<usize>) {
+    if menu.kind == MenuKind::Message {
+        learn_pane(state, &menu.shape, vec);
+    }
     if already_appended(state, &menu.shape, vec) {
         return;
     }

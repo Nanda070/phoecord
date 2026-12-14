@@ -195,6 +195,8 @@ pub struct RowClickHook<M> {
     off: AtomicBool,
     /// Rows drawn, so the pane handle is looked for again now and then.
     drawn: AtomicU32,
+    /// Whether a handle found in a row was said.
+    pane_said: AtomicBool,
 }
 
 /// A row looks for the chat pane's handle again every this many draws, once it has one.
@@ -218,6 +220,7 @@ impl<M: Memory + Send + Sync + 'static> RowClickHook<M> {
             log,
             off: AtomicBool::new(false),
             drawn: AtomicU32::new(0),
+            pane_said: AtomicBool::new(false),
         }
     }
 }
@@ -231,12 +234,16 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RowClickHook<M> {
             return;
         };
         // The reply and edit commands of the double click need the chat pane's handle, which a
-        // row may hold (`message_command`); a message menu's build gives it too.
+        // row may hold (`message_command`); a message menu's Reply item gives it too.
+        // Once the menu's own Reply item gave a counted handle, rows are not searched any more.
         let commands = crate::hooks::message_command::shared();
-        if commands.is_configured() {
+        if commands.is_configured() && !commands.has_counted_handle() {
             let nth = self.drawn.fetch_add(1, Ordering::Relaxed);
-            if !commands.has_handle() || nth.is_multiple_of(RESCAN_EVERY) {
-                commands.scan(&self.memory, call.state);
+            if (!commands.has_handle() || nth.is_multiple_of(RESCAN_EVERY))
+                && commands.scan(&self.memory, call.state)
+                && !self.pane_said.swap(true, Ordering::Relaxed)
+            {
+                (self.log)("message row clicks: chat pane seen in a message row's state (a copied handle)");
             }
         }
         let key = self.clicks.key(message);
