@@ -10,7 +10,9 @@
 //! the branch it takes when a window is focused, which it calls with the same arguments. So:
 //!
 //! 1. the event builder is the one function that loads the exact name `"streamer_mode_toggle"`;
-//! 2. the tracker is the builder's one caller;
+//! 2. the tracker is the builder's one caller; on the macOS arm64 build the loader of the name is
+//!    only the event's `name()` getter, which no code calls: it sits in the event's vtable, and
+//!    the tracker is then the one function that loads that vtable;
 //! 3. the setter is the one of the tracker's callers that calls the other.
 
 use crate::{
@@ -41,11 +43,7 @@ pub fn set_streamer_mode(ix: &Index<'_>) -> Found<usize> {
             builders.len()
         ));
     };
-    let [tracker] = callers(ix, builder)[..] else {
-        return Err(format!(
-            "streamer mode: the event builder {builder:#x} has no single caller"
-        ));
-    };
+    let tracker = tracker_of(ix, builder)?;
     let setters = callers(ix, tracker);
     if setters.len() != 2 {
         return Err(format!(
@@ -56,6 +54,56 @@ pub fn set_streamer_mode(ix: &Index<'_>) -> Found<usize> {
     one_that_calls_the_other(&setters, |from, to| calls(ix, from, to)).ok_or_else(|| {
         format!("streamer mode: neither caller of the tracker {tracker:#x} calls the other")
     })
+}
+
+/// The tracker that sends the event `builder` names: the builder's one caller, or, where the
+/// builder is only the event's `name()` getter in a vtable (the macOS arm64 build), the one
+/// function that loads that vtable.
+fn tracker_of(ix: &Index<'_>, builder: usize) -> Found<usize> {
+    let direct = callers(ix, builder);
+    if let [tracker] = direct[..] {
+        return Ok(tracker);
+    }
+    if !direct.is_empty() {
+        return Err(format!(
+            "streamer mode: the event builder {builder:#x} has {} callers, not 1",
+            direct.len()
+        ));
+    }
+    let mut trackers: Vec<usize> = ix
+        .image
+        .pointers_to(builder)
+        .into_iter()
+        .filter_map(|slot| vtable_at(ix, slot))
+        .flat_map(|table| {
+            ix.loaders(table..table + 1)
+                .iter()
+                .map(|f| f.start)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    trackers.sort_unstable();
+    trackers.dedup();
+    match trackers[..] {
+        [tracker] => Ok(tracker),
+        _ => Err(format!(
+            "streamer mode: the event builder {builder:#x} has no single caller, and {} \
+             functions load a vtable that holds it, not 1",
+            trackers.len()
+        )),
+    }
+}
+
+/// The start of the vtable whose method slot is `slot`: the nearest address at or below it,
+/// within a few slots, that code loads.
+fn vtable_at(ix: &Index<'_>, slot: usize) -> Option<usize> {
+    /// How far before the getter's slot the vtable may start: drop, size, align and a few
+    /// methods.
+    const REACH: usize = 0x40;
+    ix.loads_of(slot.saturating_sub(REACH)..slot + 1)
+        .into_iter()
+        .map(|(_, table)| table)
+        .max()
 }
 
 /// The functions that call `callee`, by entry, each once.
