@@ -1999,9 +1999,34 @@ pub fn prepare_macos_settings(
             ),
         )
     };
+    // The page's styling (card backgrounds, spacing, the filled layout) is applied the same way as
+    // on Linux; on arm64 `StyleRefinement::default` returns through the slot, so it is called
+    // through a thunk (`returns_through_slot`). The `style` and `interactivity` getters and
+    // `__rust_alloc` return a single value, so they are called as they are.
+    let builders = match scan
+        .element_styling()
+        .and_then(|styling| Ok((styling, scan.element_layout()?)))
+    {
+        // SAFETY: each address is the unique match of that function's locator in this image (or,
+        // for the default style, a thunk calling it), and the style's layout was located in it.
+        Ok((styling, _)) => unsafe {
+            builders
+                .with_styling(element::Styling::at(
+                    abs(styling.rva),
+                    abs(styling.target.interactivity_rva),
+                    element::returns_through_slot(abs(styling.target.default_style_rva)),
+                    abs(styling.target.alloc_rva),
+                ))
+                .with_layout()
+        },
+        Err(e) => {
+            log.log(&format!("settings page: unstyled ({e})"));
+            builders
+        }
+    };
     log.log(
-        "settings page: unstyled, without text fields, frame requests or the dismiss stack (their \
-         arm64 shapes are not read yet)",
+        "settings page: without text fields, frame requests or the dismiss stack (their arm64 \
+         shapes are not read yet)",
     );
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
