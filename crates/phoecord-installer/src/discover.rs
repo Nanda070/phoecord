@@ -82,6 +82,9 @@ pub struct Roots {
     /// macOS: folders holding Discord's channel folders (`discord`, …) with its
     /// `phoenix-<version>/Discord.app` builds (`~/Library/Application Support`, P.89).
     pub mac_support_dirs: Vec<PathBuf>,
+    /// Portable mode: `<root>\phoenix\DiscordPhoenix\app`, PhoeCord Portable's own Phoenix. Found
+    /// whatever `clients` in `config.toml` says (a copied folder or a deleted `data` has none).
+    pub portable_phoenix_app: Option<PathBuf>,
 }
 
 impl Roots {
@@ -121,6 +124,8 @@ impl Roots {
                 }
                 _ => Vec::new(),
             },
+            portable_phoenix_app: phoecord_core::portable::current()
+                .map(|p| phoenix_app_dir(&p.phoenix_local())),
         }
     }
 }
@@ -135,6 +140,7 @@ pub fn discover_in(roots: &Roots) -> Vec<Client> {
     let mut found = Vec::new();
     windows(roots, &mut found);
     phoenix(roots, &mut found);
+    found.extend(roots.portable_phoenix_app.as_deref().and_then(phoenix_at));
     linux_phoenix(roots, &mut found);
     macos_phoenix(roots, &mut found);
     macos(roots, &mut found);
@@ -730,6 +736,25 @@ mod tests {
 
     fn touch(p: &Path) {
         write(p, "");
+    }
+
+    #[test]
+    fn portable_finds_its_own_phoenix_with_an_empty_config() {
+        let t = tempfile::tempdir().unwrap();
+        let local = t.path().join("phoenix");
+        let exe = phoenix_exe(&local, Some((0, 1, 0, 2208)));
+        let roots = Roots {
+            local_app_data: Some(local.clone()),
+            portable_phoenix_app: Some(phoenix_app_dir(&local)),
+            ..Roots::default()
+        };
+        // `clients` is empty: only discovery itself can find it.
+        let got = merge(discover_in(&roots), &[]);
+        let p = got.iter().find(|c| c.channel == Channel::Phoenix).unwrap();
+        assert_eq!(p.exe, exe);
+        assert_eq!(p.root, phoenix_app_dir(&local));
+        // Outside portable mode it is still not looked for.
+        assert!(discover_in(&Roots { portable_phoenix_app: None, ..roots }).is_empty());
     }
 
     #[test]

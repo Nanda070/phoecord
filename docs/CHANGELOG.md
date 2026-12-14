@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- PhoeCord Portable: a folder with `phoenix\DiscordPhoenix\app` but no (or a new) `data` folder failed with "Discord Phoenix is not installed"; portable mode now always finds its own Phoenix, whatever `clients` says
 - RmCord's help (`rmcord-help`) did not parse in any language (a continuation line started with `*`), so it was never shown
 - VoiceChatDoubleClick: a single click on the voice channel you are already in opens it again (like Vencord's); only channels you would join need the double click
 
