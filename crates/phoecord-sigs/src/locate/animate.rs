@@ -33,6 +33,7 @@
 
 use crate::{
     Found,
+    arm64::Insn,
     index::{Func, Index, Isa, Native, Op},
     locate::CodePatch,
 };
@@ -52,6 +53,26 @@ const ROW_CALLS: usize = 4;
 const ANSWER_TRUE: [u8; 4] = [0x6A, 0x01, 0x58, 0xC3];
 /// `push 0; pop rax; ret`: the sticker getter answering 0, "always animate".
 const ANSWER_ZERO: [u8; 4] = [0x6A, 0x00, 0x58, 0xC3];
+/// `mov w0, #1; ret`: the arm64 bool getter answering true.
+const ANSWER_TRUE_ARM64: [u8; 8] = [0x20, 0x00, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6];
+/// `mov w0, #0; ret`: the arm64 sticker getter answering 0, "always animate".
+const ANSWER_ZERO_ARM64: [u8; 8] = [0x00, 0x00, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6];
+
+/// The bytes a true-answering getter's entry is overwritten with, for this ISA.
+fn answer_true(ix: &Index<'_>) -> &'static [u8] {
+    match ix.isa {
+        Isa::Aarch64 => &ANSWER_TRUE_ARM64,
+        _ => &ANSWER_TRUE,
+    }
+}
+
+/// The bytes the sticker getter's entry is overwritten with, for this ISA.
+fn answer_zero(ix: &Index<'_>) -> &'static [u8] {
+    match ix.isa {
+        Isa::Aarch64 => &ANSWER_ZERO_ARM64,
+        _ => &ANSWER_ZERO,
+    }
+}
 
 /// The three setting getters, as addresses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,10 +102,16 @@ pub fn getter_kind(ix: &Index<'_>, func: &Func<'_>) -> Option<Getter> {
     }
     let arg = ix.isa.arg(0)?;
     let steps = func.steps();
-    let opens = matches!(
-        steps.first()?.op,
-        Op::CmpMem { base, size: 4, value, .. } if base == arg && value as u32 == u32::MAX
-    );
+    // The getter opens by reading the settings through its first argument: `cmp dword [arg + _],
+    // -1` on x86, and on arm64 a plain load of the pending copy's pointer from the argument (the
+    // -1 sentinel is compared a few steps later, after the load, not in one memory compare).
+    let opens = match ix.isa {
+        Isa::Aarch64 => matches!(steps.first()?.op, Op::Load { base, .. } if base == arg),
+        _ => matches!(
+            steps.first()?.op,
+            Op::CmpMem { base, size: 4, value, .. } if base == arg && value as u32 == u32::MAX
+        ),
+    };
     if !opens || !matches!(steps.last()?.op, Op::Ret) {
         return None;
     }
@@ -96,12 +123,14 @@ pub fn getter_kind(ix: &Index<'_>, func: &Func<'_>) -> Option<Getter> {
     }) {
         return None;
     }
-    // `setne al; ret`: the answer is "not an explicit false".
+    // `setne al; ret` (x86) or `cset w0, ne; ret` (arm64): the answer is "not an explicit false".
+    let ret = ix.isa.ret();
     let setne = steps.len() >= 2
-        && matches!(
-            steps[steps.len() - 2].native,
-            Native::X86(iced_x86::Mnemonic::Setne)
-        );
+        && match steps[steps.len() - 2].native {
+            Native::X86(iced_x86::Mnemonic::Setne) => true,
+            Native::Arm64(Insn::Cset { rd, cond: 1 }) => rd == ret,
+            _ => false,
+        };
     let compares = |v: u64| {
         steps
             .iter()
@@ -173,9 +202,6 @@ fn row_getter(ix: &Index<'_>, page: &Func<'_>, site: usize, after: usize) -> Fou
 /// row. The sticker row reads the sticker getter itself: the one sticker-shaped callee of the
 /// page.
 pub fn getters(ix: &Index<'_>) -> Found<Getters> {
-    let Isa::X86_64 { .. } = ix.isa else {
-        return Err("the animation settings are patched on x86-64 only".into());
-    };
     let page = ix.literal(EMOJI_ACTION).one("the animated emoji row")?;
     let gif_site = action_site(ix, &page, GIF_ACTION)?;
     let emoji_site = action_site(ix, &page, EMOJI_ACTION)?;
@@ -207,7 +233,7 @@ pub fn getters(ix: &Index<'_>) -> Found<Getters> {
 
 /// The patch making `func` answer at once with `answer`, refused when a branch of it lands in the
 /// bytes it replaces.
-fn entry_patch(ix: &Index<'_>, func: usize, answer: &[u8; 4]) -> Found<CodePatch> {
+fn entry_patch(ix: &Index<'_>, func: usize, answer: &[u8]) -> Found<CodePatch> {
     let steps = ix.func(func)?.steps();
     let inside = steps.iter().any(|step| match step.op {
         Op::Branch(target) | Op::Jump(target) => (func + 1..func + answer.len()).contains(&target),
@@ -224,17 +250,17 @@ fn entry_patch(ix: &Index<'_>, func: usize, answer: &[u8; 4]) -> Found<CodePatch
 
 /// The `animate_emoji` getter answering true.
 pub fn emoji_patch(ix: &Index<'_>) -> Found<CodePatch> {
-    entry_patch(ix, getters(ix)?.emoji, &ANSWER_TRUE)
+    entry_patch(ix, getters(ix)?.emoji, answer_true(ix))
 }
 
 /// The `gif_auto_play` getter answering true.
 pub fn gif_patch(ix: &Index<'_>) -> Found<CodePatch> {
-    entry_patch(ix, getters(ix)?.gifs, &ANSWER_TRUE)
+    entry_patch(ix, getters(ix)?.gifs, answer_true(ix))
 }
 
 /// The `animate_stickers` getter answering 0, "always animate".
 pub fn sticker_patch(ix: &Index<'_>) -> Found<CodePatch> {
-    entry_patch(ix, getters(ix)?.stickers, &ANSWER_ZERO)
+    entry_patch(ix, getters(ix)?.stickers, answer_zero(ix))
 }
 
 #[cfg(test)]
