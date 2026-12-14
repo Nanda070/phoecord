@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-14
+
+Chat bar icons like Vencord's (and a SilentTyping button), FakeDeafen with several accounts, PermissionsViewer's 🛡 and BetterRoleDot back on Stable, MessageLogger's history under the text and red over deleted pictures, ReadAll on big muted servers, Backspace+click delete through the proxy, macOS through the proxy.
+
 ### Added
 
 - Chat bar icons look like Vencord's: SilentMessageToggle's bell and FakeDeafen's icon are plain grey icons with a red slash over them while on (no red box any more). SilentTyping gets Vencord's keyboard button (`showIcon`, off by default; `isEnabled`, on by default): a click flips whether your typing is hidden
@@ -13,9 +17,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - FakeDeafen: the headphones now show for others when you switch it on with several accounts in the client. Its voice state went to the newest account's connection; it now goes to the connection your own voice state went on.
 - PermissionsViewer's 🛡 button beside a profile's role pills and BetterRoleDot's role dots are back on Phoenix Stable 2.0.101321 (off since 1.0.6). Its roles builder takes 13 arguments and PhoeCord's view wrap passed on only 11, which crashed Discord on opening a profile in 1.0.5. The wrap now passes on 16 to every target it wraps
-
-- MessageClickActions works through the PhoeCord proxy (the usual launch): a double click replied to or edited nothing and Backspace+click deleted nothing, because the loader sent the click only to an in-process plugin, which a proxy launch does not have. The click now goes to the proxy's plugin (`message.click`), which deletes through Discord and hands a reply or edit back to the loader to run in the click.
+- MessageClickActions' Backspace+click deletes your message through the PhoeCord proxy (the usual launch): the loader sent the click only to an in-process plugin, which a proxy launch does not have. The double click (reply, edit) still does nothing on Phoenix Stable: running the client's reply command crashed Discord there, so it stays off until that call is read.
 - ReadAllNotificationsButton follows the big servers Discord sends no new messages for until you open them (`PASSIVE_UPDATE_V1`/`V2`, `CHANNEL_UNREAD_UPDATE`): those servers, often the ones set to mentions only, stayed unread after "Nothing unread.". Forum and media channels are marked read too, as in Vencord.
+- MessageLogger: an edited message's history ("History" and its earlier versions) goes under the message's text and attachments again, never above the name and never inside a reply's quoted preview. A deleted message's pictures get a red layer over them; a click still opens them.
 - MessageLogger: your own message deleted with Shift+click on the trash button (no confirmation) no longer vanishes. That delete skips the pending record the loader keeps your messages with, yet the proxy took it as kept by the client and dropped the deletion. The loader now tells the proxy each delete it kept (`logger.kept_own`); any other own deletion is brought back as one the client removed (the channel's newest at once, an older one with the history).
 - MessageLogger and MessageClickActions say once in the logs when a kept deletion reaches the message rows, how the first deleted row was drawn, and when a click hits a message PhoeCord never saw on the wire.
 

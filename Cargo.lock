@@ -3616,7 +3616,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "phoecord-catalog"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "anyhow",
  "phoecord-plugin-runtime",
@@ -3633,7 +3633,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-cli"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "anyhow",
  "clap",
@@ -3666,7 +3666,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-core"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "anyhow",
  "flate2",
@@ -3675,7 +3675,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-i18n"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "fluent-bundle",
  "sys-locale",
@@ -3685,7 +3685,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-installer"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3711,7 +3711,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-installer-gui"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "anyhow",
  "dirs",
@@ -3737,7 +3737,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-loader"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "iced-x86",
  "image",
@@ -3762,7 +3762,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-plugin-runtime"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "notify",
  "phoecord-core",
@@ -3775,7 +3775,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-plugin-sdk"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "phoecord-plugin-sdk-macros",
  "wit-bindgen 0.64.0",
@@ -3783,11 +3783,11 @@ dependencies = [
 
 [[package]]
 name = "phoecord-plugin-sdk-macros"
-version = "1.0.6"
+version = "1.0.7"
 
 [[package]]
 name = "phoecord-plugins"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "image",
  "opus-pure",
@@ -3801,7 +3801,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-proxy"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "anyhow",
  "bytes",
@@ -3836,7 +3836,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-sigs"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "iced-x86",
  "memchr",
@@ -3846,7 +3846,7 @@ dependencies = [
 
 [[package]]
 name = "phoecord-transport"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "anyhow",
  "dirs",
