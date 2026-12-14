@@ -76,8 +76,8 @@ export const TEAM: Member[] = [
     name: "meeeooooowwwwwww",
     role: { en: "Main developer", ru: "Main developer" },
     area: {
-      en: "Plugins across Phoenix: status rings, folders, the message menu, attachments and reviews.",
-      ru: "Плагины по всему Phoenix: кольца статуса, папки, меню сообщений, вложения и отзывы.",
+      en: "Plugins: status rings, folders, menus and reviews.",
+      ru: "Плагины: кольца статуса, папки, меню и отзывы.",
     },
     handle: "meeeooooowwwwwww",
     links: [{ label: "GitHub", href: gh("meeeooooowwwwwww") }],
@@ -86,8 +86,8 @@ export const TEAM: Member[] = [
     name: "jinjer",
     role: { en: "Main developer", ru: "Main developer" },
     area: {
-      en: "Media inside Phoenix: ImageZoom, PictureInPicture and picture links; user names and the theme picker.",
-      ru: "Медиа внутри Phoenix: ImageZoom, PictureInPicture и ссылки на картинки; имена пользователей и выбор темы.",
+      en: "Media inside Phoenix and the theme picker.",
+      ru: "Медиа внутри Phoenix и выбор темы.",
     },
     handle: "Jinjer07",
     links: [{ label: "GitHub", href: gh("Jinjer07") }],
