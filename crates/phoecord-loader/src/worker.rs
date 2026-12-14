@@ -2351,19 +2351,7 @@ pub fn message_click_surface(
             }
             // SAFETY: inside a click listener the client called, on its UI thread, with this
             // window and app; the commands' addresses are the structural locator's.
-            let ran = unsafe { crate::hooks::message_command::shared().run_pending(window, app) };
-            static RAN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-            if ran > 0 && RAN.fetch_add(ran, std::sync::atomic::Ordering::Relaxed) == 0 {
-                Logger::from_env().log(&format!(
-                    "message row clicks: message {}: the client's command ran from a double click (first of this run; pane {})",
-                    press.message,
-                    if crate::hooks::message_command::shared().has_counted_handle() {
-                        "from the menu's own item"
-                    } else {
-                        "copied"
-                    }
-                ));
-            }
+            unsafe { crate::hooks::message_command::shared().run_pending(window, app) };
             return;
         }
         let spawned = std::thread::Builder::new()
@@ -4365,13 +4353,12 @@ fn queue_message_commands(commands: &[(phoecord_core::MessageCommand, u64)]) {
     }
 }
 
-/// Says why a message row click did nothing: the first five times, then every 50th, so a click that
+/// Says why a message row click did nothing: the first time, then every 50th, so a click that
 /// keeps failing is in the log without filling it.
 fn say_row_click_failed(why: &str) {
     static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    // The first few, so a failure after a menu was opened is in the log too, then every 50th.
-    if n < 5 || n.is_multiple_of(50) {
+    if n.is_multiple_of(50) {
         Logger::from_env().log(&format!("message row clicks: {why} ({} so far)", n + 1));
     }
 }
