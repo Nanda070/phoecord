@@ -18,6 +18,14 @@ function token() {
   }
 }
 
+// The team is on the credits page already, and `claude` is the Co-Authored-By line of AI commits:
+// none of them goes in "everyone else".
+const TEAM = new Set(
+  ["Nanda070", "Kennurken", "matveee", "Buslan07", "meeeooooowwwwwww", "Jinjer07", "ctyzc", "claude"].map((l) =>
+    l.toLowerCase(),
+  ),
+);
+
 const auth = token();
 const headers = {
   Accept: "application/vnd.github+json",
@@ -29,10 +37,9 @@ try {
   const r = await fetch(`https://api.github.com/repos/${REPO}/contributors?per_page=100&anon=0`, { headers });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const list = (await r.json())
-    .filter((p) => p.type === "User" && !p.login.endsWith("[bot]"))
+    .filter((p) => p.type === "User" && !p.login.endsWith("[bot]") && !TEAM.has(p.login.toLowerCase()))
     .map((p) => ({ login: p.login, avatar: p.avatar_url, url: p.html_url, commits: p.contributions }))
     .sort((a, b) => b.commits - a.commits || a.login.localeCompare(b.login));
-  if (!list.length) throw new Error("no contributors");
   const next = JSON.stringify({ contributors: list }, null, 2) + "\n";
   let prev = "";
   try { prev = readFileSync(OUT, "utf8"); } catch {}

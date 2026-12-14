@@ -64,7 +64,7 @@ export const TEAM: Member[] = [
   },
   {
     name: "buslan",
-    role: { en: "Main developer", ru: "Main developer" },
+    role: { en: "Main developer, media manager", ru: "Main developer, медиа-менеджер" },
     area: {
       en: "Client discovery, tooling and signature updates.",
       ru: "Поиск клиентов, инструменты и обновления сигнатур.",
@@ -94,7 +94,7 @@ export const TEAM: Member[] = [
   },
   {
     name: "ctyzc",
-    role: { en: "Developer", ru: "Developer" },
+    role: { en: "Main developer", ru: "Main developer" },
     area: {
       en: "The website and its redesign, plugin windows and menus inside Phoenix.",
       ru: "Сайт и его редизайн, окна и меню плагинов внутри Phoenix.",
