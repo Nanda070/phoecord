@@ -194,8 +194,10 @@ fn vtable_of_arm64(mem: &dyn Memory, build: usize) -> Option<usize> {
         return None;
     }
     let words = code
-        .chunks_exact(4)
-        .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&w| u32::from_le_bytes(w))
         .collect::<Vec<_>>();
     let end = words
         .iter()
