@@ -257,7 +257,7 @@ Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 32.
 
 ## Phase 3. After v1.0
 
-Source: `docs/phase-3/ai/ledger.md`, decisions: 18.
+Source: `docs/phase-3/ai/ledger.md`, decisions: 19.
 
 - Ruling: PDSTheme in the setup moves to Phase 3 (after v1.0) as task 3.1, owned by ken for the UI and the RE and by Nanda for everything else (owner Nanda, 2026-12-04, "перенеси в этап 3 и назначь на Ken и Nanda. Ken - UI, RE. Nanda - Все иное" (translated: "move it to phase 3 and assign it to Ken and Nanda. Ken: UI, RE. Nanda: everything else")) — why: the owner's call; the task had no owner — risk: none
 - Ruling: Phase 3 gets its own plan folder, docs/phase-3/, shaped like Phase 2's, committed straight to main (owner Nanda, 2026-12-04, "сразу в main создай этап 3 и папку по аналогии с этапом 2" (translated: "create phase 3 and its folder straight in main, like phase 2")) — why: the owner's call — risk: none
@@ -277,3 +277,4 @@ Source: `docs/phase-3/ai/ledger.md`, decisions: 18.
 - Ruling: a new Phase 3 stage 3.4, Discord Phoenix on Linux (3.4.1 recon, 3.4.2 ELF in phoecord-sigs, 3.4.3 the Linux loader by LD_PRELOAD, 3.4.4 core hooks and plugins, 3.4.5 installer and app), after v1.0, owners not assigned (owner Nanda, 2026-12-11, "Добавь в какую-то из фаз поддержку на линуксе" (translated: "Add Linux support to one of the phases")) — why: a community tester runs Phoenix Stable 2.0.101321 on Linux (Arch) and offered help; the network layer works there, nothing on screen does — risk: a second loader and ELF locators to keep in step with Windows
 - Ruling: on Linux, ForceOwnerCrown and StreamerModeOnStream's automatic switch are not planned work: they stay off there until a contributor fixes them (owner Nanda, 2026-12-12, "похуй не фиксим кто захочет тот пофиксит" (translated: "not fixing them; whoever wants to can fix them")) — why: both are minor on Linux — risk: Linux users miss the crown and the automatic streamer mode
 - Ruling: 3.4.6 (in-process transport on Linux) is deferred, not started (owner Nanda, 2026-12-12, "да" to "defer it in the plan") — why: the proxy already gives Linux the UI layer and plugins — risk: the early hooks that need in-process network stay off on Linux
+- Ruling: the private recon notes are published in the main repo as docs/re/notes/ (per-build addresses and offsets in words), without disassembly or decompiler listings, raw dumps, logs or personal data; the access-gate note stays private (owner Nanda, 2026-12-15, "да окей добавь их просто в мейн репозиторий (phoecord) в docs" (translated: "yes ok, just add them to the main repository (phoecord) in docs")) — why: plugin and theme authors can see how the client is built — risk: notes go stale with each build; Discord sees how PhoeCord reaches its client
