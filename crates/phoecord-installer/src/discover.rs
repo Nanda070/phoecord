@@ -983,7 +983,10 @@ mod tests {
                 .exe
                 .ends_with("Discord.app/Contents/MacOS/Discord")
         );
-        assert!(!is_early_access(&by_folder[0]), "a kept copy, not early access");
+        assert!(
+            !is_early_access(&by_folder[0]),
+            "a kept copy, not early access"
+        );
 
         // The `.app` bundle itself.
         let by_bundle = clients_at(&folder.join("Discord.app"));
