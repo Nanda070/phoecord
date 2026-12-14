@@ -58,13 +58,16 @@ fn poll_of(ix: &Index<'_>, func: Func<'_>) -> Found<usize> {
 /// ends its future at once without acting. Four bytes, so the writer stores them in one go.
 #[cfg(desktop_locators)]
 const READY_X86: [u8; 4] = [0x31, 0xC0, 0xC3, 0x90];
+/// `mov w0, #0; ret`: the arm64 stand-in. `Poll::Ready(())` is a zero return, so a `poll` whose
+/// entry is this ends its future at once without acting.
+const READY_ARM64: [u8; 8] = [0x00, 0x00, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6];
 
 /// The patch that makes the `Future::poll` at `poll` answer `Poll::Ready(())` at its entry.
 fn ready_at(ix: &Index<'_>, poll: usize) -> Found<CodePatch> {
     match ix.isa {
         #[cfg(desktop_locators)]
         Isa::X86_64 { .. } => CodePatch::at(ix, poll, &READY_X86),
-        Isa::Aarch64 => Err("call idle is patched on x86-64 only".into()),
+        Isa::Aarch64 => CodePatch::at(ix, poll, &READY_ARM64),
         Isa::Thumb2 => Err("Desktop Phoenix has no Thumb-2 build".into()),
     }
 }

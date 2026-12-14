@@ -225,6 +225,11 @@ fn patch_tweaks(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
 fn apply_tweak(base: usize, patch: &phoecord_sigs::targets::Patch) -> Result<(), String> {
     let at = base + patch.site;
     let (want, len) = (patch.patched(), patch.patched().len());
+    // Only a write inside one 64-byte cache line is seen whole by another thread; a patch that
+    // crosses one is refused rather than written torn (as the x86/Linux `apply_all` does).
+    if at / 64 != (at + len - 1) / 64 {
+        return Err(format!("rva {:#x} crosses a cache line", patch.site));
+    }
     let mut live = [0u8; 8];
     if !crate::macos::memory::ProcessMemory.read(at, &mut live[..len]) {
         return Err(format!("rva {:#x} unreadable", patch.site));
@@ -232,10 +237,10 @@ fn apply_tweak(base: usize, patch: &phoecord_sigs::targets::Patch) -> Result<(),
     if &live[..len] != patch.shipped() {
         return Err(format!("rva {:#x} is not the shipped bytes", patch.site));
     }
-    // SAFETY: `at` is the entry of the getter the structural locator found in this image, holding
-    // the shipped bytes just checked; `want` is a self-contained `mov w0, #k; ret` of the same
-    // length that reads no argument and returns a value the getter's callers already expect, so it
-    // is a complete stand-in for the function.
+    // SAFETY: `at` is the entry of the function the structural locator found in this image, holding
+    // the shipped bytes just checked; `want` is a self-contained stand-in of the same length
+    // (`mov w0, #k; ret`) that reads no argument and returns a value the function's callers already
+    // expect, so it is a complete replacement of the function's entry.
     unsafe { crate::macos::detour::write_code(at, want) }
         .map_err(|e| format!("rva {:#x}: {e:?}", patch.site))?;
     let mut back = [0u8; 8];
