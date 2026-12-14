@@ -14,7 +14,7 @@ use super::actions::Actions;
 use super::contrast::Palette;
 use super::kit::{Node, Press, Size, Surface};
 use super::motion::{ENTER, Entrance, Key, Motions};
-use super::profile::{Action, Facts, Kind, Platform, Section};
+use super::profile::{Action, Facts, Kind, Platform, Section, Status};
 use phoecord_plugins::{show_connections, view_icons};
 use phoecord_transport::menu::MenuClick;
 use std::collections::HashSet;
@@ -133,12 +133,16 @@ impl Ctx<'_> {
     }
 }
 
-/// A platform's icon: the client's own gray vector, its glyph where it cannot be built.
-fn platform_icon(platform: Platform, palette: &Palette) -> Node {
+/// A platform's icon: the client's own vector tinted in the status colour (as Vencord's), its
+/// glyph where it cannot be built.
+fn platform_icon(platform: Platform, status: Status, palette: &Palette) -> Node {
     Node::Icon {
         path: crate::hooks::member_row::platform_icon(platform),
         size: 14.0,
-        color: palette.muted.rgb().unwrap_or(0x949BA4),
+        color: palette
+            .status(status)
+            .rgb()
+            .unwrap_or(crate::hooks::member_nodes::status_rgba(status) >> 8),
         text: crate::hooks::member_row::platform_glyph(platform).to_owned(),
     }
 }
@@ -187,8 +191,7 @@ fn platforms(facts: &Facts, section: &Section, palette: &Palette) -> Vec<Node> {
             Node::row(
                 6.0,
                 vec![
-                    Node::dot(tone, 8.0),
-                    platform_icon(platform, palette),
+                    platform_icon(platform, status, palette),
                     Node::text(row.text.clone(), palette.text, Size::Small),
                 ],
             )
@@ -508,7 +511,7 @@ mod tests {
     }
 
     #[test]
-    fn platforms_are_pills_with_a_status_dot() {
+    fn platforms_are_pills_in_the_status_tone() {
         let facts = Facts {
             platforms: vec![
                 (Platform::Desktop, Status::Online),

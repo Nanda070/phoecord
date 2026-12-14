@@ -99,15 +99,12 @@ pub fn pills(indicators: &[Indicator]) -> Node {
             let tone = status_tone(ind.status);
             Node::row(
                 3.0,
-                vec![
-                    Node::dot(tone, 6.0),
-                    Node::Icon {
-                        path: platform_icon(ind.platform),
-                        size: 12.0,
-                        color: Tone::Muted.rgb().unwrap_or(0x949BA4),
-                        text: glyph(ind.platform).to_owned(),
-                    },
-                ],
+                vec![Node::Icon {
+                    path: platform_icon(ind.platform),
+                    size: 12.0,
+                    color: tone.rgb().unwrap_or(0x949BA4),
+                    text: glyph(ind.platform).to_owned(),
+                }],
             )
             .surface(Surface::Pill(tone))
         })
