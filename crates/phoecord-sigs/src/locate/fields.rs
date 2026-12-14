@@ -750,16 +750,25 @@ fn value_arg(ix: &Index<'_>, func: &Func<'_>) -> Option<ValueArg> {
     let cx_third = [ix.isa.arg(1)?, ix.isa.arg(2)?];
     let (mut data, mut len, mut app) = (false, false, false);
     track_args(ix, steps, cx_third, |step, [values, contexts]| {
-        if let Op::Load {
-            base,
-            offset,
-            size: 8,
-            ..
-        } = step.op
-            && holds(values, base)
-        {
-            data |= offset == 8;
-            len |= offset == 16;
+        match step.op {
+            Op::Load {
+                base,
+                offset,
+                size: 8,
+                ..
+            } if holds(values, base) => {
+                data |= offset == 8;
+                len |= offset == 16;
+            }
+            // macOS arm64 2.0.101321 reads the data and length together with
+            // `ldp x0, x1, [value, #8]`, as the plain borrowed shape does.
+            Op::LoadPair {
+                base,
+                offset: 8,
+                size: 8,
+                ..
+            } if holds(values, base) => (data, len) = (true, true),
+            _ => {}
         }
         app |= app_read(contexts, step);
     });
