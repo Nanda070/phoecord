@@ -11,6 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- MessageClickActions: a double click on a message replies (others') or edits (yours) on Phoenix Stable 2.0.101321 after a message's menu was opened once. The chat pane now comes from the client's own Reply item of that menu, and a command runs only once that item showed how the client calls it; the log says why when it does not
 - FakeDeafen: the headphones now show for others when you switch it on with several accounts in the client. Its voice state went to the newest account's connection; it now goes to the connection your own voice state went on.
 - PermissionsViewer's 🛡 button beside a profile's role pills and BetterRoleDot's role dots are back on Phoenix Stable 2.0.101321 (off since 1.0.6). Its roles builder takes 13 arguments and PhoeCord's view wrap passed on only 11, which crashed Discord on opening a profile in 1.0.5. The wrap now passes on 16 to every target it wraps
 

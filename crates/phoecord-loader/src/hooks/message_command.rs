@@ -141,7 +141,11 @@ fn rel32_target(code: &[u8], base: usize, at: usize) -> Option<usize> {
 /// `rcx`, the closure, reaches the command as the pane); `Err` says what was found instead.
 /// `Ok(Err(to))` when the code starts with a `jmp` to `to` elsewhere (a thunk): the caller
 /// follows it once.
-pub fn check_listener(code: &[u8], slot: usize, handler: usize) -> Result<Result<u8, usize>, String> {
+pub fn check_listener(
+    code: &[u8],
+    slot: usize,
+    handler: usize,
+) -> Result<Result<u8, usize>, String> {
     if code.first() == Some(&0xE9)
         && let Some(to) = rel32_target(code, slot, 0)
         && to != handler
@@ -152,7 +156,10 @@ pub fn check_listener(code: &[u8], slot: usize, handler: usize) -> Result<Result
         matches!(code[at], 0xE8 | 0xE9) && rel32_target(code, slot, at) == Some(handler)
     });
     let Some(at) = call else {
-        return Err(format!("no call of the command at {handler:#x} in its first {:#x} bytes", code.len()));
+        return Err(format!(
+            "no call of the command at {handler:#x} in its first {:#x} bytes",
+            code.len()
+        ));
     };
     let from = at.checked_sub(SHUFFLE.len() + 1);
     let before = from.map(|from| &code[from..at]);
@@ -177,7 +184,12 @@ pub fn check_listener(code: &[u8], slot: usize, handler: usize) -> Result<Result
 
 /// Whether a menu item's closure `closure` starts with a handle of the chat pane and holds
 /// `message` at `disp` (any snowflake when `message` is 0, the menu's id unknown).
-pub fn closure_fits(closure: &[u8], pane_type: &[u8; 16], disp: u8, message: u64) -> Result<(), String> {
+pub fn closure_fits(
+    closure: &[u8],
+    pane_type: &[u8; 16],
+    disp: u8,
+    message: u64,
+) -> Result<(), String> {
     if !is_pane_handle(closure, pane_type) {
         return Err(format!(
             "its closure does not start with a handle of the chat pane (first 0x20 bytes: {})",
@@ -189,7 +201,9 @@ pub fn closure_fits(closure: &[u8], pane_type: &[u8; 16], disp: u8, message: u64
         .get(at..at + 8)
         .map(|b| u64::from_le_bytes(b.try_into().unwrap_or_default()))
     else {
-        return Err(format!("its closure is shorter than the message id's offset {at:#x}"));
+        return Err(format!(
+            "its closure is shorter than the message id's offset {at:#x}"
+        ));
     };
     let fits = if message != 0 {
         id == message
@@ -289,12 +303,18 @@ impl Commands {
         };
         match (own, other) {
             (Some(Ok(())), _) => None,
-            (Some(Err(why)), _) => Some(format!("the client's own item calls it otherwise ({why})")),
+            (Some(Err(why)), _) => {
+                Some(format!("the client's own item calls it otherwise ({why})"))
+            }
             // Both items are built alike: the other one's check stands for this one until its
             // own item is seen (Edit is only on your own messages).
             (None, Some(Ok(()))) => None,
-            (None, Some(Err(why))) => Some(format!("the client's own items call the commands otherwise ({why})")),
-            (None, None) => Some("the client's Reply item was not read yet (open a message's menu once)".into()),
+            (None, Some(Err(why))) => Some(format!(
+                "the client's own items call the commands otherwise ({why})"
+            )),
+            (None, None) => {
+                Some("the client's Reply item was not read yet (open a message's menu once)".into())
+            }
         }
     }
 
@@ -325,7 +345,9 @@ impl Commands {
         let checked = self.abi.lock().unwrap_or_else(PoisonError::into_inner)[n].is_some();
         let verdict = (|| -> Result<u8, String> {
             if rc < 0x10000 || vtable < 0x10000 {
-                return Err(format!("its handler is not an Rc<dyn Fn> ({rc:#x}, {vtable:#x})"));
+                return Err(format!(
+                    "its handler is not an Rc<dyn Fn> ({rc:#x}, {vtable:#x})"
+                ));
             }
             let (Some(size), Some(align), Some(slot)) = (
                 memory.word(vtable + 8),
@@ -335,7 +357,9 @@ impl Commands {
                 return Err(format!("its handler's vtable at {vtable:#x} is unreadable"));
             };
             if !align.is_power_of_two() || align > 0x10 || size < HANDLE_SIZE || size > 0x1000 {
-                return Err(format!("its handler's vtable says size {size:#x}, align {align:#x}"));
+                return Err(format!(
+                    "its handler's vtable says size {size:#x}, align {align:#x}"
+                ));
             }
             let mut code = [0u8; LISTENER_LEN];
             if !memory.read(slot, &mut code) {
@@ -350,7 +374,9 @@ impl Commands {
                     match check_listener(&code, thunk, handler)? {
                         Ok(disp) => disp,
                         Err(again) => {
-                            return Err(format!("its call slot jumps twice ({thunk:#x}, {again:#x})"));
+                            return Err(format!(
+                                "its call slot jumps twice ({thunk:#x}, {again:#x})"
+                            ));
                         }
                     }
                 }
@@ -378,10 +404,14 @@ impl Commands {
                     });
                 }
                 let Some(strong) = memory.word(rc) else {
-                    return Some(format!("message row clicks: the menu's {name} item's RcBox at {rc:#x} is unreadable"));
+                    return Some(format!(
+                        "message row clicks: the menu's {name} item's RcBox at {rc:#x} is unreadable"
+                    ));
                 };
                 if strong == 0 || strong > 1 << 20 {
-                    return Some(format!("message row clicks: the menu's {name} item's RcBox at {rc:#x} counts {strong}; not kept"));
+                    return Some(format!(
+                        "message row clicks: the menu's {name} item's RcBox at {rc:#x} counts {strong}; not kept"
+                    ));
                 }
                 // SAFETY: `rc` is the `RcBox` of the client's own `Rc<dyn Fn>` handler of a record
                 // just pushed (the caller's contract), readable above with a plausible strong count;
@@ -444,7 +474,9 @@ impl Commands {
         };
         let mut bytes = [0u8; 2 * HANDLE_SIZE];
         if pair < 0x10000 || !memory.read(pair, &mut bytes) {
-            return Err(format!("its third argument {pair:#x} is not readable memory"));
+            return Err(format!(
+                "its third argument {pair:#x} is not readable memory"
+            ));
         }
         if !is_pane_handle(&bytes, &entries.pane_type) {
             let second = is_pane_handle(&bytes[HANDLE_SIZE..], &entries.pane_type);
@@ -692,7 +724,10 @@ mod tests {
     #[test]
     fn the_items_call_is_read_for_the_message_ids_offset() {
         let (slot, handler) = (0x1_4000_0000usize, 0x1_4100_0000usize);
-        assert_eq!(check_listener(&listener(slot, handler, 0x40), slot, handler), Ok(Ok(0x40)));
+        assert_eq!(
+            check_listener(&listener(slot, handler, 0x40), slot, handler),
+            Ok(Ok(0x40))
+        );
         // A call of something else, or another shuffle, is refused with what was seen.
         assert!(check_listener(&listener(slot, handler + 16, 0x40), slot, handler).is_err());
         let mut other = listener(slot, handler, 0x40);
@@ -707,7 +742,10 @@ mod tests {
         let mut thunk = vec![0xE9];
         thunk.extend_from_slice(&0x100i32.to_le_bytes());
         thunk.resize(LISTENER_LEN, 0xCC);
-        assert_eq!(check_listener(&thunk, slot, handler), Ok(Err(slot + 5 + 0x100)));
+        assert_eq!(
+            check_listener(&thunk, slot, handler),
+            Ok(Err(slot + 5 + 0x100))
+        );
     }
 
     #[test]

@@ -243,7 +243,9 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RowClickHook<M> {
                 && commands.scan(&self.memory, call.state)
                 && !self.pane_said.swap(true, Ordering::Relaxed)
             {
-                (self.log)("message row clicks: chat pane seen in a message row's state (a copied handle)");
+                (self.log)(
+                    "message row clicks: chat pane seen in a message row's state (a copied handle)",
+                );
             }
         }
         let key = self.clicks.key(message);

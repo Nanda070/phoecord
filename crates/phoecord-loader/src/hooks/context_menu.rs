@@ -1796,15 +1796,19 @@ fn learn_pane(state: &State, shape: &layout::RecordShape, vec: usize) {
     let mut record = [0u8; ITEM_MAX];
     let record = &mut record[..shape.size];
     let word = |r: &[u8], at: usize| {
-        r.get(at..at + 8)
-            .map_or(0, |b| usize::from_le_bytes(b.try_into().unwrap_or_default()))
+        r.get(at..at + 8).map_or(0, |b| {
+            usize::from_le_bytes(b.try_into().unwrap_or_default())
+        })
     };
     let mut seen = false;
     for i in 0..len.min(SCAN_MAX) {
         if !mem.read(ptr + i * shape.size, record) {
             break;
         }
-        let Some(id) = shape.id_of(record).filter(|id| matches!(*id, "reply" | "edit")) else {
+        let Some(id) = shape
+            .id_of(record)
+            .filter(|id| matches!(*id, "reply" | "edit"))
+        else {
             continue;
         };
         seen = true;
