@@ -163,7 +163,8 @@ fn patch_const(
 /// their sites on this build, the function's entry is overwritten with a self-contained stand-in
 /// (as `patch_access` does the gate), checked against the shipped bytes first and read back after.
 ///
-/// Only AlwaysAnimate's three getters are located on arm64 so far; any other switch's patches are
+/// AlwaysAnimate's three getters and NoAnimations' two message-fade call sites (a `bl` that
+/// becomes `mov w0, #1`) are located on arm64 so far; any other switch's patches are
 /// `Err` on this build and it is logged off and skipped, so porting a locator later turns its
 /// switch on here with no change. Each switch holds one getter, so a failure leaves nothing half
 /// patched.
@@ -237,10 +238,11 @@ fn apply_tweak(base: usize, patch: &phoecord_sigs::targets::Patch) -> Result<(),
     if &live[..len] != patch.shipped() {
         return Err(format!("rva {:#x} is not the shipped bytes", patch.site));
     }
-    // SAFETY: `at` is the entry of the function the structural locator found in this image, holding
-    // the shipped bytes just checked; `want` is a self-contained stand-in of the same length
-    // (`mov w0, #k; ret`) that reads no argument and returns a value the function's callers already
-    // expect, so it is a complete replacement of the function's entry.
+    // SAFETY: `at` is the entry of the getter the structural locator found in this image, holding
+    // the shipped bytes just checked; `want` is a self-contained `mov w0, #k; ret` of the same
+    // length that reads no argument and returns a value the getter's callers already expect, so it
+    // is a complete stand-in for the function. At a call site (the message fades) it is a `mov
+    // w0, #1` over the `bl`, the answer its caller branches on, with the call's clobbers skipped.
     unsafe { crate::macos::detour::write_code(at, want) }
         .map_err(|e| format!("rva {:#x}: {e:?}", patch.site))?;
     let mut back = [0u8; 8];
