@@ -18,7 +18,7 @@ use crate::hooks::element::{Builders, Composed, Placement};
 use crate::hooks::kit_draw::KitDraw;
 use crate::hooks::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::ui::context_menu::plausible_user_id;
-use crate::ui::kit::{Axis, Node, Size, Surface, Tone};
+use crate::ui::kit::{Axis, Node, Surface, Tone};
 use phoecord_plugins::platform_indicators::{Indicator, Platform, Status};
 
 /// Where `MemberRowView` (render's self, [`RenderCall::state`]) keeps the member's user id, a
