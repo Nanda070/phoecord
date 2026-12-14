@@ -150,12 +150,21 @@ fn reaches(ix: &Index<'_>, func: usize, targets: &Funcs<'_>, depth: usize) -> bo
 /// loads another), tracked from the first argument through moves.
 fn on_dismiss_vtable(ix: &Index<'_>, build: usize) -> Option<usize> {
     let build = ix.function(build)?;
-    // arm64 ELF builds move the config aside in an outlined stub.
-    let steps = if ix.image.function_starts.is_none() {
-        build.flat_steps()
-    } else {
-        build.steps()
-    };
+    // arm64 ELF builds move the config aside in an outlined stub. macOS arm64 2.0.101321 does too
+    // (`mov x19, x8` in the prologue's stub, the vtable stored by `stp x0, x8, [x19, #0x50]` in
+    // another), so where the plain steps find none, the flattened ones are read (P.89).
+    if ix.image.function_starts.is_none() {
+        return vtable_stored(ix, &build.flat_steps());
+    }
+    vtable_stored(ix, &build.steps()).or_else(|| {
+        (ix.isa == crate::index::Isa::Aarch64)
+            .then(|| vtable_stored(ix, &build.flat_steps()))
+            .flatten()
+    })
+}
+
+/// The one closure vtable `steps` store through the config pointer.
+fn vtable_stored(ix: &Index<'_>, steps: &[Step]) -> Option<usize> {
     let caller_saved = ix.isa.caller_saved();
     let mut config = 1u32 << ix.isa.slot()?;
     let mut vtables = Vec::new();
