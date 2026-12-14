@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
-- PlatformIndicators and SpotifyControls draw Discord's own gray vector icons instead of emoji (the profile's platform pills and the Spotify card's buttons; the emoji stays where an icon cannot be drawn)
+- PlatformIndicators and SpotifyControls draw Discord's own vector icons instead of emoji: the profile's platform icons are tinted in the status colour (as Vencord's, no separate dot), the Spotify card's buttons are gray; the emoji stays where an icon cannot be drawn
 
 ## [1.0.10] - 2026-12-14
 
