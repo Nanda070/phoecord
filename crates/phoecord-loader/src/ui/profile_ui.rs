@@ -133,13 +133,13 @@ impl Ctx<'_> {
     }
 }
 
-fn glyph(platform: Platform) -> &'static str {
-    match platform {
-        Platform::Desktop => "🖥",
-        Platform::Mobile => "📱",
-        Platform::Web => "🌐",
-        Platform::Embedded => "🎮",
-        Platform::Vr => "🥽",
+/// A platform's icon: the client's own gray vector, its glyph where it cannot be built.
+fn platform_icon(platform: Platform, palette: &Palette) -> Node {
+    Node::Icon {
+        path: crate::hooks::member_row::platform_icon(platform),
+        size: 14.0,
+        color: palette.muted.rgb().unwrap_or(0x949BA4),
+        text: crate::hooks::member_row::platform_glyph(platform).to_owned(),
     }
 }
 
@@ -188,11 +188,8 @@ fn platforms(facts: &Facts, section: &Section, palette: &Palette) -> Vec<Node> {
                 6.0,
                 vec![
                     Node::dot(tone, 8.0),
-                    Node::text(
-                        format!("{} {}", glyph(platform), row.text),
-                        palette.text,
-                        Size::Small,
-                    ),
+                    platform_icon(platform, palette),
+                    Node::text(row.text.clone(), palette.text, Size::Small),
                 ],
             )
             .surface(Surface::Pill(tone))
@@ -537,8 +534,8 @@ mod tests {
             out[0].texts(),
             [
                 "PHOENIX-PROFILE-PLATFORMS",
-                "🖥 phoenix-profile-platform-desktop",
-                "📱 phoenix-profile-platform-mobile"
+                "phoenix-profile-platform-desktop",
+                "phoenix-profile-platform-mobile"
             ]
         );
     }

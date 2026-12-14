@@ -68,6 +68,18 @@ pub fn platform_glyph(platform: Platform) -> &'static str {
     glyph(platform)
 }
 
+/// The client's bundled icon for a platform (gray vectors, as Vencord's; issue from the users'
+/// chat, 2026-12-14). The glyph is drawn where the icon cannot be built.
+pub fn platform_icon(platform: Platform) -> &'static str {
+    match platform {
+        Platform::Desktop => "icons/Screen.svg",
+        Platform::Mobile => "icons/MobilePhone.svg",
+        Platform::Web => "icons/GlobeEarth.svg",
+        Platform::Embedded => "icons/GameController.svg",
+        Platform::Vr => "icons/VrHeadset.svg",
+    }
+}
+
 fn glyph(platform: Platform) -> &'static str {
     match platform {
         Platform::Desktop => "🖥",
@@ -89,7 +101,12 @@ pub fn pills(indicators: &[Indicator]) -> Node {
                 3.0,
                 vec![
                     Node::dot(tone, 6.0),
-                    Node::text(glyph(ind.platform), Tone::Muted, Size::Caption),
+                    Node::Icon {
+                        path: platform_icon(ind.platform),
+                        size: 12.0,
+                        color: Tone::Muted.rgb().unwrap_or(0x949BA4),
+                        text: glyph(ind.platform).to_owned(),
+                    },
                 ],
             )
             .surface(Surface::Pill(tone))
