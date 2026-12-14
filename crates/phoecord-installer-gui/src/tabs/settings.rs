@@ -71,6 +71,7 @@ impl App {
                 (None, app.tr.t("gui-settings-lang-system")),
                 (Some("en"), "English".to_string()),
                 (Some("ru"), "Русский".to_string()),
+                (Some("pl"), "Polski".to_string()),
             ];
             let cur = app.config.language.clone();
             let idx = opts
