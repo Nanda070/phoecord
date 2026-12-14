@@ -22,7 +22,7 @@ pub const SOURCE_URL: &str = env!("CARGO_PKG_REPOSITORY");
 pub const COMMUNITY_URL: &str = "https://discord.gg/dV3pVd2aDY";
 
 /// The languages PhoeCord has strings for, each named in itself.
-pub const LANGUAGES: &[(&str, &str)] = &[("en", "English"), ("ru", "Русский")];
+pub const LANGUAGES: &[(&str, &str)] = &[("en", "English"), ("ru", "Русский"), ("pl", "Polski")];
 
 /// The keys of the page's strings, so a test can check both languages have them.
 pub const KEYS: &[&str] = &[
@@ -417,7 +417,7 @@ mod tests {
         assert_eq!(p.actions.len(), 3);
         assert!(matches!(
             &field(&p, Setting::Language).input,
-            Input::Choice { options, selected: 0 } if options.len() == 3 && options[0].0.is_empty()
+            Input::Choice { options, selected: 0 } if options.len() == 1 + LANGUAGES.len() && options[0].0.is_empty()
         ));
         assert_eq!(
             field(&p, Setting::Upstream).input,
