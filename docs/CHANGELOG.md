@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- ValidUser: a bot's embed that only mentions you (`<@your id>`, e.g. a voice log) pinged you with several accounts in the client: your own id was added to the message's `mentions` whenever the connection belonged to another account. None of the client's accounts is ever added now
+
 ## [1.0.8] - 2026-12-14
 
 Polish translation, and two PhoeCord Portable fixes: a folder finds its own Phoenix, and the launch cleans up after Discord closes.

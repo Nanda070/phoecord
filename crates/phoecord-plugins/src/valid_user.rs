@@ -10,8 +10,8 @@
 //! The user object comes from what already passed by (authors, mentions, member events) or else from
 //! `Host::rest`: first `GET /users/{id}/profile`, the route Sunbird's `plugins/valid-user/src/lib.rs`
 //! (sunbird-tools/sunbird @ d4ea59d, EUPL-1.2) uses, and when that answers 403 or 404 (someone who
-//! left the server) Vencord's `GET /users/{id}`. As in Sunbird, your own id is never added (a name
-//! in an embed would become a ping). Pages of history and search results are both fixed.
+//! left the server) Vencord's `GET /users/{id}`. As in Sunbird, none of your own accounts' ids is ever added (a name
+//! in an embed would become a ping; with the account switcher that means every account of the client). Pages of history and search results are both fixed.
 //!
 //! Limits: at most `max_per_message` lookups per message (default 15), at most `max_per_minute`
 //! lookups in total (default 30), and at most 5 Discord calls per 5 s (the host's allowance for a
@@ -535,13 +535,19 @@ fn resolve(host: &mut dyn Host, st: &mut State, msg: &mut Val) -> Resolved {
     let listed: HashSet<u64> = base.iter().filter_map(|u| u.id_at(&["id"])).collect();
     let per_message = limit(host, "max_per_message", DEFAULT_PER_MESSAGE);
     let per_minute = limit(host, "max_per_minute", DEFAULT_PER_MINUTE);
-    let me = host.self_id();
+    // Every account of this client, not only the one of the current connection: Phoenix pings
+    // for a message whose `mentions` holds any signed-in account.
+    let own: HashSet<u64> = host
+        .self_ids()
+        .into_iter()
+        .chain(host.self_id())
+        .collect();
     let mut lookups = 0;
     // After a rate limit or a failure the other ids wait, but the known ones are still added.
     let mut stopped = None;
     let mut add = Vec::new();
     for id in wanted {
-        if listed.contains(&id) || me == Some(id) {
+        if listed.contains(&id) || own.contains(&id) {
             continue;
         }
         // Added even when seen before: the client may not have stored that user.
@@ -933,6 +939,34 @@ mod tests {
         let mut m = j(r#"{"content":"<@7>"}"#);
         dispatch(&p, &mut h, "MESSAGE_CREATE", &mut m);
         assert_eq!(h.rest_calls.len(), 2, "a refused user is not asked again");
+    }
+
+    /// An embed-only mention of any account of the client must not reach `mentions`: the client
+    /// pings for it. The connection's own id may be unknown and a second account may be the one
+    /// mentioned.
+    #[test]
+    fn embed_only_mentions_of_any_own_account_are_never_added() {
+        let p = ValidUser::new();
+        let mut h = Rec::default().answer("GET", ROUTE, 200, PROFILE);
+        h.self_id = None;
+        h.other_accounts = vec![9, 10];
+        for own in ["9", "10"] {
+            let mut msg = j(&format!(
+                r#"{{"d":{{"content":"","mentions":[],"embeds":[{{"description":"joined <@{own}> and <@55>"}}]}}}}"#
+            ));
+            dispatch(&p, &mut h, "MESSAGE_CREATE", &mut msg);
+            let ids: Vec<u64> = msg
+                .at(&["d", "mentions"])
+                .unwrap()
+                .as_list()
+                .iter()
+                .filter_map(|u| u.id_at(&["id"]))
+                .collect();
+            assert_eq!(ids, vec![55], "account {own} must not be added");
+        }
+        h.self_id = Some(9);
+        let mut msg = j(r#"{"d":{"content":"","embeds":[{"description":"<@10>"}]}}"#);
+        assert_eq!(dispatch(&p, &mut h, "MESSAGE_CREATE", &mut msg), Verdict::Pass);
     }
 
     /// The join log of the live report: a bot's embed in loaded history.
