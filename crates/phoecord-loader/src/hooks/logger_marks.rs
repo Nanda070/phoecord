@@ -123,6 +123,8 @@ fn subscribe_forever() {
         let Ok(name) = crate::pipe::current_pipe_name() else {
             return;
         };
+        // An in-process launch reads the marks itself (the worker exists only with native hooks).
+        #[cfg(all(native_hooks, feature = "dll"))]
         if crate::worker::in_process().is_some() {
             return;
         }

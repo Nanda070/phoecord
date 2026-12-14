@@ -477,8 +477,10 @@ impl ChatBar {
         }
         // Where the click was (the mouse-up, window px) and what the bar thought of the button:
         // one live run tells a click routed to the wrong icon from a state shown wrong.
-        let at = crate::hooks::click::last_position()
-            .map_or_else(|| "unread".to_string(), |(x, y)| format!("({x:.0}, {y:.0})"));
+        let at = crate::hooks::click::last_position().map_or_else(
+            || "unread".to_string(),
+            |(x, y)| format!("({x:.0}, {y:.0})"),
+        );
         let state = |s: Option<bool>| match s {
             Some(true) => "on",
             Some(false) => "off",
