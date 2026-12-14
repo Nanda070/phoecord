@@ -514,6 +514,9 @@ pub struct MemberNodes {
     pub text_color: usize,
     /// `push_text(node, &SmolStr) -> node`.
     pub push_text: usize,
+    /// The message header's node SVG leaf (`new` and `push` as RVAs): the client's bundled
+    /// icons as nodes. `None` leaves the platform marks as text glyphs.
+    pub svg: Option<locate::header::NodeSvg>,
 }
 
 /// [`MemberNodes`] where the member row builds its name with a node builder; `rva` turns an
@@ -539,5 +542,10 @@ pub fn member_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<Membe
         node_new: rva(text.new),
         text_color: rva(text.color),
         push_text: rva(text.push),
+        svg: header.svg.ok().map(|svg| locate::header::NodeSvg {
+            new: rva(svg.new),
+            push: rva(svg.push),
+            ..svg
+        }),
     })
 }

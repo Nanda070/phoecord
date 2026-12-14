@@ -35,7 +35,8 @@ pub struct MessageHeader {
     pub sites: Vec<HeaderSite>,
     /// `child_node(node, child) -> node`, adding a node as a child.
     pub child_node: usize,
-    pub svg: NodeSvg,
+    /// The node SVG leaf; a miss leaves the header's text and name usable.
+    pub svg: Found<NodeSvg>,
 }
 
 impl MessageHeader {
@@ -126,7 +127,7 @@ pub fn message_header(ix: &Index<'_>) -> Found<MessageHeader> {
     Ok(MessageHeader {
         sites,
         child_node,
-        svg: node_svg(ix, child_node)?,
+        svg: node_svg(ix, child_node),
     })
 }
 

@@ -196,3 +196,28 @@ fn the_profile_roles_builder_is_found_on_the_given_builds() {
         );
     }
 }
+
+/// The member list's platform icons on Discord 2.0.x: wherever a build's rows are UI nodes, the
+/// node SVG leaf is found with them (0.1.0.2498's rows are GPUI views and are skipped).
+#[test]
+fn the_member_nodes_have_their_icon_leaf_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let Ok(nodes) = phoecord_sigs::table::views::member_nodes(&ix, &|at| at) else {
+            eprintln!("{name}: the member rows are not UI nodes");
+            continue;
+        };
+        let svg = nodes
+            .svg
+            .unwrap_or_else(|| panic!("{name}: no node SVG leaf"));
+        eprintln!("{name}: {svg:x?}");
+        assert!(svg.color + 8 <= svg.size && svg.size <= 0x100, "{name}");
+    }
+}
