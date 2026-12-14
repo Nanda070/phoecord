@@ -1034,10 +1034,16 @@ fn input_value<'ix>(ix: &'ix Index<'ix>, fields: &TextFields) -> Found<(usize, V
             }
         }
     }
-    let state = ix.isa.arg(1).ok_or("no second argument register")?;
+    // `value(out, state)` returns its `SharedString` through a slot: the state is the argument
+    // past it, the second on x86-64 and `x0` on arm64, whose slot is `x8`.
+    let state = ix.isa.slot_arg(0).ok_or("no state argument register")?;
     let tests_tag = |value: usize| {
         ix.func(value).is_ok_and(|func| {
-            func.steps().iter().take(8).any(|step| {
+            let steps = func.steps();
+            if ix.isa == crate::index::Isa::Aarch64 {
+                return loads_tag(&steps[..steps.len().min(8)], state);
+            }
+            steps.iter().take(8).any(|step| {
                 matches!(
                     step.op,
                     Op::CmpMem {
@@ -1063,6 +1069,43 @@ fn input_value<'ix>(ix: &'ix Index<'ix>, fields: &TextFields) -> Found<(usize, V
             "FieldState::value has no clear winner: {ranked:x?}"
         )),
     }
+}
+
+/// Whether `opening` loads the tag byte of the `SharedString` at `state` and compares it with
+/// [`ARC_STRING`], as `FieldState::value` opens on arm64 (`ldrb w9, [x0, #0x98]!; cmp w9, #0x19`
+/// on macOS 2.0.101321). The `add x0, x1, #0x28` an entity read opens with is no tag test, which
+/// x86-64's looser test would take for one (P.89).
+fn loads_tag(opening: &[Step], state: Reg) -> bool {
+    opening.iter().enumerate().any(|(at, step)| {
+        let loaded = match (step.op, step.native) {
+            (
+                Op::Load {
+                    reg, base, size: 1, ..
+                },
+                _,
+            ) if base == state => Some(reg),
+            // A pre-indexed load (`ldrb w9, [x0, #0x98]!`), which lowers to `Op::Other`.
+            (
+                _,
+                crate::index::Native::Arm64(crate::arm64::Insn::Writeback {
+                    rt,
+                    rn,
+                    imm,
+                    load: true,
+                }),
+            ) if rn == state && imm > 0 => Some(rt),
+            _ => None,
+        };
+        loaded.is_some_and(|reg| {
+            opening[at + 1..].iter().take(2).any(|next| {
+                next.op
+                    == Op::Cmp {
+                        reg,
+                        value: ARC_STRING,
+                    }
+            })
+        })
+    })
 }
 
 /// The first `FieldState` read copy (`element_input_read`) that a small reader calls first, with
