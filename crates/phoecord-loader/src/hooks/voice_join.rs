@@ -77,6 +77,22 @@ impl Clicks {
     /// joins and forgets the first; any other click is remembered and skipped. A `now` before the
     /// first click never counts as a double click.
     pub fn click(&mut self, channel: u64, now: Duration, window: Duration) -> Click {
+        self.click_in(channel, None, now, window)
+    }
+
+    /// Like [`Clicks::click`], knowing the channel you are connected to (`own`): a click on it
+    /// joins at once (the client opens it as it does on a single click) and does not touch the
+    /// click pending on another channel.
+    pub fn click_in(
+        &mut self,
+        channel: u64,
+        own: Option<u64>,
+        now: Duration,
+        window: Duration,
+    ) -> Click {
+        if own == Some(channel) {
+            return Click::Join;
+        }
         let double = self.last.take().is_some_and(|(last, at)| {
             last == channel && now.checked_sub(at).is_some_and(|gap| gap <= window)
         });
@@ -128,11 +144,11 @@ mod install {
     /// Whether the join of `channel` may run now.
     fn allow(channel: u64) -> bool {
         let window = Duration::from_millis(WINDOW_MS.load(Ordering::Relaxed));
-        let click =
-            CLICKS
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .click(channel, now(), window);
+        let own = phoecord_plugins::voice_chat_double_click::own_channel();
+        let click = CLICKS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .click_in(channel, own, now(), window);
         if click == Click::Skip
             && HINT.load(Ordering::Relaxed)
             && let Some((title, body)) = HINT_TEXT.get()
@@ -288,6 +304,18 @@ mod tests {
         assert_eq!(c.click(7, ms(700), ms(500)), Click::Skip);
         // Exactly on the edge still counts.
         assert_eq!(c.click(7, ms(1200), ms(500)), Click::Join);
+    }
+
+    #[test]
+    fn a_single_click_on_the_channel_you_are_in_joins_at_once() {
+        let mut c = Clicks::new();
+        assert_eq!(c.click_in(7, Some(7), ms(0), ms(500)), Click::Join);
+        // Another channel still needs two clicks, and the own one in between does not spoil them.
+        assert_eq!(c.click_in(8, Some(7), ms(10), ms(500)), Click::Skip);
+        assert_eq!(c.click_in(7, Some(7), ms(20), ms(500)), Click::Join);
+        assert_eq!(c.click_in(8, Some(7), ms(30), ms(500)), Click::Join);
+        // Not connected: every channel needs two clicks.
+        assert_eq!(c.click_in(7, None, ms(1000), ms(500)), Click::Skip);
     }
 
     #[test]

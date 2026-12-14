@@ -103,6 +103,11 @@ impl Call {
         self.lock().map(|(_, since)| since.elapsed())
     }
 
+    /// The channel of the call you are in; `None` when you are not.
+    pub fn channel(&self) -> Option<u64> {
+        self.lock().map(|(channel, _)| channel)
+    }
+
     /// Whether you share your screen in the call you are in.
     pub fn streaming(&self) -> bool {
         self.lock().is_some() && self.streaming.load(Ordering::Acquire)
