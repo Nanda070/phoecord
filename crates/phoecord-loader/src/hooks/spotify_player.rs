@@ -40,15 +40,33 @@ use std::time::Duration;
 /// The click keys of the player's buttons: past the chat bar's and the avatars'.
 pub const SPOTIFY_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (6 << 20);
 
-/// The buttons, left to right: what the plugin is told (`UiEvent::PlayerAction`), the glyph and
-/// the element id of the block.
-pub const BUTTONS: [(&str, &str, &str); 5] = [
-    ("shuffle", "🔀", "spotify-shuffle"),
-    ("previous", "⏮", "spotify-previous"),
-    ("toggle", "⏯", "spotify-toggle"),
-    ("next", "⏭", "spotify-next"),
-    ("repeat", "🔁", "spotify-repeat"),
+/// The buttons, left to right: what the plugin is told (`UiEvent::PlayerAction`), the glyph,
+/// the element id of the block and the client's bundled icon drawn in place of the glyph (gray
+/// vectors, as Vencord's; the glyph stays where the icon cannot be built). The client has no
+/// shuffle icon: its left and right arrows stand in. The card shows only while a track plays, so
+/// the toggle is a pause.
+pub const BUTTONS: [(&str, &str, &str, &str); 5] = [
+    (
+        "shuffle",
+        "🔀",
+        "spotify-shuffle",
+        "icons/ArrowsLeftRight.svg",
+    ),
+    (
+        "previous",
+        "⏮",
+        "spotify-previous",
+        "icons/SkipBackward.svg",
+    ),
+    ("toggle", "⏯", "spotify-toggle", "icons/Pause.svg"),
+    ("next", "⏭", "spotify-next", "icons/SkipForward.svg"),
+    ("repeat", "🔁", "spotify-repeat", "icons/Refresh.svg"),
 ];
+
+/// The side of a button's icon.
+const BUTTON_ICON: f32 = 18.0;
+/// A button icon's colour: Discord's interactive gray.
+const BUTTON_COLOR: u32 = 0xb5_ba_c1;
 
 /// What is playing, as the card draws it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -432,7 +450,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
         let mut rows = vec![top];
         if b.clicks.is_some() {
             let mut buttons = Vec::new();
-            for (i, (_, glyph, id)) in BUTTONS.iter().enumerate() {
+            for (i, (_, glyph, id, icon)) in BUTTONS.iter().enumerate() {
                 let style = Style {
                     padding: Some(Edges::xy(8.0, 4.0)),
                     pointer: true,
@@ -441,6 +459,9 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
                     ..Style::default()
                 };
                 // SAFETY: the caller's contract.
+                let child = unsafe { b.icon(icon, BUTTON_ICON, BUTTON_COLOR) }
+                    .unwrap_or(Child::Text(glyph));
+                // SAFETY: the caller's contract.
                 let built = unsafe {
                     b.block(&Block {
                         style,
@@ -448,7 +469,7 @@ impl<M: Memory + Send + Sync + 'static, N: NowPlaying> SpotifyPlayerHook<M, N> {
                             id,
                             key: SPOTIFY_KEYS + i,
                         }),
-                        children: &[Child::Text(glyph)],
+                        children: &[child],
                         ..Block::default()
                     })
                 }
@@ -667,7 +688,7 @@ mod tests {
         // SAFETY: as above.
         unsafe { h.begin(stack.as_mut_ptr() as usize) };
         let drawn = texts();
-        for (_, glyph, _) in BUTTONS {
+        for (_, glyph, _, _) in BUTTONS {
             assert!(drawn.iter().any(|t| t == glyph), "{glyph}: {drawn:?}");
         }
         assert_eq!(

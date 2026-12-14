@@ -837,6 +837,11 @@ pub fn profile_kit(
         Ok(images) => builders = builders.with_images(images),
         Err(e) => log.log(&format!("profile surface: no pictures ({e})")),
     }
+    // PlatformIndicators' pills draw the client's own icons; without them, their glyphs.
+    match located_icons(base) {
+        Ok(icons) => builders = builders.with_icons(icons),
+        Err(e) => log.log(&format!("profile surface: no icons, glyphs only ({e})")),
+    }
     let shared = crate::hooks::profile::KitShared::new(frames.is_some());
     if builders.clicks.is_some() && !shared.route() {
         log.log("profile surface: clicks not routed");
@@ -3821,6 +3826,11 @@ pub fn spotify_player_surface(
         Ok(images) => builders = builders.with_images(images),
         Err(e) => log.log(&format!("spotify player: no cover ({e})")),
     }
+    // The buttons are the client's own icons; without them, their glyphs.
+    match located_icons(base) {
+        Ok(icons) => builders = builders.with_icons(icons),
+        Err(e) => log.log(&format!("spotify player: no icons, glyphs only ({e})")),
+    }
     match scan.element_clicks() {
         Ok(clicks) => {
             // SAFETY: each address is the unique match of that function's locator in this image.
@@ -3831,7 +3841,7 @@ pub fn spotify_player_surface(
                 )
             });
             let routed = crate::hooks::click::route(spotify_player::SPOTIFY_KEYS, |key, _app| {
-                let Some((action, _, _)) = spotify_player::BUTTONS.get(key) else {
+                let Some((action, _, _, _)) = spotify_player::BUTTONS.get(key) else {
                     return;
                 };
                 // Spotify's API is called from the plugin: never on the UI thread. In-process the
