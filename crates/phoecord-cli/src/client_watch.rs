@@ -62,7 +62,7 @@ impl Tracker {
             return Verdict::Keep;
         }
         let since = *self.last_seen.get_or_insert(now);
-        if now.saturating_sub(since) >= GRACE {
+        if now.saturating_sub(since) > GRACE {
             Verdict::Stop
         } else {
             Verdict::Keep
@@ -203,6 +203,7 @@ mod tests {
         let s = Duration::from_secs;
         assert_eq!(t.look(s(0), false), Verdict::Keep);
         assert_eq!(t.look(s(9), false), Verdict::Keep);
-        assert_eq!(t.look(s(10), false), Verdict::Stop);
+        assert_eq!(t.look(s(10), false), Verdict::Keep);
+        assert_eq!(t.look(s(12), false), Verdict::Stop);
     }
 }
