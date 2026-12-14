@@ -1924,8 +1924,8 @@ pub fn prepare_linux_settings(
 
 /// The settings section on macOS (P.89): as [`prepare_linux_settings`], with every client function
 /// that returns through `x8` called through a thunk (`crate::macos::call::sret_thunk`). The
-/// page's extras whose arm64 shapes are not read yet (styling, text fields, frame requests, the
-/// dismiss stack, the pane's title) stay off; the page works without them.
+/// page's extras whose arm64 shapes are not read yet (frame requests, the dismiss stack) stay
+/// off; the page works without them.
 #[cfg(target_os = "macos")]
 pub fn prepare_macos_settings(
     log: &Logger,
@@ -2024,9 +2024,39 @@ pub fn prepare_macos_settings(
             builders
         }
     };
+    // Text fields: the field's constructor (`cx.new`, `(app, window)` with the entity out in
+    // `x8`), the element over it, its `into_any_element` and `FieldState::value` all return
+    // through the slot, so each is called through a thunk; `Entity::read` returns a pointer and
+    // `__rust_dealloc` nothing, so they are called as they are.
+    let inputs = crate::hooks::input::bar_len_for_build(build)
+        .ok_or_else(|| "the text field's size is not known on this build".to_owned())
+        .and_then(|len| {
+            scan.element_input()
+                .map(|input| (input, len))
+                .map_err(|e| e.to_string())
+        });
+    let builders = match inputs {
+        // SAFETY: each address is the unique match of that function's locator in this image, or
+        // a thunk calling it the arm64 way.
+        Ok((input, bar_len)) => builders.with_inputs(unsafe {
+            crate::hooks::input::Inputs::at(
+                thunk(input.rva),
+                thunk(input.target.bar_rva),
+                thunk(input.target.into_any_rva),
+                abs(input.target.read_rva),
+                thunk(input.target.value_rva),
+                abs(input.target.dealloc_rva),
+                bar_len,
+            )
+        }),
+        Err(e) => {
+            log.log(&format!("settings page: no text fields ({e})"));
+            builders
+        }
+    };
     log.log(
-        "settings page: without text fields, frame requests or the dismiss stack (their arm64 \
-         shapes are not read yet)",
+        "settings page: without frame requests or the dismiss stack (their arm64 shapes are not \
+         read yet)",
     );
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
