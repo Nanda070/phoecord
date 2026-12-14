@@ -187,7 +187,7 @@ mod testutil;
 
 /// The built-in plugins' own strings as `(plugin id, language, Fluent text)`: one file per plugin
 /// and language, `crates/phoecord-plugins/i18n/<lang>/<plugin id>.ftl`. A plugin without a file
-/// has no strings of its own. `scripts/check_i18n.py` checks `ru` against `en`.
+/// has no strings of its own. `scripts/check_i18n.py` checks `ru` (and `pl`) against `en`.
 pub const I18N: &[(&str, &str, &str)] = &[
     (
         "permissions_viewer",
@@ -200,6 +200,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/permissions_viewer.ftl"),
     ),
     (
+        "permissions_viewer",
+        "pl",
+        include_str!("../i18n/pl/permissions_viewer.ftl"),
+    ),
+    (
         "better_sessions",
         "en",
         include_str!("../i18n/en/better_sessions.ftl"),
@@ -209,8 +214,14 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/better_sessions.ftl"),
     ),
+    (
+        "better_sessions",
+        "pl",
+        include_str!("../i18n/pl/better_sessions.ftl"),
+    ),
     ("commands", "en", include_str!("../i18n/en/commands.ftl")),
     ("commands", "ru", include_str!("../i18n/ru/commands.ftl")),
+    ("commands", "pl", include_str!("../i18n/pl/commands.ftl")),
     (
         "custom_commands",
         "en",
@@ -220,6 +231,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "custom_commands",
         "ru",
         include_str!("../i18n/ru/custom_commands.ftl"),
+    ),
+    (
+        "custom_commands",
+        "pl",
+        include_str!("../i18n/pl/custom_commands.ftl"),
     ),
     (
         "custom_rpc",
@@ -232,6 +248,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/custom_rpc.ftl"),
     ),
     (
+        "custom_rpc",
+        "pl",
+        include_str!("../i18n/pl/custom_rpc.ftl"),
+    ),
+    (
         "follow_user",
         "en",
         include_str!("../i18n/en/follow_user.ftl"),
@@ -240,6 +261,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "follow_user",
         "ru",
         include_str!("../i18n/ru/follow_user.ftl"),
+    ),
+    (
+        "follow_user",
+        "pl",
+        include_str!("../i18n/pl/follow_user.ftl"),
     ),
     (
         "friend_invites",
@@ -252,6 +278,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/friend_invites.ftl"),
     ),
     (
+        "friend_invites",
+        "pl",
+        include_str!("../i18n/pl/friend_invites.ftl"),
+    ),
+    (
         "pause_invites_forever",
         "en",
         include_str!("../i18n/en/pause_invites_forever.ftl"),
@@ -261,8 +292,14 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/pause_invites_forever.ftl"),
     ),
+    (
+        "pause_invites_forever",
+        "pl",
+        include_str!("../i18n/pl/pause_invites_forever.ftl"),
+    ),
     ("petpet", "en", include_str!("../i18n/en/petpet.ftl")),
     ("petpet", "ru", include_str!("../i18n/ru/petpet.ftl")),
+    ("petpet", "pl", include_str!("../i18n/pl/petpet.ftl")),
     (
         "quest_master",
         "en",
@@ -274,6 +311,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/quest_master.ftl"),
     ),
     (
+        "quest_master",
+        "pl",
+        include_str!("../i18n/pl/quest_master.ftl"),
+    ),
+    (
         "relationship_notifier",
         "en",
         include_str!("../i18n/en/relationship_notifier.ftl"),
@@ -283,10 +325,17 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/relationship_notifier.ftl"),
     ),
+    (
+        "relationship_notifier",
+        "pl",
+        include_str!("../i18n/pl/relationship_notifier.ftl"),
+    ),
     ("review_db", "en", include_str!("../i18n/en/review_db.ftl")),
     ("review_db", "ru", include_str!("../i18n/ru/review_db.ftl")),
+    ("review_db", "pl", include_str!("../i18n/pl/review_db.ftl")),
     ("rmcord", "en", include_str!("../i18n/en/rmcord.ftl")),
     ("rmcord", "ru", include_str!("../i18n/ru/rmcord.ftl")),
+    ("rmcord", "pl", include_str!("../i18n/pl/rmcord.ftl")),
     (
         "silent_delete",
         "en",
@@ -298,6 +347,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/silent_delete.ftl"),
     ),
     (
+        "silent_delete",
+        "pl",
+        include_str!("../i18n/pl/silent_delete.ftl"),
+    ),
+    (
         "spotify_share_commands",
         "en",
         include_str!("../i18n/en/spotify_share_commands.ftl"),
@@ -307,8 +361,14 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/spotify_share_commands.ftl"),
     ),
+    (
+        "spotify_share_commands",
+        "pl",
+        include_str!("../i18n/pl/spotify_share_commands.ftl"),
+    ),
     ("translate", "en", include_str!("../i18n/en/translate.ftl")),
     ("translate", "ru", include_str!("../i18n/ru/translate.ftl")),
+    ("translate", "pl", include_str!("../i18n/pl/translate.ftl")),
     (
         "unsuppress_embeds",
         "en",
@@ -318,6 +378,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "unsuppress_embeds",
         "ru",
         include_str!("../i18n/ru/unsuppress_embeds.ftl"),
+    ),
+    (
+        "unsuppress_embeds",
+        "pl",
+        include_str!("../i18n/pl/unsuppress_embeds.ftl"),
     ),
     (
         "view_icons",
@@ -330,6 +395,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/view_icons.ftl"),
     ),
     (
+        "view_icons",
+        "pl",
+        include_str!("../i18n/pl/view_icons.ftl"),
+    ),
+    (
         "better_role_dot",
         "en",
         include_str!("../i18n/en/better_role_dot.ftl"),
@@ -338,6 +408,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "better_role_dot",
         "ru",
         include_str!("../i18n/ru/better_role_dot.ftl"),
+    ),
+    (
+        "better_role_dot",
+        "pl",
+        include_str!("../i18n/pl/better_role_dot.ftl"),
     ),
     (
         "copy_user_urls",
@@ -350,6 +425,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/copy_user_urls.ftl"),
     ),
     (
+        "copy_user_urls",
+        "pl",
+        include_str!("../i18n/pl/copy_user_urls.ftl"),
+    ),
+    (
         "image_zoom",
         "en",
         include_str!("../i18n/en/image_zoom.ftl"),
@@ -358,6 +438,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "image_zoom",
         "ru",
         include_str!("../i18n/ru/image_zoom.ftl"),
+    ),
+    (
+        "image_zoom",
+        "pl",
+        include_str!("../i18n/pl/image_zoom.ftl"),
     ),
     (
         "picture_in_picture",
@@ -370,6 +455,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/picture_in_picture.ftl"),
     ),
     (
+        "picture_in_picture",
+        "pl",
+        include_str!("../i18n/pl/picture_in_picture.ftl"),
+    ),
+    (
         "image_filename",
         "en",
         include_str!("../i18n/en/image_filename.ftl"),
@@ -378,6 +468,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "image_filename",
         "ru",
         include_str!("../i18n/ru/image_filename.ftl"),
+    ),
+    (
+        "image_filename",
+        "pl",
+        include_str!("../i18n/pl/image_filename.ftl"),
     ),
     (
         "reveal_all_spoilers",
@@ -390,6 +485,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/reveal_all_spoilers.ftl"),
     ),
     (
+        "reveal_all_spoilers",
+        "pl",
+        include_str!("../i18n/pl/reveal_all_spoilers.ftl"),
+    ),
+    (
         "copy_emoji_markdown",
         "en",
         include_str!("../i18n/en/copy_emoji_markdown.ftl"),
@@ -398,6 +498,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "copy_emoji_markdown",
         "ru",
         include_str!("../i18n/ru/copy_emoji_markdown.ftl"),
+    ),
+    (
+        "copy_emoji_markdown",
+        "pl",
+        include_str!("../i18n/pl/copy_emoji_markdown.ftl"),
     ),
     (
         "add_attachments",
@@ -410,6 +515,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/add_attachments.ftl"),
     ),
     (
+        "add_attachments",
+        "pl",
+        include_str!("../i18n/pl/add_attachments.ftl"),
+    ),
+    (
         "copy_file_contents",
         "en",
         include_str!("../i18n/en/copy_file_contents.ftl"),
@@ -418,6 +528,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "copy_file_contents",
         "ru",
         include_str!("../i18n/ru/copy_file_contents.ftl"),
+    ),
+    (
+        "copy_file_contents",
+        "pl",
+        include_str!("../i18n/pl/copy_file_contents.ftl"),
     ),
     (
         "one_ping_per_dm",
@@ -430,6 +545,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/one_ping_per_dm.ftl"),
     ),
     (
+        "one_ping_per_dm",
+        "pl",
+        include_str!("../i18n/pl/one_ping_per_dm.ftl"),
+    ),
+    (
         "sort_friend_requests",
         "en",
         include_str!("../i18n/en/sort_friend_requests.ftl"),
@@ -438,6 +558,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "sort_friend_requests",
         "ru",
         include_str!("../i18n/ru/sort_friend_requests.ftl"),
+    ),
+    (
+        "sort_friend_requests",
+        "pl",
+        include_str!("../i18n/pl/sort_friend_requests.ftl"),
     ),
     (
         "preview_message",
@@ -450,6 +575,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/preview_message.ftl"),
     ),
     (
+        "preview_message",
+        "pl",
+        include_str!("../i18n/pl/preview_message.ftl"),
+    ),
+    (
         "jump_to_top",
         "en",
         include_str!("../i18n/en/jump_to_top.ftl"),
@@ -458,6 +588,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "jump_to_top",
         "ru",
         include_str!("../i18n/ru/jump_to_top.ftl"),
+    ),
+    (
+        "jump_to_top",
+        "pl",
+        include_str!("../i18n/pl/jump_to_top.ftl"),
     ),
     (
         "permission_free_will",
@@ -478,6 +613,15 @@ pub const I18N: &[(&str, &str, &str)] = &[
         ),
     ),
     (
+        "permission_free_will",
+        "pl",
+        concat!(
+            include_str!("../i18n/pl/permission_free_will.ftl"),
+            "\n",
+            include_str!("../i18n/pl/permissions_viewer.ftl"),
+        ),
+    ),
+    (
         "full_search_context",
         "en",
         include_str!("../i18n/en/full_search_context.ftl"),
@@ -486,6 +630,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "full_search_context",
         "ru",
         include_str!("../i18n/ru/full_search_context.ftl"),
+    ),
+    (
+        "full_search_context",
+        "pl",
+        include_str!("../i18n/pl/full_search_context.ftl"),
     ),
     (
         "hide_media",
@@ -498,6 +647,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/hide_media.ftl"),
     ),
     (
+        "hide_media",
+        "pl",
+        include_str!("../i18n/pl/hide_media.ftl"),
+    ),
+    (
         "replace_google_search",
         "en",
         include_str!("../i18n/en/replace_google_search.ftl"),
@@ -506,6 +660,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "replace_google_search",
         "ru",
         include_str!("../i18n/ru/replace_google_search.ftl"),
+    ),
+    (
+        "replace_google_search",
+        "pl",
+        include_str!("../i18n/pl/replace_google_search.ftl"),
     ),
     (
         "direct_file_download",
@@ -518,6 +677,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/direct_file_download.ftl"),
     ),
     (
+        "direct_file_download",
+        "pl",
+        include_str!("../i18n/pl/direct_file_download.ftl"),
+    ),
+    (
         "reverse_image_search",
         "en",
         include_str!("../i18n/en/reverse_image_search.ftl"),
@@ -527,8 +691,14 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/reverse_image_search.ftl"),
     ),
+    (
+        "reverse_image_search",
+        "pl",
+        include_str!("../i18n/pl/reverse_image_search.ftl"),
+    ),
     ("view_raw", "en", include_str!("../i18n/en/view_raw.ftl")),
     ("view_raw", "ru", include_str!("../i18n/ru/view_raw.ftl")),
+    ("view_raw", "pl", include_str!("../i18n/pl/view_raw.ftl")),
     (
         "voice_chat_utilities",
         "en",
@@ -538,6 +708,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "voice_chat_utilities",
         "ru",
         include_str!("../i18n/ru/voice_chat_utilities.ftl"),
+    ),
+    (
+        "voice_chat_utilities",
+        "pl",
+        include_str!("../i18n/pl/voice_chat_utilities.ftl"),
     ),
     (
         "message_click_actions",
@@ -550,6 +725,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/message_click_actions.ftl"),
     ),
     (
+        "message_click_actions",
+        "pl",
+        include_str!("../i18n/pl/message_click_actions.ftl"),
+    ),
+    (
         "shiki_codeblocks",
         "en",
         include_str!("../i18n/en/shiki_codeblocks.ftl"),
@@ -558,6 +738,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "shiki_codeblocks",
         "ru",
         include_str!("../i18n/ru/shiki_codeblocks.ftl"),
+    ),
+    (
+        "shiki_codeblocks",
+        "pl",
+        include_str!("../i18n/pl/shiki_codeblocks.ftl"),
     ),
     (
         "show_connections",
@@ -570,6 +755,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/show_connections.ftl"),
     ),
     (
+        "show_connections",
+        "pl",
+        include_str!("../i18n/pl/show_connections.ftl"),
+    ),
+    (
         "show_timeout_duration",
         "en",
         include_str!("../i18n/en/show_timeout_duration.ftl"),
@@ -578,6 +768,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "show_timeout_duration",
         "ru",
         include_str!("../i18n/ru/show_timeout_duration.ftl"),
+    ),
+    (
+        "show_timeout_duration",
+        "pl",
+        include_str!("../i18n/pl/show_timeout_duration.ftl"),
     ),
     (
         "user_messages_pronouns",
@@ -589,8 +784,14 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/user_messages_pronouns.ftl"),
     ),
+    (
+        "user_messages_pronouns",
+        "pl",
+        include_str!("../i18n/pl/user_messages_pronouns.ftl"),
+    ),
     ("pin_dms", "en", include_str!("../i18n/en/pin_dms.ftl")),
     ("pin_dms", "ru", include_str!("../i18n/ru/pin_dms.ftl")),
+    ("pin_dms", "pl", include_str!("../i18n/pl/pin_dms.ftl")),
     (
         "call_timer",
         "en",
@@ -600,6 +801,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "call_timer",
         "ru",
         include_str!("../i18n/ru/call_timer.ftl"),
+    ),
+    (
+        "call_timer",
+        "pl",
+        include_str!("../i18n/pl/call_timer.ftl"),
     ),
     (
         "bigger_stream_preview",
@@ -612,6 +818,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/bigger_stream_preview.ftl"),
     ),
     (
+        "bigger_stream_preview",
+        "pl",
+        include_str!("../i18n/pl/bigger_stream_preview.ftl"),
+    ),
+    (
         "show_me_your_name",
         "en",
         include_str!("../i18n/en/show_me_your_name.ftl"),
@@ -620,6 +831,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "show_me_your_name",
         "ru",
         include_str!("../i18n/ru/show_me_your_name.ftl"),
+    ),
+    (
+        "show_me_your_name",
+        "pl",
+        include_str!("../i18n/pl/show_me_your_name.ftl"),
     ),
     (
         "unlocked_avatar_zoom",
@@ -632,6 +848,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/unlocked_avatar_zoom.ftl"),
     ),
     (
+        "unlocked_avatar_zoom",
+        "pl",
+        include_str!("../i18n/pl/unlocked_avatar_zoom.ftl"),
+    ),
+    (
         "volume_booster",
         "en",
         include_str!("../i18n/en/volume_booster.ftl"),
@@ -640,6 +861,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "volume_booster",
         "ru",
         include_str!("../i18n/ru/volume_booster.ftl"),
+    ),
+    (
+        "volume_booster",
+        "pl",
+        include_str!("../i18n/pl/volume_booster.ftl"),
     ),
     (
         "voice_download",
@@ -652,6 +878,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/voice_download.ftl"),
     ),
     (
+        "voice_download",
+        "pl",
+        include_str!("../i18n/pl/voice_download.ftl"),
+    ),
+    (
         "voice_messages",
         "en",
         include_str!("../i18n/en/voice_messages.ftl"),
@@ -660,6 +891,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "voice_messages",
         "ru",
         include_str!("../i18n/ru/voice_messages.ftl"),
+    ),
+    (
+        "voice_messages",
+        "pl",
+        include_str!("../i18n/pl/voice_messages.ftl"),
     ),
     (
         "anonymise_file_names",
@@ -672,6 +908,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/anonymise_file_names.ftl"),
     ),
     (
+        "anonymise_file_names",
+        "pl",
+        include_str!("../i18n/pl/anonymise_file_names.ftl"),
+    ),
+    (
         "anti_rickroll",
         "en",
         include_str!("../i18n/en/anti_rickroll.ftl"),
@@ -680,6 +921,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "anti_rickroll",
         "ru",
         include_str!("../i18n/ru/anti_rickroll.ftl"),
+    ),
+    (
+        "anti_rickroll",
+        "pl",
+        include_str!("../i18n/pl/anti_rickroll.ftl"),
     ),
     (
         "better_activities",
@@ -692,6 +938,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/better_activities.ftl"),
     ),
     (
+        "better_activities",
+        "pl",
+        include_str!("../i18n/pl/better_activities.ftl"),
+    ),
+    (
         "clear_urls",
         "en",
         include_str!("../i18n/en/clear_urls.ftl"),
@@ -700,6 +951,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "clear_urls",
         "ru",
         include_str!("../i18n/ru/clear_urls.ftl"),
+    ),
+    (
+        "clear_urls",
+        "pl",
+        include_str!("../i18n/pl/clear_urls.ftl"),
     ),
     (
         "expression_manager",
@@ -712,6 +968,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/expression_manager.ftl"),
     ),
     (
+        "expression_manager",
+        "pl",
+        include_str!("../i18n/pl/expression_manager.ftl"),
+    ),
+    (
         "quick_mention",
         "en",
         include_str!("../i18n/en/quick_mention.ftl"),
@@ -720,6 +981,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "quick_mention",
         "ru",
         include_str!("../i18n/ru/quick_mention.ftl"),
+    ),
+    (
+        "quick_mention",
+        "pl",
+        include_str!("../i18n/pl/quick_mention.ftl"),
     ),
     (
         "quick_reply",
@@ -732,6 +998,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/quick_reply.ftl"),
     ),
     (
+        "quick_reply",
+        "pl",
+        include_str!("../i18n/pl/quick_reply.ftl"),
+    ),
+    (
         "role_color_everywhere",
         "en",
         include_str!("../i18n/en/role_color_everywhere.ftl"),
@@ -742,6 +1013,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/role_color_everywhere.ftl"),
     ),
     (
+        "role_color_everywhere",
+        "pl",
+        include_str!("../i18n/pl/role_color_everywhere.ftl"),
+    ),
+    (
         "typing_tweaks",
         "en",
         include_str!("../i18n/en/typing_tweaks.ftl"),
@@ -750,6 +1026,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "typing_tweaks",
         "ru",
         include_str!("../i18n/ru/typing_tweaks.ftl"),
+    ),
+    (
+        "typing_tweaks",
+        "pl",
+        include_str!("../i18n/pl/typing_tweaks.ftl"),
     ),
     // P.40: NoTypingAnimation's plain typing line says it in TypingTweaks' words.
     (
@@ -763,6 +1044,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/typing_tweaks.ftl"),
     ),
     (
+        "no_typing_animation",
+        "pl",
+        include_str!("../i18n/pl/typing_tweaks.ftl"),
+    ),
+    (
         "typing_indicator",
         "en",
         include_str!("../i18n/en/typing_indicator.ftl"),
@@ -772,8 +1058,14 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/typing_indicator.ftl"),
     ),
+    (
+        "typing_indicator",
+        "pl",
+        include_str!("../i18n/pl/typing_indicator.ftl"),
+    ),
     ("dearrow", "en", include_str!("../i18n/en/dearrow.ftl")),
     ("dearrow", "ru", include_str!("../i18n/ru/dearrow.ftl")),
+    ("dearrow", "pl", include_str!("../i18n/pl/dearrow.ftl")),
     (
         "experiments",
         "en",
@@ -783,6 +1075,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "experiments",
         "ru",
         include_str!("../i18n/ru/experiments.ftl"),
+    ),
+    (
+        "experiments",
+        "pl",
+        include_str!("../i18n/pl/experiments.ftl"),
     ),
     (
         "fake_deafen",
@@ -795,6 +1092,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/fake_deafen.ftl"),
     ),
     (
+        "fake_deafen",
+        "pl",
+        include_str!("../i18n/pl/fake_deafen.ftl"),
+    ),
+    (
         "show_hidden_things",
         "en",
         include_str!("../i18n/en/show_hidden_things.ftl"),
@@ -803,6 +1105,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "show_hidden_things",
         "ru",
         include_str!("../i18n/ru/show_hidden_things.ftl"),
+    ),
+    (
+        "show_hidden_things",
+        "pl",
+        include_str!("../i18n/pl/show_hidden_things.ftl"),
     ),
     (
         "fake_nitro",
@@ -815,6 +1122,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/fake_nitro.ftl"),
     ),
     (
+        "fake_nitro",
+        "pl",
+        include_str!("../i18n/pl/fake_nitro.ftl"),
+    ),
+    (
         "fake_profile_themes",
         "en",
         include_str!("../i18n/en/fake_profile_themes.ftl"),
@@ -823,6 +1135,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "fake_profile_themes",
         "ru",
         include_str!("../i18n/ru/fake_profile_themes.ftl"),
+    ),
+    (
+        "fake_profile_themes",
+        "pl",
+        include_str!("../i18n/pl/fake_profile_themes.ftl"),
     ),
     (
         "fix_images_quality",
@@ -834,8 +1151,14 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/fix_images_quality.ftl"),
     ),
+    (
+        "fix_images_quality",
+        "pl",
+        include_str!("../i18n/pl/fix_images_quality.ftl"),
+    ),
     ("gif_names", "en", include_str!("../i18n/en/gif_names.ftl")),
     ("gif_names", "ru", include_str!("../i18n/ru/gif_names.ftl")),
+    ("gif_names", "pl", include_str!("../i18n/pl/gif_names.ftl")),
     (
         "server_list_indicators",
         "en",
@@ -845,6 +1168,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "server_list_indicators",
         "ru",
         include_str!("../i18n/ru/server_list_indicators.ftl"),
+    ),
+    (
+        "server_list_indicators",
+        "pl",
+        include_str!("../i18n/pl/server_list_indicators.ftl"),
     ),
     (
         "gif_provider_switcher",
@@ -857,6 +1185,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/gif_provider_switcher.ftl"),
     ),
     (
+        "gif_provider_switcher",
+        "pl",
+        include_str!("../i18n/pl/gif_provider_switcher.ftl"),
+    ),
+    (
         "implicit_relationships",
         "en",
         include_str!("../i18n/en/implicit_relationships.ftl"),
@@ -865,6 +1198,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "implicit_relationships",
         "ru",
         include_str!("../i18n/ru/implicit_relationships.ftl"),
+    ),
+    (
+        "implicit_relationships",
+        "pl",
+        include_str!("../i18n/pl/implicit_relationships.ftl"),
     ),
     (
         "user_voice_show",
@@ -877,6 +1215,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/user_voice_show.ftl"),
     ),
     (
+        "user_voice_show",
+        "pl",
+        include_str!("../i18n/pl/user_voice_show.ftl"),
+    ),
+    (
         "message_latency",
         "en",
         include_str!("../i18n/en/message_latency.ftl"),
@@ -885,6 +1228,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "message_latency",
         "ru",
         include_str!("../i18n/ru/message_latency.ftl"),
+    ),
+    (
+        "message_latency",
+        "pl",
+        include_str!("../i18n/pl/message_latency.ftl"),
     ),
     (
         "message_link_embeds",
@@ -897,6 +1245,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/message_link_embeds.ftl"),
     ),
     (
+        "message_link_embeds",
+        "pl",
+        include_str!("../i18n/pl/message_link_embeds.ftl"),
+    ),
+    (
         "message_logger",
         "en",
         include_str!("../i18n/en/message_logger.ftl"),
@@ -905,6 +1258,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "message_logger",
         "ru",
         include_str!("../i18n/ru/message_logger.ftl"),
+    ),
+    (
+        "message_logger",
+        "pl",
+        include_str!("../i18n/pl/message_logger.ftl"),
     ),
     (
         "music_rich_presence",
@@ -917,6 +1275,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/music_rich_presence.ftl"),
     ),
     (
+        "music_rich_presence",
+        "pl",
+        include_str!("../i18n/pl/music_rich_presence.ftl"),
+    ),
+    (
         "new_guild_settings",
         "en",
         include_str!("../i18n/en/new_guild_settings.ftl"),
@@ -925,6 +1288,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "new_guild_settings",
         "ru",
         include_str!("../i18n/ru/new_guild_settings.ftl"),
+    ),
+    (
+        "new_guild_settings",
+        "pl",
+        include_str!("../i18n/pl/new_guild_settings.ftl"),
     ),
     (
         "no_blocked_messages",
@@ -937,6 +1305,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/no_blocked_messages.ftl"),
     ),
     (
+        "no_blocked_messages",
+        "pl",
+        include_str!("../i18n/pl/no_blocked_messages.ftl"),
+    ),
+    (
         "no_reply_mention",
         "en",
         include_str!("../i18n/en/no_reply_mention.ftl"),
@@ -945,6 +1318,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "no_reply_mention",
         "ru",
         include_str!("../i18n/ru/no_reply_mention.ftl"),
+    ),
+    (
+        "no_reply_mention",
+        "pl",
+        include_str!("../i18n/pl/no_reply_mention.ftl"),
     ),
     (
         "override_forum_defaults",
@@ -957,6 +1335,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/override_forum_defaults.ftl"),
     ),
     (
+        "override_forum_defaults",
+        "pl",
+        include_str!("../i18n/pl/override_forum_defaults.ftl"),
+    ),
+    (
         "read_all_notifications_button",
         "en",
         include_str!("../i18n/en/read_all_notifications_button.ftl"),
@@ -965,6 +1348,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "read_all_notifications_button",
         "ru",
         include_str!("../i18n/ru/read_all_notifications_button.ftl"),
+    ),
+    (
+        "read_all_notifications_button",
+        "pl",
+        include_str!("../i18n/pl/read_all_notifications_button.ftl"),
     ),
     (
         "send_timestamps",
@@ -977,6 +1365,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/send_timestamps.ftl"),
     ),
     (
+        "send_timestamps",
+        "pl",
+        include_str!("../i18n/pl/send_timestamps.ftl"),
+    ),
+    (
         "silent_message_toggle",
         "en",
         include_str!("../i18n/en/silent_message_toggle.ftl"),
@@ -985,6 +1378,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "silent_message_toggle",
         "ru",
         include_str!("../i18n/ru/silent_message_toggle.ftl"),
+    ),
+    (
+        "silent_message_toggle",
+        "pl",
+        include_str!("../i18n/pl/silent_message_toggle.ftl"),
     ),
     (
         "silent_typing",
@@ -997,6 +1395,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/silent_typing.ftl"),
     ),
     (
+        "silent_typing",
+        "pl",
+        include_str!("../i18n/pl/silent_typing.ftl"),
+    ),
+    (
         "valid_reply",
         "en",
         include_str!("../i18n/en/valid_reply.ftl"),
@@ -1005,6 +1408,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "valid_reply",
         "ru",
         include_str!("../i18n/ru/valid_reply.ftl"),
+    ),
+    (
+        "valid_reply",
+        "pl",
+        include_str!("../i18n/pl/valid_reply.ftl"),
     ),
     (
         "valid_user",
@@ -1017,6 +1425,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/valid_user.ftl"),
     ),
     (
+        "valid_user",
+        "pl",
+        include_str!("../i18n/pl/valid_user.ftl"),
+    ),
+    (
         "block_keywords",
         "en",
         include_str!("../i18n/en/block_keywords.ftl"),
@@ -1025,6 +1438,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "block_keywords",
         "ru",
         include_str!("../i18n/ru/block_keywords.ftl"),
+    ),
+    (
+        "block_keywords",
+        "pl",
+        include_str!("../i18n/pl/block_keywords.ftl"),
     ),
     (
         "fix_embeds",
@@ -1037,6 +1455,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/fix_embeds.ftl"),
     ),
     (
+        "fix_embeds",
+        "pl",
+        include_str!("../i18n/pl/fix_embeds.ftl"),
+    ),
+    (
         "spoiler_mode",
         "en",
         include_str!("../i18n/en/spoiler_mode.ftl"),
@@ -1045,6 +1468,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "spoiler_mode",
         "ru",
         include_str!("../i18n/ru/spoiler_mode.ftl"),
+    ),
+    (
+        "spoiler_mode",
+        "pl",
+        include_str!("../i18n/pl/spoiler_mode.ftl"),
     ),
     (
         "keyword_notify",
@@ -1056,8 +1484,14 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/keyword_notify.ftl"),
     ),
+    (
+        "keyword_notify",
+        "pl",
+        include_str!("../i18n/pl/keyword_notify.ftl"),
+    ),
     ("usrbg", "en", include_str!("../i18n/en/usrbg.ftl")),
     ("usrbg", "ru", include_str!("../i18n/ru/usrbg.ftl")),
+    ("usrbg", "pl", include_str!("../i18n/pl/usrbg.ftl")),
     (
         "global_badges",
         "en",
@@ -1067,6 +1501,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "global_badges",
         "ru",
         include_str!("../i18n/ru/global_badges.ftl"),
+    ),
+    (
+        "global_badges",
+        "pl",
+        include_str!("../i18n/pl/global_badges.ftl"),
     ),
     (
         "spotify_tweaks",
@@ -1079,6 +1518,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/spotify_tweaks.ftl"),
     ),
     (
+        "spotify_tweaks",
+        "pl",
+        include_str!("../i18n/pl/spotify_tweaks.ftl"),
+    ),
+    (
         "no_animations",
         "en",
         include_str!("../i18n/en/no_animations.ftl"),
@@ -1087,6 +1531,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "no_animations",
         "ru",
         include_str!("../i18n/ru/no_animations.ftl"),
+    ),
+    (
+        "no_animations",
+        "pl",
+        include_str!("../i18n/pl/no_animations.ftl"),
     ),
     (
         "better_settings",
@@ -1099,6 +1548,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/better_settings.ftl"),
     ),
     (
+        "better_settings",
+        "pl",
+        include_str!("../i18n/pl/better_settings.ftl"),
+    ),
+    (
         "fix_spotify_embeds",
         "en",
         include_str!("../i18n/en/fix_spotify_embeds.ftl"),
@@ -1107,6 +1561,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "fix_spotify_embeds",
         "ru",
         include_str!("../i18n/ru/fix_spotify_embeds.ftl"),
+    ),
+    (
+        "fix_spotify_embeds",
+        "pl",
+        include_str!("../i18n/pl/fix_spotify_embeds.ftl"),
     ),
     (
         "better_youtube_embeds",
@@ -1119,6 +1578,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/better_youtube_embeds.ftl"),
     ),
     (
+        "better_youtube_embeds",
+        "pl",
+        include_str!("../i18n/pl/better_youtube_embeds.ftl"),
+    ),
+    (
         "voice_chat_double_click",
         "en",
         include_str!("../i18n/en/voice_chat_double_click.ftl"),
@@ -1127,6 +1591,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "voice_chat_double_click",
         "ru",
         include_str!("../i18n/ru/voice_chat_double_click.ftl"),
+    ),
+    (
+        "voice_chat_double_click",
+        "pl",
+        include_str!("../i18n/pl/voice_chat_double_click.ftl"),
     ),
     (
         "no_pending_count",
@@ -1139,6 +1608,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/no_pending_count.ftl"),
     ),
     (
+        "no_pending_count",
+        "pl",
+        include_str!("../i18n/pl/no_pending_count.ftl"),
+    ),
+    (
         "disable_call_idle",
         "en",
         include_str!("../i18n/en/disable_call_idle.ftl"),
@@ -1147,6 +1621,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "disable_call_idle",
         "ru",
         include_str!("../i18n/ru/disable_call_idle.ftl"),
+    ),
+    (
+        "disable_call_idle",
+        "pl",
+        include_str!("../i18n/pl/disable_call_idle.ftl"),
     ),
     (
         "more_quick_reactions",
@@ -1159,6 +1638,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/more_quick_reactions.ftl"),
     ),
     (
+        "more_quick_reactions",
+        "pl",
+        include_str!("../i18n/pl/more_quick_reactions.ftl"),
+    ),
+    (
         "client_theme",
         "en",
         include_str!("../i18n/en/client_theme.ftl"),
@@ -1168,8 +1652,14 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ru",
         include_str!("../i18n/ru/client_theme.ftl"),
     ),
+    (
+        "client_theme",
+        "pl",
+        include_str!("../i18n/pl/client_theme.ftl"),
+    ),
     ("no_mosaic", "en", include_str!("../i18n/en/no_mosaic.ftl")),
     ("no_mosaic", "ru", include_str!("../i18n/ru/no_mosaic.ftl")),
+    ("no_mosaic", "pl", include_str!("../i18n/pl/no_mosaic.ftl")),
     (
         "hide_composer_buttons",
         "en",
@@ -1179,6 +1669,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "hide_composer_buttons",
         "ru",
         include_str!("../i18n/ru/hide_composer_buttons.ftl"),
+    ),
+    (
+        "hide_composer_buttons",
+        "pl",
+        include_str!("../i18n/pl/hide_composer_buttons.ftl"),
     ),
     (
         "character_counter",
@@ -1191,6 +1686,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/ru/character_counter.ftl"),
     ),
     (
+        "character_counter",
+        "pl",
+        include_str!("../i18n/pl/character_counter.ftl"),
+    ),
+    (
         "composer_select",
         "en",
         include_str!("../i18n/en/composer_select.ftl"),
@@ -1199,6 +1699,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "composer_select",
         "ru",
         include_str!("../i18n/ru/composer_select.ftl"),
+    ),
+    (
+        "composer_select",
+        "pl",
+        include_str!("../i18n/pl/composer_select.ftl"),
     ),
 ];
 

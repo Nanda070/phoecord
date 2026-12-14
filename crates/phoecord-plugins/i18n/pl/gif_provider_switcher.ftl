@@ -1,0 +1,4 @@
+# Settings tab labels (2.4.2)
+setting-provider = Dostawca GIF-ów
+setting-provider-option-tenor = Tenor
+setting-provider-option-giphy = GIPHY

@@ -1,0 +1,29 @@
+# Translate: answers of `/phoecord translate` and `/phoecord autotranslate`.
+translate-result = { $text }
+    -# Przetłumaczono z: { $language }
+translate-auto-on = Automatyczne tłumaczenie jest **włączone**: twoje wiadomości są tłumaczone przed wysłaniem.
+translate-auto-off = Automatyczne tłumaczenie jest **wyłączone**.
+translate-auto-failed-title = Wiadomość nie została przetłumaczona
+translate-bad-language = Nieznany język `{ $language }`. Użyj kodu, np. `de`, lub nazwy, np. `German`.
+translate-bad-message = To nie jest identyfikator ani link wiadomości albo brak kanału do przeszukania.
+translate-no-text = Ta wiadomość nie ma tekstu do przetłumaczenia.
+translate-need-text = Podaj `text` lub `message`.
+translate-failed = Nie udało się przetłumaczyć: { $error }
+menu-auto-translate = Automatycznie tłumacz moje wiadomości
+menu-translate = Przetłumacz
+
+# Settings tab labels (2.4.2)
+setting-sent-input = Język twoich wiadomości
+setting-sent-output = Tłumacz twoje wiadomości na
+setting-received-input = Język odbieranych wiadomości
+setting-received-output = Tłumacz odbierane wiadomości na
+
+# The window (2.4.10)
+menu-translate-window = Ustawienia tłumaczenia
+window-title = Tłumaczenie
+window-auto-on = Automatyczne tłumaczenie jest włączone: twoje wiadomości są tłumaczone przed wysłaniem.
+window-auto-off = Automatyczne tłumaczenie jest wyłączone.
+window-hint = Zostaw pole puste, aby zachować jego język. Wpisz kod, np. de, lub nazwę, np. German; auto wykrywa język źródła.
+window-save = Zapisz
+window-close = Zamknij
+window-not-here = Okno tłumaczenia wymaga PhoeCord wewnątrz Phoenix; zamiast tego użyj karty ustawień lub /phoecord translate.
