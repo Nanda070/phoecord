@@ -45,30 +45,127 @@ pub struct PendingCounts {
 #[cfg(desktop_locators)]
 const ZERO_X86: [u8; 4] = [0x31, 0xC0, 0xC3, 0x90];
 
-/// The patch that makes the friend requests count answer 0 at its entry (NoPendingCount).
+/// The patches that make the friend requests count answer 0 (NoPendingCount).
 ///
 /// The DM list's Friends row and badge, the inbox's Friends tab and, on the builds where the Home
 /// button's count and badge call it (2498: both do), the Home button's count all read this one
-/// function; the badge's count argument is its result. Builds where the Home count inlines the
-/// friend requests are refused: patching only the function would leave the Home count.
-pub fn friend_requests_patch(ix: &Index<'_>) -> Found<CodePatch> {
+/// function; the badge's count argument is its result. On x86-64 the patch is the function's
+/// entry, and builds where the Home count does not call it are refused: patching only the function
+/// would leave the Home count.
+///
+/// The macOS arm64 build copies the count into the Home count and badge instead of calling it
+/// (each calls the relationship tally and runs the same loop), so there every copy gets its own
+/// patch: the saturating sum that ends the count, `csel xD, xA, xK, lo` with `xK` = `u32::MAX`,
+/// becomes `mov xD, #0` ([`saturation_arm64`]). The counter first, then the Home count and badge
+/// that do not call it.
+pub fn friend_requests_patches(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
     let found = pending_counts(ix)?;
-    for (what, home) in [
+    let homes = [
         ("Home count", home_count(ix, &found)?),
         ("Home badge", home_badge(ix, &found)?),
-    ] {
-        if home.friend_requests != FriendRequests::Called {
-            return Err(format!(
-                "the {what} does not call the friend requests count; patching it would leave it"
-            ));
-        }
-    }
+    ];
     match ix.isa {
         #[cfg(desktop_locators)]
-        Isa::X86_64 { .. } => CodePatch::at(ix, found.friend_requests, &ZERO_X86),
-        Isa::Aarch64 => Err("pending counts are patched on x86-64 only".into()),
+        Isa::X86_64 { .. } => {
+            for (what, home) in homes {
+                if home.friend_requests != FriendRequests::Called {
+                    return Err(format!(
+                        "the {what} does not call the friend requests count; patching it would \
+                         leave it"
+                    ));
+                }
+            }
+            Ok(vec![CodePatch::at(ix, found.friend_requests, &ZERO_X86)?])
+        }
+        Isa::Aarch64 => {
+            let mut copies = vec![("friend requests count", found.friend_requests)];
+            copies.extend(
+                homes
+                    .into_iter()
+                    .filter(|(_, home)| home.friend_requests != FriendRequests::Called)
+                    .map(|(what, home)| (what, home.func)),
+            );
+            copies
+                .into_iter()
+                .map(|(what, func)| {
+                    let func = ix.func(func)?;
+                    let (site, dest) = saturation_arm64(ix, &func).ok_or_else(|| {
+                        format!(
+                            "the {what} at {:#x} ends in no single saturating sum of a stack \
+                             word",
+                            func.start
+                        )
+                    })?;
+                    CodePatch::at(ix, site, &mov_zero_arm64(dest).to_le_bytes())
+                })
+                .collect()
+        }
         Isa::Thumb2 => Err("Desktop Phoenix has no Thumb-2 build".into()),
     }
+}
+
+/// `movz xD, #0`.
+fn mov_zero_arm64(dest: u32) -> u32 {
+    0xD280_0000 | dest
+}
+
+/// The friend requests count's last step in an arm64 copy of it: the incoming tally word read
+/// back from the stack, plus the loop's count, kept under `u32::MAX`:
+///
+/// ```text
+/// ldr  xT, [sp, #word]
+/// mov  wK, #-1
+/// add  xA, xT, xL        (either order)
+/// cmp  xA, xK
+/// csel xD, xA, xK, lo
+/// ```
+///
+/// `(site of the csel, D)` when `func` holds exactly one.
+fn saturation_arm64(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, u32)> {
+    let bytes = ix.image.read(func.start, func.size())?;
+    let (words, _) = bytes.as_chunks::<4>();
+    let words = words
+        .iter()
+        .map(|w| u32::from_le_bytes(*w))
+        .collect::<Vec<_>>();
+    let mut found = words.windows(5).enumerate().filter_map(|(i, w)| {
+        let site = func.start + (i + 4) * 4;
+        saturation_at(w).map(|dest| (site, dest))
+    });
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
+}
+
+/// [`saturation_arm64`]'s five instructions, by their words: `D` when they match.
+fn saturation_at(w: &[u32]) -> Option<u32> {
+    let reg = |word: u32, shift: u32| word >> shift & 0x1F;
+    // ldr xT, [sp, #imm] (64-bit, unsigned offset)
+    let [ldr, movn, add, cmp, csel] = *w else {
+        return None;
+    };
+    if ldr & 0xFFC0_03E0 != 0xF940_03E0 {
+        return None;
+    }
+    let loaded = reg(ldr, 0);
+    // mov wK, #-1 (movn wK, #0)
+    if movn & 0xFFFF_FFE0 != 0x1280_0000 {
+        return None;
+    }
+    let max = reg(movn, 0);
+    // add xA, xN, xM (shifted register, no shift)
+    if add & 0xFFE0_FC00 != 0x8B00_0000 || (reg(add, 5) != loaded && reg(add, 16) != loaded) {
+        return None;
+    }
+    let sum = reg(add, 0);
+    // cmp xA, xK (subs xzr, xA, xK)
+    if cmp != 0xEB00_001F | max << 16 | sum << 5 {
+        return None;
+    }
+    // csel xD, xA, xK, lo
+    if csel & 0xFFFF_FC00 != 0x9A80_3000 | max << 16 || reg(csel, 5) != sum {
+        return None;
+    }
+    Some(reg(csel, 0))
 }
 
 /// The DM list draws both badges through one builder, each call just after the
@@ -706,4 +803,37 @@ fn same_code(ix: &Index<'_>, first: usize, second: usize, constants: bool) -> bo
     }
     let common = row[second.len()];
     first.len().max(second.len()) <= common + common / 32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Home count's end on macOS 2.0.101321, at 0x109535328.
+    const HOME_END: [u32; 5] = [
+        0xF940_0BE8, // ldr x8, [sp, #0x10]
+        0x1280_0009, // mov w9, #-1
+        0x8B14_0108, // add x8, x8, x20
+        0xEB09_011F, // cmp x8, x9
+        0x9A89_3113, // csel x19, x8, x9, lo
+    ];
+
+    #[test]
+    fn the_saturating_sum_of_the_count_is_found() {
+        assert_eq!(saturation_at(&HOME_END), Some(19));
+        assert_eq!(mov_zero_arm64(19), 0xD280_0013);
+    }
+
+    #[test]
+    fn a_sum_not_of_the_loaded_word_or_not_capped_is_not_the_count() {
+        let mut other = HOME_END;
+        other[2] = 0x8B15_0268; // add x8, x19, x21
+        assert_eq!(saturation_at(&other), None);
+        let mut higher = HOME_END;
+        higher[4] = 0x9A89_2113; // csel x19, x8, x9, hs
+        assert_eq!(saturation_at(&higher), None);
+        let mut uncapped = HOME_END;
+        uncapped[1] = 0x5280_0009; // mov w9, #0
+        assert_eq!(saturation_at(&uncapped), None);
+    }
 }
