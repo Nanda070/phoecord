@@ -1923,9 +1923,9 @@ pub fn prepare_linux_settings(
 }
 
 /// The settings section on macOS (P.89): as [`prepare_linux_settings`], with every client function
-/// that returns through `x8` called through a thunk (`crate::macos::call::sret_thunk`). The
-/// page's extra whose arm64 shape is not read yet (the dismiss stack) stays off; the page works
-/// without it.
+/// that returns through `x8` called through a thunk (`crate::macos::call::sret_thunk`). An extra
+/// that is not found (text fields, frame requests, the dismiss stack) stays off with a log line;
+/// the page works without it.
 #[cfg(target_os = "macos")]
 pub fn prepare_macos_settings(
     log: &Logger,
@@ -2073,7 +2073,30 @@ pub fn prepare_macos_settings(
     };
     let transitions =
         std::sync::Mutex::new(crate::ui::transitions::Transitions::new(frames.is_some()));
-    log.log("settings page: without the dismiss stack (its arm64 shape is not read yet)");
+    // The dismiss stack: the entry's builder fills its config through `x8`, so it is called
+    // through a thunk while its code (where the closure's vtable is read) stays its own;
+    // `register(config, window, app)` takes it as it is.
+    let dismiss = match scan.dismiss_stack() {
+        // SAFETY: each address is the unique match of its locator in this image, and the thunk
+        // calls the builder the arm64 way.
+        Ok((build, register)) => unsafe {
+            crate::hooks::dismiss::Dismiss::called_through(
+                &crate::hooks::ProcessMemory,
+                abs(build),
+                thunk(build),
+                abs(register),
+                settings_page::on_dismiss,
+            )
+        }
+        .or_else(|| {
+            log.log("settings page: no dismiss stack (the builder's closure vtable is not read)");
+            None
+        }),
+        Err(e) => {
+            log.log(&format!("settings page: no dismiss stack ({e})"));
+            None
+        }
+    };
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
     let host = match settings_host_of_process() {
@@ -2087,7 +2110,7 @@ pub fn prepare_macos_settings(
         host: host.clone(),
         frames,
         escape: crate::hooks::modal::escape_down,
-        dismiss: None,
+        dismiss,
         viewport: crate::hooks::modal::client_height,
         transitions,
     };
