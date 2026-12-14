@@ -331,9 +331,11 @@ pub struct Tweaks {
     /// SpotifyTweaks `keepActivityWhenIdle`: the presence builder's idle test, made to keep the
     /// Spotify activity.
     pub spotify_idle_activity: Found<Patch>,
-    /// MoreQuickReactions: the four code bytes holding the message hover bar's quick reaction
-    /// count (the `3` of its `take(3)`), an `imm32`.
-    pub quick_reactions: Found<usize>,
+    /// MoreQuickReactions: the RVA of the message hover bar's quick reaction count (the `3` of its
+    /// `take(3)`) and the four code bytes that hold it — an `imm32` on x86-64, a `movz` on arm64.
+    /// The count is set from config, so the loader rewrites these bytes rather than sigs building a
+    /// finished patch.
+    pub quick_reactions: Found<(usize, [u8; 4])>,
     /// SendAndForget: the entry of the function the forward dialog calls to open the one
     /// destination's channel, made to return at once.
     pub stay_after_forward: Found<Patch>,
@@ -487,7 +489,14 @@ impl Tweaks {
         Tweaks {
             spotify_auto_pause: spotify::auto_pause(ix).map(|p| Patch::of(p, rva)),
             spotify_idle_activity: spotify::idle_activity(ix).map(|p| Patch::of(p, rva)),
-            quick_reactions: reactions::quick_reaction_take(ix).map(rva),
+            quick_reactions: reactions::quick_reaction_take(ix).and_then(|site| {
+                let code: [u8; 4] = ix
+                    .image
+                    .read(site, 4)
+                    .and_then(|b| b.try_into().ok())
+                    .ok_or_else(|| format!("quick reaction count at {site:#x} unreadable"))?;
+                Ok((rva(site), code))
+            }),
             stay_after_forward: forward::stay_after_forward(ix).map(|p| Patch::of(p, rva)),
             composer_gift: composer::composer_gift(ix).map(|p| Patch::of(p, rva)),
             expand_roles: profile_roles::expand_roles(ix).map(|p| p.map(|p| Patch::of(p, rva))),
@@ -556,7 +565,7 @@ impl Tweaks {
                 "quick_reactions",
                 self.quick_reactions
                     .as_ref()
-                    .map(|v| format!("{v:#010x}"))
+                    .map(|(site, code)| format!("{site:#010x} {code:02x?}"))
                     .map_err(Clone::clone),
             ),
             ("stay_after_forward", patch(&self.stay_after_forward)),

@@ -271,7 +271,7 @@ impl Switch {
                 return tweaks
                     .quick_reactions
                     .as_ref()
-                    .map(|&site| reactions_patch(site, count))
+                    .map(|&(site, code)| reactions_patch(site, code, count))
                     .map_err(|e| format!("locator missed: {e}"));
             }
         };
@@ -282,10 +282,16 @@ impl Switch {
     }
 }
 
-/// The count's `imm32` at `site` rewritten from Phoenix's 3 to `count`.
-fn reactions_patch(site: usize, count: u8) -> Patch {
-    let isa = Isa::X86_64 { win64: true };
-    let shipped = u32::from(reactions::SHIPPED).to_le_bytes();
+/// The count at `site`, whose located bytes are `code`, rewritten from Phoenix's 3 to `count`. The
+/// count is an `imm32` on x86-64 and a `movz` immediate on arm64, so the located bytes are the
+/// shipped bytes and [`reactions::with_count`] rewrites them for this build's ISA. The loader
+/// analyses its own process image, so the running architecture is the image's.
+fn reactions_patch(site: usize, code: [u8; 4], count: u8) -> Patch {
+    let isa = if cfg!(target_arch = "aarch64") {
+        Isa::Aarch64
+    } else {
+        Isa::X86_64 { win64: true }
+    };
     let wide = |four: [u8; 4]| {
         let mut b = [0; 8];
         b[..4].copy_from_slice(&four);
@@ -294,8 +300,8 @@ fn reactions_patch(site: usize, count: u8) -> Patch {
     Patch {
         site,
         len: 4,
-        shipped: wide(shipped),
-        patched: wide(reactions::with_count(isa, shipped, count)),
+        shipped: wide(code),
+        patched: wide(reactions::with_count(isa, code, count)),
     }
 }
 
@@ -711,16 +717,32 @@ mod tests {
     fn the_reaction_patch_rewrites_only_the_count() {
         let mut t = Tweaks::missed("x");
         assert!(Switch::QuickReactions(8).patch(&t).is_err());
-        t.quick_reactions = Ok(0x2a40);
+        // The located count is an `imm32` on x86-64 and a `movz` immediate on arm64; the loader
+        // patches its own image, so the patch is built for the running architecture.
+        let isa = if cfg!(target_arch = "aarch64") {
+            Isa::Aarch64
+        } else {
+            Isa::X86_64 { win64: true }
+        };
+        let base = if isa == Isa::Aarch64 {
+            [0x00, 0x00, 0x80, 0x52] // movz w0, #0
+        } else {
+            [0, 0, 0, 0]
+        };
+        let shipped = reactions::with_count(isa, base, reactions::SHIPPED);
+        assert_eq!(reactions::count(isa, shipped), Some(reactions::SHIPPED));
+        t.quick_reactions = Ok((0x2a40, shipped));
         let p = Switch::QuickReactions(8).patch(&t).unwrap();
+        assert_eq!(p.site, 0x2a40);
+        assert_eq!(p.shipped(), &shipped[..]);
         assert_eq!(
-            (p.site, p.shipped(), p.patched()),
-            (0x2a40, &[3, 0, 0, 0][..], &[8, 0, 0, 0][..])
+            reactions::count(isa, <[u8; 4]>::try_from(p.patched()).unwrap()),
+            Some(8)
         );
-        assert_eq!(check(&p, &[3, 0, 0, 0]), Ok(true));
+        assert_eq!(check(&p, &shipped), Ok(true));
         // Phoenix's own count is nothing to write.
         let same = Switch::QuickReactions(3).patch(&t).unwrap();
-        assert_eq!(check(&same, &[3, 0, 0, 0]), Ok(false));
+        assert_eq!(check(&same, &shipped), Ok(false));
     }
 
     #[test]
