@@ -4,6 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- RmCord's help (`rmcord-help`) did not parse in any language (a continuation line started with `*`), so it was never shown
+- VoiceChatDoubleClick: a single click on the voice channel you are already in opens it again (like Vencord's); only channels you would join need the double click
+
 ## [1.0.7] - 2026-12-14
 
 Chat bar icons like Vencord's (and a SilentTyping button), FakeDeafen with several accounts, PermissionsViewer's 🛡 and BetterRoleDot back on Stable, MessageLogger's history under the text and red over deleted pictures, ReadAll on big muted servers, Backspace+click delete through the proxy, macOS through the proxy.

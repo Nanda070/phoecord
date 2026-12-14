@@ -1,7 +1,6 @@
 # rmcord: answers of `/phoecord rmcord` and the progress lines of the script.
 rmcord-warning = Warning: automating actions on a user account can break Discord's Terms of Service. Your account can be rate limited, suspended or banned, and deleted messages are gone for good. You use this at your own risk; the authors have no affiliation with Discord and accept no liability.
-rmcord-help =
-    **rmcord**: delete your own messages in bulk. Pick the control with `action`:
+rmcord-help = **rmcord**: delete your own messages in bulk. Pick the control with `action`:
     `start` deletes in `channels` (ids, comma or space separated). Filters: `from` and `to` (YYYY-MM-DDTHH:MM in your local time, or YYYY-MM-DD), `types` (text, image, video, link, embed, sound, file, sticker; default all), `regex` with `mode` (`include` deletes matches, `exclude` deletes the rest).
     `schedule` takes the same options plus `at` and starts then. `cancel` drops the schedule.
     `pause`, `resume` and `stop` control the run; `status` shows the counts, channel and ETA; `log` shows the latest progress lines.
