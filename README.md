@@ -21,8 +21,6 @@
   <a href="https://github.com/Nanda070/phoecord/releases/latest">Releases</a>
 </p>
 
-<!-- demo.gif: 10-15 s of Phoenix with PhoeCord (MessageLogger red, chat bar icons, menus) -->
-
 <p align="center">
   <a href="https://phoecord.dev">Website</a> ·
   <a href="https://phoecord.dev/plugins">Plugins</a> ·
