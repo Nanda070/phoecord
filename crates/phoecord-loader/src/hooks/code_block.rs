@@ -22,7 +22,7 @@ use super::abi::Memory;
 use super::element::{ANY_ELEMENT_WORDS, Block, Builders, Child, ElementError, intern};
 use super::header_name::Found;
 use super::style::{Direction, Hsla, Length, Style};
-use phoecord_plugins::shiki_codeblocks::{Line, Palette};
+use phoecord_plugins::shiki_codeblocks::{Kind, Line, Palette};
 
 /// The longest code compared, in bytes.
 pub const MAX_CODE: usize = 64 * 1024;
@@ -48,6 +48,12 @@ pub fn texts(code: &str) -> Vec<String> {
 /// A run's text with its spaces kept: a row of text `div`s would fold them.
 pub fn keep_spaces(text: &str) -> String {
     text.replace('\t', "    ").replace(' ', "\u{a0}")
+}
+
+/// Whether the lexer found anything to colour. A block without it (no language, or one the lexer
+/// does not know) is left to the client: redrawing it would only change its layout.
+pub fn coloured(lines: &[Line]) -> bool {
+    lines.iter().flatten().any(|(_, kind)| *kind != Kind::Plain)
 }
 
 /// The `div` that holds the client's leaf: no room, not drawn.
@@ -179,6 +185,14 @@ mod tests {
         assert_eq!(texts("a"), ["a", "a\n"]);
         assert!(texts("").iter().all(|t| t == "\n"));
         assert!(texts(&"x".repeat(MAX_CODE + 1)).is_empty());
+    }
+
+    #[test]
+    fn a_block_with_nothing_to_colour_is_left_to_the_client() {
+        use phoecord_plugins::shiki_codeblocks::highlight;
+        assert!(!coloured(&highlight("", "let a = 1; // x")));
+        assert!(!coloured(&highlight("nosuchlang", "let a = 1;")));
+        assert!(coloured(&highlight("rust", "let a = 1;")));
     }
 
     #[test]

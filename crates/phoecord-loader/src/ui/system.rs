@@ -37,9 +37,7 @@ pub struct Desktop;
 
 impl System for Desktop {
     fn open(&self, target: &OsStr) -> Result<(), String> {
-        // By full path: a bare "explorer" would be looked for beside the client's exe first.
-        let windows = std::env::var_os("SystemRoot").ok_or("SystemRoot is not set")?;
-        Command::new(PathBuf::from(windows).join("explorer.exe"))
+        Command::new(opener()?)
             .arg(target)
             .spawn()
             .map(drop)
@@ -65,6 +63,24 @@ impl System for Desktop {
             .spawn()
             .map_err(|e| RestartError::Failed(e.to_string()))?;
         std::process::exit(0)
+    }
+}
+
+/// The program that shows a folder or a link.
+fn opener() -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    {
+        // By full path: a bare "explorer" would be looked for beside the client's exe first.
+        let windows = std::env::var_os("SystemRoot").ok_or("SystemRoot is not set")?;
+        Ok(PathBuf::from(windows).join("explorer.exe"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Ok(PathBuf::from("/usr/bin/open"))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Ok(PathBuf::from("xdg-open"))
     }
 }
 
@@ -128,6 +144,18 @@ pub(crate) mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_open_with_the_systems_own_opener() {
+        let name = if cfg!(windows) {
+            "explorer.exe"
+        } else if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        assert_eq!(opener().unwrap().file_name().unwrap(), name);
+    }
 
     fn removed(c: &Command) -> Vec<String> {
         c.get_envs()

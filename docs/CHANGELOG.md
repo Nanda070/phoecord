@@ -4,6 +4,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux: the links and buttons of PhoeCord's settings (GitHub, Discord, the settings folder) open with `xdg-open` instead of Windows Explorer
+- ShikiCodeblocks: a code block with nothing to colour (no language, or an unknown one) is left as the client draws it
+
 ## [1.0.9] - 2026-12-14
 
 GIF provider buttons in the GIF picker, download and PictureInPicture buttons on the chat's players, ReadAll's double click, and a switch for the desktop shortcut.

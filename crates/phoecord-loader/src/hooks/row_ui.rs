@@ -568,6 +568,9 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
         let mut left = Vec::new();
         for block in blocks {
             let lines = highlight(&block.lang, &block.code);
+            if !code_block::coloured(&lines) {
+                continue;
+            }
             let texts = code_block::texts(&block.code);
             let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
             let found = (lines.len() <= code_block::MAX_LINES_IN_BLOCK)
