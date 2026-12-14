@@ -5,22 +5,29 @@
 <h1 align="center">PhoeCord</h1>
 
 <p align="center">
-  <strong>Plugins and themes for Discord's native client.</strong><br />
-  Built for Project Phoenix (Rust + GPUI), and it works with today's Discord too.
+  <strong>The first mod loader for Discord Phoenix, Discord's new native client written in Rust (GPUI).</strong><br />
+  Vencord-style plugins for it, in Rust.
 </p>
 
 <p align="center">
-  <a href="https://phoecord.dev"><img src="https://img.shields.io/badge/website-phoecord.dev-ff4d1a?style=for-the-badge" alt="phoecord.dev" /></a>
-  <a href="https://discord.gg/dV3pVd2aDY"><img src="https://img.shields.io/badge/discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord server" /></a>
-  <a href="https://github.com/Nanda070/phoecord/releases/latest"><img src="https://img.shields.io/github/v/release/Nanda070/phoecord?style=for-the-badge&color=ff8a1f&label=release" alt="Latest release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-3da639?style=for-the-badge" alt="GPL-3.0" /></a>
+  <a href="https://github.com/Nanda070/phoecord/releases/latest"><img src="https://img.shields.io/github/v/release/Nanda070/phoecord?style=flat-square&color=ff8a1f&label=release" alt="Latest release" /></a>
+  <a href="https://github.com/Nanda070/phoecord/releases"><img src="https://img.shields.io/github/downloads/Nanda070/phoecord/total?style=flat-square&color=ff4d1a&label=downloads" alt="Total downloads" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-3da639?style=flat-square" alt="GPL-3.0" /></a>
+  <a href="https://discord.gg/dV3pVd2aDY"><img src="https://img.shields.io/badge/discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord server" /></a>
+  <img src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-555?style=flat-square" alt="Windows, Linux, macOS" />
 </p>
+
+<p align="center">
+  <a href="https://phoecord.dev/download"><b>⬇ Download PhoeCord</b></a> ·
+  <a href="https://github.com/Nanda070/phoecord/releases/latest">Releases</a>
+</p>
+
+<!-- demo.gif: 10-15 s of Phoenix with PhoeCord (MessageLogger red, chat bar icons, menus) -->
 
 <p align="center">
   <a href="https://phoecord.dev">Website</a> ·
-  <a href="https://phoecord.dev/download">Download</a> ·
-  <a href="https://github.com/Nanda070/phoecord-portable">Portable</a> ·
   <a href="https://phoecord.dev/plugins">Plugins</a> ·
+  <a href="https://github.com/Nanda070/phoecord-portable">Portable</a> ·
   <a href="https://discord.gg/dV3pVd2aDY">Discord</a> ·
   <a href="docs/README.md">Docs</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
@@ -30,17 +37,25 @@
 
 ---
 
-## Why
+## Highlights
 
-Phoenix is a compiled Rust binary: there is no JavaScript to patch and no stable ABI between builds. So PhoeCord does the job in two layers, and an update can break at most the smaller one.
+- **120+ plugins** with Vencord's names: MessageLogger (deleted messages stay under a red tint with the edit history), FakeNitro, PermissionsViewer, ImageZoom, PinDMs, SpotifyControls, QuestMaster and more.
+- **Import from Vencord**: your plugin settings carry over 1:1 (`phoecord import-vencord`), Vencord themes convert with `phoecord theme import`.
+- **Themes** that cover the whole Phoenix window, plus PhoeCord's own settings pages inside the client.
+- **Network plugins through a local proxy** on Windows, Linux and macOS: they keep working after client updates.
+- **Structural locators**: hooks are found from the client's own code, not from fixed addresses, so an update breaks at most the on-screen layer, never the client.
+- **WASM plugins** (Rust or TypeScript) load without a restart; install third-party plugins without rebuilding anything.
+- **Private**: a certificate made on your machine, limited to Discord's domains. No telemetry.
+- **Signed updates**: installed copies update themselves and check every file before installing.
+
+## How it works
+
+Phoenix is a compiled Rust binary: there is no JavaScript to patch and no stable ABI between builds. So PhoeCord works in two layers, and an update can break at most the smaller one.
 
 | | |
 |:---|:---|
-| 🌐 **Network** | A local proxy rewrites Discord's REST and Gateway traffic. Most plugins live here and keep working after client updates |
+| 🌐 **Network** | A local proxy rewrites Discord's REST and Gateway traffic. Most plugins live here |
 | 🎨 **UI** | A small in-process loader for themes, a settings tab and on-screen extras. If it misses after an update, only the UI turns off |
-| 🧩 **Plugins** | One API and sandboxed WASM packages: install third-party plugins without rebuilding anything |
-| 🔒 **Private** | A certificate generated on your machine, limited to Discord's domains and never sent anywhere. No telemetry |
-| 🔄 **Self-updating** | Installed copies pick up signed releases on their own and check every file before installing |
 
 ## Install
 
@@ -52,23 +67,22 @@ Grab the installer for your system from **[phoecord.dev/download](https://phoeco
 
 ## Plugins
 
-Plugin names match Vencord's, so settings carry over 1:1 (the **Import from Vencord** button on the installer's Plugins tab, or `phoecord import-vencord`) and Vencord themes convert with `phoecord theme import`.
+Plugin names match Vencord's. The full list with search: **[phoecord.dev/plugins](https://phoecord.dev/plugins)**; every Vencord plugin is mapped one by one in [`docs/PLUGINS.md`](docs/PLUGINS.md). Languages: English and Russian.
 
-| | | Status |
-|:---|:---|:---:|
-| `NoTrack` | Blocks Discord's analytics and crash reports (on by default) | ✅ |
-| `FakeNitro` · `MessageLogger` · `SilentTyping` · `ClearURLs` · `TextReplace` | The everyday favourites | ✅ |
-| `PinDMs` (with categories) · `PermissionsViewer` · `CallTimer` · `ShowConnections` · `ViewIcons` · `ForceOwnerCrown` · `TypingTweaks` | On screen in Discord Phoenix Stable 2.0.101321 | ✅ |
-| `AlwaysAnimate` · `QuickMention` · `AddAttachments` · `NoTypingAnimation` | New in 1.0.2: animated emojis, GIFs, stickers and server icons without hovering; mention an author, add a file to your message, still typing dots | ✅ |
-| `VoiceChatDoubleClick` · `CtrlEnterSend` · `MemberCount` · `ViewIcons` copy and save | New in 1.0.3: join a voice channel on a double click, Ctrl+Enter sends, member counts in a server's tooltip, copy and save from the avatar viewer; plugin entries show in a message's menu only where they fit, plugin buttons are icons | ✅ |
-| `MessageLogger` (Vencord's look) · `QuestMaster` window · `RadialStatus` · `ComposerSelect` · `ColorSighted` · `RoleColorEverywhere` · `BetterRoleDot` · `BetterSettings` | New in 1.0.4 and 1.0.5: deleted messages stay in place under a red tint with the edit history under the name; QuestMaster's own window; a status ring round avatars; Ctrl+Shift+Up/Down select by paragraph in the message box; every status mark in the round online shape; role colours in message text and a row of role colour dots in a profile; settings that open without the fade | ✅ |
-| `SpotifyControls` · `PinDMs` · `CallTimer` · `ReadAllNotificationsButton` | Redone in 1.0.5: a Spotify player with shuffle and repeat above the voice panel; PinDMs' menu in one "Pin DMs ›" submenu and categories that open at once; CallTimer with several accounts; one click marks every channel, thread and DM as read | ✅ |
-| Themes | Default, High Contrast and Light update themselves with PhoeCord (a theme you edited is kept) and cover the whole window | ✅ |
-| Settings pages | Plugin switches and settings with Vencord's filters, "Manage plugin UI elements", Themes, Experiments, Sessions | ✅ |
-| Discord builds | Latest Phoenix Stable or Canary, updated automatically, kept on the previous build until the new one passes the check | ✅ |
-| Everything else on screen | UI layer on Phoenix, see the plugin list | ⏳ Phase 2 |
+<details>
+<summary>Plugins that ship today (grouped)</summary>
 
-The full list with search: **[phoecord.dev/plugins](https://phoecord.dev/plugins)**. Every Vencord plugin is mapped one by one in [`docs/PLUGINS.md`](docs/PLUGINS.md). Languages: English and Russian.
+- **Messages:** MessageLogger, ClearURLs, TextReplace, SilentTyping, SilentMessageToggle, NoReplyMention, ReplyTimestamp, MessageClickActions, QuickReply, QuickMention, AddAttachments, CtrlEnterSend, ComposerSelect, TypingTweaks, NoTypingAnimation, ViewRaw, Translate, ShikiCodeblocks
+- **Media and nitro:** FakeNitro, ImageZoom, ViewIcons, AlwaysAnimate, NoMosaic, BetterGifAltText, GifPaste, VoiceMessages, VoiceDownload, VolumeBooster, PictureInPicture
+- **Servers, DMs and users:** PinDMs, PermissionsViewer, ShowConnections, MemberCount, PlatformIndicators, RelationshipNotifier, ForceOwnerCrown, RoleColorEverywhere, BetterRoleDot, RadialStatus, ColorSighted, UserVoiceShow, WhoReacted, ServerListIndicators, ReadAllNotificationsButton
+- **Voice and music:** CallTimer, VoiceChatDoubleClick, SpotifyControls, SpotifyShareCommands, MusicRichPresence, DisableCallIdle
+- **Privacy and cleanup:** NoTrack (on by default), AnonymiseFileNames, NoBlockedMessages, NoPendingCount, NoF1, AlwaysTrust, StreamerModeOnStream
+- **Client:** BetterSettings, BetterSessions, Experiments, ClientTheme, USRBG, Decor, QuestMaster, CharacterCounter (Windows)
+- **Themes:** Default, High Contrast and Light, which update themselves with PhoeCord (a theme you edited is kept)
+
+Everything except NoTrack is off until you turn it on.
+
+</details>
 
 ## Community
 
