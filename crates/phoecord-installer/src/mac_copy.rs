@@ -141,6 +141,64 @@ pub fn ensure(data: &Path, exe: &Path) -> Result<PathBuf> {
     Ok(copy_exe)
 }
 
+/// Bakes the loader and transport variables `vars` into the copy `bundle`'s `Info.plist` as
+/// `LSEnvironment`, so a relaunch through LaunchServices carries them (P.89).
+///
+/// Phoenix's own restart (Cmd+R / "Restart Discord") reopens its bundle through LaunchServices,
+/// which does not inherit the launching process's environment. On Windows and Linux PhoeCord hooks
+/// that restart to route it back through `phoecord launch` (`hooks::restart`), but that hook is
+/// x86-64 only; on Apple Silicon the reopened process would come up with no `DYLD_INSERT_LIBRARIES`
+/// and no proxy, so Phoenix shows the "No Access" screen again. `LSEnvironment` is the bundle-level
+/// fallback: every launch of the copy, the first one included, then carries the loader.
+///
+/// Only the keys in `vars` are touched; the bundle's own `LSEnvironment` entries (Phoenix sets a
+/// few) are kept. `Info.plist` is sealed by the code signature, so the copy is re-signed ad hoc
+/// (no hardened runtime, as [`ensure`] signs it) when anything changed. Unchanged launches neither
+/// rewrite nor re-sign, so this adds nothing to the common path.
+#[cfg(target_os = "macos")]
+pub fn bake_run_env(bundle: &Path, vars: &[(String, String)]) -> Result<()> {
+    let plist = bundle.join("Contents/Info.plist");
+    if vars
+        .iter()
+        .all(|(k, v)| lsenv_value(&plist, k).as_deref() == Some(v.as_str()))
+    {
+        return Ok(());
+    }
+    // Phoenix ships an LSEnvironment dict; make sure one exists before writing into it.
+    let _ = Command::new("/usr/bin/plutil")
+        .args(["-insert", "LSEnvironment", "-dictionary"])
+        .arg(&plist)
+        .output();
+    for (k, v) in vars {
+        run(Command::new("/usr/bin/plutil")
+            .arg("-replace")
+            .arg(format!("LSEnvironment.{k}"))
+            .arg("-string")
+            .arg(v)
+            .arg(&plist))
+        .with_context(|| format!("setting LSEnvironment.{k} in the copy"))?;
+    }
+    run(Command::new("/usr/bin/codesign")
+        .args(["--force", "--sign", "-"])
+        .arg(bundle))
+    .context("re-signing the copy after baking LSEnvironment")
+}
+
+/// The string value of `LSEnvironment.<key>` in `plist`, or `None` when it is absent.
+#[cfg(target_os = "macos")]
+fn lsenv_value(plist: &Path, key: &str) -> Option<String> {
+    let out = Command::new("/usr/bin/plutil")
+        .arg("-extract")
+        .arg(format!("LSEnvironment.{key}"))
+        .args(["raw", "-o", "-"])
+        .arg(plist)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
 fn run(cmd: &mut Command) -> Result<()> {
     let out = cmd
         .output()
@@ -207,6 +265,74 @@ mod tests {
             ..s
         };
         assert!(!is_current(&copy_dir, &bundle, &newer));
+    }
+
+    /// `bake_run_env` writes the variables as `LSEnvironment`, keeps the bundle's own entries, and
+    /// leaves the copy ad-hoc signed without the hardened runtime, so a LaunchServices relaunch
+    /// (Cmd+R) still gets the loader (P.89).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn bake_run_env_writes_lsenvironment_and_keeps_the_signature() {
+        let t = tempfile::tempdir().unwrap();
+        let bundle = t.path().join("Discord.app");
+        let exe = bundle.join("Contents/MacOS/Discord");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::copy("/usr/bin/true", &exe).unwrap();
+        // A plist that already carries one LSEnvironment key of the bundle's own.
+        std::fs::write(
+            bundle.join("Contents/Info.plist"),
+            "<?xml version=\"1.0\"?><plist><dict>\
+             <key>CFBundleExecutable</key><string>Discord</string>\
+             <key>CFBundleIdentifier</key><string>com.hnc.Discord</string>\
+             <key>LSEnvironment</key><dict><key>MallocLargeCache</key><string>0</string></dict>\
+             </dict></plist>",
+        )
+        .unwrap();
+        run(Command::new("/usr/bin/codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(&bundle))
+        .unwrap();
+
+        let loader = "/Users/u/Library/Application Support/phoecord/libphoecord_loader.dylib";
+        let vars = vec![
+            ("DYLD_INSERT_LIBRARIES".to_string(), loader.to_string()),
+            (
+                "HTTPS_PROXY".to_string(),
+                "http://127.0.0.1:18463".to_string(),
+            ),
+        ];
+        bake_run_env(&bundle, &vars).unwrap();
+
+        let plist = bundle.join("Contents/Info.plist");
+        // The loader path (which has a space) round-trips, the bundle's own key is kept.
+        assert_eq!(
+            lsenv_value(&plist, "DYLD_INSERT_LIBRARIES").as_deref(),
+            Some(loader)
+        );
+        assert_eq!(
+            lsenv_value(&plist, "HTTPS_PROXY").as_deref(),
+            Some("http://127.0.0.1:18463")
+        );
+        assert_eq!(
+            lsenv_value(&plist, "MallocLargeCache").as_deref(),
+            Some("0")
+        );
+
+        let out = Command::new("/usr/bin/codesign")
+            .args(["-dv"])
+            .arg(&bundle)
+            .output()
+            .unwrap();
+        let info = String::from_utf8_lossy(&out.stderr);
+        assert!(info.contains("Signature=adhoc"), "{info}");
+        assert!(!info.contains("runtime"), "{info}");
+
+        // A second call with the same values changes nothing (idempotent, no needless re-sign).
+        bake_run_env(&bundle, &vars).unwrap();
+        assert_eq!(
+            lsenv_value(&plist, "DYLD_INSERT_LIBRARIES").as_deref(),
+            Some(loader)
+        );
     }
 
     /// The real thing on a small bundle: copied, signed ad hoc without the runtime, reused.
