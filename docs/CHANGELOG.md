@@ -4,10 +4,6 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
-### Fixed
-
-- VoiceChatDoubleClick: a single click on the voice channel you are already in opens it again (like Vencord's); only channels you would join need the double click
-
 ## [1.0.7] - 2026-12-14
 
 Chat bar icons like Vencord's (and a SilentTyping button), FakeDeafen with several accounts, PermissionsViewer's 🛡 and BetterRoleDot back on Stable, MessageLogger's history under the text and red over deleted pictures, ReadAll on big muted servers, Backspace+click delete through the proxy, macOS through the proxy.
@@ -19,6 +15,7 @@ Chat bar icons like Vencord's (and a SilentTyping button), FakeDeafen with sever
 
 ### Fixed
 
+- VoiceChatDoubleClick: a single click on the voice channel you are already in opens it again (like Vencord's); only channels you would join need the double click
 - FakeDeafen: the headphones now show for others when you switch it on with several accounts in the client. Its voice state went to the newest account's connection; it now goes to the connection your own voice state went on.
 - PermissionsViewer's 🛡 button beside a profile's role pills and BetterRoleDot's role dots are back on Phoenix Stable 2.0.101321 (off since 1.0.6). Its roles builder takes 13 arguments and PhoeCord's view wrap passed on only 11, which crashed Discord on opening a profile in 1.0.5. The wrap now passes on 16 to every target it wraps
 - MessageClickActions' Backspace+click deletes your message through the PhoeCord proxy (the usual launch): the loader sent the click only to an in-process plugin, which a proxy launch does not have. The double click (reply, edit) still does nothing on Phoenix Stable: running the client's reply command crashed Discord there, so it stays off until that call is read.
