@@ -1222,6 +1222,13 @@ fn input_new(ix: &Index<'_>, fields: &TextFields) -> Found<usize> {
     }
     found.sort_unstable();
     found.dedup();
+    // The small page helper that loads the app from its fourth argument disambiguates several
+    // copies. On macOS arm64 2.0.101321 the input's `cx.new(FieldState::new)` copy is called from a
+    // large page function, not such a helper, but there is only ever one copy there, so it is
+    // unambiguous on its own (P.89).
+    if found.is_empty() && copies.len() == 1 {
+        return Ok(copies[0]);
+    }
     one("cx.new(FieldState::new) behind a page helper", &found)
 }
 
