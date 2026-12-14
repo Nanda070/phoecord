@@ -76,6 +76,9 @@ pub fn expand_roles(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
     if matches!(ix.isa, Isa::X86_64 { .. }) && func.size() < SPLIT_TOGGLE {
         return split_roles(ix, &func);
     }
+    if ix.isa == Isa::Aarch64 && func.size() < SPLIT_TOGGLE {
+        return split_roles_arm64(ix, &func);
+    }
     // macOS 2.0.100825 saves registers and probes the stack through outlined
     // stubs, which a plain call would clobber the first argument across.
     let steps = func.flat_steps();
@@ -154,6 +157,94 @@ fn split_roles(ix: &Index<'_>, toggle: &crate::index::Func<'_>) -> Found<[CodePa
             Ok([expanded_on(ix, &steps[first])?, nop_cmov(ix, cmov)?])
         },
     )
+}
+
+/// [`split_roles`] on arm64 (macOS 2.0.101321, P.89), where the toggle is split off as on
+/// Windows and Linux 2.0.x. The popout keeps a pointer to its expanded byte (`self + 0x26cf`) in
+/// its frame and reads the byte twice through it: `ldrb w3, [x8]` into the layout that picks the
+/// roles shown, then `ldrb w8, [x8]` into `csel w20, w9, w8, eq` with `w9 = 2`, the toggle's
+/// state, 2 (no toggle) when no role is hidden. The first read becomes `mov w3, #1` and the
+/// `csel` a `mov w20, w9`, so every role is drawn and the toggle is always left out.
+fn split_roles_arm64(ix: &Index<'_>, toggle: &crate::index::Func<'_>) -> Found<[CodePatch; 2]> {
+    let section = toggle.callers().one("profile roles section")?;
+    let body = section.callers().one("profile roles body")?;
+    let mut candidates = Vec::new();
+    for popout in body.callers().iter() {
+        let steps = popout.flat_steps();
+        let bases = arg_bases(ix, &steps);
+        let mut reads = HashMap::<isize, Vec<usize>>::new();
+        for (at, step) in steps.iter().enumerate() {
+            if let (
+                Op::Load {
+                    offset, size: 1, ..
+                },
+                Some(base),
+            ) = (step.op, bases[at])
+                && base + offset >= 0x100
+            {
+                reads.entry(base + offset).or_default().push(at);
+            }
+        }
+        candidates.extend(
+            reads
+                .into_values()
+                .filter_map(|ats| <[usize; 2]>::try_from(ats).ok())
+                .map(|pair| (pair, steps.clone())),
+        );
+    }
+    one_decoded(
+        "profile roles expanded byte",
+        candidates,
+        |([first, second], steps)| {
+            let on = byte_load_on(ix, &steps[first])?;
+            let state = csel_to_no_toggle(ix, &steps, second)?;
+            Ok([on, state])
+        },
+    )
+}
+
+/// `mov wt, #1` over the `ldrb wt, [xn, #imm]` at `read`.
+fn byte_load_on(ix: &Index<'_>, read: &Step) -> Found<CodePatch> {
+    let Native::Arm64(Insn::Load { rt, size: 1, .. }) = read.native else {
+        return Err(format!("the expanded read at {:#x} is no ldrb", read.at));
+    };
+    CodePatch::at(ix, read.at, &(0x5280_0020 | u32::from(rt)).to_le_bytes())
+}
+
+/// `mov wd, wn` over the `csel wd, wn, wm, cond` within [`NEAR`] steps after the read at `read`
+/// that takes the read's register as `wm` and has `wn` set to 2 (no toggle) just before.
+fn csel_to_no_toggle(ix: &Index<'_>, steps: &[Step], read: usize) -> Found<CodePatch> {
+    let Native::Arm64(Insn::Load { rt, size: 1, .. }) = steps[read].native else {
+        return Err(format!(
+            "the toggle's read at {:#x} is no ldrb",
+            steps[read].at
+        ));
+    };
+    let field = |word: u32, shift: u32| (word >> shift & 0x1F) as Reg;
+    let (at, word) = steps[read + 1..steps.len().min(read + 1 + NEAR)]
+        .iter()
+        .enumerate()
+        .find_map(|(i, step)| match step.native {
+            // `csel` of 32-bit registers.
+            Native::Arm64(Insn::Other(word))
+                if word & 0xFFE0_0C00 == 0x1A80_0000 && field(word, 16) == rt =>
+            {
+                Some((read + 1 + i, word))
+            }
+            _ => None,
+        })
+        .ok_or_else(|| format!("no csel takes the read at {:#x}", steps[read].at))?;
+    let (rd, rn) = (field(word, 0), field(word, 5));
+    let two =
+        last_write(steps, at, rn).is_some_and(|step| step.op == Op::Imm { reg: rn, value: 2 });
+    if !two {
+        return Err(format!(
+            "the csel at {:#x} does not pick 2 against the read",
+            steps[at].at
+        ));
+    }
+    let mov = 0x2A00_03E0 | u32::from(rn) << 16 | u32::from(rd);
+    CodePatch::at(ix, steps[at].at, &mov.to_le_bytes())
 }
 
 /// The register an x86 instruction at `step` writes first, with its decoding.
