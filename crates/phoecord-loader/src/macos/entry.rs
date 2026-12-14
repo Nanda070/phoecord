@@ -158,6 +158,96 @@ fn patch_const(
     ));
 }
 
+/// The 2.4.23 plugins' client patches on macOS arm64 (P.89), the same the Windows and Linux
+/// `install_tweaks` apply: for each switch the user turned on in `config.toml` whose locators found
+/// their sites on this build, the function's entry is overwritten with a self-contained stand-in
+/// (as `patch_access` does the gate), checked against the shipped bytes first and read back after.
+///
+/// Only AlwaysAnimate's three getters are located on arm64 so far; any other switch's patches are
+/// `Err` on this build and it is logged off and skipped, so porting a locator later turns its
+/// switch on here with no change. Each switch holds one getter, so a failure leaves nothing half
+/// patched.
+fn patch_tweaks(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Targets) {
+    use crate::hooks::tweaks;
+    use phoecord_transport::config::{Config, Paths};
+    let paths = Paths::resolve();
+    if !paths.config.is_file() {
+        return;
+    }
+    let wanted = match Config::load(&paths.config) {
+        Ok(cfg) => tweaks::wanted(&cfg),
+        Err(e) => {
+            return log.log(&format!(
+                "tweaks: off ({} not readable: {e:#})",
+                paths.config.display()
+            ));
+        }
+    };
+    for switch in wanted {
+        let patches = match switch.patches(&targets.tweaks) {
+            Ok(patches) => patches,
+            Err(e) => {
+                log.log(&format!(
+                    "{}: {} off ({e})",
+                    switch.plugin(),
+                    switch.label()
+                ));
+                continue;
+            }
+        };
+        let mut sites = Vec::new();
+        let mut failed = None;
+        for patch in &patches {
+            if let Err(e) = apply_tweak(base, patch) {
+                failed = Some(e);
+                break;
+            }
+            sites.push(format!("{:#x}", patch.site));
+        }
+        match failed {
+            None => log.log(&format!(
+                "{}: {} on (rva {})",
+                switch.plugin(),
+                switch.label(),
+                sites.join(", ")
+            )),
+            Some(e) => log.log(&format!(
+                "{}: {} off ({e})",
+                switch.plugin(),
+                switch.label()
+            )),
+        }
+    }
+}
+
+/// Writes one tweak patch at `base + site`, after checking the entry still holds the shipped bytes
+/// the locator saw, and reads it back.
+fn apply_tweak(base: usize, patch: &phoecord_sigs::targets::Patch) -> Result<(), String> {
+    let at = base + patch.site;
+    let (want, len) = (patch.patched(), patch.patched().len());
+    let mut live = [0u8; 8];
+    if !crate::macos::memory::ProcessMemory.read(at, &mut live[..len]) {
+        return Err(format!("rva {:#x} unreadable", patch.site));
+    }
+    if &live[..len] != patch.shipped() {
+        return Err(format!("rva {:#x} is not the shipped bytes", patch.site));
+    }
+    // SAFETY: `at` is the entry of the getter the structural locator found in this image, holding
+    // the shipped bytes just checked; `want` is a self-contained `mov w0, #k; ret` of the same
+    // length that reads no argument and returns a value the getter's callers already expect, so it
+    // is a complete stand-in for the function.
+    unsafe { crate::macos::detour::write_code(at, want) }
+        .map_err(|e| format!("rva {:#x}: {e:?}", patch.site))?;
+    let mut back = [0u8; 8];
+    if !crate::macos::memory::ProcessMemory.read(at, &mut back[..len]) || back[..len] != *want {
+        return Err(format!(
+            "rva {:#x} did not read back as the patch",
+            patch.site
+        ));
+    }
+    Ok(())
+}
+
 fn worker(gate_only: bool, launched: Option<Launched>) {
     let log = Logger::from_env();
     let exe = std::env::current_exe().unwrap_or_default();
@@ -209,6 +299,7 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
     let access = s.targets.clone();
     crate::structural::set_current(s);
     patch_access(&log, header, &access);
+    patch_tweaks(&log, header, &access);
     let image_len = match image_len(header) {
         Ok(len) => len,
         Err(e) => {
