@@ -21,6 +21,9 @@ const CARD_EDGE: f32 = 0.22;
 const QUOTE_FILL: f32 = 0.05;
 const PILL_FILL: f32 = 0.16;
 const BUTTON_FILL: f32 = 0.14;
+/// A link's extra hit area around its text (taken back out by a negative margin).
+const LINK_PAD_X: f32 = 8.0;
+const LINK_PAD_Y: f32 = 4.0;
 const WASH_FILL: f32 = 0.08;
 
 fn tint(tone: Tone, a: f32) -> Option<Hsla> {
@@ -137,6 +140,11 @@ pub fn surface_style(surface: Surface, axis: Axis, gap: f32) -> Style {
         },
         Surface::Link(tone) => Style {
             text_color: ink(tone),
+            // A comfortable hit area: the click lands on the padded box, not only on the small
+            // text line. The negative margin takes the padding back out of the layout, so the
+            // link looks and sits where it did.
+            padding: Some(Edges::xy(LINK_PAD_X, LINK_PAD_Y)),
+            margin: Some(Edges::xy(-LINK_PAD_X, -LINK_PAD_Y)),
             pointer: true,
             ..base
         },
@@ -217,11 +225,12 @@ pub fn boxed_style(b: &Boxed) -> Style {
         style.opacity = Some(opacity);
     }
     if b.motion.offset != 0.0 {
+        // On top of the box's own margin (a link's, which cancels its padding).
+        let own = style.margin.unwrap_or(Edges::xy(0.0, 0.0));
         style.margin = Some(Edges {
-            top: b.motion.offset,
-            right: 0.0,
-            bottom: -b.motion.offset,
-            left: 0.0,
+            top: own.top + b.motion.offset,
+            bottom: own.bottom - b.motion.offset,
+            ..own
         });
     }
     if b.fill {
@@ -454,6 +463,26 @@ mod tests {
         let settled = Node::pill("x", Tone::Accent);
         let s = boxed_style(settled.boxed().unwrap());
         assert_eq!((s.opacity, s.margin), (None, None));
+    }
+
+    #[test]
+    fn a_link_has_a_padded_hit_area_that_keeps_the_layout() {
+        let link = Node::link(
+            "Hide history",
+            Tone::Muted,
+            Press {
+                id: "x".into(),
+                key: 1,
+            },
+        );
+        let s = boxed_style(link.boxed().unwrap());
+        assert!(s.pointer);
+        let (pad, margin) = (s.padding.unwrap(), s.margin.unwrap());
+        assert!(pad.top >= 4.0 && pad.left >= 8.0, "{pad:?}");
+        assert_eq!(
+            (margin.top, margin.right, margin.bottom, margin.left),
+            (-pad.top, -pad.right, -pad.bottom, -pad.left)
+        );
     }
 
     #[test]
