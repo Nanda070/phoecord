@@ -225,6 +225,7 @@ plugin-desc-plain_folder_icon = A folder picture instead of the small server ico
 plugin-desc-no_mosaic = A message's pictures one under another instead of the grid (Phoenix, needs a restart)
 plugin-desc-character_counter = A live character count in the chat input (Phoenix)
 plugin-desc-hide_composer_buttons = Hide the Nitro Gift button in the chat bar (Phoenix)
+plugin-desc-hide_nitro_clutter = Hide the quest card and the Nitro Home, Shop and Quests rows (Phoenix)
 plugin-desc-no_accidental_calls = Hide the DM header's call buttons; call from the "+" menu or a right-click instead (Phoenix)
 plugin-desc-send_and_forget = Stay in the current channel after forwarding a message to one channel (Phoenix)
 plugin-desc-color_sighted = Draw every status mark as the round online one, with its own colour (Phoenix)

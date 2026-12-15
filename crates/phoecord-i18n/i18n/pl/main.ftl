@@ -229,6 +229,7 @@ plugin-desc-plain_folder_icon = Ikona folderu zamiast małych ikon serwerów w z
 plugin-desc-no_mosaic = Obrazy z wiadomości jeden pod drugim zamiast siatki (Phoenix, wymaga ponownego uruchomienia)
 plugin-desc-character_counter = Licznik znaków na żywo w polu czatu (Phoenix)
 plugin-desc-hide_composer_buttons = Ukryj przycisk prezentu Nitro na pasku czatu (Phoenix)
+plugin-desc-hide_nitro_clutter = Ukryj kartę misji oraz wiersze Nitro, Sklep i Misje (Phoenix)
 plugin-desc-no_accidental_calls = Ukryj przyciski połączeń w nagłówku wiadomości prywatnej; dzwoń z menu „+” lub prawym przyciskiem (Phoenix)
 plugin-desc-send_and_forget = Zostań na bieżącym kanale po przekazaniu wiadomości na jeden kanał (Phoenix)
 plugin-desc-color_sighted = Rysuje każdy znacznik statusu jako okrągły znacznik „dostępny”, każdy we własnym kolorze (Phoenix)

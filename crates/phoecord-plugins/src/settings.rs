@@ -89,6 +89,7 @@ pub const KNOWN: &[&str] = &[
     "better_youtube_embeds",
     "more_quick_reactions",
     "hide_composer_buttons",
+    "hide_nitro_clutter",
     "character_counter",
     "composer_select",
     "client_theme",
@@ -1779,6 +1780,19 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             Val::Bool(true),
             "setting-hide-composer-gift",
         )],
+        "hide_nitro_clutter" => crate::hide_nitro_clutter::SETTINGS
+            .iter()
+            .zip([
+                "setting-hide-nitro-clutter-quest-card",
+                "setting-hide-nitro-clutter-nitro",
+                "setting-hide-nitro-clutter-shop",
+                "setting-hide-nitro-clutter-quests",
+                "setting-hide-nitro-clutter-icymi",
+            ])
+            .map(|(&(key, default), label)| {
+                SettingSpec::new(key, SettingKind::Bool, Val::Bool(default), label)
+            })
+            .collect(),
         "character_counter" => vec![SettingSpec::new(
             "colorEffects",
             SettingKind::Bool,
