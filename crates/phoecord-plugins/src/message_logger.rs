@@ -1058,6 +1058,9 @@ pub struct MessageLogger {
     manifest: Manifest,
     state: Mutex<State>,
     marks: Arc<Marks>,
+    /// Messages sent to the client with their lines written into the text, before a row drew
+    /// the marks: [`Self::unline`] sends them again without, once the rows do.
+    lined: Mutex<BTreeSet<u64>>,
 }
 
 impl MessageLogger {
@@ -1068,6 +1071,7 @@ impl MessageLogger {
     /// The plugin, recording what it shows in `marks`.
     pub fn with_marks(marks: Arc<Marks>) -> MessageLogger {
         MessageLogger {
+            lined: Mutex::default(),
             manifest: {
                 let mut m = Manifest::new(
                     "message_logger",
@@ -1291,6 +1295,29 @@ impl MessageLogger {
         st.loaded.clear();
     }
 
+    /// The messages that went to the client with their lines written into the text, sent again
+    /// as they are once the rows draw the marks. On Linux the client loads a channel's history
+    /// before the loader subscribes (live on 2.0.101321, 2026-12-15: deleted messages kept
+    /// "Deleted · 01:47" in their text after a restart, next to what the row drew).
+    fn unline(&self, host: &mut dyn Host, st: &mut State) {
+        if !self.marks.in_rows() {
+            return;
+        }
+        let ids = std::mem::take(&mut *self.lined.lock().unwrap_or_else(|e| e.into_inner()));
+        if ids.is_empty() {
+            return;
+        }
+        host.log(&format!(
+            "message_logger: the rows draw the marks now: {} message(s) sent before with their lines sent again without",
+            ids.len()
+        ));
+        for id in ids {
+            if let Some(msg) = st.logged.get(&id).map(|e| e.msg.clone()) {
+                self.redraw_soon(host, st, &msg);
+            }
+        }
+    }
+
     /// Saves in a moment, so a burst writes once.
     /// Has the client lay a kept deleted message out again ([`redraw_update`]) once the rows have
     /// its mark ([`REDRAW_DELAY_MS`]); at once where the host has no timers.
@@ -1436,6 +1463,12 @@ impl MessageLogger {
         let Some(added) = self.added_lines(host, s, e) else {
             return shown;
         };
+        if let Some(id) = e.msg.id_at(&["id"]) {
+            self.lined
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id);
+        }
         let text = content_of(&e.msg).unwrap_or_default();
         let body = [text, added]
             .into_iter()
@@ -2072,6 +2105,7 @@ impl Plugin for MessageLogger {
         let st = &mut *st;
         self.load(host, &s, st);
         self.refresh(host, &s, st);
+        self.unline(host, st);
         match event {
             Event::Ui(UiEvent::MenuAction {
                 entry: MENU_REMOVE_DELETED,
