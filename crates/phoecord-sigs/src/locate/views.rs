@@ -583,6 +583,14 @@ pub const VIEW_TYPES: &[(&str, &str)] = &[
         "discord_desktop_profile::nav::profile::ProfileView",
     ),
     (
+        "quest_bar_bounty_render",
+        "discord_desktop_quests::nav::quest_bar_bounty::QuestBarBountyView",
+    ),
+    (
+        "quest_bar_render",
+        "discord_desktop_quests::nav::quest_bar::QuestBar",
+    ),
+    (
         "rail_action_render",
         "discord_desktop_guild_rail::rail::tile_view::RailActionView",
     ),

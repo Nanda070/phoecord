@@ -17,6 +17,7 @@ use crate::{
         chat::PaneCommands,
         ctrl_enter::CtrlEnter,
         folder_icon::FolderGrid,
+        home_nav::{NavSlot, Row},
         http::{RequestLayout, ResponseLayout},
         mana_theme::ManaTheme,
         media_viewer::AvatarViewer,
@@ -370,6 +371,23 @@ pub struct Tweaks {
     /// The `Svg` element builders, as RVAs: what draws PhoeCord's icon buttons with the client's
     /// bundled icons (`locate::svg`). Not a patch; here so a miss is no failed build check.
     pub svg: Found<crate::locate::svg::SvgBuilders>,
+    /// HideNitroClutter: the Nitro Home row's slot above the DM list
+    /// (`locate::home_nav`), its address and its `visible` function as RVAs (0 for none).
+    #[serde(default = "nav_not_run")]
+    pub nav_nitro: Found<NavSlot>,
+    /// HideNitroClutter: the Shop row's slot.
+    #[serde(default = "nav_not_run")]
+    pub nav_shop: Found<NavSlot>,
+    /// HideNitroClutter: the Quests row's slot.
+    #[serde(default = "nav_not_run")]
+    pub nav_quests: Found<NavSlot>,
+    /// HideNitroClutter: the "In case you missed it" row's slot.
+    #[serde(default = "nav_not_run")]
+    pub nav_icymi: Found<NavSlot>,
+}
+
+fn nav_not_run() -> Found<NavSlot> {
+    Err("not run on this cached result".into())
 }
 
 /// The names [`Tweaks::report`] prints, in its order.
@@ -395,6 +413,10 @@ pub const TWEAK_NAMES: &[&str] = &[
     "animate_stickers",
     "settings_fade",
     "svg",
+    "nav_nitro",
+    "nav_shop",
+    "nav_quests",
+    "nav_icymi",
 ];
 
 impl Tweaks {
@@ -422,6 +444,10 @@ impl Tweaks {
             animate_stickers: Err(why.to_owned()),
             settings_fade: Err(why.to_owned()),
             svg: Err(why.to_owned()),
+            nav_nitro: Err(why.to_owned()),
+            nav_shop: Err(why.to_owned()),
+            nav_quests: Err(why.to_owned()),
+            nav_icymi: Err(why.to_owned()),
         }
     }
 
@@ -459,6 +485,10 @@ impl Tweaks {
                 into_any: rva(s.into_any),
                 ..s
             }),
+            nav_nitro: nav(ix, Row::Nitro, rva),
+            nav_shop: nav(ix, Row::Shop, rva),
+            nav_quests: nav(ix, Row::Quests, rva),
+            nav_icymi: nav(ix, Row::Icymi, rva),
         }
     }
 
@@ -585,8 +615,27 @@ impl Tweaks {
                     .map(|s| format!("{s:x?}"))
                     .map_err(Clone::clone),
             ),
+            ("nav_nitro", nav_line(&self.nav_nitro)),
+            ("nav_shop", nav_line(&self.nav_shop)),
+            ("nav_quests", nav_line(&self.nav_quests)),
+            ("nav_icymi", nav_line(&self.nav_icymi)),
         ]
     }
+}
+
+/// A row's slot found by `locate::home_nav`, as RVAs (a null `visible` stays 0).
+fn nav(ix: &Index<'_>, row: Row, rva: impl Fn(usize) -> usize) -> Found<NavSlot> {
+    crate::locate::home_nav::nav_slot(ix, row).map(|n| NavSlot {
+        slot: rva(n.slot),
+        visible: if n.visible == 0 { 0 } else { rva(n.visible) },
+    })
+}
+
+/// [`Tweaks::report`]'s line for a row's slot.
+fn nav_line(n: &Found<NavSlot>) -> Result<String, String> {
+    n.as_ref()
+        .map(|n| format!("{:#010x} (visible {:#x})", n.slot, n.visible))
+        .map_err(Clone::clone)
 }
 
 impl Targets {
