@@ -33,5 +33,8 @@ pub fn app_render(ix: &Index<'_>) -> Found<usize> {
             found.push(render.start);
         }
     }
-    crate::only(found, "DiscordApp render (main-app-retry and the build expired banner)")
+    crate::only(
+        found,
+        "DiscordApp render (main-app-retry and the build expired banner)",
+    )
 }

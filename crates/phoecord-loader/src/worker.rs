@@ -1673,7 +1673,7 @@ pub fn located_images(
 /// (arm64): it loads a URL through the client's HTTP client.
 fn located_img_images(base: usize) -> Result<crate::hooks::image::Images, String> {
     use crate::hooks::element::{Two, returns_through_slot};
-    use crate::hooks::image::{ImgPicture, Images};
+    use crate::hooks::image::{Images, ImgPicture};
     let found = crate::structural::current()
         .ok_or("no structural locators")?
         .targets
@@ -1685,10 +1685,13 @@ fn located_img_images(base: usize) -> Result<crate::hooks::image::Images, String
     // both return through a slot, called through the x86-shaped thunk.
     Ok(unsafe {
         Images::from_img(ImgPicture {
-            new: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(usize, usize, usize, usize)>(
-                returns_through_slot(base + found.new),
-            ),
-            into_any: std::mem::transmute::<usize, Two>(returns_through_slot(base + found.into_any)),
+            new: std::mem::transmute::<
+                usize,
+                unsafe extern "C-unwind" fn(usize, usize, usize, usize),
+            >(returns_through_slot(base + found.new)),
+            into_any: std::mem::transmute::<usize, Two>(returns_through_slot(
+                base + found.into_any,
+            )),
             size: found.size,
             style_box: found.style_box,
         })
@@ -5527,4 +5530,3 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
         }
     }
 }
-
