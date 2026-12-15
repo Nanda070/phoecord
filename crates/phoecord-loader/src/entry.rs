@@ -472,6 +472,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_no_mosaic(log);
             patched |= install_plain_folder_icon(log, v.file_version.as_deref());
             patched |= install_mention_avatars(log, sigs, text, &v);
+            patched |= install_member_header(log);
             patched |= install_avatar_viewer(log);
         }
         // The element ID recorder waits for `phoecord theme elements record on`; nothing is hooked
@@ -2742,6 +2743,82 @@ fn install_show_all_message_buttons(
     #[cfg(not(target_arch = "x86_64"))]
     {
         let _ = (log, sigs, text, v);
+        false
+    }
+}
+
+/// RoleColorEverywhere's member list headers (P.57), if the user switched the plugin on with
+/// `memberList`, from the structural `member_header` target. Returns whether it is in place.
+fn install_member_header(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::member_header;
+        use phoecord_transport::config::{Config, Paths};
+        let id = member_header::ID;
+        let paths = Paths::resolve();
+        if !paths.config.is_file() {
+            return false;
+        }
+        let on = Config::load(&paths.config).is_ok_and(|cfg| {
+            cfg.is_enabled("role_color_everywhere")
+                && crate::worker::plugin_flag(&cfg, "role_color_everywhere", "memberList", true)
+        });
+        if !on {
+            return false;
+        }
+        let Some(found) = structural().map(|s| &s.targets.member_header) else {
+            log.log(&format!("{id}: off (no structural locators on this build)"));
+            return false;
+        };
+        let h = match found {
+            Ok(h) => *h,
+            Err(e) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let hook_log: crate::hooks::guard::LogFn =
+            std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the header builder and its theme lookup are the matches of the structural
+            // locator in this image, with the arguments it counted.
+            Ok(mut set) => {
+                unsafe {
+                    member_header::prepare(
+                        &mut set,
+                        base + h.builder,
+                        base + h.theme,
+                        h.args,
+                        hook_log,
+                    )
+                }
+                .and_then(|()| set.install_all())
+            }
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: patched (header builder {:#x}, {} arguments)",
+                    h.builder, h.args
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
         false
     }
 }
