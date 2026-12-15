@@ -156,7 +156,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.36. MentionAvatars (owner: meeeooooowwwwwww; 1.x)
 
-**Closed (owner, 2026-12-15): merged in #882, a live check is not required.** Was left: the live check on Stable 2.0.101321 (the avatar before a mention in a message row; a real custom emoji unchanged; a static emoji's picture from the same URL builder). **Where:** message rows (the chat input, reactions and pickers not read). **From:** 3.2.1. **Done:** the run push and custom emoji URL detours (`hooks::mention_avatars`, `locate::mention_avatars`), the avatar hashes (`phoecord_plugins::mention_avatars`); probe and offline read in phoecord-recon `probe/p36-mentions`.
+**Closed (owner, 2026-12-15): merged in #882, a live check is not required.** Checked live by the developer anyway on Stable 2.0.101652 through the proxy (test account): real avatars before mentions in new and older messages, custom emoji unchanged; the follow-up fixes (the 2.0.101652 locator, the observer) are a PR after #882. Was left: the live check on Stable 2.0.101321 (the avatar before a mention in a message row; a real custom emoji unchanged; a static emoji's picture from the same URL builder). **Where:** message rows (the chat input, reactions and pickers not read). **From:** 3.2.1. **Done:** the run push and custom emoji URL detours (`hooks::mention_avatars`, `locate::mention_avatars`), the avatar hashes (`phoecord_plugins::mention_avatars`); probe and offline read in phoecord-recon `probe/p36-mentions`.
 
 ### P.37. NoMaskedUrlPaste (owner: ibryew (ruling 2026-12-15); 1.x)
 
