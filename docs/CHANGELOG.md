@@ -17,6 +17,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- macOS: the loader no longer starts inside PhoeCord's own processes (`PhoeCord.app`'s window and proxy, the `Discord <channel> (PhoeCord).app` launchers). They share the client's `<name>.app/Contents/MacOS/<exe>` shape and inherited the insert variable, so each one began a worker, a scan and a log for nothing, about 0.3 s per start.
 - Windows: the first start of a new Discord build, while PhoeCord reads the build for a few seconds before Discord opens, now shows PhoeCord's "Preparing PhoeCord for its first start…" splash, as on macOS, instead of nothing; it closes when Discord starts.
 - macOS: the .dmg builds even when Finder cannot style its window (`scripts/package/build-dmg.sh`, a background or headless run): it cleans up and builds again without the window background. The wiki and FAQ now walk through the first start on a Mac: Open Anyway, the certificate password, Full Disk Access and the launcher in `~/Applications`.
 - Discord Stable 2.0.101652 (Windows, #868): PhoeCord's section is back in Discord's settings, HideComposerButtons hides the gift button again, and the DM list's sync step, which PinDMs uses, is found. PhoeCord's entries in the message, user and channel menus and FavoriteAnything stay off on this build for now.
