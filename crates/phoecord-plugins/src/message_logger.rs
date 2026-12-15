@@ -908,6 +908,29 @@ fn frame_like(template: &Val, name: &str, data: Val) -> Val {
     p
 }
 
+/// A bare `MESSAGE_UPDATE` of a message the rows mark deleted: its id, channel, server and its
+/// unchanged text, as Discord's own partial updates (an embed's) carry only what they change.
+/// The client takes the message as changed and lays its body out again, which is when the
+/// loader's body colour hook paints the deleted text red; a dropped deletion alone changes
+/// nothing for the client, so the text stayed in the client's colour (live on Linux 2.0.101321,
+/// 2026-12-15: only a message edited before its deletion turned red).
+fn redraw_update(msg: &Val) -> Option<Val> {
+    let id = msg.id_at(&["id"])?;
+    let channel = msg.id_at(&["channel_id"])?;
+    let text = |v: u64| Val::Str(v.to_string());
+    let mut d = vec![
+        (Val::Str("id".into()), text(id)),
+        (Val::Str("channel_id".into()), text(channel)),
+    ];
+    if let Some(guild) = msg.id_at(&["guild_id"]) {
+        d.push((Val::Str("guild_id".into()), text(guild)));
+    }
+    if let Some(content) = msg.get("content") {
+        d.push((Val::Str("content".into()), content.clone()));
+    }
+    Some(local_frame("MESSAGE_UPDATE", Val::Map(d)))
+}
+
 fn local_frame(name: &str, data: Val) -> Val {
     Val::Map(vec![
         (Val::Str("op".into()), Val::Int(0)),
@@ -1883,10 +1906,14 @@ impl MessageLogger {
             _ => "an unknown channel".to_string(),
         };
         if self.marks.in_rows() {
-            // The row draws it: the deletion never reaches the client (Sunbird drops it).
+            // The row draws it: the deletion never reaches the client (Sunbird drops it), and a
+            // bare update has the client lay the body out again, in red.
             host.log(&format!(
                 "message_logger: kept deletion of {id} in {place}: dropped for the client (a row draws it)"
             ));
+            if let Some(update) = redraw_update(&shown) {
+                host.emit_dispatch(update);
+            }
             return Verdict::Drop;
         }
         host.log(&format!(
@@ -1936,7 +1963,13 @@ impl MessageLogger {
             }
         ));
         if self.marks.in_rows() {
-            // Sunbird: the kept ids leave the bulk deletion, the rest go through.
+            // Sunbird: the kept ids leave the bulk deletion, the rest go through; each kept one
+            // is laid out again, in red ([`redraw_update`]).
+            for m in &shown {
+                if let Some(update) = redraw_update(m) {
+                    host.emit_dispatch(update);
+                }
+            }
             if gone.is_empty() {
                 return Verdict::Drop;
             }

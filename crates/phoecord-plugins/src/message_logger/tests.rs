@@ -188,6 +188,13 @@ fn a_deletion_is_dropped_where_the_row_draws_it() {
     assert!(mark.deleted && mark.deleted_at.is_some());
     assert_eq!(mark.current.content, "hej");
     assert_eq!(marks.deleted_ids(), vec![50]);
+    // The client is told to lay it out again (its body turns red there): a bare update with
+    // the text it already has, and no mention fields.
+    let update = h.local.last().expect("an update for the client");
+    assert_eq!(update.str_at(&["t"]), Some("MESSAGE_UPDATE"));
+    assert_eq!(update.str_at(&["d", "content"]), Some("hej"));
+    assert_eq!(update.id_at(&["d", "id"]), Some(50));
+    assert!(update.at(&["d", "mentions"]).is_none());
     // An unknown message is left alone.
     let (v, d) = delete(&p, &mut h, 51, 9);
     assert_eq!(v, Verdict::Pass);
