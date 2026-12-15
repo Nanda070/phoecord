@@ -1453,7 +1453,7 @@ gui-theme-preview-msg3 = Одинаковый радиус везде:
 
 # Сохранение как темы PhoeCord (задача 3.1.3): theme.toml для Phoenix рядом с CSS.
 gui-theme-phoecord = Сохранить в PhoeCord
-gui-theme-phoecord-hint = Сразу записывает тему для Phoenix в папку тем PhoeCord, без вопросов. Выбери её на странице тем PhoeCord. Для Electron-клиентов есть «Экспорт».
+gui-theme-phoecord-hint = Сразу записывает тему для Phoenix в папку тем PhoeCord, без вопросов. Выбери её на странице тем PhoeCord. Для Electron-клиентов есть «Экспорт CSS».
 gui-theme-phoecord-save = Сохранить в PhoeCord
 gui-theme-phoecord-saved = Сохранено как «{ $name }». Выбери её на странице тем PhoeCord.
 gui-theme-phoecord-bg-failed = Не удалось прочитать фоновую картинку: { $path }
