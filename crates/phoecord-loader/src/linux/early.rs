@@ -11,6 +11,9 @@
 //! Windows entry there would corrupt the client. Until 3.4.4 brings the System V entries, every
 //! target is located and logged and nothing is patched: the client runs untouched.
 //!
+//! One write does go in here: HideNitroClutter's rows (`crate::hooks::hide_nitro_clutter`), a
+//! data pointer per row in the client's static slots, which the client copies once `main` runs.
+//!
 //! Nothing here logs (the worker does, [`status`]); nothing panics out of the constructor.
 
 use super::running::Running;

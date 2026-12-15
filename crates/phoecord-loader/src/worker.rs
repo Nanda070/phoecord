@@ -1261,7 +1261,13 @@ pub fn quest_card_surface(
     use crate::hooks::hide_nitro_clutter::{self, ID, Item};
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
-    if !hide_nitro_clutter::wanted(&config).contains(&Item::QuestCard) {
+    let wanted = hide_nitro_clutter::wanted(&config);
+    if cfg!(not(target_os = "linux")) && wanted.iter().any(|i| *i != Item::QuestCard) {
+        log.log(&format!(
+            "{ID} rows: off (hidden before the client's main, Linux only for now)"
+        ));
+    }
+    if !wanted.contains(&Item::QuestCard) {
         return;
     }
     let found = match scan.element_builders() {
