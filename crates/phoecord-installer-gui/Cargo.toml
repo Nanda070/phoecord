@@ -85,6 +85,9 @@ resources = [
 
 [package.metadata.packager.macos]
 minimum-system-version = "13.0"
+# The macOS loader goes into `PhoeCord.app/Contents/Frameworks`, where `phoecord launch` looks for
+# it (`loader::default_source`) to insert it into the re-signed Phoenix copy (P.89).
+frameworks = ["../../target/release/libphoecord_loader.dylib"]
 
 [package.metadata.packager.nsis]
 # Per-user install (no administrator prompt), like Discord itself.
