@@ -1652,7 +1652,10 @@ pub fn located_images(
     scan: &crate::hooks::found::Scan<'_>,
     base: usize,
 ) -> Result<crate::hooks::image::Images, String> {
-    let found = scan.element_image().map_err(|e| e.to_string())?;
+    let found = match scan.element_image() {
+        Ok(found) => found,
+        Err(e) => return located_img_images(base).map_err(|why| format!("{e}; {why}")),
+    };
     let abs = |rva: u32| base + rva as usize;
     // SAFETY: each address is the unique match of that function's locator in this image, and the
     // constructor's style default was checked to be the located `element_layout`.
@@ -1662,6 +1665,32 @@ pub fn located_images(
             abs(found.rva),
             abs(found.target.into_any_rva),
         )
+    })
+}
+
+/// GPUI's `img(&str)` as the picture builder, where the client's own image element is not located
+/// (arm64): it loads a URL through the client's HTTP client.
+fn located_img_images(base: usize) -> Result<crate::hooks::image::Images, String> {
+    use crate::hooks::element::{Two, returns_through_slot};
+    use crate::hooks::image::{ImgPicture, Images};
+    let found = crate::structural::current()
+        .ok_or("no structural locators")?
+        .targets
+        .tweaks
+        .img
+        .as_ref()
+        .map_err(Clone::clone)?;
+    // SAFETY: each address is the structural locator's match for that function in this image;
+    // both return through a slot, called through the x86-shaped thunk.
+    Ok(unsafe {
+        Images::from_img(ImgPicture {
+            new: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(usize, usize, usize, usize)>(
+                returns_through_slot(base + found.new),
+            ),
+            into_any: std::mem::transmute::<usize, Two>(returns_through_slot(base + found.into_any)),
+            size: found.size,
+            style_box: found.style_box,
+        })
     })
 }
 
