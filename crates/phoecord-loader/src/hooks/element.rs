@@ -2192,6 +2192,28 @@ impl Builders {
         Ok(element)
     }
 
+    /// Puts an empty `div` in place of the element at `out`, as a view's render returns when it
+    /// has nothing to show (HideNitroClutter's quest card). The element given up stays in the
+    /// frame's arena unused, as [`Builders::veil`]'s spare `Div`s do. `Err`, with `out` left as it
+    /// was, when `out` holds no element.
+    ///
+    /// # Safety
+    /// As [`Builders::append`].
+    pub unsafe fn blank(&self, mem: &dyn Memory, out: usize) -> Result<(), ElementError> {
+        if !holds_element(mem, out) {
+            return Err(ElementError::NotAnElement);
+        }
+        let mut div = DivSlot([0; 0x90]);
+        // SAFETY: forwarded from the caller's contract: `div` and `into_any` are the client's own,
+        // `div` fills the fresh slot and `into_any` moves it into `out`, which the client's render
+        // has just written and the caller owns until it returns.
+        unsafe {
+            (self.div)(address(&mut div), (&raw const LOCATION) as usize);
+            (self.into_any)(out, address(&mut div));
+        }
+        Ok(())
+    }
+
     /// [`Builders::append`] of one empty `div`: PhoeCord's mark on a view while a surface has
     /// nothing else to draw.
     ///
@@ -2664,6 +2686,52 @@ mod tests {
         assert_eq!(result, Ok(()));
         stand_in::assert_wrapped(&stand_in::take(), at, original);
         assert_eq!(out, [0xA0, 0xD1, 0xA2, 0], "`out` holds the new root");
+    }
+
+    #[test]
+    fn a_blanked_element_is_one_empty_div() {
+        let original = [0x11, 0x22, 0x33, 0];
+        let mut out = original;
+        let at = (&raw mut out) as usize;
+        let mem = Words {
+            at,
+            words: original,
+        };
+        stand_in::take();
+        // SAFETY: the builders are the stand-ins and `out` is four writable words.
+        let result = unsafe { stand_in::BUILDERS.blank(&mem, at) };
+        assert_eq!(result, Ok(()));
+        let calls = stand_in::take();
+        let [
+            stand_in::Call::Div { out: div, .. },
+            stand_in::Call::IntoAny {
+                out: into,
+                div: from,
+            },
+        ] = calls.as_slice()
+        else {
+            panic!("unexpected calls: {calls:?}");
+        };
+        assert_eq!((*into, *from), (at, *div));
+        assert!(
+            div.is_multiple_of(16),
+            "the client's `movaps` needs the slot aligned"
+        );
+        assert_eq!(out, [0xA0, 0xD1, 0xA2, 0], "`out` holds the empty div");
+    }
+
+    #[test]
+    fn nothing_is_blanked_where_there_is_no_element() {
+        let words = [0, 0, 0, 0];
+        let mut out = words;
+        let at = (&raw mut out) as usize;
+        let mem = Words { at, words };
+        stand_in::take();
+        // SAFETY: as above.
+        let result = unsafe { stand_in::BUILDERS.blank(&mem, at) };
+        assert_eq!(result, Err(ElementError::NotAnElement));
+        assert!(stand_in::take().is_empty());
+        assert_eq!(out, words);
     }
 
     /// As [`run`], with a list of children.
