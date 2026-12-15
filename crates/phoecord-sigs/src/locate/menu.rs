@@ -1104,7 +1104,7 @@ fn builder_of(ix: &Index<'_>, what: &str, ids: &[&[u8]]) -> Found<usize> {
             .into_iter()
             .flat_map(|hit| ix.loads_of(hit..hit + 1))
             .filter_map(|(site, _)| ix.function(site))
-            .map(|func| func.start)
+            .flat_map(|func| key_getter_callers(ix, &func).unwrap_or_else(|| vec![func.start]))
             .collect::<Vec<_>>();
         found.sort_unstable();
         found.dedup();
@@ -1120,6 +1120,29 @@ fn builder_of(ix: &Index<'_>, what: &str, ids: &[&[u8]]) -> Found<usize> {
         found = builder_through_helpers(ix, &ids.iter().map(|id| loaders(id)).collect::<Vec<_>>());
     }
     one(&format!("the {what} menu builder"), &found)
+}
+
+/// The largest function taken for a translation key getter.
+#[cfg(desktop_locators)]
+const KEY_GETTER: usize = 0x40;
+
+/// macOS arm64 builds each translation key in a getter of its own (`adrp`/`add` of the key and
+/// its name, its hash in `x2`, `ret`), where x86-64 builds load the key inline in the builder:
+/// such a getter's callers are what loads the key. `None` for any other function.
+#[cfg(desktop_locators)]
+fn key_getter_callers(ix: &Index<'_>, func: &crate::index::Func<'_>) -> Option<Vec<usize>> {
+    if !matches!(ix.isa, crate::index::Isa::Aarch64)
+        || func.size() > KEY_GETTER
+        || !func.calls().is_empty()
+    {
+        return None;
+    }
+    let callers = func
+        .callers()
+        .iter()
+        .map(|caller| caller.start)
+        .collect::<Vec<_>>();
+    (!callers.is_empty()).then_some(callers)
 }
 
 /// 100825 builds part of the channel menu's rows in a helper the builder
@@ -1284,9 +1307,6 @@ fn menu_rows(ix: &Index<'_>, build: usize, item_size: usize) -> Found<usize> {
 /// place, so those row ids are what it is found by.
 #[cfg(desktop_locators)]
 pub fn user_menu_builder(ix: &Index<'_>) -> Found<usize> {
-    if !matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
-        return Err("target context menus are x86-64 only".to_owned());
-    }
     target_menu(ix, "user", &[b"GuildUserContextMenu", b"DMUserContextMenu"])
 }
 
@@ -1308,9 +1328,6 @@ pub fn target_menus(ix: &Index<'_>, item_size: usize) -> Found<TargetMenus> {
 /// The user, channel and server menu builders, without [`TargetMenus::rows`].
 #[cfg(desktop_locators)]
 pub fn menu_builders(ix: &Index<'_>) -> Found<[usize; 3]> {
-    if !matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
-        return Err("target context menus are x86-64 only".to_owned());
-    }
     let user = target_menu(ix, "user", &[b"GuildUserContextMenu", b"DMUserContextMenu"])?;
     let channel = target_menu(
         ix,
