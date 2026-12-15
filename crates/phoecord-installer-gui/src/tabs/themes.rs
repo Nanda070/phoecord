@@ -215,7 +215,7 @@ enum Action {
     Copy,
     Surprise,
     PickImage,
-    /// "Save to PhoeCord" (task 3.1.3): the Phoenix `theme.toml` and the Electron CSS together.
+    /// "Save to PhoeCord" (task 3.1.3): the Phoenix `theme.toml`, saved straight into the themes folder (no dialog).
     SaveToPhoeCord,
 }
 
@@ -475,40 +475,11 @@ impl App {
                     }
                 }
 
-                // The Electron side: the same CSS `gui-theme-export` already builds, saved
-                // where the user keeps it (Vencord's QuickCSS or a BetterDiscord theme folder).
-                let Some(mut path) = rfd::FileDialog::new()
-                    .set_title(self.tr.t("gui-theme-phoecord-save"))
-                    .set_file_name(format!("{id}.css"))
-                    .add_filter("CSS", &["css"])
-                    .save_file()
-                else {
-                    self.sounds.play(Sfx::Success);
-                    let t = self.tr.f("gui-theme-phoecord-saved", &[("name", &id)]);
-                    self.toast(ctx, t, Tone::Ok);
-                    return;
-                };
-                if !path.to_string_lossy().to_lowercase().ends_with(".css") {
-                    path.as_mut_os_string().push(".css");
-                }
-                let res = std::fs::write(&path, cssgen::build_css(&s));
-                self.sounds.play(if res.is_ok() {
-                    Sfx::Success
-                } else {
-                    Sfx::Error
-                });
-                match res {
-                    Ok(()) => {
-                        let t = self.tr.f("gui-theme-phoecord-saved", &[("name", &id)]);
-                        self.toast(ctx, t, Tone::Ok);
-                    }
-                    Err(e) => {
-                        let t = self
-                            .tr
-                            .f("gui-theme-save-failed", &[("error", &e.to_string())]);
-                        self.toast(ctx, t, Tone::Danger);
-                    }
-                }
+                // Nothing else to ask: the theme is in PhoeCord's themes folder, and the
+                // Electron CSS has its own "Export" button.
+                self.sounds.play(Sfx::Success);
+                let t = self.tr.f("gui-theme-phoecord-saved", &[("name", &id)]);
+                self.toast(ctx, t, Tone::Ok);
             }
             Action::Save => {
                 let Some(mut path) = rfd::FileDialog::new()
