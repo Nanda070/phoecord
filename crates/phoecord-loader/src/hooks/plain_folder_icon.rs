@@ -1,15 +1,20 @@
 //! PlainFolderIcon (task P.67): a collapsed server folder shows a folder picture instead of the
 //! small icons of its first four servers.
 //!
-//! The client draws a collapsed folder's icons with one function, `grid(out: &mut BlobMask, id,
-//! color, guilds: *const Arc<Guild>, count, badge, slide: f32, usize, usize, [name: &str,] cx) ->
-//! out` (`phoecord_sigs::locate::folder_icon`, structural, ported from Sunbird). It walks
-//! `guilds[..count].iter().take(4)` and pushes one image layer per server, 19 px each at 4 or 25
-//! px into the 48 px folder (read on 0.1.0.2498). The detour calls the original with `count` 0,
-//! so the folder's background, colour and badge are drawn with no server icon, into a buffer of
-//! its own, and then pushes one layer of its own with the client's `BlobMask::layer`: the
-//! client's folder picture ([`ICON`], an asset path `ImageSource::from(&str)` reads), [`SIZE`] px
-//! in the middle. The mention badge comes from `badge`, which is passed on as it is.
+//! The client draws a collapsed folder's icons with one function, `grid(out, id, color, guilds:
+//! *const Arc<Guild>, count, badge, slide: f32, usize, usize, [name: &str,] cx) -> out`
+//! (`phoecord_sigs::locate::folder_icon`, structural, ported from Sunbird). It walks
+//! `guilds[..count].iter().take(4)` and pushes one image layer per server onto a `BlobMask` of
+//! its own, 19 px each at 4 or 25 px in the 48 px folder, with `BlobMask::layer`. Its `out` is
+//! not that mask but the finished element it makes from it (with the badge), so the detour
+//! cannot call the grid and push onto what it returns (the first version of this plugin did, and
+//! crashed Discord 2.0.101321 at start: `out` is no mask).
+//!
+//! The detour of the grid only marks its thread as inside it. The detour of `layer` then takes
+//! over the grid's own pushes: it drops the first server's layer (the client's `drop_in_place`
+//! of its `ImageSource`) and pushes the client's folder picture ([`ICON`], an asset path
+//! `ImageSource::from(&str)` reads), [`SIZE`] px in the middle, in its place; the other servers'
+//! layers are dropped. The folder's background, colour and mention badge are the grid's own.
 //!
 //! Not checked live: how the picture looks (an image layer draws the SVG in its own colours, not
 //! the folder's) and the folder's look while it opens (`slide`). Off until
@@ -113,8 +118,9 @@ pub use install::{Fns, prepare};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
-    use super::{ICON, LAYER_MAX, Layout, MASK_MAX, fields, write_fields};
+    use super::{ICON, LAYER_MAX, Layout, fields, write_fields};
     use crate::hook::{HookError, HookSet};
+    use std::cell::Cell;
     use std::sync::OnceLock;
 
     /// `grid(out, id, color, guilds, count, badge, slide, usize, usize, cx) -> out`, Win64 (the
@@ -151,12 +157,16 @@ mod install {
     type LayerFn = unsafe extern "C" fn(*mut u8, *mut u8, *const u8) -> *mut u8;
     /// `<ImageSource as From<&str>>::from(out, ptr, len) -> out`.
     type SourceFn = unsafe extern "C" fn(*mut u8, *const u8, usize) -> *mut u8;
+    /// `drop_in_place::<ImageSource>(source)`.
+    type DropFn = unsafe extern "C" fn(*mut u8);
 
-    /// The client's functions the detour calls, as addresses in this process.
+    /// The client's functions the detours call, as addresses in this process.
     #[derive(Clone, Copy, Debug)]
     pub struct Fns {
+        /// `BlobMask::layer`, which is detoured too.
         pub layer: usize,
         pub source: usize,
+        pub drop_source: usize,
     }
 
     enum Original {
@@ -168,21 +178,35 @@ mod install {
         original: Original,
         layer: LayerFn,
         source: SourceFn,
+        drop_source: DropFn,
         layout: Layout,
     }
 
     static STATE: OnceLock<State> = OnceLock::new();
 
+    /// "Not inside the grid".
+    const OUTSIDE: u32 = u32::MAX;
+
+    thread_local! {
+        /// How many layers the grid being drawn on this thread has pushed so far.
+        static PUSHED: Cell<u32> = const { Cell::new(OUTSIDE) };
+    }
+
     /// A buffer with the alignment the client's values have.
     #[repr(C, align(16))]
     struct Buf<const N: usize>([u8; N]);
 
-    /// Prepares PlainFolderIcon's detour over the grid at `target`.
+    /// Prepares PlainFolderIcon's detours over the grid at `target` and `BlobMask::layer`.
+    ///
+    /// The grid returns a finished element, not the mask it builds inside, so the picture cannot
+    /// be pushed onto its result. The detour of the grid only marks the thread as inside it; the
+    /// detour of `layer` then drops each server's layer the grid pushes and pushes the picture
+    /// instead of the first.
     ///
     /// # Safety
-    /// `target` and `fns` must be the folder grid, `BlobMask::layer` and `ImageSource::from` the
-    /// structural locator found in this image, and `layout` what it read for them, checked for
-    /// Win64 (ten arguments, or twelve with the name).
+    /// `target` and `fns` must be the folder grid, `BlobMask::layer`, `ImageSource::from` and the
+    /// drop of an `ImageSource` the structural locator found in this image, and `layout` what it
+    /// read for them, checked for Win64 (ten arguments, or twelve with the name).
     pub unsafe fn prepare(
         set: &mut HookSet,
         target: usize,
@@ -197,8 +221,11 @@ mod install {
         // SAFETY: forwarded from the caller's contract; the detour has the signature and ABI of
         // the function it replaces, picked by `takes_name`.
         let hook = unsafe { set.add(target as *const (), detour) }?;
-        // SAFETY: the trampoline runs the original with its signature; `layer` and `source` are
-        // the client's functions of these signatures (the caller's contract).
+        // SAFETY: as above, for `BlobMask::layer`.
+        let layer_hook =
+            unsafe { set.add(fns.layer as *const (), layer_detour as LayerFn as *const ()) }?;
+        // SAFETY: the trampolines run the originals with their signatures; `source` and
+        // `drop_source` are the client's functions of these signatures (the caller's contract).
         let state = unsafe {
             State {
                 original: if layout.takes_name {
@@ -208,8 +235,9 @@ mod install {
                 } else {
                     Original::Plain(std::mem::transmute::<*const (), GridFn>(hook.original()))
                 },
-                layer: std::mem::transmute::<usize, LayerFn>(fns.layer),
+                layer: std::mem::transmute::<*const (), LayerFn>(layer_hook.original()),
                 source: std::mem::transmute::<usize, SourceFn>(fns.source),
+                drop_source: std::mem::transmute::<usize, DropFn>(fns.drop_source),
                 layout,
             }
         };
@@ -218,30 +246,12 @@ mod install {
         Ok(())
     }
 
-    /// The original drawn into a mask of the detour's own by `draw`, then the picture pushed
-    /// onto it into `out`.
-    ///
-    /// # Safety
-    /// `out` is the client's return slot for a mask; `draw` calls the original with the client's
-    /// arguments but the mask buffer it is given and a count of 0.
-    unsafe fn picture(state: &State, out: *mut u8, draw: impl FnOnce(*mut u8)) -> *mut u8 {
-        let l = state.layout;
-        let mut mask = Buf([0u8; MASK_MAX]);
-        let mut layer = Buf([0u8; LAYER_MAX]);
-        if !write_fields(&mut layer.0[..l.layer_size], l.fields, fields(l.image)) {
-            // Not reachable: `prepare`'s caller checked the layout (`Layout::unfit`).
-            draw(out);
-            return out;
-        }
-        draw(mask.0.as_mut_ptr());
-        // SAFETY: `source` writes an `ImageSource` (0x20 bytes, the layer's start) for the
-        // asset path, a `&'static str`; `layer` takes the mask the original just wrote (moved,
-        // never read here again) and the layer (moved too), and writes the mask into `out`.
-        unsafe {
-            (state.source)(layer.0.as_mut_ptr(), ICON.as_ptr(), ICON.len());
-            (state.layer)(out, mask.0.as_mut_ptr(), layer.0.as_ptr());
-        }
-        out
+    /// Runs the grid with the thread marked as inside it, and puts the mark back as it was.
+    fn inside<R>(run: impl FnOnce() -> R) -> R {
+        let before = PUSHED.replace(0);
+        let result = run();
+        PUSHED.set(before);
+        result
     }
 
     /// The detour where the grid takes ten arguments.
@@ -266,16 +276,8 @@ mod install {
         let Original::Plain(original) = state.original else {
             return out;
         };
-        // The folder's own server count is not drawn: the original is given 0.
-        let _ = count;
-        // SAFETY: the original with the client's arguments, an empty server list (the slice
-        // iterator it builds from `guilds` and 0 yields nothing) and a mask buffer of the size it
-        // writes.
-        unsafe {
-            picture(state, out, |mask| {
-                original(mask, id, color, guilds, 0, badge, slide, a, b, cx);
-            })
-        }
+        // SAFETY: the original with the client's own arguments.
+        inside(|| unsafe { original(out, id, color, guilds, count, badge, slide, a, b, cx) })
     }
 
     /// The detour where the grid also takes the badge's name (Discord 2.0.x).
@@ -300,14 +302,49 @@ mod install {
         let Original::Named(original) = state.original else {
             return out;
         };
-        let _ = count;
-        // SAFETY: as in `grid`, with the name passed on.
+        // SAFETY: as in `grid`.
+        inside(|| unsafe {
+            original(
+                out, id, color, guilds, count, badge, slide, a, b, name, name_len, cx,
+            )
+        })
+    }
+
+    /// The detour of `BlobMask::layer`. Outside the folder grid it is the client's own. Inside,
+    /// the grid pushes one layer per server: the first is dropped and the folder picture pushed
+    /// in its place, and the others are dropped and not pushed (`self` moves into `out` as it
+    /// is), so the mask holds the picture alone.
+    unsafe extern "C" fn layer_detour(out: *mut u8, this: *mut u8, layer: *const u8) -> *mut u8 {
+        let Some(state) = STATE.get() else {
+            return out;
+        };
+        let pushed = PUSHED.get();
+        if pushed == OUTSIDE {
+            // SAFETY: the client's own call.
+            return unsafe { (state.layer)(out, this, layer) };
+        }
+        PUSHED.set(pushed.saturating_add(1).min(OUTSIDE - 1));
+        // SAFETY: `layer` is the layer the grid moves into this call, which owns it: the push it
+        // would have made moves it into the mask, so dropping it here is the only release.
+        unsafe { (state.drop_source)(layer.cast_mut()) };
+        if pushed > 0 {
+            // SAFETY: the original moves the mask's `mask_size` bytes from `this` to `out`.
+            unsafe { std::ptr::copy_nonoverlapping(this, out, state.layout.mask_size) };
+            return out;
+        }
+        let l = state.layout;
+        let mut ours = Buf([0u8; LAYER_MAX]);
+        if !write_fields(&mut ours.0[..l.layer_size], l.fields, fields(l.image)) {
+            // Not reachable: `prepare`'s caller checked the layout (`Layout::unfit`).
+            // SAFETY: as above.
+            unsafe { std::ptr::copy_nonoverlapping(this, out, l.mask_size) };
+            return out;
+        }
+        // SAFETY: `source` writes an `ImageSource` (0x20 bytes, the layer's start) for the
+        // asset path, a `&'static str`; the original takes the layer, moved, into the mask.
         unsafe {
-            picture(state, out, |mask| {
-                original(
-                    mask, id, color, guilds, 0, badge, slide, a, b, name, name_len, cx,
-                );
-            })
+            (state.source)(ours.0.as_mut_ptr(), ICON.as_ptr(), ICON.len());
+            (state.layer)(out, this, ours.0.as_ptr())
         }
     }
 }

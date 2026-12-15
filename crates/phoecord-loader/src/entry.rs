@@ -487,7 +487,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_ctrl_enter_send(log, sigs, text, &v);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
-            patched |= install_plain_folder_icon(log, v.file_version.as_deref());
+            patched |= install_plain_folder_icon(log);
             patched |= install_mention_avatars(log, sigs, text, &v);
             patched |= install_member_header(log);
             patched |= install_avatar_viewer(log);
@@ -2127,35 +2127,14 @@ fn install_voice_join(log: &Logger) -> bool {
     }
 }
 
-/// Builds PlainFolderIcon's detour crashes: 2.0.x (live 2026-12-13, Stable 2.0.101321).
-#[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]
-fn crashes_on(file_version: Option<&str>) -> bool {
-    file_version.is_some_and(|v| v.starts_with("2."))
-}
-
 /// PlainFolderIcon (P.67), if the user switched it on, from the structural `folder_grid` target.
 /// Returns whether it is in place.
-fn install_plain_folder_icon(log: &Logger, file_version: Option<&str>) -> bool {
+fn install_plain_folder_icon(log: &Logger) -> bool {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
         use crate::hooks::plain_folder_icon;
         use phoecord_transport::config::{Config, Paths};
         let id = plain_folder_icon::ID;
-        // Live 2026-12-13 on Stable 2.0.101321: with the detour on, Discord exits about a
-        // second after start (0xC0000409, fail-fast). The grid was only checked on 0.1.0.2498.
-        // Kept off on 2.0.x until the detour is fixed there.
-        if crashes_on(file_version) {
-            if Paths::resolve().config.is_file()
-                && Config::load(&Paths::resolve().config)
-                    .is_ok_and(|cfg| plain_folder_icon::wanted(&cfg))
-            {
-                log.log(&format!(
-                    "{id}: off (it crashes Discord {} at start; fix pending)",
-                    file_version.unwrap_or("2.0.x")
-                ));
-            }
-            return false;
-        }
         let paths = Paths::resolve();
         if !paths.config.is_file() {
             return false;
@@ -2174,6 +2153,10 @@ fn install_plain_folder_icon(log: &Logger, file_version: Option<&str>) -> bool {
                 return false;
             }
         };
+        let Some(drop_source) = g.drop_source else {
+            log.log(&format!("{id}: off (no drop of a layer's picture found)"));
+            return false;
+        };
         let layout = plain_folder_icon::Layout {
             mask_size: g.mask_size,
             layer_size: g.layout.size,
@@ -2191,6 +2174,7 @@ fn install_plain_folder_icon(log: &Logger, file_version: Option<&str>) -> bool {
         let fns = plain_folder_icon::Fns {
             layer: base + g.layer,
             source: base + g.source,
+            drop_source: base + drop_source,
         };
         let installed = match crate::hook::global().lock() {
             // SAFETY: the grid, `BlobMask::layer` and `ImageSource::from` are the unique matches
@@ -2221,7 +2205,7 @@ fn install_plain_folder_icon(log: &Logger, file_version: Option<&str>) -> bool {
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (log, file_version);
+        let _ = log;
         false
     }
 }
@@ -4553,15 +4537,5 @@ mod layout_gate_tests {
         assert!(settings_adapted(&at("0.1.0.2498")).is_ok());
         assert!(settings_adapted(&at("0.1.0.7")).is_err());
         assert!(settings_adapted(&with(None)).is_err());
-    }
-}
-
-#[cfg(test)]
-mod plain_folder_icon_gate {
-    #[test]
-    fn the_folder_icon_stays_off_on_2_0_x_only() {
-        assert!(super::crashes_on(Some("2.0.101321")));
-        assert!(!super::crashes_on(Some("0.1.0.2498")));
-        assert!(!super::crashes_on(None));
     }
 }
