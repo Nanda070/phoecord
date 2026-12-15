@@ -705,8 +705,8 @@ fn arm64_record_writes(ix: &Index<'_>, start: usize) -> Vec<usize> {
         let Some(code) = ix.image.read(at, WORDS * 4) else {
             continue;
         };
-        for (i, word) in code.chunks_exact(4).enumerate() {
-            let word = u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
+        for (i, word) in code.as_chunks::<4>().0.iter().enumerate() {
+            let word = u32::from_le_bytes(*word);
             let pc = at + i * 4;
             let rn = (word >> 5) & 0x1f;
             let imm12 = ((word >> 10) & 0xfff) as usize;
