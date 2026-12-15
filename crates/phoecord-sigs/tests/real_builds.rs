@@ -142,6 +142,8 @@ fn the_server_folder_grid_is_found_on_the_given_builds() {
         assert_eq!(found.args, Some(args), "{name}");
         assert_eq!(found.layout.source, 0x20, "{name}");
         assert!(found.layout.image != 0, "{name}");
+        // The detour takes over the grid's `layer` call and drops the layer it replaces.
+        assert!(found.drop_source.is_some_and(|at| at != found.layer), "{name}");
     }
 }
 
