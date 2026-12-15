@@ -45,9 +45,17 @@ fn main() -> eframe::Result<()> {
     #[cfg(not(debug_assertions))]
     let fixed: Option<[f32; 2]> = None;
     let size = fixed.unwrap_or(window::DEFAULT);
+    let viewport = eframe::egui::ViewportBuilder::default().with_title("PhoeCord");
+    // macOS: no separate grey title bar. The window's own near-black runs under the traffic
+    // lights, which sit in a strip of `theme::TOP_INSET` the layout leaves free.
+    #[cfg(target_os = "macos")]
+    let viewport = viewport
+        .with_fullsize_content_view(true)
+        .with_titlebar_shown(false)
+        .with_title_shown(false)
+        .with_movable_by_background(true);
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("PhoeCord")
+        viewport: viewport
             .with_app_id("dev.phoecord.installer")
             .with_inner_size(size)
             .with_min_inner_size([480.0, 520.0])

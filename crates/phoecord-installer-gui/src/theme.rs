@@ -85,6 +85,10 @@ pub const SIDEBAR_BREAK: f32 = 820.0;
 
 /// Where the PhoeCord mark sits in the sidebar and on the onboarding's top bar, from the window's
 /// top-left corner. The splash's mark lands exactly here.
+/// The strip at the top of the window that the layout leaves free, px: on macOS the traffic
+/// lights sit in it, over the window's own background (the title bar is not drawn).
+pub const TOP_INSET: f32 = if cfg!(target_os = "macos") { 28.0 } else { 0.0 };
+
 pub fn brand_rect(window: egui::Rect) -> egui::Rect {
     egui::Rect::from_min_size(window.min + egui::vec2(18.0, 20.0), egui::vec2(28.0, 28.0))
 }
