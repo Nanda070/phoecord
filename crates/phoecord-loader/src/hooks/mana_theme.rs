@@ -745,7 +745,7 @@ impl Engine {
 }
 
 #[cfg(native_hooks)]
-pub use install::{Targets, log_line, on_frame, prepare, set_theme, settings_opened};
+pub use install::{Targets, apply_now, log_line, on_frame, prepare, set_theme, settings_opened};
 
 /// Plain Rust detours and calls, C-like signatures: the same on Windows and Linux (3.4.4). On
 /// Linux 2.0.101321 `set_global` takes `(app, value)` in `rdi`/`rsi`, `global` and `sync_theme`
@@ -899,6 +899,8 @@ mod install {
     static OVERLAY: AtomicUsize = AtomicUsize::new(0);
     /// A theme waits for the UI thread: the overlay render checks this one load.
     static PENDING: AtomicBool = AtomicBool::new(false);
+    /// The client's `&mut App` the overlay render last passed in: one for the life of the process.
+    static APP: AtomicUsize = AtomicUsize::new(0);
     /// The settings modal drew for the first time: the next frame reads the theme back and logs it.
     static SETTINGS_OPENED: AtomicBool = AtomicBool::new(false);
     /// How many times the client installed a theme through the detour.
@@ -1124,9 +1126,31 @@ mod install {
             PENDING.store(false, Ordering::Release);
             return turn_off(state, "the overlay render's context holds no app");
         };
+        APP.store(app, Ordering::Release);
         // SAFETY: the overlay render runs on the UI thread with the app of its context, and the
         // main window draws only once the client installed its theme.
         unsafe { flush_with(state, app, "overlay render") };
+    }
+
+    /// Installs the waiting theme at once, from the themes picker's click on the UI thread, with
+    /// the app the overlay render passed in earlier: the client's settings page does not draw
+    /// the overlay render, so the theme would wait until the page is left. `false` when none
+    /// waits or no render has run yet (the next one installs it as before).
+    pub fn apply_now() -> bool {
+        let app = APP.load(Ordering::Acquire);
+        let Some(state) = STATE.get() else {
+            return false;
+        };
+        if app == 0
+            || !PENDING.load(Ordering::Acquire)
+            || state.off.load(Ordering::Relaxed)
+            || INSIDE.with(Cell::get)
+        {
+            return false;
+        }
+        // SAFETY: the picker's click runs on the client's UI thread, as the client's own theme
+        // switches do; `app` is the client's app, which lives as long as the process.
+        unsafe { flush_with(state, app, "themes picker") }
     }
 
     /// Installs the waiting theme with the client's `&mut App`, then reads it back.

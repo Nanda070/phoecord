@@ -498,6 +498,10 @@ pub fn watch_theme(
     crate::theme::RELOAD.set(Box::new(move || {
         let mut state = picker.lock().unwrap_or_else(PoisonError::into_inner);
         poll_theme(&mut state, &Logger::from_env());
+        drop(state);
+        // The settings page draws no overlay render, so the pick goes in now.
+        #[cfg(target_os = "macos")]
+        crate::hooks::mana_theme::apply_now();
     }));
     let spawned = std::thread::Builder::new()
         .name("phoecord-theme".into())
