@@ -221,3 +221,39 @@ fn the_member_nodes_have_their_icon_leaf_on_the_given_builds() {
         assert!(svg.color + 8 <= svg.size && svg.size <= 0x100, "{name}");
     }
 }
+
+/// HideNitroClutter: each row above the DM list has one slot, and both quest card views one
+/// render, on each given Linux build.
+#[test]
+fn the_home_rows_and_the_quest_card_are_found_on_the_given_linux_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_ELF") else {
+        eprintln!("PHOECORD_PHOENIX_ELF is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: false });
+        let targets = phoecord_sigs::targets::Targets::locate(&ix);
+        let t = &targets.tweaks;
+        for (row, found) in [
+            ("nitro", &t.nav_nitro),
+            ("shop", &t.nav_shop),
+            ("quests", &t.nav_quests),
+            ("icymi", &t.nav_icymi),
+        ] {
+            eprintln!("{name}: {row} {found:x?}");
+            assert!(found.is_ok(), "{name}: {row}: {found:?}");
+        }
+        for view in ["quest_bar_render", "quest_bar_bounty_render"] {
+            let found = targets
+                .view_renders
+                .iter()
+                .find(|(n, _)| n == view)
+                .map(|(_, f)| f.clone());
+            eprintln!("{name}: {view} {found:x?}");
+            assert!(matches!(found, Some(Ok(_))), "{name}: {view}: {found:?}");
+        }
+    }
+}

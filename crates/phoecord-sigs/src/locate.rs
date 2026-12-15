@@ -50,6 +50,8 @@ pub mod gif_send;
 #[cfg(desktop_locators)]
 pub mod header;
 #[cfg(desktop_locators)]
+pub mod home_nav;
+#[cfg(desktop_locators)]
 pub mod hosted;
 #[cfg(desktop_locators)]
 pub mod http;
