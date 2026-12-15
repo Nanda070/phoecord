@@ -71,9 +71,6 @@ const MIN_CACHE: usize = 100;
 const SAVED_LIMIT: usize = 512;
 const SAVED_CHARS: usize = 1_000_000;
 const DAY_MS: u64 = 86_400_000;
-/// A message the client sent and removes this soon after Discord created it is the client
-/// swapping its pending copy (a GIF's send path), not the user deleting it.
-const SWAP_MS: u64 = 1500;
 /// The kv key of an account's saved history, and of the list of accounts that have one.
 const SAVED: &str = "history:";
 const SAVED_ACCOUNTS: &str = "history_accounts";
@@ -998,6 +995,15 @@ fn without_added(typed: &str, added: &str) -> Option<String> {
     (lines.len() != before).then(|| lines.join("\n").trim_end().to_string())
 }
 
+/// `POST /channels/{id}/messages`, the client sending a message.
+fn send_route(method: &str, route: &str) -> bool {
+    method == "POST"
+        && matches!(
+            route.trim_matches('/').split('/').collect::<Vec<_>>().as_slice(),
+            ["channels", c, "messages"] if c.parse::<u64>().is_ok()
+        )
+}
+
 fn wants_history(method: &str, route: &str) -> bool {
     method == "GET"
         && route.trim_end_matches('/').ends_with("/messages")
@@ -1012,12 +1018,6 @@ struct State {
     /// Messages the client removed itself when you deleted them (the request left; Discord has
     /// not confirmed yet): the confirmation must bring them back, not update them.
     dropped: VecDeque<u64>,
-    /// When (Unix ms) a message that arrived with a `nonce` (one this client sent) was created,
-    /// to tell the client's own swap of a pending copy from a deletion.
-    born: BTreeMap<u64, u64>,
-    /// Removals the client made while it swapped a message it had just sent: not deletions, so
-    /// they are neither kept nor put back.
-    swapped: HashSet<u64>,
     /// The newest message id seen per channel.
     newest: BTreeMap<u64, u64>,
     /// Accounts whose saved history was read in this run.
@@ -1899,9 +1899,6 @@ impl MessageLogger {
         let Some(id) = payload.id_at(&["d", "id"]) else {
             return Verdict::Pass;
         };
-        if st.swapped.remove(&id) {
-            return Verdict::Pass;
-        }
         let channel = payload.id_at(&["d", "channel_id"]);
         let guild = payload.id_at(&["d", "guild_id"]);
         let dropped = {
@@ -2088,7 +2085,9 @@ impl Plugin for MessageLogger {
     fn wants(&self, event: &EventKind) -> bool {
         match event {
             EventKind::Dispatch { name } => wants_dispatch(name),
-            EventKind::RestResponse { method, route } => wants_history(method, route),
+            EventKind::RestResponse { method, route } => {
+                wants_history(method, route) || send_route(method, route)
+            }
             EventKind::RestRequest { method, route } => edit_route(method, route).is_some(),
             EventKind::Ui { name } => matches!(*name, "menu_action" | "modal_action"),
             _ => false,
@@ -2152,6 +2151,22 @@ impl Plugin for MessageLogger {
             Event::RestResponse {
                 method,
                 route,
+                status,
+                body,
+            } if send_route(method, route) => {
+                // The server's answer to a send is the message itself: known now, even if the
+                // gateway's MESSAGE_CREATE comes late (a quick delete would find nothing).
+                if (200..300).contains(&status)
+                    && body.id_at(&["id"]).is_some()
+                    && body.id_at(&["channel_id"]).is_some()
+                {
+                    self.remember(&s, st, body);
+                }
+                Verdict::Pass
+            }
+            Event::RestResponse {
+                method,
+                route,
                 body,
                 ..
             } if wants_history(method, route) => {
@@ -2179,14 +2194,6 @@ impl Plugin for MessageLogger {
                 "MESSAGE_CREATE" => {
                     if let Some(m) = payload.get("d") {
                         let m = m.clone();
-                        if let Some(id) = m.id_at(&["id"])
-                            && m.get("nonce").is_some_and(|n| !matches!(n, Val::Null))
-                        {
-                            st.born.insert(id, now_ms());
-                            while st.born.len() > 512 {
-                                st.born.pop_first();
-                            }
-                        }
                         self.remember(&s, st, &m);
                     }
                     Verdict::Pass
@@ -2195,22 +2202,10 @@ impl Plugin for MessageLogger {
                 LOCAL_DELETE_EVENT => {
                     let id = payload.id_at(&["d", "id"]);
                     let channel = payload.id_at(&["d", "channel_id"]);
-                    if let Some(id) = id
-                        && st
-                            .born
-                            .remove(&id)
-                            .is_some_and(|at| now_ms().saturating_sub(at) < SWAP_MS)
-                    {
-                        host.log(&format!(
-                            "message_logger: the client removed message {id} right after sending it (its pending copy swapped): not a deletion, not kept"
-                        ));
-                        st.cache.pop(id);
-                        if st.swapped.len() > 256 {
-                            st.swapped.clear();
-                        }
-                        st.swapped.insert(id);
-                        return Verdict::Pass;
-                    }
+                    // A local removal is no proof of a deletion (the client also removes the
+                    // pending copy of a message it has just sent): only the gateway's
+                    // MESSAGE_DELETE decides, so a quick delete is kept like any other (the log line below
+                    // says the client removed it).
                     // A message of yours Phoenix drew from its cache: read it now, before
                     // Phoenix applies its own removal.
                     if let (Some(id), Some(channel)) = (id, channel)

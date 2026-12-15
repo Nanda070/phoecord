@@ -581,8 +581,6 @@ fn a_message_the_client_removed_itself_comes_back() {
             &mut h,
             r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"120","channel_id":"9","content":"hi <@3>","nonce":"77","timestamp":"2026-12-13T10:00:00+00:00","author":{"id":"1"},"mentions":[{"id":"3"}]}}"#,
         );
-        // Sent a while ago (not a pending copy being swapped).
-        p.state.lock().unwrap().born.insert(120, now_ms() - 60_000);
         dispatch(
             &p,
             &mut h,
@@ -618,10 +616,10 @@ fn a_message_the_client_removed_itself_comes_back() {
     assert_eq!(delete(&p, &mut h, 130, 9).0, Verdict::Drop);
 }
 
-/// The client removing the copy of a message it has just sent (a GIF's send path) is not a
-/// deletion: nothing is kept, nothing comes back as a second message.
+/// A message deleted a moment after it was sent is kept like any other: the client's own local
+/// removal proves nothing, the gateway's MESSAGE_DELETE decides.
 #[test]
-fn a_pending_copy_the_client_swaps_is_not_a_deletion() {
+fn a_quick_delete_is_kept() {
     for rows in [true, false] {
         let (p, marks) = if rows { in_rows() } else { text_mode() };
         let mut h = host();
@@ -637,12 +635,40 @@ fn a_pending_copy_the_client_swaps_is_not_a_deletion() {
                 r#"{{"op":0,"t":"{LOCAL_DELETE_EVENT}","d":{{"id":"140","channel_id":"9"}}}}"#
             ),
         );
-        let (v, d) = delete(&p, &mut h, 140, 9);
-        assert_eq!(v, Verdict::Pass);
-        assert_eq!(d.str_at(&["t"]), Some("MESSAGE_DELETE"));
-        assert!(marks.get(140).is_none());
-        assert!(h.logs.iter().any(|l| l.contains("pending copy swapped")));
+        let (v, _) = delete(&p, &mut h, 140, 9);
+        assert_ne!(v, Verdict::Drop);
+        assert!(!h.logs.iter().any(|l| l.contains("pending copy swapped")));
+        if rows {
+            assert!(marks.get(140).is_some_and(|m| m.deleted));
+        }
     }
+}
+
+/// The server's answer to a send makes the message known before the gateway's MESSAGE_CREATE.
+#[test]
+fn a_sent_message_is_known_from_the_servers_answer() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    let mut body = j(
+        r#"{"id":"160","channel_id":"9","content":"hi","timestamp":"2026-12-13T10:00:00+00:00","author":{"id":"1"}}"#,
+    );
+    p.on_event(
+        &mut h,
+        Event::RestResponse {
+            method: "POST",
+            route: "/channels/9/messages",
+            status: 200,
+            body: &mut body,
+        },
+    );
+    dispatch(
+        &p,
+        &mut h,
+        &format!(r#"{{"op":0,"t":"{LOCAL_DELETE_EVENT}","d":{{"id":"160","channel_id":"9"}}}}"#),
+    );
+    let (v, _) = delete(&p, &mut h, 160, 9);
+    assert_ne!(v, Verdict::Drop);
+    assert!(marks.get(160).is_some_and(|m| m.deleted));
 }
 
 /// A slash command's "App is thinking..." placeholder is replaced by the answer: its deletion is
@@ -1268,7 +1294,6 @@ fn a_restored_message_never_carries_a_mention_in_rows_either() {
     let (p, _) = in_rows();
     let mut h = host();
     dispatch(&p, &mut h, PINGING);
-    p.state.lock().unwrap().born.insert(140, now_ms() - 60_000);
     dispatch(
         &p,
         &mut h,
