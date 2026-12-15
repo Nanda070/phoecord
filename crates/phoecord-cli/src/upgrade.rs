@@ -17,7 +17,7 @@ use std::path::PathBuf;
 pub const ENV_RESUMED: &str = "PHOECORD_RESUMED";
 
 /// The installer window, next to this binary.
-fn window_exe() -> PathBuf {
+pub(crate) fn window_exe() -> PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
     exe.with_file_name(format!(
         "phoecord-installer{}",
