@@ -15,7 +15,7 @@
 //!
 //! No settings (`[plugins.mention_avatars]`, off by default). Vencord's `showAtSymbol` is not
 //! ported. Read when the client starts: turning it on or off needs a client restart. Found on
-//! Stable 2.0.101321 only, not on 0.1.0.2498 or 0.1.0.2208.
+//! Stable 2.0.101321 and 2.0.101652, not on 0.1.0.2498 or 0.1.0.2208.
 
 use crate::bounded::Bounded;
 use crate::state::dispatch_data;

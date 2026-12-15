@@ -80,7 +80,7 @@ fn the_avatars_status_byte_is_found_on_the_given_builds() {
 
 /// MentionAvatars (P.36): the markup walk, its run push with a user link (two calls on
 /// 2.0.101321), its inline item push and the custom emoji URL are found, each with the arguments
-/// the hooks take. Read on Stable 2.0.101321, where all of them must be found; on another build
+/// the hooks take. Read on Stable 2.0.101321 and 2.0.101652, where all of them must be found; on another build
 /// (0.1.0.2498 has the walk but no inline push it calls) a miss is printed and skipped.
 #[test]
 fn the_mention_avatars_targets_are_found_on_the_given_builds() {

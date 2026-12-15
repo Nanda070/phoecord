@@ -14,7 +14,10 @@
 //!   to its text: the walk's custom emoji case calls it, and it is the walk's one callee that
 //!   stores those three bytes as a constant;
 //! - **the emoji URL** `url(out, media, id, animated, options)` writes the CDN URL of a custom emoji
-//!   (`/emojis/<id>.webp?size=`), the one caller of the function that loads that template.
+//!   (`/emojis/<id>.webp?size=`): the five-argument wrapper of the function that loads that
+//!   template (2.0.101652 also inlines the wrapper elsewhere).
+//!
+//! All four found on Stable 2.0.101321 and 2.0.101652 (the same layouts, read offline).
 //!
 //! All addresses are image addresses; [`crate::targets::Targets`] turns them into RVAs.
 
@@ -184,7 +187,9 @@ pub fn inline_push(ix: &Index<'_>, walk: &Func<'_>) -> Found<usize> {
     }
 }
 
-/// The one caller of the function loading the `/emojis/<id>.webp?size=` template.
+/// The wrapper of the function loading the `/emojis/<id>.webp?size=` template: its one caller
+/// that calls nothing else and takes five arguments (2.0.101652 also inlines the wrapper into a
+/// large function, which calls the builder itself).
 pub fn emoji_url(ix: &Index<'_>) -> Found<usize> {
     let mut sites = Vec::new();
     for hit in ix.text(b"/emojis/") {
@@ -204,11 +209,23 @@ pub fn emoji_url(ix: &Index<'_>) -> Found<usize> {
         );
     }
     let builder = ix.funcs(sites).one("emoji .webp URL builder")?;
-    let url = builder
+    let start = builder.start;
+    let wrappers: Vec<usize> = builder
         .callers()
-        .one(&format!("caller of the emoji URL builder {builder:?}"))?;
-    check_arity(ix, url.start, Some(5), "emoji URL")?;
-    Ok(url.start)
+        .into_iter()
+        .filter(|f| f.calls() == [start] && stack_arity(ix, f) == Some(5))
+        .map(|f| f.start)
+        .collect();
+    match wrappers.as_slice() {
+        [one] => Ok(*one),
+        [] => Err(format!(
+            "no five-argument wrapper calls the emoji URL builder {start:#x}"
+        )),
+        many => Err(format!(
+            "{} wrappers call the emoji URL builder {start:#x}: {many:#x?}",
+            many.len()
+        )),
+    }
 }
 
 fn check_arity(ix: &Index<'_>, func: usize, want: Option<usize>, what: &str) -> Found<()> {
