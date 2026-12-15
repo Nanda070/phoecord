@@ -341,6 +341,8 @@ pub fn prepare_macos_views(
 ) -> Vec<&'static str> {
     use crate::hooks::view_wrap::{self, ViewHooks};
     let mut hooks = ViewHooks::new();
+    // Before the overlay: the picture is the innermost layer.
+    background_surface(&mut hooks, scan, base, log);
     overlay_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
@@ -618,10 +620,9 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
             None => {}
         }
         #[cfg(windows)]
-        {
-            set_remap(&state.theme.remap);
-            crate::entry::apply_background(&state.theme, log);
-        }
+        set_remap(&state.theme.remap);
+        #[cfg(any(windows, target_os = "macos"))]
+        apply_background(&state.theme, log);
     }
 }
 
@@ -5487,3 +5488,43 @@ pub fn toolbox_surface(
     };
     hooks.add(crate::found::View::WindowChrome, surface);
 }
+
+/// Serves and draws `theme`'s `[background]` picture, or stops drawing one (3.1.4). Does nothing
+/// while the background surface is not registered. The loopback server starts on the first
+/// picture.
+#[cfg(any(all(windows, target_arch = "x86_64"), target_os = "macos"))]
+pub(crate) fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
+    use crate::theme::serve::PictureServer;
+    static SERVER: std::sync::OnceLock<Option<PictureServer>> = std::sync::OnceLock::new();
+    if !crate::worker::BACKGROUND_ON.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let Some(background) = &theme.background else {
+        if let Some(Some(server)) = SERVER.get() {
+            let _ = server.set(None);
+        }
+        crate::hooks::background::set_url(None);
+        return;
+    };
+    let server = SERVER.get_or_init(|| match PictureServer::start() {
+        Ok(server) => Some(server),
+        Err(e) => {
+            log.log(&format!("background: off (no loopback server: {e})"));
+            None
+        }
+    });
+    let Some(server) = server else {
+        return;
+    };
+    match server.set(Some(&background.image)) {
+        Ok(url) => {
+            crate::hooks::background::set_url(url.as_deref());
+            log.log(&format!("background: {}", background.image.display()));
+        }
+        Err(e) => {
+            crate::hooks::background::set_url(None);
+            log.log(&format!("background: not drawn ({e})"));
+        }
+    }
+}
+
