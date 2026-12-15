@@ -112,15 +112,15 @@ The 29 🎨 plugins picked for v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ru
 | NoBlockedMessages | Hide blocked users' messages completely | 🌐 Network | v1.0 | done (history filtering is opt-in: `filter_history`; a filtered page is topped up from the next ones, 2.4.23) |
 | NoDevtoolsWarning | Hide the DevTools warning | ⛔ N/A | — | DevTools only |
 | NoF1 | Disable the F1 help key | 🎨 UI | 1.x | done: 2.4.27 (merged, not run on Phoenix; the hook starts once a channel was shown) |
-| NoMaskedUrlPaste | No masked link on paste over text | 🎨 UI | 1.x | 3.2.1 |
-| NoMiddleClickPaste | No middle-click paste on Linux | 🎨 UI | 1.x | 3.2.1 |
+| NoMaskedUrlPaste | No masked link on paste over text | 🎨 UI | 1.x P.37 (ibryew, assigned 2026-12-15) |
+| NoMiddleClickPaste | No middle-click paste on Linux | 🎨 UI | 1.x P.38 (ibryew, assigned 2026-12-15) |
 | NoMosaic | Remove the image mosaic | 🖌️ Theme | v1.0 | done: 2.4.15: the loader detours the client's media mosaic (structural `mosaic`) and lays out each item alone, at its own size, one under another; on from the client's start (a restart applies the switch); run on 0.1.0.2498; `inlineVideo` (Vencord's key, default on) is kept but does nothing yet and the full-width choice is not ported: 2.5.1 |
 | NoOnboardingDelay | Skip the onboarding delay | 🎨 UI | 1.x | done (P.63): `no_onboarding_delay`, the onboarding page's two 3-second waits (`nav/member/onboarding.rs`) made zero by two loader patches; found on 0.1.0.2498 and 0.1.0.2208; needs a client restart; live run in 2.5.1 |
 | NoPendingCount | Hide pending request counts | 🎨 UI | 1.x | done: 2.4.27 (counts are computed on the client; hiding them on the wire would hide the requests too); friend requests count hidden (#338, merged, not run on Phoenix), message requests, premium offers and the Pending tab not yet |
 | NoAnimations | New and deleted messages show at once, with no fade (not a Vencord plugin) | 🎨 UI | 1.x | done: 2.4.27 (merged, not run on Phoenix) |
 | NoProfileThemes | Remove other people's Nitro profile themes | 🌐 Network | v1.0 | done |
 | NoReplyMention | Reply without a ping by default | 🌐 Network | v1.0 | done on the wire (`allowed_mentions.replied_user = false` on `POST /channels/{id}/messages` with a `message_reference`); Stable 2.0.101321 on the proxy: owner saw replies still ping, no live data yet, so the plugin and the proxy log what they got (`phoecord.log`: `no_reply_mention: ...`, `message write body not read: ...`); Vencord's reply bar switch (the @ shown ON/OFF) is the client's and is not changed |
-| NoServerEmojis | No server emoji in autocomplete | 🎨 UI | 1.x | 3.2.1 |
+| NoServerEmojis | No server emoji in autocomplete | 🎨 UI | 1.x P.39 (ibryew, assigned 2026-12-15) |
 | NoSystemBadge | No taskbar unread badge | 🎨 UI | 1.x | 3.2.3 |
 | NoTrack | Block analytics and crash reports (on by default) | 🌐 Network | v1.0 | done |
 | NoTypingAnimation | No typing dots animation | 🎨 UI | 1.x | done (P.40): `no_typing_animation`; Phoenix's dots are one element with the typing line's words, so the loader (`hooks::typing`) draws the line in place of the client's, as for TypingTweaks: three dots that light none and are never rendered again (no ticker); with TypingTweaks off the line is the client's, plain (names without role colours or avatars, "Several people are typing…" past three, in the user's language); TypingIndicator's channel row dots (P.80) stand still too; a typer the names model has never seen leaves the client's line; needs a client restart; the live run: 2.5.1 |

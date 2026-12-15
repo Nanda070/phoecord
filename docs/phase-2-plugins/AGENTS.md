@@ -6,7 +6,7 @@ The plugins of Phase 2 written from scratch, and the `1.x` plugins moved here fr
 
 At the start of every session, before reading code or changing anything, ask:
 
-> Who is the developer: **Nanda**, **ken**, **meeeooooowwwwwww**, **matvee**, **jinjer**, **ctyzc**, **buslan** or a contributor?
+> Who is the developer: **Nanda**, **ken**, **meeeooooowwwwwww**, **matvee**, **jinjer**, **ctyzc**, **buslan**, **ibryew** or a contributor?
 
 Then find his tasks in the "Who does what" table of [`README.md`](README.md). A task marked "—" is not assigned: ask Nanda before taking it.
 
