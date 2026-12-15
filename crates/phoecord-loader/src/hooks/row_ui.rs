@@ -251,6 +251,39 @@ fn code_log(bit: u8, line: impl FnOnce() -> String) {
     }
 }
 
+/// The shared state of the hook that was added last ([`add`]): what [`repaint_marked`] finds a
+/// message's view entity in.
+static LIVE: OnceLock<Arc<Shared>> = OnceLock::new();
+
+/// Asks the client to draw again the rows of the messages whose marks a push just made deleted
+/// or edited ([`super::logger_marks::take_dirty`]), so a deletion is red within a frame instead
+/// of after `MessageLogger`'s delayed bare update (which stays as the fallback). A message
+/// whose row was never drawn has no entity here and is skipped: it draws with its mark when it
+/// scrolls in. Returns how many views were asked.
+///
+/// # Safety
+/// On the client's UI thread with its own `app`, outside a draw (a frame callback).
+pub unsafe fn repaint_marked(app: usize) -> usize {
+    let ids = super::logger_marks::take_dirty();
+    let Some(shared) = LIVE.get() else {
+        return 0;
+    };
+    if ids.is_empty() {
+        return 0;
+    }
+    let entities: Vec<u64> = {
+        let inner = shared.lock();
+        ids.iter()
+            .filter_map(|id| inner.entities.get(id).copied())
+            .collect()
+    };
+    for &entity in &entities {
+        // SAFETY: the caller's contract; ids the client gave this hook's renders.
+        unsafe { frames::notify(app, entity) };
+    }
+    entities.len()
+}
+
 /// What the draws and the clicks share.
 pub struct Shared {
     inner: Mutex<Inner>,
@@ -908,6 +941,7 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static, S: RowSource>(
     source: S,
     shared: Arc<Shared>,
 ) {
+    let _ = LIVE.set(shared.clone());
     // SAFETY: forwarded from the caller's contract.
     let hook =
         unsafe { RowUiHook::new(memory, builders, frames, strings, settings, source, shared) };

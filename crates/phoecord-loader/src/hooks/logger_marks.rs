@@ -56,16 +56,53 @@ pub fn mark_of(wire: &WireMark) -> Mark {
     }
 }
 
-/// Applies one `logger.push` to `marks`.
+/// Messages whose mark a push just made deleted or edited (or edited again), waiting for the
+/// UI thread to ask their rows to draw again ([`take_dirty`]).
+static DIRTY: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+/// The oldest wait no longer when a reset pushes a whole history (rows on screen are few).
+const DIRTY_MAX: usize = 256;
+
+/// The ids [`apply`] marked since the last call, for the rows to be drawn again at once: the
+/// push comes from a thread that cannot ask the client for a frame, so the UI thread's frame
+/// callback does it ([`super::row_ui::repaint_marked`]).
+pub fn take_dirty() -> Vec<u64> {
+    std::mem::take(&mut *DIRTY.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Whether `new` is a mark the row must draw again against `old` (what it was drawn with).
+fn needs_repaint(old: Option<&Mark>, new: &Mark) -> bool {
+    match old {
+        None => new.deleted || !new.changes.is_empty(),
+        Some(old) => {
+            (new.deleted && !old.deleted)
+                || new.changes.len() != old.changes.len()
+                || new.current.content != old.current.content
+        }
+    }
+}
+
+/// Applies one `logger.push` to `marks`. A mark that is newly deleted or edited is queued for
+/// [`take_dirty`], so its row is drawn again within a frame, not after a fixed delay.
 pub fn apply(marks: &Marks, reset: bool, put: &[WireMark], remove: &[u64]) {
     if reset {
         marks.clear();
     }
+    let mut dirty = Vec::new();
     for wire in put {
-        marks.put(wire.id, mark_of(wire));
+        let mark = mark_of(wire);
+        if needs_repaint(marks.get(wire.id).as_ref(), &mark) {
+            dirty.push(wire.id);
+        }
+        marks.put(wire.id, mark);
     }
     for id in remove {
         marks.forget(*id);
+    }
+    if !dirty.is_empty() {
+        let mut queue = DIRTY.lock().unwrap_or_else(|e| e.into_inner());
+        queue.extend(dirty);
+        let over = queue.len().saturating_sub(DIRTY_MAX);
+        queue.drain(..over);
     }
 }
 
@@ -219,6 +256,34 @@ mod tests {
         // A reset empties the copy first.
         apply(&marks, true, &[wire(3, false)], &[]);
         assert!(marks.get(1).is_none() && marks.get(3).is_some());
+    }
+
+    #[test]
+    fn a_newly_deleted_or_edited_mark_asks_for_a_repaint() {
+        let marks = Marks::default();
+        take_dirty();
+        // Bare, then deleted: the row must draw again.
+        let mut plain = wire(31, false);
+        plain.changes.clear();
+        apply(&marks, false, &[plain.clone()], &[]);
+        assert!(!take_dirty().contains(&31), "a bare mark changes nothing");
+        apply(&marks, false, &[wire(31, true)], &[]);
+        assert_eq!(take_dirty(), [31]);
+        // The same mark again: nothing new to draw.
+        apply(&marks, false, &[wire(31, true)], &[]);
+        assert!(take_dirty().is_empty());
+        // A new edit.
+        let mut more = wire(31, true);
+        more.changes.push(WireChange {
+            text: "hello".into(),
+            removed: false,
+            at: 1_796_205_700_000,
+        });
+        apply(&marks, false, &[more], &[]);
+        assert_eq!(take_dirty(), [31]);
+        // A reset (the first push after a connect) draws the marked rows too.
+        apply(&marks, true, &[wire(32, true)], &[]);
+        assert_eq!(take_dirty(), [32]);
     }
 
     #[test]
