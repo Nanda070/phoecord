@@ -736,6 +736,7 @@ impl Targets {
             mosaic: Err(not_x86()),
             folder_grid: Err(not_x86()),
             avatar_viewer: Err(not_x86()),
+            mention_avatars: Err(not_x86()),
             image_into_any: Err(not_x86()),
             view_renders: Vec::new(),
             table: Vec::new(),
