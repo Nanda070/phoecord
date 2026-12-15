@@ -29,13 +29,16 @@ const MODE_MAX: usize = 0x2000;
 /// Whether the byte at `mode` of the picker `out` should be set to `favorites`: `out` is a
 /// returned picker (not null), `mode` is within the state, and the byte is still the front
 /// page's 0.
-pub fn wants_favorites(out: *const u8, mode: usize, favorites: u8) -> bool {
+///
+/// # Safety
+/// When `out` is not null and `mode` is below `MODE_MAX`, `out` must be valid for reading
+/// `mode + 1` bytes: the picker the constructor just built (the locator took `mode` from the
+/// picker's own render, and the constructor copies a value longer than it).
+pub unsafe fn wants_favorites(out: *const u8, mode: usize, favorites: u8) -> bool {
     if out.is_null() || mode >= MODE_MAX || favorites == 0 {
         return false;
     }
-    // SAFETY: `out` is the picker the constructor just built, which is at least `mode + 1`
-    // bytes (the locator took `mode` from the picker's own render, and the constructor copies a
-    // value longer than it).
+    // SAFETY: the caller guarantees `out` is readable for `mode + 1` bytes.
     unsafe { out.add(mode).read() == 0 }
 }
 
@@ -85,7 +88,8 @@ mod install {
         let favorites = FAVORITES.load(Ordering::Relaxed) as u8;
         // The out pointer comes back as the return value; anything else is not a picker made
         // here and is left alone.
-        if made == out && super::wants_favorites(made, mode, favorites) {
+        // SAFETY: `made` is the picker the original just built (see `wants_favorites`).
+        if made == out && unsafe { super::wants_favorites(made, mode, favorites) } {
             // SAFETY: `wants_favorites` checked the byte is inside the value just built.
             unsafe { made.add(mode).write(favorites) };
             if !LOGGED.swap(true, Ordering::Relaxed) {
@@ -128,11 +132,14 @@ mod tests {
     #[test]
     fn only_a_picker_still_on_the_front_page_is_set() {
         let mut picker = [0u8; 64];
-        assert!(wants_favorites(picker.as_ptr(), 0x20, 4));
-        picker[0x20] = 2;
-        assert!(!wants_favorites(picker.as_ptr(), 0x20, 4), "already a mode");
-        assert!(!wants_favorites(std::ptr::null(), 0x20, 4));
-        assert!(!wants_favorites(picker.as_ptr(), MODE_MAX, 4));
-        assert!(!wants_favorites(picker.as_ptr(), 0x20, 0));
+        // SAFETY: `picker` is 64 bytes, every offset read below is inside it or not read.
+        unsafe {
+            assert!(wants_favorites(picker.as_ptr(), 0x20, 4));
+            picker[0x20] = 2;
+            assert!(!wants_favorites(picker.as_ptr(), 0x20, 4), "already a mode");
+            assert!(!wants_favorites(std::ptr::null(), 0x20, 4));
+            assert!(!wants_favorites(picker.as_ptr(), MODE_MAX, 4));
+            assert!(!wants_favorites(picker.as_ptr(), 0x20, 0));
+        }
     }
 }
