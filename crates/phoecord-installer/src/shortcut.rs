@@ -243,6 +243,7 @@ pub(crate) fn plist_text(name: &str) -> String {
          \t<key>CFBundleDisplayName</key>\n\t<string>{name}</string>\n\
          \t<key>CFBundleIdentifier</key>\n\t<string>{id}</string>\n\
          \t<key>CFBundleExecutable</key>\n\t<string>launch</string>\n\
+         \t<key>CFBundleIconFile</key>\n\t<string>icon.icns</string>\n\
          \t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\
          \t<key>CFBundleInfoDictionaryVersion</key>\n\t<string>6.0</string>\n\
          \t<key>CFBundleShortVersionString</key>\n\t<string>1.0</string>\n\
@@ -275,6 +276,19 @@ fn write_macos_bundle(bundle: &Path, exe: &Path, t: &Target) -> Result<()> {
     let script = macos.join("launch");
     std::fs::write(&script, launcher_script(exe, &target_args(t)))
         .with_context(|| format!("writing {}", script.display()))?;
+    // The launcher wears PhoeCord's own icon (the one in `PhoeCord.app/Contents/Resources`), so it
+    // is not a blank tile in Launchpad and Spotlight. A `phoecord` outside a bundle has none.
+    if let Some(icon) = exe
+        .parent()
+        .and_then(Path::parent)
+        .map(|c| c.join("Resources/icon.icns"))
+        .filter(|i| i.is_file())
+    {
+        let res = bundle.join("Contents/Resources");
+        std::fs::create_dir_all(&res).with_context(|| format!("creating {}", res.display()))?;
+        std::fs::copy(&icon, res.join("icon.icns"))
+            .with_context(|| format!("copying {}", icon.display()))?;
+    }
     make_executable(&script)
 }
 
@@ -749,6 +763,27 @@ mod tests {
         );
         // No Terminal, no Discord shortcut touched.
         assert!(!sys.calls().iter().any(|c| c.starts_with("shortcut_create")));
+    }
+
+    #[test]
+    fn macos_launcher_wears_the_icon_of_the_phoecord_app() {
+        let t = tempfile::tempdir().unwrap();
+        let bundle = t.path().join("PhoeCord.app/Contents");
+        std::fs::create_dir_all(bundle.join("MacOS")).unwrap();
+        std::fs::create_dir_all(bundle.join("Resources")).unwrap();
+        std::fs::write(bundle.join("Resources/icon.icns"), b"icns").unwrap();
+        let mut e = env(Os::MacOs, t.path());
+        e.proxy_exe = bundle.join("MacOS/phoecord");
+        install_with(&e, &FakeSystem::default(), Some(Channel::Phoenix)).unwrap();
+        let app = e
+            .home
+            .join("Applications/Discord Phoenix (PhoeCord).app/Contents");
+        assert_eq!(
+            std::fs::read(app.join("Resources/icon.icns")).unwrap(),
+            b"icns"
+        );
+        let plist = std::fs::read_to_string(app.join("Info.plist")).unwrap();
+        assert!(plist.contains("<string>icon.icns</string>"), "{plist}");
     }
 
     #[test]
