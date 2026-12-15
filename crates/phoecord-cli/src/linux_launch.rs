@@ -143,6 +143,49 @@ fn bake_macos_restart_env(s: &Injected, existing: Option<&str>, launcher: Option
     }
 }
 
+/// macOS: starts the copy in `s.exe` with `open -n`. The loader and the proxy variables travel in
+/// the bundle's `LSEnvironment` ([`bake_macos_restart_env`]), the arguments through `--args`.
+/// Returns the new process id (found by its executable's path), or `None` when `open` fails or the
+/// process never shows up, so the caller falls back to a direct start.
+#[cfg(target_os = "macos")]
+fn open_through_launch_services(s: &Injected) -> Option<u32> {
+    let bundle = phoecord_installer::mac_copy::bundle_of(&s.exe)?;
+    let exe = s.exe.to_string_lossy().into_owned();
+    let before = pids_of(&exe);
+    let status = std::process::Command::new("/usr/bin/open")
+        .arg("-n")
+        .arg(&bundle)
+        .arg("--args")
+        .args(&s.args)
+        .status()
+        .ok()?;
+    if !status.success() {
+        return None;
+    }
+    for _ in 0..100 {
+        if let Some(pid) = pids_of(&exe).into_iter().find(|p| !before.contains(p)) {
+            return Some(pid);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    None
+}
+
+/// The ids of the processes whose command line holds `exe` (macOS).
+#[cfg(target_os = "macos")]
+fn pids_of(exe: &str) -> Vec<u32> {
+    let out = std::process::Command::new("/usr/bin/pgrep")
+        .args(["-f", "--", exe])
+        .output();
+    out.map(|o| {
+        String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .filter_map(|l| l.trim().parse().ok())
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
 /// The clients this process started, so [`wait_exit`] can reap them.
 fn children() -> &'static Mutex<HashMap<u32, std::process::Child>> {
     static C: std::sync::OnceLock<Mutex<HashMap<u32, std::process::Child>>> =
@@ -159,7 +202,15 @@ pub fn spawn(s: &Injected) -> Result<u32> {
     // brings the loader back instead of falling to "No Access" (P.89). Best-effort: a failure here
     // only costs the restart's loader, not the launch.
     #[cfg(target_os = "macos")]
-    bake_macos_restart_env(s, existing.as_deref(), launcher.as_deref());
+    {
+        bake_macos_restart_env(s, existing.as_deref(), launcher.as_deref());
+        // Through LaunchServices, so the copy is its own responsible process: a child of
+        // PhoeCord.app would make macOS ask for permissions in PhoeCord's name (Input Monitoring)
+        // and deny its reads of Discord's data folder ("No Access" at start).
+        if let Some(pid) = open_through_launch_services(s) {
+            return Ok(pid);
+        }
+    }
     let child = command(s, existing.as_deref(), launcher.as_deref())
         .spawn()
         .with_context(|| format!("starting {}", s.exe.display()))?;
