@@ -72,6 +72,7 @@ pub mod image_filename;
 pub mod image_link;
 pub mod image_zoom;
 pub mod implicit_relationships;
+pub mod irc_colors;
 pub mod jump_to_top;
 pub mod keyword_notify;
 pub mod member_count;
@@ -1008,6 +1009,21 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/pl/quick_reply.ftl"),
     ),
     (
+        "irc_colors",
+        "en",
+        include_str!("../i18n/en/irc_colors.ftl"),
+    ),
+    (
+        "irc_colors",
+        "ru",
+        include_str!("../i18n/ru/irc_colors.ftl"),
+    ),
+    (
+        "irc_colors",
+        "pl",
+        include_str!("../i18n/pl/irc_colors.ftl"),
+    ),
+    (
         "role_color_everywhere",
         "en",
         include_str!("../i18n/en/role_color_everywhere.ftl"),
@@ -1817,6 +1833,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "server_list_indicators",
     "force_owner_crown",
     "role_color_everywhere",
+    "irc_colors",
     "better_role_dot",
     "show_me_your_name",
     "reply_timestamp",
@@ -2106,6 +2123,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         }),
         Box::new(force_owner_crown::ForceOwnerCrown::new()),
         Box::new(role_color_everywhere::RoleColorEverywhere::new()),
+        Box::new(irc_colors::IrcColors::new()),
         Box::new(call_timer::CallTimer::with_call(call_timer::shared_call())),
         Box::new(character_counter::CharacterCounter::new()),
         Box::new(spotify_controls::SpotifyControls::with_player(

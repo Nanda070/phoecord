@@ -184,6 +184,7 @@ plugin-desc-send_timestamps = Превращает `12:34` в сообщения
 plugin-desc-anonymise_file_names = Заменяет имена загружаемых файлов на случайные, расширение сохраняется
 plugin-desc-silent_message_toggle = Отправляет сообщения без уведомлений
 plugin-desc-expression_manager = Клонирование, переименование и удаление своих эмодзи из меню сообщения
+plugin-desc-irc_colors = У каждого пользователя свой цвет ника по хешу его id, как в IRC-клиентах (заголовки сообщений в Phoenix)
 plugin-desc-role_color_everywhere = Цвет высшей роли в упоминаниях, заголовках ролей, голосовых пользователях, реакциях, опросах и (по желанию) тексте сообщений
 plugin-desc-typing_tweaks = Аватары и цвета ролей в строке «печатает…»
 plugin-desc-quick_reply = Ответ на сообщения выше по Ctrl+↑ и Ctrl+↓

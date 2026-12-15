@@ -1617,6 +1617,27 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-typing-indicator-mode",
             ),
         ],
+        "irc_colors" => vec![
+            // Vencord's slider, 25 to 75.
+            SettingSpec::new(
+                "lightness",
+                SettingKind::Number,
+                Val::Int(70),
+                "setting-irc-lightness",
+            ),
+            SettingSpec::new(
+                "applyColorOnlyToUsersWithoutColor",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-irc-only-without-color",
+            ),
+            SettingSpec::new(
+                "applyColorOnlyInDms",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-irc-only-in-dms",
+            ),
+        ],
         "role_color_everywhere" => vec![
             SettingSpec::new(
                 "chatMentions",

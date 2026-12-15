@@ -183,6 +183,7 @@ plugin-desc-send_timestamps = Zamienia `12:34` w twoich wiadomościach na znaczn
 plugin-desc-anonymise_file_names = Anonimizuje nazwy przesyłanych plików
 plugin-desc-silent_message_toggle = Wysyłaj wiadomości bez powiadomień
 plugin-desc-expression_manager = Klonuj, zmieniaj nazwy i usuwaj niestandardowe emoji z menu wiadomości
+plugin-desc-irc_colors = Każdy użytkownik ma własny kolor nicku z hasha jego id, jak w klientach IRC (nagłówki wiadomości w Phoenix)
 plugin-desc-role_color_everywhere = Kolor najwyższej roli we wzmiankach, nagłówkach ról, na liście użytkowników głosowych, osób, które zareagowały, i głosujących w ankiecie, a (opcjonalnie) także w treści wiadomości
 plugin-desc-typing_tweaks = Awatary i kolory ról w linii „pisze…”
 plugin-desc-quick_reply = Odpowiadaj na wiadomości powyżej za pomocą Ctrl+Góra i Ctrl+Dół
