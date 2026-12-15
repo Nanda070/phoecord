@@ -14,6 +14,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Themes on macOS (P.89): the theme hook now runs on Apple Silicon. `theme.toml` colours the client from its start through its `set_global::<ManaTheme>` and the overlay render, and a pick in the themes page applies at once (the settings page draws no overlay render, so the click installs it). The overlay render is hooked through the arm64 return-slot stubs (`x8`).
 - MentionAvatars (`[plugins.mention_avatars]`, Phoenix, off by default, restart needed): a user's avatar beside their @mention in messages, as Vencord's; Discord's default avatar for a user the client has not been told about yet. Found on Stable 2.0.101321 and 2.0.101652; checked live on 2.0.101652, where it also works on a proxy launch: the loader's gateway observer gives it the users' pictures (P.36)
 - NoSystemBadge (`[plugins.no_system_badge]`, Windows, off by default, restart needed, P.64): no unread badge on Discord's taskbar button, and the tray icon keeps its plain picture when there are unread messages (connected, speaking, muted and deafened still show); found on Stable 2.0.101652, the taskbar part only on 0.1.0.x; not checked live.
+- IrcColors (`[plugins.irc_colors]`, Phoenix, off by default, restart needed, P.35): each message author's name in a colour of its own from a hash of their id, as Vencord's (`lightness`, `applyColorOnlyToUsersWithoutColor`, `applyColorOnlyInDms`); the member list keeps the client's colours; not checked live.
 
 ### Fixed
 
