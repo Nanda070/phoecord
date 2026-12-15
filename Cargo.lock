@@ -3769,6 +3769,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "winit",
  "winresource",
 ]
 

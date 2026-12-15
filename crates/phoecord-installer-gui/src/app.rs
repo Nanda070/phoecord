@@ -520,6 +520,11 @@ impl App {
             Msg::Launched(r) => {
                 self.launching = false;
                 match r {
+                    // macOS: the first-start splash says it already; a toast over the new
+                    // window a moment later only pops up.
+                    #[cfg(target_os = "macos")]
+                    Ok(()) => {}
+                    #[cfg(not(target_os = "macos"))]
                     Ok(()) => {
                         let t = self.tr.t("gui-toast-starting");
                         self.toast(ctx, t, Tone::Ok)
@@ -1166,6 +1171,8 @@ impl eframe::App for App {
                     None => crate::backdrop::tab_light(self.tab.index()),
                 };
                 crate::backdrop::paint(ctx, ui.painter(), full, "window", light);
+                // Below the strip the traffic lights sit in (macOS).
+                let full = Rect::from_min_max(full.min + vec2(0.0, theme::TOP_INSET), full.max);
                 // Under the opening animation the window comes in after the mark: the header
                 // first, the rest a beat later (`crate::splash`).
                 let entering = |ui: &mut egui::Ui, content: bool| {
@@ -1206,6 +1213,7 @@ impl eframe::App for App {
         self.drop_overlay(ctx);
         self.toasts(ctx);
         crate::splash::show(ctx);
+        crate::update_splash::overlay(ctx, &self.backend.mode.paths().data, &self.tr);
         #[cfg(debug_assertions)]
         crate::devshot::frame(ctx);
     }

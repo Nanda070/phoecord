@@ -13,16 +13,16 @@
 use crate::motion::{in_out_cubic, out_cubic};
 use crate::text::Tr;
 use crate::theme::{self, color};
-use eframe::egui::{
-    self, Align2, Color32, ColorImage, FontId, Pos2, Rect, Stroke, TextureHandle, TextureOptions,
-    epaint::Mesh, pos2, vec2,
-};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, epaint::Mesh, pos2, vec2};
 use phoecord_installer::update_splash::{self as proto, Next};
 use std::path::PathBuf;
 use std::time::Instant;
 
-/// The window, points.
-const SIZE: [f32; 2] = [400.0, 236.0];
+/// The window of its own (no PhoeCord window open), points: compact.
+const SIZE: [f32; 2] = [380.0, 300.0];
+/// After the client has started, the first-start splash stays this long (seconds), so Discord's
+/// own start-up (sign-in, friends list, statuses) settles behind it instead of jumping.
+const SETTLE: f32 = 6.0;
 /// Fade in and out, seconds.
 const FADE: f32 = 0.3;
 /// How long the "did not install" line stays, seconds.
@@ -31,11 +31,6 @@ const FAILED_HOLD: f32 = 2.5;
 const POLL: f32 = 0.25;
 /// One sweep of the bar, seconds.
 const SWEEP: f32 = 1.5;
-
-/// The logo's flame: bottom, middle and top of its gradient (`assets/logo.svg`).
-const FLAME_LOW: Color32 = Color32::from_rgb(0xFF, 0x4D, 0x1A);
-const FLAME_MID: Color32 = Color32::from_rgb(0xFF, 0x8A, 0x1F);
-const FLAME_TOP: Color32 = Color32::from_rgb(0xFF, 0xD2, 0x4A);
 
 /// `Some` when `args` ask for the splash: runs it and gives its result.
 pub fn maybe_run(args: &[String]) -> Option<eframe::Result<()>> {
@@ -55,13 +50,19 @@ pub fn maybe_run(args: &[String]) -> Option<eframe::Result<()>> {
             .with_app_id("dev.phoecord.update-splash")
             .with_inner_size(SIZE)
             .with_decorations(false)
-            .with_transparent(true)
+            .with_transparent(false)
             .with_resizable(false)
             .with_always_on_top()
             .with_taskbar(false)
             .with_icon(theme::icon_data()),
         centered: true,
         persist_window: false,
+        // macOS: an accessory app has no Dock icon and no menu bar of its own.
+        #[cfg(target_os = "macos")]
+        event_loop_builder: Some(Box::new(|builder| {
+            use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+            builder.with_activation_policy(ActivationPolicy::Accessory);
+        })),
         ..Default::default()
     };
     Some(eframe::run_native(
@@ -73,7 +74,6 @@ pub fn maybe_run(args: &[String]) -> Option<eframe::Result<()>> {
                 version,
                 data,
                 tr: Tr::new(lang.as_deref()),
-                flame: None,
                 born: Instant::now(),
                 last_poll: None,
                 closing: None,
@@ -86,7 +86,6 @@ struct Splash {
     version: String,
     data: PathBuf,
     tr: Tr,
-    flame: Option<TextureHandle>,
     born: Instant,
     last_poll: Option<Instant>,
     /// When the fade out starts and whether the line says it failed.
@@ -117,7 +116,13 @@ impl Splash {
         match self.closing {
             None => (a_in, false),
             Some((at, failed)) => {
-                let hold = if failed { FAILED_HOLD } else { 0.0 };
+                let hold = if failed {
+                    FAILED_HOLD
+                } else if self.version == proto::PREPARING {
+                    SETTLE
+                } else {
+                    0.0
+                };
                 let out = ((at.elapsed().as_secs_f32() - hold) / FADE).clamp(0.0, 1.0);
                 (a_in * (1.0 - out), out >= 1.0)
             }
@@ -139,15 +144,11 @@ impl eframe::App for Splash {
             return;
         }
         ctx.request_repaint();
-        let tex = self
-            .flame
-            .get_or_insert_with(|| {
-                ctx.load_texture("flame", flame_image(192), TextureOptions::LINEAR)
-            })
-            .clone();
         let failed = self.closing.is_some_and(|(_, f)| f);
         let line = if failed {
             self.tr.t("gui-splash-failed")
+        } else if self.version == proto::PREPARING {
+            self.tr.t("gui-splash-preparing")
         } else {
             self.tr
                 .f("gui-splash-updating", &[("version", &self.version)])
@@ -156,62 +157,136 @@ impl eframe::App for Splash {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
-                paint(ui.painter(), ui.max_rect(), &tex, &line, t, a, failed);
+                paint(ui.painter(), ui.max_rect(), &line, t, a, failed);
             });
     }
 }
 
-fn paint(
-    p: &egui::Painter,
-    area: Rect,
-    flame: &TextureHandle,
-    line: &str,
-    t: f32,
-    a: f32,
-    failed: bool,
-) {
-    let card = area.shrink(2.0);
-    p.rect_filled(card, 20.0, theme::fade(color::BG, a));
-    p.rect_stroke(
-        card,
-        20.0,
-        Stroke::new(1.0_f32, theme::fade(color::LINE_STRONG, a)),
-        egui::StrokeKind::Inside,
-    );
-    let cx = card.center().x;
-    // The light behind the flame breathes slowly.
-    let breath = 0.5 + 0.5 * (t * 2.2).sin();
-    let flame_c = pos2(cx, card.top() + 84.0);
-    crate::backdrop::glow(
+/// The app's own launch screen, held: the installer window's near-black with its garnet light,
+/// the mark and the name where the opening puts them, and under them what is going on and a bar
+/// that slides in the app's rose.
+/// The first-start splash inside an open PhoeCord window: while `<data>/updates/splash.json` says
+/// PhoeCord is preparing (the loader's scan after an update), the splash covers the window, and
+/// it fades out when the client has started. Call last in `update`.
+pub fn overlay(ctx: &egui::Context, data: &std::path::Path, tr: &Tr) {
+    #[derive(Clone, Copy)]
+    struct State {
+        since: Instant,
+        last_poll: Instant,
+        up: bool,
+        closing: Option<Instant>,
+    }
+    let id = egui::Id::new("first-start-overlay");
+    let now = Instant::now();
+    let mut st = ctx.data(|d| d.get_temp::<State>(id)).unwrap_or(State {
+        since: now,
+        last_poll: now - std::time::Duration::from_secs(10),
+        up: false,
+        closing: None,
+    });
+    if now.duration_since(st.last_poll).as_secs_f32() >= POLL {
+        st.last_poll = now;
+        proto::touch_window(data, phoecord_installer::update::now());
+        let on = proto::current(data, phoecord_installer::update::now())
+            .is_some_and(|s| s.version == proto::PREPARING);
+        if on && !st.up {
+            st = State {
+                since: now,
+                last_poll: now,
+                up: true,
+                closing: None,
+            };
+        }
+        if st.up && st.closing.is_none() {
+            let over = proto::read_end(data).is_some() || !on;
+            if over {
+                st.closing = Some(now);
+                proto::clear(data);
+            }
+        }
+    }
+    if !st.up {
+        ctx.data_mut(|d| d.insert_temp(id, st));
+        // Poll slowly while idle: a launch is rare.
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        return;
+    }
+    let fade_in = out_cubic((st.since.elapsed().as_secs_f32() / FADE).clamp(0.0, 1.0));
+    let (alpha, done) = match st.closing {
+        None => (fade_in, false),
+        Some(at) => {
+            let out = ((at.elapsed().as_secs_f32() - SETTLE) / FADE).clamp(0.0, 1.0);
+            (fade_in * (1.0 - out), out >= 1.0)
+        }
+    };
+    if done {
+        st.up = false;
+        st.closing = None;
+        ctx.data_mut(|d| d.insert_temp(id, st));
+        return;
+    }
+    ctx.request_repaint();
+    let screen = ctx.content_rect();
+    let line = tr.t("gui-splash-preparing");
+    egui::Area::new(egui::Id::new("first-start-layer"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            // Takes the clicks while it is up, so nothing hidden under it is pressed.
+            ui.allocate_rect(screen, egui::Sense::click_and_drag());
+            let mut painter = ui.painter().clone();
+            painter.set_opacity(alpha);
+            paint(
+                &painter,
+                screen,
+                &line,
+                st.since.elapsed().as_secs_f32(),
+                1.0,
+                false,
+            );
+        });
+    ctx.data_mut(|d| d.insert_temp(id, st));
+}
+
+fn paint(p: &egui::Painter, area: Rect, line: &str, t: f32, a: f32, failed: bool) {
+    crate::backdrop::paint_at(p, area, crate::backdrop::Light::new(0.5, 0.42, 0.9));
+    let c = area.center() - vec2(0.0, 18.0);
+    // The mark rises into place and rests, a very slow breath in its tint.
+    let rise = 22.0 * (1.0 - out_cubic((t / 0.7).clamp(0.0, 1.0)));
+    let breath = 0.5 + 0.5 * (t * 1.6).sin();
+    let size = 88.0;
+    let tint = theme::lerp_color(color::ACCENT, Color32::WHITE, 0.85 + 0.15 * breath);
+    theme::paint_mark_tinted(
         p,
-        flame_c,
-        vec2(150.0, 110.0),
-        theme::fade(FLAME_LOW, (0.16 + 0.05 * breath) * a),
+        Rect::from_center_size(c + vec2(0.0, rise), vec2(size, size)),
+        tint.gamma_multiply(out_cubic((t / 0.5).clamp(0.0, 1.0))),
     );
-    // The flame rises into place in the first moments, then rests.
-    let rise = 14.0 * (1.0 - out_cubic((t / 0.6).clamp(0.0, 1.0)));
-    let size = 76.0 * (1.0 + 0.015 * breath);
-    p.image(
-        flame.id(),
-        Rect::from_center_size(flame_c + vec2(0.0, rise), vec2(size, size)),
-        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-        Color32::WHITE.gamma_multiply(a),
-    );
-    let text_col = if failed { color::WARN } else { color::TEXT };
     p.text(
-        pos2(cx, card.top() + 152.0),
+        pos2(c.x, c.y + 66.0),
+        Align2::CENTER_CENTER,
+        "PhoeCord",
+        theme::semibold(22.0),
+        color::TEXT,
+    );
+    let text_col = if failed { color::WARN } else { color::MUTED };
+    p.text(
+        pos2(c.x, c.y + 106.0),
         Align2::CENTER_CENTER,
         line,
-        FontId::proportional(theme::T_TITLE),
-        theme::fade(text_col, a),
+        FontId::proportional(theme::T_BODY),
+        text_col,
     );
     bar(
         p,
-        Rect::from_center_size(pos2(cx, card.top() + 188.0), vec2(220.0, 4.0)),
+        Rect::from_center_size(pos2(c.x, c.y + 132.0), vec2(160.0, 3.0)),
         t,
-        a,
+        1.0,
         failed,
     );
+    // Opening and closing: the whole screen fades through black.
+    if a < 1.0 {
+        p.rect_filled(area, 0.0, Color32::BLACK.gamma_multiply(1.0 - a));
+    }
 }
 
 /// The track and the gradient piece sliding over it: it eases out of the left edge, across, and
@@ -232,11 +307,7 @@ fn bar(p: &egui::Painter, track: Rect, t: f32, a: f32, failed: bool) {
     let width = to - from;
     let colour_at = |x: f32| {
         let k = ((x - track.left() - from) / width).clamp(0.0, 1.0);
-        if k < 0.6 {
-            theme::lerp_color(FLAME_LOW, FLAME_MID, k / 0.6)
-        } else {
-            theme::lerp_color(FLAME_MID, FLAME_TOP, (k - 0.6) / 0.4)
-        }
+        theme::lerp_color(color::ACCENT, color::ROSE, k)
     };
     let mut m = Mesh::default();
     let steps = 24;
@@ -263,121 +334,9 @@ fn piece(t: f32, w: f32) -> (f32, f32) {
     (left, left + len)
 }
 
-/// The logo's flame (`assets/logo.svg`, 72 x 72 units) rasterised to `px` x `px`: its gradient,
-/// the inner drop cut out, transparent around it, anti-aliased by 4 x 4 samples per pixel.
-fn flame_image(px: usize) -> ColorImage {
-    let outer = flatten(&OUTER);
-    let inner = flatten(&INNER);
-    let mut pixels = vec![Color32::TRANSPARENT; px * px];
-    const AA: usize = 4;
-    for y in 0..px {
-        for x in 0..px {
-            let mut hit = 0;
-            let mut ysum = 0.0;
-            for sy in 0..AA {
-                for sx in 0..AA {
-                    let u = (x as f32 + (sx as f32 + 0.5) / AA as f32) / px as f32 * 72.0;
-                    let v = (y as f32 + (sy as f32 + 0.5) / AA as f32) / px as f32 * 72.0;
-                    if inside(&outer, u, v) && !inside(&inner, u, v) {
-                        hit += 1;
-                        ysum += v;
-                    }
-                }
-            }
-            if hit > 0 {
-                let c = gradient(ysum / hit as f32);
-                let alpha = (hit as f32 / (AA * AA) as f32 * 255.0).round() as u8;
-                pixels[y * px + x] = Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), alpha);
-            }
-        }
-    }
-    ColorImage::new([px, px], pixels)
-}
-
-/// The logo's `linearGradient`: bottom of the flame (y 54) to its top (y 10).
-fn gradient(y: f32) -> Color32 {
-    let k = ((54.0 - y) / 44.0).clamp(0.0, 1.0);
-    if k < 0.6 {
-        theme::lerp_color(FLAME_LOW, FLAME_MID, k / 0.6)
-    } else {
-        theme::lerp_color(FLAME_MID, FLAME_TOP, (k - 0.6) / 0.4)
-    }
-}
-
-type P = (f32, f32);
-/// Start point and cubic segments (two control points, end point) of the logo's two paths, the
-/// `d` attributes of `assets/logo.svg` with their relative commands made absolute.
-const OUTER: (P, [[P; 3]; 6]) = (
-    (36.0, 10.0),
-    [
-        [(40.0, 19.0), (50.0, 24.0), (50.0, 38.0)],
-        [(50.0, 47.0), (44.0, 54.0), (36.0, 54.0)],
-        [(28.0, 54.0), (22.0, 47.0), (22.0, 38.0)],
-        [(22.0, 31.0), (25.0, 27.0), (28.0, 24.0)],
-        [(28.0, 29.0), (30.0, 32.0), (33.0, 33.0)],
-        [(31.0, 25.0), (34.0, 16.0), (36.0, 10.0)],
-    ],
-);
-const INNER: (P, [[P; 3]; 4]) = (
-    (36.0, 34.0),
-    [
-        [(39.0, 38.0), (42.0, 40.0), (42.0, 45.0)],
-        [(42.0, 49.0), (39.0, 52.0), (36.0, 52.0)],
-        [(33.0, 52.0), (30.0, 49.0), (30.0, 45.0)],
-        [(30.0, 41.0), (33.0, 39.0), (36.0, 34.0)],
-    ],
-);
-
-/// The path as a polygon: each cubic cut into 16 straight pieces.
-fn flatten<const N: usize>(path: &(P, [[P; 3]; N])) -> Vec<P> {
-    let mut pts = vec![path.0];
-    let mut from = path.0;
-    for [c1, c2, to] in path.1 {
-        for i in 1..=16 {
-            let t = i as f32 / 16.0;
-            let m = 1.0 - t;
-            let f = |a: f32, b: f32, c: f32, d: f32| {
-                m * m * m * a + 3.0 * m * m * t * b + 3.0 * m * t * t * c + t * t * t * d
-            };
-            pts.push((f(from.0, c1.0, c2.0, to.0), f(from.1, c1.1, c2.1, to.1)));
-        }
-        from = to;
-    }
-    pts
-}
-
-/// Even-odd point in polygon.
-fn inside(poly: &[P], x: f32, y: f32) -> bool {
-    let mut in_ = false;
-    let mut j = poly.len() - 1;
-    for i in 0..poly.len() {
-        let (a, b) = (poly[i], poly[j]);
-        if (a.1 > y) != (b.1 > y) && x < (b.0 - a.0) * (y - a.1) / (b.1 - a.1) + a.0 {
-            in_ = !in_;
-        }
-        j = i;
-    }
-    in_
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_flame_is_orange_opaque_inside_and_clear_outside() {
-        let img = flame_image(72);
-        let at = |x: usize, y: usize| img.pixels[y * 72 + x];
-        assert_eq!(at(0, 0).a(), 0, "corner");
-        assert_eq!(at(25, 44).a(), 255, "body of the flame");
-        assert_eq!(at(36, 42).a(), 0, "the cut-out drop in the middle");
-        let low = at(29, 50);
-        let high = at(34, 20);
-        assert!(
-            low.r() == 255 && low.g() < high.g(),
-            "darker orange at the bottom"
-        );
-    }
 
     #[test]
     fn the_bar_piece_enters_crosses_and_leaves() {

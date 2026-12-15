@@ -212,7 +212,8 @@ fn paint(p: &egui::Painter, screen: Rect, age: f32, since: f32) {
     let rise = 28.0 * (1.0 - out_quint(m));
     let home = Rect::from_center_size(c + vec2(0.0, rise), vec2(size, size));
     let fly = out_cubic(ramp(since, (0.0, OUT)));
-    let rect = lerp_rect(home, theme::brand_rect(screen), fly);
+    let below = Rect::from_min_max(screen.min + vec2(0.0, theme::TOP_INSET), screen.max);
+    let rect = lerp_rect(home, theme::brand_rect(below), fly);
     let tint = lerp(
         color::ACCENT,
         Color32::WHITE,
