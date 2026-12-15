@@ -78,6 +78,44 @@ fn the_avatars_status_byte_is_found_on_the_given_builds() {
     }
 }
 
+/// MentionAvatars (P.36): the markup walk, its run push with a user link (two calls on
+/// 2.0.101321), its inline item push and the custom emoji URL are found, each with the arguments
+/// the hooks take. Read on Stable 2.0.101321, where all of them must be found; on another build
+/// (0.1.0.2498 has the walk but no inline push it calls) a miss is printed and skipped.
+#[test]
+fn the_mention_avatars_targets_are_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let stable = name.contains("phoenix-2.0.");
+        let found = match phoecord_sigs::locate::mention_avatars::mention_avatars(&ix) {
+            Ok(found) => found,
+            Err(why) if !stable => {
+                eprintln!("{name}: no mention avatars ({why})");
+                continue;
+            }
+            Err(why) => panic!("{name}: {why}"),
+        };
+        eprintln!("{name}: mention avatars {found:x?}");
+        assert!(found.user_runs >= 1, "{name}");
+        let distinct = [
+            found.walk,
+            found.run_push,
+            found.inline_push,
+            found.emoji_url,
+        ];
+        for (i, a) in distinct.iter().enumerate() {
+            assert!(!distinct[i + 1..].contains(a), "{name}: {found:x?}");
+        }
+    }
+}
+
 /// PlainFolderIcon (P.67): the server folder grid and what its hook calls are found with the
 /// Win64 arguments the hook takes (ten, or twelve with the badge's name), a mask buffer size it
 /// knows and an image layer kind. 0.1.0.2208's GPUI layouts are not found, so it is skipped there.

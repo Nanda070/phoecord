@@ -61,6 +61,8 @@ pub mod image;
 pub mod macos;
 #[cfg(desktop_locators)]
 pub mod media_viewer;
+#[cfg(desktop_locators)]
+pub mod mention_avatars;
 pub mod menu;
 #[cfg(desktop_locators)]
 pub mod message;

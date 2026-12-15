@@ -409,6 +409,7 @@ mod tests {
             server_tooltip: miss(),
             mosaic: miss(),
             folder_grid: miss(),
+            mention_avatars: miss(),
             avatar_viewer: miss(),
             image_into_any: miss(),
             view_renders: Vec::new(),

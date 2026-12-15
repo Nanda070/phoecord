@@ -21,6 +21,7 @@ use crate::{
         http::{RequestLayout, ResponseLayout},
         mana_theme::ManaTheme,
         media_viewer::AvatarViewer,
+        mention_avatars::MentionAvatars,
         mosaic::Mosaic,
         settings_page::SettingsPageFns,
         text_selection::TextSelection,
@@ -162,6 +163,11 @@ pub struct Targets {
     /// detours `grid`. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "folder_grid_not_run")]
     pub folder_grid: Found<FolderGrid>,
+    /// The chat model's markup walk, its text run push, its inline item push and the custom emoji
+    /// URL (`locate::mention_avatars`), as RVAs; MentionAvatars (P.36) detours `run_push` and
+    /// `emoji_url`. Kept apart from [`Targets::report`] like `tweaks`.
+    #[serde(default = "mention_avatars_not_run")]
+    pub mention_avatars: Found<MentionAvatars>,
     /// The builder of the media viewer's start for an avatar (`locate::media_viewer`), `build` as
     /// an RVA, and where its flags sit; ViewIcons (P.1) turns copy and save on once it returns.
     /// Kept apart from [`Targets::report`] like `tweaks`.
@@ -212,6 +218,10 @@ fn settings_fade_not_run() -> Found<[Patch; 3]> {
 }
 
 fn avatar_viewer_not_run() -> Found<AvatarViewer> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn mention_avatars_not_run() -> Found<MentionAvatars> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -696,6 +706,7 @@ impl Targets {
                     server_tooltip: Err(not_x86()),
                     mosaic: Err(not_x86()),
                     folder_grid: Err(not_x86()),
+                    mention_avatars: Err(not_x86()),
                     avatar_viewer: Err(not_x86()),
                     image_into_any: Err(not_x86()),
                     view_renders: Vec::new(),
@@ -816,6 +827,15 @@ impl Targets {
                 folder_id: rva(g.folder_id),
                 ..g
             }),
+            mention_avatars: crate::locate::mention_avatars::mention_avatars(ix).map(|m| {
+                MentionAvatars {
+                    walk: rva(m.walk),
+                    run_push: rva(m.run_push),
+                    inline_push: rva(m.inline_push),
+                    emoji_url: rva(m.emoji_url),
+                    ..m
+                }
+            }),
             avatar_viewer: crate::locate::media_viewer::avatar_viewer(ix).map(|v| AvatarViewer {
                 build: rva(v.build),
                 ..v
@@ -836,8 +856,8 @@ impl Targets {
         }
     }
 
-    /// `call_buttons`, `channel_sidebar`'s column, `pane_commands`, `avatar_viewer`, `mosaic` and
-    /// `folder_grid`, apart from [`Targets::report`] like
+    /// `call_buttons`, `channel_sidebar`'s column, `pane_commands`, `avatar_viewer`, `mosaic`,
+    /// `folder_grid` and `mention_avatars`, apart from [`Targets::report`] like
     /// [`Tweaks::report`]: a plugin's miss is not a failed build check.
     pub fn calls_report(&self) -> Vec<(&'static str, Result<String, String>)> {
         vec![
@@ -977,6 +997,19 @@ impl Targets {
                             g.mask_size,
                             g.source,
                             g.layout
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "mention_avatars",
+                self.mention_avatars
+                    .as_ref()
+                    .map(|m| {
+                        format!(
+                            "walk {:#010x}, run push {:#010x} ({} user runs), inline push \
+                             {:#010x}, emoji URL {:#010x}",
+                            m.walk, m.run_push, m.user_runs, m.inline_push, m.emoji_url
                         )
                     })
                     .map_err(Clone::clone),
