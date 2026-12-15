@@ -88,7 +88,9 @@ pub fn after_anchor(ix: &Index<'_>, menu: &locate::menu::MessageMenu) -> Found<u
 }
 
 pub fn build_call(ix: &Index<'_>, build: usize) -> Found<usize> {
-    let (Some(out), Some(second)) = (ix.isa.arg(0), ix.isa.arg(1)) else {
+    // The builder's return slot, and the first argument past a slot (a conversion's `&Vec`):
+    // `x8` and `x0` on arm64, the first two argument registers on x86-64.
+    let (Some(out), Some(second)) = (ix.isa.slot(), ix.isa.slot_arg(0)) else {
         return Err("ISA has no argument registers".to_owned());
     };
     let mut sites = ix.call_sites(build);
