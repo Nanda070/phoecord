@@ -189,7 +189,15 @@ fn a_deletion_is_dropped_where_the_row_draws_it() {
     assert_eq!(mark.current.content, "hej");
     assert_eq!(marks.deleted_ids(), vec![50]);
     // The client is told to lay it out again (its body turns red there): a bare update with
-    // the text it already has, and no mention fields.
+    // the text it already has, and no mention fields, once the rows have the mark.
+    assert!(h.local.is_empty(), "not before the rows have the mark");
+    assert!(h.timers.iter().any(|t| t == REDRAW_TAG));
+    dispatch(
+        &p,
+        &mut h,
+        &format!(r#"{{"op":0,"t":"{TIMER_EVENT}","d":{{"tag":"{REDRAW_TAG}"}}}}"#),
+    );
+    assert_eq!(h.local.len(), 1);
     let update = h.local.last().expect("an update for the client");
     assert_eq!(update.str_at(&["t"]), Some("MESSAGE_UPDATE"));
     assert_eq!(update.str_at(&["d", "content"]), Some("hej"));
@@ -731,7 +739,11 @@ fn kept_history_survives_a_restart_per_account() {
     edit(&p, &mut h, 160, 9, "second");
     create(&p, &mut h, 161, 9, 2, "bye");
     delete(&p, &mut h, 161, 9);
-    assert_eq!(h.timers, [SAVE_TAG], "one save for the burst");
+    assert_eq!(
+        h.timers.iter().filter(|t| *t == SAVE_TAG).count(),
+        1,
+        "one save for the burst"
+    );
     timer(&p, &mut h);
     let saved = h.kv_get("history:1").unwrap();
     assert_eq!(saved.as_list().len(), 2);
