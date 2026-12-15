@@ -1409,6 +1409,14 @@ fn view_renders(ix: &Index<'_>, rva: impl Fn(usize) -> usize) -> Vec<(String, Fo
             let found =
                 crate::locate::views::view_render(ix, type_name.as_bytes(), gpui.div_into_any)
                     .map(&rva);
+            // The root view's render closure is not reached by its type name on arm64: it is found
+            // by what it draws.
+            let found = match found {
+                Err(_) if name == "app_render" && ix.isa == crate::index::Isa::Aarch64 => {
+                    crate::locate::app::app_render(ix).map(&rva)
+                }
+                found => found,
+            };
             (name.to_owned(), found)
         })
         .collect()
