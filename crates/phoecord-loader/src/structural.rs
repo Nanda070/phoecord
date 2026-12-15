@@ -412,6 +412,7 @@ mod tests {
             taskbar_overlay: miss(),
             tray_icon: miss(),
             mention_avatars: miss(),
+            member_header: miss(),
             avatar_viewer: miss(),
             image_into_any: miss(),
             view_renders: Vec::new(),

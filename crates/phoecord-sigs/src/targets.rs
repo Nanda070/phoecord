@@ -23,6 +23,7 @@ use crate::{
         http::{RequestLayout, ResponseLayout},
         mana_theme::ManaTheme,
         media_viewer::AvatarViewer,
+        member_header::MemberHeader,
         mention_avatars::MentionAvatars,
         mosaic::Mosaic,
         settings_page::SettingsPageFns,
@@ -181,6 +182,11 @@ pub struct Targets {
     /// [`Targets::report`] like `tweaks`.
     #[serde(default = "tray_icon_not_run")]
     pub tray_icon: Found<TrayIcon>,
+    /// The member list's role group header builder and the item builder calling it
+    /// (`locate::member_header`), as RVAs; RoleColorEverywhere's `memberList` (P.57) detours
+    /// `builder`. Kept apart from [`Targets::report`] like `tweaks`.
+    #[serde(default = "member_header_not_run")]
+    pub member_header: Found<MemberHeader>,
     /// The builder of the media viewer's start for an avatar (`locate::media_viewer`), `build` as
     /// an RVA, and where its flags sit; ViewIcons (P.1) turns copy and save on once it returns.
     /// Kept apart from [`Targets::report`] like `tweaks`.
@@ -287,6 +293,10 @@ fn settings_fade_not_run() -> Found<[Patch; 3]> {
 }
 
 fn avatar_viewer_not_run() -> Found<AvatarViewer> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn member_header_not_run() -> Found<MemberHeader> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -828,6 +838,7 @@ impl Targets {
             tray_icon: Err(not_x86()),
             avatar_viewer: Err(not_x86()),
             mention_avatars: Err(not_x86()),
+            member_header: Err(not_x86()),
             image_into_any: Err(not_x86()),
             view_renders: Vec::new(),
             table: Vec::new(),
@@ -992,6 +1003,11 @@ impl Targets {
                     emoji_url: rva(m.emoji_url),
                     ..m
                 }
+            }),
+            member_header: crate::locate::member_header::member_header(ix).map(|h| MemberHeader {
+                items: rva(h.items),
+                builder: rva(h.builder),
+                ..h
             }),
             avatar_viewer: crate::locate::media_viewer::avatar_viewer(ix).map(|v| AvatarViewer {
                 build: rva(v.build),
@@ -1198,6 +1214,18 @@ impl Targets {
                             "walk {:#010x}, run push {:#010x} ({} user runs), inline push \
                              {:#010x}, emoji URL {:#010x}",
                             m.walk, m.run_push, m.user_runs, m.inline_push, m.emoji_url
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "member_header",
+                self.member_header
+                    .as_ref()
+                    .map(|h| {
+                        format!(
+                            "header builder {:#010x} ({} stack args), item builder {:#010x}",
+                            h.builder, h.stack_args, h.items
                         )
                     })
                     .map_err(Clone::clone),

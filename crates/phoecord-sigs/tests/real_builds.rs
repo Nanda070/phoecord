@@ -633,3 +633,33 @@ fn the_context_menus_hook_sites_are_found_on_the_given_builds() {
         }
     }
 }
+
+/// RoleColorEverywhere's `memberList` (P.57): the member list's role group header builder is found
+/// through the item builder's `member-group-host-{}-{}` and the members label it formats, and it
+/// reads the header's colour at `channels-default`'s palette slot. Stable 2.0.x only; builds
+/// whose member list is not a node tree are skipped with a printed reason.
+#[test]
+fn the_member_list_header_builder_is_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let stable = name.contains("phoenix-2.0.") || name.contains("2.0.");
+        let found = match phoecord_sigs::locate::member_header::member_header(&ix) {
+            Ok(found) => found,
+            Err(why) if !stable => {
+                eprintln!("{name}: no member list header ({why})");
+                continue;
+            }
+            Err(why) => panic!("{name}: {why}"),
+        };
+        eprintln!("{name}: member list header {found:x?}");
+        assert_ne!(found.items, found.builder, "{name}");
+        assert!(found.stack_args >= 4, "{name}: {found:x?}");
+    }
+}
