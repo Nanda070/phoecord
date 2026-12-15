@@ -234,6 +234,12 @@ pub fn clients_at(dir: &Path) -> Vec<Client> {
     if name == PHOENIX_DIR || name == LINUX_PHOENIX_DIR {
         return phoenix_at(&dir.join(PHOENIX_APP)).into_iter().collect();
     }
+    // A channel's data folder (`~/Library/Application Support/discord`): its newest Phoenix.
+    if LINUX_CONFIG_DIRS.contains(&name.as_str()) {
+        if let Some(c) = early_access_in(dir) {
+            return vec![c];
+        }
+    }
     // One early-access build: `Discord/phoenix-x.y.z`.
     if phoecord_loader::version::is_early_access_dir(&name) {
         return phoenix_at(dir).into_iter().collect();
@@ -432,6 +438,26 @@ fn macos_phoenix(roots: &Roots, out: &mut Vec<Client>) {
             out.extend(early_access_in(&base.join(dir)));
         }
     }
+}
+
+/// macOS: whether the system refuses to list a channel folder of Discord's data (`~/Library/
+/// Application Support/discord`, where its early-access Phoenix lives) to this program. macOS
+/// guards other apps' data, so without the user's permission Phoenix is simply not found; the
+/// installer window then says how to allow it (Full Disk Access) instead of showing no Phoenix.
+#[must_use]
+pub fn mac_phoenix_blocked() -> bool {
+    mac_phoenix_blocked_in(&Roots::system())
+}
+
+fn mac_phoenix_blocked_in(roots: &Roots) -> bool {
+    roots.mac_support_dirs.iter().any(|base| {
+        LINUX_CONFIG_DIRS.iter().any(|dir| {
+            matches!(
+                std::fs::read_dir(base.join(dir)),
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied
+            )
+        })
+    })
 }
 
 /// Where PhoeCord installs Phoenix itself on Linux, for a user whose Discord has no early access
@@ -822,6 +848,43 @@ mod tests {
                 .ends_with("phoenix-2.0.101321/Discord.app/Contents/MacOS/Discord")
         );
         assert!(is_early_access(&got[0]));
+    }
+
+    #[test]
+    fn a_channel_data_folder_is_a_client_folder_on_macos() {
+        let t = tempfile::tempdir().unwrap();
+        let app = t
+            .path()
+            .join("discord/phoenix-2.0.101321/Discord.app/Contents");
+        touch(&app.join("MacOS/Discord"));
+        write(
+            &app.join("Info.plist"),
+            "<dict><key>CFBundleExecutable</key><string>Discord</string>\n\
+             <key>CFBundleIdentifier</key><string>com.hnc.Discord</string></dict>",
+        );
+        let got = clients_at(&t.path().join("discord"));
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].channel, Channel::Phoenix);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_macos_refuses_to_list_is_reported_as_blocked() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let roots = Roots {
+            mac_support_dirs: vec![t.path().to_path_buf()],
+            ..Roots::default()
+        };
+        assert!(!mac_phoenix_blocked_in(&roots), "no folder is not blocked");
+        let dir = t.path().join("discord");
+        std::fs::create_dir(&dir).unwrap();
+        assert!(!mac_phoenix_blocked_in(&roots));
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // A superuser lists it anyway; then there is nothing to assert.
+        let listed = std::fs::read_dir(&dir).is_ok();
+        assert_eq!(mac_phoenix_blocked_in(&roots), !listed);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     /// A macOS Phoenix bundle `<dir>/<name>.app` as Discord's package ships it: the executable
