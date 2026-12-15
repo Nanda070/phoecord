@@ -65,14 +65,16 @@ pub use detour::ProcessMemory;
 /// shared hook code builds, and every read is refused.
 #[cfg(not(any(
     all(windows, target_arch = "x86_64"),
-    all(target_os = "linux", target_arch = "x86_64")
+    all(target_os = "linux", target_arch = "x86_64"),
+    target_os = "macos"
 )))]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ProcessMemory;
 
 #[cfg(not(any(
     all(windows, target_arch = "x86_64"),
-    all(target_os = "linux", target_arch = "x86_64")
+    all(target_os = "linux", target_arch = "x86_64"),
+    target_os = "macos"
 )))]
 impl abi::Memory for ProcessMemory {
     fn read(&self, _addr: usize, buf: &mut [u8]) -> bool {

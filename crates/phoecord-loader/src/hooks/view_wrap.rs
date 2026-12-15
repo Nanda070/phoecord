@@ -594,9 +594,11 @@ mod detour_tests {
         set.uninstall_all().unwrap();
     }
 
+    #[cfg(target_arch = "x86_64")]
     /// A callback that writes down the arguments the detour named.
     struct Named(Journal);
 
+    #[cfg(target_arch = "x86_64")]
     impl ViewHook for Named {
         fn after(&self, call: &RenderCall) {
             note(
@@ -609,11 +611,13 @@ mod detour_tests {
         }
     }
 
+    #[cfg(target_arch = "x86_64")]
     /// A distinct value for every argument slot: no slot can stand in for another unseen.
     const fn sentinel(slot: usize) -> usize {
         0x5e17_0000_0000_0000 | (slot << 8) | slot
     }
 
+    #[cfg(target_arch = "x86_64")]
     /// Whether this frame's 16-byte aligned local sits on a 16-byte boundary: the compiler lays
     /// it out assuming the stack was aligned at the call (Win64 and SysV both require it), so a
     /// misaligned call leaves it off by eight.
@@ -625,6 +629,7 @@ mod detour_tests {
         (black_box(&probe).0.as_ptr() as usize).is_multiple_of(16)
     }
 
+    #[cfg(target_arch = "x86_64")]
     /// Stable 2.0.101321's roles section builder's shape: thirteen words, the window and the
     /// context the last two. It writes every argument it got to `out[0..13]` and whether its stack
     /// was aligned to `out[13]`.
@@ -644,6 +649,7 @@ mod detour_tests {
         usize,
     ) -> usize;
 
+    #[cfg(target_arch = "x86_64")]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     unsafe extern "C-unwind" fn thirteen(
@@ -674,6 +680,7 @@ mod detour_tests {
         a0
     }
 
+    #[cfg(target_arch = "x86_64")]
     /// Every word the detour passes on, as [`thirteen`] with sixteen.
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
@@ -710,6 +717,7 @@ mod detour_tests {
         a0
     }
 
+    #[cfg(target_arch = "x86_64")]
     /// Calls [`thirteen`] as its client caller does, passing exactly thirteen words: the detour
     /// reads three more of the caller's frame and must hand the thirteen on unchanged.
     fn call_thirteen(depth: usize) -> [usize; 17] {
@@ -743,6 +751,8 @@ mod detour_tests {
         out
     }
 
+    // The x86-64 call shape: on macOS arm64 the detour takes the sret shape (P.89).
+    #[cfg(target_arch = "x86_64")]
     #[test]
     fn a_builder_of_thirteen_arguments_gets_every_one_on_an_aligned_stack() {
         let journal = Journal::default();
@@ -783,6 +793,8 @@ mod detour_tests {
         assert!(take(&journal).is_empty());
     }
 
+    // The x86-64 call shape: on macOS arm64 the detour takes the sret shape (P.89).
+    #[cfg(target_arch = "x86_64")]
     #[test]
     fn every_one_of_sixteen_arguments_reaches_the_original_on_an_aligned_stack() {
         assert_eq!(WORDS, 16);
@@ -851,7 +863,8 @@ mod detour_tests {
         let at = &raw mut out as usize;
         // The second argument is the view, the third the window.
         // SAFETY: `out` is a valid buffer for every stand-in.
-        let back = unsafe { black_box(shaped(render))(at, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) };
+        let back =
+            unsafe { black_box(shaped(render))(at, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) };
         assert_eq!(back, at);
         out[0]
     }
@@ -862,8 +875,10 @@ mod detour_tests {
         let mut out = [0usize; 4];
         let at = &raw mut out as usize;
         // SAFETY: `out` is a valid buffer for every stand-in.
-        unsafe { black_box(shaped(render))(at, 1, 2, 3, fifth, sixth, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) };
-        out
+        unsafe {
+            black_box(shaped(render))(at, 1, 2, 3, fifth, sixth, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        };
+        out[0]
     }
 
     #[test]
