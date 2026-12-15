@@ -1627,17 +1627,32 @@ impl MessageLogger {
         let Some(m) = payload.get("d").cloned() else {
             return Verdict::Pass;
         };
-        let (Some(id), Some(new)) = (m.id_at(&["id"]), content_of(&m)) else {
+        let Some(id) = m.id_at(&["id"]) else {
             return Verdict::Pass;
         };
         let flags_of = |v: &Val| v.get("flags").and_then(Val::as_i64).unwrap_or(0);
         if flags_of(&m) & EPHEMERAL != 0 {
             return Verdict::Pass;
         }
-        let Some(old) = st.known(id).cloned() else {
-            if flags_of(&m) & LOADING == 0 {
+        // The copy before this update: what we kept, else what the client holds itself (it has
+        // not applied the update yet), so an edit of a message PhoeCord never saw keeps its
+        // old text.
+        let old = st.known(id).cloned().or_else(|| {
+            let channel = m.id_at(&["channel_id"])?;
+            let found = host.phoenix_message(channel, id)?;
+            host.log(&format!(
+                "message_logger: message {id} read from Phoenix's own cache before its update"
+            ));
+            Some(slim(&found))
+        });
+        let Some(old) = old else {
+            if content_of(&m).is_some() && flags_of(&m) & LOADING == 0 {
                 self.remember(s, st, &m);
             }
+            return Verdict::Pass;
+        };
+        // An update without `content` (an embed arriving, a pin) leaves the text as it was.
+        let Some(new) = content_of(&m).or_else(|| content_of(&old)) else {
             return Verdict::Pass;
         };
         // The answer replacing an "App is thinking..." placeholder is not an edit.
@@ -1652,7 +1667,18 @@ impl MessageLogger {
         }
         // An update need not repeat everything: what it leaves out stays.
         let mut next = slim(&m);
-        for key in ["timestamp", "attachments", "guild_id", "author"] {
+        for key in [
+            "timestamp",
+            "attachments",
+            "guild_id",
+            "author",
+            "content",
+            "member",
+            "embeds",
+            "mentions",
+            "mention_roles",
+            "mention_everyone",
+        ] {
             if next.get(key).is_none()
                 && let Some(kept) = old.get(key)
             {

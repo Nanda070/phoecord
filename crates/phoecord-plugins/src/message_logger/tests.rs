@@ -17,6 +17,8 @@ struct TestHost {
     timers: Vec<String>,
     query: Option<String>,
     guilds: HashMap<u64, u64>,
+    /// Messages the client holds itself (`phoenix_message`).
+    cached: Vec<Val>,
 }
 
 impl Host for TestHost {
@@ -65,6 +67,12 @@ impl Host for TestHost {
     }
     fn channel_guild(&self, channel: u64) -> Option<u64> {
         self.guilds.get(&channel).copied()
+    }
+    fn phoenix_message(&self, _: u64, id: u64) -> Option<Val> {
+        self.cached
+            .iter()
+            .find(|m| m.id_at(&["id"]) == Some(id))
+            .cloned()
     }
     fn append_data(&mut self, file: &str, line: &str) -> Result<(), String> {
         assert_eq!(file, LOG_FILE);
@@ -250,6 +258,42 @@ fn edits_keep_each_earlier_text_with_its_time() {
     let mark = marks.get(60).unwrap();
     assert!(mark.deleted);
     assert_eq!(mark.changes.len(), 2);
+}
+
+/// An update with no `content` (an embed arriving) keeps the text and the history.
+#[test]
+fn an_update_without_content_keeps_the_old_text() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    create(&p, &mut h, 70, 9, 2, "one");
+    edit(&p, &mut h, 70, 9, "two");
+    let (v, _, _) = dispatch(
+        &p,
+        &mut h,
+        r#"{"op":0,"t":"MESSAGE_UPDATE","d":{"id":"70","channel_id":"9","embeds":[{"url":"https://x"}]}}"#,
+    );
+    assert_eq!(v, Verdict::Pass);
+    let mark = marks.get(70).unwrap();
+    assert_eq!(mark.current.content, "two");
+    assert_eq!(mark.changes.len(), 1, "no text change was added");
+    delete(&p, &mut h, 70, 9);
+    assert!(marks.get(70).unwrap().deleted);
+    assert_eq!(marks.get(70).unwrap().current.content, "two");
+}
+
+/// An edit of a message PhoeCord never saw takes the old text from the client's own cache.
+#[test]
+fn an_edit_of_an_unseen_message_reads_the_old_text_from_the_clients_cache() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    h.cached.push(j(
+        r#"{"id":"80","channel_id":"9","content":"before","timestamp":"2026-12-13T09:00:00+00:00","author":{"id":"2"}}"#,
+    ));
+    edit(&p, &mut h, 80, 9, "after");
+    let mark = marks.get(80).unwrap();
+    let texts: Vec<&str> = mark.changes.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(texts, ["before"]);
+    assert_eq!(mark.current.content, "after");
 }
 
 #[test]
