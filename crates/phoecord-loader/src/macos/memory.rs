@@ -50,6 +50,40 @@ impl crate::hooks::abi::Memory for ProcessMemory {
     }
 }
 
+/// Writes `bytes` at `addr` in this process's own data (the client's colour tables): the pages
+/// are made readable and writable first, which changes nothing for memory that already is. They
+/// stay so. `false` when macOS refuses.
+///
+/// # Safety
+/// `addr..addr + bytes.len()` must be memory of this process that no other thread reads as a torn
+/// value while it is written.
+pub unsafe fn write_data(addr: usize, bytes: &[u8]) -> bool {
+    use crate::macos::mach;
+    if bytes.is_empty() {
+        return true;
+    }
+    // SAFETY: `sysconf` has no preconditions.
+    let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(16384);
+    let first = addr & !(page - 1);
+    let len = (addr + bytes.len()).div_ceil(page) * page - first;
+    // SAFETY: pages of this process's own memory; adding write access changes no content.
+    let kr = unsafe {
+        mach::mach_vm_protect(
+            mach::task(),
+            first as u64,
+            len as u64,
+            0,
+            mach::VM_PROT_READ | mach::VM_PROT_WRITE | mach::VM_PROT_COPY,
+        )
+    };
+    if kr != mach::KERN_SUCCESS {
+        return false;
+    }
+    // SAFETY: the pages are writable now; the caller guarantees nobody races the write.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), addr as *mut u8, bytes.len()) };
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
