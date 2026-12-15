@@ -13,7 +13,8 @@
 //! after. Links, mentions and code keep their own
 //! colours (they are not the body's default text colour), as in Sunbird.
 //!
-//! On Stable 2.0.101321 the builder is the one function `MessageRow::render` calls with the
+//! Windows x64 and Linux (System V) alike; the same layout was decoded on both. On Stable
+//! 2.0.101321 the builder is the one function `MessageRow::render` calls with the
 //! config (the message id at `+0x1f8`, the colours at `config + 0xd0`), and the caller fills the
 //! colours by copying 0x48 bytes (18 colours) out of a theme global.
 //!
@@ -97,19 +98,28 @@ pub unsafe fn tinting<R>(
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use install::prepare;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 mod install {
     use super::*;
     use crate::hook::{HookError, HookSet};
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// Windows x64: the builder takes the message and the config, then up to five more words
-    /// (Sunbird passes seven). Twelve words are passed on; the spare ones are the caller's own
-    /// stack, which the builder never looks at.
+    /// What the builder hands back: `rax` on Windows x64 (a larger value goes through a pointer
+    /// argument), and `rax:rdx` on System V, where a two-word value comes back in both, so both
+    /// are passed back as they were.
+    #[cfg(windows)]
+    type Ret = usize;
+    #[cfg(target_os = "linux")]
+    type Ret = u128;
+
+    /// The builder takes the message and the config, then up to five more words (Sunbird passes
+    /// seven), on Windows x64 and on System V alike (the locator reads its first two arguments
+    /// per ABI). Twelve words are passed on; the spare ones are the caller's own stack (or, on
+    /// System V, registers the builder does not read), which the builder never looks at.
     type BuildFn = unsafe extern "C-unwind" fn(
         usize,
         usize,
@@ -123,7 +133,7 @@ mod install {
         usize,
         usize,
         usize,
-    ) -> usize;
+    ) -> Ret;
 
     type Red = Box<dyn Fn(u64) -> bool + Send + Sync>;
 
@@ -164,7 +174,7 @@ mod install {
         j: usize,
         k: usize,
         l: usize,
-    ) -> usize {
+    ) -> Ret {
         // SAFETY: stored before the hook was enabled, so it is the trampoline.
         let original: BuildFn = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
         // SAFETY: the client's own arguments, unchanged.
