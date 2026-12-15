@@ -152,7 +152,7 @@ PhoeCord looks for Phoenix in `~/Library/Application Support/discord/phoenix-<ve
 
 ### macOS: Discord Phoenix through PhoeCord, what works
 
-The launch prints `Discord Phoenix (macOS): through PhoeCord's proxy only`. Plugins that work on Discord's traffic (NoTrack, MessageLogger's text marks, the gateway and REST plugins) run; PhoeCord's settings page and the plugins that draw in Discord's window do not, because nothing is loaded into Discord on macOS yet (P.89). Quit Discord first: `open -n` starts a new Phoenix, and one already running does not use the proxy. The proxy of the launch stops when that Phoenix quits. Phoenix opened from Finder or the Dock instead of `phoecord launch` does not go through PhoeCord.
+The launch prints `Discord Phoenix (macOS): through PhoeCord's proxy only`. Plugins that work on Discord's traffic (NoTrack, MessageLogger's text marks, the gateway and REST plugins) run. Since P.89 (#884) the loader is also in Discord on Apple Silicon (it starts PhoeCord's re-signed copy of Phoenix): PhoeCord's settings page and the on-screen plugins listed under P.89 in `docs/PLUGINS.md` work; the plugins that still need x86-64-only locators do not yet. `loader.log` in PhoeCord's data folder says what was found. Quit Discord first: `open -n` starts a new Phoenix, and one already running does not use the proxy. The proxy of the launch stops when that Phoenix quits. Phoenix opened from Finder or the Dock instead of `phoecord launch` does not go through PhoeCord.
 
 ### macOS: "PhoeCord is damaged and can't be opened"
 

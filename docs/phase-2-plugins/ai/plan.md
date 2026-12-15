@@ -120,7 +120,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Merged (#861, 1.1.1) and seen live on Stable 2.0.101321 (2026-12-15).** **Done:** `better_gif_picker`, Vencord's port (its one patch, `resultType: null` to `"Favorites"`; no settings): the picker's state keeps its view in one byte (0 front page, 4 favourites), which `GifPicker::new` never stores. The loader detours `new` and sets the byte to 4 in the value it returns when it is 0 (`hooks::gif_picker_start`); the byte's offset and the favourites value come from the render's compare with 4, the constructor is the one single-caller function of `chat/gif_picker.rs` that copies a value a little past that byte (`locate::gif_picker_start`, layout `gif picker start`): found on Stable 2.0.101321 (`new` rva 0x365d0ab, byte +0x48e) and Canary 2.0.101700 (rva 0x34de998, byte +0x4e7). Probed live on Stable by the main session: that one byte opens the picker on favourites, Back goes to the front page. **Left:** a live check of the finished plugin (2.5.1). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
-### P.28. BetterUploadButton (owner: not assigned; 1.x)
+### P.28. BetterUploadButton (owner: jinjer (ruling 2026-12-15); 1.x)
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
@@ -146,7 +146,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
-### P.34. GreetStickerPicker (owner: not assigned; 1.x)
+### P.34. GreetStickerPicker (owner: jinjer (ruling 2026-12-15); 1.x)
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
@@ -156,7 +156,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.36. MentionAvatars (owner: meeeooooowwwwwww; 1.x)
 
-**Merged (#882, 2026-12-15).** **Left:** the live check on Stable 2.0.101321 (the avatar before a mention in a message row; a real custom emoji unchanged; a static emoji's picture from the same URL builder). **Where:** message rows (the chat input, reactions and pickers not read). **From:** 3.2.1. **Done:** the run push and custom emoji URL detours (`hooks::mention_avatars`, `locate::mention_avatars`), the avatar hashes (`phoecord_plugins::mention_avatars`); probe and offline read in phoecord-recon `probe/p36-mentions`.
+**Closed (owner, 2026-12-15): merged in #882, a live check is not required.** Was left: the live check on Stable 2.0.101321 (the avatar before a mention in a message row; a real custom emoji unchanged; a static emoji's picture from the same URL builder). **Where:** message rows (the chat input, reactions and pickers not read). **From:** 3.2.1. **Done:** the run push and custom emoji URL detours (`hooks::mention_avatars`, `locate::mention_avatars`), the avatar hashes (`phoecord_plugins::mention_avatars`); probe and offline read in phoecord-recon `probe/p36-mentions`.
 
 ### P.37. NoMaskedUrlPaste (owner: not assigned; 1.x)
 
@@ -186,7 +186,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
-### P.44. StickerPaste (owner: not assigned; 1.x)
+### P.44. StickerPaste (owner: jinjer (ruling 2026-12-15); 1.x)
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
@@ -308,11 +308,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** the live run (2.5.1); `removeGameActivityStatus` (hook on the client's own activity line), tooltips on the icons, the carousel style.
 
-### P.71. SecretRingToneEnabler (owner: not assigned; 1.x)
+### P.71. SecretRingToneEnabler (owner: buslan (ruling 2026-12-15); 1.x)
 
 **Left:** everything. **Where:** voice, calls, sounds. **From:** 3.2.5.
 
-### P.72. SoundboardToVoice (owner: not assigned; 1.x)
+### P.72. SoundboardToVoice (owner: buslan (ruling 2026-12-15); 1.x)
 
 **Left:** everything. **Where:** voice, calls, sounds. **From:** 3.2.5.
 
@@ -374,7 +374,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.89. macOS UI (owner: ctyzc (ruling 2026-12-13); 1.x)
 
-**In progress.** PhoeCord's on-screen layer on macOS (Apple Silicon): the loader's UI hooks (settings and plugin pages, menus, rows, title bar, windows) found and drawn on the macOS Phoenix build, so the plugins' UI works there as on Windows. Every macOS UI task goes to ctyzc (owner, 2026-12-13). **Done:** merged in #884 (2026-12-15): the arm64 detours and locators, the access gate patch, PhoeCord's styled settings page with text fields and the dismiss stack, the launch through a re-signed copy, AlwaysAnimate, NoAnimations, ShowAllRoles, MoreQuickReactions, FakeNitro's stream quality, StreamerModeOnStream, NoPendingCount, DisableCallIdle and the sound player; PhoeCord.app carries the loader. **Left:** the plugins that still need x86-64-only locators (sidebar rows, some menus and member lists). **Where:** whole client, macOS.
+**Live check by ctyzc (owner, 2026-12-15); merged in #884.** PhoeCord's on-screen layer on macOS (Apple Silicon): the loader's UI hooks (settings and plugin pages, menus, rows, title bar, windows) found and drawn on the macOS Phoenix build, so the plugins' UI works there as on Windows. Every macOS UI task goes to ctyzc (owner, 2026-12-13). **Done:** merged in #884 (2026-12-15): the arm64 detours and locators, the access gate patch, PhoeCord's styled settings page with text fields and the dismiss stack, the launch through a re-signed copy, AlwaysAnimate, NoAnimations, ShowAllRoles, MoreQuickReactions, FakeNitro's stream quality, StreamerModeOnStream, NoPendingCount, DisableCallIdle and the sound player; PhoeCord.app carries the loader. **Left:** the plugins that still need x86-64-only locators (sidebar rows, some menus and member lists). **Where:** whole client, macOS.
 
 ### P.90. ReviewDB (owner: meeeooooowwwwwww (ruling 2026-12-13); 1.x)
 

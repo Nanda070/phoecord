@@ -37,7 +37,7 @@
 - **120+ plugins** with Vencord's names: MessageLogger (deleted messages stay under a red tint with the edit history), FakeNitro, PermissionsViewer, ImageZoom, PinDMs, SpotifyControls, QuestMaster and more.
 - **Import from Vencord**: your plugin settings carry over 1:1 (`phoecord import-vencord`), Vencord themes convert with `phoecord theme import`.
 - **Themes** that cover the whole Phoenix window, plus PhoeCord's own settings pages inside the client.
-- **Network plugins through a local proxy** on Windows, Linux and macOS: they keep working after client updates.
+- **Network plugins through a local proxy** on Windows, Linux and macOS: they keep working after client updates. The on-screen layer (settings pages, themes, plugins that draw in the client) runs on Windows and Linux; on macOS (Apple Silicon) its first part runs since the next release.
 - **Structural locators**: hooks are found from the client's own code, not from fixed addresses, so an update breaks at most the on-screen layer, never the client.
 - **WASM plugins** (Rust or TypeScript) load without a restart; install third-party plugins without rebuilding anything.
 - **Private**: a certificate made on your machine, limited to Discord's domains. No telemetry.
