@@ -5,7 +5,7 @@ name: Discord build watch
 # or Linux build not checked before (macOS builds are only reported: `sigs` reads no Mach-O yet).
 # When locators miss, opens one issue per build and platform, "Discord build <version>[ (Linux)]:
 # N/M locators (<release>)", and only edits or reopens it later when the result changed; when
-# every locator is found it closes it. Each result also goes to PhoeCord's #discord-builds channel
+# every locator is found it closes it. Each Windows and Linux result also goes to #discord-builds
 # through the DISCORD_BUILDS_WEBHOOK secret (nothing is posted without it). When every locator is
 # found and a Stable Windows build has a signature table, opens a PR pointing
 # `signatures/discord.json` at it. Builds already checked are remembered in the Actions cache, so
@@ -107,7 +107,8 @@ jobs:
               head = f"{'Recheck' if b['recheck'] else 'New Discord build'}: {channels.title()} {version} ({name} {b['arch']})"
               ref = f"\nChecked with PhoeCord `{os.environ['REF']}` ({sha})." if b["recheck"] else ""
               if not b["sigs"]:
-                  post(head, f"Reported only: no locator check on {name} yet.{ref}")
+                  # macOS: remembered, not posted (owner, 2026-12-15: #discord-builds without macOS).
+                  print(f"{b['key']}: no locator check on {name}, not posted")
               else:
                   out = pathlib.Path(f"watch/sigs-{b['key']}.txt")
                   sigs = run("src/target/release/phoecord", "sigs", b["exe"], env={**os.environ, "NO_COLOR": "1"})
