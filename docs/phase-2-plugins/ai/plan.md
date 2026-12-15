@@ -367,3 +367,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 ### P.83. PictureInPicture (owner: jinjer; 1.x)
 
 **Left:** the button on the client's own video and the hand-over of its playback (`VideoPlayer`'s pause and seek); moved from 2.3.18 so it does not hold v1.0 (ruling 2026-12-11). Its RE needs buslan's probes on Stable 2.0.101321 (jinjer has only macOS): the viewer offsets and probe v9 (`phoecord-recon` #14). **Where:** media viewer, video. **From:** 2.3.18.
+
+### P.94. InstantScreenshare (owner: buslan (ruling 2026-12-15); 1.x)
+
+**Left:** everything. Port of Equicord's `src/equicordplugins/instantScreenshare` (GPL-3.0). Step 1: a hotkey that starts Go Live of the chosen source in the current voice channel without the picker and stops it on the next press (`focusDiscord`: only while the client is in front), the auto start on joining a voice channel (own `VOICE_STATE_UPDATE`, as CallTimer), the default source (main screen), a switch in the PhoeCord toolbox. Step 2: the source setting (screens, windows; cameras and capture cards behind `includeVideoDevices`), `autoMute` / `autoDeafen` on join. Not in channels without the stream permission or on stages. Sound and preview follow the client's own settings. Needs RE: the client's Go Live start and stop, its capture source list. **Where:** voice, Go Live, toolbox. **From:** #feature-request (florence.w_, 2026-12-15).
