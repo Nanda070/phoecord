@@ -20,7 +20,7 @@
 
 use super::abi::Memory;
 use super::element::{ANY_ELEMENT_WORDS, Block, Builders, Child, ElementError};
-use super::style::{Align, Direction, Style};
+use super::style::{Align, Direction, Hsla, Style};
 use std::collections::HashSet;
 
 /// The most elements looked at in one row.
@@ -369,6 +369,26 @@ pub unsafe fn place(
 ) -> Result<bool, ElementError> {
     // SAFETY: forwarded.
     unsafe { wrap(builders, mem, found, &[], after, beside_style()) }
+}
+
+/// [`place`], with the row `div`'s text in `color` when it is given (IrcColors, P.35): the
+/// name's text inherits it from the nearest `div` that sets one, which is then this one.
+///
+/// # Safety
+/// As [`place`].
+pub unsafe fn place_tinted(
+    builders: &Builders,
+    mem: &dyn Memory,
+    found: Found,
+    after: &[Child],
+    color: Option<Hsla>,
+) -> Result<bool, ElementError> {
+    let style = Style {
+        text_color: color,
+        ..beside_style()
+    };
+    // SAFETY: forwarded.
+    unsafe { wrap(builders, mem, found, &[], after, style) }
 }
 
 /// The column `div` [`place_above`] moves the element into.

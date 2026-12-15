@@ -47,6 +47,7 @@ pub const AT_START: &[&str] = &[
     "show_me_your_name",
     "force_owner_crown",
     "role_color_everywhere",
+    "irc_colors",
     "user_voice_show",
     "pin_dms",
     "typing_tweaks",

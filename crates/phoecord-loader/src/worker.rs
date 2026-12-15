@@ -2702,6 +2702,7 @@ pub fn message_row_surface(
         && !marks.0
         && !marks.1
         && !role_colors_on(&config)
+        && !config.is_enabled("irc_colors")
     {
         return;
     }
@@ -4477,6 +4478,7 @@ pub fn row_ui_surface(
                 voice: crate::worker::header_marks_on(config).0,
                 latency: crate::worker::header_marks_on(config).1,
                 role_colors: role_colors_on(config),
+                irc_colors: config.is_enabled("irc_colors"),
             },
             shared,
         );

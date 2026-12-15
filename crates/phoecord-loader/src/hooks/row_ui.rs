@@ -86,6 +86,11 @@ pub trait RowSource: Send + Sync + 'static {
     fn role_color(&self, _id: u64) -> Option<u32> {
         None
     }
+    /// IrcColors' colour for the author's name in the header (P.35), with the names the author
+    /// may be shown under.
+    fn name_color(&self, _id: u64) -> Option<(u32, Vec<String>)> {
+        None
+    }
     /// What the message-row plugins of task 2.4.13 keep about it, `now_ms` being now in
     /// milliseconds since the Unix epoch.
     fn extras(&self, _id: u64, _now_ms: i64) -> Extras {
@@ -120,6 +125,8 @@ pub struct Plugins {
     pub latency: bool,
     /// `role_color_everywhere` is on with `colorChatMessages`.
     pub role_colors: bool,
+    /// `irc_colors` is on.
+    pub irc_colors: bool,
 }
 
 impl RowSource for Plugins {
@@ -155,6 +162,34 @@ impl RowSource for Plugins {
             base,
             false,
         )
+    }
+
+    fn name_color(&self, id: u64) -> Option<(u32, Vec<String>)> {
+        if !self.irc_colors {
+            return None;
+        }
+        let names = phoecord_plugins::names::shared_names();
+        let color = phoecord_plugins::irc_colors::message_color(
+            &names,
+            phoecord_plugins::irc_colors::shared_options().options(),
+            id,
+        )?;
+        let (guild, author) = names.author_of(id)?;
+        let who = names.who(guild, author)?;
+        let mut shown: Vec<String> = Vec::new();
+        for name in [
+            who.nick.as_deref(),
+            who.user.global_name.as_deref(),
+            Some(who.user.username.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !name.is_empty() && !shown.iter().any(|n| n == name) {
+                shown.push(name.to_owned());
+            }
+        }
+        Some((color, shown))
     }
 
     fn extras(&self, id: u64, now_ms: i64) -> Extras {
@@ -371,11 +406,12 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
 
 impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
     /// Puts the marks and "• pronouns" after the author's name in `id`'s header, in the element
-    /// at `out`; whether the pronouns went in.
+    /// at `out`, and gives the name IrcColors' colour; whether the pronouns went in.
     fn place_header(&self, id: u64, out: usize) -> bool {
         let header = self.source.header(id);
         let marks = self.source.marks(id);
-        if header.is_none() && marks.is_empty() {
+        let tint = self.source.name_color(id);
+        if header.is_none() && marks.is_empty() && tint.is_none() {
             return false;
         }
         let Some(&image) = IMAGE.get() else {
@@ -386,6 +422,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             .iter()
             .flat_map(|m| &m.names)
             .chain(header.iter().flat_map(|h| &h.names))
+            .chain(tint.iter().flat_map(|(_, names)| names))
         {
             if !names.contains(&name.as_str()) {
                 names.push(name);
@@ -414,11 +451,18 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             .collect();
         // SAFETY: what `new` requires of the builders and of when this runs; `found` was found
         // in the element this render just made, and each drawn child is used once.
+        let color = tint.as_ref().map(|(rgb, _)| Hsla::rgb(*rgb, 1.0));
         let placed = unsafe {
             let children: Vec<Child> = nodes.iter().filter_map(|node| kit.draw(node)).collect();
-            (!children.is_empty())
-                .then(|| header_name::place(&self.builders, &self.memory, found, &children))
+            (!children.is_empty() || color.is_some()).then(|| {
+                header_name::place_tinted(&self.builders, &self.memory, found, &children, color)
+            })
         };
+        if placed.as_ref().is_some_and(|p| matches!(p, Ok(true))) && color.is_some() {
+            header_log(16, || {
+                "message rows: header: the author's name coloured (IrcColors)".into()
+            });
+        }
         match placed {
             Some(Ok(true)) => {
                 if pronouns.is_some() {
@@ -1276,6 +1320,81 @@ mod tests {
         // Nothing else to draw: the row itself is left as it was.
         assert_eq!(out, [0x77, root.as_ptr() as u64, div_vt, 0]);
         assert!(HEADER_WORKS.load(Ordering::Relaxed));
+    }
+
+    struct Tinted;
+    impl RowSource for Tinted {
+        fn mark(&self, _: u64) -> Option<Mark> {
+            None
+        }
+        fn translation(&self, _: u64) -> Option<MessageTranslation> {
+            None
+        }
+        fn channel(&self, _: u64) -> Option<u64> {
+            None
+        }
+        fn name_color(&self, id: u64) -> Option<(u32, Vec<String>)> {
+            (id == ID).then(|| (0xff6666, vec!["Bobby".into()]))
+        }
+    }
+
+    #[test]
+    fn an_irc_colour_alone_moves_the_name_into_a_div_of_its_own() {
+        let base = TEST_IMAGE.as_ptr() as usize;
+        let (div_vt, leaf_vt) = test_image();
+        let mut leaf = [0u64; 8];
+        let name = b"Bobby";
+        let mut s = [0u8; 24];
+        s[0] = name.len() as u8;
+        s[1..6].copy_from_slice(name);
+        for (i, w) in s.chunks(8).enumerate() {
+            leaf[2 + i] = u64::from_le_bytes(w.try_into().unwrap());
+        }
+        let mut root = vec![0u64; 0x108 / 8];
+        let leaf_words = [0x77, leaf.as_ptr() as u64, leaf_vt, 0];
+        root[0xe0 / 8..0xe0 / 8 + 4].copy_from_slice(&leaf_words);
+        let mut out = [0x77, root.as_ptr() as u64, div_vt, 0];
+        let at = (&raw mut out) as usize;
+        let mut words = Words::default();
+        words.0.insert(STATE + ROW_MESSAGE_ID, ID);
+        let memory = Mixed {
+            words,
+            buffers: vec![
+                (base, 16 * 8),
+                (leaf.as_ptr() as usize, 8 * 8),
+                (root.as_ptr() as usize, 0x108),
+                (at, 32),
+            ],
+        };
+        stand_in::take();
+        // SAFETY: the stand-in builders over buffers of this test; no frames.
+        let hook = unsafe {
+            RowUiHook::new(
+                memory,
+                stand_in::BUILDERS.with_styling(stand_in::STYLING),
+                None,
+                Localizer::new("en"),
+                RowSettings::default(),
+                Tinted,
+                Shared::new(false),
+            )
+        };
+        hook.after(&RenderCall {
+            view: View::MessageRow,
+            out: at,
+            state: STATE,
+            window: 0,
+            cx: CX,
+        });
+        let calls = stand_in::take();
+        // Nothing is written after the name; the name alone went into the coloured `div`.
+        assert!(written(&calls).is_empty());
+        assert!(
+            calls
+                .iter()
+                .any(|c| matches!(c, stand_in::Call::Push { child, .. } if *child == leaf_words))
+        );
+        assert_ne!(root[0xe0 / 8..0xe0 / 8 + 4], leaf_words);
     }
 
     struct Coded;
