@@ -98,10 +98,21 @@ pub fn cached_or_located(
     cache: Option<&Path>,
     path: &Path,
 ) -> Result<(ClientVersion, Targets, bool), String> {
+    cached_or_located_with(cache, path, || {})
+}
+
+/// [`cached_or_located`], calling `slow` just before the locators run (the build is not in the
+/// cache), so a caller can tell the user that a wait of seconds starts.
+pub fn cached_or_located_with(
+    cache: Option<&Path>,
+    path: &Path,
+    slow: impl FnOnce(),
+) -> Result<(ClientVersion, Targets, bool), String> {
     let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let v = version_of(path, &data)?;
     let mut error = None;
     let found = crate::structural::cached_or(cache, &crate::structural::build_key(&v), || {
+        slow();
         locate(path, &data).map_err(|e| error = Some(e)).ok()
     });
     match found {

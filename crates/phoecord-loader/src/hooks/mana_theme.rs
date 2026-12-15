@@ -1101,10 +1101,20 @@ mod install {
         a4: usize,
         a5: usize,
     ) -> usize {
-        if PENDING.load(Ordering::Acquire)
-            && let Some(state) = STATE.get()
-        {
-            flush(state, [a0, a1, a2, a3, a4, a5]);
+        if let Some(state) = STATE.get() {
+            if PENDING.load(Ordering::Acquire) {
+                flush(state, [a0, a1, a2, a3, a4, a5]);
+            } else if APP.load(Ordering::Relaxed) == 0 && state.overlay_args != 0 {
+                // No theme waits yet (the default one at start): the app is kept all the same,
+                // for a pick made in the settings page before any later render.
+                let args = [a0, a1, a2, a3, a4, a5];
+                if let Some(app) = ProcessMemory
+                    .word(args[state.overlay_args - 1])
+                    .filter(|&app| app != 0)
+                {
+                    APP.store(app, Ordering::Release);
+                }
+            }
         }
         // SAFETY: the trampoline, stored before the detour went on; every argument passed on.
         unsafe {

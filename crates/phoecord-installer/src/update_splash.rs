@@ -24,6 +24,10 @@ use std::process::Command;
 /// The command-line flag of the installer window that shows the splash:
 /// `--update-splash <version> --data <data folder> --lang <code>`.
 pub const FLAG: &str = "--update-splash";
+/// The "version" that makes the splash say PhoeCord is preparing, not updating: the first start
+/// of the macOS Phoenix copy after an update, while the loader's targets are found (about ten
+/// seconds).
+pub const PREPARING: &str = "first-launch";
 /// Written when the splash starts, in `<data>/updates/`.
 pub const START_FILE: &str = "splash.json";
 /// Written when it is time to close, in `<data>/updates/`.
@@ -143,14 +147,9 @@ pub fn args(version: &str, data: &Path, lang: &str) -> Vec<String> {
     ]
 }
 
-/// Opens the splash for the update to `version`: removes an old [`END_FILE`], writes
-/// [`START_FILE`], starts a copy of `window`. The caller goes on whether this works or not.
-pub fn start(data: &Path, window: &Path, version: &str, lang: &str, now: u64) -> Result<()> {
-    anyhow::ensure!(
-        window.is_file(),
-        "no installer window at {}",
-        window.display()
-    );
+/// Writes [`START_FILE`] (and removes an old [`END_FILE`]) without opening a window: an
+/// installer window that is already open reads it ([`current`]) and shows the splash itself.
+pub fn mark_started(data: &Path, version: &str, now: u64) -> Result<()> {
     let d = dir(data);
     std::fs::create_dir_all(&d).with_context(|| format!("creating {}", d.display()))?;
     let _ = std::fs::remove_file(d.join(END_FILE));
@@ -159,6 +158,62 @@ pub fn start(data: &Path, window: &Path, version: &str, lang: &str, now: u64) ->
         at: now,
     };
     std::fs::write(d.join(START_FILE), serde_json::to_vec(&started)?)?;
+    Ok(())
+}
+
+/// The splash that is up now (started less than [`FRESH_SECS`] before `now`), if any.
+pub fn current(data: &Path, now: u64) -> Option<Started> {
+    let s =
+        serde_json::from_slice::<Started>(&std::fs::read(dir(data).join(START_FILE)).ok()?).ok()?;
+    (now.saturating_sub(s.at) < FRESH_SECS).then_some(s)
+}
+
+/// File an open PhoeCord window touches about every half second ([`touch_window`]).
+pub const WINDOW_FILE: &str = "window.alive";
+/// A [`WINDOW_FILE`] younger than this (seconds) means the window is open.
+const WINDOW_FRESH_SECS: u64 = 5;
+
+/// The PhoeCord window says it is open (call about twice a second).
+pub fn touch_window(data: &Path, now: u64) {
+    let d = dir(data);
+    if std::fs::create_dir_all(&d).is_ok() {
+        let _ = std::fs::write(d.join(WINDOW_FILE), now.to_string());
+    }
+}
+
+/// Whether a PhoeCord window is open now: it touched [`WINDOW_FILE`] a moment ago, or (macOS) a
+/// `phoecord-installer` process runs (the splash's own copy has another name).
+pub fn window_open(data: &Path, now: u64) -> bool {
+    let alive = std::fs::read_to_string(dir(data).join(WINDOW_FILE))
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .is_some_and(|at| now.saturating_sub(at) < WINDOW_FRESH_SECS);
+    alive || process_running()
+}
+
+fn process_running() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/usr/bin/pgrep")
+            .args(["-x", "phoecord-installer"])
+            .output()
+            .is_ok_and(|o| o.status.success() && !o.stdout.is_empty())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// Opens the splash for the update to `version`: removes an old [`END_FILE`], writes
+/// [`START_FILE`], starts a copy of `window`. The caller goes on whether this works or not.
+pub fn start(data: &Path, window: &Path, version: &str, lang: &str, now: u64) -> Result<()> {
+    anyhow::ensure!(
+        window.is_file(),
+        "no installer window at {}",
+        window.display()
+    );
+    mark_started(data, version, now)?;
     let exe = copy_for_run(window, std::process::id())?;
     Command::new(&exe)
         .args(args(version, data, lang))

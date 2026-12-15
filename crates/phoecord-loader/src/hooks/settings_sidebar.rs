@@ -186,18 +186,21 @@ impl PhoeCordPage {
         }
     }
 
-    /// The client page whose row lends its icon: developer, developer options, appearance, data
-    /// and privacy, account, messaging permissions. No icon number is assumed.
-    fn icon_of(self) -> u8 {
+    /// The client pages whose rows lend their icon, the first one the client lists wins: the
+    /// developer pages, appearance, data and privacy, account, messaging permissions. The
+    /// developer pages are listed only to some accounts, so a plain account falls back to the
+    /// later ones (Phoenix 2.0.101321 on macOS lists 17 and 21 for every account). No icon number
+    /// is assumed.
+    fn icon_of(self) -> &'static [u8] {
         match self {
-            PhoeCordPage::Main => CARRIER,
-            PhoeCordPage::Plugins => 23,
-            PhoeCordPage::Themes => 11,
-            PhoeCordPage::Backup => 2,
-            PhoeCordPage::Experiments => CARRIER,
-            PhoeCordPage::Sessions => 1,
-            PhoeCordPage::Implicit => 3,
-            PhoeCordPage::Quests => 11,
+            PhoeCordPage::Main => &[CARRIER, 17],
+            PhoeCordPage::Plugins => &[23, 21],
+            PhoeCordPage::Themes => &[11],
+            PhoeCordPage::Backup => &[2],
+            PhoeCordPage::Experiments => &[CARRIER, 17],
+            PhoeCordPage::Sessions => &[1],
+            PhoeCordPage::Implicit => &[3],
+            PhoeCordPage::Quests => &[11],
         }
     }
 
@@ -384,6 +387,16 @@ impl Sidebar {
         // Everything is read and checked before anything is written or called.
         trace(|| format!("list {list:#x}: cap/ptr/len {}", words(list, 3)));
         let rows = self.page_rows(mem, list)?;
+        if let Some(log) = LOG.get()
+            && !ROWS_LOGGED.swap(true, Ordering::Relaxed)
+        {
+            let held = rows
+                .iter()
+                .map(|r| format!("{}:{}", r.page, r.icon))
+                .collect::<Vec<_>>()
+                .join(" ");
+            log(&format!("settings sidebar: client rows (page:icon) {held}"));
+        }
         trace(|| {
             format!(
                 "{} client rows; row vtable {:#x}: {}; captures layout {:?}",
@@ -437,9 +450,10 @@ impl Sidebar {
             trace(|| format!("pushed: list {}", words(list, 3)));
         }
         for &page in pages {
-            let icon = rows
+            let icon = page
+                .icon_of()
                 .iter()
-                .find(|row| row.page == page.icon_of())
+                .find_map(|wanted| rows.iter().find(|row| row.page == *wanted))
                 .map_or(donor_icon, |row| row.icon);
             // SAFETY: forwarded from the caller's contract; `captures` is a box that passed
             // `looks_like_captures`, and its owner, the client's row, is still in the list.
@@ -1003,6 +1017,10 @@ static ENTERED: AtomicBool = AtomicBool::new(false);
 /// uses is written just before it is used, so a crash leaves the last thing tried.
 static TRACE: OnceLock<LogFn> = OnceLock::new();
 
+/// The log, always: the few lines that say what the client's sidebar held.
+static LOG: OnceLock<LogFn> = OnceLock::new();
+static ROWS_LOGGED: AtomicBool = AtomicBool::new(false);
+
 fn trace(line: impl FnOnce() -> String) {
     if let Some(log) = TRACE.get() {
         log(&format!("settings trace: {}", line()));
@@ -1022,6 +1040,7 @@ fn words(at: usize, count: usize) -> String {
 /// Called with the sidebar's finished list, before the original takes it.
 extern "C" fn on_entry(list: usize) {
     let Some(state) = STATE.get() else { return };
+    let _ = LOG.set(state.log.clone());
     if std::env::var_os("PHOECORD_DIAG_TRACE").is_some() {
         let _ = TRACE.set(state.log.clone());
     }
