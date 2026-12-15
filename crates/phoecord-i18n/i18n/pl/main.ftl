@@ -757,6 +757,7 @@ cmd-sigs = Uruchom lokalizatory strukturalne na pliku exe klienta i pokaż, któ
 cli-sigs-head = Lokalizatory strukturalne:
 cli-sigs-err-parse = nie można odczytać { $path } jako pliku wykonywalnego
 cli-sigs-not-windows = { $path } nie jest plikiem wykonywalnym Windows ani Linux x86-64 z tabelą funkcji
+cli-phoenix-mac-locate-failed = Discord Phoenix (macOS): nie udało się znaleźć celów loadera przed startem ({ $why }); uruchamiam mimo to
 cli-phoenix-structural-ready = Ta kompilacja Discorda nie ma tabeli sygnatur: cele jej hooków znaleziono w kodzie (zapamiętane na następne uruchomienie).
 cli-phoenix-structural-partial = Ta kompilacja Discorda nie ma tabeli sygnatur, a części kluczowych celów hooków nie znaleziono w kodzie: hooki, które ich potrzebują, pozostają wyłączone.
 cli-sigs-failed = lokalizator strukturalny nie trafił w tę kompilację

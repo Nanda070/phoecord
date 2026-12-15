@@ -1642,6 +1642,11 @@ fn phoenix_start(
             }
         }
     };
+    // The copy's locators run here, before it starts, when this build has no cached result: the
+    // loader would otherwise take seconds after Discord's window is up, and Discord's "No Access"
+    // screen shows until then.
+    #[cfg(target_os = "macos")]
+    warm_mac_locators(client, paths, l10n);
     let in_process = mode == phoecord_loader::choice::Mode::InProcess;
     println!(
         "{}",
@@ -1708,6 +1713,34 @@ fn warm_linux_locators(
     }
     #[cfg(not(target_arch = "x86_64"))]
     let _ = (client, paths, l10n);
+}
+
+/// Runs the structural locators on the macOS Phoenix copy before it starts, when this build has no
+/// cached result yet, so the loader's worker finds its targets at once (as `warm_linux_locators`
+/// does on Linux). About ten seconds the first time after an update; a failure is a line and the
+/// start goes on.
+#[cfg(target_os = "macos")]
+fn warm_mac_locators(
+    client: &phoecord_installer::discover::Client,
+    paths: &Paths,
+    l10n: &Localizer,
+) {
+    use phoecord_loader::macos::locate;
+    let cache = paths.data.join(locate::CACHE_FILE);
+    match locate::cached_or_located(Some(&cache), &client.exe) {
+        Ok((_, targets, _)) => println!(
+            "{}",
+            l10n.t(if targets.core_found() {
+                "cli-phoenix-structural-ready"
+            } else {
+                "cli-phoenix-structural-partial"
+            })
+        ),
+        Err(why) => eprintln!(
+            "{}",
+            tf(l10n, "cli-phoenix-mac-locate-failed", &[("why", &why)])
+        ),
+    }
 }
 
 /// Before a Phoenix 0.x build starts, puts back the account files a Discord 2.0.x build moved
