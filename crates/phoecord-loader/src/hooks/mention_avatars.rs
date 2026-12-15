@@ -119,16 +119,18 @@ mod install {
     /// are the run push and the custom emoji URL the structural locator found in this image,
     /// checked for their arguments.
     pub unsafe fn prepare(set: &mut HookSet, run: usize, url: usize) -> Result<(), HookError> {
-        if RUN.load(Ordering::Acquire) != 0 {
+        if URL.load(Ordering::Acquire) != 0 || RUN.load(Ordering::Acquire) != 0 {
             return Err(HookError::Detour("already prepared".into()));
         }
+        // The URL detour first: alone (the run's add failing, the set installed later by another
+        // hook) it swaps nothing, as no id is noted. Each original is stored right after its add,
+        // before any install, so a detour never runs without it.
         // SAFETY: forwarded from the caller's contract; each detour has the signature and ABI of
         // the function it covers and passes every argument on.
-        let run_hook = unsafe { set.add(run as *const (), run_detour as RunFn as *const ()) }?;
-        // SAFETY: as above.
         let url_hook = unsafe { set.add(url as *const (), url_detour as UrlFn as *const ()) }?;
-        // Stored before the set is installed, so a detour never runs without its original.
         URL.store(url_hook.original() as usize, Ordering::Release);
+        // SAFETY: as above.
+        let run_hook = unsafe { set.add(run as *const (), run_detour as RunFn as *const ()) }?;
         RUN.store(run_hook.original() as usize, Ordering::Release);
         Ok(())
     }
