@@ -98,7 +98,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "macOS says the app is blocked or \"damaged\".",
-          a: "The app is only ad-hoc signed. Right-click it, choose **Open**, then **Open** again. If that is not enough: System Settings, Privacy and Security, **Open Anyway**. As a last resort run `xattr -dr com.apple.quarantine /Applications/PhoeCord.app` in Terminal.",
+          a: "The app is only ad-hoc signed, so macOS blocks it the first time. Open it once, press **Done**, then go to System Settings, Privacy and Security, and press **Open Anyway** (older macOS: right-click the app, choose **Open**, then **Open** again). If Discord Phoenix is not listed in PhoeCord, allow PhoeCord under Privacy and Security, **Full Disk Access**. Step by step: [Installing and updating](/wiki#install). As a last resort run `xattr -dr com.apple.quarantine /Applications/PhoeCord.app` in Terminal.",
         },
         {
           q: "My antivirus flags `version.dll`.",
@@ -416,7 +416,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "macOS блокирует приложение или пишет «повреждено».",
-          a: "Приложение подписано только ad-hoc. Нажмите на нём правой кнопкой, выберите **Открыть**, затем ещё раз **Открыть**. Если не помогло: «Системные настройки», «Конфиденциальность и безопасность», **Всё равно открыть**. В крайнем случае выполните в Терминале `xattr -dr com.apple.quarantine /Applications/PhoeCord.app`.",
+          a: "Приложение подписано только ad-hoc, поэтому при первом запуске macOS его блокирует. Откройте его один раз, нажмите **Готово**, затем «Системные настройки», «Конфиденциальность и безопасность», **Всё равно открыть** (в старой macOS: правая кнопка на приложении, **Открыть**, ещё раз **Открыть**). Если Discord Phoenix не виден в PhoeCord, разрешите PhoeCord «Полный доступ к диску» в «Конфиденциальности и безопасности». По шагам: [Установка и обновление](/ru/wiki#install). В крайнем случае выполните в Терминале `xattr -dr com.apple.quarantine /Applications/PhoeCord.app`.",
         },
         {
           q: "Антивирус ругается на `version.dll`.",
