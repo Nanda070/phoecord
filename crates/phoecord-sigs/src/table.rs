@@ -280,6 +280,7 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "message row body",
     "message body colors",
     "pending delete",
+    "gif picker start",
 ];
 
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
@@ -352,6 +353,10 @@ pub struct Layouts {
     /// removal once the server confirms it, as RVAs.
     #[serde(default = "not_decoded")]
     pub pending_delete: Found<locate::pending::PendingDelete>,
+    /// The GIF picker's constructor and the mode byte BetterGifPicker sets on its result
+    /// (`locate::gif_picker_start`, `hooks::gif_picker_start`), the constructor as an RVA.
+    #[serde(default = "not_decoded")]
+    pub gif_picker_start: Found<locate::gif_picker_start::GifPickerStart>,
 }
 
 /// The message body's builder as `hooks::body_tint` hooks it: `build` an RVA (its first argument
@@ -431,6 +436,7 @@ impl Layouts {
             message_body: Err(why.to_owned()),
             body_colors: Err(why.to_owned()),
             pending_delete: Err(why.to_owned()),
+            gif_picker_start: Err(why.to_owned()),
         }
     }
 
@@ -469,6 +475,12 @@ impl Layouts {
                     record: rva(p.record),
                     remove: rva(p.remove),
                     replay_remove: p.replay_remove.map(rva),
+                }
+            }),
+            gif_picker_start: locate::gif_picker_start::gif_picker_start(ix).map(|start| {
+                locate::gif_picker_start::GifPickerStart {
+                    new: rva(start.new),
+                    ..start
                 }
             }),
         }
@@ -591,6 +603,13 @@ impl Layouts {
             (
                 "pending delete",
                 self.pending_delete
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "gif picker start",
+                self.gif_picker_start
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),
