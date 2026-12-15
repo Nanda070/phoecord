@@ -163,6 +163,7 @@ plugin-desc-jump_to_top = Przycisk i pozycja w menu kanału prowadzące do jego 
 plugin-desc-permission_free_will = Okno w menu kanału do edycji jego uprawnień bez blokad i sprawdzeń wdrażania klienta
 plugin-desc-full_search_context = Okno pod Stroną główną z wynikami ostatniego wyszukiwania i akcjami menu wiadomości dla każdego z nich
 plugin-desc-better_gif_alt_text = Tekst alternatywny załączników GIF z nazwy pliku
+plugin-desc-better_gif_picker = Selektor GIF-ów otwiera się na ulubionych (wymaga ponownego uruchomienia)
 plugin-desc-replace_google_search = Wyszukaj tekst wiadomości w wybranej wyszukiwarce
 plugin-desc-direct_file_download = Zapisz załączniki wiadomości do folderu Pobrane z jej menu
 plugin-desc-always_animate = Animowane awatary, banery i ikony czatów grupowych bez najeżdżania kursorem (wymaga ponownego uruchomienia)
