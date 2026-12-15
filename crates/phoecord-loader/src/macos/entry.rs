@@ -431,13 +431,12 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
     };
     let before = set.len();
     let views = crate::worker::prepare_macos_views(log, &mut set, scan, base);
-    let theme = prepare_theme(log, &mut set, scan, base);
     let settings = if crate::hooks::skip::skipped("settings") {
         None
     } else {
         crate::worker::prepare_macos_settings(log, &mut set, scan, base, image_end)
     };
-    if views.is_empty() && settings.is_none() && theme.is_none() {
+    if views.is_empty() && settings.is_none() {
         log.log("UI hooks: none went in; the client runs untouched");
         return false;
     }
@@ -450,10 +449,6 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
             ));
             if !views.is_empty() {
                 log.log(&format!("view wrap: on ({})", views.join(", ")));
-            }
-            if let Some((line, path, config, theme)) = theme {
-                log.log(&line);
-                crate::worker::watch_theme(path, config, theme);
             }
             if let Some(settings) = settings {
                 log.log("settings page: hooked (render, title; the sidebar's list call next)");
@@ -469,68 +464,6 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
             false
         }
     }
-}
-
-/// The theme hook (the client's `set_global::<ManaTheme>` and the overlay render), as
-/// `install_theme` does it on Windows: `theme.toml` next to `config.toml` themes the client from
-/// its start, and `watch_theme` applies a pick or an edit live. `None` (logged) when a locator
-/// missed or a target refused; the line to log, the theme's path, `config.toml`'s path and the
-/// theme when it is prepared.
-type PreparedTheme = (
-    String,
-    std::path::PathBuf,
-    std::path::PathBuf,
-    crate::theme::Theme,
-);
-
-fn prepare_theme(
-    log: &Logger,
-    set: &mut crate::hook::HookSet,
-    scan: &crate::found::Scan<'_>,
-    base: usize,
-) -> Option<PreparedTheme> {
-    use crate::hooks::mana_theme::ID;
-    use phoecord_transport::config::Paths;
-    if crate::hooks::skip::skipped("theme") {
-        return None;
-    }
-    let targets = &scan.structural?.targets;
-    let found = match &targets.mana_theme {
-        Ok(found) => found,
-        Err(e) => {
-            log.log(&format!("{ID}: structural locator missed ({e})"));
-            return None;
-        }
-    };
-    let paths = Paths::resolve();
-    if let Err(e) = crate::ui::themes::seed(&paths.data.join("themes")) {
-        log.log(&format!("{ID}: shipped themes not written ({e})"));
-    }
-    let path = crate::theme::user_theme_path(&paths.config);
-    crate::ui::themes::refresh_logged(&paths.data.join("themes"), &path, &mut |m| {
-        log.log(&format!("{ID}: {m}"))
-    });
-    let mut theme = match crate::theme::Theme::at_start(&path) {
-        Ok((theme, problems)) => {
-            for p in problems {
-                log.log(&format!(
-                    "{ID}: {}: {}: {}",
-                    path.display(),
-                    p.key,
-                    p.reason
-                ));
-            }
-            theme
-        }
-        Err(e) => {
-            log.log(&format!("{ID}: off ({}: {e})", path.display()));
-            return None;
-        }
-    };
-    theme.tint = crate::worker::client_tint(&paths.config, log);
-    let line =
-        crate::worker::prepare_mana_theme(log, set, base, found, &targets.overlay_render, &theme)?;
-    Some((line, path, paths.config.clone(), theme))
 }
 
 /// As on Linux: retries in the background a few times, then gives up quietly.
