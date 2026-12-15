@@ -150,6 +150,15 @@ pub fn header_color(names: &Names, options: Options, guild: u64, role: u64) -> O
         .flatten()
 }
 
+/// The colour of the member list's header of role `role`, on whichever server has it: the header
+/// builder gets the group's key, not its server.
+pub fn header_color_of_role(names: &Names, options: Options, role: u64) -> Option<u32> {
+    options
+        .on(Surface::MemberListHeader)
+        .then(|| names.role_color_anywhere(role))
+        .flatten()
+}
+
 /// The colour of the text of message `message`: its author's role colour mixed into `base`, the
 /// client's own text colour, by the saturation, as Vencord's
 /// `color-mix(in oklab, <role> <saturation>%, var(--text-default))`. `None` with the setting off
@@ -348,6 +357,23 @@ mod tests {
             None
         );
         assert_eq!(user_color(&names, o, Surface::Message, Some(G), ANN), None);
+    }
+
+    #[test]
+    fn a_header_finds_its_role_on_any_server() {
+        let names = model();
+        assert_eq!(
+            header_color_of_role(&names, Options::default(), 301),
+            Some(0xFF0000)
+        );
+        // No colour, never seen.
+        assert_eq!(header_color_of_role(&names, Options::default(), 302), None);
+        assert_eq!(header_color_of_role(&names, Options::default(), 9), None);
+        let off = Options {
+            member_list: false,
+            ..Options::default()
+        };
+        assert_eq!(header_color_of_role(&names, off, 301), None);
     }
 
     #[test]

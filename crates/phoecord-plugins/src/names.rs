@@ -417,6 +417,19 @@ impl Names {
         (color != 0).then_some(color)
     }
 
+    /// The colour of role `role`, whichever server it belongs to, as `0xRRGGBB`; `None` for a role
+    /// with no colour or one never seen. Role ids are snowflakes, unique across Discord, so no
+    /// server is needed (P.57: the member list's headers carry a role's id, not its server).
+    pub fn role_color_anywhere(&self, role: u64) -> Option<u32> {
+        let state = self.lock();
+        state
+            .servers
+            .values()
+            .find_map(|server| server.roles.get(&role))
+            .map(|r| r.color)
+            .filter(|&color| color != 0)
+    }
+
     /// The server and author of message `message`, as `MESSAGE_CREATE` or `MESSAGE_UPDATE` said
     /// (the server is `None` in a DM); `None` for a message never seen.
     pub fn author_of(&self, message: u64) -> Option<(Option<u64>, u64)> {
