@@ -198,6 +198,43 @@ impl RawDetour {
     }
 }
 
+/// Writes `bytes` over read-only data at `at` (a static the client's loader mapped read-only):
+/// its pages made a writable private copy, written, and made read-only again. Allocates nothing.
+///
+/// # Safety
+/// No other thread may read the bytes meanwhile (the constructor, before the client's `main`, is
+/// single-threaded), and `at` must be inside data the client does not write itself.
+pub unsafe fn write_data(at: usize, bytes: &[u8]) -> Result<(), DetourError> {
+    let page = page_size();
+    let first = at & !(page - 1);
+    let len = (at + bytes.len()).div_ceil(page) * page - first;
+    let task = mach::task();
+    // SAFETY: pages of this process's own image; the caller keeps every other thread out.
+    let kr = unsafe {
+        mach::mach_vm_protect(
+            task,
+            first as u64,
+            len as u64,
+            0,
+            mach::VM_PROT_READ | mach::VM_PROT_WRITE | mach::VM_PROT_COPY,
+        )
+    };
+    if kr != mach::KERN_SUCCESS {
+        return Err(DetourError::Patch("cannot make the data writable"));
+    }
+    // SAFETY: the range is writable now and lies inside the pages made so.
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len());
+    }
+    // SAFETY: the same pages, back to read-only.
+    let kr =
+        unsafe { mach::mach_vm_protect(task, first as u64, len as u64, 0, mach::VM_PROT_READ) };
+    if kr != mach::KERN_SUCCESS {
+        return Err(DetourError::Patch("cannot make the data read-only again"));
+    }
+    Ok(())
+}
+
 /// Writes `bytes` over code at `at`: its pages made a writable private copy, written, made
 /// read-execute again, and the instruction cache invalidated. Allocates nothing.
 ///

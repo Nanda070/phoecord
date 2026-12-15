@@ -45,11 +45,65 @@ fn constructor() {
         return;
     };
     let _ = STARTED.set(Instant::now());
+    let lines = std::panic::catch_unwind(|| early(exe.as_deref()))
+        .unwrap_or_else(|_| vec!["early writes: panicked; none is in".to_owned()]);
+    let _ = EARLY.set(lines);
     let _ = std::thread::Builder::new()
         .name("phoecord-loader".into())
         .spawn(move || {
             let _ = std::panic::catch_unwind(|| worker(gate_only, launched));
         });
+}
+
+/// What the constructor wrote before the client's `main`, for the worker's log.
+static EARLY: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+/// The writes that must land before the client's `main` (it copies the static slots then):
+/// HideNitroClutter's rows. Placed from the cached structural result of this build by the
+/// bundle's version (hashing the code takes too long here); without a cache, or with the plugin
+/// off, nothing is written. Runs in the constructor, so the process is single-threaded.
+fn early(exe: Option<&std::path::Path>) -> Vec<String> {
+    use phoecord_transport::config::{Config, Paths};
+    let paths = Paths::resolve();
+    let Some(config) = paths
+        .config
+        .is_file()
+        .then(|| Config::load(&paths.config).ok())
+        .flatten()
+    else {
+        return Vec::new();
+    };
+    let wanted = crate::hooks::hide_nitro_clutter::wanted(&config);
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let Some(version) = exe.and_then(locate::bundle_version) else {
+        return vec!["early writes off: the bundle's version is unknown".to_owned()];
+    };
+    let Some(cache) = crate::log::data_dir_from_env().map(|d| d.join(locate::CACHE_FILE)) else {
+        return vec!["early writes off: no data folder".to_owned()];
+    };
+    let Some(targets) = crate::structural::Cache::load(&cache)
+        .get_by_version(&version, phoecord_sigs::SOURCE)
+        .cloned()
+    else {
+        return vec![format!(
+            "early writes off: nothing located for build {version} yet (the first start locates; \
+             the next one hides the rows)"
+        )];
+    };
+    let Some(header) = main_header() else {
+        return vec!["early writes off: the client's image is not in dyld's list".to_owned()];
+    };
+    let Ok(len) = image_len(header) else {
+        return vec!["early writes off: the client's image is not readable".to_owned()];
+    };
+    crate::hooks::hide_nitro_clutter::install_rows_macos(
+        header,
+        header..header + len,
+        &targets.tweaks,
+        &wanted,
+    )
 }
 
 /// What the worker tells the proxy.
@@ -299,6 +353,9 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
         exe.display(),
         STARTED.get().map_or(0, |t| t.elapsed().as_millis())
     ));
+    for line in EARLY.get().into_iter().flatten() {
+        log.log(line);
+    }
     match &launched {
         Some(l) => log.log(&format!("launched with transport {}", l.mode.name())),
         None => log.log("no transport from phoecord launch: DYLD_INSERT_LIBRARIES was set by hand"),

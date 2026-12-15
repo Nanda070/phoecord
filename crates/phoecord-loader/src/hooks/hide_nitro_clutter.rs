@@ -164,6 +164,57 @@ pub fn install_rows(
     lines
 }
 
+/// [`install_rows`] on macOS (P.89 follow-up): the same write, from the constructor, into the
+/// client's mapped image at `header` (rows read from the cached structural result by the bundle's
+/// version). `image` is the image's span, `header..header + len`.
+#[cfg(target_os = "macos")]
+pub fn install_rows_macos(
+    header: usize,
+    image: std::ops::Range<usize>,
+    tweaks: &Tweaks,
+    wanted: &[Item],
+) -> Vec<String> {
+    use crate::macos::{detour::write_data, memory::ProcessMemory};
+    let mut lines = Vec::new();
+    for item in wanted.iter().copied() {
+        let Some(slot) = item.slot(tweaks) else {
+            continue;
+        };
+        let (key, _) = item.setting();
+        let line = match slot {
+            Err(e) => format!("{ID} {key}: off (not located: {e})"),
+            Ok(slot) => {
+                let w = row_write(slot, header);
+                let inside = image.contains(&w.at) && image.contains(&(w.at + 7));
+                match ProcessMemory.word(w.at) {
+                    _ if !inside || !w.at.is_multiple_of(8) => {
+                        format!("{ID} {key}: off (its slot is outside the image)")
+                    }
+                    Some(live) if live == w.shipped => {
+                        // SAFETY: `w.at` is the aligned `visible` field of the row's static slot,
+                        // the unique match of its locator in this image and inside it, still
+                        // holding what the locator read; the constructor runs before the client's
+                        // `main`, single-threaded, so nobody reads the word while it is written.
+                        // `hidden` has the signature the client calls that field with.
+                        match unsafe { write_data(w.at, &w.hidden.to_le_bytes()) } {
+                            Ok(()) => format!("{ID} {key}: hidden before the client started"),
+                            Err(e) => format!("{ID} {key}: off ({e:?})"),
+                        }
+                    }
+                    Some(live) => format!(
+                        "{ID} {key}: off (its slot holds {live:#x}, not the {:#x} located on this \
+                         build)",
+                        w.shipped
+                    ),
+                    None => format!("{ID} {key}: off (its slot cannot be read)"),
+                }
+            }
+        };
+        lines.push(line);
+    }
+    lines
+}
+
 /// The quest card's views: after the client's render, an empty `div` in place of the card.
 pub struct QuestCard {
     builders: Builders,
