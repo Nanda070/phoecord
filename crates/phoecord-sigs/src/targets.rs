@@ -1007,6 +1007,7 @@ impl Targets {
             member_header: crate::locate::member_header::member_header(ix).map(|h| MemberHeader {
                 items: rva(h.items),
                 builder: rva(h.builder),
+                theme: rva(h.theme),
                 ..h
             }),
             avatar_viewer: crate::locate::media_viewer::avatar_viewer(ix).map(|v| AvatarViewer {
@@ -1224,8 +1225,8 @@ impl Targets {
                     .as_ref()
                     .map(|h| {
                         format!(
-                            "header builder {:#010x} ({} stack args), item builder {:#010x}",
-                            h.builder, h.stack_args, h.items
+                            "header builder {:#010x} ({} args, theme lookup {:#010x}), item builder {:#010x}",
+                            h.builder, h.args, h.theme, h.items
                         )
                     })
                     .map_err(Clone::clone),

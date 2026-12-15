@@ -25,6 +25,10 @@ const GROUP_HOST: &[u8] = b"member-group-host-{}-{}";
 /// The header's label key, loaded by the header builder.
 const LABEL: &[u8] = b"CHANNEL_MEMBERS_A11Y_LABEL";
 
+/// How many call sites the theme lookup has at least (it is called wherever a view reads a colour:
+/// 5234 on 2.0.101321).
+const THEME_CALLERS: usize = 500;
+
 /// Where the palette keeps `channels-default`, the header text's colour: four bytes a colour at
 /// the token's index in the palette (`phoecord-loader`'s `theme::tokens`, index 127). The
 /// builder reads it with a 4-byte load at this offset from the palette's base.
@@ -36,8 +40,12 @@ pub struct MemberHeader {
     pub items: usize,
     /// `header(first, second, item_tail, count, ..stack) -> element`: the role group's header.
     pub builder: usize,
-    /// Integer arguments the header builder reads from the stack, past the four registers.
-    pub stack_args: usize,
+    /// Integer arguments the header builder takes, from the highest stack slot it reads.
+    pub args: usize,
+    /// `theme(cx) -> &Theme`: the builder's first call, with its last argument (the context) and
+    /// before anything else: the lookup of the theme whose palette the header text's colour is
+    /// read from (it has thousands of callers).
+    pub theme: usize,
 }
 
 /// The header builder, with the item builder it is called from.
@@ -67,12 +75,24 @@ pub fn member_header(ix: &Index<'_>) -> Found<MemberHeader> {
             "the header builder {builder:#x} does not read a colour at palette +{CHANNELS_DEFAULT_AT:#x}"
         ));
     }
-    let stack_args = stack_arity(ix, &func)
+    let args = stack_arity(ix, &func)
         .ok_or_else(|| format!("the header builder {builder:#x} reads no stack argument"))?;
+    let theme = func
+        .calls()
+        .first()
+        .copied()
+        .ok_or_else(|| format!("the header builder {builder:#x} calls nothing"))?;
+    let callers = ix.call_sites(theme).len();
+    if callers < THEME_CALLERS {
+        return Err(format!(
+            "the header builder's first callee {theme:#x} has {callers} callers, not a theme lookup"
+        ));
+    }
     Ok(MemberHeader {
         items: items.start,
         builder,
-        stack_args,
+        args,
+        theme,
     })
 }
 

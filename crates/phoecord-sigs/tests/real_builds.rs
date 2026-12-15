@@ -660,6 +660,7 @@ fn the_member_list_header_builder_is_found_on_the_given_builds() {
         };
         eprintln!("{name}: member list header {found:x?}");
         assert_ne!(found.items, found.builder, "{name}");
-        assert!(found.stack_args >= 4, "{name}: {found:x?}");
+        assert_eq!(found.args, 12, "{name}: {found:x?}");
+        assert_ne!(found.theme, found.builder, "{name}");
     }
 }
