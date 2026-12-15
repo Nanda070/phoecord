@@ -255,6 +255,8 @@ pub fn prepare_linux_views(
         )),
     }
     message_row_surface(&mut hooks, scan, base, log);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    prepare_linux_body_tint(log, set, base);
     message_click_surface(&mut hooks, scan, base, log);
     if views.is_some_and(|l| l.member_known()) {
         member_row_surface(&mut hooks, scan, base, log);
@@ -4115,7 +4117,7 @@ pub fn row_ui_surface(
 /// MessageLogger's red text (`deleteStyle = "text"`) where the client takes the body text's
 /// colour ([`crate::hooks::body_tint`], Sunbird's way): a hook on the body's builder, where the
 /// structural locators found it. Whether the hook is in.
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 fn body_tint_hook(
     _base: usize,
     log: &Logger,
@@ -4199,41 +4201,53 @@ fn pending_delete_hook(
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
-fn body_tint_hook(base: usize, log: &Logger, config: &phoecord_transport::config::Config) -> bool {
-    use crate::hooks::body_tint;
+/// Where MessageLogger's red text hooks in on this build, when it is wanted and found; a miss is
+/// logged.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn body_tint_found(
+    log: &Logger,
+    config: &phoecord_transport::config::Config,
+) -> Option<phoecord_sigs::table::BodyColorsLayout> {
     use crate::ui::row_ui::DeleteStyle;
     if !config.is_enabled("message_logger")
         || row_settings(config).delete_style != DeleteStyle::Text
         || crate::hooks::skip::skipped("body_tint")
     {
-        return false;
+        return None;
     }
     let Some(layouts) = crate::structural::layouts() else {
         log.log("message rows: body colour: off (no structural layouts)");
-        return false;
+        return None;
     };
-    let found = match &layouts.body_colors {
-        Ok(found) => *found,
+    match &layouts.body_colors {
+        Ok(found) => Some(*found),
         Err(e) => {
             log.log(&format!("message rows: body colour: off ({e})"));
-            return false;
+            None
         }
-    };
+    }
+}
+
+/// Prepares the red text's hook in `set` (the caller installs it) and logs what happened.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn body_tint_place(
+    set: &mut crate::hook::HookSet,
+    base: usize,
+    log: &Logger,
+    found: phoecord_sigs::table::BodyColorsLayout,
+    install: impl FnOnce(&mut crate::hook::HookSet) -> Result<(), crate::hook::HookError>,
+) -> bool {
+    use crate::hooks::body_tint;
     let layout = body_tint::Layout {
         message_id: found.message_id,
         row_colors: found.row_colors,
     };
     // The same marks the row hook draws from: collapsed deleted messages are hidden anyway.
     let red = |id| phoecord_plugins::message_logger::shared_marks().is_deleted(id);
-    let Ok(mut set) = crate::hook::global().lock() else {
-        log.log("message rows: body colour: off (hook set poisoned)");
-        return false;
-    };
     // SAFETY: the target is the unique match of its structural locator in this image, and the
     // layout was decoded from it.
-    let placed = unsafe { body_tint::prepare(&mut set, base + found.build, layout, Box::new(red)) }
-        .and_then(|()| set.install_all());
+    let placed = unsafe { body_tint::prepare(set, base + found.build, layout, Box::new(red)) }
+        .and_then(|()| install(set));
     match placed {
         Ok(()) => {
             log.log(&format!(
@@ -4246,6 +4260,36 @@ fn body_tint_hook(base: usize, log: &Logger, config: &phoecord_transport::config
             log.log(&format!("message rows: body colour: off ({e})"));
             false
         }
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn body_tint_hook(base: usize, log: &Logger, config: &phoecord_transport::config::Config) -> bool {
+    let Some(found) = body_tint_found(log, config) else {
+        return false;
+    };
+    let Ok(mut set) = crate::hook::global().lock() else {
+        log.log("message rows: body colour: off (hook set poisoned)");
+        return false;
+    };
+    body_tint_place(&mut set, base, log, found, |set| set.install_all())
+}
+
+/// Linux: the hook set is held by the views' preparation here, so the red text is prepared with
+/// them instead ([`prepare_linux_body_tint`]).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn body_tint_hook(_: usize, _: &Logger, _: &phoecord_transport::config::Config) -> bool {
+    false
+}
+
+/// Linux: MessageLogger's red text, prepared in the views' hook set, which `install_ui` installs
+/// with the other threads held.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn prepare_linux_body_tint(log: &Logger, set: &mut crate::hook::HookSet, base: usize) {
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if let Some(found) = body_tint_found(log, &config) {
+        body_tint_place(set, base, log, found, |_| Ok(()));
     }
 }
 
