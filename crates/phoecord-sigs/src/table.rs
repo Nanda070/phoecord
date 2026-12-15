@@ -473,7 +473,8 @@ impl Layouts {
             pending_delete: locate::pending::pending_delete(ix).map(|p| {
                 locate::pending::PendingDelete {
                     record: rva(p.record),
-                    remove: rva(p.remove),
+                    // 0: inlined, only the record is found.
+                    remove: if p.remove == 0 { 0 } else { rva(p.remove) },
                     replay_remove: p.replay_remove.map(rva),
                 }
             }),

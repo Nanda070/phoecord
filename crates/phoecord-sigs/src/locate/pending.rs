@@ -33,6 +33,8 @@ pub struct PendingDelete {
     pub record: usize,
     /// `fn(store, channel: u64, message: u64)`, which takes a confirmed
     /// delete's message out of the store. The startup replay calls it too.
+    /// 0 where it is inlined into its callers (Linux Stable 2.0.101321): only
+    /// the record is found.
     pub remove: usize,
     /// A copy of `remove` only the startup replay calls (macOS x86-64
     /// 2.0.101557), with `remove`'s signature.
@@ -131,11 +133,33 @@ pub fn pending_delete(ix: &Index<'_>) -> Found<PendingDelete> {
     if removes.is_empty() {
         removes = confirmed_removes(ix, &replay, &replayed, &messages, &steps);
     }
-    let [remove] = removes[..] else {
-        return Err(format!(
-            "pending delete removal matched {} times",
-            removes.len()
-        ));
+    let remove = match removes[..] {
+        [remove] => remove,
+        // Linux Stable 2.0.101321: the steps reach the removal through a wrapper
+        // ([`wrapped_removes`]); where none is found either, only the record can be hooked and
+        // `remove` is 0.
+        [] => match wrapped_removes(ix, &replay, &messages, &steps)[..] {
+            [wrapper] => wrapper,
+            [] => {
+                return Ok(PendingDelete {
+                    record: record.start,
+                    remove: 0,
+                    replay_remove: None,
+                });
+            }
+            ref more => {
+                return Err(format!(
+                    "pending delete removal wrapper matched {} times",
+                    more.len()
+                ));
+            }
+        },
+        _ => {
+            return Err(format!(
+                "pending delete removal matched {} times",
+                removes.len()
+            ));
+        }
     };
     let replay_remove = replay_copy(ix, &replay, &replayed, &messages, remove)?;
     Ok(PendingDelete {
@@ -149,6 +173,43 @@ pub fn pending_delete(ix: &Index<'_>) -> Found<PendingDelete> {
 /// 2.0.101557): its callers are the startup replay, functions in the record's
 /// flow and the confirm paths, which that flow doesn't reach. The replay's
 /// other message operations are called only from the replay and that flow.
+/// The removal as the steps reach it on Linux Stable 2.0.101321: a function of `messages.rs`
+/// that only the replay and one wrapper outside it call, the wrapper being called by a step. The
+/// wrapper passes `(store, channel, message)` on unchanged and then tells the store's listeners,
+/// so it is what is hooked (with the removal's signature). The replay's own call is not followed
+/// by the call graph from the replay's side, so the callee is found from its callers.
+fn wrapped_removes(
+    ix: &Index<'_>,
+    replay: &Func<'_>,
+    messages: &[usize],
+    steps: &[usize],
+) -> Vec<usize> {
+    let mut wrappers = messages
+        .iter()
+        .filter_map(|&callee| {
+            let callers = ix.func(callee).ok()?.callers();
+            let callers = callers.iter().collect::<Vec<_>>();
+            let [a, b] = callers[..] else {
+                return None;
+            };
+            let wrapper = match (a.start == replay.start, b.start == replay.start) {
+                (true, false) => b,
+                (false, true) => a,
+                _ => return None,
+            };
+            (!messages.contains(&wrapper.start)
+                && wrapper
+                    .callers()
+                    .iter()
+                    .any(|caller| steps.contains(&caller.start)))
+            .then_some(wrapper.start)
+        })
+        .collect::<Vec<_>>();
+    wrappers.sort_unstable();
+    wrappers.dedup();
+    wrappers
+}
+
 fn confirmed_removes(
     ix: &Index<'_>,
     replay: &Func<'_>,
