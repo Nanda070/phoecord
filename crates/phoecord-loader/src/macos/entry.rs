@@ -45,18 +45,12 @@ fn constructor() {
         return;
     };
     let _ = STARTED.set(Instant::now());
-    let lines = std::panic::catch_unwind(|| early(exe.as_deref()))
-        .unwrap_or_else(|_| vec!["early writes: panicked; none is in".to_owned()]);
-    let _ = EARLY.set(lines);
     let _ = std::thread::Builder::new()
         .name("phoecord-loader".into())
         .spawn(move || {
             let _ = std::panic::catch_unwind(|| worker(gate_only, launched));
         });
 }
-
-/// What the constructor wrote before the client's `main`, for the worker's log.
-static EARLY: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
 /// The writes that must land before the client's `main` (it copies the static slots then):
 /// HideNitroClutter's rows. Placed from the cached structural result of this build by the
@@ -353,8 +347,11 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
         exe.display(),
         STARTED.get().map_or(0, |t| t.elapsed().as_millis())
     ));
-    for line in EARLY.get().into_iter().flatten() {
-        log.log(line);
+    // The constructor cannot do this: its lookups wait on a lock dyld holds while it runs
+    // initializers. From the worker the rows land as soon as the image is readable; if the
+    // client already copied its static slots, they show at the next start of the list.
+    for line in early(Some(&exe)) {
+        log.log(&line);
     }
     match &launched {
         Some(l) => log.log(&format!("launched with transport {}", l.mode.name())),
