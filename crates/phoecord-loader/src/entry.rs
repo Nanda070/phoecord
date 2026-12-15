@@ -462,6 +462,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
             patched |= install_plain_folder_icon(log, v.file_version.as_deref());
+            patched |= install_no_system_badge(log);
             patched |= install_mention_avatars(log, sigs, text, &v);
             patched |= install_avatar_viewer(log);
         }
@@ -2149,6 +2150,85 @@ fn install_plain_folder_icon(log: &Logger, file_version: Option<&str>) -> bool {
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
         let _ = (log, file_version);
+        false
+    }
+}
+
+/// NoSystemBadge (P.64), if the user switched it on, from the structural `taskbar_overlay` and
+/// `tray_icon` targets: each part goes on where its target is found. Returns whether any is in
+/// place.
+fn install_no_system_badge(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::no_system_badge::{self, Tray};
+        use phoecord_transport::config::{Config, Paths};
+        let id = no_system_badge::ID;
+        let paths = Paths::resolve();
+        if !paths.config.is_file()
+            || !Config::load(&paths.config).is_ok_and(|cfg| no_system_badge::wanted(&cfg))
+        {
+            return false;
+        }
+        let Some(targets) = structural().map(|s| &s.targets) else {
+            log.log(&format!("{id}: off (no structural locators on this build)"));
+            return false;
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let overlay = match &targets.taskbar_overlay {
+            Ok(rva) => Some(base + rva),
+            Err(e) => {
+                log.log(&format!("{id}: taskbar badge left ({e})"));
+                None
+            }
+        };
+        let tray = match &targets.tray_icon {
+            Ok(t) => Some(Tray {
+                picker: base + t.picker,
+                unread: t.unread,
+                plain: t.plain,
+            }),
+            Err(e) => {
+                log.log(&format!("{id}: tray picture left ({e})"));
+                None
+            }
+        };
+        if overlay.is_none() && tray.is_none() {
+            log.log(&format!("{id}: off (neither part is found on this build)"));
+            return false;
+        }
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the overlay wrapper and the tray picker are the unique matches of the
+            // structural locator in this image, the picker checked for reading its state in `dl`.
+            Ok(mut set) => unsafe { no_system_badge::prepare(&mut set, overlay, tray) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: patched (taskbar badge {}, tray picture {})",
+                    if overlay.is_some() { "off" } else { "left" },
+                    tray.map_or_else(
+                        || "left".to_owned(),
+                        |t| format!("state {} drawn as {}", t.unread, t.plain)
+                    )
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
         false
     }
 }

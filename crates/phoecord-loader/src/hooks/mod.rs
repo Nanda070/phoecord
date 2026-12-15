@@ -214,6 +214,8 @@ pub mod modal;
 pub mod name_icons;
 /// NoMosaic: a message's media one under another instead of the grid (task 2.4.15).
 pub mod no_mosaic;
+/// NoSystemBadge (P.64): no unread badge on the taskbar button or in the tray.
+pub mod no_system_badge;
 /// The server that is open, read off the server list for the member list's marks.
 pub mod open_server;
 /// The overlay over the whole client, on the view-render wrap (task 2.3.21).

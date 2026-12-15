@@ -53,6 +53,7 @@ pub const AT_START: &[&str] = &[
     "no_typing_animation",
     "radial_status",
     "plain_folder_icon",
+    "no_system_badge",
     "mention_avatars",
     "typing_indicator",
     "no_f1",
