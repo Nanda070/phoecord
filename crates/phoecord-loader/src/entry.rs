@@ -2785,18 +2785,10 @@ fn install_member_header(log: &Logger) -> bool {
         let installed = match crate::hook::global().lock() {
             // SAFETY: the header builder and its theme lookup are the matches of the structural
             // locator in this image, with the arguments it counted.
-            Ok(mut set) => {
-                unsafe {
-                    member_header::prepare(
-                        &mut set,
-                        base + h.builder,
-                        base + h.theme,
-                        h.args,
-                        hook_log,
-                    )
-                }
-                .and_then(|()| set.install_all())
+            Ok(mut set) => unsafe {
+                member_header::prepare(&mut set, base + h.builder, base + h.theme, h.args, hook_log)
             }
+            .and_then(|()| set.install_all()),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;

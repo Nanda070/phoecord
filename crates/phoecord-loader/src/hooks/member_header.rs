@@ -256,9 +256,9 @@ mod install {
                     let options = shared_options().options();
                     let colour = |role: u64| header_color_of_role(&names, options, role);
                     // The builder asks the theme lookup with its last argument; so does this.
-                    let palette = (options.on(
-                        phoecord_plugins::role_color_everywhere::Surface::MemberListHeader,
-                    ) && a12 != 0)
+                    let palette = (options
+                        .on(phoecord_plugins::role_color_everywhere::Surface::MemberListHeader)
+                        && a12 != 0)
                         .then(|| {
                             // SAFETY: the theme lookup the locator found as the builder's first
                             // call, called with the builder's own last argument, from inside the
@@ -334,8 +334,7 @@ mod tests {
         }
         fn get(&self, addr: usize) -> Option<u32> {
             let mut buf = [0u8; 4];
-            self.read(addr, &mut buf)
-                .then(|| u32::from_le_bytes(buf))
+            self.read(addr, &mut buf).then(|| u32::from_le_bytes(buf))
         }
     }
 
@@ -422,9 +421,15 @@ mod tests {
         let mut mem = Palette::at(BASE, index(), OWN);
         let any = |_| true;
         assert!(Scoped::set(&mem, BASE, tokens::TOKEN_COUNT, 1, any).is_none());
-        assert!(Scoped::set(&mem, BASE + 0x1000, index(), 1, any).is_none(), "unreadable");
+        assert!(
+            Scoped::set(&mem, BASE + 0x1000, index(), 1, any).is_none(),
+            "unreadable"
+        );
         mem.refuse_writes = true;
-        assert!(Scoped::set(&mem, BASE, index(), 1, any).is_none(), "write refused");
+        assert!(
+            Scoped::set(&mem, BASE, index(), 1, any).is_none(),
+            "write refused"
+        );
         assert_eq!(mem.get(BASE + 4 * index()), Some(OWN));
     }
 
@@ -432,8 +437,14 @@ mod tests {
     /// palette whose first and last colours are readable at `inner + by`.
     fn lookup(tag: usize, inner: usize, by: usize) -> Palette {
         let mem = Palette::at(inner + by, 0, 0);
-        mem.put(inner + by + 4 * (tokens::TOKEN_COUNT - 1), &0u32.to_le_bytes());
-        mem.put_words(&[(0x2000 + TAG_AT, tag as u64), (0x2000 + INNER_AT, inner as u64)]);
+        mem.put(
+            inner + by + 4 * (tokens::TOKEN_COUNT - 1),
+            &0u32.to_le_bytes(),
+        );
+        mem.put_words(&[
+            (0x2000 + TAG_AT, tag as u64),
+            (0x2000 + INNER_AT, inner as u64),
+        ]);
         mem
     }
 
@@ -444,7 +455,15 @@ mod tests {
             assert_eq!(palette(&mem, 0x2000), Some(BASE + by), "tag {tag}");
         }
         assert_eq!(palette(&lookup(3, BASE, 0), 0x2000), None, "an unknown tag");
-        assert_eq!(palette(&lookup(2, BASE, 0), 0x2000), None, "colours not at the offset");
-        assert_eq!(palette(&Palette::at(0x40, 0, 0), 0x9000), None, "nothing at the lookup's result");
+        assert_eq!(
+            palette(&lookup(2, BASE, 0), 0x2000),
+            None,
+            "colours not at the offset"
+        );
+        assert_eq!(
+            palette(&Palette::at(0x40, 0, 0), 0x9000),
+            None,
+            "nothing at the lookup's result"
+        );
     }
 }
