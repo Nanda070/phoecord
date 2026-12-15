@@ -95,6 +95,7 @@ pub mod no_onboarding_delay;
 pub mod no_pending_count;
 pub mod no_profile_themes;
 pub mod no_reply_mention;
+pub mod no_system_badge;
 pub mod no_track;
 pub mod no_typing_animation;
 pub mod one_ping_per_dm;
@@ -2050,6 +2051,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(image_link::ImageLink::new()),
         Box::new(no_mosaic::NoMosaic::new()),
         Box::new(plain_folder_icon::PlainFolderIcon::new()),
+        Box::new(no_system_badge::NoSystemBadge::new()),
         Box::new(mention_avatars::MentionAvatars::new()),
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),
         Box::new(send_and_forget::SendAndForget::new()),

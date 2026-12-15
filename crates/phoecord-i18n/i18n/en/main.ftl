@@ -222,6 +222,7 @@ plugin-desc-block_keywords = Hide messages that contain words or patterns you ch
 plugin-desc-client_theme = One colour for the whole client: its grey shades take its hue (Phoenix)
 plugin-desc-fix_codeblock_gap = Removes the gap between code blocks and the text below them
 plugin-desc-image_link = Never hides links to pictures in messages, even when the link is all the message says
+plugin-desc-no_system_badge = No unread badge on the taskbar button or in the tray icon (Windows, needs a restart)
 plugin-desc-plain_folder_icon = A folder picture instead of the small server icons in a collapsed folder (Phoenix, needs a restart; off on Discord 2.0 / Stable for now, a fix is in progress)
 plugin-desc-mention_avatars = A user's avatar beside their @mention in messages (Phoenix, needs a restart)
 plugin-desc-no_mosaic = A message's pictures one under another instead of the grid (Phoenix, needs a restart)
