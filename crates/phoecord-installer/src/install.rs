@@ -240,8 +240,30 @@ mod tests {
             let again = install(&e, &sys).unwrap();
             assert_eq!(again.added, 0, "{os:?}");
             assert_eq!(again.log, first.log, "{os:?}");
-            assert_eq!(sys.calls().len(), calls, "{os:?}: no system call repeated");
+            // macOS reloads its LaunchAgent so the proxy that runs is this build's; nothing else repeats.
+            let extra = if os == Os::MacOs { 2 } else { 0 };
+            assert_eq!(
+                sys.calls().len(),
+                calls + extra,
+                "{os:?}: no system call repeated"
+            );
         }
+    }
+
+    #[test]
+    fn macos_repeat_reloads_the_launch_agent_unload_first() {
+        let (_t, e, sys, _r) = run(Os::MacOs);
+        let plist = crate::autostart::plist_path(&e);
+        let before = sys.calls().len();
+        install(&e, &sys).unwrap();
+        let calls = sys.calls();
+        assert_eq!(
+            calls[before..],
+            [
+                format!("launchctl_unload {}", plist.display()),
+                format!("launchctl_load {}", plist.display())
+            ]
+        );
     }
 
     #[test]

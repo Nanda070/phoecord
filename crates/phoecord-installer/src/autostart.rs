@@ -113,6 +113,13 @@ pub fn install_autostart(env: &Env, sys: &dyn System, log: &InstallLog) -> Resul
             if !log.contains(&step)? {
                 sys.launchctl_load(&plist)?;
                 log.record(step)?;
+            } else {
+                // Repair, or a new PhoeCord.app over an old one: launchd keeps running the program
+                // it loaded first (an old build, or one at a path that is gone), whatever the
+                // rewritten plist says. Unload and load it again so the proxy that runs is this
+                // build's. A failed unload (it was not loaded) is no reason to stop.
+                let _ = sys.launchctl_unload(&plist);
+                sys.launchctl_load(&plist)?;
             }
         }
         Os::Linux => {
