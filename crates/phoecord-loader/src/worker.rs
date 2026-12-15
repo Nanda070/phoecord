@@ -2269,13 +2269,14 @@ pub fn start_linux_settings(log: &Logger, s: LinuxSettings) {
     }
 }
 
-/// The context menus on Linux (3.4.4): plugin entries in the client's message, user and channel
-/// menus, prepared into `set` with the other UI hooks (the message menu's build call is
-/// redirected at once, as on Windows). Its entries and clicks go to the proxy. The server menu
-/// stays off on 2.0, as on Windows; a deleted message's menu keeps its actions (no unwind lookup
-/// on Linux yet). Returns the menus' names when any is prepared.
-#[cfg(target_os = "linux")]
-pub fn prepare_linux_menus(
+/// The context menus on Linux (3.4.4) and macOS arm64 (P.89): plugin entries in the client's
+/// message, user, channel and server menus, prepared into `set` with the other UI hooks (on Linux
+/// the message menu's build call is redirected at once, as on Windows; on macOS its build
+/// function is detoured with the rest). Its entries and clicks go to the proxy. A deleted
+/// message's menu keeps its actions (no unwind lookup on Linux or macOS yet). Returns the menus'
+/// names when any is prepared.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn prepare_unix_menus(
     log: &Logger,
     set: &mut crate::hook::HookSet,
     scan: &crate::hooks::found::Scan<'_>,
@@ -2416,7 +2417,7 @@ pub fn prepare_linux_menus(
         });
     let before = set.len();
     // SAFETY: every target is the unique match of its locator inside this image; the entries
-    // take System V arguments.
+    // take System V arguments on Linux and AAPCS64 arguments on macOS.
     match unsafe { context_menu::prepare(set, targets, menus.item_size, icons, sink, hook_log) } {
         Ok(()) => Some(names),
         Err(e) => {

@@ -315,7 +315,7 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
     let menus = if crate::hooks::skip::skipped("menus") {
         None
     } else {
-        crate::worker::prepare_linux_menus(log, &mut set, scan, base)
+        crate::worker::prepare_unix_menus(log, &mut set, scan, base)
     };
     if views.is_empty() && theme.is_none() && settings.is_none() && menus.is_none() {
         return false;
