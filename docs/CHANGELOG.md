@@ -11,6 +11,9 @@ BetterGifPicker: the GIF picker opens on your favourites.
 ### Added
 
 - BetterGifPicker (`[plugins.better_gif_picker]`, off by default, restart needed): the GIF picker opens on your favourites instead of trending and the categories, as Vencord's; Back still goes to the front page (P.27)
+### Fixed
+
+- MessageLogger: where the history is written into a message's text (the proxy transport, so every Linux launch), saving an edit of that message no longer sends the history lines to Discord: the client's editor starts from that text, and the plugin now takes its own lines off the `PATCH` before it goes out.
 
 ## [1.1.0] - 2026-12-14
 
