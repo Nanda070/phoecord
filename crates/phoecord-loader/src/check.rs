@@ -221,6 +221,12 @@ pub fn structural(exe: &[u8], version: &ClientVersion) -> Option<Targets> {
 /// same locator code) is not read again: reading the 280 MB file and hashing its `.text` to find
 /// the cache entry took seconds of every `phoecord launch` (2026-12-12).
 pub fn structurally_ready(exe: &Path) -> bool {
+    structurally_ready_with(exe, || {})
+}
+
+/// [`structurally_ready`], calling `slow` once right before the exe is read, when no memo holds
+/// the answer (seconds of work follow: the caller can say so on screen).
+pub fn structurally_ready_with(exe: &Path, slow: impl FnOnce()) -> bool {
     let local = phoecord_core::portable::local_app_data();
     let memo = ready_memo_path(local.as_deref());
     let stamp = file_stamp(exe);
@@ -229,6 +235,7 @@ pub fn structurally_ready(exe: &Path) -> bool {
     {
         return ready;
     }
+    slow();
     let ready = structurally_ready_read(exe);
     if let (Some(memo), Some(stamp)) = (&memo, stamp) {
         // Only an answer about an exe that could be read: an unreadable one is asked again.
