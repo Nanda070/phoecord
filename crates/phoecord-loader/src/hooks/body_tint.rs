@@ -113,8 +113,12 @@ mod install {
     /// are passed back as they were.
     #[cfg(windows)]
     type Ret = usize;
+    /// Two integer words: System V returns this `repr(C)` pair in `rax:rdx`, as it would a
+    /// `u128`, which `improper_ctypes` refuses in an `extern` fn on Rust 1.88 (the MSRV).
     #[cfg(target_os = "linux")]
-    type Ret = u128;
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Ret(u64, u64);
 
     /// The builder takes the message and the config, then up to five more words (Sunbird passes
     /// seven), on Windows x64 and on System V alike (the locator reads its first two arguments
