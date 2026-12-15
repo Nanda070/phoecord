@@ -53,7 +53,16 @@ fn a_granted_right_goes_through() {
     let mut host = NullHost::default();
     let out = chain.dispatch(&mut host, "DENIED", &mut Val::map(), &mut vec![]);
     assert_eq!(out, Outcome::Untouched, "{:?}", host.logs);
-    assert_eq!(host.logs, vec!["notify: title: body".to_string()]);
+    assert_eq!(guest_logs(&host), vec!["notify: title: body"]);
+}
+
+/// The guest's own log lines: a slow CI runner may add the chain's "slow: N ms on …" timing line.
+fn guest_logs(host: &NullHost) -> Vec<&str> {
+    host.logs
+        .iter()
+        .map(String::as_str)
+        .filter(|l| !l.starts_with("slow: "))
+        .collect()
 }
 
 /// Dispatch `event` to a package with `rights`; the reply status (200 worked, 403 denied) and body.

@@ -32,7 +32,7 @@ fn well_behaved_guest_works_in_the_chain_like_a_native_plugin() {
     assert_eq!(out, Outcome::Changed);
     assert_eq!(payload, touched());
     assert_eq!(extra, vec![touched()]);
-    assert_eq!(host.logs, vec!["saw MESSAGE_CREATE".to_string()]);
+    assert_eq!(guest_logs(&host), vec!["saw MESSAGE_CREATE"]);
 
     // REST request: a body is replaced, `/drop` is swallowed.
     let mut body = Val::map();
@@ -83,7 +83,7 @@ fn ui_events_reach_a_guest_as_a_name_and_a_payload() {
         chain.ui_to(&mut host, "test_guest", click),
         Some(Outcome::Untouched)
     );
-    assert_eq!(host.logs, vec!["ui menu_action copy_raw".to_string()]);
+    assert_eq!(guest_logs(&host), vec!["ui menu_action copy_raw"]);
 }
 
 #[test]
@@ -338,4 +338,13 @@ fn a_guest_reads_the_query_of_the_request_it_handles() {
             body: None,
         }
     );
+}
+
+/// The guest's own log lines: a slow CI runner may add the chain's "slow: N ms on …" timing line.
+fn guest_logs(host: &NullHost) -> Vec<&str> {
+    host.logs
+        .iter()
+        .map(String::as_str)
+        .filter(|l| !l.starts_with("slow: "))
+        .collect()
 }
