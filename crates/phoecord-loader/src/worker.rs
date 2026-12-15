@@ -233,6 +233,27 @@ pub fn prepare_linux_views(
     }
     // Stage 5 (3.4.4): the plugins' surfaces in the chat, the lists and the window, as on
     // Windows; each registers only when its plugins are on and its functions are found.
+    // Which message a row draws: Sunbird's `MessageRow::render` as the structural locators
+    // decoded it for this ISA (its window and app arguments are System V's here); the row wrap
+    // goes on that render, as on Windows (`RowView`'s, found by type name, does not hold the
+    // message id). Without it the rows draw no marks and MessageLogger writes into the text.
+    let row = crate::hooks::message_row::configure(
+        Some(scan.build),
+        crate::structural::layouts().map(|l| l.message_row.clone()),
+    );
+    match &row {
+        crate::hooks::message_row::RowTarget::Sunbird(layout) => {
+            view_wrap::set_args(crate::found::View::MessageRow, layout.window, layout.app);
+            log.log(&format!(
+                "message rows: Sunbird's MessageRow render at {:#x} (message id +{:#x}, window arg {}, app arg {})",
+                layout.render, layout.id, layout.window, layout.app
+            ));
+        }
+        crate::hooks::message_row::RowTarget::RowView => {}
+        crate::hooks::message_row::RowTarget::Off(why) => log.log(&format!(
+            "message rows: off (no row's message id on this build: {why}); MessageLogger writes into the text"
+        )),
+    }
     message_row_surface(&mut hooks, scan, base, log);
     message_click_surface(&mut hooks, scan, base, log);
     if views.is_some_and(|l| l.member_known()) {
@@ -274,10 +295,16 @@ pub fn prepare_linux_views(
         log.log("view wrap: off (no surface on this build)");
         return Vec::new();
     }
-    let locate = |view| {
-        scan.view_render(view)
+    let locate = |view| match (&row, view) {
+        (crate::hooks::message_row::RowTarget::Sunbird(layout), crate::found::View::MessageRow)
+            if layout.render < scan.image_len as usize =>
+        {
+            Ok(base + layout.render)
+        }
+        _ => scan
+            .view_render(view)
             .map(|found| base + found.rva as usize)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string()),
     };
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
