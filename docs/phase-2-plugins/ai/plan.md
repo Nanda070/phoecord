@@ -52,7 +52,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.12. GifProviderSwitcher (owner: buslan (from matvee, 2026-12-10); v1.0)
 
-**Left:** the selector in the GIF picker (the provider switch is done). **Where:** GIF picker. **From:** PLUGINS.md.
+**Closed (owner, 2026-12-15): the Tenor / GIPHY / Klipy buttons shipped in 1.0.9 (#846) and work.** Was left: the selector in the GIF picker (the provider switch is done). **Where:** GIF picker. **From:** PLUGINS.md.
 
 ### P.13. AnonymiseFileNames (owner: buslan (from matvee, 2026-12-10); v1.0)
 
@@ -70,7 +70,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.16. VoiceDownload (owner: jinjer; v1.0)
 
-**Left:** a button on the voice message player (today a message menu entry). **Where:** media player. **From:** PLUGINS.md.
+**Closed (owner, 2026-12-15): merged (#844, in 1.0.9), checked live, works.** Was left: a button on the voice message player (today a message menu entry). **Where:** media player. **From:** PLUGINS.md.
 
 ### P.17. ServerInfo (owner: ctyzc; v1.0)
 
@@ -116,9 +116,9 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** the live check (2.5.1): a file added to your own message through the menu and the open dialog. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
-### P.27. BetterGifPicker (owner: not assigned; 1.x)
+### P.27. BetterGifPicker (owner: Nanda, Claude session; 1.x)
 
-**Done:** `better_gif_picker`, Vencord's port (its one patch, `resultType: null` to `"Favorites"`; no settings): the picker's state keeps its view in one byte (0 front page, 4 favourites), which `GifPicker::new` never stores. The loader detours `new` and sets the byte to 4 in the value it returns when it is 0 (`hooks::gif_picker_start`); the byte's offset and the favourites value come from the render's compare with 4, the constructor is the one single-caller function of `chat/gif_picker.rs` that copies a value a little past that byte (`locate::gif_picker_start`, layout `gif picker start`): found on Stable 2.0.101321 (`new` rva 0x365d0ab, byte +0x48e) and Canary 2.0.101700 (rva 0x34de998, byte +0x4e7). Probed live on Stable by the main session: that one byte opens the picker on favourites, Back goes to the front page. **Left:** a live check of the finished plugin (2.5.1). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Merged (#861, 1.1.1) and seen live on Stable 2.0.101321 (2026-12-15).** **Done:** `better_gif_picker`, Vencord's port (its one patch, `resultType: null` to `"Favorites"`; no settings): the picker's state keeps its view in one byte (0 front page, 4 favourites), which `GifPicker::new` never stores. The loader detours `new` and sets the byte to 4 in the value it returns when it is 0 (`hooks::gif_picker_start`); the byte's offset and the favourites value come from the render's compare with 4, the constructor is the one single-caller function of `chat/gif_picker.rs` that copies a value a little past that byte (`locate::gif_picker_start`, layout `gif picker start`): found on Stable 2.0.101321 (`new` rva 0x365d0ab, byte +0x48e) and Canary 2.0.101700 (rva 0x34de998, byte +0x4e7). Probed live on Stable by the main session: that one byte opens the picker on favourites, Back goes to the front page. **Left:** a live check of the finished plugin (2.5.1). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.28. BetterUploadButton (owner: not assigned; 1.x)
 
@@ -156,7 +156,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.36. MentionAvatars (owner: meeeooooowwwwwww; 1.x)
 
-**Left:** the live check on Stable 2.0.101321 (the avatar before a mention in a message row; a real custom emoji unchanged; a static emoji's picture from the same URL builder). **Where:** message rows (the chat input, reactions and pickers not read). **From:** 3.2.1. **Done:** the run push and custom emoji URL detours (`hooks::mention_avatars`, `locate::mention_avatars`), the avatar hashes (`phoecord_plugins::mention_avatars`); probe and offline read in phoecord-recon `probe/p36-mentions`.
+**Merged (#882, 2026-12-15).** **Left:** the live check on Stable 2.0.101321 (the avatar before a mention in a message row; a real custom emoji unchanged; a static emoji's picture from the same URL builder). **Where:** message rows (the chat input, reactions and pickers not read). **From:** 3.2.1. **Done:** the run push and custom emoji URL detours (`hooks::mention_avatars`, `locate::mention_avatars`), the avatar hashes (`phoecord_plugins::mention_avatars`); probe and offline read in phoecord-recon `probe/p36-mentions`.
 
 ### P.37. NoMaskedUrlPaste (owner: not assigned; 1.x)
 
@@ -366,8 +366,28 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.83. PictureInPicture (owner: jinjer; 1.x)
 
-**Left:** the button on the client's own video and the hand-over of its playback (`VideoPlayer`'s pause and seek); moved from 2.3.18 so it does not hold v1.0 (ruling 2026-12-11). Its RE needs buslan's probes on Stable 2.0.101321 (jinjer has only macOS): the viewer offsets and probe v9 (`phoecord-recon` #14). **Where:** media viewer, video. **From:** 2.3.18.
+**Closed (owner, 2026-12-15): merged (#844, in 1.0.9), checked live, works.** Was left: the button on the client's own video and the hand-over of its playback (`VideoPlayer`'s pause and seek); moved from 2.3.18 so it does not hold v1.0 (ruling 2026-12-11). Its RE needs buslan's probes on Stable 2.0.101321 (jinjer has only macOS): the viewer offsets and probe v9 (`phoecord-recon` #14). **Where:** media viewer, video. **From:** 2.3.18.
 
 ### P.94. InstantScreenshare (owner: buslan (ruling 2026-12-15); 1.x)
 
 **Left:** everything. Port of Equicord's `src/equicordplugins/instantScreenshare` (GPL-3.0). Step 1: a hotkey that starts Go Live of the chosen source in the current voice channel without the picker and stops it on the next press (`focusDiscord`: only while the client is in front), the auto start on joining a voice channel (own `VOICE_STATE_UPDATE`, as CallTimer), the default source (main screen), a switch in the PhoeCord toolbox. Step 2: the source setting (screens, windows; cameras and capture cards behind `includeVideoDevices`), `autoMute` / `autoDeafen` on join. Not in channels without the stream permission or on stages. Sound and preview follow the client's own settings. Needs RE: the client's Go Live start and stop, its capture source list. **Where:** voice, Go Live, toolbox. **From:** #feature-request (florence.w_, 2026-12-15).
+
+### P.89. macOS UI (owner: ctyzc (ruling 2026-12-13); 1.x)
+
+**In progress.** PhoeCord's on-screen layer on macOS (Apple Silicon): the loader's UI hooks (settings and plugin pages, menus, rows, title bar, windows) found and drawn on the macOS Phoenix build, so the plugins' UI works there as on Windows. Every macOS UI task goes to ctyzc (owner, 2026-12-13). **Done:** merged in #884 (2026-12-15): the arm64 detours and locators, the access gate patch, PhoeCord's styled settings page with text fields and the dismiss stack, the launch through a re-signed copy, AlwaysAnimate, NoAnimations, ShowAllRoles, MoreQuickReactions, FakeNitro's stream quality, StreamerModeOnStream, NoPendingCount, DisableCallIdle and the sound player; PhoeCord.app carries the loader. **Left:** the plugins that still need x86-64-only locators (sidebar rows, some menus and member lists). **Where:** whole client, macOS.
+
+### P.90. ReviewDB (owner: meeeooooowwwwwww (ruling 2026-12-13); 1.x)
+
+**Closed (owner, 2026-12-15): the fixes work.** The fixes after its live check on Stable 2.0.101321 (owner, 2026-12-13). **Where:** profile.
+
+### P.91. CopyUserURLs (owner: meeeooooowwwwwww (ruling 2026-12-13); 1.x)
+
+**Closed (owner, 2026-12-15): the fixes work.** The fixes after its live check on Stable 2.0.101321 (menu entries; diagnostics for where the click stops are in the runbook). **Where:** user menu.
+
+### P.92. macOS Phoenix discovery (owner: ctyzc (ruling 2026-12-13); 1.x)
+
+**Merged (#804, 2026-12-13).** The installer finds Discord Phoenix on macOS (Stable `discord/phoenix-<v>/Discord.app`, Canary `discordcanary/phoenix-<v>/Discord Canary.app`), so the Install tab's Discord build row shows on macOS as on Windows and Linux; checked on Stable 2.0.101321 (Apple Silicon). **Where:** installer, macOS. **From:** 2.4.31.
+
+### P.93. macOS proxy-only launch (owner: ctyzc (maintainer's macOS plan, 2026-12-13); 1.x)
+
+**Merged (#808, 2026-12-13).** `phoecord launch --channel phoenix` on macOS starts Discord's Phoenix through PhoeCord's proxy; the launch stops before Discord starts when PhoeCord's CA is not trusted in the keychain; checked live on Stable 2.0.101321 (Apple Silicon). The loader's UI is P.89. **Where:** launch, macOS. **From:** P.92.
