@@ -14,6 +14,7 @@ pub mod anonymise_file_names;
 pub mod anti_rickroll;
 pub mod better_activities;
 pub mod better_gif_alt_text;
+pub mod better_gif_picker;
 pub mod better_role_dot;
 pub mod better_search;
 pub mod better_sessions;
@@ -1976,6 +1977,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(permission_free_will::PermissionFreeWill::new()),
         Box::new(full_search_context::FullSearchContext::new()),
         Box::new(better_gif_alt_text::BetterGifAltText::new()),
+        Box::new(better_gif_picker::BetterGifPicker::new()),
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(direct_file_download::DirectFileDownload::new()),
         Box::new(always_animate::AlwaysAnimate::new()),
