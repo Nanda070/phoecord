@@ -709,7 +709,7 @@ The structural locators (2.4.22): Phoenix's functions, vtables and field offsets
 | `scripts/package/sign-macos.sh` | Run on macOS after `cargo packager`, before `name-files.sh`: ad-hoc signs `PhoeCord.app` and puts the signed copy into the `.dmg` (without it macOS says the app "is damaged") | The `.dmg` is converted read-write and back so its layout and background stay |
 | `scripts/dev/New-TestVm.ps1` | Creates a throwaway Hyper-V VM (Gen 2, Secure Boot, vTPM, Default Switch) for the manual checks 1.4.6 and 1.5.7, so they never touch your own Discord; run elevated |
 | `scripts/gen_decisions.py` | Builds `docs/DECISIONS.md` from `Ruling:` lines of `docs/<plan>/ai/ledger.md`; `--check` exits 1 if stale |
-| `scripts/discord_watch.py` | Daily Discord build watch (2.4.30), run by `.github/workflows/discord-watch.yml`: opens an issue for a new build |
+| `scripts/discord_watch.py` | Discord build watch (2.4.30), run every 30 minutes by `.github/workflows/discord-watch.yml`: `new` lists Stable and Canary builds not checked yet for Windows x64, Linux x64 and macOS arm64 (or those a `--recheck` names, from their kept records), downloads and unpacks the Windows and Linux clients (following Linux's launcher script); `report` makes one issue per build and platform; `post` sends a line to the `DISCORD_BUILDS_WEBHOOK` URL; `bump` points `signatures/discord.json` at a build |
 | `examples/hello-plugin-ts/src/plugin.ts`, `env.d.ts` | The Rust hello example in TypeScript: logs the id and count of every `MESSAGE_CREATE`; `env.d.ts` types what StarlingMonkey adds to ES2022 |
 
 ## 5. Docs
