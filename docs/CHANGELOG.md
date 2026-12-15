@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- BetterGifPicker (`[plugins.better_gif_picker]`, off by default, restart needed): the GIF picker opens on your favourites instead of trending and the categories, as Vencord's; Back still goes to the front page (P.27)
+
 ## [1.1.0] - 2026-12-14
 
 Platform indicators and Spotify controls draw Discord's own icons instead of emoji.

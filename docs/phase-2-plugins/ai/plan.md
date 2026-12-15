@@ -118,7 +118,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.27. BetterGifPicker (owner: not assigned; 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Done:** `better_gif_picker`, Vencord's port (its one patch, `resultType: null` to `"Favorites"`; no settings): the picker's state keeps its view in one byte (0 front page, 4 favourites), which `GifPicker::new` never stores. The loader detours `new` and sets the byte to 4 in the value it returns when it is 0 (`hooks::gif_picker_start`); the byte's offset and the favourites value come from the render's compare with 4, the constructor is the one single-caller function of `chat/gif_picker.rs` that copies a value a little past that byte (`locate::gif_picker_start`, layout `gif picker start`): found on Stable 2.0.101321 (`new` rva 0x365d0ab, byte +0x48e) and Canary 2.0.101700 (rva 0x34de998, byte +0x4e7). Probed live on Stable by the main session: that one byte opens the picker on favourites, Back goes to the front page. **Left:** a live check of the finished plugin (2.5.1). **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
 ### P.28. BetterUploadButton (owner: not assigned; 1.x)
 
