@@ -277,6 +277,8 @@ pub struct Status {
     /// Portable mode: nothing is installed on the PC, so every listed client is ready to open
     /// and there is nothing to repair or remove.
     pub portable: bool,
+    /// macOS hides Discord's data folder from this program, so a Phoenix in it is not listed.
+    pub phoenix_blocked: bool,
 }
 
 impl Status {
@@ -355,6 +357,10 @@ pub fn read_status(mode: &Mode) -> Status {
         })
         .collect();
     clients.sort_by_key(|c| channel_rank(c.client.channel));
+    let phoenix_blocked = cfg!(target_os = "macos")
+        && !mode.is_dry()
+        && !clients.iter().any(|c| c.client.channel == Channel::Phoenix)
+        && phoecord_installer::discover::mac_phoenix_blocked();
     let proxy_exe = proxy_exe();
     Status {
         clients,
@@ -369,6 +375,7 @@ pub fn read_status(mode: &Mode) -> Status {
                 .iter()
                 .any(|e| matches!(e.step, Step::DiscordRunKey { .. })),
         portable,
+        phoenix_blocked,
     }
 }
 

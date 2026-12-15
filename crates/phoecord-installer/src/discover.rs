@@ -235,10 +235,10 @@ pub fn clients_at(dir: &Path) -> Vec<Client> {
         return phoenix_at(&dir.join(PHOENIX_APP)).into_iter().collect();
     }
     // A channel's data folder (`~/Library/Application Support/discord`): its newest Phoenix.
-    if LINUX_CONFIG_DIRS.contains(&name.as_str()) {
-        if let Some(c) = early_access_in(dir) {
-            return vec![c];
-        }
+    if LINUX_CONFIG_DIRS.contains(&name.as_str())
+        && let Some(c) = early_access_in(dir)
+    {
+        return vec![c];
     }
     // One early-access build: `Discord/phoenix-x.y.z`.
     if phoecord_loader::version::is_early_access_dir(&name) {

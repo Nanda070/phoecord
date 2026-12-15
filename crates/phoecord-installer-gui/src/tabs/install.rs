@@ -101,6 +101,10 @@ impl App {
         });
         ui.add_space(theme::S5);
 
+        if status.phoenix_blocked {
+            self.phoenix_blocked_card(ui);
+            ui.add_space(theme::S4);
+        }
         if status.clients.is_empty() {
             self.no_clients(ui, installed);
         } else {
@@ -305,6 +309,40 @@ impl App {
             ui.add_space(theme::S4);
             self.phoenix_install_card(ui);
         }
+    }
+
+    /// macOS: Discord's data folder (where its Phoenix lives) is hidden from this program. Say so,
+    /// and open the page where the user allows it (Full Disk Access) instead of showing no Phoenix.
+    fn phoenix_blocked_card(&mut self, ui: &mut egui::Ui) {
+        egui::Frame::new()
+            .fill(color::SURFACE)
+            .stroke(theme::stroke(1.0, color::LINE))
+            .corner_radius(theme::radius(theme::R_TILE))
+            .inner_margin(egui::Margin::same(20))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                widgets::title(ui, self.tr.t("gui-phoenix-blocked-title"));
+                widgets::muted(ui, self.tr.t("gui-phoenix-blocked"));
+                ui.add_space(theme::S3);
+                let open = self.tr.t("gui-open-privacy");
+                let again = self.tr.t("gui-check-again");
+                match button_row(
+                    ui,
+                    vec![
+                        Button::new(&open, Kind::Primary).icon(icon::ARROW_SQUARE_OUT),
+                        Button::new(&again, Kind::Ghost).icon(icon::ARROWS_CLOCKWISE),
+                    ],
+                ) {
+                    Some(0) => {
+                        // Full Disk Access; `open` hands the link to System Settings.
+                        let _ = std::process::Command::new("open")
+                            .arg(FULL_DISK_ACCESS_URL)
+                            .spawn();
+                    }
+                    Some(1) => self.backend.refresh(),
+                    _ => {}
+                }
+            });
     }
 
     /// Whether PhoeCord itself can install Discord Phoenix here (Windows and Linux; the demo mode
@@ -1027,6 +1065,10 @@ impl App {
 }
 
 /// PhoeCord's FAQ, the "I never had Discord Phoenix" answer (the `using` section).
+/// System Settings, Privacy & Security, Full Disk Access (macOS).
+const FULL_DISK_ACCESS_URL: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
+
 const PHOENIX_FAQ: &str = "https://phoecord.dev/faq#using";
 
 /// Where discovery looks on this OS, for the "nothing found" screen.
@@ -1125,6 +1167,7 @@ mod tests {
             proxy_exe: PathBuf::new(),
             proxy_exe_found: true,
             discord_autostart: false,
+            phoenix_blocked: false,
         }
     }
 
