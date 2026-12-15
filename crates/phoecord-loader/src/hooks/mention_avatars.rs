@@ -14,9 +14,9 @@
 //! puts the avatar URL in its place for a noted id ([`Avatars::shown_url`]); every other id, a real
 //! emoji's, keeps its URL. Snowflakes are unique across Discord, so a user id is never an emoji's.
 //!
-//! Not checked live: that a static (not animated) emoji's picture comes from `url` too, how the
-//! avatar sits in the emoji's square, what copying such a message's text gives, and clicking the
-//! avatar. Off until `[plugins.mention_avatars] enabled = true`. Read when the client starts: a
+//! Checked live on Stable 2.0.101652 (proxy launch): the user's avatar is drawn before the
+//! mention, real custom emoji keep their pictures. Not checked: what copying such a message's
+//! text gives, and clicking the avatar. Off until `[plugins.mention_avatars] enabled = true`. Read when the client starts: a
 //! change needs a client restart.
 
 use phoecord_transport::config::Config;
