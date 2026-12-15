@@ -830,6 +830,7 @@ gui-update-failed = Nie udało się zainstalować aktualizacji: { $why }
 gui-update-ready = PhoeCord { $version } został pobrany. Zainstaluje się przy następnym otwarciu tego okna.
 gui-update-manual = Wyszedł PhoeCord { $version }. Zobacz Ustawienia.
 gui-splash-updating = Aktualizowanie PhoeCord do { $version }…
+gui-splash-preparing = Przygotowujemy PhoeCord do pierwszego startu…
 gui-splash-failed = Aktualizacja się nie zainstalowała. Discord i tak zostanie uruchomiony.
 
 ## The supported Discord build (2.4.22)
@@ -1474,6 +1475,9 @@ gui-theme-phoecord-save = Zapisz w PhoeCord
 gui-theme-phoecord-saved = Zapisano jako „{ $name }”. Wybierz go na stronie Motywy w PhoeCord.
 gui-theme-phoecord-bg-failed = Nie udało się odczytać obrazu tła: { $path }
 gui-theme-phoecord-electron-only = Tylko klienty Electron (Vencord, BetterDiscord): natywna paleta PhoeCord nie ma na to koloru.
+gui-theme-phoenix-title = Nie dla Discord Phoenix
+gui-theme-phoenix-none = Te ustawienia działają tylko w klientach Electron (Vencord, BetterDiscord). Discord Phoenix to aplikacja natywna: PhoeCord może zmienić jej kolory i obraz tła, ale nie czcionki, kształty, styl wiadomości, paski przewijania ani animacje.
+gui-theme-phoenix-image-only = W Discord Phoenix działa tylko „Obraz”. Jednolity kolor i gradient działają tylko w klientach Electron; aby użyć ich w Phoenix, zrób z nich obraz i wybierz go jako obraz.
 gui-theme-electron-only-font = Czcionki, rozmiar i odstępy między literami
 gui-theme-electron-only-shape = Zaokrąglenie rogów, kształt przycisków, awatarów i wiadomości
 gui-theme-electron-only-scrollbar = Styl paska przewijania

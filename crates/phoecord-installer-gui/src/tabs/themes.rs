@@ -376,6 +376,24 @@ impl App {
             .show(&mut ed, |ui| {
                 ui.set_width(editor_rect.width() - 12.0);
                 let (tr, st) = (&self.tr, &mut self.themes);
+                // Discord Phoenix is native: only its colours and a background picture take a
+                // theme. These sections are for Electron clients (Vencord, BetterDiscord).
+                let note = match st.section {
+                    1 | 4 | 5 => Some("gui-theme-phoenix-none"),
+                    3 => Some("gui-theme-phoenix-image-only"),
+                    _ => None,
+                };
+                if let Some(key) = note {
+                    widgets::banner(
+                        ui,
+                        Tone::Warn,
+                        icon::WARNING,
+                        &tr.t("gui-theme-phoenix-title"),
+                        &tr.t(key),
+                        None,
+                    );
+                    ui.add_space(theme::S3);
+                }
                 let a = match st.section {
                     0 => general(ui, tr, st),
                     1 => typography(ui, tr, st),

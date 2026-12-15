@@ -34,6 +34,9 @@ pub fn color_tokens(s: &Settings) -> Vec<(&'static str, String)> {
         ("background-base-low", shaded(&ui.chat)),
         ("background-base-lower", shaded(&ui.sidebar)),
         ("background-base-lowest", shaded(&ui.rail)),
+        // Confirmed on Phoenix 2.0.101321 (macOS): the message composer at the bottom of the chat
+        // is painted by this token, not by `chat-input-background`.
+        ("chat-background-default", shaded(&ui.chat)),
         ("background-brand", s.accent.clone()),
         ("text-link", s.accent.clone()),
         ("text-default", s.text_color.clone()),

@@ -826,6 +826,7 @@ gui-update-failed = The update could not be installed: { $why }
 gui-update-ready = PhoeCord { $version } is downloaded. It is installed the next time this window opens.
 gui-update-manual = PhoeCord { $version } is out. See Settings.
 gui-splash-updating = Updating PhoeCord to { $version }…
+gui-splash-preparing = Preparing PhoeCord for its first start…
 gui-splash-failed = The update did not install. Starting Discord anyway.
 
 ## The supported Discord build (2.4.22)
@@ -1463,6 +1464,9 @@ gui-theme-phoecord-save = Save to PhoeCord
 gui-theme-phoecord-saved = Saved as “{ $name }”. Pick it in PhoeCord's Themes page.
 gui-theme-phoecord-bg-failed = The background picture could not be read: { $path }
 gui-theme-phoecord-electron-only = Electron clients only (Vencord, BetterDiscord): PhoeCord's native palette has no colour for these.
+gui-theme-phoenix-title = Not for Discord Phoenix
+gui-theme-phoenix-none = These settings work in Electron clients only (Vencord, BetterDiscord). Discord Phoenix is a native app: PhoeCord can change its colours and its background picture, but not fonts, shapes, message style, scrollbars or animations.
+gui-theme-phoenix-image-only = Only “Image” works in Discord Phoenix. A solid colour and a gradient work in Electron clients only; to use them in Phoenix, make a picture of them and pick it as an image.
 gui-theme-electron-only-font = Fonts, size and letter spacing
 gui-theme-electron-only-shape = Corner radius, button, avatar and message shape
 gui-theme-electron-only-scrollbar = Scrollbar style

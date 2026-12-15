@@ -831,6 +831,7 @@ gui-update-failed = Обновление не установилось: { $why }
 gui-update-ready = PhoeCord { $version } скачан. Он установится при следующем открытии этого окна.
 gui-update-manual = Вышел PhoeCord { $version }. Подробнее в настройках.
 gui-splash-updating = Обновляем PhoeCord до { $version }…
+gui-splash-preparing = Готовим PhoeCord к первому запуску…
 gui-splash-failed = Обновление не установилось. Всё равно запускаем Discord.
 
 ## The supported Discord build (2.4.22)
@@ -1459,6 +1460,9 @@ gui-theme-phoecord-save = Сохранить в PhoeCord
 gui-theme-phoecord-saved = Сохранено как «{ $name }». Выбери её на странице тем PhoeCord.
 gui-theme-phoecord-bg-failed = Не удалось прочитать фоновую картинку: { $path }
 gui-theme-phoecord-electron-only = Только для Electron-клиентов (Vencord, BetterDiscord): в нативной палитре PhoeCord для этого нет цвета.
+gui-theme-phoenix-title = Не для Discord Phoenix
+gui-theme-phoenix-none = Эти настройки работают только в Electron-клиентах (Vencord, BetterDiscord). Discord Phoenix — нативное приложение: PhoeCord может менять его цвета и фоновую картинку, но не шрифты, формы, стиль сообщений, полосы прокрутки и анимации.
+gui-theme-phoenix-image-only = В Discord Phoenix работает только «Картинка». Сплошной цвет и градиент работают только в Electron-клиентах; чтобы получить их в Phoenix, сделайте из них картинку и выберите её как изображение.
 gui-theme-electron-only-font = Шрифты, размер и межбуквенный интервал
 gui-theme-electron-only-shape = Радиус углов, форма кнопок, аватаров и сообщений
 gui-theme-electron-only-scrollbar = Стиль полосы прокрутки
