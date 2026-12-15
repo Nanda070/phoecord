@@ -2708,7 +2708,79 @@ mod tests {
         assert!(offered(&other, &click(None), false));
     }
 
+    /// What the stand-in originals below were called with.
+    #[cfg(target_os = "macos")]
+    static SEEN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+    #[cfg(target_os = "macos")]
+    #[repr(C)]
+    #[derive(Debug, PartialEq, Clone, Copy)]
+    struct Big([u64; 4]);
+
+    #[cfg(target_os = "macos")]
+    extern "C" fn fake_push(vec: u64, item: u64) {
+        SEEN.lock().unwrap().extend([vec, item]);
+    }
+
+    /// Eight register arguments, a float and a return through `x8`: everything an arm64 entry
+    /// must hand on untouched.
+    #[cfg(target_os = "macos")]
+    #[allow(clippy::too_many_arguments)]
+    extern "C" fn fake_builder(
+        a: u64,
+        b: u64,
+        c: u64,
+        d: u64,
+        e: u64,
+        f: u64,
+        g: u64,
+        h: u64,
+        x: f64,
+    ) -> Big {
+        Big([a + b + c + d, e + f + g + h, x.to_bits(), a * 10 + h])
+    }
+
+    #[cfg(target_os = "macos")]
+    type Builder = extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, f64) -> Big;
+
+    /// The naked arm64 entries call their original with every argument as it came (no state is
+    /// prepared here, so the hooks they call do nothing).
     #[test]
+    #[cfg(target_os = "macos")]
+    fn the_arm64_entries_hand_every_argument_on() {
+        ORIGINAL_3.store(fake_push as *const () as usize, Ordering::Release);
+        // SAFETY: `push_entry_3` takes the helper's `(vec, item)` and calls `ORIGINAL_3`.
+        let push: extern "C" fn(u64, u64) = unsafe { std::mem::transmute(push_entry_3 as Entry) };
+        push(0x1111, 0x2222);
+        assert_eq!(*SEEN.lock().unwrap(), [0x1111, 0x2222]);
+
+        let want = fake_builder(1, 2, 3, 4, 5, 6, 7, 8, 1.5);
+        for (entry, original) in [
+            (user_entry as Entry, &USER_ORIGINAL),
+            (dispatch_entry as Entry, &DISPATCH_ORIGINAL),
+            (submenu_entry as Entry, &SUBMENU_ORIGINAL),
+            (build_entry as Entry, &BUILDER),
+        ] {
+            original.store(fake_builder as *const () as usize, Ordering::Release);
+            // SAFETY: each entry ends in a jump to its original with the registers as they came.
+            let call: Builder = unsafe { std::mem::transmute(entry) };
+            assert_eq!(call(1, 2, 3, 4, 5, 6, 7, 8, 1.5), want);
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn an_arm64_anchor_bl_gives_the_function_to_watch() {
+        // `bl +0x10` (0x94000004), then `bl -0x8` (0x97fffffe), then a `nop`.
+        let code: [u32; 3] = [0x9400_0004, 0x97FF_FFFE, 0xD503_201F];
+        let at = code.as_ptr() as usize;
+        assert_eq!(called_before(&ProcessMemory, at + 4), Some(at + 0x10));
+        assert_eq!(called_before(&ProcessMemory, at + 8), Some(at + 4 - 8));
+        assert_eq!(called_before(&ProcessMemory, at + 12), None);
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
     fn the_anchor_call_gives_the_function_to_watch() {
         // `call +0x10` then the anchor.
         let code = [0xE8u8, 0x10, 0, 0, 0, 0x90];
@@ -2722,6 +2794,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "macos"))]
     fn an_anchor_call_through_a_slot_gives_the_function_in_the_slot() {
         // `call [rip + 2]; nop; nop; <function>`, as Linux calls (3.4.4).
         #[repr(C, align(8))]
