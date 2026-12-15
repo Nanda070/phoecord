@@ -627,8 +627,15 @@ const SERVER_SUBMENU_ID: &[u8] = b"guild-notifications";
 /// [`SERVER_LABEL_AT`] of the record it builds.
 fn server_record(ix: &Index<'_>, builder: usize) -> Found<()> {
     const REACH: usize = 8;
+    let arm64 = matches!(ix.isa, crate::index::Isa::Aarch64);
     let ids = ix.text(SERVER_ANCHOR_ID);
-    let steps = ix.func(builder)?.steps();
+    // Flattened on arm64, where the arguments are set in outlined stubs before the call.
+    let func = ix.func(builder)?;
+    let steps = if arm64 {
+        func.flat_steps()
+    } else {
+        func.steps()
+    };
     let at = steps
         .iter()
         .position(|step| matches!(step.op, Op::Addr { target, .. } if ids.contains(&target)))
@@ -641,6 +648,18 @@ fn server_record(ix: &Index<'_>, builder: usize) -> Found<()> {
             _ => None,
         })
         .ok_or("no item constructor after mark-guild-read")?;
+    if arm64 {
+        let written = arm64_record_writes(ix, constructor);
+        return if written.contains(&(SERVER_ID_AT as usize))
+            && written.contains(&(SERVER_LABEL_AT as usize))
+        {
+            Ok(())
+        } else {
+            Err(format!(
+                "the server item constructor {constructor:#x} writes no id at {SERVER_ID_AT:#x} and label at {SERVER_LABEL_AT:#x}"
+            ))
+        };
+    }
     let func = ix.func(constructor)?;
     let code = ix
         .image
@@ -666,6 +685,53 @@ fn server_record(ix: &Index<'_>, builder: usize) -> Found<()> {
             "the server item constructor {constructor:#x} writes no id at {SERVER_ID_AT:#x} and label at {SERVER_LABEL_AT:#x}"
         ))
     }
+}
+
+/// The record offsets the arm64 code at `start` and the functions it calls (two calls deep, the
+/// 2.0.101321 constructor writing the record in an outlined stub of its own) write or point past:
+/// `str` of an x or q register at `[xN, #off]` and `add xM, xN, #off`, `xN` not `sp` or `x29`.
+/// Each function is read from its start to its first `ret` or unconditional `b`.
+fn arm64_record_writes(ix: &Index<'_>, start: usize) -> Vec<usize> {
+    const WORDS: usize = 96;
+    const DEPTH: usize = 2;
+    let mut found = Vec::new();
+    let mut todo = vec![(start, 0)];
+    let mut seen = Vec::new();
+    while let Some((at, depth)) = todo.pop() {
+        if seen.contains(&at) {
+            continue;
+        }
+        seen.push(at);
+        let Some(code) = ix.image.read(at, WORDS * 4) else {
+            continue;
+        };
+        for (i, word) in code.chunks_exact(4).enumerate() {
+            let word = u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
+            let pc = at + i * 4;
+            let rn = (word >> 5) & 0x1f;
+            let imm12 = ((word >> 10) & 0xfff) as usize;
+            let own = rn != 31 && rn != 29;
+            match word {
+                // str xT, [xN, #imm12 * 8]
+                w if w & 0xffc0_0000 == 0xf900_0000 && own => found.push(imm12 * 8),
+                // str qT, [xN, #imm12 * 16]
+                w if w & 0xffc0_0000 == 0x3d80_0000 && own => found.push(imm12 * 16),
+                // add xD, xN, #imm12 (no shift)
+                w if w & 0xffc0_0000 == 0x9100_0000 && own => found.push(imm12),
+                // bl
+                w if w & 0xfc00_0000 == 0x9400_0000 && depth < DEPTH => {
+                    let off = (((w & 0x03ff_ffff) << 6) as i32 >> 4) as isize;
+                    if let Some(target) = pc.checked_add_signed(off) {
+                        todo.push((target, depth + 1));
+                    }
+                }
+                // ret, b
+                w if w == 0xd65f_03c0 || w & 0xfc00_0000 == 0x1400_0000 => break,
+                _ => {}
+            }
+        }
+    }
+    found
 }
 
 /// The server menu's id dispatcher: the one function other than the builder that loads
