@@ -761,20 +761,20 @@ pub fn target_menu_sites(ix: &Index<'_>, item_size: usize) -> Found<TargetMenuFo
         user: sites(ix, user, item_size, |func, _| user_anchor(ix, func)),
         channel: sites(ix, channel, item_size, |func, push| {
             let helper = channel_helper.clone()?;
-            let steps = func.steps();
+            let steps = func.flat_returns();
             let last = steps
                 .iter()
-                .rposition(|step| step.op == Op::Call(helper))
+                .rposition(|(step, _)| step.op == Op::Call(helper))
                 .ok_or("the channel builder does not call its Copy Link helper")?;
             push_after(&steps, last, push)
         }),
         server: sites_of(ix, server, &server_sizes, |func, push| {
             let keys = ix.text(MARK_AS_READ);
-            let steps = func.steps();
+            let steps = func.flat_returns();
             let at = steps
                 .iter()
                 .position(
-                    |step| matches!(step.op, Op::Addr { target, .. } if keys.contains(&target)),
+                    |(step, _)| matches!(step.op, Op::Addr { target, .. } if keys.contains(&target)),
                 )
                 .ok_or("the server builder loads no MARK_AS_READ")?;
             push_after(&steps, at, push)
@@ -852,19 +852,26 @@ fn record_copy(ix: &Index<'_>, start: usize) -> Option<usize> {
     })
 }
 
-/// The return address of the first call of `push` within [`ANCHOR_REACH`] steps after `at`.
-fn push_after(steps: &[Step], at: usize, push: usize) -> Found<usize> {
+/// The return address of the first call of `push` within [`ANCHOR_REACH`] steps after `at`, of
+/// flattened steps with their return addresses ([`crate::index::Func::flat_returns`]: an arm64
+/// key getter or outlined stub is inlined, and a push that is a stub's tail returns after the
+/// builder's call of the stub).
+fn push_after(steps: &[(Step, usize)], at: usize, push: usize) -> Found<usize> {
     steps[at + 1..]
         .iter()
         .take(ANCHOR_REACH)
-        .find(|step| step.op == Op::Call(push))
-        .map(|step| step.at + usize::from(step.len))
+        .find(|(step, _)| step.op == Op::Call(push))
+        .map(|&(_, after)| after)
         .ok_or_else(|| format!("no push within {ANCHOR_REACH} steps"))
 }
 
-/// Whether `step` is an x86 call through memory or a register (2.0.x calls the callback through a
-/// pointer in `.data`, which the index may already resolve to its target).
+/// Whether `step` is a call through memory or a register (2.0.x calls the callback through a
+/// pointer in `.data`, which the index may already resolve to its target): an x86 `call` that is
+/// not `rel32`, an arm64 `blr`.
 fn indirect_call(ix: &Index<'_>, step: &Step) -> bool {
+    if let Native::Arm64(insn) = step.native {
+        return matches!(insn, crate::arm64::Insn::Blr { .. });
+    }
     matches!(step.native, Native::X86(iced_x86::Mnemonic::Call))
         && ix
             .image
@@ -881,20 +888,20 @@ fn indirect_call(ix: &Index<'_>, step: &Step) -> bool {
 fn user_anchor(ix: &Index<'_>, builder: &Func<'_>) -> Found<usize> {
     const BLOCK: usize = 160;
     let names = ix.text(USER_MENU_NAME);
-    let steps = builder.steps();
+    let steps = builder.flat_returns();
     let at = steps
         .iter()
-        .position(|step| matches!(step.op, Op::Addr { target, .. } if names.contains(&target)))
+        .position(|(step, _)| matches!(step.op, Op::Addr { target, .. } if names.contains(&target)))
         .ok_or("the user builder loads no DMUserContextMenu")?;
     let mut after_callback = false;
     let mut extends = Vec::new();
-    for step in steps[at + 1..].iter().take(BLOCK) {
+    for (step, after) in steps[at + 1..].iter().take(BLOCK) {
         if indirect_call(ix, step) {
             after_callback = true;
         } else if let Op::Call(_) = step.op
             && after_callback
         {
-            extends.push(step.at + usize::from(step.len));
+            extends.push(*after);
             after_callback = false;
         }
     }
@@ -912,8 +919,9 @@ fn key_helper(ix: &Index<'_>, builder: usize, key: &[u8]) -> Found<usize> {
         .calls()
         .into_iter()
         .filter(|&callee| {
+            // Flattened: arm64 loads the key in a getter of its own, inlined here.
             ix.func(callee).is_ok_and(|func| {
-                func.steps().iter().any(
+                func.flat_steps().iter().any(
                     |step| matches!(step.op, Op::Addr { target, .. } if keys.contains(&target)),
                 )
             })
