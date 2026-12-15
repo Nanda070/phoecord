@@ -9,6 +9,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - MessageLogger: where the history is written into a message's text (the proxy transport, so every Linux launch), saving an edit of that message no longer sends the history lines to Discord: the client's editor starts from that text, and the plugin now takes its own lines off the `PATCH` before it goes out.
 - Linux: MessageLogger's history and deletions are drawn under the message, as on Windows, instead of being written into its text. The Linux loader now wraps the message row the structural locators decoded (Sunbird's `MessageRow::render`, with its System V window and app arguments) and subscribes to the proxy's marks (`logger.sub`); before, it wrapped a row that does not hold the message id and never subscribed.
 - Linux: MessageLogger's `deleteStyle = "text"` draws a deleted message's text in red, as on Windows: the body builder's colour hook (`hooks::body_tint`, Sunbird's way) now runs on System V too, prepared with the other view hooks.
+- Linux: a deleted message is red in its body, as on Windows, not only once it had been edited. The Linux loader now turns on the message body's hand-off (`message_body::set_on`) once the body closures are wrapped, and reads the `Div` style accessor in its System V form (`DivStyle::decode_sysv`); before, the red went on a wrapper only, which a body the client had cached did not take.
 
 ## [1.1.0] - 2026-12-14
 

@@ -350,8 +350,51 @@ pub struct DivStyle {
 }
 
 impl DivStyle {
-    /// The shape above in `code`, the accessor's first bytes.
+    /// The shape above in `code`, the accessor's first bytes: Windows x64's, or the same function
+    /// on System V ([`DivStyle::decode_sysv`]).
     pub fn decode(code: &[u8]) -> Option<DivStyle> {
+        Self::decode_win64(code).or_else(|| Self::decode_sysv(code))
+    }
+
+    /// The System V build of the same accessor (Linux Stable 2.0.101321, `0x141cca40`): the `Div`
+    /// in `rdi`, no stack frame, the panic after the `ret`:
+    ///
+    /// ```text
+    /// mov rax, [rdi]; test rax, rax; je ok
+    /// cmp byte [rax + flag], 0; je panic          ; a taken Div
+    /// ok: mov rax, [rdi + boxed]; mov rax, [rax + style]; ret
+    /// ```
+    pub fn decode_sysv(code: &[u8]) -> Option<DivStyle> {
+        let head: &[u8] = &[0x48, 0x8B, 0x07, 0x48, 0x85, 0xC0, 0x74, 0x06, 0x80, 0x78];
+        let rest = code.strip_prefix(head)?;
+        let (
+            &[
+                flag,
+                0x00,
+                0x74,
+                _,
+                0x48,
+                0x8B,
+                0x47,
+                boxed,
+                0x48,
+                0x8B,
+                0x80,
+            ],
+            rest,
+        ) = rest.split_first_chunk::<11>()?
+        else {
+            return None;
+        };
+        let style = u32::from_le_bytes(*rest.first_chunk::<4>()?) as usize;
+        (rest.get(4) == Some(&0xC3)).then_some(DivStyle {
+            flag: flag.into(),
+            boxed: boxed.into(),
+            style,
+        })
+    }
+
+    fn decode_win64(code: &[u8]) -> Option<DivStyle> {
         let head: &[u8] = &[
             0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0x01, 0x48, 0x85, 0xC0, 0x74, 0x06, 0x80, 0x78,
         ];
@@ -902,6 +945,22 @@ mod tests {
         other[3] = 0x38;
         assert_eq!(DivStyle::decode(&other), None);
         assert_eq!(DivStyle::decode(&STABLE_STYLE[..30]), None);
+    }
+
+    /// The same accessor on Linux Stable 2.0.101321 (System V, `0x141cca40`).
+    const LINUX_STABLE_STYLE: [u8; 26] = [
+        0x48, 0x8b, 0x07, 0x48, 0x85, 0xc0, 0x74, 0x06, 0x80, 0x78, 0x10, 0x00, 0x74, 0x0c, 0x48,
+        0x8b, 0x47, 0x08, 0x48, 0x8b, 0x80, 0x10, 0x04, 0x00, 0x00, 0xc3,
+    ];
+
+    #[test]
+    fn the_div_style_accessor_of_linux_stable_is_read() {
+        let windows = DivStyle::decode(&STABLE_STYLE).unwrap();
+        assert_eq!(DivStyle::decode(&LINUX_STABLE_STYLE), Some(windows));
+        let mut other = LINUX_STABLE_STYLE;
+        other[16] = 0x4f;
+        assert_eq!(DivStyle::decode(&other), None);
+        assert_eq!(DivStyle::decode(&LINUX_STABLE_STYLE[..25]), None);
     }
 
     /// Stand-in memory: bytes at addresses.

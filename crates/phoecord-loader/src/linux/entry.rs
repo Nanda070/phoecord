@@ -251,6 +251,15 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             }
             // As on Windows: the rows now say what was deleted or edited and show translations,
             // so the plugins in this process stop writing them into the messages' text.
+            // As on Windows: the row hands MessageLogger's red text and earlier versions to the
+            // message's body only once a closure that draws it is wrapped; until then the red
+            // went on a wrapper only, which a body the client had cached did not take.
+            if crate::hooks::message_body::VIEWS
+                .iter()
+                .any(|view| views.contains(&view.signature()))
+            {
+                crate::hooks::message_body::set_on();
+            }
             if views.contains(&crate::found::View::MessageRow.signature()) {
                 // Linux runs the plugins in the proxy: the rows draw its MessageLogger's marks
                 // (`logger.sub`), so the proxy stops writing the history into the messages'
