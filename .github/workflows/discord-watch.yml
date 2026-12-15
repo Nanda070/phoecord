@@ -95,19 +95,19 @@ jobs:
           def run(*cmd, **kw):
               return subprocess.run(cmd, text=True, capture_output=True, **kw)
 
-          def post(text):
-              r = run("python", "-I", "scripts/discord_watch.py", "post", text)
+          def post(title, desc, url="", kind="info"):
+              r = run("python", "-I", "scripts/discord_watch.py", "post", "--title", title,
+                      "--desc", desc, "--url", url, "--kind", kind)
               if r.returncode:
                   print("post failed:", r.stderr)
 
           sha = run("git", "-C", "src", "rev-parse", "--short", "HEAD").stdout.strip()
           for b in json.load(open("watch/new.json")):
               version, channels, name = b["version"], ", ".join(b["channels"]), b["name"]
-              head = f"{'Recheck' if b['recheck'] else 'New build'}: **{channels.title()}** `{version}` · {name} {b['arch']}"
-              if b["recheck"]:
-                  head += f" (PhoeCord `{os.environ['REF']}` {sha})"
+              head = f"{'Recheck' if b['recheck'] else 'New Discord build'}: {channels.title()} {version} ({name} {b['arch']})"
+              ref = f"\nChecked with PhoeCord `{os.environ['REF']}` ({sha})." if b["recheck"] else ""
               if not b["sigs"]:
-                  post(f"{head}: no locator check on {name} yet")
+                  post(head, f"Reported only: no locator check on {name} yet.{ref}")
               else:
                   out = pathlib.Path(f"watch/sigs-{b['key']}.txt")
                   sigs = run("src/target/release/phoecord", "sigs", b["exe"], env={**os.environ, "NO_COLOR": "1"})
@@ -134,11 +134,12 @@ jobs:
                       run("gh", "issue", "edit", n, "--title", report["title"], "--body", report["body"], check=True)
                       if issue["state"] != "OPEN":
                           run("gh", "issue", "reopen", n, check=True)
+                  num = link.rstrip("/").rsplit("/", 1)[-1] if link else ""
                   if report["all"]:
-                      post(f"{head}: ✅ every locator found ({report['found']}/{report['total']})")
+                      post(head, f"Every locator found: **{report['found']} of {report['total']}**.{ref}", link, "ok")
                   else:
-                      post(f"{head}: {report['found']}/{report['total']} locators, "
-                           f"{report['total'] - report['found']} missed · <{link}>")
+                      post(head, f"**{report['found']} of {report['total']}** locators found, "
+                                 f"**{report['total'] - report['found']}** missed: [#{num}]({link}).{ref}", link, "missed")
                   has_table = re.search(r'^\[build\."' + re.escape(version) + r'(\.0)?(\+[0-9a-f]+)?"\]',
                                         pathlib.Path("signatures/phoenix.toml").read_text(), re.M)
                   if b["platform"] == "win" and report["all"] and has_table and "stable" in b["channels"]:

@@ -12,7 +12,8 @@ reads no Mach-O yet.
         # JSON list of builds to check; SPEC: all, a version, a channel or a platform
     python scripts/discord_watch.py report SIGS_OUTPUT VERSION CHANNELS [--platform NAME]
         # issue title, title prefix and body
-    python scripts/discord_watch.py post TEXT   # one message to the DISCORD_BUILDS_WEBHOOK URL
+    python scripts/discord_watch.py post --title T [--desc D] [--url U] [--kind missed|ok|info]
+        # one GitHub-style embed to the DISCORD_BUILDS_WEBHOOK URL
     python scripts/discord_watch.py bump VERSION CHANNEL    # rewrites signatures/discord.json
 
 Standard library only, apart from `brotli` for the package (`pip install brotli`).
@@ -209,15 +210,31 @@ def cmd_report(args):
                       "all": found == total and total > 0}))
 
 
+# The embed colours of GitHub's own Discord feed: orange for something to look at, green when
+# every locator is found, grey for a build only reported.
+COLORS = {"missed": 0xEB6420, "ok": 0x2DA44E, "info": 0x6E7681}
+ACTIONS_ICON = "https://avatars.githubusercontent.com/in/15368?v=4"
+
+
 def cmd_post(args):
+    """One embed shaped like GitHub's own Discord feed, to the DISCORD_BUILDS_WEBHOOK URL."""
     url = os.environ.get("DISCORD_BUILDS_WEBHOOK", "").strip()
     if not url:
         print("no DISCORD_BUILDS_WEBHOOK, not posted", file=sys.stderr)
         return
     if not re.match(r"^https://(discord\.com|discordapp\.com)/api/webhooks/\d+/[\w-]+$", url):
         sys.exit("DISCORD_BUILDS_WEBHOOK is not a Discord webhook URL")
-    data = json.dumps({"content": args.text[:2000], "allowed_mentions": {"parse": []},
-                       "flags": 4}).encode()
+    embed = {
+        "author": {"name": "github-actions[bot]", "icon_url": ACTIONS_ICON,
+                   "url": "https://github.com/Nanda070/phoecord/actions/workflows/discord-watch.yml"},
+        "title": f"[Nanda070/phoecord] {args.title}"[:256],
+        "description": args.desc[:4000],
+        "color": COLORS.get(args.kind, COLORS["info"]),
+    }
+    if args.url:
+        embed["url"] = args.url
+    data = json.dumps({"username": "GitHub Actions", "avatar_url": ACTIONS_ICON,
+                       "embeds": [embed], "allowed_mentions": {"parse": []}}).encode()
     req = urllib.request.Request(url, data=data, method="POST",
                                  headers={"Content-Type": "application/json", "User-Agent": AGENT})
     with urllib.request.urlopen(req, timeout=60):
@@ -265,7 +282,10 @@ def main():
     r.add_argument("channels")
     r.add_argument("--platform", default="Windows")
     po = sub.add_parser("post")
-    po.add_argument("text")
+    po.add_argument("--title", required=True)
+    po.add_argument("--desc", default="")
+    po.add_argument("--url", default="")
+    po.add_argument("--kind", choices=sorted(COLORS), default="info")
     b = sub.add_parser("bump")
     b.add_argument("version")
     b.add_argument("channel")
