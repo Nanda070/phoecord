@@ -195,18 +195,14 @@ mod tests {
     #[test]
     fn the_arm64_opening_is_the_test_and_the_move_with_a_jump_table() {
         let nop = 0xD503_201F;
-        let code = words(&[
-            nop,
-            TST_STATUS,
-            nop,
-            KEEP_STATUS | 20,
-            nop,
-            0xD61F_0140,
-        ]);
+        let code = words(&[nop, TST_STATUS, nop, KEEP_STATUS | 20, nop, 0xD61F_0140]);
         assert_eq!(arm64_opening(&code), Some((4, 12)));
         // No jump table, or no test: not the geometry function.
         assert_eq!(arm64_opening(&code[..20]), None);
-        assert_eq!(arm64_opening(&words(&[nop, KEEP_STATUS | 20, 0xD61F_0140])), None);
+        assert_eq!(
+            arm64_opening(&words(&[nop, KEEP_STATUS | 20, 0xD61F_0140])),
+            None
+        );
     }
 
     #[test]

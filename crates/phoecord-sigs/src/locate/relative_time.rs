@@ -15,6 +15,8 @@ use crate::{
 
 /// The source file both functions are written in, as Windows builds name it.
 const SOURCE: &str = "intl/src\\relative.rs";
+/// The same, as macOS and Linux builds name it.
+const SOURCE_ARM64: &str = "intl/src/relative.rs";
 /// `addsd xmm0, [rip + disp32]`.
 const ADDSD_XMM0_RIP: [u8; 4] = [0xF2, 0x0F, 0x58, 0x05];
 /// The `floor` dispatcher's SSE4.1 body: `roundsd xmm0, xmm0, 9` (toward −∞, inexact
@@ -41,6 +43,9 @@ pub struct RelativeTime {
 /// Eight patches, in this order: the six `call round` of `relativeTime` and the next-change
 /// function's one made `call floor`, then its `0.5` read at a `1.0`.
 pub fn floor_patches(ix: &Index<'_>) -> Found<[CodePatch; 8]> {
+    if ix.isa == Isa::Aarch64 {
+        return floor_patches_arm64(ix);
+    }
     let found = relative_time(ix)?;
     let rounds = round_calls(ix, found.relative, found.round)?;
     let call = |site: usize| CodePatch::at(ix, site + 1, &rel32(site + 5, found.floor)?);
@@ -55,6 +60,107 @@ pub fn floor_patches(ix: &Index<'_>) -> Found<[CodePatch; 8]> {
         call(rounds[5])?,
         call(found.next_round)?,
         CodePatch::at(ix, found.next_addsd + 4, &addsd_disp)?,
+    ])
+}
+
+/// `frinta dN, dM` (round half away from zero) is `0x1E66_4000 | M << 5 | N`; `frintm` (floor) is
+/// the same with `0x1E65_4000`.
+const FRINTA_MASK: u32 = 0xFFFF_FC00;
+const FRINTA: u32 = 0x1E66_4000;
+const FRINTM: u32 = 0x1E65_4000;
+/// `fmov dN, #0.5` is `0x1E6C_1000 | N`; `fmov dN, #1.0` is `0x1E6E_1000 | N`.
+const HALF_MASK: u32 = 0xFFFF_FFE0;
+const HALF: u32 = 0x1E6C_1000;
+const ONE: u32 = 0x1E6E_1000;
+/// How many instructions after the next-change function's `frinta` the `0.5` is loaded.
+const HALF_WITHIN: usize = 3;
+
+/// The words of the code at `[start, end)` with their addresses.
+fn code_words(ix: &Index<'_>, start: usize, end: usize) -> Vec<(usize, u32)> {
+    ix.image
+        .read(start, end - start)
+        .map_or_else(Vec::new, |code| {
+            code.chunks_exact(4)
+                .enumerate()
+                .map(|(i, w)| (start + 4 * i, u32::from_le_bytes([w[0], w[1], w[2], w[3]])))
+                .collect()
+        })
+}
+
+/// [`floor_patches`] on arm64 (macOS 2.0.101321), where `round` is the inline `frinta`: the
+/// next-change function (in `intl/src/relative.rs`) rounds `x / unit` with one and adds `0.5` right
+/// after; the function it calls that holds exactly [`ROUNDS`] `frinta` is `relativeTime`. Each
+/// `frinta` becomes `frintm` (floor, the same registers) and the `fmov dN, #0.5` becomes `#1.0`.
+fn floor_patches_arm64(ix: &Index<'_>) -> Found<[CodePatch; 8]> {
+    let mut next = Vec::new();
+    for func in ix.source(SOURCE_ARM64).iter() {
+        let words = code_words(ix, func.start, func.end);
+        for (i, &(at, w)) in words.iter().enumerate() {
+            if w & FRINTA_MASK != FRINTA {
+                continue;
+            }
+            let half = words[i + 1..]
+                .iter()
+                .take(HALF_WITHIN)
+                .find(|&&(_, w)| w & HALF_MASK == HALF);
+            if let Some(&(half_at, _)) = half {
+                next.push((func.start, at, half_at));
+            }
+        }
+    }
+    next.sort_unstable();
+    next.dedup();
+    let [(owner, round_at, half_at)] = next[..] else {
+        return Err(format!(
+            "relative time: {} `round(x) + 0.5` sites, not 1",
+            next.len()
+        ));
+    };
+    let func = ix
+        .function(owner)
+        .ok_or("the next-change function has no bounds")?;
+    let mut relative = Vec::new();
+    for callee in func.calls() {
+        let Some(f) = ix.function(callee).filter(|f| f.start == callee) else {
+            continue;
+        };
+        let rounds = code_words(ix, f.start, f.end)
+            .into_iter()
+            .filter(|&(_, w)| w & FRINTA_MASK == FRINTA)
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>();
+        if rounds.len() == ROUNDS {
+            relative.push(rounds);
+        }
+    }
+    relative.sort_unstable();
+    relative.dedup();
+    let [rounds] = &relative[..] else {
+        return Err(format!(
+            "relativeTime: {} candidates with {ROUNDS} rounds, not 1",
+            relative.len()
+        ));
+    };
+    let floor = |at: usize| -> Found<CodePatch> {
+        let w = ix
+            .image
+            .read_u32(at)
+            .ok_or_else(|| format!("{at:#x} is unmapped"))?;
+        CodePatch::at(ix, at, &(FRINTM | (w & !FRINTA_MASK)).to_le_bytes())
+    };
+    let half = {
+        let w = ix.image.read_u32(half_at).ok_or("the 0.5 is unmapped")?;
+        CodePatch::at(ix, half_at, &(ONE | (w & !HALF_MASK)).to_le_bytes())?
+    };
+    Ok([
+        floor(rounds[0])?,
+        floor(rounds[1])?,
+        floor(rounds[2])?,
+        floor(rounds[3])?,
+        floor(rounds[4])?,
+        floor(rounds[5])?,
+        floor(round_at)?,
+        half,
     ])
 }
 
@@ -197,6 +303,15 @@ fn rel32(next: usize, to: usize) -> Found<[u8; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_arm64_words_are_floor_for_round_and_one_for_half() {
+        // `frinta d1, d1` -> `frintm d1, d1`; `fmov d2, #0.5` -> `fmov d2, #1.0`.
+        assert_eq!(FRINTM | (0x1E66_4021 & !FRINTA_MASK), 0x1E65_4021);
+        assert_eq!(ONE | (0x1E6C_1002 & !HALF_MASK), 0x1E6E_1002);
+        assert_eq!(0x1E66_4021 & FRINTA_MASK, FRINTA);
+        assert_eq!(0x1E6C_1002 & HALF_MASK, HALF);
+    }
 
     #[test]
     fn dispatchers_are_read_with_their_sse41_target() {
