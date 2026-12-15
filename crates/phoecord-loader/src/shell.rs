@@ -20,13 +20,19 @@ pub fn register_outside() {
     // 2.3.18: PictureInPicture plays a video in a window of PhoeCord's own.
     phoecord_plugins::outside::set_player(crate::video_window::open);
     // P.26: AddAttachments asks for a file in the system's open dialog.
-    #[cfg(all(feature = "dll", any(windows, target_os = "linux")))]
+    #[cfg(all(
+        feature = "dll",
+        any(windows, target_os = "linux", target_os = "macos")
+    ))]
     phoecord_plugins::outside::set_picker(pick_file);
 }
 
 /// Shows the open dialog on a thread of its own (it waits for the user) and hands `done` the
 /// file, read whole when it is at most `max` bytes.
-#[cfg(all(feature = "dll", any(windows, target_os = "linux")))]
+#[cfg(all(
+    feature = "dll",
+    any(windows, target_os = "linux", target_os = "macos")
+))]
 fn pick_file(title: &str, max: u64, done: phoecord_plugins::outside::Picked) -> bool {
     use phoecord_plugins::outside::Pick;
     let title = title.to_string();
@@ -110,7 +116,18 @@ fn shell_open(url: &str) -> bool {
             .spawn()
             .is_ok()
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    // macOS (P.89): `open` hands the link to the default browser or app and returns at once.
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(url)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .is_ok()
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = url;
         false

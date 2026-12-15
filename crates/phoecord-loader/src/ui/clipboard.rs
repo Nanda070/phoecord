@@ -9,11 +9,37 @@ pub fn copy_text(text: &str) -> bool {
     {
         windows::copy(text)
     }
-    #[cfg(not(windows))]
+    // macOS (P.89): `pbcopy` reads the text on its input and puts it on the general pasteboard.
+    #[cfg(target_os = "macos")]
+    {
+        pbcopy(text)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = text;
         false
     }
+}
+
+/// Puts `text` on macOS's pasteboard through `pbcopy`; `false` when it could not be run.
+#[cfg(target_os = "macos")]
+fn pbcopy(text: &str) -> bool {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let Ok(mut child) = Command::new("pbcopy")
+        .env("LANG", "en_US.UTF-8")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let wrote = child
+        .stdin
+        .take()
+        .is_some_and(|mut stdin| stdin.write_all(text.as_bytes()).is_ok());
+    child.wait().is_ok_and(|s| s.success()) && wrote
 }
 
 use std::sync::atomic::{AtomicU32, Ordering};

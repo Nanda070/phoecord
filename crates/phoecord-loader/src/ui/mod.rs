@@ -48,10 +48,13 @@ pub mod context_menu;
 pub mod contrast;
 #[cfg(all(feature = "dll", windows))]
 pub mod file_dialog;
-/// The settings section's dialogs on Linux (3.4.4): `zenity` or `kdialog`; on macOS (P.89) the
-/// same, until it has dialogs of its own.
-#[cfg(all(feature = "dll", any(target_os = "linux", target_os = "macos")))]
+/// The settings section's dialogs on Linux (3.4.4): `zenity` or `kdialog`.
+#[cfg(all(feature = "dll", target_os = "linux"))]
 #[path = "file_dialog_unix.rs"]
+pub mod file_dialog;
+/// The same on macOS (P.89): the system's own dialogs, through `osascript`.
+#[cfg(all(feature = "dll", target_os = "macos"))]
+#[path = "file_dialog_mac.rs"]
 pub mod file_dialog;
 /// ImageZoom in the client's media viewer (task 2.3.18): the zoom and lens decisions.
 #[cfg(feature = "dll")]
