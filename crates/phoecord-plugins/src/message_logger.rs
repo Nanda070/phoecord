@@ -30,7 +30,9 @@
 //! ([`Marks::show_in_rows`]) the row draws the red text and the lines from [`Mark`], and the
 //! message's text is left alone. Elsewhere (the proxy transport) the lines are written into the
 //! message's text as Discord markup (`-# Deleted · <t:…:t>`), since nothing else reaches the
-//! screen; red cannot be written into text.
+//! screen; red cannot be written into text. The client's editor starts from that text, so when
+//! the user saves an edit of such a message the plugin takes its own lines off the `PATCH`
+//! (`strip_edit`): the history is never sent to Discord.
 //!
 //! Not as in Sunbird: Sunbird reads a message deleted before it saw it from Phoenix's own message
 //! store (SQLite) and names mentions in the history from it; PhoeCord has no access to that store,
@@ -929,6 +931,43 @@ fn wants_dispatch(name: &str) -> bool {
 }
 
 /// `GET /channels/{id}/messages`: history the client loaded, which we learn from.
+/// `PATCH /channels/{channel}/messages/{id}`, the client saving an edit: the message's id.
+fn edit_route(method: &str, route: &str) -> Option<u64> {
+    if method != "PATCH" {
+        return None;
+    }
+    match route
+        .trim_matches('/')
+        .split('/')
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["channels", _, "messages", id] => id.parse().ok(),
+        _ => None,
+    }
+}
+
+/// `typed` without the lines `added` wrote under a message's text: the whole block when the user
+/// left it as it was, else every trailing line that is one of its stamped lines (the user
+/// deleted some). `None` when there is nothing to take off.
+fn without_added(typed: &str, added: &str) -> Option<String> {
+    let trimmed = typed.trim_end();
+    if let Some(text) = trimmed.strip_suffix(added) {
+        let text = text.strip_suffix('\n').unwrap_or(text);
+        return Some(text.trim_end().to_string());
+    }
+    let ours: HashSet<&str> = added.lines().filter(|l| l.contains("<t:")).collect();
+    let mut lines: Vec<&str> = trimmed.lines().collect();
+    let before = lines.len();
+    while lines
+        .last()
+        .is_some_and(|l| l.trim().is_empty() || ours.contains(l.trim_end()))
+    {
+        lines.pop();
+    }
+    (lines.len() != before).then(|| lines.join("\n").trim_end().to_string())
+}
+
 fn wants_history(method: &str, route: &str) -> bool {
     method == "GET"
         && route.trim_end_matches('/').ends_with("/messages")
@@ -1349,24 +1388,11 @@ impl MessageLogger {
 
     fn shown_with_lines(&self, host: &dyn Host, s: &Settings, e: &Logged) -> Val {
         let mut shown = e.msg.clone();
-        if self.marks.in_rows() {
-            return shown;
-        }
-        let Some(mark) = Self::mark_of(host, s, e) else {
+        let Some(added) = self.added_lines(host, s, e) else {
             return shown;
         };
         let text = content_of(&e.msg).unwrap_or_default();
-        let mut lines = vec![text];
-        if !mark.changes.is_empty() {
-            lines.push(history_markup(host, &mark.changes));
-        }
-        if let Some(at) = mark.deleted_at {
-            lines.push(format!(
-                "-# {}",
-                host.t("note-deleted", &[("time", &stamp(at))])
-            ));
-        }
-        let body = lines
+        let body = [text, added]
             .into_iter()
             .filter(|l| !l.is_empty())
             .collect::<Vec<_>>()
@@ -1378,6 +1404,59 @@ impl MessageLogger {
             .unwrap_or(Val::Str(body));
         shown.set("content", content);
         shown
+    }
+
+    /// The lines [`Self::shown_with_lines`] writes under the message's text (its history and
+    /// "Deleted · time"), or `None` when it writes none.
+    fn added_lines(&self, host: &dyn Host, s: &Settings, e: &Logged) -> Option<String> {
+        if self.marks.in_rows() {
+            return None;
+        }
+        let mark = Self::mark_of(host, s, e)?;
+        let mut lines = Vec::new();
+        if !mark.changes.is_empty() {
+            lines.push(history_markup(host, &mark.changes));
+        }
+        if let Some(at) = mark.deleted_at {
+            lines.push(format!(
+                "-# {}",
+                host.t("note-deleted", &[("time", &stamp(at))])
+            ));
+        }
+        let added = lines.join("\n");
+        (!added.is_empty()).then_some(added)
+    }
+
+    /// The user saves an edit of message `id`: the client's editor starts from the text the
+    /// client holds, which carries the history lines this plugin wrote into it, so they would be
+    /// sent to Discord and shown to everyone. Takes them off `body`'s `content`.
+    fn strip_edit(
+        &self,
+        host: &dyn Host,
+        s: &Settings,
+        st: &State,
+        id: u64,
+        body: &mut Val,
+    ) -> bool {
+        let Some(added) = st
+            .logged
+            .get(&id)
+            .and_then(|e| self.added_lines(host, s, e))
+        else {
+            return false;
+        };
+        let Some(typed) = content_of(body) else {
+            return false;
+        };
+        let Some(kept) = without_added(&typed, &added) else {
+            return false;
+        };
+        let content = body
+            .get("content")
+            .map(|c| like(c, &kept))
+            .unwrap_or(Val::Str(kept));
+        body.set("content", content);
+        true
     }
 
     /// `id` was deleted: `Some(the message to keep showing)`, or `None` to let the deletion
@@ -1922,6 +2001,7 @@ impl Plugin for MessageLogger {
         match event {
             EventKind::Dispatch { name } => wants_dispatch(name),
             EventKind::RestResponse { method, route } => wants_history(method, route),
+            EventKind::RestRequest { method, route } => edit_route(method, route).is_some(),
             EventKind::Ui { name } => matches!(*name, "menu_action" | "modal_action"),
             _ => false,
         }
@@ -1967,6 +2047,19 @@ impl Plugin for MessageLogger {
                 self.clear_all(host, &s, st);
                 Verdict::Pass
             }
+            Event::RestRequest {
+                method,
+                route,
+                body: Some(body),
+            } => match edit_route(method, route) {
+                Some(id) if self.strip_edit(host, &s, st, id, body) => {
+                    host.log(&format!(
+                        "message_logger: took the history lines off your edit of message {id}"
+                    ));
+                    Verdict::Changed
+                }
+                _ => Verdict::Pass,
+            },
             Event::RestResponse {
                 method,
                 route,

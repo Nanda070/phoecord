@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- MessageLogger: where the history is written into a message's text (the proxy transport, so every Linux launch), saving an edit of that message no longer sends the history lines to Discord: the client's editor starts from that text, and the plugin now takes its own lines off the `PATCH` before it goes out.
+
 ## [1.1.0] - 2026-12-14
 
 Platform indicators and Spotify controls draw Discord's own icons instead of emoji.

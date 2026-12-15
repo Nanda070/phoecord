@@ -1216,3 +1216,58 @@ fn a_restored_message_never_carries_a_mention_in_rows_either() {
     assert_eq!(d.str_at(&["t"]), Some("MESSAGE_CREATE"));
     assert_inert(d.at(&["d"]).unwrap());
 }
+
+/// Saves an edit of message `id` with `content`, as the client sends it.
+fn save_edit(p: &MessageLogger, h: &mut TestHost, id: u64, content: &str) -> (Verdict, Val) {
+    let mut body = Val::Map(vec![(Val::Str("content".into()), Val::Str(content.into()))]);
+    let route = format!("/channels/9/messages/{id}");
+    let verdict = p.on_event(
+        h,
+        Event::RestRequest {
+            method: "PATCH",
+            route: &route,
+            body: Some(&mut body),
+        },
+    );
+    (verdict, body)
+}
+
+#[test]
+fn the_history_lines_never_go_out_with_your_edit() {
+    let (p, marks) = text_mode();
+    let mut h = host();
+    create(&p, &mut h, 61, 9, 2, "one");
+    edit(&p, &mut h, 61, 9, "two");
+    edit(&p, &mut h, 61, 9, "three");
+    let at = |i: usize| marks.get(61).unwrap().changes[i].at / 1000;
+    let (one, two) = (
+        format!("-# one · edited <t:{}:t>", at(0)),
+        format!("-# two · edited <t:{}:t>", at(1)),
+    );
+    // Left as the editor showed it, a new text typed above: only the new text goes out.
+    let (v, b) = save_edit(&p, &mut h, 61, &format!("four\n{one}\n{two}"));
+    assert_eq!(v, Verdict::Changed);
+    assert_eq!(b.str_at(&["content"]), Some("four"));
+    // Some lines deleted by hand: the ones left are taken off too.
+    let (v, b) = save_edit(&p, &mut h, 61, &format!("four\n{one}\n"));
+    assert_eq!(v, Verdict::Changed);
+    assert_eq!(b.str_at(&["content"]), Some("four"));
+    // A text of the user's own is left alone.
+    let (v, b) = save_edit(&p, &mut h, 61, "four\n-# my own subtext");
+    assert_eq!(v, Verdict::Pass);
+    assert_eq!(b.str_at(&["content"]), Some("four\n-# my own subtext"));
+    // A message with no history, and the rows drawing it: nothing to take off.
+    assert_eq!(save_edit(&p, &mut h, 99, "x").0, Verdict::Pass);
+    let (p, _) = in_rows();
+    create(&p, &mut h, 62, 9, 2, "one");
+    edit(&p, &mut h, 62, 9, "two");
+    assert_eq!(save_edit(&p, &mut h, 62, "two").0, Verdict::Pass);
+}
+
+#[test]
+fn edit_routes() {
+    assert_eq!(edit_route("PATCH", "/channels/9/messages/61"), Some(61));
+    assert_eq!(edit_route("GET", "/channels/9/messages/61"), None);
+    assert_eq!(edit_route("PATCH", "/channels/9/messages"), None);
+    assert!(without_added("a", "-# b · edited <t:1:t>").is_none());
+}
