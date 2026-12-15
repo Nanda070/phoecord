@@ -26,6 +26,7 @@ BetterGifPicker: the GIF picker opens on your favourites.
 - Linux: MessageLogger's history and deletions are drawn under the message, as on Windows, instead of being written into its text. The Linux loader now wraps the message row the structural locators decoded (Sunbird's `MessageRow::render`, with its System V window and app arguments) and subscribes to the proxy's marks (`logger.sub`); before, it wrapped a row that does not hold the message id and never subscribed.
 - Linux: MessageLogger's `deleteStyle = "text"` draws a deleted message's text in red, as on Windows: the body builder's colour hook (`hooks::body_tint`, Sunbird's way) now runs on System V too, prepared with the other view hooks.
 - Linux: a deleted message is red in its body, as on Windows, not only once it had been edited. The Linux loader now turns on the message body's hand-off (`message_body::set_on`) once the body closures are wrapped, and reads the `Div` style accessor in its System V form (`DivStyle::decode_sysv`); before, the red went on a wrapper only, which a body the client had cached did not take.
+- HideNitroClutter (Phoenix, off by default): hides the quest card above the account panel (`questCard`) and the Nitro Home, Shop and Quests rows above the DM list (`nitro`, `shop`, `quests`), and on request the "In case you missed it" row (`icymi`); the rows leave no gap. A change needs a client restart. The rows are hidden on Linux only for now; the quest card on Linux and Windows
 
 ## [1.1.0] - 2026-12-14
 
