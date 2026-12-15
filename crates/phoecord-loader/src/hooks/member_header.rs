@@ -57,9 +57,7 @@ pub const fn pack(rgb: u32) -> u32 {
 /// The colour for the group whose key words are `keys`: the first key that is a role with a
 /// colour, by `colour`.
 pub fn role_colour(keys: [u64; 2], colour: impl Fn(u64) -> Option<u32>) -> Option<u32> {
-    keys.into_iter()
-        .filter(|&key| key != 0)
-        .find_map(|key| colour(key))
+    keys.into_iter().filter(|&key| key != 0).find_map(colour)
 }
 
 /// The palette the theme lookup's result `theme` holds, as the header builder picks it: by the
