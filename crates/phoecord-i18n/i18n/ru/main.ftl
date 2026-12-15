@@ -227,6 +227,7 @@ plugin-desc-client_theme = Один цвет для всего клиента: �
 plugin-desc-fix_codeblock_gap = Убирает пустую строку между блоком кода и текстом под ним
 plugin-desc-image_link = Не прячет ссылки на картинки в сообщениях, даже если в сообщении больше ничего нет
 plugin-desc-plain_folder_icon = Значок папки вместо маленьких иконок серверов в свёрнутой папке (Phoenix, нужен перезапуск; пока не работает на Discord 2.0 / Stable, исправление в работе)
+plugin-desc-mention_avatars = Аватар пользователя рядом с его @упоминанием в сообщениях (Phoenix, нужен перезапуск)
 plugin-desc-no_mosaic = Картинки сообщения друг под другом вместо сетки (Phoenix, нужен перезапуск)
 plugin-desc-character_counter = Счётчик символов в поле ввода сообщения (Phoenix)
 plugin-desc-hide_composer_buttons = Скрывает кнопку подарка Nitro в строке сообщения (Phoenix)

@@ -138,6 +138,8 @@ pub mod image;
 pub mod image_zoom;
 /// The UI kit's nodes as the client's elements (task 2.4.9).
 pub mod kit_draw;
+/// MentionAvatars: an avatar beside a user mention in messages (P.36).
+pub mod mention_avatars;
 /// Which plugin entries a context menu draws for its message or channel.
 #[cfg(native_hooks)]
 pub mod menu_gate;

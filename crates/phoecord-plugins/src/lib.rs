@@ -74,6 +74,7 @@ pub mod implicit_relationships;
 pub mod jump_to_top;
 pub mod keyword_notify;
 pub mod member_count;
+pub mod mention_avatars;
 pub mod menu_gate;
 pub mod message_click_actions;
 pub mod message_latency;
@@ -2031,6 +2032,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(image_link::ImageLink::new()),
         Box::new(no_mosaic::NoMosaic::new()),
         Box::new(plain_folder_icon::PlainFolderIcon::new()),
+        Box::new(mention_avatars::MentionAvatars::new()),
         Box::new(no_accidental_calls::NoAccidentalCalls::new()),
         Box::new(send_and_forget::SendAndForget::new()),
         Box::new(no_onboarding_delay::NoOnboardingDelay::new()),
