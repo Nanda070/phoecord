@@ -45,6 +45,12 @@ pub struct FolderGrid {
     /// Whether [`Self::grid`] takes [`MEDIA_BADGE`] as a `&str` just before
     /// `cx`, which the folder hands it since 2.0.100825.
     pub takes_name: bool,
+    /// Windows x64 only: `drop_in_place::<ImageSource>(&mut source)`, which a layer
+    /// [`Self::layer`] does not take is dropped with (the layer starts with its source). The
+    /// grid returns a finished element, not the mask, so a hook cannot push a picture onto the
+    /// mask the grid builds: it takes over the grid's own `layer` calls instead.
+    #[serde(default)]
+    pub drop_source: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -118,6 +124,9 @@ impl FolderGrid {
              {LAYER_BYTES:#x} from {SOURCE_BYTES:#x}",
                 layout.size, layout.source, layout.fields
             ));
+        }
+        if isa == (Isa::X86_64 { win64: true }) && self.drop_source.is_none() {
+            return Err("the folder grid's layer has no drop to take it over with".to_owned());
         }
         let id = if let Some(id) = self.id {
             id
@@ -227,6 +236,8 @@ pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
     crate::locate::entry_hookable(ix, grid)?;
 
     let (layer, mut layout) = layer_push(ix, grid)?;
+    crate::locate::entry_hookable(ix, layer)?;
+    let drop_source = drop_source(ix, layer)?;
     let (size, mask_size) = push_sizes(ix, layer)?;
     let least = layout.fields + 2 * FIELDS;
     if size < least {
@@ -259,7 +270,52 @@ pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
         folder_id,
         id,
         takes_name,
+        drop_source,
     })
+}
+
+/// How many funclets after `BlobMask::layer` are looked at.
+const FUNCLETS: usize = 4;
+/// The longest funclet, in bytes: it loads one frame slot and calls one function.
+const FUNCLET_BYTES: usize = 0x40;
+
+/// On Windows x64, `drop_in_place::<ImageSource>`: `layer` unwinds a panic with two funclets, one
+/// dropping the layer it was given and one the mask, whose drop loops over its layers (0x38 bytes
+/// each) calling the first's. The layer's drop is the one callee another funclet's callee also calls.
+fn drop_source(ix: &Index<'_>, layer: usize) -> Found<Option<usize>> {
+    if ix.isa != (Isa::X86_64 { win64: true }) {
+        return Ok(None);
+    }
+    let mut callees = Vec::new();
+    let mut next = ix.func(layer)?.next();
+    for _ in 0..FUNCLETS {
+        let Some(func) = next else { break };
+        let calls = func.calls();
+        if func.size() > FUNCLET_BYTES || calls.len() != 1 {
+            break;
+        }
+        callees.push(calls[0]);
+        next = func.next();
+    }
+    let mut drops = callees
+        .iter()
+        .copied()
+        .filter(|&callee| {
+            callees.iter().any(|&other| {
+                other != callee
+                    && ix
+                        .func(other)
+                        .is_ok_and(|func| func.calls().contains(&callee))
+            })
+        })
+        .collect::<Vec<_>>();
+    drops.sort_unstable();
+    drops.dedup();
+    one(
+        &format!("the drop of a layer {layer:#x} unwinds with"),
+        &drops,
+    )
+    .map(Some)
 }
 
 /// The one call in `grid` taking a frame slot that holds a layer.

@@ -977,6 +977,7 @@ impl Targets {
                 layer: rva(g.layer),
                 source: rva(g.source),
                 folder_id: rva(g.folder_id),
+                drop_source: g.drop_source.map(rva),
                 ..g
             }),
             taskbar_overlay: crate::locate::system_badge::taskbar_overlay(ix).map(rva),
