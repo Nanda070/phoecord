@@ -6,10 +6,14 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- macOS (Apple Silicon, P.89): PhoeCord's loader and settings page now run inside Discord Phoenix, so the on-screen plugins work on a Mac. `phoecord launch --channel phoenix` starts a re-signed copy of Phoenix with the loader inserted (Discord's own app is not changed); PhoeCord's page and the plugin list are drawn and styled in the client, and the plugins found on arm64 are AlwaysAnimate, NoAnimations, ShowAllRoles, MoreQuickReactions, FakeNitro's stream quality, StreamerModeOnStream, NoPendingCount, DisableCallIdle and the sound player; the plugins that still need x86-64-only locators stay off on macOS (#884)
+- macOS: when the system hides Discord's data folder from PhoeCord (so a Phoenix inside it is not listed), the Install tab says so and opens System Settings at Full Disk Access; **Choose folder…** also takes that folder (`~/Library/Application Support/discord`) itself.
+- The macOS setup now adds a launcher to `~/Applications` (`Discord <channel> (PhoeCord).app`, with PhoeCord's icon) that starts Discord through PhoeCord with no Terminal — from Launchpad, Spotlight or the Dock — matching the Windows Start-menu shortcut and the Linux `.desktop` entry. The bundle's executable runs `phoecord launch --channel <c>`; `LSUIElement` keeps it out of the Dock while it runs, and `uninstall` removes the whole `.app`.
 - MentionAvatars (`[plugins.mention_avatars]`, Phoenix, off by default, restart needed): a user's avatar beside their @mention in messages, as Vencord's; Discord's default avatar for a user the client has not been told about yet. Found on Stable 2.0.101321 only; not checked live yet (P.36)
 
 ### Fixed
 
+- macOS: Repair, or setting up again with a new PhoeCord.app, now reloads the proxy's LaunchAgent. Before, launchd kept running the old proxy it had loaded first, so the new build's loader could not reach it.
 - MessageLogger: the "History (n)" / "Hide history" link, and the other text links PhoeCord draws ("Show", "Hide"), are easier to click: the hit area is the text plus 8 px sideways and 4 px above and below, with the same look and place.
 - macOS UI (P.89): PhoeCord now carries Phoenix's sign-in path past the "No Access" screen on Apple Silicon, the same screen the Windows build hooks for a gated account. The `access gate` structural locator already found the read on the macOS Mach-O; the loader now patches it to answer "no gate" at start, so an account Discord has gated reaches the client in the re-signed copy. `[phoenix] access_gate = false` leaves the read as it is. `loader.log` records the read's address and whether the patch went in.
 - macOS (P.89): `phoecord launch` finds the loader's targets in the Phoenix copy before it starts it, when this build has no cached result (about ten seconds, once after an update). Before, the loader did it after Discord's window was up, and Discord's "No Access" screen showed for that time.
@@ -33,12 +37,9 @@ BetterGifPicker and HideNitroClutter; MessageLogger on Linux draws its marks und
 
 - BetterGifPicker (`[plugins.better_gif_picker]`, off by default, restart needed): the GIF picker opens on your favourites instead of trending and the categories, as Vencord's; Back still goes to the front page (P.27)
 - HideNitroClutter (Phoenix, off by default): hides the quest card above the account panel (`questCard`) and the Nitro Home, Shop and Quests rows above the DM list (`nitro`, `shop`, `quests`), and on request the "In case you missed it" row (`icymi`); the rows leave no gap. A change needs a client restart. The rows are hidden on Linux only for now; the quest card on Linux and Windows
-- macOS: when the system hides Discord's data folder from PhoeCord (so a Phoenix inside it is not listed), the Install tab says so and opens System Settings at Full Disk Access; **Choose folder…** also takes that folder (`~/Library/Application Support/discord`) itself.
-- The macOS setup now adds a launcher to `~/Applications` (`Discord <channel> (PhoeCord).app`) that starts Discord through PhoeCord with no Terminal — from Launchpad, Spotlight or the Dock — matching the Windows Start-menu shortcut and the Linux `.desktop` entry. The bundle's executable runs `phoecord launch --channel <c>`; `LSUIElement` keeps it out of the Dock while it runs, and `uninstall` removes the whole `.app`.
 
 ### Fixed
 
-- macOS: Repair, or setting up again with a new PhoeCord.app, now reloads the proxy's LaunchAgent. Before, launchd kept running the old proxy it had loaded first, so the new build's loader could not reach it.
 - MessageLogger: where the history is written into a message's text (the proxy transport, so every Linux launch), saving an edit of that message no longer sends the history lines to Discord: the client's editor starts from that text, and the plugin now takes its own lines off the `PATCH` before it goes out.
 - Linux: MessageLogger's history and deletions are drawn under the message, as on Windows, instead of being written into its text. The Linux loader now wraps the message row the structural locators decoded (Sunbird's `MessageRow::render`, with its System V window and app arguments) and subscribes to the proxy's marks (`logger.sub`); before, it wrapped a row that does not hold the message id and never subscribed.
 - Linux: MessageLogger's `deleteStyle = "text"` draws a deleted message's text in red, as on Windows: the body builder's colour hook (`hooks::body_tint`, Sunbird's way) now runs on System V too, prepared with the other view hooks.
