@@ -94,6 +94,17 @@ fn run(data_dir: Option<std::path::PathBuf>) -> Vec<String> {
         };
         out.push(line);
     }
+    // HideNitroClutter's rows: the client copies their slots once `main` runs, so here or never.
+    let config = phoecord_transport::config::Config::load(
+        &phoecord_transport::config::Paths::resolve().config,
+    )
+    .unwrap_or_default();
+    let hidden = crate::hooks::hide_nitro_clutter::wanted(&config);
+    out.extend(crate::hooks::hide_nitro_clutter::install_rows(
+        &running,
+        &s.targets.tweaks,
+        &hidden,
+    ));
     out
 }
 

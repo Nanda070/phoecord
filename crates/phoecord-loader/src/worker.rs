@@ -290,6 +290,7 @@ pub fn prepare_linux_views(
     role_button_surface(&mut hooks, scan, base, log);
     role_dots_surface(&mut hooks, scan, base, log);
     media_buttons_surface(&mut hooks, scan, base, log);
+    quest_card_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     if !skip.is_empty() {
         log.log(&format!("{}: leaving out {skip}", crate::hooks::skip::VAR));
@@ -1276,6 +1277,39 @@ pub fn media_buttons_surface(
             out,
         );
     }
+}
+
+/// HideNitroClutter's quest card (`hooks::hide_nitro_clutter`): registered only when the plugin
+/// and its `questCard` setting are on at start and the element functions are found; both quest
+/// card views then return an empty `div`. The rows above the DM list are hidden before `main`
+/// instead (Linux: `linux::early`).
+pub fn quest_card_surface(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use crate::hooks::hide_nitro_clutter::{self, ID, Item};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !hide_nitro_clutter::wanted(&config).contains(&Item::QuestCard) {
+        return;
+    }
+    let found = match scan.element_builders() {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("{ID} questCard: off ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image.
+    let builders = unsafe {
+        crate::hooks::element::Builders::at(
+            base + found.rva as usize,
+            base + found.target.push_child_rva as usize,
+            base + found.target.into_any_rva as usize,
+        )
+    };
+    log.log(&format!("{ID} questCard: on (the quest card's views)"));
+    // SAFETY: the builders are the client's own.
+    unsafe { hide_nitro_clutter::add(hooks, builders) };
 }
 
 /// BetterRoleDot's dots under the client's own role pills (P.58): registered only when
