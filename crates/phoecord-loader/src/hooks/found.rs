@@ -605,10 +605,16 @@ pub enum View {
     /// `discord_desktop_features_ui::features_ui::discord_video_player::DiscordVideoPlayer`, the
     /// player of a video in the chat (P.83; media probe v11). Found structurally only.
     VideoPlayer,
+    /// `discord_desktop_quests::nav::quest_bar::QuestBar`, the quest card above the account panel
+    /// (HideNitroClutter). Found structurally only.
+    QuestBar,
+    /// `discord_desktop_quests::nav::quest_bar_bounty::QuestBarBountyView`, the other form of
+    /// that card (HideNitroClutter). Found structurally only.
+    QuestBarBounty,
 }
 
 impl View {
-    pub const ALL: [View; 38] = [
+    pub const ALL: [View; 40] = [
         View::Composer,
         View::AccountPanel,
         View::MediaViewer,
@@ -647,6 +653,8 @@ impl View {
         View::GifPicker,
         View::VoiceMessage,
         View::VideoPlayer,
+        View::QuestBar,
+        View::QuestBarBounty,
     ];
 
     /// The name of the signature that finds this view's render function.
@@ -690,6 +698,8 @@ impl View {
             View::GifPicker => "gif_picker_render",
             View::VoiceMessage => "voice_message_render",
             View::VideoPlayer => "video_player_render",
+            View::QuestBar => "quest_bar_render",
+            View::QuestBarBounty => "quest_bar_bounty_render",
         }
     }
 }
@@ -2516,6 +2526,8 @@ mod view_tests {
                     | View::GifPicker
                     | View::VoiceMessage
                     | View::VideoPlayer
+                    | View::QuestBar
+                    | View::QuestBarBounty
             )
         }) {
             assert!(

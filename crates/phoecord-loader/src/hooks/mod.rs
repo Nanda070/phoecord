@@ -166,6 +166,9 @@ pub mod gif_paste;
 pub mod gif_picker_start;
 pub mod gif_provider;
 pub mod guard;
+/// HideNitroClutter: the quest card and the rows above the DM list leave the client.
+#[cfg(feature = "dll")]
+pub mod hide_nitro_clutter;
 pub mod http;
 /// The client's text field on PhoeCord's pages (task 2.3.24).
 pub mod input;
