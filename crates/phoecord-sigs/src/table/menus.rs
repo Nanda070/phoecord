@@ -46,7 +46,8 @@ pub fn message_menu(ix: &Index<'_>) -> Found<MessageMenuSites> {
 /// entries through one shared push tail, so this misses there and the loader tells the anchor by
 /// its element id instead.
 pub fn after_anchor(ix: &Index<'_>, menu: &locate::menu::MessageMenu) -> Found<usize> {
-    let (Some(id_ptr), Some(id_len)) = (ix.isa.arg(2), ix.isa.arg(3)) else {
+    // `with_id(out, item, ptr, len)`: past the return slot, which arm64 passes in `x8`.
+    let (Some(id_ptr), Some(id_len)) = (ix.isa.slot_arg(1), ix.isa.slot_arg(2)) else {
         return Err("ISA has no third and fourth argument registers".to_owned());
     };
     let ids = ix.text(COPY_LINK);
@@ -59,7 +60,8 @@ pub fn after_anchor(ix: &Index<'_>, menu: &locate::menu::MessageMenu) -> Found<u
     funcs.dedup();
     let mut anchors = Vec::new();
     for start in funcs {
-        let steps = ix.func(start)?.flat_steps();
+        let (steps, returns): (Vec<Step>, Vec<usize>) =
+            ix.func(start)?.flat_returns().into_iter().unzip();
         let regs = locate::regs_of(ix, &steps);
         for (at, step) in steps.iter().enumerate() {
             if !matches!(step.op, Op::Call(callee) if callee == menu.with_id) {
@@ -70,12 +72,13 @@ pub fn after_anchor(ix: &Index<'_>, menu: &locate::menu::MessageMenu) -> Found<u
             if !names_copy_link {
                 continue;
             }
-            if let Some(push) = steps[at + 1..]
-                .iter()
+            // On arm64 the push may be the tail of an outlined stub: it returns after the call
+            // of the stub ([`crate::index::Func::flat_returns`]).
+            if let Some(push) = (at + 1..steps.len())
                 .take(PUSH_REACH)
-                .find(|next| matches!(next.op, Op::Call(callee) if callee == menu.vec_push))
+                .find(|&next| matches!(steps[next].op, Op::Call(callee) if callee == menu.vec_push))
             {
-                anchors.push(push.at + usize::from(push.len));
+                anchors.push(returns[push]);
             }
         }
     }
@@ -823,11 +826,22 @@ fn push_helper(ix: &Index<'_>, builder: &Func<'_>) -> Found<(usize, usize)> {
         .ok_or_else(|| "no callee of the builder copies a record".to_owned())
 }
 
-/// The constant length of the one `rep movsb` in the small function at `start`.
+/// The constant length of the one `rep movsb` in the small function at `start`; on arm64 the
+/// one `memcpy` of a constant length its flattened steps reach (2.0.101321 copies the record
+/// through an outlined `mov x2, #0x210; b memcpy`).
 fn record_copy(ix: &Index<'_>, start: usize) -> Option<usize> {
     const SMALL: usize = 0x100;
     const RCX: u8 = 1;
     let func = ix.func(start).ok().filter(|func| func.size() <= SMALL)?;
+    if matches!(ix.isa, crate::index::Isa::Aarch64) {
+        let steps = func.flat_steps();
+        let regs = locate::regs_of(ix, &steps);
+        let copies = locate::copies(ix, &steps, &regs);
+        return match copies[..] {
+            [ref one] => Some(one.len),
+            _ => None,
+        };
+    }
     let steps = func.steps();
     let at = steps.iter().position(|step| locate::rep_movsb(ix, step))?;
     steps[..at].iter().rev().find_map(|step| match step.op {
