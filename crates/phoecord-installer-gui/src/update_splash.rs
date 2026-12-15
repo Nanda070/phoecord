@@ -44,12 +44,24 @@ pub fn maybe_run(args: &[String]) -> Option<eframe::Result<()>> {
     };
     let data = PathBuf::from(value("--data")?);
     let lang = value("--lang");
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("PhoeCord")
+        .with_app_id("dev.phoecord.update-splash")
+        .with_inner_size(SIZE);
+    // macOS: a real window with the system's rounded corners, its title bar hidden and its
+    // buttons off, instead of a borderless square one.
+    #[cfg(target_os = "macos")]
+    let viewport = viewport
+        .with_fullsize_content_view(true)
+        .with_titlebar_shown(false)
+        .with_title_shown(false)
+        .with_close_button(false)
+        .with_minimize_button(false)
+        .with_maximize_button(false);
+    #[cfg(not(target_os = "macos"))]
+    let viewport = viewport.with_decorations(false);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("PhoeCord")
-            .with_app_id("dev.phoecord.update-splash")
-            .with_inner_size(SIZE)
-            .with_decorations(false)
+        viewport: viewport
             .with_transparent(false)
             .with_resizable(false)
             .with_always_on_top()
