@@ -44,6 +44,8 @@ pub mod gateway;
 pub mod gif_menu;
 #[cfg(desktop_locators)]
 pub mod gif_picker;
+#[cfg(desktop_locators)]
+pub mod gif_picker_start;
 pub mod gif_send;
 #[cfg(desktop_locators)]
 pub mod header;

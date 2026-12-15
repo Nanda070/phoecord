@@ -159,6 +159,7 @@ plugin-desc-jump_to_top = A button and a channel menu entry that link the channe
 plugin-desc-permission_free_will = A channel menu window that edits its permissions without the client's lockout and onboarding checks
 plugin-desc-full_search_context = A window under Home with the last message search's results and the message menu's actions for each
 plugin-desc-better_gif_alt_text = Alt text of GIF attachments from their file name
+plugin-desc-better_gif_picker = The GIF picker opens on your favourites (restart needed)
 plugin-desc-replace_google_search = Search a message's text with the engine you choose
 plugin-desc-direct_file_download = Save a message's attachments to the Downloads folder from its menu
 plugin-desc-always_animate = Animated avatars, banners and group chat icons without a hover (restart needed)

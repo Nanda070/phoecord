@@ -10,6 +10,13 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Linux: MessageLogger's history and deletions are drawn under the message, as on Windows, instead of being written into its text. The Linux loader now wraps the message row the structural locators decoded (Sunbird's `MessageRow::render`, with its System V window and app arguments) and subscribes to the proxy's marks (`logger.sub`); before, it wrapped a row that does not hold the message id and never subscribed.
 - Linux: MessageLogger's `deleteStyle = "text"` draws a deleted message's text in red, as on Windows: the body builder's colour hook (`hooks::body_tint`, Sunbird's way) now runs on System V too, prepared with the other view hooks.
 - Linux: a deleted message is red in its body, as on Windows, not only once it had been edited. The Linux loader now turns on the message body's hand-off (`message_body::set_on`) once the body closures are wrapped, and reads the `Div` style accessor in its System V form (`DivStyle::decode_sysv`); before, the red went on a wrapper only, which a body the client had cached did not take.
+## [1.1.1] - 2026-12-15
+
+BetterGifPicker: the GIF picker opens on your favourites.
+
+### Added
+
+- BetterGifPicker (`[plugins.better_gif_picker]`, off by default, restart needed): the GIF picker opens on your favourites instead of trending and the categories, as Vencord's; Back still goes to the front page (P.27)
 
 ## [1.1.0] - 2026-12-14
 

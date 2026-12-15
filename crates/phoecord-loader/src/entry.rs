@@ -457,6 +457,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_no_accidental_calls(log);
             patched |= install_voice_join(log);
             patched |= install_gif_paste(log);
+            patched |= install_gif_picker_start(log);
             patched |= install_ctrl_enter_send(log, sigs, text, &v);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
@@ -1725,6 +1726,68 @@ fn install_gif_paste(log: &Logger) -> bool {
         match installed {
             Ok(()) => {
                 log.log(&format!("{id}: the picker's GIFs go to the message box"));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// BetterGifPicker, if the user switched it on, from the structural `gif picker start` layout: the
+/// detour over the picker's constructor that sets its mode byte to favourites. A miss, or a site
+/// the detour cannot take, turns off this plugin alone. Returns whether it is in place.
+fn install_gif_picker_start(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::gif_picker_start;
+        use phoecord_transport::config::{Config, Paths};
+        let id = gif_picker_start::ID;
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        if !cfg.is_enabled(id) || crate::hooks::skip::skipped("gif_picker_start") {
+            return false;
+        }
+        let found = match crate::structural::layouts().map(|l| &l.gif_picker_start) {
+            Some(Ok(v)) => *v,
+            Some(Err(e)) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+            None => {
+                log.log(&format!("{id}: off (no structural locators on this build)"));
+                return false;
+            }
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the target is the unique match of its locator in this image, and the mode
+            // byte comes from the picker's own render.
+            Ok(mut set) => unsafe {
+                gif_picker_start::prepare(&mut set, base + found.new, found.mode, found.favorites)
+            }
+            .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: on (GifPicker::new rva {:#x}, mode byte +{:#x}, favorites {})",
+                    found.new, found.mode, found.favorites
+                ));
                 true
             }
             Err(e) => {

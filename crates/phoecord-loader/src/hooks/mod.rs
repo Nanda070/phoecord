@@ -162,6 +162,8 @@ pub mod dismiss;
 pub mod gateway;
 /// GifPaste: the picker's GIF send is taken.
 pub mod gif_paste;
+/// BetterGifPicker: the GIF picker's constructor opens it on favourites.
+pub mod gif_picker_start;
 pub mod gif_provider;
 pub mod guard;
 pub mod http;
