@@ -1457,9 +1457,9 @@ gui-theme-preview-msg3 = Same radius everywhere:
 
 # Saving as a PhoeCord theme (task 3.1.3): the Phoenix theme.toml next to the CSS.
 gui-theme-phoecord = Save to PhoeCord
-gui-theme-phoecord-hint = Writes the Phoenix side as a theme you pick in PhoeCord's own Themes page, then asks where to save the CSS for Electron clients.
+gui-theme-phoecord-hint = Writes the Phoenix side as a theme in PhoeCord's own themes folder, with no questions. Pick it in PhoeCord's Themes page. For Electron clients use Export.
 gui-theme-phoecord-save = Save to PhoeCord
-gui-theme-phoecord-saved = Saved as “{ $name }”. Pick it in PhoeCord's Themes page; the CSS is saved where you chose.
+gui-theme-phoecord-saved = Saved as “{ $name }”. Pick it in PhoeCord's Themes page.
 gui-theme-phoecord-bg-failed = The background picture could not be read: { $path }
 gui-theme-phoecord-electron-only = Electron clients only (Vencord, BetterDiscord): PhoeCord's native palette has no colour for these.
 gui-theme-electron-only-font = Fonts, size and letter spacing
