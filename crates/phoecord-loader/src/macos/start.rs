@@ -33,6 +33,22 @@ pub fn is_client_exe(exe: &str) -> bool {
         && !in_frameworks
 }
 
+/// Whether `exe` belongs to PhoeCord itself: `PhoeCord.app` (the window, the `phoecord` proxy) or
+/// one of its launcher bundles (`Discord <channel> (PhoeCord).app`, executable `launch`). They match
+/// [`is_client_exe`]'s shape, and the proxy starts Phoenix with `DYLD_INSERT_LIBRARIES` in an
+/// environment that PhoeCord's own helpers share, so without this check the loader would start
+/// (and log, and scan) in them for nothing. Only the bundle's name counts: PhoeCord's data folder,
+/// where the re-signed Phoenix copy lives, has "phoecord" in its path too.
+pub fn is_phoecord_exe(exe: &str) -> bool {
+    let mut parts = exe.rsplit('/');
+    let (Some(_name), Some(_macos), Some(_contents), Some(app)) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    app == "PhoeCord.app" || app.ends_with("(PhoeCord).app")
+}
+
 /// The decision, from the executable's path, the process's arguments and its environment.
 pub fn decide(exe: Option<&str>, args: &[String], get: impl Fn(&str) -> Option<String>) -> Start {
     if get(ENV_OFF).is_some_and(|v| v.trim() == "0") {
@@ -43,6 +59,9 @@ pub fn decide(exe: Option<&str>, args: &[String], get: impl Fn(&str) -> Option<S
     };
     if !is_client_exe(exe) {
         return Start::StayOut("not the Discord client");
+    }
+    if is_phoecord_exe(exe) {
+        return Start::StayOut("one of PhoeCord's own processes");
     }
     if args
         .iter()
@@ -80,6 +99,20 @@ mod tests {
             decide(Some("/usr/bin/open"), &[], none),
             Start::StayOut("not the Discord client")
         );
+        for own in [
+            "/Applications/PhoeCord.app/Contents/MacOS/phoecord",
+            "/Applications/PhoeCord.app/Contents/MacOS/phoecord-installer",
+            "/Users/u/Applications/Discord Phoenix (PhoeCord).app/Contents/MacOS/launch",
+        ] {
+            assert!(is_client_exe(own), "{own} has the client's shape");
+            assert!(is_phoecord_exe(own));
+            assert_eq!(
+                decide(Some(own), &[own.to_string()], none),
+                Start::StayOut("one of PhoeCord's own processes")
+            );
+        }
+        // The re-signed Phoenix copy sits in PhoeCord's data folder and is still the client.
+        assert!(!is_phoecord_exe(CLIENT));
         let helper = [CLIENT.to_string(), "--type=gpu-process".to_string()];
         assert_eq!(
             decide(Some(CLIENT), &helper, none),
