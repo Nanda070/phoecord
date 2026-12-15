@@ -25,7 +25,8 @@ because the window looks for `phoecord` next to itself.
 ```bash
 cargo install cargo-packager --locked --version 0.11.8
 cd crates/phoecord-installer-gui
-cargo packager --release -f app -f dmg      # macOS
+cargo packager --release -f app -f dmg      # macOS (or, from the repository root, the next line)
+#   bash scripts/package/build-dmg.sh        # macOS: the same, and still builds the .dmg when Finder styling fails
 cargo packager --release -f nsis            # Windows (downloads NSIS on first run)
 cargo packager --release -f deb             # Linux; then, from the repository root:
 #   cargo install cargo-generate-rpm --locked --version 0.21.1
