@@ -230,6 +230,7 @@ plugin-desc-plain_folder_icon = Значок папки вместо мален�
 plugin-desc-no_mosaic = Картинки сообщения друг под другом вместо сетки (Phoenix, нужен перезапуск)
 plugin-desc-character_counter = Счётчик символов в поле ввода сообщения (Phoenix)
 plugin-desc-hide_composer_buttons = Скрывает кнопку подарка Nitro в строке сообщения (Phoenix)
+plugin-desc-hide_nitro_clutter = Скрывает карточку заданий и строки «Nitro», «Магазин» и «Задания» (Phoenix)
 plugin-desc-no_accidental_calls = Скрывает кнопки звонка в шапке ЛС; звонок — через меню «+» или правый клик (Phoenix)
 plugin-desc-send_and_forget = Остаётесь в текущем канале после пересылки сообщения в один канал (Phoenix)
 plugin-desc-color_sighted = Рисует все значки статуса круглыми, как «в сети», с их собственным цветом (Phoenix)

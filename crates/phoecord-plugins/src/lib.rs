@@ -64,6 +64,7 @@ pub mod global_badges;
 pub mod header_marks;
 pub mod hide_composer_buttons;
 pub mod hide_media;
+pub mod hide_nitro_clutter;
 mod history;
 pub mod i_love_spam;
 pub mod image_filename;
@@ -1677,6 +1678,21 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/pl/hide_composer_buttons.ftl"),
     ),
     (
+        "hide_nitro_clutter",
+        "en",
+        include_str!("../i18n/en/hide_nitro_clutter.ftl"),
+    ),
+    (
+        "hide_nitro_clutter",
+        "ru",
+        include_str!("../i18n/ru/hide_nitro_clutter.ftl"),
+    ),
+    (
+        "hide_nitro_clutter",
+        "pl",
+        include_str!("../i18n/pl/hide_nitro_clutter.ftl"),
+    ),
+    (
         "character_counter",
         "en",
         include_str!("../i18n/en/character_counter.ftl"),
@@ -2009,6 +2025,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(rmcord),
         Box::new(silent_delete),
         Box::new(hide_composer_buttons::HideComposerButtons::new()),
+        Box::new(hide_nitro_clutter::HideNitroClutter::new()),
         Box::new(client_theme::ClientTheme::new()),
         Box::new(fix_codeblock_gap::FixCodeblockGap::new()),
         Box::new(image_link::ImageLink::new()),
