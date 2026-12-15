@@ -150,7 +150,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
-### P.35. IrcColors (owner: not assigned; 1.x)
+### P.35. IrcColors (owner: meeeooooowwwwwww (ruling 2026-12-15); 1.x)
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
@@ -190,7 +190,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
-### P.45. SuperReactionTweaks (owner: not assigned; 1.x)
+### P.45. SuperReactionTweaks (owner: meeeooooowwwwwww (ruling 2026-12-15); 1.x)
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
@@ -274,7 +274,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** the live run (2.5.1). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
-### P.64. NoSystemBadge (owner: not assigned; 1.x)
+### P.64. NoSystemBadge (owner: meeeooooowwwwwww (ruling 2026-12-15); 1.x)
 
 **Left:** everything. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
