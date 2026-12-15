@@ -10,8 +10,14 @@
 //! This plugin notes the avatar of each user the client is told about ([`Avatars`], shared with
 //! the loader): the users of the gateway's dispatches (messages and their `mentions`, members,
 //! presences, the signed-in user) and of the REST answers that carry users (a channel's messages,
-//! members, profiles). It reads them and changes nothing; a user the client has not been told
-//! about yet gets Discord's default avatar for their id. Nobody is asked about anything.
+//! members, profiles). It reads them and changes nothing; a user it has not seen gets Discord's
+//! default avatar for their id. Nobody is asked about anything.
+//!
+//! It runs where the loader's detours are: in the client's process. On an in-process launch the
+//! engine there sees the gateway and REST; on a proxy launch the loader's read-only observer
+//! (`OBSERVER_PLUGINS`) sees the gateway's dispatches only, so a user known only from a channel's
+//! loaded history (REST) keeps the default avatar. The proxy's own copy notes nothing, as no
+//! detour runs in its process.
 //!
 //! No settings (`[plugins.mention_avatars]`, off by default). Vencord's `showAtSymbol` is not
 //! ported. Read when the client starts: turning it on or off needs a client restart. Found on
