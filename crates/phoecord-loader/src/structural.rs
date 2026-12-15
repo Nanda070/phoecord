@@ -409,6 +409,8 @@ mod tests {
             server_tooltip: miss(),
             mosaic: miss(),
             folder_grid: miss(),
+            taskbar_overlay: miss(),
+            tray_icon: miss(),
             mention_avatars: miss(),
             avatar_viewer: miss(),
             image_into_any: miss(),

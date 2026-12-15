@@ -24,6 +24,7 @@ use crate::{
         mention_avatars::MentionAvatars,
         mosaic::Mosaic,
         settings_page::SettingsPageFns,
+        system_badge::TrayIcon,
         text_selection::TextSelection,
         transport,
         voice_join::VoiceJoin,
@@ -168,6 +169,16 @@ pub struct Targets {
     /// `emoji_url`. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "mention_avatars_not_run")]
     pub mention_avatars: Found<MentionAvatars>,
+    /// The wrapper of `ITaskbarList3::SetOverlayIcon` (`locate::system_badge`), as an RVA;
+    /// NoSystemBadge (P.64) detours it so the taskbar button gets no unread overlay. Kept apart
+    /// from [`Targets::report`] like `tweaks`.
+    #[serde(default = "not_run")]
+    pub taskbar_overlay: Found<usize>,
+    /// The tray icon's picture picker (`locate::system_badge`), as an RVA, and its unread and plain
+    /// states; NoSystemBadge (P.64) detours it so the tray keeps its plain picture. Kept apart from
+    /// [`Targets::report`] like `tweaks`.
+    #[serde(default = "tray_icon_not_run")]
+    pub tray_icon: Found<TrayIcon>,
     /// The builder of the media viewer's start for an avatar (`locate::media_viewer`), `build` as
     /// an RVA, and where its flags sit; ViewIcons (P.1) turns copy and save on once it returns.
     /// Kept apart from [`Targets::report`] like `tweaks`.
@@ -239,6 +250,14 @@ fn avatar_viewer_not_run() -> Found<AvatarViewer> {
 }
 
 fn mention_avatars_not_run() -> Found<MentionAvatars> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn not_run() -> Found<usize> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn tray_icon_not_run() -> Found<TrayIcon> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -735,6 +754,8 @@ impl Targets {
             server_tooltip: Err(not_x86()),
             mosaic: Err(not_x86()),
             folder_grid: Err(not_x86()),
+            taskbar_overlay: Err(not_x86()),
+            tray_icon: Err(not_x86()),
             avatar_viewer: Err(not_x86()),
             mention_avatars: Err(not_x86()),
             image_into_any: Err(not_x86()),
@@ -881,6 +902,11 @@ impl Targets {
                 source: rva(g.source),
                 folder_id: rva(g.folder_id),
                 ..g
+            }),
+            taskbar_overlay: crate::locate::system_badge::taskbar_overlay(ix).map(rva),
+            tray_icon: crate::locate::system_badge::tray_icon(ix).map(|t| TrayIcon {
+                picker: rva(t.picker),
+                ..t
             }),
             mention_avatars: crate::locate::mention_avatars::mention_avatars(ix).map(|m| {
                 MentionAvatars {
@@ -1037,6 +1063,20 @@ impl Targets {
                             m.func, m.child, m.items_ptr, m.items_len, m.stride
                         )
                     })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "taskbar_overlay",
+                self.taskbar_overlay
+                    .as_ref()
+                    .map(|f| format!("{f:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "tray_icon",
+                self.tray_icon
+                    .as_ref()
+                    .map(|t| format!("{:#010x} (unread {}, plain {})", t.picker, t.unread, t.plain))
                     .map_err(Clone::clone),
             ),
             (

@@ -116,6 +116,8 @@ pub mod streamer_mode;
 #[cfg(desktop_locators)]
 pub mod svg;
 #[cfg(desktop_locators)]
+pub mod system_badge;
+#[cfg(desktop_locators)]
 pub mod text_selection;
 #[cfg(desktop_locators)]
 pub mod titlebar;

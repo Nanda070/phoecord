@@ -147,6 +147,34 @@ fn the_server_folder_grid_is_found_on_the_given_builds() {
     }
 }
 
+/// NoSystemBadge (P.64): the `ITaskbarList3::SetOverlayIcon` wrapper and the tray picture picker
+/// with its unread state are found on Discord 2.0.x (read on Stable 2.0.101652). 0.1.0.2498 has the
+/// wrapper but picks the tray picture inline in its tray update, so its miss there is printed; a
+/// picker found without the wrapper fails.
+#[test]
+fn the_system_badge_hooks_are_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let overlay = phoecord_sigs::locate::system_badge::taskbar_overlay(&ix);
+        let tray = phoecord_sigs::locate::system_badge::tray_icon(&ix);
+        eprintln!("{name}: taskbar overlay {overlay:x?}, tray icon {tray:x?}");
+        if let Ok(t) = &tray {
+            assert!(
+                overlay.is_ok(),
+                "{name}: a tray picker without the overlay wrapper"
+            );
+            assert_ne!(t.unread, t.plain, "{name}");
+        }
+    }
+}
+
 /// VoiceChatDoubleClick (P.74): one join function with the channel id at argument 1 on Phoenix
 /// 2.0.x. The RVAs are printed (`--nocapture`) for the live check.
 #[test]
