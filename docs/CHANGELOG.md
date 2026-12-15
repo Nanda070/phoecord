@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - BetterGifPicker (`[plugins.better_gif_picker]`, off by default, restart needed): the GIF picker opens on your favourites instead of trending and the categories, as Vencord's; Back still goes to the front page (P.27)
+- HideNitroClutter (Phoenix, off by default): hides the quest card above the account panel (`questCard`) and the Nitro Home, Shop and Quests rows above the DM list (`nitro`, `shop`, `quests`), and on request the "In case you missed it" row (`icymi`); the rows leave no gap. A change needs a client restart. The rows are hidden on Linux only for now; the quest card on Linux and Windows
 
 ## [1.1.0] - 2026-12-14
 
