@@ -721,6 +721,49 @@ fn a_deleted_message_goes_back_into_the_history_the_client_loads() {
     assert_eq!(v, Verdict::Pass);
 }
 
+/// On Linux the client loads a channel's history before the loader subscribes: what went out
+/// with its lines in the text goes out again without them once a row draws the marks.
+#[test]
+fn history_sent_with_lines_before_the_rows_is_sent_again_without() {
+    let (p, marks) = text_mode();
+    let mut h = host();
+    create(&p, &mut h, 140, 9, 2, "gone");
+    delete(&p, &mut h, 140, 9);
+    h.query = Some("limit=50".into());
+    let (_, body) = history(
+        &p,
+        &mut h,
+        9,
+        r#"[{"id":"150","channel_id":"9","content":"new","author":{"id":"2"}}]"#,
+    );
+    let ghost = body.as_list()[1].clone();
+    assert!(
+        ghost
+            .str_at(&["content"])
+            .is_some_and(|c| c.starts_with("gone\n-# "))
+    );
+    marks.show_in_rows();
+    create(&p, &mut h, 151, 9, 2, "next");
+    assert!(h.timers.iter().any(|t| t == REDRAW_TAG));
+    h.local.clear();
+    dispatch(
+        &p,
+        &mut h,
+        &format!(r#"{{"op":0,"t":"{TIMER_EVENT}","d":{{"tag":"{REDRAW_TAG}"}}}}"#),
+    );
+    let updates: Vec<_> = h
+        .local
+        .iter()
+        .filter(|u| u.str_at(&["t"]) == Some("MESSAGE_UPDATE"))
+        .collect();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].id_at(&["d", "id"]), Some(140));
+    assert_eq!(updates[0].str_at(&["d", "content"]), Some("gone"));
+    // Once only.
+    create(&p, &mut h, 152, 9, 2, "more");
+    assert!(p.lined.lock().unwrap().is_empty());
+}
+
 fn timer(p: &MessageLogger, h: &mut TestHost) {
     dispatch(
         p,
