@@ -984,9 +984,23 @@ mod install {
         }?;
         ORIGINAL.store(hook.original() as usize, Ordering::Release);
         if let Some((at, _)) = targets.overlay {
+            // macOS (P.89): the render returns through `x8`, which a plain detour would clobber:
+            // a stub hands the entry the slot first, and the original is called through a thunk
+            // that moves it back to `x8`.
+            #[cfg(target_os = "macos")]
+            let entry =
+                crate::macos::call::sret_entry(overlay_entry as Overlay as *const () as usize)
+                    .map_err(|e| HookError::Detour(format!("{e:?}")))?;
+            #[cfg(not(target_os = "macos"))]
+            let entry = overlay_entry as Overlay as *const () as usize;
             // SAFETY: the caller's contract; `overlay_entry` passes every argument on.
-            let hook = unsafe { set.add(at as *const (), overlay_entry as Overlay as *const ()) }?;
-            OVERLAY.store(hook.original() as usize, Ordering::Release);
+            let hook = unsafe { set.add(at as *const (), entry as *const ()) }?;
+            #[cfg(target_os = "macos")]
+            let original = crate::macos::call::sret_thunk(hook.original() as usize)
+                .map_err(|e| HookError::Detour(format!("{e:?}")))?;
+            #[cfg(not(target_os = "macos"))]
+            let original = hook.original() as usize;
+            OVERLAY.store(original, Ordering::Release);
         }
         Ok(unknown)
     }
