@@ -66,7 +66,8 @@ pub enum RowTarget {
 const ROW_VIEW_BUILDS: &[&str] = &["0.1.0.2208", "0.1.0.2498"];
 
 /// Chooses the row target for `build` from what the structural locators decoded (`row`), and
-/// makes [`row_message`] read its offset. Windows x64 only: the argument indexes are Win64's.
+/// makes [`row_message`] read its offset. The argument indexes are the running ISA's (the
+/// locator reads them per ABI): Win64's on Windows, System V's on Linux.
 pub fn configure(
     build: Option<&str>,
     row: Option<Result<phoecord_sigs::table::MessageRowLayout, String>>,

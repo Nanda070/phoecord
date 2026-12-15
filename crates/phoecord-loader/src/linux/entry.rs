@@ -252,6 +252,18 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             // As on Windows: the rows now say what was deleted or edited and show translations,
             // so the plugins in this process stop writing them into the messages' text.
             if views.contains(&crate::found::View::MessageRow.signature()) {
+                // Linux runs the plugins in the proxy: the rows draw its MessageLogger's marks
+                // (`logger.sub`), so the proxy stops writing the history into the messages'
+                // text, as on Windows' proxy transport.
+                if crate::worker::in_process().is_none()
+                    && crate::hooks::message_row::rows_known()
+                    && phoecord_transport::config::Config::load(
+                        &phoecord_transport::config::Paths::resolve().config,
+                    )
+                    .is_ok_and(|cfg| cfg.is_enabled("message_logger"))
+                {
+                    crate::hooks::logger_marks::start();
+                }
                 phoecord_plugins::message_logger::shared_marks().show_in_rows();
                 phoecord_plugins::translate::shared_translations().show_in_rows();
                 phoecord_plugins::message_link_embeds::shared_previews().show_in_rows();
