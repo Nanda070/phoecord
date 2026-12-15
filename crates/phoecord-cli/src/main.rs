@@ -1475,7 +1475,12 @@ fn phoenix_start(
     }
     // A build without a signature table (Discord 2.0.x): locate now, so the loader's early hooks
     // find the cached result on this start.
-    if let Some(ready) = phoenix::gate_only::warm_structural(&client.exe, signatures.as_deref()) {
+    // The first start after a Discord update reads the exe for seconds: the splash says so.
+    if let Some(ready) =
+        phoenix::gate_only::warm_structural_with(&client.exe, signatures.as_deref(), || {
+            first_start_splash(paths, l10n)
+        })
+    {
         println!(
             "{}",
             l10n.t(if ready {
@@ -1728,25 +1733,7 @@ fn warm_mac_locators(
     use phoecord_loader::macos::locate;
     let cache = paths.data.join(locate::CACHE_FILE);
     // A wait of seconds starts: a small window says so, and closes when the client has started.
-    let slow = || {
-        use phoecord_installer::update_splash as splash;
-        let now = phoecord_installer::update::now();
-        // One window only: an open PhoeCord window shows the splash itself, else one opens.
-        let shown = if splash::window_open(&paths.data, now) {
-            splash::mark_started(&paths.data, splash::PREPARING, now)
-        } else {
-            splash::start(
-                &paths.data,
-                &upgrade::window_exe(),
-                splash::PREPARING,
-                l10n.language(),
-                now,
-            )
-        };
-        if let Err(e) = shown {
-            tracing::warn!("no first-start splash: {e:#}");
-        }
-    };
+    let slow = || first_start_splash(paths, l10n);
     match locate::cached_or_located_with(Some(&cache), &client.exe, slow) {
         Ok((_, targets, _)) => println!(
             "{}",
@@ -1760,6 +1747,30 @@ fn warm_mac_locators(
             "{}",
             tf(l10n, "cli-phoenix-mac-locate-failed", &[("why", &why)])
         ),
+    }
+}
+
+/// The first start after a Discord update: the locators read the client for seconds before it
+/// starts, so PhoeCord's splash says it is preparing; it closes when the client has started
+/// ([`upgrade::splash_done`]). One window only: an open PhoeCord window shows the splash itself,
+/// else a small one opens. A failure is only logged and the start goes on.
+#[cfg(any(windows, target_os = "macos"))]
+fn first_start_splash(paths: &Paths, l10n: &Localizer) {
+    use phoecord_installer::update_splash as splash;
+    let now = phoecord_installer::update::now();
+    let shown = if splash::window_open(&paths.data, now) {
+        splash::mark_started(&paths.data, splash::PREPARING, now)
+    } else {
+        splash::start(
+            &paths.data,
+            &upgrade::window_exe(),
+            splash::PREPARING,
+            l10n.language(),
+            now,
+        )
+    };
+    if let Err(e) = shown {
+        tracing::warn!("no first-start splash: {e:#}");
     }
 }
 
