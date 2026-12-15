@@ -17,7 +17,10 @@
 //! anyone's message: MessageLogger keeps it (drawn red in place) or passes it, and the client's
 //! own handler takes the message off.
 //!
-//! Windows x64. `record(store, channel, message, action) -> (tag, id)` returns the pair in
+//! Windows x64 and Linux (System V). On Linux Stable 2.0.101321 the removal is reached through a
+//! wrapper that passes `(store, channel, message)` on and then tells the store's listeners; the
+//! wrapper is hooked (sigs' `wrapped_removes`). Where no removal is found apart, only the record
+//! is hooked and a given-up delete is not reported as kept. `record(store, channel, message, action) -> (tag, id)` returns the pair in
 //! `rax:rdx` (Rust's pair return; its four callers on 2.0.101321 store both), so the detour is
 //! an `extern "Rust"` function like Sunbird's.
 
@@ -94,22 +97,30 @@ pub fn skips_removal(message: u64) -> bool {
         .contains(&message)
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use install::prepare;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 mod install {
     use super::*;
     use crate::hook::{HookError, HookSet};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     type RecordFn = unsafe extern "Rust" fn(usize, u64, u64, *mut u64) -> (u64, u64);
-    type RemoveFn = unsafe extern "C-unwind" fn(usize, u64, u64);
+    /// `(store, channel, message)`; three more words are passed on as they came, in case a
+    /// build's removal (Linux: a wrapper over it) reads more than the three.
+    type RemoveFn = unsafe extern "C-unwind" fn(usize, u64, u64, usize, usize, usize);
 
     static RECORD: AtomicUsize = AtomicUsize::new(0);
     static REMOVE: AtomicUsize = AtomicUsize::new(0);
+    /// Whether a given-up delete is told to MessageLogger as kept ([`report_kept`]): only where
+    /// its removal is hooked too, so the message surely stays.
+    static REPORTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-    /// Prepares both hooks; the caller installs the set.
+    /// Prepares the hooks; the caller installs the set. `remove` is `None` where the removal is
+    /// inlined (Linux Stable 2.0.101321): the record alone is hooked, and a given-up delete is
+    /// not reported as kept, so MessageLogger still brings the message back if the confirmation
+    /// takes it off.
     ///
     /// # Safety
     /// `record` and `remove` must be the entries of the pending delete's record and removal
@@ -117,14 +128,18 @@ mod install {
     pub unsafe fn prepare(
         set: &mut HookSet,
         record: usize,
-        remove: usize,
+        remove: Option<usize>,
     ) -> Result<(), HookError> {
-        // SAFETY: what the caller promises; each detour has its target's ABI.
+        // SAFETY: what the caller promises; each detour has its target's ABI (`extern "Rust"`
+        // returns the pair in `rax:rdx` on Win64 and System V alike).
         unsafe {
             let hook = set.add(record as *const (), record_detour as RecordFn as *const ())?;
             RECORD.store(hook.original() as usize, Ordering::Release);
-            let hook = set.add(remove as *const (), remove_detour as RemoveFn as *const ())?;
-            REMOVE.store(hook.original() as usize, Ordering::Release);
+            if let Some(remove) = remove {
+                let hook = set.add(remove as *const (), remove_detour as RemoveFn as *const ())?;
+                REMOVE.store(hook.original() as usize, Ordering::Release);
+                REPORTS.store(true, Ordering::Release);
+            }
         }
         Ok(())
     }
@@ -142,7 +157,9 @@ mod install {
         });
         if gives_up(channel, message, first) {
             note_given_up(message);
-            report_kept(message);
+            if REPORTS.load(Ordering::Acquire) {
+                report_kept(message);
+            }
             return (0, 0);
         }
         // SAFETY: stored before the hook was enabled, so it is the trampoline.
@@ -151,14 +168,21 @@ mod install {
         unsafe { original(store, channel, message, action) }
     }
 
-    unsafe extern "C-unwind" fn remove_detour(store: usize, channel: u64, message: u64) {
+    unsafe extern "C-unwind" fn remove_detour(
+        store: usize,
+        channel: u64,
+        message: u64,
+        d: usize,
+        e: usize,
+        f: usize,
+    ) {
         if skips_removal(message) {
             return;
         }
         // SAFETY: stored before the hook was enabled, so it is the trampoline.
         let original: RemoveFn = unsafe { std::mem::transmute(REMOVE.load(Ordering::Acquire)) };
         // SAFETY: the removal's own arguments, unchanged.
-        unsafe { original(store, channel, message) }
+        unsafe { original(store, channel, message, d, e, f) }
     }
 }
 
