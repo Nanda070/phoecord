@@ -80,6 +80,13 @@ const SAVED_ACCOUNTS: &str = "history_accounts";
 /// Saving waits this long so a burst of deletions writes `kv.json` once.
 const SAVE_DELAY_MS: u64 = 2000;
 const SAVE_TAG: &str = "save";
+/// The timer that sends the bare updates of kept deletions ([`redraw_update`]).
+const REDRAW_TAG: &str = "redraw";
+/// How long after a kept deletion its bare update goes: after the loader's rows have the mark
+/// (pushed over the proxy's pipe, apart from the gateway), so the row drawn again has it. Sent
+/// with the deletion, the update could reach the client first, and the row was drawn again
+/// without the mark and then never again (live on Linux 2.0.101321, 2026-12-15).
+const REDRAW_DELAY_MS: u64 = 500;
 /// The flag of a message only you see.
 const EPHEMERAL: i64 = 1 << 6;
 /// The flag of an interaction's "App is thinking..." placeholder: the answer replaces it.
@@ -908,7 +915,7 @@ fn frame_like(template: &Val, name: &str, data: Val) -> Val {
     p
 }
 
-/// A bare `MESSAGE_UPDATE` of a message the rows mark deleted: its id, channel, server and its
+/// A bare `MESSAGE_UPDATE` of a message the rows mark deleted (sent by `redraw_soon`): its id, channel, server and its
 /// unchanged text, as Discord's own partial updates (an embed's) carry only what they change.
 /// The client takes the message as changed and lays its body out again, which is when the
 /// loader's body colour hook paints the deleted text red; a dropped deletion alone changes
@@ -1020,6 +1027,8 @@ struct State {
     /// The settings the marks were last made with, and the account.
     shown_with: Option<(Settings, Option<u64>)>,
     save_pending: bool,
+    /// Bare updates waiting for [`REDRAW_TAG`].
+    redraw: Vec<Val>,
 }
 
 impl State {
@@ -1283,6 +1292,19 @@ impl MessageLogger {
     }
 
     /// Saves in a moment, so a burst writes once.
+    /// Has the client lay a kept deleted message out again ([`redraw_update`]) once the rows have
+    /// its mark ([`REDRAW_DELAY_MS`]); at once where the host has no timers.
+    fn redraw_soon(&self, host: &mut dyn Host, st: &mut State, msg: &Val) {
+        let Some(update) = redraw_update(msg) else {
+            return;
+        };
+        if st.redraw.is_empty() && host.schedule(REDRAW_DELAY_MS, REDRAW_TAG).is_err() {
+            host.emit_dispatch(update);
+            return;
+        }
+        st.redraw.push(update);
+    }
+
     fn save_soon(&self, host: &mut dyn Host, st: &mut State) {
         if st.save_pending {
             return;
@@ -1893,6 +1915,10 @@ impl MessageLogger {
                 // would show the client's bell and a field Discord's own messages lack would
                 // start a new group with its own header. The local echo's nonce goes.
                 shown.remove("nonce");
+                // Drawn by a row as a new message, before the rows may have its mark.
+                if self.marks.in_rows() {
+                    self.redraw_soon(host, st, &shown);
+                }
                 rewrite(payload, "MESSAGE_CREATE", shown);
                 return Verdict::Changed;
             }
@@ -1911,9 +1937,7 @@ impl MessageLogger {
             host.log(&format!(
                 "message_logger: kept deletion of {id} in {place}: dropped for the client (a row draws it)"
             ));
-            if let Some(update) = redraw_update(&shown) {
-                host.emit_dispatch(update);
-            }
+            self.redraw_soon(host, st, &shown);
             return Verdict::Drop;
         }
         host.log(&format!(
@@ -1966,9 +1990,7 @@ impl MessageLogger {
             // Sunbird: the kept ids leave the bulk deletion, the rest go through; each kept one
             // is laid out again, in red ([`redraw_update`]).
             for m in &shown {
-                if let Some(update) = redraw_update(m) {
-                    host.emit_dispatch(update);
-                }
+                self.redraw_soon(host, st, m);
             }
             if gone.is_empty() {
                 return Verdict::Drop;
@@ -2183,8 +2205,14 @@ impl Plugin for MessageLogger {
                 "MESSAGE_DELETE" => self.on_delete(host, &s, st, payload),
                 "MESSAGE_DELETE_BULK" => self.on_bulk(host, &s, st, payload, extra),
                 TIMER_EVENT => {
-                    if payload.str_at(&["d", "tag"]) == Some(SAVE_TAG) {
-                        self.save_now(host, &s, st);
+                    match payload.str_at(&["d", "tag"]) {
+                        Some(SAVE_TAG) => self.save_now(host, &s, st),
+                        Some(REDRAW_TAG) => {
+                            for update in std::mem::take(&mut st.redraw) {
+                                host.emit_dispatch(update);
+                            }
+                        }
+                        _ => {}
                     }
                     Verdict::Pass
                 }
