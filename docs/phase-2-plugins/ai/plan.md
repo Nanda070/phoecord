@@ -288,11 +288,11 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** the live run (2.5.1); the bypass inside the client's own permission editor (to find in RE: the editor's lockout and onboarding checks). **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
-### P.67. PlainFolderIcon (owner: meeeooooowwwwwww; 1.x)
+### P.67. PlainFolderIcon (owner: meeeooooowwwwwww, fix on 2.0.x: matvee; 1.x)
 
-**Done:** `plain_folder_icon`: sigs' `folder_icon::checked` (the folder grid ported from Sunbird, checked for Win64's ten or twelve arguments) is `Targets.folder_grid`; the loader's `hooks::plain_folder_icon` detours it, calls the original with a server count of 0 (the grid walks `guilds.iter().take(4)`, so nothing is drawn and the folder, its colour and its badge stay) and pushes one image layer of `icons/Folder.svg`, 24 px in the middle of the 48 px folder, with the client's `BlobMask::layer`. Found on 0.1.0.2498 (`real_builds`), not on 0.1.0.2208 (its GPUI layouts are not found). Stand-in tests.
+**Done:** `plain_folder_icon`: sigs' `folder_icon::checked` (the folder grid ported from Sunbird, checked for Win64's ten or twelve arguments) is `Targets.folder_grid`, with `BlobMask::layer`, `ImageSource::from(&str)` and the client's drop of a layer's `ImageSource` (`drop_source`, read from `layer`'s unwind funclets on Windows x64). The grid returns a finished element, not the `BlobMask` it builds inside (it hands the mask to the element builders, with the badge), so the first version, which called the grid with a server count of 0 and pushed a layer onto its return slot, wrote into memory that was no mask and crashed Discord 2.0.101321 at start (0xC0000409, #727). `hooks::plain_folder_icon` now detours the grid only to mark its thread as inside it, and `BlobMask::layer`: inside the grid the first server's layer is dropped and one image layer of `icons/Folder.svg`, 24 px in the middle of the 48 px folder, is pushed in its place; the other servers' layers are dropped and not pushed. Found on 0.1.0.2498 and Stable 2.0.101321 (`real_builds`), not on 0.1.0.2208. The 2.0.x off guard is removed. Stand-in tests.
 
-**Left:** the live run (2.5.1): the picture's look and colour (an image layer draws the SVG in its own colours) and the folder while it opens. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
+**Left:** the live run (2.5.1): no crash at start, and the picture's look and colour (an image layer draws the SVG in its own colours) and the folder while it opens. **Where:** rail, channel and member lists, roles, friends. **From:** 3.2.3.
 
 ### P.68. SortFriendRequests (owner: ctyzc; 1.x)
 
