@@ -80,7 +80,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.33** | GifPaste | a live check (2.5.1): a GIF chosen in the picker goes into the message box instead of being sent, its link on the clipboard (Windows x64, after a restart) | chat input, message rows, reactions, pickers | Nanda (2.4.31, from Sunbird) | 1.x | 3.2.1 | ✅ merged (#479, 2026-12-10, in 0.10.0): `gif_paste`, Sunbird's hook point, found structurally on 0.1.0.2498 and Stable 2.0.101321 |
 | **P.34** | GreetStickerPicker | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.35** | IrcColors | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
-| **P.36** | MentionAvatars | everything | chat input, message rows, reactions, pickers | meeeooooowwwwwww (ruling 2026-12-12) | 1.x | 3.2.1 | ⏳ assigned 2026-12-12 |
+| **P.36** | MentionAvatars | a live check: the avatar sits before a user mention in a message row, a real custom emoji keeps its picture, a static emoji's picture comes from the same URL builder; the chat input, reactions and pickers are not covered (not read) | chat input, message rows, reactions, pickers | meeeooooowwwwwww (ruling 2026-12-12) | 1.x | 3.2.1 | 🔍 PR open 2026-12-15: the markup walk's run push and the custom emoji URL hooked (structural, found on Stable 2.0.101321), avatar hashes from the gateway and REST; not run on Phoenix |
 | **P.37** | NoMaskedUrlPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.38** | NoMiddleClickPaste | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |
 | **P.39** | NoServerEmojis | everything | chat input, message rows, reactions, pickers | — | 1.x | 3.2.1 | ⏳ |

@@ -154,9 +154,9 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
-### P.36. MentionAvatars (owner: not assigned; 1.x)
+### P.36. MentionAvatars (owner: meeeooooowwwwwww; 1.x)
 
-**Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
+**Left:** the live check on Stable 2.0.101321 (the avatar before a mention in a message row; a real custom emoji unchanged; a static emoji's picture from the same URL builder). **Where:** message rows (the chat input, reactions and pickers not read). **From:** 3.2.1. **Done:** the run push and custom emoji URL detours (`hooks::mention_avatars`, `locate::mention_avatars`), the avatar hashes (`phoecord_plugins::mention_avatars`); probe and offline read in phoecord-recon `probe/p36-mentions`.
 
 ### P.37. NoMaskedUrlPaste (owner: not assigned; 1.x)
 

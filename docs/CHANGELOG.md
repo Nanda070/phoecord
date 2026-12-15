@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- MentionAvatars (`[plugins.mention_avatars]`, Phoenix, off by default, restart needed): a user's avatar beside their @mention in messages, as Vencord's; Discord's default avatar for a user the client has not been told about yet. Found on Stable 2.0.101321 only; not checked live yet (P.36)
+
 ## [1.1.1] - 2026-12-15
 
 BetterGifPicker and HideNitroClutter; MessageLogger on Linux draws its marks under the message, as on Windows.
