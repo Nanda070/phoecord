@@ -1437,8 +1437,11 @@ const KNOWN_ICONS: &[(&str, &str)] = &[
 #[cfg(desktop_locators)]
 pub fn menu_icon(ix: &Index<'_>, menu: &MessageMenu) -> Found<MenuIcon> {
     use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind, Register};
+    if matches!(ix.isa, crate::index::Isa::Aarch64) {
+        return menu_icon_arm64(ix, menu);
+    }
     if !matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
-        return Err("menu icons are x86-64 only".to_owned());
+        return Err("menu icons are x86-64 and arm64 only".to_owned());
     }
     let decode = |start: usize| -> Found<Vec<iced_x86::Instruction>> {
         let func = ix.func(start)?;
@@ -1531,6 +1534,78 @@ pub fn menu_icon(ix: &Index<'_>, menu: &MessageMenu) -> Found<MenuIcon> {
     }
     let icon = MenuIcon {
         field: menu.layout.props + usize::try_from(offset).map_err(|err| err.to_string())?,
+        none: u16::MAX,
+        names: icon_names(ix.image)?,
+    };
+    if icon.field + 2 > menu.layout.size {
+        return Err(format!("the icon at {:#x} is past the record", icon.field));
+    }
+    check_icon_ids(ix, menu, &icon)?;
+    Ok(icon)
+}
+
+/// [`menu_icon`] on arm64 (macOS 2.0.101321), from the raw code: `with_icon` spills the icon
+/// and calls a core that stores it into the props (`ldrh w8, [x21]; strh w8, [x0, #0x1c8]`), and
+/// `props_new` fills that field with ones (`mov w10, #0xffff; strh w10, [x8, #0x1c8]`).
+#[cfg(desktop_locators)]
+fn menu_icon_arm64(ix: &Index<'_>, menu: &MessageMenu) -> Found<MenuIcon> {
+    /// `strh wT, [xN, #imm12 * 2]`, `xN` not `sp` or `x29`: `(T, offset)`.
+    fn strh(word: u32) -> Option<(u32, usize)> {
+        let rn = (word >> 5) & 0x1f;
+        (word & 0xffc0_0000 == 0x7900_0000 && rn != 31 && rn != 29)
+            .then(|| (word & 0x1f, ((word >> 10) & 0xfff) as usize * 2))
+    }
+    let words = |start: usize| -> Found<Vec<(usize, u32)>> {
+        let func = ix.func(start)?;
+        let code = ix
+            .image
+            .read(func.start, func.size())
+            .ok_or_else(|| format!("{start:#x} is not readable"))?;
+        Ok(code
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .map(|(i, w)| (func.start + i * 4, u32::from_le_bytes(*w)))
+            .collect())
+    };
+    let props_size = menu.layout.props_size;
+    let in_props = |offset: usize| (8..props_size).contains(&offset);
+    let mut candidates = vec![menu.with_icon];
+    candidates.extend(ix.func(menu.with_icon)?.calls());
+    let mut fields = Vec::new();
+    for start in candidates {
+        for (_, word) in words(start)? {
+            if let Some((rt, offset)) = strh(word)
+                && rt != 31
+                && in_props(offset)
+            {
+                fields.push(offset);
+            }
+        }
+    }
+    fields.sort_unstable();
+    fields.dedup();
+    let [offset] = fields[..] else {
+        return Err(format!(
+            "MenuItem::with_icon stores {fields:x?} into the props"
+        ));
+    };
+    // `movz wT, #0xffff` or `movn wT, #0`: the register holds ones.
+    let ones = |word: u32, rt: u32| word == 0x529F_FFE0 | rt || word == 0x1280_0000 | rt;
+    let code = words(menu.props_new)?;
+    let fills = code.iter().enumerate().any(|(i, &(_, word))| {
+        strh(word).is_some_and(|(rt, at)| {
+            at == offset && code[..i].iter().any(|&(_, before)| ones(before, rt))
+        })
+    });
+    if !fills {
+        return Err(format!(
+            "MenuItemProps::new does not fill the icon at {offset:#x} with ones"
+        ));
+    }
+    let icon = MenuIcon {
+        field: menu.layout.props + offset,
         none: u16::MAX,
         names: icon_names(ix.image)?,
     };
