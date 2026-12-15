@@ -659,6 +659,15 @@ fn around_style(around: row_ui::Around) -> Option<Style> {
     })
 }
 
+/// How much red covers a deleted message's content, pictures included (those the client draws
+/// in a view of their own are out of [`super::media_tint`]'s reach).
+const COVER_ALPHA: f32 = 0.25;
+
+/// The layer over a deleted row's content ([`Composed::cover`]).
+fn cover() -> Hsla {
+    Hsla::rgb(super::media_tint::RED, COVER_ALPHA)
+}
+
 /// The tint painted over the row for [`row_ui::Around`]'s wash ([`Composed::tint`]).
 fn tint(around: row_ui::Around) -> Option<Hsla> {
     let (tone, a) = around.wash?;
@@ -794,6 +803,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         let composed = Composed {
             around: plan.around.and_then(around_style),
             tint: plan.around.and_then(tint),
+            cover: (plan.deleted && !plan.hide).then(cover),
             indent: plan.indent,
             hide: plan.hide,
             group: (!pinned.is_empty() || plan.reveals).then_some(ROW_GROUP),
