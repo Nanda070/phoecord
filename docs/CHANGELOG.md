@@ -12,6 +12,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Linux: texts the plugins' menu entries copy (CopyUserURLs, CopyFileContents and the others) now reach the clipboard, through `wl-copy` on Wayland, else `xclip` or `xsel`. Before, `copy_text` wrote nothing outside Windows and macOS, so every copy fell back to a notification (`the clipboard was not written; shown as a notification`).
+- CustomRPC (`/phoecord rpc`) and MusicRichPresence: the presence they send again when their activity changes went out as `{"op":3,"d":{"op":3,"d":…}}`, since `Owned::resend` handed `Host::emit_send` a whole frame and the proxy frames the payload once more. Discord closed the session for it and the client reconnected with a full `READY`. `resend` now gives the presence itself.
 
 ## [1.2.0] - 2026-12-16
 
