@@ -499,6 +499,7 @@ pub fn prepare_macos_views(
     // Before the overlay: the picture is the innermost layer.
     background_surface(&mut hooks, scan, base, log);
     overlay_surface(&mut hooks, scan, base, log);
+    member_count_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
     if hooks.is_empty() {
