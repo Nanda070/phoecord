@@ -4,9 +4,13 @@ A PhoeCord theme is a small TOML file with a name and a palette. The Phoenix loa
 paints the client with it (task 2.3.1); while you edit the file, the client follows within two
 seconds.
 
-> **Status.** The format, the colour parser, the file watcher, the three built-in themes and the
-> hook that writes a theme into Phoenix's palette are written. The hook is not run on Phoenix yet
-> (the live check is task 2.5.1), so what a theme changes there is not confirmed.
+> **Status.** The format, the colour parser, the file watcher, the four built-in themes, the
+> hook that writes a theme into Phoenix's palette and the element rules (below) are written; the
+> palette hook runs on Windows, Linux and, since #887, macOS (Apple Silicon). The element rules
+> go in on Stable 2.0.101321 first (Windows x64); each other build or OS needs its locators.
+> Discord's own colour theme (a Nitro gradient theme such as Midnight Blurple) paints over a
+> PhoeCord theme: use Discord's Dark or Light (Settings, Appearance); PhoeCord's Themes page says
+> so when it sees one on.
 
 ## The file
 
@@ -31,7 +35,7 @@ background-brand = "#8c9eff"
   (`background-brand`, `text-default`, `border-subtle`, …; the full list is
   [`tokens_data.txt`](../../crates/phoecord-loader/src/theme/tokens_data.txt)). A key that is not
   one of them is skipped and reported in the loader log; the rest of the file still applies.
-- Colours: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` / `rgba()`, `hsl()` / `hsla()`.
+- Colours: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` / `rgba()`, `hsl()` / `hsla()`, and, as Midnight writes them, `oklch()`, `color-mix()` (in `srgb`, `hsl` or `oklch`) and `transparent` (`theme/css_color.rs`).
 - A bad entry (unknown shape, a colour that does not parse) is skipped and reported; the rest of
   the theme still loads.
 - The first time the client reads its palette, the loader log gets one `theme: first call:` line
@@ -134,6 +138,11 @@ In [`themes/`](../../themes/) of the repository:
 | `default.toml` | Discord (default): sets nothing, so the client keeps its own colours (its default values are not known yet) |
 | `light.toml` | Discord Light |
 | `high-contrast.toml` | High Contrast: black surfaces, every text colour at least 7:1 (WCAG AAA) |
+| `midnight.toml` | Midnight's palette (Midnight 2.1.1 by refact0r, MIT; 273 tokens, made by `phoecord theme import`); its selector rules and layout are not ported yet |
+
+A built-in theme an update adds is written to the themes folder at start and when the Themes page
+opens, only when PhoeCord never wrote it before: one you deleted stays deleted and an edited copy
+is never touched. The setup's Themes tab lists them with **Apply** and **Open in the editor**.
 
 ## From a Vencord theme
 
@@ -144,7 +153,11 @@ phoecord theme import Midnight.theme.css --out midnight.toml
 A Vencord theme is CSS for the web client. What carries over to a native palette are its colour
 variables (`--background-primary: #313338;` on `:root`, `.theme-dark` and so on); `var(--x)`
 references inside the file are followed. Everything else (selectors, layout, fonts, images,
-`@import`ed files) has no counterpart and is not read.
+`@import`ed files) has no counterpart and is not read, with one exception: a theme that
+`@import`s Midnight's module gets that module's colour rules (read from an excerpt PhoeCord
+carries) under the theme file's own variables, and `--colors: off` turns them off. A variable
+named like a palette token (`--control-primary-background-hover`) feeds that token. The element
+rules a Vencord theme would need are written by hand in `[elements]`.
 
 The command prints, on the error stream:
 
