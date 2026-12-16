@@ -196,6 +196,18 @@ pub struct Palette {
     /// ClientTheme (2.4.15): the colour, the slot of [`tint::BASE_TOKEN`] and the slot of every
     /// palette token, by offset. The client's own greys are recoloured before [`Self::slots`].
     tint: Option<TintSlots>,
+    /// The surfaces the theme sets no colour for, derived from its background.
+    surfaces: Option<Surfaces>,
+}
+
+/// The theme's background colour, the slot of the token it sets it with, and the slots of the
+/// surface tokens it leaves unset (menus, popouts, modals, inputs): without these a theme that
+/// sets only its backgrounds leaves every popup in the client's grey.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Surfaces {
+    colour: Tint,
+    source: usize,
+    unset: Vec<usize>,
 }
 
 /// What [`Palette::paint`] needs to recolour the client's greys.
@@ -218,8 +230,19 @@ impl Palette {
     /// Recolours the client's greys from the ClientTheme colour, then writes every slot into
     /// `table`; returns how many colours changed or landed.
     fn paint(&self, table: &mut Buf) -> usize {
+        // Derived from the client's own colours, so read before anything is written; written
+        // after the ClientTheme colour, which the theme file wins over.
+        let derived = self
+            .surfaces
+            .as_ref()
+            .map_or_else(Vec::new, |s| s.derive(table));
         let tinted = self.tint.as_ref().map_or(0, |t| t.paint(table));
+        let derived = derived
+            .into_iter()
+            .filter(|&(at, value)| table.u32_at(at) != Some(value) && table.set_u32(at, value))
+            .count();
         tinted
+            + derived
             + self
                 .slots
                 .iter()
@@ -235,6 +258,32 @@ impl Palette {
     /// Whether ClientTheme's colour is part of this palette.
     pub fn tinted(&self) -> bool {
         self.tint.is_some()
+    }
+}
+
+impl Surfaces {
+    /// Each unset surface's grey moved to the theme's hue, keeping the client's own distance in
+    /// lightness from the background. Nothing when the client's background is no grey, or is
+    /// dark where the theme's is light (or the reverse): its texts, which the theme may not
+    /// set, would then not be readable on them.
+    fn derive(&self, table: &Buf) -> Vec<(usize, u32)> {
+        let Some(base) = table.u32_at(self.source) else {
+            return Vec::new();
+        };
+        let base_l = tint::lightness(base);
+        let [r, g, b] = self.colour.0;
+        let own_l = tint::lightness(u32::from_be_bytes([r, g, b, 0xff]));
+        if !tint::is_neutral(base) || (base_l < 0.5) != (own_l < 0.5) {
+            return Vec::new();
+        }
+        self.unset
+            .iter()
+            .filter_map(|&at| {
+                let own = table.u32_at(at)?;
+                let next = tint::tinted(own, self.colour, base_l);
+                (next != own).then_some((at, next))
+            })
+            .collect()
     }
 }
 
@@ -336,10 +385,29 @@ impl Tokens {
             all.dedup();
             Some(TintSlots { tint, base, all })
         });
+        let surfaces = tint::SURFACE_SOURCES.iter().find_map(|&name| {
+            let rgba = theme.colors.get(name)?.to_packed_rgba();
+            let [r, g, b, _] = rgba.to_be_bytes();
+            let source = self.offset_in(&mut scratch, name)?;
+            let mut unset: Vec<usize> = token_names()
+                .iter()
+                .filter(|name| tint::is_surface(name))
+                .filter_map(|name| self.offset_in(&mut scratch, name))
+                .filter(|at| !slots.contains_key(at))
+                .collect();
+            unset.sort_unstable();
+            unset.dedup();
+            Some(Surfaces {
+                colour: Tint([r, g, b]),
+                source,
+                unset,
+            })
+        });
         Palette {
             slots: slots.into_iter().collect(),
             unknown,
             tint,
+            surfaces,
         }
     }
 }
@@ -1484,6 +1552,47 @@ background-base-lowest = \"#ff0000\"
         assert_eq!(odd.u32_at(at("background-base-lower")), Some(0x2b2d31ff));
         // Without ClientTheme nothing but the file's colours is written.
         assert!(!tokens().resolve(&theme("")).tinted());
+    }
+
+    #[test]
+    fn surfaces_a_theme_leaves_unset_follow_its_background() {
+        let p = tokens().resolve(&theme(
+            "[colors]
+background-base-low = \"#23161c\"
+background-surface-highest = \"#ff0000\"
+",
+        ));
+        let client = |base: u32| {
+            let mut table = Buf::filled(SHAPE.colors_size, 0);
+            table.set_u32(at("background-base-low"), base);
+            table.set_u32(at("background-surface-high"), 0x242429ff);
+            table.set_u32(at("background-surface-highest"), 0x2c2d32ff);
+            table.set_u32(at("background-brand"), 0x5865f2ff);
+            table.set_u32(at("text-default"), 0xdbdee1ff);
+            table
+        };
+        let mut table = client(0x1a1a1eff);
+        assert!(p.paint(&mut table) > 0);
+        let high = table.u32_at(at("background-surface-high")).unwrap();
+        let [r, g, b, a] = high.to_be_bytes();
+        // The theme's hue, a little lighter than its background as the client's was.
+        assert!(r > g && r > b && a == 0xff, "{high:08x}");
+        assert!(tint::lightness(high) > tint::lightness(0x23161cff));
+        // The file's own colour wins, and accents and texts stay.
+        assert_eq!(
+            table.u32_at(at("background-surface-highest")),
+            Some(0xff0000ff)
+        );
+        assert_eq!(table.u32_at(at("background-brand")), Some(0x5865f2ff));
+        assert_eq!(table.u32_at(at("text-default")), Some(0xdbdee1ff));
+
+        // A dark theme over the client's light colours derives nothing.
+        let mut light = client(0xfbfbfbff);
+        p.paint(&mut light);
+        assert_eq!(
+            light.u32_at(at("background-surface-high")),
+            Some(0x242429ff)
+        );
     }
 
     /// The client over real buffers of this test: `Arc`s are `[strong, weak, data..]`, the

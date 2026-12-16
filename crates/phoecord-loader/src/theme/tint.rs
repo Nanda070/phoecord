@@ -213,7 +213,12 @@ mod tests {
         ] {
             assert!(is_surface(name), "{name}");
         }
-        for name in ["text-default", "input-border-default", "icon-muted", "white"] {
+        for name in [
+            "text-default",
+            "input-border-default",
+            "icon-muted",
+            "white",
+        ] {
             assert!(!is_surface(name), "{name}");
         }
         for name in SURFACE_SOURCES {
