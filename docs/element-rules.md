@@ -31,7 +31,7 @@ A mistake costs what it costs in CSS: the declaration, rule or at-rule is left o
 
 ## Finding IDs
 
-PhoeCord's element ID recorder records the IDs of the containers Discord lays out ([RUNBOOK](RUNBOOK.md) §3i): `phoecord theme elements on` starts a recording, `phoecord theme elements dump` prints the ID paths seen most often and writes them all to `element-ids.json` in PhoeCord's data folder (`--out <file>` copies it), `phoecord theme elements off` stops it, keeping what it saw, and `phoecord theme elements reset` forgets that. Each path is the IDs from the window's root down, the container's own last; `div` is a container without an ID. IDs are Discord's and can change with an update.
+PhoeCord's element ID recorder records the IDs of the containers Discord lays out ([RUNBOOK](RUNBOOK.md) §3i): `phoecord theme elements on` starts a recording, `phoecord theme elements dump` prints the ID paths seen most often and writes them all to `element-ids.json` in PhoeCord's data folder (`--out <file>` copies it), `phoecord theme elements off` stops it, keeping what it saw, and `phoecord theme elements reset` forgets that. Each path is the IDs from the window's root down, the container's own last; `div` is a container without an ID (`div:nth-child(n)` when it is the n-th child of a `Div`). `phoecord theme elements tree --under <id>` shows the layout under an ID: each container's bounds, its `:nth-child` place (none when a component rendered it, which `:nth-child` cannot match) and the sizes, margins and padding Discord gave it. IDs are Discord's and can change with an update.
 
 ## Selectors
 
