@@ -495,6 +495,51 @@ pub fn prepare_linux_views(
     on
 }
 
+/// macOS: the panel stack hooks go into the set [`prepare_macos_views`] fills, which its caller
+/// installs. Only when the call time is switched on (the one thing drawn there on macOS).
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn prepare_mac_panel_stack(
+    set: &mut crate::hook::HookSet,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use phoecord_transport::config::{Config, Paths};
+    use std::sync::atomic::Ordering;
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if crate::ui::call_timer::wanted(&config).is_none() {
+        return;
+    }
+    if crate::hooks::skip::skipped("call_timer_stack") {
+        PANEL_STACK.store(2, Ordering::Release);
+        return;
+    }
+    let placed = scan
+        .user_panel()
+        .map_err(|e| e.to_string())
+        .and_then(|found| {
+            // SAFETY: both addresses are the unique matches of their locators in this image.
+            unsafe {
+                crate::hooks::user_stack::prepare(
+                    set,
+                    base + found.rva as usize,
+                    base + found.target.wrap_rva as usize,
+                )
+            }
+            .map_err(|e| e.to_string())
+        });
+    match placed {
+        Ok(()) => {
+            log.log("panel stack: prepared");
+            PANEL_STACK.store(3, Ordering::Release);
+        }
+        Err(e) => {
+            log.log(&format!("panel stack: no hook ({e})"));
+            PANEL_STACK.store(2, Ordering::Release);
+        }
+    }
+}
+
 /// The view wraps on macOS (P.89), prepared in `set`: the surfaces whose client functions are all
 /// reached the arm64 way so far. The overlay (PhoeCord's toasts) for now; the others need the
 /// element styling, frame requests or call shapes not read on arm64 yet, and are added as they
@@ -513,6 +558,8 @@ pub fn prepare_macos_views(
     overlay_surface(&mut hooks, scan, base, log);
     member_count_surface(&mut hooks, scan, base, log);
     chat_bar_surface(&mut hooks, scan, base, log);
+    #[cfg(target_arch = "aarch64")]
+    prepare_mac_panel_stack(set, scan, base, log);
     call_timer_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
@@ -4537,7 +4584,10 @@ pub fn call_timer_surface(
             elapsed
         }
     };
-    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    #[cfg(any(
+        all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
+    ))]
     user_stack_surface(scan, base, builders, &elapsed, format, &out, log);
     let seen = elapsed.clone();
     // SAFETY: the functions are the client's own, and the hook goes on `PanelView`'s render only.
@@ -4556,7 +4606,10 @@ pub fn call_timer_surface(
 
 /// Whether the panel stack hooks are in: 0 not tried, 1 installed, 2 refused, 3 prepared in the
 /// set the Linux views go in and not installed yet ([`linux_panel_stack_installed`] says which).
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(any(
+    all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 static PANEL_STACK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Linux: the panel stack hooks go into the set [`prepare_linux_views`] fills, which its caller
@@ -4632,7 +4685,10 @@ pub fn linux_panel_stack_installed(log: &Logger, ok: bool) {
 /// the call time ([`call_timer_surface`]) and the Spotify card ([`spotify_player_surface`]).
 /// `false`, with `loader.log` saying why, when they are not there; each surface then falls back
 /// or stays off.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(any(
+    all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 fn user_stack_hooks(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) -> bool {
     use std::sync::atomic::Ordering;
     match PANEL_STACK.load(Ordering::Acquire) {
@@ -4642,8 +4698,8 @@ fn user_stack_hooks(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Log
         2 => return false,
         _ => {}
     }
-    if cfg!(target_os = "linux") {
-        // Prepared (or not) by `prepare_linux_panel_stack` before the surfaces ask.
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        // Prepared (or not) into the views' set before the surfaces ask.
         return false;
     }
     let ok = (|| {
@@ -4684,7 +4740,10 @@ fn user_stack_hooks(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Log
 
 /// The call time inside the user area's panel stack (Sunbird's way). Without the hooks, or when
 /// one is refused, the overlay of [`call_timer_surface`] stays the only place the time is drawn.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(any(
+    all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 fn user_stack_surface(
     scan: &crate::hooks::found::Scan<'_>,
     base: usize,
