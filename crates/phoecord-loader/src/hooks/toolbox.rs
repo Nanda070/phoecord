@@ -89,6 +89,9 @@ pub fn route<S: ToolboxSource + Clone + Send + Sync + 'static>(source: S) -> boo
     })
 }
 
+/// The pinned button's element ID (element rules: `#phoecord-toolbox`).
+const ID: &str = "phoecord-toolbox";
+
 /// The start of the element ids: other surfaces' rows have ids of their own.
 const ID_PREFIX: &str = "phoecord-box";
 
@@ -258,7 +261,7 @@ impl<M: Memory + Send + Sync + 'static, S: ToolboxSource> ToolboxHook<M, S> {
         // SAFETY: forwarded.
         unsafe {
             self.builders
-                .overlay(&self.memory, call.out, &[built.element], at)
+                .overlay_named(&self.memory, call.out, &[built.element], at, ID)
         }
     }
 
@@ -298,9 +301,10 @@ impl<M: Memory + Send + Sync + 'static, S: ToolboxSource> ToolboxHook<M, S> {
             };
             match self.builders.block(&row) {
                 // The children are used in the block: never again.
-                Ok(built) => self
-                    .builders
-                    .overlay(&self.memory, call.out, &[built.element], at),
+                Ok(built) => {
+                    self.builders
+                        .overlay_named(&self.memory, call.out, &[built.element], at, ID)
+                }
                 Err(e) => Err(e),
             }
         }

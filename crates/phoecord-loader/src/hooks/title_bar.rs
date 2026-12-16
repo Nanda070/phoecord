@@ -43,6 +43,9 @@ pub const MAX_BUTTONS: usize = 4;
 /// How often the buttons are asked for, and the title bar rendered again.
 const REFRESH: Duration = Duration::from_secs(3);
 
+/// The pinned row's element ID (element rules: `#phoecord-title-buttons`).
+const ID: &str = "phoecord-title-buttons";
+
 /// Where the row sits: near the top, past the toolbox's button (which starts at
 /// [`crate::ui::toolbox::LEFT`] and is about 100 px wide).
 pub const PLACE: Placement = Placement {
@@ -290,7 +293,7 @@ impl<M: Memory + Send + Sync + 'static> TitleBarHook<M> {
         // SAFETY: forwarded.
         unsafe {
             self.builders
-                .overlay(&self.memory, call.out, &[built.element], PLACE)
+                .overlay_named(&self.memory, call.out, &[built.element], PLACE, ID)
         }
     }
 }
