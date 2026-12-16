@@ -464,6 +464,42 @@ fn the_element_rules_targets_are_found_on_the_given_linux_builds() {
     }
 }
 
+/// The element rules' redraw of cached views: GPUI's inlined `Window::refresh` (its
+/// `refreshing` flag, the invalidator and `set_dirty`) is found on each given Windows build. Read
+/// on Stable 2.0.101321 (`set_dirty` `0x149b74780` at its image base, invalidator `+0x37a8`,
+/// refreshing `+0x4146`); on another build a miss is printed and skipped unless it is a 2.0.x one.
+#[test]
+fn the_window_refresh_is_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let found = match phoecord_sigs::locate::frames::window_refresh(&ix) {
+            Ok(found) => found,
+            Err(why) if !name.contains("phoenix-2.0.") => {
+                eprintln!("{name}: no window refresh ({why})");
+                continue;
+            }
+            Err(why) => panic!("{name}: {why}"),
+        };
+        eprintln!("{name}: window refresh {found:x?}");
+        assert!(ix.image.is_code(found.set_dirty), "{name}");
+        assert_ne!(found.invalidator, found.refreshing, "{name}");
+        if name.contains("phoenix-2.0.101321") {
+            assert_eq!(
+                (found.invalidator, found.refreshing),
+                (0x37a8, 0x4146),
+                "{name}"
+            );
+        }
+    }
+}
+
 fn element_rules_on(name: &str, ix: &Index<'_>, must: bool) {
     use phoecord_sigs::locate::{add_fonts, elements::element_rules};
     let found = match element_rules(ix) {
