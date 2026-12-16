@@ -199,8 +199,16 @@ pub struct RowClickHook<M> {
     pane_said: AtomicBool,
 }
 
-/// A row looks for the chat pane's handle again every this many draws, once it has one.
+/// The row and the composer look for the chat pane's handle on their first [`SCAN_FIRST`] draws,
+/// then once every this many: a deep search is a few hundred small reads, not for every frame.
 const RESCAN_EVERY: u32 = 64;
+/// Draws searched one after another at the start.
+const SCAN_FIRST: u32 = 16;
+
+/// Whether the `nth` draw searches for the pane's handle.
+fn rescan(nth: u32) -> bool {
+    nth < SCAN_FIRST || nth.is_multiple_of(RESCAN_EVERY)
+}
 
 impl<M: Memory + Send + Sync + 'static> RowClickHook<M> {
     /// # Safety
@@ -239,7 +247,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RowClickHook<M> {
         let commands = crate::hooks::message_command::shared();
         if commands.is_configured() {
             let nth = self.drawn.fetch_add(1, Ordering::Relaxed);
-            if (!commands.has_handle() || nth.is_multiple_of(RESCAN_EVERY))
+            if rescan(nth)
                 && commands.scan_deep(&self.memory, call.state)
                 && !self.pane_said.swap(true, Ordering::Relaxed)
             {
@@ -292,6 +300,7 @@ pub unsafe fn add<M: Memory + Clone + Send + Sync + 'static>(
             memory,
             log,
             said: AtomicBool::new(false),
+            drawn: AtomicU32::new(0),
         },
     );
 }
@@ -302,6 +311,7 @@ pub struct PaneScan<M> {
     memory: M,
     log: LogFn,
     said: AtomicBool,
+    drawn: AtomicU32,
 }
 
 impl<M: Memory + Send + Sync + 'static> ViewHook for PaneScan<M> {
@@ -309,6 +319,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for PaneScan<M> {
         let commands = crate::hooks::message_command::shared();
         if commands.is_configured()
             && !commands.has_handle()
+            && rescan(self.drawn.fetch_add(1, Ordering::Relaxed))
             && commands.scan_deep(&self.memory, call.state)
             && !self.said.swap(true, Ordering::Relaxed)
         {

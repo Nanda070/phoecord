@@ -29,18 +29,20 @@
 //!
 //! **The pane handle.** The handler needs the pane's [`WeakEntity`](Handle): 32 bytes, an entity
 //! id (`+0`), a `Weak` to the app's reference counts (`+8`, `-1` when dangling) and the entity's
-//! `TypeId` (`+0x10`), which for the chat pane is the locator's `pane_type`. Two places show it:
+//! `TypeId` (`+0x10`), which for the chat pane is the locator's `pane_type`. Three places show it:
 //! a message menu's build call receives a pair of them (its third argument, the context menu
-//! hook reports it, [`Commands::offer_pair`]), and the message row's state is searched for one
-//! ([`Commands::scan`]). Either way a handle is only accepted when its type id is the chat pane's.
+//! hook reports it, [`Commands::offer_pair`]), and the message row's and the composer's states
+//! are searched for one, and the structs their words point to ([`Commands::scan_deep`]). Either
+//! way a handle is only accepted when its type id is the chat pane's.
 //! The copy is bitwise and never dropped: its `Weak` points into the app's own, process-long
 //! reference counts, and a pane that went away just fails the handler's upgrade.
 //!
 //! The plugin's [`Host::message_command`](phoecord_core::Host::message_command) lands in
 //! [`SharedSink`], which only queues the command ([`Commands::queue`]): the plugin runs inside the
 //! click listener (a double click needs no REST call), and the listener runs the queue once the
-//! plugin has returned. Not run on Phoenix (2.5.1): that the row's state carries the handle, and
-//! that the handlers open the editor and the pending reply as the menu does.
+//! plugin has returned. Not yet run live with the slot (2.0.101652): which of the three sources
+//! gives the pane first, and that the handlers open the editor and the pending reply as the menu
+//! does.
 
 use crate::hooks::abi::Memory;
 use phoecord_core::MessageCommand;
