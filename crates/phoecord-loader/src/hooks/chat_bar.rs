@@ -78,6 +78,9 @@ pub unsafe fn redraw(app: usize) {
     }
 }
 
+/// The plugin buttons row's element ID (element rules: `#phoecord-chat-bar-buttons`).
+const ID: &str = "phoecord-chat-bar-buttons";
+
 /// Pixels between the buttons.
 const GAP: f32 = 6.0;
 
@@ -659,7 +662,10 @@ impl<M: Memory + Send + Sync + 'static> ChatBarHook<M> {
             elements.insert(0, lead);
         }
         // SAFETY: as above. A refusal leaves the client's row as it drew it.
-        let placed = unsafe { self.builders.beside(&self.memory, out, &elements, GAP) };
+        let placed = unsafe {
+            self.builders
+                .beside_named(&self.memory, out, &elements, GAP, ID)
+        };
         if led && matches!(placed, Ok(true)) {
             LEAD_TAKEN.store(true, Ordering::Release);
         }

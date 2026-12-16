@@ -148,6 +148,9 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> CallTimerHook<M, E> {
     }
 }
 
+/// The timer row's element ID (element rules: `#phoecord-call-timer`).
+const ID: &str = "phoecord-call-timer";
+
 /// Where the time goes: on the voice panel's "Voice Connected" line, after that text. The height
 /// is set from live screenshots of 0.1.0.2498 (2026-12-10): pinned 9 pixels higher, where an
 /// earlier screenshot put the line, the time sat above it. The line's icons are anchored to the
@@ -213,10 +216,13 @@ impl<M: Memory + Send + Sync + 'static, E: Elapsed> ViewHook for CallTimerHook<M
         // right here.
         let drawn = unsafe {
             match self.builders.block(&block) {
-                Ok(built) if built.styled => {
-                    self.builders
-                        .overlay(&self.memory, call.out, &[built.element], ROW_AT)
-                }
+                Ok(built) if built.styled => self.builders.overlay_named(
+                    &self.memory,
+                    call.out,
+                    &[built.element],
+                    ROW_AT,
+                    ID,
+                ),
                 Ok(_) => {
                     self.turn_off("the style layout is not in this client");
                     return;

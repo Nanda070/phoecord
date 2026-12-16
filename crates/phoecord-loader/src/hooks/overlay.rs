@@ -242,7 +242,7 @@ impl<M: Memory + Send + Sync + 'static> OverlayClient for WrapClient<M> {
             // returned; the stack is used once, right here.
             unsafe { stack(&self.builders, view) }.map(|stack| unsafe {
                 self.builders
-                    .overlay_column(&self.memory, at, &[stack], CORNER)
+                    .overlay_column_named(&self.memory, at, &[stack], CORNER, ID)
             })
         } else {
             None
@@ -328,6 +328,9 @@ fn is_element(mem: &dyn Memory, at: usize) -> bool {
             if a != 0 && d != 0 && v != 0 && super::in_image(v)
     )
 }
+
+/// The notification stack's element ID (element rules: `#phoecord-notifications`).
+const ID: &str = "phoecord-notifications";
 
 /// Where the cards are pinned: the window's bottom-right corner, above the chat input.
 const CORNER: Placement = Placement {

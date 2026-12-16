@@ -38,6 +38,9 @@ pub fn redraw(app: usize) {
 }
 use std::sync::{Arc, MutexGuard};
 
+/// The card's element ID (element rules: `#phoecord-account-card`).
+const ID: &str = "phoecord-account-card";
+
 /// The start of the element ids: the settings page's rows have ids of their own.
 const ID_PREFIX: &str = "phoecord-quick";
 
@@ -151,10 +154,13 @@ impl<M: Memory + Send + Sync + 'static, S: Source> ViewHook for QuickToggles<M, 
             };
             match self.builders.block(&card) {
                 // The children are used in the card: never again.
-                Ok(built) if built.styled => {
-                    self.builders
-                        .overlay(&self.memory, call.out, &[built.element], card_at())
-                }
+                Ok(built) if built.styled => self.builders.overlay_named(
+                    &self.memory,
+                    call.out,
+                    &[built.element],
+                    card_at(),
+                    ID,
+                ),
                 // An unstyled card would not stand out from the channel list under it; the
                 // element made is the frame's and goes with it.
                 Ok(_) => Ok(false),

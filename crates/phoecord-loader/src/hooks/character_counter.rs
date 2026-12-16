@@ -32,6 +32,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// The counter row's element ID (element rules: `#phoecord-char-counter`).
+const ID: &str = "phoecord-char-counter";
+
 /// How soon the composer is asked to render again.
 const REFRESH: Duration = Duration::from_millis(300);
 
@@ -579,7 +582,7 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for CharacterCounterHook<M> {
             match self.builders.block(&block) {
                 Ok(built) if built.styled => {
                     self.builders
-                        .overlay(&self.memory, call.out, &[built.element], at())
+                        .overlay_named(&self.memory, call.out, &[built.element], at(), ID)
                 }
                 Ok(_) => return self.turn_off("the style layout is not in this client"),
                 Err(e) => Err::<bool, ElementError>(e),

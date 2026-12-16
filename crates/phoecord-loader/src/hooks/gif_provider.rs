@@ -26,6 +26,9 @@ pub const GIF_PROVIDER_KEYS: usize = crate::hooks::click::ROUTED_KEYS + (14 << 2
 pub const PROVIDERS: [(&str, &str); 3] =
     [("tenor", "Tenor"), ("giphy", "GIPHY"), ("klipy", "Klipy")];
 
+/// The provider picker's element ID (element rules: `#phoecord-gif-provider`).
+const ID: &str = "phoecord-gif-provider";
+
 /// The panel's colours, as the toolbox's menu.
 const BACKGROUND: u32 = 0x161618;
 const BORDER: u32 = 0x2b2b2e;
@@ -176,7 +179,7 @@ impl<M: Memory + Send + Sync + 'static, S: ProviderSource> GifProviderHook<M, S>
         // SAFETY: forwarded.
         unsafe {
             self.builders
-                .overlay(&self.memory, out, &[built.element], at)
+                .overlay_named(&self.memory, out, &[built.element], at, ID)
         }
     }
 }
