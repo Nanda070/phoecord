@@ -93,8 +93,13 @@ fn matches_history(method: &str, route: &str) -> bool {
         && message_route_channel(route).is_some()
 }
 
-/// Rewrite `<:name:id>` / `<a:name:id>` emoji that `usable(id)` rejects.
-fn rewrite(content: &str, usable: impl Fn(u64) -> bool, size: u32, hyperlinks: bool) -> String {
+/// Rewrite `<:name:id>` / `<a:name:id>` emoji that `usable(animated, id)` rejects.
+fn rewrite(
+    content: &str,
+    usable: impl Fn(bool, u64) -> bool,
+    size: u32,
+    hyperlinks: bool,
+) -> String {
     let mut out = String::with_capacity(content.len());
     let mut rest = content;
     while let Some(start) = rest.find('<') {
@@ -102,7 +107,7 @@ fn rewrite(content: &str, usable: impl Fn(u64) -> bool, size: u32, hyperlinks: b
         let tail = &rest[start..];
         match parse_emoji(tail) {
             Some((animated, name, id, len)) => {
-                if usable(id) {
+                if usable(animated, id) {
                     out.push_str(&tail[..len]);
                 } else {
                     let ext = if animated { "gif" } else { "webp" };
@@ -244,7 +249,8 @@ fn rewrite_message(p: &FakeNitro, host: &dyn Host, route: &str, body: &mut Val) 
     let Some(channel) = message_route_channel(route) else {
         return Verdict::Pass;
     };
-    // Emoji of the server the message goes to are free to use; in DMs nothing is.
+    // Still emoji of the server the message goes to are free to use; animated ones need
+    // Nitro even there, and in DMs nothing is free.
     let allowed = host
         .channel_guild(channel)
         .map(|g| host.guild_emojis(g))
@@ -262,7 +268,12 @@ fn rewrite_message(p: &FakeNitro, host: &dyn Host, route: &str, body: &mut Val) 
         .setting("hyperlinks")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
-    let fixed = rewrite(text, |id| allowed.contains(&id), size, hyperlinks);
+    let fixed = rewrite(
+        text,
+        |animated, id| !animated && allowed.contains(&id),
+        size,
+        hyperlinks,
+    );
     if fixed == text {
         return Verdict::Pass;
     }
@@ -353,6 +364,21 @@ mod tests {
     }
 
     #[test]
+    fn an_animated_emoji_of_the_own_server_is_linked_too() {
+        let chain = Chain::new(vec![Box::new(FakeNitro::new())]);
+        let mut host = TestHost {
+            signed_in: true,
+            ..TestHost::default()
+        };
+        chain.dispatch(&mut host, "READY", &mut ready(0), &mut Vec::new());
+        // Channel 11 is in guild 10, which owns emoji 111111.
+        let content = "<:a:111111> <a:b:111111>";
+        let (_, body) = send(&chain, &mut host, "/channels/11/messages", content);
+        let text = body.str_at(&["content"]).unwrap();
+        assert!(text.starts_with("<:a:111111> [b]("), "{text}");
+    }
+
+    #[test]
     fn unlocking_drops_the_perks_the_client_reads_first() {
         let chain = Chain::new(vec![Box::new(FakeNitro::new())]);
         let mut host = TestHost::default();
@@ -385,13 +411,13 @@ mod tests {
     #[test]
     fn rewrites_only_unusable_emoji() {
         let s = "hi <:ember:111111> and <a:spin:222222>";
-        let out = rewrite(s, |id| id == 111111, 48, true);
+        let out = rewrite(s, |_, id| id == 111111, 48, true);
         assert_eq!(
             out,
             "hi <:ember:111111> and [spin](https://cdn.discordapp.com/emojis/222222.gif?size=48&name=spin)"
         );
         assert_eq!(
-            rewrite("<:x:333333>", |_| false, 64, false),
+            rewrite("<:x:333333>", |_, _| false, 64, false),
             "https://cdn.discordapp.com/emojis/333333.webp?size=64&name=x"
         );
     }
@@ -407,10 +433,10 @@ mod tests {
             "a < b > c <",
             "<é:x:12345>",
         ] {
-            assert_eq!(rewrite(s, |_| false, 48, true), s);
+            assert_eq!(rewrite(s, |_, _| false, 48, true), s);
         }
         assert_eq!(
-            rewrite("<<:x:12345>>", |_| false, 48, false),
+            rewrite("<<:x:12345>>", |_, _| false, 48, false),
             "<https://cdn.discordapp.com/emojis/12345.webp?size=48&name=x>"
         );
     }

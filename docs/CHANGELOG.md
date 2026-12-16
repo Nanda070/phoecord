@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- FakeNitro: an animated emoji of the server you write in is linked too; without Nitro Discord sent it as `:name:`.
 - USRBG: animated banners (GIFs) play again instead of showing their first frame (thanks FedericoDalessandro, #987). Checked live on Stable 2.0.101652.
 - FakeNitro: the emoji picker unlocks on clients that check the account's `perks` (macOS 2.0.101321), not only the Nitro tier.
 - MessageLogger's `+:emoji:` patch on Discord 2.0.x (Windows, Stable 2.0.101321 and 2.0.101652, task 2.4.34): a `+:emoji:` reaction typed in the chat bar skips a message MessageLogger keeps after its deletion again, as on 0.1.0.2498. The step it hooks is now the future the chat pane's submit spawns for the reaction (`reaction_command_step`, one copy, no twin); the detour passes all four register arguments on, and `loader.log` says once when the step first runs and when a reaction first goes through it. Read statically, not run live yet. `phoecord-sigs`: `favorite media` and `favorite poster` find their targets on Stable 2.0.101652 (the builder's animated test, the click wrapper, the item stride and the String constructor are inlined or one call deeper there). `phoecord sigs` on 2.0.101652: 126 of 126 structural (124 before), table names 79 of 90 (78); on 2.0.101321: 126 of 126 (unchanged), names 85 of 90 (84).
