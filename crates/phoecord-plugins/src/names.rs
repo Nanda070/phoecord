@@ -430,6 +430,21 @@ impl Names {
             .filter(|&color| color != 0)
     }
 
+    /// What the model knows of role `role`, for a log line: `"colour"`, `"known, no colour"`, or
+    /// `"unknown (N servers, M roles)"` when no server has it (P.57 diagnosis).
+    pub fn role_state(&self, role: u64) -> String {
+        let state = self.lock();
+        match state.servers.values().find_map(|s| s.roles.get(&role)) {
+            Some(r) if r.color != 0 => "colour".to_string(),
+            Some(_) => "known, no colour".to_string(),
+            None => format!(
+                "unknown ({} servers, {} roles)",
+                state.servers.len(),
+                state.servers.values().map(|s| s.roles.len()).sum::<usize>()
+            ),
+        }
+    }
+
     /// The server and author of message `message`, as `MESSAGE_CREATE` or `MESSAGE_UPDATE` said
     /// (the server is `None` in a DM); `None` for a message never seen.
     pub fn author_of(&self, message: u64) -> Option<(Option<u64>, u64)> {

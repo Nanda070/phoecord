@@ -285,19 +285,20 @@ mod install {
                     let scope = begin(&ProcessMemory, palette, role, colour);
                     let seen = state.logged.fetch_add(1, Ordering::Relaxed);
                     if seen < LOGGED {
+                        let verdict = if scope.is_some() {
+                            "a role with a colour"
+                        } else if !options
+                            .on(phoecord_plugins::role_color_everywhere::Surface::MemberListHeader)
+                        {
+                            "off"
+                        } else if palette.is_none() {
+                            "no palette"
+                        } else {
+                            "no role colour"
+                        };
+                        let model = role.map_or(String::new(), |r| names.role_state(r));
                         (state.log)(&format!(
-                            "{ID}: header role {role:?}: {}",
-                            if scope.is_some() {
-                                "a role with a colour"
-                            } else if !options.on(
-                                phoecord_plugins::role_color_everywhere::Surface::MemberListHeader,
-                            ) {
-                                "off"
-                            } else if palette.is_none() {
-                                "no palette"
-                            } else {
-                                "no role colour"
-                            }
+                            "{ID}: header role {role:?}: {verdict} (model: {model})"
                         ));
                     }
                     scope
