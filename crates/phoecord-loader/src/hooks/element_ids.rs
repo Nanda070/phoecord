@@ -377,6 +377,8 @@ impl Drop for Leave {
 /// # Safety
 /// Discord's own call of the container layout.
 unsafe fn run(call: Call) -> usize {
+    #[cfg(test)]
+    tests::CALLS.fetch_add(1, Ordering::Relaxed);
     let mut depth = None;
     if ACTIVE.load(Ordering::Acquire) {
         // SAFETY: the caller's call.
@@ -631,6 +633,9 @@ mod win64 {
 mod tests {
     use super::*;
 
+    /// The calls the detour ran.
+    pub static CALLS: AtomicUsize = AtomicUsize::new(0);
+
     /// An ID stack laid out as `at` says, its entries `Name`s (tag 2, the `SharedString` at 8) or
     /// IDs with no name (tag 1).
     fn window(at: &IdStack, names: &[Option<&'static str>]) -> Vec<u8> {
@@ -717,6 +722,53 @@ mod tests {
         assert_eq!(unsafe { read_ptr(word.as_ptr() as usize) }, None);
         // SAFETY: a readable word.
         assert_eq!(unsafe { read_ptr(word.as_ptr() as usize + 8) }, Some(8));
+    }
+
+    /// Eight argument places, one a float, the last ones on the stack on Win64 and System V.
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    extern "C" fn target(
+        a: usize,
+        b: f64,
+        c: usize,
+        d: usize,
+        e: usize,
+        f: usize,
+        g: usize,
+        h: usize,
+    ) -> usize {
+        std::hint::black_box(a + (b * 10.0) as usize + c * 100 + d * 1000)
+            + e * 10_000
+            + f * 100_000
+            + g * 1_000_000
+            + h * 10_000_000
+    }
+
+    /// The detour hands every place on as it got it and returns what the original returns, with
+    /// nothing found (no layout read) and after it is taken out.
+    #[test]
+    fn the_detour_passes_every_argument_place_on() {
+        let f =
+            target as extern "C" fn(usize, f64, usize, usize, usize, usize, usize, usize) -> usize;
+        let want = f(1, 0.2, 3, 4, 5, 6, 7, 8);
+        assert_eq!(want, 87_654_303);
+        let mut hook = None;
+        put_in(&mut hook, f as *const () as usize).expect("hooked");
+        assert!(hook.as_ref().is_some_and(|(_, h)| h.is_enabled()));
+        let before = CALLS.load(Ordering::Relaxed);
+        for _ in 0..3 {
+            assert_eq!(std::hint::black_box(f)(1, 0.2, 3, 4, 5, 6, 7, 8), want);
+        }
+        assert_eq!(CALLS.load(Ordering::Relaxed) - before, 3, "the detour ran");
+        assert_eq!(
+            FRAMES.with_borrow(Vec::len),
+            0,
+            "no frame without a layout found"
+        );
+        ACTIVE.store(false, Ordering::Release);
+        let (set, _) = hook.as_ref().expect("made");
+        set.uninstall_all().expect("taken out");
+        assert_eq!(std::hint::black_box(f)(1, 0.2, 3, 4, 5, 6, 7, 8), want);
     }
 
     #[test]
