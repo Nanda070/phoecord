@@ -480,22 +480,48 @@ mod tests {
         assert!(r.bad.is_empty() && r.unsupported.is_empty(), "{r:?}");
     }
 
+    /// `text` split before its `[elements]` table: the generated part (header and `[colors]`),
+    /// and the hand-written table with everything after it, which regeneration keeps.
+    fn split_elements(text: &str) -> (&str, &str) {
+        text.find("\n[elements]\n")
+            .map_or((text, ""), |at| (&text[..=at], &text[at + 1..]))
+    }
+
     #[test]
     fn the_shipped_midnight_theme_is_what_the_import_makes() {
         let want = midnight_import_toml();
+        let (generated, elements) = split_elements(MIDNIGHT_TOML);
         if std::env::var_os("PHOECORD_REGEN_MIDNIGHT").is_some() {
-            let header = MIDNIGHT_TOML
+            let header = generated
                 .lines()
                 .take_while(|l| l.starts_with('#'))
                 .map(|l| format!("{l}\n"))
                 .collect::<String>();
+            let elements = if elements.is_empty() {
+                String::new()
+            } else {
+                format!("\n{elements}")
+            };
             let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../themes/midnight.toml");
-            std::fs::write(path, format!("{header}\n{want}")).unwrap();
+            std::fs::write(path, format!("{header}\n{want}{elements}")).unwrap();
         }
         assert_eq!(
-            without_header(MIDNIGHT_TOML).trim_start(),
-            want,
+            without_header(generated).trim(),
+            want.trim(),
             "run the tests once with PHOECORD_REGEN_MIDNIGHT=1 to rewrite themes/midnight.toml"
         );
+        assert!(
+            elements.starts_with("[elements]\n"),
+            "themes/midnight.toml keeps its [elements] table after [colors]"
+        );
+    }
+
+    #[test]
+    fn regenerating_midnight_keeps_its_elements_table() {
+        let text = "# head\n\nname = \"M\"\n\n[colors]\na = \"#000\"\n\n[elements]\ncss = 'x'\n";
+        let (generated, elements) = split_elements(text);
+        assert!(generated.ends_with("a = \"#000\"\n\n"));
+        assert_eq!(elements, "[elements]\ncss = 'x'\n");
+        assert_eq!(split_elements("[colors]\n"), ("[colors]\n", ""));
     }
 }
