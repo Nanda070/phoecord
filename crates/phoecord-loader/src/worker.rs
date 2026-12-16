@@ -513,6 +513,7 @@ pub fn prepare_macos_views(
     overlay_surface(&mut hooks, scan, base, log);
     member_count_surface(&mut hooks, scan, base, log);
     chat_bar_surface(&mut hooks, scan, base, log);
+    call_timer_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
     if hooks.is_empty() {
@@ -4379,6 +4380,63 @@ pub fn title_bar_surface(
     ));
 }
 
+/// The call you are in as the proxy knows it: since when, and whether you share your screen.
+#[cfg(target_os = "macos")]
+struct ProxyCall(std::sync::Mutex<Option<(std::time::Instant, bool)>>);
+
+#[cfg(target_os = "macos")]
+impl ProxyCall {
+    /// How often the proxy is asked: the timer shows whole seconds.
+    const EVERY: Duration = Duration::from_secs(1);
+
+    /// Starts the thread that keeps asking. A proxy that does not answer keeps the last answer.
+    fn start() -> std::io::Result<std::sync::Arc<ProxyCall>> {
+        let remote = std::sync::Arc::new(ProxyCall(std::sync::Mutex::new(None)));
+        let kept = remote.clone();
+        std::thread::Builder::new()
+            .name("phoecord-call-time".into())
+            .spawn(move || {
+                loop {
+                    let answer = pipe::current_pipe_name()
+                        .and_then(|name| pipe::request(&name, &Msg::CallGet { id: 1 }));
+                    if let Ok(Msg::CallValue {
+                        millis, streaming, ..
+                    }) = answer
+                    {
+                        let since = millis.and_then(|m| {
+                            std::time::Instant::now().checked_sub(Duration::from_millis(m))
+                        });
+                        *kept
+                            .0
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                            since.map(|since| (since, streaming));
+                    }
+                    std::thread::sleep(Self::EVERY);
+                }
+            })?;
+        Ok(remote)
+    }
+
+    fn now(&self) -> Option<(std::time::Instant, bool)> {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl crate::hooks::call_timer::Elapsed for ProxyCall {
+    fn elapsed(&self) -> Option<Duration> {
+        self.now().map(|(since, _)| since.elapsed())
+    }
+
+    fn streaming(&self) -> bool {
+        self.now().is_some_and(|(_, streaming)| streaming)
+    }
+}
+
 /// The call timer on the account panel (2.3.16): registered only when `[plugins.call_timer]` is
 /// enabled at start and the functions it draws with are found. The frame functions are optional:
 /// without them the time moves only when the panel is drawn anyway.
@@ -4469,6 +4527,16 @@ pub fn call_timer_surface(
     }
     let elapsed: std::sync::Arc<dyn call_timer::Elapsed> =
         std::sync::Arc::new(Shared { call, enabled });
+    // macOS has no gateway observer in this process yet (no arm64 entry for the inflater), so
+    // the proxy's plugin is the one that hears the call.
+    #[cfg(target_os = "macos")]
+    let elapsed: std::sync::Arc<dyn call_timer::Elapsed> = match ProxyCall::start() {
+        Ok(remote) => remote,
+        Err(e) => {
+            log.log(&format!("call timer: no thread to ask the proxy ({e})"));
+            elapsed
+        }
+    };
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     user_stack_surface(scan, base, builders, &elapsed, format, &out, log);
     let seen = elapsed.clone();
