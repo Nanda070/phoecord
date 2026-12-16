@@ -9,6 +9,9 @@
 # `[colors]` (a test checks it; PHOECORD_REGEN_MIDNIGHT=1 cargo test rewrites this file).
 # Not here: the gradient message backgrounds, elements Midnight styles with selectors, fonts,
 # sizes and the rest of its layout.
+#
+# Needs Discord's Dark or Light theme (Settings > Appearance): a Nitro colour theme, such as
+# "Midnight Blurple", paints its own backgrounds over any PhoeCord palette.
 
 name = "Midnight"
 

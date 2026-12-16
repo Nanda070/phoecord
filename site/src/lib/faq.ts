@@ -235,6 +235,10 @@ export const FAQ: Bi<Category[]> = {
           a: "That is ClientTheme. With its default colour it repaints Discord's own Nitro colour theme grey. Turn ClientTheme off on the **Plugins** page (restart Discord with Ctrl+R if the grey stays) and your theme comes back.",
         },
         {
+          q: "I picked a PhoeCord theme and nothing changed.",
+          a: "Check Discord's own colour theme in **Settings → Appearance**. A Nitro colour theme (for example Midnight Blurple) paints its own backgrounds over PhoeCord's palette, so the theme loads but hardly shows. Switch Discord to **Dark** or **Light**. PhoeCord says so on its Themes page and in a toast when it sees this.",
+        },
+        {
           q: "Emojis and GIFs say they are off while Game Mode is active.",
           a: "Turn on AlwaysAnimate and restart Discord. Animated emojis, GIFs, stickers, server icons and banners then move whatever your settings say, also when Discord is not the focused window, and PhoeCord switches Game Mode off inside the client. Your account's own settings are not changed: turn the plugin off and restart to get them back.",
         },
