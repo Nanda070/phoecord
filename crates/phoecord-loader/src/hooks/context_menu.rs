@@ -737,21 +737,51 @@ pub unsafe fn prepare(
         original.store(hook.original() as usize, Ordering::Release);
     }
     if let Some(site) = build_call {
-        // Grow mode: the stub runs the builder itself and then puts PhoeCord's records into the
-        // Vec it returns; otherwise it only reads the ids and jumps to the builder.
+        // Grow mode: the detour runs the builder itself and then puts PhoeCord's records into the
+        // Vec it returns, on the builder's entry, so whichever of its callers builds the menu on a
+        // right click goes through it (on 2.0.101652 the patched call of the build call locator
+        // showed no sign of running); otherwise the stub only reads the ids and jumps to the
+        // builder.
         let message_grows = STATE.get().is_some_and(|s| {
             s.menus
                 .iter()
                 .any(|m| m.kind == MenuKind::Message && m.grow.is_some())
         });
-        let entry = if message_grows {
-            grow::build_entry_after as *const () as usize
+        let builder = if message_grows {
+            // SAFETY: forwarded from the caller's contract for the build call: its target is the
+            // build function, whose opening the detour engine relocates; the detour passes every
+            // argument register and eight stack words on.
+            unsafe { hook_builder(set, site, grow::build_entry_after as *const () as usize) }?
         } else {
-            build_entry as *const () as usize
+            // SAFETY: forwarded from the caller's contract for the build call.
+            unsafe { hook_build(set, site, build_entry as *const () as usize) }?
         };
-        // SAFETY: forwarded from the caller's contract for the build call.
-        let builder = unsafe { hook_build(set, site, entry) }?;
         BUILDER.store(builder, Ordering::Release);
+    }
+    // Grow mode, a diagnostic: the functions `RawVec<MenuItem>::grow_one` is called from are the
+    // menu builders that really run (each logged once), so a live check names the right ones even
+    // where a hook above sits on code that never runs. Our own appends call the original.
+    let grow_fn = grow::GROW.load(Ordering::Acquire);
+    if grows && grow_fn != 0 && cfg!(windows) {
+        // SAFETY: forwarded from the caller's contract: `push` of a grow-mode menu is the client's
+        // `RawVec<MenuItem>::grow_one(vec)`, whole relocatable instructions first; the detour
+        // passes `rcx` and the stack on.
+        let traced = unsafe { set.add(grow_fn as *const (), grow::grow_trace_entry as *const ()) };
+        let log = STATE.get().map(|s| &s.log);
+        match traced {
+            Ok(hook) => {
+                grow::GROW_TRACE_ORIGINAL.store(hook.original() as usize, Ordering::Release);
+                grow::GROW.store(hook.original() as usize, Ordering::Release);
+            }
+            // Only a diagnostic: the menus stay hooked without it.
+            Err(e) => {
+                if let Some(log) = log {
+                    log(&format!(
+                        "context menu: the grow trace is off ({e}); the menus stay hooked"
+                    ));
+                }
+            }
+        }
     }
     let started = std::thread::Builder::new()
         .name("phoecord-menu".into())
@@ -1598,6 +1628,35 @@ unsafe fn hook_build(set: &mut HookSet, site: usize, entry: usize) -> Result<usi
     // mode is off) passes every argument register, `x8` and the stack on.
     let hook = unsafe { set.add(builder as *const (), entry as *const ()) }?;
     Ok(hook.original() as usize)
+}
+
+/// Detours the build function the call at `site` enters (every caller of it then goes through
+/// `entry`, not only this call); returns its original, which `entry` calls. A grow-mode build's
+/// message menu (2.0.101652): its builder has two callers, and the one `site` is in showed no sign
+/// of running on a right click in the first live check.
+///
+/// # Safety
+/// `site` must be the call (`call rel32`, or `call [rip + slot]` on Linux) of the message menu's
+/// build function in the client's code, whose opening the detour engine can relocate.
+#[cfg(not(target_os = "macos"))]
+unsafe fn hook_builder(set: &mut HookSet, site: usize, entry: usize) -> Result<usize, HookError> {
+    let builder = [5, 6]
+        .into_iter()
+        .find_map(|len| called_before(&ProcessMemory, site + len))
+        .ok_or_else(|| {
+            HookError::Detour(format!("the build call at {site:#x} is not a call to read"))
+        })?;
+    // SAFETY: forwarded from the caller's contract; `entry` ([`grow::build_entry_after`]) passes
+    // every argument register and eight stack words on to the original.
+    let hook = unsafe { set.add(builder as *const (), entry as *const ()) }?;
+    Ok(hook.original() as usize)
+}
+
+/// macOS arm64: [`hook_build`] already detours the build function.
+#[cfg(target_os = "macos")]
+unsafe fn hook_builder(set: &mut HookSet, site: usize, entry: usize) -> Result<usize, HookError> {
+    // SAFETY: forwarded from the caller's contract.
+    unsafe { hook_build(set, site, entry) }
 }
 
 /// macOS arm64: the target of the `bl` that returns to `ret`, if that is what precedes it.
