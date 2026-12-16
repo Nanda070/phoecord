@@ -81,7 +81,7 @@ A debug switch: it leaves parts of the loader out of one launch. Quit Phoenix an
 $env:PHOECORD_SKIP="observer,patches"; phoecord launch --channel phoenix
 ```
 
-Names, comma-separated: the view renders (`app_render`, `profile_render`, `message_row_render`, `member_row_render`, `dm_row_render`, `composer_render`, `typing_render`, `account_panel_render`, `server_list`), `observer`, `context_menu`, `patches` (the other hooks and byte patches), `voice_card`, `call_timer_stack`, `owner_crown`, `open_server` (the member list's crown and timeout mark then stay hidden). `loader.log` says `PHOECORD_SKIP: leaving out …`. Skip everything first; if the problem stays, it is not one of these. Otherwise halve the list until one name is left. Remove the variable afterwards (`Remove-Item Env:PHOECORD_SKIP`).
+Names, comma-separated: the view renders (`app_render`, `profile_render`, `message_row_render`, `member_row_render`, `dm_row_render`, `composer_render`, `typing_render`, `account_panel_render`, `server_list`), `observer`, `context_menu`, `patches` (the other hooks and byte patches), `voice_card`, `call_timer_stack`, `owner_crown`, `open_server` (the member list's crown and timeout mark then stay hidden), `element_ids` (the element ID recorder's watcher; see 3i). `loader.log` says `PHOECORD_SKIP: leaving out …`. Skip everything first; if the problem stays, it is not one of these. Otherwise halve the list until one name is left. Remove the variable afterwards (`Remove-Item Env:PHOECORD_SKIP`).
 
 ## 3. After a Discord update
 
@@ -117,6 +117,21 @@ PhoeCord supports the latest Discord Phoenix **Stable** (2.0.101321, the default
 - **A red watch issue.** Nothing breaks for users: they stay on the previous build that passes. Take the missed locators to `phoecord sigs` on the exe (the issue says which build), fix each with a second route (ARCHITECTURE, "Surviving a new Discord build"), then write the build's signature table and per-build layouts.
 - **Signed out after going back.** On its first start a Discord 2.0.x build moves `accounts.json` and `session.json` from `%LOCALAPPDATA%\DiscordPhoenix` to `%APPDATA%\DiscordPhoenix` (and leaves `.roaming-moved`), so 0.1.0.2498 then starts signed out (live, 2026-12-09). `phoecord launch` puts the missing files back before a 0.x build starts, and merges the UI and voice settings 2.0.x moved to `roaming_prefs.json` (zoom, sidebar width, volume) back into `device_prefs.json` without overwriting a key ("put back … that a Discord 2.0.x build had moved"). By hand: copy `%APPDATA%\DiscordPhoenixccounts.json` (and `session.json`) into `%LOCALAPPDATA%\DiscordPhoenix` while Discord is closed.
 - **Checking a build by hand.** Unpack its `full.distro` (a brotli tar; the client is `files/<runtime_executable>` from `files/discord-packaging.json`) and run `phoecord sigs <exe>`: every structural locator, found or missed with why.
+
+## 3i. Recording element IDs (porting a CSS theme)
+
+A theme that styles Discord's panels (Midnight's islands, the user panel, the DMs icon) needs the element IDs Phoenix lays its containers out with. Phoenix has no DOM: the loader records them while Discord runs.
+
+1. Start Discord Phoenix through PhoeCord (`phoecord launch --channel phoenix`).
+2. `phoecord theme elements on`. It answers `Recording.` within a second or two. `loader.log` says `element ids: recording (container layout hooked)`.
+3. Open what the theme styles: Home and the DM list, a server and its channels, a DM, the member list, the user panel, settings.
+4. `phoecord theme elements dump` prints the paths laid out most often and writes them all to `element-ids.json` in PhoeCord's data folder (`phoecord paths`; `--out <file>` copies it). Each line is how many times the container was laid out, then its path from the window's root, its own ID last: `app-body > div > sidebar-nav`. `div` is a container without an ID, as CSS's `div` in a selector. A number an ID carries (a message's, a channel's) is left out, so one row type is one path.
+5. `phoecord theme elements off` takes the hook out; what was recorded is kept until `phoecord theme elements reset`.
+
+- **`The element ID recorder is off in this Discord: …`**: the build's container layout was not found (`loader.log`: `element ids: recorder off (…)`; `phoecord sigs <exe>`, row `element layout`), or a panic while reading turned it off for this run (`element ids: off for this run: …`). Nothing else of PhoeCord is affected. Restart Discord to try again.
+- **No answer** (`Discord's loader did not answer`): Discord is not running through PhoeCord, or its loader is older than this command. `on` and `off` are kept in `element-ids-control.json` and apply at the next start; a recording left on starts again with Discord (`off` stops it).
+- **`The first 4096 paths were kept`**: `reset`, then record one screen at a time.
+- **Discord closes while recording**: start it once with `PHOECORD_SKIP=element_ids` (2b), run `phoecord theme elements off`, and report the crash with the build. The hook only reads (it never writes a style or adds an element); it is in only between `on` and `off`.
 
 ## 3b. Starting Discord through PhoeCord
 

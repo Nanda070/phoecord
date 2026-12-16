@@ -13,6 +13,7 @@ Read them with care:
 |:---|:---|
 | [`context-menu-and-delete-2026-11-26.md`](context-menu-and-delete-2026-11-26.md) | Message context menu and optimistic delete (2.3.5, 2.3.6) — static pass, 2026-11-26 |
 | [`delete-message-2026-11-27.md`](delete-message-2026-11-27.md) | `Store::delete_message` / optimistic delete (2.3.6) — second static pass, 2026-11-27 |
+| [`element-ids-2.0.101321-2026-12-16.md`](element-ids-2.0.101321-2026-12-16.md) | Element IDs for CSS themes (Midnight port): the container layout and ID stack on 2.0.101321, the IDs to expect (static, 2026-12-16) |
 | [`gpui-lifecycle.md`](gpui-lifecycle.md) | GPUI lifecycle of the native Discord client (Project Phoenix) |
 | [`handover-2-4-9-backend-2026-11-30.md`](handover-2-4-9-backend-2026-11-30.md) | 2.4.9: backend hand-over for the UI half (ken) |
 | [`ken-live-2.3.12-2.3.21-root-view-2026-12-03.md`](ken-live-2.3.12-2.3.21-root-view-2026-12-03.md) | 2.3.12 modals / 2.3.21 toasts — live run (ken, 2026-12-03, Phoenix 0.1.0.2208) |
