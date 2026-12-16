@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- macOS (Apple Silicon): the message rows draw MessageLogger's marks from the proxy, and the row's Translate and rickroll buttons reach their plugins there.
 - macOS (Apple Silicon): the plugins' windows are drawn over Discord ("View Raw", the settings pages' windows). Text fields show as labels there for now. Checked live on 2.0.101321.
 - macOS (Apple Silicon): VoiceChatDoubleClick is wired in: the loader hooks the voice join. Not clicked through live yet.
 - macOS (Apple Silicon): NoAccidentalCalls works: the DM header's call buttons are left out. Checked live on 2.0.101321.
