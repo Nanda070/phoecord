@@ -280,7 +280,10 @@ impl Drop for Leave {
 /// `Div`.
 pub(crate) unsafe fn enter_div(call: &Call) -> Leave {
     let mut leave = Leave::default();
-    if super::fonts::waiting() && FRAMES.try_with(|f| f.borrow().is_empty()).unwrap_or(false) {
+    let outermost = FRAMES
+        .try_with(|frames| frames.try_borrow().is_ok_and(|frames| frames.is_empty()))
+        .unwrap_or(false);
+    if super::fonts::waiting() && outermost {
         guard("handing font files over", super::fonts::hand_over);
     }
     if adding() || sheet(lays_out).is_none() {
@@ -381,19 +384,36 @@ unsafe fn children<'a>(div: *mut u8) -> Option<&'a mut [[usize; ANY_ELEMENT_WORD
     }
 }
 
-/// Which of `children` holds the `Div` at `div`: a `Div` element keeps it in its arena allocation,
-/// the element's data word, a little way in. The child whose data starts last at or before the
-/// `Div`, within a few `Div` sizes of it; none for a `Div` a component renders, which is in an
-/// allocation of its own further on.
+/// Which of `children` holds the `Div` at `div`, in its arena allocation, where a `Div` element
+/// keeps it: exactly where the client's builders taught [`div_shape`], else the child whose data
+/// starts last at or before the `Div`, within two `Div` sizes of it. None for a `Div` a component
+/// renders, which is in an allocation of its own.
 fn holding(children: &[[usize; ANY_ELEMENT_WORDS]], div: *const u8) -> Option<usize> {
-    let size = FOUND.get().map_or(0x88, |found| found.rules.div.size);
     let div = div as usize;
+    if let Some((vtable, offset)) = div_shape() {
+        return children
+            .iter()
+            .position(|child| child[2] == vtable && child[1].wrapping_add(offset) == div);
+    }
+    let size = FOUND.get().map_or(0x88, |found| found.rules.div.size);
     children
         .iter()
         .enumerate()
         .filter(|(_, child)| child[1] <= div && div - child[1] < size * 2)
         .max_by_key(|(_, child)| child[1])
         .map(|(index, _)| index)
+}
+
+/// A `Div` element's vtable and where in its data the `Div` lies, learnt once on the UI thread
+/// during a layout from a `div` the client's builders make.
+fn div_shape() -> Option<(usize, usize)> {
+    static SHAPE: OnceLock<Option<(usize, usize)>> = OnceLock::new();
+    let builders = builders()?;
+    let found = FOUND.get()?;
+    *SHAPE.get_or_init(|| {
+        // SAFETY: called from a container's layout, on the client's UI thread during a draw.
+        unsafe { builders.div_shape(found.rules.div.interactivity, found.rules.div.size) }
+    })
 }
 
 /// Writes the rules that match the `Div` whose frame is `depth`, and adds its `::before` and

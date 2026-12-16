@@ -1057,6 +1057,32 @@ impl Builders {
         Ok(())
     }
 
+    /// Where a `Div` element keeps its `Div`: the element vtable of a `Div` and how far into the
+    /// element's data the `Div` lies, learnt from one empty `div` made here and found again, by
+    /// its boxed `Interactivity` at `interactivity`, within four `Div` sizes (`size`) of the data.
+    ///
+    /// # Safety
+    /// As [`Builders::styled_div`]: during a draw, on the client's UI thread.
+    pub unsafe fn div_shape(&self, interactivity: usize, size: usize) -> Option<(usize, usize)> {
+        let mut div = DivSlot([0; 0x90]);
+        let mut element = AnySlot([0; 4]);
+        // SAFETY: forwarded from the caller's contract; the `Div` is made, read and consumed once,
+        // and its element's data is read within the allocation that holds the moved `Div`.
+        unsafe {
+            (self.div)(address(&mut div), (&raw const LOCATION) as usize);
+            let boxed = (address(&mut div) + interactivity) as *const usize;
+            let boxed = boxed.read_unaligned();
+            (self.into_any)(address(&mut element), address(&mut div));
+            let [_, data, vtable, _] = element.0;
+            if data == 0 || boxed == 0 {
+                return None;
+            }
+            let at = (0..size * 4 / 8)
+                .find(|word| ((data + word * 8) as *const usize).read_unaligned() == boxed)?;
+            Some((vtable, (at * 8).checked_sub(interactivity)?))
+        }
+    }
+
     /// A new `div` of the client's own whose base `StyleRefinement` `style` writes, holding
     /// `text` when given, as an element: the element rules' `::before` and `::after`. `None`
     /// without the style functions, or text asked for without the text element.
