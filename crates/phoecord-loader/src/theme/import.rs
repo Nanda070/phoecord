@@ -8,10 +8,21 @@
 //! counterpart and is not looked at.
 //!
 //! The palette fields are Phoenix's own tokens ([`super::tokens`]); [`MAP`] says which Discord
-//! variable feeds which, and a test checks that every one is a real token.
+//! variable feeds which, and a test checks that every one is a real token. A variable that is
+//! itself a token name (Discord's newer `--text-default`, `--control-primary-background-hover`, …)
+//! feeds that token.
+//!
+//! Midnight (refact0r, MIT): a theme that `@import`s Midnight's module (`build/midnight.css`) gets
+//! the module's own colour rules read first, from `midnight/module.css` (the module is never
+//! fetched), and the theme file's variables (`--bg-4`, `--accent-2`, …) then override its
+//! defaults, so `phoecord theme import midnight.theme.css` gives Midnight's palette with the
+//! user's edits. Values CSS Color 4/5 writes (`oklch()`, `color-mix()`, `transparent`) are
+//! written into the theme as `#rrggbb[aa]`.
 
+use super::css_color;
 use super::parse::parse_color;
-use std::collections::BTreeMap;
+use super::tokens::token_index;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Discord CSS variable → Phoenix palette token. Several variables may feed one token; the one
 /// that appears last in the file wins. The old `primary`/`secondary`/`tertiary` backgrounds map to
@@ -55,6 +66,9 @@ pub struct Imported {
     pub unsupported: Vec<String>,
     /// Mapped variables whose value is not a colour PhoeCord reads (`name: why`).
     pub bad: Vec<String>,
+    /// Variables Midnight's module sets to a bare `lime`/`red`/`blue`/`yellow`/`magenta`: its own
+    /// markers for "this element is not themed yet", left out on purpose.
+    pub placeholders: Vec<String>,
 }
 
 impl Imported {
@@ -130,30 +144,50 @@ fn declarations(css: &str) -> Vec<(String, String)> {
     out
 }
 
-/// `value` with `var(--x)` / `var(--x, fallback)` replaced from `vars`, up to a few levels.
-fn resolve(value: &str, vars: &BTreeMap<String, String>) -> String {
+/// `value` with `var(--x)` / `var(--x, fallback)` replaced from `vars`, up to a few levels. The
+/// names that were read are added to `used`.
+fn resolve(value: &str, vars: &BTreeMap<String, String>, used: &mut BTreeSet<String>) -> String {
     let mut v = value.to_string();
-    for _ in 0..8 {
+    for _ in 0..16 {
         let Some(start) = v.find("var(") else {
             return v;
         };
-        let Some(len) = v[start..].find(')') else {
+        // The call's closing bracket, counting nested ones (a fallback may be `hsl(...)`).
+        let mut depth = 0usize;
+        let mut end = None;
+        for (i, ch) in v[start + 3..].char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(start + 3 + i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(end) = end else {
             return v;
         };
-        let inner = &v[start + 4..start + len];
+        let inner = &v[start + 4..end];
         let (name, fallback) = match inner.split_once(',') {
             Some((n, f)) => (n.trim(), Some(f.trim())),
             None => (inner.trim(), None),
         };
         let name = name.trim_start_matches("--").to_ascii_lowercase();
         let with = match vars.get(&name) {
-            Some(x) => x.clone(),
+            Some(x) => {
+                used.insert(name);
+                x.clone()
+            }
             None => match fallback {
                 Some(f) => f.to_string(),
                 None => return v,
             },
         };
-        v.replace_range(start..start + len + 1, &with);
+        v.replace_range(start..=end, &with);
     }
     v
 }
@@ -163,35 +197,108 @@ fn resolve(value: &str, vars: &BTreeMap<String, String>) -> String {
 fn colorish(v: &str) -> bool {
     let v = v.trim().to_ascii_lowercase();
     v.starts_with('#')
-        || ["rgb(", "rgba(", "hsl(", "hsla("]
+        || ["rgb(", "rgba(", "hsl(", "hsla(", "oklch(", "color-mix("]
             .iter()
             .any(|p| v.starts_with(p))
 }
 
+/// Midnight's module, read when a theme imports it (`midnight/module.css`).
+const MIDNIGHT_MODULE: &str = include_str!("midnight/module.css");
+
+/// Whether the file `@import`s Midnight's module (`…/midnight-discord/build/midnight.css`).
+fn imports_midnight(css: &str) -> bool {
+    strip_comments(css).lines().any(|l| {
+        let l = l.trim().to_ascii_lowercase();
+        l.starts_with("@import") && l.contains("midnight-discord/build/midnight.css")
+    })
+}
+
+/// The palette field a variable feeds: [`MAP`], or the variable itself when it is a token name.
+fn field_for(name: &str) -> Option<&str> {
+    MAP.iter()
+        .find(|(css, _)| *css == name)
+        .map(|(_, field)| *field)
+        .or_else(|| token_index(name).map(|_| name))
+}
+
+/// The five colour names Midnight's module uses as "not themed" markers.
+fn is_placeholder(value: &str) -> bool {
+    matches!(value, "lime" | "red" | "blue" | "yellow" | "magenta")
+}
+
+/// A colour value PhoeCord stores: as written when the plain reader knows it, else as `#rrggbb[aa]`.
+fn stored(value: &str) -> Option<String> {
+    let lower = value.trim().to_ascii_lowercase();
+    if lower.starts_with("oklch(") || lower.starts_with("color-mix(") || lower == "transparent" {
+        return css_color::parse(value).map(css_color::to_hex);
+    }
+    parse_color(value).ok().map(|_| value.trim().to_string())
+}
+
 /// Reads a Vencord CSS theme.
 pub fn import(css: &str) -> Imported {
-    let decls = declarations(css);
+    let user = declarations(css);
+    let mut decls: Vec<(String, String, bool)> = Vec::new();
+    // Midnight's module first (its colour rules are on unless the theme says `--colors: off`), so
+    // the theme file's own variables come last and win.
+    if imports_midnight(css)
+        && !user
+            .iter()
+            .rev()
+            .find(|(n, _)| n == "colors")
+            .is_some_and(|(_, v)| v == "off")
+    {
+        decls.extend(
+            declarations(MIDNIGHT_MODULE)
+                .into_iter()
+                .map(|(n, v)| (n, v, true)),
+        );
+    }
+    decls.extend(user.into_iter().map(|(n, v)| (n, v, false)));
     let mut vars: BTreeMap<String, String> = BTreeMap::new();
-    for (n, v) in &decls {
+    for (n, v, _) in &decls {
         vars.insert(n.clone(), v.clone());
     }
     let mut out = Imported::default();
-    for (name, raw) in &decls {
-        let value = resolve(raw, &vars);
-        match MAP.iter().find(|(css, _)| css == name) {
-            Some((_, field)) => match parse_color(&value) {
-                Ok(_) => {
-                    out.colors.insert((*field).to_string(), value);
-                }
-                Err(e) => out.bad.push(format!("--{name}: {e}")),
-            },
-            None if colorish(&value) => {
-                let n = format!("--{name}");
-                if !out.unsupported.contains(&n) {
-                    out.unsupported.push(n);
+    let mut used = BTreeSet::new();
+    let mut unmapped = Vec::new();
+    for (name, raw, from_module) in &decls {
+        let value = resolve(raw, &vars, &mut used);
+        match field_for(name) {
+            Some(field) => {
+                if *from_module && is_placeholder(&value) {
+                    if !out.placeholders.contains(name) {
+                        out.placeholders.push(name.clone());
+                    }
+                } else if value.contains("gradient(") {
+                    let n = format!("--{name}");
+                    if !out.unsupported.contains(&n) {
+                        out.unsupported.push(n);
+                    }
+                } else {
+                    match stored(&value) {
+                        Some(v) => {
+                            out.colors.insert(field.to_string(), v);
+                        }
+                        None => {
+                            let why = parse_color(&value).err().map_or_else(
+                                || format!("`{value}` is not a colour"),
+                                |e| e.to_string(),
+                            );
+                            out.bad.push(format!("--{name}: {why}"));
+                        }
+                    }
                 }
             }
+            None if !from_module && colorish(&value) => unmapped.push(name.clone()),
             None => {}
+        }
+    }
+    // A variable a mapped colour was built from (`--bg-4`, `--accent-2`) is used, not unsupported.
+    for name in unmapped {
+        let n = format!("--{name}");
+        if !used.contains(&name) && !out.unsupported.contains(&n) {
+            out.unsupported.push(n);
         }
     }
     out
@@ -242,7 +349,8 @@ mod tests {
             !r.colors.contains_key("background-base-lowest"),
             "commented out"
         );
-        assert_eq!(r.unsupported, ["--accent", "--custom-glow"]);
+        // `--accent` feeds `--text-normal`, so it is used, not unsupported.
+        assert_eq!(r.unsupported, ["--custom-glow"]);
         assert_eq!(r.bad.len(), 2, "{:?}", r.bad);
         assert!(r.bad.iter().any(|b| b.starts_with("--brand-500")));
         assert!(r.bad.iter().any(|b| b.starts_with("--status-danger")));
@@ -273,5 +381,121 @@ mod tests {
         assert_eq!(import("a { color: red } /* unclosed"), Imported::default());
         let r = import("--x: var(--x); --text-muted: var(--x);");
         assert!(r.colors.is_empty());
+    }
+
+    // --- Midnight (refact0r, MIT, 2.1.1) ---
+
+    const MIDNIGHT_THEME: &str = include_str!("midnight/midnight.theme.css");
+    const MIDNIGHT_REFERENCE: &str = include_str!("midnight/reference.txt");
+    const MIDNIGHT_TOML: &str = include_str!("../../../../themes/midnight.toml");
+
+    /// The `[colors]` text `phoecord theme import midnight.theme.css` makes.
+    fn midnight_import_toml() -> String {
+        import(MIDNIGHT_THEME).to_toml("Midnight")
+    }
+
+    /// `text` without its leading `#` comment lines.
+    fn without_header(text: &str) -> String {
+        let lines: Vec<&str> = text.lines().collect();
+        let first = lines.iter().position(|l| !l.starts_with('#')).unwrap_or(0);
+        lines[first..].join("\n") + "\n"
+    }
+
+    #[test]
+    fn midnight_reads_cleanly_and_matches_what_chrome_paints() {
+        use crate::theme::parse::hsla_to_rgb8;
+        let r = import(MIDNIGHT_THEME);
+        assert!(r.bad.is_empty(), "{:?}", r.bad);
+        // No flat colour: the four gradient backgrounds. Theme variables nothing maps from
+        // (`--streaming`, `--active-2`, the darker greens, ...) are listed after them.
+        for gradient in [
+            "--message-highlight-background-default",
+            "--message-highlight-background-hover",
+            "--message-mentioned-background-default",
+            "--message-mentioned-background-hover",
+        ] {
+            assert!(r.unsupported.contains(&gradient.to_string()), "{gradient}");
+        }
+        assert!(r.unsupported.contains(&"--streaming".to_string()));
+        assert!(
+            !r.unsupported.contains(&"--bg-4".to_string()),
+            "--bg-4 is used by the mapping"
+        );
+        let mut checked = 0;
+        for line in MIDNIGHT_REFERENCE.lines().filter(|l| !l.starts_with('#')) {
+            let (token, hex) = line.split_once(' ').unwrap();
+            let mine = r
+                .colors
+                .get(token)
+                .unwrap_or_else(|| panic!("{token} is not in the import"));
+            let got = hsla_to_rgb8(parse_color(mine).unwrap());
+            let want = hsla_to_rgb8(parse_color(hex).unwrap());
+            for i in 0..4 {
+                assert!(
+                    got[i].abs_diff(want[i]) <= 1,
+                    "{token}: {mine} is {got:?}, Chrome paints {want:?}"
+                );
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, 273);
+        // Nothing beyond the reference, except the legacy aliases of tokens already in it.
+        assert_eq!(r.colors.len(), checked);
+        // The "not themed yet" markers are left out and named.
+        assert!(r.placeholders.contains(&"chat-background".to_string()));
+        assert!(!r.colors.contains_key("chat-background"));
+    }
+
+    #[test]
+    fn midnight_edits_in_the_theme_file_reach_the_palette() {
+        let css = format!(
+            "{MIDNIGHT_THEME}\n:root {{ --bg-4: #101010; --accent-2: oklch(70% 0.1 30); }}\n"
+        );
+        let r = import(&css);
+        assert_eq!(r.colors["background-base-low"], "#101010");
+        assert_eq!(r.colors["background-brand"], "#d58679");
+        // `color-mix` follows the edited accent, keeping its alpha.
+        assert_eq!(r.colors["mention-background"], "#d586791a");
+        // `--colors: off` is Midnight's switch back to Discord's own colours.
+        let off = import(&format!("{MIDNIGHT_THEME}\n:root {{ --colors: off; }}\n"));
+        assert!(off.colors.is_empty(), "{:?}", off.colors);
+    }
+
+    #[test]
+    fn a_theme_that_does_not_import_midnight_gets_none_of_its_rules() {
+        let r = import(":root { --bg-4: #101010; --text-3: #fff; }");
+        assert!(r.colors.is_empty());
+    }
+
+    #[test]
+    fn color_functions_in_a_plain_theme_are_stored_as_hex() {
+        let r = import(
+            ":root { --accent: oklch(70% 0.1 215); --text-link: var(--accent); \
+             --text-muted: color-mix(in srgb, #ffffff, transparent 50%); \
+             --status-danger: var(--missing, hsl(0 70% 50% / 0.5)); }",
+        );
+        assert_eq!(r.colors["text-link"], "#46aec5");
+        assert_eq!(r.colors["text-muted"], "#ffffff80");
+        assert_eq!(r.colors["status-danger"], "hsl(0 70% 50% / 0.5)");
+        assert!(r.bad.is_empty() && r.unsupported.is_empty(), "{r:?}");
+    }
+
+    #[test]
+    fn the_shipped_midnight_theme_is_what_the_import_makes() {
+        let want = midnight_import_toml();
+        if std::env::var_os("PHOECORD_REGEN_MIDNIGHT").is_some() {
+            let header = MIDNIGHT_TOML
+                .lines()
+                .take_while(|l| l.starts_with('#'))
+                .map(|l| format!("{l}\n"))
+                .collect::<String>();
+            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../themes/midnight.toml");
+            std::fs::write(path, format!("{header}\n{want}")).unwrap();
+        }
+        assert_eq!(
+            without_header(MIDNIGHT_TOML).trim_start(),
+            want,
+            "run the tests once with PHOECORD_REGEN_MIDNIGHT=1 to rewrite themes/midnight.toml"
+        );
     }
 }
