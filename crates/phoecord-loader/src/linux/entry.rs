@@ -197,6 +197,7 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
             crate::worker::install_linux_tweaks(log, running.bias, range);
         }
         crate::hooks::element_ids::start(log, running.bias, len, v.file_version.clone());
+        crate::hooks::element_rules::start(log, running.bias, len);
     }
     let ui = install_ui(log, &scan, running.bias);
     Some(Report {

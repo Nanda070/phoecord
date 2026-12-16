@@ -416,6 +416,7 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
     crate::hooks::set_image(header..header + image_len);
     // The element ID recorder waits for `phoecord theme elements record on`.
     crate::hooks::element_ids::start(&log, header, image_len, v.file_version.clone());
+    crate::hooks::element_rules::start(&log, header, image_len);
     // SAFETY: the client's code, mapped read-execute by dyld for the life of the process.
     let text = unsafe {
         std::slice::from_raw_parts(

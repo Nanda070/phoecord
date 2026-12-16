@@ -143,6 +143,9 @@ pub fn overlay_surface(
         },
         None => builders,
     };
+    // The element rules' hover boxes, `::before` and `::after` and font files are made with them.
+    #[cfg(native_hooks)]
+    crate::hooks::element_rules::layout::set_builders(builders);
     let paths = Paths::resolve();
     let config = Config::load(&paths.config).unwrap_or_default();
     let lang = crate::ui::settings::language(&config);
@@ -489,6 +492,9 @@ pub fn watch_theme(
     let _ = watcher.poll();
     let config_seen = file_stamp(&config);
     crate::ui::theme_hint::note_theme(paints(&theme));
+    // The theme's `[elements]` rules: their hooks go in now, or once the locators ran.
+    #[cfg(native_hooks)]
+    crate::hooks::element_rules::apply(&theme, &Logger::from_env());
     let state = Arc::new(Mutex::new(ThemeState {
         watcher,
         theme,
@@ -599,6 +605,8 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
         }
     }
     if changed {
+        #[cfg(native_hooks)]
+        crate::hooks::element_rules::apply(&state.theme, log);
         match crate::hooks::mana_theme::set_theme(&state.theme) {
             Some(unknown) => log_unknown_tokens(log, &unknown),
             // Before the structural hook, the palette accessor's detour (Windows only).

@@ -472,6 +472,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         crate::hooks::element_ids::start(log, base, image_len() as usize, v.file_version.clone());
+        crate::hooks::element_rules::start(log, base, image_len() as usize);
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
