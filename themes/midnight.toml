@@ -518,7 +518,7 @@ css = '''
    height of the window, through the gap under the islands) is the list's surface fill, a
    component's div: hidden. The list starts 0.8px (logical) under the rail's top, below its
    column's top border, so its island reaches 1px up to line up with the server list's. */
-#sidebar-nav { margin: 0 0 0 12px; padding: 0 12px 86px 12px; background-tint: #00000000; border-width: 0; }
+#sidebar-nav { margin: 0 0 0 12px; padding: 0 12px 20px 12px; background-tint: #00000000; border-width: 0; }
 #sidebar-nav > SurfaceFill > div { display: none; }
 /* Phoenix's drag handle for the list's width sits at the list's right edge less 2.4px (logical),
    placed from the column's start, so the list's margin does not move it: it takes the same 12px,
@@ -544,7 +544,7 @@ css = '''
    and 4px out past the island's right border.) */
 #user-panels-host {
     left: 11px;
-    bottom: 20px;
+    bottom: 23px;
     margin: 0;
     padding: 0 0 0 101px;
     background-tint: #00000000;
