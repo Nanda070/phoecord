@@ -6,10 +6,16 @@ use crate::theme;
 use crate::widgets::{self, Button, Kind, Tone};
 use eframe::egui;
 use egui_phosphor::regular as icon;
+use phoecord_installer::system::Os;
 use std::path::PathBuf;
 
 impl App {
-    pub(crate) fn logs_row(&mut self, ui: &mut egui::Ui) {
+    /// The switch and the button, on macOS only.
+    pub(crate) fn testers_logs(&mut self, ui: &mut egui::Ui) {
+        if Os::current() != Os::MacOs {
+            return;
+        }
+        ui.add_space(theme::S5);
         let data = self.backend.mode.paths().data;
         let on = phoecord_core::verbose::is_on(&data);
         ui.horizontal(|ui| {
