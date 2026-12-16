@@ -33,6 +33,23 @@ A mistake costs what it costs in CSS: the declaration, rule or at-rule is left o
 
 PhoeCord's element ID recorder records the IDs of the containers Discord lays out ([RUNBOOK](RUNBOOK.md) §3i): `phoecord theme elements on` starts a recording, `phoecord theme elements dump` prints the ID paths seen most often and writes them all to `element-ids.json` in PhoeCord's data folder (`--out <file>` copies it), `phoecord theme elements off` stops it, keeping what it saw, and `phoecord theme elements reset` forgets that. Each path is the IDs from the window's root down, the container's own last; `div` is a container without an ID (`div:nth-child(n)` when it is the n-th child of a `Div`). `phoecord theme elements tree --under <id>` shows the layout under an ID: each container's bounds, its `:nth-child` place (none when a component rendered it, which `:nth-child` cannot match) and the sizes, margins and padding Discord gave it. IDs are Discord's and can change with an update.
 
+## PhoeCord's own elements
+
+PhoeCord's overlay containers (what it draws over Discord's window) carry element IDs, so a theme moves or hides them with the same rules. Each ID is on the container PhoeCord pins or places; its own position (`position: absolute`, `top`, `left` or `right`, `bottom`) is written when the container is built and the rules after it, when the layout begins, so a rule wins. A row pinned with `left` (the title bar's) is moved with `left`; `right` set as well would stretch it.
+
+| ID | The container | Pinned at (default) |
+|---|---|---|
+| `#phoecord-title-buttons` | the plugin buttons in the title bar | `top: 4px; left: 200px` |
+| `#phoecord-toolbox` | the toolbox button (and its menu) over the title bar | `top`, `left: 80px` |
+| `#phoecord-chat-bar-buttons` | the plugin buttons row beside Discord's chat input buttons (in flow, no position) | none |
+| `#phoecord-account-card` | the quick-switch card over the account panel | its corner |
+| `#phoecord-call-timer` | the call timer row on the voice panel | its row |
+| `#phoecord-char-counter` | the character counter row beside the composer buttons | none |
+| `#phoecord-gif-provider` | the GIF provider picker | its corner |
+| `#phoecord-notifications` | the notification cards in the bottom-right corner | `bottom`, `right` |
+
+Example, for a short title bar: `#phoecord-title-buttons { top: 90px; }` or `#phoecord-toolbox { display: none; }`. The IDs also show in `phoecord theme elements dump`.
+
 ## Selectors
 
 | Selector | Read | |
