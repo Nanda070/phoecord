@@ -404,6 +404,20 @@ pub fn prepare_linux_views(
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     prepare_linux_pending_delete(log, set, base);
     message_click_surface(&mut hooks, scan, base, log);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if crate::hooks::message_command::shared().is_configured()
+        && !crate::hooks::skip::skipped("message_selection")
+        && let Some(listener) = crate::structural::current()
+            .and_then(|s| s.targets.pane_commands.as_ref().ok()?.selection_down)
+    {
+        // SAFETY: the optional mouse-down listener was located for this mapped image.
+        match unsafe { crate::hooks::message_click::selection::prepare(set, base + listener) } {
+            Ok(()) => log.log("message row clicks: prepared word selection handling"),
+            Err(e) => log.log(&format!(
+                "message row clicks: keeping native word selection ({e})"
+            )),
+        }
+    }
     if views.is_some_and(|l| l.member_known()) {
         member_row_surface(&mut hooks, scan, base, log);
         name_icons_surface(&mut hooks, scan, base, log);
@@ -5542,9 +5556,16 @@ pub fn message_click_to_proxy(
 const ROW_CLICK_WAIT: Duration = Duration::from_millis(400);
 
 /// [`message_click_to_proxy`] on a thread of its own, waited for at most [`ROW_CLICK_WAIT`].
-fn message_click_waiting(
+pub(crate) fn message_click_waiting(
     press: crate::hooks::message_click::Press,
 ) -> Result<Vec<(phoecord_core::MessageCommand, u64)>, String> {
+    // On Linux the text listener may have needed the same answer on mouse-down.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Some((window, _)) = crate::hooks::click::last_context()
+        && let Some(answer) = crate::hooks::message_click::selection::take(window, press)
+    {
+        return answer;
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("phoecord-row-click".into())
