@@ -782,11 +782,25 @@ impl Interner {
 /// [`INTERNED_STRINGS`] strings or [`INTERNED_BYTES`] bytes are kept a new string gets `None`
 /// (leave that text out). Do not give it text that changes every frame, such as a running timer.
 pub fn intern(text: &str) -> Option<&'static str> {
-    static KEPT: OnceLock<Mutex<Interner>> = OnceLock::new();
     KEPT.get_or_init(Mutex::default)
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .intern(text)
+}
+
+/// The strings [`intern`] keeps.
+static KEPT: OnceLock<Mutex<Interner>> = OnceLock::new();
+
+/// Whether the `len` bytes at `ptr` are a string [`intern`] keeps: the element rules engine reads
+/// such a name off the window's ID stack, though it lies outside Discord's image.
+pub fn interned_at(ptr: usize, len: usize) -> bool {
+    KEPT.get().is_some_and(|kept| {
+        kept.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .kept
+            .iter()
+            .any(|text| text.as_ptr() as usize == ptr && text.len() == len)
+    })
 }
 
 /// Why nothing was added; the element is as the client left it.
@@ -1041,6 +1055,42 @@ impl Builders {
             (self.push_child)(div + CHILDREN, address(&mut element));
         }
         Ok(())
+    }
+
+    /// A new `div` of the client's own whose base `StyleRefinement` `style` writes, holding
+    /// `text` when given, as an element: the element rules' `::before` and `::after`. `None`
+    /// without the style functions, or text asked for without the text element.
+    ///
+    /// # Safety
+    /// As [`Builders::push_into`]: the functions are the client's own and the call is made on its
+    /// UI thread during a layout. `style` writes only inside the refinement it is given.
+    pub unsafe fn styled_div(
+        &self,
+        style: impl FnOnce(*mut u8),
+        text: Option<&'static str>,
+    ) -> Option<[usize; ANY_ELEMENT_WORDS]> {
+        let styling = self.styling?;
+        if text.is_some() && self.text.is_none() {
+            return None;
+        }
+        let mut div = DivSlot([0; 0x90]);
+        let mut element = AnySlot([0; 4]);
+        // SAFETY: forwarded from the caller's contract. The `Div` has just been made, so its
+        // style is the client's default; the text element is moved once onto its children and
+        // the `Div` is consumed once.
+        unsafe {
+            (self.div)(address(&mut div), (&raw const LOCATION) as usize);
+            let refinement = (styling.style)(address(&mut div)) as *mut u8;
+            if !refinement.is_null() {
+                style(refinement);
+            }
+            if let Some(text) = text {
+                let mut child = self.make(Child::Text(text)).ok()?;
+                (self.push_child)(address(&mut div) + CHILDREN, address(&mut child));
+            }
+            (self.into_any)(address(&mut element), address(&mut div));
+        }
+        Some(element.0)
     }
 
     /// Pushes onto the children of the `Div` at `div`, which is not yet an element, a new `div`
