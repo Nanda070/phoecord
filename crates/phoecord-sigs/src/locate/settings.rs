@@ -269,6 +269,10 @@ fn subtracts(ix: &Index<'_>, step: &Step) -> Option<(Reg, u64)> {
 pub struct Section {
     pub func: usize,
     pub page_offset: usize,
+    /// Linux 2.0.101652: the render takes its arguments packed behind its third (`rdx`), `self`
+    /// first, so the byte is read off what that points at.
+    #[serde(default)]
+    pub args_packed: bool,
 }
 
 /// The one function that loads both the Privacy and Notifications pages'
@@ -297,6 +301,7 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
     // 2.0.100825 Linux spills `self` and reloads it before the read.
     let steps = func.flat_steps();
     let head = &steps[..steps.len().min(HEAD)];
+    let mut args_packed = false;
     let page_offset = page_byte(ix, head, this).or_else(|| {
         // Linux 2.0.101652 takes `self` behind a pointer in the next argument (`rdx`, the
         // first word of what it points at) and reads the byte off that.
@@ -313,12 +318,15 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
         });
         let (at, reg) = inner?;
         let from = steps.iter().position(|step| step.at == at)? + 1;
-        page_byte(ix, &steps[from..steps.len().min(from + HEAD)], reg)
+        let found = page_byte(ix, &steps[from..steps.len().min(from + HEAD)], reg);
+        args_packed = found.is_some();
+        found
     });
     let page_offset = page_offset.ok_or("settings section active page load not found")?;
     Ok(Section {
         func: func.start,
         page_offset,
+        args_packed,
     })
 }
 

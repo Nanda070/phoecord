@@ -301,6 +301,10 @@ pub struct Layouts {
     pub switch_row: Found<SwitchRow>,
     /// The byte of the client state that holds the open settings page.
     pub settings_page_byte: Found<usize>,
+    /// Whether the settings render takes its arguments packed behind its third (Linux
+    /// 2.0.101652): `self` at `[rdx]`, the window at `[rdx + 0x18]`, the context at `[rdx + 0x20]`.
+    #[serde(default = "not_decoded")]
+    pub settings_args_packed: Found<bool>,
     /// `TextInput`'s size, which the settings search bar is built with.
     pub text_input_len: Found<usize>,
     /// One message menu entry record's size.
@@ -439,6 +443,7 @@ impl Layouts {
         Layouts {
             switch_row: Err(why.to_owned()),
             settings_page_byte: Err(why.to_owned()),
+            settings_args_packed: Err(why.to_owned()),
             text_input_len: Err(why.to_owned()),
             menu_item_size: Err(why.to_owned()),
             menu_push_grows: Err(why.to_owned()),
@@ -465,9 +470,17 @@ impl Layouts {
     /// Decodes every layout on `ix`; `rva` turns an address into an RVA.
     pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Layouts {
         let menu = locate::menu::message_context_menu(ix);
+        let section = locate::settings::settings_section(ix);
         Layouts {
             switch_row: switch_row(ix),
-            settings_page_byte: locate::settings::settings_section(ix).map(|s| s.page_offset),
+            settings_page_byte: section
+                .as_ref()
+                .map(|s| s.page_offset)
+                .map_err(Clone::clone),
+            settings_args_packed: section
+                .as_ref()
+                .map(|s| s.args_packed)
+                .map_err(Clone::clone),
             text_input_len: locate::fields::text_fields(ix).map(|f| f.layout.text_input_size),
             menu_item_size: menu.as_ref().map(|m| m.layout.size).map_err(Clone::clone),
             menu_push_grows: menu.as_ref().map(|m| m.push_grows).map_err(Clone::clone),

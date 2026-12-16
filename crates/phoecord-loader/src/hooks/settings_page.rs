@@ -142,6 +142,20 @@ pub fn page_byte_for_build(file_version: Option<&str>) -> Option<usize> {
     }
 }
 
+/// Whether the render takes its arguments packed behind its third (Linux 2.0.101652, from
+/// `phoecord-sigs`); set by `prepare`.
+static ARGS_PACKED: AtomicBool = AtomicBool::new(false);
+
+/// `(self, window, cx)` of a packed render: the words at `[third]`, `[third + 0x18]` and
+/// `[third + 0x20]` (Linux 2.0.101652 passes a `u16` second and the rest behind `rdx`).
+fn unpacked(mem: &dyn Memory, third: usize) -> Option<(usize, usize, usize)> {
+    Some((
+        mem.word(third)?,
+        mem.word(third.checked_add(0x18)?)?,
+        mem.word(third.checked_add(0x20)?)?,
+    ))
+}
+
 /// The page byte of the client's state at `this`, read as the byte of the aligned word that holds
 /// it.
 fn page_of(mem: &dyn Memory, this: usize, byte_at: usize) -> Option<u8> {
@@ -204,6 +218,10 @@ pub unsafe fn prepare(
             "the settings page hook is already prepared".into(),
         ));
     }
+    let packed = cfg!(target_os = "linux")
+        && crate::structural::layouts()
+            .is_some_and(|l| l.settings_args_packed.as_ref().ok() == Some(&true));
+    ARGS_PACKED.store(packed, Ordering::Relaxed);
     // macOS (P.89): the render returns through `x8`. A stub moves the slot to the first argument
     // so [`entry`] takes the render as System V passes it, and the original is called back
     // through a thunk that moves it to `x8` again.
@@ -291,7 +309,11 @@ unsafe extern "C-unwind" fn entry(
             sret, this, third, fourth, window, cx,
         )
     };
-    on_entry(sret, this, window, cx);
+    if !ARGS_PACKED.load(Ordering::Relaxed) {
+        on_entry(sret, this, window, cx);
+    } else if let Some((this, window, cx)) = unpacked(&ProcessMemory, third) {
+        on_entry(sret, this, window, cx);
+    }
     out
 }
 
