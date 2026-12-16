@@ -31,6 +31,7 @@
 //! loaded [`Theme`]'s colours into it by token name, from a detour on the accessor.
 
 mod css_color;
+pub mod elements;
 pub mod import;
 mod parse;
 pub mod remap;
