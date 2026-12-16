@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- macOS (Apple Silicon): PhoeCord draws under and on message rows (translation lines, MessageLogger's marks and the rest of the message row UI). Checked live on 2.0.101321 with a test line. Buttons on the rows are not checked.
 - RoleColorEverywhere (P.57, `memberList`): a role group's header in the member list is drawn in the role's colour on Phoenix Stable 2.0.x (seen live on 2.0.101652). The header builder is found structurally, the group's role is read from the builder's first two arguments (the role id as text), and the role's colour is lent to the header text's palette slot while the header is built; a loaded theme that sets that slot keeps priority. Mentions, voice users, reactors and poll voters are still not coloured.
 
 ### Fixed
