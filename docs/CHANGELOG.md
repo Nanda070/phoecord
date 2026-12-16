@@ -27,6 +27,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - macOS (Apple Silicon): the plugins' chat bar buttons. Checked live on 2.0.101321 with SilentMessageToggle.
 - macOS (Apple Silicon): CallTimer's time on the voice panel. The proxy tells the loader how long the call has run (`call.get`). Checked live on 2.0.101321.
+- macOS: for testers, "Enable verbose logs" and "Collect logs" on the window's main screen. With the switch on, every `phoecord` process writes its debug messages to `proxy.log` in the data folder (a proxy started at sign-in wrote nowhere before). "Collect logs" puts a zip in Downloads: PhoeCord's logs, the plugins that are on, versions and recent crash reports of a Discord with PhoeCord in it; tokens, cookies, emails, IP addresses, names and Discord ids are masked, the message logger's file and plugin settings are left out, and nothing is sent anywhere.
 
 ## [1.3.4] - 2026-12-16
 
