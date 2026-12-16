@@ -849,6 +849,10 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
                 }
             };
             super::media_tint::note_in(&self.builders, &self.memory, image, call.out, "row", &log);
+            // A GIF or a video plays in a player of its own, over the cover: said once.
+            if let Some(mark) = &mark {
+                super::media_tint::note_animated(&mark.current.content, &log);
+            }
         }
         self.ask_body(id, call.out, &mut plan);
         let kit = KitDraw {

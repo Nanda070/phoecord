@@ -190,6 +190,43 @@ pub fn note_in(
     found
 }
 
+/// Whether a message's text links media the client plays with a player of its own: a GIF from
+/// the picker (Tenor, Giphy, which Discord shows as a looping video), or a link to an animated
+/// picture or a video file. Case is ignored.
+pub fn animated_link(content: &str) -> bool {
+    let lower = content.to_ascii_lowercase();
+    ["tenor.com/", "giphy.com/", "klipy.com/"]
+        .iter()
+        .any(|host| lower.contains(host))
+        || lower.split_whitespace().any(|word| {
+            let path = word.split(['?', '#']).next().unwrap_or(word);
+            (path.starts_with("http://") || path.starts_with("https://"))
+                && [".gif", ".gifv", ".mp4", ".webm", ".mov"]
+                    .iter()
+                    .any(|ext| path.ends_with(ext))
+        })
+}
+
+static SAID_ANIMATED: AtomicBool = AtomicBool::new(false);
+
+/// Says once per run that a deleted message's GIF or video is not under the red: its player
+/// draws it over the row's cover (seen live on Stable 2.0.101321, 2026-12-16: the row red, the
+/// GIF in its own colours). No layer PhoeCord can make paints after that player on this build,
+/// and wrapping the player's slot is what crashed the client (the module's doc). Whether it was
+/// said now.
+pub fn note_animated(content: &str, log: &dyn Fn(&str)) -> bool {
+    if SAID_ANIMATED.load(Ordering::Relaxed) || !animated_link(content) {
+        return false;
+    }
+    if !once(&SAID_ANIMATED) {
+        return false;
+    }
+    log(
+        "message logger: media: a deleted message's GIF or video is drawn by its own player over the row's red cover and keeps its colours (no later layer is known on this build; its slot is never wrapped)",
+    );
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,6 +252,31 @@ mod tests {
         0x4e, 0x08, 0x48, 0x8d, 0x05, 0xef, 0x03, 0xc0, 0x0b, 0x48, 0x89, 0x46, 0x10, 0x48, 0xc7,
         0x46, 0x18, 0x00, 0x00, 0x00, 0x00,
     ];
+
+    #[test]
+    fn gifs_and_videos_are_told_from_other_links() {
+        assert!(animated_link("https://tenor.com/view/cat-dance-gif-123"));
+        assert!(animated_link(
+            "look https://media.giphy.com/media/x/giphy.GIF"
+        ));
+        assert!(animated_link(
+            "https://cdn.discordapp.com/a/b/clip.mp4?ex=1&is=2"
+        ));
+        assert!(!animated_link("https://example.com/page"));
+        assert!(!animated_link("a .gif in words"));
+        assert!(!animated_link(""));
+    }
+
+    #[test]
+    fn an_animated_deleted_message_is_said_once() {
+        let said = std::cell::RefCell::new(Vec::new());
+        let log = |line: &str| said.borrow_mut().push(line.to_owned());
+        assert!(!note_animated("no link", &log));
+        assert!(note_animated("https://tenor.com/view/x", &log));
+        assert!(!note_animated("https://tenor.com/view/y", &log));
+        assert_eq!(said.borrow().len(), 1);
+        assert!(said.borrow()[0].contains("own player"));
+    }
 
     #[test]
     fn stables_image_element_is_read_from_its_into_any() {
