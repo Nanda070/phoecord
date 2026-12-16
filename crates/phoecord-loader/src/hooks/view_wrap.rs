@@ -335,9 +335,21 @@ mod install {
         // macOS (P.89): a render returns through `x8`; a stub hands the call to the entry with the
         // slot first, and the original is called back through a thunk that moves it to `x8`.
         // Seven register arguments reach the entry, the slot among them.
+        // A render whose window or app is past them (`set_args`) goes through the wide stubs.
         #[cfg(target_os = "macos")]
-        let entry = crate::macos::call::sret_entry(ENTRIES[index] as *const () as usize)
-            .map_err(|e| format!("{e:?}"))?;
+        let wide = {
+            let packed = ARGS[index].load(Ordering::Acquire);
+            (packed & 0xff).max(packed >> 8) >= 8
+        };
+        #[cfg(target_os = "macos")]
+        let entry = {
+            let make = if wide {
+                crate::macos::call::sret_entry_wide
+            } else {
+                crate::macos::call::sret_entry
+            };
+            make(ENTRIES[index] as *const () as usize).map_err(|e| format!("{e:?}"))?
+        };
         #[cfg(not(target_os = "macos"))]
         let entry = ENTRIES[index] as *const () as usize;
         // SAFETY: forwarded from the caller's contract; the entry has the target's signature and
@@ -345,8 +357,14 @@ mod install {
         let hook = unsafe { set.add(target as *const (), entry as *const ()) }
             .map_err(|e| e.to_string())?;
         #[cfg(target_os = "macos")]
-        let original = crate::macos::call::sret_thunk(hook.original() as usize)
-            .map_err(|e| format!("{e:?}"))?;
+        let original = {
+            let make = if wide {
+                crate::macos::call::sret_thunk_wide
+            } else {
+                crate::macos::call::sret_thunk
+            };
+            make(hook.original() as usize).map_err(|e| format!("{e:?}"))?
+        };
         #[cfg(not(target_os = "macos"))]
         let original = hook.original() as usize;
         // Both stored before the set is installed, so the entry never runs without them.

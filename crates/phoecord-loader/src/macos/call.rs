@@ -39,6 +39,17 @@ pub fn sret_entry(detour: usize) -> Result<usize, DetourError> {
     place_code(&phoecord_sigs::arm64::sret_callee(detour, None))
 }
 
+/// [`sret_entry`] for a function with stack arguments: `detour` takes sixteen words
+/// (`phoecord_sigs::arm64::sret_callee_wide`).
+pub fn sret_entry_wide(detour: usize) -> Result<usize, DetourError> {
+    place_code(&phoecord_sigs::arm64::sret_callee_wide(detour))
+}
+
+/// [`sret_thunk`] for [`sret_entry_wide`]'s sixteen words.
+pub fn sret_thunk_wide(target: usize) -> Result<usize, DetourError> {
+    place_code(&phoecord_sigs::arm64::sret_caller_wide(target))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,6 +86,99 @@ mod tests {
             });
         }
         out
+    }
+
+    /// Ten arguments: eight in registers, two on the stack, as Sunbird's row render has.
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    extern "C" fn wide(
+        a: u64,
+        b: u64,
+        c: u64,
+        d: u64,
+        e: u64,
+        f: u64,
+        g: u64,
+        h: u64,
+        i: u64,
+        j: u64,
+    ) -> Big {
+        Big {
+            a: a + 10 * b + 100 * c + 1000 * d,
+            b: e + 10 * f + 100 * g,
+            c: h + 10 * i,
+            d: j,
+        }
+    }
+
+    static WIDE_ORIGINAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    type Wide = extern "C" fn(
+        *mut Big,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+    ) -> *mut Big;
+
+    #[allow(clippy::too_many_arguments)]
+    extern "C" fn passes_on(
+        out: *mut Big,
+        a1: u64,
+        a2: u64,
+        a3: u64,
+        a4: u64,
+        a5: u64,
+        a6: u64,
+        a7: u64,
+        a8: u64,
+        a9: u64,
+        a10: u64,
+        a11: u64,
+        a12: u64,
+        a13: u64,
+        a14: u64,
+        a15: u64,
+    ) -> *mut Big {
+        // SAFETY: the thunk of `wide`, stored before the call, has `Wide`'s shape.
+        let original: Wide = unsafe {
+            std::mem::transmute(WIDE_ORIGINAL.load(std::sync::atomic::Ordering::Acquire))
+        };
+        original(
+            out, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15,
+        )
+    }
+
+    #[test]
+    fn the_wide_stubs_carry_stack_arguments_both_ways() {
+        WIDE_ORIGINAL.store(
+            sret_thunk_wide(wide as *const () as usize).unwrap(),
+            std::sync::atomic::Ordering::Release,
+        );
+        let stub = sret_entry_wide(passes_on as *const () as usize).unwrap();
+        // SAFETY: the stub has `wide`'s arm64 signature.
+        let call: extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> Big =
+            unsafe { std::mem::transmute(stub) };
+        assert_eq!(
+            call(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
+            Big {
+                a: 4321,
+                b: 765,
+                c: 98,
+                d: 10
+            }
+        );
     }
 
     #[test]

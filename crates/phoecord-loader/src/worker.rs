@@ -495,6 +495,41 @@ pub fn prepare_linux_views(
     on
 }
 
+/// macOS: the message row hooks on Sunbird's `MessageRow::render` (2.0.x). The layout counts the
+/// arguments without the return slot, which arm64 passes in `x8`, and the wrap counts it, so its
+/// window and app are one further. The render's RVA when the hooks went in.
+#[cfg(target_os = "macos")]
+fn mac_message_rows(
+    hooks: &mut crate::hooks::view_wrap::ViewHooks,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) -> Option<usize> {
+    use crate::hooks::message_row::{self, RowTarget};
+    let row = message_row::configure(
+        Some(scan.build),
+        crate::structural::layouts().map(|l| l.message_row.clone()),
+    );
+    let layout = match row {
+        RowTarget::Sunbird(layout) if layout.render < scan.image_len as usize => layout,
+        other => {
+            log.log(&format!("message rows: off ({other:?})"));
+            return None;
+        }
+    };
+    crate::hooks::view_wrap::set_args(
+        crate::found::View::MessageRow,
+        layout.window + 1,
+        layout.app + 1,
+    );
+    log.log(&format!(
+        "message rows: Sunbird's MessageRow render at {:#x} (message id +{:#x})",
+        layout.render, layout.id
+    ));
+    message_row_surface(hooks, scan, base, log);
+    Some(layout.render)
+}
+
 /// macOS: the panel stack hooks go into the set [`prepare_macos_views`] fills, which its caller
 /// installs. Only when the call time is switched on (the one thing drawn there on macOS).
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -558,6 +593,7 @@ pub fn prepare_macos_views(
     overlay_surface(&mut hooks, scan, base, log);
     // The plugins' windows, which come from the proxy over the socket: drawn on the root view.
     modal_surface(&mut hooks, scan, base, log);
+    let row = mac_message_rows(&mut hooks, scan, base, log);
     member_count_surface(&mut hooks, scan, base, log);
     chat_bar_surface(&mut hooks, scan, base, log);
     #[cfg(target_arch = "aarch64")]
@@ -569,10 +605,12 @@ pub fn prepare_macos_views(
         log.log("view wrap: off (no surface on this build)");
         return Vec::new();
     }
-    let locate = |view| {
-        scan.view_render(view)
+    let locate = |view| match (row, view) {
+        (Some(render), crate::found::View::MessageRow) => Ok(base + render),
+        _ => scan
+            .view_render(view)
             .map(|found| base + found.rva as usize)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string()),
     };
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));

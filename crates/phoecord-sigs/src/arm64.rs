@@ -906,6 +906,111 @@ pub fn sret_callee_full(detour: usize) -> Vec<u8> {
     code
 }
 
+/// How many stack words past `x7` the wide stubs carry.
+pub const WIDE_STACK_WORDS: usize = 7;
+
+/// [`sret_callee`] for a function with arguments on the stack: it calls `detour` with the slot,
+/// `x0` to `x6`, then `x7` and the caller's first [`WIDE_STACK_WORDS`] stack words as its stack
+/// arguments, sixteen words in all. The words past what the caller passed are its own frame,
+/// read and never written.
+#[must_use]
+pub fn sret_callee_wide(detour: usize) -> Vec<u8> {
+    with_literal(
+        &[
+            0xD101_43FF, // sub sp, sp, #80
+            0xA904_7BFD, // stp x29, x30, [sp, #64]
+            0x9101_03FD, // add x29, sp, #64
+            0xF900_03E7, // str x7, [sp]
+            0xF940_2BE9, // ldr x9, [sp, #80]
+            0xF900_07E9, // str x9, [sp, #8]
+            0xF940_2FE9, // ldr x9, [sp, #88]
+            0xF900_0BE9, // str x9, [sp, #16]
+            0xF940_33E9, // ldr x9, [sp, #96]
+            0xF900_0FE9, // str x9, [sp, the detour below]
+            0xF940_37E9, // ldr x9, [sp, #104]
+            0xF900_13E9, // str x9, [sp, #32]
+            0xF940_3BE9, // ldr x9, [sp, #112]
+            0xF900_17E9, // str x9, [sp, #40]
+            0xF940_3FE9, // ldr x9, [sp, #120]
+            0xF900_1BE9, // str x9, [sp, #48]
+            0xF940_43E9, // ldr x9, [sp, #128]
+            0xF900_1FE9, // str x9, [sp, #56]
+            0xAA06_03E7, // mov x7, x6
+            0xAA05_03E6, // mov x6, x5
+            0xAA04_03E5, // mov x5, x4
+            0xAA03_03E4, // mov x4, x3
+            0xAA02_03E3, // mov x3, x2
+            0xAA01_03E2, // mov x2, x1
+            0xAA00_03E1, // mov x1, x0
+            0xAA08_03E0, // mov x0, x8
+            0x5800_00D0, // ldr x16, the detour below
+            0xD63F_0200, // blr x16
+            0xA944_7BFD, // ldp x29, x30, [sp, #64]
+            0x9101_43FF, // add sp, sp, #80
+            0xD65F_03C0, // ret
+            0xD503_201F, // nop
+        ],
+        detour,
+    )
+}
+
+/// [`sret_caller`] for [`sret_callee_wide`]'s sixteen words: the way back to the function's own
+/// convention.
+#[must_use]
+pub fn sret_caller_wide(target: usize) -> Vec<u8> {
+    with_literal(
+        &[
+            0xD101_83FF, // sub sp, sp, #96
+            0xA904_7BFD, // stp x29, x30, [sp, #64]
+            0xF900_2BF3, // str x19, [sp, #80]
+            0x9101_03FD, // add x29, sp, #64
+            0xAA00_03F3, // mov x19, x0
+            0xAA00_03E8, // mov x8, x0
+            0xF940_37E9, // ldr x9, [sp, #104]
+            0xF900_03E9, // str x9, [sp]
+            0xF940_3BE9, // ldr x9, [sp, #112]
+            0xF900_07E9, // str x9, [sp, #8]
+            0xF940_3FE9, // ldr x9, [sp, #120]
+            0xF900_0BE9, // str x9, [sp, #16]
+            0xF940_43E9, // ldr x9, [sp, #128]
+            0xF900_0FE9, // str x9, [sp, #24]
+            0xF940_47E9, // ldr x9, [sp, #136]
+            0xF900_13E9, // str x9, [sp, the target below]
+            0xF940_4BE9, // ldr x9, [sp, #144]
+            0xF900_17E9, // str x9, [sp, #40]
+            0xF940_4FE9, // ldr x9, [sp, #152]
+            0xF900_1BE9, // str x9, [sp, #48]
+            0xAA01_03E0, // mov x0, x1
+            0xAA02_03E1, // mov x1, x2
+            0xAA03_03E2, // mov x2, x3
+            0xAA04_03E3, // mov x3, x4
+            0xAA05_03E4, // mov x4, x5
+            0xAA06_03E5, // mov x5, x6
+            0xAA07_03E6, // mov x6, x7
+            0xF940_33E7, // ldr x7, [sp, #96]
+            0x5800_0110, // ldr x16, the target below
+            0xD63F_0200, // blr x16
+            0xAA13_03E0, // mov x0, x19
+            0xF940_2BF3, // ldr x19, [sp, #80]
+            0xA944_7BFD, // ldp x29, x30, [sp, #64]
+            0x9101_83FF, // add sp, sp, #96
+            0xD65F_03C0, // ret
+            0xD503_201F, // nop
+        ],
+        target,
+    )
+}
+
+/// `words` followed by the 8-byte address they load.
+fn with_literal(words: &[u32], address: usize) -> Vec<u8> {
+    let mut code = words
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect::<Vec<u8>>();
+    code.extend((address as u64).to_le_bytes());
+    code
+}
+
 /// The argument registers an [`observe_stub`] saves for its observer, as they
 /// were on entry.
 #[cfg(all(any(target_os = "macos", windows), target_arch = "aarch64"))]
