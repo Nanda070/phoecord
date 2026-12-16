@@ -26,7 +26,7 @@
 //! original returned and changes nothing; a panic in it turns the bounds off for the run, the rest
 //! of the recorder on.
 
-use crate::element_ids::{self as rec, Bounds, Dump, Frame, Seen};
+use crate::element_ids::{self as rec, Dump, Frame, Seen};
 use crate::hook::{Hook, HookSet};
 use crate::log::Logger;
 use phoecord_sigs::locate::elements::{ElementIds, IdStack};
@@ -219,14 +219,12 @@ fn watch(target: usize, data: PathBuf, build: Option<String>) {
                     std::thread::sleep(SETTLE);
                     RECORDING.store(true, Ordering::Release);
                     log.log("element ids: recording (container layout hooked)");
-                    sync_bounds(&log, true);
                 }
                 Err(why) => turn_off(&log, format!("the container layout did not hook: {why}")),
             }
         } else if !wanted && active {
             RECORDING.store(false, Ordering::Release);
             ACTIVE.store(false, Ordering::Release);
-            sync_bounds(&log, false);
             match sync_hook(target, RULES_WANT.load(Ordering::Acquire)) {
                 Err(e) => log.log(&format!("element ids: the hook did not come out ({e})")),
                 Ok(()) => log.log("element ids: stopped recording"),
@@ -235,6 +233,7 @@ fn watch(target: usize, data: PathBuf, build: Option<String>) {
             wrote = Instant::now();
         }
         let recording = RECORDING.load(Ordering::Acquire);
+        sync_bounds(&log, recording);
         if control.dump != dumped || (recording && wrote.elapsed() >= DUMP_EVERY) {
             dumped = control.dump;
             write_dump(&data, control.dump, &build, &log);
@@ -244,25 +243,31 @@ fn watch(target: usize, data: PathBuf, build: Option<String>) {
     }
 }
 
-/// Puts the bounds detour in while recording and takes it out after; one that does not go in
-/// turns the bounds off for the run.
-fn sync_bounds(log: &Logger, on: bool) {
+/// Puts the bounds detour in while recording, unless the bounds are off, and takes it out
+/// otherwise; called on every poll of the watcher. One that does not go in turns the bounds off
+/// for the run.
+fn sync_bounds(log: &Logger, recording: bool) {
     let target = BOUNDS_TARGET.load(Ordering::Acquire);
-    if target == 0 || bounds_off().is_some() {
-        BOUNDS_ACTIVE.store(false, Ordering::Release);
+    if target == 0 {
         return;
     }
+    let on = recording && bounds_off().is_none();
     if !on {
         BOUNDS_ACTIVE.store(false, Ordering::Release);
     }
     #[cfg(windows)]
     match BOUNDS.set(target, on) {
-        Ok(_) => {
+        Ok(changed) => {
             BOUNDS_ACTIVE.store(on, Ordering::Release);
-            let way = if on { "in" } else { "out" };
-            log.log(&format!("element ids: layout bounds hook {way}"));
+            if changed {
+                let way = if on { "in" } else { "out" };
+                log.log(&format!("element ids: layout bounds hook {way}"));
+            }
         }
-        Err(why) => turn_bounds_off(log, format!("the layout bounds did not hook: {why}")),
+        Err(why) if on => turn_bounds_off(log, format!("the layout bounds did not hook: {why}")),
+        Err(why) => log.log(&format!(
+            "element ids: the layout bounds hook did not come out ({why})"
+        )),
     }
     #[cfg(not(windows))]
     let _ = log;
@@ -276,6 +281,7 @@ fn bounds_off() -> Option<String> {
 }
 
 /// Turns the bounds off for the rest of the run; the watcher takes their detour out.
+#[cfg(windows)]
 fn turn_bounds_off(log: &Logger, why: String) {
     BOUNDS_ACTIVE.store(false, Ordering::Release);
     let mut off = BOUNDS_OFF.lock().unwrap_or_else(PoisonError::into_inner);
@@ -679,6 +685,7 @@ unsafe fn bounds_of(call: Call) -> usize {
 ///
 /// # Safety
 /// `bounds` is null or readable for four floats.
+#[cfg(windows)]
 unsafe fn note_bounds(layout_id: u64, bounds: *const [f32; 4]) {
     if bounds.is_null() {
         return;
@@ -699,7 +706,7 @@ unsafe fn note_bounds(layout_id: u64, bounds: *const [f32; 4]) {
         seen.set_bounds(
             generation,
             at,
-            Bounds {
+            rec::Bounds {
                 x,
                 y,
                 width,
@@ -1100,7 +1107,7 @@ mod tests {
             .expect("entry");
         assert_eq!(
             entry.bounds,
-            Some(Bounds {
+            Some(rec::Bounds {
                 x: 7.0,
                 y: 3.0,
                 width: 50.0,
