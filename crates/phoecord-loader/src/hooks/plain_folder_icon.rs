@@ -411,7 +411,9 @@ mod install {
 
     /// Runs the grid with the thread marked as inside it, and puts the mark back as it was.
     fn inside<R>(count: usize, slide: f32, run: impl FnOnce() -> R) -> R {
-        said(0, || format!("the grid ran ({count} servers, slide {slide})"));
+        said(0, || {
+            format!("the grid ran ({count} servers, slide {slide})")
+        });
         let before = PUSHED.replace(0);
         let result = run();
         let pushed = PUSHED.replace(before);
