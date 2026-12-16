@@ -509,7 +509,14 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
         crate::worker::prepare_unix_menus(log, &mut set, scan, base)
     };
     let calls = prepare_no_accidental_calls(log, &mut set, scan, base);
-    if views.is_empty() && settings.is_none() && theme.is_none() && menus.is_none() && !calls {
+    let voice = prepare_voice_join(log, &mut set, scan, base);
+    if views.is_empty()
+        && settings.is_none()
+        && theme.is_none()
+        && menus.is_none()
+        && !calls
+        && voice.is_none()
+    {
         log.log("UI hooks: none went in; the client runs untouched");
         return false;
     }
@@ -525,6 +532,12 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
             }
             if calls {
                 log.log("no_accidental_calls: the DM header's call buttons are left out");
+            }
+            if let Some(joins) = voice {
+                log.log(&format!(
+                    "{}: hooked {joins} join(s)",
+                    crate::hooks::voice_join::ID
+                ));
             }
             if let Some((line, path, config, theme)) = theme {
                 log.log(&line);
@@ -590,6 +603,71 @@ fn prepare_no_accidental_calls(
         Err(e) => {
             log.log(&format!("{id}: not installed ({e})"));
             false
+        }
+    }
+}
+
+/// VoiceChatDoubleClick, if the user switched it on, from the structural `voice_join` target.
+/// How many joins its detours are prepared over.
+fn prepare_voice_join(
+    log: &Logger,
+    set: &mut crate::hook::HookSet,
+    scan: &crate::found::Scan<'_>,
+    base: usize,
+) -> Option<usize> {
+    use crate::hooks::voice_join;
+    use phoecord_transport::config::{Config, Paths};
+    let id = voice_join::ID;
+    if crate::hooks::skip::skipped("patches") {
+        return None;
+    }
+    let cfg = Config::load(&Paths::resolve().config).ok()?;
+    if !voice_join::wanted(&cfg) {
+        return None;
+    }
+    let found = match scan.structural.map(|s| &s.targets.voice_join) {
+        Some(Ok(found)) => found,
+        Some(Err(e)) => {
+            log.log(&format!("{id}: off ({e})"));
+            return None;
+        }
+        None => {
+            log.log(&format!("{id}: off (no structural locators on this build)"));
+            return None;
+        }
+    };
+    if found.joins.is_empty() || found.joins.len() > 4 || found.channel_arg >= 6 {
+        log.log(&format!(
+            "{id}: off ({} joins with the channel at argument {} do not fit the detours)",
+            found.joins.len(),
+            found.channel_arg
+        ));
+        return None;
+    }
+    let hint = voice_join::show_hint(&cfg).then(|| {
+        let tr = phoecord_i18n::Localizer::new(&crate::ui::settings::language(&cfg));
+        (
+            tr.t("voice-double-click-hint-title"),
+            tr.t("voice-double-click-hint"),
+        )
+    });
+    let targets: Vec<usize> = found.joins.iter().map(|rva| base + rva).collect();
+    // SAFETY: the targets are the joins the locator found in this image, with the channel id at
+    // `channel_arg`; they return nothing, so no return slot moves on arm64.
+    let prepared = unsafe {
+        voice_join::prepare(
+            set,
+            &targets,
+            found.channel_arg,
+            voice_join::window(&cfg),
+            hint,
+        )
+    };
+    match prepared {
+        Ok(()) => Some(targets.len()),
+        Err(e) => {
+            log.log(&format!("{id}: not installed ({e})"));
+            None
         }
     }
 }
