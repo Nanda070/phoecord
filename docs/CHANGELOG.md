@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Themes reach menus, popouts and the other surfaces a theme sets no colour for: a theme that set only its backgrounds left them in Discord's grey. They take the theme's background hue, each as much lighter or darker than the background as Discord has it.
+
 ## [1.3.4] - 2026-12-16
 
 Animated USRBG banners play (thanks FedericoDalessandro); FakeNitro links animated emoji of your own server and unlocks the picker on macOS; MessageLogger's `+:emoji:` skips deleted messages on Discord 2.0.x; macOS: MemberCount and no crash on picking Midnight.
