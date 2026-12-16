@@ -1029,14 +1029,18 @@ mod tests {
     fn the_detour_passes_every_argument_place_on() {
         let f =
             target as extern "C" fn(usize, f64, usize, usize, usize, usize, usize, usize) -> usize;
-        let want = f(1, 0.2, 3, 4, 5, 6, 7, 8);
-        assert_eq!(want, 87_654_303);
+        // The third and fourth places are 0: they are where the shared container layout detour
+        // reads the layout closure (`env`, Win64's third integer place, System V's fourth) when
+        // element rules are on, which another test running at the same time may turn on; 0 is
+        // the "no closure" it skips.
+        let want = f(1, 0.2, 0, 0, 5, 6, 7, 8);
+        assert_eq!(want, 87_650_003);
         let mut hook = None;
         put_in(&mut hook, f as *const () as usize).expect("hooked");
         assert!(hook.as_ref().is_some_and(|(_, h)| h.is_enabled()));
         let before = CALLS.load(Ordering::Relaxed);
         for _ in 0..3 {
-            assert_eq!(std::hint::black_box(f)(1, 0.2, 3, 4, 5, 6, 7, 8), want);
+            assert_eq!(std::hint::black_box(f)(1, 0.2, 0, 0, 5, 6, 7, 8), want);
         }
         assert_eq!(CALLS.load(Ordering::Relaxed) - before, 3, "the detour ran");
         assert_eq!(
@@ -1047,7 +1051,7 @@ mod tests {
         ACTIVE.store(false, Ordering::Release);
         let (set, _) = hook.as_ref().expect("made");
         set.uninstall_all().expect("taken out");
-        assert_eq!(std::hint::black_box(f)(1, 0.2, 3, 4, 5, 6, 7, 8), want);
+        assert_eq!(std::hint::black_box(f)(1, 0.2, 0, 0, 5, 6, 7, 8), want);
     }
 
     /// A stand-in of `layout_bounds`'s Win64 shape: the bounds out, the engine, the `LayoutId`, a
