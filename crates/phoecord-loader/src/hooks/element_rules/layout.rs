@@ -1048,7 +1048,6 @@ fn is_block_of(ptr: *const u8, bytes: usize) -> bool {
 /// `ptr` may be no box at all, so the word is read without faulting.
 #[cfg(target_os = "linux")]
 fn is_block_of(ptr: *const u8, bytes: usize) -> bool {
-    use crate::hooks::abi::Memory;
     const FLAGS: usize = 0b111;
     const MMAPPED: usize = 0b010;
     const MIN: usize = 32;
