@@ -29,6 +29,8 @@ pub mod ctrl_enter;
 #[cfg(desktop_locators)]
 pub mod dismiss_stack;
 #[cfg(desktop_locators)]
+pub mod elements;
+#[cfg(desktop_locators)]
 pub mod favorite_media;
 #[cfg(desktop_locators)]
 pub mod fields;
@@ -689,6 +691,12 @@ pub const LOCATORS: &[Locator] = &[
                 )
             })
         },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "element layout",
+        families: DESKTOP,
+        run: |ix| elements::element_ids(ix).map(|found| format!("{found:x?}")),
     },
     #[cfg(desktop_locators)]
     Locator {
