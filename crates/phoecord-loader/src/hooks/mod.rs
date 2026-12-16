@@ -176,6 +176,9 @@ pub mod gif_paste;
 pub mod gif_picker_start;
 pub mod gif_provider;
 pub mod guard;
+/// The author's name in a message's header on Discord 2.0.x, whose headers are UI nodes:
+/// IrcColors' colour, the pronouns and the header marks (P.35, P.10).
+pub mod header_nodes;
 /// HideNitroClutter: the quest card and the rows above the DM list leave the client.
 #[cfg(feature = "dll")]
 pub mod hide_nitro_clutter;

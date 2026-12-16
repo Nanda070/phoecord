@@ -35,7 +35,7 @@ pub const ICON_SIZE: f32 = 14.0;
 pub const LEAF: usize = 0x100;
 
 /// The longest text a node holds inline: what is appended is cut to it.
-pub const INLINE: usize = 23;
+pub const INLINE: usize = super::header_nodes::INLINE;
 
 /// The colour of a platform indicator's glyph, by its status (Discord's own status colours).
 pub fn status_rgba(status: Status) -> u32 {
@@ -76,14 +76,7 @@ pub fn pieces(marks: &[Icon], platforms: &[Indicator]) -> Vec<Piece> {
 /// which owns nothing, so the client's drop of it frees nothing. Text longer than [`INLINE`]
 /// bytes is cut at a character boundary.
 pub fn inline_text(text: &str) -> [u8; 24] {
-    let mut end = text.len().min(INLINE);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    let mut raw = [0u8; 24];
-    raw[0] = end as u8;
-    raw[1..=end].copy_from_slice(&text.as_bytes()[..end]);
-    raw
+    super::header_nodes::inline_text(text)
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
