@@ -7,6 +7,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - macOS (Apple Silicon): MemberCount's counts in the server list's tooltip. Checked live on 2.0.101321.
+### Changed
+
+- The "Preparing PhoeCord for its first start…" screen closes after 30 seconds at most (it could stay up to 3 minutes).
 
 ## [1.3.4] - 2026-12-16
 
