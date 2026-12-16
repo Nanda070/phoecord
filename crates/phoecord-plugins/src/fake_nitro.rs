@@ -292,6 +292,12 @@ fn unlock_pickers(p: &FakeNitro, host: &dyn Host, name: &str, frame: &mut Val) -
     }
     if unlock && st.premium_type == Some(0) {
         user.set("premium_type", Val::Int(FAKE_PREMIUM));
+        // Phoenix's premium check reads the server's `perks` before the tier, and an account
+        // without Nitro gets ones with nothing in them; without them it goes by the tier.
+        user.remove("perks");
+        if user.get("premium").is_some() {
+            user.set("premium", Val::Bool(true));
+        }
         return Verdict::Changed;
     }
     Verdict::Pass
@@ -344,6 +350,19 @@ mod tests {
         json(&format!(
             r#"{{"op":0,"t":"READY","d":{{"user":{{"id":"1","premium_type":{premium}}}}}}}"#
         ))
+    }
+
+    #[test]
+    fn unlocking_drops_the_perks_the_client_reads_first() {
+        let chain = Chain::new(vec![Box::new(FakeNitro::new())]);
+        let mut host = TestHost::default();
+        let mut r = json(
+            r#"{"op":0,"t":"READY","d":{"user":{"id":"1","premium_type":0,"premium":false,"perks":{}}}}"#,
+        );
+        chain.dispatch(&mut host, "READY", &mut r, &mut Vec::new());
+        assert_eq!(r.at(&["d", "user", "perks"]), None);
+        assert_eq!(r.at(&["d", "user", "premium"]), Some(&Val::Bool(true)));
+        assert_eq!(r.at(&["d", "user", "premium_type"]), Some(&Val::Int(2)));
     }
 
     fn send(chain: &Chain, host: &mut TestHost, route: &str, content: &str) -> (Outcome, Val) {
