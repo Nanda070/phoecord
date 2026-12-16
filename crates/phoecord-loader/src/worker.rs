@@ -2321,7 +2321,7 @@ pub fn prepare_macos_settings(
                 row: std::mem::transmute::<usize, settings_sidebar::RowFn>(row),
                 push: function(abs(sidebar.target.push_rva)),
                 push_grows: sidebar.target.push_grows,
-                clone_context: clone_context.map(&function),
+                clone_context: clone_context.map(function),
                 clone_weak: function(clone_weak),
             },
             abs(sidebar.target.row_vtable_rva),
