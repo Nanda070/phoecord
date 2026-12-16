@@ -2718,6 +2718,8 @@ pub fn message_row_surface(
     }
     // On its own hook: the red text needs none of the row's builders.
     body_tint_hook(base, log, &config);
+    // The header's name on 2.0.x, whose headers are UI nodes: its own hooks too.
+    header_nodes_hook(base, log, &config);
     pending_delete_hook(base, log, &config);
     let found = match scan.element_builders() {
         Ok(found) => found,
@@ -4727,6 +4729,88 @@ fn body_tint_hook(base: usize, log: &Logger, config: &phoecord_transport::config
         return false;
     };
     body_tint_place(&mut set, base, log, found, |set| set.install_all())
+}
+
+/// IrcColors' colour, the pronouns and the header marks where message headers are UI nodes
+/// (Discord 2.0.x, [`crate::hooks::header_nodes`]): a detour on the name producers and the name
+/// calls pointed at PhoeCord's, where the structural locators found them. Whether they are in.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn header_nodes_hook(
+    base: usize,
+    log: &Logger,
+    config: &phoecord_transport::config::Config,
+) -> bool {
+    use crate::hooks::{header_nodes, row_ui};
+    let plugins = row_ui::Plugins {
+        voice: header_marks_on(config).0,
+        latency: header_marks_on(config).1,
+        role_colors: false,
+        irc_colors: config.is_enabled("irc_colors"),
+    };
+    let pronouns = config.is_enabled("user_messages_pronouns");
+    if (!plugins.voice && !plugins.latency && !plugins.irc_colors && !pronouns)
+        || crate::hooks::skip::skipped("header_nodes")
+    {
+        return false;
+    }
+    let Some(layouts) = crate::structural::layouts() else {
+        log.log("message header: off (no structural layouts)");
+        return false;
+    };
+    let nodes = match &layouts.header_nodes {
+        Ok(nodes) => nodes,
+        Err(e) => {
+            log.log(&format!(
+                "message header: off ({e}); the row hook looks for the name in the row's elements"
+            ));
+            return false;
+        }
+    };
+    let found = header_nodes::Found {
+        sites: nodes.sites.iter().map(|rva| base + rva).collect(),
+        child_node: base + nodes.child_node,
+        text: nodes
+            .text
+            .map(|t| [base + t.node_new, base + t.text_color, base + t.push_text]),
+        // Without IrcColors the colour is never changed: the producers are left alone.
+        producers: if plugins.irc_colors {
+            nodes.name_color.iter().map(|rva| base + rva).collect()
+        } else {
+            Vec::new()
+        },
+    };
+    let decorate: header_nodes::Decorate = Box::new(move |id| row_ui::header_decor(&plugins, id));
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    let Ok(mut set) = crate::hook::global().lock() else {
+        log.log("message header: off (hook set poisoned)");
+        return false;
+    };
+    // SAFETY: every address is from `phoecord-sigs`' header locators on this image: the
+    // `call rel32`s of `child_node`, the client's node functions and the name producers.
+    let placed = unsafe { header_nodes::prepare(&mut set, &found, decorate, hook_log) }
+        .and_then(|done| set.install_all().map(|()| done));
+    match placed {
+        Ok((calls, producers)) => {
+            header_nodes::set_on();
+            log.log(&format!(
+                "message header: on ({calls} name call(s), {producers} colour producer(s); IrcColors {}, pronouns {pronouns}, marks {})",
+                plugins.irc_colors,
+                plugins.voice || plugins.latency,
+            ));
+            true
+        }
+        Err(e) => {
+            log.log(&format!("message header: off ({e})"));
+            false
+        }
+    }
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+fn header_nodes_hook(_: usize, log: &Logger, _: &phoecord_transport::config::Config) -> bool {
+    log.log("message header: node hooks off (Windows x64 only for now)");
+    false
 }
 
 /// Linux: the hook set is held by the views' preparation here, so the red text is prepared with
