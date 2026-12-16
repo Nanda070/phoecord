@@ -13,11 +13,23 @@ use std::time::Duration;
 /// when the in-process transport started (the caller only gets here for a launch that did not
 /// choose it).
 pub fn install_gateway_observer(log: &Logger, found: &crate::hooks::found::HookPlan, base: usize) {
+    let inflate = found
+        .inflate
+        .as_ref()
+        .map(|f| f.rva)
+        .map_err(ToString::to_string);
+    install_gateway_observer_at(log, inflate, base);
+}
+
+/// [`install_gateway_observer`] with the inflate hook's offset already taken from the plan: also
+/// the launch that chose the in-process transport but could not start it, where nothing was
+/// hooked and the plan went to the transport (P.57: the names model needs the gateway).
+pub fn install_gateway_observer_at(log: &Logger, inflate: Result<u32, String>, base: usize) {
     {
         let off = |why: &str| log.log(&format!("gateway observer: off ({why})"));
-        let inflate = match &found.inflate {
-            Ok(f) => f.rva,
-            Err(e) => return off(&e.to_string()),
+        let inflate = match inflate {
+            Ok(rva) => rva,
+            Err(e) => return off(&e),
         };
         let paths = phoecord_transport::config::Paths::resolve();
         let out: crate::hooks::guard::LogFn =

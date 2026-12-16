@@ -436,7 +436,24 @@ fn analyze(log: &Logger) -> Option<Report> {
             .as_ref()
             .filter(|l| l.mode == crate::choice::Mode::InProcess)
         {
-            Some(l) => start_in_process(l, found, &v.text_hash),
+            Some(l) => {
+                let inflate = found
+                    .inflate
+                    .as_ref()
+                    .map(|f| f.rva)
+                    .map_err(ToString::to_string);
+                start_in_process(l, found, &v.text_hash);
+                // In-process could not start and hooked nothing: the proxy launch's read-only
+                // observer still gives the plugins the gateway (P.57's role colours).
+                #[cfg(target_arch = "x86_64")]
+                if crate::start::nothing_hooked() {
+                    // SAFETY: a null module name returns the host exe's base.
+                    let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+                    crate::worker::install_gateway_observer_at(log, inflate, base);
+                }
+                #[cfg(not(target_arch = "x86_64"))]
+                let _ = inflate;
+            }
             // The proxy keeps the wire; the loader still learns from the dispatches (2.4.28).
             None if crate::hooks::skip::skipped("observer") => {
                 log.log("gateway observer: off (skipped)")

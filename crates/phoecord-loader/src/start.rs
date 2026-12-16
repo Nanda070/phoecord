@@ -164,7 +164,7 @@ pub fn engine() -> Option<Arc<Engine>> {
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use windows::{running, start};
+pub use windows::{nothing_hooked, running, start};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod windows {
@@ -191,6 +191,16 @@ mod windows {
     /// The transport of this launch once it runs (the message menu hook sends its clicks there).
     pub fn running() -> Option<Arc<InProcessTransport>> {
         RUNNING.get().map(|r| r._transport.clone())
+    }
+
+    /// Set when the launch chose in-process, the transport found it lacks an entry point, and
+    /// nothing was hooked: the caller may then take the proxy launch's read-only observer.
+    static NOTHING_HOOKED: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    /// Whether [`start`] gave up before hooking anything.
+    pub fn nothing_hooked() -> bool {
+        NOTHING_HOOKED.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Starts the in-process transport for this launch. `image` is the client module's range,
@@ -240,6 +250,7 @@ mod windows {
             log(
                 "in-process: the launcher chose in-process but this build lacks an entry point in memory; nothing hooked",
             );
+            NOTHING_HOOKED.store(true, std::sync::atomic::Ordering::Release);
             return mark_failed(launched, text_hash, &log);
         }
         let clock = match Clock::start(transport.delivery().clone()) {
