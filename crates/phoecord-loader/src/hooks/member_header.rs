@@ -3,7 +3,8 @@
 //!
 //! On Discord 2.0.x the member list is a tree of UI nodes. The list's item builder calls one
 //! builder for a role group's header (`phoecord_sigs::locate::member_header`), handing it the
-//! group's two key words (the item's own `+0x58` and `+0x60`) as its first two arguments. The
+//! group's key as its first two arguments: a pointer to a role's id written in decimal and the
+//! length of that text (19 for a role id; seen live 2026-12-16, 2.0.101321). The
 //! builder reads the header text's colour from the client's palette (`channels-default`) while
 //! it builds, into a slot it passes on to the style call, so the colour is captured at build time.
 //!
@@ -12,7 +13,8 @@
 //! the original builds the header, and the client's own value is put back right after (also when
 //! the original unwinds, [`Scoped`]'s drop). Nothing about the item's layout is assumed past the
 //! two words: a key that is not a known role's id changes nothing, so a wrong guess is harmless
-//! (the loader log names the first keys it saw, hit or miss, for the live check).
+//! (the loader log names the first keys it saw, hit or miss, for the live check). A group that is
+//! not a role (online, offline) has a key that is not a number and is left alone.
 //!
 //! The palette is the one the builder itself reads: its first call is the client's theme lookup
 //! with the builder's last argument (the context) and it picks the palette from the result by a
@@ -54,10 +56,21 @@ pub const fn pack(rgb: u32) -> u32 {
     (rgb << 8) | 0xff
 }
 
-/// The colour for the group whose key words are `keys`: the first key that is a role with a
-/// colour, by `colour`.
-pub fn role_colour(keys: [u64; 2], colour: impl Fn(u64) -> Option<u32>) -> Option<u32> {
-    keys.into_iter().filter(|&key| key != 0).find_map(colour)
+/// The role a group's key names: `len` bytes of decimal digits at `ptr`, at most 20 of them.
+pub fn role_of(mem: &impl Memory, ptr: usize, len: usize) -> Option<u64> {
+    if ptr == 0 || len == 0 || len > 20 {
+        return None;
+    }
+    let mut buf = [0u8; 20];
+    let text = buf.get_mut(..len)?;
+    if !mem.read(ptr, text) || !text.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    std::str::from_utf8(text)
+        .ok()?
+        .parse()
+        .ok()
+        .filter(|&id| id != 0)
 }
 
 /// The palette the theme lookup's result `theme` holds, as the header builder picks it: by the
@@ -134,12 +147,12 @@ impl<M: MemoryWrite> Drop for Scoped<'_, M> {
 pub fn begin<'a, M: MemoryWrite>(
     mem: &'a M,
     palette: Option<usize>,
-    keys: [u64; 2],
+    role: Option<u64>,
     colour: impl Fn(u64) -> Option<u32>,
 ) -> Option<Scoped<'a, M>> {
     let palette = palette?;
     let index = slot()?;
-    let rgb = role_colour(keys, colour)?;
+    let rgb = colour(role?)?;
     Scoped::set(mem, palette, index, pack(rgb), |old| old & 0xff == 0xff)
 }
 
@@ -148,7 +161,7 @@ pub use install::prepare;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod install {
-    use super::{ID, begin, palette as palette_of};
+    use super::{ID, begin, palette as palette_of, role_of};
     use crate::hook::{HookError, HookSet};
     use crate::hooks::ProcessMemory;
     use crate::hooks::guard::{Breaker, LogFn};
@@ -253,6 +266,7 @@ mod install {
                     let names = shared_names();
                     let options = shared_options().options();
                     let colour = |role: u64| header_color_of_role(&names, options, role);
+                    let role = role_of(&ProcessMemory, a1, a2);
                     // The builder asks the theme lookup with its last argument; so does this.
                     let palette = (options
                         .on(phoecord_plugins::role_color_everywhere::Surface::MemberListHeader)
@@ -268,11 +282,11 @@ mod install {
                             palette_of(&ProcessMemory, theme)
                         })
                         .flatten();
-                    let scope = begin(&ProcessMemory, palette, [a1 as u64, a2 as u64], colour);
+                    let scope = begin(&ProcessMemory, palette, role, colour);
                     let seen = state.logged.fetch_add(1, Ordering::Relaxed);
                     if seen < LOGGED {
                         (state.log)(&format!(
-                            "{ID}: header keys {a1:#x} {a2:#x}: {}",
+                            "{ID}: header role {role:?}: {}",
                             if scope.is_some() {
                                 "a role with a colour"
                             } else if !options.on(
@@ -379,12 +393,21 @@ mod tests {
     }
 
     #[test]
-    fn the_first_key_that_is_a_coloured_role_wins() {
-        let colour = |role| (role == 301).then_some(0xff0000);
-        assert_eq!(role_colour([301, 5], colour), Some(0xff0000));
-        assert_eq!(role_colour([5, 301], colour), Some(0xff0000));
-        assert_eq!(role_colour([5, 6], colour), None);
-        assert_eq!(role_colour([0, 0], |_| Some(1)), None, "a zero key is none");
+    fn a_groups_key_is_a_role_id_written_in_decimal() {
+        let mem = Palette::at(0x40, 0, 0);
+        mem.put(0x3000, b"1423373969997824063");
+        mem.put(0x3100, b"online");
+        assert_eq!(role_of(&mem, 0x3000, 19), Some(1_423_373_969_997_824_063));
+        assert_eq!(
+            role_of(&mem, 0x3000, 4),
+            Some(1423),
+            "only as long as it says"
+        );
+        assert_eq!(role_of(&mem, 0x3100, 6), None, "not a number");
+        assert_eq!(role_of(&mem, 0x3000, 0), None);
+        assert_eq!(role_of(&mem, 0x3000, 21), None, "too long for an id");
+        assert_eq!(role_of(&mem, 0, 19), None);
+        assert_eq!(role_of(&mem, 0x5000, 19), None, "unreadable");
     }
 
     #[test]
@@ -393,7 +416,7 @@ mod tests {
         let at = BASE + 4 * index();
         {
             let scope =
-                begin(&mem, Some(BASE), [301, 0], |_| Some(0x00ff00)).expect("a coloured role");
+                begin(&mem, Some(BASE), Some(301), |_| Some(0x00ff00)).expect("a coloured role");
             assert_eq!(scope.old(), OWN);
             assert_eq!(mem.get(at), Some(0x00ff_00ff));
         }
@@ -405,12 +428,13 @@ mod tests {
         let mem = Palette::at(BASE, index(), OWN);
         let at = BASE + 4 * index();
         let red = |_| Some(0xff0000);
-        assert!(begin(&mem, None, [301, 0], red).is_none());
-        assert!(begin(&mem, Some(BASE), [301, 0], |_| None).is_none());
+        assert!(begin(&mem, None, Some(301), red).is_none());
+        assert!(begin(&mem, Some(BASE), Some(301), |_| None).is_none());
+        assert!(begin(&mem, Some(BASE), None, red).is_none(), "no role");
         assert_eq!(mem.get(at), Some(OWN));
         // Not `channels-default`'s kind of slot: translucent, so not the palette expected.
         let odd = Palette::at(BASE, index(), 0x1234_5600);
-        assert!(begin(&odd, Some(BASE), [301, 0], red).is_none());
+        assert!(begin(&odd, Some(BASE), Some(301), red).is_none());
         assert_eq!(odd.get(BASE + 4 * index()), Some(0x1234_5600));
     }
 

@@ -5,8 +5,8 @@
 //! - **the item builder** turns one list item into its host element and formats the host's id:
 //!   `member-group-host-{}-{}` for a group, `member-placeholder-host-{}-{}` for a placeholder and
 //!   `member-row-host-{}-{}` for a member. It is the one function loading the group template;
-//! - **the header builder** is the callee the group branch calls with the group's two key words
-//!   (the first two arguments, the item's own `+0x58` and `+0x60` words) and its member count
+//! - **the header builder** is the callee the group branch calls with the group's key
+//!   (the first two arguments: a pointer to the role's id in decimal and its length) and its member count
 //!   (the fourth). It formats the header's accessibility label (`CHANNEL_MEMBERS_A11Y_LABEL`,
 //!   `{title}, {count, plural, one {# member} other {# members}}`), and reads the header text's
 //!   colour from the client's palette (`channels-default`) while it builds, into a stack slot it
