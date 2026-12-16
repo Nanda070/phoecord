@@ -5021,16 +5021,34 @@ fn pending_delete_hook(
     }
 }
 
-/// Where MessageLogger's red text hooks in on this build, when it is wanted and found; a miss is
-/// logged.
+/// Whether MessageLogger's red text is wanted in the body's builder.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn body_red_wanted(config: &phoecord_transport::config::Config) -> bool {
+    config.is_enabled("message_logger")
+        && row_settings(config).delete_style == crate::ui::row_ui::DeleteStyle::Text
+}
+
+/// Whether the header's node hooks ([`header_nodes_hook`]) want to know which message the body's
+/// builder builds: it builds the header too (Windows x64, where those hooks are).
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn header_frames_wanted(config: &phoecord_transport::config::Config) -> bool {
+    let marks = header_marks_on(config);
+    cfg!(windows)
+        && (config.is_enabled("irc_colors")
+            || config.is_enabled("user_messages_pronouns")
+            || marks.0
+            || marks.1)
+        && !crate::hooks::skip::skipped("header_nodes")
+}
+
+/// Where the body's builder is hooked on this build (MessageLogger's red text, and which message
+/// the header is built for), when either is wanted and it was found; a miss is logged.
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 fn body_tint_found(
     log: &Logger,
     config: &phoecord_transport::config::Config,
 ) -> Option<phoecord_sigs::table::BodyColorsLayout> {
-    use crate::ui::row_ui::DeleteStyle;
-    if !config.is_enabled("message_logger")
-        || row_settings(config).delete_style != DeleteStyle::Text
+    if !(body_red_wanted(config) || header_frames_wanted(config))
         || crate::hooks::skip::skipped("body_tint")
     {
         return None;
@@ -5048,13 +5066,16 @@ fn body_tint_found(
     }
 }
 
-/// Prepares the red text's hook in `set` (the caller installs it) and logs what happened.
+/// Prepares the body builder's hook in `set` (the caller installs it) and logs what happened:
+/// MessageLogger's red text when `red` is on, and in any case which message the header is
+/// built for ([`crate::hooks::header_nodes::building`]).
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 fn body_tint_place(
     set: &mut crate::hook::HookSet,
     base: usize,
     log: &Logger,
     found: phoecord_sigs::table::BodyColorsLayout,
+    red: bool,
     install: impl FnOnce(&mut crate::hook::HookSet) -> Result<(), crate::hook::HookError>,
 ) -> bool {
     use crate::hooks::body_tint;
@@ -5063,16 +5084,20 @@ fn body_tint_place(
         row_colors: found.row_colors,
     };
     // The same marks the row hook draws from: collapsed deleted messages are hidden anyway.
-    let red = |id| phoecord_plugins::message_logger::shared_marks().is_deleted(id);
+    let is_deleted = |id| phoecord_plugins::message_logger::shared_marks().is_deleted(id);
+    let red_text = red.then(|| Box::new(is_deleted) as Box<dyn Fn(u64) -> bool + Send + Sync>);
     // SAFETY: the target is the unique match of its structural locator in this image, and the
     // layout was decoded from it.
-    let placed = unsafe { body_tint::prepare(set, base + found.build, layout, Box::new(red)) }
+    let placed = unsafe { body_tint::prepare(set, base + found.build, layout, red_text) }
         .and_then(|()| install(set));
     match placed {
         Ok(()) => {
             log.log(&format!(
-                "message rows: body colour: deleted text red in the body's builder (rva {:#x}, message id +{:#x}, colours +{:#x})",
-                found.build, found.message_id, found.row_colors
+                "message rows: body colour: {} in the body's builder (rva {:#x}, message id +{:#x}, colours +{:#x}); it names its message to the header hooks",
+                if red { "deleted text red" } else { "no red text" },
+                found.build,
+                found.message_id,
+                found.row_colors
             ));
             true
         }
@@ -5092,7 +5117,9 @@ fn body_tint_hook(base: usize, log: &Logger, config: &phoecord_transport::config
         log.log("message rows: body colour: off (hook set poisoned)");
         return false;
     };
-    body_tint_place(&mut set, base, log, found, |set| set.install_all())
+    body_tint_place(&mut set, base, log, found, body_red_wanted(config), |set| {
+        set.install_all()
+    })
 }
 
 /// IrcColors' colour, the pronouns and the header marks where message headers are UI nodes
@@ -5143,7 +5170,34 @@ fn header_nodes_hook(
             Vec::new()
         },
     };
-    let decorate: header_nodes::Decorate = Box::new(move |id| row_ui::header_decor(&plugins, id));
+    let decorate: header_nodes::Decorate =
+        Box::new(move |message| row_ui::header_decor(&plugins, message));
+    // Which message the header is built for, its author read off it: told by the body builder's
+    // hook ([`body_tint_hook`]), which builds the header too.
+    let authors = match (&layouts.message_author, &layouts.body_colors) {
+        (Ok(author), Ok(body)) => match body.message_id.checked_sub(author.message_id) {
+            Some(message) if message <= 0x40 => {
+                header_nodes::set_message_layout(header_nodes::MessageLayout {
+                    message,
+                    message_id: author.message_id,
+                    guild_id: author.guild_id,
+                    author: author.author,
+                    user: author.user,
+                    user_id: author.user_id,
+                });
+                format!(
+                    "authors read off the message (author +{:#x}, user id +{:#x})",
+                    author.author,
+                    author.user + author.user_id
+                )
+            }
+            _ => format!(
+                "authors from the gateway only (the body builder's message id +{:#x} is not the message's +{:#x} past its counts)",
+                body.message_id, author.message_id
+            ),
+        },
+        (Err(e), _) | (_, Err(e)) => format!("authors from the gateway only ({e})"),
+    };
     let hook_log: crate::hooks::guard::LogFn =
         std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
     let Ok(mut set) = crate::hook::global().lock() else {
@@ -5158,7 +5212,7 @@ fn header_nodes_hook(
         Ok((calls, producers)) => {
             header_nodes::set_on();
             log.log(&format!(
-                "message header: on ({calls} name call(s), {producers} colour producer(s); IrcColors {}, pronouns {pronouns}, marks {})",
+                "message header: on ({calls} name call(s), {producers} colour producer(s); IrcColors {}, pronouns {pronouns}, marks {}; {authors})",
                 plugins.irc_colors,
                 plugins.voice || plugins.latency,
             ));
@@ -5191,7 +5245,7 @@ fn prepare_linux_body_tint(log: &Logger, set: &mut crate::hook::HookSet, base: u
     use phoecord_transport::config::{Config, Paths};
     let config = Config::load(&Paths::resolve().config).unwrap_or_default();
     if let Some(found) = body_tint_found(log, &config) {
-        body_tint_place(set, base, log, found, |_| Ok(()));
+        body_tint_place(set, base, log, found, body_red_wanted(&config), |_| Ok(()));
     }
 }
 
