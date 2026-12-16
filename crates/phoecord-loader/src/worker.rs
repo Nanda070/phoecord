@@ -336,7 +336,7 @@ pub fn prepare_linux_views(
     base: usize,
 ) -> Vec<&'static str> {
     use crate::hooks::view_wrap::{self, ViewHooks};
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     prepare_linux_panel_stack(set, scan, base, log);
     let mut hooks = ViewHooks::new();
     // Before the overlay and the modals: the picture is the innermost layer.
