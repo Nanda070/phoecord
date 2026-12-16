@@ -246,6 +246,8 @@ mod install {
     // props from) and return address, and jumps to the detour with the arguments as they were.
     // `rax` is not an argument register on Win64.
     std::arch::global_asm!(
+        ".text",
+        ".p2align 4",
         ".globl phoecord_plain_folder_grid_stub",
         "phoecord_plain_folder_grid_stub:",
         "mov qword ptr [rip + {rbp}], rbp",
@@ -259,6 +261,28 @@ mod install {
 
     unsafe extern "C" {
         fn phoecord_plain_folder_grid_stub();
+    }
+
+    /// Calls the stub with five arguments, as the grid is called, and reads back what it kept.
+    /// Test only: the stub goes on to whatever `STUB_NEXT` holds.
+    #[cfg(test)]
+    pub fn probe_stub() -> (usize, usize, usize) {
+        extern "C" fn next(a: usize, b: usize, c: usize, d: usize, e: usize) -> usize {
+            a + 2 * b + 3 * c + 4 * d + 5 * e
+        }
+        let before = STUB_NEXT.swap(next as usize, Ordering::AcqRel);
+        // SAFETY: the stub is a plain jump to `next` after two stores, with the arguments as
+        // they came, so it is `next` as far as the caller can tell.
+        let stub: extern "C" fn(usize, usize, usize, usize, usize) -> usize = unsafe {
+            std::mem::transmute::<unsafe extern "C" fn(), _>(phoecord_plain_folder_grid_stub)
+        };
+        let result = stub(1, 2, 3, 4, 5);
+        STUB_NEXT.store(before, Ordering::Release);
+        (
+            result,
+            CALLER_RBP.load(Ordering::Acquire),
+            CALLER_RET.load(Ordering::Acquire),
+        )
     }
 
     static BREAKER: Breaker = Breaker::new("plain_folder_icon");
@@ -632,6 +656,16 @@ mod tests {
         );
         assert!(Layout { fields: 0x2C, ..ok }.unfit().is_some());
         assert!(Layout { fields: 0x10, ..ok }.unfit().is_some());
+    }
+
+    /// The stub keeps the frame and the return address and goes on with every argument as it was.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn the_stub_keeps_the_callers_frame_and_goes_on_with_its_arguments() {
+        let (result, rbp, ret) = install::probe_stub();
+        assert_eq!(result, 1 + 4 + 9 + 16 + 25);
+        assert_ne!(rbp, 0);
+        assert_ne!(ret, 0);
     }
 
     #[test]
