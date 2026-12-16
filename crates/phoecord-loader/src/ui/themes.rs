@@ -378,6 +378,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "5768c5cd68a237a2f6268b7a4d70b2677187fc1c7f13e76665a3afba4c9519e0",
             "bc45715fd08f7ff218ae51067f75e8e658bbc7656f8377cd9ddfcdbf20612df1",
             "e2f74024f48ad9f1951f434622fe35491cd58a54e05f5018b471e037272973d0",
+            "9772d7c0b18e2be8331d740456e1f85c9a96443717d29a3f9b023b2641f997c0",
         ],
     ),
 ];

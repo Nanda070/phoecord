@@ -45,3 +45,6 @@ page-language > root > workspace > app-title > div > title-bar > div > div > nav
 page-language > root > workspace > app-title > div > title-bar > div > div > nav-forward
 page-language > root > workspace > layer
 page-language > root > workspace > layer > layer-trap-user-settings > {}-scrim > {} > el > el > div > user-settings-sidebar-landmark > div > user-settings-sidebar
+# PhoeCord's own overlay rows (named in #920), pinned in the chrome view; written here by hand.
+page-language > root > phoecord-title-buttons
+page-language > root > phoecord-toolbox

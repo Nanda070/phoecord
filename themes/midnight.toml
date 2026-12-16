@@ -517,6 +517,13 @@ css = '''
 /* Chat bar (--custom-chatbar: off): Discord's, rounded 12px. */
 #composer-backing { border-radius: 12px; }
 
+/* PhoeCord's own buttons over the title bar (the plugins' title bar buttons, e.g. rmcord and
+   QuestMaster, and the toolbox) do not fit a 12px top bar and would be cut in half: they are
+   hidden. Their features stay in PhoeCord's settings (QuestMaster's page, the Plugins page's
+   switches) and commands (`/phoecord rmcord`). To keep them, delete these two rules and give the
+   top bar room: `#workspace > #app-title { height: 32px; min-height: 32px; max-height: 32px; }`. */
+#phoecord-title-buttons, #phoecord-toolbox { display: none; }
+
 /* Messages, embeds and pictures rounded 12px; a message 4px in. */
 #msg { border-radius: 12px; margin-left: 4px; }
 #embed-article-* { border-radius: 12px; }
