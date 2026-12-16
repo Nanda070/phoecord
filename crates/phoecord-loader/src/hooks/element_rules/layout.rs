@@ -1373,4 +1373,58 @@ pub(crate) mod tests {
         );
         assert!(matched(&[Some("chat-pane")]).is_empty());
     }
+
+    /// PhoeCord's own overlay row, pinned at `top: 4px` before the layout begins, is moved by a
+    /// rule on its element ID: the rule is written after the pin (it wins), and a rule on another
+    /// ID leaves the pin alone.
+    #[test]
+    fn a_rule_on_phoecords_own_id_moves_its_pinned_row() {
+        let _guard = LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::hooks::element_rules::tests::publish(
+            "#phoecord-title-buttons { top: 90px; left: 12px; }\n\
+             #phoecord-toolbox { top: 7px; }",
+        );
+        let at = offsets();
+        let top = at.inset[0];
+        let left = at.inset[3];
+        let laid_out = |name: &'static str| {
+            let mut bytes = vec![0u8; 0x280];
+            // SAFETY: a buffer of `at.bytes` bytes.
+            let style = unsafe { Style::at(bytes.as_mut_ptr(), at) };
+            // What `Builders::overlay_named` pinned: 4px from the top, 200px from the left.
+            style.length(top, gpui_px(4.0));
+            style.length(left, gpui_px(200.0));
+            let bytes_of_stack = stack(&[
+                Some("page-language"),
+                Some("root"),
+                Some("title-bar-host"),
+                Some(name),
+            ]);
+            let ids = Stack::new(&bytes_of_stack);
+            FRAMES.set(vec![Frame::default()]);
+            let mut written = 0;
+            container(ids, 0, true, |rule| {
+                written += 1;
+                write(&style, None, rule.props.iter());
+            });
+            FRAMES.take();
+            (word(&bytes, top), word(&bytes, left), written)
+        };
+        assert_eq!(
+            laid_out("phoecord-title-buttons"),
+            (zoomed(90.0), zoomed(12.0), 1)
+        );
+        assert_eq!(
+            laid_out("phoecord-toolbox"),
+            (zoomed(7.0), gpui_px(200.0), 1),
+            "only what the rule sets moves"
+        );
+        assert_eq!(
+            laid_out("other"),
+            (gpui_px(4.0), gpui_px(200.0), 0),
+            "no rule, the pin stays"
+        );
+    }
 }
