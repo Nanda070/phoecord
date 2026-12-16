@@ -27,6 +27,13 @@ Exceptions and third-party notices:
   theme import (crates/phoecord-loader/src/theme/midnight/) are from Midnight 2.1.1 by refact0r
   (https://github.com/refact0r/midnight-discord, commit fe87a211), MIT-licensed; its notice is
   kept in LICENSES/MIT-midnight-discord.txt.
+- The Figtree font files in themes/fonts/ (Figtree-*.ttf, used by the built-in Midnight theme)
+  are Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree),
+  licensed under the SIL Open Font License 1.1 (LICENSES/OFL-figtree.txt).
+- themes/fonts/MidnightMoon.ttf (the moon on the Midnight theme's DMs button) is a one-glyph
+  subset of Font Awesome 5 Free Solid 5.15.4, Copyright (c) Font Awesome
+  (https://fontawesome.com), renamed "Midnight Moon"; licensed under the SIL Open Font
+  License 1.1 (LICENSES/OFL-font-awesome.txt).
 - The account icons in crates/phoecord-plugins/assets/connections/ are marks from
   Simple Icons (https://github.com/simple-icons/simple-icons, release 16.40.0),
   dedicated to the public domain under CC0 1.0 (LICENSES/CC0-simple-icons.txt),
