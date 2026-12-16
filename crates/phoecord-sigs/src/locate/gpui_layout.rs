@@ -319,7 +319,8 @@ fn option_string_field(ix: &Index<'_>, setter: usize) -> Option<usize> {
 /// Third route for [`option_string_field`]: since Canary 2.0.101441 the description setter
 /// drops the old value first through `drop_in_place::<Option<SharedString>>`, handed
 /// `&self.field` (`lea rcx, [self + off]`), which tests the tag at its own offset 0; the field is
-/// then that `off`.
+/// then that `off`. The pointer may reach the argument register through a move from the register
+/// the `lea` wrote.
 fn field_dropped(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
     let arg0 = ix.isa.arg(0)?;
     let steps = func.flat_steps();
@@ -337,15 +338,27 @@ fn field_dropped(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
         let Op::Call(callee) = step.op else {
             return None;
         };
-        let set = steps[..at]
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(_, before)| before.writes & (1 << arg0) != 0)?;
+        let last_write = |upto: usize, r| {
+            steps[..upto]
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(_, before)| before.writes & (1u32 << r) != 0)
+        };
+        let mut set = last_write(at, arg0)?;
+        // Linux 2.0.101652: `lea r12, [self + off]; mov rdi, r12`, the pointer kept for the store
+        // that follows the drop.
+        let mut want = arg0;
+        if let Op::Move { dst, src } = set.1.op
+            && dst == arg0
+        {
+            want = src;
+            set = last_write(set.0, src)?;
+        }
         let Op::Offset { reg, base, offset } = set.1.op else {
             return None;
         };
-        (reg == arg0 && offset > 0 && off_stack(ix, &regs[set.0], base) && tests_tag(callee))
+        (reg == want && offset > 0 && off_stack(ix, &regs[set.0], base) && tests_tag(callee))
             .then(|| usize::try_from(offset).ok())?
     })
 }
