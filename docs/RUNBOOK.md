@@ -134,6 +134,16 @@ A theme that styles Discord's panels (Midnight's islands, the user panel, the DM
 - **`The first 4096 paths were kept`**: `reset`, then record one screen at a time.
 - **Discord closes while recording**: start it once with `PHOECORD_SKIP=element_ids` (2b), run `phoecord theme elements off`, and report the crash with the build. The hook only reads (it never writes a style or adds an element); it is in only between `on` and `off`.
 
+## 3j. Element rules (a theme's `[elements]`) do nothing or look wrong
+
+A theme's `[elements]` CSS (`docs/element-rules.md`) is applied by the loader as Discord lays out and paints; `loader.log` says what happened.
+
+1. At start: `element rules: ready (styles +0x410/+0x460; svg found, layout request found, paints found)` is the working line. `element rules: off on this build (…)`: this build's locators missed (`phoecord sigs <exe>`, rows `element layout`, `element styles`, `element paints`, `element nodes`, `element svg`, `add fonts`); the colours still apply. A `paints … missed` only leaves `::text`, `::icon`, `::image` and `::box` out.
+2. When the theme loads: each skipped declaration or rule is a line `theme: <file>: elements: line N: why` (the line in `theme.toml`); fix it there. Then `element rules: N rules in effect` and `element rules: hooks … in`. `the theme's rules are not applied (…)` says why none are.
+3. A rule that matches nothing: record the IDs (3i) and compare the selector with the paths in `element-ids.json`; `>` needs the very next level, and a container without an ID is a `div` level. Only the dark sheet applies (rules in `.theme-light` do nothing yet). A `:hover` style, `::before`/`::after` and `@font-face` files need the overlay's element builders: without them (`overlay: off` in the log) those rules do nothing.
+4. `element rules: off for this run: …`: a hook did not go in, or one panicked; every hook came out and the colours still apply. Restart Discord to try again, and report the line with the build. `element rules: the allocator knows no style box at …`: this build keeps its style boxes elsewhere; such rules do nothing.
+5. Discord closes or draws wrongly with rules on: remove `[elements]` from `theme.toml` (the hooks come out within 2 seconds), or start once with `PHOECORD_SKIP=element_rules` (2b), and report it with the rule and the build. `PHOECORD_SKIP=element_ids` also takes out the container layout the rules share.
+
 ## 3b. Starting Discord through PhoeCord
 
 - Discord restarts in a loop or never finishes "Starting" after `setup`: the CA PhoeCord signs with is not trusted (`run` and `launch` print a warning). Run `phoecord trust`, then restart Discord.
