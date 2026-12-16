@@ -1229,34 +1229,62 @@ pub(crate) mod tests {
     }
 
     /// The sample rules match `#sidebar-nav` and `#user-panels` on the paths recorded on
-    /// 2.0.101321, and `:hover` goes to the hover box only.
+    /// Stable 2.0.101321 (a container without an ID between `app-body` and them), a child
+    /// combinator counts that level, and `:hover` goes to the hover box only.
     #[test]
     fn the_sample_rules_match_the_recorded_paths() {
         let _guard = LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         crate::hooks::element_rules::tests::publish(
-            "#sidebar-nav, #user-panels { border-radius: 16px; }\n#sidebar-nav:hover { border-color: #46aec5; }",
+            "#sidebar-nav, #user-panels { border-radius: 16px; }\n\
+             #sidebar-nav:hover { border-color: #46aec5; }\n\
+             #app-body > div > #sidebar-nav { gap: 1px; }\n\
+             #app-body > #sidebar-nav { gap: 2px; }",
         );
-        let matched = |names: &[Option<&'static str>]| {
-            let bytes = stack(names);
+        // `page-language > root > workspace > app-body > div > ...`, then `ids` under the div.
+        let matched = |ids: &[Option<&'static str>]| {
+            let mut names = vec![
+                Some("page-language"),
+                Some("root"),
+                Some("workspace"),
+                Some("app-body"),
+            ];
+            names.extend(ids);
+            let bytes = stack(&names);
             let stack = Stack::new(&bytes);
-            FRAMES.set(vec![Frame::default()]);
+            let mut above = NameSet::default();
+            stack
+                .names(0)
+                .take(4)
+                .for_each(|name| above.insert_name(name));
+            let app_body = Frame {
+                id_len: 4,
+                named: true,
+                names: above,
+                ..Frame::default()
+            };
+            let div = Frame {
+                id_len: 4,
+                names: above,
+                ..Frame::default()
+            };
+            FRAMES.set(vec![app_body, div, Frame::default()]);
             let mut blocks = Vec::new();
-            container(stack, 0, true, |rule| blocks.push(rule.block));
+            container(stack, 2, true, |rule| {
+                blocks.push((rule.block, rule.props.len()))
+            });
             FRAMES.take();
             blocks
         };
-        let nav = [
-            Some("page-language"),
-            Some("root"),
-            Some("workspace"),
-            Some("app-body"),
-            Some("sidebar-nav"),
-        ];
-        assert_eq!(matched(&nav), [Block::Set, Block::Hover]);
-        let panels = [Some("page-language"), Some("root"), Some("user-panels")];
-        assert_eq!(matched(&panels), [Block::Set]);
-        assert!(matched(&[Some("root"), Some("chat-pane")]).is_empty());
+        assert_eq!(
+            matched(&[Some("sidebar-nav")]),
+            [(Block::Set, 4), (Block::Hover, 1), (Block::Set, 1)]
+        );
+        assert_eq!(
+            matched(&[Some("user-panels-host"), Some("user-panels")]),
+            [(Block::Set, 4)]
+        );
+        assert!(matched(&[Some("chat-pane")]).is_empty());
     }
 }
