@@ -454,13 +454,38 @@ pub fn refresh_logged(dir: &Path, active_path: &Path, log: &mut dyn FnMut(String
     }
 }
 
-/// [`load_missing`] when the themes folder itself is not there, so a shipped theme the user
-/// deleted stays deleted.
+/// Puts the shipped themes the folder lacks into it, without bringing back one the user deleted.
+/// A folder that is not there gets all of them ([`load_missing`]). In a folder that is there, a
+/// shipped theme with no file is written only when the record ([`RECORD_FILE`]) has never held
+/// it: that is a built-in theme added by an update (Midnight), so it shows up without a click on
+/// "Load missing themes". A theme PhoeCord wrote once and that is gone now has a record line, so
+/// it stays deleted. An existing file, edited or not, is never touched ([`refresh`] updates the
+/// unedited ones).
 pub fn seed(dir: &Path) -> Result<Vec<String>, ThemeError> {
-    if dir.exists() {
-        return Ok(Vec::new());
+    if !dir.exists() {
+        return load_missing(dir);
     }
-    load_missing(dir)
+    let mut record = read_record(dir);
+    let mut written = Vec::new();
+    for (id, text) in SHIPPED {
+        if record.contains_key(*id) {
+            continue;
+        }
+        if create(&dir.join(format!("{id}.toml")), text)? {
+            record.insert(
+                (*id).to_string(),
+                Written {
+                    hash: digest(text.as_bytes()),
+                    noted: "-".into(),
+                },
+            );
+            written.push((*id).to_string());
+        }
+    }
+    if !written.is_empty() {
+        write_record(dir, &record);
+    }
+    Ok(written)
 }
 
 #[cfg(test)]
@@ -675,6 +700,37 @@ mod tests {
         std::fs::remove_file(dir.join("light.toml")).unwrap();
         assert!(seed(&dir).unwrap().is_empty());
         assert!(!dir.join("light.toml").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn seed_adds_a_built_in_theme_an_update_brought_and_keeps_deleted_and_edited_ones() {
+        let base = temp_dir("seed-new");
+        let dir = base.join("themes");
+        seed(&dir).unwrap();
+        // An install from before Midnight: no file and no record line for it.
+        std::fs::remove_file(dir.join("midnight.toml")).unwrap();
+        let mut rec = read_record(&dir);
+        rec.remove("midnight");
+        write_record(&dir, &rec);
+        // The user deleted Light and edited Default.
+        std::fs::remove_file(dir.join("light.toml")).unwrap();
+        std::fs::write(dir.join("default.toml"), "name = \"mine\"\n").unwrap();
+        assert_eq!(seed(&dir).unwrap(), ["midnight"]);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("midnight.toml")).unwrap(),
+            shipped("midnight")
+        );
+        assert!(!dir.join("light.toml").exists(), "a deleted one stays gone");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("default.toml")).unwrap(),
+            "name = \"mine\"\n"
+        );
+        assert!(seed(&dir).unwrap().is_empty(), "once");
+        // The user then deletes Midnight: it stays deleted.
+        std::fs::remove_file(dir.join("midnight.toml")).unwrap();
+        assert!(seed(&dir).unwrap().is_empty());
+        assert!(!dir.join("midnight.toml").exists());
         let _ = std::fs::remove_dir_all(&base);
     }
 
