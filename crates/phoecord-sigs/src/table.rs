@@ -306,6 +306,11 @@ pub struct Layouts {
     /// One message menu entry record's size.
     #[serde(default = "not_decoded")]
     pub menu_item_size: Found<usize>,
+    /// Whether the menu builders inline `Vec<MenuItem>::push` (2.0.101652): the push names are
+    /// then the grow of a full Vec, and the hook appends to the finished Vec instead
+    /// (`hooks::context_menu`'s grow mode, task 2.4.34).
+    #[serde(default = "not_decoded")]
+    pub menu_push_grows: Found<bool>,
     /// Where a menu entry record keeps its icon, and the client's icon names by id
     /// (`hooks::context_menu`, issue #497).
     #[serde(default = "not_decoded")]
@@ -436,6 +441,7 @@ impl Layouts {
             settings_page_byte: Err(why.to_owned()),
             text_input_len: Err(why.to_owned()),
             menu_item_size: Err(why.to_owned()),
+            menu_push_grows: Err(why.to_owned()),
             menu_icon: Err(why.to_owned()),
             menu_submenu: Err(why.to_owned()),
             sidebar_captures: Err(why.to_owned()),
@@ -464,6 +470,7 @@ impl Layouts {
             settings_page_byte: locate::settings::settings_section(ix).map(|s| s.page_offset),
             text_input_len: locate::fields::text_fields(ix).map(|f| f.layout.text_input_size),
             menu_item_size: menu.as_ref().map(|m| m.layout.size).map_err(Clone::clone),
+            menu_push_grows: menu.as_ref().map(|m| m.push_grows).map_err(Clone::clone),
             menu_submenu: menu.as_ref().map_err(Clone::clone).and_then(|m| {
                 locate::menu::submenu_item(
                     m.layout.size,
@@ -518,7 +525,13 @@ impl Layouts {
             ),
             ("settings page byte", hex(&self.settings_page_byte)),
             ("text input size", hex(&self.text_input_len)),
-            ("menu item size", hex(&self.menu_item_size)),
+            (
+                "menu item size",
+                hex(&self.menu_item_size).map(|size| match self.menu_push_grows {
+                    Ok(true) => format!("{size}, push inlined (the hook appends to the built Vec)"),
+                    _ => size,
+                }),
+            ),
             (
                 "menu icon",
                 self.menu_icon

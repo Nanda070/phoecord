@@ -2291,6 +2291,13 @@ pub fn prepare_linux_menus(
         ));
         return None;
     };
+    // A build whose builders inline `Vec<MenuItem>::push` (2.0.101652): its push names are the
+    // client's grow, not a helper to detour; that hook is Windows-only yet (task 2.4.34).
+    if crate::structural::layouts().is_some_and(|l| l.menu_push_grows.as_ref().ok() == Some(&true))
+    {
+        log.log("context menu: off (the menu builders inline their push; Windows-only yet)");
+        return None;
+    }
     let mut targets = Vec::new();
     match scan.message_menu() {
         Ok(f) => targets.push(MenuTarget {
@@ -2303,6 +2310,7 @@ pub fn prepare_linux_menus(
             anchor_id: Some(layout::MESSAGE_ANCHOR_ID),
             ids: IdSource::BuildCall(base + f.target.build_call_rva as usize),
             hide: None,
+            grows: None,
         }),
         Err(e) => log.log(&format!("context menu: message menu off ({e})")),
     }
@@ -2369,6 +2377,7 @@ pub fn prepare_linux_menus(
                 anchor_id,
                 ids,
                 hide: None,
+                grows: None,
             }),
             Err(e) => log.log(&format!("context menu: {} menu off ({e})", kind.name())),
         }

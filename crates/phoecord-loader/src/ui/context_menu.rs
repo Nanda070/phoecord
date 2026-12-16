@@ -105,14 +105,28 @@ pub fn for_build(file_version: Option<&str>) -> Option<MenuLayout> {
     match file_version? {
         "0.1.0.2208" => Some(LAYOUT_2208),
         "0.1.0.2498" => Some(LAYOUT_2498),
-        // Other builds: 0.1.0.2498's layout where the record decoded from the menu builder has its
-        // size (2.0.101321 and 2.0.101329: 0x210, the same props at +0x20). The closures' ids are
-        // read the same way; a menu whose own targets miss stays off.
-        _ => {
-            let size = crate::structural::layouts()?.menu_item_size.as_ref().ok()?;
-            (*size == LAYOUT_2498.item_size).then_some(LAYOUT_2498)
-        }
+        // Other builds: by the size of the record decoded from the menu builder.
+        _ => layout_of_size(*crate::structural::layouts()?.menu_item_size.as_ref().ok()?),
     }
+}
+
+/// Stable 2.0.101652 (task 2.4.34): records of 0x218 bytes, 8 bytes more props than 2.0.101321
+/// past the element id (the icon at `+0x1f0`, decoded with the size); the handler at `+0x10`, the
+/// label at `+0xb0` and the element id at `+0xc8` where they were (its `MenuItem::Action`
+/// constructor, `MenuItemProps::new` and `with_id`, read in the code), and the channel menu's Copy
+/// Link closure keeps the channel at `+0x38` as on 2.0.101321.
+pub const LAYOUT_101652: MenuLayout = MenuLayout {
+    item_size: 0x218,
+    ..LAYOUT_2498
+};
+
+/// The layout of a build whose structural record size is `size`: 0.1.0.2498's for 0x210
+/// (2.0.101321, 2.0.101329: the same props at +0x20), [`LAYOUT_101652`] for 0x218. The closures'
+/// ids are read the same way; a menu whose own targets miss stays off.
+pub fn layout_of_size(size: usize) -> Option<MenuLayout> {
+    [LAYOUT_2498, LAYOUT_101652]
+        .into_iter()
+        .find(|l| l.item_size == size)
 }
 
 /// The ids a closure holds, read through `word`; an id that is unreadable or does not look like a
@@ -413,6 +427,11 @@ pub const SERVER_ANCHOR_ID: &str = "mark-guild-read";
 /// so its anchor push never comes (Linux 2.0.101321, 3.4.4); PhoeCord's entries go at the end of
 /// that section, before its separator.
 pub const USER_SECTION_ANCHOR_ID: &str = "note";
+
+/// The user menu's anchors on a build whose builders inline their push (2.0.101652, task 2.4.34),
+/// in order: PhoeCord's entries go right after the first the built menu holds ("Add Note" in a DM
+/// and on a server member alike; the profile entries where a place has no note).
+pub const USER_GROW_ANCHORS: &[&str] = &[USER_SECTION_ANCHOR_ID, "message-user", "user-profile"];
 
 /// Whether `id` (the element id a menu's id dispatcher was handed) is the one of PhoeCord's
 /// entries in `ids`; its index there.
@@ -1148,5 +1167,29 @@ mod tests {
         assert_eq!(for_build(Some("0.1.0.9999")), None);
         assert_eq!(for_build(None), None);
         const { assert!(LAYOUT_2208.item_size <= ITEM_MAX) };
+    }
+
+    #[test]
+    fn a_record_of_2_0_101652_keeps_its_handler_label_and_id_where_they_were() {
+        // 0x218 bytes on Stable 2.0.101652 (task 2.4.34), 0x210 on 2.0.101321.
+        assert_eq!(layout_of_size(0x218), Some(LAYOUT_101652));
+        assert_eq!(layout_of_size(0x210), Some(LAYOUT_2498));
+        assert_eq!(layout_of_size(0x220), None, "a size nobody read");
+        assert_eq!(LAYOUT_101652.channel.channel, Some(0x38));
+        let shape = RecordShape::ITEM.sized(LAYOUT_101652.item_size);
+        let template = vec![0x5a; 0x218];
+        let id = inline_id("pc-1").unwrap();
+        let r = shape.build(&template, (0x1111, 0x2222), 0x3333, 4, &id);
+        assert_eq!(r.len(), 0x218);
+        let word = |at: usize| u64::from_le_bytes(r[at..at + 8].try_into().unwrap());
+        assert_eq!((word(0x10), word(0x18)), (0x1111, 0x2222));
+        assert_eq!((word(0xb8), word(0xc0)), (0x3333, 4));
+        assert_eq!(shape.id_of(&r), Some("pc-1"));
+        assert_eq!(
+            r[0x210..],
+            [0x5a; 8],
+            "the bytes past 2.0.101321's record are the template's"
+        );
+        assert_eq!(USER_GROW_ANCHORS[0], USER_SECTION_ANCHOR_ID);
     }
 }

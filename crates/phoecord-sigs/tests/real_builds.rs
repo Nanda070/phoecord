@@ -557,3 +557,37 @@ fn the_layout_bounds_are_found_on_the_given_builds() {
         eprintln!("{name}: layout bounds {found:#x}");
     }
 }
+
+/// Task 2.4.34: the context menus' hook sites on each given build. Where the builders inline
+/// `Vec<MenuItem>::push` (Stable 2.0.101652) the message menu still decodes, with its push the
+/// grow of a full Vec, and the user and channel menus' rows passes and the channel menu's anchor
+/// are found; 2.0.101321 finds them too.
+#[test]
+fn the_context_menus_hook_sites_are_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let menu = phoecord_sigs::locate::menu::message_context_menu(&ix)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        eprintln!(
+            "{name}: records {:#x}, push {:#x} (grows: {})",
+            menu.layout.size, menu.vec_push, menu.push_grows
+        );
+        phoecord_sigs::table::menus::build_call(&ix, menu.build_fn)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let names = phoecord_sigs::table::menus::target_names(&ix, &|a| a);
+        for wanted in ["user_menu_rows", "channel_menu_rows", "channel_menu_anchor"] {
+            let (_, found) = names
+                .iter()
+                .find(|(n, _)| n == wanted)
+                .unwrap_or_else(|| panic!("{name}: {wanted} not reported"));
+            assert!(found.is_ok(), "{name}: {wanted}: {found:?}");
+        }
+    }
+}

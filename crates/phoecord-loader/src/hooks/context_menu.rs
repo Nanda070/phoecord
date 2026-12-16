@@ -54,6 +54,9 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
 pub use super::menu_sink::{Item, MenuSink};
+pub use grow::Anchor;
+
+mod grow;
 
 /// Where a menu's ids come from.
 pub enum IdSource {
@@ -130,6 +133,21 @@ pub struct MenuTarget {
     pub ids: IdSource,
     /// The message menu only: leave a deleted message's actions out.
     pub hide: Option<HideDeleted>,
+    /// A build whose builders inline `Vec<MenuItem>::push` (2.0.101652): `push` is the client's
+    /// `RawVec<MenuItem>::grow_one`, no helper is detoured, and PhoeCord's records go into the
+    /// finished Vec ([`grow`]).
+    pub grows: Option<Grow>,
+}
+
+/// Where a grow-mode menu's records go in ([`MenuTarget::grows`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Grow {
+    /// The entry of the pass the builder hands its finished `Vec<MenuItem>` to (the user and
+    /// channel menus: `user_menu_rows`, `channel_menu_rows`), detoured; `None` for the message
+    /// menu, whose build call (`IdSource::BuildCall`) returns the Vec.
+    pub pass: Option<usize>,
+    /// The record PhoeCord's go right after.
+    pub anchor: Anchor,
 }
 
 /// What the message menu needs to leave a deleted message's actions out.
@@ -192,6 +210,15 @@ struct Menu {
     anchor_pushed: AtomicBool,
     /// How many appends were logged with their path and the Vec's length ([`APPENDS_SAID`]).
     appends_said: AtomicU32,
+    /// Grow mode ([`MenuTarget::grows`]): the index of its rows pass detour (`None`: the message
+    /// menu's build call) and its anchor.
+    grow: Option<GrowMenu>,
+}
+
+/// A grow-mode menu's hook ([`Menu::grow`]).
+struct GrowMenu {
+    pass: Option<usize>,
+    anchor: Anchor,
 }
 
 /// How many appends per menu are logged with their path and the Vec's length before and after.
@@ -476,16 +503,26 @@ pub unsafe fn prepare(
     let mut submenu = None;
     let mut records = None;
     let mut hide = None;
+    let mut grows = false;
+    let mut passes: Vec<usize> = Vec::new();
     for t in targets {
+        if t.grows.is_some() && !cfg!(windows) {
+            log(&format!(
+                "context menus: the {} menu's builder inlines its push; that hook is Windows-only yet",
+                t.kind.name()
+            ));
+            continue;
+        }
         // The detour goes on the function the anchor's call enters. 2498's user menu adds its
         // anchor item ("Block") with a `Vec::extend` of the same `(vec, _)` shape, not with the
         // push helper, so the helper's detour would never see that return address.
         let watched = match t.kind {
+            _ if t.grows.is_some() => 0,
             MenuKind::User => called_before(&ProcessMemory, t.after_anchor).unwrap_or(t.push),
             _ => t.push,
         };
-        // A menu with no push helper (the 2.0.101441 server menu, [`Records`]) has no helper
-        // detour: its index matches no helper.
+        // A menu with no push helper (the 2.0.101441 server menu, [`Records`]; every menu of a
+        // grow-mode build) has no helper detour: its index matches no helper.
         let index = match helpers.iter().position(|h| *h == watched) {
             _ if watched == 0 => usize::MAX,
             Some(i) => i,
@@ -535,18 +572,55 @@ pub unsafe fn prepare(
                 None
             }
         };
+        let grow = match t.grows {
+            None => None,
+            Some(g) => {
+                grows = true;
+                grow::GROW.store(t.push, Ordering::Release);
+                let pass = match g.pass {
+                    None => None,
+                    Some(entry) => match passes.iter().position(|p| *p == entry) {
+                        Some(i) => Some(i),
+                        None if passes.len() < grow::MAX_PASSES => {
+                            passes.push(entry);
+                            Some(passes.len() - 1)
+                        }
+                        None => {
+                            log(&format!(
+                                "context menus: too many rows passes; the {} menu is left out",
+                                t.kind.name()
+                            ));
+                            continue;
+                        }
+                    },
+                };
+                Some(GrowMenu {
+                    pass,
+                    anchor: g.anchor,
+                })
+            }
+        };
         menus.push(Menu {
             kind: t.kind,
             helper: index,
             after_anchor: t.after_anchor,
             anchor_id: t.anchor_id,
-            append: t.push,
+            // Grow mode appends as the builder's inlined push does, through the client's grow.
+            append: if grow.is_some() {
+                grow::grow_push as *const () as usize
+            } else {
+                t.push
+            },
             closure,
             shape,
             dispatched,
             anchor_pushed: AtomicBool::new(false),
             appends_said: AtomicU32::new(0),
+            grow,
         });
+    }
+    if grows {
+        grow::GROW_SIZE.store(item_size, Ordering::Release);
     }
     let icons = icons.filter(|i| i.field.checked_add(2).is_some_and(|end| end <= item_size));
     let group_shape = submenu_shape(item_size, icons.as_ref().map(|i| i.field), &log);
@@ -610,9 +684,31 @@ pub unsafe fn prepare(
         let hook = unsafe { set.add(r.entry as *const (), records_entry as *const ()) }?;
         RECORDS_ORIGINAL.store(hook.original() as usize, Ordering::Release);
     }
+    for (i, entry) in passes.iter().enumerate() {
+        let Some((detour, original)) = grow::rows_slot(i) else {
+            break;
+        };
+        // SAFETY: forwarded from the caller's contract: the entry of a menu's rows pass
+        // `fn(out, &Vec<MenuItem>)`, whole relocatable instructions first; the detour passes every
+        // argument register and the stack on after it has put PhoeCord's records into the Vec.
+        let hook = unsafe { set.add(*entry as *const (), detour as *const ()) }?;
+        original.store(hook.original() as usize, Ordering::Release);
+    }
     if let Some(site) = build_call {
+        // Grow mode: the stub runs the builder itself and then puts PhoeCord's records into the
+        // Vec it returns; otherwise it only reads the ids and jumps to the builder.
+        let message_grows = STATE.get().is_some_and(|s| {
+            s.menus
+                .iter()
+                .any(|m| m.kind == MenuKind::Message && m.grow.is_some())
+        });
+        let entry = if message_grows {
+            grow::build_entry_after as *const () as usize
+        } else {
+            build_entry as *const () as usize
+        };
         // SAFETY: forwarded from the caller's contract for the build call.
-        let builder = unsafe { redirect_call(site, build_entry as *const () as usize) }?;
+        let builder = unsafe { redirect_call(site, entry) }?;
         BUILDER.store(builder, Ordering::Release);
     }
     let started = std::thread::Builder::new()
@@ -1963,7 +2059,9 @@ fn append_from(state: &State, menu: &Menu, vec: usize, template_at: Option<usize
     }
     if menu.appends_said.fetch_add(1, Ordering::Relaxed) < APPENDS_SAID {
         let after = mem.word(vec + 0x10).unwrap_or(0);
-        let path = if template_at.is_some() {
+        let path = if menu.grow.is_some() {
+            "into the built Vec (moved after its anchor next)"
+        } else if template_at.is_some() {
             "at a separator"
         } else {
             "at the anchor's push"
@@ -2407,6 +2505,7 @@ mod tests {
             dispatched: false,
             anchor_pushed: AtomicBool::new(false),
             appends_said: AtomicU32::new(0),
+            grow: None,
         }
     }
 

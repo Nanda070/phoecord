@@ -717,8 +717,31 @@ fn install_context_menus(
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let mut targets = Vec::new();
         let mut server_size = None;
+        // A build whose builders inline `Vec<MenuItem>::push` (2.0.101652, task 2.4.34): the push
+        // names are the client's grow, and PhoeCord's records go into the finished Vecs.
+        let grows = menus.is_some()
+            && structural()
+                .is_some_and(|s| s.targets.layouts.menu_push_grows.as_ref().ok() == Some(&true));
+        if grows {
+            log.log("context menu: the menu builders inline their push; PhoeCord's entries go into the built menus");
+        }
         match menus.map(|_| scan.message_menu()) {
             None => {}
+            Some(Ok(f)) if grows => targets.push(MenuTarget {
+                kind: MenuKind::Message,
+                push: base + f.rva as usize,
+                after_anchor: 0,
+                anchor_id: Some(crate::ui::context_menu::MESSAGE_ANCHOR_ID),
+                ids: IdSource::BuildCall(base + f.target.build_call_rva as usize),
+                // No push helper whose cleanup leads to the record's drop glue.
+                hide: None,
+                grows: Some(context_menu::Grow {
+                    pass: None,
+                    anchor: context_menu::Anchor::Ids(&[
+                        crate::ui::context_menu::MESSAGE_ANCHOR_ID,
+                    ]),
+                }),
+            }),
             Some(Ok(f)) => targets.push(MenuTarget {
                 kind: MenuKind::Message,
                 push: base + f.rva as usize,
@@ -729,6 +752,7 @@ fn install_context_menus(
                 anchor_id: Some(crate::ui::context_menu::MESSAGE_ANCHOR_ID),
                 ids: IdSource::BuildCall(base + f.target.build_call_rva as usize),
                 hide: hide_deleted_actions(log, &scan, f.rva, base),
+                grows: None,
             }),
             Some(Err(e)) => log.log(&format!("context menu: message menu off ({e})")),
         }
@@ -796,6 +820,15 @@ fn install_context_menus(
                 IdSource::BuilderArgs(_) => Some(layout::USER_SECTION_ANCHOR_ID),
                 _ => None,
             };
+            // Grow mode: the user and channel menus get their records at their rows pass; the
+            // server menu keeps its own record pass (below).
+            if grows && kind != MenuKind::Server {
+                match grow_target(kind, ids, anchor_id, &found) {
+                    Ok(t) => targets.push(t),
+                    Err(e) => log.log(&format!("context menu: {} menu off ({e})", kind.name())),
+                }
+                continue;
+            }
             match scan.context_menu(kind) {
                 Ok(f) => targets.push(MenuTarget {
                     kind,
@@ -804,6 +837,7 @@ fn install_context_menus(
                     anchor_id,
                     ids,
                     hide: None,
+                    grows: None,
                 }),
                 // The 2.0.x server menu with no push helper (2.0.101441 inlines `Vec::push`): its
                 // PhoeCord record goes into its finished records, through the client's allocator.
@@ -825,6 +859,7 @@ fn install_context_menus(
                                 records: Some(records),
                             },
                             hide: None,
+                            grows: None,
                         });
                     }
                     (IdSource::Dispatcher { .. }, Err(why)) => {
@@ -913,6 +948,45 @@ fn install_context_menus(
         log.log("context menu: not on this architecture");
         false
     }
+}
+
+/// The user or channel menu of a build whose builders inline `Vec<MenuItem>::push` (2.0.101652):
+/// the grow its builder calls (`<menu>_menu_push`), the pass it hands its finished Vec to
+/// (`<menu>_menu_rows`), and its anchor: the user menu's first of
+/// [`crate::ui::context_menu::USER_GROW_ANCHORS`], the channel menu's Copy Link by its handler's
+/// vtable (`channel_menu_anchor`). `found` reads a structural name as an absolute address.
+#[cfg(target_arch = "x86_64")]
+fn grow_target(
+    kind: phoecord_core::MenuKind,
+    ids: crate::hooks::context_menu::IdSource,
+    anchor_id: Option<&'static str>,
+    found: &dyn Fn(&str) -> Option<Result<usize, String>>,
+) -> Result<crate::hooks::context_menu::MenuTarget, String> {
+    use crate::hooks::context_menu::{Anchor, Grow, MenuTarget};
+    use phoecord_core::MenuKind;
+    let name = kind.name();
+    let get = |what: &str| match found(&format!("{name}_menu_{what}")) {
+        Some(Ok(at)) => Ok(at),
+        Some(Err(e)) => Err(format!("no {what}: {e}")),
+        None => Err(format!("no {what}: not located")),
+    };
+    let anchor = match kind {
+        MenuKind::User => Anchor::Ids(crate::ui::context_menu::USER_GROW_ANCHORS),
+        MenuKind::Channel => Anchor::Vtable(get("anchor")?),
+        _ => return Err("no grow-mode anchor for this menu".into()),
+    };
+    Ok(MenuTarget {
+        kind,
+        push: get("push")?,
+        after_anchor: 0,
+        anchor_id,
+        ids,
+        hide: None,
+        grows: Some(Grow {
+            pass: Some(get("rows")?),
+            anchor,
+        }),
+    })
 }
 
 /// The 2.0.x server menu's record-to-item pass and the client's allocator, for a build whose server
