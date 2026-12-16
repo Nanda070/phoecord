@@ -22,10 +22,16 @@ pub fn wanted(cfg: &Config) -> bool {
     cfg.is_enabled(ID)
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 pub use install::prepare;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(
+    all(windows, target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 mod install {
     use crate::hook::{HookError, HookSet};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -52,7 +58,13 @@ mod install {
         VIDEO_OFFSET.store(video, Ordering::Release);
         // SAFETY: forwarded from the caller's contract; `no_calls` has the signature and ABI of
         // the function it replaces and writes only inside the output buffer the client passes.
-        unsafe { set.add(target as *const (), no_calls as CallButtonsFn as *const ()) }.map(drop)
+        let detour = no_calls as CallButtonsFn as usize;
+        // arm64 passes the return slot in x8: a stub moves it to the detour's first argument.
+        #[cfg(target_os = "macos")]
+        let detour = crate::macos::call::sret_entry(detour)
+            .map_err(|e| HookError::Detour(format!("{e:?}")))?;
+        // SAFETY: as above; on arm64 the stub gives `no_calls` the x86-64 shape.
+        unsafe { set.add(target as *const (), detour as *const ()) }.map(drop)
     }
 
     /// Always answers "no button" at both slots; the original is never called.
