@@ -56,3 +56,6 @@ page-language > root > workspace > app-body > div > chat-pane > div:nth-child(3)
 page-language > root > mana_foundation::leaf::Leaf > layers-tips > div > div:nth-child(2) > mana_gpui::components::motion::effects::ScaleFade > div > mana-tooltip-of:{} > div > div:nth-child(1)
 page-language > root > div > window-controls > div:nth-child(1) > div:nth-child(1)
 page-language > root > mana_foundation::leaf::Leaf > layers-tips > div > div:nth-child(2) > mana_gpui::components::motion::effects::ScaleFade > div > mana-tooltip-of:{} > div > div:nth-child(2)
+page-language > root > workspace > app-body > rail-nav > rail > rail-list > div > div:nth-child(1) > div:nth-child(1) > home > leyline::half_pill::NativeHalfPill > div
+page-language > root > workspace > app-body > rail-nav > rail > rail-list > div > div:nth-child(1) > div:nth-child(1) > home > mana-tooltip-hover
+page-language > root > workspace > app-body > rail-nav > rail > rail-list > div > div:nth-child(1) > div:nth-child(1) > home > mana_gpui::components::blob_mask::rail::HoverRegion > hover
