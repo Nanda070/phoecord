@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - macOS (Apple Silicon): the plugins' windows are drawn over Discord ("View Raw", the settings pages' windows). Text fields show as labels there for now. Checked live on 2.0.101321.
+- macOS (Apple Silicon): NoAccidentalCalls works: the DM header's call buttons are left out. Checked live on 2.0.101321.
 - RoleColorEverywhere (P.57, `memberList`): a role group's header in the member list is drawn in the role's colour on Phoenix Stable 2.0.x (seen live on 2.0.101652). The header builder is found structurally, the group's role is read from the builder's first two arguments (the role id as text), and the role's colour is lent to the header text's palette slot while the header is built; a loaded theme that sets that slot keeps priority. Mentions, voice users, reactors and poll voters are still not coloured.
 
 ### Fixed
