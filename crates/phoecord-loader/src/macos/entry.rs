@@ -508,7 +508,8 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
     } else {
         crate::worker::prepare_unix_menus(log, &mut set, scan, base)
     };
-    if views.is_empty() && settings.is_none() && theme.is_none() && menus.is_none() {
+    let calls = prepare_no_accidental_calls(log, &mut set, scan, base);
+    if views.is_empty() && settings.is_none() && theme.is_none() && menus.is_none() && !calls {
         log.log("UI hooks: none went in; the client runs untouched");
         return false;
     }
@@ -521,6 +522,9 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
             ));
             if !views.is_empty() {
                 log.log(&format!("view wrap: on ({})", views.join(", ")));
+            }
+            if calls {
+                log.log("no_accidental_calls: the DM header's call buttons are left out");
             }
             if let Some((line, path, config, theme)) = theme {
                 log.log(&line);
@@ -543,6 +547,48 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
             log.log(&format!(
                 "UI hooks: not installed ({e}); the client runs untouched"
             ));
+            false
+        }
+    }
+}
+
+/// NoAccidentalCalls, if the user switched it on, from the structural `calls` target. Whether
+/// its detour is prepared.
+fn prepare_no_accidental_calls(
+    log: &Logger,
+    set: &mut crate::hook::HookSet,
+    scan: &crate::found::Scan<'_>,
+    base: usize,
+) -> bool {
+    use crate::hooks::calls;
+    use phoecord_transport::config::{Config, Paths};
+    let id = calls::ID;
+    if crate::hooks::skip::skipped("patches") {
+        return false;
+    }
+    let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+        return false;
+    };
+    if !calls::wanted(&cfg) {
+        return false;
+    }
+    let found = scan.structural.map(|s| &s.targets.calls);
+    let target = match found {
+        Some(Ok(target)) => target,
+        Some(Err(e)) => {
+            log.log(&format!("{id}: off ({e})"));
+            return false;
+        }
+        None => {
+            log.log(&format!("{id}: off (no structural locators on this build)"));
+            return false;
+        }
+    };
+    // SAFETY: the target is the unique match of its locator in this image.
+    match unsafe { calls::prepare(set, base + target.func, target.video) } {
+        Ok(()) => true,
+        Err(e) => {
+            log.log(&format!("{id}: not installed ({e})"));
             false
         }
     }
