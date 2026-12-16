@@ -511,6 +511,8 @@ pub fn prepare_macos_views(
     // Before the overlay: the picture is the innermost layer.
     background_surface(&mut hooks, scan, base, log);
     overlay_surface(&mut hooks, scan, base, log);
+    // The plugins' windows, which come from the proxy over the socket: drawn on the root view.
+    modal_surface(&mut hooks, scan, base, log);
     member_count_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
@@ -2873,6 +2875,8 @@ pub fn modal_surface(
         ))
     };
     let inputs = crate::hooks::input::bar_len_for_build(Some(scan.build))
+        // The text field's calls are not checked on arm64 yet: its windows show labels.
+        .filter(|_| !cfg!(target_os = "macos"))
         .ok_or_else(|| "the search bar's size is not known on this build".to_owned())
         .and_then(|len| {
             scan.element_input()
@@ -3017,6 +3021,11 @@ pub fn relay_said(said: Vec<crate::ui::modal::Outgoing>) {
 /// modal surface. Ends when this process turns out to run the plugins itself.
 pub fn relay_windows() {
     use phoecord_transport::modal::ModalSink;
+    // Asked for by the settings pages and by the windows' surface: one poller.
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
     let Ok(name) = pipe::current_pipe_name() else {
         return;
     };
