@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- macOS: for testers, "Enable verbose logs" and "Collect logs" on the window's main screen. With the switch on, every `phoecord` process writes its debug messages to `proxy.log` in the data folder (a proxy started at sign-in wrote nowhere before). "Collect logs" puts a zip in Downloads: PhoeCord's logs, the plugins that are on, versions and recent crash reports of a Discord with PhoeCord in it; tokens, cookies, emails, IP addresses, names and Discord ids are masked, the message logger's file and plugin settings are left out, and nothing is sent anywhere.
+
 ## [1.3.4] - 2026-12-16
 
 Animated USRBG banners play (thanks FedericoDalessandro); FakeNitro links animated emoji of your own server and unlocks the picker on macOS; MessageLogger's `+:emoji:` skips deleted messages on Discord 2.0.x; macOS: MemberCount and no crash on picking Midnight.
