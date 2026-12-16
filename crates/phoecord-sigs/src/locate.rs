@@ -1607,23 +1607,25 @@ pub const LOCATORS: &[Locator] = &[
             })
         },
     },
-    // The element rules' redraw of cached views: the loader refreshes the window from its
-    // next-frame chain, which runs on Windows only.
+    // The element rules' redraw of cached views, from the loader's next-frame chain: checked on
+    // Windows; elsewhere printed, a miss leaves only that redraw out (not read on Linux yet).
     #[cfg(desktop_locators)]
     Locator {
         name: "window refresh",
         families: DESKTOP,
         run: |ix| {
-            if !matches!(
+            let windows = matches!(
                 (ix.isa, ix.image.format),
                 (
                     crate::index::Isa::X86_64 { win64: true },
                     crate::image::Format::Pe
                 )
-            ) {
-                return Ok("not used on this target".to_owned());
-            }
-            let found = frames::window_refresh(ix)?;
+            );
+            let found = match frames::window_refresh(ix) {
+                Ok(found) => found,
+                Err(why) if !windows => return Ok(format!("not used here ({why})")),
+                Err(why) => return Err(why),
+            };
             Ok(format!(
                 "set_dirty {:#x}, invalidator +{:#x}, refreshing +{:#x}",
                 found.set_dirty,
