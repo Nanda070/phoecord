@@ -253,6 +253,94 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("midnight", include_str!("../../../../themes/midnight.toml")),
 ];
 
+/// The files the shipped themes' `[elements]` read, as `(path in the themes folder, bytes)`:
+/// Midnight's `@font-face` fonts (Figtree, SIL OFL 1.1, `LICENSES/OFL-figtree.txt`; its DMs
+/// button's moon, a one-glyph subset of Font Awesome 5 Free Solid, SIL OFL 1.1,
+/// `LICENSES/OFL-font-awesome.txt`). An `@font-face` `url()` is looked for next to the theme
+/// file and then in the themes folder, so the copy the picker puts next to `config.toml` finds
+/// them here too. Written by [`seed`] and [`load_missing`] where missing or different: they are
+/// PhoeCord's, not the user's to edit.
+pub const SHIPPED_FILES: &[(&str, &[u8])] = &[
+    (
+        "fonts/Figtree-Light.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-Light.ttf"),
+    ),
+    (
+        "fonts/Figtree-LightItalic.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-LightItalic.ttf"),
+    ),
+    (
+        "fonts/Figtree-Regular.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-Regular.ttf"),
+    ),
+    (
+        "fonts/Figtree-Italic.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-Italic.ttf"),
+    ),
+    (
+        "fonts/Figtree-Medium.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-Medium.ttf"),
+    ),
+    (
+        "fonts/Figtree-MediumItalic.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-MediumItalic.ttf"),
+    ),
+    (
+        "fonts/Figtree-SemiBold.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-SemiBold.ttf"),
+    ),
+    (
+        "fonts/Figtree-SemiBoldItalic.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-SemiBoldItalic.ttf"),
+    ),
+    (
+        "fonts/Figtree-Bold.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-Bold.ttf"),
+    ),
+    (
+        "fonts/Figtree-BoldItalic.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-BoldItalic.ttf"),
+    ),
+    (
+        "fonts/Figtree-ExtraBold.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-ExtraBold.ttf"),
+    ),
+    (
+        "fonts/Figtree-ExtraBoldItalic.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-ExtraBoldItalic.ttf"),
+    ),
+    (
+        "fonts/Figtree-Black.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-Black.ttf"),
+    ),
+    (
+        "fonts/Figtree-BlackItalic.ttf",
+        include_bytes!("../../../../themes/fonts/Figtree-BlackItalic.ttf"),
+    ),
+    (
+        "fonts/MidnightMoon.ttf",
+        include_bytes!("../../../../themes/fonts/MidnightMoon.ttf"),
+    ),
+];
+
+/// Writes each of [`SHIPPED_FILES`] that `dir` lacks or holds other bytes for, and returns their
+/// paths.
+pub fn write_shipped_files(dir: &Path) -> std::io::Result<Vec<&'static str>> {
+    let mut written = Vec::new();
+    for (name, bytes) in SHIPPED_FILES {
+        let path = dir.join(name);
+        if std::fs::read(&path).is_ok_and(|disk| disk == *bytes) {
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, bytes)?;
+        written.push(*name);
+    }
+    Ok(written)
+}
+
 /// SHA-256 (hex) of every earlier version of each [`SHIPPED`] theme, line endings as LF, taken
 /// from the git history of `themes/*.toml`. An install made before the record
 /// ([`RECORD_FILE`]) existed has no record of what PhoeCord wrote, so a file equal to one of
@@ -346,6 +434,7 @@ fn write_record(dir: &Path, record: &std::collections::BTreeMap<String, Written>
 /// is there, edited or not, is left alone ([`refresh`] updates the unedited ones).
 pub fn load_missing(dir: &Path) -> Result<Vec<String>, ThemeError> {
     std::fs::create_dir_all(dir)?;
+    write_shipped_files(dir)?;
     let mut written = Vec::new();
     let mut record = read_record(dir);
     for (id, text) in SHIPPED {
@@ -465,6 +554,7 @@ pub fn seed(dir: &Path) -> Result<Vec<String>, ThemeError> {
     if !dir.exists() {
         return load_missing(dir);
     }
+    write_shipped_files(dir)?;
     let mut record = read_record(dir);
     let mut written = Vec::new();
     for (id, text) in SHIPPED {
@@ -700,6 +790,26 @@ mod tests {
         std::fs::remove_file(dir.join("light.toml")).unwrap();
         assert!(seed(&dir).unwrap().is_empty());
         assert!(!dir.join("light.toml").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn seed_writes_the_shipped_font_files_and_puts_back_a_changed_one() {
+        let base = temp_dir("seed-files");
+        let dir = base.join("themes");
+        seed(&dir).unwrap();
+        for (name, bytes) in SHIPPED_FILES {
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), *bytes, "{name}");
+        }
+        let moon = dir.join("fonts/MidnightMoon.ttf");
+        std::fs::write(&moon, b"not a font").unwrap();
+        std::fs::remove_file(dir.join("fonts/Figtree-Bold.ttf")).unwrap();
+        assert_eq!(
+            write_shipped_files(&dir).unwrap(),
+            ["fonts/Figtree-Bold.ttf", "fonts/MidnightMoon.ttf"]
+        );
+        assert!(seed(&dir).unwrap().is_empty());
+        assert!(write_shipped_files(&dir).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&base);
     }
 
