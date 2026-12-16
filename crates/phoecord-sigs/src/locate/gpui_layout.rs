@@ -18,7 +18,7 @@ use crate::{
 /// `StyleRefinement` field offsets, read by name from its derived `Debug`.
 /// Edges are `[top, right, bottom, left]`, corners `[top_left, top_right,
 /// bottom_right, bottom_left]` and sizes `[width, height]`.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StyleOffsets {
     /// `StyleRefinement` bytes, from `Interactivity::default`'s box.
     pub bytes: usize,
@@ -100,7 +100,7 @@ impl TextLine {
 
 /// `gpui::Div`: its size, `SmallVec<[AnyElement; 2]>` children, and boxed
 /// `Interactivity`.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DivLayout {
     pub size: usize,
     pub children: usize,

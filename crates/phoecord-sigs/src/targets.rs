@@ -16,7 +16,7 @@ use crate::{
         calls::CallButtons,
         chat::PaneCommands,
         ctrl_enter::CtrlEnter,
-        elements::{ElementIds, ElementLayout},
+        elements::{ElementIds, ElementLayout, ElementRules},
         folder_icon::FolderGrid,
         home_nav::{NavSlot, Row},
         http::{RequestLayout, ResponseLayout},
@@ -222,6 +222,20 @@ pub struct Targets {
     /// records. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "element_ids_not_run")]
     pub element_ids: Found<ElementIds>,
+    /// Everything the element rules engine hooks and writes (`locate::elements::element_rules`,
+    /// from Sunbird's element rules): its code addresses ([`ElementRules::code`]) as RVAs, the
+    /// rest offsets; `svg`, `nodes` and `paints` each may miss alone. Kept apart from
+    /// [`Targets::report`] like `element_ids`.
+    #[serde(default = "element_rules_not_run")]
+    pub element_rules: Found<ElementRules>,
+    /// GPUI's `TextSystem::add_fonts` RVA (`locate::add_fonts`): a theme's `@font-face` files are
+    /// handed to it. Kept apart from [`Targets::report`] like `element_ids`.
+    #[serde(default = "not_run")]
+    pub add_fonts: Found<usize>,
+}
+
+fn element_rules_not_run() -> Found<ElementRules> {
+    Err("not located by this locator code".to_owned())
 }
 
 fn element_ids_not_run() -> Found<ElementIds> {
@@ -777,6 +791,8 @@ impl Targets {
             access_gate: Err(not_x86()),
             access_enforced: Err(not_x86()),
             element_ids: Err(not_x86()),
+            element_rules: Err(not_x86()),
+            add_fonts: Err(not_x86()),
         }
     }
 
@@ -955,6 +971,8 @@ impl Targets {
                 },
                 ..e
             }),
+            element_rules: crate::locate::elements::element_rules(ix).map(|e| e.map_code(rva)),
+            add_fonts: crate::locate::add_fonts(ix).map(rva),
             layouts: crate::table::Layouts::locate(ix, &rva),
         }
     }
@@ -1161,6 +1179,38 @@ impl Targets {
                             e.layout.names
                         )
                     })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "element_rules",
+                self.element_rules
+                    .as_ref()
+                    .map(|e| {
+                        let code = e
+                            .code()
+                            .iter()
+                            .map(|(what, at)| format!("{what} {at:#010x}"))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let miss = |part: &str, why: Option<&String>| {
+                            why.map(|why| format!("; no {part} ({why})"))
+                                .unwrap_or_default()
+                        };
+                        format!(
+                            "{code}; styles {:x?}{}{}{}",
+                            e.styles,
+                            miss("svg layout", e.svg.as_ref().err()),
+                            miss("layout request", e.nodes.as_ref().err()),
+                            miss("paints", e.paints.as_ref().err()),
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "add_fonts",
+                self.add_fonts
+                    .as_ref()
+                    .map(|&v| format!("{v:#010x}"))
                     .map_err(Clone::clone),
             ),
         ]

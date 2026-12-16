@@ -295,6 +295,8 @@ mod tests {
             access_gate: Err("not in this test".into()),
             access_enforced: Err("not in this test".into()),
             element_ids: Err("not in this test".into()),
+            element_rules: Err("not in this test".into()),
+            add_fonts: Err("not in this test".into()),
             table: Vec::new(),
             layouts: phoecord_sigs::table::Layouts::missed("not in this test"),
         };

@@ -943,7 +943,7 @@ fn reads(ix: &Index<'_>, func: &Func<'_>) -> Vec<usize> {
 
 /// Everything element rules hook and write, as the loader's element rules engine takes it.
 /// Code addresses are absolute in the image the index was built on.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ElementRules {
     /// The container layout and the ID stack ([`element_ids`]).
     pub ids: ElementIds,
