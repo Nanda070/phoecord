@@ -11,6 +11,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - A launch that chose the in-process transport but could not start it (a build whose REST answers are streamed) now takes the read-only gateway observer, so the names model fills and RoleColorEverywhere finds role colours there; before, such a launch saw no gateway at all.
+### Fixed
+
+- Themes reach menus, popouts and the other surfaces a theme sets no colour for: a theme that set only its backgrounds left them in Discord's grey. They take the theme's background hue, each as much lighter or darker than the background as Discord has it.
 
 ## [1.3.4] - 2026-12-16
 
