@@ -14,6 +14,11 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Themes reach menus, popouts and the other surfaces a theme sets no colour for: a theme that set only its backgrounds left them in Discord's grey. They take the theme's background hue, each as much lighter or darker than the background as Discord has it.
+- FakeNitro (P.95, #985): a color theme picked without Nitro survives a restart. Discord keeps a Nitro theme only for an account with Nitro, so, as Vencord does, the theme is remembered on this computer, left out of the settings upload and put back into the settings the client reads; other devices do not get it. The color themes and App Icons themselves open with `unlock_pickers` (on by default) since 1.3.4's `perks` fix. Not checked live yet.
+
+### Fixed
+
+- FakeNitro: your user object over REST (`GET` and `PATCH /users/@me`) is unlocked like the one in `READY`, so an edit of your profile cannot lock the pickers, themes and app icons again.
 
 ## [1.3.4] - 2026-12-16
 
