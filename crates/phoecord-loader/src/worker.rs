@@ -4330,13 +4330,8 @@ pub fn call_timer_surface(
     hooks.add(crate::found::View::AccountPanel, hook);
 }
 
-/// The inline hooks on the user panel render and on the wrapper its last call reaches, both found
-/// structurally (Sunbird's way), installed once for what draws in the user area's panel stack:
-/// the call time ([`call_timer_surface`]) and the Spotify card ([`spotify_player_surface`]).
-/// `false`, with `loader.log` saying why, when they are not there; each surface then falls back
-/// or stays off.
-/// Whether the panel stack hooks are in: 0 not tried, 1 installed (on Linux: prepared in the set
-/// the views go in), 2 refused.
+/// Whether the panel stack hooks are in: 0 not tried, 1 installed, 2 refused, 3 prepared in the
+/// set the Linux views go in and not installed yet ([`linux_panel_stack_installed`] says which).
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 static PANEL_STACK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -4377,10 +4372,8 @@ fn prepare_linux_panel_stack(
             .map_err(|e| e.to_string())
         });
     match placed {
-        Ok(()) => {
-            log.log("panel stack: hooked");
-            PANEL_STACK.store(1, Ordering::Release);
-        }
+        // In only once the set is installed: `linux_panel_stack_installed` logs it then.
+        Ok(()) => PANEL_STACK.store(3, Ordering::Release),
         Err(e) => {
             log.log(&format!("panel stack: no hook ({e})"));
             PANEL_STACK.store(2, Ordering::Release);
@@ -4388,11 +4381,40 @@ fn prepare_linux_panel_stack(
     }
 }
 
+/// Linux: called once the set [`prepare_linux_panel_stack`] filled is installed (`ok`) or rolled
+/// back; only then are the panel stack hooks in, and said to be in `loader.log`.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub fn linux_panel_stack_installed(log: &Logger, ok: bool) {
+    use std::sync::atomic::Ordering;
+    if PANEL_STACK
+        .compare_exchange(
+            3,
+            if ok { 1 } else { 2 },
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        )
+        .is_ok()
+    {
+        log.log(if ok {
+            "panel stack: hooked"
+        } else {
+            "panel stack: no hook (the UI hooks were not installed)"
+        });
+    }
+}
+
+/// The inline hooks on the user panel render and on the wrapper its last call reaches, both found
+/// structurally (Sunbird's way), installed once for what draws in the user area's panel stack:
+/// the call time ([`call_timer_surface`]) and the Spotify card ([`spotify_player_surface`]).
+/// `false`, with `loader.log` saying why, when they are not there; each surface then falls back
+/// or stays off.
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 fn user_stack_hooks(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) -> bool {
     use std::sync::atomic::Ordering;
     match PANEL_STACK.load(Ordering::Acquire) {
-        1 => return true,
+        // 3: prepared in the same Linux set as the surfaces asking, so they go in (or are rolled
+        // back) together with the hooks.
+        1 | 3 => return true,
         2 => return false,
         _ => {}
     }

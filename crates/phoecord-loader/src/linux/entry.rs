@@ -332,6 +332,8 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
         && menus.is_none()
         && mentions.is_none()
     {
+        #[cfg(target_arch = "x86_64")]
+        crate::worker::linux_panel_stack_installed(log, false);
         return false;
     }
     let started = Instant::now();
@@ -350,6 +352,8 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
                 "hooks: installed in {} ms with the other threads held",
                 started.elapsed().as_millis()
             ));
+            #[cfg(target_arch = "x86_64")]
+            crate::worker::linux_panel_stack_installed(log, true);
             if let Some(m) = mentions {
                 crate::hooks::mention_avatars::installed(log, m);
             }
@@ -414,6 +418,8 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
             log.log(&format!(
                 "UI hooks: not installed ({e}); the client runs untouched"
             ));
+            #[cfg(target_arch = "x86_64")]
+            crate::worker::linux_panel_stack_installed(log, false);
             false
         }
     }
