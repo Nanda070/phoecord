@@ -2214,6 +2214,10 @@ pub struct MacSettings {
 /// Points the sidebar's list call at PhoeCord's section, once the page render it opens is hooked.
 #[cfg(target_os = "macos")]
 pub fn start_macos_settings(log: &Logger, s: MacSettings) {
+    // The Sessions, Experiments, Implicit Friends and QuestMaster pages ask their plugin in the
+    // proxy for their window and take it back; unconnected, they would load forever.
+    connect_plugin_pages(std::sync::Arc::new(|l: &str| Logger::from_env().log(l)));
+    relay_windows();
     let site = s.base + s.list_call as usize;
     // SAFETY: `site` is the sidebar render's `blr` to the list's method in this client
     // (`SidebarList::Register` checked), and the section's state is prepared.
@@ -2576,18 +2580,7 @@ pub fn modal_surface(
     });
     // The Sessions, Experiments, Implicit Friends and QuestMaster settings pages open their plugin's
     // window and answer it.
-    crate::ui::plugin_pages::set_log(hook_log.clone());
-    crate::ui::plugin_pages::connect(
-        std::sync::Arc::new(|plugin, entry| {
-            use crate::hooks::context_menu::MenuSink as _;
-            let click = phoecord_transport::menu::MenuClick::SettingsPage;
-            // The plugin may take its time (a request to Discord, IPC): never on the UI thread.
-            let _ = std::thread::Builder::new()
-                .name("phoecord-settings-page".into())
-                .spawn(move || LazyMenu.click(plugin, entry, click));
-        }),
-        deliver.clone(),
-    );
+    connect_plugin_pages(hook_log.clone());
     relay_windows();
     let memory = || crate::hooks::ProcessMemory;
     let modals = crate::ui::modal::shared();
@@ -2650,6 +2643,25 @@ pub fn register_modals<C: crate::hooks::modal::ModalClient>(
     let surface = crate::hooks::modal::Surface::new(modals, client, deliver);
     crate::hooks::modal::add(hooks, surface.clone(), log);
     crate::hooks::modal::route(surface)
+}
+
+/// Gives the plugins' settings pages their way to ask a plugin for its window and to answer it.
+pub fn connect_plugin_pages(log: crate::hooks::guard::LogFn) {
+    crate::ui::plugin_pages::set_log(log);
+    crate::ui::plugin_pages::connect(
+        std::sync::Arc::new(|plugin, entry| {
+            use crate::hooks::menu_sink::MenuSink as _;
+            let click = phoecord_transport::menu::MenuClick::SettingsPage;
+            // The plugin may take its time (a request to Discord, IPC): never on the UI thread.
+            let _ = std::thread::Builder::new()
+                .name("phoecord-settings-page".into())
+                .spawn(move || LazyMenu.click(plugin, entry, click));
+        }),
+        std::sync::Arc::new(|said| match in_process() {
+            Some(transport) => transport.modal_said(said),
+            None => relay_said(said),
+        }),
+    );
 }
 
 /// Sends the proxy what the user did with its plugins' windows, off the UI thread.
