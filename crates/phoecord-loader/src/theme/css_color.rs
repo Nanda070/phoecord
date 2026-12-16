@@ -9,6 +9,9 @@
 //! component the other colour has no say in (the hue of a grey, of `transparent`) is taken from
 //! the other colour, as the specification's "missing component" rule says.
 
+// The matrices below are the specification's, with all its digits.
+#![allow(clippy::excessive_precision)]
+
 use super::Hsla;
 use super::parse::{parse_color, rgb_to_hsla};
 
@@ -323,7 +326,7 @@ impl Space {
     }
 
     /// The colour's components in this space, `None` for a powerless hue.
-    fn from_rgb(self, c: Rgba) -> [Option<f64>; 3] {
+    fn components(self, c: Rgba) -> [Option<f64>; 3] {
         let rgb = [c.r, c.g, c.b];
         match self {
             Space::Srgb => rgb.map(Some),
@@ -423,7 +426,7 @@ fn parse_mix(args: &str) -> Option<Rgba> {
     let (w1, w2) = (p1 / sum, p2 / sum);
     let alpha_mult = if sum < 100.0 { sum / 100.0 } else { 1.0 };
 
-    let (v1, v2) = (space.from_rgb(c1), space.from_rgb(c2));
+    let (v1, v2) = (space.components(c1), space.components(c2));
     let hue = space.hue();
     let mut out = [0.0f64; 3];
     for i in 0..3 {
