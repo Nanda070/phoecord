@@ -250,6 +250,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
         include_str!("../../../../themes/high-contrast.toml"),
     ),
     ("light", include_str!("../../../../themes/light.toml")),
+    ("midnight", include_str!("../../../../themes/midnight.toml")),
 ];
 
 /// SHA-256 (hex) of every earlier version of each [`SHIPPED`] theme, line endings as LF, taken
@@ -280,6 +281,11 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "2fe0fc09f56e5f377cec10127e0235da0690fe5e093364a2b26d7edc6d19c35b",
             "b1c831e0cfa015b672d766e59689f5cd9ea40ecb7855faa2fbed9c412b6395f5",
         ],
+    ),
+    // New in the release after 1.1.1.
+    (
+        "midnight",
+        &["0ca0784d605607b276c27c9cf946e656322230b98711ce4463210f7999582658"],
     ),
 ];
 
@@ -639,7 +645,7 @@ mod tests {
         let dir = base.join("themes");
         assert_eq!(
             load_missing(&dir).unwrap(),
-            ["default", "high-contrast", "light"]
+            ["default", "high-contrast", "light", "midnight"]
         );
         let listed = page(&dir, &base.join("theme.toml"));
         assert_eq!(
