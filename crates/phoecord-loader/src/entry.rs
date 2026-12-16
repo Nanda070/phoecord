@@ -2191,12 +2191,6 @@ fn install_plain_folder_icon(log: &Logger) -> bool {
         };
         match installed {
             Ok(()) => {
-                // SAFETY: the grid's first bytes, code mapped in this process.
-                let head = unsafe { std::slice::from_raw_parts((base + g.grid) as *const u8, 8) };
-                log.log(&format!(
-                    "{id}: grid at {:#x} starts with {head:02x?} (a jump to the detour once patched)",
-                    base + g.grid
-                ));
                 log.log(&format!(
                     "{id}: patched ({}, mask {:#x}, layer {:#x}, fields +{:#x}, name {})",
                     if glyph_on {
