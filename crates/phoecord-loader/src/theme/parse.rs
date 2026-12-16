@@ -1,9 +1,11 @@
 //! Colour text → [`Hsla`]: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb(r, g, b)`,
 //! `rgba(r, g, b, a)`, `hsl(h, s%, l%)` and `hsla(h, s%, l%, a)`. The same forms CSS and Zed's
-//! theme files use; `rgb` channels are `0..=255` (or percentages), hue in degrees, alpha `0..=1`
-//! (or a percentage).
+//! theme files use; `rgb` channels are `0..=255` (or percentages), hue in degrees (or `turn`,
+//! `rad`, `grad`), alpha `0..=1` (or a percentage). Comma-less and `/ alpha` spellings work too.
+//! `oklch()`, `color-mix()` and `transparent` are read by [`super::css_color`].
 
 use super::Hsla;
+use super::css_color;
 
 /// Why a colour could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,7 +21,7 @@ impl std::error::Error for ColorError {}
 
 fn err(text: &str) -> ColorError {
     ColorError(format!(
-        "`{text}` is not a colour: use #rrggbb, #rrggbbaa, rgb(…), rgba(…), hsl(…) or hsla(…)"
+        "`{text}` is not a colour: use #rrggbb, #rrggbbaa, rgb(…), hsl(…), oklch(…) or color-mix(…)"
     ))
 }
 
@@ -30,6 +32,11 @@ pub fn parse_color(text: &str) -> Result<Hsla, ColorError> {
         return parse_hex(hex).ok_or_else(|| err(text));
     }
     let lower = t.to_ascii_lowercase();
+    if css_color::is_css5_color(&lower) {
+        return css_color::parse(t)
+            .map(|c| c.to_hsla())
+            .ok_or_else(|| err(text));
+    }
     let (func, args) = lower
         .strip_suffix(')')
         .and_then(|s| s.split_once('('))
@@ -56,12 +63,7 @@ pub fn parse_color(text: &str) -> Result<Hsla, ColorError> {
             )
         }
         ("hsl" | "hsla", 3 | 4) => {
-            let h = parts[0]
-                .trim_end_matches("deg")
-                .parse::<f32>()
-                .ok()
-                .filter(|h| h.is_finite())
-                .ok_or_else(|| err(text))?;
+            let h = css_color::hue_degrees(parts[0]).ok_or_else(|| err(text))? as f32;
             let pct = |i: usize| {
                 parts[i]
                     .strip_suffix('%')
