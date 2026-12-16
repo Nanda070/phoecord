@@ -19,6 +19,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - NoSystemBadge (Windows): the taskbar badge stayed on after switching the plugin on (7medic, 2026-12-16, 1.2.0): the loader put its detours in last, after Discord had already drawn the unread badge it then redraws only when the count changes. The detours now go in right after the structural locators, and a badge drawn before them is cleared (`no_system_badge: taskbar badge drawn before the detour cleared on N window(s)` in `loader.log`); a tray picture drawn before them still waits for the next unread change. Not checked live.
 - Phoenix settings: the two filters on the Plugins page open over the plugin cards instead of pushing them down. The Experiments page and modal choices still scroll with their options.
 - Linux x86-64: MentionAvatars now draws an avatar before user mentions in messages. Enable `mention_avatars` and restart Phoenix. On the proxy transport, users known only from message history get Discord's default avatar.
+### Fixed
+
+- MessageClickActions: a double click on a message now edits it (yours) or replies to it (others') on Discord Stable 2.0.101652 without crashing Discord. The client's reply and edit commands read the app one pointer away from what PhoeCord passed them, so every double click crashed Discord (2.0.101321, #817, #821) and the double click was left doing nothing; PhoeCord now passes it as the client's own menu items do. The chat pane is now also learnt from the whole message row and the composer, so no message menu has to be opened first. Backspace+click delete is unchanged.
 
 ## [1.2.0] - 2026-12-16
 
