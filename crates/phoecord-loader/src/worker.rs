@@ -2939,9 +2939,27 @@ pub fn message_click_surface(
                     Err(e) => say_row_click_failed(&e),
                 },
             }
+            // The first command of a run is said before and after it is called, so a crash in it
+            // is the last line of the log.
+            static RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            let commands = crate::hooks::message_command::shared();
+            let first =
+                commands.waiting() > 0 && !RAN.swap(true, std::sync::atomic::Ordering::Relaxed);
+            if first {
+                Logger::from_env().log(&format!(
+                    "message row clicks: message {}: calling the client's command (first of this run)",
+                    press.message
+                ));
+            }
             // SAFETY: inside a click listener the client called, on its UI thread, with this
             // window and app; the commands' addresses are the structural locator's.
-            unsafe { crate::hooks::message_command::shared().run_pending(window, app) };
+            let ran = unsafe { commands.run_pending(window, app) };
+            if first {
+                Logger::from_env().log(&format!(
+                    "message row clicks: message {}: the client's command returned ({ran} run)",
+                    press.message
+                ));
+            }
             return;
         }
         let spawned = std::thread::Builder::new()

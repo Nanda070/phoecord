@@ -195,6 +195,8 @@ pub struct RowClickHook<M> {
     off: AtomicBool,
     /// Rows drawn, so the pane handle is looked for again now and then.
     drawn: AtomicU32,
+    /// Whether a handle found in a row was said.
+    pane_said: AtomicBool,
 }
 
 /// A row looks for the chat pane's handle again every this many draws, once it has one.
@@ -218,6 +220,7 @@ impl<M: Memory + Send + Sync + 'static> RowClickHook<M> {
             log,
             off: AtomicBool::new(false),
             drawn: AtomicU32::new(0),
+            pane_said: AtomicBool::new(false),
         }
     }
 }
@@ -231,12 +234,16 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RowClickHook<M> {
             return;
         };
         // The reply and edit commands of the double click need the chat pane's handle, which a
-        // row may hold (`message_command`); a message menu's build gives it too.
+        // row may hold, or a struct it points to (`message_command`); the composer and a message
+        // menu's build give it too.
         let commands = crate::hooks::message_command::shared();
         if commands.is_configured() {
             let nth = self.drawn.fetch_add(1, Ordering::Relaxed);
-            if !commands.has_handle() || nth.is_multiple_of(RESCAN_EVERY) {
-                commands.scan(&self.memory, call.state);
+            if (!commands.has_handle() || nth.is_multiple_of(RESCAN_EVERY))
+                && commands.scan_deep(&self.memory, call.state)
+                && !self.pane_said.swap(true, Ordering::Relaxed)
+            {
+                (self.log)("message row clicks: chat pane found from a message row");
             }
         }
         let key = self.clicks.key(message);
@@ -264,11 +271,12 @@ impl<M: Memory + Send + Sync + 'static> ViewHook for RowClickHook<M> {
 }
 
 /// Registers the surface on [`View::MessageRow`]. Add it after the other row surfaces, so the
-/// `div` takes the row as they left it.
+/// `div` takes the row as they left it. The composer, drawn with the chat pane, looks for the
+/// pane's handle too ([`PaneScan`]), so a double click works before any message menu was opened.
 ///
 /// # Safety
 /// As [`RowClickHook::new`].
-pub unsafe fn add<M: Memory + Send + Sync + 'static>(
+pub unsafe fn add<M: Memory + Clone + Send + Sync + 'static>(
     hooks: &mut ViewHooks,
     memory: M,
     builders: Builders,
@@ -276,8 +284,37 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static>(
     log: LogFn,
 ) {
     // SAFETY: forwarded from the caller's contract.
-    let hook = unsafe { RowClickHook::new(memory, builders, clicks, log) };
+    let hook = unsafe { RowClickHook::new(memory.clone(), builders, clicks, log.clone()) };
     hooks.add(View::MessageRow, hook);
+    hooks.add(
+        View::Composer,
+        PaneScan {
+            memory,
+            log,
+            said: AtomicBool::new(false),
+        },
+    );
+}
+
+/// Looks for the chat pane's handle in the composer's state (and one pointer away), until one is
+/// known. Reads only.
+pub struct PaneScan<M> {
+    memory: M,
+    log: LogFn,
+    said: AtomicBool,
+}
+
+impl<M: Memory + Send + Sync + 'static> ViewHook for PaneScan<M> {
+    fn after(&self, call: &RenderCall) {
+        let commands = crate::hooks::message_command::shared();
+        if commands.is_configured()
+            && !commands.has_handle()
+            && commands.scan_deep(&self.memory, call.state)
+            && !self.said.swap(true, Ordering::Relaxed)
+        {
+            (self.log)("message row clicks: chat pane found from the composer");
+        }
+    }
 }
 
 #[cfg(test)]

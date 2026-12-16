@@ -323,6 +323,7 @@ const LOG_GROUP_CUT: u32 = 1 << 18;
 const LOG_GROUP_FLAT: u32 = 1 << 19;
 const LOG_GROUP_ROW: u32 = 1 << 20;
 const LOG_GROUP_EMPTY: u32 = 1 << 21;
+const LOG_PANE: u32 = 1 << 22;
 
 /// How often the entry list is asked for again (plugins turned on or off, a language change).
 const REFRESH: Duration = Duration::from_secs(3);
@@ -1562,7 +1563,11 @@ extern "C" fn on_build(ctx: usize, pair: usize) {
             MESSAGE.store(m, Ordering::Relaxed);
             // The build call's third argument holds the chat pane's weak handle, which the
             // reply and edit commands of MessageClickActions need (2.4.18).
-            crate::hooks::message_command::shared().offer_pair(&ProcessMemory, pair);
+            if crate::hooks::message_command::shared().offer_pair(&ProcessMemory, pair) {
+                once(state, LOG_PANE, || {
+                    "message row clicks: chat pane found from a message menu's build".into()
+                });
+            }
         },
     );
 }

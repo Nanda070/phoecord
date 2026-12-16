@@ -54,8 +54,16 @@ pub const HANDLE_SIZE: usize = 0x20;
 const HANDLE_WEAK: usize = 0x08;
 /// In a handle: the entity's `TypeId`.
 const HANDLE_TYPE: usize = 0x10;
-/// How much of a row's state is searched for a handle.
-pub const SCAN_LEN: usize = 0x400;
+/// How much of a row's state is searched for a handle. Sunbird's 2.0.x message row is far larger
+/// than 0.1.0.x's `RowView` (its message id alone is at `+0x7d0` on 2.0.101321, `+0x7e0` on
+/// 2.0.101652), so the whole of it is searched.
+pub const SCAN_LEN: usize = 0x1000;
+/// How much of a struct one pointer away from a view's state is searched for a handle.
+pub const DEEP_LEN: usize = 0x200;
+/// The most pointers of a view's state that are followed.
+const DEEP_POINTERS: usize = 128;
+/// The piece memory is read in.
+const CHUNK: usize = 0x100;
 /// The most commands waiting for the click that runs them.
 const QUEUE_MAX: usize = 4;
 
@@ -83,21 +91,41 @@ fn is_pane_handle(bytes: &[u8], pane_type: &[u8; 16]) -> bool {
     plausible && id != 0
 }
 
-/// The first handle of the chat pane in `memory[at..at + len]`, searched on 8-byte steps.
+/// The first handle of the chat pane in `memory[at..at + len]`, searched on 8-byte steps. The
+/// range is read in [`CHUNK`]-byte pieces up to the first one that cannot be read, so a struct
+/// shorter than `len` at the end of its pages is still searched.
 pub fn find_handle(
     memory: &impl Memory,
     at: usize,
     len: usize,
     pane_type: &[u8; 16],
 ) -> Option<Handle> {
-    let mut buf = vec![0u8; len];
-    if !memory.read(at, &mut buf) {
-        return None;
+    find_handle_in(&read_prefix(memory, at, len), pane_type)
+}
+
+/// Up to `len` bytes at `at`, in [`CHUNK`]-byte pieces, stopping at the first unreadable one.
+fn read_prefix(memory: &impl Memory, at: usize, len: usize) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(len);
+    let mut piece = [0u8; CHUNK];
+    while buf.len() < len {
+        let n = CHUNK.min(len - buf.len());
+        let Some(from) = at.checked_add(buf.len()) else {
+            break;
+        };
+        if !memory.read(from, &mut piece[..n]) {
+            break;
+        }
+        buf.extend_from_slice(&piece[..n]);
     }
+    buf
+}
+
+/// The first handle of the chat pane in `buf`, searched on 8-byte steps.
+fn find_handle_in(buf: &[u8], pane_type: &[u8; 16]) -> Option<Handle> {
     // The type id sits at `+0x10` of the handle: the handle starts 0x10 before it.
-    (HANDLE_TYPE..=len.saturating_sub(16))
+    (HANDLE_TYPE..=buf.len().saturating_sub(16))
         .step_by(8)
-        .filter(|at| buf[*at..*at + 16] == pane_type[..])
+        .filter(|at| buf.get(*at..*at + 16) == Some(&pane_type[..]))
         .find_map(|at| {
             let start = at - HANDLE_TYPE;
             let bytes = buf.get(start..start + HANDLE_SIZE)?;
@@ -149,6 +177,10 @@ impl Commands {
         self.handle().is_some()
     }
 
+    fn keep(&self, found: Handle) {
+        *self.handle.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
+    }
+
     /// Looks for the chat pane's handle in a row's state at `state`; keeps the last one found.
     /// `true` when one was found.
     pub fn scan(&self, memory: &impl Memory, state: usize) -> bool {
@@ -157,7 +189,33 @@ impl Commands {
         };
         match find_handle(memory, state, SCAN_LEN, &entries.pane_type) {
             Some(found) => {
-                *self.handle.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
+                self.keep(found);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// As [`Commands::scan`], and when the view's own state holds no handle, the structs its
+    /// words point to (one level, [`DEEP_LEN`] bytes each, at most [`DEEP_POINTERS`]) are searched
+    /// too: the row or the composer may keep the pane in a field of a child struct. This is how the
+    /// pane is learnt without any menu being opened. Only reads, through `memory`; a handle is
+    /// taken only with the chat pane's type id.
+    pub fn scan_deep(&self, memory: &impl Memory, state: usize) -> bool {
+        let Some(entries) = self.entries.get() else {
+            return false;
+        };
+        let buf = read_prefix(memory, state, SCAN_LEN);
+        let found = find_handle_in(&buf, &entries.pane_type).or_else(|| {
+            buf.chunks_exact(8)
+                .map(|w| u64::from_le_bytes(w.try_into().unwrap_or_default()) as usize)
+                .filter(|p| (0x1_0000..0x8000_0000_0000).contains(p) && p % 8 == 0)
+                .take(DEEP_POINTERS)
+                .find_map(|p| find_handle(memory, p, DEEP_LEN, &entries.pane_type))
+        });
+        match found {
+            Some(found) => {
+                self.keep(found);
                 true
             }
             None => false,
@@ -187,7 +245,10 @@ impl Commands {
             return Err("the client's reply and edit commands were not found on this build".into());
         }
         if !self.has_handle() {
-            return Err("no chat pane is known yet (open a message's menu once)".into());
+            return Err(
+                "no chat pane is known yet (no message row, composer or message menu gave one)"
+                    .into(),
+            );
         }
         let mut queue = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         if queue.len() >= QUEUE_MAX {
@@ -321,6 +382,56 @@ mod tests {
         let dangling = handle(5, u64::MAX, PANE);
         let row = row_with(0x40, dangling);
         assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), Some(dangling));
+    }
+
+    #[test]
+    fn a_handle_deep_in_a_large_row_or_before_unreadable_memory_is_found() {
+        // Sunbird's row: the handle past 0x400.
+        let want = handle(5, 0x2000_0000, PANE);
+        let row = row_with(0x900, want);
+        assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), Some(want));
+        // A struct of 0x300 readable bytes is searched though 0x1000 are asked for.
+        let mut bytes = vec![0x11u8; 0x300];
+        bytes[0x200..0x200 + HANDLE_SIZE].copy_from_slice(&want);
+        let short = Block {
+            at: 0x7000_0000,
+            bytes,
+        };
+        assert_eq!(find_handle(&short, short.at, SCAN_LEN, &PANE), Some(want));
+    }
+
+    /// Two blocks of memory.
+    struct Two(Block, Block);
+
+    impl Memory for Two {
+        fn read(&self, addr: usize, buf: &mut [u8]) -> bool {
+            self.0.read(addr, buf) || self.1.read(addr, buf)
+        }
+    }
+
+    #[test]
+    fn a_handle_one_pointer_away_from_the_state_is_found_deeply_only() {
+        let commands = Commands::default();
+        commands.configure(0x1000, 0x2000, PANE);
+        let mut state = vec![0x11u8; SCAN_LEN];
+        state[0x20..0x28].copy_from_slice(&0x7100_0000u64.to_le_bytes());
+        let mut child = vec![0x22u8; DEEP_LEN];
+        let want = handle(9, 0x2000_0000, PANE);
+        child[0x40..0x40 + HANDLE_SIZE].copy_from_slice(&want);
+        let memory = Two(
+            Block {
+                at: 0x7000_0000,
+                bytes: state,
+            },
+            Block {
+                at: 0x7100_0000,
+                bytes: child,
+            },
+        );
+        assert!(!commands.scan(&memory, 0x7000_0000));
+        assert!(!commands.has_handle());
+        assert!(commands.scan_deep(&memory, 0x7000_0000));
+        assert_eq!(commands.handle(), Some(want));
     }
 
     #[test]
