@@ -15,7 +15,7 @@
 //! The detours go in right after the structural locators, before the rest of the loader's hooks
 //! (`entry.rs`), and then [`clear_shown`] takes off an overlay the client set before they were in:
 //! the client sets it again only when its unread count changes, so a badge drawn at start stayed
-//! until then (7medic, 2026-12-16, 1.2.0 on Stable 2.0.101652: "doesn't work").
+//! until then (7medic, 2026-12-16, on 1.2.0: "hide badges" did nothing).
 //!
 //! Windows only. Off until `[plugins.no_system_badge] enabled = true`. Read when the client
 //! starts: a change needs a client restart. Not checked live (2.5.1).

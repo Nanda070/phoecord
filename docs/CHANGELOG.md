@@ -8,6 +8,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - macOS context menus (P.89): plugin entries now show in Discord Phoenix's message, user, channel and server menus on Apple Silicon (Stable 2.0.101321), so the plugins that add menu entries (AddAttachments, CopyEmojiMarkdown, CopyFileContents, ViewRaw, Translate, PinDMs, ImageZoom and others) can be used on a Mac. The structural locators now read the arm64 shapes: macOS builds each translation key in a small getter and pushes menu entries through outlined stubs, so a key's loaders are the getter's callers and a push's return address is the one after the builder's call of the stub (`Func::flat_returns`); `with_id` and the build call read the arguments past the `x8` return slot; a record copy is a `memcpy` of a constant length; the 2.0.x server record is checked from its raw arm64 stores. The loader's menu entries are AAPCS64 naked functions (argument registers and `q0`-`q7` kept around the hook), and the message menu's build function is detoured instead of its `bl` redirected (a `bl` reaches only 128 MiB). Entry icons are located too (`with_icon`'s `strh` into the props, `+0x1e8` of the record as on Windows); the 2.0.101441 server record pass is not located on arm64 yet.
 
+### Fixed
+
+- NoSystemBadge (Windows): the taskbar badge stayed on after switching the plugin on (7medic, 2026-12-16, 1.2.0): the loader put its detours in last, after Discord had already drawn the unread badge it then redraws only when the count changes. The detours now go in right after the structural locators, and a badge drawn before them is cleared (`no_system_badge: taskbar badge drawn before the detour cleared on N window(s)` in `loader.log`); a tray picture drawn before them still waits for the next unread change. Not checked live.
+
 ## [1.2.0] - 2026-12-16
 
 Midnight as a built-in theme, with CSS element rules for themes; PhoeCord's settings and plugin UI on macOS (Apple Silicon); Discord Stable 2.0.101652 support; MentionAvatars, IrcColors, GreetStickerPicker and NoSystemBadge; MessageLogger fixes.
