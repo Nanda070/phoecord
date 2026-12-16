@@ -20,6 +20,7 @@ mod sigs;
 mod theme;
 mod timing;
 mod upgrade;
+mod verbose_log;
 
 use anyhow::{Context, Result};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
@@ -325,20 +326,48 @@ fn tf(l: &Localizer, key: &str, vars: &[(&str, &str)]) -> String {
     l.t_args(key, &a)
 }
 
+/// The console's messages (`PHOECORD_LOG`, else info), and `proxy.log` with verbose logs on.
+fn init_logs(data: &std::path::Path) {
+    use tracing_subscriber::Layer;
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    let console = tracing_subscriber::fmt::layer()
+        .with_target(false)
+        .with_filter(
+            tracing_subscriber::EnvFilter::try_from_env("PHOECORD_LOG")
+                .unwrap_or_else(|_| "phoecord_proxy=info,phoecord=info".into()),
+        );
+    let switch = verbose_log::Switch::new(data);
+    let dir = data.to_path_buf();
+    let file = tracing_subscriber::fmt::layer()
+        .with_ansi(false)
+        .with_writer(move || verbose_log::writer(&dir))
+        .with_filter(tracing_subscriber::filter::dynamic_filter_fn(
+            move |meta, _| verbose_log::wanted(meta) && switch.on(),
+        ));
+    tracing_subscriber::registry()
+        .with(console)
+        .with(file)
+        .init();
+    if phoecord_core::verbose::is_on(data) {
+        tracing::info!(
+            "verbose logs on: phoecord {} ({} {}), pid {}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            std::process::id()
+        );
+    }
+}
+
 fn chain() -> Chain {
     Chain::new(phoecord_plugins::builtin())
 }
 
 fn main() {
     timing::begin();
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("PHOECORD_LOG")
-                .unwrap_or_else(|_| "phoecord_proxy=info,phoecord=info".into()),
-        )
-        .with_target(false)
-        .init();
     let paths = Paths::resolve();
+    init_logs(&paths.data);
     // The language is needed before clap runs, so that `--help` is already translated.
     let raw: Vec<String> = std::env::args().collect();
     let resolved = language(&paths, help::lang_from_args(&raw).as_deref());
