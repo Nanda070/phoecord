@@ -209,8 +209,10 @@ impl Commands {
         };
         let buf = read_prefix(memory, state, SCAN_LEN);
         let found = find_handle_in(&buf, &entries.pane_type).or_else(|| {
-            buf.chunks_exact(8)
-                .map(|w| u64::from_le_bytes(w.try_into().unwrap_or_default()) as usize)
+            buf.as_chunks::<8>()
+                .0
+                .iter()
+                .map(|w| u64::from_le_bytes(*w) as usize)
                 .filter(|p| (0x1_0000..0x8000_0000_0000).contains(p) && p % 8 == 0)
                 .take(DEEP_POINTERS)
                 .find_map(|p| find_handle(memory, p, DEEP_LEN, &entries.pane_type))
