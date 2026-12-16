@@ -15,9 +15,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - CustomRPC (`/phoecord rpc`) and MusicRichPresence: the presence they send again when their activity changes went out as `{"op":3,"d":{"op":3,"d":…}}`, since `Owned::resend` handed `Host::emit_send` a whole frame and the proxy frames the payload once more. Discord closed the session for it and the client reconnected with a full `READY`. `resend` now gives the presence itself.
 - Proxy: local payloads a plugin queues with `Host::emit_dispatch` while handling a gateway dispatch it drops now reach the client. The proxy wrote nothing for a dropped frame, its locals included, while the in-process transport delivered them and `emit_dispatch` promises them after the frame being handled.
 - Context menus (Discord Phoenix): plugin entries in the message menu of a channel made before 2020, and in every menu from 2027 on. The ids read from a menu (channel, message, and the anchor's user and server) were accepted only between 2020-01-01 and 2027-01-01, so a server's old channels got no Translate, RevealAllSpoilers and the like (`the message menu's build context holds no channel/message ids`), and from 2027-01-01 every new message, account and server would have been refused. The range is now Discord's launch to 2040.
-
-### Fixed
-
+- Linux x86-64: NoOnboardingDelay now recognises both three-second waits on Phoenix Stable 2.0.101652. It leaves both alone if either wait or the shared timer's zero-duration check is missing.
 - NoSystemBadge (Windows): the taskbar badge stayed on after switching the plugin on (7medic, 2026-12-16, 1.2.0): the loader put its detours in last, after Discord had already drawn the unread badge it then redraws only when the count changes. The detours now go in right after the structural locators, and a badge drawn before them is cleared (`no_system_badge: taskbar badge drawn before the detour cleared on N window(s)` in `loader.log`); a tray picture drawn before them still waits for the next unread change. Not checked live.
 
 ## [1.2.0] - 2026-12-16
