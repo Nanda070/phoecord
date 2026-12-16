@@ -1,9 +1,10 @@
 //! `phoecord theme import <vencord-theme.css> [--out <file>] [--name <name>]` (task 2.3.2): a
 //! Vencord CSS theme to a PhoeCord `theme.toml`. The work is in `phoecord_loader::theme::import`.
 //!
-//! `phoecord theme elements on|off|dump|reset [--out <file>]`: the element ID recorder of the
-//! running client's loader (`phoecord_loader::element_ids`), through the control file and the dump
-//! in PhoeCord's data folder.
+//! `phoecord theme elements on|off|dump|reset|tree [--out <file>] [--under <id>]`: the element ID
+//! recorder of the running client's loader (`phoecord_loader::element_ids`), through the control
+//! file and the dump in PhoeCord's data folder. `tree` prints the dump as an indented tree with
+//! each container's bounds, place and style.
 
 use crate::tf;
 use anyhow::{Context, Result};
@@ -31,6 +32,9 @@ pub enum ThemeCmd {
         /// Copy the dump here too.
         #[arg(long, value_name = "FILE")]
         out: Option<PathBuf>,
+        /// With `tree`: only what is under this ID.
+        #[arg(long, value_name = "ID")]
+        under: Option<String>,
     },
 }
 
@@ -45,6 +49,8 @@ pub enum ElementsAction {
     Dump,
     /// Forget what was recorded.
     Reset,
+    /// Write what was recorded and show it as a tree, with bounds and styles.
+    Tree,
 }
 
 /// How long the loader is waited for: its watcher reads the control file twice a second or so.
@@ -54,7 +60,9 @@ const SHOWN: usize = 40;
 
 pub fn run(cmd: ThemeCmd, paths: &Paths, l10n: &Localizer) -> Result<()> {
     match cmd {
-        ThemeCmd::Elements { action, out } => elements(&paths.data, action, out, l10n),
+        ThemeCmd::Elements { action, out, under } => {
+            elements(&paths.data, action, out, under.as_deref(), l10n)
+        }
         ThemeCmd::Import { css, out, name } => {
             let text = std::fs::read_to_string(&css).with_context(|| {
                 tf(
@@ -120,6 +128,7 @@ fn elements(
     data: &Path,
     action: ElementsAction,
     out: Option<PathBuf>,
+    under: Option<&str>,
     l10n: &Localizer,
 ) -> Result<()> {
     std::fs::create_dir_all(data).with_context(|| {
@@ -135,7 +144,7 @@ fn elements(
         ElementsAction::On => control.record = true,
         ElementsAction::Off => control.record = false,
         ElementsAction::Reset => control.reset = control.reset.wrapping_add(1),
-        ElementsAction::Dump => {}
+        ElementsAction::Dump | ElementsAction::Tree => {}
     }
     control.dump = next_serial(control);
     rec::write_json(&control_path, &control).with_context(|| {
@@ -149,7 +158,9 @@ fn elements(
     let Some(dump) = wait_for(&dump_path, control.dump) else {
         // The switch is kept in the control file for the next start; only a dump needs an answer.
         match action {
-            ElementsAction::Dump => anyhow::bail!(l10n.t("cli-elements-no-answer")),
+            ElementsAction::Dump | ElementsAction::Tree => {
+                anyhow::bail!(l10n.t("cli-elements-no-answer"))
+            }
             ElementsAction::On => eprintln!("{}", l10n.t("cli-elements-no-answer-on")),
             _ => eprintln!("{}", l10n.t("cli-elements-no-answer")),
         }
@@ -163,6 +174,7 @@ fn elements(
         ElementsAction::Off => println!("{}", l10n.t("cli-elements-stopped")),
         ElementsAction::Reset => println!("{}", l10n.t("cli-elements-reset")),
         ElementsAction::Dump => print_dump(&dump, l10n),
+        ElementsAction::Tree => print_tree(&dump, under, l10n),
     }
     let written = dump_path.display().to_string();
     println!(
@@ -245,6 +257,23 @@ fn print_dump(dump: &Dump, l10n: &Localizer) {
                 &[("count", &(dump.elements.len() - SHOWN).to_string())]
             )
         );
+    }
+}
+
+fn print_tree(dump: &Dump, under: Option<&str>, l10n: &Localizer) {
+    if let Some(why) = &dump.bounds_off {
+        println!("{}", tf(l10n, "cli-elements-no-bounds", &[("why", why)]));
+    }
+    let lines = rec::tree(&dump.elements, under);
+    if lines.is_empty() {
+        if let Some(id) = under {
+            println!("{}", tf(l10n, "cli-elements-tree-none", &[("id", id)]));
+        }
+        return;
+    }
+    println!("{}", l10n.t("cli-elements-tree"));
+    for line in lines {
+        println!("{line}");
     }
 }
 
