@@ -799,7 +799,14 @@ mod install {
                 decoration_of(b"a_asset", usize::MAX),
                 format!("cdn/decoration/{}/5", usize::MAX)
             );
-            assert!(lines.lock().unwrap().is_empty());
+            // One line each, once: the first banner built and the first override served.
+            {
+                let mut said = lines.lock().unwrap();
+                assert_eq!(said.len(), 2, "{said:?}");
+                assert!(said[0].contains("built a user banner URL (first: user 7"));
+                assert!(said[1].contains("picture URL served: user 7's banner override"));
+                said.clear();
+            }
 
             // The allocator refuses the override's size only (the original's is another): the
             // client keeps its own URL, and it is logged once.
