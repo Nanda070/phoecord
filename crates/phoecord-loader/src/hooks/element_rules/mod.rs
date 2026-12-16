@@ -517,7 +517,7 @@ impl Hook {
     }
 
     /// Puts the hook on `target` in or takes it out: whether that changed it.
-    fn set(&self, target: usize, wanted: bool) -> Result<bool, String> {
+    pub(crate) fn set(&self, target: usize, wanted: bool) -> Result<bool, String> {
         let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
         let was = made.as_ref().is_some_and(|(_, h)| h.is_enabled());
         if was == wanted {

@@ -16,12 +16,22 @@
 //! of its own on a thread-local stack for the containers inside it. A panic in that reading turns
 //! the recorder off for the run (the detour passes every call on, the watcher takes it out) and
 //! says why in `loader.log` and the dump. `PHOECORD_SKIP=element_ids` leaves it out altogether.
+//!
+//! While recording, each recorded container's place among its parent `Div`'s children and the
+//! essentials of its base style are read too ([`crate::hooks::element_rules::layout::place_in`],
+//! [`crate::hooks::element_rules::layout::base_style`]), and the `LayoutId` its layout returns
+//! is kept. On Windows a second detour, on GPUI's `TaffyLayoutEngine::layout_bounds` (the
+//! structural `layout_bounds` target), is in while recording: each element's prepaint asks it for
+//! the element's bounds, and those of a kept `LayoutId` are its entry's. It reads what the
+//! original returned and changes nothing; a panic in it turns the bounds off for the run, the rest
+//! of the recorder on.
 
-use crate::element_ids::{self as rec, Dump, Frame, Seen};
+use crate::element_ids::{self as rec, Bounds, Dump, Frame, Seen};
 use crate::hook::{Hook, HookSet};
 use crate::log::Logger;
 use phoecord_sigs::locate::elements::{ElementIds, IdStack};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
@@ -76,9 +86,25 @@ static TARGET: AtomicUsize = AtomicUsize::new(0);
 /// Whether the element rules in effect need the container layout hooked.
 static RULES_WANT: AtomicBool = AtomicBool::new(false);
 
+/// `TaffyLayoutEngine::layout_bounds`'s address, once located and inside Discord's image.
+static BOUNDS_TARGET: AtomicUsize = AtomicUsize::new(0);
+/// Why no bounds are read, when they are not.
+static BOUNDS_OFF: Mutex<Option<String>> = Mutex::new(None);
+/// Whether the bounds detour reads: recording, and the bounds not off.
+static BOUNDS_ACTIVE: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static BOUNDS: crate::hooks::element_rules::Hook =
+    crate::hooks::element_rules::hook!("layout bounds", bounds_of);
+/// How many `LayoutId`s are kept before the oldest are forgotten: a frame lays out a few
+/// thousand containers, and each layout gives new IDs.
+const MOST_IDS: usize = 1 << 16;
+
 thread_local! {
     /// The containers being laid out on this thread, outermost first.
     static FRAMES: RefCell<Vec<Frame>> = const { RefCell::new(Vec::new()) };
+    /// The `LayoutId` each recorded container's layout returned, and its entry in [`SEEN`] with
+    /// that one's generation.
+    static IDS: RefCell<HashMap<u64, (u64, usize)>> = RefCell::new(HashMap::new());
 }
 
 /// Starts the watcher of the control file when this build's container layout was located.
@@ -107,10 +133,30 @@ pub fn start(log: &Logger, base: usize, image_len: usize, build: Option<String>)
     };
     let target = base.wrapping_add(ids.layout.div_layout);
     TARGET.store(target, Ordering::Release);
-    let _ = FOUND.set(Found {
-        ids,
-        image: base..base.saturating_add(image_len),
+    let image = base..base.saturating_add(image_len);
+    let bounds = match crate::structural::current().map(|s| &s.targets.layout_bounds) {
+        None => Err("no structural locators on this build".to_owned()),
+        Some(Err(why)) => Err(why.clone()),
+        Some(Ok(rva)) if image.contains(&base.wrapping_add(*rva)) => Ok(base.wrapping_add(*rva)),
+        Some(Ok(rva)) => Err(format!(
+            "layout bounds at rva {rva:#x} is outside Discord's image"
+        )),
+    };
+    let bounds = bounds.and_then(|at| {
+        if cfg!(windows) {
+            Ok(at)
+        } else {
+            Err("bounds are read on Windows only".to_owned())
+        }
     });
+    match bounds {
+        Ok(at) => BOUNDS_TARGET.store(at, Ordering::Release),
+        Err(why) => {
+            log.log(&format!("element ids: no bounds ({why})"));
+            *BOUNDS_OFF.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
+        }
+    }
+    let _ = FOUND.set(Found { ids, image });
     log.log(&format!(
         "element ids: recorder ready (div layout rva {:#x}, ID stack {:x?}, element id +{:#x})",
         ids.layout.div_layout, ids.layout.id_stack, ids.layout.element_id
@@ -173,12 +219,14 @@ fn watch(target: usize, data: PathBuf, build: Option<String>) {
                     std::thread::sleep(SETTLE);
                     RECORDING.store(true, Ordering::Release);
                     log.log("element ids: recording (container layout hooked)");
+                    sync_bounds(&log, true);
                 }
                 Err(why) => turn_off(&log, format!("the container layout did not hook: {why}")),
             }
         } else if !wanted && active {
             RECORDING.store(false, Ordering::Release);
             ACTIVE.store(false, Ordering::Release);
+            sync_bounds(&log, false);
             match sync_hook(target, RULES_WANT.load(Ordering::Acquire)) {
                 Err(e) => log.log(&format!("element ids: the hook did not come out ({e})")),
                 Ok(()) => log.log("element ids: stopped recording"),
@@ -193,6 +241,47 @@ fn watch(target: usize, data: PathBuf, build: Option<String>) {
             wrote = Instant::now();
         }
         std::thread::sleep(POLL);
+    }
+}
+
+/// Puts the bounds detour in while recording and takes it out after; one that does not go in
+/// turns the bounds off for the run.
+fn sync_bounds(log: &Logger, on: bool) {
+    let target = BOUNDS_TARGET.load(Ordering::Acquire);
+    if target == 0 || bounds_off().is_some() {
+        BOUNDS_ACTIVE.store(false, Ordering::Release);
+        return;
+    }
+    if !on {
+        BOUNDS_ACTIVE.store(false, Ordering::Release);
+    }
+    #[cfg(windows)]
+    match BOUNDS.set(target, on) {
+        Ok(_) => {
+            BOUNDS_ACTIVE.store(on, Ordering::Release);
+            let way = if on { "in" } else { "out" };
+            log.log(&format!("element ids: layout bounds hook {way}"));
+        }
+        Err(why) => turn_bounds_off(log, format!("the layout bounds did not hook: {why}")),
+    }
+    #[cfg(not(windows))]
+    let _ = log;
+}
+
+fn bounds_off() -> Option<String> {
+    BOUNDS_OFF
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// Turns the bounds off for the rest of the run; the watcher takes their detour out.
+fn turn_bounds_off(log: &Logger, why: String) {
+    BOUNDS_ACTIVE.store(false, Ordering::Release);
+    let mut off = BOUNDS_OFF.lock().unwrap_or_else(PoisonError::into_inner);
+    if off.is_none() {
+        log.log(&format!("element ids: bounds off for this run: {why}"));
+        *off = Some(why);
     }
 }
 
@@ -275,6 +364,7 @@ fn write_dump(data: &std::path::Path, serial: u64, build: &Option<String>, log: 
         serial,
         build: build.clone(),
         full,
+        bounds_off: bounds_off(),
         elements,
     };
     if let Err(e) = rec::write_json(&rec::dump_path(data), &dump) {
@@ -439,43 +529,74 @@ impl Drop for Leave {
 unsafe fn run(call: Call) -> usize {
     #[cfg(test)]
     tests::CALLS.fetch_add(1, Ordering::Relaxed);
-    let mut depth = None;
+    let mut entered = None;
     if ACTIVE.load(Ordering::Acquire) {
         // SAFETY: the caller's call.
         let read = panic::catch_unwind(AssertUnwindSafe(|| unsafe { enter(&call) }));
         match read {
-            Ok(d) => depth = d,
+            Ok(e) => entered = e,
             Err(_) => turn_off(
                 &Logger::from_env(),
                 "a panic while reading a container's ID".to_owned(),
             ),
         }
     }
-    let _leave = Leave(depth);
+    let _leave = Leave(entered.map(|e| e.depth));
     // The element rules write the container's style here, before the original reads it.
     // SAFETY: the caller's call.
     let _rules = unsafe { crate::hooks::element_rules::layout::enter_div(&call) };
     // SAFETY: the caller's call, its places passed on unchanged.
-    unsafe { call.pass() }
+    let layout_id = unsafe { call.pass() };
+    if let Some(entry) = entered.and_then(|e| e.entry) {
+        keep(layout_id as u64, entry);
+    }
+    layout_id
 }
 
-/// Pushes the container's frame and, while recording, counts its path if it has a named ID.
-/// The frame's depth, for [`Leave`], or `None` when nothing was pushed.
+/// What [`enter`] did: the frame it pushed and the entry it counted, with [`SEEN`]'s generation.
+#[derive(Clone, Copy)]
+struct Entered {
+    depth: usize,
+    entry: Option<(u64, usize)>,
+}
+
+/// Keeps the `LayoutId` a recorded container's layout returned, for its bounds.
+fn keep(layout_id: u64, entry: (u64, usize)) {
+    if !BOUNDS_ACTIVE.load(Ordering::Acquire) {
+        return;
+    }
+    let _ = IDS.try_with(|ids| {
+        if let Ok(mut ids) = ids.try_borrow_mut() {
+            if ids.len() >= MOST_IDS {
+                ids.clear();
+            }
+            ids.insert(layout_id, entry);
+        }
+    });
+}
+
+/// Pushes the container's frame, at its place among its parent's children while recording, and
+/// then counts its path if it gets an entry ([`rec::recorded`]), reading its base style now and
+/// then. `None` when nothing was pushed.
 ///
 /// # Safety
 /// `call` is Discord's, of the container layout: `(window, _, closure)`, the closure's first
 /// word the `Div`.
-unsafe fn enter(call: &Call) -> Option<usize> {
+unsafe fn enter(call: &Call) -> Option<Entered> {
     let found = FOUND.get()?;
     let [window, _, env, ..] = call.x;
     // SAFETY: the window Discord is laying out in, read as the locator decoded its ID stack.
     let stack = unsafe { Stack::of(window, &found.ids.layout.id_stack, found) }?;
     // SAFETY: the closure's first word is the `Div` being laid out, which boxes its
     // `Interactivity`; the `Option<ElementId>`'s tag is inside it.
-    let has_id = unsafe {
+    let (div, has_id) = unsafe {
         let div = read_ptr(env);
         let interactivity = div.and_then(|div| read_ptr(div + found.ids.interactivity));
-        interactivity.is_some_and(|i| *((i + found.ids.layout.element_id) as *const u8) != NO_ID)
+        (
+            div.unwrap_or(0),
+            interactivity
+                .is_some_and(|i| *((i + found.ids.layout.element_id) as *const u8) != NO_ID),
+        )
     };
     let len = stack.len();
     let named = has_id
@@ -483,21 +604,109 @@ unsafe fn enter(call: &Call) -> Option<usize> {
             .checked_sub(1)
             .and_then(|last| stack.name(last))
             .is_some();
+    let recording = RECORDING.load(Ordering::Acquire);
     FRAMES
         .try_with(|frames| {
             let mut frames = frames.try_borrow_mut().ok()?;
-            frames.push(Frame { id_len: len, named });
-            if named && RECORDING.load(Ordering::Acquire) {
-                let path = rec::path(&frames, len, |i| stack.name(i));
-                if let Some(path) = path {
-                    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
-                    seen.get_or_insert_with(Seen::default).count(path);
+            let place = frames
+                .last()
+                .filter(|_| recording)
+                // SAFETY: the parent `Div`, whose children are being laid out, and this one
+                // among them, on the UI thread.
+                .and_then(|parent| unsafe {
+                    crate::hooks::element_rules::layout::place_in(parent.div, div)
+                });
+            frames.push(Frame {
+                id_len: len,
+                named,
+                place,
+                div,
+            });
+            let mut entry = None;
+            if recording
+                && let Some(path) = rec::path(&frames, len, |i| stack.name(i))
+                && rec::recorded(&path)
+            {
+                let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+                let seen = seen.get_or_insert_with(Seen::default);
+                if let Some(at) = seen.count(path) {
+                    if seen.wants_style(at)
+                        // SAFETY: the live `Div` being laid out, its rules not written yet.
+                        && let Some(style) =
+                            unsafe { crate::hooks::element_rules::layout::base_style(div) }
+                    {
+                        seen.set_style(at, style);
+                    }
+                    entry = Some((seen.generation(), at));
                 }
             }
-            Some(frames.len() - 1)
+            Some(Entered {
+                depth: frames.len() - 1,
+                entry,
+            })
         })
         .ok()
         .flatten()
+}
+
+/// `(&mut Bounds, &mut engine, LayoutId, _, scale_factor) -> &mut Bounds`: what the original
+/// returns is read, and kept as the bounds of the recorded container whose layout returned that
+/// `LayoutId`.
+///
+/// # Safety
+/// `call` is Discord's, of `TaffyLayoutEngine::layout_bounds`.
+#[cfg(windows)]
+unsafe fn bounds_of(call: Call) -> usize {
+    // SAFETY: the caller's call, its places passed on unchanged.
+    let out = unsafe { BOUNDS.pass(&call) };
+    if BOUNDS_ACTIVE.load(Ordering::Acquire) && RECORDING.load(Ordering::Acquire) {
+        // SAFETY: `out` is the `Bounds<Pixels>` the original wrote and returned.
+        let read = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+            note_bounds(call.x[2] as u64, out as *const [f32; 4])
+        }));
+        if read.is_err() {
+            turn_bounds_off(
+                &Logger::from_env(),
+                "a panic while reading a container's bounds".to_owned(),
+            );
+        }
+    }
+    out
+}
+
+/// Keeps `bounds`, four floats, as those of the entry whose container's layout returned
+/// `layout_id`, if one did.
+///
+/// # Safety
+/// `bounds` is null or readable for four floats.
+unsafe fn note_bounds(layout_id: u64, bounds: *const [f32; 4]) {
+    if bounds.is_null() {
+        return;
+    }
+    let Some((generation, at)) = IDS
+        .try_with(|ids| ids.try_borrow().ok()?.get(&layout_id).copied())
+        .ok()
+        .flatten()
+    else {
+        return;
+    };
+    // SAFETY: the caller's readable four floats.
+    let [x, y, width, height] = unsafe { bounds.read_unaligned() };
+    if ![x, y, width, height].iter().all(|v| v.is_finite()) {
+        return;
+    }
+    if let Some(seen) = SEEN.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+        seen.set_bounds(
+            generation,
+            at,
+            Bounds {
+                x,
+                y,
+                width,
+                height,
+            },
+        );
+    }
 }
 
 /// The non-null, aligned pointer at `at`, itself non-null and aligned.
@@ -832,6 +1041,72 @@ mod tests {
         let (set, _) = hook.as_ref().expect("made");
         set.uninstall_all().expect("taken out");
         assert_eq!(std::hint::black_box(f)(1, 0.2, 3, 4, 5, 6, 7, 8), want);
+    }
+
+    /// A stand-in of `layout_bounds`'s Win64 shape: the bounds out, the engine, the `LayoutId`, a
+    /// place it does not read and the scale factor on the stack.
+    #[cfg(windows)]
+    #[inline(never)]
+    extern "C" fn layout_bounds(
+        out: *mut [f32; 4],
+        engine: usize,
+        id: u64,
+        _: usize,
+        scale: f32,
+    ) -> *mut [f32; 4] {
+        // SAFETY: the test's own out place.
+        unsafe { out.write([id as f32, engine as f32, 100.0 / scale, 50.0]) };
+        std::hint::black_box(out)
+    }
+
+    /// The bounds detour returns what the original wrote, unchanged, and keeps it as the bounds
+    /// of the entry whose layout returned that `LayoutId`, and of no other.
+    #[cfg(windows)]
+    #[test]
+    fn the_bounds_of_a_kept_layout_id_are_its_entrys() {
+        let f = layout_bounds as extern "C" fn(*mut [f32; 4], usize, u64, usize, f32) -> _;
+        let (generation, at) = {
+            let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+            let seen = seen.get_or_insert_with(Seen::default);
+            let at = seen
+                .count([(b"bounds-test".as_slice(), None)])
+                .expect("counted");
+            (seen.generation(), at)
+        };
+        BOUNDS.set(f as *const () as usize, true).expect("hooked");
+        BOUNDS_ACTIVE.store(true, Ordering::Release);
+        RECORDING.store(true, Ordering::Release);
+        keep(7, (generation, at));
+        let mut out = [0.0f32; 4];
+        let back = std::hint::black_box(f)(&mut out, 3, 7, 0, 2.0);
+        assert_eq!(back, &raw mut out);
+        assert_eq!(out, [7.0, 3.0, 50.0, 50.0]);
+        // Another ID is not kept.
+        std::hint::black_box(f)(&mut [0.0; 4], 3, 8, 0, 2.0);
+        RECORDING.store(false, Ordering::Release);
+        BOUNDS_ACTIVE.store(false, Ordering::Release);
+        BOUNDS
+            .set(f as *const () as usize, false)
+            .expect("taken out");
+        let elements = SEEN
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(Seen::elements)
+            .unwrap_or_default();
+        let entry = elements
+            .iter()
+            .find(|e| e.id == "bounds-test")
+            .expect("entry");
+        assert_eq!(
+            entry.bounds,
+            Some(Bounds {
+                x: 7.0,
+                y: 3.0,
+                width: 50.0,
+                height: 50.0
+            })
+        );
     }
 
     #[test]

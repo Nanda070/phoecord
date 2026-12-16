@@ -347,6 +347,73 @@ unsafe fn enter(call: &Call) -> Leave {
     leave
 }
 
+/// For the element ID recorder: the place of the `Div` at `div` among the children of its parent
+/// `Div` at `parent`, as `:nth-child` counts it, an added `::before` and `::after` left out. None
+/// for a `Div` a component renders, which no `Div` holds, and when this build's `Div` was not
+/// located. Reads only.
+///
+/// # Safety
+/// `parent` is the live `Div` whose children are being laid out and `div` one being laid out
+/// inside it, on the UI thread.
+pub(crate) unsafe fn place_in(parent: usize, div: usize) -> Option<crate::element_ids::Place> {
+    if parent == 0 || div == 0 {
+        return None;
+    }
+    // SAFETY: the caller's live parent `Div`, whose children are read and not changed.
+    let children = unsafe { children(parent as *mut u8) }?;
+    let index = holding(children, div as *const u8)?;
+    let added = FRAMES
+        .try_with(|frames| {
+            frames.try_borrow().ok().and_then(|frames| {
+                frames
+                    .iter()
+                    .rev()
+                    .find(|frame| frame.div == parent)
+                    .map(|frame| frame.added)
+            })
+        })
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let (nth, of) = place(index, children.len(), added)?;
+    Some(crate::element_ids::Place { nth, of })
+}
+
+/// For the element ID recorder: the essentials of the base style of the `Div` at `div`, as
+/// Discord set it, read before any element rule writes to it. None when this build's styles were
+/// not located or the box does not look like one. Reads only.
+///
+/// # Safety
+/// `div` is a live `Div` being laid out.
+pub(crate) unsafe fn base_style(div: usize) -> Option<crate::element_ids::StyleSummary> {
+    let found = FOUND.get()?;
+    let rules = &found.rules;
+    if div == 0 {
+        return None;
+    }
+    // SAFETY: a laid-out `Div` boxes its `Interactivity`, which boxes its base style.
+    let base = unsafe {
+        let interactivity = (div as *const u8)
+            .add(rules.div.interactivity)
+            .cast::<*const u8>()
+            .read_unaligned();
+        if interactivity.is_null() {
+            return None;
+        }
+        interactivity
+            .add(rules.styles.style)
+            .cast::<*const u8>()
+            .read_unaligned()
+    };
+    let at = &rules.style;
+    if !is_style_box(base, at.bytes) {
+        return None;
+    }
+    // SAFETY: a heap block of a refinement's size, as the allocator says.
+    let bytes = unsafe { std::slice::from_raw_parts(base, at.bytes) };
+    Some(crate::element_ids::StyleSummary::read(bytes, at))
+}
+
 /// Child `index`'s place among the `count` of a container, `added` a `::before` first and an
 /// `::after` last: none for those, which CSS does not count.
 fn place(index: usize, count: usize, [before, after]: [bool; 2]) -> Option<(u32, u32)> {
