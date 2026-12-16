@@ -104,6 +104,7 @@ pub mod settings_view;
 pub mod spotify_player;
 #[cfg(feature = "dll")]
 pub mod system;
+pub mod theme_hint;
 pub mod themes;
 #[cfg(feature = "dll")]
 pub mod themes_page;
