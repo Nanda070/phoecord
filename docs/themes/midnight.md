@@ -73,4 +73,6 @@ Stable 2.0.101321, Windows, 2026-12-16, Discord's appearance on Dark, against Mi
 
 Checked live by the owner afterwards (Stable 2.0.101321, Appearance = Dark, 2026-12-16, after #952, #956 and #957): the islands, the user panel, the title bar and the chat box are right, and the window control dots sit on Phoenix's real click areas.
 
+Checked live afterwards (Stable 2.0.101321, Windows, 2026-12-16, loader built from main 0bddc3e4): PhoeCord's title bar buttons (rmcord, QuestMaster) show in the 32px top bar (#966); the moon's tile is centred, with the gap above it (#957). The window control dots after #962 could not be verified by synthetic clicks in a restored window (even Discord's own maximize button does not react to them); the owner is to check them by hand.
+
 Not checked: Discord's Light appearance (only the dark sheet applies yet), and other Phoenix builds.
