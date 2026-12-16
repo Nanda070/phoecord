@@ -16,6 +16,10 @@
 //! costs one atomic load to say "no rule here". Rules are written into an element's style as its
 //! layout begins, before Discord reads it, never after prepaint (`docs/RUNBOOK.md` §2a).
 //!
+//! Views GPUI caches reuse what they drew until they render again: once the rules in effect
+//! changed and their hooks are in or out, the next frame refreshes the whole window
+//! ([`refresh`]), so a cached view (the channel list) takes them at once.
+//!
 //! If anything fails, a locator, a hook or a panic inside one, element rules are off for the
 //! rest of the run: every hook passes its calls on and is taken out, the log says why, and the
 //! theme's colours apply as before.
@@ -24,6 +28,7 @@ pub mod fonts;
 pub mod layout;
 mod paint;
 pub(crate) mod path;
+pub mod refresh;
 
 use crate::hook::{Hook as Detour, HookSet};
 use crate::hooks::element_ids::{Call, PassFn};
@@ -191,6 +196,7 @@ pub fn start(log: &Logger, base: usize, image_len: usize) {
         return;
     }
     fonts::start(base, log);
+    refresh::start(log, base);
     let found = match crate::structural::current().map(|s| &s.targets.element_rules) {
         None => Err("no structural locators on this build".to_owned()),
         Some(Err(why)) => Err(why.clone()),
@@ -298,6 +304,8 @@ fn apply_elements(elements: Option<&Arc<Elements>>, dir: Option<&Path>, log: &Lo
         log.log("element rules: none in effect");
     }
     sync(published, log);
+    // The hooks are in or out by now: views GPUI caches draw again with what is in effect.
+    refresh::want();
 }
 
 /// Publishes `now` and puts in the hooks it needs, takes the others out: before the rules when
@@ -440,6 +448,8 @@ fn turn_off(log: &Logger, why: String) {
     IS_OFF.store(true, Ordering::Release);
     *PUBLISHED.lock().unwrap_or_else(PoisonError::into_inner) = None;
     GENERATION.fetch_add(1, Ordering::AcqRel);
+    // The hooks pass every call on from now: cached views drop what the rules drew.
+    refresh::want();
     let _ = std::thread::Builder::new()
         .name("phoecord-element-rules-off".into())
         .spawn(|| {
