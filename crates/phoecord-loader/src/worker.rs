@@ -495,6 +495,51 @@ pub fn prepare_linux_views(
     on
 }
 
+/// macOS: the panel stack hooks go into the set [`prepare_macos_views`] fills, which its caller
+/// installs. Only when the call time is switched on (the one thing drawn there on macOS).
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn prepare_mac_panel_stack(
+    set: &mut crate::hook::HookSet,
+    scan: &crate::hooks::found::Scan<'_>,
+    base: usize,
+    log: &Logger,
+) {
+    use phoecord_transport::config::{Config, Paths};
+    use std::sync::atomic::Ordering;
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if crate::ui::call_timer::wanted(&config).is_none() {
+        return;
+    }
+    if crate::hooks::skip::skipped("call_timer_stack") {
+        PANEL_STACK.store(2, Ordering::Release);
+        return;
+    }
+    let placed = scan
+        .user_panel()
+        .map_err(|e| e.to_string())
+        .and_then(|found| {
+            // SAFETY: both addresses are the unique matches of their locators in this image.
+            unsafe {
+                crate::hooks::user_stack::prepare(
+                    set,
+                    base + found.rva as usize,
+                    base + found.target.wrap_rva as usize,
+                )
+            }
+            .map_err(|e| e.to_string())
+        });
+    match placed {
+        Ok(()) => {
+            log.log("panel stack: prepared");
+            PANEL_STACK.store(3, Ordering::Release);
+        }
+        Err(e) => {
+            log.log(&format!("panel stack: no hook ({e})"));
+            PANEL_STACK.store(2, Ordering::Release);
+        }
+    }
+}
+
 /// The view wraps on macOS (P.89), prepared in `set`: the surfaces whose client functions are all
 /// reached the arm64 way so far. The overlay (PhoeCord's toasts) for now; the others need the
 /// element styling, frame requests or call shapes not read on arm64 yet, and are added as they
@@ -514,6 +559,10 @@ pub fn prepare_macos_views(
     // The plugins' windows, which come from the proxy over the socket: drawn on the root view.
     modal_surface(&mut hooks, scan, base, log);
     member_count_surface(&mut hooks, scan, base, log);
+    chat_bar_surface(&mut hooks, scan, base, log);
+    #[cfg(target_arch = "aarch64")]
+    prepare_mac_panel_stack(set, scan, base, log);
+    call_timer_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
     if hooks.is_empty() {
@@ -4387,6 +4436,63 @@ pub fn title_bar_surface(
     ));
 }
 
+/// The call you are in as the proxy knows it: since when, and whether you share your screen.
+#[cfg(target_os = "macos")]
+struct ProxyCall(std::sync::Mutex<Option<(std::time::Instant, bool)>>);
+
+#[cfg(target_os = "macos")]
+impl ProxyCall {
+    /// How often the proxy is asked: the timer shows whole seconds.
+    const EVERY: Duration = Duration::from_secs(1);
+
+    /// Starts the thread that keeps asking. A proxy that does not answer keeps the last answer.
+    fn start() -> std::io::Result<std::sync::Arc<ProxyCall>> {
+        let remote = std::sync::Arc::new(ProxyCall(std::sync::Mutex::new(None)));
+        let kept = remote.clone();
+        std::thread::Builder::new()
+            .name("phoecord-call-time".into())
+            .spawn(move || {
+                loop {
+                    let answer = pipe::current_pipe_name()
+                        .and_then(|name| pipe::request(&name, &Msg::CallGet { id: 1 }));
+                    if let Ok(Msg::CallValue {
+                        millis, streaming, ..
+                    }) = answer
+                    {
+                        let since = millis.and_then(|m| {
+                            std::time::Instant::now().checked_sub(Duration::from_millis(m))
+                        });
+                        *kept
+                            .0
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                            since.map(|since| (since, streaming));
+                    }
+                    std::thread::sleep(Self::EVERY);
+                }
+            })?;
+        Ok(remote)
+    }
+
+    fn now(&self) -> Option<(std::time::Instant, bool)> {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl crate::hooks::call_timer::Elapsed for ProxyCall {
+    fn elapsed(&self) -> Option<Duration> {
+        self.now().map(|(since, _)| since.elapsed())
+    }
+
+    fn streaming(&self) -> bool {
+        self.now().is_some_and(|(_, streaming)| streaming)
+    }
+}
+
 /// The call timer on the account panel (2.3.16): registered only when `[plugins.call_timer]` is
 /// enabled at start and the functions it draws with are found. The frame functions are optional:
 /// without them the time moves only when the panel is drawn anyway.
@@ -4477,7 +4583,20 @@ pub fn call_timer_surface(
     }
     let elapsed: std::sync::Arc<dyn call_timer::Elapsed> =
         std::sync::Arc::new(Shared { call, enabled });
-    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    // macOS has no gateway observer in this process yet (no arm64 entry for the inflater), so
+    // the proxy's plugin is the one that hears the call.
+    #[cfg(target_os = "macos")]
+    let elapsed: std::sync::Arc<dyn call_timer::Elapsed> = match ProxyCall::start() {
+        Ok(remote) => remote,
+        Err(e) => {
+            log.log(&format!("call timer: no thread to ask the proxy ({e})"));
+            elapsed
+        }
+    };
+    #[cfg(any(
+        all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
+    ))]
     user_stack_surface(scan, base, builders, &elapsed, format, &out, log);
     let seen = elapsed.clone();
     // SAFETY: the functions are the client's own, and the hook goes on `PanelView`'s render only.
@@ -4496,7 +4615,10 @@ pub fn call_timer_surface(
 
 /// Whether the panel stack hooks are in: 0 not tried, 1 installed, 2 refused, 3 prepared in the
 /// set the Linux views go in and not installed yet ([`linux_panel_stack_installed`] says which).
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(any(
+    all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 static PANEL_STACK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Linux: the panel stack hooks go into the set [`prepare_linux_views`] fills, which its caller
@@ -4572,7 +4694,10 @@ pub fn linux_panel_stack_installed(log: &Logger, ok: bool) {
 /// the call time ([`call_timer_surface`]) and the Spotify card ([`spotify_player_surface`]).
 /// `false`, with `loader.log` saying why, when they are not there; each surface then falls back
 /// or stays off.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(any(
+    all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 fn user_stack_hooks(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) -> bool {
     use std::sync::atomic::Ordering;
     match PANEL_STACK.load(Ordering::Acquire) {
@@ -4582,8 +4707,8 @@ fn user_stack_hooks(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Log
         2 => return false,
         _ => {}
     }
-    if cfg!(target_os = "linux") {
-        // Prepared (or not) by `prepare_linux_panel_stack` before the surfaces ask.
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        // Prepared (or not) into the views' set before the surfaces ask.
         return false;
     }
     let ok = (|| {
@@ -4624,7 +4749,10 @@ fn user_stack_hooks(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Log
 
 /// The call time inside the user area's panel stack (Sunbird's way). Without the hooks, or when
 /// one is refused, the overlay of [`call_timer_surface`] stays the only place the time is drawn.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(any(
+    all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 fn user_stack_surface(
     scan: &crate::hooks::found::Scan<'_>,
     base: usize,
@@ -5519,12 +5647,18 @@ pub fn located_icons(base: usize) -> Result<crate::hooks::element::Icons, String
     // SAFETY: each address is the structural locator's match for that function in this image.
     Ok(unsafe {
         Icons {
-            new: std::mem::transmute::<usize, Two>(base + found.new),
+            new: std::mem::transmute::<usize, Two>(crate::hooks::element::returns_through_slot(
+                base + found.new,
+            )),
             path: std::mem::transmute::<
                 usize,
                 unsafe extern "C-unwind" fn(usize, usize, *const u8, usize),
-            >(base + found.path),
-            into_any: std::mem::transmute::<usize, Two>(base + found.into_any),
+            >(crate::hooks::element::returns_through_slot(
+                base + found.path,
+            )),
+            into_any: std::mem::transmute::<usize, Two>(
+                crate::hooks::element::returns_through_slot(base + found.into_any),
+            ),
             style_box: found.style_box,
             size: found.size,
         }

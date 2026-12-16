@@ -44,6 +44,8 @@ pub mod phoenix;
 pub mod phoenix_release;
 pub mod portable_ca;
 pub mod portable_phoenix_dir;
+pub mod redact;
+pub mod report;
 pub mod shortcut;
 pub mod signatures;
 pub mod system;

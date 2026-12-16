@@ -11,6 +11,7 @@ pub mod plugin;
 pub mod portable;
 pub mod route;
 mod val;
+pub mod verbose;
 
 pub use modal::{
     ButtonTone, CloseReason, MAX_IMAGE_SIDE, MAX_ROWS, Modal, ModalButton, ModalError, ModalItem,

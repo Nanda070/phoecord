@@ -116,7 +116,11 @@ fn the_mention_avatars_targets_are_found_on_the_given_builds() {
 
 /// PlainFolderIcon (P.67): the server folder grid and what its hook calls are found with the
 /// Win64 arguments the hook takes (ten, or twelve with the badge's name), a mask buffer size it
-/// knows and an image layer kind. 0.1.0.2208's GPUI layouts are not found, so it is skipped there.
+/// knows and an image layer kind, its drop of a layer's picture, its icon resolver, and the
+/// folder renderer's call of the open folder's glyph (a closed folder is drawn with it). Read on
+/// Stable 2.0.101321 and 2.0.101652 and on 0.1.0.2498 (it found all three; give the exes that are on
+/// disk, `PHOECORD_PHOENIX_EXE` takes several). 0.1.0.2208's GPUI layouts are not found, so it is
+/// skipped there.
 #[test]
 fn the_server_folder_grid_is_found_on_the_given_builds() {
     let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
@@ -142,6 +146,29 @@ fn the_server_folder_grid_is_found_on_the_given_builds() {
         assert_eq!(found.args, Some(args), "{name}");
         assert_eq!(found.layout.source, 0x20, "{name}");
         assert!(found.layout.image != 0, "{name}");
+        // The detour takes over the grid's `layer` call and drops the layer it replaces.
+        assert!(
+            found.drop_source.is_some_and(|at| at != found.layer),
+            "{name}"
+        );
+        // The resolver the detour answers with the picture, so every server pushes a layer.
+        assert!(found.icon_source.is_some(), "{name}");
+        eprintln!("{name}: glyph {:x?}", found.glyph);
+        // The renderer draws an open folder with the glyph builder, which a hook draws a closed
+        // folder with, into the slot the grid's result goes to.
+        let glyph = found
+            .glyph
+            .unwrap_or_else(|| panic!("{name}: no glyph call"));
+        assert!(glyph.glyph != found.grid, "{name}");
+        // The renderer is the grid's caller, not the grid.
+        assert!(
+            !(glyph.caller.0..glyph.caller.1).contains(&found.grid),
+            "{name}"
+        );
+        assert!(
+            glyph.out != glyph.props && glyph.props != glyph.cx_ref,
+            "{name}"
+        );
     }
 }
 

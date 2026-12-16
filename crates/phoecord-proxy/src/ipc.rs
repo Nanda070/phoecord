@@ -301,6 +301,17 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     break format!("write failed: {e}");
                 }
             }
+            Msg::CallGet { id } => {
+                let call = phoecord_plugins::call_timer::shared_call();
+                let reply = Msg::CallValue {
+                    id,
+                    millis: call.elapsed().map(|d| d.as_millis() as u64),
+                    streaming: call.streaming(),
+                };
+                if let Err(e) = reply_to(&mut writer, &reply) {
+                    break format!("write failed: {e}");
+                }
+            }
             Msg::MenuGet { id } => {
                 let items = UI.get().map(|ui| ui.menu_items()).unwrap_or_default();
                 if let Err(e) = reply_to(&mut writer, &Msg::MenuItems { id, items }) {
@@ -425,6 +436,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::AccountValue { .. }
             | Msg::OwnerValue { .. }
             | Msg::MembersValue { .. }
+            | Msg::CallValue { .. }
             | Msg::ModalOp { .. }
             | Msg::TimeoutValue { .. }
             | Msg::MenuShowValue { .. }

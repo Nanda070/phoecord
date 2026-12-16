@@ -100,7 +100,7 @@ pub struct Targets {
     /// `bytes`'s static `Bytes` vtable, for replacing a request body.
     pub bytes_static: Found<usize>,
     /// The `ClientState` serializer `IDENTIFY` carries (the `full_ready` hook).
-    pub client_state: Found<usize>,
+    pub client_state: Found<transport::ClientStateSerializer>,
     /// The client's theme global: every function is an RVA, `size`, `colors_size` and `layout`
     /// are sizes and offsets read from its code.
     pub mana_theme: Found<ManaTheme>,
@@ -917,7 +917,10 @@ impl Targets {
             gateway_send_text: transport::gateway_send_text(ix).map(rva),
             frames,
             bytes_static: transport::bytes_static(ix).map(rva),
-            client_state: transport::client_state(ix).map(rva),
+            client_state: transport::client_state(ix).map(|c| transport::ClientStateSerializer {
+                func: rva(c.func),
+                ..c
+            }),
             mana_theme: crate::locate::mana_theme::mana_theme(ix).map(|t| ManaTheme {
                 set_global: rva(t.set_global),
                 global: rva(t.global),
@@ -988,6 +991,13 @@ impl Targets {
                 layer: rva(g.layer),
                 source: rva(g.source),
                 folder_id: rva(g.folder_id),
+                drop_source: g.drop_source.map(rva),
+                icon_source: g.icon_source.map(rva),
+                glyph: g.glyph.map(|g| crate::locate::folder_icon::GlyphCall {
+                    glyph: rva(g.glyph),
+                    caller: (rva(g.caller.0), rva(g.caller.1)),
+                    ..g
+                }),
                 ..g
             }),
             taskbar_overlay: crate::locate::system_badge::taskbar_overlay(ix).map(rva),
@@ -1409,7 +1419,14 @@ impl Targets {
                 "client_state",
                 self.client_state
                     .as_ref()
-                    .map(|v| hex(*v))
+                    .map(|c| {
+                        format!(
+                            "{} (state arg {}, guild_versions +{:#x})",
+                            hex(c.func),
+                            c.state_arg,
+                            c.guild_versions
+                        )
+                    })
                     .map_err(Clone::clone),
             ),
             (

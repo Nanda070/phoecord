@@ -217,10 +217,16 @@ pub trait StackTop: Send + Sync {
     unsafe fn end(&self, slot: usize);
 }
 
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(any(
+    all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 pub use install::{prepare, set_drawing, set_top};
 
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(any(
+    all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 mod install {
     use super::*;
     use crate::hook::{HookError, HookSet};
@@ -286,18 +292,23 @@ mod install {
     /// user panel render, and the function its last call reaches).
     pub unsafe fn prepare(set: &mut HookSet, render: usize, wrap: usize) -> Result<(), HookError> {
         let kept = set.len();
+        // Both stubs are made before anything is hooked: on arm64 the slot is in `x8`, so a stub
+        // hands the call to the detour the x86-64 way (`crate::macos::call`).
+        let render_entry = entry(marked_render as RenderFn as usize)?;
+        let wrap_entry = entry(wrapped as WrapFn as usize)?;
         // SAFETY: forwarded from the caller's contract; `marked_render` and `wrapped` have the
         // ABI of the functions they cover and pass their arguments on unchanged.
         let hooks = unsafe {
-            set.add(render as *const (), marked_render as RenderFn as *const ())
+            set.add(render as *const (), render_entry as *const ())
                 .and_then(|hook| {
-                    RENDER.store(hook.original() as usize, Ordering::Release);
-                    set.add(wrap as *const (), wrapped as WrapFn as *const ())
+                    RENDER.store(original(hook.original() as usize)?, Ordering::Release);
+                    set.add(wrap as *const (), wrap_entry as *const ())
                 })
-        };
+        }
+        .and_then(|hook| original(hook.original() as usize));
         match hooks {
-            Ok(hook) => {
-                WRAP.store(hook.original() as usize, Ordering::Release);
+            Ok(original) => {
+                WRAP.store(original, Ordering::Release);
                 ARMED.store(true, Ordering::Release);
                 Ok(())
             }
@@ -306,6 +317,28 @@ mod install {
                 Err(e)
             }
         }
+    }
+
+    /// The address a hook of the client's function jumps to for `detour`.
+    #[cfg(not(target_os = "macos"))]
+    fn entry(detour: usize) -> Result<usize, HookError> {
+        Ok(detour)
+    }
+
+    /// What the detour calls for the function behind `trampoline`.
+    #[cfg(not(target_os = "macos"))]
+    fn original(trampoline: usize) -> Result<usize, HookError> {
+        Ok(trampoline)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn entry(detour: usize) -> Result<usize, HookError> {
+        Ok(crate::macos::call::sret_entry(detour)?)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn original(trampoline: usize) -> Result<usize, HookError> {
+        Ok(crate::macos::call::sret_thunk(trampoline)?)
     }
 
     #[allow(clippy::too_many_arguments)]

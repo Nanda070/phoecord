@@ -65,6 +65,23 @@ pub fn is_neutral(rgba: u32) -> bool {
     r.max(g).max(b) - r.min(g).min(b) <= MAX_CHROMA
 }
 
+/// The theme's colours that stand for its background, the first one it sets first: the ones its
+/// other surfaces are derived from.
+pub const SURFACE_SOURCES: [&str; 5] = [
+    "background-base-low",
+    "chat-background",
+    "chat-background-default",
+    "background-base-lower",
+    "background-base-lowest",
+];
+
+/// Whether the token `name` colours a surface something is drawn on (a panel, a menu, a popout,
+/// an input), not a text, an icon or a border.
+pub fn is_surface(name: &str) -> bool {
+    name.split('-')
+        .any(|part| matches!(part, "background" | "bg" | "surface"))
+}
+
 /// The lightness of `rgba`, `0.0..=1.0`.
 pub fn lightness(rgba: u32) -> f32 {
     hsla_of(rgba).l
@@ -182,6 +199,31 @@ mod tests {
         // A translucent grey keeps its alpha; an accent is left alone.
         assert_eq!(rgb(tinted(0x4e505899, tint, base_l))[3], 0x99);
         assert_eq!(tinted(BRAND, tint, base_l), BRAND);
+    }
+
+    #[test]
+    fn surfaces_are_told_from_texts_icons_and_borders() {
+        for name in [
+            "background-surface-high",
+            "background-surface-highest",
+            "bg-surface-raised",
+            "modal-background",
+            "panel-bg",
+            "user-profile-overlay-background",
+        ] {
+            assert!(is_surface(name), "{name}");
+        }
+        for name in [
+            "text-default",
+            "input-border-default",
+            "icon-muted",
+            "white",
+        ] {
+            assert!(!is_surface(name), "{name}");
+        }
+        for name in SURFACE_SOURCES {
+            assert!(is_surface(name), "{name}");
+        }
     }
 
     #[test]

@@ -45,6 +45,41 @@ pub struct FolderGrid {
     /// Whether [`Self::grid`] takes [`MEDIA_BADGE`] as a `&str` just before
     /// `cx`, which the folder hands it since 2.0.100825.
     pub takes_name: bool,
+    /// Windows x64 only: `drop_in_place::<ImageSource>(&mut source)`, which a layer
+    /// [`Self::layer`] does not take is dropped with (the layer starts with its source). The
+    /// grid returns a finished element, not the mask, so a hook cannot push a picture onto the
+    /// mask the grid builds: it takes over the grid's own `layer` calls instead.
+    #[serde(default)]
+    pub drop_source: Option<usize>,
+    /// Windows x64 only: the grid's resolver of a server's icon, `fn(out: &mut ImageSource, icon:
+    /// *const u8, size: f32, usize) -> out`, which writes an `ImageSource` whose first dword is
+    /// -1 for a server without an icon. That server takes a text fallback the grid pushes
+    /// through no [`Self::layer`] (2.0.101321, a test account's servers had no icon), so a hook
+    /// answers every server's resolver with the picture's source and the grid pushes a layer
+    /// for each.
+    #[serde(default)]
+    pub icon_source: Option<usize>,
+    /// Windows x64 only: how the folder's renderer draws a fully open folder, where a hook can
+    /// draw a closed one the same way (the folder's own glyph, in the folder's colour) instead
+    /// of this grid.
+    #[serde(default)]
+    pub glyph: Option<GlyphCall>,
+}
+
+/// The call of the folder's renderer that builds the open folder's glyph, `fn(out, props, cx_ref)
+/// -> out`, into the slot the closed folder's grid is built into: `lea rcx, [rbp + out]; lea rdx,
+/// [rbp + props]; mov r8, [rbp + cx_ref]; call glyph` in a frame addressed by `rbp`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GlyphCall {
+    /// The glyph's builder.
+    pub glyph: usize,
+    /// The renderer's code, `start..end`: where a call of the grid comes from.
+    pub caller: (usize, usize),
+    /// The frame offsets (from `rbp`) of the builder's result slot, its props and the word that
+    /// holds the reference to the context.
+    pub out: isize,
+    pub props: isize,
+    pub cx_ref: isize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -118,6 +153,12 @@ impl FolderGrid {
              {LAYER_BYTES:#x} from {SOURCE_BYTES:#x}",
                 layout.size, layout.source, layout.fields
             ));
+        }
+        if isa == (Isa::X86_64 { win64: true }) && self.drop_source.is_none() {
+            return Err("the folder grid's layer has no drop to take it over with".to_owned());
+        }
+        if isa == (Isa::X86_64 { win64: true }) && self.icon_source.is_none() {
+            return Err("the folder grid has no resolver of a server's icon".to_owned());
         }
         let id = if let Some(id) = self.id {
             id
@@ -227,6 +268,10 @@ pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
     crate::locate::entry_hookable(ix, grid)?;
 
     let (layer, mut layout) = layer_push(ix, grid)?;
+    crate::locate::entry_hookable(ix, layer)?;
+    let drop_source = drop_source(ix, layer)?;
+    let icon_source = icon_source(ix, grid)?;
+    let glyph = glyph_call(ix, folders, grid).unwrap_or(None);
     let (size, mask_size) = push_sizes(ix, layer)?;
     let least = layout.fields + 2 * FIELDS;
     if size < least {
@@ -259,7 +304,165 @@ pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
         folder_id,
         id,
         takes_name,
+        drop_source,
+        icon_source,
+        glyph,
     })
+}
+
+/// How many funclets after `BlobMask::layer` are looked at.
+const FUNCLETS: usize = 4;
+/// The longest funclet, in bytes: it loads one frame slot and calls one function.
+const FUNCLET_BYTES: usize = 0x40;
+
+/// On Windows x64, `drop_in_place::<ImageSource>`: `layer` unwinds a panic with two funclets, one
+/// dropping the layer it was given and one the mask, whose drop loops over its layers (0x38 bytes
+/// each) calling the first's. The layer's drop is the one callee another funclet's callee also calls.
+fn drop_source(ix: &Index<'_>, layer: usize) -> Found<Option<usize>> {
+    if ix.isa != (Isa::X86_64 { win64: true }) {
+        return Ok(None);
+    }
+    let mut callees = Vec::new();
+    let mut next = ix.func(layer)?.next();
+    for _ in 0..FUNCLETS {
+        let Some(func) = next else { break };
+        let calls = func.calls();
+        if func.size() > FUNCLET_BYTES || calls.len() != 1 {
+            break;
+        }
+        callees.push(calls[0]);
+        next = func.next();
+    }
+    let mut drops = callees
+        .iter()
+        .copied()
+        .filter(|&callee| {
+            callees.iter().any(|&other| {
+                other != callee
+                    && ix
+                        .func(other)
+                        .is_ok_and(|func| func.calls().contains(&callee))
+            })
+        })
+        .collect::<Vec<_>>();
+    drops.sort_unstable();
+    drops.dedup();
+    one(
+        &format!("the drop of a layer {layer:#x} unwinds with"),
+        &drops,
+    )
+    .map(Some)
+}
+
+/// `lea rcx, [rbp + disp32]`.
+const LEA_RCX_RBP: [u8; 3] = [0x48, 0x8D, 0x8D];
+/// `lea rdx, [rbp + disp32]`.
+const LEA_RDX_RBP: [u8; 3] = [0x48, 0x8D, 0x95];
+/// `mov r8, [rbp + disp32]`.
+const MOV_R8_RBP: [u8; 3] = [0x4C, 0x8B, 0x85];
+/// How far before a call of the grid its `lea rcx, [rbp + out]` is looked for.
+const OUT_REACH: usize = 0x40;
+
+fn disp32(bytes: &[u8]) -> Option<isize> {
+    let bytes: [u8; 4] = bytes.get(..4)?.try_into().ok()?;
+    Some(i32::from_le_bytes(bytes) as isize)
+}
+
+/// The glyph call of the folder's renderer `folders` that builds into the slot a call of `grid`
+/// does: the one call, other than the grid's, of the form [`GlyphCall`] describes whose result
+/// slot is a result slot of a call of the grid. `None` unless there is exactly one such builder
+/// with one props slot and one context slot.
+fn glyph_call(ix: &Index<'_>, folders: usize, grid: usize) -> Found<Option<GlyphCall>> {
+    if ix.isa != (Isa::X86_64 { win64: true }) {
+        return Ok(None);
+    }
+    let func = ix.func(folders)?;
+    let calls = func.calls_at();
+    let mut grid_outs = Vec::new();
+    for &(site, callee) in &calls {
+        if callee != grid {
+            continue;
+        }
+        let Some(code) = ix
+            .image
+            .read(site.saturating_sub(OUT_REACH), OUT_REACH.min(site))
+        else {
+            continue;
+        };
+        if let Some(at) = code.windows(3).rposition(|w| w == LEA_RCX_RBP)
+            && let Some(out) = disp32(&code[at + 3..])
+        {
+            grid_outs.push(out);
+        }
+    }
+    let mut found = Vec::new();
+    for &(site, callee) in &calls {
+        if callee == grid {
+            continue;
+        }
+        let Some(code) = ix.image.read(site.saturating_sub(21), 21.min(site)) else {
+            continue;
+        };
+        if code.len() != 21
+            || code[..3] != LEA_RCX_RBP
+            || code[7..10] != LEA_RDX_RBP
+            || code[14..17] != MOV_R8_RBP
+        {
+            continue;
+        }
+        let (Some(out), Some(props), Some(cx_ref)) =
+            (disp32(&code[3..]), disp32(&code[10..]), disp32(&code[17..]))
+        else {
+            continue;
+        };
+        if grid_outs.contains(&out) {
+            found.push((callee, out, props, cx_ref));
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    Ok(match found[..] {
+        [(glyph, out, props, cx_ref)] => Some(GlyphCall {
+            glyph,
+            caller: (func.start, func.end),
+            out,
+            props,
+            cx_ref,
+        }),
+        _ => None,
+    })
+}
+
+/// `cmp dword ptr [rbp + disp32], -1`, which the grid does on the icon source it just resolved.
+const CMP_NONE: [u8; 2] = [0x83, 0xBD];
+/// How far past a call (its first byte) that compare comes, at most.
+const CMP_REACH: usize = 0x28;
+
+/// The icon resolver of the grid on Windows x64: the one callee after which the grid compares a
+/// frame word of the result with -1 (no icon), at each of its calls.
+fn icon_source(ix: &Index<'_>, grid: usize) -> Found<Option<usize>> {
+    if ix.isa != (Isa::X86_64 { win64: true }) {
+        return Ok(None);
+    }
+    let mut callees = ix
+        .func(grid)?
+        .calls_at()
+        .into_iter()
+        .filter(|&(site, _)| {
+            ix.image.read(site + 5, CMP_REACH).is_some_and(|code| {
+                code.windows(CMP_NONE.len() + 5)
+                    .any(|w| w[..2] == CMP_NONE && w[6] == 0xFF)
+            })
+        })
+        .map(|(_, callee)| callee)
+        .collect::<Vec<_>>();
+    callees.sort_unstable();
+    callees.dedup();
+    one(
+        &format!("the resolver of a server's icon the grid {grid:#x} compares with none"),
+        &callees,
+    )
+    .map(Some)
 }
 
 /// The one call in `grid` taking a frame slot that holds a layer.

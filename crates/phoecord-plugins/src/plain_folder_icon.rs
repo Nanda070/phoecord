@@ -24,7 +24,7 @@ impl PlainFolderIcon {
             PLUGIN_ID,
             "PlainFolderIcon",
             env!("CARGO_PKG_VERSION"),
-            "A folder picture instead of the small server icons in a collapsed folder (Phoenix; off on Discord 2.0 / Stable for now)",
+            "A folder picture instead of the small server icons in a collapsed folder (Phoenix)",
         );
         m.authors = vec!["Cheterin Group".into()];
         m.vencord = Some("PlainFolderIcon".into());
