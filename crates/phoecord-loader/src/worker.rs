@@ -598,6 +598,8 @@ pub fn prepare_macos_views(
     chat_bar_surface(&mut hooks, scan, base, log);
     #[cfg(target_arch = "aarch64")]
     prepare_mac_panel_stack(set, scan, base, log);
+    title_bar_surface(&mut hooks, scan, base, log);
+    title_bar_surface(&mut hooks, scan, base, log);
     call_timer_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
@@ -4378,6 +4380,18 @@ pub fn background_surface(
     BACKGROUND_ON.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// A hook of the title bar's render put on the root view's (macOS): the element it adds to is the
+/// root's content element, [`crate::hooks::overlay::APP_CONTENT`] into its output.
+struct OnRootContent<H>(H);
+
+impl<H: crate::hooks::view_wrap::ViewHook> crate::hooks::view_wrap::ViewHook for OnRootContent<H> {
+    fn after(&self, call: &crate::hooks::view_wrap::RenderCall) {
+        let mut content = *call;
+        content.out += crate::hooks::overlay::APP_CONTENT;
+        self.0.after(&content);
+    }
+}
+
 /// Plugin buttons in the title bar (#541), on `ChromeView`'s render beside the toolbox:
 /// registered when a plugin of [`TITLE_BAR_PLUGINS`] is on at start and the element, text, style
 /// (with its layout) and click functions are found. Says in the log why it stays off.
@@ -4467,7 +4481,13 @@ pub fn title_bar_surface(
     let surface = unsafe {
         title_bar::TitleBarHook::new(crate::hooks::ProcessMemory, builders, buttons, frames, out)
     };
-    hooks.add(crate::found::View::WindowChrome, surface);
+    // On macOS `ChromeView`'s render is not located (arm64): the root view spans the title bar, so
+    // the row is pinned over it at the same place.
+    if cfg!(target_os = "macos") {
+        hooks.add(crate::found::View::App, OnRootContent(surface));
+    } else {
+        hooks.add(crate::found::View::WindowChrome, surface);
+    }
     log.log(&format!(
         "title bar buttons: on the title bar ({})",
         wanted.join(", ")
