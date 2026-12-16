@@ -264,6 +264,9 @@ fn remove_own_ca_files(env: &Env, entries: &[Entry], report: &mut UninstallRepor
     for name in [
         "dev-token",
         "launch.log",
+        "proxy.log",
+        "proxy.log.old",
+        phoecord_core::verbose::MARKER,
         "onboarded",
         crate::discord_autostart::OPT_OUT_FILE,
     ] {
