@@ -547,6 +547,7 @@ gui-onboard-done-sub = PhoeCord will be set up for { $name }. It takes a few sec
 gui-credits = Credits
 gui-credits-pdstheme = Themes: PDSTheme by PrikolProvider (MIT)
 gui-credits-simple-icons = Account icons: Simple Icons (CC0)
+gui-credits-midnight = Midnight theme: Midnight by refact0r (MIT)
 
 # Loader install and reinstall (1.5.6)
 cli-step-loader-wanted = loader opt-in for Discord { $channel }

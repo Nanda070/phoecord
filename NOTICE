@@ -23,6 +23,10 @@ Exceptions and third-party notices:
   MIT-licensed, as are its UI sounds in
   crates/phoecord-installer-gui/assets/sounds/pdstheme/; its notice is kept in
   LICENSES/MIT-pdstheme.txt.
+- The built-in Midnight theme (themes/midnight.toml) and the excerpt of its module read by the
+  theme import (crates/phoecord-loader/src/theme/midnight/) are from Midnight 2.1.1 by refact0r
+  (https://github.com/refact0r/midnight-discord, commit fe87a211), MIT-licensed; its notice is
+  kept in LICENSES/MIT-midnight-discord.txt.
 - The account icons in crates/phoecord-plugins/assets/connections/ are marks from
   Simple Icons (https://github.com/simple-icons/simple-icons, release 16.40.0),
   dedicated to the public domain under CC0 1.0 (LICENSES/CC0-simple-icons.txt),
