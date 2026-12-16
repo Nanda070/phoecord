@@ -122,6 +122,7 @@ mod install {
     use crate::hook::{HookError, HookSet};
     use std::cell::Cell;
     use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// `grid(out, id, color, guilds, count, badge, slide, usize, usize, cx) -> out`, Win64 (the
     /// slide takes its own stack slot).
@@ -192,6 +193,19 @@ mod install {
         static PUSHED: Cell<u32> = const { Cell::new(OUTSIDE) };
     }
 
+    /// Which first lines were logged (see [`said`]).
+    static SAID: [AtomicBool; 4] = [const { AtomicBool::new(false) }; 4];
+
+    /// Logs `line` the first time for `which`: 0 the grid ran, 1 `layer` ran inside the grid, 2
+    /// `layer` ran outside it, 3 the grid ended (with how many layers it pushed). The first live
+    /// run (2.0.101321) showed the stock icons with no line to say which of these did not
+    /// happen.
+    fn said(which: usize, line: impl FnOnce() -> String) {
+        if !SAID[which].swap(true, Ordering::AcqRel) {
+            crate::log::Logger::from_env().log(&format!("plain_folder_icon: {}", line()));
+        }
+    }
+
     /// A buffer with the alignment the client's values have.
     #[repr(C, align(16))]
     struct Buf<const N: usize>([u8; N]);
@@ -247,10 +261,12 @@ mod install {
     }
 
     /// Runs the grid with the thread marked as inside it, and puts the mark back as it was.
-    fn inside<R>(run: impl FnOnce() -> R) -> R {
+    fn inside<R>(count: usize, slide: f32, run: impl FnOnce() -> R) -> R {
+        said(0, || format!("the grid ran ({count} servers, slide {slide})"));
         let before = PUSHED.replace(0);
         let result = run();
-        PUSHED.set(before);
+        let pushed = PUSHED.replace(before);
+        said(3, || format!("the grid pushed {pushed} layers"));
         result
     }
 
@@ -277,7 +293,9 @@ mod install {
             return out;
         };
         // SAFETY: the original with the client's own arguments.
-        inside(|| unsafe { original(out, id, color, guilds, count, badge, slide, a, b, cx) })
+        inside(count, slide, || unsafe {
+            original(out, id, color, guilds, count, badge, slide, a, b, cx)
+        })
     }
 
     /// The detour where the grid also takes the badge's name (Discord 2.0.x).
@@ -303,7 +321,7 @@ mod install {
             return out;
         };
         // SAFETY: as in `grid`.
-        inside(|| unsafe {
+        inside(count, slide, || unsafe {
             original(
                 out, id, color, guilds, count, badge, slide, a, b, name, name_len, cx,
             )
@@ -320,9 +338,11 @@ mod install {
         };
         let pushed = PUSHED.get();
         if pushed == OUTSIDE {
+            said(2, || "layer ran outside the grid".to_string());
             // SAFETY: the client's own call.
             return unsafe { (state.layer)(out, this, layer) };
         }
+        said(1, || "layer ran inside the grid".to_string());
         PUSHED.set(pushed.saturating_add(1).min(OUTSIDE - 1));
         // SAFETY: `layer` is the layer the grid moves into this call, which owns it: the push it
         // would have made moves it into the mask, so dropping it here is the only release.
