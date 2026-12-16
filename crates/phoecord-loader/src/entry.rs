@@ -2153,8 +2153,10 @@ fn install_plain_folder_icon(log: &Logger) -> bool {
                 return false;
             }
         };
-        let Some(drop_source) = g.drop_source else {
-            log.log(&format!("{id}: off (no drop of a layer's picture found)"));
+        let (Some(drop_source), Some(icon_source)) = (g.drop_source, g.icon_source) else {
+            log.log(&format!(
+                "{id}: off (no drop of a layer's picture or resolver of a server's icon found)"
+            ));
             return false;
         };
         let layout = plain_folder_icon::Layout {
@@ -2175,6 +2177,7 @@ fn install_plain_folder_icon(log: &Logger) -> bool {
             layer: base + g.layer,
             source: base + g.source,
             drop_source: base + drop_source,
+            icon_source: base + icon_source,
         };
         let installed = match crate::hook::global().lock() {
             // SAFETY: the grid, `BlobMask::layer` and `ImageSource::from` are the unique matches

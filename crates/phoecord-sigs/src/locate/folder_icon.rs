@@ -51,6 +51,14 @@ pub struct FolderGrid {
     /// mask the grid builds: it takes over the grid's own `layer` calls instead.
     #[serde(default)]
     pub drop_source: Option<usize>,
+    /// Windows x64 only: the grid's resolver of a server's icon, `fn(out: &mut ImageSource, icon:
+    /// *const u8, size: f32, usize) -> out`, which writes an `ImageSource` whose first dword is
+    /// -1 for a server without an icon. That server takes a text fallback the grid pushes
+    /// through no [`Self::layer`] (2.0.101321, a test account's servers had no icon), so a hook
+    /// answers every server's resolver with the picture's source and the grid pushes a layer
+    /// for each.
+    #[serde(default)]
+    pub icon_source: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -127,6 +135,9 @@ impl FolderGrid {
         }
         if isa == (Isa::X86_64 { win64: true }) && self.drop_source.is_none() {
             return Err("the folder grid's layer has no drop to take it over with".to_owned());
+        }
+        if isa == (Isa::X86_64 { win64: true }) && self.icon_source.is_none() {
+            return Err("the folder grid has no resolver of a server's icon".to_owned());
         }
         let id = if let Some(id) = self.id {
             id
@@ -238,6 +249,7 @@ pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
     let (layer, mut layout) = layer_push(ix, grid)?;
     crate::locate::entry_hookable(ix, layer)?;
     let drop_source = drop_source(ix, layer)?;
+    let icon_source = icon_source(ix, grid)?;
     let (size, mask_size) = push_sizes(ix, layer)?;
     let least = layout.fields + 2 * FIELDS;
     if size < least {
@@ -271,6 +283,7 @@ pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
         id,
         takes_name,
         drop_source,
+        icon_source,
     })
 }
 
@@ -314,6 +327,38 @@ fn drop_source(ix: &Index<'_>, layer: usize) -> Found<Option<usize>> {
     one(
         &format!("the drop of a layer {layer:#x} unwinds with"),
         &drops,
+    )
+    .map(Some)
+}
+
+/// `cmp dword ptr [rbp + disp32], -1`, which the grid does on the icon source it just resolved.
+const CMP_NONE: [u8; 2] = [0x83, 0xBD];
+/// How far past a call (its first byte) that compare comes, at most.
+const CMP_REACH: usize = 0x28;
+
+/// The icon resolver of the grid on Windows x64: the one callee after which the grid compares a
+/// frame word of the result with -1 (no icon), at each of its calls.
+fn icon_source(ix: &Index<'_>, grid: usize) -> Found<Option<usize>> {
+    if ix.isa != (Isa::X86_64 { win64: true }) {
+        return Ok(None);
+    }
+    let mut callees = ix
+        .func(grid)?
+        .calls_at()
+        .into_iter()
+        .filter(|&(site, _)| {
+            ix.image.read(site + 5, CMP_REACH).is_some_and(|code| {
+                code.windows(CMP_NONE.len() + 5)
+                    .any(|w| w[..2] == CMP_NONE && w[6] == 0xFF)
+            })
+        })
+        .map(|(_, callee)| callee)
+        .collect::<Vec<_>>();
+    callees.sort_unstable();
+    callees.dedup();
+    one(
+        &format!("the resolver of a server's icon the grid {grid:#x} compares with none"),
+        &callees,
     )
     .map(Some)
 }
