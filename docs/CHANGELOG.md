@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- NoMosaic on Stable 2.0.101652: Discord closed (crash 0xC0000409) when it drew a message with several pictures. The locator took the stride of another list of the mosaic's model (0x238 bytes) for its items' (0x2d8), so the detour handed the client a pointer into the middle of an item. The stride is now checked against the fields the mosaic reads of an item and taken from the items' own slice when it falls short; reproduced and traced from the crash dumps, the fix not yet checked live.
+
 ## [1.3.2] - 2026-12-16
 
 Linux Stable 2.0.101652: the server menu's PhoeCord submenu, banner clicks and SpotifyTweaks' keepPlayingInVoice; Linux MessageClickActions no longer selects the word it double clicks (thanks mKonic); a macOS thread race while patching fixed.
