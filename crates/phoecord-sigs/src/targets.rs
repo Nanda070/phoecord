@@ -1145,6 +1145,24 @@ impl Targets {
                     .map(|&v| format!("{v:#010x}"))
                     .map_err(Clone::clone),
             ),
+            (
+                "element_ids",
+                self.element_ids
+                    .as_ref()
+                    .map(|e| {
+                        format!(
+                            "div layout {:#010x}, children {:#010x}, element id +{:#x}, \
+                             interactivity +{:#x}, ID stack {:x?}, names {:x?}",
+                            e.layout.div_layout,
+                            e.layout.children_layout,
+                            e.layout.element_id,
+                            e.interactivity,
+                            e.layout.id_stack,
+                            e.layout.names
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
         ]
     }
 
