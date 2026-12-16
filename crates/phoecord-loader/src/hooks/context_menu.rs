@@ -56,6 +56,31 @@ use std::time::Duration;
 pub use super::menu_sink::{Item, MenuSink};
 pub use grow::Anchor;
 
+/// Saves the System V argument registers (`rdi`..`r9`, `xmm0`..`xmm7`) around a call of `$hook`
+/// with `$setup` moving its arguments in, then leaves the registers as they came. Six pushes and
+/// `0x88` keep the stack aligned. Defined before `grow`, whose Linux entries use it too.
+#[cfg(target_os = "linux")]
+macro_rules! sysv_saved {
+    ($($setup:literal),*; $hook:literal) => {
+        concat!(
+            "push rdi\n", "push rsi\n", "push rdx\n", "push rcx\n", "push r8\n", "push r9\n",
+            "sub rsp, 0x88\n",
+            "movdqu [rsp], xmm0\n", "movdqu [rsp + 0x10], xmm1\n",
+            "movdqu [rsp + 0x20], xmm2\n", "movdqu [rsp + 0x30], xmm3\n",
+            "movdqu [rsp + 0x40], xmm4\n", "movdqu [rsp + 0x50], xmm5\n",
+            "movdqu [rsp + 0x60], xmm6\n", "movdqu [rsp + 0x70], xmm7\n",
+            $($setup, "\n",)*
+            "call ", $hook, "\n",
+            "movdqu xmm0, [rsp]\n", "movdqu xmm1, [rsp + 0x10]\n",
+            "movdqu xmm2, [rsp + 0x20]\n", "movdqu xmm3, [rsp + 0x30]\n",
+            "movdqu xmm4, [rsp + 0x40]\n", "movdqu xmm5, [rsp + 0x50]\n",
+            "movdqu xmm6, [rsp + 0x60]\n", "movdqu xmm7, [rsp + 0x70]\n",
+            "add rsp, 0x88\n",
+            "pop r9\n", "pop r8\n", "pop rcx\n", "pop rdx\n", "pop rsi\n", "pop rdi\n",
+        )
+    };
+}
+
 mod grow;
 
 /// Where a menu's ids come from.
@@ -941,31 +966,6 @@ unsafe extern "C" fn dispatch_entry() {
         hook = sym on_dispatch,
         original = sym DISPATCH_ORIGINAL,
     );
-}
-
-/// Saves the System V argument registers (`rdi`..`r9`, `xmm0`..`xmm7`) around a call of `$hook`
-/// with `$setup` moving its arguments in, then leaves the registers as they came. Six pushes and
-/// `0x88` keep the stack aligned.
-#[cfg(target_os = "linux")]
-macro_rules! sysv_saved {
-    ($($setup:literal),*; $hook:literal) => {
-        concat!(
-            "push rdi\n", "push rsi\n", "push rdx\n", "push rcx\n", "push r8\n", "push r9\n",
-            "sub rsp, 0x88\n",
-            "movdqu [rsp], xmm0\n", "movdqu [rsp + 0x10], xmm1\n",
-            "movdqu [rsp + 0x20], xmm2\n", "movdqu [rsp + 0x30], xmm3\n",
-            "movdqu [rsp + 0x40], xmm4\n", "movdqu [rsp + 0x50], xmm5\n",
-            "movdqu [rsp + 0x60], xmm6\n", "movdqu [rsp + 0x70], xmm7\n",
-            $($setup, "\n",)*
-            "call ", $hook, "\n",
-            "movdqu xmm0, [rsp]\n", "movdqu xmm1, [rsp + 0x10]\n",
-            "movdqu xmm2, [rsp + 0x20]\n", "movdqu xmm3, [rsp + 0x30]\n",
-            "movdqu xmm4, [rsp + 0x40]\n", "movdqu xmm5, [rsp + 0x50]\n",
-            "movdqu xmm6, [rsp + 0x60]\n", "movdqu xmm7, [rsp + 0x70]\n",
-            "add rsp, 0x88\n",
-            "pop r9\n", "pop r8\n", "pop rcx\n", "pop rdx\n", "pop rsi\n", "pop rdi\n",
-        )
-    };
 }
 
 /// Linux: the build call's context is its second argument (`rsi`) and the weak pair its third

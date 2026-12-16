@@ -2514,7 +2514,9 @@ pub fn prepare_unix_menus(
         .is_some_and(|l| l.menu_push_grows.as_ref().ok() == Some(&true));
     if grows {
         if cfg!(target_os = "macos") {
-            log.log("context menu: off (the menu builders inline their push; no arm64 entries yet)");
+            log.log(
+                "context menu: off (the menu builders inline their push; no arm64 entries yet)",
+            );
             return None;
         }
         log.log("context menu: the menu builders inline their push; PhoeCord's entries go into the built menus");

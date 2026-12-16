@@ -242,46 +242,15 @@ rows_slot!(rows_entry_0, ROWS_ORIGINAL_0, "0");
 rows_slot!(rows_entry_1, ROWS_ORIGINAL_1, "1");
 
 /// Linux (System V): the rows pass takes `(out, &Vec)`, so the Vec is in `rsi`, which
-/// [`on_rows`] takes as it comes; `rdi`..`r9` and `xmm0`..`xmm7` are kept around the hook. Six
-/// pushes and `0x88` keep the stack aligned.
+/// [`on_rows`] takes as it comes; `rdi`..`r9` and `xmm0`..`xmm7` are kept around the hook
+/// (`sysv_saved!`).
 #[cfg(target_os = "linux")]
 macro_rules! rows_slot {
     ($entry:ident, $original:ident, $index:literal) => {
         #[unsafe(naked)]
         pub(super) unsafe extern "C" fn $entry() {
             std::arch::naked_asm!(
-                "push rdi",
-                "push rsi",
-                "push rdx",
-                "push rcx",
-                "push r8",
-                "push r9",
-                "sub rsp, 0x88",
-                "movdqu [rsp], xmm0",
-                "movdqu [rsp + 0x10], xmm1",
-                "movdqu [rsp + 0x20], xmm2",
-                "movdqu [rsp + 0x30], xmm3",
-                "movdqu [rsp + 0x40], xmm4",
-                "movdqu [rsp + 0x50], xmm5",
-                "movdqu [rsp + 0x60], xmm6",
-                "movdqu [rsp + 0x70], xmm7",
-                concat!("mov edi, ", $index),
-                "call {hook}",
-                "movdqu xmm0, [rsp]",
-                "movdqu xmm1, [rsp + 0x10]",
-                "movdqu xmm2, [rsp + 0x20]",
-                "movdqu xmm3, [rsp + 0x30]",
-                "movdqu xmm4, [rsp + 0x40]",
-                "movdqu xmm5, [rsp + 0x50]",
-                "movdqu xmm6, [rsp + 0x60]",
-                "movdqu xmm7, [rsp + 0x70]",
-                "add rsp, 0x88",
-                "pop r9",
-                "pop r8",
-                "pop rcx",
-                "pop rdx",
-                "pop rsi",
-                "pop rdi",
+                sysv_saved!($index; "{hook}"),
                 "jmp qword ptr [rip + {original}]",
                 hook = sym on_rows,
                 original = sym $original,
@@ -290,9 +259,9 @@ macro_rules! rows_slot {
     };
 }
 #[cfg(target_os = "linux")]
-rows_slot!(rows_entry_0, ROWS_ORIGINAL_0, "0");
+rows_slot!(rows_entry_0, ROWS_ORIGINAL_0, "mov edi, 0");
 #[cfg(target_os = "linux")]
-rows_slot!(rows_entry_1, ROWS_ORIGINAL_1, "1");
+rows_slot!(rows_entry_1, ROWS_ORIGINAL_1, "mov edi, 1");
 
 /// Grow mode has no arm64 entries yet: `prepare` refuses its targets on macOS.
 #[cfg(target_os = "macos")]
@@ -382,39 +351,7 @@ pub(super) unsafe extern "C" fn build_entry_after() {
 #[unsafe(naked)]
 pub(super) unsafe extern "C" fn build_entry_after() {
     std::arch::naked_asm!(
-        "push rdi",
-        "push rsi",
-        "push rdx",
-        "push rcx",
-        "push r8",
-        "push r9",
-        "sub rsp, 0x88",
-        "movdqu [rsp], xmm0",
-        "movdqu [rsp + 0x10], xmm1",
-        "movdqu [rsp + 0x20], xmm2",
-        "movdqu [rsp + 0x30], xmm3",
-        "movdqu [rsp + 0x40], xmm4",
-        "movdqu [rsp + 0x50], xmm5",
-        "movdqu [rsp + 0x60], xmm6",
-        "movdqu [rsp + 0x70], xmm7",
-        "mov rdi, rsi",
-        "mov rsi, rdx",
-        "call {ids}",
-        "movdqu xmm0, [rsp]",
-        "movdqu xmm1, [rsp + 0x10]",
-        "movdqu xmm2, [rsp + 0x20]",
-        "movdqu xmm3, [rsp + 0x30]",
-        "movdqu xmm4, [rsp + 0x40]",
-        "movdqu xmm5, [rsp + 0x50]",
-        "movdqu xmm6, [rsp + 0x60]",
-        "movdqu xmm7, [rsp + 0x70]",
-        "add rsp, 0x88",
-        "pop r9",
-        "pop r8",
-        "pop rcx",
-        "pop rdx",
-        "pop rsi",
-        "pop rdi",
+        sysv_saved!("mov rdi, rsi", "mov rsi, rdx"; "{ids}"),
         "push rbx",
         "sub rsp, 0x40",
         "mov rbx, rdi",
