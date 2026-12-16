@@ -26,6 +26,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - macOS (Apple Silicon): the plugins' chat bar buttons. Checked live on 2.0.101321 with SilentMessageToggle.
+- macOS (Apple Silicon): CallTimer's time on the voice panel. The proxy tells the loader how long the call has run (`call.get`). Checked live on 2.0.101321.
 
 ## [1.3.4] - 2026-12-16
 
