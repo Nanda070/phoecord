@@ -7,6 +7,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - USRBG: animated banners (GIFs) play again instead of showing their first frame (thanks FedericoDalessandro, #987). Checked live on Stable 2.0.101652.
+- FakeNitro: the emoji picker unlocks on clients that check the account's `perks` (macOS 2.0.101321), not only the Nitro tier.
+- USRBG: animated banners (GIFs) play again instead of showing their first frame (thanks FedericoDalessandro, #987). Not run live yet.
 
 ## [1.3.3] - 2026-12-16
 
