@@ -537,3 +537,23 @@ fn element_rules_on(name: &str, ix: &Index<'_>, must: bool) {
     starts.dedup();
     assert_eq!(starts.len(), code.len(), "{name}: {code:x?}");
 }
+
+/// The element ID recorder's bounds (layout bounds): GPUI's `TaffyLayoutEngine::layout_bounds`
+/// is the one function that can panic in GPUI's `taffy.rs` and calls itself (`0x149d83c50` on
+/// Stable 2.0.101321, image base `0x140000000`).
+#[test]
+fn the_layout_bounds_are_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        let found = phoecord_sigs::locate::elements::layout_bounds(&ix)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        eprintln!("{name}: layout bounds {found:#x}");
+    }
+}

@@ -422,6 +422,7 @@ mod tests {
             element_rules: Err("not in this test".into()),
             add_fonts: Err("not in this test".into()),
             window_refresh: Err("not in this test".into()),
+            layout_bounds: Err("not in this test".into()),
             table: Vec::new(),
             layouts: phoecord_sigs::table::Layouts::missed("not in this test"),
         }

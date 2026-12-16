@@ -1546,6 +1546,12 @@ pub const LOCATORS: &[Locator] = &[
     },
     #[cfg(desktop_locators)]
     Locator {
+        name: "layout bounds",
+        families: DESKTOP,
+        run: |ix| elements::layout_bounds(ix).map(|func| format!("{func:#x}")),
+    },
+    #[cfg(desktop_locators)]
+    Locator {
         name: "element styles",
         families: DESKTOP,
         run: |ix| {

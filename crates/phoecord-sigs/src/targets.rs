@@ -239,6 +239,11 @@ pub struct Targets {
     /// [`Targets::report`] like `element_ids`.
     #[serde(default = "window_refresh_not_run")]
     pub window_refresh: Found<WindowRefresh>,
+    /// GPUI's `TaffyLayoutEngine::layout_bounds` RVA (`locate::elements::layout_bounds`): the
+    /// element ID recorder reads each container's laid-out bounds from what it returns. Kept apart
+    /// from [`Targets::report`] like `element_ids`.
+    #[serde(default = "not_run")]
+    pub layout_bounds: Found<usize>,
 }
 
 fn window_refresh_not_run() -> Found<WindowRefresh> {
@@ -805,6 +810,7 @@ impl Targets {
             element_rules: Err(not_x86()),
             add_fonts: Err(not_x86()),
             window_refresh: Err(not_x86()),
+            layout_bounds: Err(not_x86()),
         }
     }
 
@@ -989,6 +995,7 @@ impl Targets {
                 set_dirty: rva(w.set_dirty),
                 ..w
             }),
+            layout_bounds: crate::locate::elements::layout_bounds(ix).map(rva),
             layouts: crate::table::Layouts::locate(ix, &rva),
         }
     }
@@ -1239,6 +1246,13 @@ impl Targets {
                             w.set_dirty, w.invalidator, w.refreshing
                         )
                     })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "layout_bounds",
+                self.layout_bounds
+                    .as_ref()
+                    .map(|&v| format!("{v:#010x}"))
                     .map_err(Clone::clone),
             ),
         ]

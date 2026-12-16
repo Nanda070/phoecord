@@ -75,6 +75,27 @@ pub fn element_ids(ix: &Index<'_>) -> Found<ElementIds> {
     })
 }
 
+/// GPUI's layout engine, whose panics name this file.
+const TAFFY_SOURCE: &str = "src/taffy.rs";
+
+/// Locates GPUI's `TaffyLayoutEngine::layout_bounds(&mut self, LayoutId, scale_factor) ->
+/// Bounds<Pixels>`: the one function that can panic in GPUI's [`TAFFY_SOURCE`] and calls itself,
+/// for the parent's bounds it adds its origin to. What it returns is the node's absolute bounds in
+/// the window, `[x, y, width, height]` in logical pixels (divided by the scale factor), which it
+/// caches for the frame. On Stable 2.0.101321 (Win64) it takes `(&mut Bounds, &mut self,
+/// LayoutId, _, scale_factor)` and returns the `&mut Bounds`.
+pub fn layout_bounds(ix: &Index<'_>) -> Found<usize> {
+    let found = ix
+        .source(TAFFY_SOURCE)
+        .iter()
+        .filter(|func| func.calls().contains(&func.start))
+        .map(|func| func.start)
+        .collect::<Vec<_>>();
+    let start = only(found, "TaffyLayoutEngine::layout_bounds")?;
+    passes_on(ix, &ix.func(start)?)?;
+    Ok(start)
+}
+
 /// `Window`'s `SmallVec<[ElementId; inline]>` of the IDs from the root down to the element being
 /// laid out or painted.
 #[derive(
