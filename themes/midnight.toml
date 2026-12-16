@@ -458,8 +458,11 @@ css = '''
 
 /* Channel list (with the server's name or the DM search on top): a panel that ends a gap above
    the user panel (58px high). */
-#sidebar-nav {
-    margin: 0 12px 82px 12px;
+#sidebar-nav { padding: 0 12px 82px 12px; background-tint: #00000000; }
+#sidebar-nav::before {
+    content: "";
+    position: absolute;
+    inset: 0 12px 82px 12px;
     background: var(--panel);
     border: var(--border-thickness) solid var(--border-subtle);
     border-radius: 16px;
@@ -504,7 +507,6 @@ css = '''
 
 /* Panel borders on hover (--border-hover). */
 #rail-nav:hover,
-#sidebar-nav:hover,
 #user-panels:hover,
 #chat-pane:hover,
 #member-list-aside:hover,
