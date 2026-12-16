@@ -54,3 +54,5 @@ page-language > root > workspace > app-body > div > rail-nav > div
 page-language > root > workspace > app-title > div > title-bar > div:nth-child(5)
 page-language > root > workspace > app-body > div > chat-pane > div:nth-child(3) > composer-area > div
 page-language > root > mana_foundation::leaf::Leaf > layers-tips > div > div:nth-child(2) > mana_gpui::components::motion::effects::ScaleFade > div > mana-tooltip-of:{} > div > div:nth-child(1)
+page-language > root > div > window-controls > div:nth-child(1) > div:nth-child(1)
+page-language > root > mana_foundation::leaf::Leaf > layers-tips > div > div:nth-child(2) > mana_gpui::components::motion::effects::ScaleFade > div > mana-tooltip-of:{} > div > div:nth-child(2)

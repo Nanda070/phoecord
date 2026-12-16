@@ -320,7 +320,7 @@ white = "hsla(220, 15%, 10%, 1)"
 # | --top-bar-title-position | off | n/a: the titlebar position hides the title |
 # | --subtle-top-bar-title | off | n/a (off) |
 # | --custom-window-controls | on | yes: 14px dots, idle/online/dnd colours, dimmed on hover (opacity 0.7 for brightness(0.7)); no press shrink (transform) |
-# | --window-control-size | 14px | yes: 14px dots, 28px buttons |
+# | --window-control-size | 14px | yes: 14px dots in Phoenix's own 32px buttons (their click areas stay under the dots) |
 # | --custom-dms-icon | custom | yes: Discord's logo hidden, a moon drawn in its place |
 # | --dms-icon-svg-url | Font Awesome 5 solid moon | yes: the same Font Awesome moon, as a glyph (fonts/MidnightMoon.ttf): element rules draw no SVG masks |
 # | --dms-icon-svg-size | 90% | yes: 23px, 90% of 65% of the 40px button |
@@ -396,7 +396,7 @@ css = '''
 
 /* Top bar: --top-bar-height = --gap. Its buttons move to the channel header
    (--top-bar-button-position: titlebar): the title bar becomes the right end of the header's
-   panel, 176px wide (Midnight's --top-bar-right-margin: the room for the inbox, the help button
+   panel, 196px wide (Midnight's --top-bar-right-margin: the room for the inbox, the help button
    and the window controls); back/forward and the title are hidden. */
 #workspace > #app-title { height: 12px; min-height: 12px; max-height: 12px; padding: 0; background: var(--app-frame-background); }
 #app-title > #title-bar-strip { display: none; }
@@ -405,7 +405,7 @@ css = '''
     position: absolute;
     top: 12px;
     right: 12px;
-    width: 176px;
+    width: 196px;
     height: 50px;
     padding: 0 0 0 5px;
     gap: 8px;
@@ -419,24 +419,24 @@ css = '''
 }
 #title-bar #app-title, #nav-back, #nav-forward { display: none; }
 /* The inbox and help buttons: Phoenix pins their row 103px (logical) from the title bar's right
-   end, room for its own window controls, which in the old 146px bar put the inbox outside the
-   bar's left edge and cut the help button in half. They sit left of the dots instead, centred in
-   the 50px band (their row is 32px high). The title bar's two other pinned rows (the hidden
-   title, back and forward) take the same place with nothing in them shown. */
-#title-bar > div:not([id]) { top: 9px; right: 100px; }
+   end, room for its own window controls, which in a 146px bar put the inbox outside the bar's
+   left edge and cut the help button in half. They sit left of the window controls instead (which
+   end 137px from the window's right edge, 125px from the bar's), centred in the 50px band (their
+   row is 32px high). The title bar's two other pinned rows (the hidden title, back and forward)
+   take the same place with nothing in them shown. */
+#title-bar > div:not([id]) { top: 9px; right: 120px; }
 
-/* Window controls (--custom-window-controls: on, --window-control-size: 14px): three dots at
-   the header's right end, 28px apart. */
-#window-controls { position: absolute; top: 21px; right: 21px; width: 84px; height: 32px; padding: 0; gap: 0; }
-#window-controls > div { padding: 0; gap: 0; }
-#win-minimize, #win-maximize, #win-close {
-    width: 28px;
-    height: 32px;
-    padding: 0;
-    align-items: center;
-    justify-content: center;
-    background-tint: #00000000;
-}
+/* Window controls (--custom-window-controls: on, --window-control-size: 14px): a dot in each of
+   Phoenix's own buttons, in the header's right end. The block is moved as a whole (top, right)
+   and nothing inside it is resized: a button's click and hover area is the hitbox of a container
+   inside the block (GPUI's window control areas, which Windows' caption hit test asks), laid
+   out by Phoenix's own sizes, so squeezing the 94px row into 84px and the 32px buttons to 28px
+   left the dots off their buttons (the green dot over the close area). The buttons stay 32px
+   apart, the close dot's centre 35px from the window's right edge (19 + 16), and the 32px row
+   21px down, centred in the 50px band. The divider before the buttons keeps its room, unseen. */
+#window-controls { position: absolute; top: 21px; right: 19px; }
+#window-controls > div > div:not([id]) { opacity: 0; }
+#win-minimize, #win-maximize, #win-close { align-items: center; justify-content: center; background-tint: #00000000; }
 #win-minimize svg, #win-maximize svg, #win-close svg { display: none; }
 #win-minimize::after, #win-maximize::after, #win-close::after { content: ""; width: 14px; height: 14px; border-radius: 7px; }
 #win-minimize::after { background: var(--idle); }
@@ -522,7 +522,7 @@ css = '''
 #channel-header, #friends-header {
     height: 50px;
     min-height: 50px;
-    margin: 0 188px 12px 0;
+    margin: 0 208px 12px 0;
     background: var(--panel);
     border: var(--border-thickness) solid var(--border-subtle);
     border-right-width: 0;
@@ -559,11 +559,15 @@ css = '''
 #composer-area > div:not([id]) { border-radius: 12px; }
 
 /* Tooltips (the server names, "Direct Messages"): Phoenix draws them in its tips layer beside
-   the button, over the channel list's top, in the colour of the DM search box under them, so the
-   two ran together. A 1px border sets the tooltip off. */
+   the button, over the channel list's top, as Discord (and Midnight) do; their colour was the DM
+   search box's under them, so the two ran together. The tooltip is darker than the search box
+   (--bg-4, the islands' colour) with a clearly visible border (--text-5's grey), its arrow in the
+   same colour. */
 #layers-tips ScaleFade > div > div > div > div:nth-child(1) {
-    border: var(--border-thickness) solid var(--border-strong);
+    background: var(--background-base-lowest);
+    border: var(--border-thickness) solid var(--text-muted);
 }
+#layers-tips ScaleFade > div > div > div > div:nth-child(2) svg { color: var(--background-base-lowest); }
 
 /* PhoeCord's own buttons over the title bar (the plugins' title bar buttons, e.g. rmcord and
    QuestMaster, and the toolbox) do not fit a 12px top bar and would be cut in half: they are
