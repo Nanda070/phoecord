@@ -149,6 +149,22 @@ fn the_server_folder_grid_is_found_on_the_given_builds() {
         );
         // The resolver the detour answers with the picture, so every server pushes a layer.
         assert!(found.icon_source.is_some(), "{name}");
+        eprintln!("{name}: glyph {:x?}", found.glyph);
+        // The renderer draws an open folder with the glyph builder, which a hook draws a closed
+        // folder with, into the slot the grid's result goes to.
+        let glyph = found
+            .glyph
+            .unwrap_or_else(|| panic!("{name}: no glyph call"));
+        assert!(glyph.glyph != found.grid, "{name}");
+        // The renderer is the grid's caller, not the grid.
+        assert!(
+            !(glyph.caller.0..glyph.caller.1).contains(&found.grid),
+            "{name}"
+        );
+        assert!(
+            glyph.out != glyph.props && glyph.props != glyph.cx_ref,
+            "{name}"
+        );
     }
 }
 

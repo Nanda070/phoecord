@@ -2178,6 +2178,13 @@ fn install_plain_folder_icon(log: &Logger) -> bool {
             source: base + g.source,
             drop_source: base + drop_source,
             icon_source: base + icon_source,
+            glyph: g.glyph.map(|g| plain_folder_icon::Glyph {
+                build: base + g.glyph,
+                caller: base + g.caller.0..base + g.caller.1,
+                out: g.out,
+                props: g.props,
+                cx_ref: g.cx_ref,
+            }),
         };
         let installed = match crate::hook::global().lock() {
             // SAFETY: the grid, `BlobMask::layer` and `ImageSource::from` are the unique matches
@@ -2195,8 +2202,16 @@ fn install_plain_folder_icon(log: &Logger) -> bool {
         match installed {
             Ok(()) => {
                 log.log(&format!(
-                    "{id}: patched (mask {:#x}, layer {:#x}, fields +{:#x}, name {})",
-                    g.mask_size, g.layout.size, g.layout.fields, g.takes_name
+                    "{id}: patched ({}, mask {:#x}, layer {:#x}, fields +{:#x}, name {})",
+                    if g.glyph.is_some() {
+                        "the open folder's glyph"
+                    } else {
+                        "a picture"
+                    },
+                    g.mask_size,
+                    g.layout.size,
+                    g.layout.fields,
+                    g.takes_name
                 ));
                 true
             }

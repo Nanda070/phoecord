@@ -993,6 +993,11 @@ impl Targets {
                 folder_id: rva(g.folder_id),
                 drop_source: g.drop_source.map(rva),
                 icon_source: g.icon_source.map(rva),
+                glyph: g.glyph.map(|g| crate::locate::folder_icon::GlyphCall {
+                    glyph: rva(g.glyph),
+                    caller: (rva(g.caller.0), rva(g.caller.1)),
+                    ..g
+                }),
                 ..g
             }),
             taskbar_overlay: crate::locate::system_badge::taskbar_overlay(ix).map(rva),

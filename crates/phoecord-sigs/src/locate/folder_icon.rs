@@ -59,6 +59,27 @@ pub struct FolderGrid {
     /// for each.
     #[serde(default)]
     pub icon_source: Option<usize>,
+    /// Windows x64 only: how the folder's renderer draws a fully open folder, where a hook can
+    /// draw a closed one the same way (the folder's own glyph, in the folder's colour) instead
+    /// of this grid.
+    #[serde(default)]
+    pub glyph: Option<GlyphCall>,
+}
+
+/// The call of the folder's renderer that builds the open folder's glyph, `fn(out, props, cx_ref)
+/// -> out`, into the slot the closed folder's grid is built into: `lea rcx, [rbp + out]; lea rdx,
+/// [rbp + props]; mov r8, [rbp + cx_ref]; call glyph` in a frame addressed by `rbp`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GlyphCall {
+    /// The glyph's builder.
+    pub glyph: usize,
+    /// The renderer's code, `start..end`: where a call of the grid comes from.
+    pub caller: (usize, usize),
+    /// The frame offsets (from `rbp`) of the builder's result slot, its props and the word that
+    /// holds the reference to the context.
+    pub out: isize,
+    pub props: isize,
+    pub cx_ref: isize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -250,6 +271,7 @@ pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
     crate::locate::entry_hookable(ix, layer)?;
     let drop_source = drop_source(ix, layer)?;
     let icon_source = icon_source(ix, grid)?;
+    let glyph = glyph_call(ix, folders, grid).unwrap_or(None);
     let (size, mask_size) = push_sizes(ix, layer)?;
     let least = layout.fields + 2 * FIELDS;
     if size < least {
@@ -284,6 +306,7 @@ pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
         takes_name,
         drop_source,
         icon_source,
+        glyph,
     })
 }
 
@@ -329,6 +352,85 @@ fn drop_source(ix: &Index<'_>, layer: usize) -> Found<Option<usize>> {
         &drops,
     )
     .map(Some)
+}
+
+/// `lea rcx, [rbp + disp32]`.
+const LEA_RCX_RBP: [u8; 3] = [0x48, 0x8D, 0x8D];
+/// `lea rdx, [rbp + disp32]`.
+const LEA_RDX_RBP: [u8; 3] = [0x48, 0x8D, 0x95];
+/// `mov r8, [rbp + disp32]`.
+const MOV_R8_RBP: [u8; 3] = [0x4C, 0x8B, 0x85];
+/// How far before a call of the grid its `lea rcx, [rbp + out]` is looked for.
+const OUT_REACH: usize = 0x40;
+
+fn disp32(bytes: &[u8]) -> Option<isize> {
+    let bytes: [u8; 4] = bytes.get(..4)?.try_into().ok()?;
+    Some(i32::from_le_bytes(bytes) as isize)
+}
+
+/// The glyph call of the folder's renderer `folders` that builds into the slot a call of `grid`
+/// does: the one call, other than the grid's, of the form [`GlyphCall`] describes whose result
+/// slot is a result slot of a call of the grid. `None` unless there is exactly one such builder
+/// with one props slot and one context slot.
+fn glyph_call(ix: &Index<'_>, folders: usize, grid: usize) -> Found<Option<GlyphCall>> {
+    if ix.isa != (Isa::X86_64 { win64: true }) {
+        return Ok(None);
+    }
+    let func = ix.func(folders)?;
+    let calls = func.calls_at();
+    let mut grid_outs = Vec::new();
+    for &(site, callee) in &calls {
+        if callee != grid {
+            continue;
+        }
+        let Some(code) = ix
+            .image
+            .read(site.saturating_sub(OUT_REACH), OUT_REACH.min(site))
+        else {
+            continue;
+        };
+        if let Some(at) = code.windows(3).rposition(|w| w == LEA_RCX_RBP)
+            && let Some(out) = disp32(&code[at + 3..])
+        {
+            grid_outs.push(out);
+        }
+    }
+    let mut found = Vec::new();
+    for &(site, callee) in &calls {
+        if callee == grid {
+            continue;
+        }
+        let Some(code) = ix.image.read(site.saturating_sub(21), 21.min(site)) else {
+            continue;
+        };
+        if code.len() != 21
+            || code[..3] != LEA_RCX_RBP
+            || code[7..10] != LEA_RDX_RBP
+            || code[14..17] != MOV_R8_RBP
+        {
+            continue;
+        }
+        let (Some(out), Some(props), Some(cx_ref)) =
+            (disp32(&code[3..]), disp32(&code[10..]), disp32(&code[17..]))
+        else {
+            continue;
+        };
+        if grid_outs.contains(&out) {
+            found.push((callee, out, props, cx_ref));
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    Ok(match found[..] {
+        [(glyph, out, props, cx_ref)] => Some(GlyphCall {
+            glyph,
+            caller: (func.start, func.end),
+            out,
+            props,
+            cx_ref,
+        }),
+        _ => None,
+    })
 }
 
 /// `cmp dword ptr [rbp + disp32], -1`, which the grid does on the icon source it just resolved.
