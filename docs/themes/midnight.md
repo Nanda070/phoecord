@@ -10,15 +10,15 @@ The rules name element IDs recorded on Stable 2.0.101321; a test (`crates/phoeco
 |:---|:---|
 | Palette (`--colors: on`, all text, background, accent, status, border colours) | `[colors]`, 273 tokens |
 | Panels: server list, channel list, user panel, chat title bar, chat, member list, DM profile, friends: `--background-base-lower`, 1px `--border-subtle`, 16px corners (`--radius-lg`), 12px apart (`--gap`), on `--bg-3` | `#rail-nav`, `#sidebar-nav`, `#user-panels`, `#channel-header` / `#friends-header`, `#chat-pane`, `#member-list-aside`, `#dm-profile-aside`, `#friends-tab-panel`, `#friends-active-now`; the containers between them lose their own background (`background-tint`) |
-| Server list 66px wide (40px icon, 12px each side), 12px padding top and bottom, the window's height (`--small-user-panel: on`) | `#rail-nav`, `#rail-list` |
-| User panel under the channel list only (`--small-user-panel: on`) | `#user-panels-host` (Discord's absolute card under the server and channel lists) padded 90px from the left, so `#user-panels` sits under the channel list at any sidebar width |
+| Server list, 12px padding top and bottom, the window's height (`--small-user-panel: on`) | `#rail-nav` keeps Phoenix's width (80px in theme pixels: its icon rows are that wide); the island is `#app-body::before`, from the top bar to 12px above the bottom, because Phoenix ends the rail itself above its user panel |
+| User panel under the channel list only (`--small-user-panel: on`) | a card in the channel list island's foot, 8px from its sides and bottom: `#user-panels-host` (Discord's absolute card, as wide as both lists less 19px) placed 11px from the left and padded 101px |
 | Top bar 12px (`--top-bar-height: var(--gap)`), drag strip too | `#workspace > #app-title`, `#frame-drag` |
-| Inbox moved into the chat title bar (`--top-bar-button-position: titlebar`), back/forward and title hidden | the title bar (`#title-bar`) placed over the header row's right end, 146px (`--top-bar-right-margin`), joined to `#channel-header` without a seam |
+| Inbox moved into the chat title bar (`--top-bar-button-position: titlebar`), back/forward and title hidden | the title bar (`#title-bar`) placed over the header row's right end, 176px (`--top-bar-right-margin`), joined to `#channel-header` without a seam; the inbox and help row (`#title-bar > div`) left of the dots, centred |
 | Window controls as 14px dots: yellow, green, red, dimmed on hover | `#win-minimize`, `#win-maximize`, `#win-close`: icon hidden, `::after` dot |
 | Moon instead of Discord's logo on the DMs button, on its own tile, `--icon-subtle`, `--white` on hover | `#home-face::before`: the Font Awesome 5 moon as a glyph of `fonts/MidnightMoon.ttf` |
 | Figtree (`--font: 'figtree'`), weights 300 to 900 and italics | `@font-face`: "gg sans" stands for Figtree; `fonts/Figtree-*.ttf` |
 | Chat title bar 50px high | `#channel-header` |
-| Messages rounded 12px, 4px in; embeds and pictures rounded 12px; chat bar rounded 12px | `#msg`, `#embed-article-*`, `#chat-image-drag::image`, `#composer-backing` |
+| Messages rounded 12px, 4px in; embeds and pictures rounded 12px; chat bar rounded 12px | `#msg`, `#embed-article-*`, `#chat-image-drag::image`, `#composer-backing`, `#composer-area > div` (4px from the chat island's edges) |
 | List rows step right on hover (channels 10px, members and DMs 18px) | `#ch:hover`, `#member:hover`, `#dm-wrap:hover` |
 | User settings' sidebar on `--bg-3` | `#user-settings-sidebar` |
 
@@ -38,6 +38,21 @@ PhoeCord writes the font files into its themes folder (`fonts/`) at start, so th
 | Window control press shrink (`scale(0.9)`), divider before them | none | no transforms; no ID |
 | Blur, transparency, background image (all off by default) | not possible / `[background]` | Phoenix cannot blur behind a panel |
 | Phoenix's tab strip in the title bar | hidden with the title | a 12px top bar has no room; Midnight hides the title there too |
+| Small user panel: its own island a gap under the channel list | a card inside the channel list island's foot | Phoenix's user panel grows (quest card, voice panel) and a rule cannot read its height, so an island ending above it would be covered by a taller panel |
+| Server list island's border brightens on hover | not on hover | the island is `#app-body::before`, and `:hover` goes on a container with an ID |
+
+## Layout fix (after the first live check, 2026-12-16)
+
+Screenshots from the owner and a user showed the islands misaligned; each cause, and the change:
+
+- The server list island was narrow and cut, the moon tile off centre: Phoenix lays its rail rows out 64px (logical) wide, 80px in theme pixels (`px` follow the zoom: 1px is a 16th of Discord's rem, 12.8 logical pixels there), and the rule made the rail 66px, so the icons overflowed to the right under the channel island. The rail keeps Phoenix's width.
+- A line ran down the gap between the server list and the channel list: Phoenix's own frame around the column right of the rail (a border with a rounded top-left corner) and the rail's separator. `border-width: 0` on them.
+- The user panel hung below the channel island and lined up with nothing; the server list ended above it with an empty corner; a taller panel (quest card) covered the island and a channel row peeked out: the panel's height changes, Phoenix shortens the rail by it, and the island ended at a fixed 82px. Both islands now run to the bottom gap (the rail's drawn by `#app-body::before`), and the panel is a card inside the channel island's foot.
+- The inbox was outside the title bar and the help button cut in half: Phoenix pins that row 103px (logical) from the bar's right end, for its own window controls; the bar was 146px. The bar is 176px and the row sits left of the dots, centred.
+- The chat bar's box sat in a wide band: Phoenix's 8px (logical) padding; now 4px.
+- The "Direct Messages" tooltip ran into the DM search box: same colour, drawn over the list's top as Phoenix places it; it has a 1px border now.
+
+To check live: RUNBOOK-style steps are in the PR (#fix/midnight-layout).
 
 ## Checked on a running client
 
