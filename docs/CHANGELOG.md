@@ -26,6 +26,7 @@ Animated USRBG banners play (thanks FedericoDalessandro); FakeNitro links animat
 
 ### Added
 
+- macOS (Apple Silicon): the plugins' chat bar buttons. Checked live on 2.0.101321 with SilentMessageToggle.
 - macOS (Apple Silicon): MemberCount's counts in the server list's tooltip. Checked live on 2.0.101321.
 
 ### Changed
