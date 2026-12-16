@@ -1,14 +1,18 @@
-# Midnight's palette (built-in theme, "Midnight" step 1: colours only).
+# Midnight (built-in theme): its palette and its layout.
 #
 # Midnight 2.1.1 by refact0r (MIT), https://github.com/refact0r/midnight-discord, commit
 # fe87a21144207852cdfe382af32bdf05eda1cfb8. The licence is LICENSES/MIT-midnight-discord.txt.
+# Figtree (fonts/Figtree-*.ttf) is SIL OFL 1.1 (LICENSES/OFL-figtree.txt); the moon
+# (fonts/MidnightMoon.ttf) is from Font Awesome 5 Free, SIL OFL 1.1
+# (LICENSES/OFL-font-awesome.txt). PhoeCord writes both into its themes folder.
 #
-# Every colour the module's `--colors: on` rules give to a variable that Phoenix has a palette
-# token for, with Midnight's default values (themes/midnight.theme.css, hsl and oklch resolved to
-# hex). This file is generated: `phoecord theme import midnight.theme.css` makes the same
-# `[colors]` (a test checks it; PHOECORD_REGEN_MIDNIGHT=1 cargo test rewrites this file).
-# Not here: the gradient message backgrounds, elements Midnight styles with selectors, fonts,
-# sizes and the rest of its layout.
+# [colors]: every colour the module's `--colors: on` rules give to a variable that Phoenix has a
+# palette token for, with Midnight's default values (themes/midnight.theme.css, hsl and oklch
+# resolved to hex). Generated: `phoecord theme import midnight.theme.css` makes the same
+# `[colors]` (a test checks it; PHOECORD_REGEN_MIDNIGHT=1 cargo test rewrites it and keeps the
+# header and [elements]).
+# [elements]: Midnight's panels, borders, corners, top bar, window controls, moon and font, as
+# element rules, written by hand (below, with a table of every Midnight option).
 #
 # Needs Discord's Dark or Light theme (Settings > Appearance): a Nitro colour theme, such as
 # "Midnight Blurple", paints its own backgrounds over any PhoeCord palette.
@@ -289,3 +293,237 @@ user-profile-overlay-background-hover = "hsla(221, 19%, 40%, 0.1)"
 user-profile-toolbar-background = "hsla(220, 15%, 13%, 1)"
 user-profile-toolbar-border = "hsla(220, 19%, 40%, 0.2)"
 white = "hsla(220, 15%, 10%, 1)"
+
+[elements]
+# Midnight's layout, as element rules (docs/element-rules.md), from build/midnight.css of the same
+# commit. Written by hand: the importer regenerates only the part above. What is 1:1 and what
+# differs is docs/themes/midnight.md. Selectors name the element IDs recorded on Stable
+# 2.0.101321 (crates/phoecord-loader/src/theme/midnight/element-paths.txt, a test holds every
+# selector to them); values Midnight computes with calc() are written out.
+#
+# Every option of Midnight's midnight.theme.css (its default), and what this table does with it:
+#
+# | Option | Default | Here |
+# |:---|:---|:---|
+# | --font | 'figtree' | yes: @font-face maps "gg sans" to Figtree (fonts/Figtree-*.ttf, 300 to 900, upright and italic) |
+# | --code-font | '' | yes: Discord's code font is kept |
+# | font-weight | 400 | yes: Discord's own text weight is 400 already |
+# | --gap | 12px | yes: --gap, the panels' margins, the top bar's height |
+# | --divider-thickness | 4px | no: the unread divider's line and the highlighted messages' bars have no ID of their own |
+# | --border-thickness | 1px | yes: --border-thickness, the panels' borders |
+# | --animations | on | partly: the list rows' hover shift (channels 10px, members and DMs 18px) is a :hover margin, without its 0.2s glide |
+# | --list-item-transition | 0.2s ease | no: element rules have no transitions |
+# | --dms-icon-svg-transition | 0.4s ease | no: no transitions or transforms (the moon's spin) |
+# | --border-hover-transition | 0.2s ease | no: no transitions; the hover colour itself is set (--border-hover) |
+# | --top-bar-height | var(--gap) | yes: the title bar is 12px high, its drag strip too |
+# | --top-bar-button-position | titlebar | yes, as far as Phoenix allows: the title bar's buttons sit at the right end of the channel header's panel (the title bar is placed there, joined to the header without a seam); back/forward, the title and Phoenix's tab strip are hidden, as Midnight hides them |
+# | --top-bar-title-position | off | n/a: the titlebar position hides the title |
+# | --subtle-top-bar-title | off | n/a (off) |
+# | --custom-window-controls | on | yes: 14px dots, idle/online/dnd colours, dimmed on hover (opacity 0.7 for brightness(0.7)); no press shrink (transform) |
+# | --window-control-size | 14px | yes: 14px dots, 28px buttons |
+# | --custom-dms-icon | custom | yes: Discord's logo hidden, a moon drawn in its place |
+# | --dms-icon-svg-url | Font Awesome 5 solid moon | yes: the same Font Awesome moon, as a glyph (fonts/MidnightMoon.ttf): element rules draw no SVG masks |
+# | --dms-icon-svg-size | 90% | yes: 23px, 90% of 65% of the 40px button |
+# | --dms-icon-color-before | var(--icon-subtle) | yes |
+# | --dms-icon-color-after | var(--white) | on hover yes; while DMs are open no (rules have no selected state) |
+# | --custom-dms-background | off | n/a (off) |
+# | --dms-background-image-url | url('') | n/a (off) |
+# | --dms-background-image-size | cover | n/a (off) |
+# | --dms-background-color | linear-gradient(...) | n/a (off); a gradient could not be painted anyway |
+# | --background-image | off | n/a (off); a picture behind Discord is the theme file's [background] |
+# | --background-image-url | url('') | n/a (off) |
+# | --transparency-tweaks | off | n/a (off) |
+# | --remove-bg-layer | off | n/a (off) |
+# | --panel-blur | off | n/a (off); Phoenix cannot blur behind a panel |
+# | --blur-amount | 12px | n/a (blur off) |
+# | --bg-floating | var(--bg-3) | n/a (blur off) |
+# | --custom-chatbar | off | yes: the chat bar stays inside the chat's panel, rounded 12px |
+# | --chatbar-height | 47px | no: which of the composer's containers holds its height is not known; Phoenix's own height is kept |
+# | --small-user-panel | on | yes: the user panel's panel sits under the channel list only, the server list runs to the bottom |
+# | --colors | on | yes: [colors] above |
+# | --text-0 ... --text-5, --bg-1 ... --bg-4, --hover, --active, --active-2, --message-hover | hsl values | yes: [colors] above (the importer's mapping) |
+# | --accent-1 ... --accent-5, --accent-new | the blues | yes: [colors] above |
+# | --mention, --mention-hover, --reply, --reply-hover | linear-gradient(...) | partly: a flat colour from [colors]; gradients cannot be painted |
+# | --online, --dnd, --idle, --streaming, --offline | the base colours | yes: [colors] above, and the window control dots here |
+# | --border-light, --border, --border-hover, --button-border | --hover, --active | yes: [colors] above, the panels' borders here |
+# | --red-*, --green-*, --blue-*, --yellow-*, --purple-* | oklch values | yes: [colors] above, as hex |
+css = '''
+/* Midnight's sizes. Discord's own --radius-lg (16px) is what Midnight rounds its panels with,
+   --radius-md (12px) its messages, embeds and chat bar. */
+:root {
+    --gap: 12px;
+    --border-thickness: 1px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --panel: var(--background-base-lower);
+    --border-hover: var(--border-subtle);
+    --online: var(--text-status-online);
+    --idle: var(--text-status-idle);
+    --dnd: var(--text-status-dnd);
+    --dms-icon-color-before: var(--icon-subtle);
+    --dms-icon-color-after: var(--white);
+}
+
+/* --font: 'figtree'. Discord's "gg sans" stands for Figtree; every weight Midnight loads. */
+@font-face { font-family: "gg sans"; src: url("fonts/Figtree-Regular.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-Italic.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-Light.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-LightItalic.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-Medium.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-MediumItalic.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-SemiBold.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-SemiBoldItalic.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-Bold.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-BoldItalic.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-ExtraBold.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-ExtraBoldItalic.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-Black.ttf"); }
+@font-face { font-family: "Figtree"; src: url("fonts/Figtree-BlackItalic.ttf"); }
+/* The DMs button's moon (Font Awesome 5 Free, SIL OFL 1.1). */
+@font-face { font-family: "Midnight Moon"; src: url("fonts/MidnightMoon.ttf"); }
+
+/* The main background, seen between the panels (.bg_Fd0FEH: --bg-3). The containers that only
+   hold panels lose any background of their own, so the gaps show it. */
+#workspace { background: var(--app-frame-background); }
+#app-body,
+#app-body > div:not([id]),
+#app-body > div:not([id]) > div:not([id]),
+#app-body > div:not([id]) > div:not([id]) > div:not([id]) { background-tint: #00000000; }
+
+/* Top bar: --top-bar-height = --gap. Its buttons move to the channel header
+   (--top-bar-button-position: titlebar): the title bar becomes the right end of the header's
+   panel, --top-bar-right-margin (146px) wide, the room Midnight keeps there for the inbox and
+   the window controls; back/forward and the title are hidden. */
+#workspace > #app-title { height: 12px; min-height: 12px; max-height: 12px; padding: 0; background: var(--app-frame-background); }
+#app-title > #title-bar-strip { display: none; }
+#frame-drag { height: 12px; max-height: 12px; }
+#title-bar {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 146px;
+    height: 50px;
+    padding: 0 0 0 5px;
+    gap: 8px;
+    align-items: center;
+    justify-content: flex-start;
+    overflow: hidden;
+    background: var(--panel);
+    border: var(--border-thickness) solid var(--border-subtle);
+    border-left-width: 0;
+    border-radius: 0 16px 16px 0;
+}
+#title-bar #app-title, #nav-back, #nav-forward { display: none; }
+
+/* Window controls (--custom-window-controls: on, --window-control-size: 14px): three dots at
+   the header's right end, 28px apart. */
+#window-controls { position: absolute; top: 21px; right: 21px; width: 84px; height: 32px; padding: 0; gap: 0; }
+#window-controls > div { padding: 0; gap: 0; }
+#win-minimize, #win-maximize, #win-close {
+    width: 28px;
+    height: 32px;
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+    background-tint: #00000000;
+}
+#win-minimize svg, #win-maximize svg, #win-close svg { display: none; }
+#win-minimize::after, #win-maximize::after, #win-close::after { content: ""; width: 14px; height: 14px; border-radius: 7px; }
+#win-minimize::after { background: var(--idle); }
+#win-maximize::after { background: var(--online); }
+#win-close::after { background: var(--dnd); }
+#win-minimize:hover, #win-maximize:hover, #win-close:hover { opacity: 0.7; }
+
+/* Server list: a panel the height of the window (--small-user-panel: on), as wide as a 40px
+   server icon and 12px on each side (--custom-guild-list-width, 66px). */
+#rail-nav {
+    width: 66px;
+    min-width: 66px;
+    max-width: 66px;
+    margin: 0 0 12px 12px;
+    background: var(--panel);
+    border: var(--border-thickness) solid var(--border-subtle);
+    border-radius: 16px;
+}
+#rail, #rail-list { background-tint: #00000000; }
+#rail-list { padding-top: 12px; padding-bottom: 12px; }
+
+/* The DMs button's moon (--custom-dms-icon: custom): Discord's logo hidden, and the moon glyph
+   (U+F186 of fonts/MidnightMoon.ttf, between the quotes) in its place. */
+#home-face svg { display: none; }
+#home-face::icon { color: #00000000; }
+#home-face { align-items: center; justify-content: center; color: var(--dms-icon-color-before); }
+#home-face:hover { color: var(--dms-icon-color-after); }
+#home-face::before { content: ""; font-family: "Midnight Moon"; font-size: 23px; line-height: 23px; }
+
+/* Channel list (with the server's name or the DM search on top): a panel that ends a gap above
+   the user panel (58px high). */
+#sidebar-nav {
+    margin: 0 12px 82px 12px;
+    background: var(--panel);
+    border: var(--border-thickness) solid var(--border-subtle);
+    border-radius: 16px;
+}
+#sidebar-nav #channels, #channel-list-box, #dm-list-box, #dm-list, #guild-header-row, #dm-header { background-tint: #00000000; }
+
+/* User panel (--small-user-panel: on): under the channel list only, from the channel list's
+   left edge (66px of server list and a 12px gap to the right of the window's edge gap). */
+#user-panels-host { margin: 0 0 4px 4px; background-tint: #00000000; border-width: 0; }
+#user-panels {
+    margin-left: 78px;
+    background: var(--panel);
+    border: var(--border-thickness) solid var(--border-subtle);
+    border-radius: 16px;
+}
+
+/* Chat title bar: a panel 50px high (--custom-channel-header-height: the 40px server icon, 8px
+   and two borders), a gap above the chat; its right end is the title bar, above. */
+#channel-header, #friends-header {
+    height: 50px;
+    min-height: 50px;
+    margin: 0 158px 12px 0;
+    background: var(--panel);
+    border: var(--border-thickness) solid var(--border-subtle);
+    border-right-width: 0;
+    border-radius: 16px 0 0 16px;
+}
+
+/* Chat, member list, DM profile, friends: panels a gap apart and a gap from the window's
+   right and bottom edges. */
+#chat-pane,
+#member-list-aside,
+#dm-profile-aside,
+#friends-tab-panel,
+#friends-active-now {
+    margin: 0 12px 12px 0;
+    background: var(--panel);
+    border: var(--border-thickness) solid var(--border-subtle);
+    border-radius: 16px;
+}
+#chat-messages-document, #chat-messages-section, #chat-messages, #member-list, #friends-main { background-tint: #00000000; }
+
+/* Panel borders on hover (--border-hover). */
+#rail-nav:hover,
+#sidebar-nav:hover,
+#user-panels:hover,
+#chat-pane:hover,
+#member-list-aside:hover,
+#dm-profile-aside:hover,
+#friends-tab-panel:hover,
+#friends-active-now:hover { border-color: var(--border-hover); }
+
+/* Chat bar (--custom-chatbar: off): Discord's, rounded 12px. */
+#composer-backing { border-radius: 12px; }
+
+/* Messages, embeds and pictures rounded 12px; a message 4px in. */
+#msg { border-radius: 12px; margin-left: 4px; }
+#embed-article-* { border-radius: 12px; }
+#chat-image-drag::image { border-radius: 12px; }
+
+/* List rows step right on hover (--animations: on), without the glide. */
+#ch:hover { margin-left: 10px; }
+#member:hover, #dm-wrap:hover { margin-left: 18px; }
+
+/* User settings' sidebar on --bg-3. */
+#user-settings-sidebar { background: var(--app-frame-background); }
+'''
