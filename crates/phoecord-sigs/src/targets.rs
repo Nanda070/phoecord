@@ -18,6 +18,7 @@ use crate::{
         ctrl_enter::CtrlEnter,
         elements::{ElementIds, ElementLayout, ElementRules},
         folder_icon::FolderGrid,
+        frames::WindowRefresh,
         home_nav::{NavSlot, Row},
         http::{RequestLayout, ResponseLayout},
         mana_theme::ManaTheme,
@@ -232,6 +233,16 @@ pub struct Targets {
     /// handed to it. Kept apart from [`Targets::report`] like `element_ids`.
     #[serde(default = "not_run")]
     pub add_fonts: Found<usize>,
+    /// GPUI's inlined `Window::refresh` (`locate::frames::window_refresh`): `set_dirty` as an RVA,
+    /// the window's `invalidator` and `refreshing` offsets. The element rules engine refreshes the
+    /// window when its rules change, so views GPUI caches render with them at once. Kept apart from
+    /// [`Targets::report`] like `element_ids`.
+    #[serde(default = "window_refresh_not_run")]
+    pub window_refresh: Found<WindowRefresh>,
+}
+
+fn window_refresh_not_run() -> Found<WindowRefresh> {
+    Err("not located by this locator code".to_owned())
 }
 
 fn element_rules_not_run() -> Found<ElementRules> {
@@ -793,6 +804,7 @@ impl Targets {
             element_ids: Err(not_x86()),
             element_rules: Err(not_x86()),
             add_fonts: Err(not_x86()),
+            window_refresh: Err(not_x86()),
         }
     }
 
@@ -973,6 +985,10 @@ impl Targets {
             }),
             element_rules: crate::locate::elements::element_rules(ix).map(|e| e.map_code(rva)),
             add_fonts: crate::locate::add_fonts(ix).map(rva),
+            window_refresh: crate::locate::frames::window_refresh(ix).map(|w| WindowRefresh {
+                set_dirty: rva(w.set_dirty),
+                ..w
+            }),
             layouts: crate::table::Layouts::locate(ix, &rva),
         }
     }
@@ -1211,6 +1227,18 @@ impl Targets {
                 self.add_fonts
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "window_refresh",
+                self.window_refresh
+                    .as_ref()
+                    .map(|w| {
+                        format!(
+                            "set_dirty {:#010x}, invalidator +{:#x}, refreshing +{:#x}",
+                            w.set_dirty, w.invalidator, w.refreshing
+                        )
+                    })
                     .map_err(Clone::clone),
             ),
         ]

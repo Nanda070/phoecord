@@ -1607,6 +1607,31 @@ pub const LOCATORS: &[Locator] = &[
             })
         },
     },
+    // The element rules' redraw of cached views: the loader refreshes the window from its
+    // next-frame chain, which runs on Windows only.
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "window refresh",
+        families: DESKTOP,
+        run: |ix| {
+            if !matches!(
+                (ix.isa, ix.image.format),
+                (
+                    crate::index::Isa::X86_64 { win64: true },
+                    crate::image::Format::Pe
+                )
+            ) {
+                return Ok("not used on this target".to_owned());
+            }
+            let found = frames::window_refresh(ix)?;
+            Ok(format!(
+                "set_dirty {:#x}, invalidator +{:#x}, refreshing +{:#x}",
+                found.set_dirty,
+                found.invalidator,
+                found.refreshing
+            ))
+        },
+    },
 ];
 
 /// `found` as text where element rules run, and a note elsewhere.
