@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Changed
+
+- The "Preparing PhoeCord for its first start…" screen closes after 30 seconds at most (it could stay up to 3 minutes).
+
 ## [1.3.4] - 2026-12-16
 
 Animated USRBG banners play (thanks FedericoDalessandro); FakeNitro links animated emoji of your own server and unlocks the picker on macOS; MessageLogger's `+:emoji:` skips deleted messages on Discord 2.0.x.
