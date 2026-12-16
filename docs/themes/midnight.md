@@ -52,7 +52,7 @@ Screenshots from the owner and a user showed the islands misaligned; each cause,
 - The chat bar's box sat in a wide band: Phoenix's 8px (logical) padding; now 4px.
 - The "Direct Messages" tooltip ran into the DM search box: same colour, drawn over the list's top as Phoenix places it; it has a 1px border now.
 
-To check live: RUNBOOK-style steps are in the PR (#fix/midnight-layout).
+The live test plan is in PR #952.
 
 ## Checked on a running client
 
