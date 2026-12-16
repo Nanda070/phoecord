@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - NoMosaic on Stable 2.0.101652: Discord closed (crash 0xC0000409) when it drew a message with several pictures. The locator took the stride of another list of the mosaic's model (0x238 bytes) for its items' (0x2d8), so the detour handed the client a pointer into the middle of an item. The stride is now checked against the fields the mosaic reads of an item and taken from the items' own slice when it falls short; reproduced and traced from the crash dumps; checked live on 101652, where the same server no longer crashes and the pictures stack one under another.
+- USRBG shows community banners again on Discord 2.0.x (Stable 2.0.101321 and 2.0.101652, Windows). These builds always launch through the proxy, where the plugin never learnt that the loader's banner hook was in, so it did nothing; the loader now tells the proxy over its pipe and gets the banners back. Still off by default, and it still downloads the list from the third-party `usrbg.is-hardly.online`. Not run live yet (#978).
 
 ## [1.3.2] - 2026-12-16
 
