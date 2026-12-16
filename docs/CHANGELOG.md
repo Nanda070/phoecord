@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux: the loader no longer runs a second time in Phoenix's web view host. Phoenix starts its CEF host as `discord-phoenix --webview-cef-host`, its own executable with no `--type=`, so the loader took it for the client and loaded the plugin engine, installed the gateway observer, panel stack and modal hooks, and started a worker there too. It now stays out of that process.
+
 ## [1.2.0] - 2026-12-16
 
 Midnight as a built-in theme, with CSS element rules for themes; PhoeCord's settings and plugin UI on macOS (Apple Silicon); Discord Stable 2.0.101652 support; MentionAvatars, IrcColors, GreetStickerPicker and NoSystemBadge; MessageLogger fixes.
