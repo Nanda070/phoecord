@@ -556,7 +556,7 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
         Cmd::ImportVencord { path } => import_vencord(&paths, path, l10n),
         Cmd::Dev { cmd } => dev::run(cmd, &paths, l10n),
         Cmd::Signatures { cmd } => signatures::run(cmd, l10n),
-        Cmd::Theme { cmd } => theme::run(cmd, l10n),
+        Cmd::Theme { cmd } => theme::run(cmd, &paths, l10n),
         Cmd::Selftest => runtime()?.block_on(selftest::run(paths, l10n)),
         Cmd::Check {
             exe,
