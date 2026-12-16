@@ -395,16 +395,18 @@ pub fn apply(cfg: &mut Config, manifests: &[Manifest], edit: &Edit) -> Result<()
                 });
             }
             let v = to_toml(&spec.clamped(value)).ok_or(EditError::WrongKind)?;
-            cfg.plugins
-                .entry(plugin.clone())
-                .or_default()
-                .insert(key.clone(), v);
+            phoecord_transport::config::insert_setting(
+                cfg.plugins.entry(plugin.clone()).or_default(),
+                key,
+                v,
+            );
             Ok(())
         }
         Edit::Reset { plugin, key } => {
             spec_of(find(plugin), key)?;
             if let Some(t) = cfg.plugins.get_mut(plugin) {
                 t.remove(key);
+                phoecord_transport::config::remove_aliases(t, key);
             }
             Ok(())
         }
@@ -930,6 +932,35 @@ mod tests {
             parse_input(SettingKind::Bool, "true"),
             Err(EditError::WrongKind)
         );
+    }
+
+    #[test]
+    fn a_write_or_reset_takes_the_other_spelling_of_the_key_with_it() {
+        let ms = manifests();
+        let mut cfg = Config::default();
+        cfg.plugins
+            .entry("clear_urls".into())
+            .or_default()
+            .insert("stripAll".into(), false.into());
+        let edit = |value| Edit::Set {
+            plugin: "clear_urls".into(),
+            key: "strip_all".into(),
+            value,
+        };
+        apply(&mut cfg, &ms, &edit(Val::Bool(true))).unwrap();
+        let t = &cfg.plugins["clear_urls"];
+        assert_eq!(t["strip_all"].as_bool(), Some(true));
+        assert!(!t.contains_key("stripAll"));
+        cfg.plugins
+            .get_mut("clear_urls")
+            .unwrap()
+            .insert("stripAll".into(), true.into());
+        let reset = Edit::Reset {
+            plugin: "clear_urls".into(),
+            key: "strip_all".into(),
+        };
+        apply(&mut cfg, &ms, &reset).unwrap();
+        assert!(cfg.plugins["clear_urls"].is_empty());
     }
 
     #[test]

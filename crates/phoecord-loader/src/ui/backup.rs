@@ -413,9 +413,12 @@ impl Plan {
                     continue;
                 }
                 match p.set.get(key) {
-                    Some(v) => table.insert(key.clone(), v.clone()),
-                    None => table.remove(key),
-                };
+                    Some(v) => phoecord_transport::config::insert_setting(table, key, v.clone()),
+                    None => {
+                        table.remove(key);
+                        phoecord_transport::config::remove_aliases(table, key);
+                    }
+                }
             }
         }
         Ok(())

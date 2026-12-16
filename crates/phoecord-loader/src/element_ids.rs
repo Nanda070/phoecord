@@ -25,7 +25,8 @@ use std::path::{Path, PathBuf};
 pub const CONTROL_FILE: &str = "element-ids-control.json";
 /// The dump in PhoeCord's data folder.
 pub const DUMP_FILE: &str = "element-ids.json";
-/// How many paths a recording keeps: some IDs carry a number, such as a message's.
+/// How many paths a recording keeps (a name's numbers are left out, see [`normalize`], but
+/// the other places of an ID can still differ).
 pub const MOST_SEEN: usize = 4096;
 /// The deepest path read; a deeper container is not counted.
 pub const DEEPEST: usize = 128;
@@ -113,6 +114,61 @@ pub struct Seen {
 /// Between a key's names; no element ID holds it.
 const SEP: char = '\u{1f}';
 
+/// The shortest run of digits taken for a snowflake or another ID, not a number in a name.
+const LONG_NUMBER: usize = 5;
+
+/// A name with the numbers that make one row different from the next left out, so one row type is
+/// one path (Sunbird's `{}-guild` for a name with a guild's ID in it):
+///
+/// - a run of [`LONG_NUMBER`] digits or more is `{}` (`member-avatar-{}`);
+/// - a part between dots that is only a number is `{}`, and a run of them one `{}` (a child's
+///   place in its parent: `chat-row-{}.{}.kembed-0.{}.r{}`);
+/// - in a name with dots, a part that is a letter and a number (`r0`, `p12`: a repeat) keeps the letter, `p{}`.
+///
+/// A short number inside a name (`kembed-0`, `settings-category-anchor-2`) stays.
+pub fn normalize(name: &str) -> String {
+    let mut spaced = String::with_capacity(name.len());
+    let mut chars = name.chars().peekable();
+    while let Some(c) = chars.next() {
+        if !c.is_ascii_digit() {
+            spaced.push(c);
+            continue;
+        }
+        let mut run = String::from(c);
+        while let Some(&d) = chars.peek().filter(|d| d.is_ascii_digit()) {
+            run.push(d);
+            chars.next();
+        }
+        if run.len() >= LONG_NUMBER {
+            spaced.push_str("{}");
+        } else {
+            spaced.push_str(&run);
+        }
+    }
+    if !spaced.contains('.') {
+        return spaced;
+    }
+    let mut out: Vec<String> = Vec::new();
+    for part in spaced.split('.') {
+        let mut letters = part.chars();
+        let part = if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
+            "{}".to_owned()
+        } else if letters.next().is_some_and(|c| c.is_ascii_alphabetic())
+            && part.len() > 1
+            && part[1..].chars().all(|c| c.is_ascii_digit())
+        {
+            format!("{}{{}}", &part[..1])
+        } else {
+            part.to_owned()
+        };
+        if part == "{}" && out.last().is_some_and(|last| last == "{}") {
+            continue;
+        }
+        out.push(part);
+    }
+    out.join(".")
+}
+
 impl Seen {
     /// Counts one layout of the container at `path`, root first, its own ID last.
     pub fn count<'a>(&mut self, path: impl IntoIterator<Item = &'a [u8]>) {
@@ -121,7 +177,7 @@ impl Seen {
             if i > 0 {
                 key.push(SEP);
             }
-            key.push_str(&String::from_utf8_lossy(name));
+            key.push_str(&normalize(&String::from_utf8_lossy(name)));
         }
         if let Some(count) = self.counts.get_mut(&key) {
             *count += 1;
@@ -272,6 +328,71 @@ mod tests {
         assert_eq!(seen.elements()[0].count, 4);
         seen.clear();
         assert!(seen.is_empty() && !seen.is_full());
+    }
+
+    #[test]
+    fn numbers_that_tell_rows_apart_are_left_out_of_a_name() {
+        // Real names from a live dump (Phoenix 2.0.101321).
+        for (name, want) in [
+            (
+                "chat-row-1582195764396826777.2.0.0.kembed-0.1.0.0.3.0.1.0.0.0.r0",
+                "chat-row-{}.{}.kembed-0.{}.r{}",
+            ),
+            (
+                "chat-row-1582562791959826453.1.0.0.kembed-0.1.0.0.2.0.3.0.r1.p2",
+                "chat-row-{}.{}.kembed-0.{}.r{}.p{}",
+            ),
+            ("member-avatar-1038821078304292914", "member-avatar-{}"),
+            (
+                "embed-title-1582562791959826453-0.p10",
+                "embed-title-{}-0.p{}",
+            ),
+            (
+                "profile-mutual-servers-1038821078304292914",
+                "profile-mutual-servers-{}",
+            ),
+            (
+                "mh.0.kmember-list-rows.k1219803151180370021.kmb-1219803151180370021.2.0.0.0.1",
+                "mh.{}.kmember-list-rows.k{}.kmb-{}.{}",
+            ),
+            (
+                "mh.0.kmember-list-rows.k4663210253020576469.0",
+                "mh.{}.kmember-list-rows.k{}.{}",
+            ),
+            ("mana-tooltip-of:360584325266127183", "mana-tooltip-of:{}"),
+            ("reaction-1581710672025354301-❤️-n", "reaction-{}-❤️-n"),
+            // Short numbers in a name stay; so do names Discord already gave a `{}`.
+            ("x12", "x12"),
+            ("settings-category-anchor-2", "settings-category-anchor-2"),
+            ("a11y-announcer-polite", "a11y-announcer-polite"),
+            ("{}-guild-icon", "{}-guild-icon"),
+            ("app-body", "app-body"),
+            ("", ""),
+        ] {
+            assert_eq!(normalize(name), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn rows_that_differ_by_an_id_are_one_path() {
+        let mut seen = Seen::default();
+        seen.count([
+            b"member-list".as_slice(),
+            b"member-avatar-1038821078304292914",
+        ]);
+        seen.count([
+            b"member-list".as_slice(),
+            b"member-avatar-1219803151180370021",
+        ]);
+        seen.count([
+            b"member-list".as_slice(),
+            b"member-avatar-337654182095880205",
+        ]);
+        let elements = seen.elements();
+        assert_eq!(elements.len(), 1);
+        assert_eq!(elements[0].count, 3);
+        assert_eq!(elements[0].id, "member-avatar-{}");
+        assert_eq!(elements[0].path, ["member-list", "member-avatar-{}"]);
     }
 
     #[test]

@@ -259,6 +259,8 @@ impl Config {
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         let config: Config =
             toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        let mut config = config;
+        config.drop_stale_aliases();
         config.warn_archived();
         Ok(config)
     }
@@ -331,11 +333,32 @@ impl Config {
         if !plain(key) || key == "enabled" {
             bail!("invalid setting key {key:?}");
         }
-        self.plugins
-            .entry(id.to_string())
-            .or_default()
-            .insert(key.to_string(), value);
+        insert_setting(self.plugins.entry(id.to_string()).or_default(), key, value);
         Ok(())
+    }
+
+    /// In every plugin table, drops a key whose other spelling (camelCase against snake_case,
+    /// `ignore_self` against `ignoreSelf`) is there too, keeping the camelCase one: the in-Discord
+    /// settings page writes that spelling, the snake_case one is an older file's. A table with
+    /// both would otherwise be read by whichever spelling a plugin asks for first.
+    pub fn drop_stale_aliases(&mut self) {
+        for table in self.plugins.values_mut() {
+            let stale: Vec<String> = table
+                .keys()
+                .filter(|k| {
+                    !k.chars().any(|c| c.is_ascii_uppercase())
+                        && table.keys().any(|o| {
+                            o != *k
+                                && o.chars().any(|c| c.is_ascii_uppercase())
+                                && same_setting(o, k)
+                        })
+                })
+                .cloned()
+                .collect();
+            for key in stale {
+                table.remove(&key);
+            }
+        }
     }
 
     pub fn intercepts(&self, host: &str) -> bool {
@@ -346,6 +369,45 @@ impl Config {
 
 /// A setting value as TOML; `None` for shapes a setting never has (a map, `null`, a float that
 /// is not finite, an integer past `i64`).
+/// `camelCase` as `snake_case` (`ignoreSelf` is `ignore_self`); a name without capitals is itself.
+pub fn snake_of(key: &str) -> String {
+    let mut out = String::with_capacity(key.len() + 2);
+    for c in key.chars() {
+        if c.is_ascii_uppercase() {
+            if !out.is_empty() && !out.ends_with('_') {
+                out.push('_');
+            }
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Whether two setting keys are one setting in two spellings.
+pub fn same_setting(a: &str, b: &str) -> bool {
+    snake_of(a) == snake_of(b)
+}
+
+/// Takes out of a plugin's table every other spelling of `key`, which a write of `key` replaces.
+pub fn remove_aliases(table: &mut toml::Table, key: &str) {
+    let others: Vec<String> = table
+        .keys()
+        .filter(|k| k.as_str() != key && same_setting(k, key))
+        .cloned()
+        .collect();
+    for other in others {
+        table.remove(&other);
+    }
+}
+
+/// Writes setting `key` into a plugin's table and drops its other spelling there.
+pub fn insert_setting(table: &mut toml::Table, key: &str, value: toml::Value) {
+    remove_aliases(table, key);
+    table.insert(key.to_string(), value);
+}
+
 pub fn toml_of(v: &phoecord_core::Val) -> Option<toml::Value> {
     use phoecord_core::Val;
     Some(match v {
@@ -522,6 +584,46 @@ mod tests {
             back.plugins["fake_nitro"]["emoji_size"].as_integer(),
             Some(64)
         );
+    }
+
+    #[test]
+    fn writing_a_setting_drops_its_other_spelling() {
+        let mut c: Config = toml::from_str(
+            "[plugins.message_logger]\nenabled = true\nignore_self = false\nkeepCount = 3\nkeep_count = 4\nother = 1\n",
+        )
+        .unwrap();
+        c.set_plugin_setting("message_logger", "ignoreSelf", true.into())
+            .unwrap();
+        let t = &c.plugins["message_logger"];
+        assert_eq!(t["ignoreSelf"].as_bool(), Some(true));
+        assert!(!t.contains_key("ignore_self"));
+        // The snake_case spelling written over a camelCase one replaces it too.
+        c.set_plugin_setting("message_logger", "keep_count", 9.into())
+            .unwrap();
+        let t = &c.plugins["message_logger"];
+        assert_eq!(t["keep_count"].as_integer(), Some(9));
+        assert!(!t.contains_key("keepCount"));
+        // Other keys and other plugins are left alone.
+        assert_eq!(t["other"].as_integer(), Some(1));
+        assert_eq!(t["enabled"].as_bool(), Some(true));
+    }
+
+    #[test]
+    fn loading_keeps_the_camel_case_key_when_both_spellings_are_there() {
+        let dir = temp("cfg-alias");
+        let path = dir.join("config.toml");
+        std::fs::write(
+            &path,
+            "[plugins.message_logger]\nignoreSelf = true\nignore_self = false\nlone_key = 1\n[plugins.x]\nsnake_only = 2\n",
+        )
+        .unwrap();
+        let c = Config::load(&path).unwrap();
+        let t = &c.plugins["message_logger"];
+        assert_eq!(t["ignoreSelf"].as_bool(), Some(true));
+        assert!(!t.contains_key("ignore_self"));
+        // Without a camelCase twin a snake_case key stays.
+        assert_eq!(t["lone_key"].as_integer(), Some(1));
+        assert_eq!(c.plugins["x"]["snake_only"].as_integer(), Some(2));
     }
 
     #[test]
