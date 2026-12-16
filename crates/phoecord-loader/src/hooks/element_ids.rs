@@ -67,6 +67,14 @@ static RECORDING: AtomicBool = AtomicBool::new(false);
 /// Why the recorder is off for this run, once it is.
 static OFF: Mutex<Option<String>> = Mutex::new(None);
 static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+/// The detour on the container layout once made, which the recorder and the element rules
+/// engine ([`crate::hooks::element_rules`]) share: one detour on the function, in while either
+/// needs it.
+static HOOK: Mutex<Option<(HookSet, Arc<Hook>)>> = Mutex::new(None);
+/// The container layout's address, once located.
+static TARGET: AtomicUsize = AtomicUsize::new(0);
+/// Whether the element rules in effect need the container layout hooked.
+static RULES_WANT: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     /// The containers being laid out on this thread, outermost first.
@@ -98,6 +106,7 @@ pub fn start(log: &Logger, base: usize, image_len: usize, build: Option<String>)
         }
     };
     let target = base.wrapping_add(ids.layout.div_layout);
+    TARGET.store(target, Ordering::Release);
     let _ = FOUND.set(Found {
         ids,
         image: base..base.saturating_add(image_len),
@@ -136,7 +145,6 @@ fn unsupported(data: PathBuf, why: String, build: Option<String>) {
 /// The watcher: puts the detour in and takes it out as the control file says, writes the dump.
 fn watch(target: usize, data: PathBuf, build: Option<String>) {
     let log = Logger::from_env();
-    let mut hook: Option<(HookSet, Arc<Hook>)> = None;
     let first = rec::read_control(&data);
     let (mut dumped, mut reset) = (first.dump, first.reset);
     let mut wrote = Instant::now();
@@ -153,26 +161,27 @@ fn watch(target: usize, data: PathBuf, build: Option<String>) {
             }
             log.log("element ids: forgot what was recorded");
         }
-        let hooked = hook.as_ref().is_some_and(|(_, h)| h.is_enabled());
+        let active = ACTIVE.load(Ordering::Acquire);
         let wanted = control.record && off.is_none();
-        if wanted && !hooked {
-            match put_in(&mut hook, target) {
+        if wanted && !active {
+            SEEN.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get_or_insert_with(Seen::default);
+            match sync_hook(target, true) {
                 Ok(()) => {
+                    ACTIVE.store(true, Ordering::Release);
                     std::thread::sleep(SETTLE);
                     RECORDING.store(true, Ordering::Release);
                     log.log("element ids: recording (container layout hooked)");
                 }
                 Err(why) => turn_off(&log, format!("the container layout did not hook: {why}")),
             }
-        } else if !wanted && hooked {
+        } else if !wanted && active {
             RECORDING.store(false, Ordering::Release);
             ACTIVE.store(false, Ordering::Release);
-            if let Some((set, _)) = &hook
-                && let Err(e) = set.uninstall_all()
-            {
-                log.log(&format!("element ids: the hook did not come out ({e})"));
-            } else {
-                log.log("element ids: stopped (container layout unhooked)");
+            match sync_hook(target, RULES_WANT.load(Ordering::Acquire)) {
+                Err(e) => log.log(&format!("element ids: the hook did not come out ({e})")),
+                Ok(()) => log.log("element ids: stopped recording"),
             }
             write_dump(&data, control.dump, &build, &log);
             wrote = Instant::now();
@@ -185,6 +194,38 @@ fn watch(target: usize, data: PathBuf, build: Option<String>) {
         }
         std::thread::sleep(POLL);
     }
+}
+
+/// Puts the shared detour in when `wanted`, the recorder's or the element rules', and takes it out
+/// when neither wants it.
+fn sync_hook(target: usize, wanted: bool) -> Result<(), String> {
+    let mut hook = HOOK.lock().unwrap_or_else(PoisonError::into_inner);
+    let wanted = wanted || RULES_WANT.load(Ordering::Acquire) || ACTIVE.load(Ordering::Acquire);
+    let hooked = hook.as_ref().is_some_and(|(_, h)| h.is_enabled());
+    match (wanted, hooked) {
+        (true, false) => put_in(&mut hook, target),
+        (false, true) => hook.as_ref().map_or(Ok(()), |(set, _)| {
+            set.uninstall_all().map_err(|e| e.to_string())
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// Puts the container layout hook in for the element rules engine, or lets it come out when the
+/// recorder does not need it: whether it is in. `Err` when this build's container layout was not
+/// located or the hook did not go in.
+pub(crate) fn want_for_rules(on: bool) -> Result<bool, String> {
+    let target = TARGET.load(Ordering::Acquire);
+    if target == 0 {
+        return Err("the container layout was not located (or element_ids is skipped)".to_owned());
+    }
+    RULES_WANT.store(on, Ordering::Release);
+    sync_hook(target, on)?;
+    Ok(HOOK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .is_some_and(|(_, h)| h.is_enabled()))
 }
 
 /// Makes the detour once and puts it in.
@@ -200,14 +241,7 @@ fn put_in(hook: &mut Option<(HookSet, Arc<Hook>)>, target: usize) -> Result<(), 
         *hook = Some((set, made));
     }
     let (set, _) = hook.as_ref().ok_or("no hook")?;
-    SEEN.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get_or_insert_with(Seen::default);
-    ACTIVE.store(true, Ordering::Release);
-    set.install_all().map_err(|e| {
-        ACTIVE.store(false, Ordering::Release);
-        e.to_string()
-    })
+    set.install_all().map_err(|e| e.to_string())
 }
 
 fn off_reason() -> Option<String> {
@@ -249,20 +283,20 @@ fn write_dump(data: &std::path::Path, serial: u64, build: &Option<String>, log: 
 }
 
 /// Every argument place of a call, as the detour got them.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
-struct Call {
-    x: [usize; 8],
-    d: [f64; FLOATS],
+pub(crate) struct Call {
+    pub(crate) x: [usize; 8],
+    pub(crate) d: [f64; FLOATS],
 }
 
-const FLOATS: usize = if cfg!(windows) { 4 } else { 8 };
+pub(crate) const FLOATS: usize = if cfg!(windows) { 4 } else { 8 };
 
 /// The original's calling convention: every place passed as the detour got it.
 #[cfg(windows)]
-type PassFn = unsafe extern "C" fn();
+pub(crate) type PassFn = unsafe extern "C" fn();
 #[cfg(not(windows))]
-type PassFn = unsafe extern "C-unwind" fn(
+pub(crate) type PassFn = unsafe extern "C-unwind" fn(
     usize,
     usize,
     usize,
@@ -290,8 +324,34 @@ impl Call {
         let original = ORIGINAL.load(Ordering::Acquire);
         // SAFETY: the relocated original, set before the detour went in, which takes what the
         // container layout takes, in at most eight places.
+        unsafe { self.invoke(std::mem::transmute::<usize, PassFn>(original)) }
+    }
+
+    /// Float argument `index`, which comes after `ints` integer ones, as an `f32`: Win64 gives
+    /// it the place after them.
+    pub(crate) fn float(&self, index: usize, ints: usize) -> f32 {
+        let at = if cfg!(windows) { index + ints } else { index };
+        let bits = self
+            .d
+            .get(at)
+            .map_or_else(|| self.x.get(at).map_or(0, |&x| x as u64), |d| d.to_bits());
+        f32::from_bits((bits & u64::from(u32::MAX)) as u32)
+    }
+
+    /// Integer argument `index`, which comes after `floats` float ones: Win64 places it after
+    /// them too.
+    pub(crate) fn int(&self, index: usize, floats: usize) -> usize {
+        let at = if cfg!(windows) { index + floats } else { index };
+        self.x.get(at).copied().unwrap_or(0)
+    }
+
+    /// Calls `original` with every place of this call.
+    ///
+    /// # Safety
+    /// `original` takes what this call holds, in at most eight places.
+    pub(crate) unsafe fn invoke(&self, original: PassFn) -> usize {
+        // SAFETY: forwarded from the caller.
         unsafe {
-            let original = std::mem::transmute::<usize, PassFn>(original);
             #[cfg(windows)]
             return win64::forward(original, self);
             #[cfg(not(windows))]
@@ -392,7 +452,10 @@ unsafe fn run(call: Call) -> usize {
         }
     }
     let _leave = Leave(depth);
-    // SAFETY: the caller's call, passed on unchanged.
+    // The element rules write the container's style here, before the original reads it.
+    // SAFETY: the caller's call.
+    let _rules = unsafe { crate::hooks::element_rules::layout::enter_div(&call) };
+    // SAFETY: the caller's call, its places passed on unchanged.
     unsafe { call.pass() }
 }
 
@@ -541,7 +604,7 @@ impl<'a> Stack<'a> {
 /// `xmm3`, the rest from the stack above the home space) and [`forward`] puts them back, each
 /// with unwind info, since Discord's Rust unwinds through them.
 #[cfg(windows)]
-mod win64 {
+pub(crate) mod win64 {
     use super::{Call, PassFn};
 
     unsafe extern "C-unwind" {

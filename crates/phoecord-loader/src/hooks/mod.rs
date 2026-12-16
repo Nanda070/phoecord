@@ -169,6 +169,8 @@ pub mod dismiss;
 /// The element ID recorder: a read-only container layout hook while recording (Midnight's port).
 #[cfg(native_hooks)]
 pub mod element_ids;
+#[cfg(native_hooks)]
+pub mod element_rules;
 pub mod gateway;
 /// GifPaste: the picker's GIF send is taken.
 pub mod gif_paste;
