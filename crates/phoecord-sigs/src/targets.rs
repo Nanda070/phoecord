@@ -16,6 +16,7 @@ use crate::{
         calls::CallButtons,
         chat::PaneCommands,
         ctrl_enter::CtrlEnter,
+        elements::{ElementIds, ElementLayout},
         folder_icon::FolderGrid,
         home_nav::{NavSlot, Row},
         http::{RequestLayout, ResponseLayout},
@@ -215,6 +216,16 @@ pub struct Targets {
     /// its alerts. Kept apart from [`Targets::report`] like `access_gate`.
     #[serde(default = "access_gate_not_run")]
     pub access_enforced: Found<usize>,
+    /// GPUI's container layout and the window's element ID stack (`locate::elements`, from
+    /// Sunbird's element rules): `layout.div_layout` and `layout.children_layout` as RVAs, the
+    /// rest offsets. The element ID recorder (`hooks::element_ids`) hooks `div_layout` while it
+    /// records. Kept apart from [`Targets::report`] like `tweaks`.
+    #[serde(default = "element_ids_not_run")]
+    pub element_ids: Found<ElementIds>,
+}
+
+fn element_ids_not_run() -> Found<ElementIds> {
+    Err("not located by this locator code".to_owned())
 }
 
 fn text_selection_not_run() -> Found<TextSelection> {
@@ -765,6 +776,7 @@ impl Targets {
             settings_page: Err(not_x86()),
             access_gate: Err(not_x86()),
             access_enforced: Err(not_x86()),
+            element_ids: Err(not_x86()),
         }
     }
 
@@ -935,6 +947,14 @@ impl Targets {
             }),
             access_gate: crate::locate::access_gate(ix).map(|f| rva(f.start)),
             access_enforced: crate::locate::access_enforced(ix).map(|f| rva(f.start)),
+            element_ids: crate::locate::elements::element_ids(ix).map(|e| ElementIds {
+                layout: ElementLayout {
+                    div_layout: rva(e.layout.div_layout),
+                    children_layout: rva(e.layout.children_layout),
+                    ..e.layout
+                },
+                ..e
+            }),
             layouts: crate::table::Layouts::locate(ix, &rva),
         }
     }
