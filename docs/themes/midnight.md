@@ -11,11 +11,11 @@ The rules name element IDs recorded on Stable 2.0.101321; a test (`crates/phoeco
 | Palette (`--colors: on`, all text, background, accent, status, border colours) | `[colors]`, 273 tokens |
 | Panels: server list, channel list, user panel, chat title bar, chat, member list, DM profile, friends: `--background-base-lower`, 1px `--border-subtle`, 16px corners (`--radius-lg`), 12px apart (`--gap`), on `--bg-3` | `#rail-nav`, `#sidebar-nav`, `#user-panels`, `#channel-header` / `#friends-header`, `#chat-pane`, `#member-list-aside`, `#dm-profile-aside`, `#friends-tab-panel`, `#friends-active-now`; the containers between them lose their own background (`background-tint`) |
 | Server list 66px wide (40px icon, 12px each side), 12px padding top and bottom, the window's height (`--small-user-panel: on`) | `#rail-nav`, `#rail-list` |
-| User panel under the channel list only (`--small-user-panel: on`) | `#user-panels` 78px in from Discord's card (`#user-panels-host`, made transparent) |
+| User panel under the channel list only (`--small-user-panel: on`) | `#user-panels-host` (Discord's absolute card under the server and channel lists) padded 90px from the left, so `#user-panels` sits under the channel list at any sidebar width |
 | Top bar 12px (`--top-bar-height: var(--gap)`), drag strip too | `#workspace > #app-title`, `#frame-drag` |
 | Inbox moved into the chat title bar (`--top-bar-button-position: titlebar`), back/forward and title hidden | the title bar (`#title-bar`) placed over the header row's right end, 146px (`--top-bar-right-margin`), joined to `#channel-header` without a seam |
 | Window controls as 14px dots: yellow, green, red, dimmed on hover | `#win-minimize`, `#win-maximize`, `#win-close`: icon hidden, `::after` dot |
-| Moon instead of Discord's logo on the DMs button, `--icon-subtle`, `--white` on hover | `#home-face::before`: the Font Awesome 5 moon as a glyph of `fonts/MidnightMoon.ttf` |
+| Moon instead of Discord's logo on the DMs button, on its own tile, `--icon-subtle`, `--white` on hover | `#home-face::before`: the Font Awesome 5 moon as a glyph of `fonts/MidnightMoon.ttf` |
 | Figtree (`--font: 'figtree'`), weights 300 to 900 and italics | `@font-face`: "gg sans" stands for Figtree; `fonts/Figtree-*.ttf` |
 | Chat title bar 50px high | `#channel-header` |
 | Messages rounded 12px, 4px in; embeds and pictures rounded 12px; chat bar rounded 12px | `#msg`, `#embed-article-*`, `#chat-image-drag::image`, `#composer-backing` |
@@ -39,13 +39,14 @@ PhoeCord writes the font files into its themes folder (`fonts/`) at start, so th
 | Blur, transparency, background image (all off by default) | not possible / `[background]` | Phoenix cannot blur behind a panel |
 | Phoenix's tab strip in the title bar | hidden with the title | a 12px top bar has no room; Midnight hides the title there too |
 
-## To check on a running client
+## Checked on a running client
 
-What was placed from Midnight's numbers and Phoenix's recorded paths, but not seen yet:
+Stable 2.0.101321, Windows, 2026-12-16, Discord's appearance on Dark, against Midnight's own screenshots:
 
-- the title bar moved to the header row (`#title-bar`, absolute 12px from the top and right): that its parent spans the window, that the inbox shows inside the 146px end, that nothing of the tab strip is left over;
-- the window controls' place (`#window-controls`, absolute, top 21px, right 21px): that their parent is the window;
-- the user panel: that `#user-panels-host` is the card Discord places 8px from the left and bottom (moved to 12px) and `#user-panels` fills it (moved 78px right);
-- the channel list's bottom margin (82px: the 58px panel and two gaps): if Discord already keeps room for the panel below the list, the gap is too large;
-- the server list's width (66px): if its wrapper keeps Discord's 72px, the list and the channel list are 6px closer;
-- the containers losing their background, the moon's size and centre, the chat bar's corners on `#composer-backing`.
+- The channel list is a panel 12px from the server list, the chat and the user panel. `#sidebar-nav` gets a fixed width from Phoenix's resize handle (280.8px) and `height: 100%`, so margins moved it under the chat instead of narrowing it: its panel is drawn by `#sidebar-nav::before`, absolute, with the gaps as insets, and the list gets the same padding. It follows the list at every width.
+- The user panel sits under the channel list with its gear visible; Discord's logo is hidden under the moon (it is `#home-face`'s own `div`, not an `svg`); the moon is 19px on a 32px tile (Phoenix's rail icons are 32px, not Electron's 40px).
+- PhoeCord's own title bar buttons (rmcord, QuestMaster) and its toolbox do not fit the 12px top bar and sit under a panel when moved: they are hidden (`#phoecord-title-buttons`, `#phoecord-toolbox`); QuestMaster has its settings page, the Plugins page has the switches, rmcord has `/phoecord rmcord`. The theme's comment says how to get them back (a 32px top bar).
+- Window sizes 960x600, 1539x849, 1920x1040 and 2560x1400, on a 1920x1080 and a 2560x1440 monitor: the panels, gaps and user panel hold; nothing in the rules depends on the window's size.
+- A rule change applies at once, cached views too (the element rules engine redraws the window in full).
+
+Not checked: clicking the window control dots (a synthetic click does not reach Windows' caption buttons; their boxes sit exactly under the dots), Discord's Light appearance (only the dark sheet applies yet), and other Phoenix builds.
