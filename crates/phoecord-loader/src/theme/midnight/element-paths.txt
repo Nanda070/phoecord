@@ -59,3 +59,7 @@ page-language > root > mana_foundation::leaf::Leaf > layers-tips > div > div:nth
 page-language > root > workspace > app-body > rail-nav > rail > rail-list > div > div:nth-child(1) > div:nth-child(1) > home > leyline::half_pill::NativeHalfPill > div
 page-language > root > workspace > app-body > rail-nav > rail > rail-list > div > div:nth-child(1) > div:nth-child(1) > home > mana-tooltip-hover
 page-language > root > workspace > app-body > rail-nav > rail > rail-list > div > div:nth-child(1) > div:nth-child(1) > home > mana_gpui::components::blob_mask::rail::HoverRegion > hover
+# Added by hand for the islands' gap fix (2026-12-16), from the same recording (serial 14).
+page-language > root > workspace > app-body > div > sidebar-nav > mana_gpui::gradient_theme::SurfaceFill > div
+page-language > root > workspace > app-body > div > rail-nav > div > mana_gpui::gradient_theme::SurfaceFill > div
+page-language > root > div > div:nth-child(2) > div > div:nth-child(1) > div:nth-child(1) > workspace > app-body > mana_gpui::components::resize_handle::ResizeHandle > channel-sidebar-resize

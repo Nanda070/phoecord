@@ -448,7 +448,7 @@ css = '''
    window's left and bottom edges. Phoenix's rail is 64px (logical) wide, 80px in theme pixels,
    and lays its 40px icons out in rows of that width: a narrower rail (Midnight's 66px) left the
    icons and the moon off centre and cut by the channel list's island. So the rail keeps Phoenix's
-   width; only the 12px gap moves it, and the channel list with it. Phoenix also ends the rail
+   width; only the 12px gap moves it (the channel list takes its own gap, below). Phoenix also ends the rail
    above its user panel, at the panel's height, which a rule cannot follow, so the island is drawn
    by #app-body::before, from the top bar to a gap above the window's bottom, and the rail is
    see-through on it. */
@@ -458,6 +458,10 @@ css = '''
 /* The rail's own decorations: the line at its right edge (Phoenix's separator from the channel
    list, which ran down the gap) and the backing of its bottom fade. */
 #rail-nav > div:not([id]) { background-tint: #00000000; border-width: 0; }
+/* The bottom fade's backing is painted by its own surface fill (a component's div, which the rule
+   above does not reach): a band 12.8px (logical) high at the rail's foot, as wide as the island,
+   that covered both of the island's side borders there. */
+#rail-nav > div:not([id]) > SurfaceFill > div { display: none; }
 #app-body::before {
     content: "";
     position: absolute;
@@ -496,12 +500,25 @@ css = '''
    quest card, a voice call's panel) and a rule cannot read its height, so an island that ended
    above it (the old 82px) let a taller panel cover the island's foot and a list row peek out
    between them. The list ends 8px above a one-row panel; a taller one covers the list's last
-   rows, inside the island. Phoenix's own line at the column's left edge is gone too. */
-#sidebar-nav { padding: 0 12px 86px 12px; background-tint: #00000000; border-width: 0; }
+   rows, inside the island.
+   The rail sits in a box of its own, Phoenix's 64px (logical) wide: its 12px margin moves the
+   rail inside that box, not the channel list after it, which stayed at 80px (theme), so the two
+   islands touched (12 to 92, 92 on) and their borders made one bright line. The list takes the
+   12px gap itself (margin-left), and the chat moves with it.
+   Phoenix's own frame at the list's left edge (a line with a rounded top-left corner, the whole
+   height of the window, through the gap under the islands) is the list's surface fill, a
+   component's div: hidden. The list starts 0.8px (logical) under the rail's top, below its
+   column's top border, so its island reaches 1px up to line up with the server list's. */
+#sidebar-nav { margin: 0 0 0 12px; padding: 0 12px 86px 12px; background-tint: #00000000; border-width: 0; }
+#sidebar-nav > SurfaceFill > div { display: none; }
+/* Phoenix's drag handle for the list's width sits at the list's right edge less 2.4px (logical),
+   placed from the column's start, so the list's margin does not move it: it takes the same 12px,
+   back onto the gap between the list's island and the chat's. */
+#channel-sidebar-resize { margin-left: 12px; }
 #sidebar-nav::before {
     content: "";
     position: absolute;
-    inset: 0 12px 12px 12px;
+    inset: -1px 12px 12px 12px;
     background: var(--panel);
     border: var(--border-thickness) solid var(--border-subtle);
     border-radius: 16px;
@@ -513,7 +530,9 @@ css = '''
    (logical) from the window's left and the bottom, as wide as the server list and the channel
    list less 19px (theme pixels), following the channel list's width when that is dragged. Left
    11px and 101px of padding put the card's left edge at 112px (12 + 80 + 12 + 8), and the same
-   width ends it 8px inside the island's right edge; bottom 20px is the window gap and the 8px. */
+   width ends it 8px inside the island's right edge; bottom 20px is the window gap and the 8px.
+   (Until the list took its own gap the island began at 92px: the card sat 20px in on the left
+   and 4px out past the island's right border.) */
 #user-panels-host {
     left: 11px;
     bottom: 20px;

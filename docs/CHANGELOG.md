@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Themes, Midnight: the server list and channel list islands have their 12px gap again, without the light line that ran down it (owner, 2026-12-16). The server list sits in a box of its own Phoenix's width, so its margin moved only the rail, and the channel list's island began right at the rail island's edge: their two borders made one bright line, and Phoenix's own frame at the list's left edge (its surface fill, a line the whole height of the window) ran through the rail island and the gap under it. The channel list now takes the gap itself (its width handle moves with it), its surface fill is hidden and its island lines up with the server list's top; the server list's bottom fade no longer covers its island's side borders. The user panel card now sits 8px inside the channel island on both sides (it was 20px in on the left and 4px out on the right). Not checked live yet.
+
 ## [1.3.0] - 2026-12-16
 
 Discord Stable 2.0.101652 menus on Windows; MessageClickActions, NoSystemBadge and IrcColors fixes; Midnight's layout fixed; Linux: menus, settings, clipboard, MentionAvatars, frame scripts and more (thanks mKonic and VitzS7); macOS context menus and background pictures.
