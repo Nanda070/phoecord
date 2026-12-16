@@ -26,6 +26,7 @@ background-brand = "#8c9eff"
 
 - `name`: shown in the themes picker. Without it, the file name is used.
 - `[remap]` and `[background]`: see below (task 3.1.4).
+- `[elements]`: CSS rules that style the client's elements, see below.
 - `[colors]`: Phoenix palette token → colour. The keys are Phoenix's own 749 design-token names
   (`background-brand`, `text-default`, `border-subtle`, …; the full list is
   [`tokens_data.txt`](../../crates/phoecord-loader/src/theme/tokens_data.txt)). A key that is not
@@ -102,6 +103,27 @@ changes once (an open issue of 2.3.1); `[remap]` applies from the start.
   client with the two remaps above.
 - A new picture (an edit of `theme.toml`) shows at the next redraw of the whole window, for
   example a resize; until then the old one stays.
+
+## Element rules
+
+`[elements]` styles the client's own panels with CSS rules over Phoenix's element IDs: rounded
+islands, borders, gaps, hidden parts, fonts. The language is [`docs/element-rules.md`](../element-rules.md)
+(ported from Sunbird).
+
+```toml
+[elements]
+file = "islands.elements.css"   # optional: read first, next to theme.toml
+css = '''
+#sidebar-nav, #user-panels { border-radius: 16px; border: 1px solid #ffffff22; }
+#sidebar-nav:hover { border-color: var(--background-brand); }
+'''
+```
+
+- `var(--token)` reads a `[colors]` token; the CSS's own `:root` variables go over them.
+- A bad declaration, rule or at-rule is skipped and reported in the loader log as
+  `elements: line <n>: <why>` (the line in `theme.toml`), or `elements: <file>: line <n>: <why>`.
+- `phoecord theme elements on|dump|off` records the IDs to write selectors with
+  ([RUNBOOK](../RUNBOOK.md) §3i).
 
 ## Built-in themes
 
