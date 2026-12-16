@@ -20,6 +20,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Phoenix settings: the two filters on the Plugins page open over the plugin cards instead of pushing them down. The Experiments page and modal choices still scroll with their options.
 - Linux x86-64: MentionAvatars now draws an avatar before user mentions in messages. Enable `mention_avatars` and restart Phoenix. On the proxy transport, users known only from message history get Discord's default avatar.
 - MessageClickActions: a double click on a message now edits it (yours) or replies to it (others') on Discord Stable 2.0.101652 without crashing Discord. The client's reply and edit commands read the app one pointer away from what PhoeCord passed them, so every double click crashed Discord (2.0.101321, #817, #821) and the double click was left doing nothing; PhoeCord now passes it as the client's own menu items do. The chat pane is now also learnt from the whole message row and the composer, so no message menu has to be opened first. Backspace+click delete is unchanged.
+- Linux x86-64: MentionAvatars now draws an avatar before user mentions in messages. Enable `mention_avatars` and restart Phoenix.
+- MentionAvatars on the proxy transport: mentions in channel history can now show the user's own avatar even when no gateway event has supplied it. The proxy forwards only the mentioned user's id and avatar hash to the loader.
 
 ## [1.2.0] - 2026-12-16
 
