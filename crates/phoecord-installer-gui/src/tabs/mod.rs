@@ -3,6 +3,7 @@
 pub mod catalog;
 mod discord_build;
 mod install;
+pub(crate) mod phoecord_themes;
 pub(crate) mod plugins;
 mod settings;
 mod theme_preview;

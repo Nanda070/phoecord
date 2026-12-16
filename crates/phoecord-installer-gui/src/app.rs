@@ -111,6 +111,11 @@ pub enum Dialog {
     StartFailed(Box<crate::backend::LaunchFailure>),
     /// Reset the theme project to PDSTheme's defaults.
     ResetTheme,
+    /// Delete one of the user's saved PhoeCord themes (its folder file).
+    DeleteTheme {
+        id: String,
+        name: String,
+    },
     /// The result of "Import plugins from Vencord" (the text shown).
     VencordDone(String),
     /// No Vencord settings found: offer a file picker.

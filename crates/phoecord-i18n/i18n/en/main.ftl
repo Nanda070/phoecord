@@ -1515,3 +1515,25 @@ gui-settings-desktop-shortcut-switch = Keep a shortcut on the desktop
 cli-autostart-portable = Autostart is not available in portable mode: PhoeCord Portable writes nothing to this PC, so it does not open at sign-in.
 cli-uninstall-portable = Portable mode: nothing was installed on this PC, so there is nothing to uninstall. To remove PhoeCord Portable, close Discord and delete its folder.
 cli-upgrade-portable = Portable mode: PhoeCord does not update itself. Updates come from the PhoeCord Portable launcher.
+
+# The "PhoeCord themes" section of the themes tab: built-in and saved Phoenix themes.
+gui-pt-title = PhoeCord themes
+gui-pt-hint = Click Apply and Discord changes within a couple of seconds, no restart.
+gui-pt-none = Discord's own colours
+gui-pt-by = by { $who }
+gui-pt-builtin = Built in
+gui-pt-saved = Saved by you
+gui-pt-active = Active
+gui-pt-apply = Apply
+gui-pt-edit = Open in the editor below
+gui-pt-delete = Delete this theme
+gui-pt-applied = “{ $name }” is now the active theme.
+gui-pt-failed = Could not do that: { $error }
+gui-pt-opened = “{ $name }” is in the editor: { $n } colour fields filled in. Everything else stayed as it was.
+gui-pt-delete-title = Delete this theme?
+gui-pt-delete-body = “{ $name }” is removed from PhoeCord's themes folder. If it is the active theme, Discord keeps its colours until you apply another one.
+gui-pt-delete-confirm = Delete
+gui-pt-deleted = Deleted “{ $name }”.
+gui-theme-electron-tag = Electron only
+gui-theme-electron-tag-tip = PhoeCord's native palette has no setting for this: it only works in Electron clients (Vencord, BetterDiscord) and in the exported CSS.
+gui-theme-identity-unsaved = Version, description and author go into the exported CSS only, not into a PhoeCord theme.

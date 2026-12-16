@@ -88,6 +88,8 @@ struct Pic {
 
 pub struct State {
     pub project: Project,
+    /// The "PhoeCord themes" section above the editors.
+    pub(crate) cards: crate::tabs::phoecord_themes::State,
     section: usize,
     /// Colour fields being typed into, by key.
     hex: HashMap<&'static str, String>,
@@ -104,11 +106,17 @@ impl State {
             .unwrap_or_default();
         State {
             project,
+            cards: Default::default(),
             section: 0,
             hex: HashMap::new(),
             pic: None,
             greeted: false,
         }
+    }
+
+    /// Forget colour fields being typed into (after the settings changed from outside).
+    pub(crate) fn clear_hex(&mut self) {
+        self.hex.clear();
     }
 
     fn s(&self) -> &Settings {
@@ -308,7 +316,9 @@ impl App {
                 _ => {}
             }
         }
-        top.add_space(theme::S4);
+        top.add_space(theme::S3);
+        self.phoecord_themes_section(&mut top);
+        top.add_space(theme::S3);
         let labels: Vec<String> = SECTIONS.iter().map(|k| self.tr.t(k)).collect();
         let pad = if inner.width() < 640.0 { 9.0 } else { 14.0 };
         egui::ScrollArea::horizontal()
@@ -631,6 +641,17 @@ fn group(
     body(ui);
 }
 
+/// The "Electron only" mark for a setting PhoeCord's native palette has no token for.
+fn electron_tag(ui: &mut egui::Ui, tr: &Tr) {
+    widgets::pill(
+        ui,
+        Id::new("electron-tag"),
+        &tr.t("gui-theme-electron-tag"),
+        Tone::Neutral,
+    )
+    .on_hover_text(tr.t("gui-theme-electron-tag-tip"));
+}
+
 fn label(ui: &mut egui::Ui, text: &str) {
     widgets::text(ui, text, theme::medium(theme::T_CAPTION), color::MUTED);
 }
@@ -825,6 +846,11 @@ fn general(ui: &mut egui::Ui, tr: &Tr, st: &mut State) -> Option<Action> {
                 &tr.t("gui-theme-author"),
                 &tr.t("gui-theme-author-ph"),
             );
+            ui.add_space(theme::S1);
+            ui.horizontal_wrapped(|ui| {
+                electron_tag(ui, tr);
+                widgets::caption(ui, tr.t("gui-theme-identity-unsaved"));
+            });
         },
     );
     group(
@@ -1213,6 +1239,8 @@ fn background(ui: &mut egui::Ui, tr: &Tr, st: &mut State) -> Option<Action> {
                     1.0,
                     " %",
                 );
+                ui.add_space(theme::S2);
+                electron_tag(ui, tr);
                 choice(
                     ui,
                     tr,

@@ -21,6 +21,7 @@ use super::color::rgba;
 use super::cssgen::{self, Shade};
 use super::model::Settings;
 use image::RgbaImage;
+use phoecord_loader::theme::{Hsla, Theme};
 
 /// PDSTheme colour → Phoenix palette token, read off the three surfaces PDSTheme shades in
 /// [`cssgen::derive`] (so the saved colour carries the same opacity the live preview shows) and
@@ -83,6 +84,65 @@ pub fn to_toml(s: &Settings, background: Option<&str>) -> String {
         out.push('\n');
     }
     out
+}
+
+/// `#rrggbb` and the alpha (`0.0..=1.0`) of a Phoenix palette colour.
+fn hex_alpha(c: Hsla) -> (String, f64) {
+    let p = c.to_packed_rgba();
+    let hex = format!(
+        "#{:02x}{:02x}{:02x}",
+        p >> 24 & 0xff,
+        p >> 16 & 0xff,
+        p >> 8 & 0xff
+    );
+    (hex, f64::from(p & 0xff) / 255.0)
+}
+
+/// The reverse of [`color_tokens`]: reads the same eight Phoenix tokens out of `theme` and puts
+/// them into the editor's settings, so a PhoeCord theme (Midnight, a saved one) can be the start
+/// of a project. Each editor field has one token it is read from (the first of the list that the
+/// theme sets): the chat surface, sidebar and rail colours, the accent (`background-brand`, else
+/// `text-link`), the text and muted text. The surface opacity comes from the chat surface's alpha.
+/// A field whose tokens the theme leaves out keeps its value, and so does everything the
+/// palette has no token for (fonts, shapes, the background and the rest). The theme's name
+/// becomes the project's. Returns the editor's keys (`.pds.json` names) that were read.
+pub fn from_theme(s: &mut Settings, theme: &Theme) -> Vec<&'static str> {
+    let first = |tokens: &[&str]| -> Option<Hsla> {
+        tokens.iter().find_map(|t| theme.colors.get(*t).copied())
+    };
+    let mut read = Vec::new();
+    let put = |s: &mut Settings, read: &mut Vec<&'static str>, key: &'static str, hex: String| {
+        if s.set(key, &serde_json::Value::String(hex)) {
+            read.push(key);
+        }
+    };
+    if let Some(c) = first(&["background-base-low", "chat-background-default"]) {
+        let (hex, alpha) = hex_alpha(c);
+        put(s, &mut read, "bgPrimary", hex);
+        if s.set(
+            "surfaceOpacity",
+            &serde_json::json!((alpha * 100.0).round()),
+        ) {
+            read.push("surfaceOpacity");
+        }
+    }
+    let plain = [
+        ("bgSecondary", &["background-base-lower"][..]),
+        ("bgTertiary", &["background-base-lowest"][..]),
+        ("accent", &["background-brand", "text-link"][..]),
+        ("textColor", &["text-default"][..]),
+        ("mutedColor", &["text-muted"][..]),
+    ];
+    for (key, tokens) in plain {
+        if let Some(c) = first(tokens) {
+            put(s, &mut read, key, hex_alpha(c).0);
+        }
+    }
+    let name = theme.name.trim();
+    if !name.is_empty() {
+        s.theme_name = name.to_string();
+    }
+    read
 }
 
 /// Fluent keys naming what PDSTheme can do that Phoenix's palette has no token for at all, for
@@ -219,6 +279,70 @@ mod tests {
         s.bg_type = "image".into();
         s.bg_image = "wall.png".into();
         assert!(!electron_only(&s).contains(&"gui-theme-electron-only-background"));
+    }
+
+    #[test]
+    fn a_saved_theme_reads_back_into_the_same_colours() {
+        let mut s = Settings {
+            accent: "#12ab9f".into(),
+            bg_primary: "#203040".into(),
+            bg_secondary: "#102030".into(),
+            bg_tertiary: "#050a10".into(),
+            text_color: "#f0f1f2".into(),
+            muted_color: "#8899aa".into(),
+            surface_opacity: 72,
+            theme_name: "Round trip".into(),
+            ..Settings::default()
+        };
+        let (theme, _) = Theme::from_toml(&to_toml(&s, None), "x").unwrap();
+        let mut back = Settings {
+            font_family: "Keep Me".into(),
+            ..Settings::default()
+        };
+        let read = from_theme(&mut back, &theme);
+        assert_eq!(read.len(), 7);
+        s.font_family = "Keep Me".into();
+        assert_eq!(back.accent, s.accent);
+        assert_eq!(back.bg_primary, s.bg_primary);
+        assert_eq!(back.bg_secondary, s.bg_secondary);
+        assert_eq!(back.bg_tertiary, s.bg_tertiary);
+        assert_eq!(back.text_color, s.text_color);
+        assert_eq!(back.muted_color, s.muted_color);
+        assert_eq!(back.surface_opacity, 72);
+        assert_eq!(back.theme_name, "Round trip");
+        assert_eq!(back.font_family, "Keep Me", "no token: the field stays");
+    }
+
+    #[test]
+    fn a_theme_missing_tokens_keeps_those_fields() {
+        let (theme, _) = Theme::from_toml(
+            "name = \"Tiny\"\n[colors]\nbackground-brand = \"#ff0000\"\n",
+            "x",
+        )
+        .unwrap();
+        let mut s = Settings::default();
+        let before = s.clone();
+        assert_eq!(from_theme(&mut s, &theme), vec!["accent"]);
+        assert_eq!(s.accent, "#ff0000");
+        assert_eq!(s.bg_primary, before.bg_primary);
+        assert_eq!(s.surface_opacity, before.surface_opacity);
+        assert_eq!(s.theme_name, "Tiny");
+    }
+
+    #[test]
+    fn every_shipped_theme_opens_in_the_editor() {
+        for (id, text) in phoecord_loader::ui::themes::SHIPPED {
+            let (theme, _) = Theme::from_toml(text, id).unwrap();
+            let mut s = Settings::default();
+            let read = from_theme(&mut s, &theme);
+            if *id == "default" {
+                // Sets no colour: only the name comes over.
+                assert!(read.is_empty());
+                continue;
+            }
+            assert!(read.contains(&"accent"), "{id}");
+            assert!(read.contains(&"bgPrimary"), "{id}");
+        }
     }
 
     #[test]

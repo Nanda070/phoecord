@@ -511,6 +511,7 @@ impl App {
                 }
             }
             Dialog::ResetTheme => self.reset_theme_dialog(ui),
+            Dialog::DeleteTheme { id, name } => self.delete_theme_dialog(ui, id, name),
             Dialog::VencordDone(_) | Dialog::VencordNone => self.vencord_dialog(ui, d),
             Dialog::StartFailed(f) => {
                 widgets::title(ui, self.tr.t("gui-start-failed-title"));
