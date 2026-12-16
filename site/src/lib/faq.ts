@@ -30,7 +30,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Does it work with the Discord I use now (Electron)?",
-          a: "Partly. The network layer works with the ordinary Discord (Stable, PTB, Canary) and covers 60+ plugins. Everything PhoeCord draws on screen (its settings pages, themes, menu entries, buttons, windows) needs Discord Phoenix on Windows; on the Electron client PhoeCord stays network-only.",
+          a: "Partly. The network layer works with the ordinary Discord (Stable, PTB, Canary) and covers 60+ plugins. Everything PhoeCord draws on screen (its settings pages, themes, menu entries, buttons, windows) needs Discord Phoenix on Windows or Linux (macOS with Apple Silicon is coming in the release after 1.1.1); on the Electron client PhoeCord stays network-only.",
         },
         {
           q: "Is it free?",
@@ -220,11 +220,11 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Do themes update themselves?",
-          a: "The shipped themes (Default, High Contrast, Light) do, since 1.0.5: when PhoeCord ships a newer version and you have not edited the file, it is replaced on the next start. A theme you edited is left as it is; delete `high-contrast.toml` or `light.toml` in your themes folder to get the new one.",
+          a: "The shipped themes (Default, High Contrast, Light, Midnight) do, since 1.0.5: when PhoeCord ships a newer version and you have not edited the file, it is replaced on the next start. A theme you edited is left as it is; delete `high-contrast.toml` or `light.toml` in your themes folder to get the new one. A shipped theme that is new (Midnight) appears on the Themes page by itself, unless you deleted it before.",
         },
         {
           q: "Does PhoeCord work in Discord Phoenix on macOS?",
-          a: "Not yet. Phoenix is not supported on macOS: you get the network plugins (on Discord's Electron client, through the proxy), but not PhoeCord's on-screen parts. Phoenix on Windows and on Linux (Stable) is supported.",
+          a: "Partly. With 1.1.1 and earlier you get only the network plugins on a Mac (through the proxy). The release after 1.1.1 adds the on-screen part on Apple Silicon (Discord Phoenix Stable 2.0.101321): `phoecord launch --channel phoenix`, or the `Discord <channel> (PhoeCord)` app in `~/Applications` that the setup makes, starts a re-signed copy of Phoenix with PhoeCord's settings page, themes and the plugins that were found on arm64; plugins that still need x86-64-only locators (most context-menu plugins) stay off there. Phoenix on Windows and on Linux (Stable) is supported.",
         },
         {
           q: "Why does a plugin's entry show only on some messages?",
@@ -236,7 +236,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "I picked a PhoeCord theme and nothing changed.",
-          a: "Check Discord's own colour theme in **Settings → Appearance**. A Nitro colour theme (for example Midnight Blurple) paints its own backgrounds over PhoeCord's palette, so the theme loads but hardly shows. Switch Discord to **Dark** or **Light**. PhoeCord says so on its Themes page and in a toast when it sees this.",
+          a: "Check Discord's own colour theme in **Settings → Appearance**. A Nitro colour theme (for example Midnight Blurple) paints its own backgrounds over PhoeCord's palette, so the theme loads but hardly shows. Switch Discord to **Dark** or **Light**. PhoeCord says so on its Themes page when it sees this.",
         },
         {
           q: "Emojis and GIFs say they are off while Game Mode is active.",
@@ -352,7 +352,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Работает ли он с моим нынешним Discord (Electron)?",
-          a: "Частично. Сетевой слой работает с обычным Discord (Stable, PTB, Canary) и покрывает 60+ плагинов. Всё, что PhoeCord рисует на экране (свои страницы настроек, темы, пункты меню, кнопки, окна), требует Discord Phoenix на Windows; в Electron-клиенте PhoeCord остаётся только сетевым.",
+          a: "Частично. Сетевой слой работает с обычным Discord (Stable, PTB, Canary) и покрывает 60+ плагинов. Всё, что PhoeCord рисует на экране (свои страницы настроек, темы, пункты меню, кнопки, окна), требует Discord Phoenix на Windows или Linux (macOS с Apple Silicon появится в релизе после 1.1.1); в Electron-клиенте PhoeCord остаётся только сетевым.",
         },
         {
           q: "Это бесплатно?",
@@ -542,11 +542,11 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "Обновляются ли темы сами?",
-          a: "Встроенные темы (Default, High Contrast, Light) с 1.0.5 да: если вышла новая версия и вы не правили файл, он заменяется при следующем запуске. Отредактированная вами тема остаётся как есть; чтобы получить новую, удалите `high-contrast.toml` или `light.toml` в папке тем.",
+          a: "Встроенные темы (Default, High Contrast, Light, Midnight) с 1.0.5 да: если вышла новая версия и вы не правили файл, он заменяется при следующем запуске. Отредактированная вами тема остаётся как есть; чтобы получить новую, удалите `high-contrast.toml` или `light.toml` в папке тем. Новая встроенная тема (Midnight) появляется на странице тем сама, если вы не удаляли её раньше.",
         },
         {
           q: "Работает ли PhoeCord в Discord Phoenix на macOS?",
-          a: "Пока нет. Phoenix на macOS не поддерживается: работают сетевые плагины (в Electron-клиенте Discord, через прокси), но не экранные части PhoeCord. Phoenix на Windows и на Linux (Stable) поддерживается.",
+          a: "Частично. В 1.1.1 и раньше на Mac работают только сетевые плагины (через прокси). Релиз после 1.1.1 добавит экранную часть на Apple Silicon (Discord Phoenix Stable 2.0.101321): `phoecord launch --channel phoenix` или приложение `Discord <канал> (PhoeCord)` в `~/Applications`, которое создаёт установщик, запускает переподписанную копию Phoenix со страницей настроек PhoeCord, темами и плагинами, найденными на arm64; плагины, которым нужны локаторы только для x86-64 (большинство плагинов меню), там остаются выключены. Phoenix на Windows и на Linux (Stable) поддерживается.",
         },
         {
           q: "Почему пункт плагина есть не у каждого сообщения?",
