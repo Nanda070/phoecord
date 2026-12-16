@@ -270,7 +270,7 @@ mod install {
         extern "C" fn next(a: usize, b: usize, c: usize, d: usize, e: usize) -> usize {
             a + 2 * b + 3 * c + 4 * d + 5 * e
         }
-        let before = STUB_NEXT.swap(next as usize, Ordering::AcqRel);
+        let before = STUB_NEXT.swap(next as *const () as usize, Ordering::AcqRel);
         // SAFETY: the stub is a plain jump to `next` after two stores, with the arguments as
         // they came, so it is `next` as far as the caller can tell.
         let stub: extern "C" fn(usize, usize, usize, usize, usize) -> usize = unsafe {
