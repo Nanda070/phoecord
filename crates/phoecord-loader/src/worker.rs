@@ -512,6 +512,7 @@ pub fn prepare_macos_views(
     background_surface(&mut hooks, scan, base, log);
     overlay_surface(&mut hooks, scan, base, log);
     member_count_surface(&mut hooks, scan, base, log);
+    chat_bar_surface(&mut hooks, scan, base, log);
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
     if hooks.is_empty() {
