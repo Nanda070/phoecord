@@ -66,20 +66,20 @@ fn builders_in(ix: &Index<'_>, func: crate::index::Func<'_>, load: usize) -> Fou
     let (Some(first), Some(second), Some(size_arg)) = (isa.arg(0), isa.arg(1), isa.arg(2)) else {
         return Err("no argument registers".to_owned());
     };
-    let steps = func.steps();
-    let at = steps
+    // `calls_at` sees through arm64's outlined stubs: a frameless one that only sets up
+    // registers is not `svg()` or `Svg::path`.
+    let calls = func.calls_at();
+    let new = calls
         .iter()
-        .position(|step| step.at == load)
-        .ok_or("SVG path load not decoded")?;
-    let callee = |index: usize| match steps[index].op {
-        Op::Call(callee) => Some(callee),
-        _ => None,
-    };
-    let new = (0..at)
         .rev()
-        .find_map(callee)
+        .find(|&&(at, _)| at < load)
+        .map(|&(_, callee)| callee)
         .ok_or("svg() call not found")?;
-    let after = (at..steps.len()).filter_map(callee).collect::<Vec<_>>();
+    let after = calls
+        .iter()
+        .filter(|&&(at, _)| at > load)
+        .map(|&(_, callee)| callee)
+        .collect::<Vec<_>>();
     let path = *after.first().ok_or("Svg::path call not found")?;
     let style_box = after
         .iter()
