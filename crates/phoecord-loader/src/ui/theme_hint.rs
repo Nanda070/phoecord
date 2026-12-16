@@ -9,8 +9,11 @@
 //! theme is on ([`colour_theme_on`]). The hook records it with [`note_client`]; the worker records
 //! whether PhoeCord's theme sets anything with [`note_theme`]. This module keeps both and decides:
 //!
-//! - [`conflict`]: the Themes page shows a notice;
-//! - [`take_toast`]: one toast after a theme is picked while that holds.
+//! - [`conflict`]: the Themes page shows a notice.
+//!
+//! There is no toast: PhoeCord's toasts are drawn in the root view's content, under the client's
+//! own layer stack, and the Themes page is inside the user-settings modal, so a toast shown
+//! when a theme is picked there stayed behind the modal (live, 2026-12-16).
 //!
 //! Pure bookkeeping on atomics, no hook of its own.
 
@@ -24,8 +27,6 @@ const ON: u8 = 2;
 static CLIENT: AtomicU8 = AtomicU8::new(UNKNOWN);
 /// The theme in force sets palette colours (or ClientTheme's tint).
 static PAINTS: AtomicBool = AtomicBool::new(false);
-/// A theme was picked and the toast about it has not been decided yet.
-static DUE: AtomicBool = AtomicBool::new(false);
 
 /// Whether the `Option<GradientTheme>` byte `tag` of the client's `ManaTheme` is a `Some`:
 /// `none` is the layout's value of `None` (`ManaThemeLayout::gradient_none`).
@@ -39,15 +40,9 @@ pub fn note_client(tag: u8, none: u8) {
     CLIENT.store(v, Ordering::Relaxed);
 }
 
-/// The theme in force: whether it sets palette colours. `picked` when it was just loaded from
-/// the file (not at the start): a toast may follow.
-pub fn note_theme(paints: bool, picked: bool) {
+/// The theme in force: whether it sets palette colours.
+pub fn note_theme(paints: bool) {
     PAINTS.store(paints, Ordering::Relaxed);
-    if !paints {
-        DUE.store(false, Ordering::Relaxed);
-    } else if picked {
-        DUE.store(true, Ordering::Relaxed);
-    }
 }
 
 /// `Some(true)` when the client's colour theme is on, `None` before the first read-back.
@@ -69,22 +64,6 @@ pub fn conflicts(paints: bool, client: Option<bool>) -> bool {
     paints && client == Some(true)
 }
 
-/// Whether the toast is to be shown now; the answer `true` is given once per picked theme. A
-/// client that has not been read yet leaves it waiting; a plain Dark or Light drops it.
-pub fn take_toast() -> bool {
-    if !DUE.load(Ordering::Relaxed) {
-        return false;
-    }
-    match client_colour_theme() {
-        None => false,
-        Some(false) => {
-            DUE.store(false, Ordering::Relaxed);
-            false
-        }
-        Some(true) => DUE.swap(false, Ordering::Relaxed) && PAINTS.load(Ordering::Relaxed),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,7 +75,6 @@ mod tests {
     fn reset() {
         CLIENT.store(UNKNOWN, Ordering::Relaxed);
         PAINTS.store(false, Ordering::Relaxed);
-        DUE.store(false, Ordering::Relaxed);
     }
 
     #[test]
@@ -116,32 +94,17 @@ mod tests {
     }
 
     #[test]
-    fn the_toast_comes_once_per_picked_theme_and_only_over_a_colour_theme() {
+    fn the_notice_follows_the_theme_and_the_client() {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset();
-        // Picked before the client was read: waits.
-        note_theme(true, true);
-        assert!(!take_toast());
+        note_theme(true);
+        assert!(!conflict(), "client not read yet");
         note_client(0, 2);
         assert!(conflict());
-        assert!(take_toast());
-        assert!(!take_toast(), "once");
-        // The theme the start loaded does not arm it.
-        note_theme(true, false);
-        assert!(!take_toast());
-        // Another pick arms it again.
-        note_theme(true, true);
-        assert!(take_toast());
-        // Plain Dark: dropped, nothing later.
-        note_theme(true, true);
         note_client(2, 2);
         assert!(!conflict());
-        assert!(!take_toast());
         note_client(0, 2);
-        assert!(!take_toast());
-        // A theme that sets nothing never toasts.
-        note_theme(false, true);
-        assert!(!take_toast());
+        note_theme(false);
         assert!(!conflict());
         reset();
     }

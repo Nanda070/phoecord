@@ -1036,8 +1036,6 @@ overlay-update-applied-title = PhoeCord updated to { $version }
 overlay-update-applied-body = What's new: { $link }
 overlay-update-ready-title = PhoeCord { $version } is ready
 overlay-update-ready-body = Restart Discord to update (Ctrl+R).
-overlay-theme-conflict-title = Discord's colour theme is on
-overlay-theme-conflict-body = Discord's colour theme is on and paints its own backgrounds over PhoeCord's theme. Switch Discord to Dark or Light in Settings → Appearance to see it.
 
 # Phoenix: what a deleted or edited message's row shows (task 2.3.4)
 phoenix-message-deleted = Deleted

@@ -1044,8 +1044,6 @@ overlay-update-applied-title = PhoeCord обновлён до { $version }
 overlay-update-applied-body = Что нового: { $link }
 overlay-update-ready-title = PhoeCord { $version } готов
 overlay-update-ready-body = Перезапустите Discord, чтобы обновиться (Ctrl+R).
-overlay-theme-conflict-title = Включена цветная тема Discord
-overlay-theme-conflict-body = Цветная тема Discord включена и рисует свои фоны поверх темы PhoeCord. Переключите Discord на «Тёмную» или «Светлую» в Настройки → Внешний вид, чтобы увидеть её.
 
 # Phoenix: what a deleted or edited message's row shows (task 2.3.4)
 phoenix-message-deleted = Удалено
