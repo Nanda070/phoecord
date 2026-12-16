@@ -166,6 +166,10 @@ pub mod ctrl_enter;
 pub mod diag;
 /// Joining the client's dismiss stack, so Escape closes a modal alone (task 2.3.24).
 pub mod dismiss;
+/// HideNitroClutter: the quest card and the rows above the DM list leave the client.
+#[cfg(feature = "dll")]
+#[cfg(native_hooks)]
+pub mod element_ids;
 pub mod gateway;
 /// GifPaste: the picker's GIF send is taken.
 pub mod gif_paste;
@@ -173,8 +177,6 @@ pub mod gif_paste;
 pub mod gif_picker_start;
 pub mod gif_provider;
 pub mod guard;
-/// HideNitroClutter: the quest card and the rows above the DM list leave the client.
-#[cfg(feature = "dll")]
 pub mod hide_nitro_clutter;
 pub mod http;
 /// The client's text field on PhoeCord's pages (task 2.3.24).

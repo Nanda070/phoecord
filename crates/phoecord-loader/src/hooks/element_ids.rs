@@ -1,0 +1,731 @@
+//! The element ID recorder: while `phoecord theme elements record on` holds, a detour on GPUI's
+//! container layout (`Window::with_image_cache` around `Div::request_layout`'s body, the
+//! structural `element_ids` target) counts the path of every container with a named element ID,
+//! for porting CSS themes' element rules (Midnight's islands) to Phoenix. The paths, the dump
+//! and the control file are [`crate::element_ids`]'s.
+//!
+//! Adapted from Sunbird's element rules (`crates/runtime-desktop/src/elements/{mod,layout,path,
+//! win64}.rs`, EUPL-1.2, reused under its GPL-3.0 compatibility clause): the same hook, the same
+//! way of passing every argument place on, the same path. Only the recording is ported; this
+//! hook never writes a style, adds a child or changes what the original is given, so layout and
+//! painting go exactly as without it.
+//!
+//! The detour is put in only while recording and taken out after, from the watcher thread, with
+//! the other threads held ([`crate::hook`]). While it is in, each container's layout reads the
+//! `Div` it is given, the window's ID stack and the names on it, nothing else, and pushes a frame
+//! of its own on a thread-local stack for the containers inside it. A panic in that reading turns
+//! the recorder off for the run (the detour passes every call on, the watcher takes it out) and
+//! says why in `loader.log` and the dump. `PHOECORD_SKIP=element_ids` leaves it out altogether.
+
+use crate::element_ids::{self as rec, Dump, Frame, Seen};
+use crate::hook::{Hook, HookSet};
+use crate::log::Logger;
+use phoecord_sigs::locate::elements::{ElementIds, IdStack};
+use std::cell::RefCell;
+use std::ops::Range;
+use std::panic::{self, AssertUnwindSafe};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+
+/// The part name of `PHOECORD_SKIP`.
+pub const SKIP: &str = "element_ids";
+
+/// How often the watcher reads the control file.
+const POLL: Duration = Duration::from_millis(700);
+/// How long after the detour goes in counting starts: a layout pass under way when it went in has
+/// no frames for the containers above, and ends long before this.
+const SETTLE: Duration = Duration::from_millis(300);
+/// How often the dump is written while recording, with no dump asked for.
+const DUMP_EVERY: Duration = Duration::from_secs(5);
+
+/// `Option<ElementId>`'s `None`.
+const NO_ID: u8 = 0xFF;
+/// The most entries an ID stack is read with.
+const MOST_ENTRIES: usize = 256;
+/// `gpui::SharedString`: a smaller tag is an inline length, `STATIC` a `&'static str` and `ARC`
+/// an `Arc<str>` whose bytes follow its two counts.
+const STATIC: u8 = 0x18;
+const ARC: u8 = 0x19;
+const SHARED_STRING: usize = 24;
+
+/// What the detour reads, found at start.
+struct Found {
+    ids: ElementIds,
+    /// Discord's image, where a static name lies.
+    image: Range<usize>,
+}
+
+static FOUND: OnceLock<Found> = OnceLock::new();
+/// The relocated original of the container layout, once the detour is made.
+static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+/// Whether the detour reads and pushes frames: in, and not off.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Whether it counts paths: [`SETTLE`] after it went in.
+static RECORDING: AtomicBool = AtomicBool::new(false);
+/// Why the recorder is off for this run, once it is.
+static OFF: Mutex<Option<String>> = Mutex::new(None);
+static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+
+thread_local! {
+    /// The containers being laid out on this thread, outermost first.
+    static FRAMES: RefCell<Vec<Frame>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Starts the watcher of the control file when this build's container layout was located.
+/// `base` and `image_len` are Discord's image; `build` names it in the dump.
+pub fn start(log: &Logger, base: usize, image_len: usize, build: Option<String>) {
+    if crate::hooks::skip::skipped(SKIP) {
+        log.log("element ids: off (skipped)");
+        return;
+    }
+    let found = match crate::structural::current().map(|s| &s.targets.element_ids) {
+        None => Err("no structural locators on this build".to_owned()),
+        Some(Err(why)) => Err(why.clone()),
+        Some(Ok(ids)) => Ok(*ids),
+    };
+    let data = phoecord_transport::config::Paths::resolve().data;
+    let ids = match found {
+        Ok(ids) => ids,
+        Err(why) => {
+            log.log(&format!("element ids: recorder off ({why})"));
+            // `phoecord theme elements dump` says so instead of waiting.
+            let _ = std::thread::Builder::new()
+                .name("phoecord-element-ids".into())
+                .spawn(move || unsupported(data, why, build));
+            return;
+        }
+    };
+    let target = base.wrapping_add(ids.layout.div_layout);
+    let _ = FOUND.set(Found {
+        ids,
+        image: base..base.saturating_add(image_len),
+    });
+    log.log(&format!(
+        "element ids: recorder ready (div layout rva {:#x}, ID stack {:x?}, element id +{:#x})",
+        ids.layout.div_layout, ids.layout.id_stack, ids.layout.element_id
+    ));
+    let spawned = std::thread::Builder::new()
+        .name("phoecord-element-ids".into())
+        .spawn(move || watch(target, data, build));
+    if let Err(e) = spawned {
+        log.log(&format!("element ids: no watcher thread ({e})"));
+    }
+}
+
+/// Answers dumps on a build where nothing can be recorded.
+fn unsupported(data: PathBuf, why: String, build: Option<String>) {
+    let mut last = rec::read_control(&data).dump;
+    loop {
+        std::thread::sleep(POLL * 2);
+        let control = rec::read_control(&data);
+        if control.dump != last {
+            last = control.dump;
+            let dump = Dump {
+                off: Some(why.clone()),
+                serial: control.dump,
+                build: build.clone(),
+                ..Dump::default()
+            };
+            let _ = rec::write_json(&rec::dump_path(&data), &dump);
+        }
+    }
+}
+
+/// The watcher: puts the detour in and takes it out as the control file says, writes the dump.
+fn watch(target: usize, data: PathBuf, build: Option<String>) {
+    let log = Logger::from_env();
+    let mut hook: Option<(HookSet, Arc<Hook>)> = None;
+    let first = rec::read_control(&data);
+    let (mut dumped, mut reset) = (first.dump, first.reset);
+    let mut wrote = Instant::now();
+    if first.record {
+        log.log("element ids: the control file says record: recording from the start");
+    }
+    loop {
+        let control = rec::read_control(&data);
+        let off = off_reason();
+        if control.reset != reset {
+            reset = control.reset;
+            if let Some(seen) = SEEN.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+                seen.clear();
+            }
+            log.log("element ids: forgot what was recorded");
+        }
+        let hooked = hook.as_ref().is_some_and(|(_, h)| h.is_enabled());
+        let wanted = control.record && off.is_none();
+        if wanted && !hooked {
+            match put_in(&mut hook, target) {
+                Ok(()) => {
+                    std::thread::sleep(SETTLE);
+                    RECORDING.store(true, Ordering::Release);
+                    log.log("element ids: recording (container layout hooked)");
+                }
+                Err(why) => turn_off(&log, format!("the container layout did not hook: {why}")),
+            }
+        } else if !wanted && hooked {
+            RECORDING.store(false, Ordering::Release);
+            ACTIVE.store(false, Ordering::Release);
+            if let Some((set, _)) = &hook
+                && let Err(e) = set.uninstall_all()
+            {
+                log.log(&format!("element ids: the hook did not come out ({e})"));
+            } else {
+                log.log("element ids: stopped (container layout unhooked)");
+            }
+            write_dump(&data, control.dump, &build, &log);
+            wrote = Instant::now();
+        }
+        let recording = RECORDING.load(Ordering::Acquire);
+        if control.dump != dumped || (recording && wrote.elapsed() >= DUMP_EVERY) {
+            dumped = control.dump;
+            write_dump(&data, control.dump, &build, &log);
+            wrote = Instant::now();
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+/// Makes the detour once and puts it in.
+fn put_in(hook: &mut Option<(HookSet, Arc<Hook>)>, target: usize) -> Result<(), String> {
+    if hook.is_none() {
+        let mut set = HookSet::new();
+        // SAFETY: `target` is the container layout the structural locator found in this image,
+        // checked to take no more than the eight argument places the detour passes on; the
+        // detour passes every place on unchanged (`Call`) and returns what the original does.
+        let made = unsafe { set.add(target as *const (), detour as *const ()) }
+            .map_err(|e| e.to_string())?;
+        ORIGINAL.store(made.original() as usize, Ordering::Release);
+        *hook = Some((set, made));
+    }
+    let (set, _) = hook.as_ref().ok_or("no hook")?;
+    SEEN.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_with(Seen::default);
+    ACTIVE.store(true, Ordering::Release);
+    set.install_all().map_err(|e| {
+        ACTIVE.store(false, Ordering::Release);
+        e.to_string()
+    })
+}
+
+fn off_reason() -> Option<String> {
+    OFF.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// Turns the recorder off for the rest of the run; the watcher takes the detour out.
+fn turn_off(log: &Logger, why: String) {
+    RECORDING.store(false, Ordering::Release);
+    ACTIVE.store(false, Ordering::Release);
+    let mut off = OFF.lock().unwrap_or_else(PoisonError::into_inner);
+    if off.is_none() {
+        log.log(&format!("element ids: off for this run: {why}"));
+        *off = Some(why);
+    }
+}
+
+fn write_dump(data: &std::path::Path, serial: u64, build: &Option<String>, log: &Logger) {
+    let (elements, full) = SEEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .map_or((Vec::new(), false), |seen| {
+            (seen.elements(), seen.is_full())
+        });
+    let off = off_reason();
+    let dump = Dump {
+        supported: off.is_none(),
+        recording: RECORDING.load(Ordering::Acquire),
+        off,
+        serial,
+        build: build.clone(),
+        full,
+        elements,
+    };
+    if let Err(e) = rec::write_json(&rec::dump_path(data), &dump) {
+        log.log(&format!("element ids: the dump was not written ({e})"));
+    }
+}
+
+/// Every argument place of a call, as the detour got them.
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Call {
+    x: [usize; 8],
+    d: [f64; FLOATS],
+}
+
+const FLOATS: usize = if cfg!(windows) { 4 } else { 8 };
+
+/// The original's calling convention: every place passed as the detour got it.
+#[cfg(windows)]
+type PassFn = unsafe extern "C" fn();
+#[cfg(not(windows))]
+type PassFn = unsafe extern "C-unwind" fn(
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    usize,
+    f64,
+    f64,
+    f64,
+    f64,
+    f64,
+    f64,
+    f64,
+    f64,
+) -> usize;
+
+impl Call {
+    /// Calls the original with every place of this call.
+    ///
+    /// # Safety
+    /// The detour is made, and this is Discord's own call of the container layout.
+    unsafe fn pass(&self) -> usize {
+        let original = ORIGINAL.load(Ordering::Acquire);
+        // SAFETY: the relocated original, set before the detour went in, which takes what the
+        // container layout takes, in at most eight places.
+        unsafe {
+            let original = std::mem::transmute::<usize, PassFn>(original);
+            #[cfg(windows)]
+            return win64::forward(original, self);
+            #[cfg(not(windows))]
+            {
+                let Self {
+                    x: [x0, x1, x2, x3, x4, x5, x6, x7],
+                    d: [d0, d1, d2, d3, d4, d5, d6, d7],
+                } = *self;
+                original(
+                    x0, x1, x2, x3, x4, x5, x6, x7, d0, d1, d2, d3, d4, d5, d6, d7,
+                )
+            }
+        }
+    }
+}
+
+/// The detour: Win64 gives each argument the next place, integer or float, so a naked stub reads
+/// every place into a [`Call`] ([`win64::enter`]) and hands it to [`run`].
+#[cfg(windows)]
+#[unsafe(naked)]
+unsafe extern "C" fn detour() {
+    std::arch::naked_asm!(
+        "lea rax, [rip + {run}]",
+        "jmp {enter}",
+        run = sym run_win64,
+        enter = sym win64::enter,
+    );
+}
+
+#[cfg(windows)]
+unsafe extern "C-unwind" fn run_win64(call: &Call) -> usize {
+    // SAFETY: Discord's own call of the container layout.
+    unsafe { run(*call) }
+}
+
+/// The detour: System V and arm64 put integers and floats in registers of their own, eight of
+/// each here, the rest on the stack, which a function of eight of each reads in place.
+#[cfg(not(windows))]
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C-unwind" fn detour(
+    x0: usize,
+    x1: usize,
+    x2: usize,
+    x3: usize,
+    x4: usize,
+    x5: usize,
+    x6: usize,
+    x7: usize,
+    d0: f64,
+    d1: f64,
+    d2: f64,
+    d3: f64,
+    d4: f64,
+    d5: f64,
+    d6: f64,
+    d7: f64,
+) -> usize {
+    let call = Call {
+        x: [x0, x1, x2, x3, x4, x5, x6, x7],
+        d: [d0, d1, d2, d3, d4, d5, d6, d7],
+    };
+    // SAFETY: Discord's own call of the container layout.
+    unsafe { run(call) }
+}
+
+/// Pops the frame [`enter`] pushed, when the original returns or unwinds.
+struct Leave(Option<usize>);
+
+impl Drop for Leave {
+    fn drop(&mut self) {
+        if let Some(depth) = self.0 {
+            let _ = FRAMES.try_with(|frames| {
+                if let Ok(mut frames) = frames.try_borrow_mut() {
+                    frames.truncate(depth);
+                }
+            });
+        }
+    }
+}
+
+/// Reads the container, then lays it out as Discord asked.
+///
+/// # Safety
+/// Discord's own call of the container layout.
+unsafe fn run(call: Call) -> usize {
+    let mut depth = None;
+    if ACTIVE.load(Ordering::Acquire) {
+        // SAFETY: the caller's call.
+        let read = panic::catch_unwind(AssertUnwindSafe(|| unsafe { enter(&call) }));
+        match read {
+            Ok(d) => depth = d,
+            Err(_) => turn_off(
+                &Logger::from_env(),
+                "a panic while reading a container's ID".to_owned(),
+            ),
+        }
+    }
+    let _leave = Leave(depth);
+    // SAFETY: the caller's call, passed on unchanged.
+    unsafe { call.pass() }
+}
+
+/// Pushes the container's frame and, while recording, counts its path if it has a named ID.
+/// The frame's depth, for [`Leave`], or `None` when nothing was pushed.
+///
+/// # Safety
+/// `call` is Discord's, of the container layout: `(window, _, closure)`, the closure's first
+/// word the `Div`.
+unsafe fn enter(call: &Call) -> Option<usize> {
+    let found = FOUND.get()?;
+    let [window, _, env, ..] = call.x;
+    // SAFETY: the window Discord is laying out in, read as the locator decoded its ID stack.
+    let stack = unsafe { Stack::of(window, &found.ids.layout.id_stack, found) }?;
+    // SAFETY: the closure's first word is the `Div` being laid out, which boxes its
+    // `Interactivity`; the `Option<ElementId>`'s tag is inside it.
+    let has_id = unsafe {
+        let div = read_ptr(env);
+        let interactivity = div.and_then(|div| read_ptr(div + found.ids.interactivity));
+        interactivity.is_some_and(|i| *((i + found.ids.layout.element_id) as *const u8) != NO_ID)
+    };
+    let len = stack.len();
+    let named = has_id
+        && len
+            .checked_sub(1)
+            .and_then(|last| stack.name(last))
+            .is_some();
+    FRAMES
+        .try_with(|frames| {
+            let mut frames = frames.try_borrow_mut().ok()?;
+            frames.push(Frame { id_len: len, named });
+            if named && RECORDING.load(Ordering::Acquire) {
+                let path = rec::path(&frames, len, |i| stack.name(i));
+                if let Some(path) = path {
+                    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+                    seen.get_or_insert_with(Seen::default).count(path);
+                }
+            }
+            Some(frames.len() - 1)
+        })
+        .ok()
+        .flatten()
+}
+
+/// The non-null, aligned pointer at `at`, itself non-null and aligned.
+///
+/// # Safety
+/// `at` is zero or readable for a word.
+unsafe fn read_ptr(at: usize) -> Option<usize> {
+    if at == 0 || !at.is_multiple_of(align_of::<usize>()) {
+        return None;
+    }
+    // SAFETY: the caller's readable word, aligned above.
+    let value = unsafe { *(at as *const usize) };
+    (value != 0 && value.is_multiple_of(align_of::<usize>())).then_some(value)
+}
+
+/// The window's ID stack, its entries' bytes.
+#[derive(Clone, Copy)]
+struct Stack<'a> {
+    bytes: &'a [u8],
+    entry: usize,
+    found: &'a Found,
+}
+
+impl<'a> Stack<'a> {
+    /// The ID stack of `window`, laid out as `at` says.
+    ///
+    /// # Safety
+    /// `window` is zero or the live `Window` Discord is laying out in.
+    unsafe fn of(window: usize, at: &IdStack, found: &'a Found) -> Option<Self> {
+        if window == 0 || at.entry == 0 {
+            return None;
+        }
+        let window = window as *const u8;
+        // SAFETY: the caller's live window, `at` decoded from the code that pushes and pops this
+        // stack: its capacity word, then the inline entries or the heap pointer and length.
+        unsafe {
+            let capacity = window.add(at.capacity).cast::<usize>().read_unaligned();
+            let (data, len) = if capacity > at.inline {
+                let heap = window.add(at.data).cast::<[usize; 2]>().read_unaligned();
+                (heap[0] as *const u8, heap[1])
+            } else {
+                (window.add(at.data), capacity)
+            };
+            (!data.is_null() && len <= MOST_ENTRIES).then(|| Self {
+                bytes: std::slice::from_raw_parts(data, len * at.entry),
+                entry: at.entry,
+                found,
+            })
+        }
+    }
+
+    const fn len(&self) -> usize {
+        self.bytes.len() / self.entry
+    }
+
+    /// The name of entry `index`, if it has one: a `Name` or `NamedInteger` whose
+    /// `SharedString` has a tag, length and place that make sense.
+    fn name(&self, index: usize) -> Option<&'a [u8]> {
+        let entry = self
+            .bytes
+            .get(index * self.entry..(index + 1) * self.entry)?;
+        let (_, at) = self
+            .found
+            .ids
+            .layout
+            .names
+            .into_iter()
+            .find(|&(tag, at)| entry[0] == tag && at + SHARED_STRING <= entry.len())?;
+        let string = &entry[at..at + SHARED_STRING];
+        let word = |i: usize| {
+            let mut bytes = [0u8; 8];
+            bytes.copy_from_slice(&string[i..i + 8]);
+            usize::from_ne_bytes(bytes)
+        };
+        let (ptr, len) = match string[0] {
+            len @ 0..STATIC => (string[1..].as_ptr(), usize::from(len)),
+            STATIC => {
+                let (ptr, len) = (word(8), word(16));
+                let end = ptr.checked_add(len)?;
+                if !(self.found.image.contains(&ptr) && end <= self.found.image.end) {
+                    return None;
+                }
+                (ptr as *const u8, len)
+            }
+            ARC if word(8) != 0 && word(8).is_multiple_of(8) => {
+                ((word(8) + 16) as *const u8, word(16))
+            }
+            _ => return None,
+        };
+        if !(1..=rec::LONGEST).contains(&len) {
+            return None;
+        }
+        // SAFETY: the `SharedString`'s own bytes while its entry is on the stack, the window's
+        // ID stack holding the ID that owns them: an inline one's in the entry (at most 23
+        // bytes after its tag, inside the 24 checked above), a static one's inside Discord's
+        // image, checked above, an `Arc<str>`'s after the two counts its non-null, aligned
+        // pointer leads to.
+        Some(unsafe { std::slice::from_raw_parts(ptr, len) })
+    }
+}
+
+/// A hook's way in and out on Win64, from Sunbird's `elements/win64.rs`: [`enter`] reads the
+/// eight places into a [`Call`] (the first four from `rcx`, `rdx`, `r8`, `r9` and `xmm0` to
+/// `xmm3`, the rest from the stack above the home space) and [`forward`] puts them back, each
+/// with unwind info, since Discord's Rust unwinds through them.
+#[cfg(windows)]
+mod win64 {
+    use super::{Call, PassFn};
+
+    unsafe extern "C-unwind" {
+        /// Entered by the detour with its `fn(&Call) -> usize` in `rax`.
+        #[link_name = "phoecord_element_ids_enter"]
+        pub fn enter();
+        #[link_name = "phoecord_element_ids_forward"]
+        fn phoecord_element_ids_forward(target: PassFn, call: &Call) -> usize;
+    }
+
+    /// Calls `target` with the places of `call`.
+    ///
+    /// # Safety
+    /// `target` takes what `call` holds, in at most eight places.
+    pub unsafe fn forward(target: PassFn, call: &Call) -> usize {
+        // SAFETY: forwarded from the caller.
+        unsafe { phoecord_element_ids_forward(target, call) }
+    }
+
+    // `Call` is `#[repr(C)]`: `x` at 0, `d` at 0x40. A caller's place `n` is at
+    // `rsp + 8 + 8 * n` on entry, under the return address.
+    std::arch::global_asm!(
+        ".text",
+        ".globl phoecord_element_ids_enter",
+        ".def phoecord_element_ids_enter; .scl 2; .type 32; .endef",
+        ".p2align 4",
+        ".seh_proc phoecord_element_ids_enter",
+        "phoecord_element_ids_enter:",
+        // Home space, then the `Call`, keeping `rsp` 16-byte aligned for the call.
+        "sub rsp, 0x88",
+        ".seh_stackalloc 0x88",
+        ".seh_endprologue",
+        "mov [rsp + 0x20], rcx",
+        "mov [rsp + 0x28], rdx",
+        "mov [rsp + 0x30], r8",
+        "mov [rsp + 0x38], r9",
+        "mov rcx, [rsp + 0xB0]",
+        "mov [rsp + 0x40], rcx",
+        "mov rcx, [rsp + 0xB8]",
+        "mov [rsp + 0x48], rcx",
+        "mov rcx, [rsp + 0xC0]",
+        "mov [rsp + 0x50], rcx",
+        "mov rcx, [rsp + 0xC8]",
+        "mov [rsp + 0x58], rcx",
+        "movsd qword ptr [rsp + 0x60], xmm0",
+        "movsd qword ptr [rsp + 0x68], xmm1",
+        "movsd qword ptr [rsp + 0x70], xmm2",
+        "movsd qword ptr [rsp + 0x78], xmm3",
+        "lea rcx, [rsp + 0x20]",
+        "call rax",
+        "add rsp, 0x88",
+        "ret",
+        ".seh_endproc",
+        "",
+        ".globl phoecord_element_ids_forward",
+        ".def phoecord_element_ids_forward; .scl 2; .type 32; .endef",
+        ".p2align 4",
+        ".seh_proc phoecord_element_ids_forward",
+        "phoecord_element_ids_forward:",
+        // Home space and places four to seven, aligned for the call.
+        "sub rsp, 0x48",
+        ".seh_stackalloc 0x48",
+        ".seh_endprologue",
+        "mov rax, rcx",
+        "mov rcx, [rdx + 0x20]",
+        "mov [rsp + 0x20], rcx",
+        "mov rcx, [rdx + 0x28]",
+        "mov [rsp + 0x28], rcx",
+        "mov rcx, [rdx + 0x30]",
+        "mov [rsp + 0x30], rcx",
+        "mov rcx, [rdx + 0x38]",
+        "mov [rsp + 0x38], rcx",
+        "movsd xmm0, qword ptr [rdx + 0x40]",
+        "movsd xmm1, qword ptr [rdx + 0x48]",
+        "movsd xmm2, qword ptr [rdx + 0x50]",
+        "movsd xmm3, qword ptr [rdx + 0x58]",
+        "mov rcx, [rdx]",
+        "mov r8, [rdx + 0x10]",
+        "mov r9, [rdx + 0x18]",
+        "mov rdx, [rdx + 0x08]",
+        "call rax",
+        "add rsp, 0x48",
+        "ret",
+        ".seh_endproc",
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An ID stack laid out as `at` says, its entries `Name`s (tag 2, the `SharedString` at 8) or
+    /// IDs with no name (tag 1).
+    fn window(at: &IdStack, names: &[Option<&'static str>]) -> Vec<u8> {
+        let mut window = vec![0u8; at.capacity + 8];
+        window[at.capacity..at.capacity + 8].copy_from_slice(&names.len().to_ne_bytes());
+        for (i, name) in names.iter().enumerate() {
+            let entry = &mut window[at.data + i * at.entry..at.data + (i + 1) * at.entry];
+            let Some(name) = name else {
+                entry[0] = 1;
+                continue;
+            };
+            entry[0] = 2;
+            if name.len() < usize::from(STATIC) {
+                entry[8] = name.len() as u8;
+                entry[9..9 + name.len()].copy_from_slice(name.as_bytes());
+            } else {
+                entry[8] = STATIC;
+                entry[16..24].copy_from_slice(&(name.as_ptr() as usize).to_ne_bytes());
+                entry[24..32].copy_from_slice(&name.len().to_ne_bytes());
+            }
+        }
+        window
+    }
+
+    fn found(image: Range<usize>) -> Found {
+        use phoecord_sigs::locate::elements::ElementLayout;
+        Found {
+            ids: ElementIds {
+                layout: ElementLayout {
+                    div_layout: 0,
+                    children_layout: 0,
+                    element_id: 0,
+                    id_stack: IdStack {
+                        data: 0x10,
+                        capacity: 0x10 + 4 * 0x28,
+                        inline: 4,
+                        entry: 0x28,
+                    },
+                    names: [(2, 8), (5, 16)],
+                },
+                interactivity: 0,
+            },
+            image,
+        }
+    }
+
+    #[test]
+    fn names_are_read_inline_and_static_and_an_id_without_one_has_none() {
+        const LONG: &str = "a-name-longer-than-twenty-three-bytes";
+        let image = LONG.as_ptr() as usize..LONG.as_ptr() as usize + LONG.len();
+        let found = found(image);
+        let at = found.ids.layout.id_stack;
+        let bytes = window(&at, &[Some("app"), None, Some(LONG)]);
+        // SAFETY: a window of the layout `at` says.
+        let stack = unsafe { Stack::of(bytes.as_ptr() as usize, &at, &found) }.expect("stack");
+        assert_eq!(stack.len(), 3);
+        assert_eq!(stack.name(0), Some(b"app".as_slice()));
+        assert_eq!(stack.name(1), None);
+        assert_eq!(stack.name(2), Some(LONG.as_bytes()));
+        assert_eq!(stack.name(3), None);
+    }
+
+    #[test]
+    fn a_static_name_outside_discords_image_is_not_read() {
+        const LONG: &str = "a-name-longer-than-twenty-three-bytes";
+        let found = found(0..1);
+        let at = found.ids.layout.id_stack;
+        let bytes = window(&at, &[Some(LONG)]);
+        // SAFETY: as above.
+        let stack = unsafe { Stack::of(bytes.as_ptr() as usize, &at, &found) }.expect("stack");
+        assert_eq!(stack.name(0), None);
+    }
+
+    #[test]
+    fn a_null_window_or_pointer_is_not_read() {
+        let found = found(0..1);
+        // SAFETY: zero is never read.
+        assert!(unsafe { Stack::of(0, &found.ids.layout.id_stack, &found) }.is_none());
+        // SAFETY: zero and a misaligned address are never read.
+        assert_eq!(unsafe { read_ptr(0) }, None);
+        assert_eq!(unsafe { read_ptr(3) }, None);
+        let word = [0usize, 8];
+        // SAFETY: a readable word.
+        assert_eq!(unsafe { read_ptr(word.as_ptr() as usize) }, None);
+        // SAFETY: a readable word.
+        assert_eq!(unsafe { read_ptr(word.as_ptr() as usize + 8) }, Some(8));
+    }
+
+    #[test]
+    fn leaving_pops_the_frame_it_pushed_and_those_under_it() {
+        FRAMES.with_borrow_mut(|f| f.extend([Frame::default(); 3]));
+        drop(Leave(Some(1)));
+        assert_eq!(FRAMES.with_borrow(Vec::len), 1);
+        drop(Leave(None));
+        assert_eq!(FRAMES.with_borrow(Vec::len), 1);
+        FRAMES.with_borrow_mut(Vec::clear);
+    }
+}
