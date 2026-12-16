@@ -92,6 +92,7 @@ pub fn build_call(ix: &Index<'_>, build: usize) -> Found<usize> {
     sites.sort_unstable();
     sites.dedup();
     let mut kept = Vec::new();
+    let mut not_read = Vec::new();
     for &site in &sites {
         let Some(func) = ix.function(site) else {
             continue;
@@ -128,6 +129,14 @@ pub fn build_call(ix: &Index<'_>, build: usize) -> Found<usize> {
         if !handed_on && !read_at_once {
             kept.push(site);
         }
+        if !read_at_once {
+            not_read.push(site);
+        }
+    }
+    // Linux 2.0.101652's keeper hands the Vec on in the second argument too (`rsi`, into the
+    // menu it builds), so where nothing else is kept the one caller that doesn't read the Vec is.
+    if kept.is_empty() && sites.len() == 2 && not_read.len() == 1 {
+        kept = not_read;
     }
     crate::one(
         &format!(
