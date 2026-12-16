@@ -80,9 +80,11 @@ fn code_words(ix: &Index<'_>, start: usize, end: usize) -> Vec<(usize, u32)> {
     ix.image
         .read(start, end - start)
         .map_or_else(Vec::new, |code| {
-            code.chunks_exact(4)
+            let (words, _) = code.as_chunks::<4>();
+            words
+                .iter()
                 .enumerate()
-                .map(|(i, w)| (start + 4 * i, u32::from_le_bytes([w[0], w[1], w[2], w[3]])))
+                .map(|(i, w)| (start + 4 * i, u32::from_le_bytes(*w)))
                 .collect()
         })
 }
