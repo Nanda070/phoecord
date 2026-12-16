@@ -15,6 +15,8 @@ phoecord-core.workspace = true
 phoecord-loader = { path = "../phoecord-loader", default-features = false }
 phoecord-proxy.workspace = true
 anyhow.workspace = true
+regex.workspace = true
+time.workspace = true
 dirs.workspace = true
 semver = "1"
 serde.workspace = true
