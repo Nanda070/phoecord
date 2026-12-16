@@ -70,6 +70,8 @@ pub mod mention_avatars;
 pub mod menu;
 #[cfg(desktop_locators)]
 pub mod message;
+#[cfg(desktop_locators)]
+pub mod message_author;
 pub mod message_fade;
 #[cfg(desktop_locators)]
 pub mod modal;

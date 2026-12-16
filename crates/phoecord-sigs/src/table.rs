@@ -291,6 +291,7 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "message row",
     "message row body",
     "message body colors",
+    "message author",
     "pending delete",
     "gif picker start",
 ];
@@ -373,6 +374,11 @@ pub struct Layouts {
     /// message keeps its id and where the config it is given keeps the body text's colours.
     #[serde(default = "not_decoded")]
     pub body_colors: Found<BodyColorsLayout>,
+    /// Where a message keeps its id, server and author (`locate::message_author`), from the
+    /// client's own message serializer (its RVA): IrcColors reads the author off the message the
+    /// header is built for (`hooks::header_nodes`), as the loader never sees a REST history.
+    #[serde(default = "not_decoded")]
+    pub message_author: Found<locate::message_author::MessageAuthor>,
     /// Sunbird's pending message actions (`locate::pending::pending_delete`) as
     /// `hooks::pending_delete` hooks them: the record of your own message's delete and the
     /// removal once the server confirms it, as RVAs.
@@ -463,6 +469,7 @@ impl Layouts {
             message_row: Err(why.to_owned()),
             message_body: Err(why.to_owned()),
             body_colors: Err(why.to_owned()),
+            message_author: Err(why.to_owned()),
             pending_delete: Err(why.to_owned()),
             gif_picker_start: Err(why.to_owned()),
         }
@@ -505,6 +512,12 @@ impl Layouts {
             message_row: message_row(ix, rva),
             message_body: body::message_body(ix, rva),
             body_colors: body_colors(ix, rva),
+            message_author: locate::message_author::message_author(ix).map(|found| {
+                locate::message_author::MessageAuthor {
+                    serialize: rva(found.serialize),
+                    ..found
+                }
+            }),
             pending_delete: locate::pending::pending_delete(ix).map(|p| {
                 locate::pending::PendingDelete {
                     record: rva(p.record),
@@ -652,6 +665,13 @@ impl Layouts {
             (
                 "message body colors",
                 self.body_colors
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "message author",
+                self.message_author
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),
