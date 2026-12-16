@@ -5056,15 +5056,12 @@ pub fn row_ui_surface(
             |channel, message| {
                 // The plugin fetches the message and the translation: never on the UI thread.
                 std::thread::spawn(move || {
-                    if let Some(transport) = in_process() {
-                        let click = phoecord_transport::menu::MenuClick::Message {
-                            channel_id: channel,
-                            message_id: message,
-                        };
-                        if let Err(e) = transport.menu_action("translate", "translate", click) {
-                            Logger::from_env().log(&format!("message rows: translate: {e}"));
-                        }
-                    }
+                    use crate::hooks::menu_sink::MenuSink as _;
+                    let click = phoecord_transport::menu::MenuClick::Message {
+                        channel_id: channel,
+                        message_id: message,
+                    };
+                    LazyMenu.click("translate", "translate", click);
                 });
             },
             |message| phoecord_plugins::translate::shared_translations().dismiss(message),
@@ -5073,19 +5070,16 @@ pub fn row_ui_surface(
         .with_rickroll(|channel, message| {
             // The plugin opens its window: never on the UI thread (P.8).
             std::thread::spawn(move || {
-                if let Some(transport) = in_process() {
-                    let click = phoecord_transport::menu::MenuClick::Message {
-                        channel_id: channel,
-                        message_id: message,
-                    };
-                    let (plugin, entry) = (
-                        phoecord_plugins::anti_rickroll::PLUGIN_ID,
-                        phoecord_plugins::anti_rickroll::MENU_CHECK,
-                    );
-                    if let Err(e) = transport.menu_action(plugin, entry, click) {
-                        Logger::from_env().log(&format!("message rows: rickroll: {e}"));
-                    }
-                }
+                use crate::hooks::menu_sink::MenuSink as _;
+                let click = phoecord_transport::menu::MenuClick::Message {
+                    channel_id: channel,
+                    message_id: message,
+                };
+                let (plugin, entry) = (
+                    phoecord_plugins::anti_rickroll::PLUGIN_ID,
+                    phoecord_plugins::anti_rickroll::MENU_CHECK,
+                );
+                LazyMenu.click(plugin, entry, click);
             });
         });
         if !clicks.route() {
