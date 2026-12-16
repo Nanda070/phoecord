@@ -103,6 +103,7 @@ impl Refresh {
 }
 
 /// The refreshes asked for and done.
+#[derive(Default)]
 pub struct Requests {
     /// Counts the rule changes whose hooks are in place: each asks for one refresh.
     wanted: AtomicU64,
