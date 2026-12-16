@@ -53,6 +53,200 @@ pub fn window_frames(ix: &Index<'_>) -> Found<WindowFrames> {
     })
 }
 
+/// What `gpui::Window::refresh` does, which Phoenix inlines: set the window's
+/// `refreshing` flag and mark its invalidator dirty. A draw with `refreshing`
+/// set renders every view again, the cached `AnyView`s too, where a plain
+/// redraw or `cx.notify()` reuses what a cached view drew last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct WindowRefresh {
+    /// `WindowInvalidator::set_dirty`, called with the invalidator's `Rc`
+    /// (its `RefCell` borrow flag at +0x10, which it takes mutably) and a
+    /// bool.
+    pub set_dirty: usize,
+    /// Byte offset in `Window` of the invalidator's `Rc`.
+    pub invalidator: usize,
+    /// Byte offset in `Window` of `refreshing: bool`.
+    pub refreshing: usize,
+}
+
+/// How far apart the steps of the inlined `Window::refresh` may be.
+const REFRESH_REACH: usize = 12;
+/// How far after `refreshing = false` the end of `Window::draw` reads the
+/// invalidator.
+const CLEAR_REACH: usize = 6;
+/// Where an `Rc<RefCell<_>>`'s borrow flag sits, after the two counts.
+const RC_BORROW: isize = 16;
+
+/// Locates [`WindowRefresh`], on x86-64 Windows and Linux.
+///
+/// The window's frame closure (the caller of `Window::present`) refreshes the
+/// window when the platform asks for a forced render, then calls
+/// `Window::draw` and `present`: `refresh` is inlined there as a load of the
+/// invalidator's `Rc` from `self`, a store of 1 to a byte of `self`, and a
+/// call with that `Rc` and 1. `Window::draw`, the call before `present`, ends
+/// by clearing the same byte and reading the same invalidator
+/// (`self.refreshing = false; self.invalidator.set_phase(None)`), and the
+/// callee takes the `RefCell` mutably first; all three must hold.
+pub fn window_refresh(ix: &Index<'_>) -> Found<WindowRefresh> {
+    let Isa::X86_64 { win64 } = ix.isa else {
+        return Err("the window refresh is located on x86-64 only".to_owned());
+    };
+    if ix.image.format == crate::image::Format::MachO {
+        return Err("the window refresh is located on Windows and Linux only".to_owned());
+    }
+    let conv = CallConv::of(win64);
+    let draw = ix.func(scene_draw(ix)?.draw)?;
+    let (present, _) = window_present(ix, &draw, conv)?;
+    let mut found = Vec::new();
+    for caller in ix.func(present)?.callers().iter() {
+        let steps = caller.steps();
+        let Some(at) = steps
+            .iter()
+            .position(|step| matches!(step.op, Op::Call(t) | Op::Jump(t) if t == present))
+        else {
+            continue;
+        };
+        let Some(window_draw) = steps[..at].iter().rev().find_map(|step| match step.op {
+            Op::Call(target) => Some(target),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let Ok(window_draw) = ix.func(window_draw) else {
+            continue;
+        };
+        let draw_steps = window_draw.steps();
+        for refresh in inlined_refreshes(&steps[..at], conv) {
+            let takes_borrow = ix
+                .func(refresh.set_dirty)
+                .is_ok_and(|f| borrows_mutably(&f.head(16), conv.this));
+            if takes_borrow && clears_refreshing(&draw_steps, refresh) {
+                found.push(refresh);
+            }
+        }
+    }
+    crate::only(found, "Window::refresh")
+}
+
+/// Each inlined `Window::refresh` in `steps`: `inv = [w + invalidator]`,
+/// `[w + refreshing] = 1` (one byte), then a call with `inv` in the first
+/// argument and 1 in the second, neither changed on the way.
+fn inlined_refreshes(steps: &[Step], conv: CallConv) -> Vec<WindowRefresh> {
+    let mut found = Vec::new();
+    for (i, step) in steps.iter().enumerate() {
+        let Op::Store {
+            value: Value::Imm(1),
+            base: window,
+            offset: refreshing,
+            size: 1,
+        } = step.op
+        else {
+            continue;
+        };
+        // The invalidator's `Rc`, loaded from the same base before the store.
+        let back = &steps[i.saturating_sub(REFRESH_REACH)..i];
+        let loaded = back.iter().enumerate().rev().find_map(|(j, s)| match s.op {
+            Op::Load {
+                reg,
+                base,
+                offset,
+                size: 8,
+            } if base == window && reg != window && offset != refreshing => {
+                let after = &back[j + 1..];
+                let kept = after
+                    .iter()
+                    .all(|t| t.writes & (1 << reg | 1 << window) == 0);
+                kept.then_some((reg, offset))
+            }
+            _ => None,
+        });
+        let Some((inv, invalidator)) = loaded else {
+            continue;
+        };
+        let (Ok(invalidator), Ok(refreshing)) =
+            (usize::try_from(invalidator), usize::try_from(refreshing))
+        else {
+            continue;
+        };
+        // Up to the call: the `Rc` reaches the first argument, 1 the second.
+        let mut holders = 1u32 << inv;
+        let mut one = back
+            .iter()
+            .rev()
+            .find(|t| t.writes & 1 << conv.second != 0)
+            .is_some_and(|t| matches!(t.op, Op::Imm { reg, value: 1 } if reg == conv.second));
+        for next in steps.iter().skip(i + 1).take(REFRESH_REACH) {
+            if let Op::Call(set_dirty) = next.op {
+                if holders & 1 << conv.this != 0 && one {
+                    found.push(WindowRefresh {
+                        set_dirty,
+                        invalidator,
+                        refreshing,
+                    });
+                }
+                break;
+            }
+            if flow::calls(next) {
+                break;
+            }
+            let mut kept = holders & !next.writes;
+            if let Op::Move { dst, src } = next.op
+                && holders & 1 << src != 0
+            {
+                kept |= 1 << dst;
+            }
+            holders = kept;
+            if next.writes & 1 << conv.second != 0 {
+                one = matches!(next.op, Op::Imm { reg, value: 1 } if reg == conv.second);
+            }
+        }
+    }
+    found
+}
+
+/// Whether `steps` (`Window::draw`) clear `refreshing` as a byte and read the
+/// invalidator from the same base right after: the end of a draw.
+fn clears_refreshing(steps: &[Step], refresh: WindowRefresh) -> bool {
+    let (Ok(refreshing), Ok(invalidator)) = (
+        isize::try_from(refresh.refreshing),
+        isize::try_from(refresh.invalidator),
+    ) else {
+        return false;
+    };
+    steps.iter().enumerate().any(|(i, step)| {
+        let Op::Store {
+            value: Value::Imm(0),
+            base,
+            offset,
+            size: 1,
+        } = step.op
+        else {
+            return false;
+        };
+        offset == refreshing
+            && steps.iter().skip(i + 1).take(CLEAR_REACH).any(|next| {
+                matches!(next.op, Op::Load { base: b, offset: o, size: 8, .. }
+                    if b == base && o == invalidator)
+            })
+    })
+}
+
+/// Whether `head` checks that the `RefCell` behind the `Rc` in `this` is not
+/// borrowed (`cmp qword [this + 0x10], 0`), as `borrow_mut` does first.
+fn borrows_mutably(head: &[Step], this: Reg) -> bool {
+    head.iter().any(|step| {
+        matches!(
+            step.op,
+            Op::CmpMem {
+                base,
+                offset: RC_BORROW,
+                size: 8,
+                value: 0,
+            } if base == this
+        )
+    })
+}
+
 /// The registers `Window::present` gets `self` and passes a field in, and
 /// those a call may change.
 #[derive(Clone, Copy)]
@@ -413,6 +607,121 @@ mod tests {
             cleared_cell(&steps, &[PRESENT_SLOT + 8], win64, loaded_slot),
             None
         );
+    }
+
+    const SET_DIRTY: usize = 0x5000;
+    const INVALIDATOR: isize = 0x37A8;
+    const REFRESHING: isize = 0x4146;
+
+    /// The frame closure's inlined `Window::refresh`, as on Stable 2.0.101321.
+    fn refresh_steps() -> Vec<Step> {
+        vec![
+            load(RCX, RBX, INVALIDATOR),
+            step(
+                Op::Imm {
+                    reg: RAX,
+                    value: 0x7FFF_FFFF_FFFF_FFFF,
+                },
+                1 << RAX,
+            ),
+            step(Op::Other, 0),
+            step(Op::Branch(0x9000), 0),
+            step(
+                Op::Load {
+                    reg: RAX,
+                    base: RCX,
+                    offset: 0x70,
+                    size: 1,
+                },
+                1 << RAX,
+            ),
+            step(Op::Other, 1 << RAX),
+            step(Op::Branch(0x9000), 0),
+            step(
+                Op::Store {
+                    value: Value::Imm(1),
+                    base: RBX,
+                    offset: REFRESHING,
+                    size: 1,
+                },
+                0,
+            ),
+            step(Op::Imm { reg: RDX, value: 1 }, 1 << RDX),
+            Step {
+                native: Native::X86(iced_x86::Mnemonic::Call),
+                ..step(Op::Call(SET_DIRTY), 1 << RAX)
+            },
+        ]
+    }
+
+    #[test]
+    fn finds_the_inlined_refresh_of_the_frame_closure() {
+        let found = inlined_refreshes(&refresh_steps(), CallConv::of(true));
+        assert_eq!(
+            found,
+            [WindowRefresh {
+                set_dirty: SET_DIRTY,
+                invalidator: 0x37A8,
+                refreshing: 0x4146,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_refresh_needs_the_invalidator_and_true_in_the_call() {
+        let win64 = CallConv::of(true);
+        let mut cleared = refresh_steps();
+        cleared[8] = step(Op::Imm { reg: RDX, value: 0 }, 1 << RDX);
+        assert!(inlined_refreshes(&cleared, win64).is_empty());
+        let mut overwritten = refresh_steps();
+        overwritten.insert(8, load(RCX, RBX, 0x10));
+        assert!(inlined_refreshes(&overwritten, win64).is_empty());
+        let mut other_base = refresh_steps();
+        other_base[0] = load(RCX, R8, INVALIDATOR);
+        assert!(inlined_refreshes(&other_base, win64).is_empty());
+    }
+
+    #[test]
+    fn the_draw_clears_refreshing_and_then_reads_the_invalidator() {
+        let refresh = WindowRefresh {
+            set_dirty: SET_DIRTY,
+            invalidator: 0x37A8,
+            refreshing: 0x4146,
+        };
+        let clear = |offset| {
+            step(
+                Op::Store {
+                    value: Value::Imm(0),
+                    base: RSI,
+                    offset,
+                    size: 1,
+                },
+                0,
+            )
+        };
+        let end = [clear(REFRESHING), load(RAX, RSI, INVALIDATOR)];
+        assert!(clears_refreshing(&end, refresh));
+        let elsewhere = [clear(REFRESHING + 1), load(RAX, RSI, INVALIDATOR)];
+        assert!(!clears_refreshing(&elsewhere, refresh));
+        let unread = [clear(REFRESHING), load(RAX, RSI, 0x10)];
+        assert!(!clears_refreshing(&unread, refresh));
+    }
+
+    #[test]
+    fn set_dirty_takes_the_cell_mutably_first() {
+        let check = |base| {
+            step(
+                Op::CmpMem {
+                    base,
+                    offset: RC_BORROW,
+                    size: 8,
+                    value: 0,
+                },
+                0,
+            )
+        };
+        assert!(borrows_mutably(&[check(RCX)], RCX));
+        assert!(!borrows_mutably(&[check(RDX)], RCX));
     }
 
     #[test]
