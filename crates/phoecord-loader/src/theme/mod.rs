@@ -33,6 +33,8 @@
 mod css_color;
 pub mod elements;
 pub mod import;
+#[cfg(test)]
+mod midnight_elements;
 mod parse;
 pub mod remap;
 pub mod serve;
