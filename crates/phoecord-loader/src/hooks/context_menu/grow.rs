@@ -12,6 +12,8 @@
 //! allocator), a copy into the next slot, the length counted. The appended records are then moved
 //! right after the anchor ([`move_after`]), as Rust moves values: their bytes are copied, nothing
 //! is dropped.
+// Linux and macOS have no grow-mode entries yet (`prepare` refuses its targets there).
+#![cfg_attr(not(windows), allow(dead_code))]
 
 use super::{Menu, STATE, State};
 use crate::hooks::ProcessMemory;
