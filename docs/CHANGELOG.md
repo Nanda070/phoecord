@@ -19,6 +19,13 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - FakeNitro: your user object over REST (`GET` and `PATCH /users/@me`) is unlocked like the one in `READY`, so an edit of your profile cannot lock the pickers, themes and app icons again.
+### Changed
+
+- SilentMessageToggle's button looks like the client's own: its grey bell, struck while on, without the red slash.
+
+### Added
+
+- macOS (Apple Silicon): the plugins' chat bar buttons. Checked live on 2.0.101321 with SilentMessageToggle.
 
 ## [1.3.4] - 2026-12-16
 
@@ -26,7 +33,6 @@ Animated USRBG banners play (thanks FedericoDalessandro); FakeNitro links animat
 
 ### Added
 
-- macOS (Apple Silicon): the plugins' chat bar buttons. Checked live on 2.0.101321 with SilentMessageToggle.
 - macOS (Apple Silicon): MemberCount's counts in the server list's tooltip. Checked live on 2.0.101321.
 
 ### Changed
