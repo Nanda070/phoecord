@@ -69,4 +69,6 @@ Stable 2.0.101321, Windows, 2026-12-16, Discord's appearance on Dark, against Mi
 - Window sizes 960x600, 1539x849, 1920x1040 and 2560x1400, on a 1920x1080 and a 2560x1440 monitor: the panels, gaps and user panel hold; nothing in the rules depends on the window's size.
 - A rule change applies at once, cached views too (the element rules engine redraws the window in full).
 
-Not checked: clicking the window control dots after the second fix (a synthetic click does not reach Windows' caption buttons), Discord's Light appearance (only the dark sheet applies yet), and other Phoenix builds.
+Checked live by the owner afterwards (Stable 2.0.101321, Appearance = Dark, 2026-12-16, after #952, #956 and #957): the islands, the user panel, the title bar and the chat box are right, and the window control dots sit on Phoenix's real click areas.
+
+Not checked: Discord's Light appearance (only the dark sheet applies yet), and other Phoenix builds.
