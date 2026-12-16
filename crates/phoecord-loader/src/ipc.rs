@@ -191,6 +191,19 @@ pub enum Msg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         online: Option<u64>,
     },
+    /// Ask how long you have been in the voice call (CallTimer), where the loader cannot read
+    /// the gateway itself and the plugin runs in the proxy (macOS).
+    #[serde(rename = "call.get")]
+    CallGet { id: u64 },
+    /// The proxy's answer to `call.get`; `millis` is absent while you are in no call.
+    #[serde(rename = "call.value")]
+    CallValue {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        millis: Option<u64>,
+        #[serde(default)]
+        streaming: bool,
+    },
     /// The loader is drawing MentionAvatars but sees only gateway dispatches.
     #[serde(rename = "avatars.sub")]
     AvatarsSub,
@@ -1209,6 +1222,21 @@ mod tests {
             got.extend(add);
         }
         assert_eq!(got, ids);
+    }
+
+    #[test]
+    fn the_call_time_crosses_the_pipe_and_no_call_is_left_out() {
+        let ask = super::Msg::CallGet { id: 1 };
+        let wire = super::encode_line(&ask).unwrap();
+        assert_eq!(super::decode_line(&wire).unwrap(), ask);
+        let none = super::Msg::CallValue {
+            id: 1,
+            millis: None,
+            streaming: false,
+        };
+        let wire = super::encode_line(&none).unwrap();
+        assert!(!String::from_utf8_lossy(&wire).contains("millis"));
+        assert_eq!(super::decode_line(&wire).unwrap(), none);
     }
 
     #[test]
