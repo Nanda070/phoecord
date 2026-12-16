@@ -471,10 +471,14 @@ impl Layouts {
     /// Decodes every layout on `ix`; `rva` turns an address into an RVA.
     pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Layouts {
         let menu = locate::menu::message_context_menu(ix);
+        let section = locate::settings::settings_section(ix);
         Layouts {
             switch_row: switch_row(ix),
-            settings_page_byte: locate::settings::settings_section(ix).map(|s| s.page_offset),
-            settings_render_captures: locate::settings::settings_section(ix).map(|s| s.captures),
+            settings_page_byte: section
+                .as_ref()
+                .map(|s| s.page_offset)
+                .map_err(Clone::clone),
+            settings_render_captures: section.map(|s| s.captures),
             text_input_len: locate::fields::text_fields(ix).map(|f| f.layout.text_input_size),
             menu_item_size: menu.as_ref().map(|m| m.layout.size).map_err(Clone::clone),
             menu_push_grows: menu.as_ref().map(|m| m.push_grows).map_err(Clone::clone),
