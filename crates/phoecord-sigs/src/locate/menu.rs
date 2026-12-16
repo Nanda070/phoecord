@@ -859,7 +859,7 @@ fn menu_from(ix: &Index<'_>, build: Func<'_>) -> Found<MessageMenu> {
 /// to the generic grow as a constant (`mov qword ptr [rsp + 0x20], size` on 2.0.101652, the fifth
 /// argument, after the capacity, 1 and the alignment).
 #[cfg(desktop_locators)]
-fn grow_one_size(grow: &Func<'_>) -> Option<u64> {
+pub(crate) fn grow_one_size(grow: &Func<'_>) -> Option<u64> {
     const SMALL: usize = 0x80;
     const ITEM: std::ops::Range<u64> = 0x40..0x1000;
     if grow.size() > SMALL {

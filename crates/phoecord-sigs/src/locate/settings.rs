@@ -296,37 +296,56 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
     let this = ix.isa.slot_arg(0).ok_or("no self register")?;
     // 2.0.100825 Linux spills `self` and reloads it before the read.
     let steps = func.flat_steps();
-    let mut page_offset = None;
-    flow::follow(
-        ix.isa,
-        &steps[..steps.len().min(HEAD)],
-        this,
-        |step, holds| {
-            match step.op {
-                // Build 2383 compares the byte in place.
-                Op::Load {
-                    base,
-                    offset,
-                    size: 1,
-                    ..
-                }
-                | Op::CmpMem {
-                    base,
-                    offset,
-                    size: 1,
-                    ..
-                } if page_offset.is_none() && holds(base) && (0x100..0x2000).contains(&offset) => {
-                    page_offset = usize::try_from(offset).ok();
-                }
-                _ => {}
-            }
-        },
-    );
+    let head = &steps[..steps.len().min(HEAD)];
+    let page_offset = page_byte(ix, head, this).or_else(|| {
+        // Linux 2.0.101652 takes `self` behind a pointer in the next argument (`rdx`, the
+        // first word of what it points at) and reads the byte off that.
+        let outer = ix.isa.slot_arg(1)?;
+        let mut inner = None;
+        flow::follow(ix.isa, head, outer, |step, holds| match step.op {
+            Op::Load {
+                reg,
+                base,
+                offset: 0,
+                size: 8,
+            } if inner.is_none() && holds(base) => inner = Some((step.at, reg)),
+            _ => {}
+        });
+        let (at, reg) = inner?;
+        let from = steps.iter().position(|step| step.at == at)? + 1;
+        page_byte(ix, &steps[from..steps.len().min(from + HEAD)], reg)
+    });
     let page_offset = page_offset.ok_or("settings section active page load not found")?;
     Ok(Section {
         func: func.start,
         page_offset,
     })
+}
+
+/// The first page byte `steps` read off what `this` holds on entry.
+fn page_byte(ix: &Index<'_>, steps: &[Step], this: Reg) -> Option<usize> {
+    let mut page_offset = None;
+    flow::follow(ix.isa, steps, this, |step, holds| {
+        match step.op {
+            // Build 2383 compares the byte in place.
+            Op::Load {
+                base,
+                offset,
+                size: 1,
+                ..
+            }
+            | Op::CmpMem {
+                base,
+                offset,
+                size: 1,
+                ..
+            } if page_offset.is_none() && holds(base) && (0x100..0x2000).contains(&offset) => {
+                page_offset = usize::try_from(offset).ok();
+            }
+            _ => {}
+        }
+    });
+    page_offset
 }
 
 /// The User Settings sidebar's entry list, which a mod's row joins.
@@ -553,11 +572,13 @@ fn sidebar_render<'ix>(ix: &'ix Index<'ix>) -> Found<(Func<'ix>, Vec<Step>, usiz
 
 pub fn settings_sidebar_rows(ix: &Index<'_>, page_offset: usize) -> Found<SidebarRows> {
     let (sidebar, steps, row, push) = sidebar_render(ix)?;
-    let entry_size = ix
-        .func(push)?
-        .steps()
-        .iter()
-        .find_map(|step| {
+    let push_fn = ix.func(push)?;
+    // Where the sidebar inlines its push (Linux 2.0.101652), `push` is the `grow_one` it calls,
+    // whose first immediate is the grow count, not the size.
+    let grown = super::menu::grow_one_size(&push_fn).and_then(|size| usize::try_from(size).ok());
+    let entry_size = grown
+        .into_iter()
+        .chain(push_fn.steps().iter().filter_map(|step| {
             // Windows arm64 prologues first store -2 into the frame's UnwindHelp slot. A newer
             // build (seen live, Canary 2.0.101441) no longer loads the entry's size into a
             // register at all -- it stores it straight to the stack as a `RawVec`-growth call's
@@ -572,7 +593,8 @@ pub fn settings_sidebar_rows(ix: &Index<'_>, page_offset: usize) -> Found<Sideba
                 } if value != u64::MAX - 1 => usize::try_from(value).ok(),
                 _ => None,
             }
-        })
+        }))
+        .next()
         .ok_or("sidebar entry push copies no fixed size")?;
     // Flattened, and on arm64 ELF builds the store may trail the address by a
     // few steps (an outlined stub's moves, or loads scheduled between).
