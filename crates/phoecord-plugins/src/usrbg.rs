@@ -594,8 +594,17 @@ mod tests {
         let (v, _) = profile(&p, &mut h, "/users/5/profile", NO_BANNER);
         assert_eq!(v, Verdict::Changed);
         assert_eq!(pictures.banner(5).as_deref(), Some(URL5));
-        assert!(h.logs.iter().any(|l| l.contains("first banner given: user 5")));
-        profile(&p, &mut h, "/users/8/profile", r#"{"user":{"id":"8","banner":null}}"#);
+        assert!(
+            h.logs
+                .iter()
+                .any(|l| l.contains("first banner given: user 5"))
+        );
+        profile(
+            &p,
+            &mut h,
+            "/users/8/profile",
+            r#"{"user":{"id":"8","banner":null}}"#,
+        );
         let firsts = h.logs.iter().filter(|l| l.contains("first banner")).count();
         assert_eq!(firsts, 1, "said once");
         // The loader went: nothing more is edited.

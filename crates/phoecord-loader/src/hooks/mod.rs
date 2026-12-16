@@ -239,6 +239,9 @@ pub mod patched_entry;
 /// MessageLogger keeps your own deleted message in place: Phoenix's pending delete.
 #[cfg(feature = "dll")]
 pub mod pending_delete;
+/// USRBG's banners pushed by the proxy for the picture URL hook (#978).
+#[cfg(feature = "dll")]
+pub mod picture_feed;
 pub mod plain_folder_icon;
 pub mod portable;
 pub mod profile;

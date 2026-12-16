@@ -138,18 +138,27 @@ impl PictureOverrides {
     }
 
     fn bump(&self) {
-        *self.generation.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        *self
+            .generation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) += 1;
         self.changed.notify_all();
     }
 
     /// How many changes there were so far.
     pub fn generation(&self) -> u64 {
-        *self.generation.lock().unwrap_or_else(PoisonError::into_inner)
+        *self
+            .generation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Waits up to `limit` for a change after generation `seen`; returns the generation then.
     pub fn wait_changed(&self, seen: u64, limit: Duration) -> u64 {
-        let guard = self.generation.lock().unwrap_or_else(PoisonError::into_inner);
+        let guard = self
+            .generation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let (guard, _) = self
             .changed
             .wait_timeout_while(guard, limit, |g| *g == seen)
@@ -284,7 +293,10 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         assert!(p.set_banner(7, "https://example.org/b.png"));
         assert_ne!(waiter.join().unwrap(), seen);
-        assert_eq!(p.banners(), vec![(7, "https://example.org/b.png".to_string())]);
+        assert_eq!(
+            p.banners(),
+            vec![(7, "https://example.org/b.png".to_string())]
+        );
         let g = p.generation();
         p.remove_banner(7);
         assert!(p.set_decoration("a", "https://example.org/d.png"));

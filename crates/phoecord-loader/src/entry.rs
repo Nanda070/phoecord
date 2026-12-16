@@ -2893,6 +2893,14 @@ fn install_picture_hook(
                 // data for a picture nobody swaps.
                 if swap {
                     cdn::mark_hooked(&model, &on);
+                    // On a proxy launch USRBG runs in the proxy: its banners come over the pipe
+                    // (#978).
+                    if on.contains(&cdn::Builder::UserBanner)
+                        && cfg.is_enabled("usrbg")
+                        && crate::worker::in_process().is_none()
+                    {
+                        crate::hooks::picture_feed::start(&|l: &str| log.log(l));
+                    }
                 }
                 true
             }
