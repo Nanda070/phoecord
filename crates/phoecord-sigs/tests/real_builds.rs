@@ -323,3 +323,68 @@ fn the_home_rows_and_the_quest_card_are_found_on_the_given_linux_builds() {
         }
     }
 }
+
+/// The element ID recorder (`hooks::element_ids`, from Sunbird's element rules): GPUI's container
+/// layout and the window's ID stack are found on each given Windows build, with an ID stack of
+/// `ElementId`-sized entries, both `ElementId` name variants, and the `ElementId` inside the
+/// `Div`'s `Interactivity`. Read on Stable 2.0.101321; on another build a miss is printed and
+/// skipped unless it is a 2.0.x one.
+#[test]
+fn the_element_layout_is_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        element_ids_on(&name, &ix, name.contains("phoenix-2.0."));
+    }
+}
+
+/// [`the_element_layout_is_found_on_the_given_builds`] on Linux builds (System V).
+#[test]
+fn the_element_layout_is_found_on_the_given_linux_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_ELF") else {
+        eprintln!("PHOECORD_PHOENIX_ELF is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: false });
+        element_ids_on(&name, &ix, true);
+    }
+}
+
+fn element_ids_on(name: &str, ix: &Index<'_>, must: bool) {
+    let found = match phoecord_sigs::locate::elements::element_ids(ix) {
+        Ok(found) => found,
+        Err(why) if !must => {
+            eprintln!("{name}: no element layout ({why})");
+            return;
+        }
+        Err(why) => panic!("{name}: {why}"),
+    };
+    eprintln!("{name}: element ids {found:x?}");
+    let layout = found.layout;
+    let stack = layout.id_stack;
+    assert!(
+        stack.inline > 1 && stack.entry % 8 == 0,
+        "{name}: {stack:x?}"
+    );
+    assert_eq!(
+        stack.capacity,
+        stack.data + stack.inline * stack.entry,
+        "{name}"
+    );
+    let [(name_tag, name_at), (named_tag, named_at)] = layout.names;
+    assert_ne!(name_tag, named_tag, "{name}");
+    for at in [name_at, named_at] {
+        assert!(at + 24 <= stack.entry, "{name}: a name at {at:#x}");
+    }
+    assert_ne!(layout.div_layout, layout.children_layout, "{name}");
+}
