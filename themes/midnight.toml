@@ -452,9 +452,10 @@ css = '''
    (U+F186 of fonts/MidnightMoon.ttf, between the quotes) in its place. */
 #home-face > div { display: none; }
 #home-face::icon { color: #00000000; }
-#home-face { align-items: center; justify-content: center; color: var(--dms-icon-color-before); }
+#home { margin-top: 4px; }
+#home-face { align-items: center; justify-content: center; color: var(--dms-icon-color-before); background: var(--background-mod-normal); border-radius: 12px; }
 #home-face:hover { color: var(--dms-icon-color-after); }
-#home-face::before { content: ""; font-family: "Midnight Moon"; font-size: 23px; line-height: 23px; }
+#home-face::before { content: ""; font-family: "Midnight Moon"; font-size: 19px; line-height: 19px; }
 
 /* Channel list (with the server's name or the DM search on top): a panel that ends a gap above
    the user panel (58px high). */
