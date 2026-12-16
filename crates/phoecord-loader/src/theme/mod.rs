@@ -44,7 +44,7 @@ pub use remap::Remap;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
 /// How often [`ThemeWatcher`] looks at the file.
@@ -128,6 +128,121 @@ pub struct Theme {
     /// the plugin's setting. The client's grey shades are recoloured from it, and the file's own
     /// `[colors]` still win over them.
     pub tint: Option<tint::Tint>,
+    /// `[elements]`: CSS rules that style the client's elements ([`elements`],
+    /// `docs/element-rules.md`); `None` without the table or when it holds no rule and no
+    /// `@font-face`.
+    pub elements: Option<Arc<elements::Elements>>,
+    /// The folder `[elements]`' `file` and its `@font-face` `url()`s resolve against: the theme
+    /// file's own.
+    pub elements_dir: Option<PathBuf>,
+}
+
+/// The most `[elements]` problems a theme reports.
+const MOST_ELEMENT_PROBLEMS: usize = 100;
+
+/// `[elements]` of `theme.toml`:
+///
+/// ```toml
+/// [elements]
+/// file = "islands.elements.css"   # optional: read first, next to theme.toml
+/// css = '''
+/// #sidebar-nav, #user-panels { border-radius: 16px; border: 1px solid #ffffff22; }
+/// '''
+/// ```
+///
+/// `var()` reads `palette` (the `[colors]` tokens as `--name`) under the CSS's own variables.
+fn read_elements(
+    table: &toml::Table,
+    text: &str,
+    base: Option<&Path>,
+    palette: &BTreeMap<String, String>,
+    problems: &mut Vec<Problem>,
+) -> Option<Arc<elements::Elements>> {
+    let mut problem = |reason: String| {
+        problems.push(Problem {
+            key: "elements".into(),
+            reason,
+        })
+    };
+    for key in table
+        .keys()
+        .filter(|k| !matches!(k.as_str(), "css" | "file"))
+    {
+        problem(format!("unknown key `{key}` (only `css` and `file`)"));
+    }
+    // Each text read, and how its problems are named: the file's name, or the line `css`'s
+    // first line is on in theme.toml.
+    let mut texts = Vec::new();
+    let mut sources: Vec<(Option<String>, usize)> = Vec::new();
+    match table.get("file") {
+        None => {}
+        Some(toml::Value::String(name)) if !name.trim().is_empty() => {
+            let path = PathBuf::from(name.trim());
+            let path = match base {
+                Some(dir) if path.is_relative() => dir.join(path),
+                _ => path,
+            };
+            match std::fs::read_to_string(&path) {
+                Ok(css) => {
+                    texts.push(css);
+                    sources.push((Some(name.trim().to_owned()), 0));
+                }
+                Err(e) => problem(format!("file: cannot read {}: {e}", path.display())),
+            }
+        }
+        Some(_) => problem("file: a file name, e.g. \"islands.elements.css\"".into()),
+    }
+    match table.get("css") {
+        None => {}
+        Some(toml::Value::String(css)) => {
+            texts.push(css.clone());
+            sources.push((None, css_first_line(text).saturating_sub(1)));
+        }
+        Some(_) => problem("css: CSS text, e.g. css = '''#sidebar-nav { gap: 4px; }'''".into()),
+    }
+    if texts.is_empty() {
+        return None;
+    }
+    let read = elements::Elements::parse(&texts, palette);
+    for p in read.problems.iter().take(MOST_ELEMENT_PROBLEMS) {
+        let (file, offset) = &sources[p.text];
+        problem(match file {
+            Some(file) => format!("{file}: line {}: {}", p.line, p.why),
+            None => format!("line {}: {}", p.line + offset, p.why),
+        });
+    }
+    (!read.is_empty()).then(|| Arc::new(read))
+}
+
+/// The line of `theme.toml` that `[elements]`' `css` text starts on, counted from 1: the line
+/// after `css = '''` when the string opens a line of its own, as TOML drops that newline, or the
+/// key's own line.
+fn css_first_line(text: &str) -> usize {
+    let mut inside = false;
+    for (number, line) in (1..).zip(text.lines()) {
+        let line = line.trim();
+        if line.starts_with('[') {
+            inside = line.trim_end_matches(|c: char| c != ']') == "[elements]";
+            continue;
+        }
+        let Some(value) = line
+            .strip_prefix("css")
+            .map(str::trim_start)
+            .and_then(|rest| rest.strip_prefix('='))
+            .map(str::trim)
+        else {
+            continue;
+        };
+        if inside {
+            let opens_alone = ["'''", "\"\"\""].iter().any(|quote| {
+                value
+                    .strip_prefix(quote)
+                    .is_some_and(|rest| rest.trim().is_empty())
+            });
+            return number + usize::from(opens_alone);
+        }
+    }
+    1
 }
 
 /// `[background]` of `theme.toml`:
@@ -253,15 +368,21 @@ impl Theme {
             None => fallback_name.to_string(),
         };
         for key in table.keys() {
-            if !matches!(key.as_str(), "name" | "colors" | "remap" | "background") {
+            if !matches!(
+                key.as_str(),
+                "name" | "colors" | "remap" | "background" | "elements"
+            ) {
                 problems.push(Problem {
                     key: key.clone(),
-                    reason: "unknown key (only `name`, `[colors]`, `[remap]` and `[background]`)"
+                    reason: "unknown key (only `name`, `[colors]`, `[remap]`, `[background]` \
+                             and `[elements]`)"
                         .into(),
                 });
             }
         }
         let mut colors = BTreeMap::new();
+        // The tokens as `var()` in `[elements]` reads them.
+        let mut palette = BTreeMap::new();
         match table.get("colors") {
             None => {}
             Some(toml::Value::Table(entries)) => {
@@ -287,6 +408,7 @@ impl Theme {
                         toml::Value::String(s) => match parse_color(s) {
                             Ok(c) => {
                                 colors.insert(key.clone(), c);
+                                palette.insert(format!("--{key}"), s.trim().to_owned());
                             }
                             Err(e) => problems.push(problem(e.to_string())),
                         },
@@ -306,6 +428,12 @@ impl Theme {
             Some(toml::Value::Table(t)) => Background::from_table(t, base, &mut problems),
             Some(_) => return Err(ThemeError::Format("`background` must be a table".into())),
         };
+        let elements = match table.get("elements") {
+            None => None,
+            Some(toml::Value::Table(t)) => read_elements(t, text, base, &palette, &mut problems),
+            Some(_) => return Err(ThemeError::Format("`elements` must be a table".into())),
+        };
+        let elements_dir = elements.as_ref().and(base.map(Path::to_path_buf));
         Ok((
             Theme {
                 name,
@@ -313,6 +441,8 @@ impl Theme {
                 remap,
                 background,
                 tint: None,
+                elements,
+                elements_dir,
             },
             problems,
         ))
@@ -656,5 +786,113 @@ mod tests {
         }
         assert!(Theme::from_toml("background = 1\n", "t").is_err());
         assert!(Theme::from_toml("remap = 1\n", "t").is_err());
+    }
+
+    /// The sample of `docs/element-rules.md`: two containers rounded with a border, one of them
+    /// recoloured under the pointer, read from `theme.toml`'s `[elements]`.
+    #[test]
+    fn reads_element_rules_from_the_elements_table() {
+        use elements::props::{Block, Edges, Len, Prop};
+        let text = r##"name = "Islands"
+
+[colors]
+background-base-low = "#102030"
+
+[elements]
+css = '''
+#sidebar-nav, #user-panels { border-radius: 16px; border: 1px solid #ffffff22; }
+#sidebar-nav:hover { border-color: #46aec5; }
+#chat-pane { background: var(--background-base-low); colour: red; }
+'''
+"##;
+        let (theme, problems) = Theme::from_toml_at(text, "t", Some(Path::new("/themes"))).unwrap();
+        let elements = theme.elements.as_deref().expect("element rules");
+        assert_eq!(theme.elements_dir.as_deref(), Some(Path::new("/themes")));
+        let rules = &elements.dark.rules;
+        assert_eq!(rules.len(), 4);
+        for rule in &rules[..2] {
+            assert_eq!(rule.block, Block::Set);
+            for side in 0..4 {
+                assert!(
+                    rule.props
+                        .contains(&Prop::Edge(Edges::Radius, side, Len::Px(16.0)))
+                );
+                assert!(
+                    rule.props
+                        .contains(&Prop::Edge(Edges::BorderWidth, side, Len::Px(1.0)))
+                );
+            }
+            assert!(
+                rule.props
+                    .contains(&Prop::BorderColor(parse_color("#ffffff22").unwrap()))
+            );
+        }
+        assert_eq!(rules[2].block, Block::Hover);
+        assert_eq!(
+            *rules[2].props,
+            [Prop::BorderColor(parse_color("#46aec5").unwrap())]
+        );
+        assert_eq!(
+            *rules[3].props,
+            [Prop::Background(parse_color("#102030").unwrap())]
+        );
+        // `colour` is on the CSS's third line, line 10 of theme.toml.
+        assert_eq!(
+            problems,
+            [Problem {
+                key: "elements".into(),
+                reason: "line 10: unknown property \"colour\"".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn element_rules_come_from_a_file_next_to_the_theme_first() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("islands.css"),
+            ":root { --line: #333; }\n#a { gap: 1px; }\n#b { colour: red; }\n",
+        )
+        .unwrap();
+        let text = "[elements]\nfile = \"islands.css\"\ncss = \"#c { border-color: var(--line); }\"\nextra = 1\n";
+        let (theme, problems) = Theme::from_toml_at(text, "t", Some(dir.path())).unwrap();
+        let elements = theme.elements.expect("element rules");
+        assert_eq!(
+            elements.dark.rules.len(),
+            3,
+            "#a, #b without its one declaration, #c"
+        );
+        let reasons = problems
+            .iter()
+            .map(|p| p.reason.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            reasons,
+            [
+                "unknown key `extra` (only `css` and `file`)",
+                "islands.css: line 3: unknown property \"colour\""
+            ]
+        );
+        let (theme, problems) =
+            Theme::from_toml_at("[elements]\nfile = \"gone.css\"\n", "t", Some(dir.path()))
+                .unwrap();
+        assert!(theme.elements.is_none());
+        assert!(
+            problems[0].reason.starts_with("file: cannot read"),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn an_elements_table_without_rules_is_none() {
+        let (theme, problems) = Theme::from_toml("[elements]\ncss = \"\"\n", "t").unwrap();
+        assert!(theme.elements.is_none() && theme.elements_dir.is_none());
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(Theme::from_toml("elements = 1\n", "t").is_err());
+        assert_eq!(css_first_line("[elements]\ncss = \"#a { }\"\n"), 2);
+        assert_eq!(
+            css_first_line("css = 1\n[elements]\n  css   = '''\n#a {}\n'''"),
+            4
+        );
     }
 }
