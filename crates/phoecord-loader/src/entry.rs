@@ -3106,10 +3106,24 @@ fn install_volume_booster(
                 }
                 Err(e) => Err(e.to_string()),
             };
+            // A stream's own volume (Go Live) has its own clamp and slider: said apart, once.
+            let stream = match name {
+                "stream" => Some("stream clamp"),
+                "stream slider" => Some("stream slider"),
+                _ => None,
+            };
             match lifted {
                 // The patch stays for the life of the process.
-                Ok(()) => on.push(name),
-                Err(e) => log.log(&format!("{}: {name} unchanged ({e})", voice::ID)),
+                Ok(()) => {
+                    if let Some(what) = stream {
+                        log.log(&format!("{}: {what} raised to {ceiling} %", voice::ID));
+                    }
+                    on.push(name)
+                }
+                Err(e) => match stream {
+                    Some(what) => log.log(&format!("{}: {what} stays at 200 % ({e})", voice::ID)),
+                    None => log.log(&format!("{}: {name} unchanged ({e})", voice::ID)),
+                },
             }
         }
         if on.is_empty() {
@@ -3120,6 +3134,9 @@ fn install_volume_booster(
             voice::ID,
             on.join(", ")
         ));
+        // On 2.0.x the audio engine is a DLL of its own that caps the gain at 200 % again, for
+        // users and streams alike.
+        crate::hooks::media_gain::watch(log, ceiling);
         true
     }
     #[cfg(not(target_arch = "x86_64"))]

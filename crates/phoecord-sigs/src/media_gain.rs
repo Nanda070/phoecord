@@ -185,10 +185,8 @@ impl Image<'_, '_> {
     fn loads(&self, value: f32) -> Vec<usize> {
         let mut constants = HashSet::new();
         for span in self.spans.iter().filter(|s| !s.executable) {
-            for (i, word) in span.bytes.chunks_exact(4).enumerate() {
-                if f32::from_le_bytes([word[0], word[1], word[2], word[3]]).to_bits()
-                    == value.to_bits()
-                {
+            for (i, word) in span.bytes.as_chunks::<4>().0.iter().enumerate() {
+                if f32::from_le_bytes(*word).to_bits() == value.to_bits() {
                     constants.insert(span.addr + i * 4);
                 }
             }
@@ -346,8 +344,8 @@ fn reg_reg(insn: &Instruction, mnemonic: Mnemonic) -> Option<(Register, Register
 mod tests {
     use super::*;
 
-    const TEXT: usize = 0x18000_1000;
-    const DATA: usize = 0x18010_0000;
+    const TEXT: usize = 0x1_8000_1000;
+    const DATA: usize = 0x1_8010_0000;
 
     /// A mock engine: code pieces at fixed places, the constants in a read-only section.
     struct Mock {
