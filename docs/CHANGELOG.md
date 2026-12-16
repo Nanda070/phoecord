@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux, Discord Stable 2.0.101652: PhoeCord's settings pages and its entries in the message and user menus are back. The structural locators missed on the Linux build (the libc `memcpy` is called through the GOT, the Switch description's field reaches `rdi` through a move, the settings render takes `self`, the window and the context packed behind `rdx`, the sidebar's push is inlined), and the menus' grow path had Windows entries only; it now has System V ones. Checked live on Arch (Phoenix 2.0.101652): the PhoeCord section, its pages and clicks, and two plugin entries in a message's menu.
+
 ## [1.2.0] - 2026-12-16
 
 Midnight as a built-in theme, with CSS element rules for themes; PhoeCord's settings and plugin UI on macOS (Apple Silicon); Discord Stable 2.0.101652 support; MentionAvatars, IrcColors, GreetStickerPicker and NoSystemBadge; MessageLogger fixes.
