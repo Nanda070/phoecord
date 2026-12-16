@@ -147,6 +147,8 @@ fn the_server_folder_grid_is_found_on_the_given_builds() {
             found.drop_source.is_some_and(|at| at != found.layer),
             "{name}"
         );
+        // The resolver the detour answers with the picture, so every server pushes a layer.
+        assert!(found.icon_source.is_some(), "{name}");
     }
 }
 

@@ -14,7 +14,9 @@
 //! over the grid's own pushes: it drops the first server's layer (the client's `drop_in_place`
 //! of its `ImageSource`) and pushes the client's folder picture ([`ICON`], an asset path
 //! `ImageSource::from(&str)` reads), [`SIZE`] px in the middle, in its place; the other servers'
-//! layers are dropped. The folder's background, colour and mention badge are the grid's own.
+//! layers are dropped. A server without an icon of its own
+//! takes a text fallback the grid pushes through no `layer`, so the detour of the grid's icon
+//! resolver answers every server inside the grid with the picture's source. The folder's background, colour and mention badge are the grid's own.
 //!
 //! Not checked live: how the picture looks (an image layer draws the SVG in its own colours, not
 //! the folder's) and the folder's look while it opens (`slide`). Off until
@@ -156,6 +158,9 @@ mod install {
     /// `BlobMask::layer(out, self: &mut BlobMask, layer: &Layer) -> out`, moving `self` and the
     /// layer into `out`.
     type LayerFn = unsafe extern "C" fn(*mut u8, *mut u8, *const u8) -> *mut u8;
+    /// The grid's resolver of a server's icon, `(out: &mut ImageSource, icon, size: f32, usize) ->
+    /// out` (the float takes `xmm2`, as the client's own does).
+    type IconFn = unsafe extern "C" fn(*mut u8, *const u8, f32, usize) -> *mut u8;
     /// `<ImageSource as From<&str>>::from(out, ptr, len) -> out`.
     type SourceFn = unsafe extern "C" fn(*mut u8, *const u8, usize) -> *mut u8;
     /// `drop_in_place::<ImageSource>(source)`.
@@ -168,6 +173,8 @@ mod install {
         pub layer: usize,
         pub source: usize,
         pub drop_source: usize,
+        /// The resolver of a server's icon, which is detoured too.
+        pub icon_source: usize,
     }
 
     enum Original {
@@ -178,6 +185,7 @@ mod install {
     struct State {
         original: Original,
         layer: LayerFn,
+        icon: IconFn,
         source: SourceFn,
         drop_source: DropFn,
         layout: Layout,
@@ -194,10 +202,11 @@ mod install {
     }
 
     /// Which first lines were logged (see [`said`]).
-    static SAID: [AtomicBool; 4] = [const { AtomicBool::new(false) }; 4];
+    static SAID: [AtomicBool; 6] = [const { AtomicBool::new(false) }; 6];
 
     /// Logs `line` the first time for `which`: 0 the grid ran, 1 `layer` ran inside the grid, 2
-    /// `layer` ran outside it, 3 the grid ended (with how many layers it pushed). The first live
+    /// `layer` ran outside it, 3 the grid ended (with how many layers it pushed), 4 and 5 the icon resolver outside and inside the
+    /// grid. The first live
     /// run (2.0.101321) showed the stock icons with no line to say which of these did not
     /// happen.
     fn said(which: usize, line: impl FnOnce() -> String) {
@@ -238,6 +247,13 @@ mod install {
         // SAFETY: as above, for `BlobMask::layer`.
         let layer_hook =
             unsafe { set.add(fns.layer as *const (), layer_detour as LayerFn as *const ()) }?;
+        // SAFETY: as above, for the resolver of a server's icon.
+        let icon_hook = unsafe {
+            set.add(
+                fns.icon_source as *const (),
+                icon_detour as IconFn as *const (),
+            )
+        }?;
         // SAFETY: the trampolines run the originals with their signatures; `source` and
         // `drop_source` are the client's functions of these signatures (the caller's contract).
         let state = unsafe {
@@ -250,6 +266,7 @@ mod install {
                     Original::Plain(std::mem::transmute::<*const (), GridFn>(hook.original()))
                 },
                 layer: std::mem::transmute::<*const (), LayerFn>(layer_hook.original()),
+                icon: std::mem::transmute::<*const (), IconFn>(icon_hook.original()),
                 source: std::mem::transmute::<usize, SourceFn>(fns.source),
                 drop_source: std::mem::transmute::<usize, DropFn>(fns.drop_source),
                 layout,
@@ -328,6 +345,32 @@ mod install {
                 out, id, color, guilds, count, badge, slide, a, b, name, name_len, cx,
             )
         })
+    }
+
+    /// The detour of the resolver of a server's icon. Outside the folder grid it is the client's
+    /// own. Inside, every server gets the folder picture's source: a server without an icon
+    /// would take the grid's text fallback, which pushes no `layer` (a test account's servers
+    /// have none), and the grid then pushes a layer for it that `layer_detour` takes over.
+    unsafe extern "C" fn icon_detour(
+        out: *mut u8,
+        icon: *const u8,
+        size: f32,
+        extra: usize,
+    ) -> *mut u8 {
+        let Some(state) = STATE.get() else {
+            return out;
+        };
+        if PUSHED.get() == OUTSIDE {
+            said(4, || "the icon resolver ran outside the grid".to_string());
+            // SAFETY: the client's own call.
+            return unsafe { (state.icon)(out, icon, size, extra) };
+        }
+        said(5, || "the icon resolver ran inside the grid".to_string());
+        // SAFETY: `source` writes an `ImageSource` (0x20 bytes) into the slot the grid reads
+        // its resolved icon from, for the asset path, a `&'static str`; the grid moves it into
+        // a layer. The original's own source is not made, so there is nothing of it to drop (its
+        // arguments are borrowed).
+        unsafe { (state.source)(out, ICON.as_ptr(), ICON.len()) }
     }
 
     /// The detour of `BlobMask::layer`. Outside the folder grid it is the client's own. Inside,
