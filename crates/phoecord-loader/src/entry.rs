@@ -823,7 +823,7 @@ fn install_context_menus(
             // Grow mode: the user and channel menus get their records at their rows pass; the
             // server menu keeps its own record pass (below).
             if grows && kind != MenuKind::Server {
-                match grow_target(kind, ids, anchor_id, &found) {
+                match context_menu::grow_target(kind, ids, anchor_id, &found) {
                     Ok(t) => targets.push(t),
                     Err(e) => log.log(&format!("context menu: {} menu off ({e})", kind.name())),
                 }
@@ -948,45 +948,6 @@ fn install_context_menus(
         log.log("context menu: not on this architecture");
         false
     }
-}
-
-/// The user or channel menu of a build whose builders inline `Vec<MenuItem>::push` (2.0.101652):
-/// the grow its builder calls (`<menu>_menu_push`), the pass it hands its finished Vec to
-/// (`<menu>_menu_rows`), and its anchor: the user menu's first of
-/// [`crate::ui::context_menu::USER_GROW_ANCHORS`], the channel menu's Copy Link by its handler's
-/// vtable (`channel_menu_anchor`). `found` reads a structural name as an absolute address.
-#[cfg(target_arch = "x86_64")]
-fn grow_target(
-    kind: phoecord_core::MenuKind,
-    ids: crate::hooks::context_menu::IdSource,
-    anchor_id: Option<&'static str>,
-    found: &dyn Fn(&str) -> Option<Result<usize, String>>,
-) -> Result<crate::hooks::context_menu::MenuTarget, String> {
-    use crate::hooks::context_menu::{Anchor, Grow, MenuTarget};
-    use phoecord_core::MenuKind;
-    let name = kind.name();
-    let get = |what: &str| match found(&format!("{name}_menu_{what}")) {
-        Some(Ok(at)) => Ok(at),
-        Some(Err(e)) => Err(format!("no {what}: {e}")),
-        None => Err(format!("no {what}: not located")),
-    };
-    let anchor = match kind {
-        MenuKind::User => Anchor::Ids(crate::ui::context_menu::USER_GROW_ANCHORS),
-        MenuKind::Channel => Anchor::Vtable(get("anchor")?),
-        _ => return Err("no grow-mode anchor for this menu".into()),
-    };
-    Ok(MenuTarget {
-        kind,
-        push: get("push")?,
-        after_anchor: 0,
-        anchor_id,
-        ids,
-        hide: None,
-        grows: Some(Grow {
-            pass: Some(get("rows")?),
-            anchor,
-        }),
-    })
 }
 
 /// The 2.0.x server menu's record-to-item pass and the client's allocator, for a build whose server

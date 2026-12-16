@@ -12,8 +12,8 @@
 //! allocator), a copy into the next slot, the length counted. The appended records are then moved
 //! right after the anchor ([`move_after`]), as Rust moves values: their bytes are copied, nothing
 //! is dropped.
-// Linux and macOS have no grow-mode entries yet (`prepare` refuses its targets there).
-#![cfg_attr(not(windows), allow(dead_code))]
+// macOS has no grow-mode entries yet (`prepare` refuses its targets there).
+#![cfg_attr(target_os = "macos", allow(dead_code))]
 
 use super::{Menu, STATE, State};
 use crate::hooks::ProcessMemory;
@@ -241,12 +241,47 @@ rows_slot!(rows_entry_0, ROWS_ORIGINAL_0, "0");
 #[cfg(windows)]
 rows_slot!(rows_entry_1, ROWS_ORIGINAL_1, "1");
 
-/// Grow mode has no entries but on Windows yet: `prepare` refuses its targets elsewhere.
-#[cfg(not(windows))]
+/// Linux: the rows pass is `fn(out, &Vec<MenuItem>)`, the Vec in `rsi`; [`on_rows`] with the
+/// pass's index in `edi` and the Vec where it came, then the pass with every argument register
+/// (and `xmm0`-`xmm7`) as they came.
+#[cfg(target_os = "linux")]
+macro_rules! rows_slot_sysv {
+    ($entry:ident, $original:ident, $index:literal) => {
+        #[unsafe(naked)]
+        pub(super) unsafe extern "C" fn $entry() {
+            std::arch::naked_asm!(
+                "push rdi", "push rsi", "push rdx", "push rcx", "push r8", "push r9",
+                "sub rsp, 0x88",
+                "movdqu [rsp], xmm0", "movdqu [rsp + 0x10], xmm1",
+                "movdqu [rsp + 0x20], xmm2", "movdqu [rsp + 0x30], xmm3",
+                "movdqu [rsp + 0x40], xmm4", "movdqu [rsp + 0x50], xmm5",
+                "movdqu [rsp + 0x60], xmm6", "movdqu [rsp + 0x70], xmm7",
+                concat!("mov edi, ", $index),
+                "call {hook}",
+                "movdqu xmm0, [rsp]", "movdqu xmm1, [rsp + 0x10]",
+                "movdqu xmm2, [rsp + 0x20]", "movdqu xmm3, [rsp + 0x30]",
+                "movdqu xmm4, [rsp + 0x40]", "movdqu xmm5, [rsp + 0x50]",
+                "movdqu xmm6, [rsp + 0x60]", "movdqu xmm7, [rsp + 0x70]",
+                "add rsp, 0x88",
+                "pop r9", "pop r8", "pop rcx", "pop rdx", "pop rsi", "pop rdi",
+                "jmp qword ptr [rip + {original}]",
+                hook = sym on_rows,
+                original = sym $original,
+            );
+        }
+    };
+}
+#[cfg(target_os = "linux")]
+rows_slot_sysv!(rows_entry_0, ROWS_ORIGINAL_0, "0");
+#[cfg(target_os = "linux")]
+rows_slot_sysv!(rows_entry_1, ROWS_ORIGINAL_1, "1");
+
+/// Grow mode has no entries on macOS yet: `prepare` refuses its targets there.
+#[cfg(target_os = "macos")]
 pub(super) unsafe extern "C" fn rows_entry_0() {}
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub(super) unsafe extern "C" fn rows_entry_1() {}
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub(super) unsafe extern "C" fn build_entry_after() {}
 
 /// The detour entry and original of rows pass `i`.
@@ -309,6 +344,89 @@ pub(super) unsafe extern "C" fn build_entry_after() {
         "pop r12",
         "pop rdi",
         "pop rsi",
+        "pop rbx",
+        "ret",
+        ids = sym super::on_build,
+        builder = sym super::BUILDER,
+        hook = sym on_built,
+    );
+}
+
+/// Linux's [`build_entry_after`]: the builder takes its return slot in `rdi`, the context in
+/// `rsi`, the weak pair in `rdx`, three more in `rcx`, `r8`, `r9`, a float in `xmm0` and one on
+/// the stack (2.0.101652). The six argument registers wait in `rbx`, `rbp`, `r12`-`r15`
+/// (callee-saved) across [`super::on_build`], `xmm0`-`xmm7` in the frame, and eight of the
+/// caller's stack words are copied down as the Windows stub does. Alignment: six pushes and
+/// `0xc8`; the caller's stack arguments start at `[rsp + 0x100]` (0xc8, six pushes, the return
+/// address).
+#[cfg(target_os = "linux")]
+#[unsafe(naked)]
+pub(super) unsafe extern "C" fn build_entry_after() {
+    std::arch::naked_asm!(
+        "push rbx",
+        "push rbp",
+        "push r12",
+        "push r13",
+        "push r14",
+        "push r15",
+        "sub rsp, 0xc8",
+        "movdqu [rsp + 0x40], xmm0",
+        "movdqu [rsp + 0x50], xmm1",
+        "movdqu [rsp + 0x60], xmm2",
+        "movdqu [rsp + 0x70], xmm3",
+        "movdqu [rsp + 0x80], xmm4",
+        "movdqu [rsp + 0x90], xmm5",
+        "movdqu [rsp + 0xa0], xmm6",
+        "movdqu [rsp + 0xb0], xmm7",
+        "mov rbx, rdi",
+        "mov rbp, rsi",
+        "mov r12, rdx",
+        "mov r13, rcx",
+        "mov r14, r8",
+        "mov r15, r9",
+        "mov rdi, rsi",
+        "mov rsi, rdx",
+        "call {ids}",
+        "mov rax, [rsp + 0x100]",
+        "mov [rsp], rax",
+        "mov rax, [rsp + 0x108]",
+        "mov [rsp + 0x8], rax",
+        "mov rax, [rsp + 0x110]",
+        "mov [rsp + 0x10], rax",
+        "mov rax, [rsp + 0x118]",
+        "mov [rsp + 0x18], rax",
+        "mov rax, [rsp + 0x120]",
+        "mov [rsp + 0x20], rax",
+        "mov rax, [rsp + 0x128]",
+        "mov [rsp + 0x28], rax",
+        "mov rax, [rsp + 0x130]",
+        "mov [rsp + 0x30], rax",
+        "mov rax, [rsp + 0x138]",
+        "mov [rsp + 0x38], rax",
+        "movdqu xmm0, [rsp + 0x40]",
+        "movdqu xmm1, [rsp + 0x50]",
+        "movdqu xmm2, [rsp + 0x60]",
+        "movdqu xmm3, [rsp + 0x70]",
+        "movdqu xmm4, [rsp + 0x80]",
+        "movdqu xmm5, [rsp + 0x90]",
+        "movdqu xmm6, [rsp + 0xa0]",
+        "movdqu xmm7, [rsp + 0xb0]",
+        "mov rdi, rbx",
+        "mov rsi, rbp",
+        "mov rdx, r12",
+        "mov rcx, r13",
+        "mov r8, r14",
+        "mov r9, r15",
+        "call qword ptr [rip + {builder}]",
+        "mov rdi, rbx",
+        "call {hook}",
+        "mov rax, rbx",
+        "add rsp, 0xc8",
+        "pop r15",
+        "pop r14",
+        "pop r13",
+        "pop r12",
+        "pop rbp",
         "pop rbx",
         "ret",
         ids = sym super::on_build,

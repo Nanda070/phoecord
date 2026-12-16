@@ -139,6 +139,43 @@ pub struct MenuTarget {
     pub grows: Option<Grow>,
 }
 
+/// The user or channel menu of a build whose builders inline `Vec<MenuItem>::push` (2.0.101652):
+/// the grow its builder calls (`<menu>_menu_push`), the pass it hands its finished Vec to
+/// (`<menu>_menu_rows`), and its anchor: the user menu's first of
+/// [`crate::ui::context_menu::USER_GROW_ANCHORS`], the channel menu's Copy Link by its handler's
+/// vtable (`channel_menu_anchor`). `found` reads a structural name as an absolute address.
+pub fn grow_target(
+    kind: phoecord_core::MenuKind,
+    ids: crate::hooks::context_menu::IdSource,
+    anchor_id: Option<&'static str>,
+    found: &dyn Fn(&str) -> Option<Result<usize, String>>,
+) -> Result<crate::hooks::context_menu::MenuTarget, String> {
+    use phoecord_core::MenuKind;
+    let name = kind.name();
+    let get = |what: &str| match found(&format!("{name}_menu_{what}")) {
+        Some(Ok(at)) => Ok(at),
+        Some(Err(e)) => Err(format!("no {what}: {e}")),
+        None => Err(format!("no {what}: not located")),
+    };
+    let anchor = match kind {
+        MenuKind::User => Anchor::Ids(crate::ui::context_menu::USER_GROW_ANCHORS),
+        MenuKind::Channel => Anchor::Vtable(get("anchor")?),
+        _ => return Err("no grow-mode anchor for this menu".into()),
+    };
+    Ok(MenuTarget {
+        kind,
+        push: get("push")?,
+        after_anchor: 0,
+        anchor_id,
+        ids,
+        hide: None,
+        grows: Some(Grow {
+            pass: Some(get("rows")?),
+            anchor,
+        }),
+    })
+}
+
 /// Where a grow-mode menu's records go in ([`MenuTarget::grows`]).
 #[derive(Clone, Copy, Debug)]
 pub struct Grow {
@@ -506,9 +543,9 @@ pub unsafe fn prepare(
     let mut grows = false;
     let mut passes: Vec<usize> = Vec::new();
     for t in targets {
-        if t.grows.is_some() && !cfg!(windows) {
+        if t.grows.is_some() && cfg!(target_os = "macos") {
             log(&format!(
-                "context menus: the {} menu's builder inlines its push; that hook is Windows-only yet",
+                "context menus: the {} menu's builder inlines its push; that hook has no macOS entries yet",
                 t.kind.name()
             ));
             continue;
