@@ -5498,12 +5498,18 @@ pub fn located_icons(base: usize) -> Result<crate::hooks::element::Icons, String
     // SAFETY: each address is the structural locator's match for that function in this image.
     Ok(unsafe {
         Icons {
-            new: std::mem::transmute::<usize, Two>(base + found.new),
+            new: std::mem::transmute::<usize, Two>(crate::hooks::element::returns_through_slot(
+                base + found.new,
+            )),
             path: std::mem::transmute::<
                 usize,
                 unsafe extern "C-unwind" fn(usize, usize, *const u8, usize),
-            >(base + found.path),
-            into_any: std::mem::transmute::<usize, Two>(base + found.into_any),
+            >(crate::hooks::element::returns_through_slot(
+                base + found.path,
+            )),
+            into_any: std::mem::transmute::<usize, Two>(
+                crate::hooks::element::returns_through_slot(base + found.into_any),
+            ),
             style_box: found.style_box,
             size: found.size,
         }
