@@ -1821,9 +1821,10 @@ background-base-lowest = \"#ff0000\"
     fn the_read_back_tells_a_nitro_colour_theme_from_none() {
         use crate::ui::theme_hint::colour_theme_on;
         let fake = Fake::new();
+        let client = Client0::new();
         let engine = Engine::new(SHAPE, Palette::default());
         let tag_of = |gradient: u8| {
-            let mut v = Client0::new().value();
+            let mut v = client.value();
             v.bytes_mut()[LAYOUT.gradient_tag] = gradient;
             fake.install(v);
             engine

@@ -285,7 +285,10 @@ const PREVIOUS: &[(&str, &[&str])] = &[
     // New in the release after 1.1.1.
     (
         "midnight",
-        &["0ca0784d605607b276c27c9cf946e656322230b98711ce4463210f7999582658"],
+        &[
+            "0ca0784d605607b276c27c9cf946e656322230b98711ce4463210f7999582658",
+            "5768c5cd68a237a2f6268b7a4d70b2677187fc1c7f13e76665a3afba4c9519e0",
+        ],
     ),
 ];
 
