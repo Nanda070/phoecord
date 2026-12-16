@@ -518,12 +518,14 @@ css = '''
    height of the window, through the gap under the islands) is the list's surface fill, a
    component's div: hidden. The list starts 0.8px (logical) under the rail's top, below its
    column's top border, so its island reaches 1px up to line up with the server list's. */
-#sidebar-nav { margin: 0 0 0 12px; padding: 0 12px 20px 12px; background-tint: #00000000; border-width: 0; }
+#sidebar-nav { margin: 0 0 0 6px; padding: 0 12px 20px 12px; background-tint: #00000000; border-width: 0; }
 #sidebar-nav > SurfaceFill > div { display: none; }
+/* The rail's scrollbar track: a 6.4px full-height strip at the rail's right edge, seen as a line in the island. */
+#rail-nav > div:nth-child(2) { display: none; }
 /* Phoenix's drag handle for the list's width sits at the list's right edge less 2.4px (logical),
    placed from the column's start, so the list's margin does not move it: it takes the same 12px,
    back onto the gap between the list's island and the chat's. */
-#channel-sidebar-resize { margin-left: 12px; }
+#channel-sidebar-resize { margin-left: 6px; }
 #sidebar-nav::before {
     content: "";
     position: absolute;
@@ -546,7 +548,7 @@ css = '''
     left: 11px;
     bottom: 23px;
     margin: 0;
-    padding: 0 0 0 101px;
+    padding: 0 0 0 95px;
     background-tint: #00000000;
     border-width: 0;
 }

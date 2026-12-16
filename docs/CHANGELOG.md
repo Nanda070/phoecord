@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Themes, Midnight: the gap between the server list and the channel list is 6px (owner's choice, 2026-12-16; Midnight's own is 12px), and the server list's scrollbar track, a full-height strip at its right edge that read as a line inside the island, is hidden. Tuned live on the owner's PC.
 - Themes, Midnight: the user panel card sits the same 8px from the channel island's bottom as from its sides (`#user-panels-host` bottom 23px, was 20px), and the channel list no longer leaves an empty band above a tall panel (in a voice call): Phoenix already ends the list above its user panel, so the list keeps only 20px of bottom padding (was 86px). Tuned live on the owner's PC.
 
 ### Fixed
