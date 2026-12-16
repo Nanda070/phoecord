@@ -23,6 +23,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Linux x86-64: MentionAvatars now draws an avatar before user mentions in messages. Enable `mention_avatars` and restart Phoenix.
 - MentionAvatars on the proxy transport: mentions in channel history can now show the user's own avatar even when no gateway event has supplied it. The proxy forwards only the mentioned user's id and avatar hash to the loader.
 - Linux x86-64: ServerListIndicators, ReadAllNotificationsButton and CustomRPC can put their buttons under Home in the server list. The two counts keep separate lines in the tooltip so both labels fit.
+- Linux (x86-64): the account area's panel stack hooks, so SpotifyControls' player card and CallTimer's time in the voice panel are drawn on Linux Phoenix too (before: `spotify player: off (no panel stack hook on this platform)`, and the call time only as the overlay). The hooks are the Windows ones, plain `extern "C"` passthroughs that System V passes the same way (the user panel render takes seven integer words on Stable 2.0.101652); they go into the hook set the Linux views are prepared in, as that set is held locked there.
 
 ## [1.2.0] - 2026-12-16
 
