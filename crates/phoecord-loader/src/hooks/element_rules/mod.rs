@@ -134,6 +134,8 @@ static MISSING: Mutex<Option<String>> = Mutex::new(None);
 static PUBLISHED: Mutex<Option<Arc<InEffect>>> = Mutex::new(None);
 /// Counts what [`apply`] published, for each thread's copy.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Whether the rules last asked for the container layout hook.
+static DIV_IN: AtomicBool = AtomicBool::new(false);
 /// What the last [`apply`] was given, to leave an unchanged theme alone.
 static LAST: Mutex<Option<Arc<Elements>>> = Mutex::new(None);
 
@@ -316,7 +318,13 @@ fn sync(now: Option<Arc<InEffect>>, log: &Logger) {
     publish(now);
     let mut changed = Vec::new();
     let div = match crate::hooks::element_ids::want_for_rules(wanted.div) {
-        Ok(_) => true,
+        Ok(_) => {
+            if DIV_IN.swap(wanted.div, Ordering::AcqRel) != wanted.div {
+                let way = if wanted.div { "in" } else { "out" };
+                changed.push(format!("container layout {way}"));
+            }
+            true
+        }
         Err(why) if wanted.div => {
             turn_off(log, format!("the container layout did not hook: {why}"));
             false
