@@ -197,16 +197,21 @@ pub fn plugin_button(index: usize, b: &Button, on: Option<bool>) -> Node {
         }
         return Node::button(b.label.clone(), tone(on), press);
     }
-    // As Vencord's: the same grey bell as the client's icons, a red slash over it while on.
+    // The client's own bell and struck bell, both in its icons' grey, so the button looks like
+    // the ones beside it in either state.
     let silent = on == Some(true);
     let icon = Node::Icon {
-        path: "icons/Bell.svg",
+        path: if silent {
+            "icons/BellSlash.svg"
+        } else {
+            "icons/Bell.svg"
+        },
         size: ICON_SIZE,
         color: ICON_GREY,
         // Never the plugin's label: without the client's icons it is still a lone bell.
         text: if silent { "\u{1F515}" } else { "\u{1F514}" }.into(),
     };
-    struck(icon, silent).press(press)
+    struck(icon, false).press(press)
 }
 
 /// An icon button holding `glyph`; with `slash` a red diagonal line over it, as Vencord draws a
@@ -1280,17 +1285,21 @@ mod tests {
     }
 
     #[test]
-    fn the_bell_is_grey_and_a_red_slash_crosses_it_while_on_with_no_box() {
+    fn the_bell_is_the_clients_grey_icon_struck_while_on_and_typing_gets_a_red_slash() {
         let button = |plugin: &str| Button {
             plugin: plugin.into(),
             entry: "toggle".into(),
             label: "Silent".into(),
             icon: None,
         };
-        for (plugin, icon) in [
-            (SILENT, "icons/Bell.svg"),
-            (SILENT_TYPING, "icons/Keyboard.svg"),
-        ] {
+        let bell = |on| format!("{:?}", plugin_button(0, &button(SILENT), Some(on)));
+        assert!(bell(false).contains("icons/Bell.svg"), "{}", bell(false));
+        assert!(bell(true).contains("icons/BellSlash.svg"), "{}", bell(true));
+        for on in [false, true] {
+            assert!(bell(on).contains(&format!("{ICON_GREY}")), "{}", bell(on));
+            assert!(!bell(on).contains("Danger"), "{}", bell(on));
+        }
+        for (plugin, icon) in [(SILENT_TYPING, "icons/Keyboard.svg")] {
             let off = format!("{:?}", plugin_button(0, &button(plugin), Some(false)));
             let on = format!("{:?}", plugin_button(0, &button(plugin), Some(true)));
             for shown in [&off, &on] {
@@ -1375,28 +1384,20 @@ mod tests {
     #[test]
     fn a_switch_that_is_on_is_the_grey_icon_with_a_red_slash_and_no_box() {
         let _guard = shared();
-        let bell = Button {
-            plugin: SILENT.into(),
-            entry: "toggle".into(),
-            label: "Silent".into(),
-            icon: None,
-        };
         let keys = Button {
             plugin: SILENT_TYPING.into(),
             entry: "toggle".into(),
             label: "Silent typing".into(),
             icon: None,
         };
-        for b in [&bell, &keys] {
-            let off = format!("{:?}", plugin_button(0, b, Some(false)));
-            let on = format!("{:?}", plugin_button(0, b, Some(true)));
-            assert!(!off.contains("Slash") && !off.contains("Danger"), "{off}");
-            assert!(on.contains("Slash") && on.contains("Danger"), "{on}");
-            for shown in [&off, &on] {
-                assert!(shown.contains("IconButton"), "{shown}");
-                assert!(!shown.contains("IconSwitch"), "no fill: {shown}");
-                assert!(shown.contains("11909825"), "grey glyph: {shown}");
-            }
+        let off = format!("{:?}", plugin_button(0, &keys, Some(false)));
+        let on = format!("{:?}", plugin_button(0, &keys, Some(true)));
+        assert!(!off.contains("Slash") && !off.contains("Danger"), "{off}");
+        assert!(on.contains("Slash") && on.contains("Danger"), "{on}");
+        for shown in [&off, &on] {
+            assert!(shown.contains("IconButton"), "{shown}");
+            assert!(!shown.contains("IconSwitch"), "no fill: {shown}");
+            assert!(shown.contains("11909825"), "grey glyph: {shown}");
         }
         let shown = format!("{:?}", plugin_button(0, &keys, Some(true)));
         assert!(shown.contains("icons/Keyboard.svg"), "{shown}");
