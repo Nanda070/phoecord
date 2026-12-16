@@ -18,6 +18,15 @@
 //! takes a text fallback the grid pushes through no `layer`, so the detour of the grid's icon
 //! resolver answers every server inside the grid with the picture's source. The folder's background, colour and mention badge are the grid's own.
 //!
+//! The picture is the fallback. An image layer draws the SVG in its own colours (almost black), so
+//! where the folder's renderer draws an open folder with a glyph builder `(out, props, cx_ref)`
+//! (`GlyphCall`), the grid's detour draws a closed folder (`slide` 0) with it: the glyph in the
+//! folder's colour, as the open folder has it. The detour is entered through a stub that keeps the
+//! renderer's `rbp` and return address; it draws only when the caller is the renderer's code, the
+//! frame holds `out` where the glyph call puts its result and the context where it reads it, and
+//! under the panic guard (a panic switches it off for good: the stock grid runs). The layer and
+//! icon hooks are not installed then.
+//!
 //! Not checked live: how the picture looks (an image layer draws the SVG in its own colours, not
 //! the folder's) and the folder's look while it opens (`slide`). Off until
 //! `[plugins.plain_folder_icon] enabled = true`. Read when the client starts: a change needs a
