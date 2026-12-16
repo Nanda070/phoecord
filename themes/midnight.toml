@@ -450,7 +450,7 @@ css = '''
 
 /* The DMs button's moon (--custom-dms-icon: custom): Discord's logo hidden, and the moon glyph
    (U+F186 of fonts/MidnightMoon.ttf, between the quotes) in its place. */
-#home-face svg { display: none; }
+#home-face > div { display: none; }
 #home-face::icon { color: #00000000; }
 #home-face { align-items: center; justify-content: center; color: var(--dms-icon-color-before); }
 #home-face:hover { color: var(--dms-icon-color-after); }
@@ -468,9 +468,9 @@ css = '''
 
 /* User panel (--small-user-panel: on): under the channel list only, from the channel list's
    left edge (66px of server list and a 12px gap to the right of the window's edge gap). */
-#user-panels-host { margin: 0 0 4px 4px; background-tint: #00000000; border-width: 0; }
+#user-panels-host { margin: 0; padding: 0 12px 12px 90px; background-tint: #00000000; border-width: 0; }
 #user-panels {
-    margin-left: 78px;
+    margin-left: 0;
     background: var(--panel);
     border: var(--border-thickness) solid var(--border-subtle);
     border-radius: 16px;
