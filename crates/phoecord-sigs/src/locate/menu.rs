@@ -903,10 +903,10 @@ fn inlined_push(ix: &Index<'_>, steps: &[Step], grow: usize) -> Option<u64> {
         .filter(|(_, step)| step.op == Op::Call(grow))
         .filter_map(|(at, _)| {
             let after = &steps[at + 1..];
-            let copy = after
-                .iter()
-                .take(REACH)
-                .position(|next| matches!(next.op, Op::Call(callee) if ix.is_block_copy(callee)))?;
+            let copy = after.iter().take(REACH).position(|next| {
+                matches!(next.op, Op::Call(callee) if ix.is_block_copy(callee))
+                    || got_call(ix, next)
+            })?;
             after[..copy].iter().rev().find_map(|next| match next.op {
                 Op::Imm { reg, value } if reg == len && ITEM.contains(&value) => Some(value),
                 _ => None,
@@ -916,6 +916,18 @@ fn inlined_push(ix: &Index<'_>, steps: &[Step], grow: usize) -> Option<u64> {
     // Every push site must agree, and there must be a few.
     let (&first, rest) = sizes.split_first()?;
     (sizes.len() >= 3 && rest.iter().all(|&size| size == first)).then_some(first)
+}
+
+/// A Linux build calls its libc `memcpy` through the GOT (`call [rip + slot]`), a slot the
+/// loader fills, so the step has no callee to check; Linux 2.0.101652's inlined pushes copy so.
+#[cfg(desktop_locators)]
+fn got_call(ix: &Index<'_>, step: &Step) -> bool {
+    matches!(ix.isa, crate::index::Isa::X86_64 { win64: false })
+        && step.op == Op::Other
+        && matches!(
+            step.native,
+            crate::index::Native::X86(iced_x86::Mnemonic::Call)
+        )
 }
 
 /// `MenuItem::with_color`, the small setter called with 2 (danger) within
