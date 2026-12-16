@@ -242,7 +242,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Done:** the plugin with Vencord's settings; the names model (role colours by member and role, message authors, channel → server); `role_colors` (the lookup the three role-colour plugins share, CSS `color-mix` in OKLab); message text (`colorChatMessages`, through the message-row plan on Phoenix 2.0.101321, mixed into the palette's `text-default`).
 
-**Left (no locator on 2.0.101321):** mentions, the member list's role-group headers, voice channel users, reactors, poll voters. A probe (2026-12-12, private notes) showed the member name builder and the list builder run, but the group-header builder was never seen running; the others are not views and no inner builder is found. An explicit @mention and a poll cannot be observed without posting from the account. The member list names already carry the role colour from the client. **From:** 3.2.3.
+**Done on 2.0.101652, seen live (2026-12-16): the member list's role-group headers (`memberList`).** **Left (no locator on 2.0.101321):** mentions, voice channel users, reactors, poll voters. A probe (2026-12-12, private notes) showed the member name builder and the list builder run, but the group-header builder was never seen running; the others are not views and no inner builder is found. An explicit @mention and a poll cannot be observed without posting from the account. The member list names already carry the role colour from the client. **From:** 3.2.3.
 
 ### P.58. BetterRoleDot (owner: matvee; 1.x)
 
