@@ -59,6 +59,7 @@ mod tests {
             include_str!("tabs/catalog.rs"),
             include_str!("tabs/discord_build.rs"),
             include_str!("tabs/install.rs"),
+            include_str!("tabs/logs.rs"),
             include_str!("tabs/plugins.rs"),
             include_str!("tabs/settings.rs"),
             include_str!("update.rs"),

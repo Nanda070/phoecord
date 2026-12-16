@@ -410,6 +410,8 @@ pub enum Msg {
     UpdateChecked(crate::update::CheckState),
     /// The supported Discord build (`crate::discord_build`).
     DiscordBuild(crate::discord_build::Event),
+    /// "Collect logs" finished: the zip, or why there is none.
+    LogsCollected(Result<std::path::PathBuf, String>),
 }
 
 /// The window's handle on background work. Every job is a thread that ends by sending a message
@@ -484,7 +486,7 @@ impl Backend {
         self.ctx.request_repaint();
     }
 
-    fn spawn(&self, name: &str, f: impl FnOnce(&Backend) + Send + 'static) {
+    pub(crate) fn spawn(&self, name: &str, f: impl FnOnce(&Backend) + Send + 'static) {
         let me = self.clone();
         std::thread::Builder::new()
             .name(name.into())

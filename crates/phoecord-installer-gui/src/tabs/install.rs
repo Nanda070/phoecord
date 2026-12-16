@@ -197,6 +197,10 @@ impl App {
             ui.add_space(theme::S5);
             self.phoenix_install_card(ui);
         }
+        if Os::current() == Os::MacOs {
+            ui.add_space(theme::S6);
+            self.logs_row(ui);
+        }
         ui.add_space(theme::S7);
         self.facts(ui);
         let _ = ctx;
