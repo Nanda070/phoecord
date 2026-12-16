@@ -27,6 +27,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Themes (element rules): a rule change now shows at once on panels GPUI caches, such as the channel list (`#sidebar-nav`), and removed rules leave them at once too; before, those panels kept their old look until they redrew on their own (collapsing a category). The loader refreshes the whole window at the next frame, as `gpui::Window::refresh` does (its `refreshing` flag and invalidator, found structurally: `phoecord sigs`, row `window refresh`). Found on Stable 2.0.101321; not checked live yet.
 - Themes: a built-in theme added by an update (Midnight) now shows on the Themes page right away, without pressing "Load missing themes". It is written at start and when the page opens, only when PhoeCord never wrote it before: a built-in you deleted stays deleted and an edited copy is never touched.
 - Themes: the toast about Discord's colour theme painting over a PhoeCord theme is gone. It was drawn under the settings window and never seen; the notice on the Themes page stays.
 - Element ID recorder: numbers that tell one row from the next are left out of a name, so one row type is one path in the dump: a run of five digits or more is `{}` (`member-avatar-{}`, `profile-mutual-servers-{}`), a child's place between dots is one `{}` and a repeat `r0`/`p12` is `r{}`/`p{}` (`chat-row-{}.{}.kembed-0.{}.r{}`); a short number inside a name (`kembed-0`) stays. The 974 paths of a live dump (2.0.101321) come to 603 this way.
