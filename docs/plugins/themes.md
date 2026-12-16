@@ -138,7 +138,7 @@ In [`themes/`](../../themes/) of the repository:
 | `default.toml` | Discord (default): sets nothing, so the client keeps its own colours (its default values are not known yet) |
 | `light.toml` | Discord Light |
 | `high-contrast.toml` | High Contrast: black surfaces, every text colour at least 7:1 (WCAG AAA) |
-| `midnight.toml` | Midnight's palette (Midnight 2.1.1 by refact0r, MIT; 273 tokens, made by `phoecord theme import`); its selector rules and layout are not ported yet |
+| `midnight.toml` | Midnight 2.1.1 by refact0r (MIT): its palette and, as element rules, its layout (rounded panels with gaps, small user panel, 12px top bar, dot window controls, the moon, Figtree from `themes/fonts/`); what is 1:1 and what differs: [`docs/themes/midnight.md`](../themes/midnight.md) |
 
 A built-in theme an update adds is written to the themes folder at start and when the Themes page
 opens, only when PhoeCord never wrote it before: one you deleted stays deleted and an edited copy
