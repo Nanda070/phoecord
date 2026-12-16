@@ -1385,6 +1385,7 @@ pub fn themes(state: &State, page: themes_page::Page, ui: Ui<'_>) -> Vec<Node> {
         .map(|(action, label)| button(label, ButtonTone::Plain, Press::ThemeAction(action)));
     out.push(card(vec![Node::Tiles(actions.collect())]));
     out.extend(page.empty.map(Node::Muted));
+    out.extend(page.conflict.map(Node::Alert));
     let cards = page.entries.into_iter().map(|entry| {
         let mut children = vec![Node::Heading(entry.name)];
         if entry.active {
@@ -1406,6 +1407,7 @@ pub fn themes(state: &State, page: themes_page::Page, ui: Ui<'_>) -> Vec<Node> {
         }
     });
     out.extend(pairs(cards.collect()));
+    out.push(Node::Muted(page.note));
     out
 }
 

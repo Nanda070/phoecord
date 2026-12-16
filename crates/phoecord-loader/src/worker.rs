@@ -488,6 +488,7 @@ pub fn watch_theme(
     // The file as `install_theme` just loaded it: only later changes count.
     let _ = watcher.poll();
     let config_seen = file_stamp(&config);
+    crate::ui::theme_hint::note_theme(paints(&theme), false);
     let state = Arc::new(Mutex::new(ThemeState {
         watcher,
         theme,
@@ -559,6 +560,7 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
                 ..loaded
             };
             changed = true;
+            crate::ui::theme_hint::note_theme(paints(&state.theme), true);
             log.log(&format!(
                 "{ID}: \"{}\" loaded ({} palette colours, {} [remap] entries)",
                 state.theme.name,
@@ -578,6 +580,7 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
                 ..Theme::default()
             };
             changed = true;
+            crate::ui::theme_hint::note_theme(false, false);
             log.log(&format!(
                 "{ID}: {} removed: the client's own colours",
                 path.display()
@@ -592,7 +595,11 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
         if tint != state.theme.tint {
             state.theme.tint = tint;
             changed = true;
+            crate::ui::theme_hint::note_theme(paints(&state.theme), false);
         }
+    }
+    if crate::ui::theme_hint::take_toast() {
+        colour_theme_toast(&state.config, log);
     }
     if changed {
         match crate::hooks::mana_theme::set_theme(&state.theme) {
@@ -611,6 +618,30 @@ fn poll_theme(state: &mut ThemeState, log: &Logger) {
             crate::entry::apply_background(&state.theme, log);
         }
     }
+}
+
+/// Whether `theme` sets any colour of the client's palette (the file's `[colors]`, or
+/// ClientTheme's tint): what Discord's own colour theme paints over.
+fn paints(theme: &crate::theme::Theme) -> bool {
+    !theme.colors.is_empty() || theme.tint.is_some()
+}
+
+/// The toast for a theme picked while Discord's colour theme is on ([`crate::ui::theme_hint`]).
+fn colour_theme_toast(config: &std::path::Path, log: &Logger) {
+    use phoecord_transport::config::Config;
+    let cfg = Config::load(config).unwrap_or_default();
+    let tr = phoecord_i18n::Localizer::new(&crate::ui::settings::language(&cfg));
+    crate::hooks::overlay::shared()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .toast(
+            &tr.t("overlay-theme-conflict-title"),
+            &tr.t("overlay-theme-conflict-body"),
+        );
+    log.log(&format!(
+        "{}: Discord's colour theme is on and paints over this theme: toast shown",
+        crate::hooks::mana_theme::ID
+    ));
 }
 
 /// ClientTheme's colour (2.4.15) when the plugin is on: its `color` setting, or Vencord's default

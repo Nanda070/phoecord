@@ -1029,6 +1029,8 @@ overlay-update-applied-title = PhoeCord обновлён до { $version }
 overlay-update-applied-body = Что нового: { $link }
 overlay-update-ready-title = PhoeCord { $version } готов
 overlay-update-ready-body = Перезапустите Discord, чтобы обновиться (Ctrl+R).
+overlay-theme-conflict-title = Включена цветная тема Discord
+overlay-theme-conflict-body = Цветная тема Discord включена и рисует свои фоны поверх темы PhoeCord. Переключите Discord на «Тёмную» или «Светлую» в Настройки → Внешний вид, чтобы увидеть её.
 
 # Phoenix: what a deleted or edited message's row shows (task 2.3.4)
 phoenix-message-deleted = Удалено
@@ -1212,6 +1214,8 @@ phoenix-themes-load-missing = Загрузить недостающие темы
 phoenix-themes-import = Импортировать тему Vencord…
 phoenix-themes-import-pick = Выберите CSS-тему Vencord
 phoenix-themes-err-too-big = Этот CSS-файл слишком велик для темы.
+phoenix-themes-note = Темы PhoeCord работают с темой Discord «Тёмная» или «Светлая» (Настройки → Внешний вид), а не с цветной темой Nitro.
+phoenix-themes-conflict = Цветная тема Discord включена и рисует свои фоны поверх темы PhoeCord. Переключите Discord на «Тёмную» или «Светлую» в Настройки → Внешний вид, чтобы увидеть её.
 
 # Phoenix: раздел настроек PhoeCord, «Резервное копирование» (задача 2.3.24)
 phoenix-backup-title = Резервное копирование

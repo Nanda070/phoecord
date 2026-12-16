@@ -1024,6 +1024,8 @@ overlay-update-applied-title = Zaktualizowano PhoeCord do { $version }
 overlay-update-applied-body = Co nowego: { $link }
 overlay-update-ready-title = PhoeCord { $version } jest gotowy
 overlay-update-ready-body = Uruchom ponownie Discorda, aby zaktualizować (Ctrl+R).
+overlay-theme-conflict-title = Kolorowy motyw Discorda jest włączony
+overlay-theme-conflict-body = Kolorowy motyw Discorda jest włączony i maluje własne tła na motywie PhoeCord. Przełącz Discorda na Ciemny lub Jasny w Ustawienia → Wygląd, aby go zobaczyć.
 
 # Phoenix: what a deleted or edited message's row shows (task 2.3.4)
 phoenix-message-deleted = Usunięto
@@ -1227,6 +1229,8 @@ phoenix-themes-load-missing = Wczytaj brakujące motywy
 phoenix-themes-import = Importuj motyw Vencorda…
 phoenix-themes-import-pick = Wybierz motyw CSS Vencorda
 phoenix-themes-err-too-big = Ten plik CSS jest za duży, aby był motywem.
+phoenix-themes-note = Motywy PhoeCord wymagają motywu Discorda Ciemny lub Jasny (Ustawienia → Wygląd), a nie kolorowego motywu Nitro.
+phoenix-themes-conflict = Kolorowy motyw Discorda jest włączony i maluje własne tła na motywie PhoeCord. Przełącz Discorda na Ciemny lub Jasny w Ustawienia → Wygląd, aby go zobaczyć.
 
 # Phoenix: PhoeCord's settings section, Backup & Restore (task 2.3.24)
 phoenix-backup-title = Kopia zapasowa i przywracanie

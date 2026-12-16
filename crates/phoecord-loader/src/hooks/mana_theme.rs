@@ -435,6 +435,14 @@ pub enum ReadBack {
 }
 
 impl ReadBack {
+    /// The client's `Option<GradientTheme>` tag, when the global was read.
+    pub fn gradient(&self) -> Option<u8> {
+        match self {
+            ReadBack::Read { gradient, .. } => Some(*gradient),
+            ReadBack::Unreadable(_) => None,
+        }
+    }
+
     /// One log line: `expected` is the colour the theme writes at the probe slot.
     pub fn line(&self, expected: Option<u32>) -> String {
         match self {
@@ -510,6 +518,12 @@ impl Engine {
 
     pub fn palette(&self) -> &Palette {
         &self.palette
+    }
+
+    /// The value of the client's `Option<GradientTheme>` tag that means `None` (no Nitro colour
+    /// theme); any other value is a gradient theme in the client's own copy of the theme.
+    pub fn gradient_none(&self) -> u8 {
+        self.shape.layout.gradient_none
     }
 
     /// Whether the client's installed theme has been seen: [`Client::global`] has one to give.
@@ -1255,9 +1269,6 @@ mod install {
     /// On the client's UI thread with its own app, the client's theme installed.
     unsafe fn read_back(state: &State, engine: &Engine, app: usize, when: &str) {
         let forced = when.starts_with("the settings");
-        if !forced && state.checks.load(Ordering::Relaxed) >= CHECKS_LOGGED {
-            return;
-        }
         let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // SAFETY: the caller's contract.
             let at = unsafe { state.live.global(app) };
@@ -1267,6 +1278,14 @@ mod install {
             engine.read_back(&state.live, at, state.probe)
         }))
         .unwrap_or_else(|_| ReadBack::Unreadable("App::global panicked".into()));
+        // Whether a Nitro colour theme is on is kept for the Themes page and its toast, logged
+        // or not.
+        if let Some(tag) = read.gradient() {
+            crate::ui::theme_hint::note_client(tag, engine.gradient_none());
+        }
+        if !forced && state.checks.load(Ordering::Relaxed) >= CHECKS_LOGGED {
+            return;
+        }
         let mut last = state.checked.lock().unwrap_or_else(PoisonError::into_inner);
         if last.as_ref() == Some(&read) && !forced {
             return;
@@ -1798,6 +1817,31 @@ background-base-lowest = \"#ff0000\"
     }
 
     /// The read-back tells a painted table from one the engine has not seen, with the probe.
+    #[test]
+    fn the_read_back_tells_a_nitro_colour_theme_from_none() {
+        use crate::ui::theme_hint::colour_theme_on;
+        let fake = Fake::new();
+        let engine = Engine::new(SHAPE, Palette::default());
+        let tag_of = |gradient: u8| {
+            let mut v = Client0::new().value();
+            v.bytes_mut()[LAYOUT.gradient_tag] = gradient;
+            fake.install(v);
+            engine
+                .read_back(&fake, unsafe { fake.global(1) }, None)
+                .gradient()
+        };
+        // A gradient variant: the client's colour theme is on. The layout's `None`: it is not.
+        let on = tag_of(0).unwrap();
+        assert!(colour_theme_on(on, engine.gradient_none()));
+        let off = tag_of(LAYOUT.gradient_none).unwrap();
+        assert!(!colour_theme_on(off, engine.gradient_none()));
+        assert_eq!(
+            ReadBack::Unreadable("x".into()).gradient(),
+            None,
+            "an unread global says nothing"
+        );
+    }
+
     #[test]
     fn the_read_back_tells_a_painted_table_from_another() {
         let client = Client0::new();

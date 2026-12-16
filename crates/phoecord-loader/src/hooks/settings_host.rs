@@ -339,7 +339,11 @@ impl Host {
                 ),
             },
             SectionPage::Themes => {
-                let model = themes_page::page(&self.paths, &|key| tr.t(key));
+                let model = themes_page::page(
+                    &self.paths,
+                    &|key| tr.t(key),
+                    crate::ui::theme_hint::conflict(),
+                );
                 section::themes(&state, model, &ui)
             }
             SectionPage::Backup => section::backup(&state, &ui),

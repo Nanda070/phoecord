@@ -1021,6 +1021,8 @@ overlay-update-applied-title = PhoeCord updated to { $version }
 overlay-update-applied-body = What's new: { $link }
 overlay-update-ready-title = PhoeCord { $version } is ready
 overlay-update-ready-body = Restart Discord to update (Ctrl+R).
+overlay-theme-conflict-title = Discord's colour theme is on
+overlay-theme-conflict-body = Discord's colour theme is on and paints its own backgrounds over PhoeCord's theme. Switch Discord to Dark or Light in Settings → Appearance to see it.
 
 # Phoenix: what a deleted or edited message's row shows (task 2.3.4)
 phoenix-message-deleted = Deleted
@@ -1216,6 +1218,8 @@ phoenix-themes-load-missing = Load missing themes
 phoenix-themes-import = Import a Vencord theme…
 phoenix-themes-import-pick = Pick a Vencord CSS theme
 phoenix-themes-err-too-big = This CSS file is too big to be a theme.
+phoenix-themes-note = PhoeCord themes need Discord's Dark or Light theme (Settings → Appearance), not a Nitro colour theme.
+phoenix-themes-conflict = Discord's colour theme is on and paints its own backgrounds over PhoeCord's theme. Switch Discord to Dark or Light in Settings → Appearance to see it.
 
 # Phoenix: PhoeCord's settings section, Backup & Restore (task 2.3.24)
 phoenix-backup-title = Backup & Restore

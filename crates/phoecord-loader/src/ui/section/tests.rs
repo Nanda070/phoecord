@@ -606,10 +606,17 @@ fn the_themes_page_marks_the_active_one_and_a_card_applies_another() {
         active_label: "Active".into(),
         entries: vec![entry("dark", true), entry("light", false)],
         empty: None,
+        note: "Needs Dark or Light".into(),
+        conflict: Some("Colour theme on".into()),
     };
     let mut state = State::default();
     let page = themes(&state, model, &ui);
     assert_unique(&page);
+    assert!(matches!(page.last(), Some(Node::Muted(t)) if t == "Needs Dark or Light"));
+    assert!(
+        page.iter()
+            .any(|n| matches!(n, Node::Alert(t) if t == "Colour theme on"))
+    );
     for action in themes_page::Action::ALL {
         assert!(has(&page, &Press::ThemeAction(action)));
     }

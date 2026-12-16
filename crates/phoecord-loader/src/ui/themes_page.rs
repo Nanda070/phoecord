@@ -22,6 +22,8 @@ pub const KEYS: &[&str] = &[
     "phoenix-themes-import-pick",
     "phoenix-themes-err-too-big",
     "phoenix-themes-none",
+    "phoenix-themes-note",
+    "phoenix-themes-conflict",
 ];
 
 /// `<data>/themes`.
@@ -63,11 +65,15 @@ pub struct Page {
     pub active_label: String,
     pub entries: Vec<themes::Entry>,
     pub empty: Option<String>,
+    /// Under the list: PhoeCord themes need Discord's Dark or Light.
+    pub note: String,
+    /// Discord's colour theme paints over the active PhoeCord theme ([`super::theme_hint`]).
+    pub conflict: Option<String>,
 }
 
 /// The page. The first time, when there is no themes folder, the shipped themes are written into
 /// it ([`themes::seed`]); a failure there only leaves the list empty.
-pub fn page(paths: &Paths, ui: &dyn Fn(&str) -> String) -> Page {
+pub fn page(paths: &Paths, ui: &dyn Fn(&str) -> String, conflict: bool) -> Page {
     let dir = folder(paths);
     let _ = themes::seed(&dir);
     let active = active_file(paths);
@@ -78,6 +84,8 @@ pub fn page(paths: &Paths, ui: &dyn Fn(&str) -> String) -> Page {
         actions: Action::ALL.map(|a| (a, ui(a.key()))).to_vec(),
         active_label: ui("phoenix-themes-active"),
         empty: entries.is_empty().then(|| ui("phoenix-themes-none")),
+        note: ui("phoenix-themes-note"),
+        conflict: conflict.then(|| ui("phoenix-themes-conflict")),
         entries,
     }
 }
@@ -178,12 +186,12 @@ mod tests {
     #[test]
     fn a_fresh_install_lists_the_shipped_themes_and_a_click_marks_one() {
         let (_t, paths) = fixture();
-        let p = page(&paths, &ui);
+        let p = page(&paths, &ui, false);
         assert_eq!(p.entries.len(), themes::SHIPPED.len());
         assert!(p.empty.is_none());
         assert_eq!(p.actions.len(), 3);
         themes::select(&folder(&paths), "light", &active_file(&paths)).unwrap();
-        let p = page(&paths, &ui);
+        let p = page(&paths, &ui, false);
         let active: Vec<&str> = p
             .entries
             .iter()
@@ -196,9 +204,12 @@ mod tests {
     #[test]
     fn a_deleted_shipped_theme_comes_back_only_on_request() {
         let (_t, paths) = fixture();
-        page(&paths, &ui);
+        page(&paths, &ui, false);
         std::fs::remove_file(folder(&paths).join("light.toml")).unwrap();
-        assert_eq!(page(&paths, &ui).entries.len(), themes::SHIPPED.len() - 1);
+        assert_eq!(
+            page(&paths, &ui, false).entries.len(),
+            themes::SHIPPED.len() - 1
+        );
         assert_eq!(themes::load_missing(&folder(&paths)).unwrap(), ["light"]);
     }
 
@@ -224,7 +235,10 @@ mod tests {
         let file = t.path().join("Dusk.theme.css");
         std::fs::write(&file, ":root { --background-primary: #111111; }").unwrap();
         assert_eq!(import_file(&paths, &file).unwrap().id, "dusk");
-        assert_eq!(page(&paths, &ui).entries.len(), themes::SHIPPED.len() + 2);
+        assert_eq!(
+            page(&paths, &ui, false).entries.len(),
+            themes::SHIPPED.len() + 2
+        );
     }
 
     #[test]
@@ -244,8 +258,18 @@ mod tests {
     }
 
     #[test]
-    fn every_string_of_the_page_is_in_english_and_russian() {
-        for lang in ["en", "ru"] {
+    fn the_page_always_carries_the_note_and_the_conflict_only_when_asked() {
+        let (_t, paths) = fixture();
+        let calm = page(&paths, &ui, false);
+        assert_eq!(calm.note, "<phoenix-themes-note>");
+        assert_eq!(calm.conflict, None);
+        let clash = page(&paths, &ui, true);
+        assert_eq!(clash.conflict.as_deref(), Some("<phoenix-themes-conflict>"));
+    }
+
+    #[test]
+    fn every_string_of_the_page_is_in_english_russian_and_polish() {
+        for lang in ["en", "ru", "pl"] {
             let tr = phoecord_i18n::Localizer::new(lang);
             for key in KEYS {
                 assert!(tr.try_t(key).is_some(), "{lang}: {key} missing");
