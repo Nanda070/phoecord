@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-16
+
+Midnight as a built-in theme, with CSS element rules for themes; PhoeCord's settings and plugin UI on macOS (Apple Silicon); Discord Stable 2.0.101652 support; MentionAvatars, IrcColors, GreetStickerPicker and NoSystemBadge; MessageLogger fixes.
+
 ### Added
 
 - Themes (Discord Phoenix): PhoeCord's own overlay containers have element IDs, so an element rule can move or hide them: `#phoecord-title-buttons` (the title bar's plugin buttons), `#phoecord-toolbox`, `#phoecord-chat-bar-buttons`, `#phoecord-account-card`, `#phoecord-call-timer`, `#phoecord-char-counter`, `#phoecord-gif-provider` and `#phoecord-notifications`. A theme with a short title bar (Midnight's 12px) that cut the buttons in half can now write `#phoecord-title-buttons { top: 90px; }`; the rule wins over the place PhoeCord pins the container at. They show in `phoecord theme elements dump`. Reference: `docs/element-rules.md`, "PhoeCord's own elements".
