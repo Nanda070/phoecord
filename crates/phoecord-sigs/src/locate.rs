@@ -76,6 +76,8 @@ pub mod mosaic;
 #[cfg(desktop_locators)]
 pub mod onboarding;
 #[cfg(desktop_locators)]
+pub mod paint;
+#[cfg(desktop_locators)]
 pub mod pending;
 #[cfg(desktop_locators)]
 pub mod profile_roles;
@@ -296,14 +298,21 @@ pub(crate) fn clears(ix: &Index<'_>, step: &Step) -> Option<(Reg, isize, u8)> {
 /// `(base, offset, size)` of an x86 instruction's memory destination.
 #[cfg(desktop_locators)]
 pub(crate) fn x86_memory(ix: &Index<'_>, step: &Step) -> Option<(Reg, isize, usize)> {
-    use iced_x86::{Decoder, DecoderOptions, OpKind, Register};
+    use iced_x86::{Decoder, DecoderOptions, OpKind};
     let code = ix.image.read(step.at, usize::from(step.len))?;
     let insn = Decoder::with_ip(64, code, step.at as u64, DecoderOptions::NONE).decode();
+    if insn.op0_kind() != OpKind::Memory {
+        return None;
+    }
+    memory_operand(&insn)
+}
+
+/// `(base, offset, size)` of `insn`'s memory operand when it is a 64-bit
+/// register plus a displacement.
+#[cfg(desktop_locators)]
+pub(crate) fn memory_operand(insn: &iced_x86::Instruction) -> Option<(Reg, isize, usize)> {
     let base = insn.memory_base().full_register();
-    if insn.op0_kind() != OpKind::Memory
-        || insn.memory_index() != Register::None
-        || !base.is_gpr64()
-    {
+    if insn.memory_index() != iced_x86::Register::None || !base.is_gpr64() {
         return None;
     }
     Some((
@@ -1529,7 +1538,167 @@ pub const LOCATORS: &[Locator] = &[
         families: DESKTOP,
         run: |ix| resolve_font(ix).and_then(|func| hookable(ix, func.start)),
     },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "add fonts",
+        families: DESKTOP,
+        run: |ix| add_fonts(ix).map(|func| format!("{func:#x}")),
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "element styles",
+        families: DESKTOP,
+        run: |ix| {
+            on_elements_target(ix, || {
+                let gpui = gpui::gpui(ix)?;
+                let layout = gpui_layout::gpui_layouts(ix, &gpui)?;
+                let svg = svg::svg_builders(ix)?;
+                let img = image::img_builders(ix, layout.div.interactivity_size)?;
+                elements::element_styles(ix, &gpui, &layout, &svg, &img)
+                    .map(|found| format!("{found:x?}"))
+            })
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "element paints",
+        families: DESKTOP,
+        run: |ix| {
+            on_elements_target(ix, || {
+                let found = paint::paints(ix)?;
+                Ok(format!(
+                    "glyph {}, image {}, svg {}, quad {}, {:x?}",
+                    hookable(ix, found.glyph)?,
+                    hookable(ix, found.image)?,
+                    hookable(ix, found.svg)?,
+                    hookable(ix, found.quad)?,
+                    (found.subject, found.shape)
+                ))
+            })
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "element nodes",
+        families: DESKTOP,
+        run: |ix| {
+            on_elements_target(ix, || {
+                let found = elements::node_layout(ix)?;
+                Ok(format!(
+                    "request {}, {:x?}",
+                    hookable(ix, found.request)?,
+                    found.style
+                ))
+            })
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "element svg",
+        families: DESKTOP,
+        run: |ix| {
+            on_elements_target(ix, || {
+                let found = svg::svg_layout(ix, &svg::svg_builders(ix)?)?;
+                Ok(format!(
+                    "{}, style box +{:#x}",
+                    hookable(ix, found.layout)?,
+                    found.style_box
+                ))
+            })
+        },
+    },
 ];
+
+/// `found` as text where element rules run, and a note elsewhere.
+#[cfg(desktop_locators)]
+fn on_elements_target(ix: &Index<'_>, found: impl FnOnce() -> Found<String>) -> Found<String> {
+    if elements_target(ix.isa, ix.image.format) {
+        found()
+    } else {
+        Ok("unsupported desktop target".to_owned())
+    }
+}
+
+/// GPUI's `TextSystem::add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) ->
+/// anyhow::Result<()>` (from Sunbird's sigs, EUPL-1.2).
+///
+/// It is called as `(text_system, &mut fonts) -> error or null`, on the
+/// `TextSystem` [`resolve_font`] takes. Discord calls it with each font file
+/// it ships and logs the error. Before any other call it hands the `Vec` on,
+/// by the same pointer, to the first method of the `Arc<dyn
+/// PlatformTextSystem>` the `TextSystem` starts with, `[vtable + 0x18]`; then
+/// it clears its font caches.
+///
+/// The callee owns the `Vec` (`cap, ptr, len`) and frees its buffer. On Linux
+/// 2498 it keeps each `Cow` (`cap` or `1 << 63` when borrowed, `ptr, len`)
+/// behind an `Arc` without copying, so a borrowed file must outlive the
+/// process.
+#[cfg(desktop_locators)]
+pub fn add_fonts(ix: &Index<'_>) -> Found<usize> {
+    let found = ix
+        .literal(b"failed to register a font")
+        .iter()
+        .flat_map(Func::calls)
+        .filter(|&callee| {
+            ix.func(callee)
+                .is_ok_and(|func| hands_on_to_platform(ix, &func))
+        })
+        .collect();
+    crate::only(found, "TextSystem::add_fonts")
+}
+
+/// Whether `func`'s first call goes through `[[this + 8] + 0x18]`, the first
+/// method of the `Arc<dyn _>` at `this`, with its second argument untouched.
+/// x86-64 Linux calls through the slot itself, Windows loads it for its
+/// control flow guard.
+#[cfg(desktop_locators)]
+fn hands_on_to_platform(ix: &Index<'_>, func: &Func<'_>) -> bool {
+    const HEAD: usize = 32;
+    const FIRST_METHOD: isize = 0x18;
+    let (Some(this), Some(fonts)) = (ix.isa.arg(0), ix.isa.arg(1)) else {
+        return false;
+    };
+    let mut head = func.head(HEAD);
+    let Some(call) = head.iter().position(flow::calls) else {
+        return false;
+    };
+    head.truncate(call + 1);
+    let carriers = selectable::holders(ix.isa, &head, this);
+    let vtables = head
+        .iter()
+        .zip(carriers)
+        .filter_map(|(step, set)| match step.op {
+            Op::Load {
+                reg,
+                base,
+                offset: 8,
+                size: 8,
+            } if set & 1 << base != 0 => Some(reg),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let method = head.iter().any(|step| {
+        let slot = match (step.op, step.native) {
+            (
+                Op::Load {
+                    base,
+                    offset: FIRST_METHOD,
+                    size: 8,
+                    ..
+                },
+                _,
+            ) => Some(base),
+            (Op::Other, Native::X86(_)) if flow::calls(step) => x86_memory(ix, step)
+                .and_then(|(base, offset, _)| (offset == FIRST_METHOD).then_some(base)),
+            _ => None,
+        };
+        slot.is_some_and(|base| vtables.contains(&base))
+    });
+    method
+        && head[..call]
+            .iter()
+            .all(|step| step.writes & 1 << fonts == 0)
+}
 
 /// GPUI's `TextSystem::resolve_font(&self, font: &Font) -> FontId`, the one
 /// caller of the cold path that panics with `"failed to resolve font"`. Every
@@ -2779,13 +2948,100 @@ pub fn entry_moved(image: &Image<'_>, func: usize) -> Found<usize> {
 pub fn stack_arity(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
     let mut highest = None::<usize>;
     crate::index::flow::walk(ix.isa, &framed_steps(func), |_, step, vals| {
-        if let Op::Load { base, offset, .. } = step.op
-            && let crate::index::flow::Val::Stack(at) = vals[usize::from(base)]
-        {
-            highest = highest.max(stack_arg(ix, at + offset));
+        let (base, first, last) = match step.op {
+            Op::Load { base, offset, .. } => (base, offset, offset),
+            Op::LoadPair {
+                base, offset, size, ..
+            } => (base, offset, offset + isize::from(size)),
+            _ => return,
+        };
+        if let crate::index::flow::Val::Stack(at) = vals[usize::from(base)] {
+            highest = highest
+                .max(stack_arg(ix, at + first))
+                .max(stack_arg(ix, at + last));
         }
     });
     highest.map(|arg| arg + 1)
+}
+
+/// Whether a hook that passes eight arguments on, as the element rule hooks
+/// do, hands `func` all of its own: none read past the eighth integer one,
+/// which arm64 and System V pass on the stack, or the eighth of any kind on
+/// Win64, which gives every argument the next place. An x86 float on the
+/// stack is read by an SSE instruction, which [`stack_arity`] leaves out.
+#[cfg(desktop_locators)]
+pub(crate) fn passes_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
+    const PASSED: usize = 8;
+    let mut floats = None::<usize>;
+    if matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
+        crate::index::flow::walk(ix.isa, &framed_steps(func), |_, step, vals| {
+            let Some(code) = ix.image.read(step.at, usize::from(step.len)) else {
+                return;
+            };
+            let insn = iced_x86::Decoder::new(64, code, iced_x86::DecoderOptions::NONE).decode();
+            if step.op == Op::Other
+                && (0..insn.op_count()).any(|op| insn.op_kind(op) == iced_x86::OpKind::Memory)
+                && let Some((base, offset, _)) = memory_operand(&insn)
+                && let crate::index::flow::Val::Stack(at) = vals[usize::from(base)]
+            {
+                floats = floats.max(stack_arg(ix, at + offset).map(|arg| arg + 1));
+            }
+        });
+    }
+    match stack_arity(ix, func).max(floats) {
+        Some(arity) if arity > PASSED => Err(format!(
+            "{func:?} takes {arity} arguments, more than a hook passes on"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Whether `func` keeps argument `arg` among its first `head` instructions,
+/// moved to another register or stored in its frame, or, past the argument
+/// registers, reads it anywhere from where the caller put it, which nothing
+/// overwrites.
+#[cfg(desktop_locators)]
+pub(crate) fn kept(ix: &Index<'_>, func: &Func<'_>, arg: usize, head: usize) -> bool {
+    use crate::index::flow::Val;
+    let reg = ix.isa.arg(arg);
+    let steps = if reg.is_some() {
+        func.head(head)
+    } else {
+        framed_steps(func)
+    };
+    steps.iter().zip(regs_of(ix, &steps)).any(|(step, regs)| {
+        let framed =
+            |base: Reg| base == ix.isa.sp() || matches!(regs[usize::from(base)], Val::Stack(_));
+        match (step.op, reg) {
+            (Op::Move { src, .. }, Some(reg)) => src == reg,
+            (
+                Op::Store {
+                    value: crate::index::Value::Reg(value),
+                    base,
+                    ..
+                },
+                Some(reg),
+            ) => value == reg && framed(base),
+            (Op::Load { base, offset, .. }, None) => {
+                matches!(regs[usize::from(base)], Val::Stack(at) if stack_arg(ix, at + offset) == Some(arg))
+            }
+            _ => false,
+        }
+    })
+}
+
+/// Where element rules run: the targets their locators are checked on.
+#[cfg(desktop_locators)]
+#[must_use]
+pub const fn elements_target(isa: crate::index::Isa, format: crate::image::Format) -> bool {
+    use crate::image::Format;
+    use crate::index::Isa;
+    matches!(
+        (isa, format),
+        (Isa::Aarch64, Format::MachO)
+            | (Isa::X86_64 { win64: false }, Format::Elf)
+            | (Isa::X86_64 { win64: true }, Format::Pe)
+    )
 }
 
 /// `func`'s steps with every move of `sp` in `writeback`, as

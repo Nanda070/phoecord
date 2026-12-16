@@ -1225,6 +1225,50 @@ fn borrows_frame(steps: &[Step]) -> bool {
 }
 
 #[cfg(test)]
+pub(crate) mod test_image {
+    use std::borrow::Cow;
+
+    use super::{Index, Isa};
+    use crate::image::{DataHits, Format, FunctionStarts, Image, Segment};
+
+    pub const BASE: usize = 0x1000;
+
+    /// An image of one code segment holding `bytes` at [`BASE`].
+    pub fn image(format: Format, bytes: Vec<u8>) -> Image<'static> {
+        Image {
+            path: "test".to_owned(),
+            format,
+            build_id: None,
+            segments: vec![Segment {
+                addr: BASE,
+                bytes: Cow::Owned(bytes),
+                executable: true,
+                writable: false,
+            }],
+            eh_frame_hdr: None,
+            arm_exidx: None,
+            pdata: None,
+            pointer_width: 8,
+            function_starts: None,
+            data_hits: DataHits::default(),
+        }
+    }
+
+    /// `read` over one arm64 function of `words` with the index it is in.
+    pub fn arm64<T>(words: &[u32], read: impl Fn(&Index<'_>) -> T) -> T {
+        let mut code = words
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect::<Vec<_>>();
+        // The list of function starts: one, a byte past `BASE - 1`.
+        code.push(1);
+        let mut image = image(Format::MachO, code);
+        image.function_starts = Some(FunctionStarts::new(BASE + 4 * words.len(), 1, BASE - 1));
+        read(&Index::new(&image, Isa::Aarch64))
+    }
+}
+
+#[cfg(test)]
 mod share_tests {
     use std::borrow::Cow;
 

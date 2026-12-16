@@ -429,3 +429,75 @@ fn element_ids_on(name: &str, ix: &Index<'_>, must: bool) {
     }
     assert_ne!(layout.div_layout, layout.children_layout, "{name}");
 }
+
+/// Element rules (from Sunbird's): everything they hook and write is found on each given Windows
+/// build, the optional parts too, and `add_fonts`. Read on Stable 2.0.101321; on another build a
+/// miss is printed and skipped unless it is a 2.0.x one.
+#[test]
+fn the_element_rules_targets_are_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: true });
+        element_rules_on(&name, &ix, name.contains("phoenix-2.0."));
+    }
+}
+
+/// [`the_element_rules_targets_are_found_on_the_given_builds`] on Linux builds (System V).
+#[test]
+fn the_element_rules_targets_are_found_on_the_given_linux_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_ELF") else {
+        eprintln!("PHOECORD_PHOENIX_ELF is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let ix = Index::new(parsed.image(), Isa::X86_64 { win64: false });
+        element_rules_on(&name, &ix, true);
+    }
+}
+
+fn element_rules_on(name: &str, ix: &Index<'_>, must: bool) {
+    use phoecord_sigs::locate::{add_fonts, elements::element_rules};
+    let found = match element_rules(ix) {
+        Ok(found) => found,
+        Err(why) if !must => {
+            eprintln!("{name}: no element rules ({why})");
+            return;
+        }
+        Err(why) => panic!("{name}: {why}"),
+    };
+    eprintln!("{name}: element rules {found:#x?}");
+    let fonts = add_fonts(ix);
+    eprintln!("{name}: add_fonts {fonts:x?}");
+    if !must {
+        return;
+    }
+    assert!(fonts.is_ok(), "{name}: {fonts:?}");
+    let styles = found.styles;
+    assert_ne!(styles.style, styles.hover, "{name}");
+    assert!(
+        styles.style.max(styles.hover) + 8 <= found.div.interactivity_size,
+        "{name}"
+    );
+    assert_eq!(found.div.base_style, styles.style, "{name}");
+    for (part, ok) in [
+        ("svg", found.svg.as_ref().err()),
+        ("nodes", found.nodes.as_ref().err()),
+        ("paints", found.paints.as_ref().err()),
+    ] {
+        assert!(ok.is_none(), "{name}: {part}: {ok:?}");
+    }
+    let code = found.code();
+    let mut starts = code.iter().map(|&(_, at)| at).collect::<Vec<_>>();
+    starts.sort_unstable();
+    starts.dedup();
+    assert_eq!(starts.len(), code.len(), "{name}: {code:x?}");
+}

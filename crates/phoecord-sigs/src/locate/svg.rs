@@ -187,3 +187,102 @@ pub fn asset_load(ix: &Index<'_>) -> Found<usize> {
     });
     Ok(loaders.one("asset loader")?.start)
 }
+
+/// What [`svg_layout`] finds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SvgLayout {
+    /// `Svg`'s layout: `(window, global_id, app, svg)`, run with the `Svg`'s
+    /// own ID on the window's stack and before its style is read.
+    pub layout: usize,
+    /// [`SvgBuilders::style_box`].
+    pub style_box: usize,
+}
+
+/// Locates [`SvgLayout`] (from Sunbird's sigs, EUPL-1.2).
+///
+/// `Svg`'s `request_layout` clears the phase byte after the `Svg`
+/// (`SvgBuilders::size` in) and sets it to `RequestLayout`, 1, where
+/// `prepaint` sets 3. It calls, through a thunk that reorders the arguments,
+/// this `window.rs` function, which keeps the window and the `Svg`. Another
+/// element of the same size calls it too. The thunk is an outlined stub on
+/// arm64, which [`Func::calls`] sees through, and a function of its own on
+/// x86-64.
+#[cfg(desktop_locators)]
+pub fn svg_layout(ix: &Index<'_>, svg: &SvgBuilders) -> Found<SvgLayout> {
+    use crate::index::{Func, Step, Value, flow::Val, op};
+    use crate::locate::{kept, passes_on, regs_of, selectable::holders};
+    const HEAD: usize = 24;
+    /// Bytes a thunk's moves and jump take.
+    const THUNK: usize = 32;
+    let this = ix.isa.arg(0).ok_or("no first argument register")?;
+    let size = isize::try_from(svg.size).map_err(|err| err.to_string())?;
+    let requests = ix
+        .heads(HEAD, |head| {
+            head.iter().any(|step| {
+                matches!(step.op, Op::Store { base, offset, size: 1, .. } if base == this && offset == size)
+            })
+        })
+        .filter(|func| {
+            let steps = func.steps();
+            let held = holders(ix.isa, &steps, this);
+            let regs = regs_of(ix, &steps);
+            steps.iter().zip(held).zip(regs).any(|((step, set), regs)| {
+                let Op::Store {
+                    value, base, offset, ..
+                } = step.op
+                else {
+                    return false;
+                };
+                let value = match value {
+                    Value::Imm(value) => Val::Imm(value),
+                    Value::Reg(reg) => regs[usize::from(reg)],
+                };
+                offset == size && set & 1 << base != 0 && value == Val::Imm(1)
+            })
+        });
+    // A Windows thunk is a leaf with no unwind entry and padding after its
+    // jump, so it is read from the call to its jump.
+    let through = |call: usize| {
+        let mut steps = op::decode(ix.image, ix.isa, call, call + THUNK);
+        steps.truncate(
+            steps
+                .iter()
+                .position(|step| matches!(step.op, Op::Jump(_)))
+                .map_or(0, |at| at + 1),
+        );
+        match steps.split_last() {
+            Some((
+                Step {
+                    op: Op::Jump(tail), ..
+                },
+                moves,
+            )) if moves.iter().all(|step| {
+                matches!(step.op, Op::Move { .. })
+                    || matches!(step.op, Op::Load { base, .. } if base == ix.isa.sp())
+            }) =>
+            {
+                *tail
+            }
+            _ => call,
+        }
+    };
+    let window = ix.source("src/window.rs");
+    let mut found = requests
+        .iter()
+        .flat_map(Func::calls)
+        .map(through)
+        .filter(|&call| {
+            window
+                .iter()
+                .any(|func| func.start == call && kept(ix, func, 3, HEAD))
+        })
+        .collect::<Vec<_>>();
+    found.sort_unstable();
+    found.dedup();
+    let layout = one("Svg's layout", &found)?;
+    passes_on(ix, &ix.func(layout)?)?;
+    Ok(SvgLayout {
+        layout,
+        style_box: svg.style_box,
+    })
+}

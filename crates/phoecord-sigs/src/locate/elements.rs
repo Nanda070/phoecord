@@ -3,9 +3,10 @@
 //!
 //! Adapted from Sunbird's `crates/sigs/src/locate/elements.rs` (EUPL-1.2, reused under its
 //! GPL-3.0 compatibility clause; commits 03b5318 "sigs: locate what element rules hook" and
-//! 4a4764a "themes: record element ids"). Only the container layout and the ID stack are here,
-//! what PhoeCord's element ID recorder reads; the style boxes and the node layout the rules
-//! engine writes are not ported yet.
+//! 4a4764a "themes: record element ids", f7f90cc "sigs: pass element rules checks on every
+//! pinned build"): the container layout and the ID stack the element ID recorder reads, and
+//! what the element rules engine writes: the style boxes, the layout request's `Style`, and
+//! ([`element_rules`]) everything element rules hook, in one target.
 
 use crate::{
     Found,
@@ -15,10 +16,18 @@ use crate::{
     },
     layout,
     locate::{
-        arg_offset, framed_steps, off_stack, one_decoded, regs_of, seeded_steps,
-        selectable::holders, stack_arg, stack_arity,
+        arg_offset,
+        gpui::Gpui,
+        gpui_layout::{AXES, DivLayout, EDGES, GpuiLayout, StyleOffsets, sides, style_fields},
+        image::ImgBuilders,
+        kept, off_stack, one_decoded,
+        paint::Paints,
+        passes_on, regs_of, seeded_steps,
+        selectable::holders,
+        stack_arg,
+        svg::{SvgBuilders, SvgLayout},
     },
-    only,
+    one, only,
 };
 
 /// What [`element_layout`] finds. Addresses are absolute in the image the index was built on.
@@ -94,9 +103,6 @@ const CHILDREN_HEAD: usize = 32;
 /// the function rather than finds it.
 const REQUEST_LAYOUT: &[u8] = b"must call request_layout only once";
 
-/// The most arguments a hook passes on: eight integer ones.
-const PASSED: usize = 8;
-
 /// Locates [`ElementLayout`].
 ///
 /// The children's layout is the one `extend` that takes a four-word iterator
@@ -151,46 +157,6 @@ pub fn element_layout(ix: &Index<'_>) -> Found<ElementLayout> {
             names,
         })
     })
-}
-
-/// Whether a hook that passes eight arguments on hands `func` all of its own: none read past
-/// the eighth integer one, which arm64 and System V pass on the stack, or the eighth of any kind
-/// on Win64, which gives every argument the next place. An x86 float on the stack is read by an
-/// SSE instruction, which [`stack_arity`] leaves out.
-fn passes_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
-    let mut floats = None::<usize>;
-    if matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
-        flow::walk(ix.isa, &framed_steps(func), |_, step, vals| {
-            let Some(code) = ix.image.read(step.at, usize::from(step.len)) else {
-                return;
-            };
-            let insn = iced_x86::Decoder::new(64, code, iced_x86::DecoderOptions::NONE).decode();
-            if step.op != Op::Other
-                || !(0..insn.op_count()).any(|op| insn.op_kind(op) == iced_x86::OpKind::Memory)
-                || insn.memory_index() != iced_x86::Register::None
-            {
-                return;
-            }
-            let base = insn.memory_base().full_register();
-            let (Ok(base), Ok(offset)) = (
-                Reg::try_from(base.number()),
-                isize::try_from(insn.memory_displacement64().cast_signed()),
-            ) else {
-                return;
-            };
-            if insn.memory_base().full_register().is_gpr64()
-                && let Some(Val::Stack(at)) = vals.get(usize::from(base)).copied()
-            {
-                floats = floats.max(stack_arg(ix, at + offset).map(|arg| arg + 1));
-            }
-        });
-    }
-    match stack_arity(ix, func).max(floats) {
-        Some(arity) if arity > PASSED => Err(format!(
-            "{func:?} takes {arity} arguments, more than a hook passes on"
-        )),
-        _ => Ok(()),
-    }
 }
 
 /// [`ElementLayout::names`], off `ElementId`'s derived `Debug`, of which each codegen unit has a
@@ -597,6 +563,469 @@ fn id_stack(capacity: isize, inline: u64, length: u64) -> Option<IdStack> {
         capacity,
         inline,
         entry,
+    })
+}
+
+/// Where a `Div` keeps its styles in its `Interactivity`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ElementStyles {
+    /// The boxed base `StyleRefinement`.
+    pub style: usize,
+    /// The `Option<Box<StyleRefinement>>` applied while the pointer is over it.
+    pub hover: usize,
+}
+
+/// Locates [`ElementStyles`] from the builders the settings page uses. The
+/// base box is where `Svg` and `Img`, which hold their `Interactivity`
+/// inline, keep theirs, and both slots lie inside the `Interactivity`.
+pub fn element_styles(
+    ix: &Index<'_>,
+    gpui: &Gpui,
+    layout: &GpuiLayout,
+    svg: &SvgBuilders,
+    img: &ImgBuilders,
+) -> Found<ElementStyles> {
+    let size = layout.div.interactivity_size;
+    let style = style_box(ix, gpui.div_style_mut, layout.div.interactivity)?;
+    let hover = hover_slot(ix, style, layout.style.mouse_cursor)?;
+    let (svg, img) = (svg.style_box, img.style_box);
+    if style != svg || style != img {
+        return Err(format!(
+            "the base style box is at {style:#x}, an Svg's {svg:#x}, an Img's {img:#x}"
+        ));
+    }
+    if style == hover || style.max(hover) + 8 > size {
+        return Err(format!(
+            "style boxes {style:#x}, {hover:#x} outside an Interactivity of {size:#x}"
+        ));
+    }
+    Ok(ElementStyles { style, hover })
+}
+
+/// Where `Div::style_mut` finds the base style: the box it loads from the
+/// `Interactivity` it loads from the `Div`.
+fn style_box(ix: &Index<'_>, style_mut: usize, interactivity: usize) -> Found<usize> {
+    let div = ix.isa.arg(0).ok_or("no first argument register")?;
+    let interactivity = isize::try_from(interactivity).map_err(|err| err.to_string())?;
+    let boxes = ix
+        .func(style_mut)?
+        .steps()
+        .windows(2)
+        .filter_map(|pair| match (pair[0].op, pair[1].op) {
+            (
+                Op::Load {
+                    reg,
+                    base,
+                    offset,
+                    size: 8,
+                },
+                Op::Load {
+                    base: inter,
+                    offset: field,
+                    size: 8,
+                    ..
+                },
+            ) if base == div && offset == interactivity && inter == reg => {
+                usize::try_from(field).ok()
+            }
+            _ => None,
+        })
+        .collect();
+    only(boxes, "Div::style_mut's base style box")
+}
+
+/// The hover box: `Interactivity::paint` listens for the pointer when it is
+/// set or when the base style has a cursor, so its test of the box is
+/// followed by a load of the base style and a test of its cursor for `None`.
+fn hover_slot(ix: &Index<'_>, style: usize, cursor: usize) -> Found<usize> {
+    const WINDOW: usize = 8;
+    let (style, cursor) = (
+        isize::try_from(style).map_err(|err| err.to_string())?,
+        isize::try_from(cursor).map_err(|err| err.to_string())?,
+    );
+    let slots = ix
+        .source("div.rs")
+        .iter()
+        .flat_map(|func| {
+            let steps = func.steps();
+            (0..steps.len())
+                .filter_map(|at| {
+                    let window = &steps[at..steps.len().min(at + WINDOW)];
+                    let Op::Load {
+                        base: inter,
+                        offset: slot,
+                        size: 8,
+                        ..
+                    } = window.first()?.op
+                    else {
+                        return None;
+                    };
+                    let base = window[1..].iter().find_map(|step| match step.op {
+                        Op::Load {
+                            reg,
+                            base,
+                            offset,
+                            size: 8,
+                        } if base == inter && offset == style => Some(reg),
+                        _ => None,
+                    })?;
+                    let tests_cursor = window.windows(2).any(|pair| {
+                        pair[0].op
+                            == (Op::CmpMem {
+                                base,
+                                offset: cursor,
+                                size: 1,
+                                value: 0xFF,
+                            })
+                            || matches!(
+                                (pair[0].op, pair[1].op),
+                                (
+                                    Op::Load { reg, base: box_reg, offset, size: 1 },
+                                    Op::Cmp { reg: tested, value: 0xFF },
+                                ) if box_reg == base && offset == cursor && tested == reg
+                            )
+                    });
+                    (slot != style && tests_cursor).then(|| usize::try_from(slot).ok())?
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    only(slots, "hover style box")
+}
+
+/// What [`node_layout`] finds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NodeLayout {
+    /// `TaffyLayoutEngine::request_layout(engine, &mut Style, children,
+    /// count)`, where every element hands the layout engine its finished
+    /// style. `rem_size` and `scale_factor` ride in the first two float
+    /// registers.
+    pub request: usize,
+    pub style: NodeStyle,
+}
+
+/// The fields of the full `Style` a `node` rule writes, encoded as their
+/// `StyleRefinement` counterparts. Read off the code by [`node_layout`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NodeStyle {
+    pub display: usize,
+    pub position: usize,
+    pub padding: [usize; 4],
+    pub margin: [usize; 4],
+    pub inset: [usize; 4],
+    pub gap: [usize; 2],
+    pub size: [usize; 2],
+    pub min_size: [usize; 2],
+    pub max_size: [usize; 2],
+}
+
+/// Locates [`NodeLayout`].
+///
+/// The request is the `taffy.rs` function that names the layout error it
+/// expects never to see and keeps the style and the children without boxing
+/// them. Its first call turns the `Style` into taffy's, and reads each field
+/// `node_style` finds where it has it, a set of edges or sizes by its first
+/// field or the address of it handed to a helper.
+pub fn node_layout(ix: &Index<'_>) -> Found<NodeLayout> {
+    const HEAD: usize = 24;
+    let found = ix
+        .literal(b"we should avoid taffy layout errors")
+        .and(&ix.source("src/taffy.rs"))
+        .filter(|func| {
+            [(1, 0), (2, 2), (3, 2)]
+                .into_iter()
+                .all(|(arg, floats)| kept(ix, func, ix.isa.int_arg(arg, floats), HEAD))
+                && !boxes_children(ix, func)
+        })
+        .iter()
+        .map(|func| func.start)
+        .collect::<Vec<_>>();
+    let request = one("TaffyLayoutEngine::request_layout", &found)?;
+    passes_on(ix, &ix.func(request)?)?;
+    let to_taffy = ix.func(request)?.call(0)?;
+    let style = node_style(ix)?;
+    let read = reads(ix, &to_taffy);
+    let fields = [
+        style.display,
+        style.position,
+        style.padding[0],
+        style.margin[0],
+        style.inset[0],
+        style.gap[0],
+        style.size[0],
+        style.min_size[0],
+        style.max_size[0],
+    ];
+    for field in fields {
+        if !read.contains(&field) {
+            return Err(format!("{to_taffy:?} reads no Style field at {field:#x}"));
+        }
+    }
+    Ok(NodeLayout { request, style })
+}
+
+/// Whether `func` stores its children, argument 2, anywhere but its own
+/// stack: a measured layout of the request's shape boxes its closure there,
+/// and the request only hands the children on. Win64 passes them on the
+/// stack, so they are followed from where they are loaded, a whole word as
+/// the request takes them; a load of less is of a closure's field.
+fn boxes_children(ix: &Index<'_>, func: &Func<'_>) -> bool {
+    let arg = ix.isa.int_arg(2, 2);
+    let steps = func.steps();
+    let regs = regs_of(ix, &steps);
+    let load = steps
+        .iter()
+        .zip(&regs)
+        .enumerate()
+        .find_map(|(at, (step, regs))| {
+            let Op::Load {
+                reg,
+                base,
+                offset,
+                size,
+            } = step.op
+            else {
+                return None;
+            };
+            let Val::Stack(slot) = regs[usize::from(base)] else {
+                return None;
+            };
+            (stack_arg(ix, slot + offset) == Some(arg)).then_some((reg, size, at))
+        });
+    let (children, from) = match (ix.isa.arg(arg), load) {
+        (Some(reg), _) => (reg, 0),
+        (None, Some((reg, 8, at))) => (reg, at + 1),
+        (None, Some(_)) => return true,
+        (None, None) => return false,
+    };
+    let (mut boxed, mut regs) = (false, regs[from..].iter());
+    flow::follow(ix.isa, &steps[from..], children, |step, holds| {
+        let regs = regs.next();
+        let (held, base) = match step.op {
+            Op::Store {
+                value: Value::Reg(value),
+                base,
+                ..
+            } => (holds(value), base),
+            Op::StorePair { values, base, .. } => (values.into_iter().any(holds), base),
+            _ => return,
+        };
+        boxed |= held && regs.is_some_and(|regs| off_stack(ix, regs, base));
+    });
+    boxed
+}
+
+/// Where the full `Style` keeps what a `node` rule writes.
+///
+/// `<Style as Refineable>::refine(style, refinement)` copies each field the
+/// refinement sets into the `Style`, so its copies turn the refinement's
+/// offsets, which its `Debug` names, into the `Style`'s. It opens by testing
+/// the refinement's `display` for `None`. `StyleRefinement::refine` opens the
+/// same way and copies each field to where it came from.
+fn node_style(ix: &Index<'_>) -> Found<NodeStyle> {
+    const HEAD: usize = 16;
+    let named = style_fields(ix)?;
+    let field = |name: &str| {
+        named
+            .get(name)
+            .copied()
+            .ok_or_else(|| format!("StyleRefinement Debug has no {name}"))
+    };
+    let display = field("display")?;
+    let refines = ix.heads(HEAD, |head| tests_field(ix, head, display));
+    one_decoded("Style::refine", refines.iter(), |refine| {
+        let copied = refine_copies(ix, refine.steps());
+        let to = |name: &str, size: u8| {
+            let from = field(name)?;
+            let into = copied
+                .iter()
+                .filter(|&&(at, _, width)| at == from && width == size)
+                .map(|&(_, to, _)| to);
+            only(into.collect(), &format!("{refine:?}'s {name}"))
+        };
+        let edges = |name| sides(name, EDGES, |side| to(side, 8));
+        let axes = |name| sides(name, AXES, |side| to(side, 8));
+        let style = NodeStyle {
+            display: to("display", 1)?,
+            position: to("position", 1)?,
+            padding: edges("padding")?,
+            margin: edges("margin")?,
+            inset: edges("inset")?,
+            gap: axes("gap")?,
+            size: axes("size")?,
+            min_size: axes("min_size")?,
+            max_size: axes("max_size")?,
+        };
+        if style.display == display {
+            return Err(format!("{refine:?} copies a refinement onto a refinement"));
+        }
+        Ok(style)
+    })
+}
+
+/// Whether the head loads the byte at `offset` of its second argument, or of
+/// a register holding it, and compares it with `0xFF`, an enum's `None`.
+fn tests_field(ix: &Index<'_>, head: &[Step], offset: usize) -> bool {
+    let (Some(arg), Ok(offset)) = (ix.isa.arg(1), isize::try_from(offset)) else {
+        return false;
+    };
+    let (mut loaded, mut tested) = (None, false);
+    flow::follow(ix.isa, head, arg, |step, holds| {
+        tested |= matches!(step.op, Op::Cmp { reg, value: 0xFF } if Some(reg) == loaded);
+        loaded = match step.op {
+            Op::Load {
+                reg,
+                base,
+                offset: at,
+                size: 1,
+            } if holds(base) && at == offset => Some(reg),
+            _ => None,
+        };
+    });
+    tested
+}
+
+/// `(from, to, size)` for each value a function's `steps` load from its
+/// second argument at `from` and store, `size` bytes, into its first at `to`.
+fn refine_copies(ix: &Index<'_>, steps: Vec<Step>) -> Vec<(usize, usize, u8)> {
+    /// Where the second argument is seeded, past any offset into the first.
+    const SECOND: isize = 1 << 20;
+    let (Some(first), Some(second)) = (ix.isa.arg(0), ix.isa.arg(1)) else {
+        return Vec::new();
+    };
+    let steps = seeded_steps(ix, steps, &[(first, 0), (second, SECOND)]);
+    let mut copies = Vec::new();
+    flow::walk(ix.isa, &steps, |_, step, regs| {
+        let Op::Store {
+            value: Value::Reg(value),
+            base,
+            offset,
+            size,
+        } = step.op
+        else {
+            return;
+        };
+        let into = arg_offset(regs[usize::from(base)]).map(|at| at + offset);
+        let from = match regs[usize::from(value)] {
+            Val::Spilled { slot, bias: 0 } => arg_offset(Val::Stack(slot)),
+            _ => None,
+        };
+        if let (Some(to @ 0..SECOND), Some(from @ SECOND..)) = (into, from)
+            && let (Ok(to), Ok(from)) = (usize::try_from(to), usize::try_from(from - SECOND))
+        {
+            copies.push((from, to, size));
+        }
+    });
+    copies
+}
+
+/// The offsets a function returning through a slot loads through its first
+/// argument, or a register holding it, or takes the address of.
+fn reads(ix: &Index<'_>, func: &Func<'_>) -> Vec<usize> {
+    let Some(arg) = ix.isa.slot_arg(0) else {
+        return Vec::new();
+    };
+    let mut offsets = Vec::new();
+    flow::follow(ix.isa, &func.steps(), arg, |step, holds| match step.op {
+        Op::Load { base, offset, .. } | Op::Offset { base, offset, .. } if holds(base) => {
+            offsets.extend(usize::try_from(offset));
+        }
+        Op::LoadPair {
+            base, offset, size, ..
+        } if holds(base) => {
+            offsets.extend(usize::try_from(offset));
+            offsets.extend(usize::try_from(offset).map(|at| at + usize::from(size)));
+        }
+        _ => {}
+    });
+    offsets
+}
+
+/// Everything element rules hook and write, as the loader's element rules engine takes it.
+/// Code addresses are absolute in the image the index was built on.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ElementRules {
+    /// The container layout and the ID stack ([`element_ids`]).
+    pub ids: ElementIds,
+    pub styles: ElementStyles,
+    /// The `StyleRefinement` fields a rule writes.
+    pub style: StyleOffsets,
+    pub div: DivLayout,
+    /// `Svg`'s layout, for rules ending in `svg`.
+    pub svg: Found<SvgLayout>,
+    /// The layout request, for rules ending in `node`, and the rem size painted lengths follow.
+    pub nodes: Found<NodeLayout>,
+    /// `Window`'s paints, for rules ending in `::text`, `::icon`, `::image` and `::box`.
+    pub paints: Found<Paints>,
+}
+
+impl ElementRules {
+    /// Every code address in it, as `(what, address)`, those not found left out.
+    #[must_use]
+    pub fn code(&self) -> Vec<(&'static str, usize)> {
+        let mut code = vec![
+            ("div layout", self.ids.layout.div_layout),
+            ("children layout", self.ids.layout.children_layout),
+        ];
+        if let Ok(svg) = &self.svg {
+            code.push(("svg layout", svg.layout));
+        }
+        if let Ok(nodes) = &self.nodes {
+            code.push(("layout request", nodes.request));
+        }
+        if let Ok(paints) = &self.paints {
+            code.extend([
+                ("paint glyph", paints.glyph),
+                ("paint image", paints.image),
+                ("paint svg", paints.svg),
+                ("paint quad", paints.quad),
+            ]);
+        }
+        code
+    }
+
+    /// `self` with each code address mapped by `map`, such as to an RVA.
+    #[must_use]
+    pub fn map_code(mut self, map: impl Fn(usize) -> usize) -> Self {
+        self.ids.layout.div_layout = map(self.ids.layout.div_layout);
+        self.ids.layout.children_layout = map(self.ids.layout.children_layout);
+        if let Ok(svg) = &mut self.svg {
+            svg.layout = map(svg.layout);
+        }
+        if let Ok(nodes) = &mut self.nodes {
+            nodes.request = map(nodes.request);
+        }
+        if let Ok(paints) = &mut self.paints {
+            paints.glyph = map(paints.glyph);
+            paints.image = map(paints.image);
+            paints.svg = map(paints.svg);
+            paints.quad = map(paints.quad);
+        }
+        self
+    }
+}
+
+/// Locates [`ElementRules`]: the container layout, the style boxes and the `StyleRefinement`
+/// fields are needed, the `Svg` layout, the layout request and the paints each only by the
+/// rules that end in what they style, so a miss of one leaves the others working.
+pub fn element_rules(ix: &Index<'_>) -> Found<ElementRules> {
+    let ids = element_ids(ix)?;
+    let gpui = crate::locate::gpui::gpui(ix)?;
+    let layout = crate::locate::gpui_layout::gpui_layouts(ix, &gpui)?;
+    let svg = crate::locate::svg::svg_builders(ix)?;
+    let img = crate::locate::image::img_builders(ix, layout.div.interactivity_size)?;
+    let styles = element_styles(ix, &gpui, &layout, &svg, &img)?;
+    let svg_layout = crate::locate::svg::svg_layout(ix, &svg);
+    let nodes = node_layout(ix);
+    let paints = crate::locate::paint::paints(ix);
+    Ok(ElementRules {
+        ids,
+        styles,
+        style: layout.style,
+        div: layout.div,
+        svg: svg_layout,
+        nodes,
+        paints,
     })
 }
 
