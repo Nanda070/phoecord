@@ -4,22 +4,28 @@
 //! click handler each (found structurally, `phoecord_sigs::locate::chat::pane_commands`):
 //!
 //! ```text
-//! fn(pane: &WeakEntity<ChatPaneView>, app: &mut App, message_id: &u64, window: &mut Window)
+//! fn(pane: &WeakEntity<ChatPaneView>, cx: &mut Context<_>, message_id: &u64, window: &mut Window)
 //! ```
 //!
 //! It upgrades the weak handle to the chat pane and runs the command in the pane's update: the
 //! pane looks the message up in its own list, so a message that is not on screen does nothing, and
-//! "Edit Message" opens the editor only on a message the client lets the user edit. The menu
-//! items are ordinary click listeners (`Fn(&ClickEvent, &mut Window, &mut App)`), so the handler
-//! is called the same way: from a click listener, on the UI thread, with that listener's window
-//! and app ([`Commands::run_pending`]).
+//! "Edit Message" opens the editor only on a message the client lets the user edit. The handler
+//! is called from a click listener, on the UI thread, with that listener's window and app
+//! ([`Commands::run_pending`]).
 //!
-//! **`app` and `window` are passed through as the listener got them** (one level of pointer, not
-//! a pointer to a stack slot). Checked on 0.1.0.2498: each menu item's `call` slot (`0x7cb15c0`
-//! edit, `0x7cb15e0` reply; `rcx` = the closure, `rdx` = the event, `r8` = window, `r9` = app) does
-//! `mov rdx, r9; mov r9, r8; lea r8, [rcx+0x40]; call handler`, so the handler's `rdx` is the
-//! listener's app and its `r9` the listener's window, with no `lea` of a local in between.
-//! The same on 0.1.0.2208 (slots `0xd7d1f90` edit, `0xd7d1fb0` reply, read from the release exe).
+//! **`cx` is a pointer to a word holding the `&mut App`, not the `&mut App` itself.** The handler
+//! does `mov r14, [r14]` on its second argument and passes the result as the `App` to
+//! `update_entity` (which touches `[app + 0x5e8]`, `[app + 0x50]`); read on Stable 2.0.101321
+//! (reply `0x6ab865e`, edit `0x6ab84fb`, `update_entity` `0x9b8cef0`) and 2.0.101652 (reply
+//! `0x6ed8576`, edit `0x6ed840c`, `update_entity` `0xa8f8710`). The menu's item gets its own
+//! context there; a GPUI click listener gets the bare `&mut App` (the one `frames::notify` takes,
+//! `app_notify` reads `[app + 0x578]`). Passing the listener's `app` straight through made the
+//! handler use the first word of `App` as the `App`: that is what crashed Discord on every double
+//! click on 2.0.101321, whichever pane handle was used (#817, #821). The loader now puts `app` in
+//! a slot and passes the slot. `window` is the listener's own (`[window + 0x413e]` is read by the
+//! reply's inner closure on 2.0.101652). The `call` slots of the menu's items are unchanged:
+//! `mov rdx, r9; mov r9, r8; lea r8, [rcx+0x40]; call handler` (2.0.101321 `0x6bf6000` edit,
+//! `0x6bf6020` reply; 2.0.101652 `0x6c837f0` edit, `0x6c83820` reply).
 //!
 //! **The pane handle.** The handler needs the pane's [`WeakEntity`](Handle): 32 bytes, an entity
 //! id (`+0`), a `Weak` to the app's reference counts (`+8`, `-1` when dangling) and the entity's
@@ -56,7 +62,8 @@ const QUEUE_MAX: usize = 4;
 /// Bytes of one handle.
 pub type Handle = [u8; HANDLE_SIZE];
 
-/// The command handler: `(pane, app, message id, window)`; what it returns is the client's.
+/// The command handler: `(pane, context, message id, window)`, where `context` points at a word
+/// holding the `&mut App`; what it returns is the client's.
 pub type CommandFn = unsafe extern "C-unwind" fn(*const u8, usize, *const u64, usize) -> usize;
 
 /// Whether `bytes` is a handle of the chat pane: its type id is `pane_type`, its `Weak` is
@@ -207,6 +214,15 @@ impl Commands {
             .unwrap_or_else(PoisonError::into_inner)
             .drain(..)
             .collect();
+        if app == 0 || window == 0 {
+            return 0;
+        }
+        // The handler's second argument is a context whose first word is the `&mut App`
+        // (`mov r14, [r14]` before `update_entity(app, ..)`, 2.0.101321 and 2.0.101652): the
+        // menu's item passes its own context there. A click listener gets the bare `&mut App`, so
+        // it goes into a slot of its own and the handler is given the slot. Only the first word
+        // is read; the rest stays zero.
+        let context: [usize; 4] = [app, 0, 0, 0];
         for (command, message) in &queued {
             let at = match command {
                 MessageCommand::Reply => entries.reply,
@@ -215,10 +231,11 @@ impl Commands {
             };
             // SAFETY: `at` is the client's handler with this signature (the locator checked its
             // callers and the menu's own items); `handle` is a pane handle with the chat pane's
-            // type id, `message` a local the call reads, `window` and `app` the running click's.
+            // type id, `message` a local the call reads, `context` a local whose first word is
+            // the running click's `app`, `window` the running click's.
             unsafe {
                 let call: CommandFn = std::mem::transmute::<usize, CommandFn>(at);
-                call(handle.as_ptr(), app, message, window);
+                call(handle.as_ptr(), context.as_ptr() as usize, message, window);
             }
         }
         queued.len()
@@ -369,11 +386,12 @@ mod tests {
     static ID_SEEN: AtomicUsize = AtomicUsize::new(0);
     static TYPE_SEEN: AtomicUsize = AtomicUsize::new(0);
 
-    fn note(pane: *const u8, app: usize, message: *const u64, window: usize) {
-        APP.store(app, Ordering::SeqCst);
+    fn note(pane: *const u8, cx: usize, message: *const u64, window: usize) {
         WINDOW.store(window, Ordering::SeqCst);
-        // SAFETY: the stand-ins are called with the handle and message `run_pending` owns.
+        // SAFETY: the stand-ins are called with the handle, context slot and message
+        // `run_pending` owns.
         unsafe {
+            APP.store(*(cx as *const usize), Ordering::SeqCst);
             ID_SEEN.store(*message as usize, Ordering::SeqCst);
             TYPE_SEEN.store(usize::from(*pane.add(HANDLE_TYPE)), Ordering::SeqCst);
         }
@@ -402,26 +420,26 @@ mod tests {
     }
 
     static APP_WORD: AtomicUsize = AtomicUsize::new(0);
-    static WINDOW_WORD: AtomicUsize = AtomicUsize::new(0);
+    static WINDOW_SEEN: AtomicUsize = AtomicUsize::new(0);
 
-    /// Reads `app` and `window` the way the real handler does: one dereference each (the handler
-    /// loads the word at `[app]` / `[window]`), so a pointer to a pointer would read a stack address.
+    /// Reads its arguments the way the real handler does on 2.0.x: the word at `[cx]` is the
+    /// `App` it hands to `update_entity`; `window` is used as it came.
     unsafe extern "C-unwind" fn stand_in_reads_app(
         _pane: *const u8,
-        app: usize,
+        cx: usize,
         _message: *const u64,
         window: usize,
     ) -> usize {
-        // SAFETY: the test passes the addresses of two live words.
+        // SAFETY: `run_pending` passes the address of a live slot.
         unsafe {
-            APP_WORD.store(*(app as *const usize), Ordering::SeqCst);
-            WINDOW_WORD.store(*(window as *const usize), Ordering::SeqCst);
+            APP_WORD.store(*(cx as *const usize), Ordering::SeqCst);
         }
+        WINDOW_SEEN.store(window, Ordering::SeqCst);
         0
     }
 
     #[test]
-    fn app_and_window_reach_the_handler_as_the_listener_got_them() {
+    fn the_handler_finds_the_listeners_app_one_dereference_away() {
         let commands = Commands::default();
         commands.configure(
             stand_in_reads_app as unsafe extern "C-unwind" fn(_, _, _, _) -> usize as usize,
@@ -430,19 +448,20 @@ mod tests {
         );
         let row = row_with(0x200, handle(5, 0x2000_0000, PANE));
         assert!(commands.scan(&row, row.at));
-        let app_body: usize = 0xA991_0001;
-        let window_body: usize = 0x31D0_0002;
+        // The listener's `&mut App` and `&mut Window`: the handler must see the app itself at
+        // `[cx]` (not the first word of the `App`) and the window as it came.
+        let app: usize = 0xA991_0000;
+        let window: usize = 0x31D0_0000;
         commands.queue(MessageCommand::Reply, 7).unwrap();
-        // SAFETY: the handler is the stand-in above; both addresses are live locals.
-        let ran = unsafe {
-            commands.run_pending(
-                std::ptr::addr_of!(window_body) as usize,
-                std::ptr::addr_of!(app_body) as usize,
-            )
-        };
+        // SAFETY: the handler is the stand-in above, which reads only the slot it is given.
+        let ran = unsafe { commands.run_pending(window, app) };
         assert_eq!(ran, 1);
-        assert_eq!(APP_WORD.load(Ordering::SeqCst), app_body);
-        assert_eq!(WINDOW_WORD.load(Ordering::SeqCst), window_body);
+        assert_eq!(APP_WORD.load(Ordering::SeqCst), app);
+        assert_eq!(WINDOW_SEEN.load(Ordering::SeqCst), window);
+        // Without a window or an app nothing is called.
+        commands.queue(MessageCommand::Reply, 7).unwrap();
+        // SAFETY: as above; nothing is called.
+        assert_eq!(unsafe { commands.run_pending(0, app) }, 0);
     }
 
     #[test]
