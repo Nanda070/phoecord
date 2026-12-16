@@ -292,8 +292,19 @@ impl<M: Memory + Send + Sync + 'static> TitleBarHook<M> {
         let built = unsafe { self.builders.block(&row) }?;
         // SAFETY: forwarded.
         unsafe {
-            self.builders
-                .overlay_named(&self.memory, call.out, &[built.element], PLACE, ID)
+            // On macOS this is the root view's content, the flexible child of a column.
+            if cfg!(target_os = "macos") {
+                self.builders.overlay_column_named(
+                    &self.memory,
+                    call.out,
+                    &[built.element],
+                    PLACE,
+                    ID,
+                )
+            } else {
+                self.builders
+                    .overlay_named(&self.memory, call.out, &[built.element], PLACE, ID)
+            }
         }
     }
 }
