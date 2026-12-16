@@ -569,6 +569,14 @@ css = '''
     border: var(--border-thickness) solid var(--border-subtle);
     border-radius: 12px;
 }
+/* The account row's nameplate (its colour across the row, its picture at the right end) is drawn
+   0.8px (logical) past the row on every side, under the whole border: the border is Midnight's
+   translucent --border-subtle, so over a bright nameplate it vanished at the card's right and
+   bottom. The nameplate keeps to the row, inside the border, and its bottom corners follow the
+   card's (12px less the border); its top corners stay as Phoenix draws them (square under the
+   voice block in a call, rounded when the row is the whole card). */
+#account-row > #el { inset: 0; border-bottom-left-radius: 11px; border-bottom-right-radius: 11px; }
+#account-row > #el > #el { border-bottom-right-radius: 11px; }
 
 /* Chat title bar: a panel 50px high (--custom-channel-header-height: the 40px server icon, 8px
    and two borders), a gap above the chat; its right end is the title bar, above. */
