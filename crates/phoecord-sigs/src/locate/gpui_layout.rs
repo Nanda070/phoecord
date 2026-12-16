@@ -40,6 +40,9 @@ pub struct StyleOffsets {
     #[serde(default)]
     pub strikethrough: Option<TextLine>,
     pub flex_shrink: usize,
+    /// `Option<f32>`, which a build that does not print it leaves [`None`].
+    #[serde(default)]
+    pub flex_grow: Option<usize>,
     pub opacity: usize,
     pub background: usize,
     pub border_color: usize,
@@ -51,13 +54,16 @@ pub struct StyleOffsets {
     pub position: usize,
     pub flex_wrap: usize,
     pub display: usize,
+    pub flex_direction: usize,
     pub align_items: usize,
+    pub align_self: usize,
     pub justify_content: usize,
     /// `Option<CursorStyle>`, the pointer shown over the element.
     pub mouse_cursor: usize,
     pub border_widths: [usize; 4],
     pub corner_radii: [usize; 4],
     pub padding: [usize; 4],
+    pub margin: [usize; 4],
     pub inset: [usize; 4],
     pub gap: [usize; 2],
     pub size: [usize; 2],
@@ -100,6 +106,9 @@ pub struct DivLayout {
     pub children: usize,
     pub interactivity: usize,
     pub interactivity_size: usize,
+    /// Where the boxed `Interactivity` keeps its base `StyleRefinement` box,
+    /// which `Div::style_mut` reads.
+    pub base_style: usize,
 }
 
 /// `mana_gpui::components::switch::Switch`.
@@ -616,9 +625,10 @@ fn debug_fields(ix: &Index<'_>, func: &Func<'_>, depth: usize) -> HashMap<String
     out
 }
 
-/// `<StyleRefinement as Debug>::fmt`, the one loader of the bare type name that
-/// prints `text`, `padding` and `gap`.
-fn style_offsets(ix: &Index<'_>, bytes: usize) -> Found<StyleOffsets> {
+/// `StyleRefinement`'s field offsets by name, from `<StyleRefinement as
+/// Debug>::fmt`, the one loader of the bare type name that prints `text`,
+/// `padding` and `gap`.
+pub(crate) fn style_fields(ix: &Index<'_>) -> Found<HashMap<String, usize>> {
     let names = ix
         .text(b"StyleRefinement")
         .into_iter()
@@ -641,7 +651,12 @@ fn style_offsets(ix: &Index<'_>, bytes: usize) -> Found<StyleOffsets> {
             found.len()
         ));
     }
-    let fields = found.remove(0);
+    Ok(found.remove(0))
+}
+
+/// [`StyleOffsets`] from [`style_fields`], with the text lines it decodes.
+fn style_offsets(ix: &Index<'_>, bytes: usize) -> Found<StyleOffsets> {
+    let fields = style_fields(ix)?;
     let mut style = style_from_fields(&fields, bytes)?;
     style.underline = text_line(ix, &fields, "underline", "UnderlineStyle", true);
     style.strikethrough = text_line(ix, &fields, "strikethrough", "StrikethroughStyle", false);
@@ -726,6 +741,22 @@ fn pointee_offsets(ix: &Index<'_>, func: usize) -> Option<Vec<usize>> {
         .then(|| offsets.into_iter().collect())
 }
 
+pub(crate) const EDGES: [&str; 4] = ["top", "right", "bottom", "left"];
+pub(crate) const AXES: [&str; 2] = ["width", "height"];
+
+/// Field `name`'s parts, `name.top` and so on, each where `get` finds it.
+pub(crate) fn sides<const N: usize>(
+    name: &str,
+    parts: [&str; N],
+    get: impl Fn(&str) -> Found<usize>,
+) -> Found<[usize; N]> {
+    let mut found = [0; N];
+    for (at, part) in found.iter_mut().zip(parts) {
+        *at = get(&format!("{name}.{part}"))?;
+    }
+    Ok(found)
+}
+
 /// [`StyleOffsets`] from `StyleRefinement`'s fields by name, checked against
 /// its size.
 #[expect(clippy::too_many_lines, reason = "one line per StyleRefinement field")]
@@ -736,20 +767,8 @@ fn style_from_fields(fields: &HashMap<String, usize>, bytes: usize) -> Found<Sty
             .copied()
             .ok_or_else(|| format!("StyleRefinement Debug has no {name}"))
     };
-    let edges = |name: &str| -> Found<[usize; 4]> {
-        Ok([
-            get(&format!("{name}.top"))?,
-            get(&format!("{name}.right"))?,
-            get(&format!("{name}.bottom"))?,
-            get(&format!("{name}.left"))?,
-        ])
-    };
-    let axes = |name: &str| -> Found<[usize; 2]> {
-        Ok([
-            get(&format!("{name}.width"))?,
-            get(&format!("{name}.height"))?,
-        ])
-    };
+    let edges = |name| sides(name, EDGES, get);
+    let axes = |name| sides(name, AXES, get);
     let style = StyleOffsets {
         bytes,
         font_size: get("text.font_size")?,
@@ -762,6 +781,7 @@ fn style_from_fields(fields: &HashMap<String, usize>, bytes: usize) -> Found<Sty
         underline: None,
         strikethrough: None,
         flex_shrink: get("flex_shrink")?,
+        flex_grow: fields.get("flex_grow").copied(),
         opacity: get("opacity")?,
         background: get("background")?,
         border_color: get("border_color")?,
@@ -771,7 +791,9 @@ fn style_from_fields(fields: &HashMap<String, usize>, bytes: usize) -> Found<Sty
         position: get("position")?,
         flex_wrap: get("flex_wrap")?,
         display: get("display")?,
+        flex_direction: get("flex_direction")?,
         align_items: get("align_items")?,
+        align_self: get("align_self")?,
         justify_content: get("justify_content")?,
         mouse_cursor: get("mouse_cursor")?,
         border_widths: edges("border_widths")?,
@@ -782,6 +804,7 @@ fn style_from_fields(fields: &HashMap<String, usize>, bytes: usize) -> Found<Sty
             get("corner_radii.bottom_left")?,
         ],
         padding: edges("padding")?,
+        margin: edges("margin")?,
         inset: edges("inset")?,
         gap: axes("gap")?,
         size: axes("size")?,
@@ -799,6 +822,7 @@ fn style_from_fields(fields: &HashMap<String, usize>, bytes: usize) -> Found<Sty
         (style.white_space, 1),
         (style.font_style.unwrap_or_default(), 1),
         (style.flex_shrink, 8),
+        (style.flex_grow.unwrap_or_default(), 8),
         (style.opacity, 8),
         (style.background, 0x48),
         (style.border_color, 20),
@@ -808,7 +832,9 @@ fn style_from_fields(fields: &HashMap<String, usize>, bytes: usize) -> Found<Sty
         (style.position, 1),
         (style.flex_wrap, 1),
         (style.display, 1),
+        (style.flex_direction, 1),
         (style.align_items, 1),
+        (style.align_self, 1),
         (style.justify_content, 1),
         (style.mouse_cursor, 1),
     ];
@@ -816,6 +842,7 @@ fn style_from_fields(fields: &HashMap<String, usize>, bytes: usize) -> Found<Sty
         &style.border_widths[..],
         &style.corner_radii,
         &style.padding,
+        &style.margin,
         &style.inset,
         &style.gap,
         &style.size,
@@ -885,11 +912,48 @@ fn div_layout(ix: &Index<'_>, gpui: &Gpui) -> Found<DivLayout> {
         return Err("Div children or Interactivity sit past the Div".to_owned());
     }
     check(ix, "Div::new", gpui.div_new, div_size, &[interactivity])?;
+    let base_style = base_style(ix, gpui.div_style_mut, interactivity)
+        .ok_or("Div::style_mut no longer reads the base style box")?;
+    if base_style + 8 > interactivity_size {
+        return Err("the base style box sits past the Interactivity".to_owned());
+    }
     Ok(DivLayout {
         size: div_size,
         children,
         interactivity,
         interactivity_size,
+        base_style,
+    })
+}
+
+/// The field `style_mut` loads from the `Interactivity` it reads at
+/// `self + interactivity`.
+fn base_style(ix: &Index<'_>, style_mut: usize, interactivity: usize) -> Option<usize> {
+    let this = ix.isa.arg(0)?;
+    let interactivity = isize::try_from(interactivity).ok()?;
+    let steps = ix.func(style_mut).ok()?.flat_steps();
+    steps.iter().enumerate().find_map(|(at, step)| {
+        let Op::Load {
+            reg,
+            base,
+            offset,
+            size: 8,
+        } = step.op
+        else {
+            return None;
+        };
+        if base != this || offset != interactivity {
+            return None;
+        }
+        steps[at + 1..].iter().find_map(|next| match next.op {
+            Op::Load {
+                base,
+                offset,
+                size: 8,
+                ..
+            } if base == reg => usize::try_from(offset).ok(),
+            _ => None,
+        })
     })
 }
 
