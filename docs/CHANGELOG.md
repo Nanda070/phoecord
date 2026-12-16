@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- macOS: Discord no longer crashes when a theme with layout rules (Midnight) is picked: the client's default style was called without the thunk arm64 needs.
 - FakeNitro: an animated emoji of the server you write in is linked too; without Nitro Discord sent it as `:name:`.
 - USRBG: animated banners (GIFs) play again instead of showing their first frame (thanks FedericoDalessandro, #987). Checked live on Stable 2.0.101652.
 - FakeNitro: the emoji picker unlocks on clients that check the account's `perks` (macOS 2.0.101321), not only the Nitro tier.
