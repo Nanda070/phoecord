@@ -1463,6 +1463,10 @@ fn phoenix_start(
     l10n: &Localizer,
 ) -> Result<ClientStart> {
     use phoecord_installer::phoenix;
+    // The first start after a Discord update reads the exe for seconds (the gate-only check, the
+    // structural read, the transport plan): if getting the client ready takes long, the splash
+    // says so. Disarmed once the transport is chosen.
+    let slow_start = SlowStartSplash::arm(paths, l10n);
     let env = phoecord_installer::system::Env::system()?;
     let loader = phoecord_installer::loader::default_source(&env);
     let signatures = cfg!(windows)
@@ -1475,12 +1479,7 @@ fn phoenix_start(
     }
     // A build without a signature table (Discord 2.0.x): locate now, so the loader's early hooks
     // find the cached result on this start.
-    // The first start after a Discord update reads the exe for seconds: the splash says so.
-    if let Some(ready) =
-        phoenix::gate_only::warm_structural_with(&client.exe, signatures.as_deref(), || {
-            first_start_splash(paths, l10n)
-        })
-    {
+    if let Some(ready) = phoenix::gate_only::warm_structural(&client.exe, signatures.as_deref()) {
         println!(
             "{}",
             l10n.t(if ready {
@@ -1501,6 +1500,7 @@ fn phoenix_start(
     };
     let choice = phoenix::choose(&inputs, &mut phoenix::DiskProbe::default())
         .map_err(|e| anyhow::anyhow!(unavailable_line(l10n, &e)))?;
+    drop(slow_start);
     println!("{}", choice_line(l10n, &choice));
     if let Some(e) = &choice.cache_error {
         eprintln!("{}", tf(l10n, "cli-phoenix-cache-failed", &[("why", e)]));
@@ -1754,23 +1754,62 @@ fn warm_mac_locators(
 /// starts, so PhoeCord's splash says it is preparing; it closes when the client has started
 /// ([`upgrade::splash_done`]). One window only: an open PhoeCord window shows the splash itself,
 /// else a small one opens. A failure is only logged and the start goes on.
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 fn first_start_splash(paths: &Paths, l10n: &Localizer) {
+    first_start_splash_at(&paths.data, l10n.language());
+}
+
+/// [`first_start_splash`] with what it needs owned, for the timer thread of [`SlowStartSplash`].
+#[cfg(any(windows, target_os = "macos"))]
+fn first_start_splash_at(data: &std::path::Path, lang: &str) {
     use phoecord_installer::update_splash as splash;
     let now = phoecord_installer::update::now();
-    let shown = if splash::window_open(&paths.data, now) {
-        splash::mark_started(&paths.data, splash::PREPARING, now)
+    let shown = if splash::window_open(data, now) {
+        splash::mark_started(data, splash::PREPARING, now)
     } else {
-        splash::start(
-            &paths.data,
-            &upgrade::window_exe(),
-            splash::PREPARING,
-            l10n.language(),
-            now,
-        )
+        splash::start(data, &upgrade::window_exe(), splash::PREPARING, lang, now)
     };
-    if let Err(e) = shown {
-        tracing::warn!("no first-start splash: {e:#}");
+    match shown {
+        Ok(()) => tracing::info!("first-start splash shown: the client takes a while to prepare"),
+        Err(e) => tracing::warn!("no first-start splash: {e:#}"),
+    }
+}
+
+/// The splash for a slow start, whatever makes it slow (Windows): armed before the client and
+/// the transport are chosen, it shows the splash if that takes longer than [`Self::AFTER`] (the
+/// structural read, the transport plan or the `.text` hash of a build seen for the first time),
+/// and nothing when the caches answer at once. Dropping it disarms the timer; a splash that was
+/// shown closes when the client starts ([`upgrade::splash_done`]).
+#[cfg(windows)]
+struct SlowStartSplash(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+#[cfg(windows)]
+impl SlowStartSplash {
+    const AFTER: std::time::Duration = std::time::Duration::from_millis(1500);
+
+    fn arm(paths: &Paths, l10n: &Localizer) -> Self {
+        use std::sync::atomic::Ordering;
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (flag, data, lang) = (done.clone(), paths.data.clone(), l10n.language().to_owned());
+        let spawned = std::thread::Builder::new()
+            .name("phoecord-slow-start".into())
+            .spawn(move || {
+                std::thread::sleep(Self::AFTER);
+                if !flag.load(Ordering::Acquire) {
+                    first_start_splash_at(&data, &lang);
+                }
+            });
+        if let Err(e) = spawned {
+            tracing::warn!("no first-start splash timer: {e}");
+        }
+        Self(done)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for SlowStartSplash {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
     }
 }
 
