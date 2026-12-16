@@ -2173,12 +2173,20 @@ fn install_plain_folder_icon(log: &Logger) -> bool {
         // SAFETY: a null module name returns the host exe's base, mapped for the life of the
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        // `PHOECORD_PLAIN_FOLDER_PICTURE` set: the swap of the first server's layer for a picture,
+        // as where no glyph builder is found (to tell which of the two a live run of a new build
+        // fails in).
+        let glyph_on =
+            g.glyph.is_some() && std::env::var_os("PHOECORD_PLAIN_FOLDER_PICTURE").is_none();
+        let glyph = g
+            .glyph
+            .filter(|_| std::env::var_os("PHOECORD_PLAIN_FOLDER_PICTURE").is_none());
         let fns = plain_folder_icon::Fns {
             layer: base + g.layer,
             source: base + g.source,
             drop_source: base + drop_source,
             icon_source: base + icon_source,
-            glyph: g.glyph.map(|g| plain_folder_icon::Glyph {
+            glyph: glyph.map(|g| plain_folder_icon::Glyph {
                 build: base + g.glyph,
                 caller: base + g.caller.0..base + g.caller.1,
                 out: g.out,
@@ -2209,7 +2217,7 @@ fn install_plain_folder_icon(log: &Logger) -> bool {
                 ));
                 log.log(&format!(
                     "{id}: patched ({}, mask {:#x}, layer {:#x}, fields +{:#x}, name {})",
-                    if g.glyph.is_some() {
+                    if glyph_on {
                         "the open folder's glyph"
                     } else {
                         "a picture"
