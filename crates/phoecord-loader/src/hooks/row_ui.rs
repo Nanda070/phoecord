@@ -28,6 +28,7 @@ use super::code_block;
 use super::element::{Builders, Child, Composed, Placement};
 use super::frames::{self, Frames};
 use super::header_name::{self, Image};
+use super::header_nodes;
 use super::kit_draw::KitDraw;
 use super::message_body;
 use super::message_row::row_message;
@@ -118,6 +119,7 @@ pub fn set_remote_timeouts(timeouts: RemoteTimeouts) {
 }
 
 /// The built-in plugins of this process, with the header marks switched on at start.
+#[derive(Clone, Copy, Debug)]
 pub struct Plugins {
     /// `user_voice_show` is on, with `showInMessages`.
     pub voice: bool,
@@ -230,6 +232,20 @@ impl RowSource for Plugins {
             .latency
             .then(|| phoecord_plugins::message_latency::shared_clocks().of_message(id));
         [voice, clock].into_iter().flatten().flatten().collect()
+    }
+}
+
+/// What `id`'s header gets on a build whose headers are UI nodes ([`header_nodes`]): IrcColors'
+/// colour for the name, then the header marks and the pronouns after it.
+pub fn header_decor<S: RowSource>(source: &S, id: u64) -> header_nodes::Decor {
+    let header = source.header(id);
+    let marks = source.marks(id);
+    header_nodes::Decor {
+        tint: source.name_color(id).map(|(rgb, _)| rgb),
+        pieces: header_nodes::pieces(
+            marks.iter().map(|m| (m.mark.text.as_str(), m.mark.color)),
+            header.as_ref().map(|h| h.pronouns.as_str()),
+        ),
     }
 }
 
@@ -719,7 +735,14 @@ fn tint(around: row_ui::Around) -> Option<Hsla> {
 }
 
 impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, S> {
+    fn before(&self, call: &RenderCall) {
+        // On 2.0.x the header is built of nodes during this render: its hooks ask which message
+        // the row is ([`header_nodes`]).
+        header_nodes::enter(row_message(&self.memory, call.state).unwrap_or(0));
+    }
+
     fn after(&self, call: &RenderCall) {
+        let header = header_nodes::leave();
         let Some(id) = row_message(&self.memory, call.state) else {
             return;
         };
@@ -733,7 +756,16 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         // The pronouns go after the name in the header; once that worked, a row whose header
         // is not found (a message under another of the same author) gets no line either, as in
         // Vencord.
-        let placed = self.place_header(id, call.out);
+        let placed = if header_nodes::on() {
+            // The header's nodes got the pronouns during the render, if anything did: its
+            // elements are not made yet, so they are not walked.
+            header.is_some_and(|done| done.id == id && done.pronouns)
+        } else {
+            self.place_header(id, call.out)
+        };
+        if placed {
+            HEADER_WORKS.store(true, Ordering::Relaxed);
+        }
         if extras.pronouns.is_some() && (placed || HEADER_WORKS.load(Ordering::Relaxed)) {
             extras.pronouns = None;
         }
@@ -1469,6 +1501,55 @@ mod tests {
                 .any(|c| matches!(c, stand_in::Call::Push { child, .. } if *child == leaf_words))
         );
         assert_ne!(root[0xe0 / 8..0xe0 / 8 + 4], leaf_words);
+    }
+
+    /// On 2.0.x the header is built of nodes during the row's render: the render says which
+    /// message it is before the client's code runs, and the header gets IrcColors' colour and
+    /// the pronouns of that message only.
+    #[test]
+    fn a_rows_render_names_its_message_to_the_header_nodes() {
+        let mut words = Words::default();
+        words.0.insert(STATE + ROW_MESSAGE_ID, ID);
+        // SAFETY: the stand-in builders; `before` only reads the row's message id.
+        let hook = unsafe {
+            RowUiHook::new(
+                words,
+                stand_in::BUILDERS,
+                None,
+                Localizer::new("en"),
+                RowSettings::default(),
+                Pronounced,
+                Shared::new(false),
+            )
+        };
+        let call = RenderCall {
+            view: View::MessageRow,
+            out: 0,
+            state: STATE,
+            window: 0,
+            cx: CX,
+        };
+        hook.before(&call);
+        assert_eq!(header_nodes::rendering(), Some(ID));
+        let pieces = header_nodes::take_pieces(&|id| header_decor(&Pronounced, id));
+        assert_eq!(pieces.len(), 1);
+        assert_eq!(pieces[0].text, " • he/him");
+        let done = header_nodes::leave().unwrap();
+        assert_eq!((done.id, done.pronouns), (ID, true));
+        assert_eq!(header_nodes::rendering(), None);
+        // IrcColors' colour, nothing after the name; another message gets nothing.
+        let tinted = header_decor(&Tinted, ID);
+        assert_eq!(tinted.tint, Some(0xff6666));
+        assert!(tinted.pieces.is_empty());
+        assert!(header_decor(&Tinted, ID + 1).is_empty());
+        // A row whose message is not read gets a frame that asks nothing.
+        let unknown = RenderCall {
+            state: STATE + 0x1000,
+            ..call
+        };
+        hook.before(&unknown);
+        assert_eq!(header_nodes::rendering(), None);
+        assert_eq!(header_nodes::leave().map(|d| d.id), Some(0));
     }
 
     struct Coded;
