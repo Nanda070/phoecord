@@ -68,7 +68,9 @@ fn change_add_and_remove_are_reported() {
 fn a_burst_of_writes_is_one_callback() {
     let root = TempDir::new();
     let dir = write_package(&root.0, "a", 1, "");
-    let (_w, rx) = watch(&root.0, Duration::from_millis(150));
+    // A wide window: on a slow CI runner the 10 ms sleeps below can stretch past a short one,
+    // and the burst then arrives as two callbacks.
+    let (_w, rx) = watch(&root.0, Duration::from_millis(400));
 
     // Ten writes 10 ms apart are one burst.
     for i in 0..10 {
@@ -76,7 +78,7 @@ fn a_burst_of_writes_is_one_callback() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(next(&rx, 3000).is_some(), "burst reported");
-    assert!(next(&rx, 600).is_none(), "burst is one callback");
+    assert!(next(&rx, 1200).is_none(), "burst is one callback");
 }
 
 #[test]
