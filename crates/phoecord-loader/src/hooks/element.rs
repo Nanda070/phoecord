@@ -1551,7 +1551,44 @@ impl Builders {
         at: Placement,
     ) -> Result<bool, ElementError> {
         // SAFETY: forwarded.
-        unsafe { self.pinned(mem, out, children, at, false) }
+        unsafe { self.pinned(mem, out, children, at, false, None) }
+    }
+
+    /// As [`Builders::overlay`], with the pinned `div` (the one at `at`, which a rule's `top`,
+    /// `left`, `right`, `bottom`, `width` or `display` moves or hides) named `id`: PhoeCord's own
+    /// element ID, which the element rules and the recorder see on the window's ID stack. The
+    /// rules are written into the style when the layout begins, after `at`, so they win. The
+    /// name is left off, with the overlay as without it, when the client's click functions are
+    /// not located ([`Builders::with_clicks`]) or the string table is full.
+    ///
+    /// # Safety
+    /// As [`Builders::mark`].
+    pub unsafe fn overlay_named(
+        &self,
+        mem: &dyn Memory,
+        out: usize,
+        children: &[Child],
+        at: Placement,
+        id: &str,
+    ) -> Result<bool, ElementError> {
+        // SAFETY: forwarded.
+        unsafe { self.pinned(mem, out, children, at, false, Some(id)) }
+    }
+
+    /// As [`Builders::overlay_column`], named as [`Builders::overlay_named`].
+    ///
+    /// # Safety
+    /// As [`Builders::mark`].
+    pub unsafe fn overlay_column_named(
+        &self,
+        mem: &dyn Memory,
+        out: usize,
+        children: &[Child],
+        at: Placement,
+        id: &str,
+    ) -> Result<bool, ElementError> {
+        // SAFETY: forwarded.
+        unsafe { self.pinned(mem, out, children, at, true, Some(id)) }
     }
 
     /// As [`Builders::overlay`], with the new `div` a flex column: for an element laid out as
@@ -1568,7 +1605,7 @@ impl Builders {
         at: Placement,
     ) -> Result<bool, ElementError> {
         // SAFETY: forwarded.
-        unsafe { self.pinned(mem, out, children, at, true) }
+        unsafe { self.pinned(mem, out, children, at, true, None) }
     }
 
     /// Puts `children` in a row just left of the element at `out`: a new flex-row `div` that does
@@ -1589,6 +1626,35 @@ impl Builders {
         out: usize,
         children: &[Child],
         gap: f32,
+    ) -> Result<bool, ElementError> {
+        // SAFETY: forwarded.
+        unsafe { self.beside_as(mem, out, children, gap, None) }
+    }
+
+    /// As [`Builders::beside`], with the new in-flow row named `id`, as [`Builders::overlay_named`]
+    /// names its pinned `div`.
+    ///
+    /// # Safety
+    /// As [`Builders::mark`].
+    pub unsafe fn beside_named(
+        &self,
+        mem: &dyn Memory,
+        out: usize,
+        children: &[Child],
+        gap: f32,
+        id: &str,
+    ) -> Result<bool, ElementError> {
+        // SAFETY: forwarded.
+        unsafe { self.beside_as(mem, out, children, gap, Some(id)) }
+    }
+
+    unsafe fn beside_as(
+        &self,
+        mem: &dyn Memory,
+        out: usize,
+        children: &[Child],
+        gap: f32,
+        id: Option<&str>,
     ) -> Result<bool, ElementError> {
         let Some(styling) = self.styling.filter(|_| self.layout) else {
             return Ok(false);
@@ -1644,6 +1710,10 @@ impl Builders {
         };
         if !styled {
             return Ok(false);
+        }
+        if let (Some(id), Some(clicks)) = (id.and_then(intern), self.clicks) {
+            // SAFETY: as above: `root` is a `Div` just made, with no id yet.
+            unsafe { clicks.name(address(&mut root), id) };
         }
         // SAFETY: as in `mark`: each value is moved once, and `original` is moved into the root
         // before `out` is written over.
@@ -1990,6 +2060,7 @@ impl Builders {
         children: &[Child],
         at: Placement,
         column: bool,
+        id: Option<&str>,
     ) -> Result<bool, ElementError> {
         let Some(styling) = self.styling else {
             return Ok(false);
@@ -2026,6 +2097,10 @@ impl Builders {
         };
         if !styled {
             return Ok(false);
+        }
+        if let (Some(id), Some(clicks)) = (id.and_then(intern), self.clicks) {
+            // SAFETY: as above: `holder` is a `Div` just made, with no id yet.
+            unsafe { clicks.name(address(&mut holder), id) };
         }
         // SAFETY: as in `mark`: each value is moved once, and `original` is moved into the root
         // before `out` is written over.
@@ -3274,6 +3349,50 @@ mod tests {
         assert_ne!(into_root[0].1, ORIGINAL, "the pinned div is painted first");
         assert_eq!(into_root[1].1, ORIGINAL, "the element is painted over it");
         assert_ne!(out, ORIGINAL, "`out` holds the new root");
+    }
+
+    #[test]
+    fn a_named_overlay_gives_the_pinned_div_the_id_and_a_plain_one_none() {
+        let id_of = |raw: &(Vec<u8>, Vec<u8>)| {
+            let at = crate::hooks::click::ELEMENT_ID;
+            (raw.1[at] == 2).then(|| {
+                let ptr = usize::from_ne_bytes(raw.1[at + 16..at + 24].try_into().unwrap());
+                let len = usize::from_ne_bytes(raw.1[at + 24..at + 32].try_into().unwrap());
+                // SAFETY: the stand-in wrote an interned (leaked, static) string.
+                unsafe { std::slice::from_raw_parts(ptr as *const u8, len) }.to_vec()
+            })
+        };
+        let at_place = Placement {
+            top: 4.0,
+            right: 200.0,
+            from_bottom: false,
+            from_left: true,
+        };
+        for (name, want) in [(Some("phoecord-title-buttons"), 1), (None, 0)] {
+            let mut out = ORIGINAL;
+            let at = (&raw mut out) as usize;
+            let mem = Words {
+                at,
+                words: ORIGINAL,
+            };
+            stand_in::take();
+            stand_in::take_raw();
+            // SAFETY: the builders are the stand-ins and `out` is four writable words.
+            let done = unsafe {
+                match name {
+                    Some(id) => {
+                        stand_in::BUILDERS.overlay_named(&mem, at, &[Child::EmptyDiv], at_place, id)
+                    }
+                    None => stand_in::BUILDERS.overlay(&mem, at, &[Child::EmptyDiv], at_place),
+                }
+            };
+            assert_eq!(done, Ok(true));
+            let ids: Vec<_> = stand_in::take_raw().iter().filter_map(id_of).collect();
+            assert_eq!(ids.len(), want, "{name:?}: {ids:?}");
+            if name.is_some() {
+                assert_eq!(ids[0], b"phoecord-title-buttons");
+            }
+        }
     }
 
     #[test]
