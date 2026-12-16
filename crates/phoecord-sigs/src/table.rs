@@ -42,6 +42,9 @@ pub const NAMES: &[&str] = &[
     "server_menu_dispatch",
     "server_menu_submenu",
     "server_menu_records",
+    "user_menu_rows",
+    "channel_menu_rows",
+    "channel_menu_anchor",
     "voice_user_row",
     "user_panel_render",
     "user_panel_wrap",
@@ -173,7 +176,15 @@ pub fn locate(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Foun
         "message_menu_after_anchor",
         menu.as_ref()
             .map_err(Clone::clone)
-            .and_then(|m| menus::after_anchor(ix, m)),
+            .and_then(|m| match m.push_grows {
+                // The call after `with_id("copy-link")` would be the grow, not a push.
+                true => Err(
+                    "the builder inlines Vec<MenuItem>::push: no anchor push, the hook \
+                             finds copy-link in the built Vec"
+                        .to_owned(),
+                ),
+                false => menus::after_anchor(ix, m),
+            }),
     );
     put(
         "message_menu_build_call",

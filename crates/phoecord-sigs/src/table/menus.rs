@@ -15,6 +15,8 @@ const COPY_LINK: &[u8] = b"copy-link";
 const PUSH_REACH: usize = 24;
 /// How many steps past the builder's call its output may be handed on.
 const HANDED_ON: usize = 12;
+/// How many steps past the builder's call a caller that consumes the Vec reads its words.
+const VEC_READ: usize = 4;
 
 /// Where the message menu is hooked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -110,7 +112,20 @@ pub fn build_call(ix: &Index<'_>, build: usize) -> Found<usize> {
             .any(|(off, step)| {
                 matches!(step.op, Op::Call(_)) && regs[at + 1 + off][usize::from(second)] == built
             });
-        if !handed_on {
+        // 2.0.101652's other caller reads the Vec's own words right after the call (into an
+        // `IntoIter` over its items) instead of handing its address on.
+        let read_at_once = steps[at + 1..]
+            .iter()
+            .enumerate()
+            .take(VEC_READ)
+            .any(|(off, step)| match (step.op, built) {
+                (Op::Load { base, offset, .. }, Val::Stack(vec)) => matches!(
+                    regs[at + 1 + off][usize::from(base)],
+                    Val::Stack(from) if [0, 8, 0x10].contains(&(from + offset - vec))
+                ),
+                _ => false,
+            });
+        if !handed_on && !read_at_once {
             kept.push(site);
         }
     }
@@ -125,8 +140,15 @@ pub fn build_call(ix: &Index<'_>, build: usize) -> Found<usize> {
 
 /// The target menus' names of [`super::NAMES`] with their RVAs, or why each missed.
 pub fn target_names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String, Found<usize>)> {
-    let found = locate::menu::message_context_menu(ix)
+    let menu = locate::menu::message_context_menu(ix);
+    let found = menu
+        .as_ref()
+        .map_err(Clone::clone)
         .and_then(|menu| target_menu_sites(ix, menu.layout.size));
+    // Where the builders inline `Vec<MenuItem>::push` (2.0.101652), the user and channel menus
+    // have no push helper and no anchor push: their push is the grow the message menu decoded,
+    // and PhoeCord's entries go in at their rows step ([`rows_steps`]).
+    let grows = menu.as_ref().ok().filter(|m| m.push_grows);
     let mut names = Vec::new();
     for (menu, pick) in [
         (
@@ -137,13 +159,46 @@ pub fn target_names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String
         ("server", |f: &TargetMenuFound| f.server.clone()),
     ] {
         let sites = found.as_ref().map_err(Clone::clone).and_then(pick);
+        match grows {
+            Some(m) if menu != "server" => {
+                names.push((format!("{menu}_menu_push"), Ok(rva(m.vec_push))));
+                names.push((
+                    format!("{menu}_menu_after_anchor"),
+                    Err(format!(
+                        "the builder inlines Vec<MenuItem>::push: no anchor push, PhoeCord's \
+                         entries go in at {menu}_menu_rows"
+                    )),
+                ));
+            }
+            _ => {
+                names.push((
+                    format!("{menu}_menu_push"),
+                    sites.as_ref().map(|s| rva(s.push)).map_err(Clone::clone),
+                ));
+                names.push((
+                    format!("{menu}_menu_after_anchor"),
+                    sites.map(|s| rva(s.after_anchor)),
+                ));
+            }
+        }
+    }
+    let rows = menu
+        .as_ref()
+        .map_err(Clone::clone)
+        .and_then(|m| rows_steps(ix, &m.layout));
+    for (name, pick) in [
+        (
+            "user_menu_rows",
+            (|r: &RowsSteps| r.user.clone()) as fn(&_) -> _,
+        ),
+        ("channel_menu_rows", |r: &RowsSteps| r.channel.clone()),
+        ("channel_menu_anchor", |r: &RowsSteps| {
+            r.channel_anchor.clone()
+        }),
+    ] {
         names.push((
-            format!("{menu}_menu_push"),
-            sites.as_ref().map(|s| rva(s.push)).map_err(Clone::clone),
-        ));
-        names.push((
-            format!("{menu}_menu_after_anchor"),
-            sites.map(|s| rva(s.after_anchor)),
+            name.to_owned(),
+            rows.as_ref().map_err(Clone::clone).and_then(pick).map(rva),
         ));
     }
     // Taken from the server builder alone: on a build whose message menu inlines its push
@@ -163,6 +218,177 @@ pub fn target_names(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Vec<(String
         ));
     }
     names
+}
+
+/// The user and channel menus' rows passes and the channel menu's anchor, which the loader hooks
+/// where the builders inline `Vec<MenuItem>::push` (2.0.101652): PhoeCord's records go into the
+/// finished `Vec<MenuItem>` right before the pass copies it into the Vec the menu is drawn from
+/// (dropping doubled separators on the way).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowsSteps {
+    /// `fn(out, &Vec<MenuItem>)` the user builder hands its finished Vec to (`user_menu_rows`).
+    pub user: Found<usize>,
+    /// The same for the channel builder (`channel_menu_rows`), through its jump thunk; other
+    /// channel-like menus' builders call it too.
+    pub channel: Found<usize>,
+    /// The vtable of the channel menu's "Copy Link" click handler (`channel_menu_anchor`): the
+    /// record has no element id, so the hook tells it by its handler, whose closure holds the
+    /// channel's id.
+    pub channel_anchor: Found<usize>,
+}
+
+/// [`RowsSteps`] from the user and channel builders ([`locate::menu::menu_builders`]).
+///
+/// - rows: the one callee of the builder, called once or twice (through a `jmp rel32` thunk),
+///   that reads the length of the Vec it is handed (`mov reg, [rdx + 0x10]`) and names the record
+///   size, making a fresh Vec of that many records (`0x1481d1b42` and `0x1471ec47d` on 2.0.101321,
+///   `0x148d27b48` and `0x1478fa912` on 2.0.101652). `Vec::extend`, called once per section, and
+///   the step after the pass (`imul reg, [rdx + 0x10], size`) are not it;
+/// - channel anchor: the handler vtable the Copy Link helper's `MenuItem::Action` constructor
+///   stores beside the handler (`lea reg, [vtable]; mov [out + on_click + 8], reg`), in the helper
+///   or a callee up to two calls down, of a closure vtable's shape.
+pub fn rows_steps(ix: &Index<'_>, layout: &locate::menu::MenuLayout) -> Found<RowsSteps> {
+    let [user, channel, _] = locate::menu::menu_builders(ix)?;
+    Ok(RowsSteps {
+        user: rows_step(ix, user, layout.size),
+        channel: rows_step(ix, channel, layout.size),
+        channel_anchor: key_helper(ix, channel, COPY_LINK_KEY)
+            .and_then(|helper| handler_vtable(ix, helper, layout.on_click + 8)),
+    })
+}
+
+/// The one rows step `builder` calls: see [`rows_steps`].
+fn rows_step(ix: &Index<'_>, builder: usize, item_size: usize) -> Found<usize> {
+    /// Bytes decoded from a callee's entry.
+    const HEAD: usize = 0xc0;
+    /// Instructions in which the step reads the Vec's length.
+    const READS_LEN: usize = 24;
+    /// The most calls of the step in one builder (2.0.x's user builder has two exits).
+    const CALLED: usize = 2;
+    let decode = |at: usize| {
+        let code = ix.image.read(at, HEAD).unwrap_or_default();
+        let mut decoder =
+            iced_x86::Decoder::with_ip(64, code, at as u64, iced_x86::DecoderOptions::NONE);
+        std::iter::from_fn(move || decoder.can_decode().then(|| decoder.decode()))
+            .take_while(|insn| !insn.is_invalid())
+            .collect::<Vec<_>>()
+    };
+    let mut counts = std::collections::HashMap::<usize, usize>::new();
+    for callee in ix.func(builder)?.calls() {
+        *counts.entry(callee).or_default() += 1;
+    }
+    let mut found = counts
+        .into_iter()
+        .filter(|&(_, n)| n <= CALLED)
+        .filter_map(|(callee, _)| {
+            let head = decode(callee);
+            // A `jmp rel32` thunk: the step is its target.
+            let step = match head.first() {
+                Some(insn)
+                    if insn.mnemonic() == iced_x86::Mnemonic::Jmp
+                        && insn.op0_kind() == iced_x86::OpKind::NearBranch64 =>
+                {
+                    usize::try_from(insn.near_branch64()).ok()?
+                }
+                _ => callee,
+            };
+            let head = decode(step);
+            // `mov reg, [rdx + 0x10]`: the length a fresh Vec is made for (the rows step after it
+            // multiplies it in place, `imul reg, [rdx + 0x10], size`).
+            let reads_len = head.iter().take(READS_LEN).any(|insn| {
+                insn.mnemonic() == iced_x86::Mnemonic::Mov
+                    && insn.op1_kind() == iced_x86::OpKind::Memory
+                    && insn.memory_base() == iced_x86::Register::RDX
+                    && insn.memory_displacement64() == 0x10
+            });
+            let names_size = head.iter().any(|insn| {
+                (0..insn.op_count()).any(|i| {
+                    matches!(
+                        insn.op_kind(i),
+                        iced_x86::OpKind::Immediate32
+                            | iced_x86::OpKind::Immediate32to64
+                            | iced_x86::OpKind::Immediate8to32
+                            | iced_x86::OpKind::Immediate8to64
+                    ) && usize::try_from(insn.immediate(i)).is_ok_and(|v| v == item_size)
+                })
+            });
+            (reads_len && names_size).then_some(step)
+        })
+        .collect::<Vec<_>>();
+    found.sort_unstable();
+    found.dedup();
+    crate::one("the menu's rows step", &found).map_err(|e| format!("{e} {found:x?}"))
+}
+
+/// Whether `at` holds a closure's `dyn Fn` vtable: its drop glue, its size and alignment, then its
+/// call slots (code).
+fn closure_vtable(ix: &Index<'_>, at: usize) -> bool {
+    const SIZE: usize = 0x1000;
+    let word = |i: usize| ix.image.read_usize(at + i * 8);
+    let code = |i: usize| word(i).is_some_and(|f| ix.image.is_code(f));
+    !ix.image.is_code(at)
+        && code(0)
+        && word(1).is_some_and(|size| size < SIZE)
+        && word(2).is_some_and(|align| align.is_power_of_two() && align <= 16)
+        && code(3)
+}
+
+/// The vtable stored at `field` of a record (not the frame) by `helper` or a callee of it up to
+/// two calls down.
+fn handler_vtable(ix: &Index<'_>, helper: usize, field: usize) -> Found<usize> {
+    const DEPTH: usize = 3;
+    let field = isize::try_from(field).map_err(|e| e.to_string())?;
+    let frame = [ix.isa.sp(), 5];
+    let mut seen = std::collections::HashSet::new();
+    let mut frontier = vec![helper];
+    let mut found = Vec::new();
+    for _ in 0..DEPTH {
+        let mut next = Vec::new();
+        for start in frontier {
+            if !seen.insert(start) {
+                continue;
+            }
+            let Ok(func) = ix.func(start) else { continue };
+            let mut addr: [Option<usize>; 32] = [None; 32];
+            for step in func.steps() {
+                if let Op::Store {
+                    value: Value::Reg(reg),
+                    base,
+                    offset,
+                    size: 8,
+                } = step.op
+                    && offset == field
+                    && !frame.contains(&base)
+                {
+                    // A function's address or another table stored there is something else.
+                    found.extend(
+                        addr.get(usize::from(reg))
+                            .copied()
+                            .flatten()
+                            .filter(|&target| closure_vtable(ix, target)),
+                    );
+                }
+                for (reg, held) in addr.iter_mut().enumerate() {
+                    if step.writes & (1 << reg) != 0 {
+                        *held = None;
+                    }
+                }
+                if let Op::Addr { reg, target } = step.op
+                    && let Some(held) = addr.get_mut(usize::from(reg))
+                {
+                    *held = Some(target);
+                }
+            }
+            next.extend(func.calls());
+        }
+        if !found.is_empty() {
+            break;
+        }
+        frontier = next;
+    }
+    found.sort_unstable();
+    found.dedup();
+    crate::one("the Copy Link handler's vtable", &found).map_err(|e| format!("{e} {found:x?}"))
 }
 
 /// Discord 2.0.x's server menu functions the loader hooks besides its push sites, each found from

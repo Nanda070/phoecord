@@ -371,8 +371,14 @@ pub struct MessageMenu {
     /// `with_color(out, item, color)`, which Discord calls with 2 (danger) on
     /// destructive actions.
     pub with_color: Option<usize>,
-    /// `Vec<MenuItem>::push(vec, item)`.
+    /// `Vec<MenuItem>::push(vec, item)`; where [`MessageMenu::push_grows`], the builder inlines
+    /// the push and this is the `RawVec<MenuItem>::grow_one(vec)` it calls when the Vec is full.
     pub vec_push: usize,
+    /// Whether the builders inline `Vec<MenuItem>::push` (Canary 2.0.101441, Stable 2.0.101652):
+    /// `vec_push` only grows a full Vec, the builder copies the record and counts it itself, and
+    /// the menu hook has no append helper to detour.
+    #[serde(default)]
+    pub push_grows: bool,
     /// `MenuItem::Separator`'s tag, from a push of an item that is only a tag.
     pub separator_tag: Option<u64>,
     pub layout: MenuLayout,
@@ -740,18 +746,30 @@ fn menu_from(ix: &Index<'_>, build: Func<'_>) -> Found<MessageMenu> {
         .windows(2)
         .filter_map(|pair| (pair[0].1 == with_icon).then_some(pair[1].1));
     let vec_push = most_common(after_icon, 3).ok_or("Vec<MenuItem>::push not found")?;
-    if let Some(size) = inlined_push(ix, &steps, vec_push) {
-        return Err(format!(
-            "Vec<MenuItem>::push is inlined into the builder ({vec_push:#x} only grows the \
-             Vec, then the builder copies {size:#x} bytes): no append helper for the menu hook"
-        ));
-    }
     let push = ix.func(vec_push)?;
-    let push_steps = push.flat_steps();
-    let size = copies(ix, &push_steps, &regs_of(ix, &push_steps))
-        .first()
-        .map(|copy| copy.len)
-        .ok_or("Vec<MenuItem>::push copy not found")?;
+    // Where the builder inlines the push (Canary 2.0.101441, Stable 2.0.101652), `vec_push` is
+    // the `RawVec<MenuItem>::grow_one` it calls when the Vec is full, and the record size is the
+    // length it copies right after; the loader then appends by growing through that function and
+    // copying itself, from a hook on the finished Vec (`push_grows`).
+    let inlined = inlined_push(ix, &steps, vec_push);
+    let size = match inlined {
+        Some(size) => grow_one_size(&push)
+            .filter(|&grown| grown == size)
+            .ok_or_else(|| {
+                format!(
+                    "Vec<MenuItem>::push is inlined into the builder (it copies {size:#x} \
+                     bytes), but {vec_push:#x} does not grow a Vec of records that size"
+                )
+            })
+            .and_then(|size| usize::try_from(size).map_err(|e| e.to_string()))?,
+        None => {
+            let push_steps = push.flat_steps();
+            copies(ix, &push_steps, &regs_of(ix, &push_steps))
+                .first()
+                .map(|copy| copy.len)
+                .ok_or("Vec<MenuItem>::push copy not found")?
+        }
+    };
 
     let with_color = with_color(
         ix,
@@ -831,9 +849,43 @@ fn menu_from(ix: &Index<'_>, build: Func<'_>) -> Found<MessageMenu> {
         with_icon,
         with_color,
         vec_push,
+        push_grows: inlined.is_some(),
         separator_tag: separator_tag(ix, &push, &layout),
         layout,
     })
+}
+
+/// The element size `RawVec<T>::grow_one(vec)` at `grow` grows by: the small function passes it
+/// to the generic grow as a constant (`mov qword ptr [rsp + 0x20], size` on 2.0.101652, the fifth
+/// argument, after the capacity, 1 and the alignment).
+#[cfg(desktop_locators)]
+fn grow_one_size(grow: &Func<'_>) -> Option<u64> {
+    const SMALL: usize = 0x80;
+    const ITEM: std::ops::Range<u64> = 0x40..0x1000;
+    if grow.size() > SMALL {
+        return None;
+    }
+    let sizes = grow
+        .steps()
+        .iter()
+        .filter_map(|step| match step.op {
+            Op::Store {
+                value: Value::Imm(size),
+                size: 8,
+                ..
+            }
+            | Op::Imm { value: size, .. }
+                if ITEM.contains(&size) =>
+            {
+                Some(size)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    match sizes[..] {
+        [size] => Some(size),
+        _ => None,
+    }
 }
 
 /// The item size the builder copies right after calling `grow`, where it
@@ -1392,9 +1444,28 @@ pub fn menu_icon(ix: &Index<'_>, menu: &MessageMenu) -> Found<MenuIcon> {
             && !matches!(insn.memory_base(), Register::RSP | Register::RBP)
             && (8..props_size).contains(&insn.memory_displacement64())
     };
+    // 2.0.101652 picks the variant's props by the item's tag and stores the icon through an index
+    // register, `mov word ptr [item + props + icon], reg` (props in `rax`, 0x20 for an Action):
+    // that store, in `with_icon` itself, is the field.
+    let mut fields = decode(menu.with_icon)?
+        .into_iter()
+        .filter(|insn| {
+            insn.mnemonic() == Mnemonic::Mov
+                && insn.op0_kind() == OpKind::Memory
+                && insn.memory_size().size() == 2
+                && insn.memory_index() != Register::None
+                && insn.memory_index_scale() == 1
+                && !matches!(insn.memory_base(), Register::RSP | Register::RBP)
+                && (8..props_size).contains(&insn.memory_displacement64())
+                && insn.op1_kind() == OpKind::Register
+        })
+        .map(|insn| insn.memory_displacement64())
+        .collect::<Vec<_>>();
     let mut candidates = vec![menu.with_icon];
     candidates.extend(ix.func(menu.with_icon)?.calls());
-    let mut fields = Vec::new();
+    if !fields.is_empty() {
+        candidates.clear();
+    }
     for start in candidates {
         for insn in decode(start)? {
             if insn.mnemonic() == Mnemonic::Mov
@@ -1412,12 +1483,29 @@ pub fn menu_icon(ix: &Index<'_>, menu: &MessageMenu) -> Found<MenuIcon> {
             "MenuItem::with_icon stores {fields:x?} into the props"
         ));
     };
+    // 2.0.101652 loads the ones into a register first (`mov r8w, 0xffff; mov [rax + 0x1d0], r8w`).
+    let mut ones = std::collections::HashSet::new();
     let fills = decode(menu.props_new)?.into_iter().any(|insn| {
-        in_props(&insn)
+        let filled = in_props(&insn)
             && insn.memory_displacement64() == offset
-            && insn.op1_kind() != OpKind::Register
             && matches!(insn.mnemonic(), Mnemonic::Or | Mnemonic::Mov)
-            && insn.immediate(1) as u16 == u16::MAX
+            && if insn.op1_kind() == OpKind::Register {
+                ones.contains(&insn.op1_register().full_register())
+            } else {
+                insn.immediate(1) as u16 == u16::MAX
+            };
+        if insn.mnemonic() == Mnemonic::Mov && insn.op0_kind() == OpKind::Register {
+            let reg = insn.op0_register().full_register();
+            if insn.op1_kind() != OpKind::Register
+                && insn.op1_kind() != OpKind::Memory
+                && insn.immediate(1) as u16 == u16::MAX
+            {
+                ones.insert(reg);
+            } else {
+                ones.remove(&reg);
+            }
+        }
+        filled
     });
     if !fills {
         return Err(format!(
