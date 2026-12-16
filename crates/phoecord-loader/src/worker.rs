@@ -2211,8 +2211,8 @@ pub fn prepare_macos_settings(
         )
     };
     // The page's styling (card backgrounds, spacing, the filled layout) is applied the same way as
-    // on Linux; on arm64 `StyleRefinement::default` returns through the slot, so it is called
-    // through a thunk (`returns_through_slot`). The `style` and `interactivity` getters and
+    // on Linux; on arm64 `StyleRefinement::default` returns through the slot, which `Styling::at`
+    // calls it through a thunk for. The `style` and `interactivity` getters and
     // `__rust_alloc` return a single value, so they are called as they are.
     let builders = match scan
         .element_styling()
@@ -2225,7 +2225,7 @@ pub fn prepare_macos_settings(
                 .with_styling(element::Styling::at(
                     abs(styling.rva),
                     abs(styling.target.interactivity_rva),
-                    element::returns_through_slot(abs(styling.target.default_style_rva)),
+                    abs(styling.target.default_style_rva),
                     abs(styling.target.alloc_rva),
                 ))
                 .with_layout()
