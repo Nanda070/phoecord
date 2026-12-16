@@ -186,9 +186,12 @@ fn analyze(log: &Logger, launched: Option<&Launched>) -> Option<Report> {
     }
     if let Some(range) = running.image_range() {
         crate::hooks::set_image(range.clone());
+        // The element ID recorder waits for `phoecord theme elements record on`.
+        let len = range.len();
         if !crate::hooks::skip::skipped("tweaks") {
             crate::worker::install_linux_tweaks(log, running.bias, range);
         }
+        crate::hooks::element_ids::start(log, running.bias, len, v.file_version.clone());
     }
     let ui = install_ui(log, &scan, running.bias);
     Some(Report {

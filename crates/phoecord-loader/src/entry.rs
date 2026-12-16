@@ -466,6 +466,12 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_mention_avatars(log, sigs, text, &v);
             patched |= install_avatar_viewer(log);
         }
+        // The element ID recorder waits for `phoecord theme elements record on`; nothing is hooked
+        // until then.
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        crate::hooks::element_ids::start(log, base, image_len() as usize, v.file_version.clone());
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
