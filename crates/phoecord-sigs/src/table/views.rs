@@ -493,6 +493,63 @@ fn fifth_arg_read(ix: &Index<'_>, func: usize) -> Found<usize> {
     Err("no read through the fifth argument in the voice user row's head".to_owned())
 }
 
+/// What PhoeCord's message header decorations need on a build whose headers are UI nodes
+/// (Discord 2.0.x, Sunbird's `headers`): the `call rel32`s adding the author's name to a header
+/// row (`child_node(row, name) -> row`), the node functions that add text after it
+/// ([`locate::header::node_text`]), and the name producers taking the name's colour
+/// ([`locate::header::name_color`]). All RVAs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct HeaderNodes {
+    /// The `call rel32`s of `child_node` adding the name to a header row, one per display mode.
+    pub sites: Vec<usize>,
+    /// `child_node(node, child) -> node`.
+    pub child_node: usize,
+    /// `node_new`, `text_color` and `push_text`; `None` where [`locate::header::node_text`]
+    /// missed (only the name's colour is then changed).
+    pub text: Option<HeaderText>,
+    /// The producers whose fourth argument is the name's colour, an `Option<Hsla>` passed by
+    /// pointer; empty where [`locate::header::name_color`] missed.
+    pub name_color: Vec<usize>,
+}
+
+/// [`locate::header::NodeText`] as RVAs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct HeaderText {
+    /// `node_new() -> node`.
+    pub node_new: usize,
+    /// `text_color(node, rgba) -> node`.
+    pub text_color: usize,
+    /// `push_text(node, &SmolStr) -> node`.
+    pub push_text: usize,
+}
+
+/// [`HeaderNodes`] where message headers are UI nodes; `rva` turns an address into an RVA.
+/// 0.1.0.2498's headers are GPUI elements and miss here.
+pub fn header_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<HeaderNodes> {
+    let header = locate::header::message_header(ix)?;
+    let text = locate::header::node_text(ix, &header)
+        .ok()
+        .map(|text| HeaderText {
+            node_new: rva(text.new),
+            text_color: rva(text.color),
+            push_text: rva(text.push),
+        });
+    let name_color: Vec<usize> = locate::header::name_color(ix, &header)
+        .map(|found| found.producers.into_iter().map(rva).collect())
+        .unwrap_or_default();
+    if text.is_none() && name_color.is_empty() {
+        return Err(
+            "neither the header's text functions nor its name colour were found".to_owned(),
+        );
+    }
+    Ok(HeaderNodes {
+        sites: header.sites.iter().map(|site| rva(site.site)).collect(),
+        child_node: rva(header.child_node),
+        text,
+        name_color,
+    })
+}
+
 /// What the member list's decorations need on a build whose rows are UI nodes (Discord 2.0.x):
 /// the member name builder, the calls of it and the calls adding its node to the row
 /// ([`locate::rows::member_row`]'s `MemberName::Builder`), and the node functions the message

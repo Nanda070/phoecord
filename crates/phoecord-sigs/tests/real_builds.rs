@@ -288,6 +288,47 @@ fn the_member_nodes_have_their_icon_leaf_on_the_given_builds() {
     }
 }
 
+/// IrcColors and the header marks on Discord 2.0.x: wherever a build's message headers are UI
+/// nodes, each name call is a `call rel32` (what the hook points elsewhere), and the text
+/// functions and a name colour producer are found with them.
+#[test]
+fn the_header_nodes_are_found_on_the_given_builds() {
+    let Some(paths) = std::env::var_os("PHOECORD_PHOENIX_EXE") else {
+        eprintln!("PHOECORD_PHOENIX_EXE is not set: nothing to check");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let name = path.display().to_string();
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let parsed = BinaryFile::parse(&name, &data).unwrap_or_else(|e| panic!("{e}"));
+        let image = parsed.image();
+        let ix = Index::new(image, Isa::X86_64 { win64: true });
+        let Ok(nodes) = phoecord_sigs::table::views::header_nodes(&ix, &|at| at) else {
+            eprintln!("{name}: the message headers are not UI nodes");
+            continue;
+        };
+        eprintln!("{name}: {nodes:x?}");
+        assert!(!nodes.sites.is_empty(), "{name}: no name call");
+        for &site in &nodes.sites {
+            let code = image
+                .read(site, 5)
+                .unwrap_or_else(|| panic!("{name}: {site:#x}"));
+            assert_eq!(code[0], 0xE8, "{name}: {site:#x} is not a call rel32");
+            let rel = i32::from_le_bytes(code[1..5].try_into().unwrap());
+            let target = (site + 5).wrapping_add_signed(rel as isize);
+            assert_eq!(
+                target, nodes.child_node,
+                "{name}: {site:#x} calls {target:#x}"
+            );
+        }
+        assert!(nodes.text.is_some(), "{name}: no text functions");
+        assert!(
+            !nodes.name_color.is_empty(),
+            "{name}: no name colour producer"
+        );
+    }
+}
+
 /// HideNitroClutter: each row above the DM list has one slot, and both quest card views one
 /// render, on each given Linux build.
 #[test]
