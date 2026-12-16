@@ -1,6 +1,6 @@
 # Events
 
-Checked against code: `24e0362`, 26.11.2026.
+Checked against code: `1714b943`, 2026-12-16 (the WIT, the nine rights, the host functions and the UI event names were compared with `wit/phoecord.wit`, `Right::ALL` and `UiEvent`; before: `24e0362`, 26.11.2026).
 
 Everything a plugin reacts to is an **event**: REST calls, gateway frames and, on Phoenix, things the user does in the UI. This page lists each one, when it fires, what it carries, what your answer (the **verdict**) does, and how to subscribe in `plugin.toml`. Back to the [index](README.md).
 
@@ -186,6 +186,10 @@ What the user did with a modal your plugin opened with `Host::open_modal` (task 
 - `modal_closed`: `{"modal", "reason"}`, `reason` one of `escape`, `outside`, `button` (after its `modal_action`) and `replaced` (you opened a modal with the same id). A modal you close yourself with `Host::close_modal` says nothing.
 
 List `"ui:modal_field"`, `"ui:modal_action"` and `"ui:modal_closed"` in `events`. Rust: `Event::Ui(UiEvent::ModalField { modal, field, value })`, `ModalAction { modal, action }`, `ModalClosed { modal, reason }`. A new field is empty (the client's text field cannot be given a value). `open_modal` answers `Err` outside an in-process launch on Phoenix and for a modal `Modal::check` refuses; at most 3 modals are open for one plugin and 8 in all. WASM packages have no host function for modals yet.
+
+### `message_click` and `player_action`
+
+Two UI events go to one built-in plugin only and are not for packages: `message_click` (a click on a message's row, `{"message_id", "count", "ctrl", "shift", "backspace"}`, to MessageClickActions) and `player_action` (a button of the Spotify card, `{"action"}` with `previous`, `toggle` or `next`, to SpotifyControls). A package never receives them.
 
 ## Quick reference: which verdict for what
 
