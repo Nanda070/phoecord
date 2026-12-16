@@ -1628,9 +1628,7 @@ pub const LOCATORS: &[Locator] = &[
             };
             Ok(format!(
                 "set_dirty {:#x}, invalidator +{:#x}, refreshing +{:#x}",
-                found.set_dirty,
-                found.invalidator,
-                found.refreshing
+                found.set_dirty, found.invalidator, found.refreshing
             ))
         },
     },

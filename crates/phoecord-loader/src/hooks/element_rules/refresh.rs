@@ -289,13 +289,7 @@ mod tests {
 
     fn refresh() -> Refresh {
         // SAFETY: a stand-in with `set_dirty`'s signature.
-        unsafe {
-            Refresh::at(
-                set_dirty as SetDirty as usize,
-                INVALIDATOR,
-                REFRESHING,
-            )
-        }
+        unsafe { Refresh::at(set_dirty as SetDirty as usize, INVALIDATOR, REFRESHING) }
     }
 
     #[test]
