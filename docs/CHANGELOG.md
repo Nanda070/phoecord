@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- SpotifyTweaks: a new setting, `freeListenAlong` (off by default, restart needed), offers Spotify's Listen Along without Premium, as Sunbird's and Vencord's SpotifyCrack do. The Spotify profile the client reads (`GET api.spotify.com/v1/me`) comes back with `product: premium`, and turning repeat off before following the host is answered with the empty `204` Spotify expects, so Listen Along follows the host on a free account (that repeat change is not sent to Spotify). The proxy opens `api.spotify.com` up only while the plugin and the setting are on. Not run on Phoenix yet.
 - BetterUploadButton (`[plugins.better_upload_button]`, off by default, Windows x64, restart needed, P.28): a click on the chat box's "+" opens the file dialog; Shift+click opens the menu, as Vencord's right click does (Phoenix's "+" takes only the left button). The menu shows for a moment before the dialog.
 - MessageLogger: a new setting, "Edit history style" (`editStyle`), says where an edited message's earlier versions go. `below`, the default, keeps them under the message, small and muted, as before. `above` draws them as Vencord does: above the current text, oldest first, at the message's text size, slightly faded, each with "(edited)". Read at client start (restart after changing it); `loader.log` says which one the rows read (`message rows: MessageLogger editStyle = above`). Not checked live yet.
 
