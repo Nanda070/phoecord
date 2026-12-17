@@ -28,11 +28,9 @@ use crate::{
 /// detour passes on is refused here, so the wrap stays off.
 pub fn roles_section(ix: &Index<'_>) -> Found<usize> {
     let func = ix.literal(b"Collapse Roles").one("profile roles")?;
-    // macOS arm64 2.0.101321 splits the toggle off too: its 0x298-byte toggle is no builder.
-    if matches!(ix.isa, Isa::Aarch64) && func.size() < SPLIT_TOGGLE {
-        return Err("the roles section's toggle is split off its builder".to_owned());
-    }
-    let start = if matches!(ix.isa, Isa::X86_64 { .. }) && func.size() < SPLIT_TOGGLE {
+    // macOS arm64 2.0.101321 splits the toggle off too: its 0x298-byte toggle is no builder, the
+    // same route as on x86-64 finds the one that is.
+    let start = if func.size() < SPLIT_TOGGLE {
         split_builder(ix, &func)?
     } else {
         func.start
