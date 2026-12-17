@@ -56,6 +56,8 @@ pub fn avatar_item(user: u64) -> [u8; ITEM] {
 pub use install::{Fns, attach, installed, prepare, prepare_configured};
 
 #[cfg(all(native_hooks, target_arch = "x86_64", target_os = "linux"))]
+mod highlight;
+#[cfg(all(native_hooks, target_arch = "x86_64", target_os = "linux"))]
 mod round;
 
 #[cfg(all(native_hooks, target_arch = "x86_64"))]
@@ -167,14 +169,41 @@ mod install {
             && let Some(img) = scan
                 .structural
                 .and_then(|s| s.targets.tweaks.img.as_ref().ok())
-            && let Some(at) = img.inline_media
         {
-            // SAFETY: the optional renderer and Img style slot were located in this build.
-            match unsafe { super::round::prepare(set, base + at, img.style_box) } {
-                Ok(()) => log.log("mention_avatars: prepared round inline images"),
-                Err(e) => log.log(&format!(
-                    "mention_avatars: keeping native emoji sizing ({e})"
-                )),
+            if let Some(at) = img.inline_media {
+                // SAFETY: the optional preview renderer and Img style slot were located in this build.
+                match unsafe { super::round::prepare(set, base + at, img.style_box, None) } {
+                    Ok(()) => log.log("mention_avatars: prepared round inline images"),
+                    Err(e) => log.log(&format!("{id}: keeping native preview sizing ({e})")),
+                }
+            }
+            if let Some(chat) = m
+                .chat
+                .filter(|c| c.size == img.size && c.style_box == img.style_box)
+            {
+                // SAFETY: the chat renderer's square setter and conversion agree with
+                // the GPUI Img layout. The source vtable belongs to this running image.
+                match unsafe {
+                    super::round::prepare(
+                        set,
+                        base + chat.render,
+                        img.style_box,
+                        Some(base + chat.source_vtable),
+                    )
+                } {
+                    Ok(()) => {
+                        log.log("mention_avatars: prepared round message images");
+                        if !crate::hooks::skip::skipped("mention_highlight") {
+                            // SAFETY: InlineBox, its collector and the checked Img are from this ELF.
+                            unsafe {
+                                super::highlight::prepare(set, log, base, m.highlight, img.size)
+                            };
+                        }
+                    }
+                    Err(e) => log.log(&format!("{id}: keeping native message sizing ({e})")),
+                }
+            } else {
+                log.log("mention_avatars: no matching message image layout; keeping native message sizing");
             }
         }
         Some(m)
