@@ -16,6 +16,10 @@
 //!   answer "animate" (true, and "always animate" for stickers), so animated emojis, GIFs and
 //!   stickers move whatever the account says, while the settings page and what the client saves
 //!   keep the account's values;
+//! - a fourth loader patch (#1010, `locate::animate::hover_patch`): the DM's user profile panel
+//!   asked Phoenix's media policy whether to play its banner only while the panel was hovered;
+//!   its hover gate now asks the policy there too, so the panel's animated banner plays as in
+//!   popouts and the full profile;
 //! - Game Mode is off: Discord's experiment `2026-08-game-mode` turns emojis, GIFs and stickers
 //!   off in the views on its own ("This is temporarily off while Game Mode is active"), so this
 //!   plugin rewrites its assignment in `READY` and `GET /experiments` to "Not Eligible", the same
