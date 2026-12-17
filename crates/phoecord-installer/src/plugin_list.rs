@@ -283,9 +283,12 @@ pub fn known_of<'a>(
         .collect()
 }
 
+/// Translates a message key with its variables.
+pub type Translate<'a> = dyn Fn(&str, &[(&str, &str)]) -> String + 'a;
+
 /// What a plan says, one line per item, for the user to read before confirming. `t(key, vars)`
 /// translates a `plist-*` message (the same keys in the window and the terminal).
-pub fn describe(plan: &Plan, t: &dyn Fn(&str, &[(&str, &str)]) -> String) -> Vec<String> {
+pub fn describe(plan: &Plan, t: &Translate<'_>) -> Vec<String> {
     let mut out = Vec::new();
     for c in &plan.changes {
         match c.enabled {
