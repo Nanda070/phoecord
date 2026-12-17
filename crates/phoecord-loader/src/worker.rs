@@ -596,6 +596,10 @@ pub fn prepare_macos_views(
     let row = mac_message_rows(&mut hooks, scan, base, log);
     member_count_surface(&mut hooks, scan, base, log);
     chat_bar_surface(&mut hooks, scan, base, log);
+    // The roles section's builder on arm64 reads eight register arguments and six stack words
+    // (the window the last, the app before it), so it goes through the wide stubs.
+    view_wrap::set_args(crate::found::View::ProfileRoles, 14, 13);
+    role_dots_surface(&mut hooks, scan, base, log);
     #[cfg(target_arch = "aarch64")]
     prepare_mac_panel_stack(set, scan, base, log);
     title_bar_surface(&mut hooks, scan, base, log);
