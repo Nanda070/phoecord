@@ -574,8 +574,8 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
     /// the earlier versions above it. Asks the body for them when it is found in the row (the
     /// earlier versions are then taken out of `plan`); else the row keeps both, as before. The
     /// red wrapper around the row stays either way, for a body its closures do not draw (a
-    /// cached one).
-    fn ask_body(&self, id: u64, out: usize, plan: &mut row_ui::RowPlan) {
+    /// cached one). Whether the body was asked.
+    fn ask_body(&self, id: u64, out: usize, plan: &mut row_ui::RowPlan) -> bool {
         let text = plan
             .around
             .and_then(|a| a.text)
@@ -583,21 +583,21 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             .map(|rgb| Hsla::rgb(rgb, 1.0));
         if text.is_none() && plan.edits.is_none() && !plan.deleted {
             message_body::withdraw(id);
-            return;
+            return false;
         }
         let Some(layout) = message_body::layout() else {
             body_log(8, || {
                 "message rows: body: no body hook (its closures are not wrapped); red text and earlier versions on the row as before"
                     .into()
             });
-            return;
+            return false;
         };
         let Some(&image) = IMAGE.get() else {
             body_log(16, || {
                 "message rows: body: the client's image is not known; red text and earlier versions on the row as before"
                     .into()
             });
-            return;
+            return false;
         };
         let Some(found) = message_body::find_in_row(&self.memory, image, out, layout) else {
             message_body::withdraw(id);
@@ -605,7 +605,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
                 "message rows: body: the message's body was not found in its row; red text and earlier versions as before"
                     .into()
             });
-            return;
+            return false;
         };
         let Some(key) = message_body::key(&self.memory, found.lowered, layout.len) else {
             message_body::withdraw(id);
@@ -613,7 +613,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
                 "message rows: body: found in the row, but its value could not be read (or is empty); red text and earlier versions on the row as before"
                     .into()
             });
-            return;
+            return false;
         };
         let ask = message_body::Ask {
             message: id,
@@ -637,6 +637,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
                 )
             });
         }
+        true
     }
 
     /// MessageLogger's earlier versions right under the message's content, as in 1.0.4, or right
@@ -690,6 +691,71 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             Some(Ok(false)) | None => false,
             Some(Err(e)) => {
                 edits_log(4, || format!("message rows: edits: not placed ({e:?})"));
+                false
+            }
+        }
+    }
+
+    /// The body's slot in the row's element at `out` ([`message_body::find_slot_in_row`]), when
+    /// the body's closures are wrapped and `Div`s can be styled.
+    fn body_slot(&self, out: usize) -> Option<header_name::Found> {
+        let (Some(&image), Some(layout)) = (IMAGE.get(), message_body::layout()) else {
+            return None;
+        };
+        self.builders.styling?;
+        message_body::find_slot_in_row(&self.memory, image, out, layout)
+    }
+
+    /// `editStyle = "above"`: the earlier versions are drawn by the body right above the
+    /// message's text, under the header ([`message_body::Ask::edits`]). The body is laid out
+    /// after the row, which the list has measured without them: put into the body alone they
+    /// grew it upwards, over the header and above the row (live on 2.0.101321, 2026-12-13). So
+    /// the row keeps their room: the same earlier versions, invisible and in the text's column,
+    /// go right above the body's slot, and the body grows into that room.
+    fn reserve_above_body(&self, slot: header_name::Found, edits: &Node, indent: f32) -> bool {
+        let kit = KitDraw {
+            builders: &self.builders,
+            key_base: ROW_KEYS,
+        };
+        // SAFETY: what `new` requires of the builders and of when this runs; `slot` was found in
+        // the element this render just made, in a slot its parent owns, and each drawn child is
+        // used once.
+        let placed = unsafe {
+            kit.draw(edits)
+                .and_then(|child| {
+                    let children = [child];
+                    let block = super::element::Block {
+                        style: room_style(indent),
+                        children: &children,
+                        ..super::element::Block::default()
+                    };
+                    self.builders.block(&block).ok().filter(|b| b.styled)
+                })
+                .map(|room| {
+                    header_name::place_above(&self.builders, &self.memory, slot, &[room.element])
+                })
+        };
+        match placed {
+            Some(Ok(true)) => {
+                edits_log(64, || {
+                    format!(
+                        "message rows: edits: above the message's text in its body (editStyle above); their room kept above the body (depth {}, parent vt+{:#x} @{:#x})",
+                        slot.depth, slot.parent_rva, slot.offset
+                    )
+                });
+                true
+            }
+            Some(Err(e)) => {
+                edits_log(128, || {
+                    format!("message rows: edits: their room above the body not kept ({e:?})")
+                });
+                false
+            }
+            Some(Ok(false)) | None => {
+                edits_log(128, || {
+                    "message rows: edits: their room above the body not kept (not drawn or not styled)"
+                        .into()
+                });
                 false
             }
         }
@@ -777,6 +843,15 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             }
         }
         (!left.is_empty()).then_some((left, look))
+    }
+}
+
+/// The room [`RowUiHook::reserve_above_body`] keeps for the earlier versions the body draws:
+/// as wide as the text's column they are drawn in, so they wrap alike, and invisible.
+fn room_style(indent: f32) -> Style {
+    Style {
+        opacity: Some(0.0),
+        ..super::element::indented(indent.max(0.0))
     }
 }
 
@@ -937,15 +1012,33 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
                 super::media_tint::note_animated(&mark.current.content, &log);
             }
         }
-        self.ask_body(id, call.out, &mut plan);
+        // `editStyle = "above"`: the body's element holds the header as well as the text, so
+        // above the body's slot they went over the author's name (live on Stable 2.0.101652,
+        // 2026-12-17). They go into the body, right above the text, and the row keeps their room
+        // above the body ([`Self::reserve_above_body`]).
+        let above = plan.edits_above;
+        let slot = (above && edits.is_some())
+            .then(|| self.body_slot(call.out))
+            .flatten();
+        if slot.is_some() {
+            plan.edits = edits.clone();
+        }
+        let asked = self.ask_body(id, call.out, &mut plan);
         let kit = KitDraw {
             builders: &self.builders,
             key_base: ROW_KEYS,
         };
-        // Under the message's content (or above it, `editStyle = "above"`), else first under the
-        // row (in the text's column, as the lines below are): never above the row.
-        let above = plan.edits_above;
-        let edits = edits.filter(|edits| !self.place_by_body(call.out, edits, plan.indent, above));
+        let edits = match (slot, asked) {
+            (Some(slot), true) => {
+                if let Some(edits) = &edits {
+                    self.reserve_above_body(slot, edits, plan.indent);
+                }
+                None
+            }
+            // Under the message's content (or above its body), else first under the row (in the
+            // text's column, as the lines below are): never above the row.
+            _ => edits.filter(|edits| !self.place_by_body(call.out, edits, plan.indent, above)),
+        };
         // SAFETY (each draw): what `new` requires of the builders and of when this runs.
         let below: Vec<Child> = edits
             .iter()
@@ -1261,6 +1354,20 @@ mod tests {
                 .any(|(style, _)| crate::hooks::style::stand_in::padding_left(style) == Some(72.0)),
             "the lines start in the text column"
         );
+    }
+
+    /// `editStyle = "above"`: the room the row keeps above the body for the earlier versions the
+    /// body draws is invisible and as wide as the text's column, so they wrap alike there.
+    #[test]
+    fn the_room_kept_for_the_earlier_versions_is_invisible_in_the_text_column() {
+        let room = room_style(72.0);
+        assert_eq!(room.opacity, Some(0.0));
+        assert_eq!(room.padding.map(|p| p.left), Some(72.0));
+        let column = crate::hooks::element::indented(72.0);
+        assert_eq!(room.width, column.width);
+        assert_eq!(room.padding, column.padding);
+        // Without a known text column it starts at the row's left edge, as the body's slot.
+        assert_eq!(room_style(-1.0).padding.map(|p| p.left), Some(0.0));
     }
 
     /// "Text (red text)" picked: a deleted row gets no red layer at all, neither the overlay's
