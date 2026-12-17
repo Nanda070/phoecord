@@ -293,7 +293,12 @@ impl Host {
             // The proxy has not answered: counted when it has.
             return (read, BTreeSet::new());
         }
-        let new = read.visit(ids.iter().map(String::as_str));
+        let mut new = read.visit(ids.iter().map(String::as_str));
+        // What came with a recent release stays new, whatever the visits have seen.
+        new.extend(plugin_marks::shipped_recently(
+            ids.iter().map(String::as_str),
+            env!("CARGO_PKG_VERSION"),
+        ));
         if let Err(e) = read.save(&path) {
             (self.log)(&format!(
                 "settings page: {} not written ({e})",

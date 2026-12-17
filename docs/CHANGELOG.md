@@ -11,6 +11,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Plugins page: "Show New" lists the plugins that came with the last three releases (and ones not released yet) and keeps them across visits; before, a plugin was new only until the page was first opened after the update, so the filter was empty. Today: StickerPaste and BetterUploadButton.
+
 - macOS (Apple Silicon) 2.0.101652: PhoeCord's text fields on its settings pages are found again (the client's field builders grew past the size the locator allowed, and the input's builder has two identical copies). 2.0.101321 locates the same functions as before.
 - macOS (Apple Silicon) 2.0.101652: the message context menu builder is found (it loads the message's pointer into the first argument for the clone call), which brings the message, user, channel and server menu rows back: 4 locator rows more. 2.0.101321 locates the same functions as before.
 - macOS (Apple Silicon) 2.0.101652: the message context menu builder is found (it loads the message's pointer into the first argument for the clone call), which brings most of the message, user, channel and server menu rows back. 2.0.101321 locates the same functions as before.
