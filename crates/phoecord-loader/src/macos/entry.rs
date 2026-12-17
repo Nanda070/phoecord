@@ -152,14 +152,32 @@ fn patch_access(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
     if !access_gate_enabled() {
         return log.log("access_gate: left as it is ([phoenix] access_gate = false)");
     }
-    patch_const(
-        log,
-        "access_gate",
-        "no gate",
-        base,
-        &targets.access_gate,
-        &NO_GATE,
-    );
+    // Stable 2.0.101652 has no read to stand in for: the locator gives the blocked page's
+    // `cmp w, #2` instead, which becomes `cmp wzr, wzr`.
+    let compare = targets.access_gate.as_ref().ok().and_then(|&rva| {
+        let mut word = [0u8; 4];
+        let read = crate::macos::memory::ProcessMemory.read(base + rva, &mut word);
+        let (mask, value) = phoecord_sigs::locate::CMP_NO_GATE_MASK;
+        (read && u32::from_le_bytes(word) & mask == value).then_some(rva)
+    });
+    match compare {
+        Some(rva) => patch_const(
+            log,
+            "access_gate",
+            "no gate (the page's compare always equal)",
+            base,
+            &Ok(rva),
+            &phoecord_sigs::locate::CMP_EQUAL,
+        ),
+        None => patch_const(
+            log,
+            "access_gate",
+            "no gate",
+            base,
+            &targets.access_gate,
+            &NO_GATE,
+        ),
+    }
     patch_const(
         log,
         "access_enforced",

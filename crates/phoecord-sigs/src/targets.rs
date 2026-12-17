@@ -1045,7 +1045,9 @@ impl Targets {
                     switch_into_any: rva(s.switch_into_any),
                 }
             }),
-            access_gate: crate::locate::access_gate(ix).map(|f| rva(f.start)),
+            access_gate: crate::locate::access_gate(ix)
+                .map(|f| rva(f.start))
+                .or_else(|_| crate::locate::access_gate_compare(ix).map(rva)),
             access_enforced: crate::locate::access_enforced(ix).map(|f| rva(f.start)),
             element_ids: crate::locate::elements::element_ids(ix).map(|e| ElementIds {
                 layout: ElementLayout {
