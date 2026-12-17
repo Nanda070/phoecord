@@ -653,6 +653,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Bool(false),
                 "setting-inline-edits",
             ),
+            SettingSpec::choice(
+                "editStyle",
+                vec![Val::Str("below".into()), Val::Str("above".into())],
+                Val::Str("below".into()),
+                "setting-edit-style",
+            ),
             SettingSpec::new(
                 "collapseDeleted",
                 SettingKind::Bool,
