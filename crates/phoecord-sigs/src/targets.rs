@@ -463,6 +463,10 @@ pub struct Tweaks {
     /// (`locate::animate::sticker_patch`).
     #[serde(default = "animate_not_run")]
     pub animate_stickers: Found<Patch>,
+    /// AlwaysAnimate: the profile banner's hover gate made to ask the media policy also for the
+    /// DM's user profile panel (`locate::animate::hover_patch`, #1010).
+    #[serde(default = "animate_not_run")]
+    pub animate_hover: Found<Patch>,
     /// BetterSettings `disableFade`: the layer host's open, close and sidebar fade branches
     /// rewritten so the settings layers show and go at once (`locate::settings_fade`), in that
     /// order.
@@ -521,6 +525,7 @@ pub const TWEAK_NAMES: &[&str] = &[
     "animate_emoji",
     "animate_gifs",
     "animate_stickers",
+    "animate_hover",
     "settings_fade",
     "svg",
     "img",
@@ -553,6 +558,7 @@ impl Tweaks {
             animate_emoji: Err(why.to_owned()),
             animate_gifs: Err(why.to_owned()),
             animate_stickers: Err(why.to_owned()),
+            animate_hover: Err(why.to_owned()),
             settings_fade: Err(why.to_owned()),
             svg: Err(why.to_owned()),
             img: Err(why.to_owned()),
@@ -598,6 +604,7 @@ impl Tweaks {
             animate_emoji: animate::emoji_patch(ix).map(|p| Patch::of(p, rva)),
             animate_gifs: animate::gif_patch(ix).map(|p| Patch::of(p, rva)),
             animate_stickers: animate::sticker_patch(ix).map(|p| Patch::of(p, rva)),
+            animate_hover: animate::hover_patch(ix).map(|p| Patch::of(p, rva)),
             settings_fade: settings_fade::fade_patches(ix).map(|p| p.map(|p| Patch::of(p, rva))),
             svg: crate::locate::svg::svg_builders(ix).map(|s| crate::locate::svg::SvgBuilders {
                 new: rva(s.new),
@@ -731,6 +738,7 @@ impl Tweaks {
             ("animate_emoji", patch(&self.animate_emoji)),
             ("animate_gifs", patch(&self.animate_gifs)),
             ("animate_stickers", patch(&self.animate_stickers)),
+            ("animate_hover", patch(&self.animate_hover)),
             (
                 "settings_fade",
                 self.settings_fade
