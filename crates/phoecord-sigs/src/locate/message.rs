@@ -294,28 +294,10 @@ pub fn message_body(ix: &Index<'_>, render_row: usize) -> Found<MessageBody> {
         });
         found
     };
-    let id_load = |steps: &[Step], from: Reg| {
-        let mut found = None;
-        flow::follow(ix.isa, steps, from, |step, holds| {
-            if let Op::Load {
-                base,
-                offset,
-                size: 8,
-                ..
-            } = step.op
-                && found.is_none()
-                && holds(base)
-                && (0x100..0x800).contains(&offset)
-            {
-                found = usize::try_from(offset).ok();
-            }
-        });
-        found
-    };
-    let closure = |at: isize| captured(at).filter(|_| id_load(head, message).is_none());
+    let closure = |at: isize| captured(at).filter(|_| id_load(ix.isa, head, message).is_none());
     if let (Some((after, held)), Some((config_at, config_reg))) = (closure(0), closure(8)) {
         let message_id =
-            id_load(&head[after + 1..], held).ok_or("message body id load not found")?;
+            id_load(ix.isa, &head[after + 1..], held).ok_or("message body id load not found")?;
         let mut row_colors = None;
         let block = &flat[..flat.len().min(BLOCK)];
         flow::follow(
@@ -341,22 +323,7 @@ pub fn message_body(ix: &Index<'_>, render_row: usize) -> Found<MessageBody> {
         });
     }
 
-    let mut message_id = None;
-    flow::follow(ix.isa, head, message, |step, holds| {
-        if let Op::Load {
-            base,
-            offset,
-            size: 8,
-            ..
-        } = step.op
-            && message_id.is_none()
-            && holds(base)
-            && (0x100..0x800).contains(&offset)
-        {
-            message_id = usize::try_from(offset).ok();
-        }
-    });
-    let message_id = message_id.ok_or("message body id load not found")?;
+    let message_id = id_load(ix.isa, head, message).ok_or("message body id load not found")?;
 
     let mut row_colors = None;
     flow::follow(
@@ -380,6 +347,70 @@ pub fn message_body(ix: &Index<'_>, render_row: usize) -> Found<MessageBody> {
         message_id,
         row_colors: row_colors.ok_or("message body colors not found")?,
     })
+}
+
+/// How many steps after a field's load its register is looked at for a use as
+/// a pointer ([`id_load`]).
+const DEREF_REACH: usize = 8;
+
+/// The offset of the message id in the body builder's message (`from` holds
+/// it): the first 8-byte load off it in `0x100..0x800` that is not a pointer.
+/// A load whose register is the base of a load or an address in the next few
+/// steps is a pointer, and so is the word before such a one (a fat pointer's
+/// data half: an `Arc<dyn _>` keeps its vtable right after it). Stable
+/// 2.0.101652's builder first loads an `Option<Arc<dyn _>>` at `+0x228`
+/// (null-tested, its vtable at `+0x230` read at once), then the id at
+/// `+0x1f8`: taken as the id, `+0x228` never named a deleted message and
+/// MessageLogger's text stayed white. With no load left as a candidate, the
+/// first load is the answer, as before.
+fn id_load(isa: Isa, steps: &[Step], from: Reg) -> Option<usize> {
+    let mut loads = Vec::<(usize, Reg, isize)>::new();
+    flow::follow(isa, steps, from, |step, holds| {
+        if let Op::Load {
+            reg,
+            base,
+            offset,
+            size: 8,
+        } = step.op
+            && holds(base)
+            && (0x100..0x800).contains(&offset)
+            && let Some(at) = steps.iter().position(|s| s.at == step.at)
+        {
+            loads.push((at, reg, offset));
+        }
+    });
+    let deref = |at: usize, reg: Reg| {
+        for next in steps.iter().skip(at + 1).take(DEREF_REACH) {
+            match next.op {
+                Op::Load { base, .. }
+                | Op::LoadIndexed { base, .. }
+                | Op::LoadPair { base, .. }
+                | Op::Offset { base, .. }
+                | Op::CmpMem { base, .. }
+                | Op::TestMem { base, .. }
+                | Op::Store { base, .. }
+                    if base == reg =>
+                {
+                    return true;
+                }
+                Op::Call(_) | Op::Jump(_) | Op::Ret => return false,
+                _ if next.writes & (1 << reg) != 0 => return false,
+                _ => {}
+            }
+        }
+        false
+    };
+    let pointers: Vec<isize> = loads
+        .iter()
+        .filter(|&&(at, reg, _)| deref(at, reg))
+        .map(|&(_, _, offset)| offset)
+        .collect();
+    let pointer = |offset: isize| pointers.contains(&offset) || pointers.contains(&(offset + 8));
+    loads
+        .iter()
+        .find(|&&(_, _, offset)| !pointer(offset))
+        .or(loads.first())
+        .and_then(|&(_, _, offset)| usize::try_from(offset).ok())
 }
 
 /// `steps` without the loads that put a register back from the slot the
@@ -760,4 +791,55 @@ fn shape(func: &Func<'_>) -> Vec<(u8, Op)> {
             (step.len, op)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        image::Format,
+        index::{
+            op,
+            test_image::{BASE, image},
+        },
+    };
+
+    fn steps(bytes: &[u8]) -> Vec<Step> {
+        let img = image(Format::Pe, bytes.to_vec());
+        op::decode(&img, Isa::X86_64 { win64: true }, BASE, BASE + bytes.len())
+    }
+
+    const WIN64: Isa = Isa::X86_64 { win64: true };
+
+    /// The head of Stable 2.0.101652's body builder (0x14718af7b on): the message
+    /// is kept in r15, an `Option<Arc<dyn _>>` is loaded at `+0x228` (its vtable
+    /// at `+0x230` read at once), and the id at `+0x1f8` after.
+    const HEAD_101652: [u8; 31] = [
+        0x49, 0x89, 0xcf, // mov r15, rcx
+        0x4d, 0x8b, 0xa7, 0x28, 0x02, 0x00, 0x00, // mov r12, [r15+228h]
+        0x4d, 0x85, 0xe4, // test r12, r12
+        0x49, 0x8b, 0x87, 0x30, 0x02, 0x00, 0x00, // mov rax, [r15+230h]
+        0x4c, 0x8b, 0x68, 0x10, // mov r13, [rax+10h]
+        0x49, 0x8b, 0x87, 0xf8, 0x01, 0x00, 0x00, // mov rax, [r15+1F8h]
+    ];
+
+    #[test]
+    fn a_fat_pointer_loaded_before_the_id_is_not_the_id() {
+        let rcx = WIN64.arg(0).unwrap();
+        assert_eq!(id_load(WIN64, &steps(&HEAD_101652), rcx), Some(0x1f8));
+    }
+
+    #[test]
+    fn the_first_load_is_the_id_when_it_is_no_pointer() {
+        let rcx = WIN64.arg(0).unwrap();
+        // 2.0.101321's shape: the id first; a word next to it read as a value.
+        let plain = [
+            0x48, 0x8b, 0x81, 0xf8, 0x01, 0x00, 0x00, // mov rax, [rcx+1F8h]
+            0x48, 0x8b, 0x91, 0x00, 0x02, 0x00, 0x00, // mov rdx, [rcx+200h]
+            0x48, 0x89, 0x45, 0x10, // mov [rbp+10h], rax
+        ];
+        assert_eq!(id_load(WIN64, &steps(&plain), rcx), Some(0x1f8));
+        // Only pointers: the first load, as before.
+        assert_eq!(id_load(WIN64, &steps(&HEAD_101652[..24]), rcx), Some(0x228));
+    }
 }
