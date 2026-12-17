@@ -8,6 +8,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - macOS (Apple Silicon): BetterSettings' `disableFade` works: the settings layer opens and closes at once, and its sidebar does not fade in. The three branches are found on the arm64 code and written as `nop` and `b`; `loader.log` says `better_settings: disableFade on`. Found on Stable 2.0.101321; the look is not checked on screen yet.
 - macOS (Apple Silicon): a plugin's own window opens from a title bar button (QuestMaster's dashboard): the loader said `modals are off in this client` on every click, because it never marked the root view's wrap as ready for windows. Not clicked through on screen yet.
+- macOS (Apple Silicon): BetterRoleDot's dots are drawn under the roles in a profile. The roles section's builder is found on arm64 through its toggle and wrapped with the wide stubs, and the viewed user's id is read at the offset Windows 2.0.101321 uses. Not seen on screen yet.
 - StickerPaste (`[plugins.sticker_paste]`, off by default, P.44): a sticker you pick in the picker is no longer sent on its own; it waits and goes with your next message in that channel (text or files), so sticker and text arrive as one message, as with Vencord's plugin. A notice only you see stands in for the sticker until then, and picking again replaces it. There is no sticker chip in the chat box, and restarting PhoeCord drops a held sticker. Not checked live yet
 
 ### Fixed
