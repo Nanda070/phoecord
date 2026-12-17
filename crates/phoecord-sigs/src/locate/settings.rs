@@ -646,13 +646,20 @@ pub fn settings_sidebar_rows(ix: &Index<'_>, page_offset: usize) -> Found<Sideba
     };
     // Linux x86-64 2.0.101652 hands the growth its `additional` (1) and alignment (8) before the
     // size, all as immediates: there the size is the largest one set up for the first call.
-    // Windows and macOS keep the first fixed size.
-    let entry_size = if ix.isa == (crate::index::Isa::X86_64 { win64: false }) {
+    // macOS arm64 2.0.101652 does the same, while 2.0.101321 sets up no immediate before its
+    // first call and keeps the first fixed size. Windows keeps the first fixed size.
+    let by_largest = ix.isa == (crate::index::Isa::X86_64 { win64: false })
+        || ix.image.format == crate::image::Format::MachO;
+    let entry_size = if by_largest {
         let first_call = push_steps
             .iter()
             .position(|step| matches!(step.op, Op::Call(_)) || flow::calls(step))
             .unwrap_or(push_steps.len());
-        push_steps[..first_call].iter().filter_map(fixed_size).max()
+        push_steps[..first_call]
+            .iter()
+            .filter_map(fixed_size)
+            .max()
+            .or_else(|| push_steps.iter().find_map(fixed_size))
     } else {
         push_steps.iter().find_map(fixed_size)
     }

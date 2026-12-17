@@ -426,6 +426,25 @@ fn row_builder(ix: &Index<'_>, func: &Func<'_>, click_offset: usize) -> Option<(
         .map(|copy| copy.len)
         .filter(|&len| (0x20..=MAX_CLOSURE).contains(&len))
         .collect::<Vec<_>>();
+    // macOS arm64 2.0.101652 copies the closure with vector loads and stores into a box it
+    // allocates first, `alloc(len, 8)`: the size of that box is the closure's.
+    if lens.is_empty()
+        && ix.isa == crate::index::Isa::Aarch64
+        && let (Some(size), Some(align)) = (ix.isa.arg(0), ix.isa.arg(1))
+    {
+        lens = steps
+            .iter()
+            .enumerate()
+            .filter(|(_, step)| matches!(step.op, Op::Call(_)))
+            .filter_map(|(at, _)| {
+                match (regs[at][usize::from(size)], regs[at][usize::from(align)]) {
+                    (Val::Imm(len), Val::Imm(8)) => usize::try_from(len).ok(),
+                    _ => None,
+                }
+            })
+            .filter(|len| (0x20..=MAX_CLOSURE).contains(len))
+            .collect();
+    }
     lens.sort_unstable();
     lens.dedup();
     let [len] = lens[..] else {
