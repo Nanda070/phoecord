@@ -1861,6 +1861,88 @@ pub fn access_gate<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
     crate::one("access gate read", &reads)
 }
 
+/// `cmp w, #2` as an arm64 word, whose register field is masked out.
+pub const CMP_NO_GATE_MASK: (u32, u32) = (0xFFFF_FC1F, 0x7100_081F);
+
+/// `cmp wzr, wzr`, which leaves the Z flag set so the `b.eq` after it always branches.
+pub const CMP_EQUAL: [u8; 4] = [0xFF, 0x03, 0x1F, 0x6B];
+
+/// arm64 Stable 2.0.101652: the read returns an `Arc` to the gate's state, or null, and its
+/// callers load the state's `u32` at some offset and compare it with 2 ([`NO_GATE`]'s answer).
+/// The blocked page only reports the screen; the sign-in view that shows it is the other caller
+/// that makes that compare. Returns the address of that `cmp w, #2`; the loader turns it into
+/// [`CMP_EQUAL`], so the view always sees "no gate".
+pub fn access_gate_compare(ix: &Index<'_>) -> Found<usize> {
+    const PAGE: usize = 14;
+    const VIEW: usize = 80;
+    if ix.isa != crate::index::Isa::Aarch64 {
+        return Err("the access gate's compare is read on arm64 only".to_owned());
+    }
+    let page = GATE_PAGE
+        .iter()
+        .map(|text| ix.literal(text).one("access gate page"))
+        .reduce(|found, next| found.or(next))
+        .ok_or("no access gate page text")??;
+    let ret = ix.isa.ret();
+    // `(read, compare)` for each call of `steps` whose result's `u32` is compared with 2.
+    let compares = |steps: &[Step], after: usize| {
+        let mut found = Vec::new();
+        for (at, step) in steps.iter().enumerate() {
+            let Op::Call(read) = step.op else {
+                continue;
+            };
+            let window = &steps[at + 1..steps.len().min(at + 1 + after)];
+            // The result is often moved to a callee-saved register first.
+            let mut held = vec![ret];
+            let Some((load, reg)) = window.iter().enumerate().find_map(|(n, next)| {
+                if let Op::Move { dst, src } = next.op
+                    && held.contains(&src)
+                {
+                    held.push(dst);
+                }
+                match next.op {
+                    Op::Load {
+                        reg,
+                        base,
+                        size: 4,
+                        offset,
+                        ..
+                    } if held.contains(&base) && offset > 0 => Some((n, reg)),
+                    _ => None,
+                }
+            }) else {
+                continue;
+            };
+            if let Some(cmp) = window[load..]
+                .iter()
+                .find(|next| matches!(next.op, Op::Cmp { reg: r, value: 2 } if r == reg))
+            {
+                found.push((read, cmp.at));
+            }
+        }
+        found
+    };
+    let reads = compares(&page.steps(), PAGE)
+        .into_iter()
+        .map(|(read, _)| read)
+        .collect::<std::collections::BTreeSet<_>>();
+    let [read] = reads.into_iter().collect::<Vec<_>>()[..] else {
+        return Err("the access page reads the gate through no single call".to_owned());
+    };
+    let mut sites = ix
+        .func(read)?
+        .callers()
+        .into_iter()
+        .filter(|caller| caller.start != page.start)
+        .flat_map(|caller| compares(&caller.steps(), VIEW))
+        .filter(|&(target, _)| target == read)
+        .map(|(_, at)| at)
+        .collect::<Vec<_>>();
+    sites.sort_unstable();
+    sites.dedup();
+    crate::one("access gate compare", &sites)
+}
+
 /// [`access_gate`]'s second route, for a page that calls the read directly
 /// (its stub inlined away): the one call in the page whose very next step
 /// compares its result with the immediate `2`, the value [`NO_GATE`] answers
