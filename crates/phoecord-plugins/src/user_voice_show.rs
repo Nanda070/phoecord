@@ -40,6 +40,38 @@ pub fn icon(quiet: Option<Quiet>) -> (&'static str, u32) {
     }
 }
 
+/// The client's bundled icon for someone in voice, as Sunbird's voice-indicator draws it: a
+/// speaker, a crossed microphone when muted, crossed headphones when deafened. Every Stable
+/// 2.0.x build read so far bundles all three (2.0.101652).
+pub fn icon_path(quiet: Option<Quiet>) -> &'static str {
+    match quiet {
+        None => "icons/VoiceNormal.svg",
+        Some(Quiet::Muted) => "icons/MicrophoneSlash.svg",
+        Some(Quiet::Deafened) => "icons/HeadphonesSlash.svg",
+    }
+}
+
+/// What a name of someone in voice gets: the glyph (where no icon can be drawn), its colour
+/// (`0xRRGGBB`) and the client's bundled icon ([`icon_path`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Badge {
+    pub glyph: &'static str,
+    pub color: u32,
+    pub icon: &'static str,
+}
+
+impl Badge {
+    /// The badge of someone in voice, silenced as `quiet` says.
+    pub fn of(quiet: Option<Quiet>) -> Badge {
+        let (glyph, color) = icon(quiet);
+        Badge {
+            glyph,
+            color,
+            icon: icon_path(quiet),
+        }
+    }
+}
+
 struct State {
     guilds: Guilds,
     voice: VoiceStates,
@@ -230,6 +262,14 @@ impl Voice {
         let state = self.0.lock();
         state.voice.channel_of(user)?;
         Some(icon(state.voice.quiet_of(user)))
+    }
+
+    /// The badge after `user`'s name, if they are in voice (VoiceIndicator: the member list and
+    /// the DM list on Discord 2.0.x).
+    pub fn badge_of(&self, user: u64) -> Option<Badge> {
+        let state = self.0.lock();
+        state.voice.channel_of(user)?;
+        Some(Badge::of(state.voice.quiet_of(user)))
     }
 
     /// The icon of the other user of the one-to-one DM `channel`, if they are in voice.
@@ -528,6 +568,36 @@ mod tests {
             icon(Some(Quiet::Deafened)).0
         );
         assert_eq!(voice.icon_of(7), Some(icon(Some(Quiet::Deafened))));
+        assert_eq!(
+            voice.badge_of(7).map(|b| b.icon),
+            Some("icons/HeadphonesSlash.svg")
+        );
+    }
+
+    #[test]
+    fn a_badge_follows_the_voice_state() {
+        let voice = Voice::default();
+        assert_eq!(voice.badge_of(7), None, "not in voice");
+        voice.observe(
+            "VOICE_STATE_UPDATE",
+            &j(r#"{"guild_id":"1","user_id":"7","channel_id":"12"}"#),
+        );
+        let badge = voice.badge_of(7).unwrap();
+        assert_eq!((badge.icon, badge.color), ("icons/VoiceNormal.svg", GREEN));
+        voice.observe(
+            "VOICE_STATE_UPDATE",
+            &j(r#"{"guild_id":"1","user_id":"7","channel_id":"12","self_mute":true}"#),
+        );
+        let badge = voice.badge_of(7).unwrap();
+        assert_eq!(
+            (badge.icon, badge.color),
+            ("icons/MicrophoneSlash.svg", RED)
+        );
+        voice.observe(
+            "VOICE_STATE_UPDATE",
+            &j(r#"{"guild_id":"1","user_id":"7","channel_id":null}"#),
+        );
+        assert_eq!(voice.badge_of(7), None, "left");
     }
 
     #[test]
