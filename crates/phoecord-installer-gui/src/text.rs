@@ -1,7 +1,10 @@
 //! Localized strings for the window: `gui-*` messages in `phoecord-i18n` (English source,
-//! Russian translation). The language follows `language` in `config.toml`, else the OS.
+//! Russian and Polish translations). The language follows `language` in `config.toml`, else the OS.
 
 use phoecord_i18n::{Localizer, resolve_language};
+
+/// The settings picker and the first-run buttons share the same languages and labels.
+pub const LANGUAGES: &[(&str, &str)] = &[("en", "English"), ("ru", "Русский"), ("pl", "Polski")];
 
 /// The window's strings in one language.
 pub struct Tr {
@@ -20,6 +23,11 @@ impl Tr {
 
     pub fn lang(&self) -> &str {
         self.l.language()
+    }
+
+    pub fn next_language(&self) -> (&'static str, &'static str) {
+        let current = LANGUAGES.iter().position(|&(code, _)| code == self.lang());
+        LANGUAGES[current.map_or(0, |i| (i + 1) % LANGUAGES.len())]
     }
 
     pub fn t(&self, key: &str) -> String {
@@ -50,6 +58,25 @@ impl Tr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_run_can_return_to_every_supported_language() {
+        for &start in phoecord_i18n::SUPPORTED {
+            let mut tr = Tr::new(Some(start));
+            let mut visited = std::collections::BTreeSet::new();
+            for _ in phoecord_i18n::SUPPORTED {
+                let (code, label) = tr.next_language();
+                assert!(
+                    visited.insert(code),
+                    "repeated {code} starting from {start}"
+                );
+                assert!(!label.is_empty());
+                tr = Tr::new(Some(code));
+                assert_eq!(tr.lang(), code);
+            }
+            assert_eq!(tr.lang(), start);
+        }
+    }
 
     /// Every `"gui-…"` literal in the window's sources.
     fn requested_keys() -> Vec<String> {

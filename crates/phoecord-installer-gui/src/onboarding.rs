@@ -265,11 +265,7 @@ impl App {
             }
         });
         let start = self.tr.t("gui-onboard-start");
-        let lang = if self.tr.lang() == "ru" {
-            "English"
-        } else {
-            "Русский"
-        };
+        let (to, lang) = self.tr.next_language();
         let (_, next, swap) = self.bottom_bar(
             ui,
             bar,
@@ -281,7 +277,6 @@ impl App {
             self.onboard_to(&ctx, TERMS);
         }
         if swap {
-            let to = if self.tr.lang() == "ru" { "en" } else { "ru" };
             self.tr = crate::text::Tr::new(Some(to));
         }
     }

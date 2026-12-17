@@ -3,7 +3,7 @@
 use crate::app::{App, button_row};
 use crate::motion;
 use crate::sound::Sfx;
-use crate::text::Tr;
+use crate::text::{LANGUAGES, Tr};
 use crate::theme::{self, color};
 use crate::widgets::{self, Button, Kind, Tone};
 use eframe::egui::{self, Id, Rect, Sense, vec2};
@@ -69,12 +69,12 @@ impl App {
         let t = self.tr.t("gui-settings-lang");
         let h = self.tr.t("gui-settings-lang-hint");
         self.setting(ui, &t, &h, |app, ui| {
-            let opts = [
-                (None, app.tr.t("gui-settings-lang-system")),
-                (Some("en"), "English".to_string()),
-                (Some("ru"), "Русский".to_string()),
-                (Some("pl"), "Polski".to_string()),
-            ];
+            let mut opts = vec![(None, app.tr.t("gui-settings-lang-system"))];
+            opts.extend(
+                LANGUAGES
+                    .iter()
+                    .map(|&(code, name)| (Some(code), name.to_string())),
+            );
             let cur = app.config.language.clone();
             let idx = opts
                 .iter()
@@ -561,11 +561,7 @@ impl App {
         }
         let accept = self.tr.t("gui-terms-accept");
         let quit = self.tr.t("gui-terms-quit");
-        let lang_btn = if lang == "ru" {
-            "English"
-        } else {
-            "Русский"
-        };
+        let (to, lang_btn) = self.tr.next_language();
         let ready = self.terms_at_end;
         b.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if Button::new(&accept, Kind::Primary)
@@ -604,7 +600,7 @@ impl App {
                     .show(ui)
                     .clicked()
                 {
-                    self.tr = Tr::new(Some(if lang == "ru" { "en" } else { "ru" }));
+                    self.tr = Tr::new(Some(to));
                     self.terms_at_end = false;
                 }
             });
