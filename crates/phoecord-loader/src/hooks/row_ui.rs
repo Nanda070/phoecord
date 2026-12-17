@@ -1269,7 +1269,10 @@ mod tests {
             wash: None,
         });
         assert!(cover(&text).is_none(), "no cover in the text style");
-        assert!(text.around.and_then(tint).is_none(), "no tint in the text style");
+        assert!(
+            text.around.and_then(tint).is_none(),
+            "no tint in the text style"
+        );
         let overlay = plan(row_ui::Around {
             text: None,
             wash: Some((row_ui::DELETED_RED, row_ui::WASH)),
