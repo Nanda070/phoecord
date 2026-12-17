@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
-- macOS (Apple Silicon): Stable 2.0.101652 again finds the HTTP transport and the host allocator, which every later locator (chat bar, message hooks, toasts) builds on. The arm64 send now moves the request's headers with vector loads and dispatches on the body's tag with compares; both are read. Found by `phoecord sigs` on the 101652 build; nothing else of 101652 is found yet.
+- macOS (Apple Silicon): Stable 2.0.101652 again finds the HTTP transport and the host allocator, which every later locator (chat bar, message hooks, toasts) builds on. The arm64 send now moves the request's headers with vector loads and dispatches on the body's tag with compares; both are read. Found by `phoecord sigs` on the 101652 build; The native modal (windows and toasts of plugins) is found too: its footer and child pushes read the `Vec` through a pre-indexed load. Most other 101652 locators still miss.
 
 ## [1.3.6] - 2026-12-17
 

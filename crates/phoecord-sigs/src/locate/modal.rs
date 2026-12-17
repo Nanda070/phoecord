@@ -413,6 +413,24 @@ fn pushers(ix: &Index<'_>, element_into_any: usize, size: usize) -> Vec<(usize, 
                                 .filter(|vec| (1..0x100).contains(vec))
                         }
                         _ => None,
+                    })
+                    // `ldr x, [vec_base, #off]!`, which 2.0.101652 reads the `Vec` with.
+                    .or_else(|| {
+                        steps[..index].iter().rev().take(6).find_map(|before| {
+                            let Native::Arm64(Insn::Writeback {
+                                rn,
+                                imm,
+                                load: true,
+                                ..
+                            }) = before.native
+                            else {
+                                return None;
+                            };
+                            (rn == vec_arg)
+                                .then(|| usize::try_from(imm).ok())
+                                .flatten()
+                                .filter(|vec| (1..0x100).contains(vec))
+                        })
                     });
                 let found = vec.map(|vec| (func.start, target, vec));
                 if passes_element {
