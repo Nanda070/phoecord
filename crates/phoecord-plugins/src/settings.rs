@@ -82,6 +82,7 @@ pub const KNOWN: &[&str] = &[
     "spotify_tweaks",
     "better_role_dot",
     "disable_call_idle",
+    "stream_codec_selector",
     "no_f1",
     "no_pending_count",
     "no_animations",
@@ -1822,6 +1823,41 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Bool,
                 Val::Bool(true),
                 "setting-call-idle-afk",
+            ),
+        ],
+        "stream_codec_selector" => vec![
+            SettingSpec::choice(
+                "videoCodec",
+                ["auto", "AV1", "H265", "H264", "VP9", "VP8"]
+                    .into_iter()
+                    .map(|c| Val::Str(c.into()))
+                    .collect(),
+                Val::Str("auto".into()),
+                "setting-codec-video",
+            ),
+            SettingSpec::choice(
+                "fallbackVideoCodec",
+                ["none", "AV1", "H265", "H264", "VP9", "VP8"]
+                    .into_iter()
+                    .map(|c| Val::Str(c.into()))
+                    .collect(),
+                Val::Str("none".into()),
+                "setting-codec-fallback",
+            ),
+            SettingSpec::choice(
+                "audioCodec",
+                ["auto", "opus", "G722"]
+                    .into_iter()
+                    .map(|c| Val::Str(c.into()))
+                    .collect(),
+                Val::Str("auto".into()),
+                "setting-codec-audio",
+            ),
+            SettingSpec::new(
+                "forceCodec",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-codec-force",
             ),
         ],
         "more_quick_reactions" => vec![SettingSpec::new(

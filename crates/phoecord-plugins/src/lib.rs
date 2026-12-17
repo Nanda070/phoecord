@@ -149,6 +149,7 @@ pub mod spotify_share_commands;
 pub mod spotify_tweaks;
 pub mod state;
 pub mod sticker_paste;
+pub mod stream_codec_selector;
 pub mod streamer_mode_on_stream;
 pub mod text_replace;
 pub mod translate;
@@ -1682,6 +1683,21 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/pl/disable_call_idle.ftl"),
     ),
     (
+        "stream_codec_selector",
+        "en",
+        include_str!("../i18n/en/stream_codec_selector.ftl"),
+    ),
+    (
+        "stream_codec_selector",
+        "ru",
+        include_str!("../i18n/ru/stream_codec_selector.ftl"),
+    ),
+    (
+        "stream_codec_selector",
+        "pl",
+        include_str!("../i18n/pl/stream_codec_selector.ftl"),
+    ),
+    (
         "more_quick_reactions",
         "en",
         include_str!("../i18n/en/more_quick_reactions.ftl"),
@@ -2101,6 +2117,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(better_role_dot::BetterRoleDot::new()),
         Box::new(no_f1::NoF1::new()),
         Box::new(disable_call_idle::DisableCallIdle::new()),
+        Box::new(stream_codec_selector::StreamCodecSelector::new()),
         Box::new(streamer_mode_on_stream::StreamerModeOnStream::new()),
         Box::new(no_animations::NoAnimations::new()),
         Box::new(better_settings::BetterSettings::new()),

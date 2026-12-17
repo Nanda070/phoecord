@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- StreamCodecSelector (`[plugins.stream_codec_selector]`, off by default, Windows x64 and Linux x86-64, restart needed; ported from Sunbird): choose the video codec your stream offers (AV1, H.265, H.264, VP9, VP8), a fallback video codec and the audio codec (Opus or G.722); with "Offer only your choices" on, the encoders of the other codecs are turned off and their decoders stay. The loader reorders the codec list the client sends to the voice server; only codecs the client already offers are used.
 - BetterUploadButton (`[plugins.better_upload_button]`, off by default, Windows x64, restart needed, P.28): a click on the chat box's "+" opens the file dialog; Shift+click opens the menu, as Vencord's right click does (Phoenix's "+" takes only the left button). The menu shows for a moment before the dialog.
 - MessageLogger: a new setting, "Edit history style" (`editStyle`), says where an edited message's earlier versions go. `below`, the default, keeps them under the message, small and muted, as before. `above` draws them as Vencord does: above the current text, oldest first, at the message's text size, slightly faded, each with "(edited)". Read at client start (restart after changing it); `loader.log` says which one the rows read (`message rows: MessageLogger editStyle = above`). Not checked live yet.
 

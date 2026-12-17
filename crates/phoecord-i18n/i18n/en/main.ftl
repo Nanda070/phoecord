@@ -251,6 +251,7 @@ voice-double-click-hint = Double-click to join the voice channel
 plugin-desc-fix_spotify_embeds = Set the volume of Spotify embeds, which play very loud (Phoenix)
 plugin-desc-better_youtube_embeds = Block ads in YouTube embeds and bypass blocks on them (Phoenix)
 plugin-desc-disable_call_idle = Stop Discord leaving a DM call after 3 minutes alone and moving or disconnecting idle members for server AFK (Phoenix)
+plugin-desc-stream_codec_selector = Choose the video and audio codecs your stream offers, and a fallback video codec (Phoenix)
 plugin-desc-streamer_mode_on_stream = Turn on streamer mode while you stream (Phoenix: the switch is not located yet)
 plugin-desc-more_quick_reactions = More of your most used emojis in the message hover bar (Phoenix)
 plugin-desc-spotify_tweaks = Keep Spotify playing while you talk in voice and its activity while you are idle (Phoenix)
