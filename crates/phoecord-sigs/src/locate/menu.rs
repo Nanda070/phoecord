@@ -646,6 +646,10 @@ fn menu_from(ix: &Index<'_>, build: Func<'_>) -> Found<MessageMenu> {
     let head = &steps[..steps.len().min(HEAD)];
     let mut message = None;
     let mut cloned = None;
+    // Stable 2.0.101652 on arm64 loads the message's pointer into the first argument
+    // (`ldr x0, [input, #field]`) and calls the clone with the output in the second; no earlier
+    // load of the input's fields is followed by a call, so the first such load is the message.
+    let mut loaded_message = None;
     let mut loaded = Vec::new();
     let mut index = 0;
     flow::follow(ix.isa, head, input, |step, holds| {
@@ -687,11 +691,23 @@ fn menu_from(ix: &Index<'_>, build: Func<'_>) -> Found<MessageMenu> {
                 message = cloned.map(|_| offset);
             }
             Op::Load {
+                reg,
                 base,
                 offset,
                 size: 8,
-                ..
-            } if holds(base) && fields.contains(&offset) => loaded.push(offset),
+            } if holds(base) && fields.contains(&offset) => {
+                if reg == first
+                    && loaded_message.is_none()
+                    && head[at + 1..].iter().take(3).any(flow::calls)
+                {
+                    loaded_message = head[at + 1..]
+                        .iter()
+                        .take(3)
+                        .position(flow::calls)
+                        .map(|call| (offset, at + 1 + call));
+                }
+                loaded.push(offset);
+            }
             Op::LoadPair {
                 base,
                 offset,
@@ -701,6 +717,12 @@ fn menu_from(ix: &Index<'_>, build: Func<'_>) -> Found<MessageMenu> {
             _ => {}
         }
     });
+    if message.is_none()
+        && let Some((offset, call)) = loaded_message
+    {
+        message = Some(offset);
+        cloned = Some(call);
+    }
     let message = message.ok_or("MessageContextMenu message field not found")?;
     let channel_id_offset = loaded
         .iter()
