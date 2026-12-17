@@ -623,18 +623,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             ),
         ],
         "message_logger" => vec![
-            SettingSpec::new(
-                "keepEdits",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-keep-edits",
-            ),
-            SettingSpec::new(
-                "keepAttachments",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-keep-attachments",
-            ),
             SettingSpec::choice(
                 "deleteStyle",
                 vec![
@@ -646,22 +634,27 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 "setting-delete-style",
             ),
             SettingSpec::new(
-                "inlineEdits",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-inline-edits",
-            ),
-            SettingSpec::choice(
-                "editStyle",
-                vec![Val::Str("below".into()), Val::Str("above".into())],
-                Val::Str("below".into()),
-                "setting-edit-style",
-            ),
-            SettingSpec::new(
                 "collapseDeleted",
                 SettingKind::Bool,
                 Val::Bool(false),
                 "setting-collapse-deleted",
+            ),
+            SettingSpec::choice(
+                "editHistory",
+                vec![
+                    Val::Str("off".into()),
+                    Val::Str("link".into()),
+                    Val::Str("below".into()),
+                    Val::Str("above".into()),
+                ],
+                Val::Str("link".into()),
+                "setting-edit-history",
+            ),
+            SettingSpec::new(
+                "keepAttachments",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-keep-attachments",
             ),
             SettingSpec::new(
                 "ignoreBots",
@@ -704,18 +697,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Number,
                 Val::Int(30),
                 "setting-days-to-keep",
-            ),
-            SettingSpec::new(
-                "cache_size",
-                SettingKind::Number,
-                Val::Int(5000),
-                "setting-cache-size",
-            ),
-            SettingSpec::new(
-                "write_log",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-write-log",
             ),
         ],
         "music_rich_presence" => vec![

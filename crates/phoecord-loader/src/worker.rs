@@ -5888,12 +5888,35 @@ pub fn ask_proxy_for_timeouts() {
     }
 }
 
+/// How the rows show edit history: whether it is inline (not behind the "History" link) and in
+/// which style. `editHistory` is one choice: `link` (behind the link, the default), `below`,
+/// `above` (inline, in that style) or `off` (nothing is kept, nothing is drawn). Unset, the
+/// earlier `inlineEdits` and `editStyle` keys decide, as before.
+pub fn edit_history_rows(
+    history: Option<&str>,
+    legacy_inline: bool,
+    legacy_style: Option<&str>,
+) -> (bool, crate::ui::row_ui::EditStyle) {
+    use crate::ui::row_ui::EditStyle;
+    match history.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("link") => (false, EditStyle::Below),
+        Some("below") => (true, EditStyle::Below),
+        Some("above") => (true, EditStyle::Above),
+        // Off: nothing is kept, so the rows have nothing to draw either way.
+        Some("off") => (false, EditStyle::Below),
+        _ => (
+            legacy_inline,
+            legacy_style.map_or(EditStyle::Below, EditStyle::parse),
+        ),
+    }
+}
+
 /// The settings of the 2.4.9 row: `[plugins.message_logger]`'s `deleteStyle`, `inlineEdits` and
 /// `collapseDeleted` (Vencord's names; `deleteStyle` defaults to `overlay` and `inlineEdits` to off, as the settings list shows),
 /// PhoeCord's `editStyle` (`below`, the default, or `above`, Vencord's look),
 /// the "Translate" button while Translate is on, and where the row's message text starts.
 pub fn row_settings(config: &phoecord_transport::config::Config) -> crate::ui::row_ui::RowSettings {
-    use crate::ui::row_ui::{DeleteStyle, EditStyle, RowSettings};
+    use crate::ui::row_ui::{DeleteStyle, RowSettings};
     let logger = config.plugins.get("message_logger");
     let flag = |key: &str, default: bool| {
         logger
@@ -5901,16 +5924,22 @@ pub fn row_settings(config: &phoecord_transport::config::Config) -> crate::ui::r
             .and_then(|v| v.as_bool())
             .unwrap_or(default)
     };
+    let (inline_edits, edit_style) = edit_history_rows(
+        logger
+            .and_then(|t| t.get("editHistory"))
+            .and_then(|v| v.as_str()),
+        flag("inlineEdits", false),
+        logger
+            .and_then(|t| t.get("editStyle"))
+            .and_then(|v| v.as_str()),
+    );
     RowSettings {
         delete_style: logger
             .and_then(|t| t.get("deleteStyle"))
             .and_then(|v| v.as_str())
             .map_or(DeleteStyle::Overlay, DeleteStyle::parse),
-        inline_edits: flag("inlineEdits", false),
-        edit_style: logger
-            .and_then(|t| t.get("editStyle"))
-            .and_then(|v| v.as_str())
-            .map_or(EditStyle::Below, EditStyle::parse),
+        inline_edits,
+        edit_style,
         collapse_deleted: flag("collapseDeleted", false),
         translate_button: config.is_enabled("translate"),
         text_column: crate::hooks::message_row::text_column(),
@@ -6248,6 +6277,30 @@ mod tests {
         assert_eq!(row_settings(&saved).delete_style, DeleteStyle::Text);
         let unset = config("[plugins.message_logger]\nenabled = true\n");
         assert_eq!(row_settings(&unset).delete_style, DeleteStyle::Overlay);
+    }
+
+    /// The one `editHistory` choice sets both the inline switch and the style; unset, the
+    /// earlier `inlineEdits` and `editStyle` keys still decide.
+    #[test]
+    fn the_edit_history_choice_reaches_the_rows() {
+        let rows = |t: &str| {
+            let r = row_settings(&config(&format!("[plugins.message_logger]\n{t}")));
+            (r.inline_edits, r.edit_style)
+        };
+        assert_eq!(rows(""), (false, EditStyle::Below));
+        assert_eq!(rows("editHistory = \"link\"\n"), (false, EditStyle::Below));
+        assert_eq!(rows("editHistory = \"below\"\n"), (true, EditStyle::Below));
+        assert_eq!(rows("editHistory = \"above\"\n"), (true, EditStyle::Above));
+        // The choice wins over the earlier keys.
+        assert_eq!(
+            rows("editHistory = \"link\"\ninlineEdits = true\neditStyle = \"above\"\n"),
+            (false, EditStyle::Below)
+        );
+        // Earlier configs: the old keys.
+        assert_eq!(
+            rows("inlineEdits = true\neditStyle = \"above\"\n"),
+            (true, EditStyle::Above)
+        );
     }
 
     /// "Above the text (Vencord)" is saved as `editStyle = "above"`; unset (every config
