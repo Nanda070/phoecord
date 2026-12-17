@@ -194,7 +194,7 @@ The 29 🎨 plugins picked for v1.0 (RoleColorEverywhere moved to 1.x, 3.2.3, ru
 | WebRichPresence (arRPC) | Rich Presence on web | ⛔ N/A | — | web only |
 | WebScreenShare | Screen share options on web | ⛔ N/A | — | browser only |
 | WebScreenShareFixes | Screen share bitrate on web | ⛔ N/A | — | web only |
-| WhoReacted | Avatars of who reacted | 🌐 + 🎨 | v1.0 | done: data — `/phoecord reactions <channel> <message> [emoji]`; P.7 — where PhoeCord draws the message rows, each reaction with up to five avatars of who reacted and "+N" under the message, fetched for the reactions shown (the client's own reaction pills are not reached; `clickableAvatars` not ported) |
+| WhoReacted | Avatars of who reacted | 🌐 + 🎨 | v1.0 | `/phoecord reactions <channel> <message> [emoji]`; P.7 — up to five avatars per normal reaction. On Linux x86-64 with the proxy, inside the original button beside its count (restart after enabling). The avatars are part of the button, not profile links. Where the in-process row UI is used, a separate line with "+N". No super reactions; skips messages with more than ten groups. |
 | XSOverlay | Notifications to XSOverlay in VR | ⛔ N/A | — | out of scope: needs a local UDP or WebSocket right (owner's ruling, 2026-11-26) |
 
 ## Vencord core modules

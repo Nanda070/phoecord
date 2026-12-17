@@ -335,6 +335,10 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize) -> bool 
     {
         views.push("server_list");
     }
+    // SAFETY: both locators and the frame scheduler describe this running ELF image.
+    if unsafe { crate::hooks::reaction_nodes::prepare(log, &mut set, scan, base) } {
+        views.push("reaction_nodes");
+    }
     let theme = if crate::hooks::skip::skipped("theme") {
         None
     } else {
