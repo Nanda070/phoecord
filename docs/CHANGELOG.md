@@ -17,6 +17,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - macOS (Apple Silicon): Stable 2.0.101652 again finds the HTTP transport and the host allocator, which every later locator (chat bar, message hooks, toasts) builds on. The arm64 send now moves the request's headers with vector loads and dispatches on the body's tag with compares; both are read. Found by `phoecord sigs` on the 101652 build; The native modal (windows and toasts of plugins) is found too: its footer and child pushes read the `Vec` through a pre-indexed load. Most other 101652 locators still miss.
 - Fixed the language button on the installer welcome and terms screens so users can switch back to Polish. The terms themselves remain available in English and Russian.
+### Fixed
+
+- macOS (Apple Silicon): Stable 2.0.101652's "No Access" screen is lifted again. The gate's read there returns a pointer, so the loader makes the sign-in view's compare of the gate state with 2 always equal (`loader.log`: `access_gate: read patched to "no gate ..."`). Checked on screen on a copy of 101652: "No Access" is gone. That build then shows Discord's own "Build expired" screen, which PhoeCord does not change.
 
 ## [1.3.6] - 2026-12-17
 
