@@ -274,3 +274,4 @@ Ruling: P.95 FakeNitro (the rest, its live check without Nitro and #985) goes to
 2026-12-17 | P.28 | check | Nanda (by hand, Stable 2.0.101652) | the "+" menu opens with nothing highlighted; `Enter` alone does nothing; `Down` highlights "Upload a File" (the first item) and `Enter` opens the Windows "Open" dialog. BetterUploadButton uses these keys after the client's own click, as the dialog's opener is not located
 2026-12-17 | P.96, P.97 | reassigned | Nanda | matvee's two open tasks go to jinjer (owner's ruling, DECISIONS 2026-12-17)
 2026-12-17 | P.28, P.34, P.44, P.96, P.97 | checks | buslan | jinjer's Windows probes and live checks go to buslan (owner's ruling, DECISIONS 2026-12-17)
+2026-12-17 | P.98 | assigned | buslan | FakeDeafen's voice list mark and voice member menu toggle, from bolty_'s #feature-request (owner's ruling, DECISIONS 2026-12-17)
