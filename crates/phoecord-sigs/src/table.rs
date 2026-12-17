@@ -397,6 +397,10 @@ pub struct Layouts {
     /// (`locate::attach_button`, `hooks::upload_button`), the click as an RVA.
     #[serde(default = "not_decoded")]
     pub attach_button: Found<locate::attach_button::AttachButton>,
+    /// The codec list a voice connection advertises (`locate::codecs`, `hooks::codecs`): the
+    /// serializer of Phoenix's `Vec<Codec>` as an RVA and the codec struct's field offsets.
+    #[serde(default = "not_decoded")]
+    pub codec_list: Found<locate::codecs::CodecList>,
 }
 
 /// The message body's builder as `hooks::body_tint` hooks it: `build` an RVA (its first argument
@@ -495,6 +499,7 @@ impl Layouts {
             pending_delete: Err(why.to_owned()),
             gif_picker_start: Err(why.to_owned()),
             attach_button: Err(why.to_owned()),
+            codec_list: Err(why.to_owned()),
         }
     }
 
@@ -560,6 +565,12 @@ impl Layouts {
                 locate::attach_button::AttachButton {
                     click: rva(b.click),
                     ..b
+                }
+            }),
+            codec_list: locate::codecs::codec_list(ix).map(|c| {
+                locate::codecs::CodecList {
+                    serialize: rva(c.serialize),
+                    ..c
                 }
             }),
         }
@@ -723,6 +734,13 @@ impl Layouts {
             (
                 "attach button",
                 self.attach_button
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "codec list",
+                self.codec_list
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),

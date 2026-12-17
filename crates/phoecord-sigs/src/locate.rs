@@ -23,6 +23,8 @@ pub mod chat;
 pub mod clickable;
 pub mod color_sighted;
 #[cfg(desktop_locators)]
+pub mod codecs;
+#[cfg(desktop_locators)]
 pub mod commands;
 #[cfg(desktop_locators)]
 pub mod composer;
