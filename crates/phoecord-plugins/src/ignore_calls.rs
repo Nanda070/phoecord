@@ -244,6 +244,11 @@ mod tests {
 
     fn ring(h: &mut Rec, name: &str, d: &str) -> Val {
         let chain = Chain::new(vec![Box::new(IgnoreCalls::new())]);
+        ring_on(&chain, h, name, d)
+    }
+
+    /// One dispatch through `chain`, so the plugin keeps what earlier dispatches taught it.
+    fn ring_on(chain: &Chain, h: &mut Rec, name: &str, d: &str) -> Val {
         let mut f = j(&format!(r#"{{"op":0,"t":"{name}","d":{d}}}"#));
         chain.dispatch(h, name, &mut f, &mut Vec::new());
         f
@@ -265,11 +270,13 @@ mod tests {
     #[test]
     fn an_ignored_caller_is_taken_out_of_ringing() {
         let mut h = host().with("ids", Val::List(vec![Val::Str("7".into())]));
-        let f = ring(&mut h, "CALL_CREATE", CALL);
+        let chain = Chain::new(vec![Box::new(IgnoreCalls::new())]);
+        let f = ring_on(&chain, &mut h, "CALL_CREATE", CALL);
         assert_eq!(ringing(&f), 0);
         assert_eq!(h.notes.len(), 1);
         // A ring sent again into the same call matches by the tracked voice states, no 2nd note.
-        let f = ring(
+        let f = ring_on(
+            &chain,
             &mut h,
             "CALL_UPDATE",
             r#"{"channel_id":"50","ringing":["1"]}"#,
