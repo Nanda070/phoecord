@@ -530,6 +530,11 @@ fn install_ui(log: &Logger, scan: &crate::found::Scan<'_>, base: usize, image_en
             if !views.is_empty() {
                 log.log(&format!("view wrap: on ({})", views.join(", ")));
             }
+            // A plugin may open a window (QuestMaster's title bar button) only once the root
+            // view's render is wrapped, as on Linux.
+            if views.contains(&crate::hooks::found::View::App.signature()) {
+                crate::ui::modal::set_available(true);
+            }
             if calls {
                 log.log("no_accidental_calls: the DM header's call buttons are left out");
             }
