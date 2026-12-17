@@ -70,6 +70,7 @@ pub mod hide_media;
 pub mod hide_nitro_clutter;
 mod history;
 pub mod i_love_spam;
+pub mod ignore_calls;
 pub mod image_filename;
 pub mod image_link;
 pub mod image_zoom;
@@ -1682,6 +1683,21 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/pl/disable_call_idle.ftl"),
     ),
     (
+        "ignore_calls",
+        "en",
+        include_str!("../i18n/en/ignore_calls.ftl"),
+    ),
+    (
+        "ignore_calls",
+        "ru",
+        include_str!("../i18n/ru/ignore_calls.ftl"),
+    ),
+    (
+        "ignore_calls",
+        "pl",
+        include_str!("../i18n/pl/ignore_calls.ftl"),
+    ),
+    (
         "more_quick_reactions",
         "en",
         include_str!("../i18n/en/more_quick_reactions.ftl"),
@@ -2101,6 +2117,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(better_role_dot::BetterRoleDot::new()),
         Box::new(no_f1::NoF1::new()),
         Box::new(disable_call_idle::DisableCallIdle::new()),
+        Box::new(ignore_calls::IgnoreCalls::new()),
         Box::new(streamer_mode_on_stream::StreamerModeOnStream::new()),
         Box::new(no_animations::NoAnimations::new()),
         Box::new(better_settings::BetterSettings::new()),

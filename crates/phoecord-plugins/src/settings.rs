@@ -82,6 +82,7 @@ pub const KNOWN: &[&str] = &[
     "spotify_tweaks",
     "better_role_dot",
     "disable_call_idle",
+    "ignore_calls",
     "no_f1",
     "no_pending_count",
     "no_animations",
@@ -1822,6 +1823,26 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Bool,
                 Val::Bool(true),
                 "setting-call-idle-afk",
+            ),
+        ],
+        "ignore_calls" => vec![
+            SettingSpec::new(
+                "all",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-ignore-calls-all",
+            ),
+            SettingSpec::new(
+                "ids",
+                SettingKind::List,
+                Val::List(vec![]),
+                "setting-ignore-calls-ids",
+            ),
+            SettingSpec::new(
+                "notify",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-ignore-calls-notify",
             ),
         ],
         "more_quick_reactions" => vec![SettingSpec::new(
