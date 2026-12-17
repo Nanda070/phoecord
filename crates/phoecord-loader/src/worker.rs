@@ -601,8 +601,20 @@ pub fn prepare_macos_views(
     view_wrap::set_args(crate::found::View::ProfileRoles, 14, 13);
     // The profile's user id sits at the same place in the view on every ISA (a Rust struct's
     // layout does not depend on it); 2.0.101321's is read live on Windows.
-    match crate::hooks::view_layout::for_build(Some(scan.build)) {
-        Some(layout) if layout.profile_known() => {
+    let version = scan.build.split('+').next().unwrap_or(scan.build);
+    let layout = crate::hooks::view_layout::for_build(Some(version))
+        .filter(|layout| layout.profile_known())
+        // 2.0.101321's viewed user id is read live on Windows; the others the probe finds.
+        .or_else(|| {
+            (version == "2.0.101321").then(|| crate::hooks::view_layout::ViewLayout {
+                profile_user: 0x718,
+                member_user: 0,
+                member_element: 0,
+                typing_shift: 0,
+            })
+        });
+    match layout {
+        Some(layout) => {
             crate::hooks::view_layout::set_current(layout);
             log.log(&format!(
                 "view layout: build {} (profile user at {:#x})",
