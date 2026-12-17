@@ -296,6 +296,7 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "pending delete",
     "gif picker start",
     "attach button",
+    "dm name",
 ];
 
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
@@ -397,6 +398,10 @@ pub struct Layouts {
     /// (`locate::attach_button`, `hooks::upload_button`), the click as an RVA.
     #[serde(default = "not_decoded")]
     pub attach_button: Found<locate::attach_button::AttachButton>,
+    /// The DM list's name call and the recipient in the row's frame, for the marks after a DM's
+    /// name (`hooks::dm_name`, UserVoiceShow's badge) on 2.0.x Windows; the call as an RVA.
+    #[serde(default = "not_decoded")]
+    pub dm_name: Found<views::DmName>,
 }
 
 /// The message body's builder as `hooks::body_tint` hooks it: `build` an RVA (its first argument
@@ -495,6 +500,7 @@ impl Layouts {
             pending_delete: Err(why.to_owned()),
             gif_picker_start: Err(why.to_owned()),
             attach_button: Err(why.to_owned()),
+            dm_name: Err(why.to_owned()),
         }
     }
 
@@ -562,6 +568,7 @@ impl Layouts {
                     ..b
                 }
             }),
+            dm_name: views::dm_name(ix, rva),
         }
     }
 
@@ -723,6 +730,13 @@ impl Layouts {
             (
                 "attach button",
                 self.attach_button
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "dm name",
+                self.dm_name
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),

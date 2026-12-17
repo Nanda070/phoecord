@@ -180,6 +180,9 @@ pub mod ctrl_enter;
 pub mod diag;
 /// Joining the client's dismiss stack, so Escape closes a modal alone (task 2.3.24).
 pub mod dismiss;
+/// Marks after the recipient's name in the DM list on Discord 2.0.x (UserVoiceShow's badge).
+#[cfg(feature = "dll")]
+pub mod dm_name;
 /// The element ID recorder: a read-only container layout hook while recording (Midnight's port).
 #[cfg(native_hooks)]
 pub mod element_ids;
@@ -237,6 +240,9 @@ pub mod modal;
 /// The marks after a name in the member list: ForceOwnerCrown's crown (task 2.3.13).
 #[cfg(feature = "dll")]
 pub mod name_icons;
+/// Marks after a name in a GPUI row (2.0.x): the DM list's, shareable with the voice list's.
+#[cfg(feature = "dll")]
+pub mod name_marks;
 /// NoMosaic: a message's media one under another instead of the grid (task 2.4.15).
 pub mod no_mosaic;
 /// NoSystemBadge (P.64): no unread badge on the taskbar button or in the tray.

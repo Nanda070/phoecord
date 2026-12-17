@@ -3648,6 +3648,100 @@ fn member_nodes_surface(base: usize, log: &Logger) {
     }
 }
 
+/// UserVoiceShow's badge after the recipient's name in the DM list on Discord 2.0.x, where the DM
+/// row builds GPUI `Div`s ([`crate::hooks::dm_name`], Sunbird's voice-indicator on the DM list).
+/// Registered when `user_voice_show` and its `showInMemberList` are on at start, the DM row's name
+/// call is decoded (`dm name` layout) and the element functions (with text, styling and layout)
+/// are found; the `Svg` builders draw the client's icon, else the glyph.
+#[cfg(target_arch = "x86_64")]
+fn dm_name_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) {
+    use crate::hooks::{dm_name, element, name_marks::NameMark};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("user_voice_show")
+        || !crate::worker::plugin_flag(&config, "user_voice_show", "showInMemberList", true)
+    {
+        return;
+    }
+    let Some(layouts) = crate::structural::layouts() else {
+        return log.log("dm name: off (no structural layouts)");
+    };
+    let found = match &layouts.dm_name {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("dm name: off ({e})")),
+    };
+    if found.children != element::CHILDREN {
+        return log.log(&format!(
+            "dm name: off (a Div keeps its children at +{:#x} on this build, not +{:#x})",
+            found.children,
+            element::CHILDREN
+        ));
+    }
+    let builders = scan.element_builders().and_then(|b| {
+        Ok((
+            b,
+            scan.element_text()?,
+            scan.element_styling()?,
+            scan.element_layout()?,
+        ))
+    });
+    let (div, text, styling) = match builders {
+        Ok((div, text, styling, _)) => (div, text, styling),
+        Err(e) => return log.log(&format!("dm name: off ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        element::Builders::at(
+            base + div.rva as usize,
+            base + div.target.push_child_rva as usize,
+            base + div.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    let (builders, icons) = match crate::worker::located_icons(base) {
+        Ok(icons) => (builders.with_icons(icons), true),
+        Err(_) => (builders, false),
+    };
+    let voice = phoecord_plugins::user_voice_show::shared_voice();
+    let marks: dm_name::Marks = Box::new(move |user| {
+        voice
+            .badge_of(user)
+            .map(NameMark::from)
+            .into_iter()
+            .collect()
+    });
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    // SAFETY: the site, the island and the frame offsets are `phoecord-sigs`' DM row locator's on
+    // this image (Win64 only), and the builders are the client's own.
+    let done = unsafe {
+        dm_name::install(
+            base + found.site,
+            &found.island,
+            found.some,
+            found.user,
+            builders,
+            marks,
+            hook_log,
+        )
+    };
+    match done {
+        Ok(()) => log.log(&format!(
+            "dm name: voice badge on (site +{:#x}, recipient at frame +{:#x}/+{:#x}, icons: {icons})",
+            found.site, found.some, found.user
+        )),
+        Err(e) => log.log(&format!("dm name: off ({e})")),
+    }
+}
+
 /// PinDMs' saved pins, read when the list hooks go in (2.4.25): in an in-process launch `READY`
 /// goes past before the plugin sees any event, so without this the pinned DMs would move up only
 /// after the first menu click. The plugin's own first read is then skipped.
@@ -4326,6 +4420,7 @@ fn install_view_wraps(
             crate::worker::streamer_mode_surface(&mut hooks, &scan, base, log);
         }
         member_nodes_surface(base, log);
+        dm_name_surface(&scan, base, log);
         image_zoom_surface(&mut hooks, v, log);
         shortcut_surface(&mut hooks, log);
         if avatar_known {
