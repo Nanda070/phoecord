@@ -20,6 +20,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - macOS (Apple Silicon): Stable 2.0.101652's "No Access" screen is lifted again. The gate's read there returns a pointer, so the loader makes the sign-in view's compare of the gate state with 2 always equal (`loader.log`: `access_gate: read patched to "no gate ..."`). Checked on screen on a copy of 101652: "No Access" is gone. That build then shows Discord's own "Build expired" screen, which PhoeCord does not change.
+### Fixed
+
+- macOS: the release `.dmg` opens with its window layout again (background, the app and Applications icons placed, window size). CI builds the .dmg without driving Finder, so the volume had the background picture but no `.DS_Store`, and the window came up as a plain list; `sign-macos.sh` now puts the saved `.DS_Store` in when the volume has none.
 
 ## [1.3.6] - 2026-12-17
 
