@@ -13,6 +13,9 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - PhoeCord Portable: a launch that stalled left no trace. Portable mode now writes `data\phoecord\portable.log` from the first line on (every step, the proxy address, the certificate check, the client's start, a warning when the client has not reached the proxy after 30 s, panics), so one file says where it stopped. The Windows certificate window (`certutil -addstore`) is waited for at most 120 s and then the launch fails with a message instead of waiting forever; a failed portable launch shows a window with the error and the log's name; a portable launch no longer downloads a Phoenix build of another release before the start (the folder's own Phoenix starts); double-clicking `phoecord.exe` in `app\` says to start `PhoeCord Portable.exe` instead of flashing a console.
 - MentionAvatars (Linux x86-64): round the picture in ordinary messages too, not just reply previews. The avatar and `@name` share one highlight. Hovering the picture no longer opens the custom emoji tooltip.
 - MessageLogger: with `deleteStyle = "text"` ("Text (red text)") a deleted message no longer gets a red overlay over the whole row. The red cover added for pictures in 1.2.0 was drawn in both styles; it is now only in the overlay style, and the text style shows the text in red alone. `loader.log` says which style the rows read (`message rows: MessageLogger deleteStyle = text`). Not checked live yet.
+### Fixed
+
+- macOS (Apple Silicon): Stable 2.0.101652 again finds the HTTP transport and the host allocator, which every later locator (chat bar, message hooks, toasts) builds on. The arm64 send now moves the request's headers with vector loads and dispatches on the body's tag with compares; both are read. Found by `phoecord sigs` on the 101652 build; nothing else of 101652 is found yet.
 
 ## [1.3.6] - 2026-12-17
 
