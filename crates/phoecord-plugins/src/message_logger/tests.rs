@@ -1402,3 +1402,31 @@ fn edit_routes() {
     assert_eq!(edit_route("PATCH", "/channels/9/messages"), None);
     assert!(without_added("a", "-# b · edited <t:1:t>").is_none());
 }
+
+#[test]
+fn delete_style_decides_whether_deleted_messages_are_kept() {
+    assert!(!keeps_deleted(Some("off"), true));
+    assert!(!keeps_deleted(Some(" Off "), true));
+    assert!(keeps_deleted(Some("overlay"), false));
+    assert!(keeps_deleted(Some("text"), false));
+    // Unset (or unknown): the earlier switch counts, so an old config with it off stays off.
+    assert!(keeps_deleted(None, true));
+    assert!(!keeps_deleted(None, false));
+    assert!(!keeps_deleted(Some(""), false));
+}
+
+#[test]
+fn delete_style_off_keeps_no_deleted_message() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    h.settings
+        .insert("deleteStyle".into(), Val::Str("off".into()));
+    create(&p, &mut h, 120, 8, 2, "x");
+    assert_eq!(delete(&p, &mut h, 120, 8).0, Verdict::Pass);
+    assert!(marks.ids().is_empty());
+    h.settings
+        .insert("deleteStyle".into(), Val::Str("text".into()));
+    create(&p, &mut h, 121, 8, 2, "x");
+    delete(&p, &mut h, 121, 8);
+    assert!(!marks.ids().is_empty());
+}

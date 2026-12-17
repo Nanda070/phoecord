@@ -40,7 +40,9 @@
 //! keeps `write_log` and `phoecord log`.
 //!
 //! Settings (`[plugins.message_logger]`), Sunbird's keys, each also read under its earlier
-//! PhoeCord or Vencord name when the new one is not set: `keepDeleted` (`logDeletes`, true),
+//! PhoeCord or Vencord name when the new one is not set: `deleteStyle` (`off`, `overlay` or `text`; `off` keeps no deleted message, the others keep
+//! it in that style; the earlier `keepDeleted` / `logDeletes` switch still counts, when
+//! `deleteStyle` is unset, with false as `off`),
 //! `keepEdits` (`show_edits`, true), `keepAttachments` (`logDeletedAttachments`, true),
 //! `ignoreBots` (`ignore_bots`, true), `ignoreSelf` (`ignore_self`, false: your own deletions and
 //! edits are kept), `ignoreUsers`, `ignoreChannels`, `ignoreGuilds` (ids separated by commas or
@@ -601,6 +603,17 @@ pub fn shared_marks() -> Arc<Marks> {
     SHARED.get_or_init(Arc::default).clone()
 }
 
+/// Whether deleted messages are kept. `deleteStyle` (`off`, `overlay`, `text`) decides when it is
+/// set to one of those; otherwise the earlier switch (`keepDeleted`, `logDeletes`) does, so a
+/// config saved with the switch off stays off.
+fn keeps_deleted(style: Option<&str>, legacy_switch: bool) -> bool {
+    match style.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("off") => false,
+        Some("overlay" | "text") => true,
+        _ => legacy_switch,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Settings {
     cache_size: usize,
@@ -646,7 +659,12 @@ impl Settings {
         Settings {
             cache_size: number("cache_size")
                 .map_or(DEFAULT_CACHE, |n| (n.max(0) as usize).max(MIN_CACHE)),
-            keep_deleted: flag(&["keepDeleted", "logDeletes"], true),
+            keep_deleted: keeps_deleted(
+                host.setting("deleteStyle")
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .as_deref(),
+                flag(&["keepDeleted", "logDeletes"], true),
+            ),
             keep_edits: flag(&["keepEdits", "show_edits"], true),
             keep_attachments: flag(&["keepAttachments", "logDeletedAttachments"], true),
             ignore_bots: flag(&["ignoreBots", "ignore_bots"], true),
@@ -1555,7 +1573,7 @@ impl MessageLogger {
             return Some(self.shown(host, s, e));
         }
         let why = if !s.keep_deleted {
-            Some("keepDeleted is off")
+            Some("deleteStyle is off")
         } else {
             None
         };

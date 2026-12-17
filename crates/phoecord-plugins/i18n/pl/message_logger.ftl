@@ -1,8 +1,8 @@
 # Settings tab labels (Sunbird's settings)
-setting-keep-deleted = Zachowuj usunięte wiadomości, na czerwono
 setting-keep-edits = Zachowuj historię edycji (wcześniejsze wersje pod edytowanymi wiadomościami)
 setting-keep-attachments = Zachowuj usunięte załączniki (zostaw na miejscu załączniki usunięte edycją)
-setting-delete-style = Styl usuniętych wiadomości (wymaga ponownego uruchomienia klienta)
+setting-delete-style = Usunięte wiadomości (wymaga ponownego uruchomienia klienta)
+setting-delete-style-option-off = Wyłączone (nie zachowuj)
 setting-delete-style-option-overlay = Nakładka (czerwone tło)
 setting-delete-style-option-text = Tekst (czerwony tekst)
 setting-inline-edits = Pokazuj historię edycji w treści (wymaga ponownego uruchomienia klienta)
