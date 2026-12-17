@@ -1020,6 +1020,20 @@ impl Targets {
                     run_push: rva(m.run_push),
                     inline_push: rva(m.inline_push),
                     emoji_url: rva(m.emoji_url),
+                    chat: m.chat.map(|mut chat| {
+                        chat.render = rva(chat.render);
+                        chat.source_vtable = rva(chat.source_vtable);
+                        chat
+                    }),
+                    highlight: m.highlight.map(|mut h| {
+                        h.prepaint = rva(h.prepaint);
+                        h.collect = rva(h.collect);
+                        h.image_prepaint = rva(h.image_prepaint);
+                        h.wrapper.build = rva(h.wrapper.build);
+                        h.wrapper.clickable = rva(h.wrapper.clickable);
+                        h.wrapper.child = rva(h.wrapper.child);
+                        h
+                    }),
                     ..m
                 }
             }),

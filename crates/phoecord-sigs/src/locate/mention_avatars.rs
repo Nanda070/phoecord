@@ -27,6 +27,11 @@ use crate::{
     locate::{image::reads_before_writing, stack_arity},
 };
 
+mod chat;
+pub mod highlight;
+mod wrapper;
+pub use chat::{ChatImage, EMOJI_ID, SOURCE_TAG};
+
 /// The link kind of a user mention's run (the walk's style argument `{kind, id}`).
 pub const USER_LINK: u64 = 6;
 
@@ -54,6 +59,12 @@ pub struct MentionAvatars {
     pub inline_push: usize,
     /// `url(out, media, id, animated, options) -> out`, a custom emoji's CDN URL.
     pub emoji_url: usize,
+    /// Linux message bodies use a deferred image source, unlike reply previews.
+    #[serde(default)]
+    pub chat: Option<ChatImage>,
+    /// Optional independently of image rounding.
+    #[serde(default)]
+    pub highlight: Option<highlight::Highlight>,
 }
 
 /// The pieces, each failing alone with its own reason. x86-64 only: the run push's link is its
@@ -66,12 +77,15 @@ pub fn mention_avatars(ix: &Index<'_>) -> Found<MentionAvatars> {
     let (run_push, user_runs) = run_push(ix, &walk)?;
     let inline_push = inline_push(ix, &walk)?;
     let emoji_url = emoji_url(ix)?;
+    let chat = chat::locate(ix, emoji_url);
     Ok(MentionAvatars {
         walk: walk.start,
         run_push,
         user_runs,
         inline_push,
         emoji_url,
+        chat,
+        highlight: chat.and_then(|image| highlight::locate(ix, image)),
     })
 }
 
