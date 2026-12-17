@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- WhoReacted (Linux x86-64): on proxy launches, up to five round avatars now appear next to the count in the original reaction button. There is no extra row or repeated emoji. The whole button still acts as a reaction, not a profile link.
 - MentionAvatars (Linux x86-64): user mentions now show a round, text-sized picture with a small gap before the name. Custom emoji keep their normal shape.
 - AlwaysAnimate: an animated banner in a DM's user profile panel ("Show User Profile") plays without the mouse on it, as in popouts and the full profile (#1010). `loader.log` says `always_animate: enabled (DM profile panel banner)`. Found and checked live on Stable 2.0.101652.
 

@@ -247,6 +247,11 @@ impl RowSource for Plugins {
             pronouns: phoecord_plugins::user_messages_pronouns::shared_pronouns().of_message(id),
             code: phoecord_plugins::shiki_codeblocks::shared_code().of_message(id),
             links: phoecord_plugins::message_link_embeds::shared_previews().of_message(id),
+            // On Linux the cached button has its own proxy-backed renderer. Even
+            // if that optional hook misses, never repeat the emoji below the row.
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            reactions: None,
+            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
             reactions: phoecord_plugins::who_reacted::shared_reactors().show(id),
         }
     }

@@ -158,7 +158,13 @@ pub mod mention_avatars;
 pub mod menu_gate;
 /// What a menu hook shows and where its clicks go, on every target (`context_menu`, `chat_bar`, `shortcut`).
 pub mod menu_sink;
+#[cfg(all(native_hooks, target_os = "linux", target_arch = "x86_64"))]
+pub mod node_image;
 pub mod radial_status;
+#[cfg(all(native_hooks, target_os = "linux", target_arch = "x86_64"))]
+pub mod reaction_nodes;
+#[cfg(all(native_hooks, target_os = "linux", target_arch = "x86_64"))]
+mod reactions;
 /// SpotifyControls' now-playing card over the account panel (task 2.3.17).
 pub mod spotify_player;
 pub mod status_bubble_probe;
