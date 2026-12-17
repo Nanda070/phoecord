@@ -275,3 +275,4 @@ Ruling: P.95 FakeNitro (the rest, its live check without Nitro and #985) goes to
 2026-12-17 | P.96, P.97 | reassigned | Nanda | matvee's two open tasks go to jinjer (owner's ruling, DECISIONS 2026-12-17)
 2026-12-17 | P.28, P.34, P.44, P.96, P.97 | checks | buslan | jinjer's Windows probes and live checks go to buslan (owner's ruling, DECISIONS 2026-12-17)
 2026-12-17 | P.98 | assigned | buslan | FakeDeafen's voice list mark and voice member menu toggle, from bolty_'s #feature-request (owner's ruling, DECISIONS 2026-12-17)
+2026-12-17 | P.98 | scope | buslan | two more from bolty_'s thread, approved by the owner: a setting to hide the chat bar button, and a plain icon that reads on the dark theme instead of the 🕶 emoji
