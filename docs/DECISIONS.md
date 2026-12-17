@@ -223,7 +223,7 @@ Source: `docs/phase-2/ai/ledger.md`, decisions: 151.
 
 ## Phase 2 plugins
 
-Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 49.
+Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 50.
 
 - Ruling: the plugins written from scratch get their own plan, `docs/phase-2-plugins/`, one task per plugin; the plugins of Phase 3's stage 3.2 (3.2.1–3.2.6, the ones not done or ported) move here; the rest of 2.4.16 and 2.4.24 moves here too (owner Nanda, 2026-12-07, "все плагины что остались -- удаляем из phase2 и делаем план Phase2-plugins и переносим туда ... если в phase3 есть плагины то перенеси их тоже в phase2-plugins" (translated: "all the plugins that are left: remove them from phase2, make a plan Phase2-plugins and move them there ... if phase3 has plugins, move them to phase2-plugins too")) — why: one place for the plugin work, apart from the ported plugins — risk: none
 - Ruling: the v1.0 tasks of this plan are assigned by surface: ken the profile and Friends (P.1–P.4), meeeooooowwwwwww the message rows, chat input and the rail and DM list (P.5–P.8, P.10, P.14), jinjer media (P.15–P.16), ctyzc menus, windows and settings pages (P.17–P.23), buslan voice (P.24–P.25); the `1.x` tasks are not assigned yet (owner Nanda, 2026-12-07, "все распределение подтверждаю" (translated: "I confirm the whole assignment")) — why: each developer takes the surface he already hooked — risk: meeeooooowwwwwww also has 2.4.15 and 2.4.25, buslan said his own project leaves him little time
@@ -274,6 +274,7 @@ Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 49.
 - Ruling: matvee's open tasks P.96 (Translate's hover bar button) and P.97 (RoleColorEverywhere's `voiceUsers`) go to jinjer, who does their RE himself, as for his other tasks; matvee's closed tasks stay his (owner Nanda, 2026-12-17, "Отдай жинжеру все таски матвея" (translated: "give jinjer all of matvee's tasks")) - why: the owner's call - risk: jinjer has only macOS, so his Windows probes and live checks are run by buslan
 - Ruling: every Windows probe and live check of jinjer's tasks is buslan's, including the checks left on P.28 BetterUploadButton, P.34 GreetStickerPicker and P.44 StickerPaste; Nanda no longer runs them (owner Nanda, 2026-12-17, "Все проверки на buslan" (translated: "all the checks to buslan")) - why: the owner's call - risk: jinjer's tasks wait on buslan's time
 - Ruling: a new task P.98 (FakeDeafen: a deafened mark next to your own name in the voice list while fake deafen is on, and a toggle in your own voice member's menu) goes to buslan (owner Nanda, 2026-12-17, "Да отдай буслану" (translated: "yes, give it to buslan"), on bolty_'s #feature-request "Change fake deafen") - why: voice is buslan's area - risk: the voice row and its menu are the client's native views, new locators per build; P.97 (jinjer) hooks the same row
+- Ruling: P.78 LoadingQuotes goes to jinjer, who asked for it in phoecord-recon #21 (owner Nanda, 2026-12-17, "Да" (translated: "yes")) - why: his other tasks wait on live checks and probe v26 - risk: the loading screen is drawn by the client, a new locator per build; its Windows probes and live checks are buslan's
 
 ## Phase 3. After v1.0
 
