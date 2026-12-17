@@ -23,6 +23,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - macOS: the release `.dmg` opens with its window layout again (background, the app and Applications icons placed, window size). CI builds the .dmg without driving Finder, so the volume had the background picture but no `.DS_Store`, and the window came up as a plain list; `sign-macos.sh` now puts the saved `.DS_Store` in when the volume has none.
+- macOS (Apple Silicon): `[phoenix] no_expiry` (a switch on the PhoeCord settings page, off by default) keeps a Discord build running after its expiry. Discord stops a Phoenix build 14 days after its stamp ("Build expired", a nag 7 days before); with the switch on, the loader writes the build's own "not expiring" tail over the expiry state. Needs a restart. Windows and Linux are not wired yet.
 
 ## [1.3.6] - 2026-12-17
 
