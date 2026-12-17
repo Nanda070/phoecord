@@ -26,7 +26,7 @@ const CHANNEL: [isize; 2] = [0x11, 0x12];
 const OPENING: usize = 8;
 
 /// `build_expiry`'s state function and its own "not expiring" tail.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BuildExpiry {
     /// Where the runtime writes the tail: the function's entry, or the branch
     /// in a straight-line head that zeroes the tag and skips the tail.
