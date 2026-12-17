@@ -172,6 +172,26 @@ mod install {
         Ok(())
     }
 
+    static SAID_ID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Logs once what the first message built reads as its id: a word that is no snowflake is
+    /// not the id (on Stable 2.0.101652 the locator once took a pointer at `+0x228`, so no deleted
+    /// message was ever named and MessageLogger's text stayed white).
+    fn note_first_id(id: u64, at: usize) {
+        if SAID_ID.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let snowflake = crate::ui::context_menu::plausible_snowflake(id);
+        crate::log::Logger::from_env().log(&format!(
+            "message rows: body colour: the first message built reads its id at +{at:#x}: {}",
+            if snowflake {
+                "a message id"
+            } else {
+                "not a message id (deleted text stays in the client's colour)"
+            }
+        ));
+    }
+
     unsafe extern "C-unwind" fn detour(
         message: usize,
         config: usize,
@@ -199,6 +219,7 @@ mod install {
             };
             // A panic must not reach the client: asking is done before the build, outside of it.
             let red = |id| {
+                note_first_id(id, layout.message_id);
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| red(id))).unwrap_or(false)
             };
             // SAFETY: the builder's own first two arguments, at offsets decoded from this
