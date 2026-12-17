@@ -3534,6 +3534,7 @@ fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, lo
 /// ShowHiddenThings' timeout mark (P.3). Registered only when one of them is on at start (the
 /// crown only where the client's own crown hook is not found) and the element functions (with
 /// their layout, to pin) are found. After PlatformIndicators' pills, which it keeps clear of.
+/// UserVoiceShow's voice badge (`showInMemberList`, Sunbird's voice-indicator) goes first.
 #[cfg(target_arch = "x86_64")]
 fn member_nodes_surface(base: usize, log: &Logger) {
     use crate::hooks::member_nodes;
@@ -3551,13 +3552,16 @@ fn member_nodes_surface(base: usize, log: &Logger) {
         show_hidden_things: config.is_enabled("show_hidden_things"),
     };
     let platforms = config.is_enabled("platform_indicators");
-    if !on.force_owner_crown && !on.show_hidden_things && !platforms {
+    let voice_on = config.is_enabled("user_voice_show")
+        && crate::worker::plugin_flag(&config, "user_voice_show", "showInMemberList", true);
+    if !on.force_owner_crown && !on.show_hidden_things && !platforms && !voice_on {
         return;
     }
     let names = phoecord_plugins::names::shared_names();
     let hidden = phoecord_plugins::show_hidden_things::shared_hidden();
+    let voice = phoecord_plugins::user_voice_show::shared_voice();
     let explain: member_nodes::Explain = {
-        let (names, hidden) = (names.clone(), hidden.clone());
+        let (names, hidden, voice) = (names.clone(), hidden.clone(), voice.clone());
         Box::new(move |user| {
             let guild = crate::hooks::open_server::current();
             member_nodes::explain_row(
@@ -3574,6 +3578,8 @@ fn member_nodes_surface(base: usize, log: &Logger) {
                     } else {
                         0
                     },
+                    voice_on,
+                    in_voice: voice_on && voice.channel_of(user).is_some(),
                 },
             )
         })
@@ -3597,7 +3603,8 @@ fn member_nodes_surface(base: usize, log: &Logger) {
         } else {
             Vec::new()
         };
-        member_nodes::pieces(&marks, &indicators)
+        let badge = voice_on.then(|| voice.badge_of(user)).flatten();
+        member_nodes::pieces(badge, &marks, &indicators)
     });
     let at = |rva: usize| base + rva;
     let fns = member_nodes::NodeFns {
@@ -3634,7 +3641,7 @@ fn member_nodes_surface(base: usize, log: &Logger) {
     };
     match done {
         Ok(n) => log.log(&format!(
-            "member nodes: on ({n} calls; crown: {}, timeouts: {}, platforms: {platforms}, icons: {icons})",
+            "member nodes: on ({n} calls; crown: {}, timeouts: {}, platforms: {platforms}, voice: {voice_on}, icons: {icons})",
             on.force_owner_crown, on.show_hidden_things
         )),
         Err(e) => log.log(&format!("member nodes: off ({e})")),
