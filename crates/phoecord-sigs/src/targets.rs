@@ -223,6 +223,11 @@ pub struct Targets {
     /// its alerts. Kept apart from [`Targets::report`] like `access_gate`.
     #[serde(default = "access_gate_not_run")]
     pub access_enforced: Found<usize>,
+    /// Discord's build-expiry state (`locate::build_expiry`), as RVAs: `state` is where `tail`'s
+    /// `len` bytes ("not expiring") are written when `[phoenix] no_expiry` is on. Kept apart from
+    /// [`Targets::report`] like `access_gate`.
+    #[serde(default = "build_expiry_not_run")]
+    pub build_expiry: Found<crate::locate::build_expiry::BuildExpiry>,
     /// GPUI's container layout and the window's element ID stack (`locate::elements`, from
     /// Sunbird's element rules): `layout.div_layout` and `layout.children_layout` as RVAs, the
     /// rest offsets. The element ID recorder (`hooks::element_ids`) hooks `div_layout` while it
@@ -269,6 +274,10 @@ fn text_selection_not_run() -> Found<TextSelection> {
 }
 
 fn access_gate_not_run() -> Found<usize> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn build_expiry_not_run() -> Found<crate::locate::build_expiry::BuildExpiry> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -855,6 +864,7 @@ impl Targets {
             settings_page: Err(not_x86()),
             access_gate: Err(not_x86()),
             access_enforced: Err(not_x86()),
+            build_expiry: Err(not_x86()),
             element_ids: Err(not_x86()),
             element_rules: Err(not_x86()),
             add_fonts: Err(not_x86()),
@@ -1063,6 +1073,13 @@ impl Targets {
                 .map(|f| rva(f.start))
                 .or_else(|_| crate::locate::access_gate_compare(ix).map(rva)),
             access_enforced: crate::locate::access_enforced(ix).map(|f| rva(f.start)),
+            build_expiry: crate::locate::build_expiry::state(ix).map(|e| {
+                crate::locate::build_expiry::BuildExpiry {
+                    state: rva(e.state),
+                    tail: rva(e.tail),
+                    len: e.len,
+                }
+            }),
             element_ids: crate::locate::elements::element_ids(ix).map(|e| ElementIds {
                 layout: ElementLayout {
                     div_layout: rva(e.layout.div_layout),
@@ -1271,6 +1288,13 @@ impl Targets {
                 self.access_gate
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "build_expiry",
+                self.build_expiry
+                    .as_ref()
+                    .map(|e| format!("state {:#010x}, tail {:#010x}, {} bytes", e.state, e.tail, e.len))
                     .map_err(Clone::clone),
             ),
             (
