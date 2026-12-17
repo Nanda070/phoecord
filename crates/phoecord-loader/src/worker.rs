@@ -5147,6 +5147,12 @@ pub fn row_ui_surface(
         },
         if frames.is_some() { "on" } else { "off" },
     ));
+    // Read once here: a change of `deleteStyle` takes a client restart.
+    let settings = row_settings(config);
+    log.log(&format!(
+        "message rows: MessageLogger deleteStyle = {} (overlay: red tint and cover; text: red text only)",
+        settings.delete_style.name()
+    ));
     // UserMessagesPronouns' pronouns after the name in the header (P.10) tell the header's
     // elements by their vtables, which are in the image.
     row_ui::set_image(base, client_image_len());
@@ -5160,7 +5166,7 @@ pub fn row_ui_surface(
             builders,
             frames,
             phoecord_i18n::Localizer::new(lang),
-            row_settings(config),
+            settings,
             row_ui::Plugins {
                 voice: crate::worker::header_marks_on(config).0,
                 latency: crate::worker::header_marks_on(config).1,
@@ -6213,5 +6219,25 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
             crate::hooks::background::set_url(None);
             log.log(&format!("background: not drawn ({e})"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::row_ui::DeleteStyle;
+
+    fn config(toml: &str) -> phoecord_transport::config::Config {
+        toml::from_str(toml).expect("a config")
+    }
+
+    /// The in-Discord settings page writes "Text (red text)" as `deleteStyle = "text"` in
+    /// `[plugins.message_logger]`; the rows read it as the text style.
+    #[test]
+    fn the_saved_text_style_reaches_the_rows() {
+        let saved = config("[plugins.message_logger]\nenabled = true\ndeleteStyle = \"text\"\n");
+        assert_eq!(row_settings(&saved).delete_style, DeleteStyle::Text);
+        let unset = config("[plugins.message_logger]\nenabled = true\n");
+        assert_eq!(row_settings(&unset).delete_style, DeleteStyle::Overlay);
     }
 }

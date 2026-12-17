@@ -72,10 +72,20 @@ pub enum DeleteStyle {
 }
 
 impl DeleteStyle {
+    /// `text` (any case, spaces around it) is the text style; anything else the overlay.
     pub fn parse(value: &str) -> DeleteStyle {
-        match value {
-            "text" => DeleteStyle::Text,
-            _ => DeleteStyle::Overlay,
+        if value.trim().eq_ignore_ascii_case("text") {
+            DeleteStyle::Text
+        } else {
+            DeleteStyle::Overlay
+        }
+    }
+
+    /// The setting's value, as `config.toml` keeps it.
+    pub fn name(self) -> &'static str {
+        match self {
+            DeleteStyle::Text => "text",
+            DeleteStyle::Overlay => "overlay",
         }
     }
 }
@@ -912,6 +922,8 @@ mod tests {
         assert_eq!(DeleteStyle::parse("text"), DeleteStyle::Text);
         assert_eq!(DeleteStyle::parse("overlay"), DeleteStyle::Overlay);
         assert_eq!(DeleteStyle::parse(""), DeleteStyle::Overlay);
+        // A hand-edited `config.toml`.
+        assert_eq!(DeleteStyle::parse(" Text "), DeleteStyle::Text);
     }
 
     /// The tint is clearly visible on Discord's dark theme (12% was not, live on 2.0.101321):
