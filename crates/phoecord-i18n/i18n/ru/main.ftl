@@ -256,6 +256,7 @@ voice-double-click-hint = Чтобы зайти в голосовой канал
 plugin-desc-fix_spotify_embeds = Задаёт громкость встроенных плееров Spotify, которые играют очень громко (Phoenix)
 plugin-desc-better_youtube_embeds = Блокирует рекламу во встроенных видео YouTube и обходит блокировки (Phoenix)
 plugin-desc-disable_call_idle = Не даёт Discord выходить из звонка в личных сообщениях через 3 минуты в одиночестве и перемещать или отключать неактивных участников по тайм-ауту AFK (Phoenix)
+plugin-desc-ignore_calls = Глушит входящие звонки от выбранных людей, ЛС или от всех
 plugin-desc-streamer_mode_on_stream = Включает режим стримера, пока вы ведёте трансляцию (Phoenix: переключатель пока не найден)
 plugin-desc-more_quick_reactions = Больше часто используемых эмодзи на панели при наведении на сообщение (Phoenix)
 plugin-desc-spotify_tweaks = Spotify не встаёт на паузу, пока вы говорите в голосовом канале, и активность не пропадает в режиме «Неактивен» (Phoenix)
