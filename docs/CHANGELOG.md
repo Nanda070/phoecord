@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS (Apple Silicon): Stable 2.0.101652's "No Access" screen is lifted again. The gate's read there returns a pointer, so the loader makes the sign-in view's compare of the gate state with 2 always equal (`loader.log`: `access_gate: read patched to "no gate ..."`). Checked on screen on a copy of 101652: "No Access" is gone. That build then shows Discord's own "Build expired" screen, which PhoeCord does not change.
+
 ## [1.3.6] - 2026-12-17
 
 StickerPaste: a picked sticker goes with your next message; StreamerModeOnStream, NoOnboardingDelay and BetterSettings work again on Windows 2.0.x; AlwaysAnimate plays the DM profile panel's banner (thanks FedericoDalessandro); Canary 2.0.101917 opens without early access again; Linux and macOS fixes.
