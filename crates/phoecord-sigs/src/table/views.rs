@@ -728,3 +728,44 @@ pub fn member_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<Membe
         }),
     })
 }
+
+/// The DM list's row on Discord 2.0.x as `hooks::dm_name` hooks it (Windows x86-64): the call
+/// adding the box around the recipient's name to the row, `Div::child(sret, div, &name)`
+/// ([`locate::rows::dm_row`], Sunbird's DM member decoration), the island that hands the detour
+/// the row's frame as a fourth argument, and where in that frame the recipient's
+/// `Option<UserId>` lies (unset for a group DM). The site is an RVA.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DmName {
+    pub site: usize,
+    /// `mov r9, <frame register>`, run in front of the detour.
+    pub island: Vec<u8>,
+    /// The frame offset of the `Option`'s tag (0: none).
+    pub some: usize,
+    /// The frame offset of the user id.
+    pub user: usize,
+    /// Where a `Div` keeps its children on this build (`hooks::element::CHILDREN` must agree).
+    pub children: usize,
+}
+
+/// [`DmName`] where the DM row hands its frame to an island (Win64): the row's `Div::child` call
+/// takes three arguments, so the fourth register is free for the frame. Other builds miss.
+pub fn dm_name(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<DmName> {
+    if ix.isa != (crate::index::Isa::X86_64 { win64: true }) {
+        return Err("the DM name hook is Windows x86-64 only".to_owned());
+    }
+    let row = locate::rows::dm_row(ix)?;
+    let locate::rows::Recipient::Frame(frame) = row.recipient else {
+        return Err("the DM row's recipient is not in its frame".to_owned());
+    };
+    let children = locate::gpui::gpui(ix)
+        .and_then(|gpui| locate::gpui_layout::gpui_layouts(ix, &gpui))?
+        .div
+        .children;
+    Ok(DmName {
+        site: rva(row.site),
+        island: frame.island(Register::R9),
+        some: row.some,
+        user: row.user,
+        children,
+    })
+}

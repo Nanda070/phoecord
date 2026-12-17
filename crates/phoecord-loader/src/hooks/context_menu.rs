@@ -2702,6 +2702,23 @@ pub(crate) unsafe fn redirect_call(_site: usize, _to: usize) -> Result<usize, Ho
 /// # Safety
 /// `site` must be a `call rel32` instruction in the client's code.
 pub(crate) unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, HookError> {
+    // SAFETY: forwarded from the caller's contract; no island code runs before `to`.
+    unsafe { redirect_call_through(site, &[], to) }
+}
+
+#[cfg(windows)]
+/// [`redirect_call`] with `island` run in front of `to`: the stub is `island` followed by the
+/// jump, so the island can hand `to` what the caller has at the call (Sunbird's islands: the
+/// caller's frame register as one more argument). Returns the call's old target.
+///
+/// # Safety
+/// `site` must be a `call rel32` instruction in the client's code, and `island` code that only
+/// writes registers the call does not pass arguments in, and falls through.
+pub(crate) unsafe fn redirect_call_through(
+    site: usize,
+    island: &[u8],
+    to: usize,
+) -> Result<usize, HookError> {
     use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
     use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
@@ -2713,13 +2730,20 @@ pub(crate) unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, Hook
     }
     let rel = i32::from_le_bytes([code[1], code[2], code[3], code[4]]);
     let old = (site as i64 + 5 + rel as i64) as usize;
+    if island.len() > 64 {
+        return Err(HookError::Detour(format!(
+            "an island of {} bytes is longer than a stub holds",
+            island.len()
+        )));
+    }
     let stub = alloc_near(site)
         .ok_or_else(|| HookError::Detour("no memory within reach of the call".into()))?;
-    // `jmp qword ptr [rip + 0]` followed by the absolute address.
-    let mut bytes = [0u8; 14];
-    bytes[..6].copy_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]);
-    bytes[6..].copy_from_slice(&(to as u64).to_le_bytes());
-    // SAFETY: `stub` is a fresh read-write-execute page of ours, at least 14 bytes.
+    // The island, then `jmp qword ptr [rip + 0]` followed by the absolute address.
+    let mut bytes = island.to_vec();
+    bytes.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]);
+    bytes.extend_from_slice(&(to as u64).to_le_bytes());
+    // SAFETY: `stub` is a fresh read-write-execute page of ours (64 KiB), and `bytes` is at most
+    // 78 bytes.
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), stub as *mut u8, bytes.len()) };
     let new_rel = (stub as i64) - (site as i64 + 5);
     let new_rel = i32::try_from(new_rel)
