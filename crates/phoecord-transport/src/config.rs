@@ -130,6 +130,12 @@ pub struct Phoenix {
     /// the `separate_data = false` that builds before this one wrote is ignored.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub share_data: bool,
+    /// Turn off Discord's build expiry: a Phoenix build stops working 14 days after its build
+    /// stamp ("Build expired", with a nag 7 days before). On, the loader writes "not expiring"
+    /// over the build-expiry state, so a build that Discord has stopped serving still runs. Off by
+    /// default; written only when on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_expiry: bool,
 }
 
 /// `[phoenix] release`: the Phoenix releases PhoeCord supports.
@@ -171,6 +177,7 @@ impl Default for Phoenix {
             build: None,
             release: PhoenixRelease::Stable,
             share_data: false,
+            no_expiry: false,
         }
     }
 }
