@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- UserVoiceShow on Windows 2.0.x (Sunbird's voice-indicator): someone in a voice channel gets the client's own speaker icon right after their name in the member list and in the DM list, a crossed microphone when muted and crossed headphones when deafened (green or red). Before, the two lists showed it only on old Phoenix builds. On with `user_voice_show` and its "Show in the member list" switch; a restart applies a change. The DM list's icon shows at its next redraw after someone joins or leaves. `loader.log`: `member nodes: on (… voice: true …)` and `dm name: voice badge on`, or `dm name: off (…)`.
 - BetterUploadButton (`[plugins.better_upload_button]`, off by default, Windows x64, restart needed, P.28): a click on the chat box's "+" opens the file dialog; Shift+click opens the menu, as Vencord's right click does (Phoenix's "+" takes only the left button). The menu shows for a moment before the dialog.
 - MessageLogger: a new setting, "Edit history style" (`editStyle`), says where an edited message's earlier versions go. `below`, the default, keeps them under the message, small and muted, as before. `above` draws them as Vencord does: above the current text, oldest first, at the message's text size, slightly faded, each with "(edited)". Read at client start (restart after changing it); `loader.log` says which one the rows read (`message rows: MessageLogger editStyle = above`). Not checked live yet.
 
