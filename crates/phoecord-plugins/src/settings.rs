@@ -1757,6 +1757,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Bool(true),
                 "setting-spotify-keep-activity",
             ),
+            SettingSpec::new(
+                "freeListenAlong",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-spotify-free-listen-along",
+            ),
         ],
         "better_settings" => vec![SettingSpec::new(
             "disableFade",
