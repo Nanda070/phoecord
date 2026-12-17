@@ -6,6 +6,8 @@ pub mod animate;
 #[cfg(desktop_locators)]
 pub mod app;
 #[cfg(desktop_locators)]
+pub mod attach_button;
+#[cfg(desktop_locators)]
 pub mod autocomplete;
 #[cfg(desktop_locators)]
 pub mod build_expiry;

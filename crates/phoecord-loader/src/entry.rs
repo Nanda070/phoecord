@@ -484,6 +484,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_voice_join(log);
             patched |= install_gif_paste(log);
             patched |= install_gif_picker_start(log);
+            patched |= install_upload_button(log);
             patched |= install_ctrl_enter_send(log, sigs, text, &v);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
@@ -1862,6 +1863,79 @@ fn install_gif_picker_start(log: &Logger) -> bool {
                 log.log(&format!(
                     "{id}: on (GifPicker::new rva {:#x}, mode byte +{:#x}, favorites {})",
                     found.new, found.mode, found.favorites
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// BetterUploadButton (P.28), if the user switched it on, from the structural `attach button`
+/// layout: the detour over the "+" click. A plain click opens the menu and picks "Upload a File"
+/// with `Down`, `Enter` (or runs the file dialog's opener, once located); Shift+click keeps the
+/// menu. Returns whether the hook is in place.
+fn install_upload_button(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::upload_button;
+        use phoecord_transport::config::{Config, Paths};
+        let id = upload_button::ID;
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        if !cfg.is_enabled(id) || crate::hooks::skip::skipped("upload_button") {
+            return false;
+        }
+        let found = match crate::structural::layouts().map(|l| &l.attach_button) {
+            Some(Ok(v)) => *v,
+            Some(Err(e)) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+            None => {
+                log.log(&format!("{id}: off (no structural locators on this build)"));
+                return false;
+            }
+        };
+        // The file dialog's opener is not located (phoecord-recon #19): a plain click opens the
+        // menu and presses its keys.
+        let opener = 0;
+        if !upload_button::useful(opener) {
+            log.log(&format!(
+                "{id}: off (\"+\" click found at rva {:#x}, menu slot +{:#x}; neither the file dialog's opener nor the menu's keys are known yet)",
+                found.click, found.menu
+            ));
+            return false;
+        }
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the target is the unique match of its locator in this image; the opener is
+            // 0 (unused) until it is located.
+            Ok(mut set) => unsafe { upload_button::prepare(&mut set, base + found.click, opener) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: on (\"+\" click rva {:#x}, menu slot +{:#x}, {})",
+                    found.click,
+                    found.menu,
+                    if opener == 0 { "menu keys" } else { "opener" }
                 ));
                 true
             }

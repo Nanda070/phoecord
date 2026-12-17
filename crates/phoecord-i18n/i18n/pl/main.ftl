@@ -116,6 +116,7 @@ plugin-desc-relationship_notifier = Powiadamia, gdy ktoś usunie cię ze znajomy
 plugin-desc-ctrl_enter_send = Enter zaczyna nową linię w polu wiadomości, a Ctrl+Enter wysyła
 plugin-desc-composer_select = Ctrl+Shift+Góra/Dół zaznacza tekst nad lub pod kursorem w polu wiadomości, Ctrl+Góra/Dół przesuwa kursor o akapit
 plugin-desc-gif_paste = GIF wybrany w selektorze trafia do pola wiadomości zamiast być od razu wysłany
+plugin-desc-better_upload_button = Kliknięcie „+” otwiera wybór pliku, Shift+klik otwiera menu
 plugin-desc-silent_typing = Twój wskaźnik pisania nigdy nie jest wysyłany
 plugin-desc-clear_urls = Usuwa parametry śledzące z wysyłanych linków
 plugin-desc-unindent = Usuwa wspólne wcięcie z wysyłanych bloków kodu

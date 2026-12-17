@@ -295,6 +295,7 @@ pub const LAYOUT_NAMES: &[&str] = &[
     "message author",
     "pending delete",
     "gif picker start",
+    "attach button",
 ];
 
 /// The struct layouts the loader's hooks read, decoded from the code of a build without a
@@ -392,6 +393,10 @@ pub struct Layouts {
     /// (`locate::gif_picker_start`, `hooks::gif_picker_start`), the constructor as an RVA.
     #[serde(default = "not_decoded")]
     pub gif_picker_start: Found<locate::gif_picker_start::GifPickerStart>,
+    /// The chat box's "+" click and the pane's menu slot, for BetterUploadButton
+    /// (`locate::attach_button`, `hooks::upload_button`), the click as an RVA.
+    #[serde(default = "not_decoded")]
+    pub attach_button: Found<locate::attach_button::AttachButton>,
 }
 
 /// The message body's builder as `hooks::body_tint` hooks it: `build` an RVA (its first argument
@@ -489,6 +494,7 @@ impl Layouts {
             message_author: Err(why.to_owned()),
             pending_delete: Err(why.to_owned()),
             gif_picker_start: Err(why.to_owned()),
+            attach_button: Err(why.to_owned()),
         }
     }
 
@@ -548,6 +554,12 @@ impl Layouts {
                 locate::gif_picker_start::GifPickerStart {
                     new: rva(start.new),
                     ..start
+                }
+            }),
+            attach_button: locate::attach_button::attach_button(ix).map(|b| {
+                locate::attach_button::AttachButton {
+                    click: rva(b.click),
+                    ..b
                 }
             }),
         }
@@ -704,6 +716,13 @@ impl Layouts {
             (
                 "gif picker start",
                 self.gif_picker_start
+                    .as_ref()
+                    .map(|v| format!("{v:x?}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "attach button",
+                self.attach_button
                     .as_ref()
                     .map(|v| format!("{v:x?}"))
                     .map_err(Clone::clone),

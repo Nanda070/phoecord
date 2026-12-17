@@ -117,6 +117,7 @@ plugin-desc-relationship_notifier = Сообщает, когда вас убра
 plugin-desc-ctrl_enter_send = Enter переносит строку в поле сообщения, а Ctrl+Enter отправляет
 plugin-desc-composer_select = Ctrl+Shift+Up/Down выделяют текст выше или ниже курсора в поле сообщения, Ctrl+Up/Down переносят курсор по абзацам
 plugin-desc-gif_paste = Вставляет выбранный GIF в поле сообщения вместо отправки
+plugin-desc-better_upload_button = Клик по «+» открывает выбор файла, Shift+клик — меню
 plugin-desc-silent_typing = Индикатор набора текста никогда не отправляется
 plugin-desc-clear_urls = Убирает параметры отслеживания из ссылок, которые вы отправляете
 plugin-desc-unindent = Убирает общий отступ в блоках кода, которые вы отправляете

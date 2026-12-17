@@ -19,6 +19,7 @@ pub mod better_role_dot;
 pub mod better_search;
 pub mod better_sessions;
 pub mod better_settings;
+pub mod better_upload_button;
 pub mod better_youtube_embeds;
 pub mod bigger_stream_preview;
 pub mod block_keywords;
@@ -1993,6 +1994,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(unindent::Unindent::new()),
         Box::new(relationship_notifier::RelationshipNotifier::new()),
         Box::new(gif_paste::GifPaste::new()),
+        Box::new(better_upload_button::BetterUploadButton::new()),
         Box::new(ctrl_enter_send::CtrlEnterSend::new()),
         Box::new(composer_select::ComposerSelect::new()),
         Box::new(fake_nitro::FakeNitro::with_view(

@@ -308,6 +308,8 @@ pub mod tweaks;
 #[cfg(feature = "dll")]
 pub mod typing;
 pub mod typing_row;
+/// BetterUploadButton: a plain click on "+" opens the file dialog, Shift+click the menu.
+pub mod upload_button;
 /// CallTimer's time inside the user area's panel stack, on the stack's own `Div` (Sunbird's way).
 pub mod user_stack;
 pub mod view_layout;

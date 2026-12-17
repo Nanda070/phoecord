@@ -88,6 +88,19 @@ pub fn paste_text(text: &str) -> bool {
     }
 }
 
+/// Whether a window of the client is in front (see [`paste_text`]). Elsewhere than on Windows,
+/// always `false`.
+pub fn client_in_front() -> bool {
+    #[cfg(windows)]
+    {
+        windows::ours()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// How long [`paste_text`] waits before Ctrl+V: a menu or the GIF picker has closed and given the
 /// message box the keyboard back by then.
 pub const SETTLE: std::time::Duration = std::time::Duration::from_millis(150);

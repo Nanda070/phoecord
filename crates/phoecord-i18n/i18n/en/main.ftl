@@ -112,6 +112,7 @@ plugin-desc-relationship_notifier = Notify you when you're unfriended or removed
 plugin-desc-ctrl_enter_send = Enter starts a new line in the message box and Ctrl+Enter sends
 plugin-desc-composer_select = Ctrl+Shift+Up/Down select the text above or below the caret in the message box, Ctrl+Up/Down move the caret by paragraph
 plugin-desc-gif_paste = Put a GIF chosen in the picker into the message box instead of sending it
+plugin-desc-better_upload_button = A click on "+" opens the file dialog; Shift+click opens the menu
 plugin-desc-silent_typing = Your typing indicator is never sent
 plugin-desc-clear_urls = Strip tracking parameters from links you send
 plugin-desc-unindent = Strip shared indentation from code blocks you send
