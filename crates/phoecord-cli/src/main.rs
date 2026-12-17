@@ -13,6 +13,7 @@ mod help;
 mod linux_launch;
 mod log;
 mod phoenix_release;
+mod plugin_list;
 mod portable_proxy;
 mod selftest;
 mod signatures;
@@ -170,6 +171,23 @@ struct Launch {
 /// restart (`phoecord launch --channel phoenix --after-exit`) picks the same one again.
 const ENV_CLIENT: &str = "PHOECORD_CLIENT";
 
+/// `phoecord plugins export|import`: the plugin list file.
+#[derive(Subcommand)]
+enum PluginsCmd {
+    /// Write which plugins are on and their settings to a file.
+    Export {
+        #[arg(value_name = "FILE", default_value = "phoecord-plugins.toml")]
+        file: std::path::PathBuf,
+    },
+    /// Read a plugin list file: show what would change, ask, then apply.
+    Import {
+        #[arg(value_name = "FILE")]
+        file: std::path::PathBuf,
+        /// Apply without asking.
+        #[arg(long)]
+        yes: bool,
+    },
+}
 #[derive(Subcommand)]
 enum Cmd {
     Run,
@@ -257,7 +275,10 @@ enum Cmd {
     Upgrade,
     Trust,
     Untrust,
-    Plugins,
+    Plugins {
+        #[command(subcommand)]
+        cmd: Option<PluginsCmd>,
+    },
     Install {
         target: String,
         #[arg(long)]
@@ -670,7 +691,13 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
             trust::install(&ca.ca_pem_path)
         }
         Cmd::Untrust => trust::uninstall(),
-        Cmd::Plugins => plugins(&paths, l10n),
+        Cmd::Plugins { cmd: None } => plugins(&paths, l10n),
+        Cmd::Plugins {
+            cmd: Some(PluginsCmd::Export { file }),
+        } => plugin_list::export(&paths, l10n, &chain().manifests(), &file),
+        Cmd::Plugins {
+            cmd: Some(PluginsCmd::Import { file, yes }),
+        } => plugin_list::import(&paths, l10n, &chain().manifests(), &file, yes),
         Cmd::Install { target, yes } => catalog::install(&paths, l10n, &target, yes),
         Cmd::Update { id, yes } => catalog::update(&paths, l10n, id.as_deref(), yes),
         Cmd::Remove { id } => catalog::remove(&paths, l10n, &id),

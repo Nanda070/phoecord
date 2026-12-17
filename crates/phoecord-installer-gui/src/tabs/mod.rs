@@ -5,6 +5,7 @@ mod discord_build;
 mod install;
 mod logs;
 pub(crate) mod phoecord_themes;
+pub(crate) mod plugin_list;
 pub(crate) mod plugins;
 mod settings;
 mod theme_preview;
