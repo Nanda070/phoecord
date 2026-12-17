@@ -179,9 +179,7 @@ fn arm64_branches(steps: &[Step], render: &Func<'_>, appear: usize) -> Found<(us
     let &&(flag, open, _) = one_of(&opens, "layer open branch")?;
     let closes = tests
         .iter()
-        .filter(|&&(place, at, target)| {
-            place == flag && at != open && removes_at(steps, target)
-        })
+        .filter(|&&(place, at, target)| place == flag && at != open && removes_at(steps, target))
         .collect::<Vec<_>>();
     let &&(_, close, _) = one_of(&closes, "layer close branch")?;
     Ok((open, close))
@@ -203,7 +201,10 @@ fn removes_at(steps: &[Step], target: usize) -> bool {
     match steps.get(at..at + 2) {
         Some([a, b]) => match (a.op, b.op) {
             (
-                Op::Imm { reg, value: REMOVED },
+                Op::Imm {
+                    reg,
+                    value: REMOVED,
+                },
                 Op::Store {
                     value: Value::Reg(stored),
                     size: 1,
