@@ -263,6 +263,146 @@ pub fn sticker_patch(ix: &Index<'_>) -> Found<CodePatch> {
     entry_patch(ix, getters(ix)?.stickers, answer_zero(ix))
 }
 
+/// The id template only the profile header loads: its banner's element id,
+/// `profile-banner-now-{}-{}`.
+pub const HEADER_BANNER: &[u8] = b"profile-banner-now-";
+/// The largest hover gate: 0x3d bytes on Stable 2.0.101652.
+const GATE_MAX: usize = 0x60;
+/// How many instructions into the gate its `or` may sit.
+const GATE_HEAD: usize = 12;
+
+/// The hover gate's `or` and what replaces it, if `func` is the gate.
+///
+/// Phoenix decides whether a profile's banner (and the hexagon perks modal's) plays without the
+/// pointer on it with one small function of the media policy,
+/// `(policy, hover_only: bool, hovered: bool) -> bool`:
+///
+/// ```text
+/// mov ebx, r8d                ; hovered
+/// mov al, byte [rcx + 0x15]   ; the policy's "animation off" byte
+/// or dl, al                   ; hover_only, or off
+/// je policy                   ; neither: ask the policy
+/// xor al, 1
+/// and bl, al                  ; hovered, unless off
+/// jmp done
+/// policy:
+/// call resolve                ; the policy's effective flags
+/// cmp byte [flags + 0xd], 1   ; GIFs autoplay (`gif_auto_play`)
+/// jne done
+/// mov bl, byte [policy + 0x12]
+/// done:
+/// mov eax, ebx
+/// ```
+///
+/// The profile header passes `hover_only` for the DM's user profile panel while the panel is not
+/// hovered, so its banner keeps the still picture there whatever the policy says (#1010); every
+/// other caller passes `false`. `or dl, al` becomes `test al, al` (with a `nop` if shorter): the
+/// branch then depends on the "off" byte alone, as it does for those other callers, and the
+/// panel's banner follows the policy (with AlwaysAnimate on, `gif_auto_play` answers true).
+/// `rbx`, `hovered` and the "off" path are left as they are.
+fn hover_gate_or(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, Vec<u8>)> {
+    use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind, Register};
+    if !matches!(ix.isa, Isa::X86_64 { .. }) || func.size() > GATE_MAX {
+        return None;
+    }
+    let mut calls = func.calls();
+    calls.dedup();
+    if calls.len() != 1 {
+        return None;
+    }
+    let (policy, hover_only) = (ix.isa.arg(0)?, ix.isa.arg(1)?);
+    let gpr = |r: Register| {
+        let full = r.full_register();
+        full.is_gpr64().then(|| full.number() as u8)
+    };
+    let byte_reg = |r: Register| {
+        r.size() == 1 && !matches!(r, Register::AH | Register::CH | Register::DH | Register::BH)
+    };
+    let code = ix.image.read(func.start, func.size())?;
+    let mut decoder = Decoder::with_ip(64, code, func.start as u64, DecoderOptions::NONE);
+    // The register holding the policy's byte, once loaded.
+    let mut off = None;
+    for _ in 0..GATE_HEAD {
+        if !decoder.can_decode() {
+            break;
+        }
+        let insn = decoder.decode();
+        if insn.mnemonic() == Mnemonic::Mov
+            && insn.op0_kind() == OpKind::Register
+            && insn.op1_kind() == OpKind::Memory
+            && byte_reg(insn.op0_register())
+            && insn.memory_index() == Register::None
+            && gpr(insn.memory_base()) == Some(policy)
+        {
+            off = gpr(insn.op0_register());
+            continue;
+        }
+        if insn.mnemonic() != Mnemonic::Or {
+            continue;
+        }
+        let loaded = off?;
+        let regs = insn.op0_kind() == OpKind::Register && insn.op1_kind() == OpKind::Register;
+        if !regs
+            || !byte_reg(insn.op0_register())
+            || !byte_reg(insn.op1_register())
+            || gpr(insn.op0_register()) != Some(hover_only)
+            || gpr(insn.op1_register()) != Some(loaded)
+        {
+            return None;
+        }
+        // The `or` decides the branch right after it.
+        if !decoder.can_decode() || decoder.decode().mnemonic() != Mnemonic::Je {
+            return None;
+        }
+        // `test r8, r8`: `84 /r` with both operands the loaded register, a REX prefix for
+        // `spl`..`dil` and `r8b`..`r15b`.
+        let low = loaded & 7;
+        let mut test = Vec::with_capacity(3);
+        if loaded >= 4 {
+            test.push(0x40 | if loaded >= 8 { 0b101 } else { 0 });
+        }
+        test.extend([0x84, 0xC0 | (low << 3) | low]);
+        let len = insn.len();
+        if test.len() > len {
+            return None;
+        }
+        test.resize(len, 0x90);
+        return Some((insn.ip() as usize, test));
+    }
+    None
+}
+
+/// The hover gate (see [`hover_gate_or`]): the one callee of the profile header, the function
+/// loading [`HEADER_BANNER`], shaped as the gate. x86-64 only.
+pub fn hover_gate(ix: &Index<'_>) -> Found<usize> {
+    if !matches!(ix.isa, Isa::X86_64 { .. }) {
+        return Err("the hover gate is read on x86-64 only".into());
+    }
+    let header = ix.literal(HEADER_BANNER).one("the profile header")?;
+    let mut gates = header
+        .calls()
+        .into_iter()
+        .filter(|&callee| {
+            ix.func(callee)
+                .ok()
+                .and_then(|f| hover_gate_or(ix, &f))
+                .is_some()
+        })
+        .collect::<Vec<_>>();
+    gates.sort_unstable();
+    gates.dedup();
+    crate::one("the banner's hover gate", &gates)
+}
+
+/// AlwaysAnimate on the DM's user profile panel (#1010): the hover gate's `or` made a `test`, so
+/// the panel's banner plays without the pointer on it, as on the other profile surfaces.
+pub fn hover_patch(ix: &Index<'_>) -> Found<CodePatch> {
+    let gate = hover_gate(ix)?;
+    let (site, test) =
+        hover_gate_or(ix, &ix.func(gate)?).ok_or_else(|| format!("{gate:#x} is no hover gate"))?;
+    CodePatch::at(ix, site, &test)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
