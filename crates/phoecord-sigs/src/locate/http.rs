@@ -324,6 +324,8 @@ struct RequestWalk {
     frame: HashMap<isize, Held>,
     /// The end of the furthest request byte read or written.
     end: usize,
+    /// Which 16-byte blocks of the request's headers (`HEADER_MAP_SIZE`) a vector load has read.
+    headers_read: u8,
 }
 
 impl RequestWalk {
@@ -365,6 +367,13 @@ impl RequestWalk {
             .reg(moved.base)
             .and_then(|held| held.offset(moved.offset));
         self.touch(at, moved.len);
+        if let (true, Some(Held::Field(from))) = (moved.load, at)
+            && from < HEADER_MAP_SIZE
+        {
+            for block in from / 16..(from + moved.len).div_ceil(16).min(HEADER_MAP_SIZE / 16) {
+                self.headers_read |= 1 << block;
+            }
+        }
         match (moved.load, moved.len, at) {
             (true, 16, Some(Held::Field(at))) => self.vregs[moved.vreg] = Some(at),
             (true, ..) => self.vregs[moved.vreg] = None,
@@ -607,6 +616,7 @@ fn vector_move(image: &Image<'_>, step: &Step) -> Option<VectorMove> {
                 _ if word & 0xFFE0_0C00 == 0x3C80_0000 => (false, unscaled, 16),
                 _ if word & 0xFFE0_0C00 == 0x3CC0_0000 => (true, unscaled, 16),
                 _ if word & 0xFFC0_0000 == 0xAD00_0000 => (false, pair, 32),
+                _ if word & 0xFFC0_0000 == 0xAD40_0000 => (true, pair, 32),
                 _ => return None,
             };
             Some(VectorMove {
@@ -701,12 +711,16 @@ fn request_layout(ix: &Index<'_>, steps: &[Step]) -> Found<RequestLayout> {
         vregs: [None; 32],
         frame: HashMap::new(),
         end: 0,
+        headers_read: 0,
     };
     walk.set(req, Some(Held::Field(0)));
     walk.set(isa.sp(), Some(Held::Frame(0)));
     let mut last_call = None;
     let mut method_url = None;
     let mut dispatches = Vec::new();
+    // 2.0.101652 on arm64 turns the body's tag into its variant's index with `sub x, tag, #2`
+    // and branches on it with compares, where older builds index a jump table.
+    let mut ladders = Vec::new();
     for (at, step) in steps.iter().enumerate() {
         let copies_headers = |from: Reg, count: Reg, unit: u64| {
             walk.reg(from) == Some(Held::Field(0))
@@ -733,8 +747,20 @@ fn request_layout(ix: &Index<'_>, steps: &[Step]) -> Found<RequestLayout> {
                 _ => None,
             }));
         }
+        if let Op::Offset { base, offset, .. } = step.op
+            && let Some(Held::Value(field)) = walk.reg(base)
+            && offset < 0
+            && matches!(isa, Isa::Aarch64)
+        {
+            ladders.push((field, offset.unsigned_abs() as u64));
+        }
         if let Some(moved) = vector_move(ix.image, step) {
             walk.vector(moved);
+        }
+        // 2.0.101652 on arm64 moves the headers with six vector loads instead of calling a copy.
+        let all_read = (1 << (HEADER_MAP_SIZE / 16)) - 1;
+        if matches!(isa, Isa::Aarch64) && walk.headers_read == all_read && method_url.is_none() {
+            method_url = Some(last_call);
         }
         let niche = walk.niche(ix.image, step);
         walk.step(isa, step);
@@ -748,6 +774,9 @@ fn request_layout(ix: &Index<'_>, steps: &[Step]) -> Found<RequestLayout> {
             "the request call takes {method_url:x?}, not a method and URL"
         ));
     };
+    if dispatches.is_empty() {
+        dispatches = ladders;
+    }
     dispatches.sort_unstable();
     dispatches.dedup();
     let [(body, empty_tag)] = dispatches[..] else {
