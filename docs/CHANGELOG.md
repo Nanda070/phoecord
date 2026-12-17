@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS: the release `.dmg` opens with its window layout again (background, the app and Applications icons placed, window size). CI builds the .dmg without driving Finder, so the volume had the background picture but no `.DS_Store`, and the window came up as a plain list; `sign-macos.sh` now puts the saved `.DS_Store` in when the volume has none.
+
 ## [1.3.6] - 2026-12-17
 
 StickerPaste: a picked sticker goes with your next message; StreamerModeOnStream, NoOnboardingDelay and BetterSettings work again on Windows 2.0.x; AlwaysAnimate plays the DM profile panel's banner (thanks FedericoDalessandro); Canary 2.0.101917 opens without early access again; Linux and macOS fixes.
