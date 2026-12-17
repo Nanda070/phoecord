@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS (Apple Silicon): Stable 2.0.101652 again finds the HTTP transport and the host allocator, which every later locator (chat bar, message hooks, toasts) builds on. The arm64 send now moves the request's headers with vector loads and dispatches on the body's tag with compares; both are read. Found by `phoecord sigs` on the 101652 build; nothing else of 101652 is found yet.
+
 ## [1.3.6] - 2026-12-17
 
 StickerPaste: a picked sticker goes with your next message; StreamerModeOnStream, NoOnboardingDelay and BetterSettings work again on Windows 2.0.x; AlwaysAnimate plays the DM profile panel's banner (thanks FedericoDalessandro); Canary 2.0.101917 opens without early access again; Linux and macOS fixes.
