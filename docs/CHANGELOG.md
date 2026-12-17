@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- macOS (Apple Silicon): BetterRoleDot's dots are drawn under the roles in a profile. The roles section's builder is found on arm64 through its toggle and wrapped with the wide stubs, and the viewed user's id is read at the offset Windows 2.0.101321 uses. Not seen on screen yet.
 - StickerPaste (`[plugins.sticker_paste]`, off by default, P.44): a sticker you pick in the picker is no longer sent on its own; it waits and goes with your next message in that channel (text or files), so sticker and text arrive as one message, as with Vencord's plugin. A notice only you see stands in for the sticker until then, and picking again replaces it. There is no sticker chip in the chat box, and restarting PhoeCord drops a held sticker. Not checked live yet
 
 ### Fixed
