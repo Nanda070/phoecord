@@ -11,7 +11,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
-- macOS (Apple Silicon) 2.0.101652: the message context menu builder is found (it loads the message's pointer into the first argument for the clone call), which brings the message, user, channel and server menu rows back: 4 locator rows more. 2.0.101321 locates the same functions as before.
+- macOS (Apple Silicon) 2.0.101652: the message context menu builder is found (it loads the message's pointer into the first argument for the clone call), which brings most of the message, user, channel and server menu rows back. 2.0.101321 locates the same functions as before.
 
 - PhoeCord Portable: a launch that stalled left no trace. Portable mode now writes `data\phoecord\portable.log` from the first line on (every step, the proxy address, the certificate check, the client's start, a warning when the client has not reached the proxy after 30 s, panics), so one file says where it stopped. The Windows certificate window (`certutil -addstore`) is waited for at most 120 s and then the launch fails with a message instead of waiting forever; a failed portable launch shows a window with the error and the log's name; a portable launch no longer downloads a Phoenix build of another release before the start (the folder's own Phoenix starts); double-clicking `phoecord.exe` in `app\` says to start `PhoeCord Portable.exe` instead of flashing a console.
 - MentionAvatars (Linux x86-64): round the picture in ordinary messages too, not just reply previews. The avatar and `@name` share one highlight. Hovering the picture no longer opens the custom emoji tooltip.
