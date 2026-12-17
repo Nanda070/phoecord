@@ -90,6 +90,8 @@ pub mod profile_roles;
 #[cfg(desktop_locators)]
 pub mod rail;
 #[cfg(desktop_locators)]
+pub mod reaction_nodes;
+#[cfg(desktop_locators)]
 pub mod reactions;
 #[cfg(desktop_locators)]
 pub mod ready;
