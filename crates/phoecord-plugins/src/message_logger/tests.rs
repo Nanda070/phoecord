@@ -1430,3 +1430,14 @@ fn delete_style_off_keeps_no_deleted_message() {
     delete(&p, &mut h, 121, 8);
     assert!(!marks.ids().is_empty());
 }
+
+#[test]
+fn edit_history_decides_whether_edits_are_kept() {
+    assert!(!keeps_edits(Some("off"), true));
+    for v in ["link", "below", "above", " Above "] {
+        assert!(keeps_edits(Some(v), false), "{v}");
+    }
+    // Unset: the earlier switch, so an old config with it off stays off.
+    assert!(keeps_edits(None, true));
+    assert!(!keeps_edits(None, false));
+}

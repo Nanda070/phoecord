@@ -16,7 +16,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Changed
 
-- MessageLogger: the switch "Keep deleted messages, in red" and the choice "Deleted message style" are one choice now, "Deleted messages" (`deleteStyle`): `off` (keep none), `overlay` (red background, the default) or `text` (red text). A config saved with the old switch (`keepDeleted` / `logDeletes`) off and no `deleteStyle` stays off; picking a style turns it back on. Read at client start.
+- MessageLogger: the settings page is shorter. "Keep deleted messages, in red" and "Deleted message style" are one choice, "Deleted messages" (`deleteStyle`: `off`, `overlay` (red background, the default) or `text` (red text)). "Keep edit history", "Show edit history inline" and "Edit history style" are one choice, "Edit history" (`editHistory`: `off`, `link` (behind a "History" link, the default), `below` or `above`). "Collapse deleted messages" follows the deleted choice, the removed-attachments, ignore and storage rows have short labels, and "Messages remembered" and "Write messages.jsonl" (`cache_size`, `write_log`) are left to `config.toml`. Old configs keep working: when the new key is unset, the earlier `keepDeleted` / `logDeletes`, `keepEdits` / `show_edits`, `inlineEdits` and `editStyle` still decide (a switch that was off stays off); picking a value on the page writes the new key, which then wins. Read at client start.
 
 ### Fixed
 
