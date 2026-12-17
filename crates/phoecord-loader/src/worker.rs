@@ -606,7 +606,7 @@ pub fn prepare_macos_views(
         .filter(|layout| layout.profile_known())
         // 2.0.101321's viewed user id is read live on Windows; the others the probe finds.
         .or_else(|| {
-            (version == "2.0.101321").then(|| crate::hooks::view_layout::ViewLayout {
+            (version == "2.0.101321").then_some(crate::hooks::view_layout::ViewLayout {
                 profile_user: 0x718,
                 member_user: 0,
                 member_element: 0,
