@@ -335,7 +335,7 @@ fn cx_new(ix: &Index<'_>, ctor: usize, inner: usize, name: &str) -> Found<CxNew>
     // locals through a copy of `sp`.
     let most = match ix.isa {
         Isa::Aarch64 if ix.image.format == Format::Pe => 0x200,
-        Isa::Aarch64 => 0x160,
+        Isa::Aarch64 => 0x3c0,
         _ => 0x260,
     };
     let (Some(app), Some(window), Some(third)) =
