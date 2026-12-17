@@ -55,6 +55,9 @@ pub fn avatar_item(user: u64) -> [u8; ITEM] {
 #[cfg(all(native_hooks, target_arch = "x86_64"))]
 pub use install::{Fns, attach, installed, prepare, prepare_configured};
 
+#[cfg(all(native_hooks, target_arch = "x86_64", target_os = "linux"))]
+mod round;
+
 #[cfg(all(native_hooks, target_arch = "x86_64"))]
 mod install {
     use super::{ITEM, avatar_item, user_of};
@@ -158,7 +161,28 @@ mod install {
             log.log(&format!("{id}: not installed ({e})"));
             return None;
         }
+        #[cfg(target_os = "linux")]
+        if !crate::hooks::skip::skipped("mention_round")
+            && scan.element_layout().is_ok()
+            && let Some(img) = scan
+                .structural
+                .and_then(|s| s.targets.tweaks.img.as_ref().ok())
+            && let Some(at) = img.inline_media
+        {
+            // SAFETY: the optional renderer and Img style slot were located in this build.
+            match unsafe { super::round::prepare(set, base + at, img.style_box) } {
+                Ok(()) => log.log("mention_avatars: prepared round inline images"),
+                Err(e) => log.log(&format!(
+                    "mention_avatars: keeping native emoji sizing ({e})"
+                )),
+            }
+        }
         Some(m)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn model() -> Option<&'static Avatars> {
+        STATE.get().map(|s| s.model.as_ref())
     }
 
     /// Report success only after both hooks went in.

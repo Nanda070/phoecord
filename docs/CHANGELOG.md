@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- MentionAvatars (Linux x86-64): user mentions now show a round, text-sized picture with a small gap before the name. Custom emoji keep their normal shape.
+
 ## [1.3.5] - 2026-12-17
 
 Canary 2.0.101828 starts with plugins on Windows; PlainFolderIcon no longer crashes Discord; RoleColorEverywhere colours the member list's role headers; FakeNitro keeps a Nitro theme picked without Nitro (thanks storgephobia); themes reach menus and popouts; many on-screen plugins on macOS.
