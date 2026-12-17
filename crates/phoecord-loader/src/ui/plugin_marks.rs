@@ -30,6 +30,8 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("no_system_badge", "1.2.0"),
     ("sticker_paste", "1.3.6"),
     ("better_upload_button", "1.3.7"),
+    ("ignore_calls", "1.3.7"),
+    ("stream_codec_selector", "1.3.7"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.
@@ -37,7 +39,7 @@ const RECENT_RELEASES: usize = 3;
 
 /// Every release from 1.2.0 on, oldest first; the running version need not be in it yet.
 const RELEASES: &[&str] = &[
-    "1.2.0", "1.3.0", "1.3.1", "1.3.2", "1.3.3", "1.3.4", "1.3.5", "1.3.6",
+    "1.2.0", "1.3.0", "1.3.1", "1.3.2", "1.3.3", "1.3.4", "1.3.5", "1.3.6", "1.3.7",
 ];
 
 fn parse(version: &str) -> Option<(u32, u32, u32)> {
