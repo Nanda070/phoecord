@@ -508,18 +508,23 @@ mod tests {
                 .rel(&[0xE9], TEXT + other * SLOT),
             Code::new(other).raw(&[0xC3]),
         ];
+        let mut data = vec![0u8; 0x80];
+        data[..GIF_ACTION.len()].copy_from_slice(GIF_ACTION);
+        data[0x10..0x10 + EMOJI_ACTION.len()].copy_from_slice(EMOJI_ACTION);
+        build(&funcs, data)
+    }
+
+    /// The stand-in image of `funcs`, one per slot, and `data`.
+    fn build(funcs: &[Code], data: Vec<u8>) -> Image<'static> {
         let mut text = vec![0xCCu8; funcs.len() * SLOT];
         let mut pdata = Vec::new();
-        for f in &funcs {
+        for f in funcs {
             let off = f.at - TEXT;
             text[off..off + f.bytes.len()].copy_from_slice(&f.bytes);
             pdata.extend(((f.at - BASE) as u32).to_le_bytes());
             pdata.extend(((f.at + f.bytes.len() - BASE) as u32).to_le_bytes());
             pdata.extend(0u32.to_le_bytes());
         }
-        let mut data = vec![0u8; 0x80];
-        data[..GIF_ACTION.len()].copy_from_slice(GIF_ACTION);
-        data[0x10..0x10 + EMOJI_ACTION.len()].copy_from_slice(EMOJI_ACTION);
         let len = pdata.len();
         let seg = |addr, bytes: Vec<u8>, executable| Segment {
             addr,
@@ -593,5 +598,66 @@ mod tests {
         let ix = index(true);
         assert!(getters(ix).is_err());
         assert!(emoji_patch(ix).is_err());
+    }
+
+    /// Where the header's id template sits.
+    const HEADER_AT: usize = DATA + 0x20;
+
+    /// The hover gate as Stable 2.0.101652 compiles it, `or` at `+0xd`, calling `resolve`; `or`
+    /// is the two bytes of its `or`.
+    fn gate(slot: usize, or: [u8; 2], resolve: usize) -> Code {
+        Code::new(slot)
+            .raw(&[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x44, 0x89, 0xC3])
+            .raw(&[0x8A, 0x41, 0x15])
+            .raw(&or)
+            .raw(&[0x74, 0x06, 0x34, 0x01, 0x20, 0xC3, 0xEB, 0x1C])
+            .raw(&[0x48, 0x89, 0xCE, 0x48, 0x8D, 0x7C, 0x24, 0x28])
+            .raw(&[0x48, 0x89, 0xF9, 0x48, 0x89, 0xF2])
+            .call(resolve)
+            .raw(&[0x80, 0x7F, 0x0D, 0x01, 0x75, 0x03, 0x8A, 0x5E, 0x12])
+            .raw(&[0x89, 0xD8, 0x48, 0x83, 0xC4, 0x40, 0x5B, 0x5F, 0x5E, 0xC3])
+    }
+
+    /// The header loading its id template and calling a decoy policy helper (`cmp byte [rcx +
+    /// 0x15], 0` and a call, no `or`) and the gate, whose `or` is `or`.
+    fn gate_index(or: [u8; 2]) -> &'static Index<'static> {
+        let (header, decoy, gate_at, resolve) = (0, 1, 2, 3);
+        let funcs = vec![
+            Code::new(header)
+                .lea(HEADER_AT)
+                .call(decoy)
+                .call(gate_at)
+                .raw(&[0xC3]),
+            Code::new(decoy)
+                .raw(&[0x80, 0x79, 0x15, 0x00, 0x74, 0x03, 0x31, 0xC0, 0xC3])
+                .call(resolve)
+                .raw(&[0xC3]),
+            gate(gate_at, or, resolve),
+            Code::new(resolve).raw(&[0xC3]),
+        ];
+        let mut data = vec![0u8; 0x80];
+        data[0x20..0x20 + HEADER_BANNER.len()].copy_from_slice(HEADER_BANNER);
+        let image = Box::leak(Box::new(build(&funcs, data)));
+        Box::leak(Box::new(Index::new(image, Isa::X86_64 { win64: true })))
+    }
+
+    #[test]
+    fn the_hover_gate_is_the_headers_callee_that_ors_hover_only_with_the_off_byte() {
+        // `or dl, al`.
+        let ix = gate_index([0x08, 0xC2]);
+        assert_eq!(hover_gate(ix), Ok(TEXT + 2 * SLOT));
+        let patch = hover_patch(ix).unwrap();
+        assert_eq!((patch.site, patch.len), (TEXT + 2 * SLOT + 0xd, 2));
+        assert_eq!(patch.shipped[..2], [0x08, 0xC2]);
+        // `test al, al`.
+        assert_eq!(patch.patched[..2], [0x84, 0xC0]);
+    }
+
+    #[test]
+    fn an_or_into_another_register_is_no_gate() {
+        // `or al, dl`: the result would land in the policy's byte, not in `hover_only`.
+        let ix = gate_index([0x08, 0xD0]);
+        assert!(hover_gate(ix).is_err());
+        assert!(hover_patch(ix).is_err());
     }
 }
