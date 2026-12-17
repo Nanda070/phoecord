@@ -1,8 +1,8 @@
 # Settings tab labels (Sunbird's settings)
-setting-keep-deleted = Сохранять удалённые сообщения, красным
 setting-keep-edits = Хранить историю правок (прежние версии под изменённым сообщением)
 setting-keep-attachments = Сохранять убранные вложения (оставлять на месте вложения, убранные при правке)
-setting-delete-style = Вид удалённого сообщения (нужен перезапуск клиента)
+setting-delete-style = Удалённые сообщения (нужен перезапуск клиента)
+setting-delete-style-option-off = Выкл. (не сохранять)
 setting-delete-style-option-overlay = Подложка (красный фон)
 setting-delete-style-option-text = Текст (красный текст)
 setting-inline-edits = Показывать историю правок в сообщении (нужен перезапуск клиента)

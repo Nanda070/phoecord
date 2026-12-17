@@ -9,6 +9,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - BetterUploadButton (`[plugins.better_upload_button]`, off by default, Windows x64, restart needed, P.28): a click on the chat box's "+" opens the file dialog; Shift+click opens the menu, as Vencord's right click does (Phoenix's "+" takes only the left button). The menu shows for a moment before the dialog.
 - MessageLogger: a new setting, "Edit history style" (`editStyle`), says where an edited message's earlier versions go. `below`, the default, keeps them under the message, small and muted, as before. `above` draws them as Vencord does: above the current text, oldest first, at the message's text size, slightly faded, each with "(edited)". Read at client start (restart after changing it); `loader.log` says which one the rows read (`message rows: MessageLogger editStyle = above`). Not checked live yet.
 
+### Changed
+
+- MessageLogger: the switch "Keep deleted messages, in red" and the choice "Deleted message style" are one choice now, "Deleted messages" (`deleteStyle`): `off` (keep none), `overlay` (red background, the default) or `text` (red text). A config saved with the old switch (`keepDeleted` / `logDeletes`) off and no `deleteStyle` stays off; picking a style turns it back on. Read at client start.
+
 ### Fixed
 
 - macOS (Apple Silicon) 2.0.101652: PhoeCord's text fields on its settings pages are found again (the client's field builders grew past the size the locator allowed, and the input's builder has two identical copies). 2.0.101321 locates the same functions as before.

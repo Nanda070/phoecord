@@ -624,12 +624,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
         ],
         "message_logger" => vec![
             SettingSpec::new(
-                "keepDeleted",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-keep-deleted",
-            ),
-            SettingSpec::new(
                 "keepEdits",
                 SettingKind::Bool,
                 Val::Bool(true),
@@ -643,7 +637,11 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             ),
             SettingSpec::choice(
                 "deleteStyle",
-                vec![Val::Str("overlay".into()), Val::Str("text".into())],
+                vec![
+                    Val::Str("off".into()),
+                    Val::Str("overlay".into()),
+                    Val::Str("text".into()),
+                ],
                 Val::Str("overlay".into()),
                 "setting-delete-style",
             ),
