@@ -599,7 +599,19 @@ pub fn prepare_macos_views(
     // The roles section's builder on arm64 reads eight register arguments and six stack words
     // (the window the last, the app before it), so it goes through the wide stubs.
     view_wrap::set_args(crate::found::View::ProfileRoles, 14, 13);
-    role_dots_surface(&mut hooks, scan, base, log);
+    // The profile's user id sits at the same place in the view on every ISA (a Rust struct's
+    // layout does not depend on it); 2.0.101321's is read live on Windows.
+    match crate::hooks::view_layout::for_build(Some(scan.build)) {
+        Some(layout) if layout.profile_known() => {
+            crate::hooks::view_layout::set_current(layout);
+            log.log(&format!(
+                "view layout: build {} (profile user at {:#x})",
+                scan.build, layout.profile_user
+            ));
+            role_dots_surface(&mut hooks, scan, base, log);
+        }
+        _ => log.log("role dots: off (the viewed user's offset is not known on this build)"),
+    }
     #[cfg(target_arch = "aarch64")]
     prepare_mac_panel_stack(set, scan, base, log);
     title_bar_surface(&mut hooks, scan, base, log);
