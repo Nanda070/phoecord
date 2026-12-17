@@ -136,6 +136,8 @@ pub enum Setting {
     Language,
     Upstream,
     FullReady,
+    /// `[phoenix] no_expiry`.
+    NoExpiry,
     /// NoTrack on or off: Vencord's "Block Discord Analytics".
     Analytics,
     /// `[update] auto`, as the installer window's switch.
@@ -303,6 +305,16 @@ pub fn page(config: &Config, ui: &dyn Fn(&str) -> String) -> Page {
             restart_note: Some(ui("phoenix-pc-needs-restart")),
             warning: None,
         },
+        Field {
+            setting: Setting::NoExpiry,
+            label: ui("phoenix-pc-no-expiry"),
+            hint: Some(ui("phoenix-pc-no-expiry-hint")),
+            input: Input::Switch {
+                on: config.phoenix.no_expiry,
+            },
+            restart_note: Some(ui("phoenix-pc-needs-restart")),
+            warning: None,
+        },
     ];
     Page {
         title: ui("phoenix-pc-title"),
@@ -322,6 +334,7 @@ pub enum Edit {
     /// The text of the field; blank unsets it.
     Upstream(String),
     FullReady(bool),
+    NoExpiry(bool),
     Analytics(bool),
     AutoUpdate(bool),
     Transport(PhoenixTransport),
@@ -371,6 +384,7 @@ pub fn apply(config: &mut Config, edit: &Edit) -> Result<(), EditError> {
             config.upstream = (!s.is_empty()).then(|| s.to_string());
         }
         Edit::FullReady(on) => config.phoenix.full_ready = *on,
+        Edit::NoExpiry(on) => config.phoenix.no_expiry = *on,
         Edit::Analytics(on) => config
             .set_enabled("no_track", *on)
             .map_err(|e| EditError::Config(format!("{e:#}")))?,

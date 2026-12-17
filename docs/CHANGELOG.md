@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- macOS (Apple Silicon): `[phoenix] no_expiry` (a switch on the PhoeCord settings page, off by default) keeps a Discord build running after its expiry. Discord stops a Phoenix build 14 days after its stamp ("Build expired", a nag 7 days before); with the switch on, the loader writes the build's own "not expiring" tail over the expiry state. Needs a restart. Windows and Linux are not wired yet.
+
 ## [1.3.6] - 2026-12-17
 
 StickerPaste: a picked sticker goes with your next message; StreamerModeOnStream, NoOnboardingDelay and BetterSettings work again on Windows 2.0.x; AlwaysAnimate plays the DM profile panel's banner (thanks FedericoDalessandro); Canary 2.0.101917 opens without early access again; Linux and macOS fixes.
