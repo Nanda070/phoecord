@@ -222,7 +222,7 @@ Source: `docs/phase-2/ai/ledger.md`, decisions: 150.
 
 ## Phase 2 plugins
 
-Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 44.
+Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 45.
 
 - Ruling: the plugins written from scratch get their own plan, `docs/phase-2-plugins/`, one task per plugin; the plugins of Phase 3's stage 3.2 (3.2.1–3.2.6, the ones not done or ported) move here; the rest of 2.4.16 and 2.4.24 moves here too (owner Nanda, 2026-12-07, "все плагины что остались -- удаляем из phase2 и делаем план Phase2-plugins и переносим туда ... если в phase3 есть плагины то перенеси их тоже в phase2-plugins" (translated: "all the plugins that are left: remove them from phase2, make a plan Phase2-plugins and move them there ... if phase3 has plugins, move them to phase2-plugins too")) — why: one place for the plugin work, apart from the ported plugins — risk: none
 - Ruling: the v1.0 tasks of this plan are assigned by surface: ken the profile and Friends (P.1–P.4), meeeooooowwwwwww the message rows, chat input and the rail and DM list (P.5–P.8, P.10, P.14), jinjer media (P.15–P.16), ctyzc menus, windows and settings pages (P.17–P.23), buslan voice (P.24–P.25); the `1.x` tasks are not assigned yet (owner Nanda, 2026-12-07, "все распределение подтверждаю" (translated: "I confirm the whole assignment")) — why: each developer takes the surface he already hooked — risk: meeeooooowwwwwww also has 2.4.15 and 2.4.25, buslan said his own project leaves him little time
@@ -268,6 +268,7 @@ Source: `docs/phase-2-plugins/ai/ledger.md`, decisions: 44.
 - Ruling: P.96 Translate's hover bar button goes to matvee (owner Nanda, 2026-12-17, "назначь на кого-то кто делал изначально translate (если это phphken то не назначай и выбери другого)") - why: matvee ported Translate's data part and does his own RE; ken built its UI but is out by the owner's word - risk: the hover bar is the client's own native view, a new locator per build
 - Ruling: P.97 RoleColorEverywhere's `voiceUsers` goes to matvee (owner Nanda, 2026-12-17, "Da" to "завести задачу на voiceUsers и назначить на matvee?") - why: he built the member list headers on the same names model and his own locators - risk: the voice row is the client's native view, a new locator per build
 - Ruling: P.44 StickerPaste is done as "hold and attach" (owner Nanda, 2026-12-17, "Придержать и прицепить" (translated: "hold and attach")) - why: same effect as Vencord's (sticker and text in one message) for little work - risk: the chat box shows no sticker, only a notice; a held sticker is lost if Discord restarts before the next message
+- Ruling: P.28 BetterUploadButton opens the "+" menu on Shift+click, a plain click opens the file dialog (owner Nanda, 2026-12-17, "Да, Shift+клик" (translated: "yes, Shift+click")) - why: Phoenix's "+" reacts to the left button only, so Vencord's right click has no place there - risk: a hidden gesture; the plugin's description says it
 
 ## Phase 3. After v1.0
 
