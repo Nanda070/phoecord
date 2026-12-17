@@ -212,7 +212,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "MessageLogger: how do I get red text, and where is the edit history?",
-          a: "Open PhoeCord's **Plugins** page, MessageLogger's settings. **Deleted message style** is `overlay` by default (the message stays in place under a dim red tint, as in Vencord); choose `text` for red text. **Show edit history inline** (off by default) puts earlier versions of an edited message above its text, muted; **Collapse deleted messages** folds deleted ones. These are read when the client starts, so restart Discord after changing them. Your own deleted messages stay too, and a kept message never pings you.",
+          a: "Open PhoeCord's **Plugins** page, MessageLogger's settings. **Deleted message style** is `overlay` by default (the message stays in place under a dim red tint, as in Vencord); choose `text` for red text. **Show edit history inline** (off by default) shows the earlier versions of an edited message without a click; **Edit history style** puts them under the message, small and muted (`Below`, the default), or above its text at full size, faded, as Vencord does (`Above`); **Collapse deleted messages** folds deleted ones. These are read when the client starts, so restart Discord after changing them. Your own deleted messages stay too, and a kept message never pings you.",
         },
         {
           q: "How do PinDMs categories work?",
@@ -538,7 +538,7 @@ export const FAQ: Bi<Category[]> = {
         },
         {
           q: "MessageLogger: как получить красный текст и где история правок?",
-          a: "Откройте страницу **Plugins** в настройках PhoeCord, настройки MessageLogger. **Deleted message style** по умолчанию `overlay` (сообщение остаётся на месте под тусклой красной заливкой, как у Vencord); выберите `text`, чтобы текст был красным. **Show edit history inline** (по умолчанию выключено) показывает прежние версии изменённого сообщения над его текстом, приглушённо; **Collapse deleted messages** сворачивает удалённые. Эти настройки читаются при старте клиента, так что после изменения перезапустите Discord. Ваши удалённые сообщения тоже остаются, а сохранённое сообщение никогда не пингует.",
+          a: "Откройте страницу **Plugins** в настройках PhoeCord, настройки MessageLogger. **Deleted message style** по умолчанию `overlay` (сообщение остаётся на месте под тусклой красной заливкой, как у Vencord); выберите `text`, чтобы текст был красным. **Show edit history inline** (по умолчанию выключено) показывает прежние версии изменённого сообщения без клика; **Edit history style** ставит их под сообщением, мелко и приглушённо (`Below`, по умолчанию), или над его текстом обычным шрифтом, бледнее, как в Vencord (`Above`); **Collapse deleted messages** сворачивает удалённые. Эти настройки читаются при старте клиента, так что после изменения перезапустите Discord. Ваши удалённые сообщения тоже остаются, а сохранённое сообщение никогда не пингует.",
         },
         {
           q: "Как работают категории PinDMs?",

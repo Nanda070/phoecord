@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- MessageLogger: a new setting, "Edit history style" (`editStyle`), says where an edited message's earlier versions go. `below`, the default, keeps them under the message, small and muted, as before. `above` draws them as Vencord does: above the current text, oldest first, at the message's text size, slightly faded, each with "(edited)". Read at client start (restart after changing it); `loader.log` says which one the rows read (`message rows: MessageLogger editStyle = above`). Not checked live yet.
+
 ### Fixed
 
 - PhoeCord Portable: a launch that stalled left no trace. Portable mode now writes `data\phoecord\portable.log` from the first line on (every step, the proxy address, the certificate check, the client's start, a warning when the client has not reached the proxy after 30 s, panics), so one file says where it stopped. The Windows certificate window (`certutil -addstore`) is waited for at most 120 s and then the launch fails with a message instead of waiting forever; a failed portable launch shows a window with the error and the log's name; a portable launch no longer downloads a Phoenix build of another release before the start (the folder's own Phoenix starts); double-clicking `phoecord.exe` in `app\` says to start `PhoeCord Portable.exe` instead of flashing a console.
