@@ -318,7 +318,7 @@ mod install {
     /// `list` is Phoenix's live `Vec<Codec>`, laid out as `state.at` says.
     unsafe fn rewrite(state: &State, list: &RawVec) -> Option<(Vec<u64>, usize)> {
         let at = &state.at;
-        if list.ptr.is_null() || list.len > MOST_CODECS || at.size == 0 || at.size % 8 != 0 {
+        if list.ptr.is_null() || list.len > MOST_CODECS || at.size == 0 || !at.size.is_multiple_of(8) {
             return None;
         }
         // SAFETY: the list holds `len` codecs of `size` bytes.
