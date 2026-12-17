@@ -189,7 +189,7 @@ pub fn default_url(id: u64) -> String {
 }
 
 /// An avatar hash: 32 lowercase hex digits, `a_` first for an animated one.
-fn is_hash(h: &str) -> bool {
+pub(crate) fn is_hash(h: &str) -> bool {
     let hex = h.strip_prefix("a_").unwrap_or(h);
     hex.len() == 32
         && hex
