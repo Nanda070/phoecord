@@ -568,6 +568,14 @@ impl ipc::UiHost for Proxy {
         self.complete_guild(guild)
     }
 
+    fn reactions(&self, message: u64) -> Option<(Vec<phoecord_plugins::who_reacted::Shown>, bool)> {
+        use phoecord_plugins::who_reacted::{PLUGIN_ID, shared_reactors};
+        if !self.cfg().is_enabled(PLUGIN_ID) || self.engine.chain.is_crashed(PLUGIN_ID) {
+            return None;
+        }
+        shared_reactors().show(message)
+    }
+
     fn menu_items(&self) -> Vec<phoecord_loader::ipc::MenuItem> {
         self.engine
             .menu_items()

@@ -55,6 +55,13 @@ pub trait UiHost: Send + Sync {
     fn modal_event(&self, _plugin: &str, _event: phoecord_core::UiEvent<'_>) -> Result<(), String> {
         Err("no plugin chain here".into())
     }
+    /// A visible row can ask the enabled WhoReacted plugin about an already known message.
+    fn reactions(
+        &self,
+        _message: u64,
+    ) -> Option<(Vec<phoecord_plugins::who_reacted::Shown>, bool)> {
+        None
+    }
     /// Every plugin the settings tab lists (2.3.3), labels in the user's language.
     fn plugins(&self) -> Vec<ipc::PluginInfo> {
         Vec::new()
@@ -333,6 +340,12 @@ pub fn serve_connection<R: BufRead, W: Write>(
                     break format!("write failed: {e}");
                 }
             }
+            Msg::ReactionsGet { message } => {
+                let snapshot = UI.get().and_then(|ui| ui.reactions(message));
+                if let Err(e) = reply_to(&mut writer, &reactions_reply(message, snapshot)) {
+                    break format!("write failed: {e}");
+                }
+            }
             Msg::MessageClick {
                 id,
                 message,
@@ -439,6 +452,7 @@ pub fn serve_connection<R: BufRead, W: Write>(
             | Msg::CallValue { .. }
             | Msg::ModalOp { .. }
             | Msg::TimeoutValue { .. }
+            | Msg::ReactionsValue { .. }
             | Msg::MenuShowValue { .. }
             | Msg::MenuGatePush { .. }
             | Msg::LoggerPush { .. }
@@ -727,6 +741,30 @@ fn serve_logger<W: Write>(writer: &mut W, marks: &dyn Fn() -> MarkList, tick: Du
     }
 }
 
+/// The plugin limits one message to ten emoji and five validated hashes each, well under
+/// `MAX_LINE`. Unknown messages and a disabled plugin both clear the loader's previous answer.
+fn reactions_reply(
+    message: u64,
+    snapshot: Option<(Vec<phoecord_plugins::who_reacted::Shown>, bool)>,
+) -> Msg {
+    let (shown, pending) = snapshot.unwrap_or_default();
+    let shown = shown
+        .into_iter()
+        .map(|r| ipc::WireReaction {
+            name: r.emoji.name,
+            id: r.emoji.id,
+            animated: r.emoji.animated,
+            count: r.count,
+            avatars: r.avatars,
+        })
+        .collect();
+    Msg::ReactionsValue {
+        message,
+        shown,
+        pending,
+    }
+}
+
 /// Runs MessageClickActions for a click the loader saw and answers with the client's commands
 /// the plugin asked for. A click that ran nothing is said once at info, the rest at debug.
 fn message_click_reply(
@@ -919,6 +957,42 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn who_reacted_answers_an_unknown_row_without_a_route_or_user_data() {
+        let settings = ConfigSettings::new(temp("reactions"));
+        let (end, log, replies) = run(script(&[Msg::ReactionsGet { message: 9 }]), &settings);
+        assert_eq!(end, "closed");
+        assert!(log.is_empty());
+        assert_eq!(
+            replies,
+            [Msg::ReactionsValue {
+                message: 9,
+                shown: vec![],
+                pending: false
+            }]
+        );
+    }
+
+    #[test]
+    fn who_reacted_even_a_full_row_fits_in_one_private_reply() {
+        use phoecord_plugins::who_reacted::{Emoji, MAX_AVATARS, MAX_REACTIONS, Shown};
+        let hash = "a_0123456789abcdef0123456789abcdef";
+        let reaction = Shown {
+            emoji: Emoji {
+                name: "\0".repeat(128),
+                id: Some(u64::MAX),
+                animated: false,
+            },
+            count: u32::MAX,
+            avatars: vec![(u64::MAX, Some(hash.into())); MAX_AVATARS],
+            more: u32::MAX - MAX_AVATARS as u32,
+        };
+        let msg = reactions_reply(u64::MAX, Some((vec![reaction; MAX_REACTIONS], true)));
+        let line = ipc::encode_line(&msg).unwrap();
+        assert_eq!(ipc::decode_line(&line).unwrap(), msg);
+        assert!(!String::from_utf8_lossy(&line).contains("https://"));
     }
 
     #[test]
