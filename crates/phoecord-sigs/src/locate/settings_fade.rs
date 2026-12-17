@@ -18,7 +18,8 @@
 //!
 //! The render is the one function loading the `standard-sidebar-view-fade` id; the byte is the
 //! one compared with zero right before the call that opens the layer through the function loading
-//! `layer-appear`. x86-64 only.
+//! `layer-appear`. On arm64 (macOS) the same three branches are `tbz`/`tbnz`/`cbz` on a stack
+//! byte: the open one becomes a `nop`, the other two a `b`.
 
 use crate::{
     Found,
@@ -58,8 +59,8 @@ pub struct SettingsFade {
 }
 
 pub fn settings_fade(ix: &Index<'_>) -> Found<SettingsFade> {
-    if !matches!(ix.isa, Isa::X86_64 { .. }) {
-        return Err("x86-64 only".to_owned());
+    if !matches!(ix.isa, Isa::X86_64 { .. } | Isa::Aarch64) {
+        return Err("x86-64 and arm64 only".to_owned());
     }
     let ids = loads(ix, SIDEBAR_FADE);
     let id = one("standard-sidebar-view-fade id", &ids)?;
@@ -69,8 +70,12 @@ pub fn settings_fade(ix: &Index<'_>) -> Found<SettingsFade> {
     let steps = render.steps();
     let sidebar = sidebar_gate(&steps, id)?;
     let appear = appear(ix, &render)?;
-    let (flag, open) = open_branch(&steps, appear)?;
-    let close = close_branch(&steps, flag, open)?;
+    let (open, close) = if ix.isa == Isa::Aarch64 {
+        arm64_branches(&steps, &render, appear)?
+    } else {
+        let (flag, open) = open_branch(&steps, appear)?;
+        (open, close_branch(&steps, flag, open)?)
+    };
     Ok(SettingsFade {
         render: render.start,
         open,
@@ -82,6 +87,9 @@ pub fn settings_fade(ix: &Index<'_>) -> Found<SettingsFade> {
 /// The patches that turn the animations off, in the order to write them: open, close, sidebar.
 pub fn fade_patches(ix: &Index<'_>) -> Found<[CodePatch; 3]> {
     let found = settings_fade(ix)?;
+    if ix.isa == Isa::Aarch64 {
+        return arm64_patches(ix, &found);
+    }
     let read = |site: usize| {
         ix.image
             .read(site, 2)
@@ -121,6 +129,150 @@ pub fn fade_patches(ix: &Index<'_>) -> Found<[CodePatch; 3]> {
             ));
         }
     }
+    Ok([open, close, sidebar])
+}
+
+/// `nop`.
+const NOP_ARM64: [u8; 4] = 0xD503_201F_u32.to_le_bytes();
+
+/// The "no motion" byte's two tests on arm64: `ldrb w, [sp, #flag]; tbz w, #0, open` (the layer
+/// opens through the appear spring when the byte is clear) and `ldrb w, [sp, #flag]; tbnz w, #0,
+/// removal` (the layer is taken away at once when it is set). Returns (open, close).
+fn arm64_branches(steps: &[Step], render: &Func<'_>, appear: usize) -> Found<(usize, usize)> {
+    // The spring is reached through a one-instruction thunk, so ask for the calls that end there.
+    let calls = render
+        .calls_at()
+        .into_iter()
+        .filter(|&(_, target)| target == appear)
+        .map(|(site, _)| site)
+        .collect::<Vec<_>>();
+    // Every byte load followed at once by a branch, with the byte's place.
+    let tests = steps
+        .windows(2)
+        .filter_map(|pair| match (pair[0].op, pair[1].op) {
+            (
+                Op::Load {
+                    base,
+                    offset,
+                    size: 1,
+                    ..
+                },
+                Op::Branch(target),
+            ) => Some(((base, offset), pair[1].at, target)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let opens = tests
+        .iter()
+        .filter(|&&(_, _, target)| {
+            // The spring's call follows the branch's target within three instructions.
+            steps
+                .iter()
+                .position(|step| step.at == target)
+                .is_some_and(|at| {
+                    steps[at..steps.len().min(at + 3)]
+                        .iter()
+                        .any(|step| calls.contains(&step.at))
+                })
+        })
+        .collect::<Vec<_>>();
+    let &&(flag, open, _) = one_of(&opens, "layer open branch")?;
+    let closes = tests
+        .iter()
+        .filter(|&&(place, at, target)| {
+            place == flag && at != open && removes_at(steps, target)
+        })
+        .collect::<Vec<_>>();
+    let &&(_, close, _) = one_of(&closes, "layer close branch")?;
+    Ok((open, close))
+}
+
+fn one_of<'a, T>(all: &'a [T], what: &str) -> Found<&'a T> {
+    match all {
+        [one] => Ok(one),
+        [] => Err(format!("{what} matched 0 times")),
+        _ => Err(format!("{what} matched {} times", all.len())),
+    }
+}
+
+/// Whether the block at `target` marks the layer as taken away: `mov w, #2; strb w, [..]`.
+fn removes_at(steps: &[Step], target: usize) -> bool {
+    let Some(at) = steps.iter().position(|step| step.at == target) else {
+        return false;
+    };
+    match steps.get(at..at + 2) {
+        Some([a, b]) => match (a.op, b.op) {
+            (
+                Op::Imm { reg, value: REMOVED },
+                Op::Store {
+                    value: Value::Reg(stored),
+                    size: 1,
+                    ..
+                },
+            ) => reg == stored,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// An unconditional `b` from `site` to `target`.
+fn jump_arm64(site: usize, target: usize) -> Found<[u8; 4]> {
+    let words = (target as isize - site as isize) / 4;
+    if !(-(1 << 25)..(1 << 25)).contains(&words) {
+        return Err(format!("{target:#x} is out of reach of a b at {site:#x}"));
+    }
+    Ok((0x1400_0000_u32 | (words as u32 & 0x03FF_FFFF)).to_le_bytes())
+}
+
+/// The three patches on arm64: the open branch (taken when the byte is clear) becomes a `nop`, so
+/// the layer falls through to its shown values; the close branch (taken when it is set) and the
+/// sidebar's (taken when the layer has no fade) become `b`.
+fn arm64_patches(ix: &Index<'_>, found: &SettingsFade) -> Found<[CodePatch; 3]> {
+    let word = |site: usize| {
+        ix.image
+            .read(site, 4)
+            .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+            .ok_or_else(|| format!("{site:#x} is unmapped"))
+    };
+    // `cbz`/`cbnz` (0x34, 0x35; 0xB4, 0xB5) and `tbz`/`tbnz` (0x36, 0x37; 0xB6, 0xB7): bit 24
+    // tells the "not" form, and `b.eq` is 0x54 with condition 0.
+    let kind = |word: u32| match word >> 24 & 0x7F {
+        0x34 | 0x36 => Some(false),
+        0x35 | 0x37 => Some(true),
+        _ if word & 0xFF00_001F == 0x5400_0000 => Some(false),
+        _ => None,
+    };
+    let steps = ix.func(found.render)?.steps();
+    let target_of = |site: usize| {
+        steps
+            .iter()
+            .find_map(|step| match step.op {
+                Op::Branch(target) if step.at == site => Some(target),
+                _ => None,
+            })
+            .ok_or_else(|| format!("no branch at {site:#x}"))
+    };
+    if kind(word(found.open)?) != Some(false) {
+        return Err("the open branch is not taken when the byte is clear".to_owned());
+    }
+    if kind(word(found.close)?) != Some(true) {
+        return Err("the close branch is not taken when the byte is set".to_owned());
+    }
+    if kind(word(found.sidebar)?) != Some(false) {
+        return Err("the sidebar branch is not taken on a zero".to_owned());
+    }
+    let open = CodePatch::at(ix, found.open, &NOP_ARM64)?;
+    let close = CodePatch::at(
+        ix,
+        found.close,
+        &jump_arm64(found.close, target_of(found.close)?)?,
+    )?;
+    let sidebar = CodePatch::at(
+        ix,
+        found.sidebar,
+        &jump_arm64(found.sidebar, target_of(found.sidebar)?)?,
+    )?;
     Ok([open, close, sidebar])
 }
 
