@@ -14,6 +14,10 @@
 //! (P.82): the same icon on the one-to-one DM of someone in voice (`hooks::voice_dm`). The profile
 //! popout and panel (P.82): a "Voice" section with the channel (`ui::profile`).
 //!
+//! Discord 2.0.x (Windows x64, Sunbird's voice-indicator), where those rows are no views: the
+//! member list's badge after the name (`hooks::member_nodes`) and the DM list's
+//! (`hooks::dm_name`), both from [`Voice::badge_of`]: the client's own voice icons ([`Badge`]).
+//!
 //! Not ported: Vencord's settings (`showInUserProfile`, `showVoiceChannelSectionHeader` and the
 //! rest) and a click that joins or opens the channel. Voice states of servers the proxy has not
 //! seen a `GUILD_CREATE` for are not listed, nor are people already in a DM call at connect time.
