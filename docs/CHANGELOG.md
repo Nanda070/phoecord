@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.3.7] - 2026-12-17
+
+New plugins IgnoreCalls (silence calls from people you pick), StreamCodecSelector and BetterUploadButton; SpotifyTweaks' Listen Along without Premium; voice badges after names in the member and DM lists; export and import of your plugin list; MessageLogger: deleted messages in red text again, a shorter settings page and edit history above the text, as in Vencord (thanks shamstermc); "Show New" lists the new plugins; PhoeCord Portable writes a log and no longer waits silently (thanks schizophrenogenic); macOS 2.0.101652 works again; Polish in the installer's first screens; Linux mention avatars.
+
 ### Added
 
 - IgnoreCalls (`[plugins.ignore_calls]`, off by default; ported from Sunbird's ignore-calls): incoming calls from chosen people or DMs, or from everyone, do not ring. Your id is taken out of the call's `ringing` list in `CALL_CREATE` and `CALL_UPDATE`, so the call stays in its DM and can be joined, it only does not ring; a gateway rewrite, so it is the same on Windows, macOS and Linux. Settings: `all`, `ids` (user or DM channel ids), `notify`. The user menu's "Ignore / stop ignoring calls" adds or removes a person. Not checked live yet.
@@ -21,25 +25,16 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Fixed
 
 - Plugins page: "Show New" lists the plugins that came with the last three releases (and ones not released yet) and keeps them across visits; before, a plugin was new only until the page was first opened after the update, so the filter was empty. Today: StickerPaste and BetterUploadButton.
-
 - macOS (Apple Silicon) 2.0.101652: PhoeCord's text fields on its settings pages are found again (the client's field builders grew past the size the locator allowed, and the input's builder has two identical copies). 2.0.101321 locates the same functions as before.
-- macOS (Apple Silicon) 2.0.101652: the message context menu builder is found (it loads the message's pointer into the first argument for the clone call), which brings the message, user, channel and server menu rows back: 4 locator rows more. 2.0.101321 locates the same functions as before.
 - macOS (Apple Silicon) 2.0.101652: the message context menu builder is found (it loads the message's pointer into the first argument for the clone call), which brings most of the message, user, channel and server menu rows back. 2.0.101321 locates the same functions as before.
 - macOS (Apple Silicon) 2.0.101652: the settings sidebar's row size (the largest immediate before the push's first call, as on Linux) and the page row builder (it copies its 0x60-byte closure with vector moves into a box it allocates, so the box's size is read) are found, which brings back `settings_sidebar_row`, its vtable, `clone_weak` and the sidebar captures. 2.0.101321 locates the same functions as before.
-
 - PhoeCord Portable: a launch that stalled left no trace. Portable mode now writes `data\phoecord\portable.log` from the first line on (every step, the proxy address, the certificate check, the client's start, a warning when the client has not reached the proxy after 30 s, panics), so one file says where it stopped. The Windows certificate window (`certutil -addstore`) is waited for at most 120 s and then the launch fails with a message instead of waiting forever; a failed portable launch shows a window with the error and the log's name; a portable launch no longer downloads a Phoenix build of another release before the start (the folder's own Phoenix starts); double-clicking `phoecord.exe` in `app\` says to start `PhoeCord Portable.exe` instead of flashing a console.
 - MentionAvatars (Linux x86-64): round the picture in ordinary messages too, not just reply previews. The avatar and `@name` share one highlight. Hovering the picture no longer opens the custom emoji tooltip.
 - MessageLogger on Stable 2.0.101652 (Windows): with `deleteStyle = "text"` a deleted message's text is red again; the locator read a pointer the body builder loads first as the message's id, so no message was ever drawn red (the red cover hid it until the cover left the text style). With `editStyle = "above"` an edited message's earlier versions sit between the author's name and the current text instead of above the name. `loader.log`: `body colour: the first message built reads its id at +0x1f8: a message id` and `edits: above the message's text in its body (editStyle above); their room kept above the body`. Not checked live yet.
 - MessageLogger: with `deleteStyle = "text"` ("Text (red text)") a deleted message no longer gets a red overlay over the whole row. The red cover added for pictures in 1.2.0 was drawn in both styles; it is now only in the overlay style, and the text style shows the text in red alone. `loader.log` says which style the rows read (`message rows: MessageLogger deleteStyle = text`). Not checked live yet.
-### Fixed
-
 - macOS (Apple Silicon): Stable 2.0.101652 again finds the HTTP transport and the host allocator, which every later locator (chat bar, message hooks, toasts) builds on. The arm64 send now moves the request's headers with vector loads and dispatches on the body's tag with compares; both are read. Found by `phoecord sigs` on the 101652 build; The native modal (windows and toasts of plugins) is found too: its footer and child pushes read the `Vec` through a pre-indexed load. Most other 101652 locators still miss.
 - Fixed the language button on the installer welcome and terms screens so users can switch back to Polish. The terms themselves remain available in English and Russian.
-### Fixed
-
 - macOS (Apple Silicon): Stable 2.0.101652's "No Access" screen is lifted again. The gate's read there returns a pointer, so the loader makes the sign-in view's compare of the gate state with 2 always equal (`loader.log`: `access_gate: read patched to "no gate ..."`). Checked on screen on a copy of 101652: "No Access" is gone. That build then shows Discord's own "Build expired" screen, which PhoeCord does not change.
-### Fixed
-
 - macOS: the release `.dmg` opens with its window layout again (background, the app and Applications icons placed, window size). CI builds the .dmg without driving Finder, so the volume had the background picture but no `.DS_Store`, and the window came up as a plain list; `sign-macos.sh` now puts the saved `.DS_Store` in when the volume has none.
 - macOS (Apple Silicon): `[phoenix] no_expiry` (a switch on the PhoeCord settings page, off by default) keeps a Discord build running after its expiry. Discord stops a Phoenix build 14 days after its stamp ("Build expired", a nag 7 days before); with the switch on, the loader writes the build's own "not expiring" tail over the expiry state. Needs a restart. Windows and Linux are not wired yet.
 
