@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 use tracing::{Level, Metadata};
 
 pub const FILE: &str = "proxy.log";
+/// Portable mode's own log: always on, info and above, one file for the user to send.
+pub const PORTABLE_FILE: &str = "portable.log";
+const PORTABLE_MAX: u64 = 1024 * 1024;
 /// The log is moved to `proxy.log.old` past this size.
 const MAX: u64 = 8 * 1024 * 1024;
 const REREAD: Duration = Duration::from_secs(1);
@@ -49,6 +52,15 @@ pub fn wanted(meta: &Metadata<'_>) -> bool {
 /// The file for one message; a log that cannot be written is dropped, never an error.
 pub fn writer(data: &Path) -> Box<dyn io::Write> {
     match open(&data.join(FILE), MAX) {
+        Ok(f) => Box::new(f),
+        Err(_) => Box::new(io::sink()),
+    }
+}
+
+/// The writer of [`PORTABLE_FILE`] (a line per message, each opened and closed so nothing is lost
+/// when the process is killed in Task Manager).
+pub fn portable_writer(data: &Path) -> Box<dyn io::Write> {
+    match open(&data.join(PORTABLE_FILE), PORTABLE_MAX) {
         Ok(f) => Box::new(f),
         Err(_) => Box::new(io::sink()),
     }

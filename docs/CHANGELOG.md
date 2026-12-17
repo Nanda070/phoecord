@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- PhoeCord Portable: a launch that stalled left no trace. Portable mode now writes `data\phoecord\portable.log` from the first line on (every step, the proxy address, the certificate check, the client's start, a warning when the client has not reached the proxy after 30 s, panics), so one file says where it stopped. The Windows certificate window (`certutil -addstore`) is waited for at most 120 s and then the launch fails with a message instead of waiting forever; a failed portable launch shows a window with the error and the log's name; a portable launch no longer downloads a Phoenix build of another release before the start (the folder's own Phoenix starts); double-clicking `phoecord.exe` in `app\` says to start `PhoeCord Portable.exe` instead of flashing a console.
+
 ## [1.3.6] - 2026-12-17
 
 StickerPaste: a picked sticker goes with your next message; StreamerModeOnStream, NoOnboardingDelay and BetterSettings work again on Windows 2.0.x; AlwaysAnimate plays the DM profile panel's banner (thanks FedericoDalessandro); Canary 2.0.101917 opens without early access again; Linux and macOS fixes.

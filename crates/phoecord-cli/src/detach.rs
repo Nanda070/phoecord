@@ -55,6 +55,18 @@ fn console_processes() -> Option<u32> {
     (n > 0).then_some(n)
 }
 
+/// Whether this process was opened by a double click: its console is its own (no other process
+/// shares it).
+#[cfg(windows)]
+pub fn opened_by_double_click() -> bool {
+    console_processes() == Some(1)
+}
+
+#[cfg(not(windows))]
+pub fn opened_by_double_click() -> bool {
+    false
+}
+
 /// Whether this process's console has a window the user can see.
 #[cfg(windows)]
 fn console_visible() -> bool {

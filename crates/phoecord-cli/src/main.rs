@@ -345,10 +345,37 @@ fn init_logs(data: &std::path::Path) {
         .with_filter(tracing_subscriber::filter::dynamic_filter_fn(
             move |meta, _| verbose_log::wanted(meta) && switch.on(),
         ));
+    // Portable mode: `<data>\portable.log` always gets PhoeCord's info messages, whatever the
+    // switches say, written from the first line on (a launch that hangs still leaves it).
+    let portable_dir = data.to_path_buf();
+    let portable_file = phoecord_core::portable::current().map(|_| {
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_target(false)
+            .with_writer(move || verbose_log::portable_writer(&portable_dir))
+            .with_filter(tracing_subscriber::filter::dynamic_filter_fn(|meta, _| {
+                meta.target().starts_with("phoecord") && *meta.level() <= tracing::Level::INFO
+            }))
+    });
     tracing_subscriber::registry()
         .with(console)
         .with(file)
+        .with(portable_file)
         .init();
+    if phoecord_core::portable::current().is_some() {
+        tracing::info!(
+            "portable log: phoecord {} pid {} exe {} args {:?}",
+            env!("CARGO_PKG_VERSION"),
+            std::process::id(),
+            std::env::current_exe()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
+            std::env::args().skip(1).collect::<Vec<_>>()
+        );
+        std::panic::set_hook(Box::new(|info| {
+            tracing::error!("portable: panic: {info}");
+        }));
+    }
     if phoecord_core::verbose::is_on(data) {
         tracing::info!(
             "verbose logs on: phoecord {} ({} {}), pid {}",
@@ -378,6 +405,10 @@ fn main() {
     let matches = help::localize(Cli::command(), &l10n).get_matches();
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     if let Err(e) = dispatch(cli, paths, &resolved, &l10n) {
+        if phoecord_core::portable::current().is_some() {
+            tracing::error!("portable: stopped with an error: {e:#}");
+            portable_error_box(&describe_error(&e, &l10n));
+        }
         eprintln!(
             "{}: {}",
             l10n.t("cli-error-prefix"),
@@ -386,6 +417,63 @@ fn main() {
         std::process::exit(1);
     }
 }
+
+/// Portable mode: a launch that fails says so in a window (there is no console to read), and
+/// where the log is. Never shown for the commands that ran in a terminal.
+#[cfg(windows)]
+fn portable_notice(text: &str) {
+    notice_box(text, false);
+}
+
+#[cfg(not(windows))]
+fn portable_notice(_: &str) {}
+
+#[cfg(windows)]
+fn portable_error_box(text: &str) {
+    notice_box(text, true);
+}
+
+#[cfg(windows)]
+fn notice_box(text: &str, error: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+    };
+    // A terminal reads the error itself; a window is only for a process nobody watches.
+    if error && std::env::var_os(detach::ENV).is_none() {
+        return;
+    }
+    let body = if error {
+        format!(
+            "{text}\n\nThe log to send: data\\phoecord\\portable.log (in the PhoeCord Portable folder)."
+        )
+    } else {
+        text.to_string()
+    };
+    let wide = |s: &str| {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<u16>>()
+    };
+    let (b, t) = (wide(&body), wide("PhoeCord Portable"));
+    // SAFETY: both buffers are NUL-terminated and live for the call; no owner window.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            b.as_ptr(),
+            t.as_ptr(),
+            MB_OK
+                | if error {
+                    MB_ICONERROR
+                } else {
+                    MB_ICONINFORMATION
+                }
+                | MB_SETFOREGROUND,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn portable_error_box(_: &str) {}
 
 /// The error chain as one line; a few known errors get their localized text.
 fn describe_error(e: &anyhow::Error, l10n: &Localizer) -> String {
@@ -459,6 +547,15 @@ fn dispatch(cli: Cli, paths: Paths, resolved: &Resolved, l10n: &Localizer) -> Re
     // window all pass `run` or `launch` explicitly, so this is only someone opening the program.
     let Some(cmd) = cli.cmd else {
         println!("{}", l10n.t("cli-intro").trim_end());
+        // PhoeCord Portable: the program in `app\` was double-clicked. Its window would close at
+        // once with nothing started; say what to open instead.
+        if phoecord_core::portable::current().is_some() && detach::opened_by_double_click() {
+            tracing::info!("portable: started with no command (a double click); nothing to do");
+            portable_notice(
+                "phoecord.exe is the engine of PhoeCord Portable and starts nothing by itself.\n\n\
+                 Start \"PhoeCord Portable.exe\" (in the folder above app\\) instead.",
+            );
+        }
         return Ok(());
     };
     // A shortcut, autostart or double click gives `run` and `launch` a console window of their own:
@@ -868,6 +965,11 @@ async fn run(
     } else {
         (cfg.listen.clone(), false)
     };
+    if portable && launch.is_some() {
+        tracing::info!(
+            "portable: the client will use the proxy at {listen} (own running proxy reused: {_reuses_own})"
+        );
+    }
     // Portable mode: the proxy CA is trusted once and kept; only the 1.0.4 crash marker goes. The
     // PC's own DiscordPhoenix folder is cleaned only when no proxy of this folder still runs.
     if portable && launch.is_some() && portable_ca::drop_old_marker(portable, &paths.data) {
@@ -1037,6 +1139,12 @@ async fn run(
         // kept; no prompt when it is trusted already). Then the CA an older portable PhoeCord made
         // in this folder leaves Trusted Root (that one only, by thumbprint).
         if portable {
+            tracing::info!(
+                "portable: checking that Windows trusts the PhoeCord certificate {} (if not, Windows \
+                 asks once: answer Yes; waits {} s at most)",
+                proxy.ca.ca_pem_path.display(),
+                phoecord_proxy::trust::PROMPT_LIMIT.as_secs()
+            );
             let added = portable_ca::ensure_trusted(
                 portable,
                 &portable_ca::RealStore,
@@ -1065,7 +1173,35 @@ async fn run(
             }
         }
         let mut _dir_guard = begin_phoenix_dir(portable, &proxy.paths);
+        tracing::info!(
+            "portable: starting {} (loader {})",
+            s.exe.display(),
+            s.dll.display()
+        );
         let pid = start_injected(s, l10n)?;
+        tracing::info!("portable: the client started as process {pid}; waiting for it");
+        if portable {
+            // A client that runs but never talks to the proxy is the "nothing shows" case: say so.
+            tokio::spawn(async {
+                let mut waited = 0u64;
+                for next in [30u64, 90, 300] {
+                    tokio::time::sleep(Duration::from_secs(next - waited)).await;
+                    waited = next;
+                    let n =
+                        phoecord_proxy::server::ACCEPTED.load(std::sync::atomic::Ordering::Relaxed);
+                    if n == 0 {
+                        tracing::warn!(
+                            "portable: {waited} s after the start the client has not connected to the proxy yet (see loader.log in data\\local)"
+                        );
+                    } else {
+                        tracing::info!(
+                            "portable: {waited} s after the start: {n} connections served"
+                        );
+                        break;
+                    }
+                }
+            });
+        }
         timing::step("client started (own proxy)");
         upgrade::splash_done(&check_paths);
         drop(upgrade::spawn_launch_check(&check_paths));

@@ -124,8 +124,21 @@ fn follow(
     let app = client.root.clone();
     let mut builds = rules::builds_of(release, installed(client), &app);
     // Nothing of the release here yet: it has to be downloaded before anything can start.
-    let download_now = now || builds.is_empty();
+    // Portable mode: the launcher owns Phoenix. A launch never sits in a download of a build of
+    // another release in front of a window nobody sees; it starts what the folder has.
+    let portable = phoecord_core::portable::current().is_some();
+    let download_now = (now || builds.is_empty()) && !portable;
+    if portable && (now || builds.is_empty()) {
+        tracing::info!(
+            "portable: no {} build to download before the start; the folder's own Phoenix starts",
+            release.name()
+        );
+    }
     if download_now && cfg!(windows) {
+        tracing::info!(
+            "downloading the newest {} build before the start (the client starts when it is done)",
+            release.name()
+        );
         report(l10n, release, &download(release, client, paths, l10n));
         builds = rules::builds_of(release, installed(client), &app);
     }

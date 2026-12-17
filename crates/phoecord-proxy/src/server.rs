@@ -34,10 +34,17 @@ fn allowed(peer: &SocketAddr) -> bool {
     peer.ip().is_loopback()
 }
 
+/// How many connections this process's proxy has accepted (a launch that hangs says whether its
+/// client ever reached the proxy).
+pub static ACCEPTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub async fn serve(app: Arc<Proxy>, listener: TcpListener) -> Result<()> {
     app.spawn_timers();
     loop {
         let (sock, peer) = listener.accept().await?;
+        if ACCEPTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+            tracing::info!("the first connection reached the proxy from {peer}");
+        }
         if !allowed(&peer) {
             tracing::warn!("refused a connection from {peer}: PhoeCord only serves this computer");
             continue;

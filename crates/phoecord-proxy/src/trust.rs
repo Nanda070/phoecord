@@ -5,7 +5,63 @@ use anyhow::{Context, Result, bail};
 use std::path::Path;
 #[cfg(all(unix, not(target_os = "macos")))]
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+/// How long `certutil` may wait for the user to answer Windows's "install this certificate?"
+/// window (or to show it at all). A launch with no console has nobody to see a window hidden
+/// behind others: after this it fails with a message instead of hanging for good.
+pub const PROMPT_LIMIT: Duration = Duration::from_secs(120);
+/// How long a plain store lookup may take.
+pub const LOOKUP_LIMIT: Duration = Duration::from_secs(30);
+
+/// `cmd.output()` that ends the child after `limit` and says so, instead of waiting for it
+/// forever.
+pub fn output_within(cmd: &mut Command, limit: Duration) -> Result<Output> {
+    use std::io::Read;
+    let what = format!("{cmd:?}");
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| format!("running {what}"))?;
+    fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut v = Vec::new();
+            let _ = r.read_to_end(&mut v);
+            v
+        })
+    }
+    let out = child.stdout.take().map(drain);
+    let err = child.stderr.take().map(drain);
+    let started = Instant::now();
+    let status = loop {
+        if let Some(s) = child
+            .try_wait()
+            .with_context(|| format!("waiting for {what}"))?
+        {
+            break s;
+        }
+        if started.elapsed() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!(
+                "{what} did not finish in {} s and was stopped",
+                limit.as_secs()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let join = |h: Option<std::thread::JoinHandle<Vec<u8>>>| {
+        h.and_then(|h| h.join().ok()).unwrap_or_default()
+    };
+    Ok(Output {
+        status,
+        stdout: join(out),
+        stderr: join(err),
+    })
+}
 
 /// The SHA-256 of a DER certificate as lower-case hex: what the install log stores.
 pub fn sha256_hex(der: &[u8]) -> String {
@@ -82,10 +138,10 @@ pub fn is_trusted(ca_pem: &Path) -> Result<bool> {
     {
         // `-store` only looks the thumbprint up (no chain or revocation check, so it works offline).
         let _ = &sha256;
-        let out = crate::process::command("certutil")
-            .args(["-user", "-store", "Root", &sha1])
-            .output()
-            .context("running certutil")?;
+        let out = output_within(
+            crate::process::command("certutil").args(["-user", "-store", "Root", &sha1]),
+            LOOKUP_LIMIT,
+        )?;
         Ok(out.status.success())
     }
     #[cfg(target_os = "macos")]
@@ -139,7 +195,7 @@ pub fn is_trusted(ca_pem: &Path) -> Result<bool> {
 
 fn run(cmd: &mut Command) -> Result<()> {
     let what = format!("{cmd:?}");
-    let out = cmd.output().with_context(|| format!("running {what}"))?;
+    let out = output_within(cmd, PROMPT_LIMIT)?;
     if !out.status.success() {
         bail!(
             "{what} failed: {}",
@@ -265,6 +321,29 @@ pub fn uninstall() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn slow() -> Command {
+        #[cfg(windows)]
+        {
+            let mut c = Command::new("ping");
+            c.args(["-n", "30", "127.0.0.1"]);
+            c
+        }
+        #[cfg(not(windows))]
+        {
+            let mut c = Command::new("sleep");
+            c.arg("30");
+            c
+        }
+    }
+
+    #[test]
+    fn a_command_that_never_answers_is_stopped_with_a_message() {
+        let t = Instant::now();
+        let e = output_within(&mut slow(), Duration::from_millis(300)).unwrap_err();
+        assert!(t.elapsed() < Duration::from_secs(10));
+        assert!(format!("{e:#}").contains("did not finish"), "{e:#}");
+    }
 
     #[test]
     fn hashes_match_known_vectors() {
