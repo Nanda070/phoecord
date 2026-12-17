@@ -1152,7 +1152,7 @@ fn arm64_allocator(ix: &Index<'_>) -> (Option<usize>, Option<usize>) {
     callees.dedup();
     let found = callees
         .into_iter()
-        .filter(|&callee| small(ix, callee, 0x60).is_some())
+        .filter(|&callee| small(ix, callee, 0x80).is_some())
         .filter(|&callee| !allocator_statics(ix, callee).is_empty())
         .filter_map(|alloc| dealloc_after(ix, alloc).map(|dealloc| (alloc, dealloc)))
         .collect::<Vec<_>>();
