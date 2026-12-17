@@ -34,14 +34,6 @@
 //! for the animated picture everywhere, not only on hover. The client's own record is never
 //! written. Not run on Phoenix (2.5.1).
 //!
-//! The URLs are not the whole story (#1010): `BaseUserProfileBanner` holds a still source and an
-//! animated one and draws the animated one only while hovered; the profile header fills the
-//! still source with the animated picture when Phoenix's media policy says "play", and asks it
-//! only when the surface is not "hover only". The DM's user profile panel is hover only while it
-//! is not hovered, so its banner stayed still whatever URL this hook handed out. AlwaysAnimate's
-//! fourth tweak (`hooks::tweaks`, `locate::animate::hover_patch`) makes the policy's hover gate
-//! ignore that flag.
-//!
 //! | Builder | Arguments |
 //! |:---|:---|
 //! | avatar | `out, media_config, user_id, hash_ptr, hash_len, discriminator_ptr, discriminator_len, options` |
@@ -54,6 +46,15 @@
 //! for a lossless WebP. The server banner builder makes its record itself, with its `animated`
 //! argument at `+8`, so its detour passes `1` there. Read statically on 2.0.101321 (the
 //! formatter's `cmp byte [options + 8], 1` before the `.gif` or `&animated=true` suffix).
+//!
+//! The URLs are not the whole story (#1010): `BaseUserProfileBanner` holds a still source and an
+//! animated one and draws the animated one only while hovered. The still source is an image the
+//! client does not tell to play, so it shows one frame whatever URL this hook handed out; the
+//! profile header puts the animated picture there (an image told to play, the still as its
+//! fallback) only when Phoenix's media policy says "play", and it asks the policy only when the
+//! surface is not "hover only". The DM's user profile panel is hover only while it is not
+//! hovered, so its banner stayed still. AlwaysAnimate's fourth tweak (`hooks::tweaks`,
+//! `locate::animate::hover_patch`) makes the policy's hover gate ignore that flag.
 //!
 //! The USRBG and Decor plugins (task 3.2.7) fill the overrides from their databases while the
 //! client runs, so the hook is installed when either is on at start, even with nothing to show
