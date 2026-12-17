@@ -361,6 +361,9 @@ pub struct Layouts {
     /// are UI nodes (2.0.x, `hooks::header_nodes`).
     #[serde(default = "not_decoded")]
     pub header_nodes: Found<views::HeaderNodes>,
+    /// Optional native reaction button and its image leaf, as RVAs (Linux x86-64).
+    #[serde(default = "not_decoded")]
+    pub reaction_nodes: Found<locate::reaction_nodes::ReactionNodes>,
     /// Sunbird's `MessageRow::render` (`locate::message::message_row`) as the message row hooks
     /// wrap it on 2.0.x: its RVA, where the row keeps the message id, and which arguments are the
     /// window and the app.
@@ -479,6 +482,7 @@ impl Layouts {
             avatar: Err(why.to_owned()),
             member_nodes: Err(why.to_owned()),
             header_nodes: Err(why.to_owned()),
+            reaction_nodes: Err(why.to_owned()),
             message_row: Err(why.to_owned()),
             message_body: Err(why.to_owned()),
             body_colors: Err(why.to_owned()),
@@ -522,6 +526,7 @@ impl Layouts {
             avatar: elements::avatar_layout(ix),
             member_nodes: views::member_nodes(ix, rva),
             header_nodes: views::header_nodes(ix, rva),
+            reaction_nodes: locate::reaction_nodes::locate(ix, rva),
             message_row: message_row(ix, rva),
             message_body: body::message_body(ix, rva),
             body_colors: body_colors(ix, rva),
