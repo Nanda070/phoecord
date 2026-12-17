@@ -787,9 +787,13 @@ fn around_style(around: row_ui::Around) -> Option<Style> {
 /// (no picture is wrapped where the client keeps it, [`super::media_tint`]).
 const COVER_ALPHA: f32 = 0.25;
 
-/// The layer over a deleted row's content ([`Composed::cover`]).
-fn cover() -> Hsla {
-    Hsla::rgb(super::media_tint::RED, COVER_ALPHA)
+/// The layer over a deleted row's content ([`Composed::cover`]): only in the overlay style
+/// (`deleteStyle = "overlay"`, the plan's [`row_ui::Around`] has a wash). In the text style the
+/// row gets no red layer, only its text in red: a cover there drew the overlay all the same
+/// (1.2.0 to 1.3.6, a user on Stable with "Text (red text)" picked).
+fn cover(plan: &row_ui::RowPlan) -> Option<Hsla> {
+    let overlay = plan.around.is_some_and(|a| a.wash.is_some());
+    (plan.deleted && !plan.hide && overlay).then(|| Hsla::rgb(super::media_tint::RED, COVER_ALPHA))
 }
 
 /// The tint painted over the row for [`row_ui::Around`]'s wash ([`Composed::tint`]).
@@ -948,7 +952,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         let composed = Composed {
             around: plan.around.and_then(around_style),
             tint: plan.around.and_then(tint),
-            cover: (plan.deleted && !plan.hide).then(cover),
+            cover: cover(&plan),
             indent: plan.indent,
             hide: plan.hide,
             group: (!pinned.is_empty() || plan.reveals).then_some(ROW_GROUP),
@@ -1249,6 +1253,33 @@ mod tests {
                 .any(|(style, _)| crate::hooks::style::stand_in::padding_left(style) == Some(72.0)),
             "the lines start in the text column"
         );
+    }
+
+    /// "Text (red text)" picked: a deleted row gets no red layer at all, neither the overlay's
+    /// tint nor the cover (which drew the overlay in the text style, 1.2.0 to 1.3.6).
+    #[test]
+    fn only_the_overlay_style_covers_a_deleted_row() {
+        let plan = |around| row_ui::RowPlan {
+            around: Some(around),
+            deleted: true,
+            ..row_ui::RowPlan::default()
+        };
+        let text = plan(row_ui::Around {
+            text: Some(row_ui::DELETED_RED),
+            wash: None,
+        });
+        assert!(cover(&text).is_none(), "no cover in the text style");
+        assert!(text.around.and_then(tint).is_none(), "no tint in the text style");
+        let overlay = plan(row_ui::Around {
+            text: None,
+            wash: Some((row_ui::DELETED_RED, row_ui::WASH)),
+        });
+        assert_eq!(cover(&overlay).map(|c| c.a), Some(COVER_ALPHA));
+        let folded = row_ui::RowPlan {
+            hide: true,
+            ..overlay
+        };
+        assert!(cover(&folded).is_none(), "a folded row is not covered");
     }
 
     #[test]
