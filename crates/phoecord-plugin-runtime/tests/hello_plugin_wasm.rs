@@ -83,7 +83,9 @@ fn the_sdk_example_loads_and_logs_messages() {
     let mine: Vec<&String> = host
         .logs
         .iter()
-        .filter(|l| l.contains("MESSAGE_CREATE"))
+        // The host also logs "slow: … on MESSAGE_CREATE" when a slow runner takes long; those
+        // are not the plugin's lines.
+        .filter(|l| l.contains("MESSAGE_CREATE") && !l.starts_with("slow:"))
         .collect();
     assert_eq!(mine.len(), 2, "{:?}", host.logs);
     assert!(mine[0].contains("#1: message 7 in channel 42"), "{mine:?}");
