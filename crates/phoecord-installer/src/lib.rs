@@ -42,6 +42,7 @@ pub mod mac_copy;
 pub mod pe_version;
 pub mod phoenix;
 pub mod phoenix_release;
+pub mod plugin_list;
 pub mod portable_ca;
 pub mod portable_phoenix_dir;
 pub mod redact;
