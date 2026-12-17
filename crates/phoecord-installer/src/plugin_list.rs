@@ -72,7 +72,7 @@ pub struct PluginChange {
 }
 
 /// What importing a file would do.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Plan {
     pub changes: Vec<PluginChange>,
     /// Plugin ids in the file this install does not have (a package to install first, or an
@@ -270,21 +270,72 @@ pub fn apply(cfg: &mut Config, plan: &Plan) -> Result<()> {
     Ok(())
 }
 
+/// The plugins of `manifests` (built in, or installed packages) as [`KnownPlugin`]s.
+pub fn known_of<'a>(
+    manifests: impl IntoIterator<Item = &'a phoecord_core::plugin::Manifest>,
+) -> Vec<KnownPlugin> {
+    manifests
+        .into_iter()
+        .map(|m| KnownPlugin {
+            id: m.id.clone(),
+            settings: m.settings.clone(),
+        })
+        .collect()
+}
+
+/// What a plan says, one line per item, for the user to read before confirming. `t(key, vars)`
+/// translates a `plist-*` message (the same keys in the window and the terminal).
+pub fn describe(plan: &Plan, t: &dyn Fn(&str, &[(&str, &str)]) -> String) -> Vec<String> {
+    let mut out = Vec::new();
+    for c in &plan.changes {
+        match c.enabled {
+            Some((_, true)) => out.push(t("plist-line-on", &[("id", &c.id)])),
+            Some((_, false)) => out.push(t("plist-line-off", &[("id", &c.id)])),
+            None => {}
+        }
+        for s in &c.settings {
+            let old = s
+                .old
+                .as_ref()
+                .map_or_else(|| t("plist-default", &[]), |v| v.to_string());
+            out.push(t(
+                "plist-line-setting",
+                &[
+                    ("id", &c.id),
+                    ("key", &s.key),
+                    ("old", &old),
+                    ("new", &s.new.to_string()),
+                ],
+            ));
+        }
+    }
+    if !plan.unknown.is_empty() {
+        out.push(t(
+            "plist-unknown",
+            &[
+                ("count", &plan.unknown.len().to_string()),
+                ("names", &plan.unknown.join(", ")),
+            ],
+        ));
+    }
+    if plan.skipped > 0 {
+        out.push(t("plist-skipped", &[("count", &plan.skipped.to_string())]));
+    }
+    if plan.is_empty() {
+        out.push(t("plist-nothing", &[]));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use phoecord_core::Val;
 
     fn spec(key: &str, kind: SettingKind, options: Vec<Val>) -> SettingSpec {
-        SettingSpec {
-            key: key.into(),
-            kind,
-            default: Val::Bool(false),
-            options,
-            label: String::new(),
-            min: None,
-            max: None,
-        }
+        let mut s = SettingSpec::new(key, kind, Val::Bool(false), "");
+        s.options = options;
+        s
     }
 
     fn known() -> Vec<KnownPlugin> {
