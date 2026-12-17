@@ -485,6 +485,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_gif_paste(log);
             patched |= install_gif_picker_start(log);
             patched |= install_upload_button(log);
+            patched |= install_stream_codecs(log);
             patched |= install_ctrl_enter_send(log, sigs, text, &v);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
@@ -1941,6 +1942,72 @@ fn install_upload_button(log: &Logger) -> bool {
             }
             Err(e) => {
                 log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// StreamCodecSelector (Sunbird's `stream-codec-selector`): the voice connection's codec list is
+/// rewritten by the client's own serializer's detour (`hooks::codecs`), when the plugin is on and
+/// its choices change something. Returns whether the hook is in place.
+fn install_stream_codecs(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::codecs;
+        use phoecord_transport::config::{Config, Paths};
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        let Some(preferences) = codecs::Preferences::from_table(cfg.plugins.get(codecs::ID)) else {
+            return false;
+        };
+        if crate::hooks::skip::skipped("stream_codecs") {
+            return false;
+        }
+        let found = match crate::structural::layouts().map(|l| &l.codec_list) {
+            Some(Ok(v)) => *v,
+            Some(Err(e)) => {
+                log.log(&format!("stream codecs: off ({e})"));
+                return false;
+            }
+            None => {
+                log.log("stream codecs: off (no structural locators on this build)");
+                return false;
+            }
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let at = phoecord_sigs::locate::codecs::CodecList {
+            serialize: base + found.serialize,
+            ..found
+        };
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the serializer is the unique match of its locator in this image, with the
+            // codec layout the locator read from the client's own serializer.
+            Ok(mut set) => unsafe { codecs::prepare(&mut set, at, preferences) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log("stream codecs: off (hook set poisoned)");
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "stream codecs: hooked the codec list (rva {:#x}, codec size {:#x})",
+                    found.serialize, found.size
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("stream codecs: not installed ({e})"));
                 false
             }
         }

@@ -415,6 +415,8 @@ pub fn prepare_linux_views(
     prepare_linux_body_tint(log, set, base);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     prepare_linux_pending_delete(log, set, base);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    prepare_linux_stream_codecs(log, set, base);
     message_click_surface(&mut hooks, scan, base, log);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if crate::hooks::message_command::shared().is_configured()
@@ -5216,6 +5218,39 @@ fn pending_delete_hook(
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn pending_delete_hook(_: usize, _: &Logger, _: &phoecord_transport::config::Config) -> bool {
     false
+}
+
+/// Linux: StreamCodecSelector's detour on the voice codec list ([`crate::hooks::codecs`]),
+/// prepared in the views' hook set when the plugin is on and its choices change something.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn prepare_linux_stream_codecs(log: &Logger, set: &mut crate::hook::HookSet, base: usize) {
+    use crate::hooks::codecs;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let Some(preferences) = codecs::Preferences::from_table(config.plugins.get(codecs::ID)) else {
+        return;
+    };
+    if crate::hooks::skip::skipped("stream_codecs") {
+        return;
+    }
+    let found = match crate::structural::layouts().map(|l| &l.codec_list) {
+        Some(Ok(found)) => *found,
+        Some(Err(e)) => return log.log(&format!("stream codecs: off ({e})")),
+        None => return log.log("stream codecs: off (no structural layouts)"),
+    };
+    let at = phoecord_sigs::locate::codecs::CodecList {
+        serialize: base + found.serialize,
+        ..found
+    };
+    // SAFETY: the serializer is the unique match of its structural locator in this image, with
+    // the codec layout read from the client's own serializer.
+    match unsafe { codecs::prepare(set, at, preferences) } {
+        Ok(()) => log.log(&format!(
+            "stream codecs: the codec list hooked (rva {:#x}, codec size {:#x})",
+            found.serialize, found.size
+        )),
+        Err(e) => log.log(&format!("stream codecs: off ({e})")),
+    }
 }
 
 /// Linux: the pending delete's record, prepared in the views' hook set, which `install_ui`

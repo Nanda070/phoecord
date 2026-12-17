@@ -255,6 +255,7 @@ plugin-desc-fix_spotify_embeds = Ustaw głośność osadzeń Spotify, które gra
 plugin-desc-better_youtube_embeds = Blokuje reklamy w osadzeniach YouTube i omija ich blokady (Phoenix)
 plugin-desc-disable_call_idle = Discord nie opuszcza rozmowy prywatnej po 3 minutach w samotności i nie przenosi ani nie rozłącza bezczynnych członków serwera (AFK) (Phoenix)
 plugin-desc-ignore_calls = Wycisza połączenia przychodzące od wybranych osób, rozmów prywatnych lub wszystkie
+plugin-desc-stream_codec_selector = Wybór kodeków wideo i audio własnej transmisji oraz zapasowego kodeka wideo (Phoenix)
 plugin-desc-streamer_mode_on_stream = Włącz tryb streamera podczas transmisji (Phoenix: przełącznik nie jest jeszcze zlokalizowany)
 plugin-desc-more_quick_reactions = Więcej najczęściej używanych emoji na pasku po najechaniu na wiadomość (Phoenix)
 plugin-desc-spotify_tweaks = Spotify gra dalej, gdy rozmawiasz na kanale głosowym, a jego aktywność widać nawet w stanie bezczynności (Phoenix)

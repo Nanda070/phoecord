@@ -567,11 +567,9 @@ impl Layouts {
                     ..b
                 }
             }),
-            codec_list: locate::codecs::codec_list(ix).map(|c| {
-                locate::codecs::CodecList {
-                    serialize: rva(c.serialize),
-                    ..c
-                }
+            codec_list: locate::codecs::codec_list(ix).map(|c| locate::codecs::CodecList {
+                serialize: rva(c.serialize),
+                ..c
             }),
         }
     }

@@ -115,6 +115,8 @@ pub mod client_state;
 mod client_string;
 /// ShikiCodeblocks' colours in the client's own code block (P.9).
 pub mod code_block;
+/// StreamCodecSelector: the codec list a voice connection advertises, rewritten in the client.
+pub mod codecs;
 /// Colours outside the palette: `[remap]` on the client's colour builder (task 3.1.4).
 pub mod colour_remap;
 pub mod composer_probe;
