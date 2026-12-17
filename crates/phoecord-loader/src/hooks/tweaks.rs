@@ -20,6 +20,7 @@
 //! | BetterSettings | `disableFade` | the layer host draws every full-window layer (user, server and channel settings) as one with no motion: it shows at once when it opens and goes at once when it closes, and a settings view's sidebar does not fade in (three branches, written together) |
 //! | ColorSighted | (enabled) | the status mark's geometry function sees every status as online (two patches, written together): idle, do not disturb, offline and streaming marks are drawn with the online shape and keep their colour |
 //! | AlwaysAnimate | (enabled) | the `animate_emoji` and `gif_auto_play` settings' getters answer true and the `animate_stickers` one "always animate" (four bytes at each entry), so emojis, GIFs and stickers animate whatever the account says; the account's settings and the settings page are left as they are; logged as `enabled (emoji)`, `enabled (GIFs)`, `enabled (stickers)` |
+//! | AlwaysAnimate | (enabled) | the profile banner's hover gate asks the media policy for the DM's user profile panel too (its `or` of the panel's "hover only" flag becomes a `test`, two bytes), so the panel's animated banner plays without the pointer on it, as in popouts and the full profile (#1010); logged as `enabled (DM profile panel banner)` |
 //!
 //! The rule is the AOB table's, "exactly one match or off": a switch whose locator missed is off,
 //! and so is one whose site no longer holds the bytes the locator read on this build (another mod
@@ -111,6 +112,9 @@ pub enum Switch {
     AnimateGifs,
     /// AlwaysAnimate: stickers animate whatever the account's `animate_stickers` says.
     AnimateStickers,
+    /// AlwaysAnimate: the DM's user profile panel plays its animated banner without the pointer
+    /// on it (#1010), as the other profile surfaces do.
+    AnimateHover,
     /// BetterSettings `disableFade`: the settings layers show and go with no fade.
     SettingsFade,
     /// ColorSighted, which has no switch but `enabled`: every status mark has the online shape.
@@ -121,7 +125,7 @@ pub enum Switch {
 
 impl Switch {
     /// The plugins' boolean switches, in the order they are applied and logged.
-    pub const SWITCHES: [Switch; 18] = [
+    pub const SWITCHES: [Switch; 19] = [
         Switch::SpotifyAutoPause,
         Switch::SpotifyIdleActivity,
         Switch::StayAfterForward,
@@ -138,6 +142,7 @@ impl Switch {
         Switch::AnimateEmoji,
         Switch::AnimateGifs,
         Switch::AnimateStickers,
+        Switch::AnimateHover,
         Switch::SettingsFade,
         Switch::StatusShape,
     ];
@@ -157,7 +162,10 @@ impl Switch {
             Switch::StatusShape => COLOR_SIGHTED_ID,
             Switch::RoundDown => ROUND_DOWN_ID,
             Switch::StreamQuality | Switch::StreamHd => FAKE_NITRO_ID,
-            Switch::AnimateEmoji | Switch::AnimateGifs | Switch::AnimateStickers => ANIMATE_ID,
+            Switch::AnimateEmoji
+            | Switch::AnimateGifs
+            | Switch::AnimateStickers
+            | Switch::AnimateHover => ANIMATE_ID,
             Switch::SettingsFade => BETTER_SETTINGS_ID,
         }
     }
@@ -176,7 +184,8 @@ impl Switch {
             | Switch::RoundDown
             | Switch::AnimateEmoji
             | Switch::AnimateGifs
-            | Switch::AnimateStickers => "enabled",
+            | Switch::AnimateStickers
+            | Switch::AnimateHover => "enabled",
             Switch::CallIdleDm => "dmCall",
             Switch::CallIdleAfk => "guildAfk",
             Switch::NoFriendCount => "hideFriendRequestsCount",
@@ -193,6 +202,7 @@ impl Switch {
             Switch::AnimateEmoji => "enabled (emoji)",
             Switch::AnimateGifs => "enabled (GIFs)",
             Switch::AnimateStickers => "enabled (stickers)",
+            Switch::AnimateHover => "enabled (DM profile panel banner)",
             _ => self.setting(),
         }
     }
@@ -267,6 +277,7 @@ impl Switch {
             Switch::AnimateEmoji => &tweaks.animate_emoji,
             Switch::AnimateGifs => &tweaks.animate_gifs,
             Switch::AnimateStickers => &tweaks.animate_stickers,
+            Switch::AnimateHover => &tweaks.animate_hover,
             Switch::CallIdleDm => &tweaks.call_idle_dm,
             Switch::SpotifyAutoPause => &tweaks.spotify_auto_pause,
             Switch::SpotifyIdleActivity => &tweaks.spotify_idle_activity,
@@ -950,18 +961,19 @@ enabled = true
     }
 
     #[test]
-    fn always_animate_is_three_switches_each_alone() {
+    fn always_animate_is_four_switches_each_alone() {
         let on = wanted(&config("[plugins.always_animate]\nenabled = true"));
         let all = [
             Switch::AnimateEmoji,
             Switch::AnimateGifs,
             Switch::AnimateStickers,
+            Switch::AnimateHover,
         ];
         assert_eq!(on, all);
         assert!(wanted(&config("[plugins.always_animate]\nenabled = false")).is_empty());
         let mut labels = all.map(Switch::label).to_vec();
         labels.dedup();
-        assert_eq!(labels.len(), 3, "each switch logs under its own name");
+        assert_eq!(labels.len(), 4, "each switch logs under its own name");
         assert!(
             all.iter()
                 .all(|s| s.plugin() == super::super::cdn::ANIMATE_PLUGIN)
@@ -976,6 +988,13 @@ enabled = true
         assert_eq!(Switch::AnimateStickers.patches(&t), Ok(vec![always]));
         let err = Switch::AnimateGifs.patches(&t).unwrap_err();
         assert!(err.contains("shape changed"), "{err}");
+        // The hover gate's `or dl, al` made `test al, al`, alone too.
+        assert!(Switch::AnimateHover.patches(&t).is_err());
+        let gate = patch(&[0x08, 0xC2], &[0x84, 0xC0]);
+        t.animate_hover = Ok(gate);
+        assert_eq!(Switch::AnimateHover.patches(&t), Ok(vec![gate]));
+        assert_eq!(check(&gate, &[0x08, 0xC2]), Ok(true));
+        assert_eq!(check(&gate, &[0x84, 0xC0]), Ok(false));
         assert_eq!(check(&yes, &[0x83, 0xB9, 0x30, 0x14]), Ok(true));
         assert_eq!(check(&yes, &[0x6A, 0x01, 0x58, 0xC3]), Ok(false));
     }
