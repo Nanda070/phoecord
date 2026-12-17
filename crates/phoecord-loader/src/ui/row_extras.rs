@@ -332,7 +332,10 @@ fn reactions_node(shown: &[Shown]) -> Node {
                 Some(url) => Node::image(url, FACE, FACE),
                 None => Node::text(s.emoji.name.clone(), Tone::Text, Size::Small),
             }];
-            parts.extend(s.avatars.iter().map(|a| Node::image(a.clone(), FACE, FACE)));
+            parts.extend(s.avatars.iter().map(|(user, hash)| {
+                let url = phoecord_plugins::who_reacted::avatar_url(*user, hash.as_deref());
+                Node::image(url, FACE, FACE)
+            }));
             if s.more > 0 {
                 parts.push(Node::text(
                     format!("+{}", s.more),
@@ -624,7 +627,7 @@ mod tests {
     #[test]
     fn who_reacted_shows_the_emoji_the_avatars_and_the_rest() {
         use phoecord_plugins::who_reacted::Emoji;
-        let face = |n: u8| format!("https://cdn.discordapp.com/embed/avatars/{n}.png");
+        let face = |n: u64| (n << 22, None);
         let extras = Extras {
             reactions: Some((
                 vec![

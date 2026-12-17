@@ -23,7 +23,8 @@
 //! client's own reaction pills cannot be reached). As in Vencord the reactors are fetched for the
 //! reactions on screen only: the row asks ([`Reactors::show`]) and the plugin fetches them a few
 //! at a time on its own timer ([`TICK_MS`]), within the host's limit of five calls in five
-//! seconds; a message with more than ten reactions gets none (Vencord's limit). The plugin learns
+//! seconds; a message with more than ten reaction groups gets none. On proxy launches the
+//! loader requests only drawn rows over IPC, leaving all fetches here. The plugin learns
 //! the reactions from the history pages and messages the client loads, and keeps them current
 //! with `MESSAGE_REACTION_ADD` / `REMOVE` / `REMOVE_ALL` / `REMOVE_EMOJI`. Super reactions
 //! (`burst`) are left out. Not ported: `clickableAvatars` (a click on an avatar cannot open a
@@ -38,7 +39,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-const PLUGIN_ID: &str = "who_reacted";
+pub const PLUGIN_ID: &str = "who_reacted";
 /// Names shown for one emoji (Discord returns at most 100 per call).
 const SHOW: usize = 40;
 /// Reactions listed for one message.
@@ -51,11 +52,15 @@ const PER_TICK: usize = 2;
 /// Vencord's limits: no avatars on a message with more reactions, and this many per reaction.
 pub const MAX_REACTIONS: usize = 10;
 pub const MAX_AVATARS: usize = 5;
+/// Maximum UTF-8 bytes kept from an emoji name, including multi-codepoint emoji.
+pub const MAX_NAME: usize = 128;
 /// The most messages and users kept.
 const MAX_MESSAGES: usize = 5000;
 const MAX_USERS: usize = 20_000;
+/// Scrolling through history must not leave an unbounded backlog of REST calls.
+const MAX_QUEUE: usize = 128;
 /// How long a row waits for asked reactors before it stops asking for frames.
-const WAIT: Duration = Duration::from_secs(15);
+pub const WAIT: Duration = Duration::from_secs(15);
 
 /// A reaction's emoji.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,10 +72,10 @@ pub struct Emoji {
 
 impl Emoji {
     fn of(e: &Val) -> Option<Emoji> {
-        let name = e.str_at(&["name"]).unwrap_or_default().to_string();
+        let name = e.str_at(&["name"]).unwrap_or_default();
         let id = e.id_at(&["id"]);
-        (id.is_some() || !name.is_empty()).then(|| Emoji {
-            name,
+        (name.len() <= MAX_NAME && (id.is_some() || !name.is_empty())).then(|| Emoji {
+            name: name.to_string(),
             id,
             animated: e.get("animated").and_then(Val::as_bool).unwrap_or(false),
         })
@@ -97,8 +102,8 @@ impl Emoji {
 pub struct Shown {
     pub emoji: Emoji,
     pub count: u32,
-    /// Up to [`MAX_AVATARS`] avatars of who reacted.
-    pub avatars: Vec<String>,
+    /// Up to [`MAX_AVATARS`] users and their avatar hashes, never URLs from IPC.
+    pub avatars: Vec<(u64, Option<String>)>,
     /// How many more reacted.
     pub more: u32,
 }
@@ -123,7 +128,48 @@ struct Store {
     queue: VecDeque<(u64, Emoji)>,
 }
 
-/// The reactions of the messages, which the row UI in the same process reads.
+impl Store {
+    /// Keep only valid hashes, including for avatars learned from live events.
+    fn avatar(&mut self, user: u64, hash: Option<&str>) {
+        let hash = hash.filter(|h| crate::mention_avatars::is_hash(h));
+        self.avatars.insert(user, hash.map(str::to_owned));
+    }
+
+    /// A fresh history page or live removal can replace a reaction during a fetch.
+    /// Do not give an old response to a new group that happens to use the same emoji.
+    fn requested(&mut self, id: u64, emoji: &Emoji, asked: Instant) -> Option<&mut Reaction> {
+        self.messages
+            .get_mut(&id)?
+            .reactions
+            .iter_mut()
+            .find(|r| r.emoji == *emoji && r.asked == Some(asked) && r.users.is_none())
+    }
+
+    /// The list can change between a draw and a tick. Never fetch a removed, expired or
+    /// already answered reaction, even when the same message has since been loaded again.
+    fn next(&mut self) -> Option<(u64, Emoji, u64, Instant)> {
+        while let Some((id, emoji)) = self.queue.pop_front() {
+            let Some(note) = self.messages.get_mut(&id) else {
+                continue;
+            };
+            let too_many = note.reactions.len() > MAX_REACTIONS;
+            let Some(r) = note.reactions.iter_mut().find(|r| r.emoji == emoji) else {
+                continue;
+            };
+            if let Some(at) = r.asked
+                && r.users.is_none()
+            {
+                if !too_many && at.elapsed() < WAIT {
+                    return Some((id, emoji, note.channel, at));
+                }
+                r.asked = None;
+            }
+        }
+        None
+    }
+}
+
+/// The built-in plugin's reactions, read by the local row UI or the proxy's IPC handler.
 pub struct Reactors {
     store: Mutex<Store>,
     ticking: AtomicBool,
@@ -142,14 +188,11 @@ impl Default for Reactors {
     }
 }
 
-/// A user's avatar, 32 pixels.
-fn avatar_url(user: u64, hash: Option<&str>) -> String {
-    match hash {
+/// A user's avatar, 32 pixels. Build the URL locally even on the proxy transport.
+pub fn avatar_url(user: u64, hash: Option<&str>) -> String {
+    match hash.filter(|h| crate::mention_avatars::is_hash(h)) {
         Some(h) => format!("https://cdn.discordapp.com/avatars/{user}/{h}.png?size=32"),
-        None => format!(
-            "https://cdn.discordapp.com/embed/avatars/{}.png",
-            (user >> 22) % 6
-        ),
+        None => crate::mention_avatars::default_url(user),
     }
 }
 
@@ -189,11 +232,12 @@ impl Reactors {
         for r in &mut note.reactions {
             let Some(users) = &r.users else {
                 match r.asked {
-                    None => {
+                    None if queue.len() < MAX_QUEUE => {
                         r.asked = Some(now);
                         queue.push_back((message, r.emoji.clone()));
                         pending = true;
                     }
+                    None => {}
                     Some(at) => pending |= now.duration_since(at) < WAIT,
                 }
                 continue;
@@ -201,10 +245,10 @@ impl Reactors {
             if users.is_empty() {
                 continue;
             }
-            let faces: Vec<String> = users
+            let faces: Vec<_> = users
                 .iter()
                 .take(MAX_AVATARS)
-                .map(|&u| avatar_url(u, avatars.get(&u).and_then(|h| h.as_deref())))
+                .map(|&u| (u, avatars.get(&u).cloned().flatten()))
                 .collect();
             shown.push(Shown {
                 emoji: r.emoji.clone(),
@@ -230,10 +274,8 @@ impl Reactors {
             .filter_map(reaction_of)
             .collect();
         let mut st = self.lock();
+        // Remember even a bare message: its very first reaction can arrive live.
         let old = st.messages.remove(&id);
-        if list.is_empty() {
-            return;
-        }
         let reactions = list
             .into_iter()
             .map(|(emoji, count)| {
@@ -263,7 +305,7 @@ impl Reactors {
             d.id_at(&["member", "user", "id"]),
             d.at(&["member", "user", "avatar"]),
         ) {
-            st.avatars.insert(user, hash.as_str().map(str::to_string));
+            st.avatar(user, hash.as_str());
         }
         let Some(note) = st.messages.get_mut(&message) else {
             return;
@@ -315,15 +357,8 @@ impl Reactors {
     /// next tick.
     fn fetch(&self, host: &mut dyn Host) {
         for _ in 0..PER_TICK {
-            let Some((message, emoji, channel)) = ({
-                let mut st = self.lock();
-                let next = st.queue.pop_front();
-                next.and_then(|(m, e)| st.messages.get(&m).map(|n| (m, e, n.channel)))
-            }) else {
-                if self.lock().queue.is_empty() {
-                    return;
-                }
-                continue;
+            let Some((message, emoji, channel, asked)) = self.lock().next() else {
+                return;
             };
             let route = format!(
                 "/channels/{channel}/messages/{message}/reactions/{}?limit=100&type=0",
@@ -335,7 +370,12 @@ impl Reactors {
                 }
                 Ok(_) => Vec::new(),
                 Err(e) if e.contains("rate limited") => {
-                    self.lock().queue.push_front((message, emoji));
+                    let mut st = self.lock();
+                    if st.queue.len() < MAX_QUEUE {
+                        st.queue.push_front((message, emoji));
+                    } else if let Some(r) = st.requested(message, &emoji, asked) {
+                        r.asked = None;
+                    }
                     return;
                 }
                 Err(_) => Vec::new(),
@@ -345,22 +385,17 @@ impl Reactors {
             for u in &users {
                 if let Some(id) = u.id_at(&["id"]) {
                     ids.push(id);
-                    st.avatars
-                        .insert(id, u.str_at(&["avatar"]).map(str::to_string));
+                    st.avatar(id, u.str_at(&["avatar"]));
                 }
             }
-            if let Some(r) = st
-                .messages
-                .get_mut(&message)
-                .and_then(|n| n.reactions.iter_mut().find(|r| r.emoji == emoji))
-            {
+            if let Some(r) = st.requested(message, &emoji, asked) {
                 r.users = Some(ids);
             }
         }
     }
 }
 
-/// The reactors of the built-in plugin, which the row UI in the same process reads.
+/// The reactors of the built-in plugin in this process.
 pub fn shared_reactors() -> Arc<Reactors> {
     static SHARED: OnceLock<Arc<Reactors>> = OnceLock::new();
     SHARED.get_or_init(Arc::default).clone()
@@ -592,7 +627,7 @@ impl Plugin for WhoReacted {
                 let d = crate::state::dispatch_data(payload);
                 if LIVE.contains(&name) {
                     self.reactors.live(name, d);
-                } else if d.get("reactions").is_some()
+                } else if (name == "MESSAGE_CREATE" || d.get("reactions").is_some())
                     && let Some(channel) = d.id_at(&["channel_id"])
                 {
                     self.reactors.note(channel, d);
@@ -763,9 +798,9 @@ mod tests {
                 "GET",
                 THUMBS,
                 200,
-                r#"[{"id":"5","avatar":"abc"},{"id":"4194304","avatar":null},{"id":"7"},{"id":"8"},{"id":"11"},{"id":"12"}]"#,
+                r#"[{"id":"5","avatar":"0123456789abcdef0123456789abcdef"},{"id":"4194304","avatar":null},{"id":"7"},{"id":"8"},{"id":"11"},{"id":"12"}]"#,
             )
-            .answer("GET", PARTY, 200, r#"[{"id":"5","avatar":"abc"}]"#);
+            .answer("GET", PARTY, 200, r#"[{"id":"5","avatar":"0123456789abcdef0123456789abcdef"}]"#);
         history(&p, &mut h, PAGE);
         assert_eq!(h.scheduled, [(TICK_MS, TICK_TAG.to_string())]);
         assert_eq!(store.show(10), None, "no reactions");
@@ -781,9 +816,15 @@ mod tests {
         assert_eq!(shown[0].avatars.len(), MAX_AVATARS);
         assert_eq!(shown[0].more, 2);
         assert_eq!(
-            shown[0].avatars[..2],
+            shown[0]
+                .avatars
+                .iter()
+                .take(2)
+                .map(|(id, h)| avatar_url(*id, h.as_deref()))
+                .collect::<Vec<_>>(),
             [
-                "https://cdn.discordapp.com/avatars/5/abc.png?size=32".to_string(),
+                "https://cdn.discordapp.com/avatars/5/0123456789abcdef0123456789abcdef.png?size=32"
+                    .to_string(),
                 "https://cdn.discordapp.com/embed/avatars/1.png".to_string()
             ]
         );
@@ -808,13 +849,13 @@ mod tests {
         );
         store.show(9);
         dispatch(&p, &mut h, TIMER_EVENT, "{}");
-        let add = r#"{"message_id":"9","user_id":"6","emoji":{"id":"555","name":"party"},"member":{"user":{"id":"6","avatar":"def"}}}"#;
+        let add = r#"{"message_id":"9","user_id":"6","emoji":{"id":"555","name":"party"},"member":{"user":{"id":"6","avatar":"a_0123456789abcdef0123456789abcdef"}}}"#;
         dispatch(&p, &mut h, "MESSAGE_REACTION_ADD", add);
         let (shown, _) = store.show(9).unwrap();
         assert_eq!(shown[0].count, 2);
         assert_eq!(
             shown[0].avatars[1],
-            "https://cdn.discordapp.com/avatars/6/def.png?size=32"
+            (6, Some("a_0123456789abcdef0123456789abcdef".into()))
         );
         // A new emoji, from the one who added it.
         dispatch(
@@ -846,6 +887,72 @@ mod tests {
             r#"{"message_id":"9","emoji":{"id":"555","name":"party"}}"#,
         );
         assert_eq!(store.show(9), None);
+    }
+
+    #[test]
+    fn only_current_known_reactions_reach_rest_and_the_backlog_is_bounded() {
+        let store = Arc::new(Reactors::default());
+        let p = WhoReacted::with_reactors(store.clone());
+        let mut h = Rec::default();
+        history(&p, &mut h, PAGE);
+        assert_eq!(store.show(99), None);
+        assert_eq!(store.show(9), Some((vec![], true)));
+        dispatch(
+            &p,
+            &mut h,
+            "MESSAGE_REACTION_REMOVE_ALL",
+            r#"{"message_id":"9"}"#,
+        );
+        dispatch(&p, &mut h, TIMER_EVENT, "{}");
+        assert!(h.rest_calls.is_empty());
+        for id in 1..=MAX_QUEUE as u64 {
+            store.note(
+                1,
+                &crate::testutil::j(&MSG.replace(r#""9""#, &id.to_string())),
+            );
+            store.show(id);
+        }
+        assert_eq!(store.lock().queue.len(), MAX_QUEUE);
+    }
+
+    #[test]
+    fn a_slow_lookup_cannot_replace_a_new_group_for_the_same_emoji() {
+        let store = Reactors::default();
+        let message =
+            crate::testutil::j(r#"{"id":"9","reactions":[{"count":2,"emoji":{"name":"👍"}}]}"#);
+        store.note(1, &message);
+        store.show(9);
+        let (id, emoji, _, asked) = store.lock().next().unwrap();
+        assert!(store.lock().requested(id, &emoji, asked).is_some());
+        store.live(
+            "MESSAGE_REACTION_REMOVE_ALL",
+            &crate::testutil::j(r#"{"message_id":"9"}"#),
+        );
+        store.live(
+            "MESSAGE_REACTION_ADD",
+            &crate::testutil::j(r#"{"message_id":"9","user_id":"7","emoji":{"name":"👍"}}"#),
+        );
+        assert!(store.lock().requested(id, &emoji, asked).is_none());
+        assert_eq!(store.show(id).unwrap().0[0].avatars, [(7, None)]);
+    }
+
+    #[test]
+    fn the_first_live_reaction_on_a_known_bare_message_needs_no_lookup() {
+        let store = Arc::new(Reactors::default());
+        let p = WhoReacted::with_reactors(store.clone());
+        let mut h = Rec::default();
+        history(&p, &mut h, PAGE);
+        dispatch(
+            &p,
+            &mut h,
+            "MESSAGE_REACTION_ADD",
+            r#"{"message_id":"10","user_id":"7","emoji":{"id":"555","name":"party"}}"#,
+        );
+        let (shown, pending) = store.show(10).unwrap();
+        assert!(!pending);
+        assert_eq!(shown[0].avatars, [(7, None)]);
+        assert_eq!(avatar_url(7, Some("../bad")), avatar_url(7, None));
+        assert!(h.rest_calls.is_empty());
     }
 
     #[test]
