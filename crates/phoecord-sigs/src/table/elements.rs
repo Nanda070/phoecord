@@ -12,7 +12,8 @@ use std::collections::HashMap;
 
 use crate::{
     Found,
-    index::{Func, Index, Op, Reg, Step, Value, flow},
+    image::Format,
+    index::{Func, Index, Isa, Op, Reg, Step, Value, flow},
     locate::{self, fields::TextFields, gpui::Gpui, gpui_layout::GpuiLayout},
     one,
 };
@@ -1280,6 +1281,12 @@ fn input_new(ix: &Index<'_>, fields: &TextFields) -> Found<usize> {
     // unambiguous on its own (P.89).
     if found.is_empty() && copies.len() == 1 {
         return Ok(copies[0]);
+    }
+    // On macOS arm64 2.0.101652 there are two copies, `text_fields`' own and one more, and no
+    // page helper calls either first. The copies make the same calls in the same order, so they
+    // build the same entity: the one `text_fields` found works as well as the other.
+    if found.is_empty() && ix.isa == Isa::Aarch64 && ix.image.format == Format::MachO {
+        return Ok(fields.cx_new_single);
     }
     one("cx.new(FieldState::new) behind a page helper", &found)
 }
