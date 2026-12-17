@@ -238,7 +238,7 @@ pub fn emoji_url(ix: &Index<'_>) -> Found<usize> {
 /// Under Win64 only the fifth argument spills to the stack. Under System V all
 /// the arguments fit in registers: the callee must read the last one before
 /// overwriting it or calling out, and must not read a further argument.
-fn matches_arity(ix: &Index<'_>, f: &Func<'_>, count: usize) -> bool {
+pub(super) fn matches_arity(ix: &Index<'_>, f: &Func<'_>, count: usize) -> bool {
     let stack = stack_arity(ix, f);
     match ix.isa {
         Isa::X86_64 { win64: true } => stack == (count > 4).then_some(count),

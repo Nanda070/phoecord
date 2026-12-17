@@ -613,6 +613,7 @@ impl Tweaks {
                 .map(|i| crate::locate::image::ImgBuilders {
                     new: rva(i.new),
                     into_any: rva(i.into_any),
+                    inline_media: i.inline_media.map(rva),
                     ..i
                 }),
             nav_nitro: nav(ix, Row::Nitro, rva),

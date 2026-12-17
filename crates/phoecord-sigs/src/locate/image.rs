@@ -51,6 +51,10 @@ pub struct ImgBuilders {
     /// cx)`, which it reads before it writes the register.
     #[serde(default)]
     pub takes_cx: bool,
+    /// Linux x86-64: the inline media renderer returning a sized `Img` as an `AnyElement`.
+    /// Optional so a change in the emoji path never disables ordinary image builders.
+    #[serde(default)]
+    pub inline_media: Option<usize>,
 }
 
 /// Finds `img(&str)` and `Img::into_any_element`. `interactivity` is the size
@@ -188,6 +192,99 @@ pub fn img_builders(ix: &Index<'_>, interactivity: usize) -> Found<ImgBuilders> 
         size,
         style_box,
         takes_cx: takes_cx(ix, new)?,
+        inline_media: inline_media(ix, into_any, size, style_box),
+    })
+}
+
+/// The inline emoji renderer constructs a media `Img`, sets its square pixel size,
+/// applies three more setters, then hands it straight to the same arena helper as
+/// `Img::into_any_element`. Require the state layout read by MentionAvatars too.
+fn inline_media(ix: &Index<'_>, into_any: usize, size: usize, style_box: usize) -> Option<usize> {
+    if ix.isa != (Isa::X86_64 { win64: false }) || ix.image.format != crate::image::Format::Elf {
+        return None;
+    }
+    let calls = ix.func(into_any).ok()?.calls();
+    let &[arena] = calls.as_slice() else {
+        return None;
+    };
+    let media = ix.source("media.rs");
+    ix.func(arena)
+        .ok()?
+        .callers()
+        .filter(|f| {
+            let calls = f.calls();
+            let [.., build, square, _, _, _, finish] = calls.as_slice() else {
+                return false;
+            };
+            *finish == arena
+                && media.iter().any(|m| m.start == *build)
+                && ix
+                    .func(*square)
+                    .is_ok_and(|s| square_setter(&s.head(12), size, style_box))
+                && super::mention_avatars::matches_arity(ix, f, 4)
+                && inline_state(&f.steps())
+        })
+        .one("inline emoji image renderer")
+        .ok()
+        .map(|f| f.start)
+}
+
+fn inline_state(steps: &[Step]) -> bool {
+    // (out, state, window, app): state contains two SharedStrings, then the side and a flag.
+    // The second string, at +24, is passed by address after the first call.
+    let head = steps.iter().take_while(|s| !matches!(s.op, Op::Call(_)));
+    let saved = head.clone().find_map(|s| match s.op {
+        Op::Move { src: 6, dst } => Some(dst),
+        _ => None,
+    });
+    head.clone()
+        .any(|s| matches!(s.op, Op::Move { src: 1, .. }))
+        && head.clone().any(|s| {
+            matches!(
+                s.op,
+                Op::Load {
+                    base: 6,
+                    offset: 52,
+                    size: 1,
+                    ..
+                }
+            )
+        })
+        && steps
+            .iter()
+            .any(|s| matches!(s.op, Op::Offset {base,offset:24,..} if Some(base)==saved))
+}
+
+fn square_setter(steps: &[Step], size: usize, style_box: usize) -> bool {
+    // The same pixel length is written to width and height of the boxed refinement
+    // before the setter moves the entire Img to the return slot.
+    steps.windows(7).any(|w| {
+        let Op::Load {
+            reg,
+            base: 6,
+            offset,
+            size: 8,
+        } = w[0].op
+        else {
+            return false;
+        };
+        let field = |s: &Step, at| match s.op {
+            Op::Store {
+                base,
+                offset,
+                size: 8,
+                value: Value::Reg(v),
+            } if base == reg && offset == at => Some(v),
+            _ => None,
+        };
+        offset == style_box as isize
+            && field(&w[3], 0x1e8).is_some_and(|r| field(&w[4], 0x1f0) == Some(r))
+            && w[5].op
+                == (Op::Imm {
+                    reg: 2,
+                    value: size as u64,
+                })
+            && matches!(w[6].native, Native::X86(iced_x86::Mnemonic::Call))
     })
 }
 
@@ -363,7 +460,7 @@ pub fn image_into_any(ix: &Index<'_>) -> Found<(usize, usize)> {
 mod tests {
     use crate::arm64::Insn;
 
-    use super::{reads_before_writing, x86_bytes_read_reg};
+    use super::{inline_state, reads_before_writing, square_setter, x86_bytes_read_reg};
     use crate::index::{Isa, Native, Op, Step, Value};
 
     const X2: u8 = 2;
@@ -379,6 +476,79 @@ mod tests {
             writes,
             native: Native::Thumb(0),
         }
+    }
+
+    #[test]
+    fn inline_image_needs_the_right_state_and_a_square_of_the_right_size() {
+        let mut state = [
+            step(Op::Move { dst: 12, src: 1 }, 1 << 12),
+            step(Op::Move { dst: 14, src: 6 }, 1 << 14),
+            step(
+                Op::Load {
+                    reg: 13,
+                    base: 6,
+                    offset: 52,
+                    size: 1,
+                },
+                1 << 13,
+            ),
+            step(Op::Call(1), 0),
+            step(
+                Op::Offset {
+                    reg: 10,
+                    base: 14,
+                    offset: 24,
+                },
+                1 << 10,
+            ),
+        ];
+        assert!(inline_state(&state));
+        state[4].op = Op::Offset {
+            reg: 10,
+            base: 14,
+            offset: 16,
+        };
+        assert!(!inline_state(&state));
+        let store = |value, offset| {
+            step(
+                Op::Store {
+                    base: 0,
+                    offset,
+                    size: 8,
+                    value: Value::Reg(value),
+                },
+                0,
+            )
+        };
+        let mut setter = [
+            step(
+                Op::Load {
+                    reg: 0,
+                    base: 6,
+                    offset: 0x410,
+                    size: 8,
+                },
+                1,
+            ),
+            step(Op::Other, 2),
+            step(Op::Other, 2),
+            store(1, 0x1e8),
+            store(1, 0x1f0),
+            step(
+                Op::Imm {
+                    reg: 2,
+                    value: 0x560,
+                },
+                4,
+            ),
+            step(Op::Other, 0),
+        ];
+        setter[6].native = Native::X86(iced_x86::Mnemonic::Call);
+        assert!(square_setter(&setter, 0x560, 0x410));
+        assert!(!square_setter(&setter, 0x570, 0x410));
+        assert!(!square_setter(&setter, 0x560, 0x420));
+        setter[4] = store(3, 0x1f0);
+        assert!(!square_setter(&setter, 0x560, 0x410));
     }
 
     #[test]
