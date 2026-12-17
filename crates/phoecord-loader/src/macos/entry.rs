@@ -188,6 +188,48 @@ fn patch_access(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Tar
     );
 }
 
+/// `[phoenix] no_expiry` (off by default): Discord stops a Phoenix build 14 days after its stamp
+/// ("Build expired"). On, the "not expiring" tail the build already has is copied over the entry of
+/// its expiry state, which reads nothing relative to where it runs (`locate::build_expiry`).
+fn patch_expiry(log: &Logger, base: usize, targets: &phoecord_sigs::targets::Targets) {
+    use phoecord_transport::config::{Config, Paths};
+    let paths = Paths::resolve();
+    let on =
+        paths.config.is_file() && Config::load(&paths.config).is_ok_and(|c| c.phoenix.no_expiry);
+    if !on {
+        return;
+    }
+    let found = match &targets.build_expiry {
+        Ok(found) => *found,
+        Err(e) => return log.log(&format!("no_expiry: off (not found: {e})")),
+    };
+    let mut tail = vec![0u8; found.len];
+    if found.len == 0
+        || found.len > 64
+        || !crate::macos::memory::ProcessMemory.read(base + found.tail, &mut tail)
+    {
+        return log.log("no_expiry: off (the build's \"not expiring\" tail cannot be read)");
+    }
+    if let Err(e) = unsafe { crate::macos::detour::write_code(base + found.state, &tail) } {
+        return log.log(&format!(
+            "no_expiry: off (cannot patch rva {:#x}: {e:?})",
+            found.state
+        ));
+    }
+    let mut back = vec![0u8; found.len];
+    let verified =
+        crate::macos::memory::ProcessMemory.read(base + found.state, &mut back) && back == tail;
+    log.log(&format!(
+        "no_expiry: build expiry off (rva {:#x}{})",
+        found.state,
+        if verified {
+            ""
+        } else {
+            ", but the entry does not read back as the patch"
+        }
+    ));
+}
+
 /// Overwrites the function at `base + rva` with `bytes` (a self-contained `mov w0, #k; ret`) and
 /// reads it back so the log shows the patch landed, not only that the write returned `Ok` — a
 /// mismatch (the page not writable after all, the icache stale) is the one silent failure.
@@ -413,6 +455,7 @@ fn worker(gate_only: bool, launched: Option<Launched>) {
     let access = s.targets.clone();
     crate::structural::set_current(s);
     patch_access(&log, header, &access);
+    patch_expiry(&log, header, &access);
     patch_tweaks(&log, header, &access);
     let image_len = match image_len(header) {
         Ok(len) => len,
