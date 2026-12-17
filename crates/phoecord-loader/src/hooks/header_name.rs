@@ -342,6 +342,29 @@ pub unsafe fn place_below(
     unsafe { wrap(builders, mem, found, &[], after, above_style()) }
 }
 
+/// [`place_above`] when `above` (MessageLogger's earlier versions over the message's content,
+/// `editStyle = "above"`), else [`place_below`]: the element in `found`'s slot and `edits` in a
+/// column `div`, `edits` first or last.
+///
+/// # Safety
+/// As [`place`]; each [`Child::Ready`] in `edits` is used here and nowhere else.
+pub unsafe fn place_beside(
+    builders: &Builders,
+    mem: &dyn Memory,
+    found: Found,
+    edits: &[Child],
+    above: bool,
+) -> Result<bool, ElementError> {
+    // SAFETY: forwarded.
+    unsafe {
+        if above {
+            place_above(builders, mem, found, edits)
+        } else {
+            place_below(builders, mem, found, edits)
+        }
+    }
+}
+
 /// The row `div` the name is moved into.
 pub fn beside_style() -> Style {
     Style {
@@ -628,5 +651,51 @@ mod tests {
         assert_eq!(find(&fake, IMAGE, out, &["Bobby"]).map(|f| f.at), Some(0));
         fake.element(leaf + 0x20, inner, LEAF);
         assert_eq!(find(&fake, IMAGE, out, &["Bobby"]), None);
+    }
+    /// MessageLogger's earlier versions with the body (`editStyle`): `above` puts them first
+    /// in the column, before the body's element; else after it, as since 1.0.4.
+    #[test]
+    fn the_earlier_versions_go_before_or_after_the_body_in_its_column() {
+        use crate::hooks::element::stand_in::{self, Call};
+        for above in [false, true] {
+            let fake = Fake::default();
+            let data = 0x2a00_0000;
+            fake.zeros(data, 0x40);
+            // The body's slot: real memory, which the column is written into.
+            let body = [0x5000_0000u64, data as u64, LEAF as u64, 0];
+            let mut slot = body;
+            let at = (&raw mut slot) as usize;
+            fake.element(at, data, LEAF);
+            let found = Found {
+                slot: at,
+                depth: 1,
+                parent_rva: 0,
+                offset: 0,
+                at: 0,
+            };
+            stand_in::take();
+            // SAFETY: the stand-in builders over this test's slot.
+            let placed = unsafe {
+                place_beside(
+                    &stand_in::BUILDERS,
+                    &fake,
+                    found,
+                    &[Child::Text("helo (edited)")],
+                    above,
+                )
+            };
+            assert!(matches!(placed, Ok(true)), "{placed:?}");
+            assert_ne!(slot, body, "the column is in the slot");
+            let pushed: Vec<[u64; 4]> = stand_in::take()
+                .into_iter()
+                .filter_map(|c| match c {
+                    Call::Push { child, .. } => Some(child),
+                    _ => None,
+                })
+                .collect();
+            let of_body = pushed.iter().position(|c| *c == body).unwrap();
+            let of_edits = pushed.iter().position(|c| c[0] == 0x7E).unwrap();
+            assert_eq!(of_edits < of_body, above, "above: {above}, {pushed:x?}");
+        }
     }
 }

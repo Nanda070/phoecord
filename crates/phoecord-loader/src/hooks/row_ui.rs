@@ -2,8 +2,8 @@
 //! after `RowView`'s render the row is composed as [`crate::ui::row_ui::plan`] says
 //! ([`Builders::compose`]): the client's element in red or under a red tint painted over the
 //! whole row (so the client's own row background, its hover grey, cannot hide it), or folded
-//! away; MessageLogger's earlier versions right under the message's content, its body in the row
-//! (else first under the row); what goes under the message (the translation, the other
+//! away; MessageLogger's earlier versions right under the message's content, its body in the row,
+//! or right above it with `editStyle = "above"` (else first under the row); what goes under the message (the translation, the other
 //! plugins' lines) in the message text's column ([`RowSettings::text_column`]), drawn with the
 //! UI kit ([`super::kit_draw`]); a "Translate" button over its top right while it is hovered.
 //!
@@ -639,13 +639,15 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
         }
     }
 
-    /// MessageLogger's earlier versions right under the message's content, as in 1.0.4: the
-    /// body's view element (in a slot its parent owns, in the row's own element, which the list
-    /// measures, so the row grows by them) goes into a column over them, moved into the text's
-    /// column. Never above the text or the header, and never into a reply's quoted preview (its
+    /// MessageLogger's earlier versions right under the message's content, as in 1.0.4, or right
+    /// above it (`above`, `editStyle = "above"`, Vencord's place): the body's view element (in a
+    /// slot its parent owns, in the row's own element, which the list measures, so the row grows
+    /// by them) goes into a column with them, moved into the text's column
+    /// ([`header_name::place_beside`]). Never into the body itself (laid out later, it grew over
+    /// the header, live on 2.0.101321, 2026-12-13) and never into a reply's quoted preview (its
     /// author's name or text drew them there, over the header: Luna, live on 1.0.6). Whether they
     /// went there; else they go under the row.
-    fn place_under_body(&self, out: usize, edits: &Node, indent: f32) -> bool {
+    fn place_by_body(&self, out: usize, edits: &Node, indent: f32, above: bool) -> bool {
         let (Some(&image), Some(layout)) = (IMAGE.get(), message_body::layout()) else {
             return false;
         };
@@ -667,15 +669,20 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
         // the element this render just made, in a slot its parent owns, and the drawn child is
         // used once.
         let placed = unsafe {
-            self.indented(&kit, edits, indent)
-                .map(|child| header_name::place_below(&self.builders, &self.memory, body, &[child]))
+            self.indented(&kit, edits, indent).map(|child| {
+                header_name::place_beside(&self.builders, &self.memory, body, &[child], above)
+            })
         };
         match placed {
             Some(Ok(true)) => {
-                edits_log(16, || {
+                edits_log(if above { 32 } else { 16 }, || {
                     format!(
-                        "message rows: edits: under the message's content (the body at depth {}, parent vt+{:#x} @{:#x})",
-                        body.depth, body.parent_rva, body.offset
+                        "message rows: edits: {} the message's content (editStyle {}; the body at depth {}, parent vt+{:#x} @{:#x})",
+                        if above { "above" } else { "under" },
+                        if above { "above" } else { "below" },
+                        body.depth,
+                        body.parent_rva,
+                        body.offset
                     )
                 });
                 true
@@ -935,9 +942,10 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             builders: &self.builders,
             key_base: ROW_KEYS,
         };
-        // Under the message's content, else first under the row (in the text's column, as the
-        // lines below are): never above it.
-        let edits = edits.filter(|edits| !self.place_under_body(call.out, edits, plan.indent));
+        // Under the message's content (or above it, `editStyle = "above"`), else first under the
+        // row (in the text's column, as the lines below are): never above the row.
+        let above = plan.edits_above;
+        let edits = edits.filter(|edits| !self.place_by_body(call.out, edits, plan.indent, above));
         // SAFETY (each draw): what `new` requires of the builders and of when this runs.
         let below: Vec<Child> = edits
             .iter()

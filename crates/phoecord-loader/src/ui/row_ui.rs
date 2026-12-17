@@ -6,8 +6,11 @@
 //! What it shows follows Vencord's MessageLogger and Translate (GPL-3.0-or-later, by Vendicated
 //! and contributors): `deleteStyle` (a red overlay over the whole message, Vencord's
 //! `hsl(0 85% 61% / 15%)`, the default here; or red text), with no line of its own under a
-//! deleted message; `inlineEdits` (earlier versions under the message's content, muted, each
-//! with "(edited)" as Vencord's `messagelogger-edited`; otherwise behind a "History" button),
+//! deleted message; `inlineEdits` (earlier versions shown with the message, each with
+//! "(edited)" as Vencord's `messagelogger-edited`; otherwise behind a "History" button) and
+//! PhoeCord's `editStyle` (where and how: `below`, small and muted under the message's content
+//! as Sunbird has them, the default; `above`, Vencord's, at the message's text size, faded,
+//! above its text),
 //! `collapseDeleted` (a deleted message folded into one line until shown), attachments an edit
 //! removed, the
 //! translation under the message with "Dismiss", and a "Translate" button on hover. Motion: what
@@ -93,11 +96,48 @@ impl DeleteStyle {
 /// The overlay's opacity: Vencord's `deleteStyleOverlay.css` tints with 15%.
 pub const WASH: f32 = 0.15;
 
+/// Where an edited message's earlier versions go, and how they look (`editStyle`, PhoeCord's
+/// own key: Vencord has only the `above` look and no setting for it).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EditStyle {
+    /// Under the message's content, small and muted, each with "(edited)" (Sunbird's place,
+    /// the layout since 1.0.4).
+    #[default]
+    Below,
+    /// Above the message's current text, at its size and in its colour, faded, each with
+    /// "(edited)": Vencord's `inlineEdits`, its `messagelogger-edited`.
+    Above,
+}
+
+impl EditStyle {
+    /// `above` (any case, spaces around it) is Vencord's look; anything else the default.
+    pub fn parse(value: &str) -> EditStyle {
+        if value.trim().eq_ignore_ascii_case("above") {
+            EditStyle::Above
+        } else {
+            EditStyle::Below
+        }
+    }
+
+    /// The setting's value, as `config.toml` keeps it.
+    pub fn name(self) -> &'static str {
+        match self {
+            EditStyle::Below => "below",
+            EditStyle::Above => "above",
+        }
+    }
+}
+
+/// How opaque an earlier version is in the `above` style: Vencord's dark theme draws
+/// `messagelogger-edited` at `brightness(80%)`.
+pub const EDITED_DIM: f32 = 0.8;
+
 /// The row's settings, read from `[plugins.message_logger]` and `[plugins.translate]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RowSettings {
     pub delete_style: DeleteStyle,
     pub inline_edits: bool,
+    pub edit_style: EditStyle,
     pub collapse_deleted: bool,
     /// The "Translate" button on hover (Translate is on).
     pub translate_button: bool,
@@ -112,6 +152,7 @@ impl Default for RowSettings {
         RowSettings {
             delete_style: DeleteStyle::Overlay,
             inline_edits: true,
+            edit_style: EditStyle::Below,
             collapse_deleted: false,
             translate_button: true,
             text_column: 0.0,
@@ -207,9 +248,12 @@ pub struct RowPlan {
     /// Leave the client's element out.
     pub hide: bool,
     /// MessageLogger's earlier versions (or its "History" controls): right under the message's
-    /// content, in the row (owner's ruling after 1.0.6: never above the text or the header);
-    /// otherwise first under the message.
+    /// content, in the row (owner's ruling after 1.0.6: never above the header); otherwise
+    /// first under the message. Right above the content with [`RowPlan::edits_above`].
     pub edits: Option<Node>,
+    /// `editStyle = "above"`: [`RowPlan::edits`] go right above the message's content (its
+    /// body, under the header), Vencord's place, instead of under it.
+    pub edits_above: bool,
     /// The message's text as the client draws it.
     pub content: Option<String>,
     /// The names the author's header may show.
@@ -429,8 +473,8 @@ pub const DELETED_RED: Tone = Tone::Rgb(phoecord_plugins::message_logger::RED & 
 
 /// MessageLogger's row as Vencord draws it: a deleted message keeps its avatar, name and text
 /// in place, under a red overlay (or with its text in red), and gets no line of its own; the
-/// earlier versions go under its content, muted (red once deleted in the text style), each with
-/// "(edited)". A collapsed deleted message is one line, "Deleted · 12:34", until shown.
+/// earlier versions go under its content, small and muted (`editStyle` `below`), or above it at
+/// the text's size, faded (`above`), red once deleted in the text style, each with "(edited)". A collapsed deleted message is one line, "Deleted · 12:34", until shown.
 fn logged(
     id: u64,
     mark: &Mark,
@@ -463,13 +507,16 @@ fn logged(
     if !collapsed && !mark.changes.is_empty() {
         let open = s.inline_edits || state.open_history.contains(&id);
         let edits = if open {
-            let tone = if mark.deleted && s.delete_style == DeleteStyle::Text {
-                DELETED_RED
-            } else {
-                Tone::Muted
-            };
+            let red = mark.deleted && s.delete_style == DeleteStyle::Text;
             // Shown at once on a click: an entrance here read as a lag (owner, live 2026-12-13).
-            let mut parts = vec![history_lines(mark, tone, ctx)];
+            let mut parts = vec![match s.edit_style {
+                EditStyle::Below => {
+                    history_lines(mark, if red { DELETED_RED } else { Tone::Muted }, ctx)
+                }
+                EditStyle::Above => {
+                    versions_above(mark, if red { DELETED_RED } else { Tone::Text }, ctx)
+                }
+            }];
             if !s.inline_edits && ctx.clickable {
                 let press = ctx.press("history", id, RowAction::History(id));
                 parts.push(Node::link(
@@ -492,6 +539,7 @@ fn logged(
             }
         };
         out.edits = Some(edits);
+        out.edits_above = s.edit_style == EditStyle::Above;
         out.content = Some(mark.current.content.clone()).filter(|c| !c.trim().is_empty());
         out.names = mark.names.clone();
     }
@@ -544,6 +592,48 @@ fn history_lines(mark: &Mark, tone: Tone, ctx: &mut Ctx<'_>) -> Node {
         }
     }
     Node::column(2.0, lines)
+}
+
+/// The earlier versions, oldest first, as Vencord's `inlineEdits` draws them above the text
+/// (`editStyle = "above"`): each version a block of its own at the message's text size and in
+/// `tone` (the client's text colour, or the deleted red), faded to [`EDITED_DIM`] as Vencord's
+/// `messagelogger-edited`, its last line followed by a small muted "(edited)" as the client's
+/// own marker; "Removed a.png" for attachments an edit removed.
+fn versions_above(mark: &Mark, tone: Tone, ctx: &mut Ctx<'_>) -> Node {
+    let mut versions = Vec::new();
+    for change in &mark.changes {
+        let mut lines: Vec<Node> = if change.removed {
+            let text = ctx.t1("phoenix-row-removed-files", "files", &change.text);
+            translation::wrapped(&text)
+                .into_iter()
+                .map(|part| Node::text(part, Tone::Muted, Size::Body))
+                .collect()
+        } else {
+            let mut body: String = change.text.chars().take(VERSION_CHARS).collect();
+            if change.text.chars().count() > VERSION_CHARS {
+                body.push('…');
+            }
+            if body.trim().is_empty() {
+                body = ctx.t("phoenix-row-empty");
+            }
+            let mut lines: Vec<Node> = translation::wrapped(&body)
+                .into_iter()
+                .map(|part| Node::text(part, tone, Size::Body))
+                .collect();
+            let mark = Node::text(ctx.t("phoenix-row-edited-mark"), Tone::Muted, Size::Caption);
+            match lines.pop() {
+                Some(last) => lines.push(Node::row(4.0, vec![last, mark])),
+                None => lines.push(mark),
+            }
+            lines
+        };
+        if lines.len() == 1 {
+            versions.push(lines.remove(0).dim(EDITED_DIM));
+        } else {
+            versions.push(Node::column(0.0, lines).dim(EDITED_DIM));
+        }
+    }
+    Node::column(2.0, versions)
 }
 
 /// What goes under a message Translate keeps something for.
@@ -989,10 +1079,10 @@ mod tests {
         assert_eq!(texts(&plan).last().map(String::as_str), Some("Hide"));
     }
 
-    /// Vencord's `messagelogger-edited`: each earlier text then "(edited)", muted, above the
+    /// Vencord's `messagelogger-edited`: each earlier text then "(edited)", muted, with the
     /// message's current text (`content`), red once deleted only in the text style.
     #[test]
-    fn edits_show_each_earlier_version_above_the_text() {
+    fn edits_show_each_earlier_version_with_edited() {
         let mut f = Fixture::new(false);
         let mark = edited();
         let plan = f.plan(
@@ -1033,6 +1123,125 @@ mod tests {
         };
         let plan = f.plan(&row(Some(&deleted), None), &s, &RowState::default());
         assert_eq!(tone_of(&plan), DELETED_RED);
+    }
+
+    /// `editStyle`: `above` in any case is Vencord's look; anything else, unset included, the
+    /// layout since 1.0.4.
+    #[test]
+    fn edit_style_parses_above_with_below_as_default() {
+        assert_eq!(EditStyle::parse("above"), EditStyle::Above);
+        assert_eq!(EditStyle::parse(" Above "), EditStyle::Above);
+        assert_eq!(EditStyle::parse("below"), EditStyle::Below);
+        assert_eq!(EditStyle::parse(""), EditStyle::Below);
+        assert_eq!(EditStyle::parse("vencord"), EditStyle::Below);
+        assert_eq!(RowSettings::default().edit_style, EditStyle::Below);
+        assert_eq!(EditStyle::Above.name(), "above");
+        assert_eq!(EditStyle::Below.name(), "below");
+    }
+
+    /// Every text node of `node`, depth first, with its tone and size.
+    fn text_nodes(node: &Node) -> Vec<(String, Tone, Size)> {
+        match node {
+            Node::Text { text, tone, size } => vec![(text.clone(), *tone, *size)],
+            Node::Box(b) => b.children.iter().flat_map(text_nodes).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The default, Sunbird's place: under the content, small and muted, the marker in the line.
+    #[test]
+    fn below_the_earlier_versions_are_small_and_muted_under_the_content() {
+        let mut f = Fixture::new(false);
+        let mark = edited();
+        let plan = f.plan(
+            &row(Some(&mark), None),
+            &RowSettings::default(),
+            &RowState::default(),
+        );
+        assert!(!plan.edits_above);
+        assert_eq!(
+            text_nodes(plan.edits.as_ref().unwrap()),
+            [("helo (edited)".to_string(), Tone::Muted, Size::Small)]
+        );
+    }
+
+    /// Vencord's `inlineEdits`: above the content, oldest first, at the message's text size in
+    /// the client's text colour, each version faded to 80% (`messagelogger-edited`'s
+    /// `brightness(80%)`), with a small muted "(edited)" after it.
+    #[test]
+    fn above_the_earlier_versions_are_full_size_faded_and_oldest_first() {
+        let mut f = Fixture::new(false);
+        let mark = Mark {
+            changes: vec![
+                Change {
+                    text: "hi".into(),
+                    removed: false,
+                    at: EDITED_AT,
+                },
+                Change {
+                    text: "helo".into(),
+                    removed: false,
+                    at: EDITED_AT,
+                },
+            ],
+            ..edited()
+        };
+        let s = RowSettings {
+            edit_style: EditStyle::Above,
+            ..RowSettings::default()
+        };
+        let plan = f.plan(&row(Some(&mark), None), &s, &RowState::default());
+        assert!(plan.edits_above);
+        assert!(plan.below.is_empty());
+        assert_eq!(
+            plan.content.as_deref(),
+            Some("hello"),
+            "the current text last"
+        );
+        let edits = plan.edits.as_ref().unwrap();
+        assert_eq!(
+            text_nodes(edits),
+            [
+                ("hi".to_string(), Tone::Text, Size::Body),
+                ("(edited)".to_string(), Tone::Muted, Size::Caption),
+                ("helo".to_string(), Tone::Text, Size::Body),
+                ("(edited)".to_string(), Tone::Muted, Size::Caption),
+            ]
+        );
+        // The history's column holds one block per version, each faded.
+        let column = edits.boxed().unwrap().children[0].boxed().unwrap();
+        assert_eq!(column.children.len(), 2);
+        for version in &column.children {
+            assert_eq!(version.boxed().unwrap().dim, EDITED_DIM);
+        }
+        assert_eq!(Size::Body.px(), 14.0, "the message's own text size");
+        // Deleted in the text style: the old text is red too, the marker stays muted.
+        let deleted = Mark {
+            deleted: true,
+            deleted_at: Some(DELETED_AT),
+            ..edited()
+        };
+        let s = RowSettings {
+            delete_style: DeleteStyle::Text,
+            ..s
+        };
+        let plan = f.plan(&row(Some(&deleted), None), &s, &RowState::default());
+        assert_eq!(
+            text_nodes(plan.edits.as_ref().unwrap()),
+            [
+                ("helo".to_string(), DELETED_RED, Size::Body),
+                ("(edited)".to_string(), Tone::Muted, Size::Caption),
+            ]
+        );
+        // Without `inlineEdits` the "History (n)" link goes above as well.
+        let s = RowSettings {
+            inline_edits: false,
+            edit_style: EditStyle::Above,
+            ..RowSettings::default()
+        };
+        let plan = f.plan(&row(Some(&mark), None), &s, &RowState::default());
+        assert!(plan.edits_above);
+        assert_eq!(texts(&plan), ["History (2)"]);
     }
 
     #[test]

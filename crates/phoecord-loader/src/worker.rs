@@ -5147,11 +5147,15 @@ pub fn row_ui_surface(
         },
         if frames.is_some() { "on" } else { "off" },
     ));
-    // Read once here: a change of `deleteStyle` takes a client restart.
+    // Read once here: a change of `deleteStyle` or `editStyle` takes a client restart.
     let settings = row_settings(config);
     log.log(&format!(
         "message rows: MessageLogger deleteStyle = {} (overlay: red tint and cover; text: red text only)",
         settings.delete_style.name()
+    ));
+    log.log(&format!(
+        "message rows: MessageLogger editStyle = {} (below: earlier versions small under the message; above: Vencord's, full size above the text)",
+        settings.edit_style.name()
     ));
     // UserMessagesPronouns' pronouns after the name in the header (P.10) tell the header's
     // elements by their vtables, which are in the image.
@@ -5886,9 +5890,10 @@ pub fn ask_proxy_for_timeouts() {
 
 /// The settings of the 2.4.9 row: `[plugins.message_logger]`'s `deleteStyle`, `inlineEdits` and
 /// `collapseDeleted` (Vencord's names; `deleteStyle` defaults to `overlay` and `inlineEdits` to off, as the settings list shows),
+/// PhoeCord's `editStyle` (`below`, the default, or `above`, Vencord's look),
 /// the "Translate" button while Translate is on, and where the row's message text starts.
 pub fn row_settings(config: &phoecord_transport::config::Config) -> crate::ui::row_ui::RowSettings {
-    use crate::ui::row_ui::{DeleteStyle, RowSettings};
+    use crate::ui::row_ui::{DeleteStyle, EditStyle, RowSettings};
     let logger = config.plugins.get("message_logger");
     let flag = |key: &str, default: bool| {
         logger
@@ -5902,6 +5907,10 @@ pub fn row_settings(config: &phoecord_transport::config::Config) -> crate::ui::r
             .and_then(|v| v.as_str())
             .map_or(DeleteStyle::Overlay, DeleteStyle::parse),
         inline_edits: flag("inlineEdits", false),
+        edit_style: logger
+            .and_then(|t| t.get("editStyle"))
+            .and_then(|v| v.as_str())
+            .map_or(EditStyle::Below, EditStyle::parse),
         collapse_deleted: flag("collapseDeleted", false),
         translate_button: config.is_enabled("translate"),
         text_column: crate::hooks::message_row::text_column(),
@@ -6225,7 +6234,7 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::row_ui::DeleteStyle;
+    use crate::ui::row_ui::{DeleteStyle, EditStyle};
 
     fn config(toml: &str) -> phoecord_transport::config::Config {
         toml::from_str(toml).expect("a config")
@@ -6239,5 +6248,19 @@ mod tests {
         assert_eq!(row_settings(&saved).delete_style, DeleteStyle::Text);
         let unset = config("[plugins.message_logger]\nenabled = true\n");
         assert_eq!(row_settings(&unset).delete_style, DeleteStyle::Overlay);
+    }
+
+    /// "Above the text (Vencord)" is saved as `editStyle = "above"`; unset (every config
+    /// before this setting) keeps the earlier versions under the message.
+    #[test]
+    fn the_saved_edit_style_reaches_the_rows() {
+        let saved = config("[plugins.message_logger]\nenabled = true\neditStyle = \"above\"\n");
+        assert_eq!(row_settings(&saved).edit_style, EditStyle::Above);
+        let below = config("[plugins.message_logger]\neditStyle = \"below\"\n");
+        assert_eq!(row_settings(&below).edit_style, EditStyle::Below);
+        let unset = config("[plugins.message_logger]\nenabled = true\n");
+        assert_eq!(row_settings(&unset).edit_style, EditStyle::Below);
+        let none = config("");
+        assert_eq!(row_settings(&none).edit_style, EditStyle::Below);
     }
 }
