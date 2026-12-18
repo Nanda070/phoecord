@@ -647,7 +647,8 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                     Val::Str("off".into()),
                     Val::Str("link".into()),
                     Val::Str("below".into()),
-                    Val::Str("above".into()),
+                    // "above" (Vencord's look) is read from config.toml but not offered yet: on
+                    // 2.0.101652 the earlier versions still land above the header (1.3.7 live check).
                 ],
                 Val::Str("link".into()),
                 "setting-edit-history",
