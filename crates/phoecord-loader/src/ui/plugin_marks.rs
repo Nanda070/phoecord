@@ -32,6 +32,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("better_upload_button", "1.3.7"),
     ("ignore_calls", "1.3.7"),
     ("stream_codec_selector", "1.3.7"),
+    ("super_reaction_tweaks", "1.3.9"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.
