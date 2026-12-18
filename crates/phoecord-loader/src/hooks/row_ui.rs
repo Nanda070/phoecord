@@ -872,6 +872,9 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             .source
             .channel(id)
             .or_else(|| mark.as_ref().map(|m| m.channel_id).filter(|&c| c != 0));
+        if let Some(channel) = channel {
+            LAST_CHANNEL.store(channel, Ordering::Relaxed);
+        }
         let now = Instant::now();
         let (mut plan, moving) = {
             let mut inner = self.shared.lock();
@@ -1008,6 +1011,15 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             let _ = unsafe { frames.request(&self.memory, call.window, call.cx) };
         }
     }
+}
+
+/// The channel of the last message row drawn, which is the open one: the list draws only what
+/// shows. `0` before any.
+static LAST_CHANNEL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The open channel as the rows last saw it, for a menu that does not carry one.
+pub fn last_channel() -> Option<u64> {
+    Some(LAST_CHANNEL.load(Ordering::Relaxed)).filter(|&c| c != 0)
 }
 
 static NOTIFY_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
