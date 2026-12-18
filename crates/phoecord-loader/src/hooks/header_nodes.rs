@@ -362,6 +362,56 @@ pub struct Done {
     pub pronouns: bool,
     /// The name was given IrcColors' colour.
     pub tinted: bool,
+    /// A header added the author's name: the message has a header (not one under another of
+    /// its author's).
+    pub named: bool,
+}
+
+/// The most messages [`header_of`] keeps; past it the record starts again.
+const HEADERS: usize = 4096;
+
+/// Whether each message built so far had a header ([`Done::named`]), by id: the header may be
+/// built outside its row's render ([`building`]), so the row asks here too.
+static HEADERS_SEEN: std::sync::Mutex<Option<std::collections::HashMap<u64, bool>>> =
+    std::sync::Mutex::new(None);
+
+fn note_header(id: u64, named: bool) {
+    if id == 0 {
+        return;
+    }
+    let mut seen = HEADERS_SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let seen = seen.get_or_insert_with(Default::default);
+    if seen.len() >= HEADERS && !seen.contains_key(&id) {
+        seen.clear();
+    }
+    seen.insert(id, named);
+}
+
+/// Whether message `id` has a header, as its last build said: `Some(true)` when a header added
+/// its author's name, `Some(false)` when it was built without one (a message under another of
+/// its author's), `None` when no build of it was seen (or the name calls are not hooked).
+pub fn header_of(id: u64) -> Option<bool> {
+    HEADERS_SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .and_then(|seen| seen.get(&id).copied())
+}
+
+/// A header added the author's name, in the innermost frame on this thread (the name calls'
+/// detour, whatever it appends).
+pub fn note_named() {
+    let id = FRAMES.with(|f| {
+        f.borrow_mut().last_mut().map(|frame| {
+            frame.done.named = true;
+            frame.done.id
+        })
+    });
+    if let Some(id) = id {
+        note_header(id, true);
+    }
 }
 
 /// The row rendering, or the message being built, on this thread.
@@ -419,7 +469,12 @@ fn leave_build() {
             outer.done.appended |= done.appended;
             outer.done.pronouns |= done.pronouns;
             outer.done.tinted |= done.tinted;
+            outer.done.named |= done.named;
         }
+        drop(frames);
+        // A build says whether the message has a header, either way: its name calls are made in
+        // it or not at all.
+        note_header(done.id, done.named);
     });
 }
 
@@ -765,6 +820,8 @@ mod install {
         };
         // SAFETY: forwards `child_node`'s own arguments.
         let row = unsafe { (state.child_node)(row, name) };
+        // The message has a header (MessageLogger's `editStyle = "above"` asks).
+        super::note_named();
         let Some(fns) = state.fns else {
             return row;
         };
@@ -996,9 +1053,47 @@ mod tests {
                 id: 7,
                 appended: true,
                 pronouns: true,
-                tinted: true
+                tinted: true,
+                named: false
             })
         );
+    }
+
+    /// MessageLogger's `editStyle = "above"` asks whether a message has a header: a build that
+    /// added the author's name says yes, a build without a name call says no (a message under
+    /// another of its author's), and a message never built is not known. The row render around
+    /// a build learns it too.
+    #[test]
+    fn a_build_says_whether_its_message_has_a_header() {
+        const WITH: u64 = 0x5eed_0001;
+        const WITHOUT: u64 = 0x5eed_0002;
+        assert_eq!(header_of(WITH), None);
+        enter(WITH);
+        let message = Message {
+            id: WITH,
+            ..Message::default()
+        };
+        building(message, note_named);
+        assert!(leave().is_some_and(|done| done.named));
+        assert_eq!(header_of(WITH), Some(true));
+        let message = Message {
+            id: WITHOUT,
+            ..Message::default()
+        };
+        building(message, || ());
+        assert_eq!(header_of(WITHOUT), Some(false));
+        // A later build of the same message without its header (now grouped) says so.
+        building(
+            Message {
+                id: WITH,
+                ..Message::default()
+            },
+            || (),
+        );
+        assert_eq!(header_of(WITH), Some(false));
+        // A name call with no frame on the thread notes nothing.
+        note_named();
+        assert_eq!(header_of(0), None);
     }
 
     /// A row rendered inside another (a reply's preview) has its own frame; the outer one
