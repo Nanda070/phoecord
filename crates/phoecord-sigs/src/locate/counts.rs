@@ -683,7 +683,7 @@ fn passed_count(ix: &Index<'_>, row: &Func<'_>, site: usize, reg: Reg) -> Option
     for caller in row.callers().iter() {
         for (call, callee) in caller.calls_at() {
             if callee == row.start {
-                sources.push(count_source(ix, &caller, call, arg).ok()?);
+                sources.push(count_source(ix, caller, call, arg).ok()?);
             }
         }
     }
