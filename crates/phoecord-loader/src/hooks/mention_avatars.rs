@@ -255,14 +255,16 @@ mod install {
                 m.walk, m.run_push
             ));
         }
-        log.log(&format!(
-            "{}: patched (run push {:#x}, {} user runs, inline push {:#x}, emoji URL {:#x})",
-            super::ID,
-            m.run_push,
-            m.user_runs,
-            m.inline_push,
-            m.emoji_url
-        ));
+        if AVATARS.load(Ordering::Relaxed) {
+            log.log(&format!(
+                "{}: patched (run push {:#x}, {} user runs, inline push {:#x}, emoji URL {:#x})",
+                super::ID,
+                m.run_push,
+                m.user_runs,
+                m.inline_push,
+                m.emoji_url
+            ));
+        }
     }
 
     /// Gives the detours what they need. The first call wins; returns whether this was it.
