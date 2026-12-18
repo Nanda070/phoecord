@@ -24,6 +24,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Canary 2.0.101987 (Windows 109 to 116 of 130 locators, Linux 104 to 110; #1098, #1099): the image builders (and with them element styles and the server folder grid) and the Friends row badge with the Home count and badge are found again; the gateway frame encoder is found on Windows Canary 2.0.101978 and 2.0.101987. Stable locates the same functions as before.
 - Stable 2.0.101989 (#1111, #1112), core locators: theme element rules work again on text, images and boxes, and on layout nodes (GPUI's layout request now goes through a node cache and takes the cache key before the style; the scene takes every primitive through one insert); icons keep their own colour there, since `paint_svg` takes more arguments than a hook passes on. The asset loader and `Client::new` are found again. Older builds locate the same functions as before. Not checked live.
 
+- Stable 2.0.101989 (#1111, #1112): PhoeCord's section in the settings turns on again (the switch row grew to 0x260 bytes, past the old buffer, and the log said "settings layouts of build 2.0.101989 not known"); the settings sidebar list call and fade, the rail tile views, the user menu's rows step, the DM row and name, the Nitro/Quests/ICYMI rows and, on Linux, the text field's value (search and text settings editable) are found again. Older builds locate the same functions as before. Not checked live.
+
 ## [1.3.8] - 2026-12-18
 
 Midnight lines up at 100% zoom (thanks jabdabjoe); volume limits and sliders on Linux (thanks VitzS7); MessageLogger's "above" edit history no longer covers the author's name (still config.toml only).
