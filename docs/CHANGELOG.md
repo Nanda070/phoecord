@@ -16,6 +16,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Stable 2.0.101989: the scroll handle, selectable text and (Windows) favorite media and poster locators find their targets again (the scroll handle's state grew an active item, the selection scope constructor has a copy per child type, the attachment media renderer takes an 18th argument). The super reaction toggle stays missed there: its model now takes 4 arguments and copies the toggle byte twice, so SuperReactionTweaks stays off on that build.
 - FollowUser: with several accounts only one follows into voice (the alt no longer joins too): the account named in the new `followAccountId` setting, else the one that last joined or left voice itself, else the first one seen.
 - Midnight: the member list's island ends 12px above the window's bottom like the chat (it ran past the window's edge, the last rows drawn outside it; a user's screenshot, Stable 2.0.101652, 100% zoom): `#member-list-aside` takes `height: auto` and `overflow: hidden`. `themes/midnight.toml`, `docs/themes/midnight.md`. Not checked live.
 - BetterYouTubeEmbeds: `blockAds` now also removes ads when YouTube preloads the player in a `resolve_url` response instead of requesting it separately.
