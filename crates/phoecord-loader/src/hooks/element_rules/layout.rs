@@ -86,19 +86,27 @@ fn adding() -> bool {
     ADDING.try_with(Cell::get).is_ok_and(|count| count > 0)
 }
 
-/// `(engine, &mut Style, rem, scale, children, count)`, the rem size and scale floats.
+/// `(engine, &mut Style, rem, scale, children, count)`, the rem size and scale floats; where
+/// GPUI caches layout nodes, `(engine, key, &mut Style, rem, scale, children, count)`
+/// (`NodeLayout::style_arg`).
 ///
 /// # Safety
 /// `call` is Discord's, of the layout engine's entry.
 unsafe fn request_layout(call: Call) -> usize {
-    let rem = call.float(0, 2);
-    if (4.0..=256.0).contains(&rem) {
-        let _ = REM.try_with(|cell| cell.set(rem));
+    let style = FOUND
+        .get()
+        .and_then(|found| found.rules.nodes.as_ref().ok())
+        .map(|nodes| nodes.style_arg);
+    if let Some(style) = style {
+        let rem = call.float(0, style + 1);
+        if (4.0..=256.0).contains(&rem) {
+            let _ = REM.try_with(|cell| cell.set(rem));
+        }
+        // SAFETY: the style the engine is handed, `&mut Style`, and the number of children.
+        guard("styling a layout node", || unsafe {
+            style_node(call.int(style, 0), call.int(style + 2, 2))
+        });
     }
-    // SAFETY: the style the engine is handed, `&mut Style`, and the number of children.
-    guard("styling a layout node", || unsafe {
-        style_node(call.x[1], call.int(3, 2))
-    });
     // SAFETY: the caller's call.
     unsafe { NODE.pass(&call) }
 }
