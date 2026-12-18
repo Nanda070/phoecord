@@ -4599,12 +4599,13 @@ fn install_view_wraps(
                 base,
                 log,
             );
-            // On `PanelView`'s render with the account entries' own builders: it reads none of
-            // the panel's fields, only what the render leaves in `out`.
-            crate::worker::call_timer_surface(&mut hooks, &scan, base, log);
             crate::worker::gif_provider_surface(&mut hooks, &scan, base, log);
             crate::worker::spotify_player_surface(&mut hooks, &scan, base, log);
         }
+        // On `PanelView`'s render with the account entries' own builders: it reads none of the
+        // panel's fields, only what the render leaves in `out`, so it needs no settings page
+        // (Stable 2.0.101989 started without one, and without the time on the voice panel).
+        crate::worker::call_timer_surface(&mut hooks, &scan, base, log);
         // Not a view: its own inline hook.
         voice_user_card_surface(&scan, base, log);
         let rail_wanted = crate::worker::rail_wanted();
