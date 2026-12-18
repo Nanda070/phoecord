@@ -53,7 +53,7 @@
 
 use phoecord_core::route::message_route_channel;
 use phoecord_core::{
-    ButtonTone, Event, EventKind, Host, LOCAL_DELETE_EVENT, Manifest, MenuEntry, Modal,
+    ButtonTone, Event, EventKind, Host, LOCAL_DELETE_EVENT, Manifest, MenuEntry, MenuKind, Modal,
     ModalButton, ModalItem, Plugin, TIMER_EVENT, UiEvent, Val, Verdict,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -93,6 +93,11 @@ const EPHEMERAL: i64 = 1 << 6;
 const LOADING: i64 = 1 << 7;
 /// The reference mod "Remove Deleted Message" and "Clear Message Logs".
 pub const MENU_REMOVE_DELETED: &str = "remove_deleted_message";
+/// P.101, as Vencord's "Clear Deleted Messages" in a user's menu: every kept deleted message of
+/// that user in the channel the menu was opened from (all channels when it names none).
+pub const MENU_CLEAR_DELETED: &str = "clear_deleted_messages";
+/// The plugin's id, for the loader's hover button on a deleted row.
+pub const PLUGIN_ID: &str = "message_logger";
 pub const MENU_CLEAR_LOGS: &str = "clear_message_logs";
 /// The confirmation of "Clear Message Logs".
 const CONFIRM: &str = "clear_logs";
@@ -1108,7 +1113,7 @@ impl MessageLogger {
             lined: Mutex::default(),
             manifest: {
                 let mut m = Manifest::new(
-                    "message_logger",
+                    PLUGIN_ID,
                     "MessageLogger",
                     env!("CARGO_PKG_VERSION"),
                     "Keeps deleted messages and edit history",
@@ -1118,6 +1123,9 @@ impl MessageLogger {
                 m.menu = vec![
                     MenuEntry::new(MENU_REMOVE_DELETED, "menu-remove-deleted").with_icon("Trash"),
                     MenuEntry::new(MENU_CLEAR_LOGS, "menu-clear-logs").with_icon("Trash"),
+                    MenuEntry::new(MENU_CLEAR_DELETED, "menu-clear-deleted")
+                        .with_icon("Trash")
+                        .in_menu(MenuKind::User),
                 ];
                 m
             },
@@ -1843,6 +1851,32 @@ impl MessageLogger {
         true
     }
 
+    /// "Clear Deleted Messages" in a user's menu (P.101): the deleted messages kept of `user`,
+    /// in `channel` when the menu was opened from one, each as "Remove Deleted Message" does.
+    /// Returns how many went.
+    fn forget_deleted_of(
+        &self,
+        host: &mut dyn Host,
+        s: &Settings,
+        st: &mut State,
+        user: u64,
+        channel: Option<u64>,
+    ) -> usize {
+        let ids: Vec<u64> = st
+            .logged
+            .iter()
+            .filter(|(_, e)| {
+                e.deleted_at.is_some()
+                    && e.msg.id_at(&["author", "id"]) == Some(user)
+                    && channel.is_none_or(|c| e.channel() == c)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        ids.into_iter()
+            .filter(|id| self.forget(host, s, st, *id))
+            .count()
+    }
+
     /// "Clear Message Logs": everything kept goes, the saved history of every account too.
     fn clear_all(&self, host: &mut dyn Host, s: &Settings, st: &mut State) {
         let ids: Vec<u64> = st.logged.keys().copied().collect();
@@ -2149,7 +2183,9 @@ impl Plugin for MessageLogger {
                 wants_history(method, route) || send_route(method, route)
             }
             EventKind::RestRequest { method, route } => edit_route(method, route).is_some(),
-            EventKind::Ui { name } => matches!(*name, "menu_action" | "modal_action"),
+            EventKind::Ui { name } => {
+                matches!(*name, "menu_action" | "user_menu_action" | "modal_action")
+            }
             _ => false,
         }
     }
@@ -2177,6 +2213,25 @@ impl Plugin for MessageLogger {
                     .is_some_and(|e| e.deleted_at.is_some())
                     && self.forget(host, &s, st, message_id)
                 {
+                    self.save_soon(host, st);
+                }
+                Verdict::Pass
+            }
+            Event::Ui(UiEvent::UserMenuAction {
+                entry: MENU_CLEAR_DELETED,
+                user_id,
+                channel_id,
+                ..
+            }) => {
+                let gone = self.forget_deleted_of(host, &s, st, user_id, channel_id);
+                host.log(&format!(
+                    "message_logger: cleared {gone} deleted message(s) of user {user_id}{}",
+                    channel_id.map_or(String::new(), |c| format!(" in channel {c}"))
+                ));
+                if gone == 0 {
+                    let body = host.t("none-to-clear", &[]);
+                    host.notify("MessageLogger", &body);
+                } else {
                     self.save_soon(host, st);
                 }
                 Verdict::Pass

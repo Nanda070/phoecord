@@ -23,6 +23,7 @@ setting-write-log = Zapisuj messages.jsonl
 # Message menu
 menu-remove-deleted = Usuń usuniętą wiadomość
 menu-clear-logs = Wyczyść dzienniki wiadomości
+menu-clear-deleted = Wyczyść usunięte wiadomości
 
 # "Clear Message Logs" confirmation
 confirm-title = Wyczyścić dzienniki wiadomości?
@@ -30,6 +31,7 @@ confirm-body = Zapomina każdą usuniętą wiadomość i historię edycji zachow
 confirm-clear = Wyczyść
 confirm-cancel = Anuluj
 cleared = Wyczyszczono dzienniki wiadomości.
+none-to-clear = Brak usuniętych wiadomości tego użytkownika.
 
 # Lines under a message, written into its text where the row cannot draw them
 note-deleted = Usunięto · { $time }

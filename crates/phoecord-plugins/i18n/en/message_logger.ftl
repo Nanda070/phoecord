@@ -23,6 +23,7 @@ setting-write-log = Write messages.jsonl
 # Message menu
 menu-remove-deleted = Remove Deleted Message
 menu-clear-logs = Clear Message Logs
+menu-clear-deleted = Clear Deleted Messages
 
 # "Clear Message Logs" confirmation
 confirm-title = Clear Message Logs?
@@ -30,6 +31,7 @@ confirm-body = Forgets every deleted message and edit history Message Logger kep
 confirm-clear = Clear
 confirm-cancel = Cancel
 cleared = Message logs cleared.
+none-to-clear = No deleted messages of this user to clear.
 
 # Lines under a message, written into its text where the row cannot draw them
 note-deleted = Deleted · { $time }

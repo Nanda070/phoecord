@@ -23,6 +23,7 @@ setting-write-log = Писать messages.jsonl
 # Message menu
 menu-remove-deleted = Убрать удалённое сообщение
 menu-clear-logs = Очистить журнал сообщений
+menu-clear-deleted = Очистить удалённые сообщения
 
 # "Clear Message Logs" confirmation
 confirm-title = Очистить журнал сообщений?
@@ -30,6 +31,7 @@ confirm-body = Забудет все удалённые сообщения и и
 confirm-clear = Очистить
 confirm-cancel = Отмена
 cleared = Журнал сообщений очищен.
+none-to-clear = Удалённых сообщений этого пользователя нет.
 
 # Lines under a message, written into its text where the row cannot draw them
 note-deleted = Удалено · { $time }
