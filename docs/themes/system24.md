@@ -1,8 +1,8 @@
 # system24: what ships and what differs
 
-PhoeCord's built-in system24 (`themes/system24.toml`) is refact0r's system24 (MIT, `LICENSES/MIT-system24.txt`), from the Discord Phoenix version he wrote for Sunbird: `phoenix/system24.theme.css` at commit `54299535` (2026-12-17), kept as published in `crates/phoecord-loader/src/theme/system24/`. PhoeCord's element rules read Sunbird's theme syntax, so the port is that file with its settings written in and the places where Windows differs from the macOS build it was written on changed; each change is marked `PhoeCord:` in the theme's comments.
+PhoeCord's built-in system24 (`themes/system24.toml`) is refact0r's system24 (MIT, `LICENSES/MIT-system24.txt`), from the Discord Phoenix version he wrote of it: `phoenix/system24.theme.css` at commit `54299535` (2026-12-17), kept as published in `crates/phoecord-loader/src/theme/system24/`. PhoeCord's element rules read Sunbird's theme syntax, so the port is that file with its settings written in and the places where Windows differs from the macOS build it was written on changed; each change is marked `PhoeCord:` in the theme's comments.
 
-- `[colors]` is what `phoecord theme import system24.theme.css` makes of the file (307 tokens): the import now reads Sunbird's `@param` settings with their defaults. A test checks the shipped table against the import (`PHOECORD_REGEN_SYSTEM24=1 cargo test` rewrites it).
+- `[colors]` is what `phoecord theme import system24.theme.css` makes of the file (307 tokens): the import now reads the file's `@param` settings with their defaults. A test checks the shipped table against the import (`PHOECORD_REGEN_SYSTEM24=1 cargo test` rewrites it).
 - `[elements]` are the file's element rules. A test (`crates/phoecord-loader/src/theme/system24_elements.rs`) holds every selector to the element paths of a recording made on Windows, Stable 2.0.101652 (`theme/system24/element-paths.txt`); the rules for views that recording did not visit are listed in the test.
 
 ## What ships
@@ -41,7 +41,7 @@ Changed from the Phoenix file for Windows (Stable 2.0.101652, from the recording
 
 Nothing here was tried live. To check, on Windows, Stable 2.0.101652, Discord's Dark appearance, at 100% and another zoom:
 
-- The geometry was tuned by refact0r on macOS (Stable 2.0.101321, Sunbird 0.8.4): the 7px top offset under the title bar, the rail's 34.25px and the channel list's 16.25px bottom (both follow the user panel's height), the channel list's `top: -4px` and `left: 7px`, the label offsets. Windows' 25.6px title bar and its window controls may need other values; the user panel may not line up with the channel list's panel.
+- The geometry was tuned by refact0r on macOS (Stable 2.0.101321): the 7px top offset under the title bar, the rail's 34.25px and the channel list's 16.25px bottom (both follow the user panel's height), the channel list's `top: -4px` and `left: 7px`, the label offsets. Windows' 25.6px title bar and its window controls may need other values; the user panel may not line up with the channel list's panel.
 - `px` values other than the ones above follow the zoom while Phoenix's slots do not: at a zoom other than 100% the gaps under the rail and the channel list may be off by a few pixels.
 - The views the recording did not visit: a forum, a thread beside the chat, an open server folder, the typing row, APP / OFFICIAL tags, the pending-member notice, the new-messages bar's button, the user panel's quest card and voice block, the Friends header.
 - Dropping the top border of every layer at the channel list's header (`#sidebar-nav > div > div:not([id])`) may also take a line from the banner's layers.

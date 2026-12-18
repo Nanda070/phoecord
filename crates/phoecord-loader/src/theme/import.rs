@@ -19,7 +19,7 @@
 //! user's edits. Values CSS Color 4/5 writes (`oklch()`, `color-mix()`, `transparent`) are
 //! written into the theme as `#rrggbb[aa]`.
 //!
-//! A Sunbird theme (system24's Phoenix version) declares its settings in its header as
+//! A theme in the Phoenix CSS dialect (system24's Phoenix version) declares its settings in its header as
 //! `@param <name> <type> <default>` and reads them as `var(--param-<name>)`, a colour also with
 //! two hex digits of alpha written after it (`var(--param-border)33`): [`import`] puts each
 //! default in place first.
@@ -240,7 +240,7 @@ fn stored(value: &str) -> Option<String> {
     parse_color(value).ok().map(|_| value.trim().to_string())
 }
 
-/// `css` with each Sunbird `var(--param-<name>)` replaced by the default its header's
+/// `css` with each `@param` setting's `var(--param-<name>)` replaced by the default its header's
 /// `@param <name> <type> <default>` gives; a name with no `@param` is left as written.
 fn with_param_defaults(css: &str) -> String {
     let mut params: Vec<(String, String)> = Vec::new();
@@ -561,7 +561,7 @@ mod tests {
     const SYSTEM24_TOML: &str = include_str!("../../../../themes/system24.toml");
 
     #[test]
-    fn sunbird_params_take_their_defaults() {
+    fn params_take_their_defaults() {
         let css = "/**\n * @param bg_1 color #303030 a\n * @param bg_10 color #ffffff b\n */\n\
                    :root { --background-base-low: var(--param-bg_1); \
                    --border-subtle: var(--param-bg_10)33; --text-muted: var(--param-nope); }";

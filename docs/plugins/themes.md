@@ -162,7 +162,7 @@ references inside the file are followed. Everything else (selectors, layout, fon
 `@import`ed files) has no counterpart and is not read, with one exception: a theme that
 `@import`s Midnight's module gets that module's colour rules (read from an excerpt PhoeCord
 carries) under the theme file's own variables, and `--colors: off` turns them off. A variable
-named like a palette token (`--control-primary-background-hover`) feeds that token. A Sunbird theme's settings (`@param <name> <type> <default>` in its header, read as `var(--param-<name>)`) take their defaults. The element
+named like a palette token (`--control-primary-background-hover`) feeds that token. A theme's `@param` settings (`@param <name> <type> <default>` in its header, read as `var(--param-<name>)`) take their defaults. The element
 rules a Vencord theme would need are written by hand in `[elements]`.
 
 The command prints, on the error stream:
