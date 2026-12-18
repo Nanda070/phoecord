@@ -14,6 +14,8 @@
 //! puts the avatar URL in its place for a noted id ([`Avatars::shown_url`]); every other id, a real
 //! emoji's, keeps its URL. Snowflakes are unique across Discord, so a user id is never an emoji's.
 //!
+//! The run detour also carries RoleColorEverywhere's `chatMentions` ([`super::mention_colour`]).
+//!
 //! Checked live on Stable 2.0.101652 (proxy launch): the user's avatar is drawn before the
 //! mention, real custom emoji keep their pictures. Not checked: what copying such a message's
 //! text gives, and clicking the avatar. Off until `[plugins.mention_avatars] enabled = true`. Read when the client starts: a
@@ -34,6 +36,15 @@ pub const ITEM: usize = 0x48;
 pub fn wanted(cfg: &Config) -> bool {
     cfg.is_enabled(ID)
 }
+
+/// RoleColorEverywhere's `chatMentions` on at start (P.102): the same run push carries the
+/// colour, so one detour serves both plugins.
+pub fn colour_wanted(cfg: &Config) -> bool {
+    cfg.is_enabled(COLOUR_ID) && crate::worker::plugin_flag(cfg, COLOUR_ID, "chatMentions", true)
+}
+
+/// RoleColorEverywhere's table in `config.toml`.
+pub const COLOUR_ID: &str = "role_color_everywhere";
 
 /// The user a run's link names, if it is a user mention's `{kind, id}`.
 pub fn user_of(kind: u64, id: u64) -> Option<u64> {
@@ -69,6 +80,7 @@ mod install {
     use crate::hooks::abi::Memory;
     use crate::hooks::client_string::{put_string, read_frame};
     use crate::hooks::guard::{Breaker, LogFn};
+    use crate::hooks::mention_colour::StyleBuf;
     use crate::log::Logger;
     use phoecord_plugins::mention_avatars::{Avatars, shared_avatars};
     use phoecord_sigs::locate::mention_avatars::MentionAvatars;
@@ -104,6 +116,9 @@ mod install {
     static RUN: AtomicUsize = AtomicUsize::new(0);
     static URL: AtomicUsize = AtomicUsize::new(0);
     static REFUSED: AtomicBool = AtomicBool::new(false);
+    /// Which plugins the run detour serves: MentionAvatars, RoleColorEverywhere's `chatMentions`.
+    static AVATARS: AtomicBool = AtomicBool::new(false);
+    static COLOUR: AtomicBool = AtomicBool::new(false);
 
     /// A buffer with the alignment the client's values have.
     #[repr(C, align(16))]
@@ -121,9 +136,13 @@ mod install {
         base: usize,
     ) -> Option<MentionAvatars> {
         let id = super::ID;
-        if crate::hooks::skip::skipped(id)
-            || !Config::load(&Paths::resolve().config).is_ok_and(|cfg| super::wanted(&cfg))
-        {
+        let cfg = Config::load(&Paths::resolve().config).ok();
+        let avatars = !crate::hooks::skip::skipped(id) && cfg.as_ref().is_some_and(super::wanted);
+        // The colour was read on Windows only.
+        let colour = cfg!(windows)
+            && !crate::hooks::skip::skipped("mention_colour")
+            && cfg.as_ref().is_some_and(super::colour_wanted);
+        if !avatars && !colour {
             return None;
         }
         let m = match scan.structural.map(|s| &s.targets.mention_avatars) {
@@ -152,19 +171,27 @@ mod install {
             ),
         };
         let hook_log: LogFn = Arc::new(|line| Logger::from_env().log(line));
-        if !attach(fns, shared_avatars(), hook_log) {
+        if !attach(fns, shared_avatars(), hook_log, avatars, colour) {
             return None;
         }
         let before = set.len();
-        // SAFETY: the structural locator identified both entries and checked their arguments;
+        // SAFETY: the structural locator identified the entries and checked their arguments;
         // `attach` has the matching inline push and allocator in this image.
-        if let Err(e) = unsafe { prepare(set, base + m.run_push, base + m.emoji_url) } {
+        if let Err(e) = unsafe {
+            prepare(
+                set,
+                base + m.run_push,
+                avatars.then_some(base + m.emoji_url),
+                colour.then_some(base + m.walk),
+            )
+        } {
             let _ = set.roll_back(before);
             log.log(&format!("{id}: not installed ({e})"));
             return None;
         }
         #[cfg(target_os = "linux")]
-        if !crate::hooks::skip::skipped("mention_round")
+        if avatars
+            && !crate::hooks::skip::skipped("mention_round")
             && scan.element_layout().is_ok()
             && let Some(img) = scan
                 .structural
@@ -216,9 +243,17 @@ mod install {
 
     /// Report success only after both hooks went in.
     pub fn installed(log: &Logger, m: MentionAvatars) {
-        shared_avatars().mark_hooked();
-        if crate::worker::in_process().is_none() {
-            super::history::start(log);
+        if AVATARS.load(Ordering::Relaxed) {
+            shared_avatars().mark_hooked();
+            if crate::worker::in_process().is_none() {
+                super::history::start(log);
+            }
+        }
+        if COLOUR.load(Ordering::Relaxed) {
+            log.log(&format!(
+                "role_color_everywhere: chatMentions patched (walk {:#x}, run push {:#x})",
+                m.walk, m.run_push
+            ));
         }
         log.log(&format!(
             "{}: patched (run push {:#x}, {} user runs, inline push {:#x}, emoji URL {:#x})",
@@ -231,7 +266,9 @@ mod install {
     }
 
     /// Gives the detours what they need. The first call wins; returns whether this was it.
-    pub fn attach(fns: Fns, model: Arc<Avatars>, log: LogFn) -> bool {
+    pub fn attach(fns: Fns, model: Arc<Avatars>, log: LogFn, avatars: bool, colour: bool) -> bool {
+        AVATARS.store(avatars, Ordering::Relaxed);
+        COLOUR.store(colour, Ordering::Relaxed);
         STATE
             .set(State {
                 model,
@@ -242,23 +279,42 @@ mod install {
             .is_ok()
     }
 
-    /// Prepares the run and URL detours (not active until the set is installed).
+    /// Prepares the run detour, the URL detour (MentionAvatars) and the walk detour
+    /// (`chatMentions`, Windows); not active until the set is installed.
     ///
     /// # Safety
-    /// [`attach`] was called with the client's inline push and allocator shims; `run` and `url`
-    /// are the run push and the custom emoji URL the structural locator found in this image,
-    /// checked for their arguments.
-    pub unsafe fn prepare(set: &mut HookSet, run: usize, url: usize) -> Result<(), HookError> {
+    /// [`attach`] was called with the client's inline push and allocator shims; `run`, `url` and
+    /// `walk` are the run push, the custom emoji URL and the markup walk the structural locator
+    /// found in this image, checked for their arguments (the walk's six words were read on
+    /// Windows only).
+    pub unsafe fn prepare(
+        set: &mut HookSet,
+        run: usize,
+        url: Option<usize>,
+        walk: Option<usize>,
+    ) -> Result<(), HookError> {
         if URL.load(Ordering::Acquire) != 0 || RUN.load(Ordering::Acquire) != 0 {
             return Err(HookError::Detour("already prepared".into()));
         }
         // The URL detour first: alone (the run's add failing, the set installed later by another
         // hook) it swaps nothing, as no id is noted. Each original is stored right after its add,
         // before any install, so a detour never runs without it.
-        // SAFETY: forwarded from the caller's contract; each detour has the signature and ABI of
-        // the function it covers and passes every argument on.
-        let url_hook = unsafe { set.add(url as *const (), url_detour as UrlFn as *const ()) }?;
-        URL.store(url_hook.original() as usize, Ordering::Release);
+        if let Some(url) = url {
+            // SAFETY: forwarded from the caller's contract; each detour has the signature and ABI
+            // of the function it covers and passes every argument on.
+            let url_hook = unsafe { set.add(url as *const (), url_detour as UrlFn as *const ()) }?;
+            URL.store(url_hook.original() as usize, Ordering::Release);
+        }
+        // The walk before the run push: without a walk there is no resolver, and no colour.
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if let Some(walk) = walk {
+            use crate::hooks::mention_colour::{WalkFn, set_walk, walk_detour};
+            // SAFETY: as above; the detour passes all six words and the result on.
+            let hook = unsafe { set.add(walk as *const (), walk_detour as WalkFn as *const ()) }?;
+            set_walk(hook.original() as usize);
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        let _ = walk;
         // SAFETY: as above.
         let run_hook = unsafe { set.add(run as *const (), run_detour as RunFn as *const ()) }?;
         RUN.store(run_hook.original() as usize, Ordering::Release);
@@ -272,6 +328,8 @@ mod install {
         style: *const u8,
         link: *const u8,
     ) -> usize {
+        // The style the original gets: the run's own, or (chatMentions) a copy in a role colour.
+        let mut coloured: Option<StyleBuf> = None;
         if let Some(state) = STATE.get() {
             state.breaker.guard(
                 &state.log,
@@ -286,24 +344,52 @@ mod install {
                     let Some(user) = user_of(kind as u64, id as u64) else {
                         return;
                     };
-                    state.model.show(user);
-                    let item = Buf(avatar_item(user));
-                    // SAFETY: the client's inline push for this builder type (the walk calls both
-                    // on the same builder); the item is a custom emoji's, owning nothing, moved
-                    // by the push; `style` is the run's, which both pushes only read.
-                    unsafe {
-                        let inline: InlineFn = std::mem::transmute(state.fns.inline);
-                        inline(builder, item.0.as_ptr(), style);
+                    if AVATARS.load(Ordering::Relaxed) {
+                        state.model.show(user);
+                        let item = Buf(avatar_item(user));
+                        // SAFETY: the client's inline push for this builder type (the walk calls
+                        // both on the same builder); the item is a custom emoji's, owning
+                        // nothing, moved by the push; `style` is the run's, which both pushes
+                        // only read, and the avatar gets it unchanged.
+                        unsafe {
+                            let inline: InlineFn = std::mem::transmute(state.fns.inline);
+                            inline(builder, item.0.as_ptr(), style);
+                        }
+                    }
+                    if COLOUR.load(Ordering::Relaxed) {
+                        coloured = mention_style(style, user);
                     }
                 },
             );
         }
+        let style = coloured.as_ref().map_or(style, |c| c.0.as_ptr());
         // SAFETY: the trampoline of the run push, stored before the detour was enabled, with the
-        // client's own arguments.
+        // client's own arguments; a coloured copy of the style lives until the call returns.
         unsafe {
             let original: RunFn = std::mem::transmute(RUN.load(Ordering::Acquire));
             original(builder, text, len, style, link)
         }
+    }
+
+    /// The style of the user's mention drawn in their role colour, when `chatMentions` is on and
+    /// the client's resolver has a colour for them.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn mention_style(style: *const u8, user: u64) -> Option<StyleBuf> {
+        use crate::hooks::mention_colour::{STYLE, colour_of, recoloured};
+        use phoecord_plugins::role_color_everywhere::shared_options;
+        if !shared_options().options().chat_mentions {
+            return None;
+        }
+        let mut bytes = [0u8; STYLE];
+        if !ProcessMemory.read(style as usize, &mut bytes) {
+            return None;
+        }
+        recoloured(&bytes, colour_of(user)?)
+    }
+
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    fn mention_style(_style: *const u8, _user: u64) -> Option<StyleBuf> {
+        None
     }
 
     unsafe extern "C-unwind" fn url_detour(
