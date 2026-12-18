@@ -1105,7 +1105,9 @@ impl RowClicks {
             RowAction::Dismiss(id) => (self.dismiss)(id),
             RowAction::Translate { message, channel } => (self.translate)(channel, message),
             RowAction::Rickroll { message, channel } => (self.rickroll)(channel, message),
-            RowAction::RemoveDeleted { message, channel } => (self.remove_deleted)(channel, message),
+            RowAction::RemoveDeleted { message, channel } => {
+                (self.remove_deleted)(channel, message)
+            }
             RowAction::History(_) | RowAction::Reveal(_) => {}
         }
         entity
