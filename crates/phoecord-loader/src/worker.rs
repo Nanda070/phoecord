@@ -5135,6 +5135,21 @@ pub fn row_ui_surface(
                 );
                 LazyMenu.click(plugin, entry, click);
             });
+        })
+        .with_remove_deleted(|channel, message| {
+            // MessageLogger forgets the message: never on the UI thread (P.101).
+            std::thread::spawn(move || {
+                use crate::hooks::menu_sink::MenuSink as _;
+                let click = phoecord_transport::menu::MenuClick::Message {
+                    channel_id: channel,
+                    message_id: message,
+                };
+                let (plugin, entry) = (
+                    phoecord_plugins::message_logger::PLUGIN_ID,
+                    phoecord_plugins::message_logger::MENU_REMOVE_DELETED,
+                );
+                LazyMenu.click(plugin, entry, click);
+            });
         });
         if !clicks.route() {
             log.log("message rows: clicks not routed");
