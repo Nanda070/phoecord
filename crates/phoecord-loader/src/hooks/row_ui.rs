@@ -678,9 +678,12 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             Some(Ok(true)) => {
                 edits_log(if above { 32 } else { 16 }, || {
                     format!(
-                        "message rows: edits: {} the message's content (editStyle {}; the body at depth {}, parent vt+{:#x} @{:#x})",
-                        if above { "above" } else { "under" },
-                        if above { "above" } else { "below" },
+                        "message rows: edits: {} (the body at depth {}, parent vt+{:#x} @{:#x})",
+                        if above {
+                            "above the message's text (editStyle above, a message without a header: its body is its text)"
+                        } else {
+                            "under the message's content"
+                        },
                         body.depth,
                         body.parent_rva,
                         body.offset
@@ -691,71 +694,6 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             Some(Ok(false)) | None => false,
             Some(Err(e)) => {
                 edits_log(4, || format!("message rows: edits: not placed ({e:?})"));
-                false
-            }
-        }
-    }
-
-    /// The body's slot in the row's element at `out` ([`message_body::find_slot_in_row`]), when
-    /// the body's closures are wrapped and `Div`s can be styled.
-    fn body_slot(&self, out: usize) -> Option<header_name::Found> {
-        let (Some(&image), Some(layout)) = (IMAGE.get(), message_body::layout()) else {
-            return None;
-        };
-        self.builders.styling?;
-        message_body::find_slot_in_row(&self.memory, image, out, layout)
-    }
-
-    /// `editStyle = "above"`: the earlier versions are drawn by the body right above the
-    /// message's text, under the header ([`message_body::Ask::edits`]). The body is laid out
-    /// after the row, which the list has measured without them: put into the body alone they
-    /// grew it upwards, over the header and above the row (live on 2.0.101321, 2026-12-13). So
-    /// the row keeps their room: the same earlier versions, invisible and in the text's column,
-    /// go right above the body's slot, and the body grows into that room.
-    fn reserve_above_body(&self, slot: header_name::Found, edits: &Node, indent: f32) -> bool {
-        let kit = KitDraw {
-            builders: &self.builders,
-            key_base: ROW_KEYS,
-        };
-        // SAFETY: what `new` requires of the builders and of when this runs; `slot` was found in
-        // the element this render just made, in a slot its parent owns, and each drawn child is
-        // used once.
-        let placed = unsafe {
-            kit.draw(edits)
-                .and_then(|child| {
-                    let children = [child];
-                    let block = super::element::Block {
-                        style: room_style(indent),
-                        children: &children,
-                        ..super::element::Block::default()
-                    };
-                    self.builders.block(&block).ok().filter(|b| b.styled)
-                })
-                .map(|room| {
-                    header_name::place_above(&self.builders, &self.memory, slot, &[room.element])
-                })
-        };
-        match placed {
-            Some(Ok(true)) => {
-                edits_log(64, || {
-                    format!(
-                        "message rows: edits: above the message's text in its body (editStyle above); their room kept above the body (depth {}, parent vt+{:#x} @{:#x})",
-                        slot.depth, slot.parent_rva, slot.offset
-                    )
-                });
-                true
-            }
-            Some(Err(e)) => {
-                edits_log(128, || {
-                    format!("message rows: edits: their room above the body not kept ({e:?})")
-                });
-                false
-            }
-            Some(Ok(false)) | None => {
-                edits_log(128, || {
-                    "message rows: edits: their room above the body not kept (not drawn or not styled)"
-                        .into()
-                });
                 false
             }
         }
@@ -846,13 +784,12 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
     }
 }
 
-/// The room [`RowUiHook::reserve_above_body`] keeps for the earlier versions the body draws:
-/// as wide as the text's column they are drawn in, so they wrap alike, and invisible.
-fn room_style(indent: f32) -> Style {
-    Style {
-        opacity: Some(0.0),
-        ..super::element::indented(indent.max(0.0))
-    }
+/// `editStyle = "above"`: whether the earlier versions go right above the message's body (its
+/// text, for a message without a header), from whether its build added the author's name
+/// ([`header_nodes::header_of`]). With a header, or when that is not known, they go under the
+/// content: on 2.0.x the body holds the header too, and above it they went over the name.
+fn above_over_body(header: Option<bool>) -> bool {
+    header == Some(false)
 }
 
 /// The wrapper's style for [`row_ui::Around`]'s text colour; `None` without one (the overlay
@@ -1012,33 +949,36 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
                 super::media_tint::note_animated(&mark.current.content, &log);
             }
         }
-        // `editStyle = "above"`: the body's element holds the header as well as the text, so
-        // above the body's slot they went over the author's name (live on Stable 2.0.101652,
-        // 2026-12-17). They go into the body, right above the text, and the row keeps their room
-        // above the body ([`Self::reserve_above_body`]).
-        let above = plan.edits_above;
-        let slot = (above && edits.is_some())
-            .then(|| self.body_slot(call.out))
-            .flatten();
-        if slot.is_some() {
-            plan.edits = edits.clone();
+        // `editStyle = "above"` (Vencord's place, right above the text, under the header). On
+        // 2.0.x the body's element is the whole message, header and text, and its text is made
+        // of the client's own nodes inside it, out of reach when the body's closure returns
+        // ("the message's text was not found in its body", Stable 2.0.101652, 2026-12-18). Above
+        // the body they went over the author's name; put into the body above its content, with
+        // an invisible room kept above the body for them, they still went over the name and the
+        // room stayed an empty gap (1.3.7, live 2026-12-18). So the row places them itself, as
+        // `below` does, and never over a header: right above the body for a message without one
+        // (under another of its author's), whose body is its text; under its content otherwise.
+        let above = plan.edits_above && above_over_body(header_nodes::header_of(id));
+        if plan.edits_above && !above && edits.is_some() {
+            edits_log(64, || {
+                format!(
+                    "message rows: edits: editStyle above, but the row has a header ({}): its text is built inside the body, out of reach on 2.0.x; the earlier versions go under the content, never over the author's name",
+                    match header_nodes::header_of(id) {
+                        Some(true) => "its build added the author's name",
+                        _ =>
+                            "not known: no build of it was seen, or the header's name calls are not hooked",
+                    }
+                )
+            });
         }
-        let asked = self.ask_body(id, call.out, &mut plan);
+        self.ask_body(id, call.out, &mut plan);
         let kit = KitDraw {
             builders: &self.builders,
             key_base: ROW_KEYS,
         };
-        let edits = match (slot, asked) {
-            (Some(slot), true) => {
-                if let Some(edits) = &edits {
-                    self.reserve_above_body(slot, edits, plan.indent);
-                }
-                None
-            }
-            // Under the message's content (or above its body), else first under the row (in the
-            // text's column, as the lines below are): never above the row.
-            _ => edits.filter(|edits| !self.place_by_body(call.out, edits, plan.indent, above)),
-        };
+        // Under the message's content (or above its body), else first under the row (in the
+        // text's column, as the lines below are): never above the row.
+        let edits = edits.filter(|edits| !self.place_by_body(call.out, edits, plan.indent, above));
         // SAFETY (each draw): what `new` requires of the builders and of when this runs.
         let below: Vec<Child> = edits
             .iter()
@@ -1356,18 +1296,14 @@ mod tests {
         );
     }
 
-    /// `editStyle = "above"`: the room the row keeps above the body for the earlier versions the
-    /// body draws is invisible and as wide as the text's column, so they wrap alike there.
+    /// `editStyle = "above"`: right above the body only for a message whose build added no
+    /// author's name (no header: its body is its text); with a header, or not known, under the
+    /// content, never over the name.
     #[test]
-    fn the_room_kept_for_the_earlier_versions_is_invisible_in_the_text_column() {
-        let room = room_style(72.0);
-        assert_eq!(room.opacity, Some(0.0));
-        assert_eq!(room.padding.map(|p| p.left), Some(72.0));
-        let column = crate::hooks::element::indented(72.0);
-        assert_eq!(room.width, column.width);
-        assert_eq!(room.padding, column.padding);
-        // Without a known text column it starts at the row's left edge, as the body's slot.
-        assert_eq!(room_style(-1.0).padding.map(|p| p.left), Some(0.0));
+    fn above_goes_over_the_body_only_without_a_header() {
+        assert!(above_over_body(Some(false)));
+        assert!(!above_over_body(Some(true)));
+        assert!(!above_over_body(None));
     }
 
     /// "Text (red text)" picked: a deleted row gets no red layer at all, neither the overlay's
