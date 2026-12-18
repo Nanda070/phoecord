@@ -303,6 +303,8 @@ pub mod skip;
 pub mod streamer_mode;
 /// Layout and colours of a `div` of PhoeCord's own (task 2.3.24).
 pub mod style;
+/// SuperReactionTweaks (P.45): the reaction picker opens with Super Reaction on.
+pub mod super_reaction;
 pub mod switch;
 /// The live theme palette (task 2.3.1): [`theme::write_theme`] writes a loaded theme into it.
 pub mod theme;
