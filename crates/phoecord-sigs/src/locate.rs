@@ -1629,7 +1629,10 @@ pub const LOCATORS: &[Locator] = &[
                     "glyph {}, image {}, svg {}, quad {}, {:x?}",
                     hookable(ix, found.glyph)?,
                     hookable(ix, found.image)?,
-                    hookable(ix, found.svg)?,
+                    match found.svg {
+                        Some(svg) => hookable(ix, svg)?,
+                        None => "none (more arguments than a hook passes on)".to_owned(),
+                    },
                     hookable(ix, found.quad)?,
                     (found.subject, found.shape)
                 ))

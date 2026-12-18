@@ -1102,12 +1102,9 @@ impl ElementRules {
             code.push(("layout request", nodes.request));
         }
         if let Ok(paints) = &self.paints {
-            code.extend([
-                ("paint glyph", paints.glyph),
-                ("paint image", paints.image),
-                ("paint svg", paints.svg),
-                ("paint quad", paints.quad),
-            ]);
+            code.extend([("paint glyph", paints.glyph), ("paint image", paints.image)]);
+            code.extend(paints.svg.map(|svg| ("paint svg", svg)));
+            code.push(("paint quad", paints.quad));
         }
         code
     }
@@ -1126,7 +1123,7 @@ impl ElementRules {
         if let Ok(paints) = &mut self.paints {
             paints.glyph = map(paints.glyph);
             paints.image = map(paints.image);
-            paints.svg = map(paints.svg);
+            paints.svg = paints.svg.map(&map);
             paints.quad = map(paints.quad);
         }
         self

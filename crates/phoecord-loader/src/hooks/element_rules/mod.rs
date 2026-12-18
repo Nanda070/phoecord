@@ -397,9 +397,17 @@ fn hooks(found: &Found, wanted: &Wanted) -> Vec<(&'static Hook, usize, bool)> {
         hooks.push((&layout::SVG, svg.layout, wanted.svg));
     }
     if let Ok(paints) = &found.rules.paints {
-        let targets = [paints.glyph, paints.image, paints.svg, paints.quad];
+        // A `paint_svg` the hook cannot pass on is left out: icons keep their colour.
+        let targets = [
+            Some(paints.glyph),
+            Some(paints.image),
+            paints.svg,
+            Some(paints.quad),
+        ];
         for ((hook, target), want) in paint::HOOKS.iter().zip(targets).zip(wanted.paints) {
-            hooks.push((hook, target, want));
+            if let Some(target) = target {
+                hooks.push((hook, target, want));
+            }
         }
     }
     hooks
