@@ -26,6 +26,7 @@ use crate::{
         member_header::MemberHeader,
         mention_avatars::MentionAvatars,
         mosaic::Mosaic,
+        reactions::BurstToggle,
         settings_page::SettingsPageFns,
         system_badge::TrayIcon,
         text_selection::TextSelection,
@@ -121,6 +122,11 @@ pub struct Targets {
     /// The picker's GIF send (`locate::gif_send`), which GifPaste takes. Kept apart from
     /// [`Targets::report`] like `tweaks`.
     pub gif_send: Found<usize>,
+    /// The reaction picker's Super Reaction toggle (`locate::reactions::burst_toggle`), `model`
+    /// as an RVA; SuperReactionTweaks (P.45) turns it on. Kept apart from [`Targets::report`]
+    /// like `tweaks`.
+    #[serde(default = "burst_toggle_not_run")]
+    pub burst_toggle: Found<BurstToggle>,
     /// The join functions a sidebar voice channel click reaches (`locate::voice_join`), as RVAs;
     /// VoiceChatDoubleClick (P.74) skips a single click. Kept apart from [`Targets::report`] like
     /// `tweaks`.
@@ -270,6 +276,10 @@ fn element_ids_not_run() -> Found<ElementIds> {
 }
 
 fn text_selection_not_run() -> Found<TextSelection> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn burst_toggle_not_run() -> Found<BurstToggle> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -841,6 +851,7 @@ impl Targets {
             collapse_channels: Err(not_x86()),
             sound_play: Err(not_x86()),
             gif_send: Err(not_x86()),
+            burst_toggle: Err(not_x86()),
             voice_join: Err(not_x86()),
             ctrl_enter: Err(not_x86()),
             text_selection: Err(not_x86()),
@@ -961,6 +972,10 @@ impl Targets {
             collapse_channels: crate::locate::channel::channel_sidebar(ix).map(|cs| rva(cs.column)),
             sound_play: crate::locate::sounds::play(ix).map(rva),
             gif_send: crate::locate::gif_send::send(ix).map(rva),
+            burst_toggle: crate::locate::reactions::burst_toggle(ix).map(|t| BurstToggle {
+                model: rva(t.model),
+                ..t
+            }),
             voice_join: crate::locate::voice_join::voice_join(ix).map(|v| VoiceJoin {
                 joins: v.joins.into_iter().map(rva).collect(),
                 ..v
@@ -1148,6 +1163,13 @@ impl Targets {
                 self.gif_send
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "burst_toggle",
+                self.burst_toggle
+                    .as_ref()
+                    .map(|t| format!("{t:x?}"))
                     .map_err(Clone::clone),
             ),
             (

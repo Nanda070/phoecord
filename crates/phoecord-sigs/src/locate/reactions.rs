@@ -443,6 +443,7 @@ pub fn burst_toggle(ix: &Index<'_>) -> Found<BurstToggle> {
         .arg(1)
         .ok_or("no second argument register on this ISA")?;
     let (on, shown, id) = toggle_fields(&through_future(ix, func.flat_steps(), picker))?;
+    crate::locate::entry_hookable(ix, func.start)?;
     Ok(BurstToggle {
         model: func.start,
         on,
