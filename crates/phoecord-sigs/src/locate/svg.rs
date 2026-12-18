@@ -144,7 +144,19 @@ fn builders_in(ix: &Index<'_>, func: crate::index::Func<'_>, load: usize) -> Fou
 /// `{path ptr, path len, index}`; its descriptor points at their start, and the
 /// loader loads the descriptor. ELF images also hold the descriptor's address
 /// as relocation addends, which no code loads.
+///
+/// Stable 2.0.101989 bundles paths with a colon (`conjure:home`), so where no
+/// descriptor points at the records' start as first walked, the walk back is
+/// made again letting colons through.
 pub fn asset_load(ix: &Index<'_>) -> Found<usize> {
+    asset_load_with(ix, b"/._-").or_else(|why| {
+        asset_load_with(ix, b"/._-:").map_err(|colon| format!("{why}; with colons: {colon}"))
+    })
+}
+
+/// [`asset_load`] with `extra` the bytes a record's path may hold besides
+/// letters and digits.
+fn asset_load_with(ix: &Index<'_>, extra: &[u8]) -> Found<usize> {
     let image = ix.image;
     let record = |slot: usize| {
         let ptr = image.read_usize(slot)?;
@@ -154,7 +166,7 @@ pub fn asset_load(ix: &Index<'_>) -> Found<usize> {
             .read(ptr, len)
             .filter(|_| (3..=200).contains(&len) && index < 100_000)?;
         path.iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"/._-".contains(byte))
+            .all(|byte| byte.is_ascii_alphanumeric() || extra.contains(byte))
             .then_some(())
     };
     let mut slots = ix
