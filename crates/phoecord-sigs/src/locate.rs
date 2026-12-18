@@ -772,6 +772,20 @@ pub const LOCATORS: &[Locator] = &[
     },
     #[cfg(desktop_locators)]
     Locator {
+        name: "super reaction entry",
+        families: DESKTOP,
+        run: |ix| {
+            let polls = reactions::reaction_polls(ix)?;
+            let found = reactions::burst_entry(ix, &polls)?;
+            Ok(format!(
+                "entry {}, has_reacted {:#x}, polls {polls:x?}",
+                hookable(ix, found.entry)?,
+                found.has_reacted
+            ))
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
         name: "call buttons",
         families: DESKTOP,
         run: |ix| calls::call_buttons(ix).map(|found| format!("{found:x?}")),
