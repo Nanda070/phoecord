@@ -401,8 +401,10 @@ mod install {
     /// the client's resolver has a colour for them.
     #[cfg(all(windows, target_arch = "x86_64"))]
     fn mention_style(style: *const u8, user: u64) -> Option<StyleBuf> {
-        use crate::hooks::mention_colour::{STYLE, colour_of, recoloured};
+        use crate::hooks::mention_colour::{STYLE, guild, recoloured};
+        use phoecord_plugins::names::shared_names;
         use phoecord_plugins::role_color_everywhere::shared_options;
+        use phoecord_plugins::role_colors::member_color;
         if !shared_options().options().chat_mentions {
             return None;
         }
@@ -410,7 +412,8 @@ mod install {
         if !ProcessMemory.read(style as usize, &mut bytes) {
             return None;
         }
-        recoloured(&bytes, colour_of(user)?)
+        let colour = member_color(&shared_names(), Some(guild()?), user)?;
+        recoloured(&bytes, colour)
     }
 
     #[cfg(not(all(windows, target_arch = "x86_64")))]

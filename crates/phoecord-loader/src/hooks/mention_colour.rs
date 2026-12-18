@@ -10,11 +10,13 @@
 //! with the variant `0` and the colour. The client then adapts the colour to the theme, tints the
 //! pill and follows its own role colour setting.
 //!
-//! The colour is the client's own, from the markup walk's resolver (`&dyn`: data at the walk's
-//! first argument `+0`, its vtable at `+8`; slot `+0x58`, `colour(data, user) -> Option<u32>`
-//! with the tag in `eax` and the colour in `edx`), so it is the colour of the right server. A
-//! second detour on the walk remembers that argument for the length of the call. Windows only:
-//! the layouts were read on Windows.
+//! The colour is the names model's role colour of the member on the walk's server (the
+//! gateway's data, as the other role-colour surfaces use). The server is the walk's resolver's:
+//! the walk's first argument points to `{data, vtable}`, and the data holds a `u32` 1 and the
+//! server id at `+8` when there is a server. A second detour on the walk remembers that argument
+//! for the length of the call. The client's own colour method (vtable slot `+0x58`) is not
+//! called: calling it from the detour crashed Stable 2.0.101989 live. Windows only: the layouts
+//! were read on Windows.
 //!
 //! Left alone: a user without a coloured role, a DM, `@role`, `@everyone`, channel mentions (their
 //! run's style is not variant `2` or their link is not a user's), the composer and reply previews
@@ -30,8 +32,6 @@ pub const COLOUR_AT: usize = 0x3c;
 /// A plain mention, and a mention with a colour and no gradient.
 pub const PLAIN: u32 = 2;
 pub const COLOURED: u32 = 0;
-/// The resolver's vtable slot of the member colour.
-pub const COLOUR_SLOT: usize = 0x58;
 
 /// A buffer with the alignment the client's styles have.
 #[repr(C, align(16))]
@@ -82,11 +82,11 @@ pub fn current() -> usize {
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use imp::{WalkFn, colour_of, set_walk, walk_detour};
+pub use imp::{WalkFn, guild, set_walk, walk_detour};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod imp {
-    use super::{COLOUR_SLOT, Walking, current};
+    use super::{Walking, current};
     use crate::hooks::ProcessMemory;
     use crate::hooks::abi::Memory;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -147,37 +147,18 @@ mod imp {
         }
     }
 
-    /// The colour (`0xRRGGBB`) the client's resolver has for `user` in the walk now running on
-    /// this thread; `None` outside a walk, for a user with no coloured role or in a DM.
-    pub fn colour_of(user: u64) -> Option<u32> {
+    /// The server of the walk now running on this thread: the resolver's data holds a `u32` 1
+    /// when there is a server and its id at `+8`. `None` outside a walk or in a DM.
+    pub fn guild() -> Option<u64> {
         let ctx = current();
         if ctx == 0 {
             return None;
         }
         let data = ProcessMemory.word(ctx)?;
-        let vtable = ProcessMemory.word(ctx + 8)?;
-        let method = ProcessMemory.word(vtable.checked_add(COLOUR_SLOT)?)?;
-        if data == 0 || method == 0 {
+        if data == 0 || ProcessMemory.word(data)? as u32 != 1 {
             return None;
         }
-        let (tag, colour): (u32, u32);
-        // SAFETY: the method is the resolver's member colour, `fn(&Data, u64) -> Option<u32>` in
-        // the Rust ABI: `rcx` the data, `rdx` the user, the tag in `eax` and the value in `edx`;
-        // 32 bytes of shadow space are reserved, as every Win64 call does.
-        unsafe {
-            std::arch::asm!(
-                "sub rsp, 32",
-                "call {method}",
-                "add rsp, 32",
-                method = in(reg) method,
-                in("rcx") data,
-                in("rdx") user,
-                lateout("eax") tag,
-                lateout("edx") colour,
-                clobber_abi("win64"),
-            );
-        }
-        (tag == 1).then_some(colour)
+        Some(ProcessMemory.word(data + 8)? as u64).filter(|&g| g != 0)
     }
 }
 
