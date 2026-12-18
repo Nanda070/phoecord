@@ -1,21 +1,22 @@
 //! Locator for `ClientAccessGate`'s reader (task 2.4.26).
 //!
-//! Ported from Sunbird's own reverse engineering (`phoenix-sigs::locate::access_gate`; EUPL-1.2;
-//! reused under the owner's ruling, ledger 2026-12-05): the function that loads the blocked
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! The function that loads the blocked
 //! sign-in page's string, `"desktop_access_gate_blocked"`, calls a short chain two calls deep — a
 //! stub of at most 64 bytes whose own first call is the reader itself.
 //!
 //! Unlike every other locator in this module, this one is not a masked AOB entry in
-//! `signatures/phoenix.toml`: it runs Sunbird's search live, against whatever image is loaded,
+//! `signatures/phoenix.toml`: it runs the reference mod search live, against whatever image is loaded,
 //! using only the facts [`Image`] and [`CallIndex`] already give every locator here (a string
 //! anchor, who calls what, a function's own size). That is also why it needs no signature at
-//! all — Sunbird chose this shape for the same reason this task has no AOB entry to put in the
+//! all — the reference mod chose this shape for the same reason this task has no AOB entry to put in the
 //! table: deriving one needs a real Phoenix dump, which is not available (`docs/AGENTS.md`'s rule
 //! against committing or guessing raw bytes). The search below has none of that: it decodes
 //! nothing, reads no dump, and finds the answer afresh from whatever `.text`/`.rdata` the running
 //! process actually has mapped.
 //!
-//! **A second, independent port of the same Sunbird function exists**, `phoecord_sigs::locate::
+//! **A second, independent port of the same function exists**, `phoecord_sigs::locate::
 //! access_gate` (the `phoecord-sigs` crate, task 2.4.22), a closer line-for-line port that decodes
 //! through `Index`/`Op`/`flow` rather than a byte-level `call rel32` scan. It is not wired into
 //! `phoecord_sigs::targets::Targets` and nothing in `phoecord-loader` calls it yet, so it finds
@@ -25,14 +26,14 @@
 //!
 //! **Live-verified** against real Phoenix 0.1.0.2498 (not in `signatures/phoenix.toml` at all, so
 //! every AOB-based hook stays off there): found at rva `0x737cd8d`, the same address with and
-//! without Sunbird also injected, owner-confirmed on the account (ledger, 2026-12-05).
+//! without the reference mod also injected, owner-confirmed on the account (ledger, 2026-12-05).
 
 use super::{CallIndex, Found, Image, LocatorError, exactly_one};
 
 /// Anchor string on Phoenix's blocked sign-in page.
 const BLOCKED_PAGE: &str = "desktop_access_gate_blocked";
 
-/// A stub this small is a thin wrapper, not logic of its own (Sunbird's own threshold).
+/// A stub this small is a thin wrapper, not logic of its own (the reference mod's own threshold).
 const STUB_MAX: u32 = 64;
 
 /// `ClientAccessGate`'s reader entry.
@@ -110,7 +111,7 @@ fn inlined_reads(image: &Image<'_>, begin: u32, end: u32) -> Vec<u32> {
         .collect()
 }
 
-/// Locates `ClientAccessGate`'s reader by Sunbird's own shape (module doc): the function loading
+/// Locates `ClientAccessGate`'s reader by the reference mod's own shape (module doc): the function loading
 /// `"desktop_access_gate_blocked"`'s calls, taken two at a time, where the first of a pair is a
 /// stub of at most 64 bytes whose own first call is the second of the pair. A build whose compiler
 /// inlines that stub away ([`inlined_reads`]) takes over when the shape above finds nothing.
@@ -148,7 +149,7 @@ pub fn find(image: &Image<'_>) -> Result<Found<AccessGateRead>, LocatorError> {
     Ok(Found::new(
         AccessGateRead { rva },
         "blocked-page string's loader's own calls, a <=64-byte stub whose first call is the next \
-         call in that list (Sunbird's shape, ported; no AOB signature involved), or, with that \
+         call in that list (the reference mod shape, ported; no AOB signature involved), or, with that \
          stub inlined away, the one call the page's own code compares against 2 right after",
     ))
 }

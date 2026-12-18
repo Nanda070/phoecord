@@ -1,7 +1,8 @@
 //! Marks after the recipient's name in the DM list on Discord 2.0.x (Windows x86-64), where the
 //! DM row is no `DmRowView` but a function building GPUI `Div`s: UserVoiceShow's voice badge,
-//! as Sunbird's voice-indicator draws it through its member decorations (`members::install_dm`,
-//! EUPL-1.2).
+//! through the member decorations the way Phoenix mods do (`members::install_dm`).
+//!
+//! Third-party code (EUPL-1.2): see LICENSES/.
 //!
 //! The DM row renderer adds the box built around the recipient's name to the row with one call
 //! of `Div::child(sret, div, &name)` (`phoecord_sigs::locate::rows::dm_row`, the call that also

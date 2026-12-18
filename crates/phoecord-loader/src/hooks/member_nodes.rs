@@ -9,13 +9,14 @@
 //! text nodes, with the message header's own node functions (`node_new`, `text_color`,
 //! `push_text`, `child_node`). A platform is drawn as the client's bundled gray vector icon tinted
 //! in the status colour (as Vencord's), a node SVG leaf of the message header's (`svg_new`,
-//! `push_svg`); where the leaf is not located it stays a text glyph. The approach follows the member decorations of an upstream
-//! Phoenix mod (EUPL-1.2).
+//! `push_svg`); where the leaf is not located it stays a text glyph.
+//!
+//! Third-party code (EUPL-1.2): see LICENSES/.
 //!
 //! What is drawn comes from the same plugin state the 0.1.0.2498 member-row surfaces read:
 //! ForceOwnerCrown's crown and ShowHiddenThings' timeout mark ([`crate::ui::name::style`]) and
 //! PlatformIndicators' platforms ([`crate::hooks::member_row::presence`]). UserVoiceShow's voice
-//! badge (Sunbird's voice-indicator) goes first, right after the name: the client's speaker,
+//! badge (the reference mod voice-indicator) goes first, right after the name: the client's speaker,
 //! crossed microphone or crossed headphones icon in green or red
 //! (`phoecord_plugins::user_voice_show::Voice::badge_of`).
 

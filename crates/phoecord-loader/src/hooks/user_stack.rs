@@ -1,8 +1,8 @@
-//! The call time inside the user area's panel stack (CallTimer, 2.3.16; the way Sunbird's
-//! `call-timer` plugin reaches the same stack, EUPL-1.2, github.com/sunbird-tools/sunbird,
-//! `crates/runtime-desktop/src/user_panel.rs` and `crates/sigs/src/locate/user_panel.rs`).
+//! The call time inside the user area's panel stack (CallTimer, 2.3.16).
 //!
-//! Sunbird does not hook the "Voice Connected" text. It joins the div the user panel render names
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! The reference mod does not hook the "Voice Connected" text. It joins the div the user panel render names
 //! `user-panels` (from 2.0.101321 `user-panels-host`), the stack that holds the voice, activity
 //! and account panels, at the render's last call, which wraps the finished stack `Div` into the
 //! element the render returns. Whatever is pushed onto the stack there is laid out against the

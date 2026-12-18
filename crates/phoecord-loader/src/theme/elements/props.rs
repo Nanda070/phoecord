@@ -1,7 +1,6 @@
 //! Properties, their values, and the one table of which target takes which.
 //!
-//! Adapted from Sunbird's `crates/themes/src/elements/props.rs` (EUPL-1.2, reused under its
-//! GPL-3.0 compatibility clause). Colours are PhoeCord's [`Hsla`], read by
+//! Third-party code (EUPL-1.2): see LICENSES/. Colours are PhoeCord's [`Hsla`], read by
 //! [`crate::theme::parse_color`].
 
 use super::read::{list, strip_important, words};

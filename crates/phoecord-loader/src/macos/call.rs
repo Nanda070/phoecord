@@ -88,7 +88,7 @@ mod tests {
         out
     }
 
-    /// Ten arguments: eight in registers, two on the stack, as Sunbird's row render has.
+    /// Ten arguments: eight in registers, two on the stack, as the reference mod row render has.
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     extern "C" fn wide(

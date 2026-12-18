@@ -5,18 +5,18 @@
 //! started. The owner lifted that rule for this task specifically (ledger, 2026-12-05); see
 //! `docs/phase-2/AGENTS.md`'s current wording for the rule as it now stands.
 //!
-//! **How the target is found.** [`crate::locators::access_gate`] runs Sunbird's own shape live
+//! **How the target is found.** [`crate::locators::access_gate`] runs the reference mod's own shape live
 //! against the loaded image (string anchor, two calls deep, a small stub) instead of a masked AOB
 //! table entry: there is no `access_gate_read` row in `signatures/phoenix.toml`, on purpose, and
 //! none is needed by this hook (that locator's module doc explains why, and notes the separate,
-//! not-yet-wired port of the same Sunbird function in `phoecord-sigs`). A failed search costs only
+//! not-yet-wired port of the same function in `phoecord-sigs`). A failed search costs only
 //! this one feature, the same rule every locator here follows: `early_install` never panics out,
 //! and `status()` says why if the search found zero or more than one candidate.
 //!
 //! **Live-verified (2026-12-05).** Run against real Phoenix 0.1.0.2498 — a build with no entry in
 //! `signatures/phoenix.toml` at all, so every AOB-based hook in this loader stayed off — with and
-//! without Sunbird's own `phoenix.dll` also injected (`[phoenix] also_inject`): same rva both
-//! times (`0x737cd8d`), ruling out Sunbird as the actual source of the effect. The owner confirmed
+//! without another mod's own `phoenix.dll` also injected (`[phoenix] also_inject`): same rva both
+//! times (`0x737cd8d`), ruling out the reference mod as the actual source of the effect. The owner confirmed
 //! on the account that the blocked sign-in page was gone, both runs.
 //!
 //! **Cost of the search, and the fix.** The first run also showed the cost of that search: it

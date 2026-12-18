@@ -1,8 +1,7 @@
 //! Rules, the ones derived from them, and the index that finds an element's
 //! candidates.
 //!
-//! Adapted from Sunbird's `crates/themes/src/elements/rules.rs` (EUPL-1.2, reused under its
-//! GPL-3.0 compatibility clause).
+//! Third-party code (EUPL-1.2): see LICENSES/.
 
 use super::props::{Block, Prop};
 use super::selector::{NameSet, Selector, Target};

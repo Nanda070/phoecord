@@ -1,6 +1,7 @@
 //! Marks after a name in a row the client builds as GPUI `Div`s (Discord 2.0.x): UserVoiceShow's
-//! voice badge after a DM's name ([`crate::hooks::dm_name`]), as Sunbird's member decorations
-//! append their pieces to the name's `Div` (`gpui::append_pieces`, EUPL-1.2).
+//! voice badge after a DM's name ([`crate::hooks::dm_name`]), appended to the name's `Div` (`gpui::append_pieces`).
+//!
+//! Third-party code (EUPL-1.2): see LICENSES/.
 //!
 //! The marks go into one row `div` of PhoeCord's own ([`row`]), [`GAP`] pixels after the name,
 //! its children centred: each mark is the client's bundled icon ([`Builders::icon`],

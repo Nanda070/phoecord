@@ -1,7 +1,6 @@
 //! MemberCount's counts in the server list's tooltip (P.81): under the tooltip's line, a green dot
-//! and the people online, then a grey ring and all the members, as Sunbird's `member-count` draws
-//! them (https://github.com/sunbird-tools/sunbird, `plugins/member-count`, EUPL-1.2; the digit
-//! grouping and its per-language separators are taken from it).
+//! and the people online, then a grey ring and all the members, . The digit
+//! grouping and its per-language separators are third-party code (EUPL-1.2): see LICENSES/.
 //!
 //! On the view-render wrap of the tooltip's render ([`View::ServerTooltip`], found structurally
 //! as `server_tooltip_render`: `fn(out: &mut Option<AnyElement>, &self, window, cx) -> out`, which
@@ -14,7 +13,7 @@
 //! on a proxy launch also what the proxy answers to `members.get`, which has the exact counts
 //! from Discord. The callback never blocks: an unknown server draws nothing until it is known.
 //!
-//! The text glyphs `●` and `○` stand for Sunbird's two vector icons, which need the client's
+//! The text glyphs `●` and `○` stand for the reference mod two vector icons, which need the client's
 //! image functions. Not run on Phoenix (2.5.1).
 
 use crate::found::View;
@@ -35,7 +34,7 @@ const OFFLINE: u32 = 0x80848E;
 const MIN_SNOWFLAKE: u64 = 1 << 32;
 const NBSP: char = '\u{a0}';
 
-/// The thousands separator of a language, `,` where the table has none (Sunbird's table).
+/// The thousands separator of a language, `,` where the table has none (the reference mod table).
 pub fn separator(language: &str) -> char {
     const TABLE: [(&str, char); 23] = [
         ("fr", NBSP),
@@ -82,7 +81,7 @@ pub fn grouped(n: u64, separator: char) -> String {
     out
 }
 
-/// The row under the tooltip's line; `None` while the total is not known (Sunbird draws nothing
+/// The row under the tooltip's line; `None` while the total is not known (the reference mod draws nothing
 /// then either).
 pub fn row(counts: Counts, separator: char) -> Option<Node> {
     let members = counts.members?;

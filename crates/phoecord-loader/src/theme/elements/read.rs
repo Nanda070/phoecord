@@ -2,8 +2,9 @@
 //! is reported at its line; the blocks of a mode (`:root`, `.theme-dark`, `.theme-light`,
 //! `@media (prefers-color-scheme)`); and the variables `var()` reads.
 //!
-//! Adapted from Sunbird's `crates/themes/src/read.rs` and `crates/themes/src/css.rs` (EUPL-1.2,
-//! reused under its GPL-3.0 compatibility clause). Sunbird's theme metadata, `@param`s and token
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! The theme metadata, `@param`s and token
 //! reader are left out: PhoeCord's tokens come from `theme.toml`'s `[colors]`.
 
 use super::ThemeMode;

@@ -13,7 +13,7 @@
 //!   anchor entry's own click handler (its closure captures them; [`IdSource::Closure`]). The
 //!   message menu reads them from the build function's context: its `call` in the live caller is
 //!   pointed at a stub next to the client (a `call rel32` reaches ±2 GiB) that jumps to
-//!   [`build_entry`] ([`IdSource::BuildCall`]). No build function is patched: Sunbird already has
+//!   [`build_entry`] ([`IdSource::BuildCall`]). No build function is patched: the reference mod already has
 //!   a jump on the message menu's.
 //!
 //! A record's click handler is an `Rc<dyn Fn>`: PhoeCord's points at an `RcBox` it keeps for the
@@ -2708,7 +2708,7 @@ pub(crate) unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, Hook
 
 #[cfg(windows)]
 /// [`redirect_call`] with `island` run in front of `to`: the stub is `island` followed by the
-/// jump, so the island can hand `to` what the caller has at the call (Sunbird's islands: the
+/// jump, so the island can hand `to` what the caller has at the call (the reference mod islands: the
 /// caller's frame register as one more argument). Returns the call's old target.
 ///
 /// # Safety

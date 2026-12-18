@@ -126,7 +126,7 @@ fn is_child() -> bool {
 
 /// Detects the build from the exe mapped in this process. `.text`'s hash is then taken from the
 /// exe file on disk ([`version::file_text_hash`]) when it can be read, because another DLL loaded
-/// before this worker runs (a mod such as Sunbird) may have patched code in memory already.
+/// before this worker runs (another injected mod) may have patched code in memory already.
 ///
 /// Returns the build and the mapped image when its code differs from the file's, which is when
 /// [`analyze`] finds functions in the file's bytes instead (see [`version::file_text`]).
@@ -374,7 +374,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         }
         std::slice::from_raw_parts(base.add(v.text_rva as usize), v.text_len as usize)
     };
-    // Code another DLL patched in memory (Sunbird jumps out of the start of the functions it takes
+    // Code another DLL patched in memory (the reference mod jumps out of the start of the functions it takes
     // over) cannot be matched by its own bytes: they are looked for in the file's `.text`, whose
     // offsets are the same RVAs, and hooked in the running code, on top of that patch.
     let pristine = patched_image.and_then(|image| match version::file_text(image, &exe) {
@@ -2017,7 +2017,7 @@ fn install_upload_button(log: &Logger) -> bool {
     }
 }
 
-/// StreamCodecSelector (Sunbird's `stream-codec-selector`): the voice connection's codec list is
+/// StreamCodecSelector: the voice connection's codec list is
 /// rewritten by the client's own serializer's detour (`hooks::codecs`), when the plugin is on and
 /// its choices change something. Returns whether the hook is in place.
 fn install_stream_codecs(log: &Logger) -> bool {
@@ -3665,7 +3665,7 @@ fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, lo
 /// ShowHiddenThings' timeout mark (P.3). Registered only when one of them is on at start (the
 /// crown only where the client's own crown hook is not found) and the element functions (with
 /// their layout, to pin) are found. After PlatformIndicators' pills, which it keeps clear of.
-/// UserVoiceShow's voice badge (`showInMemberList`, Sunbird's voice-indicator) goes first.
+/// UserVoiceShow's voice badge (`showInMemberList`, the reference mod voice-indicator) goes first.
 #[cfg(target_arch = "x86_64")]
 fn member_nodes_surface(base: usize, log: &Logger) {
     use crate::hooks::member_nodes;
@@ -3780,7 +3780,7 @@ fn member_nodes_surface(base: usize, log: &Logger) {
 }
 
 /// UserVoiceShow's badge after the recipient's name in the DM list on Discord 2.0.x, where the DM
-/// row builds GPUI `Div`s ([`crate::hooks::dm_name`], Sunbird's voice-indicator on the DM list).
+/// row builds GPUI `Div`s ([`crate::hooks::dm_name`], the reference mod voice-indicator on the DM list).
 /// Registered when `user_voice_show` and its `showInMemberList` are on at start, the DM row's name
 /// call is decoded (`dm name` layout) and the element functions (with text, styling and layout)
 /// are found; the `Svg` builders draw the client's icon, else the glyph.
@@ -4488,17 +4488,17 @@ fn install_view_wraps(
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         // Which render the message row hooks wrap: `RowView`'s on the 0.1.0.x builds read live,
-        // Sunbird's `MessageRow::render` where the structural locators decoded it (2.0.x).
+        // The reference mod `MessageRow::render` where the structural locators decoded it (2.0.x).
         let row = crate::hooks::message_row::configure(
             v.file_version.as_deref(),
             crate::structural::layouts().map(|l| l.message_row.clone()),
         );
         match &row {
             crate::hooks::message_row::RowTarget::RowView => {}
-            crate::hooks::message_row::RowTarget::Sunbird(layout) => {
+            crate::hooks::message_row::RowTarget::Structural(layout) => {
                 view_wrap::set_args(View::MessageRow, layout.window, layout.app);
                 log.log(&format!(
-                    "message rows: Sunbird's MessageRow render at {:#x} (message id +{:#x}, window arg {}, app arg {})",
+                    "message rows: the reference mod MessageRow render at {:#x} (message id +{:#x}, window arg {}, app arg {})",
                     layout.render, layout.id, layout.window, layout.app
                 ));
             }
@@ -4602,7 +4602,7 @@ fn install_view_wraps(
             return false;
         };
         let locate = |view| match (&row, view) {
-            (crate::hooks::message_row::RowTarget::Sunbird(layout), View::MessageRow)
+            (crate::hooks::message_row::RowTarget::Structural(layout), View::MessageRow)
                 if layout.render < image_len() as usize =>
             {
                 Ok(base + layout.render)
@@ -4668,7 +4668,7 @@ fn install_view_wraps(
                 }
                 if on.contains(&View::MessageRow.signature()) {
                     // On the proxy transport the marks come from the proxy's MessageLogger,
-                    // where the rows know which message they draw (Sunbird's row on 2.0.x).
+                    // where the rows know which message they draw (the reference mod row on 2.0.x).
                     if crate::worker::in_process().is_none()
                         && crate::hooks::message_row::rows_known()
                         && phoecord_transport::config::Config::load(

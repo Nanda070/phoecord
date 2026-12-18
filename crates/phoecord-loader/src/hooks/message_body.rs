@@ -1,7 +1,7 @@
 //! The message row's body on 2.0.x (`discord_desktop_message_row::chat::row_body::Lowered`):
 //! MessageLogger's red text and earlier versions where the message's text really is.
 //!
-//! Sunbird's `MessageRow::render`, which the row hooks wrap, does not draw the message's content:
+//! The reference mod `MessageRow::render`, which the row hooks wrap, does not draw the message's content:
 //! it moves a `Lowered` value into a `gpui::view::ViewElement<Lowered>`, and the body's elements
 //! (the markdown text among them) are made only when GPUI lays the row out, by one of the closures
 //! `phoecord_sigs::table::body` finds ([`View::MessageBody`] and the two after it). So when the

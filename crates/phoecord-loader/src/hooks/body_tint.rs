@@ -1,9 +1,9 @@
 //! MessageLogger's red text (`deleteStyle = "text"`) where the client takes the body text's
 //! colour: an inline hook on the message body's builder.
 //!
-//! Ported from Sunbird's message body tint (`runtime-desktop/src/accessories.rs`,
-//! `install_body_tint` / `tinting_body`; github.com/sunbird-tools/sunbird, EUPL-1.2), which its
-//! `message-logger` plugin draws deleted messages in red with. `MessageRow::render` calls the
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! The tint is how deleted messages are drawn in red. `MessageRow::render` calls the
 //! body's builder (`build_message_body(&message, &mut config, ..)`, sigs'
 //! `locate::message::message_body`) with a config on its own stack; the config keeps the body
 //! text's colours as `0xRRGGBBAA` words (`row_colors`), the body text's own at `+0`. The builder
@@ -11,14 +11,14 @@
 //! to it (the text stayed white live on Stable 2.0.101321, 2026-12-13). For a deleted message the
 //! hook puts the red into that word while the builder runs and puts the client's colour back
 //! after. Links, mentions and code keep their own
-//! colours (they are not the body's default text colour), as in Sunbird.
+//! colours (they are not the body's default text colour), as in the reference mod.
 //!
 //! Windows x64 and Linux (System V) alike; the same layout was decoded on both. On Stable
 //! 2.0.101321 the builder is the one function `MessageRow::render` calls with the
 //! config (the message id at `+0x1f8`, the colours at `config + 0xd0`), and the caller fills the
 //! colours by copying 0x48 bytes (18 colours) out of a theme global.
 //!
-//! Sunbird also writes `+0x34`, which it calls the colour of a message still sending. On Stable
+//! The reference mod also writes `+0x34`, which it calls the colour of a message still sending. On Stable
 //! 2.0.101321 it is not a text colour: the row's background helper (called through the builder
 //! with the colours, the message's flags and the row's state) takes `+0x34` as the fill it falls
 //! back to (`+0x8` for a message flagged at `+0x261`, `+0x20`/`+0x2c` for the other states,
@@ -38,10 +38,10 @@
 /// The body text's colour in `row_colors`.
 pub const TEXT: usize = 0;
 
-/// The row's hover fill in `row_colors` (Sunbird's `ROW_COLORS_MUTED_DELTA`), never written.
+/// The row's hover fill in `row_colors`, never written.
 pub const HOVER_FILL: usize = 0x34;
 
-/// Sunbird's red as GPUI packs a colour, `0xRRGGBBAA`.
+/// The reference mod red as GPUI packs a colour, `0xRRGGBBAA`.
 pub const RED_RGBA: u32 = rgba(phoecord_plugins::message_logger::RED);
 
 /// A `0xAARRGGBB` colour (`0x00RRGGBB` taken as opaque) as GPUI's `0xRRGGBBAA`.
@@ -126,7 +126,7 @@ mod install {
     #[derive(Clone, Copy)]
     struct Ret(u64, u64);
 
-    /// The builder takes the message and the config, then up to five more words (Sunbird passes
+    /// The builder takes the message and the config, then up to five more words (the reference mod passes
     /// seven), on Windows x64 and on System V alike (the locator reads its first two arguments
     /// per ABI). Twelve words are passed on; the spare ones are the caller's own stack (or, on
     /// System V, registers the builder does not read), which the builder never looks at.
@@ -325,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn sunbirds_red_packs_as_gpui_takes_it() {
+    fn red_packs_as_gpui_takes_it() {
         assert_eq!(RED_RGBA, 0xF23F_43FF);
         assert_eq!(rgba(0x00F2_3F43), 0xF23F_43FF);
         assert_eq!(rgba(0x8058_65F2), 0x5865_F280);

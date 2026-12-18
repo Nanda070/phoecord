@@ -239,12 +239,12 @@ pub unsafe fn prepare(
 
 /// `rcx` = sret output, `rdx` = self, `r8`/`r9` kept. The render takes **two** stack arguments, at
 /// `[entry_rsp + 0x28]` and `[entry_rsp + 0x30]` (`[rbp + 0x8e0]` and `[rbp + 0x8e8]`, the
-/// `Context`, in its frame; live run beside Sunbird, 2026-12-01: passing only the first crashed
+/// `Context`, in its frame; live run beside another mod, 2026-12-01: passing only the first crashed
 /// the client on a bad `Context`). Two pushes and `sub rsp, 0x48` put them at `[rsp + 0x80]` and
 /// `[rsp + 0x88]`, and both are copied to `[rsp + 0x20]` and `[rsp + 0x28]`, where the original
 /// finds them once `call` has pushed its return address. `r8`/`r9` wait at `[rsp + 0x38]`
 /// and `[rsp + 0x40]` while [`on_enter`] runs, which logs the first entry (a crash after it is
-/// the original's, or Sunbird's, not ours). The frame keeps the stack 16-byte aligned at calls.
+/// the original's, or another mod's, not ours). The frame keeps the stack 16-byte aligned at calls.
 #[cfg(windows)]
 #[unsafe(naked)]
 unsafe extern "C" fn entry() {

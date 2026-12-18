@@ -1,8 +1,8 @@
 //! GifPaste: the picker's GIF send is taken, and the link goes into the message box instead.
 //!
-//! The hook point is Sunbird's `gif-paste` (github.com/sunbird-tools/sunbird, EUPL-1.2):
+//! The hook point is
 //! `ChatPaneView::chat_send_gif_link`, found by `phoecord_sigs::locate::gif_send`. Its third
-//! argument points at the chosen link, a Rust `String` (capacity, bytes, length). Sunbird then
+//! argument points at the chosen link, a Rust `String` (capacity, bytes, length). The reference mod then
 //! calls Phoenix's own insert into the message box, whose offsets nothing here has checked;
 //! instead the link is put on the clipboard and Ctrl+V is sent to the client, which still has the
 //! keyboard in the message box (`ui::clipboard::paste_text`, shared with QuickMention). The link stays on the clipboard afterwards. The send owns its

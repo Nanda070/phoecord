@@ -9,8 +9,7 @@
 //! the row out. The row hook's element walk then found nothing ("a row with pronouns had no name
 //! to put them after", live 2026-12-16), and IrcColors coloured nothing.
 //!
-//! So this is Sunbird's way (`runtime-desktop/src/headers.rs`, EUPL-1.2, reused under its GPL-3.0
-//! compatibility clause; the locators are `phoecord_sigs::locate::header`, already ported):
+//! So this is the way (the locators are `phoecord_sigs::locate::header`; third-party code, EUPL-1.2: see LICENSES/):
 //!
 //! - the name's colour: the name producer takes it as its fourth argument, an `Option<Hsla>` by
 //!   pointer ([`NameColor`]); a detour on the producer passes a pointer to IrcColors' colour
@@ -29,7 +28,7 @@
 //! the author its row's message was read with ([`note_row`], [`read_row`], sigs'
 //! `message_author`; Stable 2.0.101321's builder is not handed a `Message`). The row hook
 //! ([`super::row_ui`]) still says which one it renders ([`enter`] before the client's render,
-//! [`leave`] after), as Sunbird's row detour does, on that thread; the innermost frame is used.
+//! [`leave`] after), as the reference mod row detour does, on that thread; the innermost frame is used.
 //!
 //! Live on Stable 2.0.101321 (2026-12-16) IrcColors coloured no name, in DMs too, and logged
 //! nothing: the colour was asked of the loader's names model by message id, which knows only the
@@ -148,7 +147,7 @@ impl std::fmt::Display for Trace {
 /// The header builder's first argument is not a `Message` (Stable 2.0.101321): only its id sits
 /// where a `Message` past an `Rc`'s counts would keep it (`+0x1f8`); at `+0x1e0` it holds the
 /// author's name, an `Arc<str>`. The author is read off the row's `Rc<Message>` instead, the path
-/// Sunbird serializes a message from, and kept by message id for the builder ([`message_at`]).
+/// The reference mod serializes a message from, and kept by message id for the builder ([`message_at`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MessageLayout {
     /// The message id in the header builder's first argument.
@@ -694,7 +693,7 @@ mod install {
         pub producers: Vec<usize>,
     }
 
-    /// The most name calls and producers hooked (Sunbird's `MAX_HEADER_BUILDERS`).
+    /// The most name calls and producers hooked.
     const SITES: usize = 3;
 
     /// The producer up to its colour, then the rest of its registers and the stack words its

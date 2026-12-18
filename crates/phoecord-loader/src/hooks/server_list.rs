@@ -4,7 +4,7 @@
 //! seconds as the chat bar's are. A click delivers `UiEvent::ServerListAction` to the declaring
 //! plugin on a thread of its own.
 //!
-//! Two detours, as Sunbird's server list does (its own GPUI detour layer; found here by
+//! Two detours, as the reference mod server list does (its own GPUI detour layer; found here by
 //! `phoecord_sigs::locate::rail`, [`phoecord_sigs::targets::Rail`]):
 //!
 //! - on the function that draws the list's entry `index` (`fn(out, &Rail, index, ..) -> out`),

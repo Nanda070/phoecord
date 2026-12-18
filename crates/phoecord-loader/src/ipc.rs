@@ -283,7 +283,7 @@ pub enum Msg {
     /// Subscribe to MessageLogger's marks: this connection stays open and the proxy pushes every
     /// mark (`logger.push`), so the loader's message rows draw deleted and edited messages as an
     /// in-process launch does. While a loader is subscribed the proxy's MessageLogger leaves the
-    /// messages' text alone and drops the deletions it keeps, as Sunbird does. An older proxy
+    /// messages' text alone and drops the deletions it keeps, as the reference mod does. An older proxy
     /// drops the connection (an unknown `type`), and the text stays marked.
     /// `keeps_own`: this client keeps your own deleted messages on screen itself (its
     /// pending-delete hook is in), so the plugin keeps their deletions in place instead of bringing

@@ -3,8 +3,9 @@
 //! path is made from the window's ID stack. The hook that feeds it is
 //! [`crate::hooks::element_ids`].
 //!
-//! Adapted from Sunbird's element rules (`crates/runtime-desktop/src/elements/{mod,path}.rs`,
-//! EUPL-1.2, reused under its GPL-3.0 compatibility clause): a container's path is the names on
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! A container's path is the names on
 //! the window's element ID stack from the root down, with a level for each container laid out
 //! between them that has no ID of its own, so the dump shows what a selector such as
 //! `#app-body > div > #sidebar-nav` would match.
@@ -321,7 +322,7 @@ const SEP: char = '\u{1f}';
 const LONG_NUMBER: usize = 5;
 
 /// A name with the numbers that make one row different from the next left out, so one row type is
-/// one path (Sunbird's `{}-guild` for a name with a guild's ID in it):
+/// one path (the reference mod `{}-guild` for a name with a guild's ID in it):
 ///
 /// - a run of [`LONG_NUMBER`] digits or more is `{}` (`member-avatar-{}`);
 /// - a part between dots that is only a number is `{}`, and a run of them one `{}` (a child's

@@ -6,8 +6,7 @@
 //! the path as a CSS selector matches a DOM path: IDs work like classes,
 //! component type names like tag names.
 //!
-//! Adapted from Sunbird's `crates/themes/src/elements/selector.rs` (EUPL-1.2, reused under its
-//! GPL-3.0 compatibility clause).
+//! Third-party code (EUPL-1.2): see LICENSES/.
 
 use super::read::{bare, split_once};
 

@@ -1,5 +1,6 @@
-//! StreamCodecSelector: which codecs your outgoing stream offers (Sunbird's `stream-codec-selector`,
-//! EUPL-1.2, ported).
+//! StreamCodecSelector: which codecs your outgoing stream offers .
+//!
+//! Third-party code (EUPL-1.2): see LICENSES/.
 //!
 //! When Phoenix joins a voice connection or changes its codecs (`SELECT_PROTOCOL`, op 1, and the
 //! codec update, op 14), it turns its `Vec<Codec>` into JSON with one function

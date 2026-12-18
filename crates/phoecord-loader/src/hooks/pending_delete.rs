@@ -1,8 +1,9 @@
 //! MessageLogger keeps your own deleted message in place: hooks on Phoenix's pending message
-//! actions, as Sunbird does.
+//! actions, as the reference mod does.
 //!
-//! Ported from Sunbird's `pending_delete` (`runtime-desktop/src/pending_delete.rs`, with its
-//! locator `sigs/src/locate/pending.rs`; github.com/sunbird-tools/sunbird, EUPL-1.2). Deleting
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! Deleting
 //! your own message from the menu does not go through the gateway: Phoenix records a pending
 //! delete (`libdiscord.pending_message_actions`), which takes the row off the screen at once,
 //! sends the request, and removes the message from its store when the server confirms it. So
@@ -22,7 +23,7 @@
 //! wrapper is hooked (sigs' `wrapped_removes`). Where no removal is found apart, only the record
 //! is hooked and a given-up delete is not reported as kept. `record(store, channel, message, action) -> (tag, id)` returns the pair in
 //! `rax:rdx` (Rust's pair return; its four callers on 2.0.101321 store both), so the detour is
-//! an `extern "Rust"` function like Sunbird's.
+//! an `extern "Rust"` function like the reference mod's.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;

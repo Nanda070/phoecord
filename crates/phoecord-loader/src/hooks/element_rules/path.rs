@@ -1,8 +1,7 @@
 //! An element's path: the names on the window's ID stack, with a level for each container being
 //! laid out that has no name of its own.
 //!
-//! Adapted from Sunbird's `crates/runtime-desktop/src/elements/path.rs` (EUPL-1.2, reused under
-//! its GPL-3.0 compatibility clause).
+//! Third-party code (EUPL-1.2): see LICENSES/.
 
 use crate::theme::elements::selector::{Level, NameSet};
 use phoecord_sigs::locate::elements::IdStack;

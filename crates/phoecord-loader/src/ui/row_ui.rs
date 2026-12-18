@@ -9,7 +9,7 @@
 //! deleted message; `inlineEdits` (earlier versions shown with the message, each with
 //! "(edited)" as Vencord's `messagelogger-edited`; otherwise behind a "History" button) and
 //! PhoeCord's `editStyle` (where and how: `below`, small and muted under the message's content
-//! as Sunbird has them, the default; `above`, Vencord's, at the message's text size, faded,
+//! as the reference mod has them, the default; `above`, Vencord's, at the message's text size, faded,
 //! above its text),
 //! `collapseDeleted` (a deleted message folded into one line until shown), attachments an edit
 //! removed, the
@@ -100,7 +100,7 @@ pub const WASH: f32 = 0.15;
 /// own key: Vencord has only the `above` look and no setting for it).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EditStyle {
-    /// Under the message's content, small and muted, each with "(edited)" (Sunbird's place,
+    /// Under the message's content, small and muted, each with "(edited)" (the reference mod place,
     /// the layout since 1.0.4).
     #[default]
     Below,
@@ -468,7 +468,7 @@ fn fake_line(id: u64, fake: &Transformed, ctx: &mut Ctx<'_>) -> Node {
     .wrap_children()
 }
 
-/// Sunbird's red (`#F23F43`) for a deleted message's text and lines.
+/// The reference mod red (`#F23F43`) for a deleted message's text and lines.
 pub const DELETED_RED: Tone = Tone::Rgb(phoecord_plugins::message_logger::RED & 0x00FF_FFFF);
 
 /// MessageLogger's row as Vencord draws it: a deleted message keeps its avatar, name and text
@@ -1006,7 +1006,7 @@ mod tests {
         assert!(texts(&plan).is_empty());
     }
 
-    /// Sunbird's keys and values still read; anything but `text` is the overlay.
+    /// The reference mod keys and values still read; anything but `text` is the overlay.
     #[test]
     fn delete_style_parses_vencords_values_with_the_overlay_as_default() {
         assert_eq!(DeleteStyle::parse("text"), DeleteStyle::Text);
@@ -1148,7 +1148,7 @@ mod tests {
         }
     }
 
-    /// The default, Sunbird's place: under the content, small and muted, the marker in the line.
+    /// The default, the reference mod place: under the content, small and muted, the marker in the line.
     #[test]
     fn below_the_earlier_versions_are_small_and_muted_under_the_content() {
         let mut f = Fixture::new(false);

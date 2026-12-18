@@ -1,12 +1,13 @@
 //! CtrlEnterSend (P.87): while a message box has the focus, Enter starts a new line and
 //! Ctrl+Enter sends.
 //!
-//! Ported from Sunbird's `ctrl-enter-send` tweak (`runtime-desktop/src/ctrl_enter.rs` and
-//! `gpui_shortcuts.rs`; github.com/sunbird-tools/sunbird, EUPL-1.2). GPUI hands each translated
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! GPUI hands each translated
 //! key-down to one dispatcher. Discord's keymap binds Shift+Enter to a new line and Enter to
 //! send, so the hook swaps the modifier bytes of the event before the dispatcher sees it: a bare
 //! Enter goes on as Shift+Enter, Ctrl+Enter as Enter. Shift+Enter keeps its own meaning (a new
-//! line), Sunbird has no other option.
+//! line), the reference mod has no other option.
 //!
 //! The swap only applies where it is wanted. Other inputs (the search box, a dialog's field) are
 //! rich-text editors too, and the suggestion list (mentions, emoji, commands) takes Enter to

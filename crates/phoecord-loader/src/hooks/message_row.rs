@@ -55,9 +55,9 @@ pub fn row_message(memory: &impl Memory, view: usize) -> Option<u64> {
 pub enum RowTarget {
     /// `RowView`'s render, the id at [`ROW_MESSAGE_ID`] (read live on 0.1.0.2208; 0.1.0.2498).
     RowView,
-    /// Sunbird's `MessageRow::render` found structurally (2.0.x): the id at its row's offset,
+    /// The reference mod `MessageRow::render` found structurally (2.0.x): the id at its row's offset,
     /// the window and the app at the arguments it names.
-    Sunbird(phoecord_sigs::table::MessageRowLayout),
+    Structural(phoecord_sigs::table::MessageRowLayout),
     /// No row's id is known: the row hooks draw nothing (MessageLogger writes into the text).
     Off(String),
 }
@@ -76,7 +76,7 @@ pub fn configure(
     ROW_ID.store(
         match &target {
             RowTarget::RowView => ROW_MESSAGE_ID,
-            RowTarget::Sunbird(layout) => layout.id,
+            RowTarget::Structural(layout) => layout.id,
             RowTarget::Off(_) => 0,
         },
         Ordering::Release,
@@ -91,24 +91,24 @@ pub fn choose(
 ) -> RowTarget {
     match (build, row) {
         (Some(b), _) if ROW_VIEW_BUILDS.contains(&b) => RowTarget::RowView,
-        (_, Some(Ok(layout))) if layout.id != 0 => RowTarget::Sunbird(layout),
+        (_, Some(Ok(layout))) if layout.id != 0 => RowTarget::Structural(layout),
         (_, Some(Err(why))) => RowTarget::Off(why),
         _ => RowTarget::Off("the message row was not decoded on this build".into()),
     }
 }
 
-/// Where the message's text starts in Sunbird's 2.0.x row, in pixels from its left edge: Discord's
+/// Where the message's text starts in the reference mod 2.0.x row, in pixels from its left edge: Discord's
 /// cozy layout, a 40 px avatar 16 px in and the text at 72 px, the same for a message under
 /// another of its author's (live screenshot on 2.0.101321, 2026-12-13: what PhoeCord drew under
 /// the message sat at the row's left edge).
-pub const SUNBIRD_TEXT_COLUMN: f32 = 72.0;
+pub const ROW_TEXT_COLUMN: f32 = 72.0;
 
 /// Where the message's text starts in the row the hooks wrap on this build: `0.0` where it is
 /// not known or the row is `RowView`'s, whose lines were drawn as they are.
 pub fn text_column() -> f32 {
     match ROW_ID.load(Ordering::Acquire) {
         0 | ROW_MESSAGE_ID => 0.0,
-        _ => SUNBIRD_TEXT_COLUMN,
+        _ => ROW_TEXT_COLUMN,
     }
 }
 
@@ -497,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn the_row_target_is_rowview_on_the_old_builds_and_sunbirds_row_on_2_0() {
+    fn the_row_target_is_rowview_on_the_old_builds_and_the_structural_row_on_2_0() {
         use phoecord_sigs::table::MessageRowLayout;
         let stable = MessageRowLayout {
             render: 0x0e46_4865,
@@ -514,7 +514,7 @@ mod tests {
         );
         assert_eq!(
             choose(Some("2.0.101321"), Some(Ok(stable))),
-            RowTarget::Sunbird(stable)
+            RowTarget::Structural(stable)
         );
         assert!(matches!(
             choose(Some("2.0.101321"), Some(Err("no helper".into()))),

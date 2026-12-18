@@ -8,8 +8,7 @@
 //! Lengths in `px` are written as rems, a 16th of one at 100% zoom, so they follow Discord's zoom
 //! as its own sizes do.
 //!
-//! Adapted from Sunbird's `crates/runtime-desktop/src/elements/layout.rs` (EUPL-1.2, reused under
-//! its GPL-3.0 compatibility clause).
+//! Third-party code (EUPL-1.2): see LICENSES/.
 
 use super::path::{self, DEEPEST, FRAMES, Frame, Stack};
 use super::{FOUND, Found, Hook, InEffect, guard, hook, hsla, lays_out, sheet, tint};
