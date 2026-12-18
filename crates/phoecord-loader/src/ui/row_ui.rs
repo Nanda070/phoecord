@@ -61,6 +61,7 @@ pub const KEYS: &[&str] = &[
     "phoenix-row-rickroll-known",
     "phoenix-row-rickroll-custom",
     "phoenix-row-rickroll-details",
+    "phoenix-remove-deleted-button",
 ];
 
 /// Vencord's `deleteStyle`. The overlay is the default here (the owner's ruling, 2026-12-13);
@@ -172,6 +173,11 @@ pub enum RowAction {
     History(u64),
     /// Show or fold a collapsed deleted message.
     Reveal(u64),
+    /// Take a deleted message MessageLogger kept off the screen and out of its log (P.101).
+    RemoveDeleted {
+        message: u64,
+        channel: u64,
+    },
     /// Open AntiRickroll's window for a message.
     Rickroll {
         message: u64,
@@ -377,6 +383,32 @@ pub fn plan(row: &Row<'_>, s: &RowSettings, state: &RowState, ctx: &mut Ctx<'_>)
                 out.pinned = Some(button);
             }
         }
+    }
+    // P.101, as Vencord's trash button on a deleted message: shown while the row is hovered,
+    // beside "Translate" when that is there.
+    if let (true, true, true, Some(channel)) = (
+        row.mark.is_some_and(|m| m.deleted),
+        !out.hide,
+        ctx.clickable,
+        row.channel,
+    ) {
+        let press = ctx.press(
+            "remove",
+            row.id,
+            RowAction::RemoveDeleted {
+                message: row.id,
+                channel,
+            },
+        );
+        let button = Node::button(ctx.t("phoenix-remove-deleted-button"), Tone::Danger, press)
+            .hover(Hover::Reveal {
+                group: ROW_GROUP,
+                until: 0.0,
+            });
+        out.pinned = Some(match out.pinned.take() {
+            Some(translate) => Node::row(6.0, vec![button, translate]),
+            None => button,
+        });
     }
     out
 }
@@ -1345,6 +1377,43 @@ mod tests {
         assert_eq!(texts(&plan), ["Could not translate: offline", "Dismiss"]);
         let quote = plan.below[0].boxed().unwrap();
         assert_eq!(quote.surface, Surface::Quote(Tone::Danger));
+    }
+
+    /// P.101: a kept deleted message gets Vencord's remove button on hover, beside "Translate".
+    #[test]
+    fn a_deleted_message_has_a_remove_button_on_hover() {
+        let mut f = Fixture::new(false);
+        let mark = deleted();
+        let mut r = row(Some(&mark), None);
+        let s = RowSettings::default();
+        // The channel is not known: no button, as for "Translate".
+        assert!(f.plan(&r, &s, &RowState::default()).pinned.is_none());
+        r.channel = Some(9);
+        let plan = f.plan(&r, &s, &RowState::default());
+        let pinned = plan.pinned.unwrap();
+        assert_eq!(pinned.texts(), ["Remove", "Translate"]);
+        let key = pinned.presses()[0].key;
+        assert_eq!(
+            f.actions.get(key),
+            Some(&RowAction::RemoveDeleted {
+                message: ID,
+                channel: 9
+            })
+        );
+        // Not on a message that is not deleted, nor where clicks do not reach PhoeCord.
+        let live = edited();
+        let r = Row {
+            channel: Some(9),
+            ..row(Some(&live), None)
+        };
+        let plan = f.plan(&r, &s, &RowState::default());
+        assert_eq!(plan.pinned.unwrap().texts(), ["Translate"]);
+        f.clickable = false;
+        let r = Row {
+            channel: Some(9),
+            ..row(Some(&mark), None)
+        };
+        assert!(f.plan(&r, &s, &RowState::default()).pinned.is_none());
     }
 
     #[test]

@@ -1128,6 +1128,7 @@ phoenix-translate-from = Przetłumaczono z: { $language }
 phoenix-translate-failed = Nie udało się przetłumaczyć: { $error }
 phoenix-translate-dismiss = Odrzuć
 phoenix-translate-button = Przetłumacz
+phoenix-remove-deleted-button = Usuń
 phoenix-chatbar-silent-enable = Włącz cichą wiadomość
 phoenix-chatbar-silent-disable = Wyłącz cichą wiadomość
 # Phoenix: MessageLogger on the message row (task 2.4.9)

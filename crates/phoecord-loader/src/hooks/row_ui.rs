@@ -1030,6 +1030,9 @@ pub struct RowClicks {
     /// Opens AntiRickroll's window for a message (channel, message); called on the UI thread,
     /// so it must hand the work to another thread.
     rickroll: Box<dyn Fn(u64, u64) + Send + Sync>,
+    /// Takes a kept deleted message away (channel, message; P.101); called on the UI thread, so
+    /// it must hand the work to another thread.
+    remove_deleted: Box<dyn Fn(u64, u64) + Send + Sync>,
     /// What asks the window for a frame after the notify, so a click shows at once.
     frames: Option<Frames>,
 }
@@ -1045,6 +1048,7 @@ impl RowClicks {
             translate: Box::new(translate),
             dismiss: Box::new(dismiss),
             rickroll: Box::new(|_, _| {}),
+            remove_deleted: Box::new(|_, _| {}),
             frames: None,
         }
     }
@@ -1066,6 +1070,15 @@ impl RowClicks {
         self
     }
 
+    /// Where the hover button on a kept deleted message goes (channel, message; P.101).
+    pub fn with_remove_deleted(
+        mut self,
+        remove: impl Fn(u64, u64) + Send + Sync + 'static,
+    ) -> RowClicks {
+        self.remove_deleted = Box::new(remove);
+        self
+    }
+
     /// The click of `key` (less [`ROW_KEYS`]). Returns the view entity to notify, if the message
     /// was drawn.
     pub fn press(&self, key: usize) -> Option<u64> {
@@ -1076,13 +1089,15 @@ impl RowClicks {
                 RowAction::History(id) => inner.state.toggle_history(id),
                 RowAction::Reveal(id) => inner.state.toggle_revealed(id),
                 RowAction::Dismiss(id) => inner.motions.forget("tr", id),
-                RowAction::Translate { .. } | RowAction::Rickroll { .. } => {}
+                RowAction::Translate { .. }
+                | RowAction::Rickroll { .. }
+                | RowAction::RemoveDeleted { .. } => {}
             }
             let id = match action {
                 RowAction::History(id) | RowAction::Reveal(id) | RowAction::Dismiss(id) => id,
-                RowAction::Translate { message, .. } | RowAction::Rickroll { message, .. } => {
-                    message
-                }
+                RowAction::Translate { message, .. }
+                | RowAction::Rickroll { message, .. }
+                | RowAction::RemoveDeleted { message, .. } => message,
             };
             (action, inner.entities.get(&id).copied())
         };
@@ -1090,6 +1105,7 @@ impl RowClicks {
             RowAction::Dismiss(id) => (self.dismiss)(id),
             RowAction::Translate { message, channel } => (self.translate)(channel, message),
             RowAction::Rickroll { message, channel } => (self.rickroll)(channel, message),
+            RowAction::RemoveDeleted { message, channel } => (self.remove_deleted)(channel, message),
             RowAction::History(_) | RowAction::Reveal(_) => {}
         }
         entity
