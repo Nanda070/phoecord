@@ -616,7 +616,7 @@ fn fifth_arg_read(ix: &Index<'_>, func: usize) -> Found<usize> {
 }
 
 /// What PhoeCord's message header decorations need on a build whose headers are UI nodes
-/// (Discord 2.0.x, Sunbird's `headers`): the `call rel32`s adding the author's name to a header
+/// (Discord 2.0.x, the reference mod `headers`): the `call rel32`s adding the author's name to a header
 /// row (`child_node(row, name) -> row`), the node functions that add text after it
 /// ([`locate::header::node_text`]), and the name producers taking the name's colour
 /// ([`locate::header::name_color`]). All RVAs.
@@ -731,7 +731,7 @@ pub fn member_nodes(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<Membe
 
 /// The DM list's row on Discord 2.0.x as `hooks::dm_name` hooks it (Windows x86-64): the call
 /// adding the box around the recipient's name to the row, `Div::child(sret, div, &name)`
-/// ([`locate::rows::dm_row`], Sunbird's DM member decoration), the island that hands the detour
+/// ([`locate::rows::dm_row`], the reference mod DM member decoration), the island that hands the detour
 /// the row's frame as a fourth argument, and where in that frame the recipient's
 /// `Option<UserId>` lies (unset for a group DM). The site is an RVA.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

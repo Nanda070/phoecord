@@ -1,5 +1,5 @@
-//! The send of a GIF chosen in the picker, which GifPaste takes (from Sunbird's
-//! `locate::gif_picker::gif_send`, github.com/sunbird-tools/sunbird, EUPL-1.2).
+//! The send of a GIF chosen in the picker, which GifPaste takes (third-party code,
+//! EUPL-1.2: see LICENSES/).
 
 use crate::{Found, index::Index};
 

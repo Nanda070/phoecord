@@ -198,7 +198,7 @@ pub struct SvgLayout {
     pub style_box: usize,
 }
 
-/// Locates [`SvgLayout`] (from Sunbird's sigs, EUPL-1.2).
+/// Locates [`SvgLayout`] (third-party code, EUPL-1.2: see LICENSES/).
 ///
 /// `Svg`'s `request_layout` clears the phase byte after the `Svg`
 /// (`SvgBuilders::size` in) and sets it to `RequestLayout`, 1, where

@@ -235,13 +235,13 @@ pub struct Targets {
     #[serde(default = "build_expiry_not_run")]
     pub build_expiry: Found<crate::locate::build_expiry::BuildExpiry>,
     /// GPUI's container layout and the window's element ID stack (`locate::elements`, from
-    /// Sunbird's element rules): `layout.div_layout` and `layout.children_layout` as RVAs, the
+    /// The reference mod's element rules): `layout.div_layout` and `layout.children_layout` as RVAs, the
     /// rest offsets. The element ID recorder (`hooks::element_ids`) hooks `div_layout` while it
     /// records. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "element_ids_not_run")]
     pub element_ids: Found<ElementIds>,
     /// Everything the element rules engine hooks and writes (`locate::elements::element_rules`,
-    /// from Sunbird's element rules): its code addresses ([`ElementRules::code`]) as RVAs, the
+    /// from the reference mod's element rules): its code addresses ([`ElementRules::code`]) as RVAs, the
     /// rest offsets; `svg`, `nodes` and `paints` each may miss alone. Kept apart from
     /// [`Targets::report`] like `element_ids`.
     #[serde(default = "element_rules_not_run")]

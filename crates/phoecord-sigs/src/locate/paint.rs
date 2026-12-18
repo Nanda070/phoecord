@@ -2,9 +2,9 @@
 //! icon and a box into the scene. Each takes what a rule changes behind a
 //! pointer, so a hook can hand it a changed copy.
 //!
-//! Adapted from Sunbird's `crates/sigs/src/locate/paint.rs` (EUPL-1.2, reused under its
-//! GPL-3.0 compatibility clause; commits 03b5318 "sigs: locate what element rules hook" and
-//! f7f90cc "sigs: pass element rules checks on every pinned build"). Our `Op` has no vector
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! Our `Op` has no vector
 //! loads, so arm64's float loads are decoded here ([`arm64_vec_load`]).
 
 use std::collections::HashMap;
@@ -696,7 +696,7 @@ pub(super) fn float(ix: &Index<'_>, step: &Step) -> Option<Float> {
 }
 
 /// An arm64 `ldr`, `ldur` or `ldp` into `s`, `d` or `q` registers: the registers, the base,
-/// the offset and the bytes each, which Sunbird's `Op::VecLoad` and `Op::VecLoadPair` carry.
+/// the offset and the bytes each, which the reference mod `Op::VecLoad` and `Op::VecLoadPair` carry.
 fn arm64_vec_load(word: u32) -> Option<(Vec<Reg>, Reg, isize, u8)> {
     let reg = |at: u32| ((word >> at) & 31) as Reg;
     let (rt, rn) = (reg(0), reg(5));

@@ -1302,7 +1302,7 @@ fn verify_composer_args(ix: &Index<'_>, current_view: usize) -> Found<()> {
 /// current view only through a callee taking the Window and the App, so
 /// either proves the slot.
 ///
-/// Taken from Sunbird's `locate::gpui` (EUPL-1.2).
+/// Third-party code (EUPL-1.2): see LICENSES/.
 pub(super) fn render_window(ix: &Index<'_>, render: usize, current_view: usize) -> Found<usize> {
     let render = ix.func(render)?;
     let receiver = ix.isa.arg(0).ok_or("composer window ABI")?;

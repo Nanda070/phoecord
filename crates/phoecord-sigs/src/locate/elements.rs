@@ -1,10 +1,9 @@
-//! Where Sunbird's element rules look: GPUI's container layout, the layout of a container's
+//! Where the reference mod's element rules look: GPUI's container layout, the layout of a container's
 //! children, and the window's stack of element IDs that names the element being laid out.
 //!
-//! Adapted from Sunbird's `crates/sigs/src/locate/elements.rs` (EUPL-1.2, reused under its
-//! GPL-3.0 compatibility clause; commits 03b5318 "sigs: locate what element rules hook" and
-//! 4a4764a "themes: record element ids", f7f90cc "sigs: pass element rules checks on every
-//! pinned build"): the container layout and the ID stack the element ID recorder reads, and
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! Here are the container layout and the ID stack the element ID recorder reads, and
 //! what the element rules engine writes: the style boxes, the layout request's `Style`, and
 //! ([`element_rules`]) everything element rules hook, in one target.
 

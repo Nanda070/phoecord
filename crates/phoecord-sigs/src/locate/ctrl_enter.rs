@@ -2,8 +2,9 @@
 //! editors' focus observer, the render drawing the message box, and `Div::id`, through which the
 //! box's own ids (`composer-field`, `autocomplete-listbox`) are seen.
 //!
-//! Ported from Sunbird's `runtime-desktop/src/ctrl_enter.rs` and its locators (github.com/
-//! sunbird-tools/sunbird, EUPL-1.2): each piece is located by an existing locator, this module
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! Each piece is located by an existing locator, this module
 //! only joins them. All addresses are image addresses; [`crate::targets::Targets`] turns them
 //! into RVAs.
 

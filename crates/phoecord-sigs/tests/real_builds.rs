@@ -483,7 +483,7 @@ fn the_home_rows_and_the_quest_card_are_found_on_the_given_linux_builds() {
     }
 }
 
-/// The element ID recorder (`hooks::element_ids`, from Sunbird's element rules): GPUI's container
+/// The element ID recorder (`hooks::element_ids`, from the reference mod's element rules): GPUI's container
 /// layout and the window's ID stack are found on each given Windows build, with an ID stack of
 /// `ElementId`-sized entries, both `ElementId` name variants, and the `ElementId` inside the
 /// `Div`'s `Interactivity`. Read on Stable 2.0.101321; on another build a miss is printed and
@@ -548,7 +548,7 @@ fn element_ids_on(name: &str, ix: &Index<'_>, must: bool) {
     assert_ne!(layout.div_layout, layout.children_layout, "{name}");
 }
 
-/// Element rules (from Sunbird's): everything they hook and write is found on each given Windows
+/// Element rules (from the reference mod's): everything they hook and write is found on each given Windows
 /// build, the optional parts too, and `add_fonts`. Read on Stable 2.0.101321; on another build a
 /// miss is printed and skipped unless it is a 2.0.x one.
 #[test]

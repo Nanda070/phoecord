@@ -366,7 +366,7 @@ pub struct Layouts {
     /// Optional native reaction button and its image leaf, as RVAs (Linux x86-64).
     #[serde(default = "not_decoded")]
     pub reaction_nodes: Found<locate::reaction_nodes::ReactionNodes>,
-    /// Sunbird's `MessageRow::render` (`locate::message::message_row`) as the message row hooks
+    /// The reference mod `MessageRow::render` (`locate::message::message_row`) as the message row hooks
     /// wrap it on 2.0.x: its RVA, where the row keeps the message id, and which arguments are the
     /// window and the app.
     #[serde(default = "not_decoded")]
@@ -375,7 +375,7 @@ pub struct Layouts {
     /// layout, and how a row's view element keeps it (`hooks::message_body`).
     #[serde(default = "not_decoded")]
     pub message_body: Found<body::MessageBodyLayout>,
-    /// Sunbird's body builder (`locate::message::message_body`) as `hooks::body_tint` hooks it on
+    /// The reference mod body builder (`locate::message::message_body`) as `hooks::body_tint` hooks it on
     /// 2.0.x: the function `MessageRow::render` calls to build the message's body, where the
     /// message keeps its id and where the config it is given keeps the body text's colours.
     #[serde(default = "not_decoded")]
@@ -385,7 +385,7 @@ pub struct Layouts {
     /// header is built for (`hooks::header_nodes`), as the loader never sees a REST history.
     #[serde(default = "not_decoded")]
     pub message_author: Found<locate::message_author::MessageAuthor>,
-    /// Sunbird's pending message actions (`locate::pending::pending_delete`) as
+    /// The reference mod pending message actions (`locate::pending::pending_delete`) as
     /// `hooks::pending_delete` hooks them: the record of your own message's delete and the
     /// removal once the server confirms it, as RVAs.
     #[serde(default = "not_decoded")]
@@ -418,7 +418,7 @@ pub struct BodyColorsLayout {
     pub row_colors: usize,
 }
 
-/// [`BodyColorsLayout`] from Sunbird's locators: the builder `MessageRow::render` calls.
+/// [`BodyColorsLayout`] from the reference mod locators: the builder `MessageRow::render` calls.
 fn body_colors(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<BodyColorsLayout> {
     let row = locate::message::message_row(ix)?;
     let body = locate::message::message_body(ix, row.func)?;
@@ -439,7 +439,7 @@ pub struct MessageRowLayout {
     pub window: usize,
     pub app: usize,
     /// The row's message `Rc` pointer (offset in the row), the `Message` inside that allocation
-    /// and its id in it: Sunbird's path to the message its JSON is written from. `0`: not
+    /// and its id in it: the reference mod path to the message its JSON is written from. `0`: not
     /// decoded (a layout cached before these were added).
     #[serde(default)]
     pub rc: usize,
@@ -449,7 +449,7 @@ pub struct MessageRowLayout {
     pub message_id: usize,
 }
 
-/// [`MessageRowLayout`] from Sunbird's locator: only a render that hands back an `AnyElement`
+/// [`MessageRowLayout`] from the reference mod locator: only a render that hands back an `AnyElement`
 /// (a wrapper may only wrap that) and whose window and app arguments are known.
 fn message_row(ix: &Index<'_>, rva: &dyn Fn(usize) -> usize) -> Found<MessageRowLayout> {
     let row = locate::message::message_row(ix)?;
