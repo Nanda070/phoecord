@@ -5,7 +5,7 @@
 //! file, plugin settings, themes.
 
 use crate::redact::Redactor;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -16,6 +16,8 @@ const CRASHES: usize = 3;
 const CRASH_AGE: Duration = Duration::from_secs(14 * 24 * 3600);
 /// Discord Phoenix's logs together: the newest this many bytes.
 const PHOENIX_BUDGET: usize = 8 * 1024 * 1024;
+/// ... and the end of its newest `libdiscord` log.
+const LIBDISCORD_BUDGET: usize = 4 * 1024 * 1024;
 
 /// Files of the data folder that go in, when they are there.
 const FILES: &[&str] = &[
@@ -167,29 +169,34 @@ fn crash_reports(dir: &Path, now: SystemTime) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Phoenix's log files in `dir`, newest first, as `(name, text)`, the newest `PHOENIX_BUDGET` bytes
-/// in all. `None`: no such folder.
+/// Phoenix's log files in `dir` as `(name, text)`: `discord-desktop.log` and its rotations (newest
+/// first, `PHOENIX_BUDGET` bytes in all) and the end of the newest `libdiscord*.log`
+/// (`LIBDISCORD_BUDGET`). Not the `.lock` file, not `discord_clips.log`. `None`: no such folder.
 fn phoenix_logs(dir: &Path) -> Option<Vec<(String, String)>> {
-    let mut found: Vec<(SystemTime, String, PathBuf)> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().into_string().ok()?;
-            let meta = e.metadata().ok()?;
-            let ours = name.to_ascii_lowercase().starts_with("discord-desktop");
-            (ours && meta.is_file()).then(|| {
-                (
-                    meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-                    name,
-                    e.path(),
-                )
-            })
-        })
-        .collect();
-    found.sort_by_key(|a| std::cmp::Reverse(a.0));
+    let mut desktop: Vec<(SystemTime, String, PathBuf)> = Vec::new();
+    let mut lib: Vec<(SystemTime, String, PathBuf)> = Vec::new();
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        let Ok(name) = e.file_name().into_string() else {
+            continue;
+        };
+        let Ok(meta) = e.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        let at = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        let entry = (at, name, e.path());
+        if lower.starts_with("discord-desktop.log") {
+            desktop.push(entry);
+        } else if lower.starts_with("libdiscord") && lower.contains(".log") {
+            lib.push(entry);
+        }
+    }
+    desktop.sort_by_key(|a| std::cmp::Reverse(a.0));
+    lib.sort_by_key(|a| std::cmp::Reverse(a.0));
     let mut left = PHOENIX_BUDGET;
     let mut out = Vec::new();
-    for (_, name, path) in found {
+    for (_, name, path) in desktop {
         if left == 0 {
             break;
         }
@@ -197,6 +204,11 @@ fn phoenix_logs(dir: &Path) -> Option<Vec<(String, String)>> {
             left = left.saturating_sub(text.len().max(1));
             out.push((name, text));
         }
+    }
+    if let Some((_, name, path)) = lib.into_iter().next()
+        && let Some(text) = tail(&path, LIBDISCORD_BUDGET)
+    {
+        out.push((name, text));
     }
     Some(out)
 }
@@ -299,11 +311,28 @@ pub fn stage(src: &Sources, dir: &Path, now: SystemTime) -> Result<()> {
     Ok(())
 }
 
-/// `phoecord-logs-<time>.zip` in `out`, made with macOS's `ditto`.
-pub fn collect(src: &Sources, out: &Path) -> Result<PathBuf> {
-    if !cfg!(target_os = "macos") {
-        bail!("collecting logs into a zip is macOS only for now");
+/// Every file of `dir` into a zip at `zip`, under a top folder named like `dir`.
+fn write_zip(dir: &Path, zip: &Path) -> Result<()> {
+    use std::io::Write;
+    let top = dir.file_name().and_then(|n| n.to_str()).unwrap_or("logs");
+    let file = std::fs::File::create(zip).with_context(|| format!("creating {}", zip.display()))?;
+    let mut w = zip::ZipWriter::new(file);
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for e in std::fs::read_dir(dir)?.flatten() {
+        if !e.path().is_file() {
+            continue;
+        }
+        let name = format!("{top}/{}", e.file_name().to_string_lossy());
+        w.start_file(name, opts)?;
+        w.write_all(&std::fs::read(e.path())?)?;
     }
+    w.finish()?;
+    Ok(())
+}
+
+/// `phoecord-logs-<time>.zip` in `out`.
+pub fn collect(src: &Sources, out: &Path) -> Result<PathBuf> {
     let now = SystemTime::now();
     let t = time::OffsetDateTime::from(now);
     let name = format!(
@@ -320,16 +349,7 @@ pub fn collect(src: &Sources, out: &Path) -> Result<PathBuf> {
     let zip = out.join(format!("{name}.zip"));
     let result = stage(src, &stage_dir, now).and_then(|()| {
         std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
-        let status = std::process::Command::new("/usr/bin/ditto")
-            .args(["-c", "-k", "--norsrc", "--keepParent"])
-            .arg(&stage_dir)
-            .arg(&zip)
-            .status()
-            .context("starting ditto")?;
-        if !status.success() {
-            bail!("ditto could not write {}", zip.display());
-        }
-        Ok(())
+        write_zip(&stage_dir, &zip)
     });
     let _ = std::fs::remove_dir_all(&work);
     result.map(|()| zip)
@@ -464,12 +484,48 @@ mod tests {
         assert_eq!(tail(&p, 100).unwrap(), "first\nsecond\nthird\n");
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_zip_comes_out() {
         let t = tempfile::tempdir().unwrap();
         write(&t.path().join("data/loader.log"), "x\n");
         let zip = collect(&sources(t.path()), &t.path().join("Downloads")).unwrap();
-        assert!(zip.metadata().unwrap().len() > 0);
+        let mut a = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
+        let names: Vec<String> = (0..a.len())
+            .map(|i| a.by_index(i).unwrap().name().to_string())
+            .collect();
+        assert!(
+            names.iter().any(|n| n.ends_with("/loader.log")),
+            "{names:?}"
+        );
+    }
+
+    #[test]
+    fn phoenix_rotations_and_libdiscord_go_in_but_not_lock_or_clips() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        let logs = root.join("phoenix/logs");
+        for n in [
+            "discord-desktop.lock",
+            "discord-desktop.log.2",
+            "discord-desktop.log.1",
+            "discord-desktop.log",
+            "libdiscord.1.log",
+            "libdiscord.2.log",
+            "discord_clips.log",
+        ] {
+            write(&logs.join(n), &format!("{n}\n"));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let got = phoenix_logs(&logs).unwrap();
+        let names: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "discord-desktop.log",
+                "discord-desktop.log.1",
+                "discord-desktop.log.2",
+                "libdiscord.2.log"
+            ]
+        );
     }
 }
