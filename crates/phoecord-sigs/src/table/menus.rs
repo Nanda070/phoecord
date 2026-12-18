@@ -276,8 +276,33 @@ pub fn rows_steps(ix: &Index<'_>, layout: &locate::menu::MenuLayout) -> Found<Ro
     })
 }
 
-/// The one rows step `builder` calls: see [`rows_steps`].
+/// The one rows step `builder` calls: see [`rows_steps`]. Stable 2.0.101989's user menu moved
+/// the pass out of the builder into its one caller, a short wrapper that calls the builder, then
+/// collects its records into a `Vec<MenuItem>` and hands that to the pass (`0x14a0587cd`, the
+/// same `fn(out, &Vec<MenuItem>)` with the same head): when the builder calls none, the wrapper's
+/// callees are searched the same way.
 fn rows_step(ix: &Index<'_>, builder: usize, item_size: usize) -> Found<usize> {
+    /// The longest wrapper searched (2.0.101989's: `0x212` bytes).
+    const WRAPPER_MAX: usize = 0x400;
+    let found = rows_steps_called(ix, builder, item_size)?;
+    if !found.is_empty() {
+        return crate::one("the menu's rows step", &found).map_err(|e| format!("{e} {found:x?}"));
+    }
+    let wrapper = ix
+        .func(builder)?
+        .callers()
+        .one("the menu builder's caller")
+        .ok()
+        .filter(|wrapper| wrapper.size() <= WRAPPER_MAX);
+    let found = match wrapper {
+        Some(wrapper) => rows_steps_called(ix, wrapper.start, item_size)?,
+        None => Vec::new(),
+    };
+    crate::one("the menu's rows step", &found).map_err(|e| format!("{e} {found:x?}"))
+}
+
+/// The rows steps `func` calls (see [`rows_steps`]), each once.
+fn rows_steps_called(ix: &Index<'_>, builder: usize, item_size: usize) -> Found<Vec<usize>> {
     /// Bytes decoded from a callee's entry.
     const HEAD: usize = 0xc0;
     /// Instructions in which the step reads the Vec's length.
@@ -368,12 +393,11 @@ fn rows_step(ix: &Index<'_>, builder: usize, item_size: usize) -> Found<usize> {
         found
     };
     let strict = pick(false);
-    let found = if strict.is_empty() || strict.len() > 1 {
+    Ok(if strict.is_empty() || strict.len() > 1 {
         pick(true)
     } else {
         strict
-    };
-    crate::one("the menu's rows step", &found).map_err(|e| format!("{e} {found:x?}"))
+    })
 }
 
 /// Whether `at` holds a closure's `dyn Fn` vtable: its drop glue, its size and alignment, then its
