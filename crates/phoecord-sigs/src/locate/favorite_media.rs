@@ -875,8 +875,9 @@ fn inlined_clickable(ix: &Index<'_>, render: Func<'_>) -> Found<usize> {
 }
 
 /// The renderer takes seventeen arguments (eighteen on Stable 2.0.101989),
-/// three of them floats: it reads the last from the stack, a byte from the thirteenth (the playback flag) and
-/// tests the `MediaItem`'s optional animation.
+/// three of them floats: it reads the last from the stack, a byte from the
+/// thirteenth (the playback flag) and tests the `MediaItem`'s optional
+/// animation.
 fn renderer_abi(ix: &Index<'_>, func: Func<'_>, animation: usize) -> bool {
     let (ints, play) = match ix.isa {
         Isa::X86_64 { win64: true } => (17, 0x68),
