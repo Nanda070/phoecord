@@ -251,6 +251,22 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ),
     ("light", include_str!("../../../../themes/light.toml")),
     ("midnight", include_str!("../../../../themes/midnight.toml")),
+    (
+        "catppuccin-latte",
+        include_str!("../../../../themes/catppuccin-latte.toml"),
+    ),
+    (
+        "catppuccin-frappe",
+        include_str!("../../../../themes/catppuccin-frappe.toml"),
+    ),
+    (
+        "catppuccin-macchiato",
+        include_str!("../../../../themes/catppuccin-macchiato.toml"),
+    ),
+    (
+        "catppuccin-mocha",
+        include_str!("../../../../themes/catppuccin-mocha.toml"),
+    ),
 ];
 
 /// The files the shipped themes' `[elements]` read, as `(path in the themes folder, bytes)`:
@@ -396,6 +412,23 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "82ac4269b76ed4f47a7014aef8e97d768117c2815d3598bcf7f71ae24ed1eb86",
             "99d1ea1c2b237f9f5c002e5763814d03adbdbbaebe1aefbdd9b9dd6b9fb16d68",
         ],
+    ),
+    // Catppuccin, new in the release after 1.3.8.
+    (
+        "catppuccin-latte",
+        &["5e9fb139c4ca4cf2b26cb4158683186a43213889216cb30a9c0fbc3aec05b5e5"],
+    ),
+    (
+        "catppuccin-frappe",
+        &["e26c8c5725f8a4764e337dc41acbf43cd258ca34dcfc366aa9db00ed02a9748a"],
+    ),
+    (
+        "catppuccin-macchiato",
+        &["7e9527e11f4f57afa1264936f4f7c927e4dfb9bf784fd2a6363651fd7774da21"],
+    ),
+    (
+        "catppuccin-mocha",
+        &["54eff37b432a0af65da918fd8fe6ed44f44c55af70e6cf2ac4ab4e99ade872bb"],
     ),
 ];
 
@@ -782,7 +815,7 @@ mod tests {
         let dir = base.join("themes");
         assert_eq!(
             load_missing(&dir).unwrap(),
-            ["default", "high-contrast", "light", "midnight"]
+            SHIPPED.iter().map(|(id, _)| *id).collect::<Vec<_>>()
         );
         let listed = page(&dir, &base.join("theme.toml"));
         assert_eq!(
