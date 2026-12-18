@@ -23,9 +23,11 @@ use super::element::{ANY_ELEMENT_WORDS, SharedString, returns_through_slot};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-/// The largest row of any build ([`RowLayout::len`] is the build's own), for the buffers that hold
-/// one.
-pub const ROW_MAX: usize = 0x258;
+/// Room for the largest row of any build ([`RowLayout::len`] is the build's own), for the buffers
+/// that hold one. Stable 2.0.101989's row is `0x260` (0.1.0.2498's `0x258` was the old ceiling,
+/// so its decoded layout was refused and the settings page stayed off); the headroom lets a
+/// build whose row grows a little more still pass.
+pub const ROW_MAX: usize = 0x400;
 
 /// The switch row's layout in one Phoenix build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -389,7 +391,17 @@ mod tests {
 
     #[test]
     fn a_row_gets_its_callback_at_each_checked_builds_offset() {
-        for (build, layout) in [("2208", LAYOUT_2208), ("2498", LAYOUT_2498)] {
+        // 2.0.101989's, as `phoecord sigs` decodes it (`switch row layout`).
+        let stable_101989 = RowLayout {
+            len: 0x260,
+            labelled: 0x1f0,
+            on_change: 0x248,
+        };
+        for (build, layout) in [
+            ("2208", LAYOUT_2208),
+            ("2498", LAYOUT_2498),
+            ("101989", stable_101989),
+        ] {
             assert!(layout.len <= ROW_MAX, "{build}");
             assert!(layout.on_change + 16 <= layout.len, "{build}");
             assert!(layout.labelled <= layout.on_change, "{build}");

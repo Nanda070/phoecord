@@ -1098,15 +1098,30 @@ fn build_checked(v: &version::ClientVersion) -> Result<(), String> {
 /// `Err(why)` when `v`'s build lacks one of them.
 fn settings_adapted(v: &version::ClientVersion) -> Result<(), String> {
     let build = v.file_version.as_deref();
-    if crate::hooks::switch::layout_for_build(build).is_some()
-        && crate::hooks::settings_page::page_byte_for_build(build).is_some()
-        && crate::hooks::settings_sidebar::captures_for_build(build).is_some()
-    {
+    let missing: Vec<&str> = [
+        (
+            crate::hooks::switch::layout_for_build(build).is_some(),
+            "switch row",
+        ),
+        (
+            crate::hooks::settings_page::page_byte_for_build(build).is_some(),
+            "page byte",
+        ),
+        (
+            crate::hooks::settings_sidebar::captures_for_build(build).is_some(),
+            "sidebar captures",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(known, what)| (!known).then_some(what))
+    .collect();
+    if missing.is_empty() {
         Ok(())
     } else {
         Err(format!(
-            "settings layouts of build {} not known (2.5.1)",
-            build.unwrap_or("unknown")
+            "settings layouts of build {} not known: {} (2.5.1)",
+            build.unwrap_or("unknown"),
+            missing.join(", ")
         ))
     }
 }
