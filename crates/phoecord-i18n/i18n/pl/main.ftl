@@ -562,6 +562,7 @@ gui-credits = Podziękowania
 gui-credits-pdstheme = Motywy: PDSTheme autorstwa PrikolProvider (MIT)
 gui-credits-simple-icons = Ikony kont: Simple Icons (CC0)
 gui-credits-midnight = Motyw Midnight: Midnight autorstwa refact0r (MIT)
+gui-credits-catppuccin = Motywy Catppuccin: Catppuccin dla Discorda (MIT)
 
 # Loader install and reinstall (1.5.6)
 cli-step-loader-wanted = włączenie loadera dla Discorda { $channel }

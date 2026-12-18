@@ -558,6 +558,7 @@ gui-credits = Credits
 gui-credits-pdstheme = Themes: PDSTheme by PrikolProvider (MIT)
 gui-credits-simple-icons = Account icons: Simple Icons (CC0)
 gui-credits-midnight = Midnight theme: Midnight by refact0r (MIT)
+gui-credits-catppuccin = Catppuccin themes: Catppuccin for Discord (MIT)
 
 # Loader install and reinstall (1.5.6)
 cli-step-loader-wanted = loader opt-in for Discord { $channel }

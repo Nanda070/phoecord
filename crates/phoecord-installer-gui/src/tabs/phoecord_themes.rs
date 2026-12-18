@@ -61,6 +61,9 @@ pub struct Card {
 pub fn credit(id: &str) -> Option<&'static str> {
     match id {
         "midnight" => Some("refact0r (MIT)"),
+        "catppuccin-latte" | "catppuccin-frappe" | "catppuccin-macchiato" | "catppuccin-mocha" => {
+            Some("Catppuccin (MIT)")
+        }
         "default" | "light" | "high-contrast" => Some("PhoeCord"),
         _ => None,
     }

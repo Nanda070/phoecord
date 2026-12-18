@@ -563,6 +563,7 @@ gui-credits = Благодарности
 gui-credits-pdstheme = Темы: PDSTheme от PrikolProvider (MIT)
 gui-credits-simple-icons = Значки аккаунтов: Simple Icons (CC0)
 gui-credits-midnight = Тема Midnight: Midnight от refact0r (MIT)
+gui-credits-catppuccin = Темы Catppuccin: Catppuccin для Discord (MIT)
 
 # Установка и переустановка загрузчика (1.5.6)
 cli-step-loader-wanted = выбор загрузчика для Discord { $channel }
