@@ -1,8 +1,8 @@
 //! RoleColorEverywhere's `chatMentions` (task P.102): a user's @mention in a message is drawn in
 //! the mentioned member's role colour, as Vencord's `chatMentions` setting does.
 //!
-//! Read on Stable 2.0.101652 (phoecord-recon `re-p102-mention-colour-2026-12-18.md`, static, then
-//! the live check of this hook). The client already draws a *role* mention in the role's colour,
+//! Read on Stable 2.0.101652 (phoecord-recon `re-p102-mention-colour-2026-12-18.md`, static; the
+//! hooks install there, the colour on screen is not checked yet). The client already draws a *role* mention in the role's colour,
 //! from two fields of the styled run's 0x60-byte style: `u32` at `+0x28` (the mention variant: `0`
 //! a colour without a gradient, `2` a plain mention) and the colour `u32` at `+0x3c`. A user
 //! mention is pushed with variant `2`, so the run push detour ([`super::mention_avatars`], the one
@@ -100,6 +100,10 @@ mod imp {
     }
 
     /// The detour of the markup walk: remembers its resolver for the length of the call.
+    ///
+    /// # Safety
+    /// Only as the detour of the walk, with [`set_walk`] holding its trampoline: the arguments
+    /// are the client's own and go to the original unchanged.
     pub unsafe extern "C-unwind" fn walk_detour(
         ctx: usize,
         nodes: usize,
