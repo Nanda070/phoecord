@@ -772,16 +772,11 @@ pub const LOCATORS: &[Locator] = &[
     },
     #[cfg(desktop_locators)]
     Locator {
-        name: "super reaction entry",
+        name: "super reaction toggle",
         families: DESKTOP,
         run: |ix| {
-            let polls = reactions::reaction_polls(ix)?;
-            let found = reactions::burst_entry(ix, &polls)?;
-            Ok(format!(
-                "entry {}, has_reacted {:#x}, polls {polls:x?}",
-                hookable(ix, found.entry)?,
-                found.has_reacted
-            ))
+            let found = reactions::burst_toggle(ix)?;
+            Ok(format!("model {}, {found:x?}", hookable(ix, found.model)?))
         },
     },
     #[cfg(desktop_locators)]

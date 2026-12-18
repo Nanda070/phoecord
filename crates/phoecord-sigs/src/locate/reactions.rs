@@ -415,6 +415,96 @@ fn writes(ops: &[Op], bytes: std::ops::Range<isize>) -> bool {
     })
 }
 
+/// The literal the picker's Super Reaction toggle passes for its first-use education.
+const TOGGLE: &[u8] = b"super_reaction_toggle_education";
+
+/// Where the reaction picker builds its Super Reaction toggle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BurstToggle {
+    /// `fn(out, picker, cx) -> out`, run by each render of the toggle.
+    pub model: usize,
+    /// The picker's byte: whether the toggle is on.
+    pub on: usize,
+    /// The picker's own id, a `u64`.
+    pub id: usize,
+    /// The byte of `out` holding `on`; the next one says the user has Nitro.
+    pub shown: usize,
+}
+
+/// The [`BurstToggle`] of the reaction picker.
+///
+/// Its model is the one function loading [`TOGGLE`]. It takes the picker as
+/// its second argument, copies one byte of it into the result, next to the
+/// Nitro byte, and reads one `u64` of it, the picker's id.
+pub fn burst_toggle(ix: &Index<'_>) -> Found<BurstToggle> {
+    let func = ix.literal(TOGGLE).one("super reaction toggle")?;
+    let picker = ix
+        .isa
+        .arg(1)
+        .ok_or("no second argument register on this ISA")?;
+    let (on, shown, id) = toggle_fields(&through_future(ix, func.flat_steps(), picker))?;
+    Ok(BurstToggle {
+        model: func.start,
+        on,
+        id,
+        shown,
+    })
+}
+
+/// The picker's `on` byte, where the result takes it, and the picker's id, from
+/// the model's ops with the picker as [`FUTURE`].
+fn toggle_fields(ops: &[Op]) -> Found<(usize, usize, usize)> {
+    let mut bytes = Vec::new();
+    let mut ids = Vec::new();
+    let mut copies = Vec::new();
+    let mut stored = Vec::new();
+    for op in ops {
+        match *op {
+            Op::Load {
+                reg,
+                base: FUTURE,
+                offset,
+                size: 1,
+            } => bytes.push((reg, offset)),
+            Op::Load {
+                base: FUTURE,
+                offset,
+                size: 8,
+                ..
+            } => ids.push(offset),
+            Op::Store {
+                value: Value::Reg(value),
+                base,
+                offset,
+                size: 1,
+            } if base != FUTURE => {
+                stored.push((base, offset));
+                copies.extend(
+                    bytes
+                        .iter()
+                        .filter(|&&(reg, _)| reg == value)
+                        .map(|&(_, on)| (on, base, offset)),
+                );
+            }
+            _ => {}
+        }
+    }
+    // The result also takes the Nitro byte right after the toggle's.
+    copies.retain(|&(_, base, offset)| stored.contains(&(base, offset + 1)));
+    let mut fields = copies
+        .into_iter()
+        .map(|(on, _, shown)| (on, shown))
+        .collect::<Vec<_>>();
+    fields.sort_unstable();
+    fields.dedup();
+    ids.sort_unstable();
+    ids.dedup();
+    let (on, shown) = crate::one("super reaction toggle byte", &fields)?;
+    let id = crate::one("picker id", &ids)?;
+    let offset = |at: isize| usize::try_from(at).map_err(|_| "a negative offset".to_owned());
+    Ok((offset(on)?, offset(shown)?, offset(id)?))
+}
+
 /// The chat pane's source, whose reaction entry starts Discord's own super
 /// reaction path.
 const PANE_REACTIONS: &str = "chat/pane_reactions.rs";
