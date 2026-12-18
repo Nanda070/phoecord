@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- MessageLogger, edit history `above` (still only in config.toml): no empty gap above an edited message, and the earlier versions never go over the author's name. On 2.0.x the message's text is built inside its body, out of PhoeCord's reach, so a message with a header gets them under its content, a message under another of its author's right above its text; the current text is the body's own, untouched. `loader.log`: `message rows: edits: above the message's text ...` or `... editStyle above, but the row has a header ...`. Not checked live yet.
+
 ## [1.3.7] - 2026-12-17
 
 New plugins IgnoreCalls (silence calls from people you pick), StreamCodecSelector and BetterUploadButton; SpotifyTweaks' Listen Along without Premium; voice badges after names in the member and DM lists; export and import of your plugin list; MessageLogger: deleted messages in red text again and a shorter settings page (thanks shamstermc); "Show New" lists the new plugins; PhoeCord Portable writes a log and no longer waits silently (thanks schizophrenogenic); macOS 2.0.101652 works again; Polish in the installer's first screens; Linux mention avatars.

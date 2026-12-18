@@ -648,7 +648,9 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                     Val::Str("link".into()),
                     Val::Str("below".into()),
                     // "above" (Vencord's look) is read from config.toml but not offered yet: on
-                    // 2.0.101652 the earlier versions still land above the header (1.3.7 live check).
+                    // 2.0.x the message's text is built inside the body's own nodes, out of reach,
+                    // so a message with a header gets its earlier versions under the content (a
+                    // message under another of its author's gets them right above its text).
                 ],
                 Val::Str("link".into()),
                 "setting-edit-history",
