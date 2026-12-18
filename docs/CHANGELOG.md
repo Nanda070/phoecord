@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- "Collect logs": the zip also takes Discord Phoenix's own log (`discord-desktop.log` and its rotated files, the newest 8 MB, in `Discord-PhoenixData\logs`) with its token, authorization, cookie, email and phone fields hidden along with the usual masking; only the Windows place is known, so on macOS and Linux the zip says the log was not found.
 - SuperReactionTweaks (off by default, Windows): the reaction picker opens with Super Reaction on for users with Nitro (P.45). Not checked live.
 
 ### Fixed

@@ -14,6 +14,8 @@ const TAIL: usize = 4 * 1024 * 1024;
 /// Crash reports: how many, and how old at most.
 const CRASHES: usize = 3;
 const CRASH_AGE: Duration = Duration::from_secs(14 * 24 * 3600);
+/// Discord Phoenix's logs together: the newest this many bytes.
+const PHOENIX_BUDGET: usize = 8 * 1024 * 1024;
 
 /// Files of the data folder that go in, when they are there.
 const FILES: &[&str] = &[
@@ -34,6 +36,10 @@ pub struct Sources {
     pub home: Option<PathBuf>,
     /// `~/Library/Logs/DiagnosticReports` on macOS.
     pub crashes: Option<PathBuf>,
+    /// Discord Phoenix's own `logs` folder (JSON lines). Only the Windows place is known
+    /// (`%LOCALAPPDATA%\Discord-PhoenixData\logs`); on Linux and macOS it is `None` until someone
+    /// finds where Phoenix keeps it.
+    pub phoenix_logs: Option<PathBuf>,
     /// `(name, value)` lines for `info.txt`.
     pub info: Vec<(String, String)>,
     pub user: Option<String>,
@@ -69,6 +75,9 @@ impl Sources {
             info.push(("macos".into(), v));
         }
         Sources {
+            phoenix_logs: dirs::data_local_dir()
+                .filter(|_| cfg!(windows))
+                .map(|d| d.join("Discord-PhoenixData").join("logs")),
             crashes: home
                 .as_ref()
                 .filter(|_| cfg!(target_os = "macos"))
@@ -158,6 +167,91 @@ fn crash_reports(dir: &Path, now: SystemTime) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Phoenix's log files in `dir`, newest first, as `(name, text)`, the newest `PHOENIX_BUDGET` bytes
+/// in all. `None`: no such folder.
+fn phoenix_logs(dir: &Path) -> Option<Vec<(String, String)>> {
+    let mut found: Vec<(SystemTime, String, PathBuf)> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let meta = e.metadata().ok()?;
+            let ours = name.to_ascii_lowercase().starts_with("discord-desktop");
+            (ours && meta.is_file()).then(|| {
+                (
+                    meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                    name,
+                    e.path(),
+                )
+            })
+        })
+        .collect();
+    found.sort_by_key(|a| std::cmp::Reverse(a.0));
+    let mut left = PHOENIX_BUDGET;
+    let mut out = Vec::new();
+    for (_, name, path) in found {
+        if left == 0 {
+            break;
+        }
+        if let Some(text) = tail(&path, left.min(TAIL)) {
+            left = left.saturating_sub(text.len().max(1));
+            out.push((name, text));
+        }
+    }
+    Some(out)
+}
+
+/// Keys of Phoenix's JSON lines whose value is hidden whatever it looks like.
+const SECRET_KEYS: &[&str] = &[
+    "token",
+    "authorization",
+    "cookie",
+    "password",
+    "passwd",
+    "secret",
+    "email",
+    "phone",
+    "ticket",
+    "session",
+    "api_key",
+    "apikey",
+    "fingerprint",
+];
+
+fn hide_secret_fields(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::Object(map) => {
+            for (k, val) in map.iter_mut() {
+                let k = k.to_ascii_lowercase();
+                if SECRET_KEYS.iter().any(|s| k.contains(s)) {
+                    *val = serde_json::Value::String("<hidden>".into());
+                } else {
+                    hide_secret_fields(val);
+                }
+            }
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(hide_secret_fields),
+        _ => {}
+    }
+}
+
+/// Phoenix's log with the fields that can hold secrets hidden by name; the [`Redactor`] then goes
+/// over all of it. A line that is not JSON is left to the redactor alone.
+fn mask_phoenix_log(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        match serde_json::from_str::<serde_json::Value>(line) {
+            Ok(mut v) if v.is_object() => {
+                hide_secret_fields(&mut v);
+                out += &v.to_string();
+            }
+            _ => out += line,
+        }
+        out.push('\n');
+    }
+    out
+}
+
 /// Writes the report's files, masked, into `dir` (made here).
 pub fn stage(src: &Sources, dir: &Path, now: SystemTime) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
@@ -182,6 +276,19 @@ pub fn stage(src: &Sources, dir: &Path, now: SystemTime) -> Result<()> {
     for name in FILES {
         if let Some(text) = tail(&src.data.join(name), TAIL) {
             put(name.rsplit('/').next().unwrap_or(name), &text)?;
+        }
+    }
+    let phoenix = src.phoenix_logs.as_deref().and_then(phoenix_logs);
+    match phoenix {
+        Some(files) if !files.is_empty() => {
+            for (name, text) in files {
+                put(&format!("phoenix-{name}"), &mask_phoenix_log(&text))?;
+            }
+        }
+        _ => {
+            let mut info = std::fs::read_to_string(dir.join("info.txt")).unwrap_or_default();
+            info += "Discord Phoenix log: not found\n";
+            std::fs::write(dir.join("info.txt"), info)?;
         }
     }
     if let Some(crashes) = &src.crashes {
@@ -243,6 +350,7 @@ mod tests {
             config: root.join("config.toml"),
             home: Some(root.to_path_buf()),
             crashes: Some(root.join("crashes")),
+            phoenix_logs: Some(root.join("phoenix/logs")),
             info: vec![("phoecord".into(), "1.0.0".into())],
             user: None,
             host: None,
@@ -296,6 +404,55 @@ mod tests {
         let config = read("config-summary.txt");
         assert!(config.contains("text_replace") && config.contains("upstream proxy set: true"));
         assert!(!config.contains("mine") && !config.contains("socks5"));
+    }
+
+    const PHOENIX_LINE: &str = r#"{"v":1,"timestamp":"2026-12-18T10:00:00Z","level":"INFO","target":"net","message":"connect from 8.8.4.4 for me@example.com","fields":{"token":"abc","user":{"Authorization":"Bearer x","phone":"+4912345678"},"channel_id":"123456789012345678"}}"#;
+
+    #[test]
+    fn phoenix_logs_are_picked_up_newest_first_and_masked() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        let logs = root.join("phoenix/logs");
+        write(&logs.join("discord-desktop.log.1"), "old line\n");
+        std::thread::sleep(Duration::from_millis(30));
+        write(
+            &logs.join("discord-desktop.log"),
+            &format!("{PHOENIX_LINE}\nnot json\n"),
+        );
+        write(&logs.join("other.txt"), "no");
+        let out = root.join("out");
+        stage(&sources(root), &out, SystemTime::now()).unwrap();
+        let text = std::fs::read_to_string(out.join("phoenix-discord-desktop.log")).unwrap();
+        assert!(text.contains("not json") && text.contains("\"level\":\"INFO\""));
+        for secret in [
+            "abc",
+            "Bearer",
+            "+4912345678",
+            "me@example.com",
+            "8.8.4.4",
+            "123456789012345678",
+        ] {
+            assert!(!text.contains(secret), "{secret} leaked: {text}");
+        }
+        assert!(out.join("phoenix-discord-desktop.log.1").exists());
+        assert!(!out.join("phoenix-other.txt").exists());
+        let info = std::fs::read_to_string(out.join("info.txt")).unwrap();
+        assert!(!info.contains("not found"));
+    }
+
+    #[test]
+    fn a_missing_phoenix_folder_is_skipped_and_noted() {
+        let t = tempfile::tempdir().unwrap();
+        let out = t.path().join("out");
+        stage(&sources(t.path()), &out, SystemTime::now()).unwrap();
+        let info = std::fs::read_to_string(out.join("info.txt")).unwrap();
+        assert!(info.contains("Discord Phoenix log: not found"));
+        assert!(!std::fs::read_dir(&out).unwrap().any(|e| {
+            e.unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("phoenix-")
+        }));
     }
 
     #[test]
