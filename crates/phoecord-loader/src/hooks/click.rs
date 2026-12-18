@@ -26,8 +26,34 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// In a `Div`'s interactivity: `Option<ElementId>`, [`ID_LEN`] bytes whose first is
-/// [`NO_ID`] for `None`.
+/// [`NO_ID`] for `None`. The builds up to Stable 2.0.101652 keep it here; [`element_id_at`] says
+/// where the running build does.
 pub const ELEMENT_ID: usize = 0x390;
+/// Where [`element_id_at`] takes an offset from the locator: inside the interactivity, past the
+/// click listeners.
+const ELEMENT_IDS: std::ops::Range<usize> = CLICK_LISTENERS + 0x18..0x1000;
+
+/// Where the running build keeps a `Div`'s element id in its interactivity: the structural
+/// `element_ids` target's offset, read from layout's own check of it, or [`ELEMENT_ID`] without
+/// one. Stable 2.0.101989 moved it to `0x3c8`, where the fixed `0x390` left PhoeCord's own
+/// buttons with no click (the title bar's windows did not open).
+pub fn element_id_at() -> usize {
+    static AT: OnceLock<usize> = OnceLock::new();
+    // Read once the locators have run; before that (never while the client draws) the default.
+    let Some(structural) = crate::structural::current() else {
+        return ELEMENT_ID;
+    };
+    *AT.get_or_init(|| {
+        structural
+            .targets
+            .element_ids
+            .as_ref()
+            .ok()
+            .map(|ids| ids.layout.element_id)
+            .filter(|at| ELEMENT_IDS.contains(at))
+            .unwrap_or(ELEMENT_ID)
+    })
+}
 const ID_LEN: usize = 0x28;
 const NO_ID: u8 = 0xff;
 /// `ElementId::Name`: this tag byte, then at 8 its `SharedString`.
@@ -332,7 +358,7 @@ impl Clicks {
         // allocation of one listener, which it frees with the list.
         unsafe {
             let interactivity = (self.interactivity)(div) as *mut u8;
-            let element_id = interactivity.add(ELEMENT_ID);
+            let element_id = interactivity.add(element_id_at());
             let list = interactivity.add(CLICK_LISTENERS).cast::<[usize; 3]>();
             if element_id.read() != NO_ID || list.read() != [0, NOTHING, 0] {
                 return false;
@@ -362,7 +388,7 @@ impl Clicks {
         // SAFETY: the caller's contract; the id is inside the interactivity, and an unset id
         // owns nothing.
         unsafe {
-            let element_id = ((self.interactivity)(div) as *mut u8).add(ELEMENT_ID);
+            let element_id = ((self.interactivity)(div) as *mut u8).add(element_id_at());
             if element_id.read() != NO_ID {
                 return false;
             }
