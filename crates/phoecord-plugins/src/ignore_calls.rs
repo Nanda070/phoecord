@@ -1,7 +1,7 @@
-//! IgnoreCalls: incoming calls from chosen people, DMs or everyone do not ring (Sunbird:
+//! IgnoreCalls: incoming calls from chosen people, DMs or everyone do not ring (the reference mod:
 //! ignore-calls, itself after Equicord's IgnoreCalls).
 //!
-//! Ported from Sunbird's `ignore-calls` plugin (EUPL-1.2), modified for PhoeCord 2026-12-17.
+//! Third-party code (EUPL-1.2): see LICENSES/.
 //! A ring is the call's `ringing` list: Discord rings and opens its incoming-call screen when
 //! your id is in the `ringing` of a `CALL_CREATE` (a new call) or `CALL_UPDATE` (a ring sent again
 //! into a call already going). This plugin takes your id out of that list when the call comes
@@ -20,7 +20,7 @@
 //! The user menu's "Ignore / Stop ignoring calls" entry adds or removes that user in a second
 //! list kept by the plugin (`kv`), so it does not touch the `ids` setting; both lists apply.
 //!
-//! Differs from Sunbird: no `/ignorecalls` command (a DM's id goes in `ids`), and one menu entry
+//! Notes: no `/ignorecalls` command (a DM's id goes in `ids`), and one menu entry
 //! that toggles instead of two that show by state (a menu entry's label is fixed); a toast is a
 //! desktop notification.
 

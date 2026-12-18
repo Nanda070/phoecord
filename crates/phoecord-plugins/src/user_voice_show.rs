@@ -14,7 +14,7 @@
 //! (P.82): the same icon on the one-to-one DM of someone in voice (`hooks::voice_dm`). The profile
 //! popout and panel (P.82): a "Voice" section with the channel (`ui::profile`).
 //!
-//! Discord 2.0.x (Windows x64, Sunbird's voice-indicator), where those rows are no views: the
+//! Discord 2.0.x (Windows x64, the reference mod voice-indicator), where those rows are no views: the
 //! member list's badge after the name (`hooks::member_nodes`) and the DM list's
 //! (`hooks::dm_name`), both from [`Voice::badge_of`]: the client's own voice icons ([`Badge`]).
 //!
@@ -44,7 +44,7 @@ pub fn icon(quiet: Option<Quiet>) -> (&'static str, u32) {
     }
 }
 
-/// The client's bundled icon for someone in voice, as Sunbird's voice-indicator draws it: a
+/// The client's bundled icon for someone in voice, as the reference mod voice-indicator draws it: a
 /// speaker, a crossed microphone when muted, crossed headphones when deafened. Every Stable
 /// 2.0.x build read so far bundles all three (2.0.101652).
 pub fn icon_path(quiet: Option<Quiet>) -> &'static str {

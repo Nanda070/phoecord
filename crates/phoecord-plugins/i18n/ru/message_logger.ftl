@@ -1,4 +1,4 @@
-# Settings tab labels (Sunbird's settings)
+# Settings tab labels (the reference mod settings)
 setting-delete-style = Удалённые сообщения (перезапуск)
 setting-delete-style-option-off = Выкл.
 setting-delete-style-option-overlay = Красный фон

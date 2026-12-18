@@ -1,5 +1,5 @@
 //! GifPaste: a GIF chosen in the picker goes into the message box instead of being sent
-//! (Vencord: GifPaste; the hook point is Sunbird's `gif-paste`).
+//! (Vencord: GifPaste; the hook point is the reference mod `gif-paste`).
 //!
 //! Ported from Vencord `src/plugins/gifPaste/index.ts` (GPL-3.0-or-later, Copyright (c) 2022
 //! Vendicated and contributors; author Vendicated). The loader takes the picker's send

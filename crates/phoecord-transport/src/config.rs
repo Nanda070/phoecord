@@ -96,7 +96,7 @@ pub struct Phoenix {
     /// Which transport a Phoenix launch uses; `phoecord launch --transport` overrides it.
     pub transport: PhoenixTransport,
     /// Other DLLs `phoecord launch` loads into Phoenix after PhoeCord's loader, in this order (for
-    /// example another mod the user runs alongside, such as Sunbird's `phoenix.dll`).
+    /// example another mod the user runs alongside, such as another mod's `phoenix.dll`).
     /// `phoecord launch --also-inject` replaces the list for one launch. Empty by default.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub also_inject: Vec<PathBuf>,
@@ -672,10 +672,10 @@ mod tests {
             assert_eq!(want.name(), value);
         }
         let c: Config =
-            toml::from_str("[phoenix]\nalso_inject = ['C:\\Sunbird\\phoenix.dll']\n").unwrap();
+            toml::from_str("[phoenix]\nalso_inject = ['C:\\OtherMod\\phoenix.dll']\n").unwrap();
         assert_eq!(
             c.phoenix.also_inject,
-            [PathBuf::from("C:\\Sunbird\\phoenix.dll")]
+            [PathBuf::from("C:\\OtherMod\\phoenix.dll")]
         );
         assert_eq!(c.phoenix.transport, PhoenixTransport::Auto);
         assert!(c.phoenix.full_ready, "on unless set");

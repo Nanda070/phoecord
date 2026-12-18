@@ -183,7 +183,7 @@ fn matching_rules() {
     assert_eq!(menu, [MENU_REMOVE_DELETED, MENU_CLEAR_LOGS]);
 }
 
-/// Sunbird drops the deletion of a kept message: where the row draws it, the client never hears
+/// The reference mod drops the deletion of a kept message: where the row draws it, the client never hears
 /// of it and the mark says when.
 #[test]
 fn a_deletion_is_dropped_where_the_row_draws_it() {
@@ -223,7 +223,7 @@ fn a_deletion_is_dropped_where_the_row_draws_it() {
 }
 
 /// On the proxy nothing draws the row: the deletion becomes an update whose text carries
-/// Sunbird's "Deleted · time" line, as Discord markup.
+/// The reference mod "Deleted · time" line, as Discord markup.
 #[test]
 fn through_the_proxy_the_deletion_is_written_under_the_text() {
     let (p, marks) = text_mode();
@@ -373,7 +373,7 @@ fn an_attachment_an_edit_takes_off_stays_on_the_message() {
 }
 
 #[test]
-fn bots_are_ignored_by_default_as_in_sunbird() {
+fn bots_are_ignored_by_default() {
     let (p, marks) = in_rows();
     let mut h = host();
     dispatch(
@@ -404,12 +404,12 @@ fn own_deletions_are_kept_unless_ignore_self() {
     assert_eq!(v, Verdict::Changed);
     assert_eq!(d.str_at(&["t"]), Some("MESSAGE_CREATE"));
     assert!(marks.is_deleted(90));
-    // Turning it on hides what is kept, as Sunbird re-checks each render.
+    // Turning it on hides what is kept, as the reference mod re-checks each render.
     h.settings.insert("ignoreSelf".into(), Val::Bool(true));
     create(&p, &mut h, 91, 9, 1, "mine too");
     assert_eq!(delete(&p, &mut h, 91, 9).0, Verdict::Pass);
     assert!(marks.get(90).is_none(), "hidden by the setting");
-    // The earlier PhoeCord key is read when Sunbird's is not set.
+    // The earlier PhoeCord key is read when the reference mod is not set.
     h.settings.remove("ignoreSelf");
     h.settings.insert("ignore_self".into(), Val::Bool(true));
     create(&p, &mut h, 92, 9, 1, "x");
@@ -557,7 +557,7 @@ fn ignore_lists_and_ephemeral_messages() {
     h.settings.insert("keepDeleted".into(), Val::Bool(false));
     create(&p, &mut h, 104, 8, 2, "x");
     assert_eq!(delete(&p, &mut h, 104, 8).0, Verdict::Pass);
-    // Vencord's key, read when Sunbird's is not set.
+    // Vencord's key, read when the reference mod is not set.
     h.settings.remove("keepDeleted");
     h.settings.insert("logDeletes".into(), Val::Bool(false));
     create(&p, &mut h, 105, 8, 2, "x");
@@ -614,7 +614,7 @@ fn through_the_proxy_a_bulk_deletion_becomes_updates() {
 }
 
 /// Phoenix takes your own deleted message off the screen before Discord confirms: it comes back
-/// as a new one, quietly, if it is the channel's newest (Sunbird's `Restore`).
+/// as a new one, quietly, if it is the channel's newest.
 #[test]
 fn a_message_the_client_removed_itself_comes_back() {
     for rows in [true, false] {
@@ -1034,7 +1034,7 @@ fn write_log_appends_json_lines() {
 }
 
 #[test]
-fn the_markup_follows_sunbird() {
+fn the_markup_follows_the_reference() {
     let h = host();
     let lines = history_markup(
         &h,
@@ -1072,7 +1072,7 @@ fn the_markup_follows_sunbird() {
 }
 
 #[test]
-fn settings_read_sunbirds_keys_then_the_earlier_ones() {
+fn settings_read_the_main_keys_then_the_earlier_ones() {
     let mut h = host();
     let s = Settings::read(&h);
     assert!(s.keep_deleted && s.keep_edits && s.keep_attachments && s.ignore_bots);
@@ -1129,7 +1129,7 @@ fn a_subscribed_loader_takes_the_rows_and_its_leaving_gives_them_back() {
     assert!(d.str_at(&["d", "content"]).unwrap().contains("Deleted"));
 }
 
-/// Sunbird's `fill`: a message deleted before PhoeCord saw it is read from Phoenix's own cache.
+/// The reference mod `fill`: a message deleted before PhoeCord saw it is read from Phoenix's own cache.
 #[test]
 fn a_message_phoenix_drew_from_its_cache_is_kept_too() {
     #[derive(Default)]

@@ -1,5 +1,6 @@
-//! StreamCodecSelector: choose the codecs your outgoing stream offers (Sunbird's
-//! `stream-codec-selector`, EUPL-1.2, ported; no Vencord original).
+//! StreamCodecSelector: choose the codecs your outgoing stream offers .
+//!
+//! Third-party code (EUPL-1.2): see LICENSES/.
 //!
 //! The voice connection's codec list is written by the client itself and goes to the voice
 //! server, which the proxy never sees, so the loader rewrites it in the client
@@ -27,7 +28,7 @@ impl StreamCodecSelector {
             env!("CARGO_PKG_VERSION"),
             "Choose the video and audio codecs your stream offers, and a fallback video codec (Phoenix)",
         );
-        m.authors = vec!["Cheterin Group".into(), "xx8008 (Sunbird)".into()];
+        m.authors = vec!["Cheterin Group".into(), "xx8008".into()];
         StreamCodecSelector { manifest: m }
     }
 }

@@ -1,15 +1,15 @@
 //! MessageLogger: deleted messages stay on screen in red and edited messages keep their earlier
-//! versions under them, as Sunbird's `message-logger` does.
+//! versions under them, as the reference mod `message-logger` does.
 //!
-//! Ported from Sunbird's `message-logger` (github.com/sunbird-tools/plugins, `message-logger/`,
-//! by amaanq; EUPL-1.2, taken with the owner's leave; PhoeCord's LICENSE stays GPL-3.0) on top of
-//! PhoeCord's earlier MessageLogger (adapted from the v0 implementation and Vencord's, Copyright
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! Built on top of PhoeCord's earlier MessageLogger (adapted from the v0 implementation and Vencord's, Copyright
 //! (c) Vendicated and contributors, GPL-3.0-or-later).
 //!
-//! # What it does (Sunbird's behaviour)
+//! # What it does (the reference mod behaviour)
 //!
 //! * A deleted message stays where it was: in red, with "Deleted · 12:34" under it. Its deletion
-//!   never reaches the client (Sunbird drops `MESSAGE_DELETE`). A message you deleted yourself,
+//!   never reaches the client (the reference mod drops `MESSAGE_DELETE`). A message you deleted yourself,
 //!   which Phoenix takes off the screen before Discord confirms, comes back when the deletion
 //!   arrives.
 //! * An edited message keeps each earlier text under it, "old text · edited 12:34", oldest first,
@@ -34,12 +34,12 @@
 //! the user saves an edit of such a message the plugin takes its own lines off the `PATCH`
 //! (`strip_edit`): the history is never sent to Discord.
 //!
-//! Not as in Sunbird: Sunbird reads a message deleted before it saw it from Phoenix's own message
+//! Note: the reference mod reads a message deleted before it saw it from Phoenix's own message
 //! store (SQLite) and names mentions in the history from it; PhoeCord has no access to that store,
-//! so such a deletion goes through (the log says why). Sunbird has no `messages.jsonl`: PhoeCord
+//! so such a deletion goes through (the log says why). The reference mod has no `messages.jsonl`: PhoeCord
 //! keeps `write_log` and `phoecord log`.
 //!
-//! Settings (`[plugins.message_logger]`), Sunbird's keys, each also read under its earlier
+//! Settings (`[plugins.message_logger]`), the reference mod keys, each also read under its earlier
 //! PhoeCord or Vencord name when the new one is not set: `deleteStyle` (`off`, `overlay` or `text`; `off` keeps no deleted message, the others keep
 //! it in that style; the earlier `keepDeleted` / `logDeletes` switch still counts, when
 //! `deleteStyle` is unset, with false as `off`),
@@ -62,15 +62,15 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// File name inside the plugin's data folder.
 pub const LOG_FILE: &str = "messages.jsonl";
-/// Sunbird's red (`#F23F43`), as ARGB.
+/// The reference mod red (`#F23F43`), as ARGB.
 pub const RED: u32 = 0xFFF2_3F43;
-/// Earlier versions kept per message (Sunbird's `CHANGES_LIMIT`).
+/// Earlier versions kept per message.
 pub const CHANGES_LIMIT: usize = 50;
-/// Messages with a deletion or history kept (Sunbird's `LIMIT`).
+/// Messages with a deletion or history kept.
 const LOGGED_LIMIT: usize = 8192;
 const DEFAULT_CACHE: usize = 5000;
 const MIN_CACHE: usize = 100;
-/// Saved rows per account and their size (Sunbird's `SAVED_LIMIT`, `SAVED_CHARS`).
+/// Saved rows per account and their size.
 const SAVED_LIMIT: usize = 512;
 const SAVED_CHARS: usize = 1_000_000;
 const DAY_MS: u64 = 86_400_000;
@@ -91,7 +91,7 @@ const REDRAW_DELAY_MS: u64 = 500;
 const EPHEMERAL: i64 = 1 << 6;
 /// The flag of an interaction's "App is thinking..." placeholder: the answer replaces it.
 const LOADING: i64 = 1 << 7;
-/// Sunbird's "Remove Deleted Message" and "Clear Message Logs".
+/// The reference mod "Remove Deleted Message" and "Clear Message Logs".
 pub const MENU_REMOVE_DELETED: &str = "remove_deleted_message";
 pub const MENU_CLEAR_LOGS: &str = "clear_message_logs";
 /// The confirmation of "Clear Message Logs".
@@ -99,7 +99,7 @@ const CONFIRM: &str = "clear_logs";
 const CONFIRM_CLEAR: &str = "clear";
 const CONFIRM_CANCEL: &str = "cancel";
 
-/// What a message's own JSON carries that a kept copy never needs (Sunbird's `UNUSED_FIELDS`):
+/// What a message's own JSON carries that a kept copy never needs:
 /// `member` would put stale roles back, the rest is never drawn from a kept copy.
 const UNUSED_FIELDS: [&str; 10] = [
     "member",
@@ -121,7 +121,7 @@ const UNUSED_AUTHOR_FIELDS: [&str; 5] = [
     "display_name_styles",
 ];
 
-/// One earlier state of a message (Sunbird's `Change`): its text before an edit, or the names of
+/// One earlier state of a message: its text before an edit, or the names of
 /// the attachments an edit took off (`removed`), and when, in Unix milliseconds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Change {
@@ -176,7 +176,7 @@ impl Mark {
     }
 }
 
-/// A message kept with a deletion or a history (Sunbird's `Entry`).
+/// A message kept with a deletion or a history.
 #[derive(Clone, Debug)]
 struct Logged {
     /// The message as it is now (or was when deleted), fields a copy never needs left out.
@@ -328,7 +328,7 @@ pub struct Marks {
     /// them over the proxy's pipe), so the messages' text need not.
     in_rows: AtomicUsize,
     /// How many clients keep your own deleted message on screen themselves (a loader whose
-    /// pending-delete hook is in, Sunbird's `pending_delete`): there the deletion of your own
+    /// pending-delete hook is in, the reference mod `pending_delete`): there the deletion of your own
     /// message is dropped like any other, never brought back as a new message.
     keeps_own: AtomicUsize,
     /// How many of those clients say which of your deletions they kept
@@ -643,7 +643,7 @@ struct Settings {
 
 impl Settings {
     fn read(host: &dyn Host) -> Settings {
-        // Sunbird's key, else the earlier PhoeCord or Vencord one, else the default.
+        // The reference mod key, else the earlier PhoeCord or Vencord one, else the default.
         let flag = |keys: &[&str], d: bool| {
             keys.iter()
                 .find_map(|k| host.setting(k).and_then(|v| v.as_bool()))
@@ -704,7 +704,7 @@ impl Settings {
     }
 }
 
-/// Why a message is not kept or not shown (the setting's name), or `None`. Sunbird's
+/// Why a message is not kept or not shown (the setting's name), or `None`. The reference mod's
 /// `excluded_entry`: under `ignoreSelf` a message whose author or account is not known is
 /// skipped, since it may be yours.
 fn skip_reason(
@@ -824,7 +824,7 @@ fn author_names(msg: &Val) -> Vec<String> {
     names
 }
 
-/// A copy of `msg` without what a kept copy never draws (Sunbird's `slim_json`), here and in the
+/// A copy of `msg` without what a kept copy never draws, here and in the
 /// message it replies to.
 fn slim(msg: &Val) -> Val {
     fn strip(v: &mut Val, author: bool) {
@@ -866,7 +866,7 @@ fn inert(msg: &mut Val) {
     }
 }
 
-/// `text` with Discord's markdown and token characters escaped (Sunbird's `escape`), for file
+/// `text` with Discord's markdown and token characters escaped, for file
 /// names shown as they are.
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -879,7 +879,7 @@ fn escape(text: &str) -> String {
     out
 }
 
-/// `text` then `note` (Sunbird's `after`): on a line of its own after a heading, subtext or code
+/// `text` then `note`: on a line of its own after a heading, subtext or code
 /// block, which would otherwise draw it in their style.
 fn after(text: &str, note: &str) -> String {
     let last = text.lines().last().unwrap_or_default().trim();
@@ -890,12 +890,12 @@ fn after(text: &str, note: &str) -> String {
     }
 }
 
-/// A Discord timestamp of `ms` in the reader's own time zone, as Sunbird writes it.
+/// A Discord timestamp of `ms` in the reader's own time zone, as the reference mod writes it.
 fn stamp(ms: u64) -> String {
     format!("<t:{}:t>", ms / 1000)
 }
 
-/// The history as Discord markup, one line per change (Sunbird's `history_markup`), each a
+/// The history as Discord markup, one line per change, each a
 /// subtext line when it is one line of plain text.
 fn history_markup(host: &dyn Host, changes: &[Change]) -> String {
     changes
@@ -1066,7 +1066,7 @@ struct State {
 }
 
 impl State {
-    /// Drops the oldest eighth of the logged messages (Sunbird's `evict`).
+    /// Drops the oldest eighth of the logged messages.
     fn evict(&mut self) {
         if self.logged.len() < LOGGED_LIMIT {
             return;
@@ -1202,7 +1202,7 @@ impl MessageLogger {
     }
 
     /// Every mark made again, when the settings or the account changed: an ignore setting
-    /// turned on hides what is kept, turned off shows it again (Sunbird re-checks each render).
+    /// turned on hides what is kept, turned off shows it again (the reference mod re-checks each render).
     fn refresh(&self, host: &mut dyn Host, s: &Settings, st: &mut State) {
         let account = host.self_id();
         let now = (s.clone(), account);
@@ -1226,7 +1226,7 @@ impl MessageLogger {
         }
     }
 
-    /// Reads the saved history of the account signed in, once per account (Sunbird's `bind`).
+    /// Reads the saved history of the account signed in, once per account.
     fn load(&self, host: &mut dyn Host, s: &Settings, st: &mut State) {
         if !s.keep_across_restarts {
             if !st.erased {
@@ -1307,7 +1307,7 @@ impl MessageLogger {
         }
     }
 
-    /// Every account's saved history goes (Sunbird's `erase`): the accounts listed as having
+    /// Every account's saved history goes: the accounts listed as having
     /// one, and the one signed in.
     fn erase(host: &mut dyn Host, st: &mut State) {
         let mut accounts: Vec<u64> = host
@@ -1377,7 +1377,7 @@ impl MessageLogger {
         }
     }
 
-    /// What is kept, under the account signed in (Sunbird's `save`): every account's messages,
+    /// What is kept, under the account signed in: every account's messages,
     /// since memory holds them all; the newest [`SAVED_LIMIT`] within `daysToKeep`.
     fn save_now(&self, host: &mut dyn Host, s: &Settings, st: &mut State) {
         st.save_pending = false;
@@ -1477,7 +1477,7 @@ impl MessageLogger {
             st.cache.set_cap(s.cache_size);
         }
         match st.logged.get_mut(&id) {
-            // A newer copy of a message with history (Sunbird's `remember` refresh).
+            // A newer copy of a message with history (the reference mod `remember` refresh).
             Some(e) if e.deleted_at.is_none() => e.msg = slim(msg),
             Some(_) => {}
             None => st.cache.put(id, slim(msg)),
@@ -1594,7 +1594,7 @@ impl MessageLogger {
             None
         };
         let known = st.known(id).cloned().or_else(|| {
-            // Sunbird's `fill`: a message Phoenix drew from its own cache never crossed the
+            // The reference mod `fill`: a message Phoenix drew from its own cache never crossed the
             // network; the cache still has it until the deletion is applied.
             let found = channel.and_then(|c| host.phoenix_message(c, id))?;
             host.log(&format!(
@@ -1746,7 +1746,7 @@ impl MessageLogger {
         let mut verdict = Verdict::Pass;
         let removed = taken_away(&old, &m);
         if !removed.is_empty() && s.keep_attachments {
-            // The attachments stay on the message (Sunbird puts them back into the update).
+            // The attachments stay on the message (the reference mod puts them back into the update).
             let gone: Vec<u64> = removed.iter().map(|a| a.id).collect();
             let back: Vec<Val> = old
                 .get("attachments")
@@ -1812,7 +1812,7 @@ impl MessageLogger {
         verdict
     }
 
-    /// Takes message `id`'s deletion and history away (Sunbird's `forget`): a deleted one goes
+    /// Takes message `id`'s deletion and history away: a deleted one goes
     /// from the screen, a live one keeps its text without the history. Returns whether there was
     /// anything.
     fn forget(&self, host: &mut dyn Host, s: &Settings, st: &mut State, id: u64) -> bool {
@@ -1879,7 +1879,7 @@ impl MessageLogger {
     }
 
     /// A page of `channel`'s history the client is about to load: the deleted messages that
-    /// belong in it are put back (Sunbird's `deleted_in`). Returns whether it changed.
+    /// belong in it are put back. Returns whether it changed.
     fn restore_ghosts(
         &self,
         host: &dyn Host,
@@ -1994,7 +1994,7 @@ impl MessageLogger {
                 ));
             }
             // The client removed the message itself: an update of a message it no longer has
-            // shows nothing, so it comes back as a new one (Sunbird's `Restore`). Only the
+            // shows nothing, so it comes back as a new one. Only the
             // channel's newest message comes back live (an older one would move the read state
             // and look new; it comes back with the history), with its own flags.
             let channel = shown.id_at(&["channel_id"]).unwrap_or(0);
@@ -2022,7 +2022,7 @@ impl MessageLogger {
             _ => "an unknown channel".to_string(),
         };
         if self.marks.in_rows() {
-            // The row draws it: the deletion never reaches the client (Sunbird drops it), and a
+            // The row draws it: the deletion never reaches the client (the reference mod drops it), and a
             // bare update has the client lay the body out again, in red.
             host.log(&format!(
                 "message_logger: kept deletion of {id} in {place}: dropped for the client (a row draws it)"
@@ -2077,7 +2077,7 @@ impl MessageLogger {
             }
         ));
         if self.marks.in_rows() {
-            // Sunbird: the kept ids leave the bulk deletion, the rest go through; each kept one
+            // The reference mod: the kept ids leave the bulk deletion, the rest go through; each kept one
             // is laid out again, in red ([`redraw_update`]).
             for m in &shown {
                 self.redraw_soon(host, st, m);

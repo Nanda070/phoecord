@@ -1,5 +1,5 @@
-//! `phoecord-plugins.toml`: the plugin list to share or carry to another install (Sunbird has the
-//! same idea as `sunbird-plugins.json`). It holds which plugins are on and the settings the user
+//! `phoecord-plugins.toml`: the plugin list to share or carry to another install (the reference mod has the
+//! same idea as `another mod's plugin list`). It holds which plugins are on and the settings the user
 //! changed, nothing else: no `listen`/`upstream`/paths/CA, no tokens, no `[phoenix]`, no theme
 //! files. Third-party (WASM) plugins appear by id and settings only, never their binaries.
 //!

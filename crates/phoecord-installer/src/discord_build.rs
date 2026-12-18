@@ -216,7 +216,7 @@ impl Platform {
 }
 
 /// Discord's own manifest of the newest Phoenix on `release` for this system's OS and CPU, the one
-/// its installer reads (Sunbird's installer reads it too).
+/// its installer reads (the reference mod installer reads it too).
 #[must_use]
 pub fn latest_url(release: Release) -> String {
     latest_url_for(release, Platform::current())

@@ -9,7 +9,7 @@
 //! no traffic.
 //!
 //! A third setting, `freeListenAlong`, is traffic: Listen Along on a free Spotify account (a port of
-//! Sunbird's `spotify-tweaks` 0.3.0 and Vencord's SpotifyCrack). The client reads the Spotify
+//! The reference mod `spotify-tweaks` 0.3.0 and Vencord's SpotifyCrack). The client reads the Spotify
 //! profile (`GET https://api.spotify.com/v1/me`) and offers Listen Along only when its `product` is
 //! `premium`, so the plugin answers that read with `product: "premium"`. Turning repeat off before
 //! following the host (`PUT /v1/me/player/repeat`) fails on a free account, and Listen Along then

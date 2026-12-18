@@ -1,4 +1,4 @@
-# Settings tab labels (Sunbird's settings)
+# Settings tab labels (the reference mod settings)
 setting-delete-style = Deleted messages (restart)
 setting-delete-style-option-off = Off
 setting-delete-style-option-overlay = Red background

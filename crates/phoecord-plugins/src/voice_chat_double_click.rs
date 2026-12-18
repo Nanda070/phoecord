@@ -1,10 +1,9 @@
 //! VoiceChatDoubleClick: a voice channel in the sidebar joins on a double click, not a single
-//! one (Vencord: VoiceChatDoubleClick; the hook point is Sunbird's `double-click-voice-channel`,
-//! github.com/sunbird-tools/sunbird, EUPL-1.2).
+//! one (Vencord: VoiceChatDoubleClick; third-party code, EUPL-1.2: see LICENSES/, supplies the hook point).
 //!
 //! Ported from Vencord `src/plugins/vcDoubleClick/index.ts` (GPL-3.0-or-later, Copyright (c)
 //! 2022 Vendicated and contributors; authors Ven and D3SOX), whose idea is: two clicks on the
-//! same channel within 500 ms join, one does not; and from Sunbird's plugin of the same name
+//! same channel within 500 ms join, one does not; and from a third-party plugin of the same name
 //! (author BitokuSH, EUPL-1.2), which has the settings and the hook point. Vencord's own
 //! exception is kept: a click on the voice channel you are already in runs at once (it opens the
 //! channel as the client does), see [`own_channel`]. The loader puts a detour over the function a sidebar voice channel click reaches

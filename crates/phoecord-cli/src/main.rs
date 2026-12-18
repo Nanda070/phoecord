@@ -207,7 +207,7 @@ enum Cmd {
         )]
         transport: Option<TransportArg>,
         /// Another DLL to load into Discord Phoenix after PhoeCord's loader (repeat for more), for
-        /// a mod you run alongside, such as Sunbird's phoenix.dll. Replaces `[phoenix] also_inject`.
+        /// a mod you run alongside, such as another mod's phoenix.dll. Replaces `[phoenix] also_inject`.
         #[arg(long, value_name = "DLL", conflicts_with = "command")]
         also_inject: Vec<std::path::PathBuf>,
         /// Start Discord Phoenix with the access gate's bypass only: no other hook, no plugins.

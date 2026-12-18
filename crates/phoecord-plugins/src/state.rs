@@ -267,7 +267,7 @@ pub enum VoiceChange {
 
 impl VoiceStates {
     /// `READY_SUPPLEMENTAL` carries the servers' calls on current gateways, `PASSIVE_UPDATE_V2`
-    /// the changes in servers that are not open (as Sunbird's voice-indicator reads them).
+    /// the changes in servers that are not open (as the reference mod voice-indicator reads them).
     pub const EVENTS: &'static [&'static str] = &[
         "READY",
         "READY_SUPPLEMENTAL",
