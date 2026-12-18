@@ -190,8 +190,9 @@ impl Images {
     }
 
     /// The theme's background picture (3.1.4), from the loader's own loopback server
-    /// ([`crate::theme::serve`]); `None` for any other URL. Kept apart from [`Images::image`],
-    /// which plugins reach: they get `https` only, never a local address.
+    /// ([`crate::theme::serve`]) or an `https` link the theme names ([`takes`]); `None` for any
+    /// other URL. Kept apart from [`Images::image`], which plugins reach: they get `https` only,
+    /// never a local address.
     ///
     /// # Safety
     /// As [`Images::image`].
@@ -205,7 +206,7 @@ impl Images {
     /// # Safety
     /// As [`Images::image`]; `cx` is the client's `&mut App` of this draw.
     pub unsafe fn served_image_at(&self, url: &str, size: Size, cx: usize) -> Option<Image> {
-        if !crate::theme::serve::is_served_url(url) {
+        if !crate::theme::serve::is_served_url(url) && !takes(url) {
             return None;
         }
         if let Some(img) = self.img {

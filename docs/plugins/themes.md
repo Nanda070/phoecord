@@ -80,7 +80,11 @@ client's own code that no token holds, and palette colours alike (task 3.1.4).
 ```toml
 [background]
 image = "midnight.png"   # next to theme.toml, or an absolute path
+# image = "https://example.com/picture.jpg"   # or an https link
 ```
+
+An `https` link is loaded by the client's own image element, the way it loads avatars and
+banners (no loopback server; the picture's host sees the request).
 
 The loader serves the picture on `127.0.0.1` and draws it behind the whole client (task 3.1.4),
 title bar included, with its aspect kept and centred (it is not cropped to fill the window).
@@ -99,7 +103,7 @@ theme); a little alpha keeps it dark. Translucent `[colors]`
 tokens would do it too, but on 0.1.0.2208 `[colors]` applies only after the client's own theme
 changes once (an open issue of 2.3.1); `[remap]` applies from the start.
 
-- png, jpg, webp or gif, at most 32 MB.
+- png, jpg, webp or gif, at most 32 MB (a file; a link is checked only for `https`).
 - Drawn as it is: Phoenix cannot blur (the window is drawn opaque, see
   `docs/phase-3/ai/ledger.md`), so a blurred or dimmed background is a picture that is already
   blurred or dimmed. The setup's "Save to PhoeCord" will write one so (3.1.4, after 3.1.3).

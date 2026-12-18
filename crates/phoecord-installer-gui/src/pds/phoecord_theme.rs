@@ -258,7 +258,7 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(
             theme.background.unwrap().image,
-            std::path::PathBuf::from("/themes/night-bg.png")
+            phoecord_loader::theme::Picture::File(std::path::PathBuf::from("/themes/night-bg.png"))
         );
     }
 

@@ -6266,7 +6266,20 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
     if !crate::worker::BACKGROUND_ON.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    let Some(background) = &theme.background else {
+    let file = match theme.background.as_ref().map(|b| &b.image) {
+        Some(crate::theme::Picture::File(path)) => Some(path),
+        Some(crate::theme::Picture::Url(url)) => {
+            // An https link: the client's image element loads it itself, no server needed.
+            if let Some(Some(server)) = SERVER.get() {
+                let _ = server.set(None);
+            }
+            crate::hooks::background::set_url(Some(url));
+            log.log(&format!("background: {url}"));
+            return;
+        }
+        None => None,
+    };
+    let Some(file) = file else {
         if let Some(Some(server)) = SERVER.get() {
             let _ = server.set(None);
         }
@@ -6283,10 +6296,10 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
     let Some(server) = server else {
         return;
     };
-    match server.set(Some(&background.image)) {
+    match server.set(Some(file)) {
         Ok(url) => {
             crate::hooks::background::set_url(url.as_deref());
-            log.log(&format!("background: {}", background.image.display()));
+            log.log(&format!("background: {}", file.display()));
         }
         Err(e) => {
             crate::hooks::background::set_url(None);

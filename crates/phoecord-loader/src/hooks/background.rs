@@ -4,8 +4,9 @@
 //! After the root view's render, the content element at [`APP_CONTENT`] is put in a new root
 //! with a `div` as large as it pinned **behind** it ([`Builders::underlay`]), holding the picture
 //! at full size ([`Images::served_image`](crate::hooks::image::Images::served_image)). The
-//! picture comes from the loader's loopback server ([`crate::theme::serve`]); [`set_url`] says
-//! which one (the live reload of `theme.toml` calls it).
+//! picture comes from the loader's loopback server ([`crate::theme::serve`]), or is an `https`
+//! link the theme names, loaded by the client's image element itself; [`set_url`] says which
+//! one (the live reload of `theme.toml` calls it).
 //!
 //! The client's surfaces are opaque by default, so the picture shows only where the theme makes
 //! their background tokens translucent (alpha inside the app blends, checked live on 0.1.0.2208,
@@ -111,7 +112,7 @@ impl<M: Memory + Send + Sync + 'static> BackgroundClient for WrapClient<M> {
         // SAFETY: the contract of `new`: this is the root view's render that just returned, on
         // the UI thread; the picture is used once, right here.
         let Some(image) = (unsafe { images.served_image_at(url, Size::Fill, call.cx) }) else {
-            return self.refuse("not a URL of the loader's own server");
+            return self.refuse("not a URL of the loader's own server or an https link");
         };
         // SAFETY: as above.
         match unsafe { self.builders.underlay(&self.memory, at, &[image.element]) } {

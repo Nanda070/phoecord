@@ -252,6 +252,7 @@ fn css_first_line(text: &str) -> usize {
 /// ```toml
 /// [background]
 /// image = "midnight.png"   # next to theme.toml, or an absolute path
+/// image = "https://example.com/picture.jpg"   # or an https link
 /// ```
 ///
 /// The picture is drawn as it is: the setup's "Save to PhoeCord" bakes the theme's blur and
@@ -259,8 +260,37 @@ fn css_first_line(text: &str) -> usize {
 /// surfaces cover it unless the theme makes their background tokens translucent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Background {
-    /// The picture, resolved against the theme file's folder.
-    pub image: PathBuf,
+    /// The picture: a file, or an `https` link.
+    pub image: Picture,
+}
+
+/// Where a [`Background`] picture comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Picture {
+    /// A file, resolved against the theme file's folder; served by the loader's loopback server
+    /// ([`serve`]).
+    File(PathBuf),
+    /// An `https` link the client's image element loads itself, as it loads avatars and banners
+    /// ([`is_picture_link`]).
+    Url(String),
+}
+
+/// Whether `url` is a link the client's image element is given: `https`, at most 2048 bytes, no
+/// spaces or control characters (the rules plugins' pictures follow, `hooks::image::takes`).
+pub fn is_picture_link(url: &str) -> bool {
+    url.strip_prefix("https://")
+        .is_some_and(|rest| !rest.is_empty())
+        && url.len() <= 2048
+        && !url.bytes().any(|b| b.is_ascii_control() || b == b' ')
+}
+
+impl std::fmt::Display for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Picture::File(path) => write!(f, "{}", path.display()),
+            Picture::Url(url) => f.write_str(url),
+        }
+    }
 }
 
 /// Picture formats the background accepts (what the client's image element decodes).
@@ -283,9 +313,22 @@ impl Background {
         }
         let image = match table.get("image") {
             None => return None,
+            Some(toml::Value::String(s)) if s.trim().starts_with("https://") => {
+                let url = s.trim();
+                if !is_picture_link(url) {
+                    problem("image", "not a link the client loads (https, no spaces)");
+                    return None;
+                }
+                return Some(Background {
+                    image: Picture::Url(url.to_string()),
+                });
+            }
             Some(toml::Value::String(s)) if !s.trim().is_empty() => PathBuf::from(s.trim()),
             Some(_) => {
-                problem("image", "a file name, e.g. \"background.png\"");
+                problem(
+                    "image",
+                    "a file name, e.g. \"background.png\", or an https link",
+                );
                 return None;
             }
         };
@@ -301,7 +344,9 @@ impl Background {
             Some(dir) if image.is_relative() => dir.join(image),
             _ => image,
         };
-        Some(Background { image })
+        Some(Background {
+            image: Picture::File(image),
+        })
     }
 }
 
@@ -763,9 +808,30 @@ mod tests {
         assert_eq!(
             theme.background,
             Some(Background {
-                image: base.join("night.webp")
+                image: Picture::File(base.join("night.webp"))
             })
         );
+    }
+
+    #[test]
+    fn a_background_can_be_an_https_link() {
+        let (theme, problems) = Theme::from_toml_at(
+            "[background]\nimage = \"https://example.com/a.jpg\"\n",
+            "t",
+            Some(Path::new("/themes")),
+        )
+        .unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(
+            theme.background.unwrap().image,
+            Picture::Url("https://example.com/a.jpg".into())
+        );
+        for bad in ["https://", "https://a b.jpg"] {
+            let text = format!("[background]\nimage = \"{bad}\"\n");
+            let (theme, problems) = Theme::from_toml(&text, "t").unwrap();
+            assert_eq!(problems[0].key, "background.image", "{bad}");
+            assert!(theme.background.is_none(), "{bad}");
+        }
     }
 
     #[test]
