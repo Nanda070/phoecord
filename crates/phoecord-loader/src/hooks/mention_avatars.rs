@@ -119,6 +119,7 @@ mod install {
     /// Which plugins the run detour serves: MentionAvatars, RoleColorEverywhere's `chatMentions`.
     static AVATARS: AtomicBool = AtomicBool::new(false);
     static COLOUR: AtomicBool = AtomicBool::new(false);
+    static LOGGED: AtomicUsize = AtomicUsize::new(0);
 
     /// A buffer with the alignment the client's values have.
     #[repr(C, align(16))]
@@ -360,6 +361,14 @@ mod install {
                     }
                     if COLOUR.load(Ordering::Relaxed) {
                         coloured = mention_style(style, user);
+                        // The first few mentions say what the hook saw, for the live check.
+                        if LOGGED.fetch_add(1, Ordering::Relaxed) < 8 {
+                            (state.log)(&format!(
+                                "role_color_everywhere: chatMentions walk {:#x}, recoloured {}",
+                                crate::hooks::mention_colour::current(),
+                                coloured.is_some()
+                            ));
+                        }
                     }
                 },
             );
