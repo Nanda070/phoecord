@@ -115,8 +115,7 @@ changes once (an open issue of 2.3.1); `[remap]` applies from the start.
 ## Element rules
 
 `[elements]` styles the client's own panels with CSS rules over Phoenix's element IDs: rounded
-islands, borders, gaps, hidden parts, fonts. The language is [`docs/element-rules.md`](../element-rules.md)
-(ported from Sunbird).
+islands, borders, gaps, hidden parts, fonts. The language is [`docs/element-rules.md`](../element-rules.md).
 
 ```toml
 [elements]

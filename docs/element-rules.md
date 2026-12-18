@@ -1,6 +1,6 @@
 # Element rules
 
-The language a PhoeCord theme styles Discord Phoenix's elements with: CSS rules whose selectors name the element IDs Phoenix lays its containers out with. Adapted from Sunbird's `docs/element-rules.md` and its reader (sunbird-tools/sunbird, EUPL-1.2, reused under its GPL-3.0 compatibility clause); the reader is `crates/phoecord-loader/src/theme/elements/`.
+The language a PhoeCord theme styles Discord Phoenix's elements with: CSS rules whose selectors name the element IDs Phoenix lays its containers out with. Third-party code (EUPL-1.2): see `LICENSES/`. The reader is `crates/phoecord-loader/src/theme/elements/`.
 
 A theme carries its rules in `theme.toml`'s `[elements]` table, beside its `[colors]`:
 

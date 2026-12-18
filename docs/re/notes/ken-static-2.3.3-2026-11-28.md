@@ -51,7 +51,7 @@ Not labelled statically: 0, 4, 6, 9, 13, 14, 15, 17, 18, 19, 24 (no placeholder 
 
 ## Confirmed live (2026-11-29)
 
-Ran the probe past the account screen (Sunbird `--also-inject`, owner OK), clicked Account, Notifications, Data & Privacy, Messaging Permissions and back to Account: `page=` matched this table exactly (1, 8, 2, 3, 1 in that order), reproducible on a second visit to Account. `prev` does not reliably carry the last page's value across a top-level category change (saw `prev=255` switching from Notifications to Data & Privacy, not `8`) — read `page` only, not `page != prev` as a change signal. Full log in `phoecord-recon` issue #3.
+Ran the probe past the account screen (the reference mod `--also-inject`, owner OK), clicked Account, Notifications, Data & Privacy, Messaging Permissions and back to Account: `page=` matched this table exactly (1, 8, 2, 3, 1 in that order), reproducible on a second visit to Account. `prev` does not reliably carry the last page's value across a top-level category change (saw `prev=255` switching from Notifications to Data & Privacy, not `8`) — read `page` only, not `page != prev` as a change signal. Full log in `phoecord-recon` issue #3.
 
 ## Next (ken's)
 

@@ -4,7 +4,7 @@ For the Midnight port (element rules, step 3). Static only: Discord was not run.
 
 ## The container layout, as the locator finds it on 2.0.101321
 
-`phoecord_sigs::locate::elements::element_ids` (from Sunbird's `03b5318` and `4a4764a`):
+`phoecord_sigs::locate::elements::element_ids` (from the reference mod `03b5318` and `4a4764a`):
 
 | What | 2.0.101321 (Windows x64) |
 |:---|:---|
@@ -20,7 +20,7 @@ The hooked function takes `(window, &Option<AnyImageCache>, closure)`, the closu
 
 ## IDs to expect
 
-Known as element IDs from Sunbird's code and docs (it matches on them): `sidebar-nav`, `dm-list`, `user-panels` (the account area's panel stack), `app-body`, `dm-nitro-row`, `dm-shop-row`, `dm-quests`, `composer-field`, `autocomplete-listbox`. Sunbird's docs also use `#dm` and `#chat-row-*` in selector examples.
+Known as element IDs from the reference mod code and docs (it matches on them): `sidebar-nav`, `dm-list`, `user-panels` (the account area's panel stack), `app-body`, `dm-nitro-row`, `dm-shop-row`, `dm-quests`, `composer-field`, `autocomplete-listbox`. The reference mod docs also use `#dm` and `#chat-row-*` in selector examples.
 
 Present as strings in 2.0.101321's data, so likely IDs, not confirmed: `guild-sidebar`, `channel-list`, `member-list`, `channel-header`, `title-bar`, `settings-sidebar`, `chat-input`, `dm-row`, `chat-row`, `user-panel`. Not found as strings: `app-mount`, `server-list`, `message-list`, `home-button`.
 

@@ -27,7 +27,7 @@ A click handler gets `(event, window, app)`; outside a draw `App::notify(app, en
 - **Images:** `gpui::elements::img` is referenced from one function only (`0x878a190`, img.rs lines 629/645, the asset load); the `Img` element's constructor is generic and inlined into callers. Phoenix also has its own `mana_gpui::media::layout_image::ImageElement` and `mana_gpui::components::avatar::Avatar`. Building an `ImageSource` (a `SharedUri` / resource) by hand is not safe without a live read of one built by the client.
 - **`MemberRowView::render`** (`0x29e5b9d`, self in `rdx`): no plain `u64` snowflake read; fields used: `+0x138`, `+0x158` and `+0x1c8` (both `Rc`s), entity pairs at `+0x168/+0x16c` and `+0x210/+0x214`, a cached pair at `+0x230/+0x238` (written back), `+0x280` (u32). The user id is likely behind one of the `Rc`s or the entities: needs a live read (as `RowView`'s `+0x88` was).
 
-## Live probe 2026-12-02 (in-process + Sunbird, PHOECORD_RE_UI249; owner's own account, 5-min window)
+## Live probe 2026-12-02 (in-process + the reference mod, PHOECORD_RE_UI249; owner's own account, 5-min window)
 
 MemberRowView rendered (3 offline members) and RowView (messages with avatars). Log: `~/phoecord-run/ui249/loader-2026-12-02-probe.log`.
 

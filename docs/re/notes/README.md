@@ -27,7 +27,7 @@ Read them with care:
 | [`ken-static-2.4.9-frames-2026-12-02.md`](ken-static-2.4.9-frames-2026-12-02.md) | 2.4.9: asking Phoenix for one more frame (ken, static, 0.1.0.2208) |
 | [`ken-static-3.1.4-blur-bg-colours-2026-12-04.md`](ken-static-3.1.4-blur-bg-colours-2026-12-04.md) | 3.1.4 prep: blur, background image, colours outside the palette (2026-12-04) |
 | [`live-probes-2026-11-27.md`](live-probes-2026-11-27.md) | Live research probes, 2026-11-27 (Phoenix 0.1.0.2208) |
-| [`live-test-2026-11-26.md`](live-test-2026-11-26.md) | 2.1.7 live test: Sunbird's own injection, observed (2026-11-26) |
+| [`live-test-2026-11-26.md`](live-test-2026-11-26.md) | 2.1.7 live test: the reference mod's own injection, observed (2026-11-26) |
 | [`media-viewer-2.3.18-2026-11-27.md`](media-viewer-2.3.18-2026-11-27.md) | 2.3.18 media: Viewer, VideoPlayer, image actions (RE for buslan, 2026-11-27) |
 | [`modal-stack-2026-11-27.md`](modal-stack-2026-11-27.md) | 2.3.12 modals: the `Layers` stack (RE, 2026-11-27, static, Phoenix not run) |
 | [`modal-stack-2026-12-03.md`](modal-stack-2026-12-03.md) | 2.3.12 modals: what PhoeCord does and why (Nanda; static, 2026-12-03) |

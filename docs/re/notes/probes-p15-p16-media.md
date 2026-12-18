@@ -254,7 +254,7 @@ The probe was tested on fake memory (9 tests); clippy is clean, and the loader w
 
 ## v11 (2026-12-13): a static map for P.16 and P.83 on Discord 2.0.x
 
-**Why.** The 1.0 release runs on Discord Stable and Canary 2.0.x, where views changed: message rows are found structurally, and member rows are UI node trees. Probes v9 and v10 walk 0.1.0.2498's `RowView` and `VideoView`, so on 2.0.x they would most likely find nothing. Sunbird has no voice player or PiP code to borrow, only Linux GStreamer video patches (`crates/sigs/src/locate/video.rs`). Before a live probe can hook anything, we need to know where the voice message player and the video player live in a 2.0.x exe.
+**Why.** The 1.0 release runs on Discord Stable and Canary 2.0.x, where views changed: message rows are found structurally, and member rows are UI node trees. Probes v9 and v10 walk 0.1.0.2498's `RowView` and `VideoView`, so on 2.0.x they would most likely find nothing. The reference mod has no voice player or PiP code to borrow, only Linux GStreamer video patches (`crates/sigs/src/locate/video.rs`). Before a live probe can hook anything, we need to know where the voice message player and the video player live in a 2.0.x exe.
 
 **What it is.** `media-probe-v11.patch`, on main `c7efe30b`. It adds a CLI command, `phoecord probe-media <exe> [--out FILE]`. The command reads the exe from disk and does not start the client, inject anything or need a login. It writes:
 - every panic location whose source path names voice, audio, video, media, player, playback, attachment, embed, waveform, pip, picture, download, clip, mosaic or viewer, with each panicking function's RVA and its caller count;

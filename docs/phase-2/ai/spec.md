@@ -34,7 +34,7 @@ At the end of Phase 2, PhoeCord v1.0 ships on Desktop Phoenix (Windows first) an
 | Plugin SDK | `crates/phoecord-plugin-sdk/`, `crates/phoecord-plugin-sdk-macros/` | `Plugin` trait, `#[phoecord::plugin]` macro, `examples/hello-plugin` |
 | Localization | `crates/phoecord-i18n/`, `crates/*/i18n/` | Fluent, en + ru, `Host::t`, CI check |
 | GPUI research | `docs/research/gpui.md` | palette global, settings tab list, message row, reference build |
-| Phoenix research | `docs/research/phoenix-desktop.md` | sunbird study: loading model, HTTP transport, gateway registry, Mana UI, locators |
+| Phoenix research | `docs/research/phoenix-desktop.md` | the reference mod study: loading model, HTTP transport, gateway registry, Mana UI, locators |
 | IPC | `crates/phoecord-loader/src/ipc.rs`, `pipe.rs` | named pipe, JSON lines, `hello`/`status`/`settings`/`ui.event` |
 
 ### Phase 1 tasks carried into Phase 2
@@ -51,7 +51,7 @@ The design is in [`ARCHITECTURE.md`](../../ARCHITECTURE.md), "Two transports". T
 
 **Gateway hooks.** Desktop Phoenix dispatches decoded gateway events through a static registry of `{name, handler}` entries, organized as per-domain descriptor tables. The registry is read once at start-up and not consulted again, so hooks must be in place before the first frames. Each handler pointer is replaced with a detour that feeds `Engine::on_dispatch`. Outgoing gateway (client → server) is an open question from 2.1; if no send function is found, `Engine::on_send` is a documented gap on the in-process transport and works only through the proxy fallback.
 
-**Loading.** Desktop Phoenix may restrict DLL search to the system directory (sunbird's finding; to be confirmed in 2.1.2). If so, `version.dll` sideloading does not work and a launcher approach is needed: `phoecord launch` starts Phoenix suspended and injects the loader before the client's code runs. Hook timing is critical: all hooks must be in before the first registry read and vtable lookup. This may require synchronous hooking from the loader entry point (under the OS loader lock) or a suspended-thread approach where the launcher holds the main thread until hooks are ready.
+**Loading.** Desktop Phoenix may restrict DLL search to the system directory (the reference mod's finding; to be confirmed in 2.1.2). If so, `version.dll` sideloading does not work and a launcher approach is needed: `phoecord launch` starts Phoenix suspended and injects the loader before the client's code runs. Hook timing is critical: all hooks must be in before the first registry read and vtable lookup. This may require synchronous hooking from the loader entry point (under the OS loader lock) or a suspended-thread approach where the launcher holds the main thread until hooks are ready.
 
 ### 3.2 Signatures and locators
 
