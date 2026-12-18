@@ -180,7 +180,21 @@ fn matching_rules() {
     }));
     assert!(!p.wants(&EventKind::Send { op: 3 }));
     let menu: Vec<&str> = p.manifest().menu.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(menu, [MENU_REMOVE_DELETED, MENU_CLEAR_LOGS]);
+    assert_eq!(
+        menu,
+        [MENU_REMOVE_DELETED, MENU_CLEAR_LOGS, MENU_CLEAR_DELETED]
+    );
+    assert!(p.wants(&EventKind::Ui {
+        name: "user_menu_action"
+    }));
+    let user_entries: Vec<_> = p
+        .manifest()
+        .menu
+        .iter()
+        .filter(|m| m.menu == MenuKind::User)
+        .map(|m| m.id.as_str())
+        .collect();
+    assert_eq!(user_entries, [MENU_CLEAR_DELETED]);
 }
 
 /// Sunbird drops the deletion of a kept message: where the row draws it, the client never hears
@@ -942,6 +956,61 @@ fn remove_deleted_message_takes_it_off_the_screen() {
     menu(&p, &mut h, MENU_REMOVE_DELETED, 201);
     assert_eq!(h.local.len(), before);
     assert!(marks.get(201).is_some());
+}
+
+fn user_menu(p: &MessageLogger, h: &mut TestHost, user_id: u64, channel_id: Option<u64>) {
+    p.on_event(
+        h,
+        Event::Ui(UiEvent::UserMenuAction {
+            entry: MENU_CLEAR_DELETED,
+            user_id,
+            guild_id: None,
+            channel_id,
+        }),
+    );
+}
+
+#[test]
+fn clear_deleted_messages_removes_that_users_deleted_messages_in_the_channel() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    // User 2: two deleted messages in channel 9, one in channel 8, one edited (not deleted).
+    // User 3: one deleted message in channel 9.
+    for (id, channel, author) in [(300, 9, 2), (301, 9, 2), (302, 8, 2), (303, 9, 3)] {
+        create(&p, &mut h, id, channel, author, "x");
+        delete(&p, &mut h, id, channel);
+    }
+    create(&p, &mut h, 304, 9, 2, "a");
+    edit(&p, &mut h, 304, 9, "b");
+    user_menu(&p, &mut h, 2, Some(9));
+    assert!(marks.get(300).is_none() && marks.get(301).is_none());
+    assert!(marks.is_deleted(302), "another channel stays");
+    assert!(marks.is_deleted(303), "another user stays");
+    assert!(marks.get(304).is_some() && !marks.is_deleted(304), "an edit stays");
+    let removed: Vec<u64> = h
+        .local
+        .iter()
+        .filter(|v| v.str_at(&["t"]) == Some("MESSAGE_DELETE"))
+        .filter_map(|v| v.id_at(&["d", "id"]))
+        .collect();
+    assert_eq!(removed.len(), 2);
+    assert!(removed.contains(&300) && removed.contains(&301));
+    assert!(h.notes.is_empty());
+    // A menu that names no channel clears the user's kept deleted messages everywhere.
+    user_menu(&p, &mut h, 2, None);
+    assert!(marks.get(302).is_none());
+    assert!(marks.is_deleted(303));
+}
+
+#[test]
+fn clear_deleted_messages_with_nothing_kept_says_so() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    create(&p, &mut h, 310, 9, 2, "x");
+    delete(&p, &mut h, 310, 9);
+    user_menu(&p, &mut h, 5, Some(9));
+    assert!(marks.is_deleted(310));
+    assert_eq!(h.notes.len(), 1);
 }
 
 #[test]
