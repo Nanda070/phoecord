@@ -40,6 +40,8 @@ mod midnight_elements;
 mod parse;
 pub mod remap;
 pub mod serve;
+#[cfg(test)]
+mod system24_elements;
 pub mod tint;
 pub mod tokens;
 
