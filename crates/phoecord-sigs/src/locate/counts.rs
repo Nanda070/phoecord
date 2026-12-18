@@ -258,7 +258,9 @@ fn row_badges(ix: &Index<'_>, row: &Func<'_>) -> Vec<(usize, usize)> {
         .into_iter()
         .filter(|&(_, callee)| ix.func(callee).is_ok_and(|func| func.size() <= ROW_BADGE))
         .filter_map(|(site, callee)| {
-            let source = count_source(ix, row, site, count_arg).ok()?;
+            let source = count_source(ix, row, site, count_arg)
+                .or_else(|err| passed_count(ix, row, site, count_arg).ok_or(err))
+                .ok()?;
             (source != callee).then_some((callee, source))
         })
         .collect::<Vec<_>>();
@@ -670,6 +672,45 @@ fn count_source(ix: &Index<'_>, list: &Func<'_>, site: usize, mut reg: Reg) -> F
         }
     }
     Err(format!("the badge call at {site:#x} has no count source"))
+}
+
+/// The count source of a badge call whose count is one of `row`'s own arguments: the call
+/// every caller of `row` passes in that argument. Canary 2.0.101987 counts the friend requests
+/// in the Friends row's caller and passes the count in.
+fn passed_count(ix: &Index<'_>, row: &Func<'_>, site: usize, reg: Reg) -> Option<usize> {
+    let arg = count_arg_of(ix, row, site, reg)?;
+    let mut sources = Vec::new();
+    for caller in row.callers().iter() {
+        for (call, callee) in caller.calls_at() {
+            if callee == row.start {
+                sources.push(count_source(ix, &caller, call, arg).ok()?);
+            }
+        }
+    }
+    sources.dedup();
+    match sources[..] {
+        [source] => Some(source),
+        _ => None,
+    }
+}
+
+/// The argument register `row` was passed the count in that it hands on in `reg` at `site`,
+/// when nothing between the entry and `site` writes it but moves.
+fn count_arg_of(ix: &Index<'_>, row: &Func<'_>, site: usize, mut reg: Reg) -> Option<Reg> {
+    let steps = row.steps();
+    let before = steps.partition_point(|step| step.at < site);
+    for step in steps[..before].iter().rev() {
+        match step.op {
+            Op::Move { dst, src } if dst == reg => reg = src,
+            Op::Call(_) if ix.isa.caller_saved() & 1 << reg != 0 => return None,
+            _ if step.writes & 1 << reg != 0 => return None,
+            _ => {}
+        }
+    }
+    (0..4)
+        .filter_map(|index| ix.isa.arg(index))
+        .any(|arg| arg == reg)
+        .then_some(reg)
 }
 
 /// The one call `friend_requests` passes its store to, which counts the game
