@@ -2072,7 +2072,7 @@ fn click_of(menu: &Menu, template: &[u8]) -> Option<MenuClick> {
         return (user != 0).then_some(MenuClick::User {
             user_id: user,
             guild_id: (guild != 0).then_some(guild),
-            channel_id: None,
+            channel_id: crate::hooks::row_ui::last_channel(),
         });
     }
     let Some(offsets) = &menu.closure else {
@@ -2095,7 +2095,7 @@ fn click_of(menu: &Menu, template: &[u8]) -> Option<MenuClick> {
         MenuKind::User => Some(MenuClick::User {
             user_id: ids.user?,
             guild_id: ids.guild,
-            channel_id: ids.channel,
+            channel_id: ids.channel.or_else(crate::hooks::row_ui::last_channel),
         }),
         MenuKind::Channel => Some(MenuClick::Channel {
             channel_id: ids.channel?,
