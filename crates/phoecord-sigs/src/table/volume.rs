@@ -165,19 +165,23 @@ fn regs(insn: &Instruction) -> Option<(Register, Register)> {
 }
 
 /// The user's and the stream's clamp: `test r8, r8; jne; xorps a, a; xorps b, b; maxss b, v;
-/// movss c, [200]; minss c, b; xorps; ucomiss`.
+/// movss c, [200]; minss c, b; xorps; ucomiss`. Linux builds compare two pointers instead
+/// (`cmp r15, rbx; je`) and take `v` straight from the stack (`maxss b, [rsp+4]`).
 fn clamp(code: &[Instruction], at: usize) -> bool {
     let load = &code[at];
-    let Some(floor) = near(code, at, -1).and_then(regs) else {
+    let Some(floor) = near(code, at, -1)
+        .filter(|insn| insn.op_count() == 2 && insn.op0_kind() == OpKind::Register)
+        .map(|insn| insn.op0_register())
+    else {
         return false;
     };
     load.code() == Code::Movss_xmm_xmmm32
         && is(code, at, -1, Mnemonic::Maxss)
         && is(code, at, -2, Mnemonic::Xorps)
         && is(code, at, -3, Mnemonic::Xorps)
-        && is(code, at, -4, Mnemonic::Jne)
-        && is(code, at, -5, Mnemonic::Test)
-        && near(code, at, 1).and_then(regs) == Some((load.op0_register(), floor.0))
+        && (is(code, at, -4, Mnemonic::Jne) || is(code, at, -4, Mnemonic::Je))
+        && (is(code, at, -5, Mnemonic::Test) || is(code, at, -5, Mnemonic::Cmp))
+        && near(code, at, 1).and_then(regs) == Some((load.op0_register(), floor))
         && is(code, at, 1, Mnemonic::Minss)
         && is(code, at, 2, Mnemonic::Xorps)
         && is(code, at, 3, Mnemonic::Ucomiss)
@@ -201,12 +205,17 @@ fn engine_clamp(code: &[Instruction], at: usize) -> bool {
 }
 
 /// The volume slider of the menus: `movss xmm3, [rbx]; movss xmm2, [200]; xorps xmm1, xmm1;
-/// call`, the slider's value, maximum and minimum.
+/// call`, the slider's value, maximum and minimum. The System V call of Linux builds puts them
+/// one register lower: `movss xmm2, [r12]; movss xmm1, [200]; xorps xmm0, xmm0; call`.
 fn menu_slider(code: &[Instruction], at: usize) -> bool {
-    slider_args(code, at, Register::XMM2)
+    let (value, max) = match code[at].op0_register() {
+        Register::XMM1 => (Register::XMM2, Register::XMM1),
+        _ => (Register::XMM3, Register::XMM2),
+    };
+    slider_args(code, at, max)
         && near(code, at, -1).is_some_and(|insn| {
             insn.code() == Code::Movss_xmm_xmmm32
-                && insn.op0_register() == Register::XMM3
+                && insn.op0_register() == value
                 && insn.op1_kind() == OpKind::Memory
                 && !insn.is_ip_rel_memory_operand()
         })
@@ -220,25 +229,42 @@ fn slider_args(code: &[Instruction], at: usize, reg: Register) -> bool {
 }
 
 /// The stream volume slider's drag: `call; mov r, rax; mov r, rdx; mulss v, [200];
-/// movaps xmm0, v; call`.
+/// movaps xmm0, v; call`. Linux builds read the value into `xmm0` first and multiply it there:
+/// `call; mov r, rax; mov r, rdx; movss xmm0, [rsp+..]; mulss xmm0, [200]; call`.
 fn stream_drag(code: &[Instruction], at: usize) -> bool {
-    code[at].mnemonic() == Mnemonic::Mulss
-        && is(code, at, -1, Mnemonic::Mov)
+    let load = &code[at];
+    if load.mnemonic() != Mnemonic::Mulss {
+        return false;
+    }
+    let windows = is(code, at, -1, Mnemonic::Mov)
         && is(code, at, -2, Mnemonic::Mov)
         && is(code, at, -3, Mnemonic::Call)
         && near(code, at, 1)
             .and_then(regs)
-            .is_some_and(|(dst, src)| dst == Register::XMM0 && src == code[at].op0_register())
-        && is(code, at, 2, Mnemonic::Call)
+            .is_some_and(|(dst, src)| dst == Register::XMM0 && src == load.op0_register())
+        && is(code, at, 2, Mnemonic::Call);
+    let linux = load.op0_register() == Register::XMM0
+        && near(code, at, -1).is_some_and(|insn| {
+            insn.code() == Code::Movss_xmm_xmmm32
+                && insn.op0_register() == Register::XMM0
+                && insn.op1_kind() == OpKind::Memory
+                && !insn.is_ip_rel_memory_operand()
+        })
+        && is(code, at, -2, Mnemonic::Mov)
+        && is(code, at, -3, Mnemonic::Mov)
+        && is(code, at, -4, Mnemonic::Call)
+        && is(code, at, 1, Mnemonic::Call);
+    windows || linux
 }
 
 /// The stream volume slider's fill: `ucomiss; ... cmovb; ... divss xmm0, [200]; movaps v, xmm0`.
+/// Linux builds keep the result on the stack instead: `movss [rsp+..], xmm0`.
 fn stream_fill(code: &[Instruction], at: usize) -> bool {
     code[at].mnemonic() == Mnemonic::Divss
         && code[at].op0_register() == Register::XMM0
         && (1..=3).any(|back| is(code, at, -back, Mnemonic::Cmovb))
         && (2..=5).any(|back| is(code, at, -back, Mnemonic::Ucomiss))
-        && is(code, at, 1, Mnemonic::Movaps)
+        && (is(code, at, 1, Mnemonic::Movaps) || is(code, at, 1, Mnemonic::Movss))
 }
 
 /// The stream volume slider's step up: `test r8, r8; je; addss v, [rip]; minss v, [200]; jmp`.
