@@ -4,8 +4,13 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.3.8] - 2026-12-18
+
+Midnight lines up at 100% zoom (thanks jabdabjoe); volume limits and sliders on Linux (thanks VitzS7); MessageLogger's "above" edit history no longer covers the author's name (still config.toml only).
+
 ### Fixed
 
+- Volume on Linux builds (Stable 2.0.101652, PTB, Canary): the user and stream volume ceilings and the volume sliders are found again (five of seven volume locators missed: System V passes the slider's values one register lower, the clamps compare pointers and read the value from the stack). Windows locates the same functions as before. Thanks VitzS7 (#1088).
 - Midnight at other Discord zooms than the one it was tuned on (a user's screenshot at 100%, Stable 2.0.101652): the server list island is the rail's own width (64dpx, Phoenix's rail does not follow the zoom) instead of running 16px under the channel list's island; the user panel card (and the quest card above it) sits 8px inside the channel list island on both sides (it was 24px in on the left and 1px out on the right; its edges are now sums of Phoenix's logical sizes and the theme's px gaps); the chat island is 12px from the channel list as from the member list (it was 6px: the list's 6px rail gap ran into the chat's place); Phoenix's full-height frame line at the rail's edge is hidden at any place among its siblings. `themes/midnight.toml`, `docs/themes/midnight.md`.
 - MessageLogger, edit history `above` (still only in config.toml): no empty gap above an edited message, and the earlier versions never go over the author's name. On 2.0.x the message's text is built inside its body, out of PhoeCord's reach, so a message with a header gets them under its content, a message under another of its author's right above its text; the current text is the body's own, untouched. `loader.log`: `message rows: edits: above the message's text ...` or `... editStyle above, but the row has a header ...`. Not checked live yet.
 
