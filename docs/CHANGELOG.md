@@ -8,6 +8,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 - SuperReactionTweaks (off by default, Windows): the reaction picker opens with Super Reaction on for users with Nitro (P.45). Not checked live.
 
+### Fixed
+
+- BetterYouTubeEmbeds: `blockAds` now also removes ads when YouTube preloads the player in a `resolve_url` response instead of requesting it separately.
+
 ## [1.3.8] - 2026-12-18
 
 Midnight lines up at 100% zoom (thanks jabdabjoe); volume limits and sliders on Linux (thanks VitzS7); MessageLogger's "above" edit history no longer covers the author's name (still config.toml only).
