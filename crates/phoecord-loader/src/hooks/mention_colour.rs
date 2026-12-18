@@ -88,9 +88,23 @@ mod imp {
     use crate::hooks::abi::Memory;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// `walk(ctx, nodes, count, style, builder, flag)`, as the original is called.
-    pub type WalkFn =
-        unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize) -> usize;
+    /// `walk(ctx, nodes, count, style, builder, flag, ..)`: twelve words are passed on (four in
+    /// registers, the rest from the stack), as the member list header detour does, so that no
+    /// stack argument the walk reads is lost; the extra words are the caller's own frame.
+    pub type WalkFn = unsafe extern "C-unwind" fn(
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+    ) -> usize;
 
     static WALK: AtomicUsize = AtomicUsize::new(0);
 
@@ -104,6 +118,7 @@ mod imp {
     /// # Safety
     /// Only as the detour of the walk, with [`set_walk`] holding its trampoline: the arguments
     /// are the client's own and go to the original unchanged.
+    #[allow(clippy::too_many_arguments)]
     pub unsafe extern "C-unwind" fn walk_detour(
         ctx: usize,
         nodes: usize,
@@ -111,13 +126,21 @@ mod imp {
         style: usize,
         builder: usize,
         flag: usize,
+        a7: usize,
+        a8: usize,
+        a9: usize,
+        a10: usize,
+        a11: usize,
+        a12: usize,
     ) -> usize {
         let _walking = Walking::enter(ctx);
         // SAFETY: the trampoline of the walk, stored before the detour was enabled, with the
         // client's own arguments.
         unsafe {
             let original: WalkFn = std::mem::transmute(WALK.load(Ordering::Acquire));
-            original(ctx, nodes, count, style, builder, flag)
+            original(
+                ctx, nodes, count, style, builder, flag, a7, a8, a9, a10, a11, a12,
+            )
         }
     }
 
