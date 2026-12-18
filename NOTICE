@@ -27,6 +27,9 @@ Exceptions and third-party notices:
   theme import (crates/phoecord-loader/src/theme/midnight/) are from Midnight 2.1.1 by refact0r
   (https://github.com/refact0r/midnight-discord, commit fe87a211), MIT-licensed; its notice is
   kept in LICENSES/MIT-midnight-discord.txt.
+- The built-in Catppuccin themes (themes/catppuccin-*.toml: Latte, Frappé, Macchiato, Mocha) are a palette port of
+  Catppuccin for Discord (https://github.com/catppuccin/discord), Copyright (c) 2022 Catppuccin,
+  MIT-licensed; its notice is kept in LICENSES/MIT-catppuccin-discord.txt.
 - The Figtree font files in themes/fonts/ (Figtree-*.ttf, used by the built-in Midnight theme)
   are Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree),
   licensed under the SIL Open Font License 1.1 (LICENSES/OFL-figtree.txt).
