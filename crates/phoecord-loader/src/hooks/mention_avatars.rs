@@ -43,6 +43,13 @@ pub fn colour_wanted(cfg: &Config) -> bool {
     cfg.is_enabled(COLOUR_ID) && crate::worker::plugin_flag(cfg, COLOUR_ID, "chatMentions", true)
 }
 
+/// Whether the client's resolver was read on this build ([`super::mention_colour::READ_ON`]).
+/// The colour is asked through a vtable slot no locator checks: on 2.0.101989 the call crashed
+/// the client as soon as a mention was drawn.
+pub fn colour_read_on(build: &str) -> bool {
+    build == super::mention_colour::READ_ON
+}
+
 /// RoleColorEverywhere's table in `config.toml`.
 pub const COLOUR_ID: &str = "role_color_everywhere";
 
@@ -139,10 +146,18 @@ mod install {
         let id = super::ID;
         let cfg = Config::load(&Paths::resolve().config).ok();
         let avatars = !crate::hooks::skip::skipped(id) && cfg.as_ref().is_some_and(super::wanted);
-        // The colour was read on Windows only.
-        let colour = cfg!(windows)
+        // The colour was read on Windows only, on one build.
+        let mut colour = cfg!(windows)
             && !crate::hooks::skip::skipped("mention_colour")
             && cfg.as_ref().is_some_and(super::colour_wanted);
+        if colour && !super::colour_read_on(scan.build) {
+            log.log(&format!(
+                "{}: chatMentions off (the client's colour method was not read on build {})",
+                super::COLOUR_ID,
+                scan.build
+            ));
+            colour = false;
+        }
         if !avatars && !colour {
             return None;
         }
@@ -454,6 +469,13 @@ mod history;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_colour_is_asked_only_on_the_build_it_was_read_on() {
+        assert!(colour_read_on("2.0.101652"));
+        assert!(!colour_read_on("2.0.101989"));
+        assert!(!colour_read_on(""));
+    }
 
     #[test]
     fn only_a_user_link_names_a_user() {
