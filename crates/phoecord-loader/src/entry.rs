@@ -483,6 +483,7 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_no_accidental_calls(log);
             patched |= install_voice_join(log);
             patched |= install_gif_paste(log);
+            patched |= install_super_reaction(log);
             patched |= install_gif_picker_start(log);
             patched |= install_upload_button(log);
             patched |= install_stream_codecs(log);
@@ -1755,6 +1756,69 @@ fn install_frame_scripts(log: &Logger) -> bool {
             log.log(&format!("frame_scripts: refused ({why})"));
         }
         frame_scripts::install(&ready, &|line| log.log(line))
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// SuperReactionTweaks, if the user switched it on, from the structural `burst_toggle` target.
+/// Returns whether it is in place.
+fn install_super_reaction(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::super_reaction;
+        use phoecord_transport::config::{Config, Paths};
+        let id = super_reaction::ID;
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        if !cfg.is_enabled(id) {
+            return false;
+        }
+        let toggle = match structural().map(|s| &s.targets.burst_toggle) {
+            Some(Ok(v)) => *v,
+            Some(Err(e)) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+            None => {
+                log.log(&format!("{id}: off (no structural locators on this build)"));
+                return false;
+            }
+        };
+        let at = super_reaction::Offsets {
+            on: toggle.on,
+            id: toggle.id,
+            shown: toggle.shown,
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the target is the unique match of its locator in this image, and the
+            // offsets come from the same function.
+            Ok(mut set) => unsafe { super_reaction::prepare(&mut set, base + toggle.model, at) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: the reaction picker opens with Super Reaction on"
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {

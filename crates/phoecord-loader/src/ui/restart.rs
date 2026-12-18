@@ -61,6 +61,7 @@ pub const AT_START: &[&str] = &[
     "typing_indicator",
     "no_f1",
     "gif_paste",
+    "super_reaction_tweaks",
     "ctrl_enter_send",
     "composer_select",
     "view_icons",
