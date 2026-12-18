@@ -144,6 +144,7 @@ In [`themes/`](../../themes/) of the repository:
 | `high-contrast.toml` | High Contrast: black surfaces, every text colour at least 7:1 (WCAG AAA) |
 | `midnight.toml` | Midnight 2.1.1 by refact0r (MIT): its palette and, as element rules, its layout (rounded panels with gaps, small user panel, 12px top bar, dot window controls, the moon, Figtree from `themes/fonts/`); what is 1:1 and what differs: [`docs/themes/midnight.md`](../themes/midnight.md) |
 | `clearvision.toml` | ClearVision v7 by the ClearVision Team (Apache-2.0): its "Sapphire" picture behind the whole client (by link), see-through panels with its shading, its blue accent; what is 1:1 and what differs: [`docs/themes/clearvision.md`](../themes/clearvision.md) |
+| `system24.toml` | system24 by refact0r (MIT), from its Discord Phoenix version: its palette and, as element rules, its TUI layout (square panels with thin borders, labels in the borders, DM Mono from `themes/fonts/`); what ships and what differs: [`docs/themes/system24.md`](../themes/system24.md) |
 
 A built-in theme an update adds is written to the themes folder at start and when the Themes page
 opens, only when PhoeCord never wrote it before: one you deleted stays deleted and an edited copy
@@ -161,7 +162,7 @@ references inside the file are followed. Everything else (selectors, layout, fon
 `@import`ed files) has no counterpart and is not read, with one exception: a theme that
 `@import`s Midnight's module gets that module's colour rules (read from an excerpt PhoeCord
 carries) under the theme file's own variables, and `--colors: off` turns them off. A variable
-named like a palette token (`--control-primary-background-hover`) feeds that token. The element
+named like a palette token (`--control-primary-background-hover`) feeds that token. A Sunbird theme's settings (`@param <name> <type> <default>` in its header, read as `var(--param-<name>)`) take their defaults. The element
 rules a Vencord theme would need are written by hand in `[elements]`.
 
 The command prints, on the error stream:

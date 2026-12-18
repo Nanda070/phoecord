@@ -271,6 +271,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
         "clearvision",
         include_str!("../../../../themes/clearvision.toml"),
     ),
+    ("system24", include_str!("../../../../themes/system24.toml")),
 ];
 
 /// The files the shipped themes' `[elements]` read, as `(path in the themes folder, bytes)`:
@@ -340,6 +341,15 @@ pub const SHIPPED_FILES: &[(&str, &[u8])] = &[
     (
         "fonts/MidnightMoon.ttf",
         include_bytes!("../../../../themes/fonts/MidnightMoon.ttf"),
+    ),
+    // system24's font: DM Mono, SIL OFL 1.1, `LICENSES/OFL-dm-mono.txt`.
+    (
+        "fonts/DMMono-Regular.ttf",
+        include_bytes!("../../../../themes/fonts/DMMono-Regular.ttf"),
+    ),
+    (
+        "fonts/DMMono-Medium.ttf",
+        include_bytes!("../../../../themes/fonts/DMMono-Medium.ttf"),
     ),
 ];
 
@@ -438,6 +448,11 @@ const PREVIOUS: &[(&str, &[&str])] = &[
     (
         "clearvision",
         &["b1fb06c95e229a58557e0b7965625db92aa2aac45507e49fb2cb8a1166b66e64"],
+    ),
+    // system24, new in the release after 1.3.8.
+    (
+        "system24",
+        &["514198b12c4b9f27da16d895ab5e339d4e6dbc02be206bee29ca7bcf5d11b804"],
     ),
 ];
 

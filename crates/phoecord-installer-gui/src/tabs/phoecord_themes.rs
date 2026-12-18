@@ -56,12 +56,12 @@ pub struct Card {
 }
 
 /// Credit line of a shipped theme. The `.toml` has no author field (its comments carry the
-/// attribution), so the setup knows them by id: PhoeCord's own, Midnight by refact0r (MIT,
-/// `LICENSES/MIT-midnight-discord.txt`) and ClearVision by the ClearVision Team (Apache-2.0,
+/// attribution), so the setup knows them by id: PhoeCord's own, Midnight and system24 by refact0r (MIT,
+/// `LICENSES/MIT-midnight-discord.txt`, `LICENSES/MIT-system24.txt`) and ClearVision by the ClearVision Team (Apache-2.0,
 /// `LICENSES/Apache-2.0-clearvision.txt`).
 pub fn credit(id: &str) -> Option<&'static str> {
     match id {
-        "midnight" => Some("refact0r (MIT)"),
+        "midnight" | "system24" => Some("refact0r (MIT)"),
         "catppuccin-latte" | "catppuccin-frappe" | "catppuccin-macchiato" | "catppuccin-mocha" => {
             Some("Catppuccin (MIT)")
         }
