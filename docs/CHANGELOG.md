@@ -20,6 +20,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 - Midnight: the member list's island ends 12px above the window's bottom like the chat (it ran past the window's edge, the last rows drawn outside it; a user's screenshot, Stable 2.0.101652, 100% zoom): `#member-list-aside` takes `height: auto` and `overflow: hidden`. `themes/midnight.toml`, `docs/themes/midnight.md`. Not checked live.
 - BetterYouTubeEmbeds: `blockAds` now also removes ads when YouTube preloads the player in a `resolve_url` response instead of requesting it separately.
 - Canary 2.0.101987 (Windows 109 to 116 of 130 locators, Linux 104 to 110; #1098, #1099): the image builders (and with them element styles and the server folder grid) and the Friends row badge with the Home count and badge are found again; the gateway frame encoder is found on Windows Canary 2.0.101978 and 2.0.101987. Stable locates the same functions as before.
+- Stable 2.0.101989 (#1111, #1112), core locators: theme element rules work again on text, images and boxes, and on layout nodes (GPUI's layout request now goes through a node cache and takes the cache key before the style; the scene takes every primitive through one insert); icons keep their own colour there, since `paint_svg` takes more arguments than a hook passes on. The asset loader and `Client::new` are found again. Older builds locate the same functions as before. Not checked live.
 
 ## [1.3.8] - 2026-12-18
 
