@@ -616,6 +616,13 @@ css = '''
     border: var(--border-thickness) solid var(--border-subtle);
     border-radius: 16px;
 }
+/* Member list: Phoenix gives the aside height: 100% of its column (a box that is not a flex
+   column's stretching item), so the 12px bottom margin pushed its island 12px past the window's
+   bottom: no bottom border or gap, the last rows drawn to the window's edge (a user's screenshot,
+   Stable 2.0.101652, 100% zoom). height: auto lets the row stretch it to the column's height
+   minus the margin, the same 12px gap under it as under the chat; overflow: hidden keeps the
+   rows inside the island whatever its height. */
+#member-list-aside { height: auto; overflow: hidden; }
 #chat-messages-document, #chat-messages-section, #chat-messages, #member-list, #friends-main { background-tint: #00000000; }
 
 /* Panel borders on hover (--border-hover). */
