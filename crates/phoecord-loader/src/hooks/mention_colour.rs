@@ -10,13 +10,13 @@
 //! with the variant `0` and the colour. The client then adapts the colour to the theme, tints the
 //! pill and follows its own role colour setting.
 //!
-//! The colour is the names model's role colour of the member on the walk's server (the
-//! gateway's data, as the other role-colour surfaces use). The server is the walk's resolver's:
-//! the walk's first argument points to `{data, vtable}`, and the data holds a `u32` 1 and the
-//! server id at `+8` when there is a server. A second detour on the walk remembers that argument
-//! for the length of the call. The client's own colour method (vtable slot `+0x58`) is not
-//! called: calling it from the detour crashed Stable 2.0.101989 live. Windows only: the layouts
-//! were read on Windows.
+//! The colour is the client's own, from the markup walk's resolver (`&dyn`: the walk's first
+//! argument points to `{data, vtable}`; the method is `colour(data, user) -> Option<u32>` with the
+//! tag in `eax` and the colour in `edx`), so it is the colour of the right server. Its vtable slot
+//! moves between builds ([`slot`]): `+0x58` on 2.0.101652, `+0x50` on 2.0.101989, where `+0x58` is
+//! the role mention's method and calling it crashed the client. A second detour on the walk
+//! remembers that argument for the length of the call. Windows only: the layouts were read on
+//! Windows.
 //!
 //! Left alone: a user without a coloured role, a DM, `@role`, `@everyone`, channel mentions (their
 //! run's style is not variant `2` or their link is not a user's), the composer and reply previews
@@ -57,9 +57,15 @@ thread_local! {
     static CTX: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The builds the walk's resolver argument and the style were read on (2.0.101989: only the
-/// walk's data and the run push are used there, to be checked live).
-pub const READ_ON: [&str; 2] = ["2.0.101652", "2.0.101989"];
+/// The resolver's member colour slot on the builds it was read on; no locator checks it, so any
+/// other build gets no colour.
+pub fn slot(build: &str) -> Option<usize> {
+    match build {
+        "2.0.101652" => Some(0x58),
+        "2.0.101989" => Some(0x50),
+        _ => None,
+    }
+}
 
 /// Holds `ctx` as this thread's walk argument; the previous one comes back on drop (the walk
 /// recurses, and unwinds are possible).
@@ -83,7 +89,7 @@ pub fn current() -> usize {
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use imp::{WalkFn, guild, set_walk, walk_detour};
+pub use imp::{WalkFn, colour_of, set_walk, walk_detour};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod imp {
@@ -148,24 +154,52 @@ mod imp {
         }
     }
 
-    /// The server of the walk now running on this thread: the resolver's data holds a `u32` 1
-    /// when there is a server and its id at `+8`. `None` outside a walk or in a DM.
-    pub fn guild() -> Option<u64> {
+    /// The colour (`0xRRGGBB`) the client's resolver has for `user` in the walk now running on
+    /// this thread, asked through vtable slot `slot` ([`super::slot`] of the running build);
+    /// `None` outside a walk, for a user with no coloured role or in a DM.
+    pub fn colour_of(slot: usize, user: u64) -> Option<u32> {
         let ctx = current();
         if ctx == 0 {
             return None;
         }
         let data = ProcessMemory.word(ctx)?;
-        if data == 0 || ProcessMemory.word(data)? as u32 != 1 {
+        let vtable = ProcessMemory.word(ctx + 8)?;
+        let method = ProcessMemory.word(vtable.checked_add(slot)?)?;
+        if data == 0 || method == 0 {
             return None;
         }
-        Some(ProcessMemory.word(data + 8)? as u64).filter(|&g| g != 0)
+        let (tag, colour): (u32, u32);
+        // SAFETY: the method is the resolver's member colour, `fn(&Data, u64) -> Option<u32>` in
+        // the Rust ABI: `rcx` the data, `rdx` the user, the tag in `eax` and the value in `edx`;
+        // 32 bytes of shadow space are reserved, as every Win64 call does.
+        unsafe {
+            std::arch::asm!(
+                "sub rsp, 32",
+                "call {method}",
+                "add rsp, 32",
+                method = in(reg) method,
+                in("rcx") data,
+                in("rdx") user,
+                lateout("eax") tag,
+                lateout("edx") colour,
+                clobber_abi("win64"),
+            );
+        }
+        (tag == 1).then_some(colour)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_colour_slot_is_known_only_for_the_builds_it_was_read_on() {
+        assert_eq!(slot("2.0.101652"), Some(0x58));
+        assert_eq!(slot("2.0.101989"), Some(0x50));
+        assert_eq!(slot("2.0.101321"), None);
+        assert_eq!(slot(""), None);
+    }
 
     fn plain() -> [u8; STYLE] {
         let mut s = [0xabu8; STYLE];

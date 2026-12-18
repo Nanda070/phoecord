@@ -43,13 +43,6 @@ pub fn colour_wanted(cfg: &Config) -> bool {
     cfg.is_enabled(COLOUR_ID) && crate::worker::plugin_flag(cfg, COLOUR_ID, "chatMentions", true)
 }
 
-/// Whether the client's resolver was read on this build ([`super::mention_colour::READ_ON`]).
-/// The client's own colour method is not called: on 2.0.101989 that call crashed the client as
-/// soon as a mention was drawn.
-pub fn colour_read_on(build: &str) -> bool {
-    super::mention_colour::READ_ON.contains(&build)
-}
-
 /// RoleColorEverywhere's table in `config.toml`.
 pub const COLOUR_ID: &str = "role_color_everywhere";
 
@@ -127,6 +120,8 @@ mod install {
     static AVATARS: AtomicBool = AtomicBool::new(false);
     static COLOUR: AtomicBool = AtomicBool::new(false);
     static LOGGED: AtomicUsize = AtomicUsize::new(0);
+    /// The resolver's colour slot on this build ([`crate::hooks::mention_colour::slot`]).
+    static SLOT: AtomicUsize = AtomicUsize::new(0);
 
     /// A buffer with the alignment the client's values have.
     #[repr(C, align(16))]
@@ -150,9 +145,11 @@ mod install {
         let mut colour = cfg!(windows)
             && !crate::hooks::skip::skipped("mention_colour")
             && cfg.as_ref().is_some_and(super::colour_wanted);
-        if colour && !super::colour_read_on(scan.build) {
+        let slot = crate::hooks::mention_colour::slot(scan.build);
+        SLOT.store(slot.unwrap_or(0), Ordering::Relaxed);
+        if colour && slot.is_none() {
             log.log(&format!(
-                "{}: chatMentions off (the walk's resolver and style were not read on build {})",
+                "{}: chatMentions off (the client's colour method was not read on build {})",
                 super::COLOUR_ID,
                 scan.build
             ));
@@ -401,10 +398,8 @@ mod install {
     /// the client's resolver has a colour for them.
     #[cfg(all(windows, target_arch = "x86_64"))]
     fn mention_style(style: *const u8, user: u64) -> Option<StyleBuf> {
-        use crate::hooks::mention_colour::{STYLE, guild, recoloured};
-        use phoecord_plugins::names::shared_names;
+        use crate::hooks::mention_colour::{STYLE, colour_of, recoloured};
         use phoecord_plugins::role_color_everywhere::shared_options;
-        use phoecord_plugins::role_colors::member_color;
         if !shared_options().options().chat_mentions {
             return None;
         }
@@ -412,8 +407,7 @@ mod install {
         if !ProcessMemory.read(style as usize, &mut bytes) {
             return None;
         }
-        let colour = member_color(&shared_names(), Some(guild()?), user)?;
-        recoloured(&bytes, colour)
+        recoloured(&bytes, colour_of(SLOT.load(Ordering::Relaxed), user)?)
     }
 
     #[cfg(not(all(windows, target_arch = "x86_64")))]
@@ -472,14 +466,6 @@ mod history;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_colour_is_asked_only_on_the_build_it_was_read_on() {
-        assert!(colour_read_on("2.0.101652"));
-        assert!(colour_read_on("2.0.101989"));
-        assert!(!colour_read_on("2.0.101321"));
-        assert!(!colour_read_on(""));
-    }
 
     #[test]
     fn only_a_user_link_names_a_user() {
