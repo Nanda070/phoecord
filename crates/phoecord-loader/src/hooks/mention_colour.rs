@@ -57,8 +57,9 @@ thread_local! {
     static CTX: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The only build the resolver's colour method ([`COLOUR_SLOT`]) was read on.
-pub const READ_ON: &str = "2.0.101652";
+/// The builds the walk's resolver argument and the style were read on (2.0.101989: only the
+/// walk's data and the run push are used there, to be checked live).
+pub const READ_ON: [&str; 2] = ["2.0.101652", "2.0.101989"];
 
 /// Holds `ctx` as this thread's walk argument; the previous one comes back on drop (the walk
 /// recurses, and unwinds are possible).

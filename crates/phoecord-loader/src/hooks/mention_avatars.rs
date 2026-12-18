@@ -44,10 +44,10 @@ pub fn colour_wanted(cfg: &Config) -> bool {
 }
 
 /// Whether the client's resolver was read on this build ([`super::mention_colour::READ_ON`]).
-/// The colour is asked through a vtable slot no locator checks: on 2.0.101989 the call crashed
-/// the client as soon as a mention was drawn.
+/// The client's own colour method is not called: on 2.0.101989 that call crashed the client as
+/// soon as a mention was drawn.
 pub fn colour_read_on(build: &str) -> bool {
-    build == super::mention_colour::READ_ON
+    super::mention_colour::READ_ON.contains(&build)
 }
 
 /// RoleColorEverywhere's table in `config.toml`.
@@ -152,7 +152,7 @@ mod install {
             && cfg.as_ref().is_some_and(super::colour_wanted);
         if colour && !super::colour_read_on(scan.build) {
             log.log(&format!(
-                "{}: chatMentions off (the client's colour method was not read on build {})",
+                "{}: chatMentions off (the walk's resolver and style were not read on build {})",
                 super::COLOUR_ID,
                 scan.build
             ));
@@ -476,7 +476,8 @@ mod tests {
     #[test]
     fn the_colour_is_asked_only_on_the_build_it_was_read_on() {
         assert!(colour_read_on("2.0.101652"));
-        assert!(!colour_read_on("2.0.101989"));
+        assert!(colour_read_on("2.0.101989"));
+        assert!(!colour_read_on("2.0.101321"));
         assert!(!colour_read_on(""));
     }
 
