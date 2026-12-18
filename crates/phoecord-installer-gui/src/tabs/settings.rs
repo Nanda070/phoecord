@@ -17,6 +17,8 @@ const PDSTHEME: &str = "https://github.com/PrikolProvider/PDSTheme";
 const MIDNIGHT: &str = "https://github.com/refact0r/midnight-discord";
 /// Catppuccin for Discord, whose four flavours are built-in themes.
 const CATPPUCCIN: &str = "https://github.com/catppuccin/discord";
+/// ClearVision v7, a built-in theme.
+const CLEARVISION: &str = "https://github.com/ClearVision/ClearVision-v7";
 const SIMPLE_ICONS: &str = "https://github.com/simple-icons/simple-icons";
 
 impl App {
@@ -454,6 +456,14 @@ impl App {
             .clicked()
         {
             ui.ctx().open_url(egui::OpenUrl::new_tab(CATPPUCCIN));
+        }
+        ui.add_space(theme::S1);
+        if Button::new(&self.tr.t("gui-credits-clearvision"), Kind::Ghost)
+            .icon(icon::GITHUB_LOGO)
+            .show(ui)
+            .clicked()
+        {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(CLEARVISION));
         }
         ui.add_space(theme::S1);
         if Button::new(&self.tr.t("gui-credits-simple-icons"), Kind::Ghost)

@@ -30,6 +30,12 @@ Exceptions and third-party notices:
 - The built-in Catppuccin themes (themes/catppuccin-*.toml: Latte, Frappé, Macchiato, Mocha) are a palette port of
   Catppuccin for Discord (https://github.com/catppuccin/discord), Copyright (c) 2022 Catppuccin,
   MIT-licensed; its notice is kept in LICENSES/MIT-catppuccin-discord.txt.
+- The built-in ClearVision theme (themes/clearvision.toml) is ported from ClearVision v7 by the
+  ClearVision Team (https://github.com/ClearVision/ClearVision-v7, commit d64ed981), licensed
+  under the Apache License 2.0 and modified (its CSS rewritten as PhoeCord theme colours and
+  element rules); the licence is kept in LICENSES/Apache-2.0-clearvision.txt. Its default
+  background picture ("Sapphire", art by Kuldar Leement) is not part of PhoeCord: the theme
+  links to it on ClearVision's site.
 - The Figtree font files in themes/fonts/ (Figtree-*.ttf, used by the built-in Midnight theme)
   are Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree),
   licensed under the SIL Open Font License 1.1 (LICENSES/OFL-figtree.txt).

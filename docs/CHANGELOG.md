@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - "Collect logs" now works on Windows too (the button shows on the installer's main screen; the zip is made without `ditto`). The zip also takes Discord Phoenix's own logs from `%LOCALAPPDATA%\Discord-PhoenixData\logs`: `discord-desktop.log` and its rotations (newest 8 MB) and the end of the newest `libdiscord*.log` (4 MB), with token, authorization, cookie, email and phone fields hidden on top of the usual masking. Phoenix's place on macOS and Linux is unknown, so there the zip only notes the log was not found.
+- Themes: **ClearVision** is a built-in theme (ClearVision v7 by the ClearVision Team, Apache-2.0): its "Sapphire" picture behind the whole client, see-through panels shaded as ClearVision shades them (Ash), its blue accent on buttons, links, the selected channel, badges, switches and mentioned messages. A theme's `[background] image` may now be an `https` link, loaded by the client's own image element (ClearVision's picture is its link on ClearVision's site, not shipped). `themes/clearvision.toml`, `docs/themes/clearvision.md`. Not checked live.
 - SuperReactionTweaks (off by default, Windows): the reaction picker opens with Super Reaction on for users with Nitro (P.45). Not checked live.
 - Catppuccin themes (built in): Latte (light), Frappé, Macchiato and Mocha, a palette port of Catppuccin for Discord with its default Blue accent (`themes/catppuccin-*.toml`, `docs/themes/catppuccin.md`). Not checked live.
 
