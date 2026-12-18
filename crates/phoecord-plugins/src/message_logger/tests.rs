@@ -986,7 +986,10 @@ fn clear_deleted_messages_removes_that_users_deleted_messages_in_the_channel() {
     assert!(marks.get(300).is_none() && marks.get(301).is_none());
     assert!(marks.is_deleted(302), "another channel stays");
     assert!(marks.is_deleted(303), "another user stays");
-    assert!(marks.get(304).is_some() && !marks.is_deleted(304), "an edit stays");
+    assert!(
+        marks.get(304).is_some() && !marks.is_deleted(304),
+        "an edit stays"
+    );
     let removed: Vec<u64> = h
         .local
         .iter()
