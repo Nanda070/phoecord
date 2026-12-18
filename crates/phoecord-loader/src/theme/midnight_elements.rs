@@ -58,7 +58,7 @@ fn ending(target: Target) -> Option<Level<'static>> {
 }
 
 /// Whether `rule` matches `path` or one of its leading parts.
-fn matches(rule: &Rule, path: &[&str]) -> bool {
+pub(super) fn matches(rule: &Rule, path: &[&str]) -> bool {
     let levels: Vec<Level<'_>> = path.iter().map(|name| level(name)).collect();
     let end = ending(rule.target());
     (1..=levels.len()).any(|len| {
@@ -74,7 +74,7 @@ fn theme() -> Theme {
     theme
 }
 
-fn paths(text: &str) -> Vec<Vec<&str>> {
+pub(super) fn paths(text: &str) -> Vec<Vec<&str>> {
     text.lines()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| line.split(" > ").collect())

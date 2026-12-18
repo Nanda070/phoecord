@@ -30,6 +30,8 @@
 //! [`crate::hooks::theme`] chases the accessor's return value to the live palette and writes a
 //! loaded [`Theme`]'s colours into it by token name, from a detour on the accessor.
 
+#[cfg(test)]
+mod clearvision_elements;
 mod css_color;
 pub mod elements;
 pub mod import;
