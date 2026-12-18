@@ -17,3 +17,4 @@ setting-only-manual-trigger = Podążaj tylko na żądanie
 menu-follow-user = Podążaj / przestań podążać
 follow_user-menu-following = Podążanie za tym użytkownikiem na kanały głosowe.
 follow_user-menu-unfollowed = Nie podążasz już za tym użytkownikiem.
+setting-follow-account-id = Id konta, które podąża (kilka kont; puste = to, które ostatnio użyło głosu)

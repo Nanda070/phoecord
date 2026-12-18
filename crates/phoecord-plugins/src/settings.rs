@@ -470,6 +470,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Bool(false),
                 "setting-only-manual-trigger",
             ),
+            SettingSpec::new(
+                "followAccountId",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-follow-account-id",
+            ),
         ],
         "gif_names" => vec![SettingSpec::new(
             "replace",

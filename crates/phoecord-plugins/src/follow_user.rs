@@ -27,7 +27,12 @@
 //!
 //! Settings (`[plugins.follow_user]`, the script's names and defaults): `executeOnFollow` (`true`),
 //! `onlyManualTrigger` (`false`), `followLeave` (`false`), `autoMoveBack` (`false`),
-//! `followUserId` (`""`), `channelFull` (`true`).
+//! `followUserId` (`""`), `channelFull` (`true`), and `followAccountId` (`""`).
+//!
+//! Several accounts: each signed-in account has its own gateway connection and every one sees
+//! the followed user's voice state, but only one account follows. `followAccountId` (an account's
+//! user id) names it; empty, it is the account that last joined, moved or left voice itself, and
+//! until that happens the first account the plugin saw. With one account nothing changes.
 //!
 //! Not ported: the header icon and tooltip (P.18, not located yet), toasts as on-screen toasts;
 //! the CONNECT and MOVE_MEMBERS permission checks (the host exposes no permissions: CONNECT is
@@ -52,12 +57,19 @@ const CHANNEL_EVENTS: &[&str] = &["CHANNEL_CREATE", "CHANNEL_UPDATE", "CHANNEL_D
 
 #[derive(Default)]
 struct State {
-    voice: VoiceStates,
+    /// Voice states as each account's own gateway connection reports them (the key is the
+    /// account's id, 0 while unknown): every connection delivers the same change, and each
+    /// must see it as a change.
+    voices: HashMap<u64, VoiceStates>,
     /// channel -> `user_limit` (only channels with a limit).
     limits: HashMap<u64, i64>,
-    /// Your last `self_mute` and `self_deaf` (the client's own op 4).
-    mute: bool,
-    deaf: bool,
+    /// Each account's last `self_mute` and `self_deaf` (the client's own op 4 on its connection).
+    mute: HashMap<u64, (bool, bool)>,
+    /// The account that moves with the followed user when the client holds several: the one that
+    /// last joined, moved or left voice itself.
+    bound: Option<u64>,
+    /// The first account this plugin saw an event for: the fallback until `bound` is learned.
+    first: Option<u64>,
     /// The target chosen with a command; `Some("")` means unfollowed. `None` = use the setting.
     target: Option<String>,
 }
@@ -103,7 +115,7 @@ impl State {
         }
     }
 
-    fn observe(&mut self, name: &str, d: &Val) -> Option<VoiceChange> {
+    fn observe(&mut self, account: u64, name: &str, d: &Val) -> Option<VoiceChange> {
         match name {
             "READY" => {
                 for g in d.get("guilds").map(Val::as_list).unwrap_or(&[]) {
@@ -122,13 +134,52 @@ impl State {
             _ => {}
         }
         if is_one_of(name, VoiceStates::EVENTS) {
-            return self.voice.observe(name, d);
+            return self.voices.entry(account).or_default().observe(name, d);
         }
         None
     }
 
+    /// Whether the connection `host` speaks for is the account that follows. The client may hold
+    /// several accounts, each with its own gateway connection, and every one of them sees the
+    /// followed user's voice state; only one may answer it. `followAccountId` names it; else the
+    /// account that last used voice itself; else the first one seen. One account: always.
+    fn acts_for(&self, host: &dyn Host) -> bool {
+        let Some(me) = host.self_id() else {
+            return true;
+        };
+        if let Some(id) = host
+            .setting("followAccountId")
+            .and_then(|v| match v {
+                Val::Str(s) => s.trim().parse::<u64>().ok(),
+                v => v.as_i64().and_then(|n| u64::try_from(n).ok()),
+            })
+            .filter(|id| *id != 0)
+        {
+            return id == me;
+        }
+        if host.self_ids().len() <= 1 {
+            return true;
+        }
+        Some(me) == self.bound.or(self.first)
+    }
+
+    /// The users in `channel` as this connection's account sees them.
+    fn voice_in(&self, host: &dyn Host, channel: u64) -> Vec<u64> {
+        self.voices
+            .get(&host.self_id().unwrap_or(0))
+            .map(|v| v.in_channel(channel))
+            .unwrap_or_default()
+    }
+
+    fn voice_flags(&self, host: &dyn Host) -> (bool, bool) {
+        host.self_id()
+            .and_then(|m| self.mute.get(&m).copied())
+            .unwrap_or_default()
+    }
+
     fn my_channel(&self, host: &dyn Host) -> Option<u64> {
-        host.self_id().and_then(|m| self.voice.channel_of(m))
+        let account = host.self_id().unwrap_or(0);
+        self.voices.get(&account)?.channel_of(account)
     }
 
     /// The script's `triggerFollow(userChannelId)`; `None` means "the followed user is in no channel".
@@ -137,7 +188,7 @@ impl State {
         match (channel, mine) {
             (Some(ch), mine) if mine != Some(ch) => {
                 let limit = self.limits.get(&ch).copied().unwrap_or(0);
-                let count = self.voice.in_channel(ch).len() as i64;
+                let count = self.voice_in(&*host, ch).len() as i64;
                 // MOVE_MEMBERS is not known here: a full channel always stops the join.
                 if limit != 0 && count >= limit {
                     let text = host.t("follow-full", &[]);
@@ -147,8 +198,9 @@ impl State {
                 let mut d = Val::map();
                 d.set("guild_id", id_val(host.channel_guild(ch)));
                 d.set("channel_id", id_val(Some(ch)));
-                d.set("self_mute", Val::Bool(self.mute));
-                d.set("self_deaf", Val::Bool(self.deaf));
+                let (mute, deaf) = self.voice_flags(&*host);
+                d.set("self_mute", Val::Bool(mute));
+                d.set("self_deaf", Val::Bool(deaf));
                 host.emit_send(VOICE_STATE_UPDATE, d);
                 let text = host.t("follow-joined", &[]);
                 host.log(&text);
@@ -162,8 +214,9 @@ impl State {
                     let mut d = Val::map();
                     d.set("guild_id", id_val(host.channel_guild(mine)));
                     d.set("channel_id", Val::Null);
-                    d.set("self_mute", Val::Bool(self.mute));
-                    d.set("self_deaf", Val::Bool(self.deaf));
+                    let (mute, deaf) = self.voice_flags(&*host);
+                    d.set("self_mute", Val::Bool(mute));
+                    d.set("self_deaf", Val::Bool(deaf));
                     host.emit_send(VOICE_STATE_UPDATE, d);
                     let text = host.t("follow-left", &[]);
                     host.log(&text);
@@ -200,14 +253,17 @@ impl State {
     /// `triggerFollow()` with its default: the followed user's current channel.
     fn trigger_now(&mut self, host: &mut dyn Host) {
         if let Some(f) = self.followed(&*host) {
-            let ch = self.voice.channel_of(f);
+            let ch = self
+                .voices
+                .get(&host.self_id().unwrap_or(0))
+                .and_then(|v| v.channel_of(f));
             self.trigger(host, ch);
         }
     }
 
     /// The script's `VOICE_STATE_UPDATES` handler for one change.
     fn voice_change(&mut self, host: &mut dyn Host, change: VoiceChange) {
-        if flag(&*host, "onlyManualTrigger", false) {
+        if flag(&*host, "onlyManualTrigger", false) || !self.acts_for(&*host) {
             return;
         }
         let Some(followed) = self.followed(&*host) else {
@@ -232,7 +288,7 @@ impl State {
             && Some(old) != self.my_channel(&*host)
         {
             let limit = self.limits.get(&old).copied().unwrap_or(0);
-            let users = self.voice.in_channel(old);
+            let users = self.voice_in(&*host, old);
             // MOVE_MEMBERS is not known here: it is taken as missing.
             if limit != 0 && users.len() as i64 == limit - 1 && users.contains(&followed) {
                 self.trigger(host, Some(old));
@@ -364,7 +420,10 @@ impl Plugin for FollowUser {
                 // A gateway frame is `{"op","t","d"}`; accept a bare `d` too.
                 let d = payload.get("d").unwrap_or(&*payload);
                 let mut st = self.state.lock();
-                let change = st.observe(name, d);
+                if st.first.is_none() {
+                    st.first = host.self_id();
+                }
+                let change = st.observe(host.self_id().unwrap_or(0), name, d);
                 if let Some(change) = change {
                     st.voice_change(host, change);
                 }
@@ -380,8 +439,14 @@ impl Plugin for FollowUser {
             } => {
                 let mut st = self.state.lock();
                 if let Some(d) = payload.get("d").filter(|d| matches!(d, Val::Map(_))) {
-                    st.mute = d.get("self_mute").and_then(Val::as_bool) == Some(true);
-                    st.deaf = d.get("self_deaf").and_then(Val::as_bool) == Some(true);
+                    let flags = (
+                        d.get("self_mute").and_then(Val::as_bool) == Some(true),
+                        d.get("self_deaf").and_then(Val::as_bool) == Some(true),
+                    );
+                    if let Some(me) = host.self_id() {
+                        st.mute.insert(me, flags);
+                        st.bound = Some(me);
+                    }
                 }
             }
             _ => {}
@@ -651,6 +716,78 @@ mod tests {
             h.notes.last().map(|(_, b)| b.as_str()),
             Some("Теперь вы следуете за этим пользователем по голосовым каналам.")
         );
+    }
+
+    const ALT: u64 = 2;
+
+    /// Two accounts' gateway sessions on one chain: each gets its own host (own `self_id`).
+    fn two_accounts(follow_account: Option<u64>) -> (Chain, Rec, Rec) {
+        let mk = |me: u64, other: u64| {
+            let mut h = Rec {
+                self_id: Some(me),
+                other_accounts: vec![other],
+                ..Rec::default()
+            }
+            .with("followUserId", Val::Str(BOB.to_string()));
+            if let Some(id) = follow_account {
+                h = h.with("followAccountId", Val::Str(id.to_string()));
+            }
+            h
+        };
+        let (mut a, mut b) = (mk(ME, ALT), mk(ALT, ME));
+        let chain = Chain::new(vec![Box::new(FollowUser::new())]);
+        let guild =
+            r#"{"id":"10","channels":[{"id":"20","type":2,"user_limit":0}],"voice_states":[]}"#;
+        feed(&chain, &mut a, "GUILD_CREATE", guild);
+        feed(&chain, &mut b, "GUILD_CREATE", guild);
+        (chain, a, b)
+    }
+
+    /// The followed user joins channel 20: every account's session sees the same dispatch.
+    fn bob_joins(chain: &Chain, a: &mut Rec, b: &mut Rec) {
+        voice(chain, a, BOB, Some(20));
+        voice(chain, b, BOB, Some(20));
+    }
+
+    #[test]
+    fn only_one_account_follows_the_first_seen_by_default() {
+        let (chain, mut a, mut b) = two_accounts(None);
+        bob_joins(&chain, &mut a, &mut b);
+        assert!(joined(&a, "20"));
+        assert!(b.sent.is_empty(), "the alt must not be moved");
+    }
+
+    #[test]
+    fn the_account_that_used_voice_itself_is_the_follower() {
+        let (chain, mut a, mut b) = two_accounts(None);
+        chain.send(
+            &mut b,
+            4,
+            &mut j(r#"{"op":4,"d":{"channel_id":"22","self_mute":true,"self_deaf":true}}"#),
+        );
+        bob_joins(&chain, &mut a, &mut b);
+        assert!(a.sent.is_empty());
+        assert_eq!(b.sent.len(), 1);
+        let d = &b.sent[0].1;
+        assert_eq!(d.str_at(&["channel_id"]), Some("20"));
+        assert_eq!(d.at(&["self_mute"]), Some(&Val::Bool(true)));
+    }
+
+    #[test]
+    fn follow_account_id_names_the_follower() {
+        let (chain, mut a, mut b) = two_accounts(Some(ALT));
+        // The first account's own voice use does not take the role from the named one.
+        chain.send(&mut a, 4, &mut j(r#"{"op":4,"d":{"channel_id":"22"}}"#));
+        bob_joins(&chain, &mut a, &mut b);
+        assert!(a.sent.is_empty());
+        assert!(joined(&b, "20"));
+    }
+
+    #[test]
+    fn a_single_account_follows_without_any_binding() {
+        let (chain, mut h, _) = setup();
+        voice(&chain, &mut h, BOB, Some(20));
+        assert!(joined(&h, "20"));
     }
 
     #[test]

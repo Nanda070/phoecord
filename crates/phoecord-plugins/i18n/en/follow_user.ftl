@@ -17,3 +17,4 @@ setting-only-manual-trigger = Only follow when asked
 menu-follow-user = Follow / Unfollow User
 follow_user-menu-following = Following this user into voice channels.
 follow_user-menu-unfollowed = No longer following this user.
+setting-follow-account-id = Account id that follows (several accounts; empty = the one that last used voice)

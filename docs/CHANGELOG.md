@@ -10,6 +10,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- FollowUser: with several accounts only one follows into voice (the alt no longer joins too): the account named in the new `followAccountId` setting, else the one that last joined or left voice itself, else the first one seen.
 - BetterYouTubeEmbeds: `blockAds` now also removes ads when YouTube preloads the player in a `resolve_url` response instead of requesting it separately.
 - Canary 2.0.101987 (Windows 109 to 116 of 130 locators, Linux 104 to 110; #1098, #1099): the image builders (and with them element styles and the server folder grid) and the Friends row badge with the Home count and badge are found again; the gateway frame encoder is found on Windows Canary 2.0.101978 and 2.0.101987. Stable locates the same functions as before.
 
