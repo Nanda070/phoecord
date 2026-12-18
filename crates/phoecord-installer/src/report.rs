@@ -491,7 +491,7 @@ mod tests {
         let zip = collect(&sources(t.path()), &t.path().join("Downloads")).unwrap();
         let mut a = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
         let names: Vec<String> = (0..a.len())
-            .map(|i| a.by_index(i).unwrap().name().to_string())
+            .map(|i| a.by_index(i).unwrap().name().unwrap().to_string())
             .collect();
         assert!(
             names.iter().any(|n| n.ends_with("/loader.log")),
