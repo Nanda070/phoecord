@@ -152,6 +152,7 @@ pub mod state;
 pub mod sticker_paste;
 pub mod stream_codec_selector;
 pub mod streamer_mode_on_stream;
+pub mod super_reaction_tweaks;
 pub mod text_replace;
 pub mod translate;
 pub mod typing_indicator;
@@ -2018,6 +2019,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(gif_provider_switcher::GifProviderSwitcher::new()),
         Box::new(greet_sticker_picker::GreetStickerPicker::new()),
         Box::new(sticker_paste::StickerPaste::new()),
+        Box::new(super_reaction_tweaks::SuperReactionTweaks::new()),
         Box::new(silent_typing::SilentTyping::with_on(
             silent_typing::shared_on(),
         )),
