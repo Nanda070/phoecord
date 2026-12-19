@@ -452,7 +452,10 @@ const PREVIOUS: &[(&str, &[&str])] = &[
     // system24, new in the release after 1.3.8.
     (
         "system24",
-        &["514198b12c4b9f27da16d895ab5e339d4e6dbc02be206bee29ca7bcf5d11b804"],
+        &[
+            "514198b12c4b9f27da16d895ab5e339d4e6dbc02be206bee29ca7bcf5d11b804",
+            "c788687bec10ff39861d10388e5a09db077750be4c439c00ab12004ffcf788bf",
+        ],
     ),
 ];
 

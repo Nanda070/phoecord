@@ -430,6 +430,8 @@ css = '''
 #rail-nav > div:not([id]) > SurfaceFill > div { display: none; }
 /* The layer the rail's scrollbar is drawn on runs the height of #rail-nav, past the panel drawn on #rail; this keeps it inside the panel and clear of its corners. (PhoeCord: on Windows it is the third child, a 6.4px strip at the right edge.) */
 #rail-nav > div:nth-child(3) { top: 11px; bottom: 40px; right: 4px; }
+/* PhoeCord: the fourth child, a full-size layer painted over the panel (the file hides it as the fade on macOS), covered the panel's top border by the "nav" label on Windows (Stable 2.0.101989). It is kept, inside the panel's borders: 7px down and 2px for the line, its sides and the bottom border off. */
+#rail-nav > div:nth-child(4) { top: 9px; bottom: 36.25px; left: 2px; right: 2px; }
 /* PhoeCord: the rail's, the channel list's and the user panel's own surface fills, and the frame's around the content: Phoenix's backgrounds and frame lines, which on Windows showed as lines in the gaps between Midnight's islands (its port, Stable 2.0.101321 and 2.0.101652). The panels here are drawn by the rules. */
 #rail-nav > SurfaceFill > div,
 #sidebar-nav > SurfaceFill > div,
@@ -445,6 +447,9 @@ css = '''
 /* The panel is drawn in two halves, since the sidebar runs on below the list. The top half is an added box over the sidebar's upper half, behind the header, the banner and the top of the list; the bottom half is the list's own box, which covers the top half's open end and ends with the list. The sidebar keeps a transparent border, so the halves line up with its edges. The label sits on the top half's line, since that is a sibling painted before it; both start 10px into the sidebar (see the banner below). There is no hover outline: a rule cannot reach both halves. */
 #sidebar-nav { background: transparent; border: 2px solid transparent; border-radius: 0; }
 #sidebar-nav::before { content: ""; position: absolute; top: 8px; left: -2px; right: -2px; height: 50%; background: var(--system24-bg-4); border: 2px solid var(--system24-border); border-bottom-width: 0; }
+/* PhoeCord: on Windows (Stable 2.0.101989) the header's layers, painted after the top half, covered its top border by the "channels" label. The line is the header wrapper's own top border instead, which GPUI paints after everything the wrapper holds, in the same place (2px up, where the wrapper's content does not move); the top half keeps the corners, under its side borders, and draws no line of its own (twice drawn, the line would show lighter). */
+#sidebar-nav::before { border-top-width: 0; }
+#sidebar-nav > div:not([id]) { margin-top: -2px; border-width: 2px 0 0 0; border-color: var(--system24-border); }
 #sidebar-nav > #channels { margin-left: -2px; margin-right: -2px; }
 #sidebar-nav > #channels > div { background: var(--system24-bg-4); border: 2px solid var(--system24-border); border-top-width: 0; }
 /* Discord pads the DM list 4px less than a server's, so it moves up by that; its top border takes the place of the line under the search bar it now covers. */

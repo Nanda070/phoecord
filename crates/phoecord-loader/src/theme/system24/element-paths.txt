@@ -25,6 +25,7 @@ page-language > root > workspace > app-body > div > dm-profile-aside
 page-language > root > workspace > app-body > div > rail-nav
 page-language > root > workspace > app-body > div > rail-nav > div > mana_gpui::gradient_theme::SurfaceFill > div
 page-language > root > workspace > app-body > div > rail-nav > div:nth-child(3)
+page-language > root > workspace > app-body > div > rail-nav > div:nth-child(4)
 page-language > root > workspace > app-body > div > rail-nav > mana_gpui::gradient_theme::SurfaceFill > div
 page-language > root > workspace > app-body > div > rail-nav > rail
 page-language > root > workspace > app-body > div > sidebar-nav

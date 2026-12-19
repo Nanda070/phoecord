@@ -31,7 +31,8 @@ PhoeCord's built-in system24 (`themes/system24.toml`) is refact0r's system24 (MI
 
 Changed from the Phoenix file for Windows (Stable 2.0.101652, from the recording):
 
-- The rail's fade is a component's container without a place (`#rail-nav > div:not([id]) > SurfaceFill > div`), not the fourth child; the fourth child is a full-size layer and is left alone. The scrollbar strip is the third child, kept inside the panel as the file does.
+- The rail's fade is a component's container without a place (`#rail-nav > div:not([id]) > SurfaceFill > div`). The fourth child, which the file hides as the fade, is a full-size layer here: it is kept, but inside the panel's borders, since over them it hid the top border by the "nav" label (live check on Stable 2.0.101989). The scrollbar strip is the third child, kept inside the panel as the file does.
+- The channel list's top border is the header wrapper's own top border (`#sidebar-nav > div:not([id])`), not the top half's: the header's layers, painted after the top half, hid that line by the "channels" label (live check on Stable 2.0.101989). The top half keeps the corners under its side borders.
 - The composer's field container is the third child of the input box (the second on macOS): the rule now takes the box's one direct child without an ID. Discord's colour layer is inside the box (`#composer-area ColorLayer::box`).
 - The Friends row and the channel list header's layers are matched without a place (`div:not([id])`), their numbers being different here.
 - Phoenix's own surface fills of the rail, the channel list, the user panel and the frame round the content are hidden, as in Midnight's port: on Windows they drew frame lines in the gaps.
