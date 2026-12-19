@@ -1,8 +1,7 @@
 //! The element rules engine: a theme's `[elements]` CSS rules ([`crate::theme::elements`],
 //! `docs/element-rules.md`) applied to Discord's GPUI elements as each is laid out or painted.
 //!
-//! Adapted from Sunbird's `crates/runtime-desktop/src/elements/{mod,layout,paint,path,win64}.rs`
-//! and `gpui_font.rs` (EUPL-1.2, reused under its GPL-3.0 compatibility clause).
+//! Third-party code (EUPL-1.2): see LICENSES/.
 //!
 //! What the hooks need is located at start (the structural `element_rules` target, with the
 //! `element_ids` recorder's container layout), and a function is hooked only while the rules in
@@ -398,9 +397,17 @@ fn hooks(found: &Found, wanted: &Wanted) -> Vec<(&'static Hook, usize, bool)> {
         hooks.push((&layout::SVG, svg.layout, wanted.svg));
     }
     if let Ok(paints) = &found.rules.paints {
-        let targets = [paints.glyph, paints.image, paints.svg, paints.quad];
+        // A `paint_svg` the hook cannot pass on is left out: icons keep their colour.
+        let targets = [
+            Some(paints.glyph),
+            Some(paints.image),
+            paints.svg,
+            Some(paints.quad),
+        ];
         for ((hook, target), want) in paint::HOOKS.iter().zip(targets).zip(wanted.paints) {
-            hooks.push((hook, target, want));
+            if let Some(target) = target {
+                hooks.push((hook, target, want));
+            }
         }
     }
     hooks

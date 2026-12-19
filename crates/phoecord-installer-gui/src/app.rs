@@ -120,6 +120,11 @@ pub enum Dialog {
     VencordDone(String),
     /// No Vencord settings found: offer a file picker.
     VencordNone,
+    /// Confirm importing a plugin list file: what would change.
+    PluginList {
+        plan: Box<phoecord_installer::plugin_list::Plan>,
+        lines: Vec<String>,
+    },
 }
 
 pub struct Toast {

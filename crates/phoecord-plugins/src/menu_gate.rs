@@ -7,7 +7,7 @@
 //!
 //! * VoiceDownload's "Download voice message": voice messages only;
 //! * MessageLogger's "Remove Deleted Message": messages it kept after their deletion; its
-//!   "Clear Message Logs": messages it kept something of (an edit, a deletion), as Sunbird's
+//!   "Clear Message Logs": messages it kept something of (an edit, a deletion), as the reference mod's
 //!   `action_visible` has them;
 //! * VoiceChatUtilities' "Voice Tools": voice and stage channels;
 //! * any entry that declares a condition ([`MenuEntry::when`](phoecord_core::MenuEntry), a

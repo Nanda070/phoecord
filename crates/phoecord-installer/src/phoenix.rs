@@ -822,16 +822,16 @@ mod tests {
     fn proxy_mode_injects_with_the_proxy_flags() {
         let m = Machine::new();
         let c = m.auto(&mut Fake::new("t1", Plan::unknown_build()));
-        let sunbird = PathBuf::from("C:/Sunbird/phoenix.dll");
+        let other_mod = PathBuf::from("C:/OtherMod/phoenix.dll");
         let s = injected(
             &phoenix(&m.exe),
             &c,
             Some("127.0.0.1:18463"),
             &m.cache,
-            std::slice::from_ref(&sunbird),
+            std::slice::from_ref(&other_mod),
         )
         .unwrap();
-        assert_eq!(s.also, [sunbird]);
+        assert_eq!(s.also, [other_mod]);
         assert_eq!(s.args, ["--proxy-server=http://127.0.0.1:18463"]);
         let env = |k: &str| s.env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(env(ENV_MODE), Some("proxy"));

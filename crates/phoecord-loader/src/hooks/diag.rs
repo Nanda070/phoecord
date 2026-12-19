@@ -1,5 +1,5 @@
 //! Switches for finding which half of PhoeCord's settings section a client crash needs (task
-//! 2.3.24, live runs beside Sunbird): `PHOECORD_DIAG_SIDEBAR` and `PHOECORD_DIAG_RENDER`, each
+//! 2.3.24, live runs beside another mod): `PHOECORD_DIAG_SIDEBAR` and `PHOECORD_DIAG_RENDER`, each
 //! `off` (the hook is not installed), `pass` (installed, logs, changes nothing) or anything else
 //! or unset (on). They are read once per process and are not documented for users.
 

@@ -115,6 +115,8 @@ pub mod client_state;
 mod client_string;
 /// ShikiCodeblocks' colours in the client's own code block (P.9).
 pub mod code_block;
+/// StreamCodecSelector: the codec list a voice connection advertises, rewritten in the client.
+pub mod codecs;
 /// Colours outside the palette: `[remap]` on the client's colour builder (task 3.1.4).
 pub mod colour_remap;
 pub mod composer_probe;
@@ -140,6 +142,9 @@ pub mod gateway_send;
 pub mod gateway_send_text;
 /// The author's name in a message's header, to draw after it (P.10).
 pub mod header_name;
+/// Translate's button in the client's native message hover bar (P.96).
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub mod hover_bar;
 /// A card shown while the pointer is over a view's element (task P.25).
 pub mod hover_card;
 /// A picture from an `https` URL, built by the client's own functions (task 2.4.12).
@@ -153,6 +158,7 @@ pub mod kit_draw;
 pub mod member_header;
 /// MentionAvatars: an avatar beside a user mention in messages (P.36).
 pub mod mention_avatars;
+pub mod mention_colour;
 /// Which plugin entries a context menu draws for its message or channel.
 #[cfg(native_hooks)]
 pub mod menu_gate;
@@ -180,6 +186,9 @@ pub mod ctrl_enter;
 pub mod diag;
 /// Joining the client's dismiss stack, so Escape closes a modal alone (task 2.3.24).
 pub mod dismiss;
+/// Marks after the recipient's name in the DM list on Discord 2.0.x (UserVoiceShow's badge).
+#[cfg(feature = "dll")]
+pub mod dm_name;
 /// The element ID recorder: a read-only container layout hook while recording (Midnight's port).
 #[cfg(native_hooks)]
 pub mod element_ids;
@@ -237,6 +246,9 @@ pub mod modal;
 /// The marks after a name in the member list: ForceOwnerCrown's crown (task 2.3.13).
 #[cfg(feature = "dll")]
 pub mod name_icons;
+/// Marks after a name in a GPUI row (2.0.x): the DM list's, shareable with the voice list's.
+#[cfg(feature = "dll")]
+pub mod name_marks;
 /// NoMosaic: a message's media one under another instead of the grid (task 2.4.15).
 pub mod no_mosaic;
 /// NoSystemBadge (P.64): no unread badge on the taskbar button or in the tray.
@@ -295,6 +307,8 @@ pub mod skip;
 pub mod streamer_mode;
 /// Layout and colours of a `div` of PhoeCord's own (task 2.3.24).
 pub mod style;
+/// SuperReactionTweaks (P.45): the reaction picker opens with Super Reaction on.
+pub mod super_reaction;
 pub mod switch;
 /// The live theme palette (task 2.3.1): [`theme::write_theme`] writes a loaded theme into it.
 pub mod theme;
@@ -302,6 +316,9 @@ pub mod theme;
 #[cfg(feature = "dll")]
 pub mod title_bar;
 pub mod toolbox;
+/// Translate's translations and message channels pushed by the proxy for message rows.
+#[cfg(feature = "dll")]
+pub mod translations;
 /// The 2.4.23 plugins' one-instruction client patches, found structurally (SpotifyTweaks, ...).
 pub mod tweaks;
 /// TypingTweaks' typing line, drawn with the UI kit (task 2.3.15).
@@ -310,7 +327,7 @@ pub mod typing;
 pub mod typing_row;
 /// BetterUploadButton: a plain click on "+" opens the file dialog, Shift+click the menu.
 pub mod upload_button;
-/// CallTimer's time inside the user area's panel stack, on the stack's own `Div` (Sunbird's way).
+/// CallTimer's time inside the user area's panel stack, on the stack's own `Div` (the reference mod way).
 pub mod user_stack;
 pub mod view_layout;
 pub mod view_wrap;

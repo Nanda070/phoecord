@@ -3,7 +3,7 @@
 //! pushes every mark (`logger.push`), and puts them into the loader's own
 //! `phoecord_plugins::message_logger::shared_marks`, which the row hooks read as in an
 //! in-process launch. While the connection lives the proxy's plugin leaves the messages' text
-//! alone and drops the deletions it keeps (Sunbird's behaviour); when it ends the text carries
+//! alone and drops the deletions it keeps (the reference mod behaviour); when it ends the text carries
 //! the marks again. Started only where the row hooks know which message a row draws
 //! ([`super::message_row::rows_known`]), so a build without that keeps the text lines.
 //!

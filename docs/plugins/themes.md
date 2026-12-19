@@ -80,7 +80,11 @@ client's own code that no token holds, and palette colours alike (task 3.1.4).
 ```toml
 [background]
 image = "midnight.png"   # next to theme.toml, or an absolute path
+# image = "https://example.com/picture.jpg"   # or an https link
 ```
+
+An `https` link is loaded by the client's own image element, the way it loads avatars and
+banners (no loopback server; the picture's host sees the request).
 
 The loader serves the picture on `127.0.0.1` and draws it behind the whole client (task 3.1.4),
 title bar included, with its aspect kept and centred (it is not cropped to fill the window).
@@ -99,7 +103,7 @@ theme); a little alpha keeps it dark. Translucent `[colors]`
 tokens would do it too, but on 0.1.0.2208 `[colors]` applies only after the client's own theme
 changes once (an open issue of 2.3.1); `[remap]` applies from the start.
 
-- png, jpg, webp or gif, at most 32 MB.
+- png, jpg, webp or gif, at most 32 MB (a file; a link is checked only for `https`).
 - Drawn as it is: Phoenix cannot blur (the window is drawn opaque, see
   `docs/phase-3/ai/ledger.md`), so a blurred or dimmed background is a picture that is already
   blurred or dimmed. The setup's "Save to PhoeCord" will write one so (3.1.4, after 3.1.3).
@@ -111,8 +115,7 @@ changes once (an open issue of 2.3.1); `[remap]` applies from the start.
 ## Element rules
 
 `[elements]` styles the client's own panels with CSS rules over Phoenix's element IDs: rounded
-islands, borders, gaps, hidden parts, fonts. The language is [`docs/element-rules.md`](../element-rules.md)
-(ported from Sunbird).
+islands, borders, gaps, hidden parts, fonts. The language is [`docs/element-rules.md`](../element-rules.md).
 
 ```toml
 [elements]
@@ -139,6 +142,8 @@ In [`themes/`](../../themes/) of the repository:
 | `light.toml` | Discord Light |
 | `high-contrast.toml` | High Contrast: black surfaces, every text colour at least 7:1 (WCAG AAA) |
 | `midnight.toml` | Midnight 2.1.1 by refact0r (MIT): its palette and, as element rules, its layout (rounded panels with gaps, small user panel, 12px top bar, dot window controls, the moon, Figtree from `themes/fonts/`); what is 1:1 and what differs: [`docs/themes/midnight.md`](../themes/midnight.md) |
+| `clearvision.toml` | ClearVision v7 by the ClearVision Team (Apache-2.0): its "Sapphire" picture behind the whole client (by link), see-through panels with its shading, its blue accent; what is 1:1 and what differs: [`docs/themes/clearvision.md`](../themes/clearvision.md) |
+| `system24.toml` | system24 by refact0r (MIT), from its Discord Phoenix version: its palette and, as element rules, its TUI layout (square panels with thin borders, labels in the borders, DM Mono from `themes/fonts/`); what ships and what differs: [`docs/themes/system24.md`](../themes/system24.md) |
 
 A built-in theme an update adds is written to the themes folder at start and when the Themes page
 opens, only when PhoeCord never wrote it before: one you deleted stays deleted and an edited copy
@@ -156,7 +161,7 @@ references inside the file are followed. Everything else (selectors, layout, fon
 `@import`ed files) has no counterpart and is not read, with one exception: a theme that
 `@import`s Midnight's module gets that module's colour rules (read from an excerpt PhoeCord
 carries) under the theme file's own variables, and `--colors: off` turns them off. A variable
-named like a palette token (`--control-primary-background-hover`) feeds that token. The element
+named like a palette token (`--control-primary-background-hover`) feeds that token. A theme's `@param` settings (`@param <name> <type> <default>` in its header, read as `var(--param-<name>)`) take their defaults. The element
 rules a Vencord theme would need are written by hand in `[elements]`.
 
 The command prints, on the error stream:

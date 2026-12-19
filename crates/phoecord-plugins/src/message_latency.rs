@@ -24,7 +24,7 @@
 //! small text under the message. It is part of the rewritten event only: an edit of the message
 //! brings the original text back.
 //!
-//! The header clock (as Sunbird's plugin and Vencord's indicator): a coloured clock with the
+//! The header clock (as the reference mod plugin and Vencord's indicator): a coloured clock with the
 //! delay after the author's name, placed by the loader's row hook
 //! (`phoecord_loader::hooks::row_ui`, from [`shared_clocks`]). No tooltip.
 
@@ -41,7 +41,7 @@ const DISCORD_KT_DELAY: i64 = 1_471_228_928;
 const DAY_MS: i64 = 86_400_000;
 const TROLL_LIMIT_MS: i64 = 2 * 60 * 1000;
 const LOG_CAP: usize = 200;
-/// Messages whose header clock is kept, the oldest dropped first (as Sunbird's plugin).
+/// Messages whose header clock is kept, the oldest dropped first (as the reference mod plugin).
 const MARKED: usize = 4096;
 /// The clock's colours, Vencord's: yellow, red, grey, and green for the old Android client.
 const YELLOW: u32 = 0xF0B232;

@@ -2,9 +2,9 @@
 //! icon and a box into the scene. Each takes what a rule changes behind a
 //! pointer, so a hook can hand it a changed copy.
 //!
-//! Adapted from Sunbird's `crates/sigs/src/locate/paint.rs` (EUPL-1.2, reused under its
-//! GPL-3.0 compatibility clause; commits 03b5318 "sigs: locate what element rules hook" and
-//! f7f90cc "sigs: pass element rules checks on every pinned build"). Our `Op` has no vector
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! Our `Op` has no vector
 //! loads, so arm64's float loads are decoded here ([`arm64_vec_load`]).
 
 use std::collections::HashMap;
@@ -16,7 +16,7 @@ use crate::{
         flow::{self, Val},
     },
     layout,
-    locate::{kept, memory_operand, passes_on, regs_of, stack_arg},
+    locate::{arg_offset, kept, memory_operand, passes_on, regs_of, seeded_steps, stack_arg},
     only,
 };
 
@@ -28,13 +28,15 @@ pub struct Paints {
     pub glyph: usize,
     /// `paint_image(window, &bounds, _, &corner_radii, ..)`.
     pub image: usize,
-    /// `paint_svg(window, &bounds, .., &color)`.
-    pub svg: usize,
+    /// `paint_svg(window, &bounds, .., &color)`. `None` where it takes more
+    /// arguments than a hook passes on (Stable 2.0.101989 has nine): icons
+    /// are then left as they are, the other three still hooked.
+    pub svg: Option<usize>,
     /// `paint_quad(window, &PaintQuad)`.
     pub quad: usize,
     /// Which integer argument, counted from zero, points to the color, the
     /// corner radii, the color and the quad, in the order of the functions
-    /// above. System V passes the seventh on, `paint_svg`'s color among
+    /// above; `usize::MAX` for a `paint_svg` that is `None`. System V passes the seventh on, `paint_svg`'s color among
     /// them, on the stack.
     pub subject: [usize; 4],
     pub shape: QuadShape,
@@ -119,21 +121,36 @@ pub fn paints(ix: &Index<'_>) -> Found<Paints> {
             Some((inserts, crate::one("paint_glyph", &glyph).ok()?))
         })
         .collect::<Vec<_>>();
-    let [(ref inserts, glyph)] = found[..] else {
-        return Err(format!(
-            "paint_image and paint_glyph share {} inserts",
-            found.len()
-        ));
+    let count = found.len();
+    let mut found = found.into_iter();
+    let (inserts, glyph, single) = match (found.next(), found.next()) {
+        (Some((inserts, glyph)), None) => (inserts, glyph, false),
+        (None, _) => {
+            let (insert, glyph) = single_insert(ix, &image)
+                .map_err(|why| format!("paint_image and paint_glyph share 0 inserts; {why}"))?;
+            (insert, glyph, true)
+        }
+        _ => {
+            return Err(format!("paint_image and paint_glyph share {count} inserts"));
+        }
     };
+    let inserts = &inserts;
     let painters = inserts.callers();
     let shared = inserted(&glyph, inserts);
-    let svg = painters
-        .iter()
-        .copied()
-        .filter(|func| func.start != glyph.start)
-        .filter(|func| matches!(inserted(func, inserts)[..], [one] if shared.contains(&one)))
-        .collect::<Vec<_>>();
+    let svg = if single {
+        svg_of_single(ix, &painters, inserts, [&glyph, &image])
+    } else {
+        painters
+            .iter()
+            .copied()
+            .filter(|func| func.start != glyph.start)
+            .filter(|func| matches!(inserted(func, inserts)[..], [one] if shared.contains(&one)))
+            .collect::<Vec<_>>()
+    };
     let svg = crate::one("paint_svg", &svg)?;
+    // A single insert comes with a `paint_svg` of nine arguments: left out,
+    // rather than hooked with the last one dropped.
+    let svg = (!single || passes_on(ix, &svg).is_ok()).then_some(svg);
     let quads = painters
         .iter()
         .copied()
@@ -147,19 +164,31 @@ pub fn paints(ix: &Index<'_>) -> Found<Paints> {
         })
         .collect::<Vec<_>>();
     let (quad, quad_arg, shape) = crate::one("paint_quad", &quads)?;
-    for func in [&glyph, &image, &svg, &quad] {
+    for func in [Some(&glyph), Some(&image), svg.as_ref(), Some(&quad)]
+        .into_iter()
+        .flatten()
+    {
         passes_on(ix, func)?;
     }
     let subject = [
         subject(ix, &glyph.steps(), "paint_glyph's color")?,
-        subject(ix, &image.steps(), "paint_image's corners")?,
-        subject(ix, &svg.steps(), "paint_svg's color")?,
+        subject(ix, &image.steps(), "paint_image's corners").or_else(|why| {
+            if single {
+                handed_whole(ix, &image).map_err(|whole| format!("{why}; {whole}"))
+            } else {
+                Err(why)
+            }
+        })?,
+        match &svg {
+            Some(svg) => subject(ix, &svg.steps(), "paint_svg's color")?,
+            None => usize::MAX,
+        },
         quad_arg,
     ];
     Ok(Paints {
         glyph: glyph.start,
         image: image.start,
-        svg: svg.start,
+        svg: svg.map(|svg| svg.start),
         quad: quad.start,
         subject,
         shape,
@@ -561,6 +590,187 @@ impl Held {
     }
 }
 
+/// The scene's insert where it is one function for every primitive (Stable
+/// 2.0.101989): a callee of `paint_image` that calls enough to be the insert
+/// ([`copies`] finds only itself), and the one other caller of it that keeps
+/// its font and glyph, `paint_glyph`.
+fn single_insert<'ix>(ix: &'ix Index<'ix>, image: &Func<'ix>) -> Found<(Funcs<'ix>, Func<'ix>)> {
+    const HEAD: usize = 24;
+    let mut calls = image.calls();
+    calls.sort_unstable();
+    calls.dedup();
+    let found = calls
+        .into_iter()
+        .filter_map(|call| {
+            let inserts = copies(ix, &ix.func(call).ok()?).filter(|copies| copies.len() == 1)?;
+            let glyph = inserts
+                .callers()
+                .iter()
+                .copied()
+                .filter(|func| {
+                    func.start != image.start
+                        && kept(ix, func, ix.isa.int_arg(1, 2), HEAD)
+                        && kept(ix, func, ix.isa.int_arg(2, 2), HEAD)
+                        && takes_origin(ix, func, HEAD)
+                        && subject(ix, &func.steps(), "color").is_ok()
+                })
+                .collect::<Vec<_>>();
+            Some((inserts, crate::one("paint_glyph", &glyph).ok()?))
+        })
+        .collect::<Vec<_>>();
+    let count = found.len();
+    let mut found = found.into_iter();
+    match (found.next(), found.next()) {
+        (Some(one), None) => Ok(one),
+        _ => Err(format!("{count} single inserts with a paint_glyph")),
+    }
+}
+
+/// The kind of primitive `func` hands each call of `inserts`: the last
+/// small constant it stores before the call, the `Primitive`'s tag.
+fn kinds(func: &Func<'_>, inserts: &Funcs<'_>) -> Vec<Option<u64>> {
+    const BEFORE: usize = 12;
+    const TAGS: u64 = 16;
+    let steps = func.steps();
+    steps
+        .iter()
+        .enumerate()
+        .filter(|(_, step)| {
+            matches!(step.op, Op::Call(callee) if inserts.iter().any(|insert| insert.start == callee))
+        })
+        .map(|(at, _)| {
+            steps[at.saturating_sub(BEFORE)..at]
+                .iter()
+                .rev()
+                .find_map(|step| match step.op {
+                    Op::Store {
+                        value: crate::index::Value::Imm(tag),
+                        ..
+                    } if tag < TAGS => Some(tag),
+                    _ => None,
+                })
+        })
+        .collect()
+}
+
+/// The register argument of `func` some callee reads exactly the 16 bytes
+/// of, as [`subject`] counts it, followed along every path: `paint_image` on
+/// Stable 2.0.101989 hands its corners to the clamp that fits them to the
+/// bounds past an early return, which [`reads`] does not follow.
+fn handed_whole(ix: &Index<'_>, func: &Func<'_>) -> Found<usize> {
+    let found = (1..8)
+        .filter(|&index| {
+            let Some(arg) = ix.isa.arg(index) else {
+                return false;
+            };
+            let steps = seeded_steps(ix, func.steps(), &[(arg, 0)]);
+            let regs = regs_of(ix, &steps);
+            steps.iter().zip(&regs).any(|(step, regs)| {
+                let Op::Call(callee) = step.op else {
+                    return false;
+                };
+                let Ok(callee) = ix.func(callee) else {
+                    return false;
+                };
+                (0..8)
+                    .filter_map(|index| ix.isa.arg(index))
+                    .filter(|&reg| arg_offset(regs[usize::from(reg)]) == Some(0))
+                    .any(|reg| reads_through(ix, &callee.steps(), reg, false) == (u16::MAX, false))
+            })
+        })
+        .collect::<Vec<_>>();
+    crate::one("an argument a callee reads 16 bytes of", &found)
+}
+
+/// Whether `func` takes a point's two floats right after the window, as
+/// `paint_glyph` and `paint_emoji` take their origin: in its first `head`
+/// steps it reads each of the two float registers before writing it.
+fn takes_origin(ix: &Index<'_>, func: &Func<'_>, head: usize) -> bool {
+    let first = match ix.isa {
+        #[cfg(desktop_locators)]
+        crate::index::Isa::X86_64 { win64: true } => 1,
+        _ => 0,
+    };
+    let floats = [first, first + 1];
+    let mut read = [false; 2];
+    let mut written = [false; 2];
+    for step in func.head(head) {
+        let Some(op) = float(ix, &step) else {
+            continue;
+        };
+        let (sources, dst): (Vec<Reg>, Option<Reg>) = match op {
+            Float::Copy { dst, src } => (vec![src], Some(dst)),
+            Float::Spill { reg, .. } => (vec![reg], None),
+            Float::Add { dst, a, b }
+            | Float::Mul { dst, a, b, .. }
+            | Float::MulLanes { dst, a, b } => (
+                [a, b]
+                    .into_iter()
+                    .filter_map(|operand| match operand {
+                        Operand::Reg(reg) => Some(reg),
+                        _ => None,
+                    })
+                    .collect(),
+                Some(dst),
+            ),
+            Float::Shuffle { dst, picks } => {
+                (picks.iter().map(|&(reg, _)| reg).collect(), Some(dst))
+            }
+            Float::Cmp(a, b) => (
+                [a, b]
+                    .into_iter()
+                    .filter_map(|operand| match operand {
+                        Operand::Reg(reg) => Some(reg),
+                        _ => None,
+                    })
+                    .collect(),
+                None,
+            ),
+            Float::Load(load) => (Vec::new(), load.regs.first().copied()),
+            Float::Zero(dst) | Float::Write(dst) => (Vec::new(), Some(dst)),
+        };
+        for (at, &reg) in floats.iter().enumerate() {
+            if !written[at] && sources.contains(&reg) {
+                read[at] = true;
+            }
+            if dst == Some(reg) {
+                written[at] = true;
+            }
+        }
+    }
+    read == [true; 2]
+}
+
+/// `paint_svg` where one insert takes every primitive: the caller of it
+/// other than `skip`, `paint_glyph` and `paint_image`, that inserts only the
+/// kind of primitive `paint_glyph` does, a monochrome sprite ([`kinds`]), and
+/// takes its color, the 16 bytes of an `Hsla`, through one argument
+/// ([`subject`]) and reads more through another.
+fn svg_of_single<'ix>(
+    ix: &Index<'_>,
+    painters: &Funcs<'ix>,
+    inserts: &Funcs<'_>,
+    skip: [&Func<'_>; 2],
+) -> Vec<Func<'ix>> {
+    let [glyph, _] = skip;
+    let [Some(sprite)] = kinds(glyph, inserts)[..] else {
+        return Vec::new();
+    };
+    painters
+        .iter()
+        .copied()
+        .filter(|func| skip.iter().all(|skip| skip.start != func.start))
+        .filter(|func| {
+            let kinds = kinds(func, inserts);
+            !kinds.is_empty() && kinds.iter().all(|&kind| kind == Some(sprite))
+        })
+        .filter(|func| {
+            let steps = func.steps();
+            subject(ix, &steps, "color").is_ok() && (1..8).any(|index| reads(ix, &steps, index).1)
+        })
+        .collect()
+}
+
 /// The copies of `inserts` that `func` calls, each once.
 fn inserted(func: &Func<'_>, inserts: &Funcs<'_>) -> Vec<usize> {
     let mut calls = func.calls();
@@ -696,7 +906,7 @@ pub(super) fn float(ix: &Index<'_>, step: &Step) -> Option<Float> {
 }
 
 /// An arm64 `ldr`, `ldur` or `ldp` into `s`, `d` or `q` registers: the registers, the base,
-/// the offset and the bytes each, which Sunbird's `Op::VecLoad` and `Op::VecLoadPair` carry.
+/// the offset and the bytes each, which the reference mod `Op::VecLoad` and `Op::VecLoadPair` carry.
 fn arm64_vec_load(word: u32) -> Option<(Vec<Reg>, Reg, isize, u8)> {
     let reg = |at: u32| ((word >> at) & 31) as Reg;
     let (rt, rn) = (reg(0), reg(5));

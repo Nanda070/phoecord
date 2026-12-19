@@ -94,6 +94,11 @@ pub fn nav_slot(ix: &Index<'_>, row: Row) -> Found<NavSlot> {
             .iter()
             .any(|s| s.contains(at) && !s.executable)
     };
+    // A leaf function has no unwind entry on Windows: the Nitro row's `selected` (`cmp dword ptr
+    // [rcx], 1; ja ...`, Stable 2.0.101652 and 2.0.101989) is one. On a PE image any address in
+    // `.text` is code; ELF builds keep `.rodata` in the executable segment, so there only the
+    // unwind table counts.
+    let function = |f: usize| image.is_function(f) || (image.pdata.is_some() && image.is_code(f));
     let mut renders = renders;
     renders.sort_unstable();
     renders.dedup();
@@ -111,7 +116,7 @@ pub fn nav_slot(ix: &Index<'_>, row: Row) -> Found<NavSlot> {
             );
             match (words, tail) {
                 ([Some(a), Some(b), Some(c), Some(d), Some(e)], (Some(h), Some(o))) => {
-                    is_slot([a, b, c, d, e], h, o, |f| image.is_function(f))
+                    is_slot([a, b, c, d, e], h, o, function)
                 }
                 _ => false,
             }

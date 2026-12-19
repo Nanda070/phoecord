@@ -56,7 +56,7 @@ pub const HANDLE_SIZE: usize = 0x20;
 const HANDLE_WEAK: usize = 0x08;
 /// In a handle: the entity's `TypeId`.
 const HANDLE_TYPE: usize = 0x10;
-/// How much of a row's state is searched for a handle. Sunbird's 2.0.x message row is far larger
+/// How much of a row's state is searched for a handle. The reference mod 2.0.x message row is far larger
 /// than 0.1.0.x's `RowView` (its message id alone is at `+0x7d0` on 2.0.101321, `+0x7e0` on
 /// 2.0.101652), so the whole of it is searched.
 pub const SCAN_LEN: usize = 0x1000;
@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn a_handle_deep_in_a_large_row_or_before_unreadable_memory_is_found() {
-        // Sunbird's row: the handle past 0x400.
+        // The reference mod row: the handle past 0x400.
         let want = handle(5, 0x2000_0000, PANE);
         let row = row_with(0x900, want);
         assert_eq!(find_handle(&row, row.at, SCAN_LEN, &PANE), Some(want));

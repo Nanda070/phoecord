@@ -26,8 +26,42 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// In a `Div`'s interactivity: `Option<ElementId>`, [`ID_LEN`] bytes whose first is
-/// [`NO_ID`] for `None`.
+/// [`NO_ID`] for `None`. The builds up to Stable 2.0.101652 keep it here; [`element_id_at`] says
+/// where the running build does.
 pub const ELEMENT_ID: usize = 0x390;
+/// Where [`element_id_at`] takes an offset from the locator: inside the interactivity, past the
+/// click listeners.
+const ELEMENT_IDS: std::ops::Range<usize> = CLICK_LISTENERS + 0x18..0x1000;
+
+/// Where the running build keeps a `Div`'s element id in its interactivity: the structural
+/// `element_ids` target's offset, read from layout's own check of it, or [`ELEMENT_ID`] without
+/// one. Stable 2.0.101989 moved it to `0x3c8`, where the fixed `0x390` left PhoeCord's own
+/// buttons with no click (the title bar's windows did not open).
+pub fn element_id_at() -> usize {
+    static AT: OnceLock<usize> = OnceLock::new();
+    // Read once the locators have run; before that (never while the client draws) the default.
+    let Some(structural) = crate::structural::current() else {
+        return ELEMENT_ID;
+    };
+    *AT.get_or_init(|| {
+        structural
+            .targets
+            .element_ids
+            .as_ref()
+            .ok()
+            .map(|ids| ids.layout.element_id)
+            .filter(|at| ELEMENT_IDS.contains(at))
+            .unwrap_or(ELEMENT_ID)
+    })
+}
+
+/// The `Div`'s pointer to its `Interactivity` offset on this build (`0x8` on 2.0.101989, decoded
+/// by the structural locator), else the older layout's.
+pub fn div_interactivity_offset() -> usize {
+    crate::structural::current()
+        .and_then(|s| s.targets.element_ids.as_ref().ok())
+        .map_or(0xa8, |ids| ids.interactivity)
+}
 const ID_LEN: usize = 0x28;
 const NO_ID: u8 = 0xff;
 /// `ElementId::Name`: this tag byte, then at 8 its `SharedString`.
@@ -324,17 +358,41 @@ impl Clicks {
     /// The functions must be the client's own, `div` a `Div` `div()` has just made, and the call
     /// made on the client's UI thread during that draw.
     pub unsafe fn attach(&self, div: usize, id: &'static str, key: usize) -> bool {
+        // SAFETY: the caller's contract; the accessor gives the `Div`'s interactivity.
+        let interactivity = unsafe { (self.interactivity)(div) };
+        // SAFETY: forwarded from the caller's contract.
+        unsafe { self.attach_to(interactivity, id, key, false) }
+    }
+
+    /// As [`Clicks::attach`], with the `Interactivity` pointer already known. Writes our id and
+    /// listener into a fresh or named element; `replace_id` replaces an existing id so every
+    /// button is unique. `false`, leaving it as it was, when it already has a listener (or does
+    /// not look fresh).
+    ///
+    /// # Safety
+    /// `interactivity` must point at a live `Div`'s interactivity, on the client's UI thread
+    /// during the draw that made the element.
+    pub unsafe fn attach_to(
+        &self,
+        interactivity: usize,
+        id: &'static str,
+        key: usize,
+        replace_id: bool,
+    ) -> bool {
         let Some(listener) = callback(key) else {
             return false;
         };
+        if interactivity < 0x10000 {
+            return false;
+        }
         // SAFETY: the caller's contract. Both fields are inside the interactivity and aligned to
-        // 8; an unset id and an empty list own nothing; the buffer is the client's own
-        // allocation of one listener, which it frees with the list.
+        // 8; an empty list owns nothing; the buffer is the client's own allocation of one
+        // listener, which it frees with the list.
         unsafe {
-            let interactivity = (self.interactivity)(div) as *mut u8;
-            let element_id = interactivity.add(ELEMENT_ID);
+            let interactivity = interactivity as *mut u8;
+            let element_id = interactivity.add(element_id_at());
             let list = interactivity.add(CLICK_LISTENERS).cast::<[usize; 3]>();
-            if element_id.read() != NO_ID || list.read() != [0, NOTHING, 0] {
+            if list.read() != [0, NOTHING, 0] || (!replace_id && element_id.read() != NO_ID) {
                 return false;
             }
             let buffer = (self.alloc)(LISTENER, 8) as *mut [usize; 2];
@@ -362,7 +420,7 @@ impl Clicks {
         // SAFETY: the caller's contract; the id is inside the interactivity, and an unset id
         // owns nothing.
         unsafe {
-            let element_id = ((self.interactivity)(div) as *mut u8).add(ELEMENT_ID);
+            let element_id = ((self.interactivity)(div) as *mut u8).add(element_id_at());
             if element_id.read() != NO_ID {
                 return false;
             }

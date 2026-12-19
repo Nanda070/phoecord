@@ -25,8 +25,9 @@ use crate::{
 };
 
 /// Callers passing `img(&str)` an asset path, 26 to 30 on Windows, Linux and
-/// macOS builds so far.
-const MIN_PATH_SITES: usize = 8;
+/// macOS builds so far; 6 on Canary 2.0.101987, which moved the rest to an
+/// `img(&str, cx)` that builds the element one call further down.
+const MIN_PATH_SITES: usize = 5;
 
 /// Callers of `img(&str)` that move the `Img` into `into_any_element`: 3 on
 /// Windows and Linux x86-64, 2 on macOS and 1 on Linux arm64, where the rest

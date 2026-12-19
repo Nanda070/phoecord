@@ -129,7 +129,7 @@ mod install {
     /// them. A target that takes fewer never reads the extra words.
     ///
     /// Sixteen covers every target found so far with room: four arguments for a view's render,
-    /// six for the chat input's button row, eleven for Sunbird's `MessageRow::render` (2.0.x),
+    /// six for the chat input's button row, eleven for the reference mod `MessageRow::render` (2.0.x),
     /// thirteen for Stable 2.0.101321's roles section builder (its window and context the last
     /// two, `phoecord_sigs::locate::profile_roles::roles_section`). The locators refuse a target
     /// that reads more ([`phoecord_sigs::locate::profile_roles::VIEW_WRAP_ARGS`]).
@@ -162,7 +162,7 @@ mod install {
     static ARGS: [AtomicUsize; SLOTS_LEN] = [const { AtomicUsize::new(0) }; SLOTS_LEN];
 
     /// Says that `view`'s render takes the window and the app as its arguments `window` and `cx`
-    /// (counted from 0, the output first), as Sunbird's `MessageRow::render` does. Call before
+    /// (counted from 0, the output first), as the reference mod `MessageRow::render` does. Call before
     /// [`prepare`].
     pub fn set_args(view: View, window: usize, cx: usize) {
         if let Some(index) = View::ALL.iter().position(|v| *v == view)
@@ -550,7 +550,7 @@ mod detour_tests {
     #[cfg(target_arch = "x86_64")]
     stand_in!(tile, 4000);
 
-    /// Sunbird's `MessageRow::render` shape: eleven words, the window and the app the last two
+    /// The reference mod `MessageRow::render` shape: eleven words, the window and the app the last two
     /// (x86-64: arm64 passes the last ones on the stack, which the arm64 entry does not reach).
     #[cfg(target_arch = "x86_64")]
     #[inline(never)]

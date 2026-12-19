@@ -180,10 +180,24 @@ fn matching_rules() {
     }));
     assert!(!p.wants(&EventKind::Send { op: 3 }));
     let menu: Vec<&str> = p.manifest().menu.iter().map(|m| m.id.as_str()).collect();
-    assert_eq!(menu, [MENU_REMOVE_DELETED, MENU_CLEAR_LOGS]);
+    assert_eq!(
+        menu,
+        [MENU_REMOVE_DELETED, MENU_CLEAR_LOGS, MENU_CLEAR_DELETED]
+    );
+    assert!(p.wants(&EventKind::Ui {
+        name: "user_menu_action"
+    }));
+    let user_entries: Vec<_> = p
+        .manifest()
+        .menu
+        .iter()
+        .filter(|m| m.menu == MenuKind::User)
+        .map(|m| m.id.as_str())
+        .collect();
+    assert_eq!(user_entries, [MENU_CLEAR_DELETED]);
 }
 
-/// Sunbird drops the deletion of a kept message: where the row draws it, the client never hears
+/// The reference mod drops the deletion of a kept message: where the row draws it, the client never hears
 /// of it and the mark says when.
 #[test]
 fn a_deletion_is_dropped_where_the_row_draws_it() {
@@ -223,7 +237,7 @@ fn a_deletion_is_dropped_where_the_row_draws_it() {
 }
 
 /// On the proxy nothing draws the row: the deletion becomes an update whose text carries
-/// Sunbird's "Deleted · time" line, as Discord markup.
+/// The reference mod "Deleted · time" line, as Discord markup.
 #[test]
 fn through_the_proxy_the_deletion_is_written_under_the_text() {
     let (p, marks) = text_mode();
@@ -373,7 +387,7 @@ fn an_attachment_an_edit_takes_off_stays_on_the_message() {
 }
 
 #[test]
-fn bots_are_ignored_by_default_as_in_sunbird() {
+fn bots_are_ignored_by_default() {
     let (p, marks) = in_rows();
     let mut h = host();
     dispatch(
@@ -404,12 +418,12 @@ fn own_deletions_are_kept_unless_ignore_self() {
     assert_eq!(v, Verdict::Changed);
     assert_eq!(d.str_at(&["t"]), Some("MESSAGE_CREATE"));
     assert!(marks.is_deleted(90));
-    // Turning it on hides what is kept, as Sunbird re-checks each render.
+    // Turning it on hides what is kept, as the reference mod re-checks each render.
     h.settings.insert("ignoreSelf".into(), Val::Bool(true));
     create(&p, &mut h, 91, 9, 1, "mine too");
     assert_eq!(delete(&p, &mut h, 91, 9).0, Verdict::Pass);
     assert!(marks.get(90).is_none(), "hidden by the setting");
-    // The earlier PhoeCord key is read when Sunbird's is not set.
+    // The earlier PhoeCord key is read when the reference mod is not set.
     h.settings.remove("ignoreSelf");
     h.settings.insert("ignore_self".into(), Val::Bool(true));
     create(&p, &mut h, 92, 9, 1, "x");
@@ -557,7 +571,7 @@ fn ignore_lists_and_ephemeral_messages() {
     h.settings.insert("keepDeleted".into(), Val::Bool(false));
     create(&p, &mut h, 104, 8, 2, "x");
     assert_eq!(delete(&p, &mut h, 104, 8).0, Verdict::Pass);
-    // Vencord's key, read when Sunbird's is not set.
+    // Vencord's key, read when the reference mod is not set.
     h.settings.remove("keepDeleted");
     h.settings.insert("logDeletes".into(), Val::Bool(false));
     create(&p, &mut h, 105, 8, 2, "x");
@@ -614,7 +628,7 @@ fn through_the_proxy_a_bulk_deletion_becomes_updates() {
 }
 
 /// Phoenix takes your own deleted message off the screen before Discord confirms: it comes back
-/// as a new one, quietly, if it is the channel's newest (Sunbird's `Restore`).
+/// as a new one, quietly, if it is the channel's newest.
 #[test]
 fn a_message_the_client_removed_itself_comes_back() {
     for rows in [true, false] {
@@ -944,6 +958,64 @@ fn remove_deleted_message_takes_it_off_the_screen() {
     assert!(marks.get(201).is_some());
 }
 
+fn user_menu(p: &MessageLogger, h: &mut TestHost, user_id: u64, channel_id: Option<u64>) {
+    p.on_event(
+        h,
+        Event::Ui(UiEvent::UserMenuAction {
+            entry: MENU_CLEAR_DELETED,
+            user_id,
+            guild_id: None,
+            channel_id,
+        }),
+    );
+}
+
+#[test]
+fn clear_deleted_messages_removes_that_users_deleted_messages_in_the_channel() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    // User 2: two deleted messages in channel 9, one in channel 8, one edited (not deleted).
+    // User 3: one deleted message in channel 9.
+    for (id, channel, author) in [(300, 9, 2), (301, 9, 2), (302, 8, 2), (303, 9, 3)] {
+        create(&p, &mut h, id, channel, author, "x");
+        delete(&p, &mut h, id, channel);
+    }
+    create(&p, &mut h, 304, 9, 2, "a");
+    edit(&p, &mut h, 304, 9, "b");
+    user_menu(&p, &mut h, 2, Some(9));
+    assert!(marks.get(300).is_none() && marks.get(301).is_none());
+    assert!(marks.is_deleted(302), "another channel stays");
+    assert!(marks.is_deleted(303), "another user stays");
+    assert!(
+        marks.get(304).is_some() && !marks.is_deleted(304),
+        "an edit stays"
+    );
+    let removed: Vec<u64> = h
+        .local
+        .iter()
+        .filter(|v| v.str_at(&["t"]) == Some("MESSAGE_DELETE"))
+        .filter_map(|v| v.id_at(&["d", "id"]))
+        .collect();
+    assert_eq!(removed.len(), 2);
+    assert!(removed.contains(&300) && removed.contains(&301));
+    assert!(h.notes.is_empty());
+    // A menu that names no channel clears the user's kept deleted messages everywhere.
+    user_menu(&p, &mut h, 2, None);
+    assert!(marks.get(302).is_none());
+    assert!(marks.is_deleted(303));
+}
+
+#[test]
+fn clear_deleted_messages_with_nothing_kept_says_so() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    create(&p, &mut h, 310, 9, 2, "x");
+    delete(&p, &mut h, 310, 9);
+    user_menu(&p, &mut h, 5, Some(9));
+    assert!(marks.is_deleted(310));
+    assert_eq!(h.notes.len(), 1);
+}
+
 #[test]
 fn clear_message_logs_asks_first_and_forgets_everything() {
     let (p, marks) = in_rows();
@@ -1034,7 +1106,7 @@ fn write_log_appends_json_lines() {
 }
 
 #[test]
-fn the_markup_follows_sunbird() {
+fn the_markup_follows_the_reference() {
     let h = host();
     let lines = history_markup(
         &h,
@@ -1072,7 +1144,7 @@ fn the_markup_follows_sunbird() {
 }
 
 #[test]
-fn settings_read_sunbirds_keys_then_the_earlier_ones() {
+fn settings_read_the_main_keys_then_the_earlier_ones() {
     let mut h = host();
     let s = Settings::read(&h);
     assert!(s.keep_deleted && s.keep_edits && s.keep_attachments && s.ignore_bots);
@@ -1129,7 +1201,7 @@ fn a_subscribed_loader_takes_the_rows_and_its_leaving_gives_them_back() {
     assert!(d.str_at(&["d", "content"]).unwrap().contains("Deleted"));
 }
 
-/// Sunbird's `fill`: a message deleted before PhoeCord saw it is read from Phoenix's own cache.
+/// The reference mod `fill`: a message deleted before PhoeCord saw it is read from Phoenix's own cache.
 #[test]
 fn a_message_phoenix_drew_from_its_cache_is_kept_too() {
     #[derive(Default)]
@@ -1401,4 +1473,43 @@ fn edit_routes() {
     assert_eq!(edit_route("GET", "/channels/9/messages/61"), None);
     assert_eq!(edit_route("PATCH", "/channels/9/messages"), None);
     assert!(without_added("a", "-# b · edited <t:1:t>").is_none());
+}
+
+#[test]
+fn delete_style_decides_whether_deleted_messages_are_kept() {
+    assert!(!keeps_deleted(Some("off"), true));
+    assert!(!keeps_deleted(Some(" Off "), true));
+    assert!(keeps_deleted(Some("overlay"), false));
+    assert!(keeps_deleted(Some("text"), false));
+    // Unset (or unknown): the earlier switch counts, so an old config with it off stays off.
+    assert!(keeps_deleted(None, true));
+    assert!(!keeps_deleted(None, false));
+    assert!(!keeps_deleted(Some(""), false));
+}
+
+#[test]
+fn delete_style_off_keeps_no_deleted_message() {
+    let (p, marks) = in_rows();
+    let mut h = host();
+    h.settings
+        .insert("deleteStyle".into(), Val::Str("off".into()));
+    create(&p, &mut h, 120, 8, 2, "x");
+    assert_eq!(delete(&p, &mut h, 120, 8).0, Verdict::Pass);
+    assert!(marks.ids().is_empty());
+    h.settings
+        .insert("deleteStyle".into(), Val::Str("text".into()));
+    create(&p, &mut h, 121, 8, 2, "x");
+    delete(&p, &mut h, 121, 8);
+    assert!(!marks.ids().is_empty());
+}
+
+#[test]
+fn edit_history_decides_whether_edits_are_kept() {
+    assert!(!keeps_edits(Some("off"), true));
+    for v in ["link", "below", "above", " Above "] {
+        assert!(keeps_edits(Some(v), false), "{v}");
+    }
+    // Unset: the earlier switch, so an old config with it off stays off.
+    assert!(keeps_edits(None, true));
+    assert!(!keeps_edits(None, false));
 }

@@ -874,9 +874,10 @@ fn inlined_clickable(ix: &Index<'_>, render: Func<'_>) -> Found<usize> {
     only(found, "attachment media click bodies")
 }
 
-/// The renderer takes seventeen arguments, three of them floats: it reads the
-/// last from the stack, a byte from the thirteenth (the playback flag) and
-/// tests the `MediaItem`'s optional animation.
+/// The renderer takes seventeen arguments (eighteen on Stable 2.0.101989),
+/// three of them floats: it reads the last from the stack, a byte from the
+/// thirteenth (the playback flag) and tests the `MediaItem`'s optional
+/// animation.
 fn renderer_abi(ix: &Index<'_>, func: Func<'_>, animation: usize) -> bool {
     let (ints, play) = match ix.isa {
         Isa::X86_64 { win64: true } => (17, 0x68),
@@ -896,8 +897,9 @@ fn renderer_abi(ix: &Index<'_>, func: Func<'_>, animation: usize) -> bool {
             reads_play |= at + offset == play && matches!(step.native, Native::X86(Mnemonic::Mov));
         }
     });
+    // Stable 2.0.101989 takes one more byte argument after the sixteenth.
     reads_play
-        && locate::stack_arity(ix, &func) == Some(ints)
+        && locate::stack_arity(ix, &func).is_some_and(|n| n == ints || n == ints + 1)
         && steps.iter().any(|s| {
             matches!(s.op, Op::CmpMem { offset, size: 8, value: u64::MAX, .. }
             if usize::try_from(offset).ok() == Some(animation))

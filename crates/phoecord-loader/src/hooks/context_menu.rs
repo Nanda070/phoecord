@@ -13,7 +13,7 @@
 //!   anchor entry's own click handler (its closure captures them; [`IdSource::Closure`]). The
 //!   message menu reads them from the build function's context: its `call` in the live caller is
 //!   pointed at a stub next to the client (a `call rel32` reaches ±2 GiB) that jumps to
-//!   [`build_entry`] ([`IdSource::BuildCall`]). No build function is patched: Sunbird already has
+//!   [`build_entry`] ([`IdSource::BuildCall`]). No build function is patched: the reference mod already has
 //!   a jump on the message menu's.
 //!
 //! A record's click handler is an `Rc<dyn Fn>`: PhoeCord's points at an `RcBox` it keeps for the
@@ -2072,7 +2072,7 @@ fn click_of(menu: &Menu, template: &[u8]) -> Option<MenuClick> {
         return (user != 0).then_some(MenuClick::User {
             user_id: user,
             guild_id: (guild != 0).then_some(guild),
-            channel_id: None,
+            channel_id: crate::hooks::row_ui::last_channel(),
         });
     }
     let Some(offsets) = &menu.closure else {
@@ -2095,7 +2095,7 @@ fn click_of(menu: &Menu, template: &[u8]) -> Option<MenuClick> {
         MenuKind::User => Some(MenuClick::User {
             user_id: ids.user?,
             guild_id: ids.guild,
-            channel_id: ids.channel,
+            channel_id: ids.channel.or_else(crate::hooks::row_ui::last_channel),
         }),
         MenuKind::Channel => Some(MenuClick::Channel {
             channel_id: ids.channel?,
@@ -2633,7 +2633,7 @@ extern "C" fn noop_drop(_value: usize) {}
 
 /// The handler's call slots: `Fn(&ClickEvent, &mut Window, &mut App)` with `self` (the value in
 /// PhoeCord's `RcBox`: the slot index) first.
-extern "C" fn on_click(value: *const u64, _event: usize, window: usize, _app: usize) {
+extern "C" fn on_click(value: *const u64, _event: usize, window: usize, app: usize) {
     let Some(state) = STATE.get() else { return };
     state.breaker.guard(
         &state.log,
@@ -2673,6 +2673,15 @@ extern "C" fn on_click(value: *const u64, _event: usize, window: usize, _app: us
                 pin_dms::shared_pins().click_now(&slot.entry, user_id, guild_id, channel_id);
             }
             let sink = state.sink.clone();
+            if slot.plugin == "translate"
+                && slot.entry == "translate"
+                && let MenuClick::Message { message_id, .. } = click
+            {
+                // The translation is drawn under this row: wake it now and while the answer is
+                // on its way (P.96).
+                // SAFETY: a click runs on the UI thread with the client's own app, outside a draw.
+                unsafe { crate::hooks::row_ui::wake_row(app, message_id) };
+            }
             let _ = std::thread::Builder::new()
                 .name("phoecord-menu-click".into())
                 .spawn(move || sink.click(&slot.plugin, &slot.entry, click));
@@ -2702,6 +2711,23 @@ pub(crate) unsafe fn redirect_call(_site: usize, _to: usize) -> Result<usize, Ho
 /// # Safety
 /// `site` must be a `call rel32` instruction in the client's code.
 pub(crate) unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, HookError> {
+    // SAFETY: forwarded from the caller's contract; no island code runs before `to`.
+    unsafe { redirect_call_through(site, &[], to) }
+}
+
+#[cfg(windows)]
+/// [`redirect_call`] with `island` run in front of `to`: the stub is `island` followed by the
+/// jump, so the island can hand `to` what the caller has at the call (the reference mod islands: the
+/// caller's frame register as one more argument). Returns the call's old target.
+///
+/// # Safety
+/// `site` must be a `call rel32` instruction in the client's code, and `island` code that only
+/// writes registers the call does not pass arguments in, and falls through.
+pub(crate) unsafe fn redirect_call_through(
+    site: usize,
+    island: &[u8],
+    to: usize,
+) -> Result<usize, HookError> {
     use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
     use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
@@ -2713,13 +2739,20 @@ pub(crate) unsafe fn redirect_call(site: usize, to: usize) -> Result<usize, Hook
     }
     let rel = i32::from_le_bytes([code[1], code[2], code[3], code[4]]);
     let old = (site as i64 + 5 + rel as i64) as usize;
+    if island.len() > 64 {
+        return Err(HookError::Detour(format!(
+            "an island of {} bytes is longer than a stub holds",
+            island.len()
+        )));
+    }
     let stub = alloc_near(site)
         .ok_or_else(|| HookError::Detour("no memory within reach of the call".into()))?;
-    // `jmp qword ptr [rip + 0]` followed by the absolute address.
-    let mut bytes = [0u8; 14];
-    bytes[..6].copy_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]);
-    bytes[6..].copy_from_slice(&(to as u64).to_le_bytes());
-    // SAFETY: `stub` is a fresh read-write-execute page of ours, at least 14 bytes.
+    // The island, then `jmp qword ptr [rip + 0]` followed by the absolute address.
+    let mut bytes = island.to_vec();
+    bytes.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]);
+    bytes.extend_from_slice(&(to as u64).to_le_bytes());
+    // SAFETY: `stub` is a fresh read-write-execute page of ours (64 KiB), and `bytes` is at most
+    // 78 bytes.
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), stub as *mut u8, bytes.len()) };
     let new_rel = (stub as i64) - (site as i64 + 5);
     let new_rel = i32::try_from(new_rel)

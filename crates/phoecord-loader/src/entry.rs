@@ -126,7 +126,7 @@ fn is_child() -> bool {
 
 /// Detects the build from the exe mapped in this process. `.text`'s hash is then taken from the
 /// exe file on disk ([`version::file_text_hash`]) when it can be read, because another DLL loaded
-/// before this worker runs (a mod such as Sunbird) may have patched code in memory already.
+/// before this worker runs (another injected mod) may have patched code in memory already.
 ///
 /// Returns the build and the mapped image when its code differs from the file's, which is when
 /// [`analyze`] finds functions in the file's bytes instead (see [`version::file_text`]).
@@ -374,7 +374,7 @@ fn analyze(log: &Logger) -> Option<Report> {
         }
         std::slice::from_raw_parts(base.add(v.text_rva as usize), v.text_len as usize)
     };
-    // Code another DLL patched in memory (Sunbird jumps out of the start of the functions it takes
+    // Code another DLL patched in memory (the reference mod jumps out of the start of the functions it takes
     // over) cannot be matched by its own bytes: they are looked for in the file's `.text`, whose
     // offsets are the same RVAs, and hooked in the running code, on top of that patch.
     let pristine = patched_image.and_then(|image| match version::file_text(image, &exe) {
@@ -391,6 +391,11 @@ fn analyze(log: &Logger) -> Option<Report> {
         }
     });
     locate_structural(log, &v, pristine.as_deref());
+    // The early access_gate hook's second chance (#1135): straight after the structural scan,
+    // before anything else this worker installs, so a client stuck on the access screen leaves
+    // it as early as the worker can make it.
+    #[cfg(target_arch = "x86_64")]
+    late_access_gate(log, &v);
     // NoSystemBadge goes in first, before the signatures and the UI hooks (over a second on
     // 2.0.x, longer when the locators run): the client draws its unread badge as soon as it knows
     // the count and draws it again only when the count changes, so a later detour left the badge
@@ -483,8 +488,10 @@ fn analyze(log: &Logger) -> Option<Report> {
             patched |= install_no_accidental_calls(log);
             patched |= install_voice_join(log);
             patched |= install_gif_paste(log);
+            patched |= install_super_reaction(log);
             patched |= install_gif_picker_start(log);
             patched |= install_upload_button(log);
+            patched |= install_stream_codecs(log);
             patched |= install_ctrl_enter_send(log, sigs, text, &v);
             patched |= install_frame_scripts(log);
             patched |= install_no_mosaic(log);
@@ -626,6 +633,30 @@ fn report_access_gate(log: &Logger) {
         return;
     };
     log.log(&format!("access_gate: {status}"));
+}
+
+/// When the early `access_gate` hook stayed off (its live search missed, #1135), hooks the
+/// reader at the rva the structural locator found instead (`hooks::access_gate::late_install`)
+/// and logs which path did it. Nothing is logged when the early hook is already in: its own
+/// line ([`report_access_gate`]) already said so.
+#[cfg(target_arch = "x86_64")]
+fn late_access_gate(log: &Logger, v: &version::ClientVersion) {
+    let structural =
+        match structural() {
+            Some(s) => s.targets.access_gate.clone().and_then(|rva| {
+                u32::try_from(rva).map_err(|_| format!("rva {rva:#x} does not fit"))
+            }),
+            None => Err("the structural locators did not run".into()),
+        };
+    // SAFETY: a null module name returns the host exe's base, mapped for the life of the process.
+    let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+    if base == 0 {
+        return log.log("access_gate: late hook off (cannot get the host module)");
+    }
+    let version = v.file_version.as_deref().unwrap_or("");
+    if let Some(line) = crate::hooks::access_gate::late_install(base, version, structural) {
+        log.log(&line);
+    }
 }
 
 /// How long the worker waits to report the first emptied `IDENTIFY`.
@@ -1096,15 +1127,30 @@ fn build_checked(v: &version::ClientVersion) -> Result<(), String> {
 /// `Err(why)` when `v`'s build lacks one of them.
 fn settings_adapted(v: &version::ClientVersion) -> Result<(), String> {
     let build = v.file_version.as_deref();
-    if crate::hooks::switch::layout_for_build(build).is_some()
-        && crate::hooks::settings_page::page_byte_for_build(build).is_some()
-        && crate::hooks::settings_sidebar::captures_for_build(build).is_some()
-    {
+    let missing: Vec<&str> = [
+        (
+            crate::hooks::switch::layout_for_build(build).is_some(),
+            "switch row",
+        ),
+        (
+            crate::hooks::settings_page::page_byte_for_build(build).is_some(),
+            "page byte",
+        ),
+        (
+            crate::hooks::settings_sidebar::captures_for_build(build).is_some(),
+            "sidebar captures",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(known, what)| (!known).then_some(what))
+    .collect();
+    if missing.is_empty() {
         Ok(())
     } else {
         Err(format!(
-            "settings layouts of build {} not known (2.5.1)",
-            build.unwrap_or("unknown")
+            "settings layouts of build {} not known: {} (2.5.1)",
+            build.unwrap_or("unknown"),
+            missing.join(", ")
         ))
     }
 }
@@ -1505,6 +1551,11 @@ fn install_settings_page(
         match installed {
             Ok(()) => {
                 log.log("settings page: hooked (sidebar section, not yet live-tested)");
+                log.log(&format!(
+                    "settings page: carrier page {} ({} or `settings_carrier` under [phoenix] overrides it)",
+                    crate::hooks::settings_sidebar::carrier(),
+                    crate::hooks::settings_sidebar::CARRIER_VAR
+                ));
                 true
             }
             Err(e) => {
@@ -1762,6 +1813,69 @@ fn install_frame_scripts(log: &Logger) -> bool {
     }
 }
 
+/// SuperReactionTweaks, if the user switched it on, from the structural `burst_toggle` target.
+/// Returns whether it is in place.
+fn install_super_reaction(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::super_reaction;
+        use phoecord_transport::config::{Config, Paths};
+        let id = super_reaction::ID;
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        if !cfg.is_enabled(id) {
+            return false;
+        }
+        let toggle = match structural().map(|s| &s.targets.burst_toggle) {
+            Some(Ok(v)) => *v,
+            Some(Err(e)) => {
+                log.log(&format!("{id}: off ({e})"));
+                return false;
+            }
+            None => {
+                log.log(&format!("{id}: off (no structural locators on this build)"));
+                return false;
+            }
+        };
+        let at = super_reaction::Offsets {
+            on: toggle.on,
+            id: toggle.id,
+            shown: toggle.shown,
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the target is the unique match of its locator in this image, and the
+            // offsets come from the same function.
+            Ok(mut set) => unsafe { super_reaction::prepare(&mut set, base + toggle.model, at) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log(&format!("{id}: off (hook set poisoned)"));
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "{id}: the reaction picker opens with Super Reaction on"
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
 /// GifPaste, if the user switched it on, from the structural `gif_send` target. Returns whether it
 /// is in place.
 fn install_gif_paste(log: &Logger) -> bool {
@@ -1941,6 +2055,72 @@ fn install_upload_button(log: &Logger) -> bool {
             }
             Err(e) => {
                 log.log(&format!("{id}: not installed ({e})"));
+                false
+            }
+        }
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = log;
+        false
+    }
+}
+
+/// StreamCodecSelector: the voice connection's codec list is
+/// rewritten by the client's own serializer's detour (`hooks::codecs`), when the plugin is on and
+/// its choices change something. Returns whether the hook is in place.
+fn install_stream_codecs(log: &Logger) -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        use crate::hooks::codecs;
+        use phoecord_transport::config::{Config, Paths};
+        let Ok(cfg) = Config::load(&Paths::resolve().config) else {
+            return false;
+        };
+        let Some(preferences) = codecs::Preferences::from_table(cfg.plugins.get(codecs::ID)) else {
+            return false;
+        };
+        if crate::hooks::skip::skipped("stream_codecs") {
+            return false;
+        }
+        let found = match crate::structural::layouts().map(|l| &l.codec_list) {
+            Some(Ok(v)) => *v,
+            Some(Err(e)) => {
+                log.log(&format!("stream codecs: off ({e})"));
+                return false;
+            }
+            None => {
+                log.log("stream codecs: off (no structural locators on this build)");
+                return false;
+            }
+        };
+        // SAFETY: a null module name returns the host exe's base, mapped for the life of the
+        // process.
+        let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
+        let at = phoecord_sigs::locate::codecs::CodecList {
+            serialize: base + found.serialize,
+            ..found
+        };
+        let installed = match crate::hook::global().lock() {
+            // SAFETY: the serializer is the unique match of its locator in this image, with the
+            // codec layout the locator read from the client's own serializer.
+            Ok(mut set) => unsafe { codecs::prepare(&mut set, at, preferences) }
+                .and_then(|()| set.install_all()),
+            Err(_) => {
+                log.log("stream codecs: off (hook set poisoned)");
+                return false;
+            }
+        };
+        match installed {
+            Ok(()) => {
+                log.log(&format!(
+                    "stream codecs: hooked the codec list (rva {:#x}, codec size {:#x})",
+                    found.serialize, found.size
+                ));
+                true
+            }
+            Err(e) => {
+                log.log(&format!("stream codecs: not installed ({e})"));
                 false
             }
         }
@@ -3534,6 +3714,7 @@ fn voice_user_card_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, lo
 /// ShowHiddenThings' timeout mark (P.3). Registered only when one of them is on at start (the
 /// crown only where the client's own crown hook is not found) and the element functions (with
 /// their layout, to pin) are found. After PlatformIndicators' pills, which it keeps clear of.
+/// UserVoiceShow's voice badge (`showInMemberList`, the reference mod voice-indicator) goes first.
 #[cfg(target_arch = "x86_64")]
 fn member_nodes_surface(base: usize, log: &Logger) {
     use crate::hooks::member_nodes;
@@ -3551,13 +3732,16 @@ fn member_nodes_surface(base: usize, log: &Logger) {
         show_hidden_things: config.is_enabled("show_hidden_things"),
     };
     let platforms = config.is_enabled("platform_indicators");
-    if !on.force_owner_crown && !on.show_hidden_things && !platforms {
+    let voice_on = config.is_enabled("user_voice_show")
+        && crate::worker::plugin_flag(&config, "user_voice_show", "showInMemberList", true);
+    if !on.force_owner_crown && !on.show_hidden_things && !platforms && !voice_on {
         return;
     }
     let names = phoecord_plugins::names::shared_names();
     let hidden = phoecord_plugins::show_hidden_things::shared_hidden();
+    let voice = phoecord_plugins::user_voice_show::shared_voice();
     let explain: member_nodes::Explain = {
-        let (names, hidden) = (names.clone(), hidden.clone());
+        let (names, hidden, voice) = (names.clone(), hidden.clone(), voice.clone());
         Box::new(move |user| {
             let guild = crate::hooks::open_server::current();
             member_nodes::explain_row(
@@ -3574,6 +3758,8 @@ fn member_nodes_surface(base: usize, log: &Logger) {
                     } else {
                         0
                     },
+                    voice_on,
+                    in_voice: voice_on && voice.channel_of(user).is_some(),
                 },
             )
         })
@@ -3597,7 +3783,8 @@ fn member_nodes_surface(base: usize, log: &Logger) {
         } else {
             Vec::new()
         };
-        member_nodes::pieces(&marks, &indicators)
+        let badge = voice_on.then(|| voice.badge_of(user)).flatten();
+        member_nodes::pieces(badge, &marks, &indicators)
     });
     let at = |rva: usize| base + rva;
     let fns = member_nodes::NodeFns {
@@ -3634,10 +3821,104 @@ fn member_nodes_surface(base: usize, log: &Logger) {
     };
     match done {
         Ok(n) => log.log(&format!(
-            "member nodes: on ({n} calls; crown: {}, timeouts: {}, platforms: {platforms}, icons: {icons})",
+            "member nodes: on ({n} calls; crown: {}, timeouts: {}, platforms: {platforms}, voice: {voice_on}, icons: {icons})",
             on.force_owner_crown, on.show_hidden_things
         )),
         Err(e) => log.log(&format!("member nodes: off ({e})")),
+    }
+}
+
+/// UserVoiceShow's badge after the recipient's name in the DM list on Discord 2.0.x, where the DM
+/// row builds GPUI `Div`s ([`crate::hooks::dm_name`], the reference mod voice-indicator on the DM list).
+/// Registered when `user_voice_show` and its `showInMemberList` are on at start, the DM row's name
+/// call is decoded (`dm name` layout) and the element functions (with text, styling and layout)
+/// are found; the `Svg` builders draw the client's icon, else the glyph.
+#[cfg(target_arch = "x86_64")]
+fn dm_name_surface(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Logger) {
+    use crate::hooks::{dm_name, element, name_marks::NameMark};
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    if !config.is_enabled("user_voice_show")
+        || !crate::worker::plugin_flag(&config, "user_voice_show", "showInMemberList", true)
+    {
+        return;
+    }
+    let Some(layouts) = crate::structural::layouts() else {
+        return log.log("dm name: off (no structural layouts)");
+    };
+    let found = match &layouts.dm_name {
+        Ok(found) => found,
+        Err(e) => return log.log(&format!("dm name: off ({e})")),
+    };
+    if found.children != element::CHILDREN {
+        return log.log(&format!(
+            "dm name: off (a Div keeps its children at +{:#x} on this build, not +{:#x})",
+            found.children,
+            element::CHILDREN
+        ));
+    }
+    let builders = scan.element_builders().and_then(|b| {
+        Ok((
+            b,
+            scan.element_text()?,
+            scan.element_styling()?,
+            scan.element_layout()?,
+        ))
+    });
+    let (div, text, styling) = match builders {
+        Ok((div, text, styling, _)) => (div, text, styling),
+        Err(e) => return log.log(&format!("dm name: off ({e})")),
+    };
+    // SAFETY: each address is the unique match of that function's locator in this image, and the
+    // style's layout was located in it.
+    let builders = unsafe {
+        element::Builders::at(
+            base + div.rva as usize,
+            base + div.target.push_child_rva as usize,
+            base + div.target.into_any_rva as usize,
+        )
+        .with_text(base + text.rva as usize)
+        .with_styling(element::Styling::at(
+            base + styling.rva as usize,
+            base + styling.target.interactivity_rva as usize,
+            base + styling.target.default_style_rva as usize,
+            base + styling.target.alloc_rva as usize,
+        ))
+        .with_layout()
+    };
+    let (builders, icons) = match crate::worker::located_icons(base) {
+        Ok(icons) => (builders.with_icons(icons), true),
+        Err(_) => (builders, false),
+    };
+    let voice = phoecord_plugins::user_voice_show::shared_voice();
+    let marks: dm_name::Marks = Box::new(move |user| {
+        voice
+            .badge_of(user)
+            .map(NameMark::from)
+            .into_iter()
+            .collect()
+    });
+    let hook_log: crate::hooks::guard::LogFn =
+        std::sync::Arc::new(|l: &str| Logger::from_env().log(l));
+    // SAFETY: the site, the island and the frame offsets are `phoecord-sigs`' DM row locator's on
+    // this image (Win64 only), and the builders are the client's own.
+    let done = unsafe {
+        dm_name::install(
+            base + found.site,
+            &found.island,
+            found.some,
+            found.user,
+            builders,
+            marks,
+            hook_log,
+        )
+    };
+    match done {
+        Ok(()) => log.log(&format!(
+            "dm name: voice badge on (site +{:#x}, recipient at frame +{:#x}/+{:#x}, icons: {icons})",
+            found.site, found.some, found.user
+        )),
+        Err(e) => log.log(&format!("dm name: off ({e})")),
     }
 }
 
@@ -4256,17 +4537,17 @@ fn install_view_wraps(
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         // Which render the message row hooks wrap: `RowView`'s on the 0.1.0.x builds read live,
-        // Sunbird's `MessageRow::render` where the structural locators decoded it (2.0.x).
+        // The reference mod `MessageRow::render` where the structural locators decoded it (2.0.x).
         let row = crate::hooks::message_row::configure(
             v.file_version.as_deref(),
             crate::structural::layouts().map(|l| l.message_row.clone()),
         );
         match &row {
             crate::hooks::message_row::RowTarget::RowView => {}
-            crate::hooks::message_row::RowTarget::Sunbird(layout) => {
+            crate::hooks::message_row::RowTarget::Structural(layout) => {
                 view_wrap::set_args(View::MessageRow, layout.window, layout.app);
                 log.log(&format!(
-                    "message rows: Sunbird's MessageRow render at {:#x} (message id +{:#x}, window arg {}, app arg {})",
+                    "message rows: the reference mod MessageRow render at {:#x} (message id +{:#x}, window arg {}, app arg {})",
                     layout.render, layout.id, layout.window, layout.app
                 ));
             }
@@ -4319,6 +4600,7 @@ fn install_view_wraps(
             crate::worker::streamer_mode_surface(&mut hooks, &scan, base, log);
         }
         member_nodes_surface(base, log);
+        dm_name_surface(&scan, base, log);
         image_zoom_surface(&mut hooks, v, log);
         shortcut_surface(&mut hooks, log);
         if avatar_known {
@@ -4351,12 +4633,13 @@ fn install_view_wraps(
                 base,
                 log,
             );
-            // On `PanelView`'s render with the account entries' own builders: it reads none of
-            // the panel's fields, only what the render leaves in `out`.
-            crate::worker::call_timer_surface(&mut hooks, &scan, base, log);
             crate::worker::gif_provider_surface(&mut hooks, &scan, base, log);
             crate::worker::spotify_player_surface(&mut hooks, &scan, base, log);
         }
+        // On `PanelView`'s render with the account entries' own builders: it reads none of the
+        // panel's fields, only what the render leaves in `out`, so it needs no settings page
+        // (Stable 2.0.101989 started without one, and without the time on the voice panel).
+        crate::worker::call_timer_surface(&mut hooks, &scan, base, log);
         // Not a view: its own inline hook.
         voice_user_card_surface(&scan, base, log);
         let rail_wanted = crate::worker::rail_wanted();
@@ -4369,7 +4652,7 @@ fn install_view_wraps(
             return false;
         };
         let locate = |view| match (&row, view) {
-            (crate::hooks::message_row::RowTarget::Sunbird(layout), View::MessageRow)
+            (crate::hooks::message_row::RowTarget::Structural(layout), View::MessageRow)
                 if layout.render < image_len() as usize =>
             {
                 Ok(base + layout.render)
@@ -4395,6 +4678,11 @@ fn install_view_wraps(
                 Err(e) => log.log(&format!("view wrap: {} off ({e})", view.signature())),
             }
         }
+        // SAFETY: `scan` and `base` describe this running image.
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if unsafe { crate::hooks::hover_bar::prepare(log, &mut set, &scan, base) } {
+            on.push("hover_bar");
+        }
         // Before the detours go live: the chat bar is drawn beside the client's button row from
         // the first frame, and over the composer only on a build where that row is not hooked.
         if on.contains(&View::ComposerButtons.signature()) {
@@ -4418,6 +4706,10 @@ fn install_view_wraps(
         match set.install_all() {
             Ok(()) => {
                 log.log(&format!("view wrap: on ({})", on.join(", ")));
+                if on.contains(&"hover_bar") {
+                    crate::ui::row_ui::set_native_translate(true);
+                    log.log("hover bar: Translate button on");
+                }
                 // The rows now say what was deleted or edited, so the plugin running in this
                 // process stops writing it into the messages' text; and they show
                 // translations, so Translate stops answering its menu entry in the chat.
@@ -4435,7 +4727,7 @@ fn install_view_wraps(
                 }
                 if on.contains(&View::MessageRow.signature()) {
                     // On the proxy transport the marks come from the proxy's MessageLogger,
-                    // where the rows know which message they draw (Sunbird's row on 2.0.x).
+                    // where the rows know which message they draw (the reference mod row on 2.0.x).
                     if crate::worker::in_process().is_none()
                         && crate::hooks::message_row::rows_known()
                         && phoecord_transport::config::Config::load(
@@ -4444,6 +4736,15 @@ fn install_view_wraps(
                         .is_ok_and(|cfg| cfg.is_enabled("message_logger"))
                     {
                         crate::hooks::logger_marks::start();
+                    }
+                    if crate::worker::in_process().is_none()
+                        && crate::hooks::message_row::rows_known()
+                        && phoecord_transport::config::Config::load(
+                            &phoecord_transport::config::Paths::resolve().config,
+                        )
+                        .is_ok_and(|cfg| cfg.is_enabled("translate"))
+                    {
+                        crate::hooks::translations::start();
                     }
                     phoecord_plugins::message_logger::shared_marks().show_in_rows();
                     // In this process the plugin learns here that the client keeps your own

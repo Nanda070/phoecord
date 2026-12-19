@@ -18,6 +18,11 @@
 //! defaults, so `phoecord theme import midnight.theme.css` gives Midnight's palette with the
 //! user's edits. Values CSS Color 4/5 writes (`oklch()`, `color-mix()`, `transparent`) are
 //! written into the theme as `#rrggbb[aa]`.
+//!
+//! A theme in the Phoenix CSS dialect (system24's Phoenix version) declares its settings in its header as
+//! `@param <name> <type> <default>` and reads them as `var(--param-<name>)`, a colour also with
+//! two hex digits of alpha written after it (`var(--param-border)33`): [`import`] puts each
+//! default in place first.
 
 use super::css_color;
 use super::parse::parse_color;
@@ -235,8 +240,33 @@ fn stored(value: &str) -> Option<String> {
     parse_color(value).ok().map(|_| value.trim().to_string())
 }
 
+/// `css` with each `@param` setting's `var(--param-<name>)` replaced by the default its header's
+/// `@param <name> <type> <default>` gives; a name with no `@param` is left as written.
+fn with_param_defaults(css: &str) -> String {
+    let mut params: Vec<(String, String)> = Vec::new();
+    for line in css.lines() {
+        let line = line.trim().trim_start_matches('*').trim();
+        let Some(rest) = line.strip_prefix("@param ") else {
+            continue;
+        };
+        let mut words = rest.split_whitespace();
+        if let (Some(name), Some(_kind), Some(default)) = (words.next(), words.next(), words.next())
+        {
+            params.push((format!("var(--param-{name})"), default.to_string()));
+        }
+    }
+    // Longest name first, so `--param-bg_1` never eats the start of a longer one.
+    params.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
+    let mut out = css.to_string();
+    for (name, default) in params {
+        out = out.replace(&name, &default);
+    }
+    out
+}
+
 /// Reads a Vencord CSS theme.
 pub fn import(css: &str) -> Imported {
+    let css = &with_param_defaults(css);
     let user = declarations(css);
     let mut decls: Vec<(String, String, bool)> = Vec::new();
     // Midnight's module first (its colour rules are on unless the theme says `--colors: off`), so
@@ -523,5 +553,61 @@ mod tests {
         assert!(generated.ends_with("a = \"#000\"\n\n"));
         assert_eq!(elements, "[elements]\ncss = 'x'\n");
         assert_eq!(split_elements("[colors]\n"), ("[colors]\n", ""));
+    }
+
+    // --- system24 (refact0r, MIT), its Discord Phoenix version ---
+
+    const SYSTEM24_THEME: &str = include_str!("system24/system24.theme.css");
+    const SYSTEM24_TOML: &str = include_str!("../../../../themes/system24.toml");
+
+    #[test]
+    fn params_take_their_defaults() {
+        let css = "/**\n * @param bg_1 color #303030 a\n * @param bg_10 color #ffffff b\n */\n\
+                   :root { --background-base-low: var(--param-bg_1); \
+                   --border-subtle: var(--param-bg_10)33; --text-muted: var(--param-nope); }";
+        let r = import(css);
+        assert_eq!(r.colors["background-base-low"], "#303030");
+        assert_eq!(r.colors["border-subtle"], "#ffffff33");
+        assert!(!r.colors.contains_key("text-muted"));
+    }
+
+    #[test]
+    fn system24_reads_cleanly() {
+        let r = import(SYSTEM24_THEME);
+        assert!(r.bad.is_empty(), "{:?}", r.bad);
+        assert!(r.placeholders.is_empty());
+        // Its own element-rule palette (`--system24-*`) is no token; nothing else is left over.
+        assert!(
+            r.unsupported.iter().all(|v| v.starts_with("--system24-")),
+            "{:?}",
+            r.unsupported
+        );
+        assert_eq!(r.colors["background-base-low"], "#141414");
+        assert_eq!(r.colors["border-subtle"], "#6f6f6f33");
+        assert_eq!(r.colors["text-link"], "#c598e7");
+    }
+
+    #[test]
+    fn the_shipped_system24_theme_is_what_the_import_makes() {
+        let want = import(SYSTEM24_THEME).to_toml("system24");
+        let (generated, elements) = split_elements(SYSTEM24_TOML);
+        if std::env::var_os("PHOECORD_REGEN_SYSTEM24").is_some() {
+            let header = generated
+                .lines()
+                .take_while(|l| l.starts_with('#'))
+                .map(|l| format!("{l}\n"))
+                .collect::<String>();
+            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../themes/system24.toml");
+            std::fs::write(path, format!("{header}\n{want}\n{elements}")).unwrap();
+        }
+        assert_eq!(
+            without_header(generated).trim(),
+            want.trim(),
+            "run the tests once with PHOECORD_REGEN_SYSTEM24=1 to rewrite themes/system24.toml"
+        );
+        assert!(
+            elements.starts_with("[elements]\n"),
+            "themes/system24.toml keeps its [elements] table after [colors]"
+        );
     }
 }

@@ -28,6 +28,8 @@ pub const AT_START: &[&str] = &[
     tweaks::REACTIONS_ID,
     // FakeNitro's `enableStreamQualityBypass` patches the client's table at start.
     tweaks::FAKE_NITRO_ID,
+    // StreamCodecSelector's detour on the voice codec list (`hooks::codecs`).
+    crate::hooks::codecs::ID,
     crate::oneko_window::ID,
     calls::ID,
     voice_join::ID,
@@ -59,6 +61,7 @@ pub const AT_START: &[&str] = &[
     "typing_indicator",
     "no_f1",
     "gif_paste",
+    "super_reaction_tweaks",
     "ctrl_enter_send",
     "composer_select",
     "view_icons",

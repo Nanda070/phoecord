@@ -17,3 +17,4 @@ setting-only-manual-trigger = Следовать только по команд�
 menu-follow-user = Следовать / не следовать
 follow_user-menu-following = Теперь вы следуете за этим пользователем по голосовым каналам.
 follow_user-menu-unfollowed = Вы больше не следуете за этим пользователем.
+setting-follow-account-id = Id аккаунта, который следует (если их несколько; пусто = тот, что последним заходил в голос)

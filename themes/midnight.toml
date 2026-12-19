@@ -395,8 +395,17 @@ css = '''
 #app-body > div:not([id]) > div:not([id]) { border-width: 0; }
 /* That line is not those containers' border: it is drawn by the frame's surface fill (a
    component's div, from 0.8px above the column to the window's bottom, at 80px: inside the
-   server list island once the channel list took its own gap, and through the gap under it). */
-#app-body > div:not([id]) > div:nth-child(1) > SurfaceFill > div { display: none; }
+   server list island once the channel list took its own gap, and through the gap under it).
+   At any place among its siblings: on 2.0.101652 a user still saw the line, at the rail's 64
+   logical pixels and the whole height of the window, with the rule held to the first child. */
+#app-body > div:not([id]) > div:not([id]) > SurfaceFill > div { display: none; }
+/* Still seen after that (a user's screenshot, 1.4.0, 112.5%): a line at the column's left edge
+   (72 screen pixels there, the rail's width), the whole height of the window, with a rounded top
+   corner and a top edge running right, drawn over the server list island. Phoenix draws that
+   frame where #app-body is the nearest element with an ID (system24's port names it a border
+   painted by #app-body itself), so every border painted there goes; the server list island,
+   which #app-body::before drew at the same place, is #workspace::before now (below). */
+#app-body > ::box { border-width: 0; }
 
 /* Top bar: 32px, Phoenix's own title bar height, not Midnight's 12px (--top-bar-height:
    var(--gap)): Phoenix's window controls must stay where Phoenix puts them, in the window's top
@@ -449,19 +458,33 @@ css = '''
 #win-minimize:hover, #win-maximize:hover, #win-close:hover { opacity: 0.7; }
 
 /* Server list: an island the height of the window (--small-user-panel: on), a gap from the
-   window's left and bottom edges. Phoenix's rail is 64px (logical) wide, 80px in theme pixels,
-   and lays its 40px icons out in rows of that width: a narrower rail (Midnight's 66px) left the
-   icons and the moon off centre and cut by the channel list's island. So the rail keeps Phoenix's
-   width; only the 12px gap moves it (the channel list takes its own gap, below). Phoenix also ends the rail
-   above its user panel, at the panel's height, which a rule cannot follow, so the island is drawn
-   by #app-body::before, from the top bar to a gap above the window's bottom, and the rail is
-   see-through on it. */
-#rail-nav { margin: 0 0 0 12px; background-tint: #00000000; border-width: 0; }
+   window's left and bottom edges. Phoenix's rail lays its 40px icons out in rows of its own
+   width, 64px: a narrower rail (Midnight's 66px) left the icons and the moon off centre and cut
+   by the channel list's island. So the rail keeps Phoenix's width; only the 12px gap moves it
+   (the channel list takes its own gap, below). The island is drawn by #workspace::before, from
+   under the 32px top bar to a gap above the window's bottom, and the rail is see-through on it
+   (not #app-body::before: borders #app-body paints are taken away, above). The island is 64px
+   wide, the rail's width: Phoenix's rail follows Discord's zoom as a theme's px do. At 100% the
+   old 80px island ran 16px past the rail (a user's screenshot, 2.0.101652); at 112.5% (a user's
+   screenshot, 1.4.0: the gaps 13.5px, the top bar 36) the rail, its fade and its scrollbar span
+   72 screen pixels and the column after it starts at 72, and a 64dpx island (64 at any zoom)
+   left the rail's right 8, its scrollbar with them, outside it.
+   Phoenix ends the rail above its user panel: on that screenshot its icons and its fade stop
+   about 90px above the island's foot. The rail's own height is 100% of its column, a container
+   without an ID straight under #app-body that comes out shorter than the channel list's by the
+   panel's height (a recording on 2.0.101989: 524 against 697); Phoenix pads the channel list by
+   the panel's height (#channels' bottom padding), so the rail's column is taken to be padded the
+   same way, and those containers lose any bottom padding. The rail then runs to the window's
+   bottom: its own 12px bottom padding ends it at the island's foot, and its absolute layers (the
+   fade at its bottom, the scrollbar) keep 12px off the bottom with it. Not checked live: if the
+   column is shortened another way, the rail still ends above the panel. */
+#app-body > div:not([id]) { padding-bottom: 0; }
+#rail-nav { margin: 0 0 0 12px; padding-bottom: 12px; background-tint: #00000000; border-width: 0; }
 #rail, #rail-list { background-tint: #00000000; }
 #rail-list { padding-bottom: 12px; }
 /* The rail's own decorations: the line at its right edge (Phoenix's separator from the channel
    list, which ran down the gap) and the backing of its bottom fade. */
-#rail-nav > div:not([id]) { background-tint: #00000000; border-width: 0; }
+#rail-nav > div:not([id]) { margin-bottom: 12px; background-tint: #00000000; border-width: 0; }
 /* The bottom fade's backing is painted by its own surface fill (a component's div, which the rule
    above does not reach): a band 12.8px (logical) high at the rail's foot, as wide as the island,
    that covered both of the island's side borders there. */
@@ -471,13 +494,13 @@ css = '''
    over the island down to the panel's top, so the island's foot under it, as tall as the panel
    (a voice call's panel makes it tall), looked like an empty box of its own. */
 #rail-nav > SurfaceFill > div { display: none; }
-#app-body::before {
+#workspace::before {
     content: "";
     position: absolute;
-    top: 0;
+    top: 32px;
     left: 12px;
     bottom: 12px;
-    width: 80px;
+    width: 64px;
     background: var(--panel);
     border: var(--border-thickness) solid var(--border-subtle);
     border-radius: 16px;
@@ -517,19 +540,26 @@ css = '''
    Phoenix's own frame at the list's left edge (a line with a rounded top-left corner, the whole
    height of the window, through the gap under the islands) is the list's surface fill, a
    component's div: hidden. The list starts 0.8px (logical) under the rail's top, below its
-   column's top border, so its island reaches 1px up to line up with the server list's. */
-#sidebar-nav { margin: 0 0 0 6px; padding: 0 12px 20px 12px; background-tint: #00000000; border-width: 0; }
+   column's top border, so its island reaches 1px up to line up with the server list's.
+   The margin does not move the chat: the list's column keeps Phoenix's width, so the list runs
+   6px into the chat's place. Its island ends 18px inside the list's right edge (the list's
+   content too), which leaves the chat island the same 12px gap on its left as on its right. */
+#sidebar-nav { margin: 0 0 0 6px; padding: 0 18px 20px 12px; background-tint: #00000000; border-width: 0; }
 #sidebar-nav > SurfaceFill > div { display: none; }
-/* The rail's scrollbar track: a 6.4px full-height strip at the rail's right edge, seen as a line in the island. */
-#rail-nav > div:nth-child(2) { display: none; }
+/* The rail's scrollbar track: a 6.4px full-height strip at the rail's right edge, seen as a line
+   in the island. The second child on 2.0.101321, the third on 2.0.101652 and 2.0.101989 (the
+   recording, and system24's port), where its thumb showed as a light bar right of the island (a
+   user's screenshot, 1.4.0). */
+#rail-nav > div:nth-child(2),
+#rail-nav > div:nth-child(3) { display: none; }
 /* Phoenix's drag handle for the list's width sits at the list's right edge less 2.4px (logical),
-   placed from the column's start, so the list's margin does not move it: it takes the same 12px,
-   back onto the gap between the list's island and the chat's. */
-#channel-sidebar-resize { margin-left: 6px; }
+   placed from the column's start, so the list's margin does not move it: at the column's edge it
+   sat on the chat island's left border; 6px back, it is in the gap between the two islands. */
+#channel-sidebar-resize { margin-left: -6px; }
 #sidebar-nav::before {
     content: "";
     position: absolute;
-    inset: -1px 12px 12px 12px;
+    inset: -1px 18px 12px 12px;
     background: var(--panel);
     border: var(--border-thickness) solid var(--border-subtle);
     border-radius: 16px;
@@ -537,18 +567,23 @@ css = '''
 #sidebar-nav #channels, #channel-list-box, #dm-list-box, #dm-list, #guild-header-row, #dm-header { background-tint: #00000000; }
 
 /* User panel (--small-user-panel: on): a card in the channel list island's foot, 8px from its
-   sides and bottom. Phoenix places the panel's host (#user-panels-host) itself: absolute, 8px
-   (logical) from the window's left and the bottom, as wide as the server list and the channel
-   list less 19px (theme pixels), following the channel list's width when that is dragged. Left
-   11px and 101px of padding put the card's left edge at 112px (12 + 80 + 12 + 8), and the same
-   width ends it 8px inside the island's right edge; bottom 20px is the window gap and the 8px.
-   (Until the list took its own gap the island began at 92px: the card sat 20px in on the left
-   and 4px out past the island's right border.) */
+   sides and bottom. Phoenix places the panel's host (#user-panels-host) itself: absolute, 8
+   logical pixels from the window's left and the bottom, the channel list's width (W) and 48.8
+   wide, following the list's width when that is dragged. Phoenix's sizes (the rail's 64, W, the
+   48.8) follow Discord's zoom as the theme's px do (measured at 112.5%, see the server list), so
+   the card's edges are all px:
+     the island's left: the rail's 64px, the 6px gap, the island's 12px inset;
+       the card's: 64px + 26px = left 15.2px + margin 26px + padding 48.8px;
+     the island's right: 64px + W + 6px - 18px (the list's margin, the island's inset);
+       the card's: 64px + W - 20px = 15.2px + 26px + (W + 48.8px) - padding 46px.
+   (With 15.2dpx and 48.8dpx, at 112.5% the card touched the island's left border and sat 11px
+   in on the right; an older single value had kept the 12px rail gap's place on the right.)
+   Bottom 23px is the window gap and the card's 8px, as tuned live. */
 #user-panels-host {
-    left: 11px;
+    left: 15.2px;
     bottom: 23px;
-    margin: 0;
-    padding: 0 0 0 95px;
+    margin: 0 0 0 26px;
+    padding: 0 46px 0 48.8px;
     background-tint: #00000000;
     border-width: 0;
 }
@@ -592,10 +627,9 @@ css = '''
     border-radius: 16px 0 0 16px;
 }
 
-/* Chat, member list, DM profile, friends: panels a gap apart and a gap from the window's
-   right and bottom edges. */
+/* Chat, DM profile, friends: panels a gap apart and a gap from the window's right and bottom
+   edges. */
 #chat-pane,
-#member-list-aside,
 #dm-profile-aside,
 #friends-tab-panel,
 #friends-active-now {
@@ -604,11 +638,27 @@ css = '''
     border: var(--border-thickness) solid var(--border-subtle);
     border-radius: 16px;
 }
+/* Member list: Phoenix gives the aside height: 100% of its column, a block box (no flex column
+   that would stretch it), so a 12px bottom margin pushed its island 12px past the window's
+   bottom (a user's screenshot, Stable 2.0.101652), and height: auto left it as tall as its
+   content, which is a scrolling list as tall as the aside: nothing, the member list gone (a
+   user's screenshot, 1.4.0). The aside keeps Phoenix's height and takes the gap as padding
+   (inside its height), so the rows end 12px above the window's bottom, and the island is drawn
+   by ::before over the rest, like the channel list's. No hover border: the island is not a
+   container with an ID. */
+#member-list-aside { margin: 0 12px 0 0; padding-bottom: 12px; }
+#member-list-aside::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 12px 0;
+    background: var(--panel);
+    border: var(--border-thickness) solid var(--border-subtle);
+    border-radius: 16px;
+}
 #chat-messages-document, #chat-messages-section, #chat-messages, #member-list, #friends-main { background-tint: #00000000; }
 
 /* Panel borders on hover (--border-hover). */
 #chat-pane:hover,
-#member-list-aside:hover,
 #dm-profile-aside:hover,
 #friends-tab-panel:hover,
 #friends-active-now:hover { border-color: var(--border-hover); }

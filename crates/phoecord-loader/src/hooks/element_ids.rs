@@ -4,8 +4,9 @@
 //! for porting CSS themes' element rules (Midnight's islands) to Phoenix. The paths, the dump
 //! and the control file are [`crate::element_ids`]'s.
 //!
-//! Adapted from Sunbird's element rules (`crates/runtime-desktop/src/elements/{mod,layout,path,
-//! win64}.rs`, EUPL-1.2, reused under its GPL-3.0 compatibility clause): the same hook, the same
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! The same hook, the same
 //! way of passing every argument place on, the same path. Only the recording is ported; this
 //! hook never writes a style, adds a child or changes what the original is given, so layout and
 //! painting go exactly as without it.
@@ -815,7 +816,7 @@ impl<'a> Stack<'a> {
     }
 }
 
-/// A hook's way in and out on Win64, from Sunbird's `elements/win64.rs`: [`enter`] reads the
+/// A hook's way in and out on Win64, from the reference mod `elements/win64.rs`: [`enter`] reads the
 /// eight places into a [`Call`] (the first four from `rcx`, `rdx`, `r8`, `r9` and `xmm0` to
 /// `xmm3`, the rest from the stack above the home space) and [`forward`] puts them back, each
 /// with unwind info, since Discord's Rust unwinds through them.

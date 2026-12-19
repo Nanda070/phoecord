@@ -27,6 +27,15 @@ Exceptions and third-party notices:
   theme import (crates/phoecord-loader/src/theme/midnight/) are from Midnight 2.1.1 by refact0r
   (https://github.com/refact0r/midnight-discord, commit fe87a211), MIT-licensed; its notice is
   kept in LICENSES/MIT-midnight-discord.txt.
+- The built-in Catppuccin themes (themes/catppuccin-*.toml: Latte, Frappé, Macchiato, Mocha) are a palette port of
+  Catppuccin for Discord (https://github.com/catppuccin/discord), Copyright (c) 2022 Catppuccin,
+  MIT-licensed; its notice is kept in LICENSES/MIT-catppuccin-discord.txt.
+- The built-in ClearVision theme (themes/clearvision.toml) is ported from ClearVision v7 by the
+  ClearVision Team (https://github.com/ClearVision/ClearVision-v7, commit d64ed981), licensed
+  under the Apache License 2.0 and modified (its CSS rewritten as PhoeCord theme colours and
+  element rules); the licence is kept in LICENSES/Apache-2.0-clearvision.txt. Its default
+  background picture ("Sapphire", art by Kuldar Leement) is not part of PhoeCord: the theme
+  links to it on ClearVision's site.
 - The Figtree font files in themes/fonts/ (Figtree-*.ttf, used by the built-in Midnight theme)
   are Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree),
   licensed under the SIL Open Font License 1.1 (LICENSES/OFL-figtree.txt).
@@ -34,6 +43,13 @@ Exceptions and third-party notices:
   subset of Font Awesome 5 Free Solid 5.15.4, Copyright (c) Font Awesome
   (https://fontawesome.com), renamed "Midnight Moon"; licensed under the SIL Open Font
   License 1.1 (LICENSES/OFL-font-awesome.txt).
+- The built-in system24 theme (themes/system24.toml) and its source kept in
+  crates/phoecord-loader/src/theme/system24/ are from system24 by refact0r
+  (https://github.com/refact0r/system24, its Discord Phoenix version, commit 54299535),
+  MIT-licensed; its notice is kept in LICENSES/MIT-system24.txt.
+- The DM Mono font files in themes/fonts/ (DMMono-*.ttf, used by the built-in system24 theme)
+  are Copyright 2020 The DM Mono Project Authors (https://github.com/googlefonts/dm-mono),
+  licensed under the SIL Open Font License 1.1 (LICENSES/OFL-dm-mono.txt).
 - The account icons in crates/phoecord-plugins/assets/connections/ are marks from
   Simple Icons (https://github.com/simple-icons/simple-icons, release 16.40.0),
   dedicated to the public domain under CC0 1.0 (LICENSES/CC0-simple-icons.txt),

@@ -36,12 +36,12 @@
 //! The client's own avatar in a profile (task 2.4.16): the loader's `hooks::avatar` makes a
 //! profile-sized avatar clickable and a click runs the same menu entries.
 //!
-//! Copy and save in the media viewer (P.1, from Sunbird's `view-icons`): an avatar opened in the
+//! Copy and save in the media viewer (P.1, from the reference mod `view-icons`): an avatar opened in the
 //! client's media viewer has no copy and save, which an attachment has. While this plugin is on
 //! (read when the client starts) the loader's `hooks::avatar_viewer` turns them on, on the
 //! function that builds the viewer's start for an avatar.
 //!
-//! Not ported: a click on group DM icons (no hook is located for their element; Sunbird has
+//! Not ported: a click on group DM icons (no hook is located for their element; the reference mod has
 //! none).
 
 use crate::state::{Bounded, Members, dispatch_data, is_one_of, patch_text};

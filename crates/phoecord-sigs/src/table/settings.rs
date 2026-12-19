@@ -258,10 +258,25 @@ pub fn list_call(ix: &Index<'_>) -> Found<usize> {
             })
         })
         .collect::<Vec<_>>();
+    if sites.is_empty()
+        && let Ok(wrapper) = list(ix)
+    {
+        return wrapper_call(ix, wrapper);
+    }
     crate::one("the settings sidebar list call", &sites).map_err(|e| {
         let at: Vec<String> = sites.iter().map(|s| format!("{s:#x}")).collect();
         format!("{e} ({})", at.join(", "))
     })
+}
+
+/// The list's `dyn` call inside the list function ([`list`]), where the render calls that
+/// function again instead of making the call itself (Stable 2.0.101989, `0x14025642d` in
+/// `0x140256368`): the function hands the method the same arguments, the list's copy first on the
+/// stack, so the call is the same hook site. Its one indirect call.
+fn wrapper_call(ix: &Index<'_>, wrapper: usize) -> Found<usize> {
+    let steps = ix.func(wrapper)?.steps();
+    let sites = indirect_calls(ix, &steps);
+    crate::one("the settings sidebar list function's dyn call", &sites)
 }
 
 /// Why `settings_sidebar_list` is missed: the render makes the list's `dyn` call itself.

@@ -70,6 +70,7 @@ pub mod hide_media;
 pub mod hide_nitro_clutter;
 mod history;
 pub mod i_love_spam;
+pub mod ignore_calls;
 pub mod image_filename;
 pub mod image_link;
 pub mod image_zoom;
@@ -149,7 +150,9 @@ pub mod spotify_share_commands;
 pub mod spotify_tweaks;
 pub mod state;
 pub mod sticker_paste;
+pub mod stream_codec_selector;
 pub mod streamer_mode_on_stream;
+pub mod super_reaction_tweaks;
 pub mod text_replace;
 pub mod translate;
 pub mod typing_indicator;
@@ -1682,6 +1685,36 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/pl/disable_call_idle.ftl"),
     ),
     (
+        "ignore_calls",
+        "en",
+        include_str!("../i18n/en/ignore_calls.ftl"),
+    ),
+    (
+        "ignore_calls",
+        "ru",
+        include_str!("../i18n/ru/ignore_calls.ftl"),
+    ),
+    (
+        "ignore_calls",
+        "pl",
+        include_str!("../i18n/pl/ignore_calls.ftl"),
+    ),
+    (
+        "stream_codec_selector",
+        "en",
+        include_str!("../i18n/en/stream_codec_selector.ftl"),
+    ),
+    (
+        "stream_codec_selector",
+        "ru",
+        include_str!("../i18n/ru/stream_codec_selector.ftl"),
+    ),
+    (
+        "stream_codec_selector",
+        "pl",
+        include_str!("../i18n/pl/stream_codec_selector.ftl"),
+    ),
+    (
         "more_quick_reactions",
         "en",
         include_str!("../i18n/en/more_quick_reactions.ftl"),
@@ -1986,6 +2019,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(gif_provider_switcher::GifProviderSwitcher::new()),
         Box::new(greet_sticker_picker::GreetStickerPicker::new()),
         Box::new(sticker_paste::StickerPaste::new()),
+        Box::new(super_reaction_tweaks::SuperReactionTweaks::new()),
         Box::new(silent_typing::SilentTyping::with_on(
             silent_typing::shared_on(),
         )),
@@ -2101,6 +2135,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(better_role_dot::BetterRoleDot::new()),
         Box::new(no_f1::NoF1::new()),
         Box::new(disable_call_idle::DisableCallIdle::new()),
+        Box::new(ignore_calls::IgnoreCalls::new()),
+        Box::new(stream_codec_selector::StreamCodecSelector::new()),
         Box::new(streamer_mode_on_stream::StreamerModeOnStream::new()),
         Box::new(no_animations::NoAnimations::new()),
         Box::new(better_settings::BetterSettings::new()),

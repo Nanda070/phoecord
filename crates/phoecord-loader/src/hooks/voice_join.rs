@@ -1,8 +1,9 @@
 //! VoiceChatDoubleClick (P.74): a voice channel in the sidebar joins on a second click, not the
 //! first.
 //!
-//! Port of Sunbird's `double-click-voice-channel` plugin and its `hook-voice-join-requests` hook
-//! (github.com/sunbird-tools/sunbird, EUPL-1.2). The function a sidebar click reaches before the
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! The function a sidebar click reaches before the
 //! client connects (`phoecord_sigs::locate::voice_join`) returns `()` and owns nothing, so a
 //! detour that does not call the original cancels the join. The channel id is the argument at
 //! the index the locator found (1 on Phoenix 2.0.x). A click on a channel starts a window of

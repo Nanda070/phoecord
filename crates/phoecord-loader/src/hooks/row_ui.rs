@@ -35,6 +35,7 @@ use super::message_row::row_message;
 use super::style::{Hsla, Style};
 use super::view_wrap::{RenderCall, ViewHook, ViewHooks};
 use crate::found::View;
+use crate::log::Logger;
 use crate::ui::actions::Actions;
 use crate::ui::clock;
 use crate::ui::kit::{Node, Size, Tone};
@@ -50,9 +51,9 @@ use phoecord_plugins::shiki_codeblocks::{Block as CodeBlock, Look, highlight};
 use phoecord_plugins::translate::MessageTranslation;
 use phoecord_plugins::user_messages_pronouns::Header;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The click keys of the message rows: [`crate::hooks::click::ROUTED_KEYS`] and up.
 pub const ROW_KEYS: usize = crate::hooks::click::ROUTED_KEYS;
@@ -369,6 +370,125 @@ fn code_log(bit: u8, line: impl FnOnce() -> String) {
 /// The shared state of the hook that was added last ([`add`]): what [`repaint_marked`] finds a
 /// message's view entity in.
 static LIVE: OnceLock<Arc<Shared>> = OnceLock::new();
+/// The client's frame functions, kept for clicks outside a row draw (the hover bar, P.96).
+static ROW_FRAMES: OnceLock<Frames> = OnceLock::new();
+
+/// Messages whose translation was just asked for, with the time it was asked ([`frames::now_ms`]):
+/// until their translation arrives the window is refreshed now and then, so the row draws
+/// "Translating…" (pulse included) and then the answer within a frame or two.
+static PENDING_WAKE: std::sync::Mutex<Vec<(u64, u32)>> = std::sync::Mutex::new(Vec::new());
+/// When [`wake_on_frame`] last refreshed the window.
+static WAKE_REFRESHED: AtomicU32 = AtomicU32::new(0);
+/// How long to keep refreshing while waiting for a translation.
+const WAKE_LIMIT_MS: u32 = 20_000;
+/// How often [`wake_on_frame`] refreshes the window while a translation is on its way.
+const WAKE_EVERY_MS: u32 = 80;
+
+/// Once a frame (watch chain), on the client's UI thread with its own window: refreshes the
+/// window while a click of [`wake_row`] waits for its translation, and once more when it lands
+/// (`take_dirty` is drained by [`repaint_marked`], which runs first).
+///
+/// # Safety
+/// On the client's UI thread, outside a draw, with the client's live window.
+pub unsafe fn wake_on_frame(window: usize) {
+    use phoecord_plugins::translate::MessageTranslation;
+    let now = frames::now_ms();
+    let mut pending = match PENDING_WAKE.try_lock() {
+        Ok(pending) => pending,
+        Err(_) => return,
+    };
+    if pending.is_empty() {
+        return;
+    }
+    let model = phoecord_plugins::translate::shared_translations();
+    let mut waiting = false;
+    let mut landed = false;
+    pending.retain(|&(id, asked)| {
+        let expired = frames::has_come(now, asked.wrapping_add(WAKE_LIMIT_MS));
+        if expired {
+            return false;
+        }
+        match model.get(id) {
+            Some(MessageTranslation::Translating) | None => {
+                waiting = true;
+                true
+            }
+            Some(_) => {
+                landed = true;
+                false
+            }
+        }
+    });
+    if !waiting && !landed {
+        return;
+    }
+    let last = WAKE_REFRESHED.load(Ordering::Relaxed);
+    let due = landed || last == 0 || frames::has_come(now, last.wrapping_add(WAKE_EVERY_MS));
+    if due {
+        // SAFETY: the caller's contract: the client's live window, outside a draw.
+        if unsafe { crate::hooks::element_rules::refresh::refresh_window(window) } {
+            WAKE_REFRESHED.store(now, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Marks the row of `message` dirty and asks for a frame once the translation has had time to
+/// start (P.96): a click in the client's hover bar runs outside the row's draw, so without
+/// this its "Translating…" and its pulse are not drawn until the next natural frame.
+///
+/// # Safety
+/// On the client's UI thread with its own `app`, outside a draw.
+pub unsafe fn wake_row(app: usize, message: u64) -> bool {
+    if let Ok(mut pending) = PENDING_WAKE.lock()
+        && !pending.iter().any(|&(id, _)| id == message)
+        && pending.len() < 32
+    {
+        pending.push((message, frames::now_ms()));
+    }
+    // The click listener was given the client's window: refresh it now, so every view (the
+    // cached message rows too) draws again at the next frame, without an entity id.
+    let live_window = crate::hooks::click::last_context().map(|(window, _)| window);
+    if let Some(window) = live_window.filter(|&w| w != 0) {
+        // SAFETY: a click runs on the client's UI thread, outside a draw.
+        unsafe { crate::hooks::element_rules::refresh::refresh_window(window) };
+    }
+    // The row's view entity is not always readable: the window refresh above is the fallback.
+    let Some(shared) = LIVE.get() else {
+        return false;
+    };
+    let (entity, window) = {
+        let inner = shared.lock();
+        (inner.entities.get(&message).copied(), inner.window)
+    };
+    let Some(entity) = entity else {
+        return false;
+    };
+    // SAFETY: the caller's contract; `entity` is an id the client gave this hook's renders.
+    let notified = unsafe { frames::notify(app, entity) };
+    if let Some(frames) = ROW_FRAMES.get() {
+        // SAFETY: on the UI thread, `window` the one the row was drawn in; the delayed asks
+        // redraw the row while Translate's answer is on its way (a few frames each, not a frame
+        // per millisecond: each is a callback per frame until its time comes).
+        for delay in [0, 150, 400, 1000, 2500, 5000, 9000] {
+            let result = if delay == 0 {
+                unsafe { frames.request_entity(&crate::hooks::ProcessMemory, window, entity) }
+            } else {
+                unsafe {
+                    frames.request_entity_in(
+                        &crate::hooks::ProcessMemory,
+                        window,
+                        entity,
+                        Duration::from_millis(delay),
+                    )
+                }
+            };
+            if result.is_err() {
+                break;
+            }
+        }
+    }
+    notified
+}
 
 /// Asks the client to draw again the rows of the messages whose marks a push just made deleted
 /// or edited ([`super::logger_marks::take_dirty`]), so a deletion is red within a frame instead
@@ -379,7 +499,8 @@ static LIVE: OnceLock<Arc<Shared>> = OnceLock::new();
 /// # Safety
 /// On the client's UI thread with its own `app`, outside a draw (a frame callback).
 pub unsafe fn repaint_marked(app: usize) -> usize {
-    let ids = super::logger_marks::take_dirty();
+    let mut ids = super::logger_marks::take_dirty();
+    ids.extend(super::translations::take_dirty());
     let Some(shared) = LIVE.get() else {
         return 0;
     };
@@ -392,12 +513,24 @@ pub unsafe fn repaint_marked(app: usize) -> usize {
             .filter_map(|id| inner.entities.get(id).copied())
             .collect()
     };
+    let repaints = REPAINTS.fetch_add(1, Ordering::Relaxed);
+    if repaints < 20 {
+        Logger::from_env().log(&format!(
+            "message rows: repaint: {} marked, {} with an entity",
+            ids.len(),
+            entities.len()
+        ));
+    }
     for &entity in &entities {
         // SAFETY: the caller's contract; ids the client gave this hook's renders.
         unsafe { frames::notify(app, entity) };
     }
     entities.len()
 }
+
+static REPAINTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static ENTITY_LOGGED: AtomicBool = AtomicBool::new(false);
+static NO_ENTITY_LOGGED: AtomicBool = AtomicBool::new(false);
 
 /// What the draws and the clicks share.
 pub struct Shared {
@@ -574,8 +707,8 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
     /// the earlier versions above it. Asks the body for them when it is found in the row (the
     /// earlier versions are then taken out of `plan`); else the row keeps both, as before. The
     /// red wrapper around the row stays either way, for a body its closures do not draw (a
-    /// cached one).
-    fn ask_body(&self, id: u64, out: usize, plan: &mut row_ui::RowPlan) {
+    /// cached one). Whether the body was asked.
+    fn ask_body(&self, id: u64, out: usize, plan: &mut row_ui::RowPlan) -> bool {
         let text = plan
             .around
             .and_then(|a| a.text)
@@ -583,21 +716,21 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
             .map(|rgb| Hsla::rgb(rgb, 1.0));
         if text.is_none() && plan.edits.is_none() && !plan.deleted {
             message_body::withdraw(id);
-            return;
+            return false;
         }
         let Some(layout) = message_body::layout() else {
             body_log(8, || {
                 "message rows: body: no body hook (its closures are not wrapped); red text and earlier versions on the row as before"
                     .into()
             });
-            return;
+            return false;
         };
         let Some(&image) = IMAGE.get() else {
             body_log(16, || {
                 "message rows: body: the client's image is not known; red text and earlier versions on the row as before"
                     .into()
             });
-            return;
+            return false;
         };
         let Some(found) = message_body::find_in_row(&self.memory, image, out, layout) else {
             message_body::withdraw(id);
@@ -605,7 +738,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
                 "message rows: body: the message's body was not found in its row; red text and earlier versions as before"
                     .into()
             });
-            return;
+            return false;
         };
         let Some(key) = message_body::key(&self.memory, found.lowered, layout.len) else {
             message_body::withdraw(id);
@@ -613,7 +746,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
                 "message rows: body: found in the row, but its value could not be read (or is empty); red text and earlier versions on the row as before"
                     .into()
             });
-            return;
+            return false;
         };
         let ask = message_body::Ask {
             message: id,
@@ -637,60 +770,126 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
                 )
             });
         }
+        true
     }
 
     /// MessageLogger's earlier versions right under the message's content, as in 1.0.4, or right
-    /// above it (`above`, `editStyle = "above"`, Vencord's place): the body's view element (in a
-    /// slot its parent owns, in the row's own element, which the list measures, so the row grows
-    /// by them) goes into a column with them, moved into the text's column
-    /// ([`header_name::place_beside`]). Never into the body itself (laid out later, it grew over
-    /// the header, live on 2.0.101321, 2026-12-13) and never into a reply's quoted preview (its
-    /// author's name or text drew them there, over the header: Luna, live on 1.0.6). Whether they
-    /// went there; else they go under the row.
-    fn place_by_body(&self, out: usize, edits: &Node, indent: f32, above: bool) -> bool {
-        let (Some(&image), Some(layout)) = (IMAGE.get(), message_body::layout()) else {
-            return false;
+    /// above it (`above`, `editStyle = "above"`, Vencord's place), and Translate's card right under
+    /// the message's content: the body's view element (in a slot its parent owns, in the row's own
+    /// element, which the list measures, so the row grows by them) goes into a column with them,
+    /// moved into the text's column ([`header_name::place_around`]). Never into the body itself
+    /// (laid out later, it grew over the header, live on 2.0.101321, 2026-12-13) and never into a
+    /// reply's quoted preview (its author's name or text drew them there, over the header: Luna,
+    /// live on 1.0.6). Returns whichever node could not be placed there; else they go under the
+    /// row.
+    fn place_by_body(
+        &self,
+        out: usize,
+        edits: Option<Node>,
+        translation: Option<Node>,
+        indent: f32,
+        above: bool,
+    ) -> (Option<Node>, Option<Node>) {
+        self.place_by_body_with(
+            out,
+            edits,
+            translation,
+            indent,
+            above,
+            message_body::layout(),
+        )
+    }
+
+    fn place_by_body_with(
+        &self,
+        out: usize,
+        edits: Option<Node>,
+        translation: Option<Node>,
+        indent: f32,
+        above: bool,
+        layout: Option<message_body::Layout>,
+    ) -> (Option<Node>, Option<Node>) {
+        if edits.is_none() && translation.is_none() {
+            return (None, None);
+        }
+        let (Some(&image), Some(layout)) = (IMAGE.get(), layout) else {
+            return (edits, translation);
         };
         if self.builders.styling.is_none() {
-            return false;
+            return (edits, translation);
         }
         let Some(body) = message_body::find_slot_in_row(&self.memory, image, out, layout) else {
-            edits_log(8, || {
-                "message rows: edits: the message's body is not in a slot of the row's own; the earlier versions go under the row"
-                    .into()
-            });
-            return false;
+            if edits.is_some() {
+                edits_log(8, || {
+                    "message rows: edits: the message's body is not in a slot of the row's own; the earlier versions go under the row"
+                        .into()
+                });
+            }
+            return (edits, translation);
         };
         let kit = KitDraw {
             builders: &self.builders,
             key_base: ROW_KEYS,
         };
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        let mut placed_edits = false;
+        let mut placed_translation = false;
+        if let Some(node) = edits.as_ref() {
+            // SAFETY: what `new` requires of the builders and of when this runs.
+            if let Some(child) = unsafe { self.indented(&kit, node, indent) } {
+                if above {
+                    before.push(child);
+                } else {
+                    after.push(child);
+                }
+                placed_edits = true;
+            }
+        }
+        if let Some(node) = translation.as_ref() {
+            // SAFETY: what `new` requires of the builders and of when this runs.
+            if let Some(child) = unsafe { self.indented(&kit, node, indent) } {
+                after.push(child);
+                placed_translation = true;
+            }
+        }
+        if before.is_empty() && after.is_empty() {
+            return (edits, translation);
+        }
         // SAFETY: what `new` requires of the builders and of when this runs; `body` was found in
-        // the element this render just made, in a slot its parent owns, and the drawn child is
+        // the element this render just made, in a slot its parent owns, and each drawn child is
         // used once.
         let placed = unsafe {
-            self.indented(&kit, edits, indent).map(|child| {
-                header_name::place_beside(&self.builders, &self.memory, body, &[child], above)
-            })
+            header_name::place_around(&self.builders, &self.memory, body, &before, &after)
         };
         match placed {
-            Some(Ok(true)) => {
-                edits_log(if above { 32 } else { 16 }, || {
-                    format!(
-                        "message rows: edits: {} the message's content (editStyle {}; the body at depth {}, parent vt+{:#x} @{:#x})",
-                        if above { "above" } else { "under" },
-                        if above { "above" } else { "below" },
-                        body.depth,
-                        body.parent_rva,
-                        body.offset
-                    )
-                });
-                true
+            Ok(true) => {
+                if placed_edits {
+                    edits_log(if above { 32 } else { 16 }, || {
+                        format!(
+                            "message rows: edits: {} (the body at depth {}, parent vt+{:#x} @{:#x})",
+                            if above {
+                                "above the message's text (editStyle above, a message without a header: its body is its text)"
+                            } else {
+                                "under the message's content"
+                            },
+                            body.depth,
+                            body.parent_rva,
+                            body.offset
+                        )
+                    });
+                }
+                (
+                    edits.filter(|_| !placed_edits),
+                    translation.filter(|_| !placed_translation),
+                )
             }
-            Some(Ok(false)) | None => false,
-            Some(Err(e)) => {
-                edits_log(4, || format!("message rows: edits: not placed ({e:?})"));
-                false
+            Ok(false) => (edits, translation),
+            Err(e) => {
+                if placed_edits {
+                    edits_log(4, || format!("message rows: edits: not placed ({e:?})"));
+                }
+                (edits, translation)
             }
         }
     }
@@ -780,6 +979,14 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> RowUiHook<M, S> {
     }
 }
 
+/// `editStyle = "above"`: whether the earlier versions go right above the message's body (its
+/// text, for a message without a header), from whether its build added the author's name
+/// ([`header_nodes::header_of`]). With a header, or when that is not known, they go under the
+/// content: on 2.0.x the body holds the header too, and above it they went over the name.
+fn above_over_body(header: Option<bool>) -> bool {
+    header == Some(false)
+}
+
 /// The wrapper's style for [`row_ui::Around`]'s text colour; `None` without one (the overlay
 /// style needs no wrapper: its tint is [`tint`]).
 fn around_style(around: row_ui::Around) -> Option<Style> {
@@ -860,11 +1067,36 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
             .source
             .channel(id)
             .or_else(|| mark.as_ref().map(|m| m.channel_id).filter(|&c| c != 0));
+        if let Some(channel) = channel {
+            LAST_CHANNEL.store(channel, Ordering::Relaxed);
+        }
         let now = Instant::now();
         let (mut plan, moving) = {
             let mut inner = self.shared.lock();
-            if let Some(entity) = frames::entity_of(&self.memory, call.cx) {
-                inner.note_entity(id, entity);
+            match frames::entity_of(&self.memory, call.cx)
+                .or_else(|| frames::entity_of(&self.memory, call.window))
+            {
+                Some(entity) => {
+                    if inner.entities.get(&id) != Some(&entity) {
+                        log_once(
+                            &ENTITY_LOGGED,
+                            &format!(
+                                "message rows: entity {entity:#x} recorded for message {id} (cx {:#x})",
+                                call.cx
+                            ),
+                        );
+                    }
+                    inner.note_entity(id, entity);
+                }
+                None => {
+                    log_once(
+                        &NO_ENTITY_LOGGED,
+                        &format!(
+                            "message rows: no entity for message {id} (cx {:#x})",
+                            call.cx
+                        ),
+                    );
+                }
             }
             if call.window != 0 {
                 inner.window = call.window;
@@ -916,6 +1148,7 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
         // body (which the closures lay out later) they grew it over the header instead (live on
         // 2.0.101321, 2026-12-13).
         let edits = plan.edits.take();
+        let translation = plan.translation.take();
         // A deleted message's pictures are under the row's cover ([`Composed::cover`], pushed
         // into PhoeCord's own root below): none is wrapped where the client keeps it. A picture
         // wrapped in its slot here crashed the client ("must call prepaint before paint",
@@ -937,18 +1170,45 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
                 super::media_tint::note_animated(&mark.current.content, &log);
             }
         }
+        // `editStyle = "above"` (Vencord's place, right above the text, under the header). On
+        // 2.0.x the body's element is the whole message, header and text, and its text is made
+        // of the client's own nodes inside it, out of reach when the body's closure returns
+        // ("the message's text was not found in its body", Stable 2.0.101652, 2026-12-18). Above
+        // the body they went over the author's name; put into the body above its content, with
+        // an invisible room kept above the body for them, they still went over the name and the
+        // room stayed an empty gap (1.3.7, live 2026-12-18). So the row places them itself, as
+        // `below` does, and never over a header: right above the body for a message without one
+        // (under another of its author's), whose body is its text; under its content otherwise.
+        let above = plan.edits_above && above_over_body(header_nodes::header_of(id));
+        if plan.edits_above && !above && edits.is_some() {
+            edits_log(64, || {
+                format!(
+                    "message rows: edits: editStyle above, but the row has a header ({}): its text is built inside the body, out of reach on 2.0.x; the earlier versions go under the content, never over the author's name",
+                    match header_nodes::header_of(id) {
+                        Some(true) => "its build added the author's name",
+                        _ =>
+                            "not known: no build of it was seen, or the header's name calls are not hooked",
+                    }
+                )
+            });
+        }
         self.ask_body(id, call.out, &mut plan);
         let kit = KitDraw {
             builders: &self.builders,
             key_base: ROW_KEYS,
         };
-        // Under the message's content (or above it, `editStyle = "above"`), else first under the
-        // row (in the text's column, as the lines below are): never above the row.
-        let above = plan.edits_above;
-        let edits = edits.filter(|edits| !self.place_by_body(call.out, edits, plan.indent, above));
+        // Under the message's content (or above its body), else first under the row (in the
+        // text's column, as the lines below are): never above the row. When `plan.hide` hides the
+        // client's element, keep the translation in `below` so it is not discarded with the body.
+        let (edits, translation) = if plan.hide && self.builders.styling.is_some() {
+            (edits, translation)
+        } else {
+            self.place_by_body(call.out, edits, translation, plan.indent, above)
+        };
         // SAFETY (each draw): what `new` requires of the builders and of when this runs.
         let below: Vec<Child> = edits
             .iter()
+            .chain(&translation)
             .chain(&plan.below)
             .filter_map(|node| unsafe { kit.draw(node) })
             .collect();
@@ -977,6 +1237,15 @@ impl<M: Memory + Send + Sync + 'static, S: RowSource> ViewHook for RowUiHook<M, 
     }
 }
 
+/// The channel of the last message row drawn, which is the open one: the list draws only what
+/// shows. `0` before any.
+static LAST_CHANNEL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The open channel as the rows last saw it, for a menu that does not carry one.
+pub fn last_channel() -> Option<u64> {
+    Some(LAST_CHANNEL.load(Ordering::Relaxed)).filter(|&c| c != 0)
+}
+
 static NOTIFY_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FRAME_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -997,6 +1266,9 @@ pub struct RowClicks {
     /// Opens AntiRickroll's window for a message (channel, message); called on the UI thread,
     /// so it must hand the work to another thread.
     rickroll: Box<dyn Fn(u64, u64) + Send + Sync>,
+    /// Takes a kept deleted message away (channel, message; P.101); called on the UI thread, so
+    /// it must hand the work to another thread.
+    remove_deleted: Box<dyn Fn(u64, u64) + Send + Sync>,
     /// What asks the window for a frame after the notify, so a click shows at once.
     frames: Option<Frames>,
 }
@@ -1012,6 +1284,7 @@ impl RowClicks {
             translate: Box::new(translate),
             dismiss: Box::new(dismiss),
             rickroll: Box::new(|_, _| {}),
+            remove_deleted: Box::new(|_, _| {}),
             frames: None,
         }
     }
@@ -1033,6 +1306,15 @@ impl RowClicks {
         self
     }
 
+    /// Where the hover button on a kept deleted message goes (channel, message; P.101).
+    pub fn with_remove_deleted(
+        mut self,
+        remove: impl Fn(u64, u64) + Send + Sync + 'static,
+    ) -> RowClicks {
+        self.remove_deleted = Box::new(remove);
+        self
+    }
+
     /// The click of `key` (less [`ROW_KEYS`]). Returns the view entity to notify, if the message
     /// was drawn.
     pub fn press(&self, key: usize) -> Option<u64> {
@@ -1043,13 +1325,17 @@ impl RowClicks {
                 RowAction::History(id) => inner.state.toggle_history(id),
                 RowAction::Reveal(id) => inner.state.toggle_revealed(id),
                 RowAction::Dismiss(id) => inner.motions.forget("tr", id),
-                RowAction::Translate { .. } | RowAction::Rickroll { .. } => {}
+                RowAction::Translate { .. }
+                | RowAction::Rickroll { .. }
+                | RowAction::RemoveDeleted { .. }
+                | RowAction::CopyTranslation { .. } => {}
             }
             let id = match action {
                 RowAction::History(id) | RowAction::Reveal(id) | RowAction::Dismiss(id) => id,
-                RowAction::Translate { message, .. } | RowAction::Rickroll { message, .. } => {
-                    message
-                }
+                RowAction::Translate { message, .. }
+                | RowAction::Rickroll { message, .. }
+                | RowAction::RemoveDeleted { message, .. }
+                | RowAction::CopyTranslation { message, .. } => message,
             };
             (action, inner.entities.get(&id).copied())
         };
@@ -1057,6 +1343,12 @@ impl RowClicks {
             RowAction::Dismiss(id) => (self.dismiss)(id),
             RowAction::Translate { message, channel } => (self.translate)(channel, message),
             RowAction::Rickroll { message, channel } => (self.rickroll)(channel, message),
+            RowAction::RemoveDeleted { message, channel } => {
+                (self.remove_deleted)(channel, message)
+            }
+            RowAction::CopyTranslation { text, .. } => {
+                crate::ui::clipboard::copy_text(&text);
+            }
             RowAction::History(_) | RowAction::Reveal(_) => {}
         }
         entity
@@ -1109,6 +1401,17 @@ pub unsafe fn add<M: Memory + Send + Sync + 'static, S: RowSource>(
     shared: Arc<Shared>,
 ) {
     let _ = LIVE.set(shared.clone());
+    if let Some(frames) = frames {
+        let _ = ROW_FRAMES.set(frames);
+        static WAKE_TASK: OnceLock<()> = OnceLock::new();
+        WAKE_TASK.get_or_init(|| {
+            crate::hooks::frames::add_task(|_app, window| {
+                // SAFETY: the watch chain runs on the client's UI thread, after a frame, with
+                // its own window.
+                unsafe { wake_on_frame(window) }
+            });
+        });
+    }
     // SAFETY: forwarded from the caller's contract.
     let hook =
         unsafe { RowUiHook::new(memory, builders, frames, strings, settings, source, shared) };
@@ -1263,6 +1566,16 @@ mod tests {
         );
     }
 
+    /// `editStyle = "above"`: right above the body only for a message whose build added no
+    /// author's name (no header: its body is its text); with a header, or not known, under the
+    /// content, never over the name.
+    #[test]
+    fn above_goes_over_the_body_only_without_a_header() {
+        assert!(above_over_body(Some(false)));
+        assert!(!above_over_body(Some(true)));
+        assert!(!above_over_body(None));
+    }
+
     /// "Text (red text)" picked: a deleted row gets no red layer at all, neither the overlay's
     /// tint nor the cover (which drew the overlay in the text style, 1.2.0 to 1.3.6).
     #[test]
@@ -1320,7 +1633,7 @@ mod tests {
         assert_ne!(out, ORIGINAL);
         assert_eq!(
             written(&stand_in::take()),
-            ["Hello", "Translated from French", "Dismiss"]
+            ["Hello", "Translated from French", "Copy", "Dismiss"]
         );
         let dismissed = Arc::new(Mutex::new(Vec::new()));
         let seen = dismissed.clone();
@@ -1808,5 +2121,125 @@ mod tests {
         });
         clicks.press(key);
         assert_eq!(*opened.lock().unwrap(), [(9, ID)]);
+    }
+
+    #[test]
+    fn translation_and_edits_are_placed_directly_around_the_message_body_slot() {
+        let base = TEST_IMAGE.as_ptr() as usize;
+        let (div_vt, body_vt) = test_image();
+        let layout = message_body::Layout {
+            name: base + 0x50,
+            name_len: 0x34,
+            len: 0x10,
+        };
+        let mut body_data = [0u64; 8];
+        body_data[layout.len / 8] = layout.name as u64;
+        body_data[layout.len / 8 + 1] = layout.name_len as u64;
+        let body_words = [0x77, body_data.as_ptr() as u64, body_vt, 0];
+
+        let mut root = vec![0u64; 0x108 / 8];
+        root[0xe0 / 8..0xe0 / 8 + 4].copy_from_slice(&body_words);
+        let original_out = [0x77, root.as_ptr() as u64, div_vt, 0];
+        let mut out = original_out;
+        let at = (&raw mut out) as usize;
+
+        let memory = Mixed {
+            words: Words::default(),
+            buffers: vec![
+                (base, 16 * 8),
+                (body_data.as_ptr() as usize, 8 * 8),
+                (root.as_ptr() as usize, 0x108),
+                (at, 32),
+            ],
+        };
+        let hook = unsafe {
+            RowUiHook::new(
+                memory,
+                stand_in::BUILDERS.with_styling(stand_in::STYLING),
+                None,
+                Localizer::new("en"),
+                RowSettings::default(),
+                Fixed(None, None, None),
+                Shared::new(false),
+            )
+        };
+        let shared = Shared::new(false);
+        let mut inner = shared.lock();
+        let Inner {
+            motions, actions, ..
+        } = &mut *inner;
+        let tr = Localizer::new("en");
+        let now = Instant::now();
+        let time = |_: &str| None;
+        let mut ctx = Ctx {
+            motions,
+            actions,
+            now,
+            tr: &tr,
+            time: &time,
+            clickable: true,
+        };
+        let shown = MessageTranslation::Translated {
+            text: "Hello".into(),
+            source_language: "Portuguese".into(),
+        };
+        let plan = row_ui::plan(
+            &row_ui::Row {
+                id: ID,
+                mark: None,
+                translation: Some(&shown),
+                channel: Some(9),
+                fake: None,
+                rickroll: None,
+                role_color: None,
+            },
+            &RowSettings {
+                text_column: 72.0,
+                ..RowSettings::default()
+            },
+            &RowState::default(),
+            &mut ctx,
+        );
+        drop(inner);
+
+        stand_in::take();
+        stand_in::take_raw();
+        let edits = Some(Node::text("helo (edited)", Tone::Muted, Size::Body));
+        let (left_edits, left_tr) =
+            hook.place_by_body_with(at, edits, plan.translation, 72.0, true, Some(layout));
+        assert!(left_edits.is_none());
+        assert!(left_tr.is_none());
+
+        let calls = stand_in::take();
+        let texts = written(&calls);
+        assert_eq!(
+            texts,
+            [
+                "helo (edited)",
+                "Hello",
+                "Translated from Portuguese",
+                "Copy",
+                "Dismiss"
+            ]
+        );
+        // The body's slot now points at the wrapper column containing [edits, body, translation].
+        assert_ne!(root[0xe0 / 8..0xe0 / 8 + 4], body_words);
+        assert!(
+            calls
+                .iter()
+                .any(|c| matches!(c, stand_in::Call::Push { child, .. } if *child == body_words))
+        );
+        // The outer row element itself was not replaced.
+        assert_eq!(out, original_out);
+        // Both children were indented into the text column.
+        assert!(
+            stand_in::take_raw()
+                .iter()
+                .filter(
+                    |(style, _)| crate::hooks::style::stand_in::padding_left(style) == Some(72.0)
+                )
+                .count()
+                >= 2
+        );
     }
 }

@@ -251,6 +251,27 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ),
     ("light", include_str!("../../../../themes/light.toml")),
     ("midnight", include_str!("../../../../themes/midnight.toml")),
+    (
+        "catppuccin-latte",
+        include_str!("../../../../themes/catppuccin-latte.toml"),
+    ),
+    (
+        "catppuccin-frappe",
+        include_str!("../../../../themes/catppuccin-frappe.toml"),
+    ),
+    (
+        "catppuccin-macchiato",
+        include_str!("../../../../themes/catppuccin-macchiato.toml"),
+    ),
+    (
+        "catppuccin-mocha",
+        include_str!("../../../../themes/catppuccin-mocha.toml"),
+    ),
+    (
+        "clearvision",
+        include_str!("../../../../themes/clearvision.toml"),
+    ),
+    ("system24", include_str!("../../../../themes/system24.toml")),
 ];
 
 /// The files the shipped themes' `[elements]` read, as `(path in the themes folder, bytes)`:
@@ -321,6 +342,15 @@ pub const SHIPPED_FILES: &[(&str, &[u8])] = &[
         "fonts/MidnightMoon.ttf",
         include_bytes!("../../../../themes/fonts/MidnightMoon.ttf"),
     ),
+    // system24's font: DM Mono, SIL OFL 1.1, `LICENSES/OFL-dm-mono.txt`.
+    (
+        "fonts/DMMono-Regular.ttf",
+        include_bytes!("../../../../themes/fonts/DMMono-Regular.ttf"),
+    ),
+    (
+        "fonts/DMMono-Medium.ttf",
+        include_bytes!("../../../../themes/fonts/DMMono-Medium.ttf"),
+    ),
 ];
 
 /// Writes each of [`SHIPPED_FILES`] that `dir` lacks or holds other bytes for, and returns their
@@ -374,6 +404,11 @@ const PREVIOUS: &[(&str, &[&str])] = &[
     (
         "midnight",
         &[
+            "aa1975de6f9935541e6855cfb4e8205cd0afc415598395124cf287fd3c497155",
+            "7db5a627c40df538633ca85247189cb12635769a95f0eff284dad907ffefc0df",
+            "83a739e915080351b303cc615be4ab1d89eb48e48f4c1ef9512a3b73874e1f7c",
+            "2256beb2c724093bd8e8fd4f9eb34a0dd3a63641dcffbf46c517e154dcc3b0b3",
+            "b01522834d92c60aa0f117bb9b11a4ea08636ef54b6ee1d5e526bede782ad4fe",
             "3bee10e2a86595d3ab33d70253b27224c425dc9b97b24e8213f8d513086abea1",
             "97007b0a90c0e45874ed1114a6f77345465afb2011e4d11bb636fcdc104d6957",
             "9e405180039bdc873d591626aea61dfa4c685f9672c592e921c2926d8c0b32f8",
@@ -390,6 +425,40 @@ const PREVIOUS: &[(&str, &[&str])] = &[
             "fe4b8167794176dbf49c3c74013e84b48872266c3a31139821abb31518486f57",
             "82ac4269b76ed4f47a7014aef8e97d768117c2815d3598bcf7f71ae24ed1eb86",
             "99d1ea1c2b237f9f5c002e5763814d03adbdbbaebe1aefbdd9b9dd6b9fb16d68",
+            "da517864749cfc92f3d19613472330de44a0fb83ddb0d62f44f684dcaf39bd9e",
+        ],
+    ),
+    // Catppuccin, new in the release after 1.3.8.
+    (
+        "catppuccin-latte",
+        &["5e9fb139c4ca4cf2b26cb4158683186a43213889216cb30a9c0fbc3aec05b5e5"],
+    ),
+    (
+        "catppuccin-frappe",
+        &["e26c8c5725f8a4764e337dc41acbf43cd258ca34dcfc366aa9db00ed02a9748a"],
+    ),
+    (
+        "catppuccin-macchiato",
+        &["7e9527e11f4f57afa1264936f4f7c927e4dfb9bf784fd2a6363651fd7774da21"],
+    ),
+    (
+        "catppuccin-mocha",
+        &["54eff37b432a0af65da918fd8fe6ed44f44c55af70e6cf2ac4ab4e99ade872bb"],
+    ),
+    // ClearVision, new in the release after 1.3.8.
+    (
+        "clearvision",
+        &[
+            "b1fb06c95e229a58557e0b7965625db92aa2aac45507e49fb2cb8a1166b66e64",
+            "b332bbeb67dc5ee096025fe141fd4b443788927cfc05ca586154eca0a8f1253f",
+        ],
+    ),
+    // system24, new in the release after 1.3.8.
+    (
+        "system24",
+        &[
+            "514198b12c4b9f27da16d895ab5e339d4e6dbc02be206bee29ca7bcf5d11b804",
+            "c788687bec10ff39861d10388e5a09db077750be4c439c00ab12004ffcf788bf",
         ],
     ),
 ];
@@ -777,7 +846,7 @@ mod tests {
         let dir = base.join("themes");
         assert_eq!(
             load_missing(&dir).unwrap(),
-            ["default", "high-contrast", "light", "midnight"]
+            SHIPPED.iter().map(|(id, _)| *id).collect::<Vec<_>>()
         );
         let listed = page(&dir, &base.join("theme.toml"));
         assert_eq!(

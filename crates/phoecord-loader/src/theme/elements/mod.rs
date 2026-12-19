@@ -7,8 +7,9 @@
 //! A mistake costs what it costs in CSS: the declaration, rule or at-rule is left out and named
 //! with its line in [`Elements::problems`], and the rest loads.
 //!
-//! Adapted from Sunbird's `crates/themes/src/elements/mod.rs` (EUPL-1.2, reused under its GPL-3.0
-//! compatibility clause). PhoeCord has no Quick CSS and no `@param`; the variables `var()` reads
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//!
+//! PhoeCord has no Quick CSS and no `@param`; the variables `var()` reads
 //! are the theme's `[colors]` tokens under the CSS's own `:root` / `.theme-dark` /
 //! `.theme-light` ones.
 

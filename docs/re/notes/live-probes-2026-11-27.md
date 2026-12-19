@@ -1,6 +1,6 @@
 # Live research probes, 2026-11-27 (Phoenix 0.1.0.2208)
 
-Method: one DLL loaded with `--also-inject` next to Sunbird, through the proxy. int3 on each target, restore the byte, single-step, re-arm; RtlVirtualUnwind for call stacks; hit rates every 2 s. Armed 9-11 ms after injection in passes 2b and 3 (before the gateway connects). Sources: `probes/rprobe/pass1.rs`, `pass3.rs`; logs next to them. Owner at the client in pass 1 (typing, profile popout, modal, image viewer, scrolling images).
+Method: one DLL loaded with `--also-inject` next to the reference mod, through the proxy. int3 on each target, restore the byte, single-step, re-arm; RtlVirtualUnwind for call stacks; hit rates every 2 s. Armed 9-11 ms after injection in passes 2b and 3 (before the gateway connects). Sources: `probes/rprobe/pass1.rs`, `pass3.rs`; logs next to them. Owner at the client in pass 1 (typing, profile popout, modal, image viewer, scrolling images).
 
 ## 1. "Which vtable slot renders" — the records are not render entries
 - Pass 1 armed fn0/fn1 of TitleBarModel (both records), ComposerView, ShellUserPopout (+fn2), ShellModals (both), VideoView (2), PermissionWatch (2), RailModel.

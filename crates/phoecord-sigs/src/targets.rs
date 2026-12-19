@@ -26,6 +26,7 @@ use crate::{
         member_header::MemberHeader,
         mention_avatars::MentionAvatars,
         mosaic::Mosaic,
+        reactions::BurstToggle,
         settings_page::SettingsPageFns,
         system_badge::TrayIcon,
         text_selection::TextSelection,
@@ -121,6 +122,11 @@ pub struct Targets {
     /// The picker's GIF send (`locate::gif_send`), which GifPaste takes. Kept apart from
     /// [`Targets::report`] like `tweaks`.
     pub gif_send: Found<usize>,
+    /// The reaction picker's Super Reaction toggle (`locate::reactions::burst_toggle`), `model`
+    /// as an RVA; SuperReactionTweaks (P.45) turns it on. Kept apart from [`Targets::report`]
+    /// like `tweaks`.
+    #[serde(default = "burst_toggle_not_run")]
+    pub burst_toggle: Found<BurstToggle>,
     /// The join functions a sidebar voice channel click reaches (`locate::voice_join`), as RVAs;
     /// VoiceChatDoubleClick (P.74) skips a single click. Kept apart from [`Targets::report`] like
     /// `tweaks`.
@@ -187,6 +193,12 @@ pub struct Targets {
     /// `builder`. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "member_header_not_run")]
     pub member_header: Found<MemberHeader>,
+    /// The message hover bar's builder, wrapper, native button builder and append
+    /// (`locate::hover_bar::hover_bar`), as RVAs plus the message id offset and icon index;
+    /// Translate's button in the native hover bar (P.96) detours `build` and `wrap`. Kept apart
+    /// from [`Targets::report`] like `tweaks`.
+    #[serde(default = "hover_bar_not_run")]
+    pub hover_bar: Found<crate::locate::hover_bar::HoverBar>,
     /// The builder of the media viewer's start for an avatar (`locate::media_viewer`), `build` as
     /// an RVA, and where its flags sit; ViewIcons (P.1) turns copy and save on once it returns.
     /// Kept apart from [`Targets::report`] like `tweaks`.
@@ -234,13 +246,13 @@ pub struct Targets {
     #[serde(default = "build_expiry_not_run")]
     pub build_expiry: Found<crate::locate::build_expiry::BuildExpiry>,
     /// GPUI's container layout and the window's element ID stack (`locate::elements`, from
-    /// Sunbird's element rules): `layout.div_layout` and `layout.children_layout` as RVAs, the
+    /// The reference mod's element rules): `layout.div_layout` and `layout.children_layout` as RVAs, the
     /// rest offsets. The element ID recorder (`hooks::element_ids`) hooks `div_layout` while it
     /// records. Kept apart from [`Targets::report`] like `tweaks`.
     #[serde(default = "element_ids_not_run")]
     pub element_ids: Found<ElementIds>,
     /// Everything the element rules engine hooks and writes (`locate::elements::element_rules`,
-    /// from Sunbird's element rules): its code addresses ([`ElementRules::code`]) as RVAs, the
+    /// from the reference mod's element rules): its code addresses ([`ElementRules::code`]) as RVAs, the
     /// rest offsets; `svg`, `nodes` and `paints` each may miss alone. Kept apart from
     /// [`Targets::report`] like `element_ids`.
     #[serde(default = "element_rules_not_run")]
@@ -275,6 +287,10 @@ fn element_ids_not_run() -> Found<ElementIds> {
 }
 
 fn text_selection_not_run() -> Found<TextSelection> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn burst_toggle_not_run() -> Found<BurstToggle> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -315,6 +331,10 @@ fn avatar_viewer_not_run() -> Found<AvatarViewer> {
 }
 
 fn member_header_not_run() -> Found<MemberHeader> {
+    Err("not located by this locator code".to_owned())
+}
+
+fn hover_bar_not_run() -> Found<crate::locate::hover_bar::HoverBar> {
     Err("not located by this locator code".to_owned())
 }
 
@@ -850,6 +870,7 @@ impl Targets {
             collapse_channels: Err(not_x86()),
             sound_play: Err(not_x86()),
             gif_send: Err(not_x86()),
+            burst_toggle: Err(not_x86()),
             voice_join: Err(not_x86()),
             ctrl_enter: Err(not_x86()),
             text_selection: Err(not_x86()),
@@ -866,6 +887,7 @@ impl Targets {
             avatar_viewer: Err(not_x86()),
             mention_avatars: Err(not_x86()),
             member_header: Err(not_x86()),
+            hover_bar: Err(not_x86()),
             image_into_any: Err(not_x86()),
             view_renders: Vec::new(),
             table: Vec::new(),
@@ -971,6 +993,10 @@ impl Targets {
             collapse_channels: crate::locate::channel::channel_sidebar(ix).map(|cs| rva(cs.column)),
             sound_play: crate::locate::sounds::play(ix).map(rva),
             gif_send: crate::locate::gif_send::send(ix).map(rva),
+            burst_toggle: crate::locate::reactions::burst_toggle(ix).map(|t| BurstToggle {
+                model: rva(t.model),
+                ..t
+            }),
             voice_join: crate::locate::voice_join::voice_join(ix).map(|v| VoiceJoin {
                 joins: v.joins.into_iter().map(rva).collect(),
                 ..v
@@ -1062,6 +1088,17 @@ impl Targets {
                 builder: rva(h.builder),
                 theme: rva(h.theme),
                 ..h
+            }),
+            hover_bar: crate::locate::hover_bar::hover_bar(ix).map(|h| {
+                crate::locate::hover_bar::HoverBar {
+                    build: rva(h.build),
+                    wrap: rva(h.wrap),
+                    button: rva(h.button),
+                    interactivity: rva(h.interactivity),
+                    append: rva(h.append),
+                    message_id: h.message_id,
+                    icon: h.icon,
+                }
             }),
             avatar_viewer: crate::locate::media_viewer::avatar_viewer(ix).map(|v| AvatarViewer {
                 build: rva(v.build),
@@ -1160,6 +1197,13 @@ impl Targets {
                 self.gif_send
                     .as_ref()
                     .map(|&v| format!("{v:#010x}"))
+                    .map_err(Clone::clone),
+            ),
+            (
+                "burst_toggle",
+                self.burst_toggle
+                    .as_ref()
+                    .map(|t| format!("{t:x?}"))
                     .map_err(Clone::clone),
             ),
             (
@@ -1291,6 +1335,24 @@ impl Targets {
                         format!(
                             "header builder {:#010x} ({} args, theme lookup {:#010x}), item builder {:#010x}",
                             h.builder, h.args, h.theme, h.items
+                        )
+                    })
+                    .map_err(Clone::clone),
+            ),
+            (
+                "hover_bar",
+                self.hover_bar
+                    .as_ref()
+                    .map(|h| {
+                        format!(
+                            "build {:#010x}, wrap {:#010x}, button {:#010x}, append {:#010x}, interactivity {:#010x}, message id +{:#x}, icon {:#x}",
+                            h.build,
+                            h.wrap,
+                            h.button,
+                            h.append,
+                            h.interactivity,
+                            h.message_id,
+                            h.icon
                         )
                     })
                     .map_err(Clone::clone),

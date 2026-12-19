@@ -133,7 +133,7 @@ On 2208 the mosaic function is the 0x5628b67 of the offline notes (it uses
 `mosaicclip-message-notice` and calls `media-tile-{}-{}`), so that note's
 "embed images" reading was wrong.
 
-Run on 0.1.0.2498 (test account, sandboxed config and data, Sunbird's
+Run on 0.1.0.2498 (test account, sandboxed config and data, the reference mod's
 `phoenix.dll`, no probe): the log shows `no_mosaic: patched`. A message with
 several images shows them one under another, each at its own size. The
 client stayed up and the log shows no errors.

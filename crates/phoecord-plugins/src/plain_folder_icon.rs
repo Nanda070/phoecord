@@ -3,7 +3,7 @@
 //!
 //! Phoenix draws a collapsed folder's server icons in native code: the loader detours the
 //! function that lays them out (`phoecord_loader::hooks::plain_folder_icon`, structural locator
-//! `phoecord_sigs::locate::folder_icon`, ported from Sunbird), draws the folder with no server
+//! `phoecord_sigs::locate::folder_icon`, ported from the reference mod), draws the folder with no server
 //! and adds the client's own folder picture. This plugin is the switch, and reacts to no
 //! traffic.
 //!

@@ -6,9 +6,14 @@
 //! 0.1.0.2498): a log or redaction string only that code loads, who calls whom, and the shape of a
 //! function's opening. Nothing here is a byte pattern of one build.
 
+use std::collections::HashMap;
+
 use crate::{
     Found,
-    index::{Func, Index, Op, Step, Value},
+    index::{
+        Func, Index, Op, Step, Value,
+        flow::{self, Val},
+    },
     one,
 };
 
@@ -158,7 +163,46 @@ pub fn gateway_send(ix: &Index<'_>) -> Found<usize> {
     found.dedup();
     found.retain(|&callee| ix.func(callee).is_ok_and(|func| writes_op_key(&func)));
     one("gateway frame encoder", &found)
+        .or_else(|why| {
+            encoder_before_send_text(ix, &sender).map_err(|second| format!("{why}; {second}"))
+        })
         .map_err(|why| format!("{sender:?} calls {encoder:#x} only once; {why}"))
+}
+
+/// The encoder as the connection loop's callee whose output it hands `send_text` as its frame
+/// right after, at two sites or more. Canary 2.0.101978 encodes through a dispatcher on the
+/// command's kind, which writes no `"op"` key itself.
+fn encoder_before_send_text(ix: &Index<'_>, sender: &Func<'_>) -> Found<usize> {
+    let send_text = gateway_send_text(ix)?;
+    let out = ix.isa.slot().ok_or("no return slot register")?;
+    let frame = arg(ix, 2)?;
+    let mut sites = HashMap::<usize, usize>::new();
+    for caller in sender.callers().iter() {
+        let mut last = None;
+        flow::walk(ix.isa, &caller.flat_steps(), |_, step, regs| {
+            let Op::Call(callee) = step.op else {
+                return;
+            };
+            if callee == send_text
+                && let Some((encoder, slot)) = last
+                && regs[usize::from(frame)] == Val::Stack(slot)
+            {
+                *sites.entry(encoder).or_default() += 1;
+            }
+            last = match regs[usize::from(out)] {
+                Val::Stack(slot) if callee != send_text && ix.image.is_function(callee) => {
+                    Some((callee, slot))
+                }
+                _ => None,
+            };
+        });
+    }
+    let found = sites
+        .into_iter()
+        .filter(|&(_, count)| count >= 2)
+        .map(|(encoder, _)| encoder)
+        .collect::<Vec<_>>();
+    one("encoder before send_text", &found)
 }
 
 /// Whether `func` stores the two bytes `op` (the frame's first key) as a 16-bit immediate.

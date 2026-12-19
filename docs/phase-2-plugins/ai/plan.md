@@ -142,7 +142,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** the live run (2.5.1).
 
-### P.33. GifPaste (owner: Nanda, ported from Sunbird in 2.4.31; 1.x)
+### P.33. GifPaste (owner: Nanda, ported from the reference mod in 2.4.31; 1.x)
 
 **Left:** everything. **Where:** chat input, message rows, reactions, pickers. **From:** 3.2.1.
 
@@ -290,7 +290,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.67. PlainFolderIcon (owner: meeeooooowwwwwww, fix on 2.0.x: matvee; 1.x)
 
-**Done:** `plain_folder_icon`: sigs' `folder_icon::checked` (the folder grid ported from Sunbird, checked for Win64's ten or twelve arguments) is `Targets.folder_grid`, with `BlobMask::layer`, `ImageSource::from(&str)` and the client's drop of a layer's `ImageSource` (`drop_source`, read from `layer`'s unwind funclets on Windows x64). The grid returns a finished element, not the `BlobMask` it builds inside (it hands the mask to the element builders, with the badge), so the first version, which called the grid with a server count of 0 and pushed a layer onto its return slot, wrote into memory that was no mask and crashed Discord 2.0.101321 at start (0xC0000409, #727). `hooks::plain_folder_icon` now detours the grid only to mark its thread as inside it, and `BlobMask::layer`: inside the grid the first server's layer is dropped and one image layer of `icons/Folder.svg`, 24 px in the middle of the 48 px folder, is pushed in its place; the other servers' layers are dropped and not pushed. Found on 0.1.0.2498 and Stable 2.0.101321 (`real_builds`), not on 0.1.0.2208. The 2.0.x off guard is removed. Stand-in tests.
+**Done:** `plain_folder_icon`: sigs' `folder_icon::checked` (the folder grid ported from the reference mod, checked for Win64's ten or twelve arguments) is `Targets.folder_grid`, with `BlobMask::layer`, `ImageSource::from(&str)` and the client's drop of a layer's `ImageSource` (`drop_source`, read from `layer`'s unwind funclets on Windows x64). The grid returns a finished element, not the `BlobMask` it builds inside (it hands the mask to the element builders, with the badge), so the first version, which called the grid with a server count of 0 and pushed a layer onto its return slot, wrote into memory that was no mask and crashed Discord 2.0.101321 at start (0xC0000409, #727). `hooks::plain_folder_icon` now detours the grid only to mark its thread as inside it, and `BlobMask::layer`: inside the grid the first server's layer is dropped and one image layer of `icons/Folder.svg`, 24 px in the middle of the 48 px folder, is pushed in its place; the other servers' layers are dropped and not pushed. Found on 0.1.0.2498 and Stable 2.0.101321 (`real_builds`), not on 0.1.0.2208. The 2.0.x off guard is removed. Stand-in tests.
 
 **Update 2026-12-16:** the picture was almost black on a dark theme (an image layer has no tint), so a closed folder is now drawn with the folder renderer's own glyph builder (`FolderGrid::glyph`, found structurally on 0.1.0.2498, 2.0.101321 and 2.0.101652), in the folder's colour; the grid is entered through a stub that keeps the renderer's frame, which is checked, and a panic trips the breaker for good. The picture swap (with the icon resolver hooked, as servers without an icon never push a layer) stays as the fallback, and `PHOECORD_PLAIN_FOLDER_PICTURE` forces it for diagnosis. **Checked live on 2.0.101652 (2026-12-16):** a closed folder of two servers shows the open folder's blue glyph, opening and closing it twice does not crash.
 
@@ -326,7 +326,7 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 ### P.74. VoiceChatDoubleClick (owner: Nanda, main session; 1.x)
 
-**Done:** `voice_chat_double_click` (off by default; `windowMs` 500, `showHint` false): the locator `locate::voice_join` (Sunbird's, EUPL-1.2) finds the join a sidebar click reaches, the loader's `hooks::voice_join` detours it and joins only on a second click on the same channel inside the window; stand-in tests for the locator and the click logic.
+**Done:** `voice_chat_double_click` (off by default; `windowMs` 500, `showHint` false): the locator `locate::voice_join` (the reference mod's, EUPL-1.2) finds the join a sidebar click reaches, the loader's `hooks::voice_join` detours it and joins only on a second click on the same channel inside the window; stand-in tests for the locator and the click logic.
 
 **Left:** the live run (2.5.1) on Stable and Canary; the hint toast shows only when the loader runs in the client's process. **Where:** voice, calls, sounds. **From:** 3.2.5.
 
@@ -358,9 +358,9 @@ Each task is one plugin (or the named rest of one). One task per PR; commit as y
 
 **Left:** the icon or dots in the channel list while someone types (the data and `/phoecord typing` are done); needs a GPUI decoration on the channel row. **Where:** channel list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
 
-### P.81. MemberCount (owner: Nanda, Claude session, port from Sunbird; v1.0)
+### P.81. MemberCount (owner: Nanda, Claude session, port from the reference mod; v1.0)
 
-**Left:** the live run (2.5.1) of the counts under the server list's tooltip (done 2026-12-13, ported from Sunbird: `hooks/server_tooltip.rs` on the view wrap, the `server_tooltip` locator, `members.get` over the pipe); the member list's counters are not done. **Where:** server rail tooltip, member list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
+**Left:** the live run (2.5.1) of the counts under the server list's tooltip (done 2026-12-13, ported from the reference mod: `hooks/server_tooltip.rs` on the view wrap, the `server_tooltip` locator, `members.get` over the pipe); the member list's counters are not done. **Where:** server rail tooltip, member list. **From:** 2.4.27 (its source code needs a GPUI layer PhoeCord does not have, so it is written here).
 
 ### P.82. UserVoiceShow (owner: buslan; v1.0)
 

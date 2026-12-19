@@ -15,9 +15,9 @@
 //! Switching it on: `[plugins.member_count] enabled = true`, or `/phoecord toggle member_count`.
 //! Then `/phoecord members [server]` lists every server, or one (id or part of its name).
 //!
-//! On screen (P.81, ported from Sunbird's `member-count`, EUPL-1.2; Copyright (c) its authors):
+//! On screen (P.81; third-party code, EUPL-1.2: see LICENSES/):
 //! the server list's tooltip shows the online and total counts under its line
-//! (`phoecord-loader/src/hooks/server_tooltip.rs`), read through [`shared_counts`]. Sunbird asks
+//! (`phoecord-loader/src/hooks/server_tooltip.rs`), read through [`shared_counts`]. The reference mod asks
 //! `GET /users/@me/guilds?with_counts=true` (`approximate_member_count` and
 //! `approximate_presence_count` of every server, 200 a page) and keeps the answer 5 minutes; so
 //! does this plugin, on a timer of its own, where the host has network. Those counts win over the
@@ -38,7 +38,7 @@ const EXTRA_EVENTS: &[&str] = &["PRESENCE_UPDATE"];
 /// Online users kept per guild at most.
 const ONLINE_CAP: usize = 50_000;
 /// The timer that asks for the counts, and when it first runs after the first event (the client
-/// is still starting) and how often it runs after that (Sunbird keeps the counts 5 minutes).
+/// is still starting) and how often it runs after that (the reference mod keeps the counts 5 minutes).
 const TICK_TAG: &str = "member_count_counts";
 const FIRST_MS: u64 = 5_000;
 const EVERY_MS: u64 = 5 * 60_000;

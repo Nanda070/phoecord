@@ -1,4 +1,4 @@
-//! For testers, on the main screen (macOS): the "verbose logs" switch and "Collect logs".
+//! For testers, on the main screen: the "verbose logs" switch and "Collect logs".
 
 use crate::app::{App, button_row};
 use crate::backend::Msg;
@@ -10,9 +10,9 @@ use phoecord_installer::system::Os;
 use std::path::PathBuf;
 
 impl App {
-    /// The switch and the button, on macOS only.
+    /// The switch and the button, on macOS and Windows.
     pub(crate) fn testers_logs(&mut self, ui: &mut egui::Ui) {
-        if Os::current() != Os::MacOs {
+        if !matches!(Os::current(), Os::MacOs | Os::Windows) {
             return;
         }
         ui.add_space(theme::S5);
@@ -53,11 +53,17 @@ impl App {
                         .map_err(|e| format!("{e:#}"))
                 })
                 .inspect(|zip| {
-                    // Shows the file in Finder, ready to be dragged into a chat.
-                    let _ = std::process::Command::new("/usr/bin/open")
-                        .arg("-R")
-                        .arg(zip)
-                        .status();
+                    // Shows the file in Finder or Explorer, ready to be dragged into a chat.
+                    if cfg!(windows) {
+                        let _ = std::process::Command::new("explorer")
+                            .arg(format!("/select,{}", zip.display()))
+                            .status();
+                    } else {
+                        let _ = std::process::Command::new("/usr/bin/open")
+                            .arg("-R")
+                            .arg(zip)
+                            .status();
+                    }
                 });
             backend.send(Msg::LogsCollected(result));
         });

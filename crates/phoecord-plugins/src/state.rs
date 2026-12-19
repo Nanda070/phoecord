@@ -267,7 +267,7 @@ pub enum VoiceChange {
 
 impl VoiceStates {
     /// `READY_SUPPLEMENTAL` carries the servers' calls on current gateways, `PASSIVE_UPDATE_V2`
-    /// the changes in servers that are not open (as Sunbird's voice-indicator reads them).
+    /// the changes in servers that are not open (as the reference mod voice-indicator reads them).
     pub const EVENTS: &'static [&'static str] = &[
         "READY",
         "READY_SUPPLEMENTAL",
@@ -631,6 +631,10 @@ impl<K: Copy + Eq + std::hash::Hash, V> Bounded<K, V> {
 
     pub fn keys(&self) -> impl Iterator<Item = &K> {
         self.items.keys()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
+        self.items.iter().map(|(k, (_, v))| (k, v))
     }
 
     pub fn len(&self) -> usize {

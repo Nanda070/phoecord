@@ -14,13 +14,15 @@
 //!    remembered (the plugin was switched on in between), to the last path part of
 //!    `uploaded_filename`. So both places agree.
 //!
-//! From Sunbird `plugins/anonymise-file-names` (EUPL-1.2; authors sh-ayu, amaanq, RedBoardDev;
-//! taken with the owner's leave, 2026-12-12) come three things Vencord's plugin does not have:
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//! (Authors of the reference mod plugin: sh-ayu, amaanq, RedBoardDev.)
+//!
+//! Three things Vencord's plugin does not have:
 //! the `prefix` setting (ASCII letters, digits, `-` and `_`, at most 64, put before every
 //! generated name), the same rename on `PATCH /channels/{id}/messages/{id}` (an edit that adds
 //! an attachment), and dropping `attachments[].title` in the message, which would otherwise
 //! show the original name in place of the new `filename`. The timestamp method is also
-//! strictly increasing (Sunbird), so two files of one upload never share a name. Sunbird has no
+//! strictly increasing, so two files of one upload never share a name. The reference mod has no
 //! per-file toggle either (its only on/off is turning the plugin off), so Vencord's toggle
 //! button stays unported (it patches the client's upload dialog).
 //!
@@ -139,7 +141,7 @@ struct Settings {
     prefix: String,
 }
 
-/// Sunbird: Discord keeps ASCII letters, digits, `-` and `_` in cloud upload keys; at most 64.
+/// The reference mod: Discord keeps ASCII letters, digits, `-` and `_` in cloud upload keys; at most 64.
 fn sanitize_prefix(raw: &str) -> String {
     raw.chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
@@ -336,7 +338,7 @@ impl Plugin for AnonymiseFileNames {
                 *slot = slot.str_like(&new);
                 changed = true;
             }
-            // Sunbird: a `title` would show the original name instead of `filename`.
+            // The reference mod: a `title` would show the original name instead of `filename`.
             if a.remove("title") {
                 changed = true;
             }

@@ -32,8 +32,7 @@
 //! know is left as the client made it. Nothing is written at a guessed offset: anything
 //! that does not decode turns off this hook only.
 //!
-//! The design and parts of the code are adapted from EUPL-1.2 code (its licence text is in
-//! `LICENSES/`), reused under its GPL-3.0 compatibility clause.
+//! Third-party code (EUPL-1.2): see LICENSES/.
 
 use crate::theme::Theme;
 use crate::theme::tint::{self, Tint};

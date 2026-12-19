@@ -43,7 +43,7 @@ Tested on fake memory (7 tests, clippy clean). Not run on Phoenix yet.
 1. Check out jinjer's branch `feat/user-names-2-3-13` (`2146fcd6` or later). Copy `names_probe.rs` to `crates/phoecord-loader/src/hooks/` and run `git apply entry-and-mod.patch`. Not for commit.
 2. In `config.toml`, set `[plugins.show_me_your_name] enabled = true`. It records the message authors.
 3. Run `cargo build --release -p phoecord-loader -p phoecord-cli`, then copy `target/release/phoecord_loader.dll` to `target/release/version.dll`.
-4. Set `PHOECORD_RE_NAMES=1`, then run `target/release/phoecord.exe launch --channel phoenix --also-inject <Sunbird's dll>`.
+4. Set `PHOECORD_RE_NAMES=1`, then run `target/release/phoecord.exe launch --channel phoenix --also-inject <the reference mod dll>`.
 5. In Phoenix, the same as the v2 run:
    - open a server channel **fresh** and scroll up;
    - send two or three messages, **two of them in a row** (so a row without a name header appears), and one that mentions someone with a **colourful** role (not white or grey);

@@ -76,7 +76,7 @@ pub fn detect_mapped(image: &[u8]) -> Result<ClientVersion, VersionError> {
 /// SHA-256 of `.text` as stored in the exe file at `exe`, with the span taken from the headers of
 /// `image` (the same exe as mapped in this process). Equal to [`detect`]'s `text_hash` for that
 /// file. The loader identifies the build with it, not with the mapped bytes: another DLL loaded
-/// into the client before the loader's worker runs (a mod such as Sunbird) may already have
+/// into the client before the loader's worker runs (another injected mod) may already have
 /// patched code in memory, which would change the hash of an unchanged build. Streams the file,
 /// so the whole exe (hundreds of MB) is never in memory at once.
 pub fn file_text_hash(image: &[u8], exe: &std::path::Path) -> std::io::Result<String> {
@@ -111,7 +111,7 @@ pub fn file_text_hash(image: &[u8], exe: &std::path::Path) -> std::io::Result<St
 /// `.text` as stored in the exe file at `exe`, `virtual_size` bytes long (zero past the file's
 /// raw data), so an offset in it is the same RVA offset as in the running image. Used to find
 /// functions by their own bytes when another DLL has patched code in memory (a mod such as
-/// Sunbird jumps out of the first bytes of the functions it takes over): what is found is an
+/// The reference mod jumps out of the first bytes of the functions it takes over): what is found is an
 /// address, and the hook is then put on the running code, on top of the other DLL's patch.
 pub fn file_text(image: &[u8], exe: &std::path::Path) -> std::io::Result<Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};

@@ -50,7 +50,7 @@ pub struct TextLayout {
 
 /// The selection scope: an `AnyElement` child, the handle and the key, with
 /// any other bytes zeroed.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ScopeLayout {
     pub size: usize,
     pub child: usize,
@@ -104,12 +104,25 @@ pub fn selectable(ix: &Index<'_>) -> Found<Selectable> {
         ));
     }
     let handle_new = handle_new(ix)?;
-    let scope_new = ix
+    // Stable 2.0.101989 keeps a copy of the constructor per child type, each
+    // building the same scope.
+    let scope_news = ix
         .source(SOURCE)
-        .filter(|func| clones_pair(ix, func) && calls_with_location(ix, func))
-        .one("selection scope constructor")?;
-    let scope = scope_layout(ix, &scope_new)?;
-    let region_new = region_new(ix, &scope_new)?;
+        .filter(|func| clones_pair(ix, func) && calls_with_location(ix, func));
+    let scope_news = scope_news.iter().cloned().collect::<Vec<Func<'_>>>();
+    let Some(first) = scope_news.first() else {
+        return Err("selection scope constructor matched 0 times".to_owned());
+    };
+    let scope = scope_layout(ix, first)?;
+    for other in &scope_news[1..] {
+        if scope_layout(ix, other).ok() != Some(scope) {
+            return Err(format!(
+                "selection scope constructor matched {} times",
+                scope_news.len()
+            ));
+        }
+    }
+    let region_new = region_new(ix, &scope_news)?;
     let scope_into_any = *region_new
         .calls()
         .first()
@@ -998,27 +1011,33 @@ fn out_clone(ix: &Index<'_>, scope_new: &Func<'_>) -> Option<(isize, usize)> {
     found
 }
 
-/// The call each caller of the scope constructor makes next with the scope
+/// The call each caller of the scope constructors makes next with the scope
 /// it built as third argument, and which names itself `"scope"`.
-fn region_new<'ix>(ix: &'ix Index<'ix>, scope_new: &Func<'ix>) -> Found<Func<'ix>> {
+fn region_new<'ix>(ix: &'ix Index<'ix>, scope_news: &[Func<'ix>]) -> Found<Func<'ix>> {
     let (out, scope) = (arg(ix, 0)?, arg(ix, 2)?);
+    let starts = scope_news
+        .iter()
+        .map(|func| func.start)
+        .collect::<Vec<usize>>();
     let mut found = Vec::new();
-    for parent in scope_new.callers().iter() {
-        let mut built = Vec::new();
-        flow::walk(ix.isa, &parent.steps(), |_, step, regs| {
-            let Op::Call(target) = step.op else {
-                return;
-            };
-            if target == scope_new.start {
-                if let Val::Stack(at) = regs[usize::from(out)] {
-                    built.push(at);
+    for parents in scope_news.iter().map(Func::callers) {
+        for parent in parents.iter() {
+            let mut built = Vec::new();
+            flow::walk(ix.isa, &parent.steps(), |_, step, regs| {
+                let Op::Call(target) = step.op else {
+                    return;
+                };
+                if starts.contains(&target) {
+                    if let Val::Stack(at) = regs[usize::from(out)] {
+                        built.push(at);
+                    }
+                } else if let Val::Stack(at) = regs[usize::from(scope)]
+                    && built.contains(&at)
+                {
+                    found.push(target);
                 }
-            } else if let Val::Stack(at) = regs[usize::from(scope)]
-                && built.contains(&at)
-            {
-                found.push(target);
-            }
-        });
+            });
+        }
     }
     found.sort_unstable();
     found.dedup();

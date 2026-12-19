@@ -8,9 +8,9 @@
 //! plugin adds the user object to `mentions`, which is where the client reads mention names from.
 //!
 //! The user object comes from what already passed by (authors, mentions, member events) or else from
-//! `Host::rest`: first `GET /users/{id}/profile`, the route Sunbird's `plugins/valid-user/src/lib.rs`
-//! (sunbird-tools/sunbird @ d4ea59d, EUPL-1.2) uses, and when that answers 403 or 404 (someone who
-//! left the server) Vencord's `GET /users/{id}`. As in Sunbird, none of your own accounts' ids is ever added (a name
+//! `Host::rest`: first `GET /users/{id}/profile`, the route a third-party plugin uses
+//! (EUPL-1.2: see LICENSES/), and when that answers 403 or 404 (someone who
+//! left the server) Vencord's `GET /users/{id}`. As in the reference mod, none of your own accounts' ids is ever added (a name
 //! in an embed would become a ping; with the account switcher that means every account of the client). Pages of history and search results are both fixed.
 //!
 //! Limits: at most `max_per_message` lookups per message (default 15), at most `max_per_minute`

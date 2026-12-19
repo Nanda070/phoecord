@@ -3,7 +3,7 @@
 //!
 //! The client draws a collapsed folder's icons with one function, `grid(out, id, color, guilds:
 //! *const Arc<Guild>, count, badge, slide: f32, usize, usize, [name: &str,] cx) -> out`
-//! (`phoecord_sigs::locate::folder_icon`, structural, ported from Sunbird). It walks
+//! (`phoecord_sigs::locate::folder_icon`, structural, ported from the reference mod). It walks
 //! `guilds[..count].iter().take(4)` and pushes one image layer per server onto a `BlobMask` of
 //! its own, 19 px each at 4 or 25 px in the 48 px folder, with `BlobMask::layer`. Its `out` is
 //! not that mask but the finished element it makes from it (with the badge), so the detour

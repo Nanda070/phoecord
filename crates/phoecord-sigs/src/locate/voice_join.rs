@@ -1,5 +1,5 @@
-//! The voice channel join a sidebar click reaches, which VoiceChatDoubleClick takes (from
-//! Sunbird's `locate::voice_join`, github.com/sunbird-tools/sunbird, EUPL-1.2).
+//! The voice channel join a sidebar click reaches, which VoiceChatDoubleClick takes (third-party
+//! code, EUPL-1.2: see LICENSES/).
 //!
 //! A sidebar voice channel click reaches one function that loads the `"join voice"` label. From
 //! 2.0 that function starts the `run<account_join_op_then<join_voice_channel_with>>` op itself, a

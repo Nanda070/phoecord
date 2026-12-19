@@ -283,7 +283,7 @@ pub enum Msg {
     /// Subscribe to MessageLogger's marks: this connection stays open and the proxy pushes every
     /// mark (`logger.push`), so the loader's message rows draw deleted and edited messages as an
     /// in-process launch does. While a loader is subscribed the proxy's MessageLogger leaves the
-    /// messages' text alone and drops the deletions it keeps, as Sunbird does. An older proxy
+    /// messages' text alone and drops the deletions it keeps, as the reference mod does. An older proxy
     /// drops the connection (an unknown `type`), and the text stays marked.
     /// `keeps_own`: this client keeps your own deleted messages on screen itself (its
     /// pending-delete hook is in), so the plugin keeps their deletions in place instead of bringing
@@ -331,6 +331,55 @@ pub enum Msg {
         banners: Vec<(u64, String)>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         remove: Vec<u64>,
+    },
+    /// Subscribe to Translate's per-message translations and known message channel IDs on the
+    /// proxy transport: while this connection stays open, the proxy's Translate plugin shows its
+    /// translations under the message rows (`Translations::show_in_rows`) instead of sending an
+    /// ephemeral chat message, and pushes changes on `translate.push`.
+    #[serde(rename = "translate.sub")]
+    TranslateSub,
+    /// Dismiss a translation from a message row (loader → proxy). One line, no answer.
+    #[serde(rename = "translate.dismiss")]
+    TranslateDismiss { message: u64 },
+    /// A change to Translate's translations or message channel IDs (pushed on `translate.sub`).
+    /// `reset` first clears the loader's translations; `entries` are put, `remove` are forgotten,
+    /// and `channels` record `(message_id, channel_id)` pairs. Empty is a keep-alive.
+    #[serde(rename = "translate.push")]
+    TranslatePush {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        reset: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        entries: Vec<WireTranslation>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        remove: Vec<u64>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        channels: Vec<(u64, u64)>,
+    },
+}
+
+/// One message translation pushed over IPC.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireTranslation {
+    pub id: u64,
+    #[serde(flatten)]
+    pub state: WireTranslationState,
+}
+
+/// What a row shows for one translated message on the pipe.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum WireTranslationState {
+    Translating,
+    Translated {
+        text: String,
+        source_language: String,
+    },
+    Sent {
+        original: String,
+        source_language: String,
+    },
+    Failed {
+        error: String,
     },
 }
 
@@ -461,6 +510,94 @@ pub fn logger_lines(reset: bool, marks: Vec<WireMark>, remove: &[u64]) -> Vec<Ms
             remove: Vec::new(),
         });
     } else if let Some(Msg::LoggerPush { reset: r, .. }) = lines.first_mut() {
+        *r = reset;
+    }
+    lines
+}
+
+/// The most `(message_id, channel_id)` pairs one `translate.push` line carries (~42 bytes each).
+const TRANSLATE_CHANNELS_CHUNK: usize = 1_000;
+
+/// Truncates `s` to at most `max` UTF-8 bytes on a char boundary.
+fn cap_utf8(s: &mut String, max: usize) {
+    if s.len() <= max {
+        return;
+    }
+    let mut at = max;
+    while !s.is_char_boundary(at) {
+        at -= 1;
+    }
+    s.truncate(at);
+}
+
+/// The `translate.push` lines that put `entries`, remove `remove`, and record `channels`,
+/// setting `reset` on the first line.
+pub fn translate_lines(
+    reset: bool,
+    entries: Vec<WireTranslation>,
+    remove: &[u64],
+    channels: &[(u64, u64)],
+) -> Vec<Msg> {
+    let size = |e: &WireTranslation| serde_json::to_vec(e).map_or(usize::MAX, |v| v.len() + 1);
+    let mut batches: Vec<Vec<WireTranslation>> = Vec::new();
+    let mut batch: Vec<WireTranslation> = Vec::new();
+    let mut used = 0;
+    for mut entry in entries {
+        if size(&entry) > LOGGER_BUDGET {
+            match &mut entry.state {
+                WireTranslationState::Translated { text, .. } => cap_utf8(text, 16 * 1024),
+                WireTranslationState::Sent { original, .. } => cap_utf8(original, 16 * 1024),
+                WireTranslationState::Failed { error } => cap_utf8(error, 4 * 1024),
+                WireTranslationState::Translating => {}
+            }
+        }
+        let len = size(&entry);
+        if len > LOGGER_BUDGET {
+            continue;
+        }
+        if used + len > LOGGER_BUDGET && !batch.is_empty() {
+            batches.push(std::mem::take(&mut batch));
+            used = 0;
+        }
+        used += len;
+        batch.push(entry);
+    }
+    if !batch.is_empty() {
+        batches.push(batch);
+    }
+    let mut lines: Vec<Msg> = batches
+        .into_iter()
+        .map(|entries| Msg::TranslatePush {
+            reset: false,
+            entries,
+            remove: Vec::new(),
+            channels: Vec::new(),
+        })
+        .collect();
+    for chunk in remove.chunks(GATE_CHUNK) {
+        lines.push(Msg::TranslatePush {
+            reset: false,
+            entries: Vec::new(),
+            remove: chunk.to_vec(),
+            channels: Vec::new(),
+        });
+    }
+    for chunk in channels.chunks(TRANSLATE_CHANNELS_CHUNK) {
+        lines.push(Msg::TranslatePush {
+            reset: false,
+            entries: Vec::new(),
+            remove: Vec::new(),
+            channels: chunk.to_vec(),
+        });
+    }
+    if lines.is_empty() && reset {
+        lines.push(Msg::TranslatePush {
+            reset: true,
+            entries: Vec::new(),
+            remove: Vec::new(),
+            channels: Vec::new(),
+        });
+    } else if let Some(Msg::TranslatePush { reset: r, .. }) = lines.first_mut() {
         *r = reset;
     }
     lines

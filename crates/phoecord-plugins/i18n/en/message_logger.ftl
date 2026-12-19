@@ -1,28 +1,29 @@
-# Settings tab labels (Sunbird's settings)
-setting-keep-deleted = Keep deleted messages, in red
-setting-keep-edits = Keep edit history (earlier versions under edited messages)
-setting-keep-attachments = Keep removed attachments (leave attachments an edit took off in place)
-setting-delete-style = Deleted message style (needs a client restart)
-setting-delete-style-option-overlay = Overlay (red background)
-setting-delete-style-option-text = Text (red text)
-setting-inline-edits = Show edit history inline (needs a client restart)
-setting-edit-style = Edit history style (needs a client restart)
-setting-edit-style-option-below = Below (small, under the message)
-setting-edit-style-option-above = Above (Vencord, full size above the text)
-setting-collapse-deleted = Collapse deleted messages (needs a client restart)
+# Settings tab labels (the reference mod settings)
+setting-delete-style = Deleted messages (restart)
+setting-delete-style-option-off = Off
+setting-delete-style-option-overlay = Red background
+setting-delete-style-option-text = Red text
+setting-collapse-deleted = Collapse deleted messages (restart)
+setting-edit-history = Edit history (restart)
+setting-edit-history-option-off = Off
+setting-edit-history-option-link = Behind a "History" link
+setting-edit-history-option-below = Below the message
+setting-edit-history-option-above = Above the message (Vencord)
+setting-keep-attachments = Keep removed attachments
 setting-ignore-bots = Ignore bots
-setting-ignore-self = Ignore my messages (skip edits and deletes of messages you sent)
-setting-ignore-users = Ignored users (ids separated by commas or spaces)
-setting-ignore-channels = Ignored channels (ids separated by commas or spaces)
-setting-ignore-guilds = Ignored servers (ids separated by commas or spaces)
-setting-keep-across-restarts = Keep history across restarts (on this device; turning it off erases what was saved)
-setting-days-to-keep = Days to keep saved history (0 keeps it until newer history pushes it out)
+setting-ignore-self = Ignore my messages
+setting-ignore-users = Ignored users (ids)
+setting-ignore-channels = Ignored channels (ids)
+setting-ignore-guilds = Ignored servers (ids)
+setting-keep-across-restarts = Keep history across restarts
+setting-days-to-keep = Days to keep history (0: no limit)
 setting-cache-size = Messages remembered before an edit or deletion
 setting-write-log = Write messages.jsonl
 
 # Message menu
 menu-remove-deleted = Remove Deleted Message
 menu-clear-logs = Clear Message Logs
+menu-clear-deleted = Clear Deleted Messages
 
 # "Clear Message Logs" confirmation
 confirm-title = Clear Message Logs?
@@ -30,6 +31,7 @@ confirm-body = Forgets every deleted message and edit history Message Logger kep
 confirm-clear = Clear
 confirm-cancel = Cancel
 cleared = Message logs cleared.
+none-to-clear = No deleted messages of this user to clear.
 
 # Lines under a message, written into its text where the row cannot draw them
 note-deleted = Deleted · { $time }

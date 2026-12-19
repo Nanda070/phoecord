@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// The host SpotifyTweaks' Free Listen Along reads the profile from.
+const SPOTIFY_API: &str = "api.spotify.com";
+
 /// Plugins that are on until the user switches them off. Everything else is off by default.
 pub const DEFAULT_ON: &[&str] = &["no_track"];
 
@@ -93,7 +96,7 @@ pub struct Phoenix {
     /// Which transport a Phoenix launch uses; `phoecord launch --transport` overrides it.
     pub transport: PhoenixTransport,
     /// Other DLLs `phoecord launch` loads into Phoenix after PhoeCord's loader, in this order (for
-    /// example another mod the user runs alongside, such as Sunbird's `phoenix.dll`).
+    /// example another mod the user runs alongside, such as another mod's `phoenix.dll`).
     /// `phoecord launch --also-inject` replaces the list for one launch. Empty by default.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub also_inject: Vec<PathBuf>,
@@ -371,6 +374,17 @@ impl Config {
     pub fn intercepts(&self, host: &str) -> bool {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
         self.intercept.iter().any(|p| host_matches(p, &host))
+            || (host == SPOTIFY_API && self.free_listen_along())
+    }
+
+    /// Whether SpotifyTweaks' `freeListenAlong` is on, which needs `api.spotify.com` opened up.
+    fn free_listen_along(&self) -> bool {
+        self.is_enabled("spotify_tweaks")
+            && self.plugins.get("spotify_tweaks").is_some_and(|t| {
+                ["freeListenAlong", "free_listen_along"]
+                    .iter()
+                    .any(|k| t.get(*k).and_then(|v| v.as_bool()) == Some(true))
+            })
     }
 }
 
@@ -508,10 +522,16 @@ mod tests {
             "gateway-*.discord.gg",
             "gateway-x.evil.discord.gg"
         ));
-        let c = Config::default();
+        let mut c = Config::default();
         assert!(c.intercepts("Gateway.Discord.gg."));
         assert!(!c.intercepts("cdn.discordapp.com"));
         assert!(!c.intercepts("media.discordapp.net"));
+        assert!(!c.intercepts("api.spotify.com"));
+        c.set_enabled("spotify_tweaks", true).unwrap();
+        assert!(!c.intercepts("api.spotify.com"));
+        c.set_plugin_setting("spotify_tweaks", "freeListenAlong", true.into())
+            .unwrap();
+        assert!(c.intercepts("API.Spotify.com."));
     }
 
     #[test]
@@ -652,10 +672,10 @@ mod tests {
             assert_eq!(want.name(), value);
         }
         let c: Config =
-            toml::from_str("[phoenix]\nalso_inject = ['C:\\Sunbird\\phoenix.dll']\n").unwrap();
+            toml::from_str("[phoenix]\nalso_inject = ['C:\\OtherMod\\phoenix.dll']\n").unwrap();
         assert_eq!(
             c.phoenix.also_inject,
-            [PathBuf::from("C:\\Sunbird\\phoenix.dll")]
+            [PathBuf::from("C:\\OtherMod\\phoenix.dll")]
         );
         assert_eq!(c.phoenix.transport, PhoenixTransport::Auto);
         assert!(c.phoenix.full_ready, "on unless set");

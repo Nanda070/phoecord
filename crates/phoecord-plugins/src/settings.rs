@@ -82,6 +82,8 @@ pub const KNOWN: &[&str] = &[
     "spotify_tweaks",
     "better_role_dot",
     "disable_call_idle",
+    "ignore_calls",
+    "stream_codec_selector",
     "no_f1",
     "no_pending_count",
     "no_animations",
@@ -468,6 +470,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Bool(false),
                 "setting-only-manual-trigger",
             ),
+            SettingSpec::new(
+                "followAccountId",
+                SettingKind::Text,
+                Val::Str("".into()),
+                "setting-follow-account-id",
+            ),
         ],
         "gif_names" => vec![SettingSpec::new(
             "replace",
@@ -623,47 +631,41 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
             ),
         ],
         "message_logger" => vec![
-            SettingSpec::new(
-                "keepDeleted",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-keep-deleted",
-            ),
-            SettingSpec::new(
-                "keepEdits",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-keep-edits",
-            ),
-            SettingSpec::new(
-                "keepAttachments",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-keep-attachments",
-            ),
             SettingSpec::choice(
                 "deleteStyle",
-                vec![Val::Str("overlay".into()), Val::Str("text".into())],
+                vec![
+                    Val::Str("off".into()),
+                    Val::Str("overlay".into()),
+                    Val::Str("text".into()),
+                ],
                 Val::Str("overlay".into()),
                 "setting-delete-style",
-            ),
-            SettingSpec::new(
-                "inlineEdits",
-                SettingKind::Bool,
-                Val::Bool(false),
-                "setting-inline-edits",
-            ),
-            SettingSpec::choice(
-                "editStyle",
-                vec![Val::Str("below".into()), Val::Str("above".into())],
-                Val::Str("below".into()),
-                "setting-edit-style",
             ),
             SettingSpec::new(
                 "collapseDeleted",
                 SettingKind::Bool,
                 Val::Bool(false),
                 "setting-collapse-deleted",
+            ),
+            SettingSpec::choice(
+                "editHistory",
+                vec![
+                    Val::Str("off".into()),
+                    Val::Str("link".into()),
+                    Val::Str("below".into()),
+                    // "above" (Vencord's look) is read from config.toml but not offered yet: on
+                    // 2.0.x the message's text is built inside the body's own nodes, out of reach,
+                    // so a message with a header gets its earlier versions under the content (a
+                    // message under another of its author's gets them right above its text).
+                ],
+                Val::Str("link".into()),
+                "setting-edit-history",
+            ),
+            SettingSpec::new(
+                "keepAttachments",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-keep-attachments",
             ),
             SettingSpec::new(
                 "ignoreBots",
@@ -706,18 +708,6 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Number,
                 Val::Int(30),
                 "setting-days-to-keep",
-            ),
-            SettingSpec::new(
-                "cache_size",
-                SettingKind::Number,
-                Val::Int(5000),
-                "setting-cache-size",
-            ),
-            SettingSpec::new(
-                "write_log",
-                SettingKind::Bool,
-                Val::Bool(true),
-                "setting-write-log",
             ),
         ],
         "music_rich_presence" => vec![
@@ -1757,6 +1747,12 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 Val::Bool(true),
                 "setting-spotify-keep-activity",
             ),
+            SettingSpec::new(
+                "freeListenAlong",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-spotify-free-listen-along",
+            ),
         ],
         "better_settings" => vec![SettingSpec::new(
             "disableFade",
@@ -1822,6 +1818,61 @@ pub fn specs(id: &str) -> Vec<SettingSpec> {
                 SettingKind::Bool,
                 Val::Bool(true),
                 "setting-call-idle-afk",
+            ),
+        ],
+        "ignore_calls" => vec![
+            SettingSpec::new(
+                "all",
+                SettingKind::Bool,
+                Val::Bool(false),
+                "setting-ignore-calls-all",
+            ),
+            SettingSpec::new(
+                "ids",
+                SettingKind::List,
+                Val::List(vec![]),
+                "setting-ignore-calls-ids",
+            ),
+            SettingSpec::new(
+                "notify",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-ignore-calls-notify",
+            ),
+        ],
+        "stream_codec_selector" => vec![
+            SettingSpec::choice(
+                "videoCodec",
+                ["auto", "AV1", "H265", "H264", "VP9", "VP8"]
+                    .into_iter()
+                    .map(|c| Val::Str(c.into()))
+                    .collect(),
+                Val::Str("auto".into()),
+                "setting-codec-video",
+            ),
+            SettingSpec::choice(
+                "fallbackVideoCodec",
+                ["none", "AV1", "H265", "H264", "VP9", "VP8"]
+                    .into_iter()
+                    .map(|c| Val::Str(c.into()))
+                    .collect(),
+                Val::Str("none".into()),
+                "setting-codec-fallback",
+            ),
+            SettingSpec::choice(
+                "audioCodec",
+                ["auto", "opus", "G722"]
+                    .into_iter()
+                    .map(|c| Val::Str(c.into()))
+                    .collect(),
+                Val::Str("auto".into()),
+                "setting-codec-audio",
+            ),
+            SettingSpec::new(
+                "forceCodec",
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-codec-force",
             ),
         ],
         "more_quick_reactions" => vec![SettingSpec::new(

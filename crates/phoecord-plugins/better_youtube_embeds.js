@@ -13,13 +13,19 @@ if (settings.blockAds) {
         window[installed] = true;
 
         const playerUrl = `${location.origin}/youtubei/v1/player`;
+        const resolveUrl = `${location.origin}/youtubei/v1/navigation/resolve_url`;
         const adFields = ["adPlacements", "playerAds", "adSlots"];
         const readText = Response.prototype.text;
         const readJson = Response.prototype.json;
 
-        const isPlayerResponse = url => url === playerUrl || url.startsWith(`${playerUrl}?`);
+        const matchesEndpoint = (url, endpoint) => url === endpoint || url.startsWith(`${endpoint}?`);
+        const isPlayerResponse = url => matchesEndpoint(url, playerUrl) || matchesEndpoint(url, resolveUrl);
 
-        const removeAds = data => {
+        const removeAds = (url, response) => {
+            // resolve_url can prefetch the player inside a watch endpoint instead of fetching /player.
+            const data = matchesEndpoint(url, resolveUrl)
+                ? response?.endpoint?.watchEndpoint?.unserializedPrefetchData?.playerResponse
+                : response;
             if (!data || typeof data !== "object") {
                 return false;
             }
@@ -40,7 +46,7 @@ if (settings.blockAds) {
             }
             try {
                 const data = JSON.parse(text);
-                if (removeAds(data)) {
+                if (removeAds(this.url, data)) {
                     return JSON.stringify(data);
                 }
             } catch {
@@ -52,7 +58,7 @@ if (settings.blockAds) {
         Response.prototype.json = async function () {
             const data = await readJson.call(this);
             if (isPlayerResponse(this.url)) {
-                removeAds(data);
+                removeAds(this.url, data);
             }
             return data;
         };

@@ -12,7 +12,8 @@ use std::collections::HashMap;
 
 use crate::{
     Found,
-    index::{Func, Index, Op, Reg, Step, Value, flow},
+    image::Format,
+    index::{Func, Index, Isa, Op, Reg, Step, Value, flow},
     locate::{self, fields::TextFields, gpui::Gpui, gpui_layout::GpuiLayout},
     one,
 };
@@ -1066,14 +1067,48 @@ fn input_value<'ix>(ix: &'ix Index<'ix>, fields: &TextFields) -> Found<(usize, V
         .map(|(f, n)| (n, f))
         .collect::<Vec<_>>();
     ranked.sort_unstable_by(|a, b| b.cmp(a));
-    match ranked[..] {
-        [(top, value), (second, _), ..] if top > 2 * second => Ok((value, reads)),
-        [(_, value)] => Ok((value, reads)),
-        [] => Err("no callee after a FieldState read reads a SharedString".to_owned()),
-        _ => Err(format!(
-            "FieldState::value has no clear winner: {ranked:x?}"
-        )),
+    let clear = |ranked: &[(usize, usize)]| match *ranked {
+        [(top, value), (second, _), ..] if top > 2 * second => Some(value),
+        [(_, value)] => Some(value),
+        _ => None,
+    };
+    if ranked.is_empty() {
+        return Err("no callee after a FieldState read reads a SharedString".to_owned());
     }
+    if let Some(value) = clear(&ranked) {
+        return Ok((value, reads));
+    }
+    // Linux Stable 2.0.101989 calls `value` only twice after a read, and as often a plain
+    // `SharedString` clone (its tag compared at `+0`) and an entity read (`lea rsi, [rsi+0x28]`,
+    // taken by the loose test above). `value` compares the tag of a field inside the state, so
+    // on a tie only the callees that compare it at a positive offset stay.
+    let in_state = ranked
+        .iter()
+        .copied()
+        .filter(|&(_, f)| ix.isa != crate::index::Isa::Aarch64 && tests_field_tag(ix, f))
+        .collect::<Vec<_>>();
+    clear(&in_state)
+        .map(|value| (value, reads))
+        .ok_or_else(|| format!("FieldState::value has no clear winner: {ranked:x?}"))
+}
+
+/// Whether the opening of the x86-64 function at `value` compares the tag byte of a
+/// `SharedString` at a positive offset of a pointer with [`ARC_STRING`] (`cmp byte ptr
+/// [rcx+0x98], 0x19`): a field of a struct, not a string of its own.
+fn tests_field_tag(ix: &Index<'_>, value: usize) -> bool {
+    ix.func(value).is_ok_and(|func| {
+        func.steps().iter().take(8).any(|step| {
+            matches!(
+                step.op,
+                Op::CmpMem {
+                    size: 1,
+                    value: ARC_STRING,
+                    offset,
+                    ..
+                } if offset > 0
+            )
+        })
+    })
 }
 
 /// Whether `opening` loads the tag byte of the `SharedString` at `state` and compares it with
@@ -1280,6 +1315,12 @@ fn input_new(ix: &Index<'_>, fields: &TextFields) -> Found<usize> {
     // unambiguous on its own (P.89).
     if found.is_empty() && copies.len() == 1 {
         return Ok(copies[0]);
+    }
+    // On macOS arm64 2.0.101652 there are two copies, `text_fields`' own and one more, and no
+    // page helper calls either first. The copies make the same calls in the same order, so they
+    // build the same entity: the one `text_fields` found works as well as the other.
+    if found.is_empty() && ix.isa == Isa::Aarch64 && ix.image.format == Format::MachO {
+        return Ok(fields.cx_new_single);
     }
     one("cx.new(FieldState::new) behind a page helper", &found)
 }

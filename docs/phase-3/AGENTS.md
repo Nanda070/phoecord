@@ -39,7 +39,7 @@ If unsure, stop and ask the human to check `docs/phase-3/README.md`.
 
 ## Reverse engineering rules
 
-Phase 2's RE rules carry over unchanged ([`docs/phase-2/AGENTS.md`](../phase-2/AGENTS.md), "Reverse engineering rules"): no Discord binaries in the repository, no code from sunbird, Ghidra/IDA projects stay local, signatures masked and unique on the current build, hook targets checked. **ken** does all the RE for his tasks himself, in his own Ghidra project; never hand it to Nanda or write his tasks as waiting on Nanda's RE.
+Phase 2's RE rules carry over unchanged ([`docs/phase-2/AGENTS.md`](../phase-2/AGENTS.md), "Reverse engineering rules"): no Discord binaries in the repository, no code from the reference mod, Ghidra/IDA projects stay local, signatures masked and unique on the current build, hook targets checked. **ken** does all the RE for his tasks himself, in his own Ghidra project; never hand it to Nanda or write his tasks as waiting on Nanda's RE.
 
 ## Ledger format
 

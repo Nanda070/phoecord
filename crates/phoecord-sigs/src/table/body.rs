@@ -1,5 +1,5 @@
 //! The message row's body on 2.0.x (`discord_desktop_message_row::chat::row_body::Lowered`): the
-//! message's content, which Sunbird's `MessageRow::render` does not draw itself. The render moves
+//! message's content, which the reference mod `MessageRow::render` does not draw itself. The render moves
 //! a `Lowered` value into a `gpui::view::ViewElement<Lowered>` (it keeps the type's name beside
 //! the value) and hands that on; the body's own elements, the message's text among them, are made
 //! only when GPUI lays that element out, by one of a few closures that take the `Lowered` out of

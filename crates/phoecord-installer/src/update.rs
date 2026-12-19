@@ -286,13 +286,17 @@ pub struct HttpFetch;
 
 impl Fetch for HttpFetch {
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
-        http_get(url, limit, std::time::Duration::from_secs(300))
+        if limit >= ASSET_LIMIT {
+            http_download(url, limit)
+        } else {
+            http_get(url, limit, std::time::Duration::from_secs(300))
+        }
     }
 }
 
 /// The network for the check `phoecord launch` makes before the client starts: looking for a
 /// release (the list, `SHA256SUMS` and its signature) shares one short budget, so a slow or dead
-/// network cannot hold Discord's start; the installer itself gets [`LaunchFetch::DOWNLOAD`].
+/// network cannot hold Discord's start; the installer itself is downloaded as by [`HttpFetch`] (it runs on a thread of its own).
 pub struct LaunchFetch {
     started: std::time::Instant,
 }
@@ -300,9 +304,6 @@ pub struct LaunchFetch {
 impl LaunchFetch {
     /// All the lookups of one check together.
     pub const LOOKUP: std::time::Duration = std::time::Duration::from_secs(5);
-    /// The installer download (the lookups before it are already over).
-    pub const DOWNLOAD: std::time::Duration = std::time::Duration::from_secs(120);
-
     pub fn new() -> Self {
         LaunchFetch {
             started: std::time::Instant::now(),
@@ -318,14 +319,13 @@ impl Default for LaunchFetch {
 
 impl Fetch for LaunchFetch {
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>> {
-        let timeout = if limit >= ASSET_LIMIT {
-            Self::DOWNLOAD
-        } else {
-            // What is left of the budget, but never so little that a request cannot start.
-            Self::LOOKUP
-                .saturating_sub(self.started.elapsed())
-                .max(std::time::Duration::from_secs(1))
-        };
+        if limit >= ASSET_LIMIT {
+            return http_download(url, limit);
+        }
+        // What is left of the budget, but never so little that a request cannot start.
+        let timeout = Self::LOOKUP
+            .saturating_sub(self.started.elapsed())
+            .max(std::time::Duration::from_secs(1));
         http_get(url, limit, timeout)
     }
 }
@@ -346,12 +346,90 @@ fn http_get(url: &str, limit: u64, timeout: std::time::Duration) -> Result<Vec<u
         .get(url)
         .header("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| anyhow!("{url}: {e}"))?;
+        .map_err(|e| anyhow!("{url}: {}", describe(&e)))?;
     resp.body_mut()
         .with_config()
         .limit(limit)
         .read_to_vec()
         .map_err(|e| anyhow!("{url}: {e}"))
+}
+
+/// No byte for this long fails a big download (it is then tried once more, from where it was).
+pub const STALL: std::time::Duration = std::time::Duration::from_secs(30);
+/// Requests made for one big download.
+const DOWNLOAD_ATTEMPTS: u32 = 2;
+
+/// Text for a failed request: a timeout says which one, other errors say themselves.
+pub(crate) fn describe(e: &ureq::Error) -> String {
+    match e {
+        ureq::Error::Timeout(ureq::Timeout::Connect | ureq::Timeout::Resolve) => {
+            "timed out connecting (no answer from the server)".into()
+        }
+        ureq::Error::Timeout(ureq::Timeout::RecvResponse) => {
+            "timed out waiting for the server's answer".into()
+        }
+        ureq::Error::Timeout(ureq::Timeout::Global | ureq::Timeout::PerCall) => {
+            "timed out (the transfer was too slow)".into()
+        }
+        ureq::Error::Timeout(t) => format!("timed out: {t}"),
+        other => other.to_string(),
+    }
+}
+
+/// A big file (the installer): no whole-request timeout. The connection and the answer have
+/// their own short limits, then the body may take as long as bytes keep coming (no byte for
+/// [`STALL`] fails it), with one more try that continues from the bytes already received.
+fn http_download(url: &str, limit: u64) -> Result<Vec<u8>> {
+    http_download_with(url, limit, STALL, std::time::Duration::from_secs(2))
+}
+
+fn http_download_with(
+    url: &str,
+    limit: u64,
+    stall: std::time::Duration,
+    pause: std::time::Duration,
+) -> Result<Vec<u8>> {
+    use phoecord_core::stall::{self, Opened};
+    let local = is_loopback_http(url);
+    if !local && !url.starts_with("https://") {
+        bail!("not an https:// link: {url}");
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .https_only(!local)
+        .max_redirects(if local { 0 } else { 5 })
+        .timeout_resolve(Some(std::time::Duration::from_secs(10)))
+        .timeout_connect(Some(std::time::Duration::from_secs(15)))
+        .timeout_recv_response(Some(std::time::Duration::from_secs(30)))
+        // Only so a connection left behind by a stall ends some day.
+        .timeout_global(Some(std::time::Duration::from_secs(2 * 60 * 60)))
+        .user_agent(concat!("PhoeCord/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into();
+    let mut bytes = Vec::new();
+    stall::download(
+        |from| {
+            let mut req = agent.get(url).header("Accept", "application/octet-stream");
+            if from > 0 {
+                req = req.header("Range", format!("bytes={from}-"));
+            }
+            let resp = req.call().map_err(|e| describe(&e))?;
+            let resumed = resp.status().as_u16() == 206;
+            Ok(Opened {
+                reader: Box::new(resp.into_body().into_with_config().limit(limit).reader()),
+                resumed,
+            })
+        },
+        limit,
+        stall,
+        DOWNLOAD_ATTEMPTS,
+        |_| std::thread::sleep(pause),
+        |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        },
+    )
+    .map_err(|e| anyhow!("{url}: {e}"))?;
+    Ok(bytes)
 }
 
 fn is_loopback_http(url: &str) -> bool {
@@ -754,7 +832,23 @@ impl<'a> Updater<'a> {
             });
             self.save(&s)?;
         }
+        self.sweep(s.pending.as_ref().map(|p| p.file.as_str()));
         Ok(s.applied.filter(|a| !a.shown))
+    }
+
+    /// Deletes the installers an earlier update left in `<data>/updates/` (`PhoeCord_*` setups,
+    /// disk images, packages and their `.part` files), except `keep`, the download still waiting
+    /// to be applied. `state.json` and the relaunch file stay. Best effort.
+    pub fn sweep(&self, keep: Option<&str>) {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with("PhoeCord_") && Some(name.as_str()) != keep && e.path().is_file() {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
     }
 
     /// Count one try to install the pending update; call it right before [`execute`].
@@ -824,6 +918,8 @@ pub const NSIS_RUN_PROXY: &str = "/LAUNCHPROXY";
 /// Start `phoecord resume-launch` afterwards (and after a failed install too): the launch that
 /// handed over to the setup, with the arguments [`save_relaunch`] kept.
 pub const NSIS_RUN_CLIENT: &str = "/LAUNCHCLIENT";
+/// Do not create the desktop shortcut (#1137): an update never puts back one the user removed.
+pub const NSIS_NO_DESKTOP: &str = "/NODESKTOP";
 
 /// The `/D=<folder>` switch of the setup: the folder of the running install, which `window` (the
 /// installer window binary) sits in, next to `phoecord`. `None` when it has no folder.
@@ -851,6 +947,7 @@ pub fn plan(
         args: args
             .iter()
             .map(|a| a.to_string())
+            .chain(std::iter::once(NSIS_NO_DESKTOP.to_string()))
             .chain(nsis_install_dir(window))
             .collect(),
     };
@@ -1146,6 +1243,130 @@ pub fn discord_running() -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// One local server: `parts` of `body` with `pause` between them, then `tail` of silence.
+    /// A request with `Range: bytes=N-` gets the rest as a 206. Returns the URL.
+    fn serve(
+        body: Vec<u8>,
+        parts: usize,
+        pause: std::time::Duration,
+        tail: std::time::Duration,
+        first_only: bool,
+    ) -> String {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.zip", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut n = 0;
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                n += 1;
+                let mut head = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let Ok(k) = stream.read(&mut buf) else { break };
+                    if k == 0 {
+                        break;
+                    }
+                    head.extend_from_slice(&buf[..k]);
+                }
+                let head = String::from_utf8_lossy(&head).to_lowercase();
+                let from = head
+                    .split("range: bytes=")
+                    .nth(1)
+                    .and_then(|r| r.split('-').next())
+                    .and_then(|r| r.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                let rest = &body[from..];
+                let status = if from > 0 {
+                    "206 Partial Content"
+                } else {
+                    "200 OK"
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    rest.len()
+                );
+                // The first request of a flaky server stops half way and hangs.
+                let cut = if first_only && n == 1 {
+                    rest.len() / 2
+                } else {
+                    rest.len()
+                };
+                for piece in rest[..cut].chunks(rest.len().div_ceil(parts).max(1)) {
+                    std::thread::sleep(pause);
+                    if stream.write_all(piece).is_err() {
+                        break;
+                    }
+                }
+                std::thread::sleep(tail);
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_slow_download_that_keeps_moving_is_never_cut_by_the_clock() {
+        let body: Vec<u8> = (0..600_000u32).map(|i| (i % 251) as u8).collect();
+        // Eight pauses of 200 ms outlast the 1 s a whole-request limit would have given.
+        let url = serve(
+            body.clone(),
+            8,
+            std::time::Duration::from_millis(200),
+            std::time::Duration::ZERO,
+            false,
+        );
+        let got = http_download_with(
+            &url,
+            1 << 20,
+            std::time::Duration::from_millis(900),
+            std::time::Duration::ZERO,
+        )
+        .unwrap();
+        assert_eq!(got, body);
+    }
+
+    #[test]
+    fn a_download_that_hangs_half_way_continues_from_there() {
+        let body: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        let url = serve(
+            body.clone(),
+            4,
+            std::time::Duration::ZERO,
+            std::time::Duration::from_secs(3),
+            true,
+        );
+        let got = http_download_with(
+            &url,
+            1 << 20,
+            std::time::Duration::from_millis(400),
+            std::time::Duration::ZERO,
+        )
+        .unwrap();
+        assert_eq!(got, body);
+    }
+
+    #[test]
+    fn a_dead_server_says_stalled_not_timeout_global() {
+        let url = serve(
+            vec![1; 1000],
+            1,
+            std::time::Duration::from_secs(5),
+            std::time::Duration::ZERO,
+            false,
+        );
+        let e = http_download_with(
+            &url,
+            1 << 20,
+            std::time::Duration::from_millis(300),
+            std::time::Duration::ZERO,
+        )
+        .unwrap_err();
+        let text = format!("{e:#}");
+        assert!(text.contains("stalled: no data for"), "{text}");
+        assert!(!text.contains("global"), "{text}");
+    }
+
     use super::*;
     use std::cell::RefCell;
     use std::collections::HashMap;
@@ -1598,6 +1819,31 @@ mod tests {
     }
 
     #[test]
+    fn settling_sweeps_old_installers_but_keeps_state_and_the_pending_one() {
+        let t = tempfile::tempdir().unwrap();
+        let f = github(b"new setup", None);
+        let u = updater(t.path(), Kind::Nsis, &f);
+        u.check(1_000, false).unwrap();
+        let dir = t.path().join(DIR);
+        for old in [
+            "PhoeCord_0.4.0_x64-setup.exe",
+            "PhoeCord_0.4.1_x64-setup.exe.part",
+            "PhoeCord_0.4.2_aarch64.dmg",
+        ] {
+            std::fs::write(dir.join(old), b"old").unwrap();
+        }
+        u.settle().unwrap();
+        assert!(
+            dir.join("PhoeCord_0.6.0_x64-setup.exe").exists(),
+            "pending kept"
+        );
+        assert!(dir.join(STATE_FILE).exists());
+        assert!(!dir.join("PhoeCord_0.4.0_x64-setup.exe").exists());
+        assert!(!dir.join("PhoeCord_0.4.1_x64-setup.exe.part").exists());
+        assert!(!dir.join("PhoeCord_0.4.2_aarch64.dmg").exists());
+    }
+
+    #[test]
     fn a_mismatch_is_refused_and_nothing_is_kept() {
         let t = tempfile::tempdir().unwrap();
         let f = github(b"tampered", Some(b"what was published"));
@@ -1885,11 +2131,14 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let w = plan(&Kind::Nsis, file, Who::Window, win, true).unwrap();
-        assert_eq!(args(&w), ["/S", "/R", "/LAUNCHPROXY", "/D=/app"]);
+        assert_eq!(
+            args(&w),
+            ["/S", "/R", "/LAUNCHPROXY", "/NODESKTOP", "/D=/app"]
+        );
         let w = plan(&Kind::Nsis, file, Who::Window, win, false).unwrap();
-        assert_eq!(args(&w), ["/S", "/R", "/D=/app"]);
+        assert_eq!(args(&w), ["/S", "/R", "/NODESKTOP", "/D=/app"]);
         let p = plan(&Kind::Nsis, file, Who::Proxy, win, true).unwrap();
-        assert_eq!(args(&p), ["/S", "/LAUNCHPROXY", "/D=/app"]);
+        assert_eq!(args(&p), ["/S", "/LAUNCHPROXY", "/NODESKTOP", "/D=/app"]);
 
         let app = Kind::MacApp {
             app: PathBuf::from("/Applications/PhoeCord.app"),
@@ -1919,9 +2168,18 @@ mod tests {
 
         // A launch: the setup starts the proxy (login autostart) first, then the client again.
         let l = plan(&Kind::Nsis, file, Who::Launch, win, true).unwrap();
-        assert_eq!(args(&l), ["/S", "/LAUNCHPROXY", "/LAUNCHCLIENT", "/D=/app"]);
+        assert_eq!(
+            args(&l),
+            [
+                "/S",
+                "/LAUNCHPROXY",
+                "/LAUNCHCLIENT",
+                "/NODESKTOP",
+                "/D=/app"
+            ]
+        );
         let l = plan(&Kind::Nsis, file, Who::Launch, win, false).unwrap();
-        assert_eq!(args(&l), ["/S", "/LAUNCHCLIENT", "/D=/app"]);
+        assert_eq!(args(&l), ["/S", "/LAUNCHCLIENT", "/NODESKTOP", "/D=/app"]);
         // /D= is last, and the folder is not quoted (a space stays inside the one argument).
         let spaced = Path::new("/My Apps/PhoeCord/phoecord-installer");
         let l = plan(&Kind::Nsis, file, Who::Launch, spaced, false).unwrap();
@@ -1935,7 +2193,13 @@ mod tests {
     #[test]
     fn no_nsis_switch_is_a_prefix_of_another() {
         // NSIS `GetOptions` matches the start of a switch.
-        let all = [NSIS_SILENT, NSIS_RELAUNCH, NSIS_RUN_PROXY, NSIS_RUN_CLIENT];
+        let all = [
+            NSIS_SILENT,
+            NSIS_RELAUNCH,
+            NSIS_RUN_PROXY,
+            NSIS_RUN_CLIENT,
+            NSIS_NO_DESKTOP,
+        ];
         for a in all {
             for b in all {
                 assert!(a == b || !b.starts_with(a), "{a} matches {b}");
@@ -1946,7 +2210,12 @@ mod tests {
     #[test]
     fn the_setup_template_reads_every_switch() {
         let nsi = include_str!("../../phoecord-installer-gui/assets/installer/nsis/installer.nsi");
-        for switch in [NSIS_RELAUNCH, NSIS_RUN_PROXY, NSIS_RUN_CLIENT] {
+        for switch in [
+            NSIS_RELAUNCH,
+            NSIS_RUN_PROXY,
+            NSIS_RUN_CLIENT,
+            NSIS_NO_DESKTOP,
+        ] {
             assert!(
                 nsi.contains(&format!("${{GetOptions}} $CMDLINE \"{switch}\"")),
                 "{switch}"

@@ -6,7 +6,8 @@
 //! (`better_youtube_embeds.js`, adapted from Vencord's `playerFilter.js` and `recoverEmbed.js`)
 //! that the loader adds to the `/embed/` pages of `www.youtube.com` and `www.youtube-nocookie.com`
 //! (`Manifest::frames`, `phoecord_loader::hooks::frame_scripts`). `blockAds` drops the ad fields
-//! from `/youtubei/v1/player` responses; `fixBlockedEmbeds` moves a blocked embed to
+//! from direct `/youtubei/v1/player` responses and players prefetched by
+//! `/youtubei/v1/navigation/resolve_url`; `fixBlockedEmbeds` moves a blocked embed to
 //! `youtube-nocookie.com`. This plugin is the switch and the settings and reacts to no traffic;
 //! the loader reads both when it starts, so a change needs a client restart.
 //!
@@ -107,6 +108,9 @@ mod tests {
             "playerAds",
             "adSlots",
             "/youtubei/v1/player",
+            "/youtubei/v1/navigation/resolve_url",
+            "unserializedPrefetchData",
+            "playerResponse",
             "EMBEDDER_IDENTITY_DENIED",
             "emb_err_woyt",
             "www.youtube-nocookie.com",

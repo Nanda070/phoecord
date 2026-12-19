@@ -1,6 +1,5 @@
 //! Read-only access to Phoenix's own message cache, `<data>/store/<account>/cache.sqlite`, as
-//! Sunbird reads it (`sunbird-tools/sunbird`, `crates/runtime/src/store.rs`, EUPL-1.2, taken with
-//! the owner's leave): MessageLogger takes a message deleted before PhoeCord saw it (one Phoenix
+//! other Phoenix mods read it (third-party code, EUPL-1.2: see LICENSES/): MessageLogger takes a message deleted before PhoeCord saw it (one Phoenix
 //! drew from its cache at start, which never crossed the network) from there
 //! (`Host::phoenix_message`).
 //!
@@ -8,7 +7,7 @@
 //! ROWID`, a message under `k = <channel>:<message>`, both zero-padded to 20 digits, `v` its JSON.
 //! The loader inside Phoenix knows the data folder and says it ([`set_data_dir`]; over the pipe
 //! on the proxy transport). The database is opened read-only per query, beside Phoenix's own
-//! connection; on Windows SQLite's file locks are per handle, so a second reader is safe (Sunbird
+//! connection; on Windows SQLite's file locks are per handle, so a second reader is safe (the reference mod
 //! does the same in Phoenix's process). Nothing is ever written.
 
 use std::path::{Path, PathBuf};
@@ -29,7 +28,7 @@ pub fn data_dir() -> Option<PathBuf> {
         .clone()
 }
 
-/// Phoenix's data folder for the client at `exe` (Sunbird's `channel::data_dir` and `home`):
+/// Phoenix's data folder for the client at `exe` (the reference mod `channel::data_dir` and `home`):
 /// `LIBDISCORD_DATA_DIR` when set (PhoeCord sets it for a kept build and in portable mode);
 /// else `<root>\phoenix` for a build Discord's updater unpacked into `<root>\phoenix-<version>`
 /// beside `<root>\Update.exe`; else `local\DiscordPhoenix` (`local` is `%LOCALAPPDATA%`).
@@ -56,7 +55,7 @@ pub fn data_dir_for(
     local.map(|l| l.join("DiscordPhoenix"))
 }
 
-/// Phoenix's data folder for the process this runs in (the loader inside Phoenix), as Sunbird's
+/// Phoenix's data folder for the process this runs in (the loader inside Phoenix), as the reference mod's
 /// `home` finds it: Windows by [`data_dir_for`]; Linux `LIBDISCORD_DATA_DIR`, else
 /// `$XDG_DATA_HOME/discord-phoenix` (`~/.local/share`); macOS `LIBDISCORD_DATA_DIR`, else
 /// `~/Library/Application Support/libdiscord`.
@@ -84,7 +83,7 @@ pub fn data_dir_here() -> Option<PathBuf> {
     }
 }
 
-/// The cache of the account Phoenix shows (Sunbird's `database`): `desktop.main_account` of
+/// The cache of the account Phoenix shows: `desktop.main_account` of
 /// `device_prefs.json`, else the cache written to last.
 pub fn database(files: &Path) -> Option<PathBuf> {
     let dir = files.join("store");
@@ -125,7 +124,7 @@ fn value(path: &Path, table: &str, key: &str) -> Option<String> {
 }
 
 /// Message `id` of `channel` as Phoenix keeps it in its cache under `files`, if it does and it
-/// is that message (Sunbird's `cached`).
+/// is that message.
 pub fn message_in(files: &Path, channel: u64, id: u64) -> Option<serde_json::Value> {
     let db = database(files)?;
     let text = value(&db, "messages", &format!("{channel:020}:{id:020}"))?;
@@ -214,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn the_data_folder_follows_sunbird() {
+    fn the_data_folder_follows_the_client() {
         let root = folder("root");
         let build = root.join("phoenix-2.0.101321");
         std::fs::create_dir_all(&build).unwrap();

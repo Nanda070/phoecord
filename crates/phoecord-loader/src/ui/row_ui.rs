@@ -9,7 +9,7 @@
 //! deleted message; `inlineEdits` (earlier versions shown with the message, each with
 //! "(edited)" as Vencord's `messagelogger-edited`; otherwise behind a "History" button) and
 //! PhoeCord's `editStyle` (where and how: `below`, small and muted under the message's content
-//! as Sunbird has them, the default; `above`, Vencord's, at the message's text size, faded,
+//! as the reference mod has them, the default; `above`, Vencord's, at the message's text size, faded,
 //! above its text),
 //! `collapseDeleted` (a deleted message folded into one line until shown), attachments an edit
 //! removed, the
@@ -38,10 +38,25 @@ use phoecord_plugins::fake_nitro_view::Transformed;
 use phoecord_plugins::message_logger::{Mark, rfc3339};
 use phoecord_plugins::translate::MessageTranslation;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The hover group of a row PhoeCord composed.
 pub const ROW_GROUP: &str = "phoecord-row";
+
+/// Whether Translate's button is in the client's native hover bar (P.96). When it is, the row
+/// does not draw its own floating button.
+static NATIVE_TRANSLATE: AtomicBool = AtomicBool::new(false);
+
+/// Says whether Translate's button is in the client's native hover bar.
+pub fn set_native_translate(on: bool) {
+    NATIVE_TRANSLATE.store(on, Ordering::Release);
+}
+
+/// Whether the native hover bar button is installed.
+pub fn native_translate() -> bool {
+    NATIVE_TRANSLATE.load(Ordering::Acquire)
+}
 
 /// The keys of the row's strings, so a test can check both languages have them.
 pub const KEYS: &[&str] = &[
@@ -57,10 +72,12 @@ pub const KEYS: &[&str] = &[
     "phoenix-row-show",
     "phoenix-row-hide",
     "phoenix-translate-dismiss",
+    "phoenix-translate-copy",
     "phoenix-translate-button",
     "phoenix-row-rickroll-known",
     "phoenix-row-rickroll-custom",
     "phoenix-row-rickroll-details",
+    "phoenix-remove-deleted-button",
 ];
 
 /// Vencord's `deleteStyle`. The overlay is the default here (the owner's ruling, 2026-12-13);
@@ -100,7 +117,7 @@ pub const WASH: f32 = 0.15;
 /// own key: Vencord has only the `above` look and no setting for it).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EditStyle {
-    /// Under the message's content, small and muted, each with "(edited)" (Sunbird's place,
+    /// Under the message's content, small and muted, each with "(edited)" (the reference mod place,
     /// the layout since 1.0.4).
     #[default]
     Below,
@@ -172,10 +189,20 @@ pub enum RowAction {
     History(u64),
     /// Show or fold a collapsed deleted message.
     Reveal(u64),
+    /// Take a deleted message MessageLogger kept off the screen and out of its log (P.101).
+    RemoveDeleted {
+        message: u64,
+        channel: u64,
+    },
     /// Open AntiRickroll's window for a message.
     Rickroll {
         message: u64,
         channel: u64,
+    },
+    /// Put the translated text on the clipboard.
+    CopyTranslation {
+        message: u64,
+        text: String,
     },
 }
 
@@ -258,6 +285,9 @@ pub struct RowPlan {
     pub content: Option<String>,
     /// The names the author's header may show.
     pub names: Vec<String>,
+    /// Translate's card (translating, translation or error): right under the message's body
+    /// (the source message), else under the row.
+    pub translation: Option<Node>,
     pub below: Vec<Node>,
     /// Pixels what is under the message is moved right: the message text's column.
     pub indent: f32,
@@ -275,6 +305,7 @@ impl RowPlan {
         self.around.is_none()
             && !self.hide
             && self.edits.is_none()
+            && self.translation.is_none()
             && self.below.is_empty()
             && self.pinned.is_none()
     }
@@ -358,9 +389,11 @@ pub fn plan(row: &Row<'_>, s: &RowSettings, state: &RowState, ctx: &mut Ctx<'_>)
         out.below.push(rickroll(row.id, hit, ctx));
     }
     match row.translation {
-        Some(shown) => out.below.push(translated(row.id, shown, ctx)),
+        Some(shown) => out.translation = Some(translated(row.id, shown, ctx)),
         None => {
-            if let (true, true, Some(channel)) = (s.translate_button, ctx.clickable, row.channel) {
+            if let (true, true, Some(channel)) = (s.translate_button, ctx.clickable, row.channel)
+                && !native_translate()
+            {
                 let press = ctx.press(
                     "translate",
                     row.id,
@@ -377,6 +410,32 @@ pub fn plan(row: &Row<'_>, s: &RowSettings, state: &RowState, ctx: &mut Ctx<'_>)
                 out.pinned = Some(button);
             }
         }
+    }
+    // P.101, as Vencord's trash button on a deleted message: shown while the row is hovered,
+    // beside "Translate" when that is there.
+    if let (true, true, true, Some(channel)) = (
+        row.mark.is_some_and(|m| m.deleted),
+        !out.hide,
+        ctx.clickable,
+        row.channel,
+    ) {
+        let press = ctx.press(
+            "remove",
+            row.id,
+            RowAction::RemoveDeleted {
+                message: row.id,
+                channel,
+            },
+        );
+        let button = Node::button(ctx.t("phoenix-remove-deleted-button"), Tone::Danger, press)
+            .hover(Hover::Reveal {
+                group: ROW_GROUP,
+                until: 0.0,
+            });
+        out.pinned = Some(match out.pinned.take() {
+            Some(translate) => Node::row(6.0, vec![button, translate]),
+            None => button,
+        });
     }
     out
 }
@@ -468,7 +527,7 @@ fn fake_line(id: u64, fake: &Transformed, ctx: &mut Ctx<'_>) -> Node {
     .wrap_children()
 }
 
-/// Sunbird's red (`#F23F43`) for a deleted message's text and lines.
+/// The reference mod red (`#F23F43`) for a deleted message's text and lines.
 pub const DELETED_RED: Tone = Tone::Rgb(phoecord_plugins::message_logger::RED & 0x00FF_FFFF);
 
 /// MessageLogger's row as Vencord draws it: a deleted message keeps its avatar, name and text
@@ -663,8 +722,9 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
                     ),
                 ],
             );
-            let quote =
-                Node::stack(Axis::Column, 2.0, vec![line]).surface(Surface::Quote(Tone::Accent));
+            let quote = Node::stack(Axis::Column, 2.0, vec![line])
+                .surface(Surface::Quote(Tone::Accent))
+                .fill();
             ctx.enter(quote, Key::new("tr", id, 0))
         }
         MessageTranslation::Translated {
@@ -680,9 +740,26 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
                 Tone::Muted,
                 Size::Caption,
             )];
+            if ctx.clickable {
+                let press = ctx.press(
+                    "copy",
+                    id,
+                    RowAction::CopyTranslation {
+                        message: id,
+                        text: text.clone(),
+                    },
+                );
+                foot.push(Node::link(
+                    ctx.t("phoenix-translate-copy"),
+                    Tone::Muted,
+                    press,
+                ));
+            }
             foot.extend(dismiss(ctx));
             lines.push(Node::row(8.0, foot));
-            let quote = Node::column(4.0, lines).surface(Surface::Quote(Tone::Accent));
+            let quote = Node::column(4.0, lines)
+                .surface(Surface::Quote(Tone::Accent))
+                .fill();
             ctx.enter(quote, Key::new("tr", id, 1))
         }
         MessageTranslation::Sent {
@@ -703,7 +780,9 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
                     .map(|line| Node::text(line, Tone::Danger, Size::Small))
                     .collect();
             lines.extend(dismiss(ctx));
-            let quote = Node::column(4.0, lines).surface(Surface::Quote(Tone::Danger));
+            let quote = Node::column(4.0, lines)
+                .surface(Surface::Quote(Tone::Danger))
+                .fill();
             ctx.enter(quote, Key::new("tr", id, 3))
         }
     }
@@ -941,10 +1020,11 @@ mod tests {
         }
     }
 
-    /// The earlier versions, then what is under the message.
+    /// The earlier versions, then the translation and what is under the message.
     fn texts(plan: &RowPlan) -> Vec<String> {
         plan.edits
             .iter()
+            .chain(&plan.translation)
             .chain(&plan.below)
             .flat_map(|n| n.texts())
             .map(str::to_string)
@@ -1006,7 +1086,7 @@ mod tests {
         assert!(texts(&plan).is_empty());
     }
 
-    /// Sunbird's keys and values still read; anything but `text` is the overlay.
+    /// The reference mod keys and values still read; anything but `text` is the overlay.
     #[test]
     fn delete_style_parses_vencords_values_with_the_overlay_as_default() {
         assert_eq!(DeleteStyle::parse("text"), DeleteStyle::Text);
@@ -1148,7 +1228,7 @@ mod tests {
         }
     }
 
-    /// The default, Sunbird's place: under the content, small and muted, the marker in the line.
+    /// The default, the reference mod place: under the content, small and muted, the marker in the line.
     #[test]
     fn below_the_earlier_versions_are_small_and_muted_under_the_content() {
         let mut f = Fixture::new(false);
@@ -1300,12 +1380,28 @@ mod tests {
             &RowState::default(),
             t0,
         );
-        assert_eq!(texts(&plan), ["Hello", "Translated from French", "Dismiss"]);
-        let quote = plan.below[0].boxed().unwrap();
+        assert_eq!(
+            texts(&plan),
+            ["Hello", "Translated from French", "Copy", "Dismiss"]
+        );
+        assert!(plan.below.is_empty());
+        let tr = plan.translation.as_ref().unwrap();
+        let quote = tr.boxed().unwrap();
         assert_eq!(quote.surface, Surface::Quote(Tone::Accent));
         assert_eq!(quote.motion.opacity, 0.0, "it starts entering");
-        let key = plan.below[0].presses()[0].key;
-        assert_eq!(f.actions.get(key), Some(&RowAction::Dismiss(ID)));
+        assert!(
+            tr.presses()
+                .iter()
+                .any(|p| f.actions.get(p.key) == Some(&RowAction::Dismiss(ID))),
+            "Dismiss link"
+        );
+        assert!(
+            tr.presses().iter().any(|p| matches!(
+                f.actions.get(p.key),
+                Some(RowAction::CopyTranslation { text, .. }) if text == "Hello"
+            )),
+            "Copy link"
+        );
         assert!(
             plan.pinned.is_none(),
             "no translate button over a translation"
@@ -1321,7 +1417,7 @@ mod tests {
         let s = RowSettings::default();
         let dim_at = |f: &mut Fixture, at| {
             let plan = f.plan_at(&r, &s, &RowState::default(), at);
-            let quote = plan.below[0].boxed().unwrap();
+            let quote = plan.translation.as_ref().unwrap().boxed().unwrap();
             let line = quote.children[0].boxed().unwrap();
             line.children[0].boxed().unwrap().dim
         };
@@ -1343,8 +1439,45 @@ mod tests {
             &RowState::default(),
         );
         assert_eq!(texts(&plan), ["Could not translate: offline", "Dismiss"]);
-        let quote = plan.below[0].boxed().unwrap();
+        let quote = plan.translation.as_ref().unwrap().boxed().unwrap();
         assert_eq!(quote.surface, Surface::Quote(Tone::Danger));
+    }
+
+    /// P.101: a kept deleted message gets Vencord's remove button on hover, beside "Translate".
+    #[test]
+    fn a_deleted_message_has_a_remove_button_on_hover() {
+        let mut f = Fixture::new(false);
+        let mark = deleted();
+        let mut r = row(Some(&mark), None);
+        let s = RowSettings::default();
+        // The channel is not known: no button, as for "Translate".
+        assert!(f.plan(&r, &s, &RowState::default()).pinned.is_none());
+        r.channel = Some(9);
+        let plan = f.plan(&r, &s, &RowState::default());
+        let pinned = plan.pinned.unwrap();
+        assert_eq!(pinned.texts(), ["Remove", "Translate"]);
+        let key = pinned.presses()[0].key;
+        assert_eq!(
+            f.actions.get(key),
+            Some(&RowAction::RemoveDeleted {
+                message: ID,
+                channel: 9
+            })
+        );
+        // Not on a message that is not deleted, nor where clicks do not reach PhoeCord.
+        let live = edited();
+        let r = Row {
+            channel: Some(9),
+            ..row(Some(&live), None)
+        };
+        let plan = f.plan(&r, &s, &RowState::default());
+        assert_eq!(plan.pinned.unwrap().texts(), ["Translate"]);
+        f.clickable = false;
+        let r = Row {
+            channel: Some(9),
+            ..row(Some(&mark), None)
+        };
+        assert!(f.plan(&r, &s, &RowState::default()).pinned.is_none());
     }
 
     #[test]

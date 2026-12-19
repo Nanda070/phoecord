@@ -1,6 +1,6 @@
 //! What stands at a function's entry in the running process, against the exe file's bytes there.
 //!
-//! When another DLL (Sunbird) has patched code in memory, functions are located in the file's
+//! When another DLL has patched code in memory, functions are located in the file's
 //! `.text` ([`crate::version::file_text`]) and hooked in the running code. That is safe only if
 //! the entry is what the file says or one of the plain jumps a mod puts there: the detour library
 //! then moves the jump into its trampoline and the other DLL's patch keeps running behind ours.

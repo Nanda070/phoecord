@@ -164,6 +164,8 @@ struct State {
 static STATE: OnceLock<State> = OnceLock::new();
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static LOGGED: AtomicBool = AtomicBool::new(false);
+/// The client pages [`after_render`] has logged, one bit each.
+static SEEN_PAGES: AtomicU64 = AtomicU64::new(0);
 
 /// What the hook draws with and for.
 pub struct Page {
@@ -239,12 +241,12 @@ pub unsafe fn prepare(
 
 /// `rcx` = sret output, `rdx` = self, `r8`/`r9` kept. The render takes **two** stack arguments, at
 /// `[entry_rsp + 0x28]` and `[entry_rsp + 0x30]` (`[rbp + 0x8e0]` and `[rbp + 0x8e8]`, the
-/// `Context`, in its frame; live run beside Sunbird, 2026-12-01: passing only the first crashed
+/// `Context`, in its frame; live run beside another mod, 2026-12-01: passing only the first crashed
 /// the client on a bad `Context`). Two pushes and `sub rsp, 0x48` put them at `[rsp + 0x80]` and
 /// `[rsp + 0x88]`, and both are copied to `[rsp + 0x20]` and `[rsp + 0x28]`, where the original
 /// finds them once `call` has pushed its return address. `r8`/`r9` wait at `[rsp + 0x38]`
 /// and `[rsp + 0x40]` while [`on_enter`] runs, which logs the first entry (a crash after it is
-/// the original's, or Sunbird's, not ours). The frame keeps the stack 16-byte aligned at calls.
+/// the original's, or another mod's, not ours). The frame keeps the stack 16-byte aligned at calls.
 #[cfg(windows)]
 #[unsafe(naked)]
 unsafe extern "C" fn entry() {
@@ -360,6 +362,17 @@ fn after_render(state: &State, sret: usize, this: usize, window: usize, cx: usiz
     let Some(client_page) = page_of(&mem, this, state.page_byte) else {
         return;
     };
+    // For a live test of the carrier: each client page this render shows while one of PhoeCord's
+    // pages is selected, once.
+    if SELECTION.current().is_some() && client_page < 64 {
+        let bit = 1_u64 << client_page;
+        if SEEN_PAGES.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+            (state.log)(&format!(
+                "settings render: client page {client_page} with a PhoeCord page selected (carrier {})",
+                crate::hooks::settings_sidebar::carrier()
+            ));
+        }
+    }
     // SAFETY: forwarded from `prepare`'s contract. This is the client's UI thread, inside the
     // render that has just returned `sret`, so the frame's arena is open.
     let at = mem.word(cx).map(|app| input::Draw { app, window });

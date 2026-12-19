@@ -37,6 +37,61 @@ use std::sync::{Arc, OnceLock};
 /// The client page PhoeCord's pages are shown on: developer (`nav::settings::user`, value 16). It
 /// has no sub-pages and loads nothing.
 pub const CARRIER: u8 = 16;
+/// The environment variable that overrides [`CARRIER`] for a live test, before `[phoenix]
+/// settings_carrier` in `config.toml`.
+pub const CARRIER_VAR: &str = "PHOECORD_SETTINGS_CARRIER";
+/// The highest client page value an override may name (Stable 2.0.101989 lists 30).
+const CARRIER_MAX: u8 = 30;
+
+/// The client page PhoeCord's rows navigate to: [`CARRIER`] on the builds whose section render
+/// draws it, the page the locator picks from the render's page table elsewhere (Stable
+/// 2.0.101989: 28, System, checked live), unless [`CARRIER_VAR`] or `settings_carrier` under
+/// `[phoenix]` in `config.toml` names another one (a live test). Read once.
+pub fn carrier() -> u8 {
+    // The tests never depend on the machine's variable, config or build.
+    if cfg!(test) {
+        return CARRIER;
+    }
+    static AT: OnceLock<u8> = OnceLock::new();
+    *AT.get_or_init(|| {
+        carrier_from(
+            std::env::var(CARRIER_VAR).ok().as_deref(),
+            configured_carrier,
+            located_carrier,
+        )
+    })
+}
+
+/// [`carrier`] from the variable's value, else `configured`, else `located`, else [`CARRIER`].
+fn carrier_from(
+    var: Option<&str>,
+    configured: impl FnOnce() -> Option<i64>,
+    located: impl FnOnce() -> Option<u8>,
+) -> u8 {
+    let valid = |page: i64| u8::try_from(page).ok().filter(|&page| page <= CARRIER_MAX);
+    var.and_then(|var| var.trim().parse::<i64>().ok())
+        .and_then(valid)
+        .or_else(|| configured().and_then(valid))
+        .or_else(|| located().filter(|&page| page <= CARRIER_MAX))
+        .unwrap_or(CARRIER)
+}
+
+/// The carrier the structural locator read from the section render's page table.
+fn located_carrier() -> Option<u8> {
+    crate::structural::layouts()?
+        .settings_carrier
+        .as_ref()
+        .ok()
+        .copied()
+}
+
+/// `settings_carrier` under `[phoenix]` in `config.toml`, read from the file as it is.
+fn configured_carrier() -> Option<i64> {
+    let path = phoecord_transport::config::Paths::resolve().config;
+    let text = std::fs::read_to_string(path).ok()?;
+    let table = text.parse::<toml::Table>().ok()?;
+    table.get("phoenix")?.get("settings_carrier")?.as_integer()
+}
 /// How many pages the client has; its page value is below this.
 const CLIENT_PAGES: u8 = 30;
 
@@ -246,7 +301,7 @@ impl Selection {
     /// another view asks than the one that first drew it (settings closed and opened again).
     pub fn shown(&self, view: usize, client_page: u8) -> Option<PhoeCordPage> {
         let page = self.current()?;
-        let ours = client_page == CARRIER
+        let ours = client_page == carrier()
             && match self
                 .owner
                 .compare_exchange(0, view, Ordering::AcqRel, Ordering::Acquire)
@@ -593,7 +648,7 @@ impl Sidebar {
                 )
             });
             (self.functions.clone_weak)(to + layout.weak, captures + layout.weak);
-            copy.0[layout.page] = CARRIER;
+            copy.0[layout.page] = carrier();
             trace(|| {
                 format!(
                     "row {:#x}: copy {}",

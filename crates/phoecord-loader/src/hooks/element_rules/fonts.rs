@@ -9,8 +9,7 @@
 //! to the theme's main family and `gg sans mono` to its code family before the lookup, so a
 //! change shows once text is laid out again.
 //!
-//! Adapted from Sunbird's `crates/runtime-desktop/src/gpui_font.rs` (EUPL-1.2, reused under its
-//! GPL-3.0 compatibility clause).
+//! Third-party code (EUPL-1.2): see LICENSES/.
 
 use crate::hook::{Hook as Detour, HookSet};
 use crate::log::Logger;

@@ -719,8 +719,18 @@ fn client_call(ix: &Index<'_>, poll: &Func<'_>, client: isize) -> Option<usize> 
 /// It is `poll(self, cx) -> Poll<Result<Client, E>>` with Rust's ABI: the
 /// variant (0 `Ok`, 1 `Err`, 2 pending) and the client's `Arc` or the
 /// error in two registers.
+///
+/// Since Stable 2.0.101989 the message is built by a shared helper,
+/// `fn(out, name, name_len)`, that puts the name before " must run on a
+/// tokio runtime"; the poll is then its caller that loads `"Client::new"`.
 pub fn client_new(ix: &Index<'_>) -> Found<usize> {
-    ix.literal(b"Client::new must run on a tokio runtime")
+    let whole = ix.literal(b"Client::new must run on a tokio runtime");
+    if !whole.is_empty() {
+        return whole.one("Client::new").map(|func| func.start);
+    }
+    ix.literal(b" must run on a tokio runtime")
+        .callers()
+        .and(&ix.literal(b"Client::new"))
         .one("Client::new")
         .map(|func| func.start)
 }

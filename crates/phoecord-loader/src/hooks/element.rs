@@ -96,19 +96,45 @@ const NO_POSITION: u8 = 2;
 /// written before did neither.
 const BLOCKS_HITS: usize = 0x4df;
 
-/// [`BLOCKS_HITS`] on the running build: the byte decoded from its code when the group names it
-/// decodes along sit where [`GROUP`] and [`GROUP_HOVER`] say (2.0.101321 and 2.0.101329: `0x4e7`,
-/// the interactivity grew by a word in its tail), else 0.1.0.2498's.
-fn blocks_hits() -> usize {
+/// Where the running build keeps [`GROUP`], [`GROUP_HOVER`] and [`BLOCKS_HITS`] in a `Div`'s
+/// interactivity: decoded from its code when the three are laid out as on the builds before (the
+/// hover name right after the name, the byte past the hover style), else 0.1.0.2498's.
+/// 2.0.101321 and 2.0.101329 moved the byte to `0x4e7` (the interactivity grew by a word in its
+/// tail); Stable 2.0.101989 moved all three by `0x38` (`0x3f0`, `0x408`, `0x4ef`), where the
+/// fixed offsets wrote over its element id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Groups {
+    group: usize,
+    hover: usize,
+    blocks_hits: usize,
+}
+
+fn groups() -> Groups {
     crate::structural::layouts()
         .and_then(|layouts| layouts.interactivity.as_ref().ok())
         .filter(|found| {
-            found.group == GROUP
-                && found.group_hover == GROUP_HOVER
-                && found.blocks_hits > GROUP_HOVER_STYLE
+            (0x300..0x500).contains(&found.group)
+                && found.group_hover == found.group + (GROUP_HOVER - GROUP)
+                && found.blocks_hits > found.group_hover + (GROUP_HOVER_STYLE - GROUP_HOVER)
                 && found.blocks_hits < 0x600
         })
-        .map_or(BLOCKS_HITS, |found| found.blocks_hits)
+        .map_or(
+            Groups {
+                group: GROUP,
+                hover: GROUP_HOVER,
+                blocks_hits: BLOCKS_HITS,
+            },
+            |found| Groups {
+                group: found.group,
+                hover: found.group_hover,
+                blocks_hits: found.blocks_hits,
+            },
+        )
+}
+
+/// [`BLOCKS_HITS`] on the running build ([`groups`]).
+fn blocks_hits() -> usize {
+    groups().blocks_hits
 }
 /// In a `Div`'s interactivity: its group's name, a `SharedString` whose first byte `0xff` is
 /// unset.
@@ -386,7 +412,7 @@ impl Styling {
         // SAFETY: the caller's contract; the field is 24 bytes inside the interactivity,
         // aligned to 8. An unset name owns nothing, and the static form nothing either.
         unsafe {
-            let group = ((self.interactivity)(div) as *mut u8).add(GROUP);
+            let group = ((self.interactivity)(div) as *mut u8).add(groups().group);
             if group.read() != 0xff {
                 return false;
             }
@@ -407,7 +433,7 @@ impl Styling {
         // `StyleRefinement`, filled by its `default()`, which the client frees with the `Div`.
         unsafe {
             let style = (self.style)(div) as *mut u8;
-            let hover = ((self.interactivity)(div) as *mut u8).add(GROUP_HOVER);
+            let hover = ((self.interactivity)(div) as *mut u8).add(groups().hover);
             if style.add(STYLE_OPACITY).cast::<u32>().read() != 0 || hover.read() != 0xff {
                 return false;
             }

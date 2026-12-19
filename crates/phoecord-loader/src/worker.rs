@@ -389,7 +389,7 @@ pub fn prepare_linux_views(
     }
     // Stage 5 (3.4.4): the plugins' surfaces in the chat, the lists and the window, as on
     // Windows; each registers only when its plugins are on and its functions are found.
-    // Which message a row draws: Sunbird's `MessageRow::render` as the structural locators
+    // Which message a row draws: the reference mod `MessageRow::render` as the structural locators
     // decoded it for this ISA (its window and app arguments are System V's here); the row wrap
     // goes on that render, as on Windows (`RowView`'s, found by type name, does not hold the
     // message id). Without it the rows draw no marks and MessageLogger writes into the text.
@@ -398,10 +398,10 @@ pub fn prepare_linux_views(
         crate::structural::layouts().map(|l| l.message_row.clone()),
     );
     match &row {
-        crate::hooks::message_row::RowTarget::Sunbird(layout) => {
+        crate::hooks::message_row::RowTarget::Structural(layout) => {
             view_wrap::set_args(crate::found::View::MessageRow, layout.window, layout.app);
             log.log(&format!(
-                "message rows: Sunbird's MessageRow render at {:#x} (message id +{:#x}, window arg {}, app arg {})",
+                "message rows: the reference mod MessageRow render at {:#x} (message id +{:#x}, window arg {}, app arg {})",
                 layout.render, layout.id, layout.window, layout.app
             ));
         }
@@ -415,6 +415,8 @@ pub fn prepare_linux_views(
     prepare_linux_body_tint(log, set, base);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     prepare_linux_pending_delete(log, set, base);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    prepare_linux_stream_codecs(log, set, base);
     message_click_surface(&mut hooks, scan, base, log);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if crate::hooks::message_command::shared().is_configured()
@@ -461,21 +463,25 @@ pub fn prepare_linux_views(
     role_dots_surface(&mut hooks, scan, base, log);
     media_buttons_surface(&mut hooks, scan, base, log);
     quest_card_surface(&mut hooks, scan, base, log);
+    // SAFETY: `scan` and `base` describe this running ELF image.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let hover_bar = unsafe { crate::hooks::hover_bar::prepare(log, set, scan, base) };
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let hover_bar = false;
     let skip = std::env::var(crate::hooks::skip::VAR).unwrap_or_default();
     if !skip.is_empty() {
         log.log(&format!("{}: leaving out {skip}", crate::hooks::skip::VAR));
     }
     hooks.skip(|view| crate::hooks::skip::names(&skip, view.signature()));
-    if hooks.is_empty() {
+    if hooks.is_empty() && !hover_bar {
         log.log("view wrap: off (no surface on this build)");
         return Vec::new();
     }
     let locate = |view| match (&row, view) {
-        (crate::hooks::message_row::RowTarget::Sunbird(layout), crate::found::View::MessageRow)
-            if layout.render < scan.image_len as usize =>
-        {
-            Ok(base + layout.render)
-        }
+        (
+            crate::hooks::message_row::RowTarget::Structural(layout),
+            crate::found::View::MessageRow,
+        ) if layout.render < scan.image_len as usize => Ok(base + layout.render),
         _ => scan
             .view_render(view)
             .map(|found| base + found.rva as usize)
@@ -486,6 +492,9 @@ pub fn prepare_linux_views(
     // SAFETY: each address is the unique match of that view's render locator in this image.
     let results = unsafe { view_wrap::prepare(set, hooks, locate, &hook_log) };
     let mut on = Vec::new();
+    if hover_bar {
+        on.push("hover_bar");
+    }
     for (view, result) in results {
         match result {
             Ok(()) => on.push(view.signature()),
@@ -495,7 +504,7 @@ pub fn prepare_linux_views(
     on
 }
 
-/// macOS: the message row hooks on Sunbird's `MessageRow::render` (2.0.x). The layout counts the
+/// macOS: the message row hooks on the reference mod `MessageRow::render` (2.0.x). The layout counts the
 /// arguments without the return slot, which arm64 passes in `x8`, and the wrap counts it, so its
 /// window and app are one further. The render's RVA when the hooks went in.
 #[cfg(target_os = "macos")]
@@ -511,7 +520,7 @@ fn mac_message_rows(
         crate::structural::layouts().map(|l| l.message_row.clone()),
     );
     let layout = match row {
-        RowTarget::Sunbird(layout) if layout.render < scan.image_len as usize => layout,
+        RowTarget::Structural(layout) if layout.render < scan.image_len as usize => layout,
         other => {
             log.log(&format!("message rows: off ({other:?})"));
             return None;
@@ -523,7 +532,7 @@ fn mac_message_rows(
         layout.app + 1,
     );
     log.log(&format!(
-        "message rows: Sunbird's MessageRow render at {:#x} (message id +{:#x})",
+        "message rows: the reference mod MessageRow render at {:#x} (message id +{:#x})",
         layout.render, layout.id
     ));
     message_row_surface(hooks, scan, base, log);
@@ -4775,7 +4784,7 @@ pub fn linux_panel_stack_installed(log: &Logger, ok: bool) {
 }
 
 /// The inline hooks on the user panel render and on the wrapper its last call reaches, both found
-/// structurally (Sunbird's way), installed once for what draws in the user area's panel stack:
+/// structurally (the reference mod way), installed once for what draws in the user area's panel stack:
 /// the call time ([`call_timer_surface`]) and the Spotify card ([`spotify_player_surface`]).
 /// `false`, with `loader.log` saying why, when they are not there; each surface then falls back
 /// or stays off.
@@ -4837,7 +4846,7 @@ fn user_stack_hooks(scan: &crate::hooks::found::Scan<'_>, base: usize, log: &Log
     ok
 }
 
-/// The call time inside the user area's panel stack (Sunbird's way). Without the hooks, or when
+/// The call time inside the user area's panel stack (the reference mod way). Without the hooks, or when
 /// one is refused, the overlay of [`call_timer_surface`] stays the only place the time is drawn.
 #[cfg(any(
     all(any(windows, target_os = "linux"), target_arch = "x86_64"),
@@ -5116,7 +5125,10 @@ pub fn row_ui_surface(
                     LazyMenu.click("translate", "translate", click);
                 });
             },
-            |message| phoecord_plugins::translate::shared_translations().dismiss(message),
+            |message| {
+                phoecord_plugins::translate::shared_translations().dismiss(message);
+                crate::hooks::translations::dismiss_remote(message);
+            },
         )
         .with_frames(frames)
         .with_rickroll(|channel, message| {
@@ -5130,6 +5142,21 @@ pub fn row_ui_surface(
                 let (plugin, entry) = (
                     phoecord_plugins::anti_rickroll::PLUGIN_ID,
                     phoecord_plugins::anti_rickroll::MENU_CHECK,
+                );
+                LazyMenu.click(plugin, entry, click);
+            });
+        })
+        .with_remove_deleted(|channel, message| {
+            // MessageLogger forgets the message: never on the UI thread (P.101).
+            std::thread::spawn(move || {
+                use crate::hooks::menu_sink::MenuSink as _;
+                let click = phoecord_transport::menu::MenuClick::Message {
+                    channel_id: channel,
+                    message_id: message,
+                };
+                let (plugin, entry) = (
+                    phoecord_plugins::message_logger::PLUGIN_ID,
+                    phoecord_plugins::message_logger::MENU_REMOVE_DELETED,
                 );
                 LazyMenu.click(plugin, entry, click);
             });
@@ -5184,7 +5211,7 @@ pub fn row_ui_surface(
 }
 
 /// MessageLogger's red text (`deleteStyle = "text"`) where the client takes the body text's
-/// colour ([`crate::hooks::body_tint`], Sunbird's way): a hook on the body's builder, where the
+/// colour ([`crate::hooks::body_tint`], the reference mod way): a hook on the body's builder, where the
 /// structural locators found it. Whether the hook is in.
 #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 fn body_tint_hook(
@@ -5197,7 +5224,7 @@ fn body_tint_hook(
 }
 
 /// MessageLogger keeps your own deleted message in place ([`crate::hooks::pending_delete`],
-/// Sunbird's way): hooks on Phoenix's pending delete, where the structural locators found it.
+/// The reference mod way): hooks on Phoenix's pending delete, where the structural locators found it.
 /// Whether the hooks are in.
 #[cfg(not(any(
     all(windows, target_arch = "x86_64"),
@@ -5216,6 +5243,39 @@ fn pending_delete_hook(
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn pending_delete_hook(_: usize, _: &Logger, _: &phoecord_transport::config::Config) -> bool {
     false
+}
+
+/// Linux: StreamCodecSelector's detour on the voice codec list ([`crate::hooks::codecs`]),
+/// prepared in the views' hook set when the plugin is on and its choices change something.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn prepare_linux_stream_codecs(log: &Logger, set: &mut crate::hook::HookSet, base: usize) {
+    use crate::hooks::codecs;
+    use phoecord_transport::config::{Config, Paths};
+    let config = Config::load(&Paths::resolve().config).unwrap_or_default();
+    let Some(preferences) = codecs::Preferences::from_table(config.plugins.get(codecs::ID)) else {
+        return;
+    };
+    if crate::hooks::skip::skipped("stream_codecs") {
+        return;
+    }
+    let found = match crate::structural::layouts().map(|l| &l.codec_list) {
+        Some(Ok(found)) => *found,
+        Some(Err(e)) => return log.log(&format!("stream codecs: off ({e})")),
+        None => return log.log("stream codecs: off (no structural layouts)"),
+    };
+    let at = phoecord_sigs::locate::codecs::CodecList {
+        serialize: base + found.serialize,
+        ..found
+    };
+    // SAFETY: the serializer is the unique match of its structural locator in this image, with
+    // the codec layout read from the client's own serializer.
+    match unsafe { codecs::prepare(set, at, preferences) } {
+        Ok(()) => log.log(&format!(
+            "stream codecs: the codec list hooked (rva {:#x}, codec size {:#x})",
+            found.serialize, found.size
+        )),
+        Err(e) => log.log(&format!("stream codecs: off ({e})")),
+    }
 }
 
 /// Linux: the pending delete's record, prepared in the views' hook set, which `install_ui`
@@ -5888,12 +5948,35 @@ pub fn ask_proxy_for_timeouts() {
     }
 }
 
+/// How the rows show edit history: whether it is inline (not behind the "History" link) and in
+/// which style. `editHistory` is one choice: `link` (behind the link, the default), `below`,
+/// `above` (inline, in that style) or `off` (nothing is kept, nothing is drawn). Unset, the
+/// earlier `inlineEdits` and `editStyle` keys decide, as before.
+pub fn edit_history_rows(
+    history: Option<&str>,
+    legacy_inline: bool,
+    legacy_style: Option<&str>,
+) -> (bool, crate::ui::row_ui::EditStyle) {
+    use crate::ui::row_ui::EditStyle;
+    match history.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("link") => (false, EditStyle::Below),
+        Some("below") => (true, EditStyle::Below),
+        Some("above") => (true, EditStyle::Above),
+        // Off: nothing is kept, so the rows have nothing to draw either way.
+        Some("off") => (false, EditStyle::Below),
+        _ => (
+            legacy_inline,
+            legacy_style.map_or(EditStyle::Below, EditStyle::parse),
+        ),
+    }
+}
+
 /// The settings of the 2.4.9 row: `[plugins.message_logger]`'s `deleteStyle`, `inlineEdits` and
 /// `collapseDeleted` (Vencord's names; `deleteStyle` defaults to `overlay` and `inlineEdits` to off, as the settings list shows),
 /// PhoeCord's `editStyle` (`below`, the default, or `above`, Vencord's look),
 /// the "Translate" button while Translate is on, and where the row's message text starts.
 pub fn row_settings(config: &phoecord_transport::config::Config) -> crate::ui::row_ui::RowSettings {
-    use crate::ui::row_ui::{DeleteStyle, EditStyle, RowSettings};
+    use crate::ui::row_ui::{DeleteStyle, RowSettings};
     let logger = config.plugins.get("message_logger");
     let flag = |key: &str, default: bool| {
         logger
@@ -5901,16 +5984,22 @@ pub fn row_settings(config: &phoecord_transport::config::Config) -> crate::ui::r
             .and_then(|v| v.as_bool())
             .unwrap_or(default)
     };
+    let (inline_edits, edit_style) = edit_history_rows(
+        logger
+            .and_then(|t| t.get("editHistory"))
+            .and_then(|v| v.as_str()),
+        flag("inlineEdits", false),
+        logger
+            .and_then(|t| t.get("editStyle"))
+            .and_then(|v| v.as_str()),
+    );
     RowSettings {
         delete_style: logger
             .and_then(|t| t.get("deleteStyle"))
             .and_then(|v| v.as_str())
             .map_or(DeleteStyle::Overlay, DeleteStyle::parse),
-        inline_edits: flag("inlineEdits", false),
-        edit_style: logger
-            .and_then(|t| t.get("editStyle"))
-            .and_then(|v| v.as_str())
-            .map_or(EditStyle::Below, EditStyle::parse),
+        inline_edits,
+        edit_style,
         collapse_deleted: flag("collapseDeleted", false),
         translate_button: config.is_enabled("translate"),
         text_column: crate::hooks::message_row::text_column(),
@@ -6202,7 +6291,20 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
     if !crate::worker::BACKGROUND_ON.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    let Some(background) = &theme.background else {
+    let file = match theme.background.as_ref().map(|b| &b.image) {
+        Some(crate::theme::Picture::File(path)) => Some(path),
+        Some(crate::theme::Picture::Url(url)) => {
+            // An https link: the client's image element loads it itself, no server needed.
+            if let Some(Some(server)) = SERVER.get() {
+                let _ = server.set(None);
+            }
+            crate::hooks::background::set_url(Some(url));
+            log.log(&format!("background: {url}"));
+            return;
+        }
+        None => None,
+    };
+    let Some(file) = file else {
         if let Some(Some(server)) = SERVER.get() {
             let _ = server.set(None);
         }
@@ -6219,10 +6321,10 @@ pub(crate) fn apply_background(theme: &crate::theme::Theme, log: &Logger) {
     let Some(server) = server else {
         return;
     };
-    match server.set(Some(&background.image)) {
+    match server.set(Some(file)) {
         Ok(url) => {
             crate::hooks::background::set_url(url.as_deref());
-            log.log(&format!("background: {}", background.image.display()));
+            log.log(&format!("background: {}", file.display()));
         }
         Err(e) => {
             crate::hooks::background::set_url(None);
@@ -6248,6 +6350,30 @@ mod tests {
         assert_eq!(row_settings(&saved).delete_style, DeleteStyle::Text);
         let unset = config("[plugins.message_logger]\nenabled = true\n");
         assert_eq!(row_settings(&unset).delete_style, DeleteStyle::Overlay);
+    }
+
+    /// The one `editHistory` choice sets both the inline switch and the style; unset, the
+    /// earlier `inlineEdits` and `editStyle` keys still decide.
+    #[test]
+    fn the_edit_history_choice_reaches_the_rows() {
+        let rows = |t: &str| {
+            let r = row_settings(&config(&format!("[plugins.message_logger]\n{t}")));
+            (r.inline_edits, r.edit_style)
+        };
+        assert_eq!(rows(""), (false, EditStyle::Below));
+        assert_eq!(rows("editHistory = \"link\"\n"), (false, EditStyle::Below));
+        assert_eq!(rows("editHistory = \"below\"\n"), (true, EditStyle::Below));
+        assert_eq!(rows("editHistory = \"above\"\n"), (true, EditStyle::Above));
+        // The choice wins over the earlier keys.
+        assert_eq!(
+            rows("editHistory = \"link\"\ninlineEdits = true\neditStyle = \"above\"\n"),
+            (false, EditStyle::Below)
+        );
+        // Earlier configs: the old keys.
+        assert_eq!(
+            rows("inlineEdits = true\neditStyle = \"above\"\n"),
+            (true, EditStyle::Above)
+        );
     }
 
     /// "Above the text (Vencord)" is saved as `editStyle = "above"`; unset (every config

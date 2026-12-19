@@ -1,3 +1,29 @@
+PhoeCord notice
+===============
+
+Portions of PhoeCord are adapted from the sunbird-tools/sunbird project
+(https://github.com/sunbird-tools/sunbird), Copyright (c) its authors, which is
+licensed under the EUPL v1.2 (text below) and used under the EUPL's
+compatibility clause with the GPL-3.0. Files carrying the line
+"Third-party code (EUPL-1.2): see LICENSES/." contain such code. The adapted
+PhoeCord files and modules are:
+
+  crates/phoecord-loader/src/element_ids.rs
+  crates/phoecord-loader/src/hooks/{element_ids,avatar_viewer,body_tint,codecs,ctrl_enter,
+    dm_name,gif_paste,header_nodes,mana_theme,member_nodes,name_marks,pending_delete,
+    server_tooltip,user_stack,voice_join}.rs
+  crates/phoecord-loader/src/hooks/element_rules/{mod,fonts,layout,paint,path}.rs
+  crates/phoecord-loader/src/locators/access_gate.rs
+  crates/phoecord-loader/src/theme/elements/{mod,props,read,rules,selector}.rs
+  crates/phoecord-plugins/src/{anonymise_file_names,ctrl_enter_send,ignore_calls,
+    member_count,message_logger,stream_codec_selector,valid_user,
+    voice_chat_double_click}.rs
+  crates/phoecord-sigs/src/lib.rs and src/locate/{ctrl_enter,elements,gif_send,gpui,paint,
+    svg,voice_join}.rs, and the locate.rs item marked as third-party code
+  crates/phoecord-transport/src/phoenix_store.rs
+
+----------------------------------------------------------------------------
+
                       EUROPEAN UNION PUBLIC LICENCE v. 1.2
                       EUPL © the European Union 2007, 2016
 

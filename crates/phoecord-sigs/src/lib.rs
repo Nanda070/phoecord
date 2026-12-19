@@ -7,8 +7,7 @@
 //! builds over its own mapped sections. Nothing in this crate reads memory it was not handed as a
 //! slice, so it has no `unsafe`.
 //!
-//! The locators are EUPL-1.2 code (its licence text is in `LICENSES/`), reused
-//! under its GPL-3.0 compatibility clause. `phoecord sigs <exe>` runs every desktop locator on a file.
+//! Third-party code (EUPL-1.2): see LICENSES/. `phoecord sigs <exe>` runs every desktop locator on a file.
 
 pub mod arm64;
 #[cfg(desktop_locators)]

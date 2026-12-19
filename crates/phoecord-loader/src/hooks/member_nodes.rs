@@ -9,15 +9,20 @@
 //! text nodes, with the message header's own node functions (`node_new`, `text_color`,
 //! `push_text`, `child_node`). A platform is drawn as the client's bundled gray vector icon tinted
 //! in the status colour (as Vencord's), a node SVG leaf of the message header's (`svg_new`,
-//! `push_svg`); where the leaf is not located it stays a text glyph. The approach follows the member decorations of an upstream
-//! Phoenix mod (EUPL-1.2).
+//! `push_svg`); where the leaf is not located it stays a text glyph.
+//!
+//! Third-party code (EUPL-1.2): see LICENSES/.
 //!
 //! What is drawn comes from the same plugin state the 0.1.0.2498 member-row surfaces read:
 //! ForceOwnerCrown's crown and ShowHiddenThings' timeout mark ([`crate::ui::name::style`]) and
-//! PlatformIndicators' platforms ([`crate::hooks::member_row::presence`]).
+//! PlatformIndicators' platforms ([`crate::hooks::member_row::presence`]). UserVoiceShow's voice
+//! badge (the reference mod voice-indicator) goes first, right after the name: the client's speaker,
+//! crossed microphone or crossed headphones icon in green or red
+//! (`phoecord_plugins::user_voice_show::Voice::badge_of`).
 
 use crate::ui::name::Icon;
 use phoecord_plugins::platform_indicators::{Indicator, Status};
+use phoecord_plugins::user_voice_show::Badge;
 
 /// One thing after the name, in `color` (`0xRRGGBBAA`) or the row's own.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,22 +51,46 @@ pub fn status_rgba(status: Status) -> u32 {
     }
 }
 
-/// The pieces after a member's name: a space, the name marks, then one icon (or glyph) per
-/// platform the member is on, in its status colour. Empty when there is nothing to show.
-pub fn pieces(marks: &[Icon], platforms: &[Indicator]) -> Vec<Piece> {
+/// A voice badge as a piece: the client's icon, or the glyph, in the badge's colour.
+pub fn voice_piece(badge: Badge) -> Piece {
+    Piece {
+        text: badge.glyph.to_owned(),
+        color: Some(badge.color << 8 | 0xff),
+        icon: Some(badge.icon),
+    }
+}
+
+/// The pieces after a member's name: a space, the voice badge, the name marks, then one icon (or
+/// glyph) per platform the member is on, in its status colour. Empty when there is nothing to
+/// show.
+pub fn pieces(voice: Option<Badge>, marks: &[Icon], platforms: &[Indicator]) -> Vec<Piece> {
     let mut out = Vec::new();
-    if marks.is_empty() && platforms.is_empty() {
+    if voice.is_none() && marks.is_empty() && platforms.is_empty() {
         return out;
     }
-    let mut lead = String::from(" ");
-    for mark in marks {
-        lead.push_str(mark.glyph());
+    let glyphs: String = marks.iter().map(|mark| mark.glyph()).collect();
+    match voice {
+        None => out.push(Piece {
+            text: format!(" {glyphs}"),
+            color: None,
+            icon: None,
+        }),
+        Some(badge) => {
+            out.push(Piece {
+                text: " ".to_owned(),
+                color: None,
+                icon: None,
+            });
+            out.push(voice_piece(badge));
+            if !glyphs.is_empty() {
+                out.push(Piece {
+                    text: glyphs,
+                    color: None,
+                    icon: None,
+                });
+            }
+        }
     }
-    out.push(Piece {
-        text: lead,
-        color: None,
-        icon: None,
-    });
     for indicator in platforms {
         out.push(Piece {
             text: crate::hooks::member_row::platform_glyph(indicator.platform).to_owned(),
@@ -96,6 +125,10 @@ pub struct RowFacts {
     pub platforms_on: bool,
     /// How many platforms PlatformIndicators knows the member on.
     pub platforms: usize,
+    /// UserVoiceShow's badge in the member list is on.
+    pub voice_on: bool,
+    /// The member is in a voice channel, as far as the gateway said.
+    pub in_voice: bool,
 }
 
 /// Why `user`'s row gets what it gets: one clause per plugin that is on.
@@ -133,6 +166,16 @@ pub fn explain_row(user: u64, facts: RowFacts) -> String {
     } else {
         "platforms off".to_owned()
     });
+    if facts.voice_on {
+        why.push(
+            if facts.in_voice {
+                "in voice"
+            } else {
+                "not in voice"
+            }
+            .to_owned(),
+        );
+    }
     why.join(", ")
 }
 
@@ -546,12 +589,13 @@ mod tests {
 
     #[test]
     fn nothing_to_show_appends_nothing() {
-        assert!(pieces(&[], &[]).is_empty());
+        assert!(pieces(None, &[], &[]).is_empty());
     }
 
     #[test]
     fn marks_lead_and_platforms_follow_in_their_colours() {
         let p = pieces(
+            None,
             &[Icon::Crown, Icon::Timeout],
             &[Indicator {
                 platform: Platform::Mobile,
@@ -566,6 +610,7 @@ mod tests {
         assert_eq!(p[1].color, Some(0xf0b2_32ff));
         // Platforms alone still get the space before them.
         let only = pieces(
+            None,
             &[],
             &[Indicator {
                 platform: Platform::Desktop,
@@ -574,6 +619,26 @@ mod tests {
         );
         assert_eq!(only[0].text, " ");
         assert_eq!(only[1].color, Some(0x23a5_5aff));
+    }
+
+    #[test]
+    fn the_voice_badge_comes_right_after_the_name() {
+        use phoecord_plugins::state::Quiet;
+        let p = pieces(Some(Badge::of(None)), &[Icon::Crown], &[]);
+        assert_eq!(p[0].text, " ");
+        assert_eq!(p[1].icon, Some("icons/VoiceNormal.svg"));
+        assert_eq!(p[1].color, Some(0x23a5_5aff));
+        assert_eq!(p[2].text, "👑");
+        let alone = pieces(Some(Badge::of(Some(Quiet::Deafened))), &[], &[]);
+        assert_eq!(alone.len(), 2, "no empty marks piece");
+        assert_eq!(alone[1].icon, Some("icons/HeadphonesSlash.svg"));
+        assert_eq!(alone[1].color, Some(0xf23f_43ff));
+        let facts = RowFacts {
+            voice_on: true,
+            in_voice: true,
+            ..RowFacts::default()
+        };
+        assert!(explain_row(7, facts).ends_with("platforms off, in voice"));
     }
 
     #[test]

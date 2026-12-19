@@ -1,8 +1,7 @@
 //! ViewIcons' copy and save of an avatar opened in the client's media viewer (P.1).
 //!
-//! Ported from Sunbird's `view-icons` plugin and its `avatar_viewer` runtime part
-//! (github.com/sunbird-tools/sunbird, EUPL-1.2, reused under its GPL-3.0 compatibility clause;
-//! author acasamit).
+//! Third-party code (EUPL-1.2): see LICENSES/.
+//! (Author of the reference mod plugin: acasamit.)
 //!
 //! The client builds the `ViewerStart` an avatar opens with copying and saving turned off and
 //! the viewer's options hidden, where an attachment has them on. One function builds it

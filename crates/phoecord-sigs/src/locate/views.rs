@@ -502,6 +502,22 @@ const RENAMED: &[(&str, &str)] = &[
     (
         "discord_desktop_media_viewer::video::VideoView",
         "discord_desktop_media_viewer_view::video::VideoView",
+    ), // Stable 2.0.101989 moved the rail's tile views into their own crate.
+    (
+        "discord_desktop_guild_rail::rail::tile_view::RailActionView",
+        "discord_desktop_guild_rail_view::rail::tile_view::RailActionView",
+    ),
+    (
+        "discord_desktop_guild_rail::rail::tile_view::RailDmView",
+        "discord_desktop_guild_rail_view::rail::tile_view::RailDmView",
+    ),
+    (
+        "discord_desktop_guild_rail::rail::tile_view::RailFolderView",
+        "discord_desktop_guild_rail_view::rail::tile_view::RailFolderView",
+    ),
+    (
+        "discord_desktop_guild_rail::rail::tile_view::RailTileView",
+        "discord_desktop_guild_rail_view::rail::tile_view::RailTileView",
     ),
 ];
 

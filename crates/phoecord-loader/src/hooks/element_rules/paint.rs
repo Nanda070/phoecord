@@ -6,8 +6,7 @@
 //! The window's ID stack is as valid while painting as during layout, so a selector is matched
 //! against the names on it.
 //!
-//! Adapted from Sunbird's `crates/runtime-desktop/src/elements/paint.rs` (EUPL-1.2, reused under
-//! its GPL-3.0 compatibility clause).
+//! Third-party code (EUPL-1.2): see LICENSES/.
 
 use super::layout::at_zoom;
 use super::path::{DEEPEST, Stack};
