@@ -447,7 +447,10 @@ const PREVIOUS: &[(&str, &[&str])] = &[
     // ClearVision, new in the release after 1.3.8.
     (
         "clearvision",
-        &["b1fb06c95e229a58557e0b7965625db92aa2aac45507e49fb2cb8a1166b66e64"],
+        &[
+            "b1fb06c95e229a58557e0b7965625db92aa2aac45507e49fb2cb8a1166b66e64",
+            "522c5f9a5212530ba7e5f2961fcb6bade227b0c170984bafbe0ce48b65168100",
+        ],
     ),
     // system24, new in the release after 1.3.8.
     (

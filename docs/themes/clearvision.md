@@ -11,8 +11,8 @@ Needs Discord's Dark appearance: ClearVision's "Ash" shading is ported, and a Ni
 | ClearVision | Here |
 |:---|:---|
 | `--background-image` (Sapphire), behind the whole app (`.bg`) | `[background] image`, drawn behind the client's content, title bar included |
-| `--background-shading` rgba(0, 0, 0, 0.4) over the whole app (`.appContainer`), 0.1 of it more inside (`.appInner`) | `#workspace`, `#app-body` |
-| Panels shaded by a fraction of it: channel list and DM list 0.2, member list and DM profile 0.3, chat and friends 0.4, channel header and account panel 0.5 | `#sidebar-nav`; `#member-list-aside`, `#dm-profile-aside`, `#friends-active-now`; `#chat-pane`, `#friends-tab-panel`; `#channel-header`, `#friends-header`, `#user-panels` |
+| `--background-shading` rgba(0, 0, 0, 0.4) over the whole app (`.appContainer`), its colour at 0.1 more inside (`.appInner`) | `#workspace`, `#app-body` |
+| Panels shaded by its colour at an alpha of their own (`hsl(from … / calc(percent * factor))` replaces the alpha): channel list and DM list 0.2, member list and DM profile 0.3, chat and friends 0.4, channel header and account panel 0.5 | `#sidebar-nav`; `#member-list-aside`, `#dm-profile-aside`, `#friends-active-now`; `#chat-pane`, `#friends-tab-panel`; `#channel-header`, `#friends-header`, `#user-panels` |
 | Server list unshaded (`.guilds wrapper`: transparent), no separator | `#rail-nav` and its parts see-through, its line hidden |
 | Channel list's top-left corner rounded 10px, no border | `#sidebar-nav`; Phoenix's frame line hidden |
 | DMs button on `--card-shading`, `--hover-color` under the pointer | `#home-face`, `#home-face:hover` |

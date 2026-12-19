@@ -119,25 +119,28 @@ control-critical-primary-background-active = "rgba(152, 41, 41, 0.8)"
 # recorded on Stable 2.0.101652 and 2.0.101321 (crates/phoecord-loader/src/theme/clearvision/
 # element-paths.txt; a test holds every selector to them).
 #
-# ClearVision's shading (Ash): every panel is --background-shading, rgba(0, 0, 0, 0.4), at a
-# fraction (--background-shading-percent, 100%, times the panel's own factor), over the picture:
-#   the whole app (.appContainer)                        1    rgba(0, 0, 0, 0.4)
-#   the app's inside (.appInner)                         0.1  0.04
-#   channel list, DM list (.sidebar container)           0.2  0.08
-#   member list, DM profile (.members, profile sidebar)  0.3  0.12
-#   chat, friends (.chatContent, .peopleColumn)          0.4  0.16
-#   channel header, account panel (.themed, .panels)     0.5  0.2
+# ClearVision's shading (Ash): the whole app is --background-shading, rgba(0, 0, 0, 0.4); every
+# panel is its colour with the alpha --background-shading-percent (100%) times the panel's own
+# factor (`hsl(from var(--hsl-background-shading) h s l / calc(... * 0.4))` replaces the alpha,
+# it does not scale it), over the picture:
+#   the whole app (.appContainer)                        rgba(0, 0, 0, 0.4)
+#   the app's inside (.appInner)                         0.1
+#   channel list, DM list (.sidebar container)           0.2
+#   member list, DM profile (.members, profile sidebar)  0.3
+#   chat, friends (.chatContent, .peopleColumn)          0.4
+#   channel header, account panel (.themed, .panels)     0.5
+#   user settings: sidebar 0.3, content 0.4
 # Server list: no shading (.guilds wrapper: transparent).
 css = '''
 :root {
     --main-color: #2780e6;
     --hover-color: #1e63b3;
     --app-shading: rgba(0, 0, 0, 0.4);
-    --inner-shading: rgba(0, 0, 0, 0.04);
-    --sidebar-shading: rgba(0, 0, 0, 0.08);
-    --members-shading: rgba(0, 0, 0, 0.12);
-    --chat-shading: rgba(0, 0, 0, 0.16);
-    --header-shading: rgba(0, 0, 0, 0.2);
+    --inner-shading: rgba(0, 0, 0, 0.1);
+    --sidebar-shading: rgba(0, 0, 0, 0.2);
+    --members-shading: rgba(0, 0, 0, 0.3);
+    --chat-shading: rgba(0, 0, 0, 0.4);
+    --header-shading: rgba(0, 0, 0, 0.5);
     --card-shading: rgba(0, 0, 0, 0.2);
     --input-shading: rgba(255, 255, 255, 0.05);
     --input-border: rgba(255, 255, 255, 0.1);
@@ -163,38 +166,38 @@ css = '''
 #home-face { background: var(--card-shading); }
 #home-face:hover { background: var(--hover-color); }
 
-/* Channel list and DM list (.sidebar container, .privateChannels): 0.08, the top-left corner
+/* Channel list and DM list (.sidebar container, .privateChannels): 0.2, the top-left corner
    rounded 10px (.sidebarList), no border. Phoenix's own fill and frame for the list hidden. */
 #sidebar-nav { background: var(--sidebar-shading); border-width: 0; border-top-left-radius: 10px; }
 #sidebar-nav > SurfaceFill > div { display: none; }
 #sidebar-nav #channels, #channel-list-box, #dm-list-box, #dm-list, #guild-header-row, #dm-header { background-tint: #00000000; }
 
-/* Account panel (.panels): 0.2, no border. */
+/* Account panel (.panels): 0.5, no border. */
 #user-panels { background: var(--header-shading); border-width: 0; }
 #user-panels > SurfaceFill > div { display: none; }
 
-/* Channel header (.themed): 0.2, no border. */
+/* Channel header (.themed): 0.5, no border. */
 #channel-header, #friends-header { background: var(--header-shading); border-width: 0; }
 
-/* Chat (.chatContent): 0.16. */
+/* Chat (.chatContent): 0.4. */
 #chat-pane { background: var(--chat-shading); border-width: 0; }
 #chat-messages-document, #chat-messages-section, #chat-messages { background-tint: #00000000; }
 
 /* Chat bar (.channelTextArea): --input-shading with a 2px ring of the same at 0.1. */
 #composer-area > div:not([id]) { border: 2px solid var(--input-border); border-radius: 8px; }
 
-/* Member list (.members) and the DM profile (.user-profile-sidebar): 0.12. */
+/* Member list (.members) and the DM profile (.user-profile-sidebar): 0.3. */
 #member-list-aside, #dm-profile-aside { background: var(--members-shading); border-width: 0; }
 #member-list { background-tint: #00000000; }
 
-/* Friends (.peopleColumn 0.16, the active now column 0.12). */
+/* Friends (.peopleColumn 0.4, the active now column 0.3). */
 #friends-main { background-tint: #00000000; }
 #friends-tab-panel { background: var(--chat-shading); }
 #friends-active-now { background: var(--members-shading); }
 
 /* User settings: the window under them is not known to be hidden while they are open, so the
-   layer gets a solid colour near the picture's under ClearVision's shading (not checked live),
-   and the sidebar ClearVision's 0.12 (.sidebarRegionScroller: 0.3). */
+   layer gets a solid colour near the picture's under ClearVision's shading, and the sidebar
+   ClearVision's 0.3 (.sidebarContainer). */
 #layer-trap-user-settings { background: #0b111a; }
 #user-settings-sidebar { background: var(--members-shading); }
 '''
