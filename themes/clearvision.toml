@@ -60,9 +60,26 @@ input-border-default = "rgba(255, 255, 255, 0.1)"
 input-border-hover = "rgba(255, 255, 255, 0.1)"
 input-border-active = "#2780e6"
 
-# Text (--text-default, --text-muted, --text-link, --text-brand, feedback colours).
+# Text (--text-default, --text-muted, --text-link, --text-brand, feedback colours). ClearVision
+# leaves the strong and subtle texts, the interactive texts and the icons to Discord's Dark; they
+# are written here in its light colours too, so no text is left dark on the shading (user
+# settings' titles and labels were dark grey on the settings layer).
 text-default = "#d8d8db"
 text-muted = "#aeaeb4"
+text-strong = "#fbfbfb"
+text-subtle = "#aeaeb4"
+channels-default = "#aeaeb4"
+interactive-text-default = "#aeaeb4"
+interactive-text-hover = "#d8d8db"
+interactive-text-active = "#fbfbfb"
+interactive-icon-default = "#aeaeb4"
+interactive-icon-hover = "#d8d8db"
+interactive-icon-active = "#fbfbfb"
+interactive-muted = "#75757e"
+icon-default = "#aeaeb4"
+icon-strong = "#fbfbfb"
+icon-subtle = "#aeaeb4"
+icon-muted = "#75757e"
 text-link = "#2780e6"
 text-brand = "#2780e6"
 text-feedback-critical = "#982929"
@@ -197,7 +214,7 @@ css = '''
 
 /* User settings: the window under them is not known to be hidden while they are open, so the
    layer gets a solid colour near the picture's under ClearVision's shading, and the sidebar
-   ClearVision's 0.3 (.sidebarContainer). */
+   ClearVision's 0.3 (.sidebarContainer). Their text is the [colors] text tokens. */
 #layer-trap-user-settings { background: #0b111a; }
 #user-settings-sidebar { background: var(--members-shading); }
 '''

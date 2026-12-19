@@ -37,6 +37,7 @@ Needs Discord's Dark appearance: ClearVision's "Ash" shading is ported, and a Ni
 | Light, Dark and Onyx shading | Ash only | PhoeCord applies the dark sheet only (it does not read Phoenix's light or dark switch yet) |
 | User settings on the picture (sidebar 0.3, content 0.4) | a solid dark colour (`#layer-trap-user-settings`), the sidebar at 0.3 on it | not known whether Phoenix still draws the app under its settings: with see-through settings the chat might show through |
 | Saturation factor (`--saturation-factor`, Discord's accessibility setting) | not followed | colours are fixed |
+| Strong and subtle texts, interactive texts and icons left to Discord's Dark | written in ClearVision's light text colours (`text-strong`, `text-subtle`, `interactive-*`, `icon-*`, `channels-default`) | a token left unset keeps the client's own colour, which in user settings drew titles and labels dark grey on the settings layer (live check, Stable 2.0.101989) |
 
 ## Not checked live
 

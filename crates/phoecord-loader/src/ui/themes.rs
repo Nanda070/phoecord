@@ -450,6 +450,7 @@ const PREVIOUS: &[(&str, &[&str])] = &[
         &[
             "b1fb06c95e229a58557e0b7965625db92aa2aac45507e49fb2cb8a1166b66e64",
             "522c5f9a5212530ba7e5f2961fcb6bade227b0c170984bafbe0ce48b65168100",
+            "55b57299e69ce390ac7be4a69552cbea429da553cf8dab827379749f728df51a",
         ],
     ),
     // system24, new in the release after 1.3.8.
