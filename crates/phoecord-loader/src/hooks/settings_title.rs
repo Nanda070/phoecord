@@ -14,7 +14,7 @@
 use super::element::SharedString;
 use super::guard::{Breaker, LogFn};
 use super::settings_host::Host;
-use super::settings_sidebar::{CARRIER, PhoeCordPage, SELECTION, Selection};
+use super::settings_sidebar::{PhoeCordPage, SELECTION, Selection};
 use crate::hook::{HookError, HookSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -40,7 +40,7 @@ pub fn title_for(
     selection: &Selection,
     name: impl Fn(PhoeCordPage) -> Option<&'static str>,
 ) -> Option<&'static str> {
-    if !in_header || page != CARRIER {
+    if !in_header || page != super::settings_sidebar::carrier() {
         return None;
     }
     name(selection.current()?)
@@ -289,6 +289,7 @@ unsafe extern "C-unwind" fn title_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hooks::settings_sidebar::CARRIER;
 
     fn name(p: PhoeCordPage) -> Option<&'static str> {
         Some(["Main", "Plugins", "Themes", "Backup"][p as usize])

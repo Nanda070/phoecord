@@ -1522,6 +1522,11 @@ fn install_settings_page(
         match installed {
             Ok(()) => {
                 log.log("settings page: hooked (sidebar section, not yet live-tested)");
+                log.log(&format!(
+                    "settings page: carrier page {} ({} or `settings_carrier` under [phoenix] overrides it)",
+                    crate::hooks::settings_sidebar::carrier(),
+                    crate::hooks::settings_sidebar::CARRIER_VAR
+                ));
                 true
             }
             Err(e) => {

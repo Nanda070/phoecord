@@ -164,6 +164,8 @@ struct State {
 static STATE: OnceLock<State> = OnceLock::new();
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static LOGGED: AtomicBool = AtomicBool::new(false);
+/// The client pages [`after_render`] has logged, one bit each.
+static SEEN_PAGES: AtomicU64 = AtomicU64::new(0);
 
 /// What the hook draws with and for.
 pub struct Page {
@@ -360,6 +362,17 @@ fn after_render(state: &State, sret: usize, this: usize, window: usize, cx: usiz
     let Some(client_page) = page_of(&mem, this, state.page_byte) else {
         return;
     };
+    // For a live test of the carrier: each client page this render shows while one of PhoeCord's
+    // pages is selected, once.
+    if SELECTION.current().is_some() && client_page < 64 {
+        let bit = 1_u64 << client_page;
+        if SEEN_PAGES.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+            (state.log)(&format!(
+                "settings render: client page {client_page} with a PhoeCord page selected (carrier {})",
+                crate::hooks::settings_sidebar::carrier()
+            ));
+        }
+    }
     // SAFETY: forwarded from `prepare`'s contract. This is the client's UI thread, inside the
     // render that has just returned `sret`, so the frame's arena is open.
     let at = mem.word(cx).map(|app| input::Draw { app, window });
