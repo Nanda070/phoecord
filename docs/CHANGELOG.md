@@ -6,6 +6,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- macOS (Apple Silicon) 2.0.101652: `element paints` is found again (two functions in `window.rs` name the atlas message there; the one whose own calls give a full set of paints is `paint_image`). 2.0.101321 locates the same functions as before.
+
 - macOS (Apple Silicon) 2.0.101652: the channel sidebar's handle gate (its flag is tested six steps after the width publish), the channel header toolbar's append copy (the value moved out with vector loads) and the server folder grid (its id is built in the folder's own frame with `stp`) are found, so `channel sidebar`, `channel toolbar` and `server folder grid` no longer miss there. 2.0.101321 locates the same functions as before. Not checked on screen (that build shows "Build expired").
 
 - macOS (Apple Silicon) 2.0.101652: `client_access::enforced` is inlined into three callers there, so the loader now rewrites the flag read in each copy (`mov w, #1`), and PhoeCord's message alerts are no longer dropped on a gated account; the settings fade's gate and close branch are found too (its removal is the fall-through), so the fade can be turned off there. 2.0.101321 locates the same functions as before. Not checked on screen (that build shows "Build expired").
