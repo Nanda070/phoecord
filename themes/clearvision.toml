@@ -175,9 +175,12 @@ css = '''
 #app-body > div:not([id]) > div:not([id]) > div:not([id]) { background-tint: #00000000; border-width: 0; }
 #app-body > div:not([id]) > div:not([id]) > SurfaceFill > div { display: none; }
 
-/* Server list: no panel of its own (the picture under the app's shading), no separator line. */
-#rail-nav, #rail, #rail-list { background-tint: #00000000; border-width: 0; }
-#rail-nav > div:not([id]) { background-tint: #00000000; border-width: 0; }
+/* Server list: no panel of its own (the picture under the app's shading), no separator line.
+   Its containers' own backgrounds are cleared outright (`background`, not a tint, which leaves a
+   fill that is no solid colour): on Windows (Stable 2.0.101989) a grey strip showed at the
+   window's left edge by the rail. */
+#rail-nav, #rail, #rail-list { background: #00000000; border-width: 0; }
+#rail-nav > div:not([id]) { background: #00000000; border-width: 0; }
 #rail-nav > SurfaceFill > div, #rail-nav > div:not([id]) > SurfaceFill > div { display: none; }
 /* The DMs button on --card-shading, --hover-color under the pointer (.homeWrapper). */
 #home-face { background: var(--card-shading); }
