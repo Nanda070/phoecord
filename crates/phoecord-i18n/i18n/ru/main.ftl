@@ -244,6 +244,7 @@ plugin-desc-no_accidental_calls = Скрывает кнопки звонка в 
 plugin-desc-send_and_forget = Остаётесь в текущем канале после пересылки сообщения в один канал (Phoenix)
 plugin-desc-color_sighted = Рисует все значки статуса круглыми, как «в сети», с их собственным цветом (Phoenix)
 plugin-desc-no_onboarding_delay = Убирает 3-секундные ожидания в онбординге сервера (Phoenix)
+plugin-desc-no_middle_click_paste = Средняя кнопка мыши не вставляет текст в Linux (пока не работает)
 plugin-desc-dont_round_my_timestamps = Округляет относительное время вниз: 7,6 года показывается как 7 (Phoenix)
 plugin-desc-better_activities = Иконки активностей в списке участников и все активности в профиле (Phoenix)
 plugin-desc-oneko = Кошка, которая бегает за курсором по окну клиента (Phoenix)
