@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- NoMiddleClickPaste (built-in plugin `no_middle_click_paste`, off by default, P.38, Linux x86-64, needs a client restart; ported from Vencord's NoMiddleClickPaste, `pasteScope` from Equicord's MiddleClickTweaks): a middle click in a text field no longer pastes the primary selection (the text last selected), on X11 and Wayland. `pasteScope = "always"` (the default) stops every such paste; `"focus"` stops it only in a field that did not have the focus yet, so a middle click into the field you are typing in still pastes. Read from Linux Stable 2.0.101989's code; not run on Linux yet.
+
 ## [1.4.2] - 2026-12-20
 
 Hotfix: the user menu of a voice channel member no longer flickers on Stable 2.0.101989; new plugin NoMaskedUrlPaste.
