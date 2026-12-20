@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- TimezoneDB (`[plugins.timezone_db]`, off by default, P.106): the author's local time (`◷ 14:05`) after their name in a message header, from the TimezoneDB service or from your own list (`/phoecord timezone user:<id> zone:Europe/Berlin`). Settings: `showInMessages`, `use24Hour`, `lookUp`. The header clock shows in-process on Phoenix only.
+
 ## [1.4.2] - 2026-12-20
 
 Hotfix: the user menu of a voice channel member no longer flickers on Stable 2.0.101989; new plugin NoMaskedUrlPaste.
