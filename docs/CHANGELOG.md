@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- AccountPanelServerProfile (built-in plugin `account_panel_server_profile`, off by default, P.69, x86-64, needs a client restart; ported from Vencord's AccountPanelServerProfile): a right click on your avatar and name in the account panel opens your profile for the server that is open. With `prioritizeServerProfile` a left click does too. Not checked live yet.
+
 ## [1.4.2] - 2026-12-20
 
 Hotfix: the user menu of a voice channel member no longer flickers on Stable 2.0.101989; new plugin NoMaskedUrlPaste.
