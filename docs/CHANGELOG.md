@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
-- MutedServersActivityBadge (`[plugins.muted_servers_activity_badge]`, off by default, Windows x64, restart needed, P.62): a muted server's icon keeps the activity badge (someone in voice, streaming, on a stage or in an activity), as Vencord's. Unread dots, mention badges and notifications stay muted. Read on Stable 2.0.101989; not seen on screen yet.
+- MutedServersActivityBadge (`[plugins.muted_servers_activity_badge]`, off by default, Windows x64, restart needed, P.62): a muted server's icon keeps the activity badge (someone in voice, streaming, on a stage or in an activity), as Vencord's. Unread dots, mention badges and notifications stay muted. Seen live on Stable 2.0.101989: the voice icon on a muted server.
 
 ## [1.4.2] - 2026-12-20
 
