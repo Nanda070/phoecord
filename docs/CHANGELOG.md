@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
-- AccountPanelServerProfile (built-in plugin `account_panel_server_profile`, off by default, P.69, x86-64, needs a client restart; ported from Vencord's AccountPanelServerProfile): a right click on your avatar and name in the account panel opens your profile for the server that is open. With `prioritizeServerProfile` a left click does too. Not checked live yet.
+- AccountPanelServerProfile (built-in plugin `account_panel_server_profile`, off by default, P.69, x86-64, needs a client restart; ported from Vencord's AccountPanelServerProfile): a right click on your avatar and name in the account panel opens your profile for the server that is open. With `prioritizeServerProfile` a left click does too. Works on Windows Stable 2.0.101989; on 2.0.101321 and 0.1.0.2498 the client function is not found and the plugin stays off. Not checked live yet.
 
 ## [1.4.2] - 2026-12-20
 
