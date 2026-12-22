@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- ReadReceipts (built-in plugin `read_receipts`, off by default, P.107, #1184): Instagram-style "Sent" under your last message in a 1:1 DM, then "Seen" once the other person shows activity in that DM after it (a reply, typing, an edit or a reaction), with their avatar next to it; settings `showSent` and `showAvatar` (both on). "Seen" is an estimate: Discord tells nobody whether a message was read. Group DMs and servers are left out. Written for PhoeCord from the request's description. Not run on Phoenix yet.
+
 ## [1.5.1] - 2026-12-23
 
 QuestMaster does the quests played inside Discord; role colours in the new voice channel list; fixes for the "Gate-only" label, PhoeCord Portable and for several signed-in accounts.
