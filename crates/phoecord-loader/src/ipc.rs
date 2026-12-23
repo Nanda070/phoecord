@@ -670,6 +670,8 @@ pub enum WireTranslationState {
     Translated {
         #[serde(default)]
         native: bool,
+        #[serde(default)]
+        can_replace: bool,
         text: String,
         source_language: String,
     },

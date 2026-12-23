@@ -6185,6 +6185,19 @@ pub fn row_ui_surface(
             },
         )
         .with_frames(frames)
+        .with_show_inline(|channel_id, message_id| {
+            std::thread::spawn(move || {
+                use crate::hooks::menu_sink::MenuSink as _;
+                LazyMenu.click(
+                    phoecord_plugins::translate::ID,
+                    phoecord_plugins::translate::MENU_SHOW_INLINE,
+                    phoecord_transport::menu::MenuClick::Message {
+                        channel_id,
+                        message_id,
+                    },
+                );
+            });
+        })
         .with_rickroll(|channel, message| {
             // The plugin opens its window: never on the UI thread (P.8).
             std::thread::spawn(move || {

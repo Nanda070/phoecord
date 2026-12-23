@@ -468,6 +468,7 @@ mod tests {
         let (out, calls) = run_translation(|id| {
             (id == ID).then(|| MessageTranslation::Translated {
                 native: false,
+                can_replace: false,
                 text: "Привет".into(),
                 source_language: "German".into(),
             })

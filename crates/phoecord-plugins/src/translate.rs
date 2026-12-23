@@ -86,6 +86,7 @@ const GOOGLE_KEY: &str = "AIzaSyDLEeFI5OtFBwYBIoK_jj5m32rZK5CkCXA";
 const KV_AUTO: &str = "autoTranslate";
 pub const MENU_TRANSLATE: &str = "translate";
 pub const MENU_DISMISS: &str = "dismiss_translation";
+pub const MENU_SHOW_INLINE: &str = "show_translation_inline";
 /// The channel menu's "Auto-translate my messages", which flips `autoTranslate` (as
 /// `/phoecord autotranslate` does).
 pub const MENU_AUTO_TRANSLATE: &str = "auto_translate";
@@ -126,6 +127,8 @@ pub enum MessageTranslation {
     Translated {
         /// Phoenix received a local content update. The row supplies only the caption.
         native: bool,
+        /// The card can be shown in place using its cached translation.
+        can_replace: bool,
         text: String,
         /// The language's English name, or its code when the table has none.
         source_language: String,
@@ -145,8 +148,7 @@ struct Entry {
     about: Option<String>,
     shown: MessageTranslation,
     request: Option<u64>,
-    /// The text the client shows instead of `about`: a [`MessageTranslation::Translated`] with
-    /// `native`.
+    /// The client text to apply or already shown in place of `about`.
     content: Option<String>,
 }
 
@@ -444,12 +446,16 @@ impl Translations {
     /// action is offered. A stale dismiss action can never start a request.
     pub fn offers(&self, entry: &str, id: u64) -> bool {
         let messages = self.lock();
-        if matches!(entry, MENU_TRANSLATE | MENU_DISMISS) && messages.deleted.get(&id).is_some() {
+        if matches!(entry, MENU_TRANSLATE | MENU_DISMISS | MENU_SHOW_INLINE)
+            && messages.deleted.get(&id).is_some()
+        {
             return false;
         }
         let shown = messages.entries.get(&id).map(|e| &e.shown);
         match entry {
             MENU_DISMISS => matches!(shown, Some(MessageTranslation::Translated { .. })),
+            // This action shares the menu transport but is offered on the card.
+            MENU_SHOW_INLINE => false,
             MENU_TRANSLATE => !matches!(
                 shown,
                 Some(MessageTranslation::Translated { .. } | MessageTranslation::Translating)
@@ -676,6 +682,41 @@ impl Translations {
         Some(original)
     }
 
+    fn show_inline(&self, message: u64, channel: u64, own_ids: &[u64]) -> Option<String> {
+        let mut messages = self.lock();
+        if messages.deleted.get(&message).is_some()
+            || messages.channels.get(&message) != Some(&channel)
+        {
+            return None;
+        }
+        let source = messages.contents.get(&message)?;
+        let entry = messages.entries.get(&message)?;
+        if !source.authored
+            || source.author.is_some_and(|id| own_ids.contains(&id))
+            || entry.about.as_deref() != Some(source.text.as_str())
+        {
+            return None;
+        }
+        let entry = messages.entries.get_mut(&message)?;
+        let MessageTranslation::Translated {
+            native,
+            can_replace,
+            ..
+        } = &mut entry.shown
+        else {
+            return None;
+        };
+        if *native || !*can_replace {
+            return None;
+        }
+        let content = entry.content.clone()?;
+        *native = true;
+        *can_replace = false;
+        drop(messages);
+        self.bump();
+        Some(content)
+    }
+
     /// A `MESSAGE_UPDATE` made in this client is about to reach it. One of this plugin's is
     /// withdrawn when the message was edited, deleted or translated again since it was queued.
     /// Another plugin's that carries the original keeps the translation; one with another text
@@ -797,6 +838,8 @@ impl Translate {
                 m.menu = vec![
                     MenuEntry::new(MENU_TRANSLATE, "menu-translate").with_icon("Language"),
                     MenuEntry::new(MENU_DISMISS, "menu-dismiss-translation").with_icon("Language"),
+                    MenuEntry::new(MENU_SHOW_INLINE, "menu-show-translation-inline")
+                        .with_icon("Language"),
                     MenuEntry::new(MENU_AUTO_TRANSLATE, "menu-auto-translate")
                         .with_icon("Language")
                         .in_menu(MenuKind::Channel),
@@ -1117,6 +1160,22 @@ fn fits_message(text: &str) -> bool {
     // Keep the byte budget of the earlier 4,000 Unicode scalar limit.
     const MAX_INLINE_BYTES: usize = 16_000;
     !text.trim().is_empty() && text.len() <= MAX_INLINE_BYTES
+}
+
+/// Render card text without activating Markdown, mentions or automatic links.
+fn inline_card_text(text: &str) -> Option<String> {
+    let text = row_text(text);
+    let mut plain = String::new();
+    for character in text.trim().chars() {
+        if "\\`*_~|[]#>+-.".contains(character) {
+            plain.push('\\');
+        }
+        plain.push(character);
+        if matches!(character, '@' | ':' | '<' | '.') {
+            plain.push('\u{200b}');
+        }
+    }
+    fits_message(&plain).then_some(plain)
 }
 
 /// Restore the original syntax only when each marker is present once and in order.
@@ -1603,7 +1662,7 @@ impl Translate {
                 raw
             }
         };
-        let inline = local && authored && channel != 0;
+        let inline = self.translations.in_rows() && authored && channel != 0;
         let (result, whole) = self.provider(host, &raw, from, to, inline);
         // Your own message keeps its text: Discord's editor starts from the text the client holds,
         // so a saved edit would send the translation to everyone.
@@ -1615,10 +1674,18 @@ impl Translate {
             .and_then(|c| c.author)
             .is_some_and(|author| host.self_ids().contains(&author));
         let rendered = whole.filter(|_| inline && !own);
-        let native = rendered.is_some();
+        let native = local && rendered.is_some();
+        let candidate = rendered.or_else(|| {
+            if inline && !own {
+                inline_card_text(&result.as_ref().ok()?.text)
+            } else {
+                None
+            }
+        });
         let shown = match &result {
             Ok(tr) => MessageTranslation::Translated {
                 native,
+                can_replace: !native && candidate.is_some(),
                 text: tr.text.clone(),
                 source_language: tr.source_language.clone(),
             },
@@ -1651,12 +1718,12 @@ impl Translate {
                     about: Some(raw),
                     shown,
                     request: None,
-                    content: rendered.clone(),
+                    content: candidate.clone(),
                 },
             );
         }
         self.translations.bump();
-        if let Some(content) = rendered {
+        if native && let Some(content) = candidate {
             local_content(host, channel, id, content);
             host.log("translate: native update queued");
         } else if local {
@@ -1808,6 +1875,20 @@ impl Plugin for Translate {
                 channel_id,
                 message_id,
             }) => self.clicked(host, channel_id, message_id),
+            Event::Ui(UiEvent::MenuAction {
+                entry: MENU_SHOW_INLINE,
+                message_id,
+                channel_id,
+            }) => {
+                if self.translations.in_rows()
+                    && let Some(content) =
+                        self.translations
+                            .show_inline(message_id, channel_id, &host.self_ids())
+                {
+                    local_content(host, channel_id, message_id, content);
+                    host.log("translate: native update queued");
+                }
+            }
             Event::Ui(UiEvent::MenuAction {
                 entry: MENU_DISMISS,
                 message_id,
@@ -2257,9 +2338,10 @@ mod tests {
         (model, p)
     }
 
-    fn translated(text: &str, language: &str) -> Option<MessageTranslation> {
+    fn translated(text: &str, language: &str, can_replace: bool) -> Option<MessageTranslation> {
         Some(MessageTranslation::Translated {
             native: false,
+            can_replace,
             text: text.into(),
             source_language: language.into(),
         })
@@ -2765,7 +2847,7 @@ mod tests {
             "translate",
             &[("message", "https://discord.com/channels/1/8/5")],
         );
-        assert_eq!(model.get(5), translated("Hello", "French"));
+        assert_eq!(model.get(5), translated("Hello", "French", false));
         // A text is not a message: nothing is kept for it.
         run(&p, &mut h, "translate", &[("text", "Bonjour")]);
         assert_eq!(model.ids().len(), 1);
@@ -2777,7 +2859,7 @@ mod tests {
         assert_eq!(p.manifest().menu[0].id, MENU_TRANSLATE);
         let mut h = bonjour();
         click(&p, &mut h, 5);
-        assert_eq!(model.get(5), translated("Hello", "French"));
+        assert_eq!(model.get(5), translated("Hello", "French", false));
         let [answer] = &h.dispatched[..] else {
             panic!("one local message: {:?}", h.dispatched);
         };
@@ -3112,14 +3194,31 @@ mod tests {
     }
 
     #[test]
-    fn turning_off_replacement_keeps_the_card() {
+    fn a_card_can_replace_and_restore_without_another_request() {
         let (model, p) = with_model();
         model.show_in_rows();
         let mut h = bonjour();
         h.settings.insert("replaceText".into(), Val::Bool(false));
         click(&p, &mut h, 5);
         assert!(h.dispatched.is_empty());
-        assert_eq!(model.get(5), translated("Hello", "French"));
+        assert_eq!(model.get(5), translated("Hello", "French", true));
+        for (entry, expected) in [(MENU_SHOW_INLINE, "Hello"), (MENU_DISMISS, "Bonjour")] {
+            p.on_event(
+                &mut h,
+                Event::Ui(UiEvent::MenuAction {
+                    entry,
+                    channel_id: 8,
+                    message_id: 5,
+                }),
+            );
+            assert_eq!(
+                h.dispatched.last().unwrap().str_at(&["d", "content"]),
+                Some(expected)
+            );
+        }
+        assert_eq!(h.dispatched.len(), 2);
+        assert_eq!(h.fetch_calls.len(), 1);
+        assert_eq!(model.get(5), None);
     }
 
     #[test]
@@ -3144,7 +3243,20 @@ mod tests {
                 assert_eq!(h.dispatched[0].str_at(&["d", "content"]), Some(text));
             } else {
                 assert!(h.dispatched.is_empty());
-                assert_eq!(model.get(5), translated(text, "French"));
+                assert_eq!(model.get(5), translated(text, "French", true));
+                p.on_event(
+                    &mut h,
+                    Event::Ui(UiEvent::MenuAction {
+                        entry: MENU_SHOW_INLINE,
+                        channel_id: 8,
+                        message_id: 5,
+                    }),
+                );
+                assert_eq!(
+                    h.dispatched[0].str_at(&["d", "content"]),
+                    Some("Hello\n\n<\u{200b}@\u{200b}123\\>")
+                );
+                assert_eq!(h.fetch_calls.len(), 1);
             }
         }
     }
@@ -3194,7 +3306,11 @@ mod tests {
     fn a_late_preview_preserves_the_translation() {
         let model = Translations::default();
         model.seen(&j(r#"{"id":"10","channel_id":"9","content":"Hello"}"#));
-        model.set(10, Some("Hello"), translated("Ciao", "English").unwrap());
+        model.set(
+            10,
+            Some("Hello"),
+            translated("Ciao", "English", false).unwrap(),
+        );
         model.updated(&j(r#"{"id":"10","embeds":[{"title":"preview"}]}"#));
         assert!(matches!(
             model.get(10),
@@ -3309,7 +3425,7 @@ mod tests {
         click(&p, &mut h, 5);
         history(&p, &mut h, &format!("[{ORIGINAL}]"));
         gateway(&p, &mut h, "MESSAGE_UPDATE", full);
-        assert_eq!(model.get(5), translated("Hello", "French"));
+        assert_eq!(model.get(5), translated("Hello", "French", true));
     }
 
     #[test]
@@ -3463,7 +3579,7 @@ mod tests {
             r#"{"id":"5","channel_id":"8","content":"Bonjour <@123>","mentions":[{"id":"123","username":"member"}]}"#,
         );
         click(&p, &mut h, 5);
-        assert_eq!(model.get(5), translated("Hello @member", "French"));
+        assert_eq!(model.get(5), translated("Hello @member", "French", true));
         assert!(h.dispatched.is_empty());
     }
 

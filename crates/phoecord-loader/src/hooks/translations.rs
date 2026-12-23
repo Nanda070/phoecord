@@ -33,10 +33,12 @@ fn translation_of(state: &WireTranslationState) -> MessageTranslation {
         WireTranslationState::Translating => MessageTranslation::Translating,
         WireTranslationState::Translated {
             native,
+            can_replace,
             text,
             source_language,
         } => MessageTranslation::Translated {
             native: *native,
+            can_replace: *can_replace,
             text: text.clone(),
             source_language: source_language.clone(),
         },
@@ -200,6 +202,7 @@ mod tests {
                         id: 10,
                         state: WireTranslationState::Translated {
                             native: false,
+                            can_replace: false,
                             text: "Olá".into(),
                             source_language: "English".into(),
                         },

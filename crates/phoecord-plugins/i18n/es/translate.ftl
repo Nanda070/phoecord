@@ -13,6 +13,7 @@ translate-failed = No se pudo traducir: { $error }
 menu-auto-translate = Traducir automáticamente mis mensajes
 menu-translate = Traducir mensaje
 menu-dismiss-translation = Ocultar traducción
+menu-show-translation-inline = Mostrar traducción en el mensaje
 window-channel = Idioma de destino de este canal
 window-guild = Idioma de destino de este servidor
 window-scope-hint = Se prioriza el canal, después el servidor y luego los ajustes globales. Escribe - para restablecer un idioma.

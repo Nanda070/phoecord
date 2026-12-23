@@ -3575,6 +3575,7 @@ mod tests {
             id,
             MessageTranslation::Translated {
                 native: false,
+                can_replace: false,
                 text: "ok".into(),
                 source_language: "en".into(),
             },

@@ -83,6 +83,7 @@ mod tests {
     fn translated(text: &str) -> MessageTranslation {
         MessageTranslation::Translated {
             native: false,
+            can_replace: false,
             text: text.into(),
             source_language: "German".into(),
         }

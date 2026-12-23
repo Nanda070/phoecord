@@ -1694,6 +1694,7 @@ pub struct RowClicks {
     /// Delivers the "Translate" menu entry's click for a message (channel, message); called on
     /// the UI thread, so it must hand the work to another thread.
     translate: Box<dyn Fn(u64, u64) + Send + Sync>,
+    show_inline: Box<dyn Fn(u64, u64) + Send + Sync>,
     dismiss: Box<dyn Fn(u64) + Send + Sync>,
     /// Opens AntiRickroll's window for a message (channel, message); called on the UI thread,
     /// so it must hand the work to another thread.
@@ -1714,6 +1715,7 @@ impl RowClicks {
         RowClicks {
             shared,
             translate: Box::new(translate),
+            show_inline: Box::new(|_, _| {}),
             dismiss: Box::new(dismiss),
             rickroll: Box::new(|_, _| {}),
             remove_deleted: Box::new(|_, _| {}),
@@ -1724,6 +1726,14 @@ impl RowClicks {
     /// A click also asks the window for a frame, not only marks the view dirty.
     pub fn with_frames(mut self, frames: Option<Frames>) -> RowClicks {
         self.frames = frames;
+        self
+    }
+
+    pub fn with_show_inline(
+        mut self,
+        show: impl Fn(u64, u64) + Send + Sync + 'static,
+    ) -> RowClicks {
+        self.show_inline = Box::new(show);
         self
     }
 
@@ -1772,6 +1782,7 @@ impl RowClicks {
                 RowAction::Reveal(id) => inner.state.toggle_revealed(id),
                 RowAction::Dismiss(id) => inner.motions.forget("tr", id),
                 RowAction::Translate { .. }
+                | RowAction::ShowTranslationInline { .. }
                 | RowAction::Rickroll { .. }
                 | RowAction::RemoveDeleted { .. }
                 | RowAction::CopyTranslation { .. } => {}
@@ -1779,6 +1790,7 @@ impl RowClicks {
             let id = match action {
                 RowAction::History(id) | RowAction::Reveal(id) | RowAction::Dismiss(id) => id,
                 RowAction::Translate { message, .. }
+                | RowAction::ShowTranslationInline { message, .. }
                 | RowAction::Rickroll { message, .. }
                 | RowAction::RemoveDeleted { message, .. }
                 | RowAction::CopyTranslation { message, .. } => message,
@@ -1787,6 +1799,7 @@ impl RowClicks {
         };
         let wake = match action {
             RowAction::Translate { message, .. } => Some((message, false)),
+            RowAction::ShowTranslationInline { message, .. } => Some((message, false)),
             RowAction::Dismiss(id) => Some((id, true)),
             _ => None,
         };
@@ -1800,6 +1813,9 @@ impl RowClicks {
                 static QUICK: AtomicBool = AtomicBool::new(false);
                 log_once(&QUICK, "translate: row translate clicked");
                 (self.translate)(channel, message)
+            }
+            RowAction::ShowTranslationInline { message, channel } => {
+                (self.show_inline)(channel, message)
             }
             RowAction::Rickroll { message, channel } => (self.rickroll)(channel, message),
             RowAction::RemoveDeleted { message, channel } => {
@@ -2180,6 +2196,7 @@ mod tests {
         let shared = Shared::new(false);
         let shown = MessageTranslation::Translated {
             native: false,
+            can_replace: false,
             text: "Hello".into(),
             source_language: "French".into(),
         };
@@ -2850,6 +2867,7 @@ mod tests {
         };
         let shown = MessageTranslation::Translated {
             native: false,
+            can_replace: false,
             text: "Hello".into(),
             source_language: "Portuguese".into(),
         };

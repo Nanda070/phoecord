@@ -13,6 +13,7 @@ translate-failed = Could not translate: { $error }
 menu-auto-translate = Auto-translate my messages
 menu-translate = Translate message
 menu-dismiss-translation = Hide translation
+menu-show-translation-inline = Show translation in message
 window-channel = Target for this channel
 window-guild = Target for this server
 window-scope-hint = Message translations use channel, then server, then global settings. Enter - to reset an override.

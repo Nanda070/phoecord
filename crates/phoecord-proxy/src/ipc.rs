@@ -979,10 +979,12 @@ fn wire_translation_state(
         MessageTranslation::Translating => ipc::WireTranslationState::Translating,
         MessageTranslation::Translated {
             native,
+            can_replace,
             text,
             source_language,
         } => ipc::WireTranslationState::Translated {
             native,
+            can_replace,
             text,
             source_language,
         },
@@ -2293,6 +2295,7 @@ mod tests {
                 10,
                 MessageTranslation::Translated {
                     native: false,
+                    can_replace: true,
                     text: "Olá".into(),
                     source_language: "English".into(),
                 },
@@ -2308,6 +2311,7 @@ mod tests {
                         id: 10,
                         state: ipc::WireTranslationState::Translated {
                             native: false,
+                            can_replace: true,
                             text: "Olá".into(),
                             source_language: "English".into(),
                         },
@@ -2330,6 +2334,7 @@ mod tests {
                     10,
                     MessageTranslation::Translated {
                         native: false,
+                        can_replace: true,
                         text: "Olá".into(),
                         source_language: "English".into(),
                     },

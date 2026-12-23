@@ -1256,6 +1256,7 @@ phoenix-translate-from = Переведено с языка: { $language }
 phoenix-translate-failed = Не удалось перевести: { $error }
 phoenix-translate-dismiss = Скрыть
 phoenix-translate-copy = Копировать
+phoenix-translate-show-inline = Показать перевод в сообщении
 phoenix-translate-original = Оригинал
 phoenix-translate-mark = переведено
 phoenix-translate-button = Перевести
