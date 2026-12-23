@@ -346,7 +346,7 @@ The CA key or a token may have leaked, or the proxy accepted a non-local connect
 
 Enable the built-in Translate plugin and use a disposable message. Translating sends text to Google. Leave outgoing auto-translation off unless you intend to change the text you send.
 
-1. Turn on `replaceText` (off by default) and leave `quickTranslate` on. Then hover two different messages and translate one. Check the author, Markdown, code, mentions, attachments and reactions. Only that message should change. Use its context menu to restore it. Repeat with the menu first and the toolbar second.
+1. Leave `replaceText` and `quickTranslate` on. Try a long plain message with several paragraphs as well. Then hover two different messages and translate one. Check the author, Markdown, code, mentions, attachments and reactions. Only that message should change. Use its context menu to restore it. Repeat with the menu first and the toolbar second.
 2. Scroll away and back, change channels, then edit or delete a message during translation. A stale response must not overwrite newer content. After a channel is loaded again, or an edit, the message shows its original and offers "Translate" again. With MessageLogger enabled, translating and restoring should not create edits. Check another unmodified client for the original content.
 3. Turn `replaceText` off for the translation card. Disable `quickTranslate`, restart Phoenix and check that the menu remains usable. Try an explicit target and the interface-language option after a language change. When the transport has no Discord locale, Translate uses PhoeCord's language, then English for unsupported codes.
 

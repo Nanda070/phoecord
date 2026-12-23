@@ -33,7 +33,7 @@ language-interface = Idioma de la interfaz de Discord
 window-save = Guardar
 window-close = Cerrar
 window-not-here = La ventana de Traducir necesita PhoeCord dentro de Phoenix; usa la pestaña de ajustes o /phoecord translate en su lugar.
-setting-replace-text = Sustituir el texto del mensaje por la traducción cuando sea seguro; al editar un mensaje tuyo se partirá de la traducción
+setting-replace-text = Sustituir el texto de los mensajes de otros usuarios por la traducción cuando sea posible
 setting-quick-translate = Botón de traducción al pasar el cursor
 setting-show-button = Mostrar un botón en la barra de chat
 

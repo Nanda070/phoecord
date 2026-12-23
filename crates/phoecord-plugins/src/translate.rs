@@ -1105,33 +1105,37 @@ fn local_content(host: &mut dyn Host, channel: u64, id: u64, content: String) {
     host.emit_dispatch(frame);
 }
 
+fn plain_text_part(part: &str) -> bool {
+    !part.contains([
+        '<', '>', '`', '*', '[', ']', '|', '\\', '\n', '\r', '_', '＿',
+    ]) && !part.contains("://")
+        && !part.contains("@everyone")
+        && !part.contains("@here")
+}
+
+fn fits_message(text: &str) -> bool {
+    !text.trim().is_empty() && text.chars().count() <= 4000
+}
+
 /// Restore the original Discord syntax once, in order. Never turn provider
 /// output into a new mention, hyperlink or command. Lost markers use the card.
 fn restore_markdown(text: &str, prefix: &str, originals: &[String]) -> Option<String> {
-    fn plain(part: &str) -> bool {
-        // Underscores went out only in the markers, so one here is a marker that came back changed.
-        !part.contains([
-            '<', '>', '`', '*', '[', ']', '|', '\\', '\n', '\r', '_', '＿',
-        ]) && !part.contains("://")
-            && !part.contains("@everyone")
-            && !part.contains("@here")
-    }
     let mut rest = text;
     let mut out = String::new();
     for (index, token) in originals.iter().enumerate() {
         let (part, tail) = rest.split_once(&format!("{prefix}{index}__"))?;
-        if part.contains(prefix) || !plain(part) {
+        if part.contains(prefix) || !plain_text_part(part) {
             return None;
         }
         out.push_str(part);
         out.push_str(token);
         rest = tail;
     }
-    if rest.contains(prefix) || !plain(rest) {
+    if rest.contains(prefix) || !plain_text_part(rest) {
         return None;
     }
     out.push_str(rest);
-    (!out.trim().is_empty() && out.chars().count() <= 4000).then_some(out)
+    fits_message(&out).then_some(out)
 }
 
 /// Puts the text of each marker back for the card. The provider may change a marker (`__ PC0 __`,
@@ -1435,7 +1439,7 @@ impl Translate {
                     Asked::Done(result) => result,
                     // Its row keeps what it shows; the answer may be in another language.
                     Asked::Refused(Refused::Replaced(original)) => {
-                        self.provider(host, &original, &from, &to).0
+                        self.provider(host, &original, &from, &to, false).0
                     }
                     Asked::Refused(Refused::Busy) => return host.t("translate-busy", &[]),
                     Asked::Refused(Refused::Unknown) | Asked::NoText => {
@@ -1456,6 +1460,7 @@ impl Translate {
         raw: &str,
         from: &str,
         to: &str,
+        inline: bool,
     ) -> (Result<Translation, String>, Option<String>) {
         // The provider needs the words, not Discord IDs, resolved names or link targets.
         let mut protected = Vec::new();
@@ -1465,6 +1470,21 @@ impl Translate {
             regex::Regex::new(r"(?ims)\|\|.*?(?:\|\||\z)|```.*?(?:```|\z)|`[^`\n]*`|<(?:@(?:!|&)?|#|a?:[a-z0-9_]+:)[0-9]+>|<https?://[^\s<>]+>|https?://[^\s<>|\x60*]+|(?:\r?\n)+[ \t]*|^[ \t]*(?:>{1,3}|[-+*]|[0-9]+\.|#{1,3}|-#)[ \t]+|\\.|[*_＿~]+|\[|\]\(|@(?:everyone|here)")
                 .expect("static message markup")
         });
+        let plain_paragraphs = |text: &str| {
+            text.lines()
+                .all(|line| plain_text_part(line) && !markup.is_match(line))
+        };
+        // Plain paragraphs need no markers. Send the line breaks as text so the
+        // provider can keep the layout without having to preserve marker IDs.
+        if inline && raw.contains('\n') && plain_paragraphs(raw) {
+            let result = google(host, raw, from, to);
+            let whole = result
+                .as_ref()
+                .ok()
+                .filter(|tr| fits_message(&tr.text) && plain_paragraphs(&tr.text))
+                .map(|tr| tr.text.clone());
+            return (result, whole);
+        }
         let mut prefix = "__PC".to_owned();
         while raw.contains(&prefix) {
             prefix.push('_');
@@ -1561,7 +1581,8 @@ impl Translate {
                 raw
             }
         };
-        let (result, whole) = self.provider(host, &raw, from, to);
+        let inline = local && authored && channel != 0;
+        let (result, whole) = self.provider(host, &raw, from, to, inline);
         // Your own message keeps its text: Discord's editor starts from the text the client holds,
         // so a saved edit would send the translation to everyone.
         let own = self
@@ -1571,7 +1592,7 @@ impl Translate {
             .get(&id)
             .and_then(|c| c.author)
             .is_some_and(|author| host.self_ids().contains(&author));
-        let rendered = whole.filter(|_| local && authored && channel != 0 && !own);
+        let rendered = whole.filter(|_| inline && !own);
         let native = rendered.is_some();
         let shown = match &result {
             Ok(tr) => MessageTranslation::Translated {
@@ -1644,7 +1665,7 @@ impl Translate {
             && host
                 .setting("replaceText")
                 .and_then(|v| v.as_bool())
-                .unwrap_or(false);
+                .unwrap_or(true);
         let result = self.translate_message(host, channel, id, &from, &to, local);
         host.log(match &result {
             Asked::Done(Ok(_)) => "translate: translation ready",
@@ -3069,13 +3090,41 @@ mod tests {
     }
 
     #[test]
-    fn the_card_is_the_default_and_dispatches_no_content() {
+    fn turning_off_replacement_keeps_the_card() {
         let (model, p) = with_model();
         model.show_in_rows();
         let mut h = bonjour();
+        h.settings.insert("replaceText".into(), Val::Bool(false));
         click(&p, &mut h, 5);
         assert!(h.dispatched.is_empty());
         assert_eq!(model.get(5), translated("Hello", "French"));
+    }
+
+    #[test]
+    fn long_plain_messages_replace_by_default_and_reject_new_markup() {
+        let raw = ["Bonjour. ".repeat(100), "Merci. ".repeat(100)].join("\n\n");
+        let translation = ["Hello. ".repeat(100), "Thank you. ".repeat(100)].join("\n\n");
+        for (text, replaces) in [(translation.as_str(), true), ("Hello\n\n<@123>", false)] {
+            let (model, p) = with_model();
+            model.show_in_rows();
+            let body = serde_json::json!({"translation":text,"sourceLanguage":"fr"}).to_string();
+            let mut h = Rec::default().answer_fetch(
+                "GET",
+                &url("auto", "en", &encode_component(&raw)),
+                200,
+                &body,
+            );
+            let message = serde_json::json!({"id":"5","channel_id":"8","content":raw}).to_string();
+            gateway(&p, &mut h, "MESSAGE_CREATE", &message);
+            click(&p, &mut h, 5);
+            assert_eq!(h.fetch_calls.len(), 1);
+            if replaces {
+                assert_eq!(h.dispatched[0].str_at(&["d", "content"]), Some(text));
+            } else {
+                assert!(h.dispatched.is_empty());
+                assert_eq!(model.get(5), translated(text, "French"));
+            }
+        }
     }
 
     #[test]
@@ -3163,7 +3212,7 @@ mod tests {
             assert_eq!(default(key), Val::Str(value.into()), "{key}");
         }
         assert_eq!(default("sentOutput"), Val::Str("en".into()));
-        assert_eq!(default("replaceText"), Val::Bool(false));
+        assert_eq!(default("replaceText"), Val::Bool(true));
     }
 
     /// The client takes what the server sends, the unchanged original too.
@@ -3193,6 +3242,7 @@ mod tests {
         let (model, p) = with_model();
         model.show_in_rows();
         let mut h = bonjour();
+        h.settings.insert("replaceText".into(), Val::Bool(false));
         click(&p, &mut h, 5);
         history(&p, &mut h, &format!("[{ORIGINAL}]"));
         gateway(&p, &mut h, "MESSAGE_UPDATE", full);
