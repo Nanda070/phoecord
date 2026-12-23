@@ -1114,28 +1114,38 @@ fn plain_text_part(part: &str) -> bool {
 }
 
 fn fits_message(text: &str) -> bool {
-    !text.trim().is_empty() && text.chars().count() <= 4000
+    // Keep the byte budget of the earlier 4,000 Unicode scalar limit.
+    const MAX_INLINE_BYTES: usize = 16_000;
+    !text.trim().is_empty() && text.len() <= MAX_INLINE_BYTES
 }
 
-/// Restore the original Discord syntax once, in order. Never turn provider
-/// output into a new mention, hyperlink or command. Lost markers use the card.
-fn restore_markdown(text: &str, prefix: &str, originals: &[String]) -> Option<String> {
-    let mut rest = text;
+/// Restore the original syntax only when each marker is present once and in order.
+fn restore_markdown(text: &str, originals: &[String]) -> Option<String> {
+    static MARKER: OnceLock<regex::Regex> = OnceLock::new();
+    let marker = MARKER.get_or_init(|| {
+        regex::Regex::new(r"[_＿]{2,}[ \t]*(?i:PC|ПК|РС)[ \t]*([0-9]+)[ \t]*[_＿]{2}")
+            .expect("static translation marker")
+    });
     let mut out = String::new();
-    for (index, token) in originals.iter().enumerate() {
-        let (part, tail) = rest.split_once(&format!("{prefix}{index}__"))?;
-        if part.contains(prefix) || !plain_text_part(part) {
+    let mut tail = 0;
+    let mut restored = 0;
+    for (index, captures) in marker.captures_iter(text).enumerate() {
+        let matched = captures.get(0)?;
+        let part = &text[tail..matched.start()];
+        if captures[1].parse::<usize>().ok() != Some(index) || !plain_text_part(part) {
             return None;
         }
         out.push_str(part);
-        out.push_str(token);
-        rest = tail;
+        out.push_str(originals.get(index)?);
+        tail = matched.end();
+        restored += 1;
     }
-    if rest.contains(prefix) || !plain_text_part(rest) {
+    let rest = &text[tail..];
+    if restored != originals.len() || !plain_text_part(rest) {
         return None;
     }
     out.push_str(rest);
-    fits_message(&out).then_some(out)
+    Some(out)
 }
 
 /// Puts the text of each marker back for the card. The provider may change a marker (`__ PC0 __`,
@@ -1478,11 +1488,17 @@ impl Translate {
         // provider can keep the layout without having to preserve marker IDs.
         if inline && raw.contains('\n') && plain_paragraphs(raw) {
             let result = google(host, raw, from, to);
-            let whole = result
-                .as_ref()
-                .ok()
-                .filter(|tr| fits_message(&tr.text) && plain_paragraphs(&tr.text))
-                .map(|tr| tr.text.clone());
+            let whole = result.as_ref().ok().and_then(|tr| {
+                if !plain_paragraphs(&tr.text) {
+                    host.log("translate: inline markup refused");
+                    return None;
+                }
+                if !fits_message(&tr.text) {
+                    host.log("translate: inline size refused");
+                    return None;
+                }
+                Some(tr.text.clone())
+            });
             return (result, whole);
         }
         let mut prefix = "__PC".to_owned();
@@ -1504,7 +1520,13 @@ impl Translate {
         });
         let mut whole = None;
         let result = google(host, &text, from, to).map(|mut tr| {
-            whole = restore_markdown(&tr.text, &prefix, &originals);
+            if inline {
+                match restore_markdown(&tr.text, &originals) {
+                    Some(restored) if fits_message(&restored) => whole = Some(restored),
+                    Some(_) => host.log("translate: inline size refused"),
+                    None => host.log("translate: inline markup refused"),
+                }
+            }
             tr.text = restore_tokens(&tr.text, &prefix, &protected);
             tr
         });
@@ -3035,12 +3057,12 @@ mod tests {
     fn markdown_rejects_lost_reordered_or_injected_tokens() {
         let tokens = ["**".into(), "**".into(), "\n\n> ".into(), "<@123>".into()];
         assert_eq!(
-            restore_markdown("__PC0__Hello__PC1____PC2____PC3__", "__PC", &tokens).as_deref(),
+            restore_markdown("__PC0__Hello__PC1____PC2____PC3__", &tokens).as_deref(),
             Some("**Hello**\n\n> <@123>")
         );
-        assert!(restore_markdown("__PC1____PC0__", "__PC", &tokens[..2]).is_none());
-        assert!(restore_markdown("hello <@123>", "__PC", &[]).is_none());
-        assert!(restore_markdown("https://example.org", "__PC", &[]).is_none());
+        assert!(restore_markdown("__PC1____PC0__", &tokens[..2]).is_none());
+        assert!(restore_markdown("hello <@123>", &[]).is_none());
+        assert!(restore_markdown("https://example.org", &[]).is_none());
     }
 
     #[test]
@@ -3125,6 +3147,47 @@ mod tests {
                 assert_eq!(model.get(5), translated(text, "French"));
             }
         }
+    }
+
+    #[test]
+    fn long_messages_with_headings_and_a_mention_can_replace_and_restore() {
+        let (model, p) = with_model();
+        model.show_in_rows();
+        let paragraph = "A plain sentence. ".repeat(170);
+        let translated = "Длинное предложение. ".repeat(230);
+        assert!(translated.chars().count() > 4000);
+        let raw = format!("Hi.\n\n## Heading\n{paragraph}\n\n@everyone");
+        let request = format!("Hi.__PC0____PC1__Heading__PC2__{paragraph}__PC3____PC4__");
+        let reply =
+            format!("Привет.__ ПК0 ____ pc1 __Раздел__PC 2__{translated}＿＿PC3＿＿__PC4__");
+        let expected = format!("Привет.\n\n## Раздел\n{translated}\n\n@everyone");
+        let body = serde_json::json!({"translation":reply,"sourceLanguage":"en"}).to_string();
+        let mut h = Rec::default().answer_fetch(
+            "GET",
+            &url("auto", "en", &encode_component(&request)),
+            200,
+            &body,
+        );
+        let message = serde_json::json!({"id":"5","channel_id":"8","content":raw}).to_string();
+        gateway(&p, &mut h, "MESSAGE_CREATE", &message);
+        click(&p, &mut h, 5);
+        assert_eq!(
+            h.dispatched[0].str_at(&["d", "content"]),
+            Some(expected.as_str())
+        );
+        assert_eq!(h.fetch_calls.len(), 1);
+        p.on_event(
+            &mut h,
+            Event::Ui(UiEvent::MenuAction {
+                entry: MENU_DISMISS,
+                channel_id: 8,
+                message_id: 5,
+            }),
+        );
+        assert_eq!(
+            h.dispatched[1].str_at(&["d", "content"]),
+            Some(raw.as_str())
+        );
     }
 
     #[test]
@@ -3368,13 +3431,16 @@ mod tests {
             "Hi ＿＿PC0＿＿!",
         ] {
             assert_eq!(card(changed), "Hi @member!", "{changed}");
-            // Nor put into the message's own text.
-            if changed != "Hi __PC0__!" {
-                let one = ["<@1>".to_owned()];
-                assert_eq!(restore_markdown(changed, "__PC", &one), None, "{changed}");
-                let more = format!("__PC0__ {changed}");
-                assert_eq!(restore_markdown(&more, "__PC", &one), None, "{more}");
-            }
+            let one = ["<@1>".to_owned()];
+            let incomplete = ["Hi _PC0_!", "Hi __PC0!", "Hi PC0__!"];
+            let inline = (!incomplete.contains(&changed)).then_some("Hi <@1>!");
+            assert_eq!(
+                restore_markdown(changed, &one).as_deref(),
+                inline,
+                "{changed}"
+            );
+            let duplicate = format!("__PC0__ {changed}");
+            assert_eq!(restore_markdown(&duplicate, &one), None, "{duplicate}");
         }
         assert_eq!(card("__ PC0 ____PC1__"), "@memberhttps://a.org/__PC1__");
         assert_eq!(card("a __PC7__b"), "a b", "no such marker went out");
@@ -3387,7 +3453,7 @@ mod tests {
             "GET",
             &url("auto", "en", "Bonjour%20__PC0__"),
             200,
-            r#"{"translation":"Hello __ PC0 __","sourceLanguage":"fr"}"#,
+            r#"{"translation":"Hello __PC0","sourceLanguage":"fr"}"#,
         );
         replacing(&mut h);
         gateway(
