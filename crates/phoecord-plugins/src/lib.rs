@@ -494,6 +494,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/silent_delete.ftl"),
     ),
     (
+        "silent_delete",
+        "tr",
+        include_str!("../i18n/tr/silent_delete.ftl"),
+    ),
+    (
         "spotify_share_commands",
         "en",
         include_str!("../i18n/en/spotify_share_commands.ftl"),
@@ -953,6 +958,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/sort_friend_requests.ftl"),
     ),
     (
+        "sort_friend_requests",
+        "tr",
+        include_str!("../i18n/tr/sort_friend_requests.ftl"),
+    ),
+    (
         "preview_message",
         "en",
         include_str!("../i18n/en/preview_message.ftl"),
@@ -1267,6 +1277,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/shiki_codeblocks.ftl"),
     ),
     (
+        "shiki_codeblocks",
+        "tr",
+        include_str!("../i18n/tr/shiki_codeblocks.ftl"),
+    ),
+    (
         "show_connections",
         "en",
         include_str!("../i18n/en/show_connections.ftl"),
@@ -1287,6 +1302,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/show_connections.ftl"),
     ),
     (
+        "show_connections",
+        "tr",
+        include_str!("../i18n/tr/show_connections.ftl"),
+    ),
+    (
         "show_timeout_duration",
         "en",
         include_str!("../i18n/en/show_timeout_duration.ftl"),
@@ -1305,6 +1325,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "show_timeout_duration",
         "es",
         include_str!("../i18n/es/show_timeout_duration.ftl"),
+    ),
+    (
+        "show_timeout_duration",
+        "tr",
+        include_str!("../i18n/tr/show_timeout_duration.ftl"),
     ),
     (
         "user_messages_pronouns",
@@ -1400,6 +1425,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "show_me_your_name",
         "es",
         include_str!("../i18n/es/show_me_your_name.ftl"),
+    ),
+    (
+        "show_me_your_name",
+        "tr",
+        include_str!("../i18n/tr/show_me_your_name.ftl"),
     ),
     (
         "unlocked_avatar_zoom",
@@ -1893,6 +1923,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/show_hidden_things.ftl"),
     ),
     (
+        "show_hidden_things",
+        "tr",
+        include_str!("../i18n/tr/show_hidden_things.ftl"),
+    ),
+    (
         "fake_nitro",
         "en",
         include_str!("../i18n/en/fake_nitro.ftl"),
@@ -2081,6 +2116,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "server_list_indicators",
         "es",
         include_str!("../i18n/es/server_list_indicators.ftl"),
+    ),
+    (
+        "server_list_indicators",
+        "tr",
+        include_str!("../i18n/tr/server_list_indicators.ftl"),
     ),
     (
         "gif_provider_switcher",
@@ -2463,6 +2503,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/send_timestamps.ftl"),
     ),
     (
+        "send_timestamps",
+        "tr",
+        include_str!("../i18n/tr/send_timestamps.ftl"),
+    ),
+    (
         "silent_message_toggle",
         "en",
         include_str!("../i18n/en/silent_message_toggle.ftl"),
@@ -2481,6 +2526,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "silent_message_toggle",
         "es",
         include_str!("../i18n/es/silent_message_toggle.ftl"),
+    ),
+    (
+        "silent_message_toggle",
+        "tr",
+        include_str!("../i18n/tr/silent_message_toggle.ftl"),
     ),
     (
         "game_activity_toggle",
@@ -2526,6 +2576,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "silent_typing",
         "es",
         include_str!("../i18n/es/silent_typing.ftl"),
+    ),
+    (
+        "silent_typing",
+        "tr",
+        include_str!("../i18n/tr/silent_typing.ftl"),
     ),
     (
         "valid_reply",
@@ -3154,6 +3209,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "secret_ring_tone_enabler",
         "es",
         include_str!("../i18n/es/secret_ring_tone_enabler.ftl"),
+    ),
+    (
+        "secret_ring_tone_enabler",
+        "tr",
+        include_str!("../i18n/tr/secret_ring_tone_enabler.ftl"),
     ),
     ("no_mosaic", "en", include_str!("../i18n/en/no_mosaic.ftl")),
     ("no_mosaic", "ru", include_str!("../i18n/ru/no_mosaic.ftl")),
