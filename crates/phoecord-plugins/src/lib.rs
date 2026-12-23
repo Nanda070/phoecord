@@ -277,6 +277,7 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("commands", "ru", include_str!("../i18n/ru/commands.ftl")),
     ("commands", "pl", include_str!("../i18n/pl/commands.ftl")),
     ("commands", "es", include_str!("../i18n/es/commands.ftl")),
+    ("commands", "tr", include_str!("../i18n/tr/commands.ftl")),
     (
         "custom_commands",
         "en",
@@ -298,6 +299,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/custom_commands.ftl"),
     ),
     (
+        "custom_commands",
+        "tr",
+        include_str!("../i18n/tr/custom_commands.ftl"),
+    ),
+    (
         "custom_rpc",
         "en",
         include_str!("../i18n/en/custom_rpc.ftl"),
@@ -316,6 +322,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "custom_rpc",
         "es",
         include_str!("../i18n/es/custom_rpc.ftl"),
+    ),
+    (
+        "custom_rpc",
+        "tr",
+        include_str!("../i18n/tr/custom_rpc.ftl"),
     ),
     (
         "follow_user",
@@ -559,6 +570,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/copy_user_urls.ftl"),
     ),
     (
+        "copy_user_urls",
+        "tr",
+        include_str!("../i18n/tr/copy_user_urls.ftl"),
+    ),
+    (
         "account_panel_server_profile",
         "en",
         include_str!("../i18n/en/account_panel_server_profile.ftl"),
@@ -684,6 +700,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/copy_emoji_markdown.ftl"),
     ),
     (
+        "copy_emoji_markdown",
+        "tr",
+        include_str!("../i18n/tr/copy_emoji_markdown.ftl"),
+    ),
+    (
         "add_attachments",
         "en",
         include_str!("../i18n/en/add_attachments.ftl"),
@@ -767,6 +788,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "copy_file_contents",
         "es",
         include_str!("../i18n/es/copy_file_contents.ftl"),
+    ),
+    (
+        "copy_file_contents",
+        "tr",
+        include_str!("../i18n/tr/copy_file_contents.ftl"),
     ),
     (
         "active_account_notifications",
@@ -1198,6 +1224,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/call_timer.ftl"),
     ),
     (
+        "call_timer",
+        "tr",
+        include_str!("../i18n/tr/call_timer.ftl"),
+    ),
+    (
         "bigger_stream_preview",
         "en",
         include_str!("../i18n/en/bigger_stream_preview.ftl"),
@@ -1441,6 +1472,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "clear_urls",
         "es",
         include_str!("../i18n/es/clear_urls.ftl"),
+    ),
+    (
+        "clear_urls",
+        "tr",
+        include_str!("../i18n/tr/clear_urls.ftl"),
     ),
     (
         "expression_manager",
@@ -2287,6 +2323,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/block_keywords.ftl"),
     ),
     (
+        "block_keywords",
+        "tr",
+        include_str!("../i18n/tr/block_keywords.ftl"),
+    ),
+    (
         "fix_embeds",
         "en",
         include_str!("../i18n/en/fix_embeds.ftl"),
@@ -2705,6 +2746,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/client_theme.ftl"),
     ),
     (
+        "client_theme",
+        "tr",
+        include_str!("../i18n/tr/client_theme.ftl"),
+    ),
+    (
         "soundboard_to_voice",
         "en",
         include_str!("../i18n/en/soundboard_to_voice.ftl"),
@@ -2849,6 +2895,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/character_counter.ftl"),
     ),
     (
+        "character_counter",
+        "tr",
+        include_str!("../i18n/tr/character_counter.ftl"),
+    ),
+    (
         "composer_select",
         "en",
         include_str!("../i18n/en/composer_select.ftl"),
@@ -2867,6 +2918,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "composer_select",
         "es",
         include_str!("../i18n/es/composer_select.ftl"),
+    ),
+    (
+        "composer_select",
+        "tr",
+        include_str!("../i18n/tr/composer_select.ftl"),
     ),
 ];
 
