@@ -630,6 +630,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/image_zoom.ftl"),
     ),
     (
+        "image_zoom",
+        "tr",
+        include_str!("../i18n/tr/image_zoom.ftl"),
+    ),
+    (
         "picture_in_picture",
         "en",
         include_str!("../i18n/en/picture_in_picture.ftl"),
@@ -668,6 +673,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "image_filename",
         "es",
         include_str!("../i18n/es/image_filename.ftl"),
+    ),
+    (
+        "image_filename",
+        "tr",
+        include_str!("../i18n/tr/image_filename.ftl"),
     ),
     (
         "reveal_all_spoilers",
@@ -940,6 +950,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/jump_to_top.ftl"),
     ),
     (
+        "jump_to_top",
+        "tr",
+        include_str!("../i18n/tr/jump_to_top.ftl"),
+    ),
+    (
         "permission_free_will",
         "en",
         concat!(
@@ -1153,6 +1168,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "message_click_actions",
         "es",
         include_str!("../i18n/es/message_click_actions.ftl"),
+    ),
+    (
+        "message_click_actions",
+        "tr",
+        include_str!("../i18n/tr/message_click_actions.ftl"),
     ),
     (
         "shiki_codeblocks",
@@ -1624,6 +1644,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/irc_colors.ftl"),
     ),
     (
+        "irc_colors",
+        "tr",
+        include_str!("../i18n/tr/irc_colors.ftl"),
+    ),
+    (
         "role_color_everywhere",
         "en",
         include_str!("../i18n/en/role_color_everywhere.ftl"),
@@ -2045,6 +2070,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/implicit_relationships.ftl"),
     ),
     (
+        "implicit_relationships",
+        "tr",
+        include_str!("../i18n/tr/implicit_relationships.ftl"),
+    ),
+    (
         "user_voice_show",
         "en",
         include_str!("../i18n/en/user_voice_show.ftl"),
@@ -2103,6 +2133,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "message_latency",
         "es",
         include_str!("../i18n/es/message_latency.ftl"),
+    ),
+    (
+        "message_latency",
+        "tr",
+        include_str!("../i18n/tr/message_latency.ftl"),
     ),
     (
         "message_link_embeds",
@@ -2503,6 +2538,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "es",
         include_str!("../i18n/es/keyword_notify.ftl"),
     ),
+    (
+        "keyword_notify",
+        "tr",
+        include_str!("../i18n/tr/keyword_notify.ftl"),
+    ),
     ("usrbg", "en", include_str!("../i18n/en/usrbg.ftl")),
     ("usrbg", "ru", include_str!("../i18n/ru/usrbg.ftl")),
     ("usrbg", "pl", include_str!("../i18n/pl/usrbg.ftl")),
@@ -2668,6 +2708,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/instant_screenshare.ftl"),
     ),
     (
+        "instant_screenshare",
+        "tr",
+        include_str!("../i18n/tr/instant_screenshare.ftl"),
+    ),
+    (
         "voice_channel_log",
         "en",
         include_str!("../i18n/en/voice_channel_log.ftl"),
@@ -2791,6 +2836,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "ignore_calls",
         "es",
         include_str!("../i18n/es/ignore_calls.ftl"),
+    ),
+    (
+        "ignore_calls",
+        "tr",
+        include_str!("../i18n/tr/ignore_calls.ftl"),
     ),
     (
         "stream_codec_selector",
@@ -2918,6 +2968,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/loading_quotes.ftl"),
     ),
     (
+        "loading_quotes",
+        "tr",
+        include_str!("../i18n/tr/loading_quotes.ftl"),
+    ),
+    (
         "secret_ring_tone_enabler",
         "en",
         include_str!("../i18n/en/secret_ring_tone_enabler.ftl"),
@@ -2985,6 +3040,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "hide_nitro_clutter",
         "es",
         include_str!("../i18n/es/hide_nitro_clutter.ftl"),
+    ),
+    (
+        "hide_nitro_clutter",
+        "tr",
+        include_str!("../i18n/tr/hide_nitro_clutter.ftl"),
     ),
     (
         "character_counter",
