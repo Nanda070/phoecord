@@ -458,14 +458,21 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "es",
         include_str!("../i18n/es/relationship_notifier.ftl"),
     ),
+    (
+        "relationship_notifier",
+        "tr",
+        include_str!("../i18n/tr/relationship_notifier.ftl"),
+    ),
     ("review_db", "en", include_str!("../i18n/en/review_db.ftl")),
     ("review_db", "ru", include_str!("../i18n/ru/review_db.ftl")),
     ("review_db", "pl", include_str!("../i18n/pl/review_db.ftl")),
     ("review_db", "es", include_str!("../i18n/es/review_db.ftl")),
+    ("review_db", "tr", include_str!("../i18n/tr/review_db.ftl")),
     ("rmcord", "en", include_str!("../i18n/en/rmcord.ftl")),
     ("rmcord", "ru", include_str!("../i18n/ru/rmcord.ftl")),
     ("rmcord", "pl", include_str!("../i18n/pl/rmcord.ftl")),
     ("rmcord", "es", include_str!("../i18n/es/rmcord.ftl")),
+    ("rmcord", "tr", include_str!("../i18n/tr/rmcord.ftl")),
     (
         "silent_delete",
         "en",
@@ -719,6 +726,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "reveal_all_spoilers",
         "es",
         include_str!("../i18n/es/reveal_all_spoilers.ftl"),
+    ),
+    (
+        "reveal_all_spoilers",
+        "tr",
+        include_str!("../i18n/tr/reveal_all_spoilers.ftl"),
     ),
     (
         "copy_emoji_markdown",
@@ -1106,6 +1118,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/replace_google_search.ftl"),
     ),
     (
+        "replace_google_search",
+        "tr",
+        include_str!("../i18n/tr/replace_google_search.ftl"),
+    ),
+    (
         "direct_file_download",
         "en",
         include_str!("../i18n/en/direct_file_download.ftl"),
@@ -1149,6 +1166,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "reverse_image_search",
         "es",
         include_str!("../i18n/es/reverse_image_search.ftl"),
+    ),
+    (
+        "reverse_image_search",
+        "tr",
+        include_str!("../i18n/tr/reverse_image_search.ftl"),
     ),
     ("view_raw", "en", include_str!("../i18n/en/view_raw.ftl")),
     ("view_raw", "ru", include_str!("../i18n/ru/view_raw.ftl")),
@@ -1630,6 +1652,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/quick_mention.ftl"),
     ),
     (
+        "quick_mention",
+        "tr",
+        include_str!("../i18n/tr/quick_mention.ftl"),
+    ),
+    (
         "quick_reply",
         "en",
         include_str!("../i18n/en/quick_reply.ftl"),
@@ -1648,6 +1675,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "quick_reply",
         "es",
         include_str!("../i18n/es/quick_reply.ftl"),
+    ),
+    (
+        "quick_reply",
+        "tr",
+        include_str!("../i18n/tr/quick_reply.ftl"),
     ),
     (
         "edit_users",
@@ -1718,6 +1750,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "role_color_everywhere",
         "es",
         include_str!("../i18n/es/role_color_everywhere.ftl"),
+    ),
+    (
+        "role_color_everywhere",
+        "tr",
+        include_str!("../i18n/tr/role_color_everywhere.ftl"),
     ),
     (
         "typing_tweaks",
@@ -1976,6 +2013,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/read_receipts.ftl"),
     ),
     (
+        "read_receipts",
+        "tr",
+        include_str!("../i18n/tr/read_receipts.ftl"),
+    ),
+    (
         "no_server_emojis",
         "en",
         include_str!("../i18n/en/no_server_emojis.ftl"),
@@ -2014,6 +2056,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "quick_switcher_filter",
         "es",
         include_str!("../i18n/es/quick_switcher_filter.ftl"),
+    ),
+    (
+        "quick_switcher_filter",
+        "tr",
+        include_str!("../i18n/tr/quick_switcher_filter.ftl"),
     ),
     (
         "server_list_indicators",
@@ -2389,6 +2436,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "read_all_notifications_button",
         "es",
         include_str!("../i18n/es/read_all_notifications_button.ftl"),
+    ),
+    (
+        "read_all_notifications_button",
+        "tr",
+        include_str!("../i18n/tr/read_all_notifications_button.ftl"),
     ),
     (
         "send_timestamps",
