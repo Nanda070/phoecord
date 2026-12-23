@@ -518,10 +518,16 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "es",
         include_str!("../i18n/es/spotify_share_commands.ftl"),
     ),
+    (
+        "spotify_share_commands",
+        "tr",
+        include_str!("../i18n/tr/spotify_share_commands.ftl"),
+    ),
     ("translate", "en", include_str!("../i18n/en/translate.ftl")),
     ("translate", "ru", include_str!("../i18n/ru/translate.ftl")),
     ("translate", "pl", include_str!("../i18n/pl/translate.ftl")),
     ("translate", "es", include_str!("../i18n/es/translate.ftl")),
+    ("translate", "tr", include_str!("../i18n/tr/translate.ftl")),
     (
         "unsuppress_embeds",
         "en",
@@ -1806,6 +1812,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "es",
         include_str!("../i18n/es/typing_tweaks.ftl"),
     ),
+    (
+        "typing_tweaks",
+        "tr",
+        include_str!("../i18n/tr/typing_tweaks.ftl"),
+    ),
     // P.40: NoTypingAnimation's plain typing line says it in TypingTweaks' words.
     (
         "no_typing_animation",
@@ -1828,6 +1839,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/typing_tweaks.ftl"),
     ),
     (
+        "no_typing_animation",
+        "tr",
+        include_str!("../i18n/tr/typing_tweaks.ftl"),
+    ),
+    (
         "typing_indicator",
         "en",
         include_str!("../i18n/en/typing_indicator.ftl"),
@@ -1846,6 +1862,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "typing_indicator",
         "es",
         include_str!("../i18n/es/typing_indicator.ftl"),
+    ),
+    (
+        "typing_indicator",
+        "tr",
+        include_str!("../i18n/tr/typing_indicator.ftl"),
     ),
     ("dearrow", "en", include_str!("../i18n/en/dearrow.ftl")),
     ("dearrow", "ru", include_str!("../i18n/ru/dearrow.ftl")),
@@ -2024,6 +2045,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ),
     (
         "spotify_controls",
+        "tr",
+        include_str!("../i18n/tr/spotify_controls.ftl"),
+    ),
+    (
+        "spotify_controls",
         "pl",
         include_str!("../i18n/pl/spotify_controls.ftl"),
     ),
@@ -2193,6 +2219,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/sticker_paste.ftl"),
     ),
     (
+        "sticker_paste",
+        "tr",
+        include_str!("../i18n/tr/sticker_paste.ftl"),
+    ),
+    (
         "implicit_relationships",
         "en",
         include_str!("../i18n/en/implicit_relationships.ftl"),
@@ -2256,6 +2287,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "timezone_db",
         "es",
         include_str!("../i18n/es/timezone_db.ftl"),
+    ),
+    (
+        "timezone_db",
+        "tr",
+        include_str!("../i18n/tr/timezone_db.ftl"),
     ),
     (
         "message_latency",
@@ -2697,6 +2733,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("app_icon", "pl", include_str!("../i18n/pl/app_icon.ftl")),
     ("app_icon", "es", include_str!("../i18n/es/app_icon.ftl")),
     (
+        "spoiler_mode",
+        "tr",
+        include_str!("../i18n/tr/spoiler_mode.ftl"),
+    ),
+    (
         "status_presets",
         "en",
         include_str!("../i18n/en/status_presets.ftl"),
@@ -2715,6 +2756,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "status_presets",
         "es",
         include_str!("../i18n/es/status_presets.ftl"),
+    ),
+    (
+        "status_presets",
+        "tr",
+        include_str!("../i18n/tr/status_presets.ftl"),
     ),
     (
         "keyword_notify",
@@ -2789,6 +2835,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "spotify_tweaks",
         "es",
         include_str!("../i18n/es/spotify_tweaks.ftl"),
+    ),
+    (
+        "spotify_tweaks",
+        "tr",
+        include_str!("../i18n/tr/spotify_tweaks.ftl"),
     ),
     (
         "no_animations",
@@ -3071,6 +3122,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/stream_codec_selector.ftl"),
     ),
     (
+        "stream_codec_selector",
+        "tr",
+        include_str!("../i18n/tr/stream_codec_selector.ftl"),
+    ),
+    (
         "more_quick_reactions",
         "en",
         include_str!("../i18n/en/more_quick_reactions.ftl"),
@@ -3139,6 +3195,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "soundboard_to_voice",
         "es",
         include_str!("../i18n/es/soundboard_to_voice.ftl"),
+    ),
+    (
+        "soundboard_to_voice",
+        "tr",
+        include_str!("../i18n/tr/soundboard_to_voice.ftl"),
     ),
     (
         "notification_volume",
