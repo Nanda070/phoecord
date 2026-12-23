@@ -1504,6 +1504,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/volume_booster.ftl"),
     ),
     (
+        "volume_booster",
+        "tr",
+        include_str!("../i18n/tr/volume_booster.ftl"),
+    ),
+    (
         "voice_download",
         "en",
         include_str!("../i18n/en/voice_download.ftl"),
@@ -1524,6 +1529,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/es/voice_download.ftl"),
     ),
     (
+        "voice_download",
+        "tr",
+        include_str!("../i18n/tr/voice_download.ftl"),
+    ),
+    (
         "voice_messages",
         "en",
         include_str!("../i18n/en/voice_messages.ftl"),
@@ -1542,6 +1552,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "voice_messages",
         "es",
         include_str!("../i18n/es/voice_messages.ftl"),
+    ),
+    (
+        "voice_messages",
+        "tr",
+        include_str!("../i18n/tr/voice_messages.ftl"),
     ),
     (
         "anonymise_file_names",
@@ -3052,6 +3067,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "voice_rejoin",
         "es",
         include_str!("../i18n/es/voice_rejoin.ftl"),
+    ),
+    (
+        "voice_rejoin",
+        "tr",
+        include_str!("../i18n/tr/voice_rejoin.ftl"),
     ),
     (
         "voice_chat_double_click",
