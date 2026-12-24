@@ -4,6 +4,15 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- Translate has its Vencord chat bar button in the composer again: the client's Language icon left of its own buttons, green while auto-translate is on and in the client's icon colour while off. A click opens Translate's window; Shift+click or a right click flips `autoTranslate` (the channel menu's entry) and shows the flip at once. The right click goes through GPUI's mouse-down listeners (`hooks::secondary`), the ones the account panel overlay and the media buttons already use.
+- Translate's window has its four languages as dropdowns with scrollable lists, as Vencord's: the current language on the bar, a check on the open list's picked line, inputs offering "Detect language" and outputs starting with Discord's interface language; a choice applies at once. Modals now draw `ModalItem::Choice` (a click on its bar or an option `i` comes back as `action` / `action:i`) and accept up to 256 options.
+
+### Changed
+
+- Translate's Linux message-toolbar button is on by default; it was opt-in (`PHOECORD_HOVER_BAR=1`) until seen live. Checked live on Phoenix 2.0.102170: the button translates a message and Undo restores it; `PHOECORD_HOVER_BAR=0` keeps the floating button. (P.96)
+
 ## [1.5.7] - 2026-12-24
 
 ### Fixed
