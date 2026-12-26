@@ -1,0 +1,23 @@
+# Settings tab labels (P.104)
+setting-web-screen-share-resolution = Resolusi stream kamu, menggantikan pilihan di jendela Discord (mulai stream berikutnya)
+setting-web-screen-share-resolution-option-discord = Seperti di Discord
+setting-web-screen-share-resolution-option-480 = 480p
+setting-web-screen-share-resolution-option-720 = 720p
+setting-web-screen-share-resolution-option-1080 = 1080p
+setting-web-screen-share-resolution-option-1440 = 1440p
+setting-web-screen-share-resolution-option-2160 = 2160p
+setting-web-screen-share-resolution-option-source = Ukuran sumber
+setting-web-screen-share-fps = Frame per detik. Di atas 1440p dan dengan ukuran sumber, maksimal 60
+setting-web-screen-share-fps-option-discord = Seperti di Discord
+setting-web-screen-share-fps-option-15 = 15
+setting-web-screen-share-fps-option-30 = 30
+setting-web-screen-share-fps-option-60 = 60
+setting-web-screen-share-fps-option-120 = 120
+setting-web-screen-share-hint = Prioritas saat PC atau jaringan tidak kuat
+setting-web-screen-share-hint-option-discord = Seperti di Discord
+setting-web-screen-share-hint-option-motion = Video lebih mulus: pertahankan frame rate
+setting-web-screen-share-hint-option-detail = Teks lebih tajam: pertahankan resolusi
+setting-web-screen-share-audio = Suara stream kamu. Jika kamu mematikan suara di Discord, suara tetap mati
+setting-web-screen-share-audio-option-discord = Seperti di Discord
+setting-web-screen-share-audio-option-system = Semua suara PC kecuali Discord, termasuk saat berbagi satu jendela
+setting-web-screen-share-audio-option-off = Tanpa suara
