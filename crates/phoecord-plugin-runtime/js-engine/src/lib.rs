@@ -7,11 +7,16 @@
 mod host_object;
 mod value;
 
-wit_bindgen::generate!({
-    path: ["../../../wit", "wit"],
-    world: "phoecord:js-engine/engine",
-    generate_all,
-});
+#[allow(clippy::too_many_arguments)] // the generated code
+mod bindings {
+    wit_bindgen::generate!({
+        path: ["../../../wit", "wit"],
+        world: "phoecord:js-engine/engine",
+        generate_all,
+        pub_export_macro: true,
+    });
+}
+use bindings::{Guest, export, phoecord};
 
 use boa_engine::builtins::promise::PromiseState;
 use boa_engine::context::ContextBuilder;
@@ -351,4 +356,4 @@ impl Guest for Engine {
     }
 }
 
-export!(Engine);
+export!(Engine with_types_in bindings);

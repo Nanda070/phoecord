@@ -410,3 +410,40 @@ fn a_plugin_toml_beside_plugin_js_wins() {
     std::fs::write(dir.join("plugin.toml"), "id = \"q\"").unwrap();
     assert_eq!(manifest_text(&dir).unwrap(), "id = \"q\"");
 }
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
+fn an_edited_file_is_reloaded_and_a_broken_one_leaves_the_old_running() {
+    let data = TempDir::new();
+    let file = data.0.join("plugins/p/plugin.js");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let write = |body: &str| {
+        let source = format!(
+            "/** @name P @events dispatch */ export default {{ onEvent(event, host) {{ {body} }} }}"
+        );
+        std::fs::write(&file, source).unwrap();
+    };
+    let chain = Chain::default();
+    let mut set = PackageSet::new(runtime(), data.0.join("plugins"));
+    let mut host = TestHost::default();
+    let mut said = |chain: &Chain| {
+        let mut extra = Vec::new();
+        let mut frame = json(r#"{"d":{}}"#);
+        chain.dispatch(&mut host, "MESSAGE_CREATE", &mut frame, &mut extra);
+        (host.logs.pop().unwrap(), extra)
+    };
+    write("host.log('old')");
+    set.sync(&chain);
+    assert_eq!(said(&chain).0, "old");
+    write("host.log('broken' 'file')");
+    let logs = set.sync(&chain).join("\n");
+    assert!(
+        logs.contains("the old version keeps running") && logs.contains("SyntaxError"),
+        "{logs}"
+    );
+    assert_eq!(said(&chain).0, "old");
+    write("host.log('newer'); return { changed: true, extra: [{ op: 0, t: 'X', d: null }] }");
+    set.sync(&chain);
+    let extra = vec![json(r#"{"op":0,"t":"X","d":null}"#)];
+    assert_eq!(said(&chain), ("newer".to_string(), extra));
+}
