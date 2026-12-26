@@ -192,8 +192,6 @@ struct Pending {
 #[derive(Clone)]
 struct CachedText {
     authored: bool,
-    /// Who wrote the message, when its payload said.
-    author: Option<u64>,
     text: String,
     from_embed: bool,
     /// The complete snapshot field, needed to update just its text on this client.
@@ -251,10 +249,9 @@ enum TextPatch {
 }
 
 impl CachedText {
-    fn body(text: String, author: Option<u64>) -> Self {
+    fn body(text: String) -> Self {
         Self {
             authored: true,
-            author,
             text,
             from_embed: false,
             snapshots: None,
@@ -582,11 +579,7 @@ impl Translations {
                 if stale {
                     messages.entries.remove(&id);
                 }
-                if let Some(mut text) = content {
-                    // A partial update may leave the author out.
-                    text.author = text
-                        .author
-                        .or_else(|| messages.contents.get(&id).and_then(|c| c.author));
+                if let Some(text) = content {
                     messages.contents.insert(id, text);
                 } else if sent {
                     messages.contents.remove(&id);
@@ -827,7 +820,7 @@ impl Translations {
                     original: p.original,
                     source_language: p.source_language,
                 };
-                let about = Some(CachedText::body(p.sent, message.id_at(&["author", "id"])));
+                let about = Some(CachedText::body(p.sent));
                 messages.store(id, about, shown)
             } else {
                 false
@@ -879,11 +872,7 @@ impl Translations {
                     .as_ref()
                     .is_none_or(|c| e.about.as_ref().is_none_or(|old| !old.same_source(c)))
         });
-        if let Some(mut text) = now {
-            // A partial update may leave the author out.
-            text.author = text
-                .author
-                .or_else(|| messages.contents.get(&id).and_then(|c| c.author));
+        if let Some(text) = now {
             messages.contents.insert(id, text);
         } else {
             messages.contents.remove(&id);
@@ -919,12 +908,7 @@ impl Translations {
         Some(original)
     }
 
-    fn show_inline(
-        &self,
-        message: u64,
-        channel: u64,
-        own_ids: &[u64],
-    ) -> Option<(CachedText, TextPatch)> {
+    fn show_inline(&self, message: u64, channel: u64) -> Option<(CachedText, TextPatch)> {
         let mut messages = self.lock();
         if messages.deleted.get(&message).is_some()
             || messages.channels.get(&message) != Some(&channel)
@@ -934,7 +918,6 @@ impl Translations {
         let source = messages.contents.get(&message)?;
         let entry = messages.entries.get(&message)?;
         if !source.replaceable()
-            || source.author.is_some_and(|id| own_ids.contains(&id))
             || entry
                 .about
                 .as_ref()
@@ -1314,7 +1297,6 @@ fn auto_on(host: &dyn Host) -> bool {
 /// select readable fields explicitly. Do not send preview URLs, authors,
 /// attachment metadata or the rest of the message object to the provider.
 fn message_content(m: &Val) -> Option<CachedText> {
-    let author = m.id_at(&["author", "id"]);
     let authored = m
         .get("type")
         .and_then(Val::as_i64)
@@ -1323,7 +1305,6 @@ fn message_content(m: &Val) -> Option<CachedText> {
         return Some(CachedText {
             text: text.to_owned(),
             from_embed: false,
-            author,
             authored,
             snapshots: None,
             embed: None,
@@ -1339,7 +1320,6 @@ fn message_content(m: &Val) -> Option<CachedText> {
         return Some(CachedText {
             text: text.to_owned(),
             from_embed: false,
-            author,
             authored: false,
             snapshots: authored.then(|| Arc::new(snapshots.clone())),
             embed: None,
@@ -1397,7 +1377,6 @@ fn message_content(m: &Val) -> Option<CachedText> {
     (!text.is_empty()).then_some(CachedText {
         text,
         from_embed: true,
-        author,
         authored: false,
         snapshots: None,
         embed,
@@ -2325,12 +2304,7 @@ impl Translate {
                 text
             }
         };
-        // Your own message keeps its text: Discord's editor starts from the text the client holds,
-        // so a saved edit would send the translation to everyone.
-        let own = source
-            .author
-            .is_some_and(|author| host.self_ids().contains(&author));
-        let inline = self.translations.in_rows() && source.replaceable() && channel != 0 && !own;
+        let inline = self.translations.in_rows() && source.replaceable() && channel != 0;
         let (result, ready_inline, candidate) = if inline
             && let Some(embed) = source.embed.as_ref().filter(|embed| embed.parts.len() > 1)
         {
@@ -2569,8 +2543,7 @@ impl Plugin for Translate {
             }) => {
                 if self.translations.in_rows()
                     && let Some((source, content)) =
-                        self.translations
-                            .show_inline(message_id, channel_id, &host.self_ids())
+                        self.translations.show_inline(message_id, channel_id)
                 {
                     local_content(host, channel_id, message_id, &source, &content);
                     host.log("translate: native update queued");
@@ -3074,39 +3047,70 @@ mod tests {
     }
 
     #[test]
-    fn your_own_message_keeps_its_text() {
-        // 70 and 80 are the two accounts signed in.
-        for (author, replaced) in [
-            (None, true),
-            (Some(90), true),
-            (Some(70), false),
-            (Some(80), false),
-        ] {
+    fn your_own_message_can_show_and_restore_its_translation() {
+        let original = "Bonjour.\nMerci.";
+        let translated = "Hello.\nThank you.";
+        for (author, automatic) in [(70, true), (70, false), (80, true), (80, false)] {
             let (model, p) = with_model();
             model.show_in_rows();
-            let mut h = bonjour();
-            replacing(&mut h);
-            (h.self_id, h.other_accounts) = (Some(70), vec![80]);
-            let who = match author {
-                None => String::new(),
-                Some(id) => format!(r#","author":{{"id":"{id}"}}"#),
-            };
-            gateway(
-                &p,
-                &mut h,
-                "MESSAGE_CREATE",
-                &format!(r#"{{"id":"5","channel_id":"8","content":"Salut"{who}}}"#),
+            let reply =
+                serde_json::json!({"translation":translated,"sourceLanguage":"fr"}).to_string();
+            let mut h = Rec::default().answer_fetch(
+                "GET",
+                &url("auto", "en", &encode_component(original)),
+                200,
+                &reply,
             );
-            // An edit whose payload names no author.
-            gateway(&p, &mut h, "MESSAGE_UPDATE", ORIGINAL);
+            h.settings
+                .insert("replaceText".into(), Val::Bool(automatic));
+            (h.self_id, h.other_accounts) = (Some(70), vec![80]);
+            let body = serde_json::json!({
+                "id":"5", "channel_id":"8", "content":original,
+                "author":{"id":author.to_string()}, "attachments":[{"id":"11","filename":"image.png"}]
+            }).to_string();
+            gateway(&p, &mut h, "MESSAGE_CREATE", &body);
             click(&p, &mut h, 5);
-            let messages = model.lock();
-            let entry = messages.entries.get(&5).unwrap();
-            assert!(matches!(
-                &entry.shown,
-                MessageTranslation::Translated { native, text, .. }
-                    if *native == replaced && text == "Hello"
-            ));
+            if !automatic {
+                assert!(h.dispatched.is_empty());
+                assert!(matches!(
+                    model.get(5),
+                    Some(MessageTranslation::Translated {
+                        can_replace: true,
+                        ..
+                    })
+                ));
+                p.on_event(
+                    &mut h,
+                    Event::Ui(UiEvent::MenuAction {
+                        entry: MENU_SHOW_INLINE,
+                        message_id: 5,
+                        channel_id: 8,
+                    }),
+                );
+            }
+            let mut update = h.dispatched.pop().unwrap();
+            assert_eq!(goes_out(&p, &mut h, &mut update), Verdict::Changed);
+            assert_eq!(update.str_at(&["d", "content"]), Some(translated));
+            assert!(update.at(&["d", "attachments"]).is_none());
+            assert!(
+                h.rest_calls.is_empty(),
+                "translation does not submit an edit"
+            );
+
+            let mut save = j(&serde_json::json!({"content":translated}).to_string());
+            let event = Event::RestRequest {
+                method: "PATCH",
+                route: "/channels/8/messages/5",
+                body: Some(&mut save),
+            };
+            assert_eq!(p.on_event(&mut h, event), Verdict::Pass);
+            assert_eq!(save.str_at(&["content"]), Some(translated));
+
+            dismiss(&p, &mut h);
+            let mut restore = h.dispatched.pop().unwrap();
+            assert_eq!(goes_out(&p, &mut h, &mut restore), Verdict::Changed);
+            assert_eq!(restore.str_at(&["d", "content"]), Some(original));
+            assert_eq!(h.fetch_calls.len(), 1);
         }
     }
 
@@ -4336,7 +4340,7 @@ mod tests {
         );
         model.lock().store(
             10,
-            Some(CachedText::body("Hello".into(), None)),
+            Some(CachedText::body("Hello".into())),
             translated("Ciao", "English", false).unwrap(),
         );
         model.updated(&j(r#"{"id":"10","embeds":[{"title":"preview"}]}"#));
