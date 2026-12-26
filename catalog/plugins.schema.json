@@ -34,17 +34,17 @@
           "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
         },
         "download": {
-          "description": "HTTPS link to the .zip with plugin.toml and plugin.wasm. Use a link to a fixed release file, never to a branch.",
+          "description": "HTTPS link to the .zip with plugin.toml and plugin.wasm, or to a plugin written as one .js file (the link must end in .js). Use a link to a fixed release file, never to a branch.",
           "type": "string",
           "pattern": "^https://[^\\s/][^\\s]*$"
         },
         "sha256": {
-          "description": "Lower-case hex SHA-256 of the downloaded .zip.",
+          "description": "Lower-case hex SHA-256 of the downloaded .zip or .js file.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         },
         "rights": {
-          "description": "The rights plugin.toml asks for; it may not ask for more.",
+          "description": "The rights the plugin asks for; it may not ask for more.",
           "type": "array",
           "uniqueItems": true,
           "items": {
