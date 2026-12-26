@@ -1,5 +1,8 @@
 //! Plugins written as one `plugin.js`: they load from the plugins folder, run on events with the
 //! rights and limits of every package, and say clearly what is wrong with them.
+//!
+//! `cargo test --release -p phoecord-plugin-runtime --test js`: in a debug build Cranelift needs
+//! minutes for the engine, so there these tests are ignored (CI has a job for them).
 
 use phoecord_core::{ChainHost, Host, Val};
 use phoecord_plugin_runtime::package::{PackageSet, manifest_text};
@@ -101,6 +104,7 @@ fn dispatch(chain: &Chain, host: &mut TestHost, frame: &mut Val) -> Outcome {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
 fn the_example_counts_messages_and_changes_yours() {
     let file =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/hello-plugin-js/plugin.js");
@@ -135,6 +139,7 @@ fn the_example_counts_messages_and_changes_yours() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
 fn an_id_keeps_every_digit_and_untouched_values_keep_their_type() {
     let chain = plugin(
         "host.log(`${event.payload.id} ${typeof event.payload.id} ${event.payload.text_id}`);
@@ -186,6 +191,7 @@ fn an_id_keeps_every_digit_and_untouched_values_keep_their_type() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
 fn drop_reply_and_a_wrong_answer() {
     let chain = plugin(
         "if (event.type === 'send') return { drop: true };
@@ -218,6 +224,7 @@ fn drop_reply_and_a_wrong_answer() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
 fn an_exception_is_logged_with_its_place_and_the_plugin_goes_on() {
     let chain = plugin("host.kvSet('n', (host.kvGet('n') ?? 0) + 1);\nevent.payload.author.name;");
     let mut host = TestHost::default();
@@ -239,6 +246,7 @@ fn an_exception_is_logged_with_its_place_and_the_plugin_goes_on() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
 fn a_call_without_its_right_throws() {
     let source = "/** @name P @events dispatch */
         export default { onEvent(event, host) { try { host.kvGet('a') } catch (e) { host.log(e.message) } } }";
@@ -254,6 +262,7 @@ fn a_call_without_its_right_throws() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
 fn async_random_and_the_missing_clock() {
     let chain = plugin(
         "return (async () => {
@@ -278,6 +287,7 @@ fn async_random_and_the_missing_clock() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
 fn an_endless_loop_is_stopped_and_only_that_plugin() {
     let rt = WasmRuntime::with_limits(WasmLimits {
         hard_timeout: Duration::from_millis(500),
@@ -309,6 +319,7 @@ fn an_endless_loop_is_stopped_and_only_that_plugin() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
 fn deep_recursion_and_too_much_memory_do_not_reach_the_host() {
     let chain = plugin("const f = () => f(); f();");
     let mut host = TestHost::default();
@@ -322,6 +333,7 @@ fn deep_recursion_and_too_much_memory_do_not_reach_the_host() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
 fn what_cannot_run_says_why() {
     let bad = |source: &str| {
         let (chain, logs, _) = load("p", source);
@@ -348,6 +360,7 @@ fn what_cannot_run_says_why() {
 
 /// The compiled engine is kept beside `plugins/`; a damaged file is not run but made again.
 #[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
 fn the_compiled_engine_is_cached_and_a_damaged_cache_is_made_again() {
     let data = TempDir::new();
     let dir = data.0.join("plugins/p");
