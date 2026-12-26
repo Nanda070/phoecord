@@ -31,5 +31,9 @@ serde_json.workspace = true
 workspace = true
 
 [[bench]]
+name = "js"
+harness = false
+
+[[bench]]
 name = "overhead"
 harness = false
