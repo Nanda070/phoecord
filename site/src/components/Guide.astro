@@ -7,8 +7,7 @@ import { page } from "../lib/links";
 import { loadPlugins, type Plugin } from "../lib/plugins";
 import { inline } from "../lib/richtext";
 import { pluginText, withAppText } from "../lib/ui";
-import { restartOf } from "../lib/restart";
-import { idOf } from "../lib/settings";
+import { restartNeeded } from "../lib/plugin-help/index";
 import Blocks from "./Blocks.astro";
 
 interface Props { guide: Guide; lang: Lang }
@@ -52,7 +51,7 @@ const href = (p: Plugin) => page(`${site}/plugins/${p.slug}`);
                       <td data-label={w.table.plugin}><a href={href(p)}>{p.name}</a></td>
                       <td data-label={w.table.what}>{pluginText(lang, name) ?? p.description}</td>
                       <td data-label={w.table.state}><span class={`st ${p.status}`}>{states[p.status]}</span></td>
-                      {b.restart && <td data-label={restart}>{restarts[restartOf(idOf(p.name) ?? "")]}</td>}
+                      {b.restart && <td data-label={restart}>{restarts[restartNeeded(p.name)]}</td>}
                       <td data-label={w.table.note} set:html={html(note ?? "")} />
                     </tr>
                   );

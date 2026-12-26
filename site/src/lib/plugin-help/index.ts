@@ -4,6 +4,8 @@
 // plugins.test.ts holds this to docs/PLUGINS.md: every plugin that is built has an entry.
 import type { Lang } from "../../i18n";
 import type { Plugin } from "../plugins.ts";
+import { restartOf, type Restart } from "../restart.ts";
+import { idOf } from "../settings.ts";
 import { appText, pluginWord } from "../ui.ts";
 import { EMOJI } from "./emoji.ts";
 import { LOOK } from "./look.ts";
@@ -60,6 +62,15 @@ export const SETTING_SINCE: Record<string, string> = {
   "VolumeBooster.exactVolume": "1.6.0",
   "FixEmbeds.fixReceived": "1.6.0",
 };
+
+/**
+ * What a built plugin needs a restart for: the loader's list, or its own text saying so (the plugins
+ * without a card, and those the loader reads when Discord starts).
+ */
+export function restartNeeded(name: string): Restart {
+  const says = /restart Discord(\.| so )|Restart Discord after switching it on/.test(HELP[name]?.en ?? "");
+  return says ? "switch" : restartOf(idOf(name) ?? "");
+}
 
 /** How to use a plugin, in `lang`, with the app's words put in; null when there is no entry. */
 export function helpText(name: string, lang: Lang): string | null {
