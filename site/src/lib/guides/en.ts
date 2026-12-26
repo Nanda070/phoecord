@@ -418,4 +418,79 @@ export const en: Guide[] = [
       { q: "I already use a VPN or zapret. Do I need this?", a: "If Discord works for you, no. PhoeCord can also send its connections through your own proxy: **{gui-tab-settings}**, **{gui-settings-upstream}**." },
     ],
   },
+  {
+    slug: "messagelogger-discord-phoenix",
+    title: "See deleted messages in Discord Phoenix (MessageLogger)",
+    description: "See deleted and edited messages in Discord Phoenix with PhoeCord's MessageLogger: how to turn it on, its settings and what it cannot bring back.",
+    lead: "MessageLogger keeps deleted messages on screen and shows what an edited message said before. It only keeps what your Discord received while PhoeCord was running.",
+    sections: [
+      {
+        title: "What you see",
+        blocks: [
+          { p: "Vencord does not run in Phoenix, but PhoeCord, a separate free mod made for Phoenix, has a MessageLogger of its own." },
+          { ul: [
+            "A deleted message stays in its place under a dim red tint, or with red text if you choose that. Your own deleted messages stay too.",
+            "An edited message keeps its earlier versions behind a \"History\" link.",
+            "An attachment that an edit took off can stay with the message.",
+            "A kept message never pings you.",
+          ] },
+        ],
+      },
+      {
+        title: "Turn MessageLogger on",
+        howto: true,
+        blocks: [
+          { ol: [
+            "[Download PhoeCord](/download), install it and open Discord with the **Discord Phoenix (PhoeCord)** shortcut. No Phoenix yet? See [how to get Discord Phoenix](/guides/get-discord-phoenix).",
+            "Go to Discord's settings, find PhoeCord's section at the end of the list and open **{phoenix-sidebar-plugins}**.",
+            "Find **MessageLogger** and switch it on. It is off until you do.",
+            "Close Discord completely, also in the tray, and open it again with the same shortcut.",
+          ] },
+          { p: "You can also switch it on in the PhoeCord window, on the **{gui-tab-plugins}** tab. If you used it in Vencord, [move your Vencord settings](/guides/vencord-for-discord-phoenix) instead." },
+        ],
+      },
+      {
+        title: "Settings",
+        blocks: [
+          { p: "Open MessageLogger's settings on the same page. Restart Discord after changing how messages look." },
+          { ul: [
+            "**{MessageLogger:setting-delete-style}**: **{MessageLogger:setting-delete-style-option-overlay}** (the default), **{MessageLogger:setting-delete-style-option-text}** or **{MessageLogger:setting-delete-style-option-off}**.",
+            "**{MessageLogger:setting-edit-history}**: **{MessageLogger:setting-edit-history-option-link}** (the default), **{MessageLogger:setting-edit-history-option-below}** or **{MessageLogger:setting-edit-history-option-off}**.",
+            "**{MessageLogger:setting-ignore-bots}** is on from the start, **{MessageLogger:setting-ignore-self}** is off. You can also ignore chosen people, channels and servers by their ids.",
+            "**{MessageLogger:setting-keep-across-restarts}** is off from the start. With it on, history is kept for 30 days unless you change **{MessageLogger:setting-days-to-keep}**.",
+          ] },
+          { p: "A message's menu has **{MessageLogger:menu-remove-deleted}** and **{MessageLogger:menu-clear-logs}**, a person's menu has **{MessageLogger:menu-clear-deleted}**." },
+          { p: "Caught deletions and edits are also written to the file `messages.jsonl` in PhoeCord's data folder on your computer, even with **{MessageLogger:setting-keep-across-restarts}** off. `phoecord log` shows the newest ones and **{MessageLogger:menu-clear-logs}** deletes the file. To stop writing it, set `write_log = false` under `[plugins.message_logger]` in `config.toml`." },
+        ],
+      },
+      {
+        title: "What it cannot do",
+        blocks: [
+          { ul: [
+            "It cannot bring back a message that was deleted or edited before PhoeCord was running.",
+            "A deleted message your Discord never received cannot be shown.",
+            "It remembers a limited number of recent messages (5000 from the start), so a very old one can slip through.",
+            "There is no separate edit history window.",
+          ] },
+        ],
+      },
+      {
+        title: "Windows, Linux, Mac and Android",
+        blocks: [
+          { ul: [
+            "**Windows:** works.",
+            "**Linux:** works. The Up arrow can still pick a deleted message.",
+            "**Mac (Apple Silicon):** what is drawn on screen depends on what PhoeCord finds in your Discord build.",
+            "**Android (beta):** on from the start. It writes \"Deleted\" and the earlier versions into the message's text. See [PhoeCord on Android](/guides/phoecord-android).",
+          ] },
+          { p: "All its settings are also on the [MessageLogger page](/plugins/MessageLogger)." },
+        ],
+      },
+    ],
+    questions: [
+      { q: "Can I see messages that were deleted before I installed it?", a: "No. Only messages your Discord received while PhoeCord was running can be kept." },
+      { q: "Does the person know that I still see the message?", a: "MessageLogger only changes what you see. The message is not sent back to the chat." },
+      { q: "Where is the edit history?", a: "Behind the \"History\" link on the edited message. In the settings you can put it under the message instead." },
+    ],
+  },
 ];
