@@ -24,7 +24,10 @@
 //!
 //! `[plugins.no_server_emojis]`, read once when the loader starts.
 
-pub use phoecord_plugins::no_server_emojis::{PLUGIN_ID as ID, SHOWN, Shown};
+pub use phoecord_plugins::no_server_emojis::{SHOWN, Shown};
+
+/// The plugin's table in `config.toml`. Written out: the site's build reads it here.
+pub const ID: &str = "no_server_emojis";
 
 /// Where the collect step's iterator and its matches keep what the hook reads and moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
