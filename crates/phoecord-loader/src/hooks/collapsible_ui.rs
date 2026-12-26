@@ -337,7 +337,7 @@ impl Follower {
                 self.effect.css.as_ref().map(|css| {
                     Arc::new(Elements::parse(std::slice::from_ref(css), &BTreeMap::new()))
                 });
-            element_rules::set_own(own, &self.log);
+            element_rules::set_own(element_rules::Owner::CollapsibleUi, own, &self.log);
             refresh::want_frame();
         } else if new {
             refresh::want_frame();
