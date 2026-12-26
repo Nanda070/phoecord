@@ -1,0 +1,27 @@
+# FullSearchContext: the button under Home and its window (P.77).
+fsc-button = Hasil Pencarian
+fsc-title = Hasil pencarian ({ $count })
+fsc-no-search = Cari pesan dulu: jendela ini menampilkan hasil pencarian terakhirmu.
+fsc-no-window = Build ini tidak bisa menggambar jendela tersebut.
+fsc-no-text = (tanpa teks)
+fsc-empty = Tidak ada hasil tersisa.
+fsc-attachments = Lampiran: { $count }
+fsc-copy-text = Salin Teks
+fsc-copy-link = Salin Link Pesan
+fsc-copy-id = Salin ID Pesan
+fsc-copy-author-id = Salin ID Penulis
+fsc-copy-channel-id = Salin ID Channel
+fsc-pin = Sematkan Pesan
+fsc-unpin = Lepas Sematan Pesan
+fsc-delete = Hapus Pesan
+fsc-delete-really = Klik lagi untuk menghapus
+fsc-delete-confirm = Klik "Klik lagi untuk menghapus" untuk menghapus pesan ini bagi semua orang.
+fsc-copied = Disalin.
+fsc-shown = Ditampilkan di notifikasi: build ini tidak bisa menyalin.
+fsc-pinned = Disematkan.
+fsc-unpinned = Sematan dilepas.
+fsc-deleted = Dihapus.
+fsc-no-permission = Discord menolak (403): kamu tidak punya izin untuk ini.
+fsc-refused = Discord menjawab { $status }.
+fsc-failed = Tidak bisa menghubungi Discord: { $error }
+fsc-close = Tutup

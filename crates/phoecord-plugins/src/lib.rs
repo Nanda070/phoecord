@@ -390,6 +390,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/follow_user.ftl"),
     ),
     (
+        "follow_user",
+        "id",
+        include_str!("../i18n/id/follow_user.ftl"),
+    ),
+    (
         "friend_invites",
         "en",
         include_str!("../i18n/en/friend_invites.ftl"),
@@ -413,6 +418,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "friend_invites",
         "tr",
         include_str!("../i18n/tr/friend_invites.ftl"),
+    ),
+    (
+        "friend_invites",
+        "id",
+        include_str!("../i18n/id/friend_invites.ftl"),
     ),
     (
         "pause_invites_forever",
@@ -945,6 +955,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/export_messages.ftl"),
     ),
     (
+        "export_messages",
+        "id",
+        include_str!("../i18n/id/export_messages.ftl"),
+    ),
+    (
         "pdf_preview",
         "en",
         include_str!("../i18n/en/pdf_preview.ftl"),
@@ -1228,6 +1243,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "full_search_context",
         "tr",
         include_str!("../i18n/tr/full_search_context.ftl"),
+    ),
+    (
+        "full_search_context",
+        "id",
+        include_str!("../i18n/id/full_search_context.ftl"),
     ),
     (
         "hide_media",
@@ -1845,6 +1865,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/formatting_bar.ftl"),
     ),
     (
+        "formatting_bar",
+        "id",
+        include_str!("../i18n/id/formatting_bar.ftl"),
+    ),
+    (
         "split_large_messages",
         "en",
         include_str!("../i18n/en/split_large_messages.ftl"),
@@ -1953,6 +1978,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "expression_manager",
         "tr",
         include_str!("../i18n/tr/expression_manager.ftl"),
+    ),
+    (
+        "expression_manager",
+        "id",
+        include_str!("../i18n/id/expression_manager.ftl"),
     ),
     (
         "quick_mention",
@@ -2222,6 +2252,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/fake_deafen.ftl"),
     ),
     (
+        "fake_deafen",
+        "id",
+        include_str!("../i18n/id/fake_deafen.ftl"),
+    ),
+    (
         "show_hidden_channels",
         "en",
         include_str!("../i18n/en/show_hidden_channels.ftl"),
@@ -2297,6 +2332,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/fake_nitro.ftl"),
     ),
     (
+        "fake_nitro",
+        "id",
+        include_str!("../i18n/id/fake_nitro.ftl"),
+    ),
+    (
         "fake_profile_themes",
         "en",
         include_str!("../i18n/en/fake_profile_themes.ftl"),
@@ -2322,6 +2362,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/fake_profile_themes.ftl"),
     ),
     (
+        "fake_profile_themes",
+        "id",
+        include_str!("../i18n/id/fake_profile_themes.ftl"),
+    ),
+    (
         "fix_images_quality",
         "en",
         include_str!("../i18n/en/fix_images_quality.ftl"),
@@ -2345,6 +2390,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "fix_images_quality",
         "tr",
         include_str!("../i18n/tr/fix_images_quality.ftl"),
+    ),
+    (
+        "fix_images_quality",
+        "id",
+        include_str!("../i18n/id/fix_images_quality.ftl"),
     ),
     ("gif_names", "en", include_str!("../i18n/en/gif_names.ftl")),
     ("gif_names", "ru", include_str!("../i18n/ru/gif_names.ftl")),
@@ -3132,6 +3182,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/fix_embeds.ftl"),
     ),
     (
+        "fix_embeds",
+        "id",
+        include_str!("../i18n/id/fix_embeds.ftl"),
+    ),
+    (
         "spoiler_mode",
         "en",
         include_str!("../i18n/en/spoiler_mode.ftl"),
@@ -3396,6 +3451,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "fix_spotify_embeds",
         "tr",
         include_str!("../i18n/tr/fix_spotify_embeds.ftl"),
+    ),
+    (
+        "fix_spotify_embeds",
+        "id",
+        include_str!("../i18n/id/fix_spotify_embeds.ftl"),
     ),
     (
         "better_youtube_embeds",
