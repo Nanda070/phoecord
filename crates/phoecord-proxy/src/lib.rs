@@ -845,12 +845,10 @@ fn number(v: &toml::Value) -> Option<i64> {
     v.as_integer().or_else(|| v.as_float().map(|f| f as i64))
 }
 
-/// The rights in a package's `plugin.toml`; none when it is missing or broken (the runtime
+/// The rights a package asks for; none when it is missing or broken (the runtime
 /// refused such a package already).
 fn package_rights(dir: &std::path::Path) -> Vec<String> {
-    std::fs::read_to_string(dir.join("plugin.toml"))
-        .ok()
-        .and_then(|t| phoecord_plugin_runtime::package::PackageManifest::parse(&t).ok())
+    phoecord_plugin_runtime::package::read_manifest(dir)
         .map(|m| m.rights)
         .unwrap_or_default()
 }
