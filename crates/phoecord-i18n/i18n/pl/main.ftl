@@ -772,6 +772,7 @@ cli-install-sees = Będzie widzieć:
 cli-install-can = Może:
 cli-install-connects = Może łączyć się z:
 cli-install-replaces = Zastępuje zainstalowaną wersję { $version }.
+plugin-check-first-js = Sprawdzam wtyczkę. Pierwsza wtyczka .js może zająć kilka sekund.
 cli-install-link-warning = Ten pakiet nie pochodzi z katalogu, więc nikt go nie sprawdził, a jego skrót nie jest weryfikowany. Instaluj wtyczki tylko od osób, którym ufasz.
 cli-install-confirm = Zainstalować { $name }? [t/N]
 cli-install-declined = Nie zainstalowano.

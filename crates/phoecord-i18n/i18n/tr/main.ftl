@@ -771,6 +771,7 @@ cli-install-sees = Şunları görecek:
 cli-install-can = Şunları yapabilir:
 cli-install-connects = Şuralara bağlanabilir:
 cli-install-replaces = Kurulu { $version } sürümünün yerini alır.
+plugin-check-first-js = Eklenti kontrol ediliyor. İlk .js eklentisi birkaç saniye sürebilir.
 cli-install-link-warning = Bu paket katalogdan gelmiyor; yani onu kimse incelemedi ve hash'i kontrol edilmiyor. Yalnızca güvendiğin kişilerin eklentilerini kur.
 cli-install-confirm = { $name } kurulsun mu? [e/H]
 cli-install-declined = Kurulmadı.

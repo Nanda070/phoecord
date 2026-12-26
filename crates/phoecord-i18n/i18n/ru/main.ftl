@@ -776,6 +776,7 @@ cli-install-sees = Он увидит:
 cli-install-can = Он сможет:
 cli-install-connects = Он сможет подключаться к:
 cli-install-replaces = Заменит установленную версию { $version }.
+plugin-check-first-js = Проверяю плагин. С первым плагином .js это может занять несколько секунд.
 cli-install-link-warning = Этот пакет не из каталога: его никто не проверял, а хэш не сверяется. Ставьте плагины только от тех, кому доверяете.
 cli-install-confirm = Поставить { $name }? [y/N]
 cli-install-declined = Не установлено.

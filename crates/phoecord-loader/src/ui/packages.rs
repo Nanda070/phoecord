@@ -70,10 +70,15 @@ pub fn store(data: &Path, config: &Path) -> Store {
 }
 
 /// Stage the package at `path` (a `.zip`, a package folder, or its `plugin.toml` /
-/// `plugin.wasm`), checking that its code loads. Takes a while (the WASM is compiled), so the
+/// `plugin.wasm`, or a `.js` plugin), checking that its code loads. Takes a while (the WASM is compiled), so the
 /// native page calls it off the client's UI thread.
-pub fn stage(store: &Store, path: &Path) -> Result<Candidate, Error> {
-    store.stage_path(path, &store::verify_package)
+/// `first_js`: see [`Store::verifier`].
+pub fn stage(
+    store: &Store,
+    path: &Path,
+    first_js: impl Fn() + Send + Sync + 'static,
+) -> Result<Candidate, Error> {
+    store.stage_path(path, &store.verifier(first_js))
 }
 
 /// What the user is asked before `c` is installed.
