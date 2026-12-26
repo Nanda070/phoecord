@@ -5,13 +5,13 @@
 //! minutes for the engine, so there these tests are ignored (CI has a job for them).
 
 use phoecord_core::{ChainHost, Host, Val};
-use phoecord_plugin_runtime::package::{PackageSet, manifest_text};
+use phoecord_plugin_runtime::package::{PackagePlugin, PackageSet, manifest_text};
 use phoecord_plugin_runtime::wasm::{WasmLimits, WasmRuntime};
 use phoecord_plugin_runtime::{Chain, Outcome, StopKind};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod common;
 use common::TempDir;
@@ -28,9 +28,44 @@ fn runtime() -> Arc<WasmRuntime> {
         })
         .unwrap();
         rt.set_js_engine(common::js_engine().to_vec());
+        // Compiled here, so the plugins of the tests run at once.
+        let data = one_plugin("/** @name P */ export default () => {}");
+        PackagePlugin::load(&rt, &data.0.join("plugins/p")).unwrap();
         rt
     })
     .clone()
+}
+
+/// A runtime that has compiled nothing yet.
+fn cold_runtime() -> Arc<WasmRuntime> {
+    let rt = WasmRuntime::with_limits(WasmLimits {
+        event_timeout: Duration::from_secs(5),
+        hard_timeout: Duration::from_secs(5),
+        ..Default::default()
+    })
+    .unwrap();
+    rt.set_js_engine(common::js_engine().to_vec());
+    rt
+}
+
+/// A data folder with the plugin `p`.
+fn one_plugin(source: &str) -> TempDir {
+    let data = TempDir::new();
+    let dir = data.0.join("plugins/p");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("plugin.js"), source).unwrap();
+    data
+}
+
+fn wait_until(done: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(
+            started.elapsed() < Duration::from_secs(120),
+            "took too long"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// A host with settings and a key-value store.
@@ -330,6 +365,7 @@ fn an_endless_loop_is_stopped_and_only_that_plugin() {
     let chain = Chain::default();
     let logs = PackageSet::new(rt, data.0.join("plugins")).sync(&chain);
     assert_eq!(chain.ids(), ["endless", "good"], "{logs:?}");
+    wait_until(|| !chain.is_waiting("endless") && !chain.is_waiting("good"));
     let mut host = TestHost::default();
     assert_eq!(
         dispatch(&chain, &mut host, &mut json(r#"{"d":{}}"#)),
@@ -383,43 +419,95 @@ fn what_cannot_run_says_why() {
 /// The compiled engine is kept beside `plugins/`; a damaged file is not run but made again.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
+fn nothing_waits_while_the_engine_is_compiled() {
+    let source = "/** @name P @events dispatch */
+        let seen = 0; export default (event, host) => host.log('js ' + ++seen)";
+    let data = one_plugin(source);
+    let rt = cold_runtime();
+    let chain = Chain::default();
+    let mut set = PackageSet::new(rt.clone(), data.0.join("plugins"));
+    let mut host = TestHost::default();
+
+    // Off: loaded for the list, and the engine is left alone.
+    chain.set_enabled([]);
+    set.sync(&chain);
+    assert_eq!(chain.ids(), ["p"]);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(chain.is_waiting("p") && !rt.js_ready());
+
+    // On: the call returns at once, and an event passes by the plugin without waiting for it.
+    let started = Instant::now();
+    chain.set_enabled(["p".to_string()]);
+    dispatch(&chain, &mut host, &mut json(r#"{"d":{}}"#));
+    let took = started.elapsed();
+    assert!(chain.is_waiting("p") && !rt.js_ready(), "compiled already");
+    assert!(took < Duration::from_millis(200), "{took:?}");
+    assert!(chain.wants_gateway(), "decoded by the time it runs");
+    assert!(host.logs.is_empty(), "{:?}", host.logs);
+
+    // Ready: events reach it from now on, and the one before is not made up for.
+    wait_until(|| !chain.is_waiting("p"));
+    dispatch(&chain, &mut host, &mut json(r#"{"d":{}}"#));
+    assert_eq!(host.logs, ["js 1"]);
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
+fn a_file_that_breaks_after_the_wait_says_why() {
+    let data = one_plugin("/** @name P @events dispatch */ export default { oops");
+    let chain = Chain::default();
+    PackageSet::new(cold_runtime(), data.0.join("plugins")).sync(&chain);
+    wait_until(|| !chain.is_waiting("p"));
+    let why = chain.stopped("p").expect("stopped").detail;
+    assert!(
+        why.contains("plugin.js") && why.contains("SyntaxError"),
+        "{why}"
+    );
+}
+
+/// Loads `data`'s plugin the way a new process does.
+fn start_anew(data: &TempDir) {
+    let chain = Chain::default();
+    let logs = PackageSet::new(cold_runtime(), data.0.join("plugins")).sync(&chain);
+    wait_until(|| !chain.is_waiting("p"));
+    assert!(chain.stopped("p").is_none(), "{logs:?}");
+}
+
+#[test]
+#[cfg(windows)]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
 fn the_compiled_engine_is_cached_and_a_damaged_cache_is_made_again() {
-    let data = TempDir::new();
-    let dir = data.0.join("plugins/p");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("plugin.js"),
-        "/** @name P */ export default () => {}",
-    )
-    .unwrap();
-    let start = || {
-        let rt = WasmRuntime::new().unwrap();
-        rt.set_js_engine(common::js_engine().to_vec());
-        let chain = Chain::default();
-        let logs = PackageSet::new(rt, data.0.join("plugins")).sync(&chain);
-        assert_eq!(chain.ids(), ["p"], "{logs:?}");
-    };
+    let data = one_plugin("/** @name P */ export default () => {}");
     let cached = || {
         let files: Vec<_> = std::fs::read_dir(data.0.join("cache")).unwrap().collect();
         assert_eq!(files.len(), 1);
         files[0].as_ref().unwrap().path()
     };
-    start();
+    start_anew(&data);
     let good = std::fs::read(cached()).unwrap();
-    let time = std::fs::metadata(cached()).unwrap().modified().unwrap();
-    start();
-    assert_eq!(
-        std::fs::metadata(cached()).unwrap().modified().unwrap(),
-        time,
-        "used, not made"
-    );
+    let time = || std::fs::metadata(cached()).unwrap().modified().unwrap();
+    let made = time();
+    start_anew(&data);
+    assert_eq!(time(), made, "used, not made");
 
     let mut damaged = good.clone();
     let middle = damaged.len() / 2;
     damaged[middle] ^= 0xff;
     std::fs::write(cached(), &damaged).unwrap();
-    start();
+    // One of an older version, which goes away.
+    std::fs::write(data.0.join("cache/js-engine-old.bin"), "old").unwrap();
+    start_anew(&data);
     assert!(std::fs::read(cached()).unwrap() != damaged);
+}
+
+/// Linux and macOS: see `js::cache` for why.
+#[test]
+#[cfg(not(windows))]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
+fn no_compiled_engine_is_written_here() {
+    let data = one_plugin("/** @name P */ export default () => {}");
+    start_anew(&data);
+    assert!(!data.0.join("cache").exists());
 }
 
 #[test]

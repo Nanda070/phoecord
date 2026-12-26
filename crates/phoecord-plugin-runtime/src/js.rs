@@ -22,10 +22,7 @@
 //! (`js-engine/`), instantiated once per plugin. It is a guest like any other, so the sandbox, the
 //! rights and the limits are those of every WASM package.
 
-use sha2::{Digest, Sha256};
 use std::borrow::Cow;
-use std::hash::{Hash, Hasher};
-use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use wasmtime::component::Component;
 
@@ -215,12 +212,16 @@ pub fn header_to_toml(source: &str) -> Result<String, String> {
 include!(concat!(env!("OUT_DIR"), "/js_engine.rs"));
 
 /// The component that runs `.js` plugins, compiled at its first use and shared by all of them.
+///
+/// Compiling takes seconds, so the caller that must not wait asks [`Engine::is_ready`] first and
+/// compiles on a thread of its own.
 #[derive(Default)]
 pub(crate) struct Engine {
     /// Instead of the one this build carries (tests).
     wasm: OnceLock<Vec<u8>>,
     /// Where the compiled engine is kept between starts.
-    cache: OnceLock<PathBuf>,
+    #[cfg(windows)]
+    cache: OnceLock<std::path::PathBuf>,
     component: OnceLock<Result<Component, String>>,
 }
 
@@ -229,87 +230,209 @@ impl Engine {
         let _ = self.wasm.set(wasm);
     }
 
-    pub(crate) fn set_cache(&self, dir: PathBuf) {
-        let _ = self.cache.set(dir);
+    #[cfg(windows)]
+    pub(crate) fn set_cache(&self, engine: &wasmtime::Engine, dir: std::path::PathBuf) {
+        if self.cache.set(dir.clone()).is_ok() && dir.is_dir() {
+            let current = self.wasm().map(|w| cache::name(engine, &w));
+            cache::remove_others(&dir, current.as_deref().unwrap_or_default());
+        }
     }
 
+    /// Whether [`Engine::component`] answers at once.
+    pub(crate) fn is_ready(&self) -> bool {
+        self.component.get().is_some()
+    }
+
+    /// The compiled engine. The first call compiles it; one that comes meanwhile waits for it.
     pub(crate) fn component(&self, engine: &wasmtime::Engine) -> Result<Component, String> {
         self.component.get_or_init(|| self.load(engine)).clone()
     }
 
+    fn wasm(&self) -> Result<Cow<'_, [u8]>, String> {
+        match (self.wasm.get(), BUNDLED) {
+            (Some(w), _) => Ok(w.into()),
+            (None, Some(packed)) => zstd::decode_all(packed)
+                .map(Cow::from)
+                .map_err(|e| e.to_string()),
+            (None, None) => Err("this build of PhoeCord cannot run .js plugins".into()),
+        }
+    }
+
     fn load(&self, engine: &wasmtime::Engine) -> Result<Component, String> {
-        let wasm: Cow<[u8]> = match (self.wasm.get(), BUNDLED) {
-            (Some(w), _) => w.into(),
-            (None, Some(packed)) => zstd::decode_all(packed).map_err(|e| e.to_string())?.into(),
-            (None, None) => return Err("this build of PhoeCord cannot run .js plugins".into()),
-        };
-        let file = self
-            .cache
-            .get()
-            .map(|dir| (dir.as_path(), cache_name(engine, &wasm)));
-        if let Some((dir, name)) = &file
-            && let Some(c) = read_cached(engine, &dir.join(name))
-        {
+        let wasm = self.wasm()?;
+        #[cfg(windows)]
+        if let Some(dir) = self.cache.get() {
+            return cache::load(engine, &wasm, dir);
+        }
+        compile(engine, &wasm)
+    }
+}
+
+fn compile(engine: &wasmtime::Engine, wasm: &[u8]) -> Result<Component, String> {
+    Component::new(engine, wasm).map_err(|e| format!("{e:#}"))
+}
+
+/// The compiled engine on disk, on Windows only.
+///
+/// wasmtime runs the file's bytes as native code, so nobody may be able to write it who could not
+/// already replace PhoeCord. That holds on Windows, where both the program and the data folder
+/// belong to the user. On Linux the program is root's, and on macOS the user may have given
+/// PhoeCord.app rights over other apps' files that a forged file would then run with: there the
+/// engine is compiled in memory at each start, and this module is not even built.
+#[cfg(windows)]
+mod cache {
+    use sha2::{Digest, Sha256};
+    use std::hash::{Hash, Hasher};
+    use std::path::Path;
+    use std::time::Duration;
+    use wasmtime::component::Component;
+
+    const PREFIX: &str = "js-engine-";
+
+    /// The file for this engine component, wasmtime version, target and compiler settings (the
+    /// last three are what wasmtime's own hash is made of).
+    pub(super) fn name(engine: &wasmtime::Engine, wasm: &[u8]) -> String {
+        let mut h = std::hash::DefaultHasher::new();
+        engine.precompile_compatibility_hash().hash(&mut h);
+        let wasm = Sha256::digest(wasm);
+        let wasm: String = wasm[..8].iter().map(|b| format!("{b:02x}")).collect();
+        format!("{PREFIX}{wasm}-{:016x}.bin", h.finish())
+    }
+
+    /// From the file in `dir` if it is whole and ours, else compiled and written there.
+    pub(super) fn load(
+        engine: &wasmtime::Engine,
+        wasm: &[u8],
+        dir: &Path,
+    ) -> Result<Component, String> {
+        let name = name(engine, wasm);
+        if let Some(c) = read(engine, dir, &name) {
             return Ok(c);
         }
-        let component = Component::new(engine, &wasm).map_err(|e| format!("{e:#}"))?;
-        if let Some((dir, name)) = &file {
-            // Without a cache the next start only takes longer.
-            let _ = write_cached(&component, dir, name);
-        }
+        let component = super::compile(engine, wasm)?;
+        // Without a file the next start only takes longer.
+        let _ = write(&component, dir, &name);
+        remove_others(dir, &name);
         Ok(component)
     }
-}
 
-const CACHE_PREFIX: &str = "js-engine-";
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// One name per engine component, wasmtime version, compiler settings and processor.
-fn cache_name(engine: &wasmtime::Engine, wasm: &[u8]) -> String {
-    let mut h = std::hash::DefaultHasher::new();
-    engine.precompile_compatibility_hash().hash(&mut h);
-    let wasm = Sha256::digest(wasm);
-    format!("{CACHE_PREFIX}{}-{:016x}.bin", hex(&wasm[..8]), h.finish())
-}
-
-/// A cached engine: the SHA-256 of what follows, then wasmtime's serialized component.
-fn read_cached(engine: &wasmtime::Engine, file: &Path) -> Option<Component> {
-    let bytes = std::fs::read(file).ok()?;
-    let (sum, body) = bytes.split_at_checked(32)?;
-    if Sha256::digest(body)[..] != *sum {
-        return None;
+    /// What a file starts with: the SHA-256 of its name and its body, so neither a damaged file
+    /// nor one renamed from another version is taken.
+    fn sum(name: &str, body: &[u8]) -> [u8; 32] {
+        let mut h = Sha256::new();
+        h.update(name);
+        h.update(body);
+        h.finalize().into()
     }
-    // SAFETY: `deserialize` runs the bytes as native code, so they must be an unchanged result of
-    // `Component::serialize`. Only `write_cached` writes this file, and the sum above rules out a
-    // torn or damaged one. It is no signature: whoever can write to PhoeCord's data folder could
-    // forge both, but the same user account can replace PhoeCord itself. Plugins cannot write
-    // there (`append_data` stays in `plugins/<id>/`). wasmtime checks its own version and the
-    // compiler settings.
-    unsafe { Component::deserialize(engine, body) }.ok()
-}
 
-fn write_cached(component: &Component, dir: &Path, name: &str) -> Result<(), String> {
-    let body = component.serialize().map_err(|e| e.to_string())?;
-    let mut bytes = Sha256::digest(&body).to_vec();
-    bytes.extend(body);
-    let io = |e: std::io::Error| e.to_string();
-    std::fs::create_dir_all(dir).map_err(io)?;
-    // The engines of earlier versions are of no use any more.
-    for old in std::fs::read_dir(dir).map_err(io)?.flatten() {
-        if old.file_name().to_string_lossy().starts_with(CACHE_PREFIX) {
-            let _ = std::fs::remove_file(old.path());
+    fn read(engine: &wasmtime::Engine, dir: &Path, name: &str) -> Option<Component> {
+        let bytes = std::fs::read(dir.join(name)).ok()?;
+        let (head, body) = bytes.split_at_checked(32)?;
+        if sum(name, body)[..] != *head {
+            return None;
+        }
+        // SAFETY: the bytes must be an unchanged result of `Component::serialize`. Only `write`
+        // makes this file, and the sum rules out a torn, damaged or renamed one. It is no
+        // signature: whoever can write to the data folder can forge it. On Windows, the only
+        // system this is built for, that is the user account PhoeCord itself is installed under
+        // (per user, in `%LOCALAPPDATA%`; portable: one folder for both), which can replace
+        // PhoeCord's own files as well. Plugins cannot write here (`append_data` stays in
+        // `plugins/<id>/`). wasmtime checks its version, the target and the settings once more.
+        unsafe { Component::deserialize(engine, body) }.ok()
+    }
+
+    /// Whole or not at all: written under another name, then renamed over the old file.
+    fn write(component: &Component, dir: &Path, name: &str) -> Result<(), String> {
+        let body = component.serialize().map_err(|e| e.to_string())?;
+        let mut bytes = sum(name, &body).to_vec();
+        bytes.extend(body);
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        // Another process may be writing the same file: each has its own temporary name.
+        let part = dir.join(format!("{name}.{}.tmp", std::process::id()));
+        std::fs::write(&part, bytes)
+            .and_then(|()| std::fs::rename(&part, dir.join(name)))
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&part);
+                e.to_string()
+            })
+    }
+
+    /// Remove the engines of other versions and temporary files left behind.
+    pub(super) fn remove_others(dir: &Path, name: &str) {
+        for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let found = file.file_name().to_string_lossy().into_owned();
+            // Another process may be at its own temporary file right now.
+            let in_use = found.ends_with(".tmp")
+                && file
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|t| t.elapsed().unwrap_or_default() < Duration::from_secs(600));
+            if found.starts_with(PREFIX) && found != name && !in_use {
+                let _ = std::fs::remove_file(file.path());
+            }
         }
     }
-    // Another process may be writing the same file: each has its own temporary name.
-    let part = dir.join(format!("{name}.{}.tmp", std::process::id()));
-    std::fs::write(&part, bytes).map_err(io)?;
-    std::fs::rename(&part, dir.join(name)).map_err(|e| {
-        let _ = std::fs::remove_file(&part);
-        e.to_string()
-    })
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const A: &[u8] = b"(component)";
+        const B: &[u8] = b"(component (core module))";
+
+        fn engine(epochs: bool) -> wasmtime::Engine {
+            let mut config = wasmtime::Config::new();
+            config.wasm_component_model(true);
+            config.epoch_interruption(epochs);
+            wasmtime::Engine::new(&config).unwrap()
+        }
+
+        fn files(dir: &Path) -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(dir)
+                .unwrap()
+                .map(|f| f.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        }
+
+        #[test]
+        fn a_file_is_for_one_engine_and_one_compiler_and_the_others_go() {
+            let dir =
+                std::env::temp_dir().join(format!("phoecord-js-cache-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let e = engine(true);
+            assert_ne!(name(&e, A), name(&e, B));
+            assert_ne!(name(&e, A), name(&engine(false), A));
+            assert_eq!(name(&e, A), name(&engine(true), A));
+
+            std::fs::write(dir.join("js-engine-old.bin"), "x").unwrap();
+            std::fs::write(dir.join("js-engine-new.bin.1.tmp"), "being written").unwrap();
+            std::fs::write(dir.join("other"), "not ours").unwrap();
+            load(&e, A, &dir).unwrap();
+            assert!(read(&e, &dir, &name(&e, A)).is_some());
+            let mut left = vec![
+                name(&e, A),
+                "js-engine-new.bin.1.tmp".into(),
+                "other".into(),
+            ];
+            left.sort();
+            assert_eq!(files(&dir), left);
+
+            // The file of another engine under this one's name, and half a file.
+            std::fs::copy(dir.join(name(&e, A)), dir.join(name(&e, B))).unwrap();
+            assert!(read(&e, &dir, &name(&e, B)).is_none());
+            let whole = std::fs::read(dir.join(name(&e, A))).unwrap();
+            for n in [0, 20, 32, whole.len() / 2, whole.len() - 1] {
+                std::fs::write(dir.join(name(&e, A)), &whole[..n]).unwrap();
+                assert!(read(&e, &dir, &name(&e, A)).is_none(), "{n} bytes");
+            }
+            load(&e, A, &dir).unwrap();
+            assert!(read(&e, &dir, &name(&e, A)).is_some(), "made again");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
 }
 
 #[cfg(test)]
