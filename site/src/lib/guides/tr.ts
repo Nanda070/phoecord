@@ -570,4 +570,59 @@ export const tr: Guide[] = [
       { q: "Başkalarının eklentilerini kurabilir miyim?", a: "Evet, PhoeCord'un kendi biçimindekileri: katalogdan, dosyadan veya bağlantıdan. Vencord userplugin'leri çalışmaz. Bak: [eklenti yazmak](/tr/wiki/plugin-dev)." },
     ],
   },
+  {
+    slug: "discord-phoenix-channel-tabs",
+    title: "Discord Phoenix'te kanal sekmeleri ve yer imleri",
+    description: "PhoeCord'un ChannelTabs eklentisiyle Discord Phoenix'te kanal sekmeleri ve yer imi çubuğu nasıl açılır; Windows, Linux ve Mac'te neler çalışır.",
+    lead: "ChannelTabs eklentisi sohbetin üstünde kanal sekmelerini açar ve altına bir yer imi satırı ekler. 1.6.3 ile geldi.",
+    sections: [
+      {
+        title: "Neler gelir",
+        blocks: [
+          { p: "Sekmeler Discord'un kendi sekmeleridir ve Discord onları hâlâ deniyor. PhoeCord yalnızca açar; nasıl çalıştıklarına ve her sekmenin neyi hatırladığına Discord karar verir." },
+          { p: "Yer imleri PhoeCord'undur: bir yıldız ve sekmelerin altındaki ayrı satırda en fazla 20 kanal veya direkt mesaj." },
+        ],
+      },
+      {
+        title: "Kanal sekmeleri nasıl açılır",
+        howto: true,
+        blocks: [
+          { ol: [
+            "[PhoeCord'u indir](/tr/download), kur ve Discord'u **Discord Phoenix (PhoeCord)** kısayoluyla aç.",
+            "Discord ayarlarına gir, PhoeCord bölümünde **{phoenix-sidebar-plugins}** sayfasını aç.",
+            "**ChannelTabs** eklentisini bul ve aç. Sen açana kadar kapalıdır.",
+            "Discord'u sistem tepsisi dahil tamamen kapat ve yeniden aç. Sekmeler bu yeniden başlatmadan sonra görünür.",
+          ] },
+        ],
+      },
+      {
+        title: "Yer imlerini kullanmak",
+        blocks: [
+          { ul: [
+            "Yıldız, açık olan kanalı ya da direkt mesajı çubuğa ekler veya çıkarır.",
+            "Kanal menüsündeki **{ChannelTabs:channel_tabs-bookmark}** de aynısını yapar.",
+            "Adlar sığmazsa çubuğu fare tekerleğiyle kaydır.",
+            "Yer imlerinin adını veya sırasını değiştirmek için eklenti ayarlarındaki **{ChannelTabs:setting-channel-tabs-bookmarks}** alanını düzenle.",
+            "Çubuk olmadan yalnızca sekmeleri istiyorsan **{ChannelTabs:setting-channel-tabs-bookmark-bar}** ayarını kapat.",
+          ] },
+        ],
+      },
+      {
+        title: "Hangi sistemlerde",
+        blocks: [
+          { table: { head: ["Sistem", "Durum"], rows: [
+            ["Windows", "Çalışır"],
+            ["Linux", "Kısmen: yer imine tıklayınca açılmaz"],
+            ["Mac (Apple Silicon)", "Kısmen: yer imine tıklayınca açılmaz"],
+          ] } },
+          { p: "Çalışan bir Discord'da yalnızca Windows'ta denendi; Linux ve Mac'te henüz denenmedi. Android eklentileri arasında yok. Ayrıntılar [ChannelTabs sayfasında](/tr/plugins/ChannelTabs)." },
+        ],
+      },
+    ],
+    questions: [
+      { q: "Açtım ama sekme yok, neden?", a: "Discord'u yeniden başlat. Sekmeler giriş yaparken okunur; sistem tepsisi dahil tamamen kapat ve yeniden aç." },
+      { q: "Kaç yer imi tutabilirim?", a: "20." },
+      { q: "Bu, BetterDiscord'un ChannelTabs eklentisi mi?", a: "Hayır. BetterDiscord eklentileri Phoenix'te çalışmaz. PhoeCord'un eklentisi aynı fikri izler: Discord'un kendi sekmeleri ve kendi yer imi çubuğu." },
+    ],
+  },
 ];

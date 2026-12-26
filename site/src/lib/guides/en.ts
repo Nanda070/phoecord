@@ -569,4 +569,59 @@ export const en: Guide[] = [
       { q: "Can I install other people's plugins?", a: "Yes, in PhoeCord's own format: from the catalogue, a file or a link. Vencord userplugins do not run. See [writing a plugin](/wiki/plugin-dev)." },
     ],
   },
+  {
+    slug: "discord-phoenix-channel-tabs",
+    title: "Channel tabs and bookmarks in Discord Phoenix",
+    description: "How to turn on channel tabs and a bookmark bar in Discord Phoenix with PhoeCord's ChannelTabs plugin, and what works on Windows, Linux and Mac.",
+    lead: "The ChannelTabs plugin turns on tabs of channels above the chat and adds a line of bookmarks under them. It came with 1.6.3.",
+    sections: [
+      {
+        title: "What you get",
+        blocks: [
+          { p: "The tabs are Discord's own, which Discord is still testing. PhoeCord turns them on, so how they work, and what each tab remembers, is up to Discord." },
+          { p: "The bookmarks are PhoeCord's: a star and up to 20 channels or direct messages on a line of their own under the tabs." },
+        ],
+      },
+      {
+        title: "Turn on channel tabs",
+        howto: true,
+        blocks: [
+          { ol: [
+            "[Download PhoeCord](/download), install it and open Discord with the **Discord Phoenix (PhoeCord)** shortcut.",
+            "Go to Discord's settings, find PhoeCord's section and open **{phoenix-sidebar-plugins}**.",
+            "Find **ChannelTabs** and switch it on. It is off until you do.",
+            "Close Discord completely, also in the tray, and open it again. The tabs appear after this restart.",
+          ] },
+        ],
+      },
+      {
+        title: "Use the bookmarks",
+        blocks: [
+          { ul: [
+            "The star adds the channel or direct message on screen to the bar, or takes it out.",
+            "A channel's menu has **{ChannelTabs:channel_tabs-bookmark}**, which does the same.",
+            "When the bar is full of names, scroll it with the mouse wheel.",
+            "To rename or reorder bookmarks, edit **{ChannelTabs:setting-channel-tabs-bookmarks}** in the plugin's settings.",
+            "To keep the tabs without the bar, switch off **{ChannelTabs:setting-channel-tabs-bookmark-bar}**.",
+          ] },
+        ],
+      },
+      {
+        title: "Which system",
+        blocks: [
+          { table: { head: ["System", "State"], rows: [
+            ["Windows", "Works"],
+            ["Linux", "In part: a click on a bookmark does not open it"],
+            ["Mac (Apple Silicon)", "In part: a click on a bookmark does not open it"],
+          ] } },
+          { p: "It has been checked in a running Discord on Windows only, not yet on Linux or a Mac. It is not among the Android plugins. More on the [ChannelTabs page](/plugins/ChannelTabs)." },
+        ],
+      },
+    ],
+    questions: [
+      { q: "Why are there no tabs after switching it on?", a: "Restart Discord. The tabs are read when you sign in, so close it completely, also in the tray, and open it again." },
+      { q: "How many bookmarks can I keep?", a: "20." },
+      { q: "Is this the BetterDiscord ChannelTabs plugin?", a: "No. BetterDiscord plugins do not run in Phoenix. PhoeCord's plugin follows the idea, with Discord's own tabs and its own bookmark bar." },
+    ],
+  },
 ];
