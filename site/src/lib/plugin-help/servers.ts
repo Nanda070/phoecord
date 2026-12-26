@@ -49,6 +49,12 @@ export const SERVERS: Record<string, Help> = {
     ru: "Серверы стоят в ряд вдоль верха или низа окна, а освободившуюся ширину занимает список каналов. Колесо прокручивает ряд, открытая папка показывает свои серверы рядом. У темы Midnight для этого есть своё оформление.",
     tr: "Sunucular pencerenin üstünde veya altında yan yana durur, boşalan genişliği kanal listesi alır. Tekerlek sırayı kaydırır, açık klasör sunucularını yanında gösterir. Midnight temasının bunun için ayrı bir görünümü var.",
   },
+  BetterFolders: {
+    group: "servers", on: "YYN",
+    en: "Open a folder and its servers stand in a column of their own beside the server list. Close it and the column is gone. The settings can close the other folders when you open one, close all of them on Home, or open a server's folder when you go to the server. Restart Discord after a change. With HorizontalServerList on, the row shows the servers itself and there is no column.",
+    ru: "Откройте папку, и её серверы встанут в отдельную колонку рядом со списком серверов. Закройте, и колонка исчезнет. В настройках можно закрывать остальные папки при открытии одной, закрывать все на главной или открывать папку сервера при переходе на него. После изменений перезапустите Discord. Вместе с HorizontalServerList колонки нет: серверы показывает сам ряд.",
+    tr: "Bir klasörü aç, sunucuları sunucu listesinin yanında ayrı bir sütunda dursun. Kapatınca sütun gider. Ayarlarla bir klasör açınca diğerlerini, ana sayfada hepsini kapatabilir veya geçtiğin sunucunun klasörünü açabilirsin. Değişiklikten sonra Discord'u yeniden başlat. HorizontalServerList açıkken sütun olmaz, sunucuları sıra kendisi gösterir.",
+  },
   QuickSwitcherFilter: {
     group: "servers", on: "YYN",
     en: "In the quick switcher (Ctrl+K) servers, channels, DMs and friends come first, and people who are neither friends nor in a DM with you come last, or not at all. A search for `@name` and an empty search stay as they are.",

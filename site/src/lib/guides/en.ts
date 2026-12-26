@@ -80,7 +80,7 @@ export const en: Guide[] = [
         title: "What you will not find",
         blocks: [
           { ul: [
-            "BetterFolders, BlurNSFW, CustomIdle, IgnoreActivities, OpenInApp and VcNarrator are not in PhoeCord. CustomRPC cannot be switched on.",
+            "BlurNSFW, CustomIdle, IgnoreActivities, OpenInApp and VcNarrator are not in PhoeCord. CustomRPC cannot be switched on.",
             "Vencord's CSS snippets do not work: there is no web page to style. PhoeCord has a Quick CSS of its own since 1.6.0, with [rules for Phoenix](/wiki/themes#quick-css).",
             "Plugins for the browser's developer tools and fixes for the web app have nothing to do in Phoenix.",
             "On a Mac fewer on-screen plugins work than on Windows and Linux. See [Discord Phoenix on a Mac](/guides/discord-phoenix-mac).",
@@ -194,10 +194,11 @@ export const en: Guide[] = [
             { theirs: "BetterFriendList", ours: ["BetterFriendList"], note: "Since 1.6.0" },
             { theirs: "BetterFormattingRedux", ours: ["FormattingBar"], note: "Fewer buttons, since 1.6.0" },
             { theirs: "CollapsibleUI", ours: ["CollapsibleUI"], note: "Windows and Linux, since 1.6.0" },
+            { theirs: "BetterFolders", ours: ["BetterFolders"], note: "A column for open folders and rules that close them, no own folder icons; since 1.6.4" },
             { theirs: "ChannelTabs", ours: ["ChannelTabs"], note: "Discord's own tabs and a bookmark bar, since 1.6.3" },
             { theirs: "RemovedConnectionAlerts", ours: ["RelationshipNotifier"] },
           ] },
-          { p: "No counterpart in PhoeCord: FriendNotifications, BetterFolders and PasscodeLock." },
+          { p: "No counterpart in PhoeCord: FriendNotifications and PasscodeLock." },
         ],
       },
       {
