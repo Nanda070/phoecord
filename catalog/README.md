@@ -39,7 +39,7 @@ The index does **not** make a plugin safe by itself: it makes it the plugin that
 }
 ```
 
-PhoeCord 1.6.3 and older cannot run `.js` plugins: they show such an entry, and installing it says that it is not a PhoeCord plugin.
+A PhoeCord from before `.js` plugins (1.6.3 and older) cannot run them: it shows such an entry, and says at the install that it is not a PhoeCord plugin.
 
 `rights` are the names from `plugin.toml` (`kv`, `notify`, `emit_send`, `emit_dispatch`, `guilds`, `fetch`, `rest`, `plugins`, `data`). [`plugins.schema.json`](plugins.schema.json) describes the file for editors; the real check is the `catalog_plugins_json_is_valid` test in `crates/phoecord-catalog` (it runs with `cargo test --workspace` in CI) which also checks sorting, unique ids, versions, `https://` links and known rights.
 

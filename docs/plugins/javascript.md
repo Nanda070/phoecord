@@ -2,7 +2,7 @@
 
 A plugin can be one plain `.js` file: no Node.js, no build step, no `plugin.toml`. PhoeCord carries a small JavaScript engine and runs the file in the same sandbox as every other package.
 
-It works on Windows, Linux and macOS, in every PhoeCord build made with the engine, which the released ones after 1.6.3 are. An older PhoeCord says that the file is not a PhoeCord plugin. On Android no plugin packages run yet, neither `.js` nor WASM: PhoeCord writes their names to its log and leaves them out.
+It works on Windows, Linux and macOS, in every released PhoeCord from the version whose changelog names `.js` plugins. An older one says that the file is not a PhoeCord plugin. On Android no plugin packages run yet, neither `.js` nor WASM: PhoeCord writes their names to its log and leaves them out.
 
 Back to the [index](README.md).
 
