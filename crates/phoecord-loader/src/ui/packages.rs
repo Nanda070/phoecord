@@ -15,7 +15,7 @@
 //! `config.toml`, so [`Store::commit`] and [`Store::remove`] are all the tab has to call.
 
 use phoecord_catalog::asks;
-use phoecord_catalog::store::{self, Candidate, Error, Store};
+use phoecord_catalog::store::{Candidate, Error, Store};
 use phoecord_transport::config::Config;
 use std::path::Path;
 
@@ -368,7 +368,7 @@ fetch = ["api.example.com"]
         let (t, s) = fixture();
         let file = t.path().join("notes.txt");
         std::fs::write(&file, "hi").unwrap();
-        let e = stage(&s, &file).unwrap_err();
+        let e = stage(&s, &file, || {}).unwrap_err();
         assert_eq!(e, Error::NotAPackage);
         assert_eq!(error_text(&e, &ui), "gui-pkg-err-not-package");
         assert_eq!(
