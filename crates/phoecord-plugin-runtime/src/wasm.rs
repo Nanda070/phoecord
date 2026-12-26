@@ -18,7 +18,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use wasmtime::component::{Component, HasSelf, Linker};
-use wasmtime::{Config, Engine, ResourceLimiter, Store, Trap, UpdateDeadline};
+use wasmtime::{Config, Engine, ResourceLimiter, Store, StoreContextMut, Trap, UpdateDeadline};
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -378,6 +378,10 @@ struct State {
     called_early: bool,
     /// The last line it logged before `serving`: where it panicked, if it does not start.
     early_log: Option<String>,
+    /// The source of a `.js` plugin, taken by the engine when it starts.
+    js_source: Option<String>,
+    /// Why the engine cannot run that source.
+    js_refused: Option<String>,
 }
 
 /// What a host call answers while the plugin starts, and the log line about it.
@@ -615,6 +619,22 @@ fn define_hash_seed(linker: &mut Linker<State>, component: &Component) -> Result
     Ok(())
 }
 
+/// `phoecord:js-engine/source` (`js-engine/wit/engine.wit`): how the engine gets the plugin's source.
+/// Only for the engine: in any other guest these calls trap like every unknown import.
+fn define_js_source(linker: &mut Linker<State>) -> Result<(), Error> {
+    let mut source = linker.instance("phoecord:js-engine/source@1.0.0")?;
+    source.func_wrap("get", |mut ctx: StoreContextMut<State>, ()| {
+        Ok((ctx.data_mut().js_source.take().unwrap_or_default(),))
+    })?;
+    source.func_wrap(
+        "refuse",
+        |mut ctx: StoreContextMut<State>, (why,): (String,)| {
+            ctx.data_mut().js_refused = Some(why);
+            Ok(())
+        },
+    )
+}
+
 /// The [`Stopped`] of an error the guest's call ended with.
 fn stopped_by(e: &Error) -> Stopped {
     let cause = e.root_cause().to_string();
@@ -829,6 +849,7 @@ pub struct WasmRuntime {
     engine: Engine,
     limits: WasmLimits,
     clock: Arc<Clock>,
+    js: crate::js::Engine,
 }
 
 impl WasmRuntime {
@@ -852,7 +873,20 @@ impl WasmRuntime {
             engine,
             limits,
             clock,
+            js: Default::default(),
         }))
+    }
+
+    /// Run `.js` plugins with this engine component instead of the one built in (tests). It has
+    /// no effect once a `.js` plugin was loaded.
+    pub fn set_js_engine(&self, wasm: Vec<u8>) {
+        self.js.set_wasm(wasm);
+    }
+
+    /// Keep the compiled JavaScript engine in `dir` between starts. No plugin may be able to write
+    /// there: what is in it runs as native code. The first folder set stays.
+    pub fn set_js_cache(&self, dir: std::path::PathBuf) {
+        self.js.set_cache(dir);
     }
 
     pub fn limits(&self) -> WasmLimits {
@@ -1013,18 +1047,40 @@ impl WasmPlugin {
     /// Compile `wasm` (a component) and start its worker.
     pub fn new(runtime: &Arc<WasmRuntime>, wasm: &[u8], setup: Setup) -> Result<WasmPlugin, Error> {
         let component = Component::new(&runtime.engine, wasm)?;
+        Self::start(runtime, &component, setup, None)
+    }
+
+    /// Start a plugin written in JavaScript: `source` is the text of its `plugin.js`.
+    pub fn from_js(
+        runtime: &Arc<WasmRuntime>,
+        source: String,
+        setup: Setup,
+    ) -> Result<WasmPlugin, Error> {
+        let component = runtime.js.component(&runtime.engine).map_err(Error::msg)?;
+        Self::start(runtime, &component, setup, Some(source))
+    }
+
+    fn start(
+        runtime: &Arc<WasmRuntime>,
+        component: &Component,
+        setup: Setup,
+        js_source: Option<String>,
+    ) -> Result<WasmPlugin, Error> {
         let mut linker: Linker<State> = Linker::new(&runtime.engine);
         // The guest links `std`, which imports WASI. No WASI is provided but the seed of `std`'s
         // hash maps ([`define_hash_seed`]): any other call traps. These
         // stubs go in first and the real `host` interface shadows its own entry.
         linker.allow_shadowing(true);
-        linker.define_unknown_imports_as_traps(&component)?;
-        define_hash_seed(&mut linker, &component)?;
+        linker.define_unknown_imports_as_traps(component)?;
+        define_hash_seed(&mut linker, component)?;
+        if js_source.is_some() {
+            define_js_source(&mut linker)?;
+        }
         wit_host::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)?;
         // A component built against another WIT (a package for PhoeCord 0.5 or earlier, before
         // the v1 freeze added the `ui` event) fails these type checks.
         let pre = linker
-            .instantiate_pre(&component)
+            .instantiate_pre(component)
             .and_then(bindings::PluginPre::new)
             .map_err(|e| {
                 e.context(
@@ -1056,6 +1112,8 @@ impl WasmPlugin {
                         serving: false,
                         called_early: false,
                         early_log: None,
+                        js_source,
+                        js_refused: None,
                     },
                 );
                 store.limiter(|s| &mut s.limits);
@@ -1079,7 +1137,12 @@ impl WasmPlugin {
                     }
                 };
                 begin_job(&mut store);
-                match instance.call_manifest(&mut store) {
+                let answer = instance.call_manifest(&mut store);
+                if let Some(why) = store.data_mut().js_refused.take() {
+                    let _ = ready_tx.send(Err(why));
+                    return;
+                }
+                match answer {
                     Ok(m) => {
                         let _ = ready_tx.send(Ok(m));
                     }

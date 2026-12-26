@@ -1,4 +1,5 @@
-//! Plugin packages: a folder `plugins/<id>/` holding `plugin.toml` and `plugin.wasm`.
+//! Plugin packages: a folder `plugins/<id>/` holding `plugin.toml` and `plugin.wasm`, or one
+//! `plugin.js` whose first comment says the same as `plugin.toml` ([`crate::js`]).
 //!
 //! ```toml
 //! id = "clear_urls"            # snake_case, equals the folder name
@@ -450,6 +451,7 @@ fn glob_match(glob: &str, text: &str) -> bool {
 /// What identifies a version of a package on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Stamp {
+    js: Option<(SystemTime, u64)>,
     toml: Option<(SystemTime, u64)>,
     wasm: Option<(SystemTime, u64)>,
     /// `i18n/*.ftl`: file name, modified time, size; sorted by name.
@@ -476,6 +478,7 @@ fn stamp(dir: &Path) -> Stamp {
     Stamp {
         toml: one("plugin.toml"),
         wasm: one("plugin.wasm"),
+        js: one("plugin.js"),
         i18n,
     }
 }
@@ -517,6 +520,48 @@ fn read_i18n(dir: &Path, problems: &mut Vec<String>) -> Vec<(String, String)> {
     out
 }
 
+/// Whether the folder `dir` holds a package: `plugin.toml` (with `plugin.wasm`) or `plugin.js`.
+pub fn is_package(dir: &Path) -> bool {
+    dir.join("plugin.toml").is_file() || is_js(dir)
+}
+
+/// Whether the package in `dir` is one `plugin.js`. A folder with a `plugin.toml` never is: what a
+/// plugin asks for is written in one place.
+pub fn is_js(dir: &Path) -> bool {
+    !dir.join("plugin.toml").is_file() && dir.join("plugin.js").is_file()
+}
+
+/// The manifest of the package in `dir` as the text of a `plugin.toml`: that file, or the header of
+/// its `plugin.js` ([`crate::js::header_to_toml`]).
+pub fn manifest_text(dir: &Path) -> Result<String, String> {
+    if is_js(dir) {
+        crate::js::header_to_toml(&read_js(dir)?)
+    } else {
+        read_text(dir, "plugin.toml")
+    }
+}
+
+/// The manifest of the package in `dir`, whichever kind it is.
+pub fn read_manifest(dir: &Path) -> Result<PackageManifest, String> {
+    PackageManifest::parse(&manifest_text(dir)?)
+}
+
+fn read_file(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(dir.join(name)).map_err(|e| format!("cannot read {name}: {e}"))
+}
+
+fn read_text(dir: &Path, name: &str) -> Result<String, String> {
+    String::from_utf8(read_file(dir, name)?).map_err(|_| format!("{name} is not UTF-8"))
+}
+
+fn read_js(dir: &Path) -> Result<String, String> {
+    let max = crate::js::MAX_JS_BYTES;
+    if std::fs::metadata(dir.join("plugin.js")).is_ok_and(|m| m.len() > max) {
+        return Err(format!("plugin.js is larger than {} KB", max / 1024));
+    }
+    read_text(dir, "plugin.js")
+}
+
 /// A package read from disk: the compiled plugin and its strings.
 struct Built {
     plugin: WasmPlugin,
@@ -526,15 +571,23 @@ struct Built {
 }
 
 fn build(runtime: &Arc<WasmRuntime>, dir: &Path, expect_id: Option<&str>) -> Result<Built, String> {
-    let read =
-        |name: &str| std::fs::read(dir.join(name)).map_err(|e| format!("cannot read {name}: {e}"));
-    let text = String::from_utf8(read("plugin.toml")?)
-        .map_err(|_| "plugin.toml is not UTF-8".to_string())?;
-    let package = PackageManifest::parse(&text).map_err(|e| format!("plugin.toml: {e}"))?;
+    // The source is read once: what runs is what the header was read from.
+    let js = if is_js(dir) {
+        Some(read_js(dir)?)
+    } else {
+        None
+    };
+    let (file, text) = match &js {
+        Some(source) => ("plugin.js", crate::js::header_to_toml(source)),
+        None => ("plugin.toml", Ok(read_text(dir, "plugin.toml")?)),
+    };
+    let package = text
+        .and_then(|t| PackageManifest::parse(&t))
+        .map_err(|e| format!("{file}: {e}"))?;
     let folder = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     if package.manifest.id != folder {
         return Err(format!(
-            "plugin.toml: id {:?} must equal the folder name {folder:?}",
+            "{file}: id {:?} must equal the folder name {folder:?}",
             package.manifest.id
         ));
     }
@@ -542,13 +595,18 @@ fn build(runtime: &Arc<WasmRuntime>, dir: &Path, expect_id: Option<&str>) -> Res
         && id != package.manifest.id
     {
         return Err(format!(
-            "plugin.toml: id changed from {id:?} to {:?}; restart to load it",
+            "{file}: id changed from {id:?} to {:?}; restart to load it",
             package.manifest.id
         ));
     }
-    let wasm = read("plugin.wasm")?;
-    let plugin = WasmPlugin::new(runtime, &wasm, Setup::from_package(package)?)
-        .map_err(|e| format!("plugin.wasm: {e:#}"))?;
+    let setup = Setup::from_package(package)?;
+    let plugin = match js {
+        Some(source) => {
+            WasmPlugin::from_js(runtime, source, setup).map_err(|e| format!("plugin.js: {e:#}"))?
+        }
+        None => WasmPlugin::new(runtime, &read_file(dir, "plugin.wasm")?, setup)
+            .map_err(|e| format!("plugin.wasm: {e:#}"))?,
+    };
     let mut problems = Vec::new();
     let i18n = read_i18n(dir, &mut problems);
     Ok(Built {
@@ -716,7 +774,7 @@ pub fn load_dir(runtime: &Arc<WasmRuntime>, root: &Path) -> Loaded {
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.join("plugin.toml").is_file())
+        .filter(|p| is_package(p))
         .collect();
     dirs.sort();
     let mut out = Loaded {
@@ -752,6 +810,10 @@ pub struct PackageSet {
 
 impl PackageSet {
     pub fn new(runtime: Arc<WasmRuntime>, root: PathBuf) -> PackageSet {
+        // Beside `plugins/`, where no plugin can write.
+        if let Some(data) = root.parent() {
+            runtime.set_js_cache(data.join("cache"));
+        }
         PackageSet {
             runtime,
             root,
@@ -818,7 +880,7 @@ impl PackageSet {
             .flatten()
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.join("plugin.toml").is_file())
+            .filter(|p| is_package(p))
             .collect();
         dirs.sort();
         let present: Vec<String> = dirs
