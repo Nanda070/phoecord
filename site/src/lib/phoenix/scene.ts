@@ -12,6 +12,8 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 /** How long the bird takes to rise after the page opens, in seconds. */
 const RISE = 2.4;
+/** The visitor stopped the fire: kept for the next page. */
+const STILL = "phoenix-still";
 /** The most pixels one picture may have: a 4K screen gets a scaled one. */
 const MOST_PIXELS = 2_300_000;
 
@@ -21,7 +23,7 @@ type Place = Pick<Pose, "x" | "y" | "size">;
 function perch(stage: string, w: number, h: number): Place {
   const phone = w < 640;
   if (stage === "download") return phone ? { x: 0.6, y: 0.8, size: 0.06 } : { x: 0.5, y: 0.47, size: 0.18 };
-  if (phone) return { x: 0, y: 0.53, size: Math.min(0.135, (w / h) * 0.32) };
+  if (phone) return { x: 0, y: 0.55, size: Math.min(0.12, (w / h) * 0.28) };
   // Under 1024 px the words take the whole width: the bird stands above them.
   if (w < 1024) return { x: 0.2, y: 0.4, size: Math.min(0.18, (w / h) * 0.26) };
   return { x: 0.44, y: -0.02, size: Math.min(0.315, (w / h) * 0.19) };
@@ -29,7 +31,9 @@ function perch(stage: string, w: number, h: number): Place {
 
 export function startScene(canvas: HTMLCanvasElement): void {
   const stage = canvas.dataset.stage ?? "home";
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const button = document.querySelector<HTMLButtonElement>(".fire-switch");
+  let still = calm || localStorage.getItem(STILL) === "1";
   const off = () => canvas.classList.add("off");
   let r: Renderer;
   try {
@@ -50,18 +54,13 @@ export function startScene(canvas: HTMLCanvasElement): void {
   };
   fit();
 
-  if (still) {
+  // One picture of the bird, at the top of the page: it scrolls away with the first screen.
+  const freeze = () => {
     canvas.classList.add("still");
     fit();
-    const draw = () => {
-      // The flames need a few pictures behind them.
-      for (let i = 60; i >= 0; i--) r.draw(2 - i / 60, { ...place, form: 1, yaw: -0.12, pitch: 0, beat: 1, swirl: 0, dim: 1 });
-    };
-    draw();
-    canvas.classList.add("on");
-    addEventListener("resize", () => { fit(); draw(); });
-    return;
-  }
+    // The flames need a few pictures behind them.
+    for (let i = 60; i >= 0; i--) r.draw(2 - i / 60, { ...place, form: 1, yaw: -0.12, pitch: 0, beat: 1, swirl: 0, dim: 1 });
+  };
 
   const eye = { x: 0, y: 0, yaw: 0, pitch: 0 };
   addEventListener("pointermove", (e) => {
@@ -120,16 +119,33 @@ export function startScene(canvas: HTMLCanvasElement): void {
   };
   const run = () => {
     cancelAnimationFrame(frame);
-    if (document.hidden) return;
+    if (document.hidden || still) return;
     last = performance.now();
     frame = requestAnimationFrame(tick);
   };
-  addEventListener("resize", fit);
+  addEventListener("resize", () => (still ? freeze() : fit()));
   document.addEventListener("visibilitychange", run);
   // The burning button draws a phoenix of its own: one at a time.
   document.addEventListener("phoenix:burn", (e) => { held = (e as CustomEvent<boolean>).detail; });
   canvas.addEventListener("webglcontextlost", () => { cancelAnimationFrame(frame); off(); });
   if (scrollY > innerHeight * 0.3) shown = 1;
-  run();
+  const set = (on: boolean) => {
+    still = on;
+    if (still) freeze();
+    else {
+      canvas.classList.remove("still");
+      fit();
+    }
+    run();
+    if (button) button.setAttribute("aria-pressed", String(still));
+  };
+  set(still);
   canvas.classList.add("on");
+  if (button && !calm) {
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      localStorage.setItem(STILL, still ? "0" : "1");
+      set(!still);
+    });
+  }
 }

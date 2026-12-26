@@ -1,6 +1,7 @@
 // The download button burns to ash, a phoenix rises out of it and the button is born again.
 // A file starts downloading at the click, never later; a link to another page of the site leads
 // there when the bird has risen, and that page's own button rises from the ashes (`REBORN`).
+import { osOf } from "../os";
 import { Renderer, type Pose, type Program } from "./renderer";
 import { BURN_FRAG, BURN_VERT } from "./shaders";
 
@@ -201,7 +202,7 @@ export function lightButtons(): void {
   if (sessionStorage.getItem(REBORN)) {
     sessionStorage.removeItem(REBORN);
     // The button for the visitor's system, or the first one.
-    const a = document.querySelector<HTMLAnchorElement>(".os.current a[data-burn]") ?? links[0];
+    const a = document.querySelector<HTMLAnchorElement>(`.os[data-os="${osOf(navigator.userAgent, navigator.maxTouchPoints)}"] a[data-burn]`) ?? links[0];
     const box = a.getBoundingClientRect();
     if (box.top < innerHeight && box.bottom > 0) document.fonts.ready.then(() => ready()?.burn(a, born, 1.8));
   }

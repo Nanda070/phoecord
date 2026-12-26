@@ -11,7 +11,7 @@ const prefix = t(lang).prefix;
 const r = await getRelease();
 const pr = await getPortableRelease();
 ---
-<Phoenix stage="download" />
+<Phoenix stage="download" lang={lang} />
 
 <section class="page-head page-head-tall">
   <div class="wrap">
@@ -72,14 +72,14 @@ const pr = await getPortableRelease();
     <div>
       <h2>{s.cliTitle}</h2>
       <p class="muted">{s.cliText}</p>
-      <pre class="code">{`git clone ${REPO}
+      <pre class="code" tabindex="0">{`git clone ${REPO}
 cd phoecord
 cargo run --release -- setup`}</pre>
     </div>
     <div>
       <h2>{s.uninstallTitle}</h2>
       <p class="muted">{s.uninstallText}</p>
-      <pre class="code">phoecord uninstall</pre>
+      <pre class="code" tabindex="0">phoecord uninstall</pre>
     </div>
   </section>
 </div>

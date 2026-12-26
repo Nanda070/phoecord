@@ -24,7 +24,7 @@ const highlights = HIGHLIGHTS.map((n) => plugins.find((p) => p.name === n)).filt
   // The settings in brackets are for the plugin's own page.
   .map((p) => ({ ...p, description: p.description.replace(/\s*\([^()]*\)$/, "") }));
 ---
-<Phoenix stage="home" />
+<Phoenix stage="home" lang={lang} />
 
 <section class="hero">
   <div class="wrap hero-in">
