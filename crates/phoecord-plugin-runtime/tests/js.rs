@@ -263,27 +263,49 @@ fn a_call_without_its_right_throws() {
 
 #[test]
 #[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
-fn async_random_and_the_missing_clock() {
+fn async_random_and_the_clock() {
     let chain = plugin(
         "return (async () => {
             const n = await Promise.resolve(Math.random());
             host.log(n >= 0 && n < 1 && n !== Math.random());
-            for (const f of [() => Date.now(), () => new Date()])
-                try { f() } catch (e) { host.log(e.message.slice(0, 21)) }
-            host.log(new Date('2026-12-26T00:00:00Z').getTime() - new Date(0).getTime());
+            host.log(Date.now());
+            host.log(new Date().getTime());
+            host.log(new Date('2026-12-26T00:00:00Z').getTime());
             if (event.payload.forever) await new Promise(() => {});
         })();",
     );
+    let now = || {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        t.unwrap().as_millis() as u64
+    };
     let mut host = TestHost::default();
+    let before = now();
     dispatch(&chain, &mut host, &mut json(r#"{"d":{}}"#));
-    let clock = "a plugin has no clock";
-    assert_eq!(host.logs, ["true", clock, clock, "1798243200000"]);
+    let after = now();
+    assert_eq!(host.logs[0], "true");
+    for line in &host.logs[1..3] {
+        let ms: u64 = line.parse().unwrap();
+        assert!((before..=after).contains(&ms), "{before} {ms} {after}");
+    }
+    assert_eq!(host.logs[3], "1798243200000");
     dispatch(&chain, &mut host, &mut json(r#"{"d":{"forever":true}}"#));
     assert!(
         host.logs.last().unwrap().contains("nothing will resolve"),
         "{:?}",
         host.logs
     );
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "compiles the engine: run with --release")]
+fn the_clock_works_while_the_file_loads() {
+    let source = "/** @name P @events dispatch */ const started = Date.now();
+        export default (event, host) => host.log(started > 1.7e12 && Date.now() >= started)";
+    let (chain, logs, _) = load("p", source);
+    assert_eq!(chain.ids(), ["p"], "{logs:?}");
+    let mut host = TestHost::default();
+    dispatch(&chain, &mut host, &mut json(r#"{"d":{}}"#));
+    assert_eq!(host.logs, ["true"]);
 }
 
 #[test]

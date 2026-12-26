@@ -20,7 +20,7 @@ use bindings::{Guest, export, phoecord};
 
 use boa_engine::builtins::promise::PromiseState;
 use boa_engine::context::ContextBuilder;
-use boa_engine::context::time::FixedClock;
+use boa_engine::context::time::{Clock, JsInstant};
 use boa_engine::module::MapModuleLoader;
 use boa_engine::object::{JsObject, ObjectInitializer};
 use boa_engine::property::Attribute;
@@ -35,22 +35,24 @@ use std::rc::Rc;
 /// event does not fill the log.
 const MAX_LOGGED_ERRORS: u32 = 20;
 
-/// What a plugin sees of the world is what the host gives it: there is no clock and no source of
-/// randomness in the sandbox. The clock fails with a clear message, and `Math.random` is a
-/// generator fed by the events.
+/// `JSON.stringify` refuses a `BigInt`; an id above 2^53 is one.
 const PRELUDE: &str = r#"
-(() => {
-    const noClock = () => { throw new Error("a plugin has no clock: use the time in the event, or host.schedule") };
-    const RealDate = Date;
-    globalThis.Date = new Proxy(RealDate, {
-        apply: noClock,
-        construct: (target, args) => args.length ? new target(...args) : noClock(),
-    });
-    Object.defineProperty(RealDate, "now", { value: noClock });
-    Object.defineProperty(RealDate.prototype, "constructor", { value: globalThis.Date });
-    Object.defineProperty(BigInt.prototype, "toJSON", { value() { return this.toString() } });
-})();
+Object.defineProperty(BigInt.prototype, "toJSON", { value() { return this.toString() } });
 "#;
+
+/// `Date` over the host's clock. There is no other source of time in the sandbox.
+struct HostClock;
+
+impl Clock for HostClock {
+    fn now(&self) -> JsInstant {
+        let ms = host::now_ms();
+        JsInstant::new(ms / 1000, (ms % 1000) as u32 * 1_000_000)
+    }
+
+    fn system_time_millis(&self) -> i64 {
+        host::now_ms() as i64
+    }
+}
 
 struct Plugin {
     context: Context,
@@ -68,7 +70,7 @@ thread_local! {
 impl Plugin {
     fn start(text: &str) -> Result<Plugin, String> {
         let mut context = ContextBuilder::new()
-            .clock(Rc::new(FixedClock::from_millis(0)))
+            .clock(Rc::new(HostClock))
             .module_loader(Rc::new(MapModuleLoader::new()))
             .build()
             .map_err(|e| e.to_string())?;

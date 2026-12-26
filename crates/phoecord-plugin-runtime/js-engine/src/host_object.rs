@@ -240,7 +240,7 @@ thread_local! {
     static RANDOM: Cell<u64> = const { Cell::new(0x9e37_79b9_7f4a_7c15) };
 }
 
-/// Mixes the event into `Math.random`, so it differs from message to message and run to run.
+/// Mixes the event and the time into `Math.random`, so it differs from message to message and run to run.
 pub fn stir(event: &Event) {
     let tree = match event {
         Event::RestRequest(r) => r.body.as_ref(),
@@ -251,6 +251,7 @@ pub fn stir(event: &Event) {
     };
     let mut state = RANDOM.get();
     let mut mix = |n: u64| state = (state ^ n).wrapping_mul(0x0100_0000_01b3).rotate_left(23);
+    mix(host::now_ms());
     for node in tree.iter().flat_map(|t| t.nodes.iter()).take(256) {
         match node {
             Node::Int(n) => mix(*n as u64),
