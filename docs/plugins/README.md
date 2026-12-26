@@ -11,6 +11,7 @@ If you are porting a Vencord plugin into PhoeCord itself as a native, built-in p
 | Page | Read it to |
 |:---|:---|
 | [Quick start](quick-start.md) | Go from an empty folder to a `.wasm` in `plugins/<id>/` that PhoeCord loads, in Rust or TypeScript; test it with `phoecord dev` |
+| [JavaScript](javascript.md) | Write a plugin as one `.js` file with no build step (a prototype, not in released builds yet) |
 | [Events](events.md) | See every event, when it fires, its fields, what each verdict does, how `events` filters in `plugin.toml` work, and the dispatch names `PHOECORD_TIMER` and `PHOECORD_LOCAL_DELETE` |
 | [Rights](rights.md) | Know what each right in `plugin.toml` grants, which `Host` methods are behind it, the limits (time, memory, rate, fetch hosts) and what the user sees at install time |
 | [Publishing](publishing.md) | Lay out a package, fill in `plugin.toml`, version it, understand what the v1 freeze guarantees, and get it into the catalog or into users' hands |
