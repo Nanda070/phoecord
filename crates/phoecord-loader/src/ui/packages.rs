@@ -15,7 +15,7 @@
 //! `config.toml`, so [`Store::commit`] and [`Store::remove`] are all the tab has to call.
 
 use phoecord_catalog::asks;
-use phoecord_catalog::store::{self, Candidate, Error, Store};
+use phoecord_catalog::store::{Candidate, Error, Store};
 use phoecord_transport::config::Config;
 use std::path::Path;
 
@@ -70,10 +70,15 @@ pub fn store(data: &Path, config: &Path) -> Store {
 }
 
 /// Stage the package at `path` (a `.zip`, a package folder, or its `plugin.toml` /
-/// `plugin.wasm`), checking that its code loads. Takes a while (the WASM is compiled), so the
+/// `plugin.wasm`, or a `.js` plugin), checking that its code loads. Takes a while (the WASM is compiled), so the
 /// native page calls it off the client's UI thread.
-pub fn stage(store: &Store, path: &Path) -> Result<Candidate, Error> {
-    store.stage_path(path, &store::verify_package)
+/// `first_js`: see [`Store::verifier`].
+pub fn stage(
+    store: &Store,
+    path: &Path,
+    first_js: impl Fn() + Send + Sync + 'static,
+) -> Result<Candidate, Error> {
+    store.stage_path(path, &store.verifier(first_js))
 }
 
 /// What the user is asked before `c` is installed.
@@ -363,7 +368,7 @@ fetch = ["api.example.com"]
         let (t, s) = fixture();
         let file = t.path().join("notes.txt");
         std::fs::write(&file, "hi").unwrap();
-        let e = stage(&s, &file).unwrap_err();
+        let e = stage(&s, &file, || {}).unwrap_err();
         assert_eq!(e, Error::NotAPackage);
         assert_eq!(error_text(&e, &ui), "gui-pkg-err-not-package");
         assert_eq!(

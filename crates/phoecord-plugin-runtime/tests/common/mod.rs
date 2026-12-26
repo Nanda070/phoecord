@@ -92,3 +92,9 @@ pub fn quick_runtime() -> std::sync::Arc<phoecord_plugin_runtime::wasm::WasmRunt
     )
     .unwrap()
 }
+
+/// The JavaScript engine of `.js` plugins (`js-engine/`).
+pub fn js_engine() -> &'static [u8] {
+    static WASM: OnceLock<Vec<u8>> = OnceLock::new();
+    WASM.get_or_init(|| build_guest("../js-engine", "phoecord_js_engine"))
+}

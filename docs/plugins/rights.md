@@ -2,7 +2,7 @@
 
 Checked against code: `dd16f80cd`, 2026-12-26 (the WIT, the nine rights, the host functions and the UI event names were compared with `wit/phoecord.wit`, `Right::ALL` and `UiEvent`; before: `24e0362`, 26.11.2026).
 
-A WASM plugin runs in a sandbox: no WASI, no files, no sockets, no clock. Its only door to the outside is the `host` interface of [`wit/phoecord.wit`](../../wit/phoecord.wit), and most of that door is locked until `plugin.toml` lists the **right** for it. This page lists every right, the `Host` methods behind it, the limits that apply, and what the user sees. Back to the [index](README.md).
+A WASM plugin runs in a sandbox: no WASI, no files, no sockets, no clock of its own. Its only door to the outside is the `host` interface of [`wit/phoecord.wit`](../../wit/phoecord.wit), and most of that door is locked until `plugin.toml` lists the **right** for it. This page lists every right, the `Host` methods behind it, the limits that apply, and what the user sees. Back to the [index](README.md).
 
 Sources: the table at the top of [`package.rs`](../../crates/phoecord-plugin-runtime/src/package.rs), `Right` and `WasmLimits` in [`wasm.rs`](../../crates/phoecord-plugin-runtime/src/wasm.rs), `ProxyHost` in [`crates/phoecord-transport/src/host.rs`](../../crates/phoecord-transport/src/host.rs), `Net` in [`crates/phoecord-proxy/src/hostnet.rs`](../../crates/phoecord-proxy/src/hostnet.rs), its limits in [`net_rules.rs`](../../crates/phoecord-transport/src/net_rules.rs).
 
@@ -14,7 +14,7 @@ fetch = ["api.example.com"]     # hosts for the `fetch` right; see below
 ```
 
 - Rights are plain names in `rights`. **None are granted by default.** A name PhoeCord does not know makes the package fail to load (`unknown right "x" (known: kv, notify, …)`).
-- A call without its right **returns an error to the plugin** (WIT `result<_, string>`; in TypeScript the call throws) and writes one log line per right: ``this plugin has no `kv` right (add it to `rights` in plugin.toml)``. The plugin keeps running.
+- A call without its right **returns an error to the plugin** (WIT `result<_, string>`; in TypeScript the call throws) and writes one log line per right: ``this plugin has no `kv` right (add it to `rights` in plugin.toml, or to `@rights` in a .js file)``. The plugin keeps running.
 - The error text of any failing `Host` call is for logs and people, **not a contract**: do not match on it. A plugin cannot tell a refusal from a failure except by reading the text.
 - Which events you receive is a separate list, `events` ([Events](events.md)). Rights are about what you may *do*; events are about what you may *see*.
 
@@ -34,7 +34,9 @@ There are nine, in this order in `Right::ALL`:
 | `plugins` | `plugin-enabled`, `set-plugin-enabled` | See and switch the user's other plugins |
 | `data` | `append-data` | Append lines to a file in your own folder |
 
-Always allowed, no right needed: `setting`, `self-id`, `log`, `t`, `schedule`, `cancel-schedule`, `request-query`.
+Always allowed, no right needed: `setting`, `self-id`, `log`, `t`, `schedule`, `cancel-schedule`, `request-query`, `now-ms`.
+
+`now-ms` (milliseconds since 1970, UTC) is newer than the v1 freeze: a plugin that calls it does not load in a PhoeCord from before it (the changelog names the version). It is the only host call that also answers while the plugin starts.
 
 **Call the host from `on-event` (or `wants`), not while the plugin starts.** `manifest()` and the SDK's `new()` run before there is anyone to answer: `setting` and `self-id` give nothing there, `t` gives the key, a call that can fail fails, and the log says so once. Read a setting when you handle an event; it is cheap, and the user may change it at any time.
 
@@ -122,9 +124,9 @@ Defaults of `WasmLimits` in `wasm.rs`; they apply to every WASM plugin.
 | Soft time limit per event | 50 ms of **guest** time (wall time minus time spent waiting in host calls) | The event still completes and its verdict counts, but it is logged with the measured time and counts as a **strike** |
 | Strikes | 3 within 60 s | The plugin is **disabled** |
 | Hard ceiling per call | 1 s of guest time (enforced by epoch interruption, about a millisecond accurate) | The guest is stopped and the plugin is **disabled at once** |
-| Memory | 32 MB of linear memory per plugin, the event's payload included (a `READY` can be several megabytes: list only the dispatches you need) | A failed growth traps, which disables the plugin |
+| Memory | 32 MB of linear memory per plugin, the event's payload included (a `READY` can be several megabytes: list only the dispatches you need). A [`.js` plugin](javascript.md#limits) is not given an event that would not fit | A failed growth traps, which disables the plugin |
 | Trap, panic, bad answer | – | The plugin is disabled and the event counts as `Pass` |
-| WASI | the hash seed only | Any other WASI call traps: no files, sockets, clocks, randomness or stdio. The Rust standard library links, but what needs the OS disables the plugin: `println!`, `Instant` and `SystemTime`, `std::fs`. `HashMap` and `HashSet` work: their seed (`wasi:random/insecure-seed`) is **the same fixed number for every plugin and every run**. Never make a token, a key or anything else secret or random from it |
+| WASI | the hash seed only | Any other WASI call traps: no files, sockets, clocks, randomness or stdio. The Rust standard library links, but what needs the OS disables the plugin: `println!`, `Instant` and `SystemTime` (use `now-ms`), `std::fs`. `HashMap` and `HashSet` work: their seed (`wasi:random/insecure-seed`) is **the same fixed number for every plugin and every run**. Never make a token, a key or anything else secret or random from it |
 
 A disabled plugin is shown as stopped, with the reason, on PhoeCord's Plugins page in Discord and in the `plugins` command of `phoecord dev console` (there with the error itself). It stays off until PhoeCord restarts or a new version of its package is loaded (any changed file of the package gives it a fresh start). Measured overhead of the WASM path: about 26 µs per event per plugin on a `MESSAGE_CREATE` payload (Windows, release, `cargo bench -p phoecord-plugin-runtime`); a Rust plugin that does little stays far below the 50 ms limit. A JavaScript plugin is slower per call and about 17 s slower to load ([Quick start](quick-start.md)).
 

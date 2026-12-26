@@ -1219,12 +1219,12 @@ async fn run(
     }
     timing::step("proxy: token, strings, CA warning");
     // WASM plugin packages in `<data>/plugins/<id>/`: loaded now, and again on every folder scan.
-    match WasmRuntime::new() {
+    match WasmRuntime::shared() {
         Ok(rt) => proxy.watch_packages(
             PackageSet::new(rt, proxy.paths.data.join("plugins"))
                 .with_strings(proxy.shared.strings.clone()),
         ),
-        Err(e) => tracing::warn!("WASM plugins are off: {e:#}"),
+        Err(e) => tracing::warn!("WASM plugins are off: {e}"),
     }
     timing::step("proxy: WASM runtime and packages");
     proxy.spawn_reloader();

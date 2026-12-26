@@ -13,12 +13,13 @@ use phoecord_core::{
     plugin::API_VERSION,
 };
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use wasmtime::component::{Component, HasSelf, Linker};
-use wasmtime::{Config, Engine, ResourceLimiter, Store, Trap, UpdateDeadline};
+use wasmtime::{Config, Engine, ResourceLimiter, Store, StoreContextMut, Trap, UpdateDeadline};
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -378,6 +379,10 @@ struct State {
     called_early: bool,
     /// The last line it logged before `serving`: where it panicked, if it does not start.
     early_log: Option<String>,
+    /// The source of a `.js` plugin, taken by the engine when it starts.
+    js_source: Option<String>,
+    /// Why the engine cannot run that source.
+    js_refused: Option<String>,
 }
 
 /// What a host call answers while the plugin starts, and the log line about it.
@@ -408,7 +413,7 @@ impl State {
             return Ok(());
         }
         let msg = format!(
-            "this plugin has no `{}` right (add it to `rights` in plugin.toml)",
+            "this plugin has no `{}` right (add it to `rights` in plugin.toml, or to `@rights` in a .js file)",
             right.name()
         );
         if self.serving && !self.refused.contains(&right) {
@@ -584,6 +589,13 @@ impl wit_host::Host for State {
             _ => None,
         }
     }
+    fn now_ms(&mut self) -> u64 {
+        // No right needed: the time of day says nothing about the user. Answered here, so it also
+        // works before there is a caller to ask.
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |t| t.as_millis() as u64)
+    }
     fn fetch_with(
         &mut self,
         method: String,
@@ -613,6 +625,22 @@ fn define_hash_seed(linker: &mut Linker<State>, component: &Component) -> Result
         }
     }
     Ok(())
+}
+
+/// `phoecord:js-engine/source` (`js-engine/wit/engine.wit`): how the engine gets the plugin's source.
+/// Only for the engine: in any other guest these calls trap like every unknown import.
+fn define_js_source(linker: &mut Linker<State>) -> Result<(), Error> {
+    let mut source = linker.instance("phoecord:js-engine/source@1.0.0")?;
+    source.func_wrap("get", |mut ctx: StoreContextMut<State>, ()| {
+        Ok((ctx.data_mut().js_source.take().unwrap_or_default(),))
+    })?;
+    source.func_wrap(
+        "refuse",
+        |mut ctx: StoreContextMut<State>, (why,): (String,)| {
+            ctx.data_mut().js_refused = Some(why);
+            Ok(())
+        },
+    )
 }
 
 /// The [`Stopped`] of an error the guest's call ended with.
@@ -829,11 +857,20 @@ pub struct WasmRuntime {
     engine: Engine,
     limits: WasmLimits,
     clock: Arc<Clock>,
+    js: crate::js::Engine,
 }
 
 impl WasmRuntime {
     pub fn new() -> Result<Arc<WasmRuntime>, Error> {
         Self::with_limits(WasmLimits::default())
+    }
+
+    /// The one runtime of this process, for everything that loads packages: what is compiled once
+    /// (the JavaScript engine) then serves the running plugins and the check at install alike.
+    pub fn shared() -> Result<Arc<WasmRuntime>, String> {
+        static RT: OnceLock<Result<Arc<WasmRuntime>, String>> = OnceLock::new();
+        RT.get_or_init(|| WasmRuntime::new().map_err(|e| format!("{e:#}")))
+            .clone()
     }
 
     pub fn with_limits(limits: WasmLimits) -> Result<Arc<WasmRuntime>, Error> {
@@ -852,7 +889,30 @@ impl WasmRuntime {
             engine,
             limits,
             clock,
+            js: Default::default(),
         }))
+    }
+
+    /// Run `.js` plugins with this engine component instead of the one built in (tests). It has
+    /// no effect once a `.js` plugin was loaded.
+    pub fn set_js_engine(&self, wasm: Vec<u8>) {
+        self.js.set_wasm(wasm);
+    }
+
+    /// Keep the compiled JavaScript engine in `dir` between starts, and remove those of other
+    /// versions from it. On Windows only; elsewhere this does nothing and the engine is compiled
+    /// at each start (see `js::cache`). No plugin may be able to write to `dir`. The first folder
+    /// set stays.
+    pub fn set_js_cache(&self, dir: &std::path::Path) {
+        #[cfg(windows)]
+        self.js.set_cache(&self.engine, dir.to_path_buf());
+        #[cfg(not(windows))]
+        let _ = dir;
+    }
+
+    /// Whether a `.js` plugin starts without waiting for the engine to be compiled.
+    pub fn js_ready(&self) -> bool {
+        self.js.is_ready()
     }
 
     pub fn limits(&self) -> WasmLimits {
@@ -1002,6 +1062,8 @@ pub struct WasmPlugin {
     limits: WasmLimits,
     /// When recent overruns happened.
     overruns: Mutex<VecDeque<Instant>>,
+    /// A `.js` plugin: how many events were too big for it.
+    js_too_big: Option<AtomicU32>,
 }
 
 impl WasmPlugin {
@@ -1013,18 +1075,40 @@ impl WasmPlugin {
     /// Compile `wasm` (a component) and start its worker.
     pub fn new(runtime: &Arc<WasmRuntime>, wasm: &[u8], setup: Setup) -> Result<WasmPlugin, Error> {
         let component = Component::new(&runtime.engine, wasm)?;
+        Self::start(runtime, &component, setup, None)
+    }
+
+    /// Start a plugin written in JavaScript: `source` is the text of its `plugin.js`.
+    pub fn from_js(
+        runtime: &Arc<WasmRuntime>,
+        source: String,
+        setup: Setup,
+    ) -> Result<WasmPlugin, Error> {
+        let component = runtime.js.component(&runtime.engine).map_err(Error::msg)?;
+        Self::start(runtime, &component, setup, Some(source))
+    }
+
+    fn start(
+        runtime: &Arc<WasmRuntime>,
+        component: &Component,
+        setup: Setup,
+        js_source: Option<String>,
+    ) -> Result<WasmPlugin, Error> {
         let mut linker: Linker<State> = Linker::new(&runtime.engine);
         // The guest links `std`, which imports WASI. No WASI is provided but the seed of `std`'s
         // hash maps ([`define_hash_seed`]): any other call traps. These
         // stubs go in first and the real `host` interface shadows its own entry.
         linker.allow_shadowing(true);
-        linker.define_unknown_imports_as_traps(&component)?;
-        define_hash_seed(&mut linker, &component)?;
+        linker.define_unknown_imports_as_traps(component)?;
+        define_hash_seed(&mut linker, component)?;
+        if js_source.is_some() {
+            define_js_source(&mut linker)?;
+        }
         wit_host::add_to_linker::<State, HasSelf<State>>(&mut linker, |s| s)?;
         // A component built against another WIT (a package for PhoeCord 0.5 or earlier, before
         // the v1 freeze added the `ui` event) fails these type checks.
         let pre = linker
-            .instantiate_pre(&component)
+            .instantiate_pre(component)
             .and_then(bindings::PluginPre::new)
             .map_err(|e| {
                 e.context(
@@ -1036,6 +1120,7 @@ impl WasmPlugin {
         let limits = runtime.limits;
         let rights = setup.rights.clone();
 
+        let js_too_big = js_source.is_some().then(AtomicU32::default);
         let (down_tx, down_rx) = channel();
         let (up_tx, up_rx) = channel();
         let (ready_tx, ready_rx) = channel::<Result<wit::Manifest, String>>();
@@ -1056,6 +1141,8 @@ impl WasmPlugin {
                         serving: false,
                         called_early: false,
                         early_log: None,
+                        js_source,
+                        js_refused: None,
                     },
                 );
                 store.limiter(|s| &mut s.limits);
@@ -1079,7 +1166,12 @@ impl WasmPlugin {
                     }
                 };
                 begin_job(&mut store);
-                match instance.call_manifest(&mut store) {
+                let answer = instance.call_manifest(&mut store);
+                if let Some(why) = store.data_mut().js_refused.take() {
+                    let _ = ready_tx.send(Err(why));
+                    return;
+                }
+                match answer {
                     Ok(m) => {
                         let _ = ready_tx.send(Ok(m));
                     }
@@ -1148,6 +1240,7 @@ impl WasmPlugin {
             stopped: OnceLock::new(),
             limits,
             overruns: Mutex::new(VecDeque::new()),
+            js_too_big,
         })
     }
 
@@ -1222,6 +1315,16 @@ impl WasmPlugin {
     }
 }
 
+/// The part of an event that can be big.
+fn payload_of<'a>(event: &'a Event<'_>) -> Option<&'a Val> {
+    match event {
+        Event::RestRequest { body, .. } => body.as_deref(),
+        Event::RestResponse { body, .. } => Some(body),
+        Event::Dispatch { payload, .. } | Event::Send { payload, .. } => Some(payload),
+        _ => None,
+    }
+}
+
 impl Plugin for WasmPlugin {
     fn manifest(&self) -> &Manifest {
         &self.manifest
@@ -1241,6 +1344,19 @@ impl Plugin for WasmPlugin {
         }
         let kind = event.kind();
         if !self.events.matches(&kind) {
+            return Verdict::Pass;
+        }
+        if let Some(count) = &self.js_too_big
+            && let Some(payload) = payload_of(&event)
+            && !crate::js::fits(payload, self.limits.memory)
+        {
+            let before = count.fetch_add(1, Ordering::Relaxed);
+            if before < crate::js::MAX_LOGGED_BIG {
+                host.log(&format!(
+                    "{} is too big for a .js plugin and was not given to it",
+                    crate::describe(&kind)
+                ));
+            }
             return Verdict::Pass;
         }
         let (Some(kind), Some(mut wit_event)) = (kind_to_wit(&kind), event_to_wit(&event)) else {

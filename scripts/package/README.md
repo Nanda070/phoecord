@@ -22,6 +22,12 @@ when it is at `target/android/libpcl.so` (`package.yml` builds it there and fail
 `docs/RUNBOOK.md`, §3e). A local build without it has no Android page. To have it in a local
 `.rpm` too, take `#android# ` off its line in `Cargo.toml`.
 
+The programs carry the engine for plugins written as one `.js` file when `PHOECORD_JS_ENGINE` names
+it at build time ([`docs/plugins/javascript.md`](../../docs/plugins/javascript.md), "Building").
+`package.yml` builds it, sets the variable and checks every program with
+`scripts/package/check-js-engine.py`; set it yourself for a local build, or that build refuses such
+plugins.
+
 Both binaries go in: the window (`phoecord-installer`) and the proxy (`phoecord`), side by side,
 because the window looks for `phoecord` next to itself.
 

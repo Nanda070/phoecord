@@ -4293,8 +4293,12 @@ dependencies = [
  "phoecord-i18n",
  "phoecord-plugin-sdk",
  "serde",
+ "serde_json",
+ "sha2",
  "toml",
+ "tracing",
  "wasmtime",
+ "zstd",
 ]
 
 [[package]]

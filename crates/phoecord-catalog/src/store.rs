@@ -5,7 +5,9 @@
 //! `plugins/`: [`Store::stage_path`] / [`Store::stage_zip`] unpack into `plugins-staging/` and check
 //! the package, [`Store::commit`] moves it into place and switches it on.
 
-use phoecord_plugin_runtime::package::PackageManifest;
+use phoecord_plugin_runtime::js::MAX_JS_BYTES;
+use phoecord_plugin_runtime::package::{self, PackageManifest};
+use phoecord_plugin_runtime::wasm::WasmRuntime;
 use phoecord_transport::config::Config;
 use serde::Deserialize;
 use std::io::Read;
@@ -38,6 +40,7 @@ fn is_ftl(rel: &str) -> bool {
 const KEEP: &[&str] = &[
     "plugin.toml",
     "plugin.wasm",
+    "plugin.js",
     "README.md",
     "LICENSE",
     "LICENSE.md",
@@ -47,7 +50,7 @@ const KEEP: &[&str] = &[
 /// Why a package could not be added; each maps to a message that says what to do next.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// Neither a `.zip` nor a folder with `plugin.toml` and `plugin.wasm`.
+    /// Neither a `.zip`, a `.js` plugin nor a folder with `plugin.toml` and `plugin.wasm`.
     NotAPackage,
     /// The package has `plugin.toml` but no `plugin.wasm`.
     NoWasm,
@@ -77,7 +80,8 @@ impl From<std::io::Error> for Error {
     }
 }
 
-/// What the plugin asks for, as written in `plugin.toml` (for the confirm dialog).
+/// What the plugin asks for, as written in `plugin.toml` or the header of `plugin.js` (for the
+/// confirm dialog).
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Asks {
     #[serde(default)]
@@ -149,6 +153,26 @@ impl Store {
         }
     }
 
+    /// The real check that a staged plugin's code loads, with this process's one WASM runtime.
+    /// `first_js` is called when it is about to compile the JavaScript engine, which takes seconds
+    /// and happens once per process: tell the user that something is going on.
+    pub fn verifier(
+        &self,
+        first_js: impl Fn() + Send + Sync + 'static,
+    ) -> impl Fn(&Path) -> Result<(), String> + Send + Sync + 'static {
+        let rt = WasmRuntime::shared();
+        if let (Ok(rt), Some(data)) = (&rt, self.root.parent()) {
+            rt.set_js_cache(&data.join("cache"));
+        }
+        move |dir| {
+            let rt = rt.as_ref().map_err(Clone::clone)?;
+            if package::is_js(dir) && !rt.js_ready() {
+                first_js();
+            }
+            package::PackagePlugin::load(rt, dir).map(|_| ())
+        }
+    }
+
     /// Installed packages, by id.
     pub fn list(&self) -> Vec<Installed> {
         let mut out: Vec<Installed> = std::fs::read_dir(&self.root)
@@ -156,11 +180,10 @@ impl Store {
             .flatten()
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.join("plugin.toml").is_file())
+            .filter(|p| package::is_package(p))
             .filter_map(|dir| {
                 let id = dir.file_name()?.to_str()?.to_string();
-                let text = std::fs::read_to_string(dir.join("plugin.toml")).unwrap_or_default();
-                let (manifest, problem) = match PackageManifest::parse(&text) {
+                let (manifest, problem) = match package::read_manifest(&dir) {
                     Ok(m) => (Some(m), None),
                     Err(e) => (None, Some(e)),
                 };
@@ -190,7 +213,8 @@ impl Store {
         unreachable!()
     }
 
-    /// Stage a `.zip`, a package folder, or a `plugin.toml` / `plugin.wasm` inside one.
+    /// Stage a `.zip`, a package folder, a `plugin.toml` / `plugin.wasm` inside one, or a plugin
+    /// written as one `.js` file.
     pub fn stage_path(&self, src: &Path, verify: &Verify) -> Result<Candidate, Error> {
         if src.is_dir() {
             return self.stage_dir(src, verify);
@@ -203,6 +227,9 @@ impl Store {
         if name == "plugin.toml" || name == "plugin.wasm" {
             return self.stage_dir(src.parent().ok_or(Error::NotAPackage)?, verify);
         }
+        if name.ends_with(".js") {
+            return self.stage_js(src, verify);
+        }
         if name.ends_with(".zip") {
             if std::fs::metadata(src)?.len() > MAX_BYTES {
                 return Err(Error::TooBig);
@@ -212,11 +239,46 @@ impl Store {
         Err(Error::NotAPackage)
     }
 
+    /// Stage one `.js` file, whatever its name: in the package it is `plugin.js`.
+    fn stage_js(&self, file: &Path, verify: &Verify) -> Result<Candidate, Error> {
+        if std::fs::metadata(file)?.len() > MAX_JS_BYTES {
+            return Err(Error::TooBig);
+        }
+        self.stage_source(&std::fs::read(file)?, verify)
+    }
+
+    /// Stage what came from the link `url`: a `.js` plugin when the link's path ends in `.js`, else
+    /// a zipped package.
+    pub fn stage_download(
+        &self,
+        url: &str,
+        bytes: &[u8],
+        verify: &Verify,
+    ) -> Result<Candidate, Error> {
+        if is_js_link(url) {
+            self.stage_source(bytes, verify)
+        } else {
+            self.stage_zip(bytes, verify)
+        }
+    }
+
+    /// Stage the text of a plugin written as one `.js` file.
+    fn stage_source(&self, source: &[u8], verify: &Verify) -> Result<Candidate, Error> {
+        if source.len() as u64 > MAX_JS_BYTES {
+            return Err(Error::TooBig);
+        }
+        let work = self.fresh_staging()?;
+        let unpacked = work.join("package");
+        std::fs::create_dir(&unpacked)?;
+        std::fs::write(unpacked.join("plugin.js"), source)?;
+        self.finish(work, verify)
+    }
+
     fn stage_dir(&self, dir: &Path, verify: &Verify) -> Result<Candidate, Error> {
-        if !dir.join("plugin.toml").is_file() {
+        if !package::is_package(dir) {
             return Err(Error::NotAPackage);
         }
-        if !dir.join("plugin.wasm").is_file() {
+        if !package::is_js(dir) && !dir.join("plugin.wasm").is_file() {
             return Err(Error::NoWasm);
         }
         let mut total = 0;
@@ -267,11 +329,11 @@ impl Store {
         self.finish(work, verify)
     }
 
-    /// Stage a zipped package: `plugin.toml` at the top of the archive or in one folder.
+    /// Stage a zipped package: `plugin.toml` or `plugin.js` at the top of the archive or in one folder.
     pub fn stage_zip(&self, bytes: &[u8], verify: &Verify) -> Result<Candidate, Error> {
         let mut zip =
             zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| Error::NotAPackage)?;
-        // Where plugin.toml is decides the package's top folder.
+        // Where plugin.toml (or plugin.js) is decides the package's top folder.
         let mut prefix: Option<PathBuf> = None;
         for i in 0..zip.len() {
             let f = zip.by_index(i).map_err(|_| Error::NotAPackage)?;
@@ -280,7 +342,8 @@ impl Store {
                     String::from_utf8_lossy(f.name_raw()).into_owned(),
                 ));
             };
-            if p.file_name().is_some_and(|n| n == "plugin.toml")
+            if p.file_name()
+                .is_some_and(|n| n == "plugin.toml" || n == "plugin.js")
                 && p.components().count() <= 2
                 && !p.starts_with("__MACOSX")
             {
@@ -348,7 +411,7 @@ impl Store {
             self.tidy();
             return Err(e);
         }
-        if !unpacked.join("plugin.wasm").is_file() {
+        if !package::is_js(&unpacked) && !unpacked.join("plugin.wasm").is_file() {
             let _ = std::fs::remove_dir_all(&work);
             self.tidy();
             return Err(Error::NoWasm);
@@ -360,8 +423,7 @@ impl Store {
     fn finish(&self, work: PathBuf, verify: &Verify) -> Result<Candidate, Error> {
         let r = (|| {
             let unpacked = work.join("package");
-            let text = std::fs::read_to_string(unpacked.join("plugin.toml"))
-                .map_err(|_| Error::Manifest("plugin.toml is not UTF-8 text".into()))?;
+            let text = package::manifest_text(&unpacked).map_err(Error::Manifest)?;
             let manifest = PackageManifest::parse(&text).map_err(Error::Manifest)?;
             let id = &manifest.manifest.id;
             if is_builtin(id) {
@@ -534,21 +596,25 @@ pub fn is_https(url: &str) -> bool {
         && !u[8..].starts_with('/')
 }
 
-/// Download a zipped package over HTTPS only (redirects too), at most [`MAX_BYTES`].
-pub fn download(url: &str) -> Result<Vec<u8>, Error> {
-    crate::net::get(url, MAX_BYTES, false)
+/// Whether `url` leads to a plugin written as one `.js` file, by the end of its path.
+pub fn is_js_link(url: &str) -> bool {
+    let path = url.trim().split(['?', '#']).next().unwrap_or_default();
+    path.to_ascii_lowercase().ends_with(".js")
 }
 
-/// The real check that a staged plugin's code loads, with one WASM runtime per process.
-pub fn verify_package(dir: &Path) -> Result<(), String> {
-    use phoecord_plugin_runtime::package::PackagePlugin;
-    use phoecord_plugin_runtime::wasm::WasmRuntime;
-    use std::sync::{Arc, OnceLock};
-    static RT: OnceLock<Result<Arc<WasmRuntime>, String>> = OnceLock::new();
-    let rt = RT
-        .get_or_init(|| WasmRuntime::new().map_err(|e| e.to_string()))
-        .clone()?;
-    PackagePlugin::load(&rt, dir).map(|_| ())
+/// The most bytes a download from `url` may have.
+pub(crate) fn max_download(url: &str) -> u64 {
+    if is_js_link(url) {
+        MAX_JS_BYTES
+    } else {
+        MAX_BYTES
+    }
+}
+
+/// Download a zipped package or a `.js` plugin over HTTPS only (redirects too), at most
+/// [`MAX_BYTES`] or [`MAX_JS_BYTES`].
+pub fn download(url: &str) -> Result<Vec<u8>, Error> {
+    crate::net::get(url, max_download(url), false)
 }
 
 #[cfg(test)]
@@ -584,6 +650,76 @@ fetch = ["api.example.com"]
             w.write_all(body).unwrap();
         }
         w.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_link_says_what_it_leads_to_by_its_path() {
+        for js in [
+            "https://a.b/x.js",
+            "https://a.b/X.JS?raw=1",
+            "https://a.b/x.js#top ",
+        ] {
+            assert!(is_js_link(js), "{js}");
+        }
+        for not in [
+            "https://a.b/x.zip",
+            "https://a.b/x.zip?name=x.js",
+            "https://a.b/js",
+        ] {
+            assert!(!is_js_link(not), "{not}");
+        }
+        let t = tempfile::tempdir().unwrap();
+        let s = store(t.path());
+        let js = b"/** @name Hello Js */";
+        let c = s.stage_download("https://a.b/x.js", js, &ok).unwrap();
+        assert_eq!(c.id(), "hello_js");
+        assert_eq!(
+            s.stage_download("https://a.b/x.zip", js, &ok).unwrap_err(),
+            Error::NotAPackage
+        );
+        let long = vec![b' '; MAX_JS_BYTES as usize + 1];
+        assert_eq!(
+            s.stage_download("https://a.b/x.js", &long, &ok)
+                .unwrap_err(),
+            Error::TooBig
+        );
+    }
+
+    #[test]
+    fn a_js_file_shows_what_it_asks_for_and_is_installed_as_a_package() {
+        let t = tempfile::tempdir().unwrap();
+        let s = store(t.path());
+        let file = t.path().join("anything.js");
+        std::fs::write(
+            &file,
+            "/** @name Hello Js @events MESSAGE_CREATE @rights kv, fetch @fetch api.example.com */",
+        )
+        .unwrap();
+        let c = s.stage_path(&file, &ok).unwrap();
+        assert_eq!(c.id(), "hello_js");
+        assert_eq!(c.asks.events, ["dispatch:MESSAGE_CREATE"]);
+        assert_eq!(c.asks.rights, ["kv", "fetch"]);
+        assert_eq!(c.asks.fetch, ["api.example.com"]);
+        s.commit(&c).unwrap();
+        let list = s.list();
+        assert_eq!(list[0].id, "hello_js");
+        assert_eq!(list[0].manifest.as_ref().unwrap().rights, ["kv", "fetch"]);
+
+        // An update keeps the plugin's data and replaces the code; a zip works too.
+        std::fs::write(s.root.join("hello_js/kv.json"), "{}").unwrap();
+        let z = zip_of(&[("x/plugin.js", b"/** @name Hello Js @version 2.0.0 */")]);
+        let c = s.stage_zip(&z, &ok).unwrap();
+        assert_eq!(c.replaces.as_deref(), Some("0.1.0"));
+        s.commit(&c).unwrap();
+        assert!(s.root.join("hello_js/kv.json").is_file());
+        assert_eq!(
+            s.list()[0].manifest.as_ref().unwrap().manifest.version,
+            "2.0.0"
+        );
+
+        std::fs::write(&file, "let noHeader = 1;").unwrap();
+        assert!(matches!(s.stage_path(&file, &ok), Err(Error::Manifest(_))));
+        assert!(!s.staging.exists(), "nothing is left behind");
     }
 
     #[test]

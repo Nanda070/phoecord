@@ -566,12 +566,10 @@ pub fn with_engine_source<R>(
     })
 }
 
-/// The rights in `plugins/<id>/plugin.toml`; none when the file is missing or broken (the
+/// The rights the package `plugins/<id>` asks for; none when the file is missing or broken (the
 /// runtime refused such a package already).
 fn package_rights(plugins: &std::path::Path, id: &str) -> Vec<String> {
-    std::fs::read_to_string(plugins.join(id).join("plugin.toml"))
-        .ok()
-        .and_then(|t| phoecord_plugin_runtime::package::PackageManifest::parse(&t).ok())
+    phoecord_plugin_runtime::package::read_manifest(&plugins.join(id))
         .map(|m| m.rights)
         .unwrap_or_default()
 }

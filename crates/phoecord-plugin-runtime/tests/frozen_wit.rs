@@ -99,6 +99,34 @@ fn host_functions_only_grow() {
     }
 }
 
+/// `examples/hello-plugin` as built for PhoeCord 1.6.3, before `now-ms`: the file itself, not a new
+/// build, as it lies in users' folders. Never build it again.
+const BUILT_FOR_1_6_3: &[u8] = include_bytes!("fixtures/hello_plugin-1.6.3.wasm");
+
+#[test]
+fn a_plugin_built_before_now_ms_still_runs() {
+    let has = |wasm: &[u8]| wasm.windows(6).any(|w| w == b"now-ms");
+    assert!(!has(BUILT_FOR_1_6_3), "the fixture was built again");
+    let rt = WasmRuntime::with_limits(WasmLimits {
+        event_timeout: Duration::from_secs(10),
+        hard_timeout: Duration::from_secs(30),
+        ..Default::default()
+    })
+    .unwrap();
+    let plugin = WasmPlugin::from_bytes(&rt, BUILT_FOR_1_6_3).expect("the old plugin loads");
+    let chain = Chain::new(vec![Box::new(plugin) as Box<dyn Plugin>]);
+    let mut host = NullHost::default();
+    let mut d = Val::map();
+    d.set("id", Val::Str("7".into()));
+    d.set("channel_id", Val::Str("42".into()));
+    let mut frame = Val::map();
+    frame.set("d", d);
+    let out = chain.dispatch(&mut host, "MESSAGE_CREATE", &mut frame, &mut vec![]);
+    assert_eq!(out, Outcome::Untouched);
+    let said = "MESSAGE_CREATE #1: message 7 in channel 42";
+    assert!(host.logs.iter().any(|l| l == said), "{:?}", host.logs);
+}
+
 #[test]
 fn a_plugin_built_against_the_frozen_wit_still_works() {
     // This is about the contract, not about speed: a loaded CI runner must not turn a slow event

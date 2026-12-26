@@ -129,6 +129,24 @@ jobs:
       - run: cargo build --release --target wasm32-wasip2 --locked
         working-directory: examples/hello-plugin
 
+  js-plugins:
+    name: Plugins in one .js file
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Only main saves: PR caches pushed main's out of the 10 GB.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: |
+            .
+            crates/phoecord-plugin-runtime/js-engine
+      # Release: in a debug build Cranelift needs minutes to compile the engine.
+      - run: cargo test --release -p phoecord-plugin-runtime --test js
+
   typescript-template:
     name: TypeScript template (componentize-js)
     runs-on: ubuntu-latest

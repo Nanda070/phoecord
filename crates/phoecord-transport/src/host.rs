@@ -733,6 +733,7 @@ fn is_data_name(file: &str) -> bool {
     const OWN: &[&str] = &[
         "plugin.toml",
         "plugin.wasm",
+        "plugin.js",
         "kv.json",
         "kv.json.tmp",
         ".catalog.json",
@@ -1376,6 +1377,7 @@ fetch_hosts = [\"LB.example.org \", \"*.evil.com\",              \"https://x.org
             "NUL",
             "com1.txt",
             "plugin.wasm",
+            "plugin.js",
             "kv.json",
             ".catalog.json",
             "i18n",

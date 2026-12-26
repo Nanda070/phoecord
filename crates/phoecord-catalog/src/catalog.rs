@@ -36,9 +36,9 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Download `entry`'s zip and check it against the listed hash.
+/// Download `entry`'s file (a zip or a `.js` plugin) and check it against the listed hash.
 pub fn download_entry(entry: &Entry) -> Result<Vec<u8>, Error> {
-    let bytes = net::get(&entry.download, store::MAX_BYTES, true)?;
+    let bytes = net::get(&entry.download, store::max_download(&entry.download), true)?;
     if sha256_hex(&bytes) != entry.sha256 {
         return Err(Error::HashMismatch);
     }
@@ -50,23 +50,23 @@ pub fn download_entry(entry: &Entry) -> Result<Vec<u8>, Error> {
 /// until [`Store::commit`].
 pub fn stage_entry(store: &Store, entry: &Entry, verify: &Verify) -> Result<Candidate, Error> {
     let bytes = download_entry(entry)?;
-    let mut c = store.stage_zip(&bytes, verify)?;
+    let mut c = store.stage_download(&entry.download, &bytes, verify)?;
     let m = &c.manifest;
     let problem = if m.manifest.id != entry.id {
         Some(format!(
-            "plugin.toml has id {}, the catalog lists {}",
+            "the plugin has id {}, the catalog lists {}",
             m.manifest.id, entry.id
         ))
     } else if m.manifest.version != entry.version {
         Some(format!(
-            "plugin.toml has version {}, the catalog lists {}",
+            "the plugin has version {}, the catalog lists {}",
             m.manifest.version, entry.version
         ))
     } else {
         m.rights
             .iter()
             .find(|r| !entry.rights.contains(r))
-            .map(|r| format!("plugin.toml asks for the right {r}, which the catalog does not list"))
+            .map(|r| format!("the plugin asks for the right {r}, which the catalog does not list"))
     };
     if let Some(why) = problem {
         store.discard(&c);
@@ -193,6 +193,54 @@ mod tests {
 
     fn store(t: &Path) -> Store {
         Store::new(&t.join("data"), &t.join("config.toml"))
+    }
+
+    /// A `.js` link needs nothing new in the index: the same entry, hash, size limit and rights.
+    #[test]
+    fn a_js_link_is_checked_like_a_zip() {
+        let fx = Fixture::start();
+        let t = tempfile::tempdir().unwrap();
+        let s = store(t.path());
+        let source = |rights: &str| {
+            format!("/** @name Hello @id hello_wasm @version 1.0.0 @rights {rights} */")
+                .into_bytes()
+        };
+        let entry = |js: &[u8]| {
+            fx.serve("/hello.js", js.to_vec());
+            let mut e = publish(&fx, "1.0.0", js, None, &["notify"]);
+            e.download = fx.url("/hello.js");
+            let index = Index {
+                schema_ref: None,
+                schema: 1,
+                plugins: vec![e.clone()],
+            };
+            fx.serve("/plugins.json", serde_json::to_vec(&index).unwrap());
+            e
+        };
+
+        let e = entry(&source("notify"));
+        let index = fetch_index(&fx.url("/plugins.json")).unwrap();
+        assert_eq!(index.find("hello_wasm"), Some(&e));
+        let c = stage_entry(&s, &e, &ok).unwrap();
+        assert_eq!(c.asks.rights, ["notify"], "for the rights dialog");
+        assert!(c.dir.join("plugin.js").is_file());
+        s.commit(&c).unwrap();
+
+        // Another file than the reviewed one.
+        fx.serve("/hello.js", source("rest"));
+        assert_eq!(stage_entry(&s, &e, &ok).unwrap_err(), Error::HashMismatch);
+        // A right the entry does not list.
+        let e = entry(&source("rest"));
+        assert!(matches!(
+            stage_entry(&s, &e, &ok),
+            Err(Error::CatalogMismatch(_))
+        ));
+        let mut big = source("notify");
+        big.resize(phoecord_plugin_runtime::js::MAX_JS_BYTES as usize + 1, b' ');
+        assert_eq!(
+            stage_entry(&s, &entry(&big), &ok).unwrap_err(),
+            Error::TooBig
+        );
     }
 
     #[test]

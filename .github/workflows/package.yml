@@ -21,6 +21,8 @@ on:
       - "scripts/package/**"
       - "!scripts/package/README.md"
       - "scripts/android-clang.sh"
+      - "crates/phoecord-plugin-runtime/build.rs"
+      - "crates/phoecord-plugin-runtime/js-engine/**"
       - "crates/phoecord-installer-gui/Cargo.toml"
       - "crates/phoecord-installer-gui/assets/linux/**"
   workflow_dispatch:
@@ -78,11 +80,43 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The engine that runs plugins written as one .js file: a WASM component, the same for every
+  # system, so it is built once and put into each program by crates/phoecord-plugin-runtime/build.rs.
+  # The build steps below name the file in PHOECORD_JS_ENGINE: without it they stop, and
+  # .github/actions/pack looks for it in what was built.
+  js-engine:
+    name: build the JavaScript engine (wasm32-wasip2)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: crates/phoecord-plugin-runtime/js-engine
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-js-engine
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-bin: false
+          workspaces: crates/phoecord-plugin-runtime/js-engine
+      - name: Build
+        run: cargo build --release --locked --target wasm32-wasip2
+      # Not named `phoecord-*`: release.yml publishes everything that matches it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: built-js-engine
+          path: crates/phoecord-plugin-runtime/js-engine/target/wasm32-wasip2/release/phoecord_js_engine.wasm
+          if-no-files-found: error
+          retention-days: 1
+
   # Windows compiles about twice as slowly as the others, so its programs are built side by side: the
   # link-time optimization of either takes minutes on all of a runner's cores. `--bin` and `--lib` only
   # narrow the targets; the units built are those of one build of all three packages.
   build-windows:
     name: build (windows-latest, ${{ matrix.part }})
+    needs: js-engine
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -101,8 +135,14 @@ jobs:
           shared-key: release
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'window' }}
           cache-bin: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: built-js-engine
+          path: target/js-engine
       - name: Build
         run: cargo build --release --locked -p phoecord-installer-gui -p phoecord-cli -p phoecord-loader ${{ matrix.targets }}
+        env:
+          PHOECORD_JS_ENGINE: ${{ github.workspace }}/target/js-engine/phoecord_js_engine.wasm
       - name: Collect
         shell: bash
         run: tar -cf "built-${{ matrix.part }}.tar" -C target/release ${{ matrix.files }}
@@ -116,7 +156,7 @@ jobs:
 
   package-windows:
     name: installers (windows-latest)
-    needs: [build-windows, android]
+    needs: [build-windows, android, js-engine]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -137,6 +177,10 @@ jobs:
         with:
           name: built-android
           path: target/android
+      - uses: actions/download-artifact@v8
+        with:
+          name: built-js-engine
+          path: target/js-engine
       - uses: ./.github/actions/pack
         with:
           os: windows-latest
@@ -145,7 +189,7 @@ jobs:
 
   package:
     name: installers (${{ matrix.os }})
-    needs: android
+    needs: [android, js-engine]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -165,8 +209,14 @@ jobs:
       - name: ALSA headers (the setup's UI sounds, rodio / cpal)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - uses: actions/download-artifact@v8
+        with:
+          name: built-js-engine
+          path: target/js-engine
       - name: Build
         run: cargo build --release --locked -p phoecord-installer-gui -p phoecord-cli -p phoecord-loader
+        env:
+          PHOECORD_JS_ENGINE: ${{ github.workspace }}/target/js-engine/phoecord_js_engine.wasm
       - uses: actions/download-artifact@v8
         with:
           name: built-android
