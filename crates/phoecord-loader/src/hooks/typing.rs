@@ -56,12 +56,8 @@ const AVATAR: f32 = 12.0;
 /// `None` when the words there are not that layout.
 pub fn typers(memory: &impl Memory, view: usize) -> Option<(Option<u64>, Vec<u64>)> {
     let shift = crate::hooks::view_layout::current().typing_shift;
-    let (guild_at, typers_at) = (GUILD + shift, TYPERS + shift);
-    let guild = match memory.word(view.checked_add(guild_at)?)? {
-        0 => None,
-        1 => Some(memory.word(view + guild_at + 8)? as u64).filter(|&g| plausible_user_id(g)),
-        _ => return None,
-    };
+    let typers_at = TYPERS + shift;
+    let guild = guild_of(memory, view)?;
     let ptr = memory.word(view + typers_at + 8)?;
     let len = memory.word(view + typers_at + 16)?;
     let cap = memory.word(view + typers_at)?;
@@ -77,6 +73,18 @@ pub fn typers(memory: &impl Memory, view: usize) -> Option<(Option<u64>, Vec<u64
         ids.push(id);
     }
     Some((guild, ids))
+}
+
+/// The server of the indicator at `view`: `Some(None)` in a DM, `None` when the words there are not
+/// that layout.
+pub fn guild_of(memory: &impl Memory, view: usize) -> Option<Option<u64>> {
+    let shift = crate::hooks::view_layout::current().typing_shift;
+    let at = view.checked_add(GUILD + shift)?;
+    match memory.word(at)? {
+        0 => Some(None),
+        1 => Some(Some(memory.word(at + 8)? as u64).filter(|&g| plausible_user_id(g))),
+        _ => None,
+    }
 }
 
 /// What the words where the typers should be say, for the log when [`typers`] refuses them: the
@@ -108,6 +116,21 @@ pub fn shown_channel() -> Option<u64> {
     (id != 0).then_some(id)
 }
 
+/// The server of [`shown_channel`]: its id, [`DIRECT`] in a DM, [`UNREAD`] while it is not known.
+static SHOWN_GUILD: AtomicU64 = AtomicU64::new(UNREAD);
+const UNREAD: u64 = 0;
+const DIRECT: u64 = u64::MAX;
+
+/// The server of the channel Phoenix showed last, `Some(None)` in a DM; `None` while it is not
+/// known. As stale as [`shown_channel`] on a page without a chat.
+pub fn shown_guild() -> Option<Option<u64>> {
+    match SHOWN_GUILD.load(Ordering::Relaxed) {
+        UNREAD => None,
+        DIRECT => Some(None),
+        guild => Some(Some(guild)),
+    }
+}
+
 /// The channel of the indicator at `view`; `None` when it does not look like a channel id.
 pub fn channel_of(memory: &impl Memory, view: usize) -> Option<u64> {
     let shift = crate::hooks::view_layout::current().typing_shift;
@@ -132,6 +155,9 @@ pub struct ChannelTracker<M>(pub M);
 impl<M: Memory + Send + Sync + 'static> ViewHook for ChannelTracker<M> {
     fn before(&self, call: &RenderCall) {
         if let Some(id) = channel_of(&self.0, call.state) {
+            let guild = guild_of(&self.0, call.state);
+            let guild = guild.map_or(UNREAD, |g| g.unwrap_or(DIRECT));
+            SHOWN_GUILD.store(guild, Ordering::Relaxed);
             let before = SHOWN.swap(id, Ordering::Relaxed);
             if before != id
                 && let Some(tell) = TELL.get()
@@ -661,6 +687,22 @@ mod tests {
         });
         assert_eq!(shown_channel(), Some(1_324_239_354_708_754_475));
         assert_eq!(channel_of(&Words::default(), STATE), None);
+        // The server on screen follows each drawn channel, into a DM and out of it.
+        for (guild, shown) in [(Some(G), Some(Some(G))), (None, Some(None))] {
+            let mut w = view(guild, &[]);
+            w.0.insert(STATE + CHANNEL, 1_324_239_354_708_754_475);
+            ChannelTracker(w).before(&RenderCall {
+                view: View::Typing,
+                out: 0,
+                state: STATE,
+                window: 0,
+                cx: 0,
+            });
+            assert_eq!(shown_guild(), shown);
+        }
+        let mut other = view(None, &[]);
+        other.0.insert(STATE + GUILD, 7);
+        assert_eq!(guild_of(&other, STATE), None, "not that layout");
         let mut hooks = ViewHooks::new();
         track(&mut hooks, Words::default());
         assert_eq!(hooks.views(), [View::Typing]);

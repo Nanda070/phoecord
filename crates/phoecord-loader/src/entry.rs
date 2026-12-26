@@ -2203,15 +2203,9 @@ fn install_no_server_emojis(log: &Logger) -> bool {
                 .and_then(|(_, value)| value.as_str())
         }));
         match shown {
-            Shown::OnlyUnicode => {}
+            Shown::OnlyUnicode | Shown::CurrentServer => {}
             Shown::All => {
                 log.log(&format!("{id}: off (shownEmojis = all keeps every emoji)"));
-                return false;
-            }
-            Shown::CurrentServer => {
-                log.log(&format!(
-                    "{id}: off (shownEmojis = currentServer is not supported: an emoji match carries no server)"
-                ));
                 return false;
             }
         }
@@ -2241,9 +2235,8 @@ fn install_no_server_emojis(log: &Logger) -> bool {
             // SAFETY: the target is the unique match of its locator in this image, the `:` collect
             // step under the autocomplete builder, and the offsets come from its own loop and the
             // emoji id helper its converter calls.
-            Ok(mut set) => {
-                set.install_new(|set| unsafe { hook::prepare(set, base + found.collect, at) })
-            }
+            Ok(mut set) => set
+                .install_new(|set| unsafe { hook::prepare(set, base + found.collect, at, shown) }),
             Err(_) => {
                 log.log(&format!("{id}: off (hook set poisoned)"));
                 return false;
@@ -2251,8 +2244,12 @@ fn install_no_server_emojis(log: &Logger) -> bool {
         };
         match installed {
             Ok(()) => {
+                let kept = match shown {
+                    Shown::CurrentServer => " but the current server's",
+                    _ => "",
+                };
                 log.log(&format!(
-                    "{id}: server emoji are left out of the emoji autocomplete"
+                    "{id}: server emoji{kept} are left out of the emoji autocomplete"
                 ));
                 true
             }

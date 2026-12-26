@@ -3932,6 +3932,8 @@ pub fn register_strings(strings: &phoecord_i18n::PluginStrings) {
 ///   P.108).
 /// - `better_friend_list`: your friends, requests and blocked people, since when, and who is online
 ///   (the order and the tabs' counts of the Friends page).
+/// - `no_server_emojis`: the ids of each server's emoji (`currentServer` in the autocomplete,
+///   4.5.6).
 /// - `edit_users`: what is set for each user, read from the settings, for the colour and picture
 ///   hooks. The observer's copy never touches a payload.
 ///
@@ -3989,6 +3991,7 @@ pub const OBSERVER_PLUGINS: &[&str] = &[
     "edit_users",
     "quick_switcher_filter",
     "better_friend_list",
+    "no_server_emojis",
 ];
 
 /// Observer plugins that declare fetch hosts but reach them only on a click, which on a proxy
@@ -4120,7 +4123,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(greet_sticker_picker::GreetStickerPicker::new()),
         Box::new(sticker_paste::StickerPaste::new()),
         Box::new(super_reaction_tweaks::SuperReactionTweaks::new()),
-        Box::new(no_server_emojis::NoServerEmojis::new()),
+        Box::new(no_server_emojis::NoServerEmojis::builtin()),
         // P.108: the loader's hook on the quick switcher's search reads the friends it keeps.
         Box::new(quick_switcher_filter::QuickSwitcherFilter::builtin()),
         // The loader's hooks on the Friends page read the people it keeps.
