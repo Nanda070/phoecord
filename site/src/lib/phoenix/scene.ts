@@ -30,26 +30,31 @@ function perch(stage: string, w: number, h: number): Place {
   return { x: 0.44, y: -0.02, size: Math.min(0.315, (w / h) * 0.19) };
 }
 
-/** The fire was stopped because it was slow: the button tries again, on a fresh page. */
-function offerFire(button: HTMLButtonElement): void {
+/** The still picture stands in the canvas's place; the button lights the fire. */
+function rest(canvas: HTMLCanvasElement, button: HTMLButtonElement | null): void {
+  canvas.classList.add("off");
+  if (!button) return;
   button.hidden = false;
   button.setAttribute("aria-pressed", "true");
   button.onclick = () => {
     sessionStorage.removeItem(SLOW);
     localStorage.setItem(STILL, "0");
-    location.reload();
+    canvas.classList.remove("on", "off");
+    startScene(canvas);
   };
 }
 
 export function startScene(canvas: HTMLCanvasElement): void {
   const stage = canvas.dataset.stage ?? "home";
-  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const button = document.querySelector<HTMLButtonElement>(".fire-switch");
-  let still = calm || localStorage.getItem(STILL) === "1";
   const off = () => canvas.classList.add("off");
-  if (sessionStorage.getItem(SLOW)) {
+  // Nothing is drawn for a visitor who wants no motion: the picture, and no button to start it.
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
     off();
-    if (button && !calm) offerFire(button);
+    return;
+  }
+  if (sessionStorage.getItem(SLOW) || localStorage.getItem(STILL) === "1") {
+    rest(canvas, button);
     return;
   }
   let r: Renderer;
@@ -71,27 +76,22 @@ export function startScene(canvas: HTMLCanvasElement): void {
   };
   fit();
 
-  // One picture of the bird, at the top of the page: it scrolls away with the first screen.
-  const freeze = () => {
-    canvas.classList.add("still");
-    fit();
-    // The flames need a few pictures behind them.
-    for (let i = 60; i >= 0; i--) r.draw(2 - i / 60, { ...place, form: 1, yaw: -0.12, pitch: 0, beat: 1, swirl: 0, dim: 1 });
-  };
+  // Ends every listener of this scene when the fire stops.
+  const life = new AbortController();
+  const { signal } = life;
 
   const eye = { x: 0, y: 0, yaw: 0, pitch: 0 };
   addEventListener("pointermove", (e) => {
     if (e.pointerType !== "mouse") return;
     eye.x = (e.clientX / innerWidth) * 2 - 1;
     eye.y = 1 - (e.clientY / innerHeight) * 2;
-  }, { passive: true });
+  }, { passive: true, signal });
 
   let shown = 0;
   let last = 0;
   let clock = 0;
   let frames = 0;
   let held = false;
-  let gone = false;
   let frame = 0;
 
   const tick = (now: number) => {
@@ -130,49 +130,40 @@ export function startScene(canvas: HTMLCanvasElement): void {
     if (form < 0.002 || frames < 3) return;
     const change = pace.next(real);
     if (change === "fewer") fit();
-    if (change === "stop") giveUp();
+    if (change === "stop") {
+      sessionStorage.setItem(SLOW, "1");
+      stop();
+    }
   };
-  // Even the fewest pixels are too many: the still picture takes the canvas's place.
-  const giveUp = () => {
+  // A new canvas for the still picture: the old one keeps its last frame.
+  const stop = () => {
     cancelAnimationFrame(frame);
-    still = true;
-    gone = true;
-    sessionStorage.setItem(SLOW, "1");
+    life.abort();
     const poster = canvas.cloneNode() as HTMLCanvasElement;
-    poster.classList.add("off");
     canvas.replaceWith(poster);
     r.end();
-    if (button) offerFire(button);
+    rest(poster, button);
   };
   const run = () => {
     cancelAnimationFrame(frame);
-    if (document.hidden || still) return;
+    if (document.hidden) return;
     last = performance.now();
     frame = requestAnimationFrame(tick);
   };
-  addEventListener("resize", () => { if (!gone) still ? freeze() : fit(); });
-  document.addEventListener("visibilitychange", run);
+  addEventListener("resize", fit, { signal });
+  document.addEventListener("visibilitychange", run, { signal });
   // The burning button draws a phoenix of its own: one at a time.
-  document.addEventListener("phoenix:burn", (e) => { held = (e as CustomEvent<boolean>).detail; });
-  canvas.addEventListener("webglcontextlost", () => { cancelAnimationFrame(frame); off(); });
+  document.addEventListener("phoenix:burn", (e) => { held = (e as CustomEvent<boolean>).detail; }, { signal });
+  canvas.addEventListener("webglcontextlost", () => { cancelAnimationFrame(frame); off(); }, { signal });
   if (scrollY > innerHeight * 0.3) shown = 1;
-  const set = (on: boolean) => {
-    still = on;
-    if (still) freeze();
-    else {
-      canvas.classList.remove("still");
-      fit();
-    }
-    run();
-    if (button) button.setAttribute("aria-pressed", String(still));
-  };
-  set(still);
+  run();
   canvas.classList.add("on");
-  if (button && !calm) {
+  if (button) {
     button.hidden = false;
+    button.setAttribute("aria-pressed", "false");
     button.onclick = () => {
-      localStorage.setItem(STILL, still ? "0" : "1");
-      set(!still);
+      localStorage.setItem(STILL, "1");
+      stop();
     };
   }
 }
