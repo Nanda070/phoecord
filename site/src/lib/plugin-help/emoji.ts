@@ -27,9 +27,9 @@ export const EMOJI: Record<string, Help> = {
   },
   NoServerEmojis: {
     group: "emoji", on: "YNN",
-    en: "The list you get after `:` in the message box shows only the standard emoji. The picker, reactions and a typed `:name:` still know your servers' emoji. The choice of the current server only does nothing yet.",
-    ru: "В списке после `:` в поле сообщения остаются только стандартные эмодзи. Окно выбора, реакции и набранное `:имя:` эмодзи серверов по-прежнему знают. Вариант «только текущий сервер» пока ничего не меняет.",
-    tr: "Mesaj kutusunda `:` yazınca çıkan listede yalnızca standart emojiler kalır. Seçici, tepkiler ve yazdığın `:ad:` sunucu emojilerini yine tanır. Yalnızca bulunduğun sunucu seçeneği henüz bir şey yapmıyor.",
+    en: "The list you get after `:` in the message box shows only the standard emoji. The picker, reactions and a typed `:name:` still know your servers' emoji. You can also keep the emoji of the server you are in; in direct messages there are none then.",
+    ru: "В списке после `:` в поле сообщения остаются только стандартные эмодзи. Окно выбора, реакции и набранное `:имя:` эмодзи серверов по-прежнему знают. Можно оставить и эмодзи сервера, в котором ты находишься; в личных сообщениях тогда их нет.",
+    tr: "Mesaj kutusunda `:` yazınca çıkan listede yalnızca standart emojiler kalır. Seçici, tepkiler ve yazdığın `:ad:` sunucu emojilerini yine tanır. Bulunduğun sunucunun emojilerini de bırakabilirsin; direkt mesajlarda o zaman hiçbiri çıkmaz.",
   },
   MoreQuickReactions: {
     group: "emoji",
