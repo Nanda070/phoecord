@@ -36,7 +36,7 @@ There are nine, in this order in `Right::ALL`:
 
 Always allowed, no right needed: `setting`, `self-id`, `log`, `t`, `schedule`, `cancel-schedule`, `request-query`, `now-ms`.
 
-`now-ms` (milliseconds since 1970, UTC) is newer than the v1 freeze: a plugin that calls it does not load in PhoeCord 1.6.3 or older. It is the only host call that also answers while the plugin starts.
+`now-ms` (milliseconds since 1970, UTC) is newer than the v1 freeze: a plugin that calls it does not load in a PhoeCord from before it (the changelog names the version). It is the only host call that also answers while the plugin starts.
 
 **Call the host from `on-event` (or `wants`), not while the plugin starts.** `manifest()` and the SDK's `new()` run before there is anyone to answer: `setting` and `self-id` give nothing there, `t` gives the key, a call that can fail fails, and the log says so once. Read a setting when you handle an event; it is cheap, and the user may change it at any time.
 
