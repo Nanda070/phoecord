@@ -52,6 +52,23 @@ pub fn shown(known: &BTreeSet<u64>, asked: Option<u64>) -> Vec<u64> {
     decide(&panels, main_account, asked, known)
 }
 
+/// The account of the one client there is, by its panel, or by the file where that is newer;
+/// `None` before the panel was read, and with two clients that show one each.
+pub fn of_the_client() -> Option<u64> {
+    let panels: Vec<Panel> = panels().values().copied().collect();
+    one_of(&panels, main_account)
+}
+
+fn one_of(panels: &[Panel], prefs: impl FnOnce() -> Option<(u64, Option<Instant>)>) -> Option<u64> {
+    let file = prefs();
+    let known = panels.iter().map(|(account, _)| *account);
+    let known = known.chain(file.map(|(account, _)| account)).collect();
+    match decide(panels, || file, None, &known)[..] {
+        [one] => Some(one),
+        _ => None,
+    }
+}
+
 /// `prefs` is the account the file names, and when it was seen to change to it (`None`: it said
 /// so from the start).
 fn decide(
@@ -156,6 +173,18 @@ mod tests {
         assert_eq!(decide(&[(2, t0)], file(later), None, &known), [1]);
         assert_eq!(decide(&[(2, later)], file(t0), None, &known), [2]);
         assert_eq!(decide(&[(2, t0), (2, t0)], file(later), None, &known), [2]);
+    }
+
+    #[test]
+    fn one_client_shows_what_its_panel_or_a_newer_file_says() {
+        let t0 = Instant::now();
+        let later = t0 + Duration::from_secs(1);
+        assert_eq!(one_of(&[(2, t0)], || None), Some(2), "no file says it");
+        assert_eq!(one_of(&[(2, t0)], || Some((1, None))), Some(2));
+        assert_eq!(one_of(&[(2, t0)], || Some((1, Some(later)))), Some(1));
+        assert_eq!(one_of(&[], || Some((1, None))), Some(1));
+        assert_eq!(one_of(&[], || None), None);
+        assert_eq!(one_of(&[(1, t0), (2, t0)], || None), None, "two clients");
     }
 
     #[test]
