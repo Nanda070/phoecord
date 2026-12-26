@@ -60,6 +60,12 @@ pub fn boxed_wide() -> bool {
     BOXED_WIDE.load(Ordering::Acquire)
 }
 
+/// The server list's own width at 100% zoom, when Discord's function for it is hooked.
+#[cfg(all(native_hooks, target_arch = "x86_64"))]
+pub fn rail() -> Option<f32> {
+    detours::own_rail()
+}
+
 #[cfg(all(native_hooks, target_arch = "x86_64"))]
 pub use detours::{installed, prepare_configured};
 
@@ -108,6 +114,11 @@ mod detours {
 
     pub fn knows_callers() -> bool {
         CALLERS.get().is_some()
+    }
+
+    pub fn own_rail() -> Option<f32> {
+        // SAFETY: Discord's own function, which takes nothing and reads its own constants.
+        Some(unsafe { (ORIGINALS.get()?.rail?)() })
     }
 
     /// The plugins of this module that `config` switches on.
