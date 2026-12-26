@@ -13,6 +13,7 @@ translate-failed = Çevrilemedi: { $error }
 menu-auto-translate = Mesajlarımı otomatik çevir
 menu-translate = Mesajı çevir
 menu-dismiss-translation = Çeviriyi gizle
+menu-show-translation-inline = Çeviriyi mesajda göster
 window-channel = Bu kanal için hedef dil
 window-guild = Bu sunucu için hedef dil
 window-scope-hint = Mesaj çevirilerinde önce kanal, sonra sunucu, sonra genel ayarlar kullanılır. Özel bir ayarı sıfırlamak için - gir.
@@ -33,7 +34,7 @@ language-interface = Discord arayüz dili
 window-save = Kaydet
 window-close = Kapat
 window-not-here = Çeviri penceresi için PhoeCord'un Phoenix içinde çalışması gerekir; bunun yerine ayarlar sekmesini veya /phoecord translate komutunu kullan.
-setting-replace-text = Güvenli olduğunda mesaj metnini çevirisiyle değiştir; bu durumda kendi mesajını düzenlemek çeviriden başlar
+setting-replace-text = Desteklenen mesajlarda çeviriyi göster. Çevrilmiş kendi mesajını düzenlerken çeviri açılır.
 setting-quick-translate = Üzerine gelince çeviri düğmesi
 setting-show-button = Mesaj kutusunda düğme göster
 
