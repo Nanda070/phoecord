@@ -22,7 +22,7 @@ Phase 2 started 25.11.2026: Phoenix Canary is available on the owner's account. 
 | [Phase 2 plugins](phase-2-plugins/README.md) | 108, closed 25.12.2026: 100 done, 6 removed or archived, 1 not needed, 1 moved to Phase 4 (P.86) | none |
 | [Phase 3](phase-3/README.md) | 22 | 3.5.1 (the new Canary on macOS, ctyzc); 3.4.6 deferred |
 | [Phase 4](phase-4/README.md) | 28: 25 done, 1 not needed | 2: 4.5.1 (ChannelTabs, ibryew), 4.5.4 (BetterFolders, buslan) |
-| [Phase 5](phase-5/README.md) | 17: 14 closed | 3: 5.1.4, 5.1.5, 5.4.2 (ken, matvee, Nanda) |
+| [Phase 5](phase-5/README.md) | 17: 15 closed | 2: 5.1.4, 5.4.2 (ken, matvee, Nanda) |
 
 ---
 
@@ -54,7 +54,7 @@ Closed 25.12.2026 with 1.6.0; ChannelTabs (4.5.1, ibryew) goes on, and BetterFol
 
 ## Phase 5. PhoeCord on Android
 
-I opened it on 25.12.2026 as a trial: does our code run inside Discord Phoenix on Android, and is a PhoeCord Mobile worth it. The answer came on 26.12.2026: yes. It goes out in 1.6.2 as a beta, with 42 plugins, PhoeCord's page in Discord's settings, and an installation from a PC or on the phone itself at [phoecord.dev/android](https://phoecord.dev/android). It needs Discord Phoenix, and so Nitro for now; Phoenix without Nitro is 5.1.5 (ken). All of it was seen in an emulator, not on a real phone with Phoenix yet. Tasks: [`phase-5/README.md`](phase-5/README.md).
+I opened it on 25.12.2026 as a trial: does our code run inside Discord Phoenix on Android, and is a PhoeCord Mobile worth it. The answer came on 26.12.2026: yes. It goes out in 1.6.2 as a beta, with 42 plugins, PhoeCord's page in Discord's settings, and an installation from a PC or on the phone itself at [phoecord.dev/android](https://phoecord.dev/android). It runs in Discord Phoenix; since 5.1.5 (ken) the patched app starts it by itself, without Nitro. All of it was seen in an emulator, not on a real phone with Phoenix yet. Tasks: [`phase-5/README.md`](phase-5/README.md).
 
 ---
 

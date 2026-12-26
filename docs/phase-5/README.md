@@ -6,14 +6,14 @@ It began on 25.12.2026 as a trial: does PhoeCord's code run inside Discord Phoen
 
 ## Status
 
-25.12.2026: **17 tasks, 14 closed.** 5.1.1 and 5.1.2 are answered; 5.1.3 (loader, patcher) and 5.2.1 (the shared code for Android) are built. 26.12.2026: **it works in an emulator.** Inside Phoenix 359.24 (Android 15, arm64, on an Apple Silicon Mac) the loader starts, the hooks are in, NoTrack answers `/science` and MessageLogger keeps deleted messages. What only a phone can tell is left of 5.1.4: nobody has run it on a real phone with Phoenix yet. **The trial ended with a yes**: stage 5.4 is the way to a version for users.
+25.12.2026: **17 tasks, 15 closed.** 5.1.1 and 5.1.2 are answered; 5.1.3 (loader, patcher) and 5.2.1 (the shared code for Android) are built. 26.12.2026: **it works in an emulator.** Inside Phoenix 359.24 (Android 15, arm64, on an Apple Silicon Mac) the loader starts, the hooks are in, NoTrack answers `/science` and MessageLogger keeps deleted messages. What only a phone can tell is left of 5.1.4: nobody has run it on a real phone with Phoenix yet. **The trial ended with a yes**: stage 5.4 is the way to a version for users.
 
 ## Decisions
 
 - Same repository, own crates and own branches. Code shared with the desktop is changed only after asking me, and nothing of Phase 5 goes into 1.6.0.
 - Android only (arm64, Android 9 or later). iOS is not part of the trial.
 - No ready Discord APK in our releases or anywhere else of ours: the user's own copy is patched on the user's side.
-- 1.6.2 carries Android as an ordinary beta, without a run on a real phone. It needs Discord Phoenix, and so Nitro for now; 5.1.5 does not hold it back.
+- 1.6.2 carries Android as an ordinary beta, without a run on a real phone. It needs Discord Phoenix, and so Nitro; 5.1.5, which ends that, comes with 1.6.3.
 - Beside the normal Discord the app is `dev.phoecord.discord`, with the label "PhoeCord".
 - An emulator on a PC is good for a first look only: it translates ARM code, so what our hooks do there proves nothing about a phone. On a Mac with Apple Silicon the emulator runs ARM code directly, so there the hooks can be tried too; the last word is still a phone's.
 
@@ -45,7 +45,7 @@ In this order: each task needs the one before it.
 | **5.1.2** | The way for the network plugins. First the bridge between Rust and Java: do requests and the gateway pass through it, can they be read and changed there. Only if not: our locators for the gateway and the requests on that library. The answer: go on or stop | ken | ✅ go on: [`ai/android-361205.md`](ai/android-361205.md) |
 | **5.1.3** | The loader for Android: our library starts inside Discord and writes a log; a program that patches the user's own APK and signs it with all its splits | ken | ✅ closed (2026-12-25): `phoecord-loader-android`, `phoecord-android-patcher` |
 | **5.1.4** | The first start on a real phone: install over USB, start, logs back to ken. In an emulator with a Nitro account it all works: [`ai/android-359024-live.md`](ai/android-359024-live.md). On matvee's phone (Galaxy S24+, Discord 359.20) the patched app installs, starts and signs in; Phoenix did not start without Nitro, so the loader is not checked on a phone yet ([#1351](https://github.com/Nanda070/phoecord/issues/1351)) | matvee; the last step: Nanda, on his own phone | open |
-| **5.1.5** | Phoenix without Nitro: the patcher makes the app choose Phoenix by itself, as the desktop loader already takes its access gate away. First by hand: is the switch `launch_client` = `phoenix` enough, does the old client set it back, is there a second check inside Phoenix or on the server | ken | in work: the patcher now patches `classes.dex` itself, no root and no account needed, in both its file-based and its browser (WebAssembly) paths; checked stable over several cold starts on 359024 Stable, no second check found. Build-specific like any locator: not yet found on 361205's different obfuscation. `ai/android-no-nitro.md` |
+| **5.1.5** | Phoenix without Nitro: the patcher makes the app choose Phoenix by itself, as the desktop loader already takes its access gate away. First by hand: is the switch `launch_client` = `phoenix` enough, does the old client set it back, is there a second check inside Phoenix or on the server | ken | ✅ closed (2026-12-26): the patcher patches `classes.dex` itself, no root and no account needed, in both its file-based and its browser (WebAssembly) paths; checked stable over several cold starts on 359024 Stable, no second check found. Build-specific like any locator: not yet found on 361205's different obfuscation. Not checked: a signed-in account without Nitro, a real phone ([#1445](https://github.com/Nanda070/phoecord/issues/1445)). `ai/android-no-nitro.md` |
 
 ### Stage 5.2. First plugins
 

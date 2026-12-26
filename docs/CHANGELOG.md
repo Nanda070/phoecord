@@ -7,6 +7,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - ShowHiddenChannels is back: the channels you cannot open stand in the list as "No Access" with a lock, and voice channels show who is in them. Discord no longer sends their names. Off by default, needs a restart of Discord.
+- Android: PhoeCord starts Discord Phoenix by itself, without Nitro, on the Discord versions it knows (359.24 so far). Seen in an emulator before signing in; an account without Nitro and a real phone have not been tried yet.
 - Indonesian (`id`): the installer window, the pages inside Discord, the command line and the Windows setup. Chosen from the system's language, with "Bahasa Indonesia" in the language pickers or with `--lang id`; `phoecord` takes `ya` as a yes. Built-in plugin strings and the terms of use stay in English for now.
 
 ## [1.6.2] - 2026-12-26
