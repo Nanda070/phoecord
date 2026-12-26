@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-26
+
 ### Added
 
 - ChannelTabs (`channel_tabs`, off by default): turns on Discord's own tabs of channels above the chat, which Discord still tests, and adds a bar of up to 20 bookmarks on a line under the tabs. The star, or "Add or remove bookmark" in a channel's menu, keeps a channel; a click on a bookmark opens it (Windows only). Needs a restart of Discord.
