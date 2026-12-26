@@ -3651,6 +3651,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/better_folders.ftl"),
     ),
     (
+        "better_folders",
+        "id",
+        include_str!("../i18n/id/better_folders.ftl"),
+    ),
+    (
         "horizontal_server_list",
         "en",
         include_str!("../i18n/en/horizontal_server_list.ftl"),
