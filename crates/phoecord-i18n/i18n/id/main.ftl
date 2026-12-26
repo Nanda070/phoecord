@@ -258,6 +258,7 @@ plugin-desc-horizontal_server_list = Daftar server berjajar di atas atau bawah j
 plugin-desc-sticker_server_icons = Picker sticker menampilkan ikon server pada bagian yang dibiarkan kosong oleh Discord (Phoenix, perlu restart)
 plugin-desc-mention_avatars = Avatar pengguna tampil di samping @mention mereka pada pesan (Phoenix, perlu restart)
 plugin-desc-no_mosaic = Gambar pada pesan tersusun ke bawah satu per satu alih-alih grid (Phoenix, perlu restart)
+plugin-desc-channel_tabs = Tab channel di atas chat dan bilah penanda (Phoenix, perlu mulai ulang)
 plugin-desc-character_counter = Penghitung karakter langsung di kotak input chat (Phoenix)
 plugin-desc-hide_composer_buttons = Sembunyikan tombol Hadiah Nitro di bilah chat (Phoenix)
 plugin-desc-hide_nitro_clutter = Sembunyikan kartu quest serta baris Nitro Home, Shop, dan Quests (Phoenix; baris-barisnya hanya di Linux dan Mac Apple silicon, perlu restart)
