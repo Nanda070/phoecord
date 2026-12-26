@@ -20,7 +20,7 @@ const ORDER = [
   "get-discord-phoenix", "install-phoecord", "vencord-for-discord-phoenix",
   "betterdiscord-on-discord-phoenix", "themes-and-quick-css", "discord-phoenix-linux",
   "discord-phoenix-mac", "phoecord-android", "discord-blocked", "messagelogger-discord-phoenix",
-  "discord-phoenix-plugins", "discord-does-not-start",
+  "discord-phoenix-plugins", "discord-phoenix-channel-tabs", "discord-does-not-start",
   "collect-logs", "update-phoecord", "move-settings", "uninstall-phoecord",
 ];
 const all = (lang: Lang, own: Guide[]) => {
