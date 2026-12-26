@@ -3620,6 +3620,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/channel_tabs.ftl"),
     ),
     (
+        "channel_tabs",
+        "id",
+        include_str!("../i18n/id/channel_tabs.ftl"),
+    ),
+    (
         "horizontal_server_list",
         "en",
         include_str!("../i18n/en/horizontal_server_list.ftl"),
