@@ -1,0 +1,399 @@
+//! Plugins written as one `plugin.js`: they load from the plugins folder, run on events with the
+//! rights and limits of every package, and say clearly what is wrong with them.
+
+use phoecord_core::{ChainHost, Host, Val};
+use phoecord_plugin_runtime::package::{PackageSet, manifest_text};
+use phoecord_plugin_runtime::wasm::{WasmLimits, WasmRuntime};
+use phoecord_plugin_runtime::{Chain, Outcome, StopKind};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+mod common;
+use common::TempDir;
+
+/// One runtime for the whole file: the engine is compiled once.
+fn runtime() -> Arc<WasmRuntime> {
+    static RT: OnceLock<Arc<WasmRuntime>> = OnceLock::new();
+    RT.get_or_init(|| {
+        let rt = WasmRuntime::with_limits(WasmLimits {
+            // A debug build on a busy machine is slow; the tests of the limits have their own say.
+            event_timeout: Duration::from_secs(5),
+            hard_timeout: Duration::from_secs(5),
+            ..Default::default()
+        })
+        .unwrap();
+        rt.set_js_engine(common::js_engine().to_vec());
+        rt
+    })
+    .clone()
+}
+
+/// A host with settings and a key-value store.
+#[derive(Default)]
+struct TestHost {
+    settings: HashMap<String, Val>,
+    kv: HashMap<String, Val>,
+    logs: Vec<String>,
+}
+
+impl Host for TestHost {
+    fn setting(&self, key: &str) -> Option<Val> {
+        self.settings.get(key).cloned()
+    }
+    fn kv_get(&self, key: &str) -> Option<Val> {
+        self.kv.get(key).cloned()
+    }
+    fn kv_set(&mut self, key: &str, value: Val) {
+        self.kv.insert(key.into(), value);
+    }
+    fn self_id(&self) -> Option<u64> {
+        Some(1_200_000_000_000_000_001)
+    }
+    fn notify(&mut self, _: &str, _: &str) {}
+    fn log(&mut self, message: &str) {
+        if !message.starts_with("slow:") {
+            self.logs.push(message.into());
+        }
+    }
+    fn emit_send(&mut self, _: i64, _: Val) {}
+    fn guild_emojis(&self, _: u64) -> Vec<u64> {
+        Vec::new()
+    }
+    fn channel_guild(&self, _: u64) -> Option<u64> {
+        None
+    }
+}
+
+impl ChainHost for TestHost {
+    fn begin_plugin(&mut self, _: &str) {}
+}
+
+/// Loads `source` as `plugins/<id>/plugin.js`; the chain and what loading it logged.
+fn load(id: &str, source: &str) -> (Chain, Vec<String>, TempDir) {
+    let data = TempDir::new();
+    let dir = data.0.join("plugins").join(id);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("plugin.js"), source).unwrap();
+    let chain = Chain::default();
+    let logs = PackageSet::new(runtime(), data.0.join("plugins")).sync(&chain);
+    (chain, logs, data)
+}
+
+/// A plugin `p` with `body` as its `onEvent`, for every event and with the right `kv`.
+fn plugin(body: &str) -> Chain {
+    let source = format!(
+        "/** @name P @events dispatch rest_request send @rights kv */\n\
+         export default {{ onEvent(event, host) {{ {body} }} }}"
+    );
+    let (chain, logs, _) = load("p", &source);
+    assert_eq!(chain.ids(), ["p"], "{logs:?}");
+    chain
+}
+
+fn json(text: &str) -> Val {
+    Val::from_json(serde_json::from_str(text).unwrap())
+}
+
+fn dispatch(chain: &Chain, host: &mut TestHost, frame: &mut Val) -> Outcome {
+    chain.dispatch(host, "MESSAGE_CREATE", frame, &mut Vec::new())
+}
+
+#[test]
+fn the_example_counts_messages_and_changes_yours() {
+    let file =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/hello-plugin-js/plugin.js");
+    let (chain, logs, _data) = load("hello_plugin_js", &std::fs::read_to_string(file).unwrap());
+    assert_eq!(chain.ids(), ["hello_plugin_js"], "{logs:?}");
+    assert_eq!(chain.manifests()[0].settings[0].key, "shout");
+
+    let mut host = TestHost::default();
+    let frame = json(
+        r#"{"op":0,"t":"MESSAGE_CREATE","d":{"id":"7","channel_id":"42","content":"secret"}}"#,
+    );
+    for _ in 0..2 {
+        let mut same = frame.clone();
+        assert_eq!(dispatch(&chain, &mut host, &mut same), Outcome::Untouched);
+        assert_eq!(same, frame);
+    }
+    assert_eq!(
+        host.logs,
+        ["message #1: 7 in channel 42", "message #2: 7 in channel 42"]
+    );
+    assert_eq!(host.kv["seen"], Val::Int(2));
+
+    let send = |host: &mut TestHost, text: &str| {
+        let mut body = json(&format!(r#"{{"content":"{text}","tts":false}}"#));
+        let out = chain.rest_request(host, "POST", "/channels/42/messages", Some(&mut body));
+        (out, body.str_at(&["content"]).unwrap().to_string())
+    };
+    assert_eq!(send(&mut host, "hi"), (Outcome::Untouched, "hi".into()));
+    assert_eq!(send(&mut host, "hi!!"), (Outcome::Changed, "HI!!".into()));
+    host.settings.insert("shout".into(), Val::Bool(false));
+    assert_eq!(send(&mut host, "hi!!"), (Outcome::Untouched, "hi!!".into()));
+}
+
+#[test]
+fn an_id_keeps_every_digit_and_untouched_values_keep_their_type() {
+    let chain = plugin(
+        "host.log(`${event.payload.id} ${typeof event.payload.id} ${event.payload.text_id}`);
+         host.log(JSON.stringify({ id: event.payload.id }), host.selfId());
+         event.payload.content = 'new';
+         delete event.payload.gone;
+         event.payload.added = event.payload.id;
+         return event;",
+    );
+    let atom = |s: &str| Val::Atom(s.into());
+    let big = 18_446_744_073_709_551_615_i128;
+    // What the desktop client's ETF holds: atoms, integers for ids, tuples, floats, bytes.
+    let payload = |content: &str, rest: Vec<(Val, Val)>| {
+        let mut d = vec![
+            (atom("id"), Val::Int(1_200_000_000_000_000_001)),
+            (atom("huge"), Val::Big(big)),
+            (atom("text_id"), Val::Str("1200000000000000003".into())),
+            (atom("content"), Val::Str(content.into())),
+            (atom("state"), atom("online")),
+            (
+                atom("pair"),
+                Val::Tuple(vec![Val::Float(1.0), Val::Bin(vec![0, 255])]),
+            ),
+        ];
+        d.extend(rest);
+        Val::Map(vec![
+            (atom("op"), Val::Int(0)),
+            (atom("d"), Val::Map(d)),
+            (atom("t"), atom("X")),
+        ])
+    };
+    let mut frame = payload("old", vec![(atom("gone"), Val::Null)]);
+    let mut host = TestHost::default();
+    assert_eq!(
+        dispatch(&chain, &mut host, &mut frame),
+        Outcome::Changed,
+        "{:?}",
+        host.logs
+    );
+    let added = (atom("added"), Val::Int(1_200_000_000_000_000_001));
+    assert_eq!(frame, payload("new", vec![added]));
+    assert_eq!(
+        host.logs,
+        [
+            "1200000000000000001 bigint 1200000000000000003",
+            r#"{"id":"1200000000000000001"} 1200000000000000001"#,
+        ]
+    );
+}
+
+#[test]
+fn drop_reply_and_a_wrong_answer() {
+    let chain = plugin(
+        "if (event.type === 'send') return { drop: true };
+         if (event.type === 'rest_request') return { reply: { status: 418, body: { ok: [1, 1.5] } } };
+         return 5;",
+    );
+    let mut host = TestHost::default();
+    let by = || "p".to_string();
+    assert_eq!(
+        chain.send(&mut host, 3, &mut Val::map()),
+        Outcome::Dropped { by: by() }
+    );
+    assert_eq!(
+        chain.rest_request(&mut host, "GET", "/x", None),
+        Outcome::Replied {
+            by: by(),
+            status: 418,
+            body: Some(json(r#"{"ok":[1,1.5]}"#))
+        }
+    );
+    assert_eq!(
+        dispatch(&chain, &mut host, &mut json(r#"{"d":{}}"#)),
+        Outcome::Untouched
+    );
+    assert!(
+        host.logs[0].contains("onEvent must return"),
+        "{:?}",
+        host.logs
+    );
+}
+
+#[test]
+fn an_exception_is_logged_with_its_place_and_the_plugin_goes_on() {
+    let chain = plugin("host.kvSet('n', (host.kvGet('n') ?? 0) + 1);\nevent.payload.author.name;");
+    let mut host = TestHost::default();
+    for _ in 0..30 {
+        dispatch(&chain, &mut host, &mut json(r#"{"d":{}}"#));
+    }
+    assert_eq!(host.kv["n"], Val::Int(30));
+    assert!(chain.stopped("p").is_none());
+    let first = &host.logs[0];
+    assert!(
+        first.contains("TypeError") && first.contains("plugin.js:3"),
+        "{first}"
+    );
+    assert_eq!(
+        host.logs.len(),
+        21,
+        "20 errors and the line that the rest is not logged"
+    );
+}
+
+#[test]
+fn a_call_without_its_right_throws() {
+    let source = "/** @name P @events dispatch */
+        export default { onEvent(event, host) { try { host.kvGet('a') } catch (e) { host.log(e.message) } } }";
+    let (chain, logs, _) = load("p", source);
+    assert_eq!(chain.ids(), ["p"], "{logs:?}");
+    let mut host = TestHost::default();
+    dispatch(&chain, &mut host, &mut json(r#"{"d":{}}"#));
+    assert!(
+        host.logs.iter().any(|l| l.contains("no `kv` right")),
+        "{:?}",
+        host.logs
+    );
+}
+
+#[test]
+fn async_random_and_the_missing_clock() {
+    let chain = plugin(
+        "return (async () => {
+            const n = await Promise.resolve(Math.random());
+            host.log(n >= 0 && n < 1 && n !== Math.random());
+            for (const f of [() => Date.now(), () => new Date()])
+                try { f() } catch (e) { host.log(e.message.slice(0, 21)) }
+            host.log(new Date('2026-12-26T00:00:00Z').getTime() - new Date(0).getTime());
+            if (event.payload.forever) await new Promise(() => {});
+        })();",
+    );
+    let mut host = TestHost::default();
+    dispatch(&chain, &mut host, &mut json(r#"{"d":{}}"#));
+    let clock = "a plugin has no clock";
+    assert_eq!(host.logs, ["true", clock, clock, "1798243200000"]);
+    dispatch(&chain, &mut host, &mut json(r#"{"d":{"forever":true}}"#));
+    assert!(
+        host.logs.last().unwrap().contains("nothing will resolve"),
+        "{:?}",
+        host.logs
+    );
+}
+
+#[test]
+fn an_endless_loop_is_stopped_and_only_that_plugin() {
+    let rt = WasmRuntime::with_limits(WasmLimits {
+        hard_timeout: Duration::from_millis(500),
+        event_timeout: Duration::from_secs(5),
+        ..Default::default()
+    })
+    .unwrap();
+    rt.set_js_engine(common::js_engine().to_vec());
+    let data = TempDir::new();
+    for (id, body) in [("endless", "for (;;);"), ("good", "host.log('ran')")] {
+        let dir = data.0.join("plugins").join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = format!(
+            "/** @name {id} @events dispatch */ export default {{ onEvent(event, host) {{ {body} }} }}"
+        );
+        std::fs::write(dir.join("plugin.js"), source).unwrap();
+    }
+    let chain = Chain::default();
+    let logs = PackageSet::new(rt, data.0.join("plugins")).sync(&chain);
+    assert_eq!(chain.ids(), ["endless", "good"], "{logs:?}");
+    let mut host = TestHost::default();
+    assert_eq!(
+        dispatch(&chain, &mut host, &mut json(r#"{"d":{}}"#)),
+        Outcome::Untouched
+    );
+    assert_eq!(chain.stopped("endless").unwrap().kind, StopKind::Endless);
+    assert!(chain.stopped("good").is_none());
+    assert_eq!(host.logs.last().unwrap(), "ran");
+}
+
+#[test]
+fn deep_recursion_and_too_much_memory_do_not_reach_the_host() {
+    let chain = plugin("const f = () => f(); f();");
+    let mut host = TestHost::default();
+    dispatch(&chain, &mut host, &mut json(r#"{"d":{}}"#));
+    assert!(chain.stopped("p").is_none(), "{:?}", host.logs);
+
+    let chain = plugin("const a = []; for (;;) a.push('x'.repeat(100000) + a.length);");
+    dispatch(&chain, &mut host, &mut json(r#"{"d":{}}"#));
+    let stopped = chain.stopped("p").expect("it still runs");
+    assert_eq!(stopped.kind, StopKind::Memory, "{stopped:?}");
+}
+
+#[test]
+fn what_cannot_run_says_why() {
+    let bad = |source: &str| {
+        let (chain, logs, _) = load("p", source);
+        assert!(chain.ids().is_empty(), "{logs:?}");
+        logs.join("\n")
+    };
+    let e = bad("/** @name P */\nexport default {\n    onEvent(event host) {}\n}");
+    assert!(
+        e.contains("plugin.js: ") && e.contains("SyntaxError"),
+        "{e}"
+    );
+    assert!(e.contains("line 3"), "{e}");
+    let e = bad("/** @name P */\nlet a = 1;");
+    assert!(e.contains("export default"), "{e}");
+    let e = bad("/** @name P */\nmissing();\nexport default { onEvent() {} }");
+    assert!(e.contains("ReferenceError") && e.contains("missing"), "{e}");
+    let e = bad("/** @name P */\nimport x from './x.js';\nexport default { onEvent() {} }");
+    assert!(e.contains("it cannot import others"), "{e}");
+    let e = bad("export default { onEvent() {} }");
+    assert!(e.contains("must start with a comment"), "{e}");
+    let e = bad("/** @name Other */ export default { onEvent() {} }");
+    assert!(e.contains("must equal the folder name"), "{e}");
+}
+
+/// The compiled engine is kept beside `plugins/`; a damaged file is not run but made again.
+#[test]
+fn the_compiled_engine_is_cached_and_a_damaged_cache_is_made_again() {
+    let data = TempDir::new();
+    let dir = data.0.join("plugins/p");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("plugin.js"),
+        "/** @name P */ export default () => {}",
+    )
+    .unwrap();
+    let start = || {
+        let rt = WasmRuntime::new().unwrap();
+        rt.set_js_engine(common::js_engine().to_vec());
+        let chain = Chain::default();
+        let logs = PackageSet::new(rt, data.0.join("plugins")).sync(&chain);
+        assert_eq!(chain.ids(), ["p"], "{logs:?}");
+    };
+    let cached = || {
+        let files: Vec<_> = std::fs::read_dir(data.0.join("cache")).unwrap().collect();
+        assert_eq!(files.len(), 1);
+        files[0].as_ref().unwrap().path()
+    };
+    start();
+    let good = std::fs::read(cached()).unwrap();
+    let time = std::fs::metadata(cached()).unwrap().modified().unwrap();
+    start();
+    assert_eq!(
+        std::fs::metadata(cached()).unwrap().modified().unwrap(),
+        time,
+        "used, not made"
+    );
+
+    let mut damaged = good.clone();
+    let middle = damaged.len() / 2;
+    damaged[middle] ^= 0xff;
+    std::fs::write(cached(), &damaged).unwrap();
+    start();
+    assert!(std::fs::read(cached()).unwrap() != damaged);
+}
+
+#[test]
+fn a_plugin_toml_beside_plugin_js_wins() {
+    let data = TempDir::new();
+    let dir = data.0.join("p");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("plugin.js"), "/** @name P */").unwrap();
+    assert!(manifest_text(&dir).unwrap().contains("id = \"p\""));
+    std::fs::write(dir.join("plugin.toml"), "id = \"q\"").unwrap();
+    assert_eq!(manifest_text(&dir).unwrap(), "id = \"q\"");
+}
