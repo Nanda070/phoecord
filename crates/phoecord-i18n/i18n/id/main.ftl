@@ -255,6 +255,7 @@ plugin-desc-image_link = Tidak pernah menyembunyikan link gambar di pesan, walau
 plugin-desc-no_system_badge = Tanpa badge belum dibaca di tombol taskbar atau ikon tray (Windows, perlu restart)
 plugin-desc-plain_folder_icon = Folder tertutup digambar sebagai ikon folder berwarna alih-alih tumpukan ikon server kecil (Phoenix, perlu restart)
 plugin-desc-horizontal_server_list = Daftar server berjajar di atas atau bawah jendela alih-alih di sisi kiri (Phoenix, perlu restart)
+plugin-desc-better_folders = Folder server yang terbuka menampilkan servernya di kolom tersendiri di samping daftar server (Phoenix, perlu restart)
 plugin-desc-sticker_server_icons = Picker sticker menampilkan ikon server pada bagian yang dibiarkan kosong oleh Discord (Phoenix, perlu restart)
 plugin-desc-mention_avatars = Avatar pengguna tampil di samping @mention mereka pada pesan (Phoenix, perlu restart)
 plugin-desc-no_mosaic = Gambar pada pesan tersusun ke bawah satu per satu alih-alih grid (Phoenix, perlu restart)
