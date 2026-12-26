@@ -4,6 +4,8 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [1.6.4] - 2026-12-26
+
 ### Added
 
 - A plugin can be one plain `.js` file with no build step: "Add plugin" and `phoecord install` take it, show the events and rights its header asks for, and run it in the same sandbox as other packages. A link that ends in `.js` works too, also in the catalog. On Linux and macOS such plugins start about 3 seconds after PhoeCord, on Windows only the first time. Not on Android yet. How to write one: `docs/plugins/javascript.md`.
