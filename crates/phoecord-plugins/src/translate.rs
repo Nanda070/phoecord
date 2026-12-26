@@ -1276,7 +1276,50 @@ fn restore_markdown(text: &str, originals: &[String]) -> Option<String> {
     Some(out)
 }
 
-/// Send several text spans in one request. Split a batch if the provider merges lines.
+fn numbered_spans(spans: &[&str]) -> String {
+    use std::fmt::Write as _;
+    let mut request = String::new();
+    for (index, span) in spans.iter().enumerate() {
+        if index != 0 {
+            request.push('\n');
+        }
+        write!(&mut request, "[{}] {span}", index + 1).expect("write to string");
+    }
+    request
+}
+
+/// Recover each numbered span even if the provider joins or wraps lines.
+fn read_numbered_spans(reply: &str, count: usize) -> Option<Vec<String>> {
+    static LABEL: OnceLock<regex::Regex> = OnceLock::new();
+    let label = LABEL
+        .get_or_init(|| regex::Regex::new(r"\[[ \t]*([0-9]+)[ \t]*\]").expect("static span label"));
+    let mut spans = Vec::new();
+    let mut start = 0;
+    for (index, capture) in label.captures_iter(reply).enumerate() {
+        let token = capture.get(0)?;
+        let text = &reply[start..token.start()];
+        if capture[1].parse::<usize>().ok()? != index + 1 || index >= count {
+            return None;
+        }
+        if index == 0 {
+            if !text.trim().is_empty() {
+                return None;
+            }
+        } else {
+            spans.push(text.split_whitespace().collect::<Vec<_>>().join(" "));
+        }
+        start = token.end();
+    }
+    spans.push(
+        reply[start..]
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
+    );
+    (start != 0 && spans.len() == count).then_some(spans)
+}
+
+/// Send several text spans in one request. Split a batch if its labels are lost.
 fn translate_span_batches(
     mut spans: &[&str],
     mut translate: impl FnMut(&str) -> Option<String>,
@@ -1290,7 +1333,7 @@ fn translate_span_batches(
         let count = spans
             .iter()
             .take_while(|span| {
-                bytes += span.len() + 1;
+                bytes += span.len() + 8;
                 bytes <= MAX_BATCH_BYTES
             })
             .count()
@@ -1300,16 +1343,35 @@ fn translate_span_batches(
         let mut batches = vec![batch];
         while let Some(batch) = batches.pop() {
             budget = budget.checked_sub(1)?;
-            let reply = translate(&batch.join("\n"))?;
-            let lines: Vec<_> = reply.lines().map(str::trim).collect();
-            if lines.len() == batch.len() {
+            let lines = if let [span] = batch {
+                let reply = translate(span)?;
+                Some(vec![reply.split_whitespace().collect::<Vec<_>>().join(" ")])
+            } else {
+                let reply = translate(&numbered_spans(batch))?;
+                read_numbered_spans(&reply, batch.len())
+            };
+            if let Some(mut lines) = lines {
+                if batch.len() > 1 {
+                    // The provider can move words into an adjacent slot and leave one empty.
+                    // Re-translate only that slot and its neighbors to avoid duplicate words.
+                    let empty: Vec<_> = lines.iter().map(String::is_empty).collect();
+                    for (index, line) in lines.iter_mut().enumerate() {
+                        let first = index.saturating_sub(1);
+                        let last = (index + 2).min(batch.len());
+                        if empty[first..last].contains(&true) {
+                            budget = budget.checked_sub(1)?;
+                            let reply = translate(batch[index])?;
+                            *line = reply.split_whitespace().collect::<Vec<_>>().join(" ");
+                        }
+                    }
+                }
                 if lines
                     .iter()
                     .any(|line| line.is_empty() || !plain_text_part(line))
                 {
                     return None;
                 }
-                translated.extend(lines.into_iter().map(str::to_owned));
+                translated.extend(lines);
             } else if batch.len() > 1 {
                 let (head, tail) = batch.split_at(batch.len() / 2);
                 batches.extend([tail, head]);
@@ -3367,7 +3429,7 @@ mod tests {
                 )
                 .answer_fetch(
                     "GET",
-                    &url("en", "ru", "Check%20on%0Ain"),
+                    &url("en", "ru", &encode_component("[1] Check on\n[2] in")),
                     200,
                     r#"{"translation":"Загляните в","sourceLanguage":"en"}"#,
                 )
@@ -3422,7 +3484,7 @@ mod tests {
         for replacement in ["<@123>", "# Heading", "**added**"] {
             assert!(
                 translate_markup_parts("Hello **World**", &markup, &labels, |_| {
-                    Some(format!("{replacement}\nWorld"))
+                    Some(format!("[1] {replacement} [2] World"))
                 })
                 .is_none()
             );
@@ -3463,8 +3525,13 @@ mod tests {
         }
         let (model, p) = with_model();
         model.show_in_rows();
-        let result = serde_json::json!({"translation":translated.join("\n"),"sourceLanguage":"en"})
-            .to_string();
+        let output: Vec<_> = translated.iter().map(String::as_str).collect();
+        let result = serde_json::json!({
+            "translation": numbered_spans(&output).replace('\n', " "),
+            "sourceLanguage": "en"
+        })
+        .to_string();
+        let input: Vec<_> = spans.iter().map(String::as_str).collect();
         let mut host = Rec::default()
             .answer_fetch(
                 "GET",
@@ -3474,7 +3541,7 @@ mod tests {
             )
             .answer_fetch(
                 "GET",
-                &url("en", "ru", &encode_component(&spans.join("\n"))),
+                &url("en", "ru", &encode_component(&numbered_spans(&input))),
                 200,
                 &result,
             );
@@ -3488,6 +3555,76 @@ mod tests {
             host.dispatched[0].str_at(&["d", "content"]),
             Some(expected.as_str())
         );
+    }
+
+    #[test]
+    fn span_labels_survive_merged_and_wrapped_lines_without_guessing_order() {
+        assert_eq!(
+            read_numbered_spans("[1] A long\nline. [ 2 ] May 30. [3] The rest.", 3),
+            Some(vec![
+                "A long line.".into(),
+                "May 30.".into(),
+                "The rest.".into()
+            ])
+        );
+        for reply in [
+            "Intro [1] One [2] Two",
+            "[1] One [1] Duplicate [2] Two",
+            "[2] Two [1] One",
+            "[1] One",
+            "One\nTwo",
+        ] {
+            assert!(read_numbered_spans(reply, 2).is_none());
+        }
+    }
+
+    #[test]
+    fn a_formatted_announcement_replaces_when_the_batch_comes_back_on_one_line() {
+        let raw = "See (https://discord.com/channels/1/2/3) on **May 30**. The update follows.\n\n**Edit:** More news.\n<@&4>";
+        let first = "See (__PC0__ on __PC1__May 30__PC2__. The update follows.__PC3____PC4__Edit:__PC5__ More news.__PC6____PC7__";
+        let batch =
+            "[1] See (\n[2] on\n[3] May 30\n[4] . The update follows.\n[5] Edit:\n[6] More news.";
+        let expected = "См. (https://discord.com/channels/1/2/3) от **30 мая**. Далее обновление.\n\n**Дополнение:** Скоро будут новости.\n<@&4>";
+        let (model, p) = with_model();
+        model.show_in_rows();
+        let mut host = Rec::default()
+            .answer_fetch(
+                "GET",
+                &url("auto", "ru", &encode_component(first)),
+                200,
+                r#"{"translation":"См. объявление 30 мая. __PC7__","sourceLanguage":"en"}"#,
+            )
+            .answer_fetch(
+                "GET",
+                &url("en", "ru", &encode_component(batch)),
+                200,
+                r#"{"translation":"[1] См. ( [2] [3] от 30 мая [4] . Далее обновление. [5] Дополнение: [6] Скоро будут новости.","sourceLanguage":"en"}"#,
+            )
+            .answer_fetch(
+                "GET",
+                &url("en", "ru", &encode_component("See (")),
+                200,
+                r#"{"translation":"См. (","sourceLanguage":"en"}"#,
+            )
+            .answer_fetch(
+                "GET",
+                &url("en", "ru", "on"),
+                200,
+                r#"{"translation":"от","sourceLanguage":"en"}"#,
+            )
+            .answer_fetch(
+                "GET",
+                &url("en", "ru", "May%2030"),
+                200,
+                r#"{"translation":"30 мая","sourceLanguage":"en"}"#,
+            );
+        host.settings
+            .insert("receivedOutput".into(), Val::Str("ru".into()));
+        let source = serde_json::json!({"id":"5","channel_id":"8","content":raw}).to_string();
+        gateway(&p, &mut host, "MESSAGE_CREATE", &source);
+        click(&p, &mut host, 5);
+        assert_eq!(host.fetch_calls.len(), 5);
+        assert_eq!(host.dispatched[0].str_at(&["d", "content"]), Some(expected));
     }
 
     #[test]
