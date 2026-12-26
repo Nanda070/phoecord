@@ -198,6 +198,7 @@ Release binaries are not code-signed (no publisher certificate; only `SHA256SUMS
 ## 3e. A release run failed
 
 - `tag matches Cargo.toml` failed: the tag and `[workspace.package] version` differ. Delete the tag, merge a version bump, tag again.
+- CI on `main` is red after a version bump with "cannot update the lock file": the bump also belongs in `examples/hello-plugin/Cargo.lock` and `crates/phoecord-plugin-runtime/tests/sdk-guest/Cargo.lock` (`phoecord-plugin-sdk` and `phoecord-plugin-sdk-macros`). Do not tag before that is merged and green.
 - A build or installer job failed: nothing was published (publishing waits for every job). Fix on `main`, delete the tag and push it again.
 - `publish the release` failed after the release was created: delete the half-made release on GitHub, then re-run the failed job.
 
