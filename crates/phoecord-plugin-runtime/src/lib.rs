@@ -3,6 +3,7 @@
 //! Today it drives native plugins (`phoecord-plugins`). The WASM backend (wasmtime + a WIT world that
 //! mirrors `phoecord_core::plugin`) plugs in behind the same [`Chain`] (docs/ROADMAP.md, milestone 1.3).
 
+pub mod js;
 pub mod package;
 mod secrets;
 pub mod wasm;
