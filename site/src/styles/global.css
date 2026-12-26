@@ -704,7 +704,8 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .home .home-rest { display: none; }
   .foot-discord { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; padding: 20px; border-radius: 16px; background: var(--discord); }
   .foot-discord p { margin: 0; max-width: none; color: var(--on-discord-muted); }
-  .fire-switch { right: 12px; bottom: calc(92px + env(safe-area-inset-bottom)); }
+  /* Beside the bird, never over the buttons; it scrolls away with the first screen. */
+  .fire-switch { position: absolute; right: 12px; top: 76px; bottom: auto; }
   .footer { margin-top: 56px; }
   .footer-inner { flex-direction: column; }
 
