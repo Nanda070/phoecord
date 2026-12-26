@@ -1,0 +1,24 @@
+# The JavaScript engine of `.js` plugins: one component that runs any plugin's source.
+# Its own workspace, not a member of the PhoeCord workspace (built for wasm32-wasip2).
+[package]
+name = "phoecord-js-engine"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+boa_engine = { version = "0.22", default-features = false }
+wit-bindgen = "0.46"
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
