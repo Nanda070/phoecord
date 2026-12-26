@@ -21,12 +21,12 @@ Visual plugins and panels are in scope, not only network ones: every 🎨 plugin
 |:---|:---|---:|
 | 🌐 Network | Done fully in the proxy; works on today's Discord and on Phoenix | 41 |
 | 🌐 + 🎨 | The data part in the proxy, the on-screen part with UI hooks | 48 |
-| 🎨 UI | Needs hooks into the client's own code | 105 |
+| 🎨 UI | Needs hooks into the client's own code | 106 |
 | 🖌️ Theme | Done by the theme engine (palette, spacing) | 1 |
 | ♻️ Replaced | PhoeCord or Discord does it in another form | 8 |
 | ⛔ N/A | Web-only, DevTools-only, Vencord internals or out of scope | 17 |
 
-Total: 220 rows in the four tables below: 167 under "Vencord plugins" (a few of them are PhoeCord's own, marked "not a Vencord plugin"), 4 Vencord core modules, 10 userplugins and 39 other desktop plugins. They do not count the 14 plugins under "Removed" or the one under "Archived".
+Total: 221 rows in the four tables below: 168 under "Vencord plugins" (a few of them are PhoeCord's own, marked "not a Vencord plugin"), 4 Vencord core modules, 10 userplugins and 39 other desktop plugins. They do not count the 13 plugins under "Removed" or the one under "Archived".
 
 **Since** is the release a plugin came with (`1.0.0` for everything v1.0 had, "—" for what is not built, replaced or not applicable); a plugin that was removed and came back has the release it came back in.
 
@@ -40,6 +40,7 @@ Total: 220 rows in the four tables below: 167 under "Vencord plugins" (a few of 
 | AlwaysExpandRoles | Expand the role list in profile popouts | 🎨 UI | 1.0.0 | done (3.2.3): `always_expand_roles`: every role is shown in a profile popout with no "View All Roles" button. It was seen not working on 2026-12-09 and has not been checked since |
 | AlwaysTrust | Skip untrusted-domain and suspicious-file warnings | 🎨 UI | 1.0.0 | done: 2.3.20: not on the Plugins page: switched on in `config.toml`, section `[plugins.always_trust]` (`enabled`, then `domain` on, `file` on, `protocol` off), off by default, needs a restart. Found on Windows and on Linux; a part that is not found on your client build is left off. Not checked live |
 | AnonymiseFileNames | Anonymise uploaded file names | 🌐 Network | 1.0.0 | done (cloud uploads; from the reference mod: `prefix` setting, edits of messages, original name dropped from `title`, strictly increasing timestamps; Vencord's per-file toggle button is not ported, the reference mod has none either) |
+| BetterFolders | An open server folder in a column of its own beside the server list | 🎨 UI | 1.6.4 | done (4.5.4, `better_folders`, off by default, needs a restart; not seen live yet): opening a folder puts its servers in a second column, which goes when no folder is open. Vencord's settings: `sidebar` (on), `closeAllFolders`, `closeAllHomeButton`, `closeOthers`, `closeServerFolder`, `forceOpen`, `keepIcons` (off), `showFolderIcon` (0 never, 1 always, the default, 2 with more than one folder open). With HorizontalServerList there is no column, as the row shows an open folder's servers beside it; the settings that open and close folders work. CollapsibleUI hides the column with the server list. Not ported: `sidebarAnim`, the column opens at once. Windows x64 and Linux x86-64 (not tried on Linux) |
 | BetterGifAltText | GIF alt text from tags or file name | 🌐 Network | 1.0.0 | ✅ P.47 (`better_gif_alt_text`): a GIF attachment without alt text gets `GIF - <name>`, made from the file name as Vencord makes it, also in history and forwarded messages; a name that says nothing without its digits (`image0.gif`) is given whole (4.5.2). A bare link to a GIF on Discord's CDN gets it too, not seen live. Not ported: Tenor's and the GIF picker's GIFs, whose links have no file name to use. Not on record whether a screen reader reads it |
 | BetterGifPicker | Open the GIF picker on favourites | 🎨 UI | 1.1.1 | ✅ done (P.27): `better_gif_picker`, off by default, needs a restart, no settings: the GIF picker opens on your favourites; Back still goes to the front page, and search and categories work as before. Seen live on Windows. Linux x86-64: not seen live |
 | BetterRoleContext | Copy colour, edit role, view icon in role menus | 🎨 UI | 1.5.6 | ✅ `better_role_context`, off by default, needs a restart, Windows and Linux x64: a role's menu in a profile gets Edit Role, Copy Role Color and View Role Icon (`roleIconFileFormat`); a role mention's menu gets the colour and the icon. Not ported: View Role Members and a menu on member list headers. On Linux there is no Edit Role in a profile and the icon opens in PhoeCord's own window; Linux not seen live |
@@ -307,7 +308,6 @@ Plugins that were built and are gone (owner's rulings): no code, no settings, no
 | localDevBadges | Show staff and developer badges on your own profile, locally only | 2026-12-12 | (owner's ruling, 2026-12-12, "удали"): the plugin and its three settings are deleted |
 | ServerInfo | Server info view | 2026-12-12 | (owner's ruling, 2026-12-12, "удали плагин"): the plugin, `/phoecord serverinfo` and the server window are deleted |
 | AutoDNDWhilePlaying | Set your status automatically while a game runs | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить" (translated: "delete")): the plugin and its settings are deleted |
-| BetterFolders | Server folders in their own sidebar | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить" (translated: "delete")): the plugin and its settings are deleted. It comes back as an own column (4.5.4) |
 | BlurNSFW | Blur NSFW attachments until hovered | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить" (translated: "delete")): the plugin and its settings are deleted |
 | CollapseChannels | Keep the channel column at a fixed, narrow width | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить" (translated: "delete")): the plugin and its settings are deleted |
 | CustomIdle | Change or disable auto-idle | 2026-12-13 | (owner's ruling, 2026-12-13, "удалить" (translated: "delete")): the plugin and its settings are deleted |

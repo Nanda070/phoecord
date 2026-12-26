@@ -6,6 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- **BetterFolders** is back, now as in Vencord: an open server folder shows its servers in a column of its own beside the server list, and the column goes when no folder is open. Vencord's settings close the other folders when you open one, close all on Home or on a server without a folder, open a server's folder when you go to it, and more. Off by default, needs a restart of Discord. With HorizontalServerList on there is no column: the row shows an open folder's servers itself.
 - phoecord.dev: three new guides in English, Russian and Turkish: deleted messages with MessageLogger, the plugins for Discord Phoenix by what you want to do, and channel tabs with bookmarks.
 - NoServerEmojis: `shownEmojis` = "Unicode emoji and the current server's emoji" now works on Windows. After `:` the list shows the emoji of the server the channel is in; in a direct message it shows none of a server's. Needs a restart of Discord.
 - Indonesian (`id`): all built-in plugin strings (settings, menus, windows, notifications, and command answers), plus Android's `/phoecord toggle` restart hint.
