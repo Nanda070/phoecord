@@ -38,7 +38,17 @@ fn start(plugins: &std::path::Path) -> (Chain, PackageSet, Duration) {
     let mut set = PackageSet::new(rt, plugins.to_path_buf());
     let started = Instant::now();
     set.sync(&chain);
+    let returned = started.elapsed();
+    wait(&chain);
+    println!("  the start itself waited {returned:.1?}");
     (chain, set, started.elapsed())
+}
+
+/// Until every plugin runs: the first one compiles the engine on a thread of its own.
+fn wait(chain: &Chain) {
+    while chain.ids().iter().any(|id| chain.is_waiting(id)) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 fn events(label: &str, chain: &Chain, frame: &Val, n: usize) {
@@ -102,6 +112,7 @@ fn main() {
         let chain = Chain::default();
         let mut set = PackageSet::new(rt.clone(), plugins);
         set.sync(&chain);
+        wait(&chain);
         events(label, &chain, frame, n);
     };
     run("message, does nothing", "", &frame, 5000);
@@ -118,13 +129,14 @@ fn main() {
 
     // How big a frame fits in the memory limit (the READY of an account in many servers has MBs).
     let one = frame.get("d").unwrap().clone();
-    for n in [250, 500, 1000, 2000, 4000] {
+    for n in [250, 500, 1000, 1250, 1500, 2000, 4000] {
         let data = common::TempDir::new();
         let plugins = data.0.join("plugins");
         write(&plugins, "p", "");
         let mut set = PackageSet::new(rt.clone(), plugins);
         let chain = Chain::default();
         set.sync(&chain);
+        wait(&chain);
         let mut big = frame.clone();
         big.set("d", Val::map());
         big.get_mut("d")
@@ -134,9 +146,10 @@ fn main() {
         let started = Instant::now();
         chain.dispatch(&mut host, "READY", &mut big, &mut Vec::new());
         println!(
-            "a frame of {n} messages, {} KB: {:.0?}, stopped: {:?}",
+            "a frame of {n} messages, {} KB: {:.0?}, left out: {}, stopped: {:?}",
             n * MESSAGE.len() / 1024,
             started.elapsed(),
+            host.logs.iter().any(|l| l.contains("too big")),
             chain.stopped("p").map(|s| s.kind)
         );
     }
