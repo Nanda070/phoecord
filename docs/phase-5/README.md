@@ -6,12 +6,12 @@ It began on 25.12.2026 as a trial: does PhoeCord's code run inside Discord Phoen
 
 ## Status
 
-25.12.2026: **17 tasks, 15 closed.** 5.1.1 and 5.1.2 are answered; 5.1.3 (loader, patcher) and 5.2.1 (the shared code for Android) are built. 26.12.2026: **it works in an emulator.** Inside Phoenix 359.24 (Android 15, arm64, on an Apple Silicon Mac) the loader starts, the hooks are in, NoTrack answers `/science` and MessageLogger keeps deleted messages. What only a phone can tell is left of 5.1.4: nobody has run it on a real phone with Phoenix yet. **The trial ended with a yes**: stage 5.4 is the way to a version for users.
+25.12.2026: **18 tasks, 15 closed.** 5.1.1 and 5.1.2 are answered; 5.1.3 (loader, patcher) and 5.2.1 (the shared code for Android) are built. 26.12.2026: **it works in an emulator.** Inside Phoenix 359.24 (Android 15, arm64, on an Apple Silicon Mac) the loader starts, the hooks are in, NoTrack answers `/science` and MessageLogger keeps deleted messages. What only a phone can tell is left of 5.1.4: nobody has run it on a real phone with Phoenix yet. **The trial ended with a yes**: stage 5.4 is the way to a version for users.
 
 ## Decisions
 
 - Same repository, own crates and own branches. Code shared with the desktop is changed only after asking me, and nothing of Phase 5 goes into 1.6.0.
-- Android only (arm64, Android 9 or later). iOS is not part of the trial.
+- Android only (arm64, Android 9 or later). iOS was not part of the trial; whether it can work is 5.5.1, since 26.12.2026.
 - No ready Discord APK in our releases or anywhere else of ours: the user's own copy is patched on the user's side.
 - 1.6.2 carries Android as an ordinary beta, without a run on a real phone. It needs Discord Phoenix, and so Nitro; 5.1.5, which ends that, comes with 1.6.3.
 - Beside the normal Discord the app is `dev.phoecord.discord`, with the label "PhoeCord".
@@ -77,3 +77,9 @@ From the trial to something a user can install.
 | **5.4.6** | A new Discord build on Android: how we notice it, what is checked, what a user sees when we do not know the build yet | matvee | ✅ closed (2026-12-26): the check, its command and the installer ([`ai/android-new-build.md`](ai/android-new-build.md)); a message on the phone is for later |
 | **5.4.7** | The guide, the FAQ and the site in three languages, and the first release with Android in it | Nanda | ✅ closed (2026-12-26): the guide, the wiki topic and the FAQ, out with 1.6.2 (#1396) |
 | **5.4.8** | Installing without a computer: a page of phoecord.dev, opened on the phone, patches Discord in the browser and gives back one APK, beside the normal Discord or instead of it. Everybody has a signing key of their own, and Discord's signature is checked before patching | Nanda | ✅ closed (2026-12-26): phoecord.dev/android (#1426). Beside the normal Discord it starts in the emulator; instead of it was not tried ([`ai/android-web-patcher.md`](ai/android-web-patcher.md)) |
+
+### Stage 5.5. iOS
+
+| Task | What | Who | Status |
+|:--|:--|:--|:--|
+| **5.5.1** | Can PhoeCord work in Discord for iPhone: is Phoenix in the app, is there a bridge as on Android, how our code gets in, which hooks iOS leaves without a jailbreak, what a user has to do. The answer: go on or stop, in `ai/ios-facts.md` | jinjer | open |
