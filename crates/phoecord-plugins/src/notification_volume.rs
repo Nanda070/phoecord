@@ -28,7 +28,7 @@ impl NotificationVolume {
     pub fn new() -> NotificationVolume {
         let mut m = Manifest::new(
             PLUGIN_ID,
-            "NotificationVolume",
+            "Sound Control",
             env!("CARGO_PKG_VERSION"),
             "Turn down notifications, call tones and other app sounds, apart from voices",
         );
