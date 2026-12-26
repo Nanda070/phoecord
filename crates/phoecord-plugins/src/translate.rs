@@ -1179,12 +1179,18 @@ fn push_plain_inline(out: &mut String, text: &str) {
     }
 }
 
+struct InlineCandidate {
+    text: String,
+    automatic: bool,
+}
+
 /// Keep heading markers confirmed by the original. Other card text stays inert.
-fn inline_card_text(original: &str, text: &str) -> Option<String> {
+fn inline_card_text(original: &str, text: &str) -> Option<InlineCandidate> {
     let text = row_text(text);
     let level = |line: &str| heading(line).map(|(marker, _)| marker.len());
     let keep_headings = !original.contains("```")
         && !text.contains("```")
+        && original.lines().any(|line| heading(line).is_some())
         && original
             .lines()
             .filter_map(level)
@@ -1198,7 +1204,10 @@ fn inline_card_text(original: &str, text: &str) -> Option<String> {
             push_plain_inline(&mut out, line);
         }
     }
-    fits_message(&out).then_some(out)
+    fits_message(&out).then_some(InlineCandidate {
+        text: out,
+        automatic: keep_headings,
+    })
 }
 
 /// Recover a plain post with headings when the translated lines still match the source layout.
@@ -1734,15 +1743,21 @@ impl Translate {
             .get(&id)
             .and_then(|c| c.author)
             .is_some_and(|author| host.self_ids().contains(&author));
-        let rendered = whole.filter(|_| inline && !own);
-        let native = local && rendered.is_some();
-        let candidate = rendered.or_else(|| {
-            if inline && !own {
-                inline_card_text(&raw, &result.as_ref().ok()?.text)
-            } else {
-                None
-            }
-        });
+        let candidate = if inline && !own {
+            whole
+                .map(|text| InlineCandidate {
+                    text,
+                    automatic: true,
+                })
+                .or_else(|| inline_card_text(&raw, &result.as_ref().ok()?.text))
+        } else {
+            None
+        };
+        let native = local
+            && candidate
+                .as_ref()
+                .is_some_and(|candidate| candidate.automatic);
+        let candidate = candidate.map(|candidate| candidate.text);
         let shown = match &result {
             Ok(tr) => MessageTranslation::Translated {
                 native,
@@ -3405,29 +3420,81 @@ mod tests {
     fn manual_inline_preserves_only_headings_confirmed_by_the_source() {
         let original = "## Heading\nOne paragraph.";
         let card = "## Заголовок\nДва\nабзаца";
-        assert_eq!(inline_card_text(original, card).as_deref(), Some(card));
+        let rendered = inline_card_text(original, card).unwrap();
+        assert_eq!(rendered.text, card);
+        assert!(rendered.automatic);
         assert!(
             inline_card_text("No heading", card)
                 .unwrap()
+                .text
                 .starts_with("\\#\\# ")
         );
         let extra = "## Заголовок\n## Лишний заголовок";
         assert!(
             inline_card_text(original, extra)
                 .unwrap()
+                .text
                 .starts_with("\\#\\# ")
         );
         let indented = " ## Indented text";
         assert!(
             inline_card_text(indented, indented)
                 .unwrap()
+                .text
                 .starts_with(" \\#\\# ")
         );
         let code = "```\n## In a code block\n```";
-        assert!(inline_card_text(code, code).unwrap().contains("\\#\\#"));
+        let rendered = inline_card_text(code, code).unwrap();
+        assert!(rendered.text.contains("\\#\\#"));
+        assert!(!rendered.automatic);
         assert!(
             restore_heading_layout(original, "## Заголовок\n@everyone", plain_text_part).is_none()
         );
+    }
+
+    #[test]
+    fn a_post_with_matching_headings_can_replace_even_if_paragraphs_changed() {
+        let raw = "## Heading\nParagraph.\n\n@everyone";
+        let request = "__PC0__Heading__PC1__Paragraph.__PC2____PC3__";
+        let result = "## Заголовок\nПервый абзац\n\nВторой абзац\n__PC3__";
+        let expected = "## Заголовок\nПервый абзац\n\nВторой абзац\n@\u{200b}everyone";
+        for automatic in [true, false] {
+            let (model, p) = with_model();
+            model.show_in_rows();
+            let mut host = Rec::default().answer_fetch(
+                "GET",
+                &url("auto", "en", &encode_component(request)),
+                200,
+                &serde_json::json!({"translation":result,"sourceLanguage":"en"}).to_string(),
+            );
+            host.settings
+                .insert("replaceText".into(), Val::Bool(automatic));
+            let source = serde_json::json!({"id":"5","channel_id":"8","content":raw}).to_string();
+            gateway(&p, &mut host, "MESSAGE_CREATE", &source);
+            click(&p, &mut host, 5);
+            if !automatic {
+                assert!(host.dispatched.is_empty());
+                p.on_event(
+                    &mut host,
+                    Event::Ui(UiEvent::MenuAction {
+                        entry: MENU_SHOW_INLINE,
+                        channel_id: 8,
+                        message_id: 5,
+                    }),
+                );
+            }
+            assert_eq!(host.dispatched[0].str_at(&["d", "content"]), Some(expected));
+            p.on_event(
+                &mut host,
+                Event::Ui(UiEvent::MenuAction {
+                    entry: MENU_DISMISS,
+                    channel_id: 8,
+                    message_id: 5,
+                }),
+            );
+            assert_eq!(host.dispatched[1].str_at(&["d", "content"]), Some(raw));
+            assert_eq!(host.fetch_calls.len(), 1);
+        }
     }
 
     #[test]
