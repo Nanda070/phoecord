@@ -60,7 +60,7 @@ fn a_package_installed_from_the_tab_runs_at_once_and_goes_on_remove() {
     let src = t.path().join("picked");
     write_package(&src);
     let store = packages::store(&data, &config);
-    let c = packages::stage(&store, &src).expect("the guest stages");
+    let c = packages::stage(&store, &src, || {}).expect("the guest stages");
     let tr = phoecord_i18n::Localizer::new("en");
     let ui = packages::localized(&tr);
     assert_eq!(packages::confirm(&c, &ui).title, "Install Tab guest?");

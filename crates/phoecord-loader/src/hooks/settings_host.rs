@@ -1210,7 +1210,14 @@ impl Host {
             (self.log)(&format!("settings page: package not installed ({why})"));
             dialogs::tell(&tr.t("phoenix-settings-install-failed"), &why);
         };
-        let candidate = match packages::stage(&store, &path) {
+        // The dialogs are the system's own and wait for an answer, so this is a toast.
+        let checking = tr.t("plugin-check-first-js");
+        let first_js = move || {
+            let overlay = crate::hooks::overlay::shared();
+            let mut overlay = overlay.lock().unwrap_or_else(PoisonError::into_inner);
+            overlay.toast("PhoeCord", &checking);
+        };
+        let candidate = match packages::stage(&store, &path, first_js) {
             Ok(c) => c,
             Err(e) => return failed(&e),
         };

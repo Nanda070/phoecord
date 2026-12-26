@@ -771,6 +771,7 @@ cli-install-sees = It will see:
 cli-install-can = It can:
 cli-install-connects = It can connect to:
 cli-install-replaces = Replaces the installed version { $version }.
+plugin-check-first-js = Checking the plugin. The first .js plugin can take a few seconds.
 cli-install-link-warning = This package is not from the catalog, so nobody reviewed it and its hash is not checked. Install plugins only from people you trust.
 cli-install-confirm = Install { $name }? [y/N]
 cli-install-declined = Not installed.

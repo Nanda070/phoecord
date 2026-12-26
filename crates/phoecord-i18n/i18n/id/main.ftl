@@ -771,6 +771,7 @@ cli-install-sees = Akan melihat:
 cli-install-can = Dapat melakukan:
 cli-install-connects = Dapat terhubung ke:
 cli-install-replaces = Mengganti versi terpasang { $version }.
+plugin-check-first-js = Memeriksa plugin. Plugin .js pertama bisa memakan waktu beberapa detik.
 cli-install-link-warning = Paket ini bukan dari katalog, jadi tidak ada yang meninjau dan hash-nya tidak diperiksa. Pasang plugin hanya dari orang yang kamu percaya.
 cli-install-confirm = Pasang { $name }? [y/N]
 cli-install-declined = Tidak dipasang.

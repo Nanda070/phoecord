@@ -770,6 +770,7 @@ cli-install-sees = Verá:
 cli-install-can = Puede:
 cli-install-connects = Puede conectarse a:
 cli-install-replaces = Sustituye a la versión instalada { $version }.
+plugin-check-first-js = Comprobando el plugin. El primer plugin .js puede tardar unos segundos.
 cli-install-link-warning = Este paquete no es del catálogo, así que nadie lo ha revisado y no se comprueba su hash. Instala plugins solo de personas de confianza.
 cli-install-confirm = ¿Instalar { $name }? [s/N]
 cli-install-declined = No instalado.
