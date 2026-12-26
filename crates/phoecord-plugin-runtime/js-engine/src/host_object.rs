@@ -221,6 +221,9 @@ const CALLS: &[(&str, usize, NativeFunctionPointer)] = &[
     ("requestQuery", 0, |_, _, _| {
         Ok(host::request_query().map_or(JsValue::undefined(), |q| js_string!(q.as_str()).into()))
     }),
+    ("nowMs", 0, |_, _, _| {
+        Ok(JsValue::new(host::now_ms() as f64))
+    }),
 ];
 
 pub fn build(context: &mut Context) -> JsObject {

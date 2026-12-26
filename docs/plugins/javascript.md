@@ -2,7 +2,7 @@
 
 A plugin can be one plain `.js` file: no Node.js, no build step, no `plugin.toml`. PhoeCord carries a small JavaScript engine and runs the file in the same sandbox as every other package.
 
-**Status: a prototype.** It works in builds made with `PHOECORD_JS_ENGINE` (see [Building](#building)); released PhoeCord builds do not have the engine yet and say so when they meet a `.js` plugin.
+It works on Windows, Linux and macOS, in every PhoeCord build made with the engine, which the released ones after 1.6.3 are. An older PhoeCord says that the file is not a PhoeCord plugin. On Android no plugin packages run yet, neither `.js` nor WASM: PhoeCord writes their names to its log and leaves them out.
 
 Back to the [index](README.md).
 
@@ -19,7 +19,7 @@ export default {
 };
 ```
 
-Install it like any package: pick the file in "Add plugin", or `phoecord install hello.js`. PhoeCord shows the events and rights the header asks for, and after your yes keeps the file as `plugins/<id>/plugin.js`. Edit that file and save: PhoeCord reloads it at once. A complete example is [`examples/hello-plugin-js`](../../examples/hello-plugin-js/plugin.js).
+Install it like any package: pick the file in "Add plugin", or `phoecord install hello.js`, or `phoecord install https://.../hello.js` (a link that ends in `.js`). The [catalog](publishing.md) takes such a link too. PhoeCord shows the events and rights the header asks for, and after your yes keeps the file as `plugins/<id>/plugin.js`. Edit that file and save: PhoeCord reloads it at once. A complete example is [`examples/hello-plugin-js`](../../examples/hello-plugin-js/plugin.js).
 
 ## The header
 
@@ -77,21 +77,32 @@ Payloads are ordinary objects, arrays, strings and numbers.
 
 ## The `host` object
 
-The functions of [`wit/phoecord.wit`](../../wit/phoecord.wit) in camelCase: `log`, `setting`, `kvGet`, `kvSet`, `selfId`, `notify`, `emitSend`, `emitDispatch`, `guildEmojis`, `channelGuild`, `rest(method, route, body)`, `restFiles(method, route, payload, files)`, `pluginEnabled`, `setPluginEnabled`, `appendData`, `t`, `schedule(ms, tag)`, `cancelSchedule`, `requestQuery`. `fetch(url, { method, headers, body })` returns `{ status, body, text, headers, bytes }` directly. A missing value is `undefined`; a refused call throws. Use them inside `onEvent`, not while the file loads.
+The functions of [`wit/phoecord.wit`](../../wit/phoecord.wit) in camelCase: `log`, `setting`, `kvGet`, `kvSet`, `selfId`, `notify`, `emitSend`, `emitDispatch`, `guildEmojis`, `channelGuild`, `rest(method, route, body)`, `restFiles(method, route, payload, files)`, `pluginEnabled`, `setPluginEnabled`, `appendData`, `t`, `schedule(ms, tag)`, `cancelSchedule`, `requestQuery`, `nowMs`. `fetch(url, { method, headers, body })` returns `{ status, body, text, headers, bytes }` directly. A missing value is `undefined`; a refused call throws. Use them inside `onEvent`, not while the file loads.
 
 ## What is not there
 
 - Files, sockets, `import`, `setTimeout`, `console`, the DOM: only what `host` gives.
-- A clock: `Date.now()` and `new Date()` throw. Dates made from a value (`new Date(event.payload.timestamp)`) work.
+- A time zone: `Date.now()` and `new Date()` give the computer's clock (`host.nowMs()` is the same number), and the local time of a `Date` is UTC.
 - `Intl`. `Math.random()` works and is not secure.
+
+## The first seconds
+
+The engine is compiled for the computer it runs on, which takes about 3 seconds. This happens beside everything else and only when a `.js` plugin is switched on: Discord, PhoeCord and the other plugins do not wait. **Until it is done `.js` plugins get no events**, and what they missed is not given to them later.
+
+- On Windows the compiled engine is kept in PhoeCord's data folder (`cache/`, about 16 MB), so this happens once per PhoeCord version; later starts take about 20 ms.
+- On Linux and macOS it happens at each start. [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) says why nothing is kept there.
+
+Installing a `.js` plugin tries it out first, so the first install can take as long; PhoeCord says that it is checking.
 
 ## Limits
 
-The same as for [every package](rights.md): 50 ms per event is a strike and three in a minute stop the plugin, 1 s stops it at once, 32 MB of memory. The engine's own objects count, so a gateway frame of about 2 MB still fits and one of 4 MB does not: do not subscribe to `READY` or `dispatch:*`.
+The same as for [every package](rights.md): 50 ms per event is a strike and three in a minute stop the plugin, 1 s stops it at once, 32 MB of memory. The engine's own objects count, so an event of more than about 1 MB of JSON is not given to a `.js` plugin at all: it passes unchanged, the plugin keeps running, and the log has the line `READY is too big for a .js plugin and was not given to it` (the first 20 times). `READY` is that big for an account in many servers, so do not build on it.
 
 An exception does not stop a plugin: it is logged with its line and the event passes unchanged. After 20 errors the rest are not logged. A file with a syntax error is not loaded, and the log says the line; when you edit a running plugin, the old version keeps running.
 
 ## Building
+
+The released builds are made with the engine and `package.yml` stops when it is missing. A build of your own has it only when you ask for it:
 
 ```sh
 cd crates/phoecord-plugin-runtime/js-engine

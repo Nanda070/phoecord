@@ -25,6 +25,7 @@ my_plugin/
 - In a zip, `plugin.toml` sits at the top or inside one folder. Entries that climb out of the archive (`..`) are refused.
 - **Only the files above are kept**; anything else in the zip or folder is ignored when PhoeCord installs it. A plugin cannot ship extra data files; it reads its settings with `setting` and keeps its own state with the `kv` and `data` rights.
 - Limits: the download and the unpacked package are each at most **32 MB** (a TypeScript component is about 12 MB); at most **16** `i18n/*.ftl` files, each at most **256 KiB**.
+- A plugin written as [one `.js` file](javascript.md) needs no zip: publish the file itself, its link must end in `.js`.
 - A zip for the catalog: `zip -r my_plugin.zip plugin.toml plugin.wasm README.md LICENSE i18n` (any zip tool will do). Try it with `phoecord install my_plugin.zip` before you publish it.
 
 ## `plugin.toml`
