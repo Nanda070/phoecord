@@ -10,16 +10,21 @@ export const PAGE: TPage = {
     "PhoeCord eklentisi nedir, neler yapabilir ve nasıl yayımlanır. Ayrıntılı rehberler depoda, İngilizce.",
   ],
   description: [
-    "Writing a PhoeCord plugin in Rust or TypeScript: the package, events and verdicts, rights and limits, publishing it, and porting one from Vencord.",
-    "Как написать плагин для PhoeCord на Rust или TypeScript: пакет, события и ответы, права и ограничения, публикация и перенос плагина из Vencord.",
-    "Rust veya TypeScript ile PhoeCord eklentisi yazmak: paket, olaylar ve kararlar, izinler ve sınırlar, yayımlama ve Vencord'dan taşıma.",
+    "Writing a PhoeCord plugin in JavaScript, Rust or TypeScript: the package, events and verdicts, rights and limits, publishing it, and porting one from Vencord.",
+    "Как написать плагин для PhoeCord на JavaScript, Rust или TypeScript: пакет, события и ответы, права и ограничения, публикация и перенос плагина из Vencord.",
+    "JavaScript, Rust veya TypeScript ile PhoeCord eklentisi yazmak: paket, olaylar ve kararlar, izinler ve sınırlar, yayımlama ve Vencord'dan taşıma.",
   ],
   sections: [
     { id: "plugin-dev", title: ["The package", "Пакет", "Paket"], blocks: [
         { p: [
-          "A third-party plugin is one **WASM component** built against `wit/phoecord.wit` (world `plugin`, package `phoecord:plugin@1.0.0`) plus a `plugin.toml` next to it, in `plugins/<id>/` of the data folder. The Plugin API is **frozen at v1**: a plugin built today keeps loading in every later 1.x.",
-          "Сторонний плагин это один **WASM-компонент**, собранный по `wit/phoecord.wit` (world `plugin`, пакет `phoecord:plugin@1.0.0`), и `plugin.toml` рядом, в `plugins/<id>/` папки данных. Plugin API **заморожен на v1**: плагин, собранный сегодня, продолжит загружаться во всех следующих 1.x.",
-          "Üçüncü taraf bir eklenti, `wit/phoecord.wit` arayüzüne göre derlenmiş tek bir **WASM bileşeni** (world `plugin`, paket `phoecord:plugin@1.0.0`) ve yanındaki `plugin.toml` dosyasından oluşur; veri klasöründeki `plugins/<id>/` içinde durur. Plugin API **v1'de donduruldu**: bugün derlenen bir eklenti sonraki bütün 1.x sürümlerinde yüklenir.",
+          "The simplest plugin is **one plain `.js` file** (since 1.6.4): no Node and no build, a comment at the top names its events and rights. How to write one: [plugins in JavaScript](https://github.com/Nanda070/phoecord/blob/main/docs/plugins/javascript.md) (in English). The rest of this page is about packages in Rust or TypeScript.",
+          "Самый простой плагин это **один файл `.js`** (с версии 1.6.4): Node и сборка не нужны, события и права перечислены в комментарии в начале файла. Как его написать: [плагины на JavaScript](https://github.com/Nanda070/phoecord/blob/main/docs/plugins/javascript.md) (на английском). Дальше на этой странице речь о пакетах на Rust или TypeScript.",
+          "En basit eklenti **tek bir `.js` dosyasıdır** (1.6.4'ten beri): Node ve derleme gerekmez, olaylar ve izinler dosyanın başındaki yorumda yazar. Nasıl yazılır: [JavaScript ile eklentiler](https://github.com/Nanda070/phoecord/blob/main/docs/plugins/javascript.md) (İngilizce). Bu sayfanın kalanı Rust veya TypeScript paketleri içindir.",
+        ] },
+        { p: [
+          "Such a package is one **WASM component** built against `wit/phoecord.wit` (world `plugin`, package `phoecord:plugin@1.0.0`) plus a `plugin.toml` next to it, in `plugins/<id>/` of the data folder. The Plugin API is **frozen at v1**: a plugin built today keeps loading in every later 1.x.",
+          "Такой пакет это один **WASM-компонент**, собранный по `wit/phoecord.wit` (world `plugin`, пакет `phoecord:plugin@1.0.0`), и `plugin.toml` рядом, в `plugins/<id>/` папки данных. Plugin API **заморожен на v1**: плагин, собранный сегодня, продолжит загружаться во всех следующих 1.x.",
+          "Böyle bir paket, `wit/phoecord.wit` arayüzüne göre derlenmiş tek bir **WASM bileşeni** (world `plugin`, paket `phoecord:plugin@1.0.0`) ve yanındaki `plugin.toml` dosyasından oluşur; veri klasöründeki `plugins/<id>/` içinde durur. Plugin API **v1'de donduruldu**: bugün derlenen bir eklenti sonraki bütün 1.x sürümlerinde yüklenir.",
         ] },
         { code: [
           "my_plugin/\n├── plugin.toml        # id, api = 1, events, rights, fetch hosts, [[menu]], [[setting]]\n├── plugin.wasm        # the component\n└── i18n/              # optional: en, ru, pl, es, tr\n    ├── en.ftl\n    └── ru.ftl",
@@ -33,9 +38,9 @@ export const PAGE: TPage = {
             "Bileşen `manifest()`, `wants(kind)` ve `on-event(event)` işlevlerini dışa aktarır; her olaya `Pass`, `Changed`, `Drop` veya `Reply` ile yanıt verirsin.",
           ],
           [
-            "It has no sockets, files, clock or WASI. Everything goes through the `host` interface, and every call needs a **right** listed in `plugin.toml`.",
-            "В нём нет сокетов, файлов, часов и WASI. Всё идёт через интерфейс `host`, и каждый вызов требует **права** (right), перечисленного в `plugin.toml`.",
-            "Soket, dosya, saat veya WASI yok. Her şey `host` arayüzünden geçer ve her çağrı `plugin.toml` dosyasında yazılı bir **izin** ister.",
+            "It has no sockets, files or WASI. Everything goes through the `host` interface, and almost every call needs a **right** listed in `plugin.toml`; the time (`now-ms`, since 1.6.4) needs none.",
+            "В нём нет сокетов, файлов и WASI. Всё идёт через интерфейс `host`, и почти каждый вызов требует **права** (right), перечисленного в `plugin.toml`; время (`now-ms`, с версии 1.6.4) доступно без права.",
+            "Soket, dosya veya WASI yok. Her şey `host` arayüzünden geçer ve neredeyse her çağrı `plugin.toml` dosyasında yazılı bir **izin** ister; saat (`now-ms`, 1.6.4'ten beri) izin istemez.",
           ],
           [
             "The user sees events and rights and approves before install. Ask for the least.",
