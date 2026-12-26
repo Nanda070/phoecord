@@ -421,7 +421,7 @@ mod tests {
     fn the_texts_are_the_users_or_the_languages_and_fit() {
         let mut host = Rec::default();
         assert_eq!(Options::read(&host), Options::default());
-        for lang in ["en", "ru", "pl", "es", "tr"] {
+        for lang in ["en", "ru", "pl", "es", "tr", "id"] {
             host.lang = lang;
             for rank in Rank::ALL {
                 let usual = host.t(rank.label(), &[]);
