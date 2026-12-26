@@ -6,7 +6,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
-- ChannelTabs (`channel_tabs`, off by default): turns on Discord's own tabs of channels above the chat, which Discord still tests, and adds a bar of up to 20 bookmarks in the title bar. The star, or "Add or remove bookmark" in a channel's menu, keeps a channel; a click on a bookmark opens it (Windows only). Needs a restart of Discord.
+- ChannelTabs (`channel_tabs`, off by default): turns on Discord's own tabs of channels above the chat, which Discord still tests, and adds a bar of up to 20 bookmarks on a line under the tabs. The star, or "Add or remove bookmark" in a channel's menu, keeps a channel; a click on a bookmark opens it (Windows only). Needs a restart of Discord.
 - ShowHiddenChannels is back: the channels you cannot open stand in the list as "No Access" with a lock, and voice channels show who is in them. Discord no longer sends their names. Off by default, needs a restart of Discord.
 - Android: PhoeCord starts Discord Phoenix by itself, without Nitro, on the Discord versions it knows (359.24 so far). Seen in an emulator before signing in; an account without Nitro and a real phone have not been tried yet.
 - Indonesian (`id`): the installer window, the pages inside Discord, the command line and the Windows setup. Chosen from the system's language, with "Bahasa Indonesia" in the language pickers or with `--lang id`; `phoecord` takes `ya` as a yes. Built-in plugin strings and the terms of use stay in English for now.

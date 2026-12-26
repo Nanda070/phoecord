@@ -53,6 +53,7 @@ PhoeCord's overlay containers (what it draws over Discord's window) carry elemen
 | ID | The container | Pinned at (default) |
 |---|---|---|
 | `#phoecord-title-buttons` | the plugin buttons in the title bar | `top: 4px; left: 200px`; with ChannelTabs on `top: 4px; right: 224px` |
+| `#phoecord-bookmark-bar` | ChannelTabs' bookmarks, on a line under the title bar; `#app-body` gets `margin-top: 32px` for it | `top: 40px; left: 8px; right: 8px` |
 | `#phoecord-panels-menu` | CollapsibleUI's menu under its button in the title bar, over the whole window | `top: 36px; left: 200px` |
 | `#phoecord-toolbox` | the toolbox button (and its menu) over the title bar | `top`, `left: 80px` |
 | `#phoecord-chat-bar-buttons` | the plugin buttons row beside Discord's chat input buttons (in flow, no position) | none |
