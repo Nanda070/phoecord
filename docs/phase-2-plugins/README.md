@@ -111,7 +111,7 @@ Every task here is independent: no task waits on another task, on another develo
 | **P.36** | MentionAvatars | ✅ done | meeeooooowwwwwww | chat input, reactions and pickers |
 | **P.37** | NoMaskedUrlPaste | ✅ done, 1.4.2 | ibryew | — |
 | **P.38** | NoMiddleClickPaste | ✅ done, 1.4.3 | ibryew | — |
-| **P.39** | NoServerEmojis | ✅ done, 1.4.3 | ibryew | `currentServer`; Linux |
+| **P.39** | NoServerEmojis | ✅ done, 1.4.3 | ibryew | Linux |
 | **P.40** | NoTypingAnimation | ✅ done | meeeooooowwwwwww | — |
 | **P.41** | PreviewMessage | ✅ done | ctyzc | — |
 | **P.42** | QuickMention | ✅ done | meeeooooowwwwwww | a button in the hover bar |
