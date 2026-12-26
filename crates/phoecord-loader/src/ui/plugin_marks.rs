@@ -73,6 +73,7 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("sticker_server_icons", "1.6.0"),
     ("show_hidden_channels", "1.6.3"),
     ("channel_tabs", "1.6.3"),
+    ("better_folders", "1.6.4"),
 ];
 
 /// The releases the "New" filter looks back over: the running one and the two before it.

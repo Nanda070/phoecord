@@ -110,6 +110,8 @@ pub const AT_START: &[&str] = &[
     "plain_folder_icon",
     // The server list's own detours (`hooks::server_row`).
     phoecord_plugins::horizontal_server_list::PLUGIN_ID,
+    // The same (`hooks::folder_column`).
+    phoecord_plugins::better_folders::PLUGIN_ID,
     "no_system_badge",
     "mention_avatars",
     "typing_indicator",
@@ -169,6 +171,7 @@ pub const AT_START: &[&str] = &[
 pub const SETTINGS_AT_START: &[&str] = &[
     phoecord_plugins::app_icon::PLUGIN_ID,
     phoecord_plugins::horizontal_server_list::PLUGIN_ID,
+    phoecord_plugins::better_folders::PLUGIN_ID,
 ];
 
 /// The plugins the message rows ask at every draw: switched live while the rows are hooked.
