@@ -491,6 +491,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/quest_master.ftl"),
     ),
     (
+        "quest_master",
+        "id",
+        include_str!("../i18n/id/quest_master.ftl"),
+    ),
+    (
         "relationship_notifier",
         "en",
         include_str!("../i18n/en/relationship_notifier.ftl"),
@@ -1184,6 +1189,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "preview_message",
         "tr",
         include_str!("../i18n/tr/preview_message.ftl"),
+    ),
+    (
+        "preview_message",
+        "id",
+        include_str!("../i18n/id/preview_message.ftl"),
     ),
     (
         "jump_to_top",
@@ -2772,6 +2782,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "platform_indicators",
         "tr",
         include_str!("../i18n/tr/platform_indicators.ftl"),
+    ),
+    (
+        "platform_indicators",
+        "id",
+        include_str!("../i18n/id/platform_indicators.ftl"),
     ),
     (
         "user_voice_show",
