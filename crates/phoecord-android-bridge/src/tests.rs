@@ -104,6 +104,8 @@ impl Test {
         cfg.set_enabled("other", true).unwrap();
         let engine = Engine::new(chain, Shared::new(dir.clone()), cfg);
         phoecord_plugins::register_strings(&engine.shared.strings);
+        // The tests read English text, whatever language the computer is in.
+        engine.shared.set_os_language(Some("en".into()));
         Test {
             bridge: Bridge::new(NAMES, engine),
             marks,
