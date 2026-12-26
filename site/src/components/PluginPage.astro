@@ -2,10 +2,9 @@
 import { t, type Lang } from "../i18n";
 import { absoluteLinks, releaseOf, type Plugin } from "../lib/plugins";
 import { labelOf, optionOf, optionsOf, settingsOf, idOf } from "../lib/settings";
-import { GROUPS, HELP, SETTING_SINCE, helpText, systemsOf } from "../lib/plugin-help/index";
+import { GROUPS, HELP, SETTING_SINCE, helpText, restartNeeded, systemsOf } from "../lib/plugin-help/index";
 import { LOOPED, SLASH } from "../lib/plugin-help/slash-words";
 import { slashCommands } from "../lib/slash";
-import { restartOf } from "../lib/restart";
 import { page } from "../lib/links";
 import { guidePath } from "../lib/guides/index";
 import { pluginText } from "../lib/ui";
@@ -32,8 +31,7 @@ const how = helpText(plugin.name, lang);
 const group = built ? GROUPS.find((g) => g.id === HELP[plugin.name].group) : undefined;
 const systems = systemsOf(plugin);
 const id = idOf(plugin.name);
-// The three plugins without a card are read by the loader when Discord starts.
-const restart = built && HELP[plugin.name].en.includes("restart Discord.") ? "switch" : restartOf(id ?? "");
+const restart = built ? restartNeeded(plugin.name) : "live";
 const commands = [
   ...slashCommands().map((c) => ({ ...c, module: c.module === "exact" ? "volume_booster" : c.module === "read_all_notifications" ? "read_all_notifications_button" : c.module })),
   ...Object.entries(LOOPED).map(([name, module]) => ({ name, module, options: [{ name: "message", required: false }] })),
