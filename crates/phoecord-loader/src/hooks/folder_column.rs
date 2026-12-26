@@ -52,8 +52,9 @@ const DISPLAY_NONE: u8 = 3;
 const FLEX_COLUMN: u8 = 1;
 const OVERFLOW_SCROLL: u8 = 3;
 
-/// A click on a folder: `fn(&u64, &mut Rail, window, &mut Context<Rail>)`.
-type ToggleFn = unsafe extern "C-unwind" fn(*const u64, usize, usize, usize);
+/// A click on a folder: `fn(&&u64, &mut Rail, window, &mut Context<Rail>)`; the first is the
+/// closure's captures, which hold a reference to the id.
+type ToggleFn = unsafe extern "C-unwind" fn(*const *const u64, usize, usize, usize);
 
 /// What the settings that open and close folders run on.
 #[derive(Clone, Copy, Debug)]
@@ -385,11 +386,12 @@ unsafe fn obey(live: &Live, rules: Rules, rail: usize, window: usize, cx: usize)
     // Kept first: what a toggle does must not be answered with another.
     SEEN.set(Some(Seen { open, server }));
     for id in toggles {
-        // SAFETY: the click's own arguments: the id its closure holds, the list, and the window
-        // and context its render has now.
+        let captures = &raw const id;
+        // SAFETY: the click's own arguments: captures that refer to the id, both alive during the
+        // call, the list, and the window and context its render has now.
         unsafe {
             std::mem::transmute::<usize, ToggleFn>(rules.switch.toggle)(
-                &raw const id,
+                &raw const captures,
                 rail,
                 window,
                 cx,

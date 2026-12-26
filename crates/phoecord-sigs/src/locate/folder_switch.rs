@@ -19,7 +19,8 @@ const SERVER: std::ops::Range<u64> = 0x10..0x2000;
 /// How a folder is opened and closed, and how a server is told by its id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FolderSwitch {
-    /// `fn(&u64, &mut Rail, window, &mut Context<Rail>)`, a click on the folder of that id: keeps
+    /// `fn(&&u64, &mut Rail, window, &mut Context<Rail>)`, a click on the folder of that id (the
+    /// first argument is the closure's captures, which refer to the id): keeps
     /// in the client's store that it is open when it was closed and the other way round, takes
     /// the set over into `Rail` and has the list drawn again.
     pub toggle: usize,
