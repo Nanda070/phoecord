@@ -330,6 +330,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/custom_commands.ftl"),
     ),
     (
+        "custom_commands",
+        "id",
+        include_str!("../i18n/id/custom_commands.ftl"),
+    ),
+    (
         "custom_rpc",
         "en",
         include_str!("../i18n/en/custom_rpc.ftl"),
@@ -353,6 +358,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "custom_rpc",
         "tr",
         include_str!("../i18n/tr/custom_rpc.ftl"),
+    ),
+    (
+        "custom_rpc",
+        "id",
+        include_str!("../i18n/id/custom_rpc.ftl"),
     ),
     (
         "follow_user",
@@ -715,6 +725,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/copy_user_urls.ftl"),
     ),
     (
+        "copy_user_urls",
+        "id",
+        include_str!("../i18n/id/copy_user_urls.ftl"),
+    ),
+    (
         "account_panel_server_profile",
         "en",
         include_str!("../i18n/en/account_panel_server_profile.ftl"),
@@ -870,6 +885,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/copy_emoji_markdown.ftl"),
     ),
     (
+        "copy_emoji_markdown",
+        "id",
+        include_str!("../i18n/id/copy_emoji_markdown.ftl"),
+    ),
+    (
         "add_attachments",
         "en",
         include_str!("../i18n/en/add_attachments.ftl"),
@@ -975,6 +995,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/copy_file_contents.ftl"),
     ),
     (
+        "copy_file_contents",
+        "id",
+        include_str!("../i18n/id/copy_file_contents.ftl"),
+    ),
+    (
         "active_account_notifications",
         "en",
         include_str!("../i18n/en/active_account_notifications.ftl"),
@@ -1028,6 +1053,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "custom_sounds",
         "tr",
         include_str!("../i18n/tr/custom_sounds.ftl"),
+    ),
+    (
+        "custom_sounds",
+        "id",
+        include_str!("../i18n/id/custom_sounds.ftl"),
     ),
     (
         "one_ping_per_dm",
@@ -1273,6 +1303,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "direct_file_download",
         "tr",
         include_str!("../i18n/tr/direct_file_download.ftl"),
+    ),
+    (
+        "direct_file_download",
+        "id",
+        include_str!("../i18n/id/direct_file_download.ftl"),
     ),
     (
         "reverse_image_search",
@@ -1995,6 +2030,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/edit_users.ftl"),
     ),
     (
+        "edit_users",
+        "id",
+        include_str!("../i18n/id/edit_users.ftl"),
+    ),
+    (
         "irc_colors",
         "en",
         include_str!("../i18n/en/irc_colors.ftl"),
@@ -2125,6 +2165,7 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("dearrow", "pl", include_str!("../i18n/pl/dearrow.ftl")),
     ("dearrow", "es", include_str!("../i18n/es/dearrow.ftl")),
     ("dearrow", "tr", include_str!("../i18n/tr/dearrow.ftl")),
+    ("dearrow", "id", include_str!("../i18n/id/dearrow.ftl")),
     (
         "experiments",
         "en",
@@ -2149,6 +2190,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "experiments",
         "tr",
         include_str!("../i18n/tr/experiments.ftl"),
+    ),
+    (
+        "experiments",
+        "id",
+        include_str!("../i18n/id/experiments.ftl"),
     ),
     (
         "fake_deafen",
@@ -3582,6 +3628,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/disable_call_idle.ftl"),
     ),
     (
+        "disable_call_idle",
+        "id",
+        include_str!("../i18n/id/disable_call_idle.ftl"),
+    ),
+    (
         "ignore_calls",
         "en",
         include_str!("../i18n/en/ignore_calls.ftl"),
@@ -3920,6 +3971,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "composer_select",
         "tr",
         include_str!("../i18n/tr/composer_select.ftl"),
+    ),
+    (
+        "composer_select",
+        "id",
+        include_str!("../i18n/id/composer_select.ftl"),
     ),
     (
         "write_uppercase",
