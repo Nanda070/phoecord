@@ -1276,6 +1276,58 @@ fn restore_markdown(text: &str, originals: &[String]) -> Option<String> {
     Some(out)
 }
 
+/// If the provider loses markers, translate only the text between source tokens.
+/// Keep the request budget small and keep every original token in its source position.
+fn translate_markup_parts(
+    raw: &str,
+    markup: &regex::Regex,
+    labels: &[String],
+    mut translate: impl FnMut(&str) -> Option<String>,
+) -> Option<(String, String)> {
+    const MAX_REQUESTS: usize = 6;
+    let tokens: Vec<_> = markup.find_iter(raw).collect();
+    let spans = (0..=tokens.len()).map(|index| {
+        let start = index.checked_sub(1).map_or(0, |i| tokens[i].end());
+        let end = tokens.get(index).map_or(raw.len(), |token| token.start());
+        &raw[start..end]
+    });
+    let has_words = |span: &str| span.chars().any(char::is_alphabetic);
+    if tokens.is_empty()
+        || !(1..=MAX_REQUESTS).contains(&spans.clone().filter(|s| has_words(s)).count())
+    {
+        return None;
+    }
+
+    let mut rendered = String::new();
+    let mut card = String::new();
+    for (index, span) in spans.enumerate() {
+        let start = rendered.len();
+        if has_words(span) {
+            let core = span.trim();
+            let translated = translate(core)?;
+            let translated = translated.trim();
+            if translated.is_empty() || !plain_text_part(translated) {
+                return None;
+            }
+            rendered.push_str(&span[..span.len() - span.trim_start().len()]);
+            rendered.push_str(translated);
+            rendered.push_str(&span[span.trim_end().len()..]);
+        } else {
+            rendered.push_str(span);
+        }
+        card.push_str(&rendered[start..]);
+        if let Some(token) = tokens.get(index) {
+            rendered.push_str(token.as_str());
+            card.push_str(labels.get(index)?);
+        }
+    }
+    markup
+        .find_iter(&rendered)
+        .map(|token| token.as_str())
+        .eq(tokens.iter().map(|token| token.as_str()))
+        .then_some((rendered, card))
+}
+
 /// Puts the text of each marker back for the card. The provider may change a marker (`__ PC0 __`,
 /// `__pc0__`, `__ПК0__`): one still told by its number is replaced too, another left out. The text
 /// went out with no underscore of its own, so whatever stands at one is a marker. One pass: a name
@@ -1605,7 +1657,7 @@ impl Translate {
         let mut originals = Vec::new();
         static MARKUP: OnceLock<regex::Regex> = OnceLock::new();
         let markup = MARKUP.get_or_init(|| {
-            regex::Regex::new(r"(?ims)\|\|.*?(?:\|\||\z)|```.*?(?:```|\z)|`[^`\n]*`|<(?:@(?:!|&)?|#|a?:[a-z0-9_]+:)[0-9]+>|<https?://[^\s<>]+>|https?://[^\s<>|\x60*]+|(?:\r?\n)+[ \t]*|^[ \t]*(?:>{1,3}|[-+*]|[0-9]+\.|#{1,3}|-#)[ \t]+|\\.|[*_＿~]+|\[|\]\(|@(?:everyone|here)")
+            regex::Regex::new(r"(?ims)\|\|.*?(?:\|\||\z)|```.*?(?:```|\z)|`[^`\n]*`|<(?:@(?:!|&)?|#|a?:[a-z0-9_]+:)[0-9]+>|<t:-?[0-9]+(?::[a-z])?>|</[^<>\n:]+:[0-9]+>|<https?://[^\s<>]+>|https?://[^\s<>|\x60*]+|(?:\r?\n)+[ \t]*|^[ \t]*(?:>{1,3}|[-+*]|[0-9]+\.|#{1,3}|-#)[ \t]+|\\.|[*_＿~]+|\[|\]\(|@(?:everyone|here)")
                 .expect("static message markup")
         });
         let plain_line = |line: &str| plain_text_part(line) && !markup.is_match(line);
@@ -1646,10 +1698,34 @@ impl Translate {
         });
         let mut whole = None;
         let result = google(host, &text, from, to).map(|mut tr| {
-            let card = restore_tokens(&tr.text, &prefix, &protected);
+            let mut card = restore_tokens(&tr.text, &prefix, &protected);
             if inline {
                 let restored = restore_markdown(&tr.text, &originals)
-                    .or_else(|| restore_heading_layout(raw, &card, plain_line));
+                    .or_else(|| restore_heading_layout(raw, &card, plain_line))
+                    .or_else(|| {
+                        let heading_post = originals.iter().all(|token| {
+                            let token = token.trim();
+                            token.is_empty()
+                                || matches!(token, "#" | "##" | "###" | "@here" | "@everyone")
+                        });
+                        if heading_post
+                            && let Some(candidate) =
+                                inline_card_text(raw, &card).filter(|candidate| candidate.automatic)
+                        {
+                            return Some(candidate.text);
+                        }
+                        let source = if from == "auto" {
+                            language_code(&tr.source_language).unwrap_or(from)
+                        } else {
+                            from
+                        };
+                        let (rendered, recovered_card) =
+                            translate_markup_parts(raw, markup, &protected, |span| {
+                                google(host, span, source, to).ok().map(|tr| tr.text)
+                            })?;
+                        card = recovered_card;
+                        Some(rendered)
+                    });
                 match restored {
                     Some(restored) if fits_message(&restored) => whole = Some(restored),
                     Some(_) => host.log("translate: inline size refused"),
@@ -1732,8 +1808,6 @@ impl Translate {
                 raw
             }
         };
-        let inline = self.translations.in_rows() && authored && channel != 0;
-        let (result, whole) = self.provider(host, &raw, from, to, inline);
         // Your own message keeps its text: Discord's editor starts from the text the client holds,
         // so a saved edit would send the translation to everyone.
         let own = self
@@ -1743,21 +1817,15 @@ impl Translate {
             .get(&id)
             .and_then(|c| c.author)
             .is_some_and(|author| host.self_ids().contains(&author));
-        let candidate = if inline && !own {
-            whole
-                .map(|text| InlineCandidate {
-                    text,
-                    automatic: true,
-                })
-                .or_else(|| inline_card_text(&raw, &result.as_ref().ok()?.text))
-        } else {
-            None
-        };
-        let native = local
-            && candidate
-                .as_ref()
-                .is_some_and(|candidate| candidate.automatic);
-        let candidate = candidate.map(|candidate| candidate.text);
+        let inline = self.translations.in_rows() && authored && channel != 0 && !own;
+        let (result, whole) = self.provider(host, &raw, from, to, inline);
+        let native = local && whole.is_some();
+        let candidate = whole.or_else(|| {
+            if !inline {
+                return None;
+            }
+            inline_card_text(&raw, &result.as_ref().ok()?.text).map(|candidate| candidate.text)
+        });
         let shown = match &result {
             Ok(tr) => MessageTranslation::Translated {
                 native,
@@ -3221,6 +3289,86 @@ mod tests {
         assert!(restore_markdown("__PC1____PC0__", &tokens[..2]).is_none());
         assert!(restore_markdown("hello <@123>", &[]).is_none());
         assert!(restore_markdown("https://example.org", &[]).is_none());
+    }
+
+    #[test]
+    fn markup_recovery_preserves_original_tokens_even_if_the_provider_loses_them() {
+        let raw = "Check on <t:1798401600:F> in <#456>!\n@everyone";
+        let request = "Check on __PC0__ in __PC1__!__PC2____PC3__";
+        let expected = "Загляните <t:1798401600:F> в <#456>!\n@everyone";
+        for automatic in [true, false] {
+            let (model, p) = with_model();
+            model.show_in_rows();
+            let mut host = Rec::default()
+                .answer_fetch(
+                    "GET",
+                    &url("auto", "ru", &encode_component(request)),
+                    200,
+                    r#"{"translation":"__PC1__ Загляните тогда","sourceLanguage":"en"}"#,
+                )
+                .answer_fetch(
+                    "GET",
+                    &url("en", "ru", "Check%20on"),
+                    200,
+                    r#"{"translation":"Загляните","sourceLanguage":"en"}"#,
+                )
+                .answer_fetch(
+                    "GET",
+                    &url("en", "ru", "in"),
+                    200,
+                    r#"{"translation":"в","sourceLanguage":"en"}"#,
+                );
+            host.settings
+                .insert("receivedOutput".into(), Val::Str("ru".into()));
+            host.settings
+                .insert("replaceText".into(), Val::Bool(automatic));
+            let source = serde_json::json!({"id":"5","channel_id":"8","content":raw}).to_string();
+            gateway(&p, &mut host, "MESSAGE_CREATE", &source);
+            click(&p, &mut host, 5);
+            if !automatic {
+                assert!(host.dispatched.is_empty());
+                p.on_event(
+                    &mut host,
+                    Event::Ui(UiEvent::MenuAction {
+                        entry: MENU_SHOW_INLINE,
+                        channel_id: 8,
+                        message_id: 5,
+                    }),
+                );
+            }
+            assert_eq!(host.dispatched[0].str_at(&["d", "content"]), Some(expected));
+            p.on_event(
+                &mut host,
+                Event::Ui(UiEvent::MenuAction {
+                    entry: MENU_DISMISS,
+                    channel_id: 8,
+                    message_id: 5,
+                }),
+            );
+            assert_eq!(host.dispatched[1].str_at(&["d", "content"]), Some(raw));
+            assert_eq!(host.fetch_calls.len(), 3);
+        }
+    }
+
+    #[test]
+    fn markup_recovery_rejects_new_syntax_and_bounds_requests() {
+        let markup = regex::Regex::new(r"(?m)\*\*|^# ").unwrap();
+        let labels = ["**".into(), "**".into()];
+        for replacement in ["<@123>", "# Heading", "**added**"] {
+            assert!(
+                translate_markup_parts("Hello **World**", &markup, &labels, |_| {
+                    Some(replacement.into())
+                })
+                .is_none()
+            );
+        }
+        let verbose = "hello **world** ".repeat(6);
+        assert!(
+            translate_markup_parts(&verbose, &markup, &[], |_| panic!(
+                "request budget exceeded"
+            ))
+            .is_none()
+        );
     }
 
     #[test]
