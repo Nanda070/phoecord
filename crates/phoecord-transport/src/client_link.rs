@@ -36,13 +36,19 @@ impl ClientLinkSink for NoClientLinks {
 }
 
 /// Whether the client with its data in `files` shows `asked.account`. The client opens a link as
-/// the account on screen, so with several accounts it must be that one, and be known to be.
+/// the account on screen, so with several accounts it must be that one, and be known to be: by
+/// the client's account panel, else by `files` (Stable 2.0.102170 no longer writes it there).
 pub fn on_screen(files: Option<&Path>, asked: &Asked) -> Result<(), String> {
+    let file = || phoenix_store::main_account(files?)?.parse().ok();
+    may_open(asked, || crate::on_screen::of_the_client().or_else(file))
+}
+
+fn may_open(asked: &Asked, shown: impl FnOnce() -> Option<u64>) -> Result<(), String> {
     if !asked.several {
         return Ok(());
     }
-    match files.and_then(phoenix_store::main_account) {
-        Some(shown) if shown == asked.account.to_string() => Ok(()),
+    match shown() {
+        Some(shown) if shown == asked.account => Ok(()),
         Some(_) => Err("another account is on screen: switch to this one first".into()),
         None => Err("several accounts are signed in and it is not known which is on screen".into()),
     }
@@ -137,20 +143,14 @@ mod tests {
 
     #[test]
     fn with_several_accounts_the_one_on_screen_must_have_asked() {
-        let files = dir("screen");
-        std::fs::create_dir_all(&files).unwrap();
         let asked = |account, several| Asked {
             link: ClientLink::parse(LINK).unwrap(),
             account,
             several,
         };
-        assert!(on_screen(Some(&files), &asked(7, true)).is_err(), "unknown");
-        assert!(on_screen(None, &asked(7, true)).is_err());
-        assert!(on_screen(None, &asked(7, false)).is_ok());
-        let prefs = br#"{"desktop.main_account":"7"}"#;
-        std::fs::write(files.join("device_prefs.json"), prefs).unwrap();
-        assert!(on_screen(Some(&files), &asked(7, true)).is_ok());
-        assert!(on_screen(Some(&files), &asked(8, true)).is_err());
-        let _ = std::fs::remove_dir_all(&files);
+        assert!(may_open(&asked(7, true), || None).is_err(), "unknown");
+        assert!(may_open(&asked(7, false), || None).is_ok());
+        assert!(may_open(&asked(7, true), || Some(7)).is_ok());
+        assert!(may_open(&asked(8, true), || Some(7)).is_err());
     }
 }
