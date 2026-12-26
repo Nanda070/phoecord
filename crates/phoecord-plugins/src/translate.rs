@@ -1276,15 +1276,59 @@ fn restore_markdown(text: &str, originals: &[String]) -> Option<String> {
     Some(out)
 }
 
+/// Send several text spans in one request. Split a batch if the provider merges lines.
+fn translate_span_batches(
+    mut spans: &[&str],
+    mut translate: impl FnMut(&str) -> Option<String>,
+) -> Option<Vec<String>> {
+    const MAX_BATCH_BYTES: usize = 2_800;
+    const MAX_REQUESTS: usize = 6;
+    let mut budget = MAX_REQUESTS;
+    let mut translated = Vec::with_capacity(spans.len());
+    while !spans.is_empty() {
+        let mut bytes = 0;
+        let count = spans
+            .iter()
+            .take_while(|span| {
+                bytes += span.len() + 1;
+                bytes <= MAX_BATCH_BYTES
+            })
+            .count()
+            .max(1);
+        let (batch, rest) = spans.split_at(count);
+        spans = rest;
+        let mut batches = vec![batch];
+        while let Some(batch) = batches.pop() {
+            budget = budget.checked_sub(1)?;
+            let reply = translate(&batch.join("\n"))?;
+            let lines: Vec<_> = reply.lines().map(str::trim).collect();
+            if lines.len() == batch.len() {
+                if lines
+                    .iter()
+                    .any(|line| line.is_empty() || !plain_text_part(line))
+                {
+                    return None;
+                }
+                translated.extend(lines.into_iter().map(str::to_owned));
+            } else if batch.len() > 1 {
+                let (head, tail) = batch.split_at(batch.len() / 2);
+                batches.extend([tail, head]);
+            } else {
+                return None;
+            }
+        }
+    }
+    Some(translated)
+}
+
 /// If the provider loses markers, translate only the text between source tokens.
-/// Keep the request budget small and keep every original token in its source position.
+/// Put the original tokens back without sending them to the provider.
 fn translate_markup_parts(
     raw: &str,
     markup: &regex::Regex,
     labels: &[String],
-    mut translate: impl FnMut(&str) -> Option<String>,
+    translate: impl FnMut(&str) -> Option<String>,
 ) -> Option<(String, String)> {
-    const MAX_REQUESTS: usize = 6;
     let tokens: Vec<_> = markup.find_iter(raw).collect();
     let spans = (0..=tokens.len()).map(|index| {
         let start = index.checked_sub(1).map_or(0, |i| tokens[i].end());
@@ -1292,25 +1336,23 @@ fn translate_markup_parts(
         &raw[start..end]
     });
     let has_words = |span: &str| span.chars().any(char::is_alphabetic);
-    if tokens.is_empty()
-        || !(1..=MAX_REQUESTS).contains(&spans.clone().filter(|s| has_words(s)).count())
-    {
+    let words: Vec<_> = spans
+        .clone()
+        .filter(|s| has_words(s))
+        .map(str::trim)
+        .collect();
+    if tokens.is_empty() || words.is_empty() {
         return None;
     }
+    let mut translated = translate_span_batches(&words, translate)?.into_iter();
 
     let mut rendered = String::new();
     let mut card = String::new();
     for (index, span) in spans.enumerate() {
         let start = rendered.len();
         if has_words(span) {
-            let core = span.trim();
-            let translated = translate(core)?;
-            let translated = translated.trim();
-            if translated.is_empty() || !plain_text_part(translated) {
-                return None;
-            }
             rendered.push_str(&span[..span.len() - span.trim_start().len()]);
-            rendered.push_str(translated);
+            rendered.push_str(&translated.next()?);
             rendered.push_str(&span[span.trim_end().len()..]);
         } else {
             rendered.push_str(span);
@@ -1657,8 +1699,19 @@ impl Translate {
         let mut originals = Vec::new();
         static MARKUP: OnceLock<regex::Regex> = OnceLock::new();
         let markup = MARKUP.get_or_init(|| {
-            regex::Regex::new(r"(?ims)\|\|.*?(?:\|\||\z)|```.*?(?:```|\z)|`[^`\n]*`|<(?:@(?:!|&)?|#|a?:[a-z0-9_]+:)[0-9]+>|<t:-?[0-9]+(?::[a-z])?>|</[^<>\n:]+:[0-9]+>|<https?://[^\s<>]+>|https?://[^\s<>|\x60*]+|(?:\r?\n)+[ \t]*|^[ \t]*(?:>{1,3}|[-+*]|[0-9]+\.|#{1,3}|-#)[ \t]+|\\.|[*_＿~]+|\[|\]\(|@(?:everyone|here)")
-                .expect("static message markup")
+            regex::Regex::new(
+                r"(?imxs)
+                \|\|.*?(?:\|\||\z)|```.*?(?:```|\z)|`[^`\n]*`
+                |<(?:@(?:!|&)?|\#|a?:[a-z0-9_]+:)[0-9]+>
+                |<t:-?[0-9]+(?::[a-z])?>|</[^<>\n:]+:[0-9]+>
+                |<https?://[^\s<>]+>|https?://[^\s<>|\x60*]+
+                |(?:\r?\n)+
+                |^[\x20\t]*(?:>{1,3}[\x20\t]+)?(?:[-+*]|[0-9]+\.|\#{1,3}|-\#)[\x20\t]+
+                |^[\x20\t]*>{1,3}(?:[\x20\t]+|$)
+                |^[\x20\t]+
+                |\\.|[*_＿~]+|\[|\]\(|@(?:everyone|here)",
+            )
+            .expect("static message markup")
         });
         let plain_line = |line: &str| plain_text_part(line) && !markup.is_match(line);
         let plain_paragraphs = |text: &str| text.lines().all(plain_line);
@@ -1701,6 +1754,12 @@ impl Translate {
             let mut card = restore_tokens(&tr.text, &prefix, &protected);
             if inline {
                 let restored = restore_markdown(&tr.text, &originals)
+                    .filter(|text| {
+                        markup
+                            .find_iter(text)
+                            .map(|token| token.as_str())
+                            .eq(originals.iter().map(String::as_str))
+                    })
                     .or_else(|| restore_heading_layout(raw, &card, plain_line))
                     .or_else(|| {
                         let heading_post = originals.iter().all(|token| {
@@ -3308,6 +3367,12 @@ mod tests {
                 )
                 .answer_fetch(
                     "GET",
+                    &url("en", "ru", "Check%20on%0Ain"),
+                    200,
+                    r#"{"translation":"Загляните в","sourceLanguage":"en"}"#,
+                )
+                .answer_fetch(
+                    "GET",
                     &url("en", "ru", "Check%20on"),
                     200,
                     r#"{"translation":"Загляните","sourceLanguage":"en"}"#,
@@ -3346,7 +3411,7 @@ mod tests {
                 }),
             );
             assert_eq!(host.dispatched[1].str_at(&["d", "content"]), Some(raw));
-            assert_eq!(host.fetch_calls.len(), 3);
+            assert_eq!(host.fetch_calls.len(), 4);
         }
     }
 
@@ -3357,17 +3422,71 @@ mod tests {
         for replacement in ["<@123>", "# Heading", "**added**"] {
             assert!(
                 translate_markup_parts("Hello **World**", &markup, &labels, |_| {
-                    Some(replacement.into())
+                    Some(format!("{replacement}\nWorld"))
                 })
                 .is_none()
             );
         }
-        let verbose = "hello **world** ".repeat(6);
+        let mut requests = 0;
         assert!(
-            translate_markup_parts(&verbose, &markup, &[], |_| panic!(
-                "request budget exceeded"
-            ))
-            .is_none()
+            translate_span_batches(&["word"; 8], |_| {
+                requests += 1;
+                Some("joined lines".into())
+            })
+            .is_none(),
+        );
+        assert_eq!(requests, 6);
+    }
+
+    #[test]
+    fn a_long_quoted_post_with_nested_formatting_replaces_in_one_batch() {
+        let count = 10;
+        let mut raw = "Intro.\n\n> ## Features\n>".to_owned();
+        let mut request = "Intro.__PC0____PC1__Features__PC2____PC3__".to_owned();
+        let mut spans = vec!["Intro.".to_owned(), "Features".to_owned()];
+        let mut translated = vec!["Вступление.".to_owned(), "Изменения".to_owned()];
+        let mut expected = "Вступление.\n\n> ## Изменения\n>".to_owned();
+        for i in 0..count {
+            let first = 4 + i * 6;
+            raw.push_str(&format!("\n> **Topic {i}.** Details {i}.\n>"));
+            expected.push_str(&format!("\n> **Раздел {i}.** Описание {i}.\n>"));
+            request.push_str(&format!(
+                "__PC{first}____PC{}____PC{}__Topic {i}.__PC{}__ Details {i}.__PC{}____PC{}__",
+                first + 1,
+                first + 2,
+                first + 3,
+                first + 4,
+                first + 5
+            ));
+            spans.extend([format!("Topic {i}."), format!("Details {i}.")]);
+            translated.extend([format!("Раздел {i}."), format!("Описание {i}.")]);
+        }
+        let (model, p) = with_model();
+        model.show_in_rows();
+        let result = serde_json::json!({"translation":translated.join("\n"),"sourceLanguage":"en"})
+            .to_string();
+        let mut host = Rec::default()
+            .answer_fetch(
+                "GET",
+                &url("auto", "ru", &encode_component(&request)),
+                200,
+                r#"{"translation":"Вступление.\n> ## Изменения\n> ...","sourceLanguage":"en"}"#,
+            )
+            .answer_fetch(
+                "GET",
+                &url("en", "ru", &encode_component(&spans.join("\n"))),
+                200,
+                &result,
+            );
+        host.settings
+            .insert("receivedOutput".into(), Val::Str("ru".into()));
+        let source = serde_json::json!({"id":"5","channel_id":"8","content":raw}).to_string();
+        gateway(&p, &mut host, "MESSAGE_CREATE", &source);
+        click(&p, &mut host, 5);
+        assert_eq!(host.fetch_calls.len(), 2);
+        assert_eq!(
+            host.dispatched[0].str_at(&["d", "content"]),
+            Some(expected.as_str())
         );
     }
 
