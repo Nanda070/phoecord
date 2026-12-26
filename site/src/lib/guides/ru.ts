@@ -194,9 +194,10 @@ export const ru: Guide[] = [
             { theirs: "BetterFriendList", ours: ["BetterFriendList"], note: "С 1.6.0" },
             { theirs: "BetterFormattingRedux", ours: ["FormattingBar"], note: "Кнопок меньше, с 1.6.0" },
             { theirs: "CollapsibleUI", ours: ["CollapsibleUI"], note: "Windows и Linux, с 1.6.0" },
+            { theirs: "ChannelTabs", ours: ["ChannelTabs"], note: "Вкладки самого Discord и панель закладок, с 1.6.3" },
             { theirs: "RemovedConnectionAlerts", ours: ["RelationshipNotifier"] },
           ] },
-          { p: "В PhoeCord нет замены для FriendNotifications, ChannelTabs, BetterFolders и PasscodeLock." },
+          { p: "В PhoeCord нет замены для FriendNotifications, BetterFolders и PasscodeLock." },
         ],
       },
       {

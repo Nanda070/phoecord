@@ -195,9 +195,10 @@ export const tr: Guide[] = [
             { theirs: "BetterFriendList", ours: ["BetterFriendList"], note: "1.6.0'dan beri" },
             { theirs: "BetterFormattingRedux", ours: ["FormattingBar"], note: "Daha az düğme, 1.6.0'dan beri" },
             { theirs: "CollapsibleUI", ours: ["CollapsibleUI"], note: "Windows ve Linux, 1.6.0'dan beri" },
+            { theirs: "ChannelTabs", ours: ["ChannelTabs"], note: "Discord'un kendi sekmeleri ve bir yer imi çubuğu, 1.6.3'ten beri" },
             { theirs: "RemovedConnectionAlerts", ours: ["RelationshipNotifier"] },
           ] },
-          { p: "PhoeCord'da karşılığı olmayanlar: FriendNotifications, ChannelTabs, BetterFolders ve PasscodeLock." },
+          { p: "PhoeCord'da karşılığı olmayanlar: FriendNotifications, BetterFolders ve PasscodeLock." },
         ],
       },
       {
