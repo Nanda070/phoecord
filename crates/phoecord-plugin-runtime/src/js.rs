@@ -233,8 +233,13 @@ impl Engine {
     #[cfg(windows)]
     pub(crate) fn set_cache(&self, engine: &wasmtime::Engine, dir: std::path::PathBuf) {
         if self.cache.set(dir.clone()).is_ok() && dir.is_dir() {
-            let current = self.wasm().map(|w| cache::name(engine, &w));
-            cache::remove_others(&dir, current.as_deref().unwrap_or_default());
+            // Without unpacking the engine: this runs at every start.
+            let current = match (self.wasm.get(), BUNDLED) {
+                (Some(w), _) => cache::name(engine, &cache::hash(w)),
+                (None, Some(packed)) => cache::name(engine, &packed[..32]),
+                (None, None) => String::new(),
+            };
+            cache::remove_others(&dir, &current);
         }
     }
 
@@ -251,7 +256,7 @@ impl Engine {
     fn wasm(&self) -> Result<Cow<'_, [u8]>, String> {
         match (self.wasm.get(), BUNDLED) {
             (Some(w), _) => Ok(w.into()),
-            (None, Some(packed)) => zstd::decode_all(packed)
+            (None, Some(packed)) => zstd::decode_all(&packed[32..])
                 .map(Cow::from)
                 .map_err(|e| e.to_string()),
             (None, None) => Err("this build of PhoeCord cannot run .js plugins".into()),
@@ -291,12 +296,16 @@ mod cache {
 
     /// The file for this engine component, wasmtime version, target and compiler settings (the
     /// last three are what wasmtime's own hash is made of).
+    /// `wasm`: the component's [`hash`].
     pub(super) fn name(engine: &wasmtime::Engine, wasm: &[u8]) -> String {
         let mut h = std::hash::DefaultHasher::new();
         engine.precompile_compatibility_hash().hash(&mut h);
-        let wasm = Sha256::digest(wasm);
         let wasm: String = wasm[..8].iter().map(|b| format!("{b:02x}")).collect();
         format!("{PREFIX}{wasm}-{:016x}.bin", h.finish())
+    }
+
+    pub(super) fn hash(wasm: &[u8]) -> [u8; 32] {
+        Sha256::digest(wasm).into()
     }
 
     /// From the file in `dir` if it is whole and ours, else compiled and written there.
@@ -305,7 +314,7 @@ mod cache {
         wasm: &[u8],
         dir: &Path,
     ) -> Result<Component, String> {
-        let name = name(engine, wasm);
+        let name = name(engine, &hash(wasm));
         if let Some(c) = read(engine, dir, &name) {
             return Ok(c);
         }
@@ -403,17 +412,17 @@ mod cache {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let e = engine(true);
-            assert_ne!(name(&e, A), name(&e, B));
-            assert_ne!(name(&e, A), name(&engine(false), A));
-            assert_eq!(name(&e, A), name(&engine(true), A));
+            assert_ne!(name(&e, &hash(A)), name(&e, &hash(B)));
+            assert_ne!(name(&e, &hash(A)), name(&engine(false), &hash(A)));
+            assert_eq!(name(&e, &hash(A)), name(&engine(true), &hash(A)));
 
             std::fs::write(dir.join("js-engine-old.bin"), "x").unwrap();
             std::fs::write(dir.join("js-engine-new.bin.1.tmp"), "being written").unwrap();
             std::fs::write(dir.join("other"), "not ours").unwrap();
             load(&e, A, &dir).unwrap();
-            assert!(read(&e, &dir, &name(&e, A)).is_some());
+            assert!(read(&e, &dir, &name(&e, &hash(A))).is_some());
             let mut left = vec![
-                name(&e, A),
+                name(&e, &hash(A)),
                 "js-engine-new.bin.1.tmp".into(),
                 "other".into(),
             ];
@@ -421,15 +430,15 @@ mod cache {
             assert_eq!(files(&dir), left);
 
             // The file of another engine under this one's name, and half a file.
-            std::fs::copy(dir.join(name(&e, A)), dir.join(name(&e, B))).unwrap();
-            assert!(read(&e, &dir, &name(&e, B)).is_none());
-            let whole = std::fs::read(dir.join(name(&e, A))).unwrap();
+            std::fs::copy(dir.join(name(&e, &hash(A))), dir.join(name(&e, &hash(B)))).unwrap();
+            assert!(read(&e, &dir, &name(&e, &hash(B))).is_none());
+            let whole = std::fs::read(dir.join(name(&e, &hash(A)))).unwrap();
             for n in [0, 20, 32, whole.len() / 2, whole.len() - 1] {
-                std::fs::write(dir.join(name(&e, A)), &whole[..n]).unwrap();
-                assert!(read(&e, &dir, &name(&e, A)).is_none(), "{n} bytes");
+                std::fs::write(dir.join(name(&e, &hash(A))), &whole[..n]).unwrap();
+                assert!(read(&e, &dir, &name(&e, &hash(A))).is_none(), "{n} bytes");
             }
             load(&e, A, &dir).unwrap();
-            assert!(read(&e, &dir, &name(&e, A)).is_some(), "made again");
+            assert!(read(&e, &dir, &name(&e, &hash(A))).is_some(), "made again");
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
