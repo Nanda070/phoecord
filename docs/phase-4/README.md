@@ -6,7 +6,7 @@ What users of Discord mods like most and PhoeCord did not have, as I picked them
 
 ## Status
 
-**I closed it on 25.12.2026** with release 1.6.0; the badges (4.5.3) came in 1.6.1. **28 tasks: 26 closed, 1 not needed (4.2.6), 1 open: 4.5.4 (BetterFolders, buslan).** Owner of every task of stages 4.1 to 4.4: Nanda.
+**I closed it on 25.12.2026** with release 1.6.0; the badges (4.5.3) came in 1.6.1. **30 tasks: 26 closed, 1 not needed (4.2.6), 3 open: 4.5.4 (BetterFolders, buslan), 4.5.6 and 4.5.7 (ibryew).** Owner of every task of stages 4.1 to 4.4: Nanda.
 
 ## Decisions
 
@@ -74,3 +74,5 @@ These do not hold 1.6.0 back.
 | **4.5.3** | PhoeCord badges: PhoeCord users see each other's badge on the profile; GlobalBadges is on by default, badges of other mods are a setting | Nanda | ✅ closed (2026-12-25) |
 | **4.5.4** | BetterFolders comes back, now with an open folder in its own column beside the server list (a user's wish, #1447) | buslan | open |
 | **4.5.5** | ShowHiddenChannels comes back in part: channels you cannot open as "No Access" rows, and a card with what Discord still tells about them. Discord sends no names of them any more | Nanda | ✅ closed (2026-12-26) |
+| **4.5.6** | NoServerEmojis: `shownEmojis = currentServer` keeps the emoji of the server the channel is in; the setting is there but changes nothing yet. Windows | ibryew | open |
+| **4.5.7** | ReadReceipts in group DMs; not in servers | ibryew | open, after 4.5.6 |
