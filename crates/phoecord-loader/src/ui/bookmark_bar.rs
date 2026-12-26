@@ -1,5 +1,9 @@
 //! ChannelTabs' bar of bookmarks (4.5.1) as plain data: what `config.toml` says, and the buttons
-//! [`crate::hooks::title_bar`] draws in its row. The tabs themselves are Discord's own.
+//! [`crate::hooks::title_bar`] draws. The tabs themselves are Discord's own, in the title bar.
+//!
+//! The bar is a line of its own under the title bar: [`css`] moves the window's body down by its
+//! height. It is drawn with the title bar, before the body, so Discord's windows and menus lie
+//! over it.
 //!
 //! A button's click goes to the plugin as a title bar entry of its own
 //! (`phoecord_plugins::channel_tabs::entry_of`); the plugin opens the channel. The first button
@@ -13,6 +17,20 @@ use phoecord_transport::config::{Config, snake_of};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
+
+/// The bar's element ID (element rules: `#phoecord-bookmark-bar`).
+pub const ID: &str = "phoecord-bookmark-bar";
+/// How tall Discord's title bar is at 100% zoom: the bar begins under it.
+pub const TOP: f32 = 40.0;
+/// How tall the bar is.
+pub const HEIGHT: f32 = 32.0;
+/// The room at its left and right.
+pub const SIDE: f32 = 8.0;
+
+/// The rules that make room for the bar and end it at the window's right edge.
+pub fn css() -> String {
+    format!("#app-body {{ margin-top: {HEIGHT}px; }}\n#{ID} {{ right: {SIDE}px; }}\n")
+}
 
 /// The longest name on a button, in characters: many bookmarks have to fit.
 const LABEL: usize = 18;
@@ -142,6 +160,14 @@ mod tests {
         )));
         let names: Vec<String> = kept.unwrap().into_iter().map(|b| b.name).collect();
         assert_eq!(names, ["general", "Ann"]);
+    }
+
+    #[test]
+    fn the_rules_are_read_whole() {
+        use crate::theme::elements::Elements;
+        let read = Elements::parse(&[css()], &std::collections::BTreeMap::new());
+        assert!(read.problems.is_empty(), "{:?}", read.problems);
+        assert_eq!(read.dark.rules.len(), 2);
     }
 
     #[test]

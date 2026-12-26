@@ -143,7 +143,8 @@ static DIV_IN: AtomicBool = AtomicBool::new(false);
 /// What the last [`apply`] was given, to leave an unchanged theme alone.
 static LAST: Mutex<Option<Arc<Elements>>> = Mutex::new(None);
 /// Rules of PhoeCord's own over whatever theme is in effect ([`set_own`]).
-static OWN: Mutex<Option<Arc<Elements>>> = Mutex::new(None);
+static OWN: Mutex<[Option<Arc<Elements>>; Owner::COUNT]> =
+    Mutex::new([const { None }; Owner::COUNT]);
 /// Held while rules are put in effect: the theme's thread and [`set_own`]'s caller both do it.
 static PUTTING: Mutex<()> = Mutex::new(());
 
@@ -298,13 +299,26 @@ pub fn unusable() -> Option<String> {
     Some(missing.clone().unwrap_or_else(|| "not started".to_owned()))
 }
 
-/// Puts rules of PhoeCord's own over the theme's, whatever theme is or comes in effect, and takes
+/// Whose rules [`set_own`] puts in effect; a later one's are read after an earlier one's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Owner {
+    CollapsibleUi,
+    /// ChannelTabs' bar of bookmarks.
+    Bookmarks,
+}
+
+impl Owner {
+    const COUNT: usize = 2;
+}
+
+/// Puts `owner`'s rules over the theme's, whatever theme is or comes in effect, and takes
 /// them away with `None`: they are read after the theme's, so they win. While there are any, the
 /// layout request is hooked too, for [`zoom`]. Not for Discord's UI thread: it may hold the other
 /// threads to hook.
-pub fn set_own(own: Option<Arc<Elements>>, log: &Logger) {
+pub fn set_own(owner: Owner, own: Option<Arc<Elements>>, log: &Logger) {
     {
         let mut kept = OWN.lock().unwrap_or_else(PoisonError::into_inner);
+        let kept = &mut kept[owner as usize];
         if *kept == own {
             return;
         }
@@ -330,10 +344,12 @@ pub fn zoom() -> f32 {
 fn put_in_effect(log: &Logger) {
     let _putting = PUTTING.lock().unwrap_or_else(PoisonError::into_inner);
     let own = OWN.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    let elements = match (theme_rules(), own) {
-        (Some(theme), Some(own)) => Some(Arc::new(theme.under(&own))),
-        (theme, own) => theme.or(own),
-    };
+    let elements = own
+        .into_iter()
+        .fold(theme_rules(), |under, own| match (under, own) {
+            (Some(under), Some(own)) => Some(Arc::new(under.under(&own))),
+            (under, own) => under.or(own),
+        });
     let elements = elements.as_ref();
     let has_rules =
         elements.is_some_and(|e| !(e.dark.rules.is_empty() && e.light.rules.is_empty()));
@@ -491,7 +507,11 @@ fn wanted_by(sheet: Option<&Sheet>, found: &Found) -> Wanted {
         node: found.rules.nodes.is_ok()
             && (ending(Target::Node)
                 || paints_px(sheet)
-                || OWN.lock().unwrap_or_else(PoisonError::into_inner).is_some()),
+                || OWN
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .iter()
+                    .any(Option::is_some)),
         svg: found.rules.svg.is_ok() && ending(Target::Svg),
         paints: paint::ENDINGS.map(|target| paints && ending(target)),
     }
