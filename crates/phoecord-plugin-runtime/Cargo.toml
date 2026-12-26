@@ -20,6 +20,7 @@ wasmtime = { version = "38", default-features = false, features = ["component-mo
 zstd.workspace = true
 
 [build-dependencies]
+sha2 = "0.11"
 zstd.workspace = true
 
 # The cache of the compiled JavaScript engine, on Windows only (`src/js.rs`).
