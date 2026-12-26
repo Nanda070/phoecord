@@ -69,7 +69,7 @@ These do not hold 1.6.0 back.
 
 | Task | What | Who | Status |
 |:--|:--|:--|:--|
-| **4.5.1** | ChannelTabs: tabs of channels above the chat, each keeping its scroll and draft, and a bar of bookmarks (was P.86) | ibryew | open |
+| **4.5.1** | ChannelTabs: tabs of channels above the chat, each keeping its scroll and draft, and a bar of bookmarks (was P.86) | ibryew | in review (2026-12-26) |
 | **4.5.2** | BetterGifAltText: a GIF whose name says nothing (`image0.gif`, digits only) shows its file name instead of "image" (UnLedMann's report) | jinjer | ✅ closed (2026-12-25) |
 | **4.5.3** | PhoeCord badges: PhoeCord users see each other's badge on the profile; GlobalBadges is on by default, badges of other mods are a setting | Nanda | ✅ closed (2026-12-25) |
 | **4.5.4** | BetterFolders comes back, now with an open folder in its own column beside the server list (a user's wish, #1447) | buslan | open |
