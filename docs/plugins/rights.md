@@ -14,7 +14,7 @@ fetch = ["api.example.com"]     # hosts for the `fetch` right; see below
 ```
 
 - Rights are plain names in `rights`. **None are granted by default.** A name PhoeCord does not know makes the package fail to load (`unknown right "x" (known: kv, notify, …)`).
-- A call without its right **returns an error to the plugin** (WIT `result<_, string>`; in TypeScript the call throws) and writes one log line per right: ``this plugin has no `kv` right (add it to `rights` in plugin.toml)``. The plugin keeps running.
+- A call without its right **returns an error to the plugin** (WIT `result<_, string>`; in TypeScript the call throws) and writes one log line per right: ``this plugin has no `kv` right (add it to `rights` in plugin.toml, or to `@rights` in a .js file)``. The plugin keeps running.
 - The error text of any failing `Host` call is for logs and people, **not a contract**: do not match on it. A plugin cannot tell a refusal from a failure except by reading the text.
 - Which events you receive is a separate list, `events` ([Events](events.md)). Rights are about what you may *do*; events are about what you may *see*.
 

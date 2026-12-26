@@ -36,9 +36,20 @@ use std::rc::Rc;
 /// event does not fill the log.
 const MAX_LOGGED_ERRORS: u32 = 20;
 
-/// `JSON.stringify` refuses a `BigInt`; an id above 2^53 is one.
+/// `JSON.stringify` refuses a `BigInt`; an id above 2^53 is one. Discord writes six digits after a
+/// second's dot, and Boa's `Date` reads only three, where browsers read any number.
 const PRELUDE: &str = r#"
 Object.defineProperty(BigInt.prototype, "toJSON", { value() { return this.toString() } });
+{
+    const Plain = Date, parse = Date.parse;
+    const cut = (v) => typeof v === "string" ? v.replace(/(\.\d{3})\d+/, "$1") : v;
+    Plain.parse = (text) => parse(cut(String(text)));
+    globalThis.Date = new Proxy(Plain, {
+        construct: (target, args, self) =>
+            Reflect.construct(target, args.length === 1 ? [cut(args[0])] : args, self),
+    });
+    Plain.prototype.constructor = globalThis.Date;
+}
 "#;
 
 /// `Date` over the host's clock. There is no other source of time in the sandbox.
