@@ -1,0 +1,13 @@
+shc-name = Tidak Ada Akses
+shc-kind-text = Channel teks tersembunyi
+shc-kind-voice = Channel suara tersembunyi
+shc-kind-stage = Channel stage tersembunyi
+shc-kind-announcement = Channel pengumuman tersembunyi
+shc-kind-forum = Forum tersembunyi
+shc-kind-media = Channel media tersembunyi
+shc-why = Kamu tidak memiliki akses, jadi Discord menyembunyikan nama dan isinya.
+shc-category = Kategori: { $name }
+shc-category-none = tidak ada
+shc-category-hidden = tersembunyi
+shc-created = Dibuat: { $date }
+setting-shc-voice-only = Hanya channel suara dan stage
