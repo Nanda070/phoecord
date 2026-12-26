@@ -267,6 +267,25 @@ fn register_strings(shared: &Shared) {
     }
 }
 
+/// The line for the log when there are plugin packages in `plugins`: they do not run on a phone.
+/// WASM packages, `.js` plugins among them, need code compiled at run time, which PhoeCord does not
+/// do in Discord's process there; nothing on Android installs one, so they were copied by hand.
+fn packages_left_out(plugins: &Path) -> Option<String> {
+    let mut names: Vec<String> = std::fs::read_dir(plugins)
+        .ok()?
+        .flatten()
+        .filter(|e| phoecord_plugin_runtime::package::is_package(&e.path()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    (!names.is_empty()).then(|| {
+        format!(
+            "plugin packages (.js and WASM) do not run on Android yet, left out: {}",
+            names.join(", ")
+        )
+    })
+}
+
 /// The plugins of [`plugins`], with their files in `<files>/phoecord/plugins`, and `/phoecord
 /// plugins` and `/phoecord toggle` to switch them (5.2.3). What is on is kept in
 /// `<files>/phoecord/config.toml`; NoTrack, GlobalBadges and MessageLogger are on at first. `all_off` switches
@@ -285,6 +304,9 @@ pub fn new(
     net: Arc<Asks>,
     notifier: impl Fn(&str, &str) + Send + Sync + 'static,
 ) -> anyhow::Result<Engine> {
+    if let Some(line) = packages_left_out(&files.join("phoecord").join("plugins")) {
+        log::line(&line);
+    }
     let mut shared = Shared::with_network_and_notifier(
         files.join("phoecord").join("plugins"),
         net,
@@ -368,6 +390,30 @@ pub fn events_alone() -> std::sync::MutexGuard<'static, ()> {
 mod tests {
     use super::*;
     use phoecord_core::Val;
+
+    #[test]
+    fn packages_are_named_and_left_out() {
+        let files = std::env::temp_dir().join(format!("phoecord-packages-{}", std::process::id()));
+        let plugins = files.join("phoecord").join("plugins");
+        assert_eq!(packages_left_out(&plugins), None);
+        std::fs::create_dir_all(plugins.join("mine")).unwrap();
+        std::fs::create_dir_all(plugins.join("message_logger")).unwrap();
+        assert_eq!(packages_left_out(&plugins), None, "only data of a plugin");
+        std::fs::write(plugins.join("mine/plugin.js"), "/** @name Mine */").unwrap();
+        let line = packages_left_out(&plugins).unwrap();
+        assert!(
+            line.ends_with("do not run on Android yet, left out: mine"),
+            "{line}"
+        );
+        assert!(
+            !new(&files, false)
+                .unwrap()
+                .chain
+                .ids()
+                .contains(&"mine".to_string())
+        );
+        let _ = std::fs::remove_dir_all(&files);
+    }
 
     fn new(files: &Path, all_off: bool) -> anyhow::Result<Engine> {
         super::new(files, all_off, Arc::new(Asks::new(asks)), |_, _| {})
