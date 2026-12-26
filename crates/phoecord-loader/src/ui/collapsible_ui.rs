@@ -338,13 +338,20 @@ impl Effect {
 }
 
 /// The width Discord's getter answers for the two lists and the line between them: `saved`, the
-/// user's own, where nothing is hidden.
-pub fn sidebar_width(saved: f32, rail: f32, hide_rail: bool, column: Option<f32>) -> f32 {
+/// user's own, where nothing is hidden. `second` is the width of the folders' column beside the
+/// server list (BetterFolders), 0 without one, which goes with that list.
+pub fn sidebar_width(
+    saved: f32,
+    rail: f32,
+    second: f32,
+    hide_rail: bool,
+    column: Option<f32>,
+) -> f32 {
     if !hide_rail && column.is_none() {
-        return saved;
+        return saved + second;
     }
     let column = column.unwrap_or_else(|| (saved - rail - RAIL_BORDER).max(0.0));
-    let rail = if hide_rail { 0.0 } else { rail };
+    let rail = if hide_rail { 0.0 } else { rail + second };
     rail + RAIL_BORDER + column
 }
 
@@ -623,7 +630,7 @@ mod tests {
     #[test]
     fn nothing_hidden_changes_nothing() {
         assert_eq!(Effect::of(now(&[]), Look::default()), Effect::default());
-        assert_eq!(sidebar_width(345.6, 64.0, false, None), 345.6);
+        assert_eq!(sidebar_width(345.6, 64.0, 0.0, false, None), 345.6);
     }
 
     #[test]
@@ -636,15 +643,19 @@ mod tests {
             &css,
             &["app-body", "ResizeHandle", "channel-sidebar-resize"]
         ));
-        assert_eq!(sidebar_width(345.0, 64.0, false, Some(0.0)), 65.0);
+        assert_eq!(sidebar_width(345.0, 64.0, 0.0, false, Some(0.0)), 65.0);
 
         let e = Effect::of(now(&[Part::Servers]), Look::default());
         assert_eq!((e.rail, e.column), (true, None));
         let css = parse(e.css.as_deref().unwrap());
         assert!(hides(&css, &RAIL_NAV) && !hides(&css, &SIDEBAR) && !hides(&css, &HOST));
         // The channel column keeps the user's width: Discord takes the rail (now 0) and 1 off.
-        assert_eq!(sidebar_width(345.0, 64.0, true, None), 281.0);
-        assert_eq!(sidebar_width(345.0, 64.0, true, Some(0.0)), 1.0);
+        assert_eq!(sidebar_width(345.0, 64.0, 0.0, true, None), 281.0);
+        assert_eq!(sidebar_width(345.0, 64.0, 0.0, true, Some(0.0)), 1.0);
+        // An open folder's column goes with the server list, and the channel column stays as wide.
+        assert_eq!(sidebar_width(345.0, 64.0, 64.0, false, None), 409.0);
+        assert_eq!(sidebar_width(345.0, 64.0, 64.0, true, None), 281.0);
+        assert_eq!(sidebar_width(345.0, 64.0, 64.0, false, Some(0.0)), 129.0);
     }
 
     /// The one way to leave a call is never hidden, nor is the panel while a call is only possible.
@@ -780,7 +791,7 @@ mod tests {
         assert!(!hides(&parse(e.css.as_deref().unwrap()), &RAIL_NAV));
         assert_eq!(row(&[Part::Channels]).column, Some(0.0));
         // Discord takes 0 for the list and 1 off it for the column.
-        assert_eq!(sidebar_width(345.0, 0.0, false, Some(0.0)), 1.0);
+        assert_eq!(sidebar_width(345.0, 0.0, 0.0, false, Some(0.0)), 1.0);
     }
 
     #[test]

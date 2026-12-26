@@ -47,6 +47,8 @@ pub(crate) mod floats;
 #[cfg(desktop_locators)]
 pub mod folder_icon;
 #[cfg(desktop_locators)]
+pub mod folder_switch;
+#[cfg(desktop_locators)]
 pub mod format_bar;
 #[cfg(desktop_locators)]
 pub mod forward;
@@ -1631,6 +1633,21 @@ pub const LOCATORS: &[Locator] = &[
                 hookable(ix, server_row::folder_area(ix)?)?,
                 hookable(ix, server_row::folder_transition(ix)?)?,
                 folders.open
+            ))
+        },
+    },
+    #[cfg(desktop_locators)]
+    Locator {
+        name: "server folder switch",
+        families: DESKTOP,
+        run: |ix| {
+            let found = folder_switch::folder_switch(ix)?;
+            let open = server_row::folders(ix)?.contains;
+            Ok(format!(
+                "click {}, whether open {}, server id at +{:#x}",
+                hookable(ix, found.toggle)?,
+                hookable(ix, open)?,
+                found.server_id
             ))
         },
     },

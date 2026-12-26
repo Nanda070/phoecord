@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- **BetterFolders** is back, now as in Vencord: an open server folder shows its servers in a column of its own beside the server list, and the column goes when no folder is open. Vencord's settings close the other folders when you open one, close all on Home or on a server without a folder, open a server's folder when you go to it, and more. Off by default, needs a restart of Discord. With HorizontalServerList on there is no column: the row shows an open folder's servers itself.
+
 ## [1.6.4] - 2026-12-26
 
 ### Added

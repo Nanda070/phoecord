@@ -820,7 +820,7 @@ impl Held {
 /// from what every branch to it agrees on, and a block only a jump table
 /// reaches starts from the table's own. A spill through the stack pointer
 /// outlives the `push`es and `pop`s x86 bodies pair to load small constants.
-fn holding(isa: Isa, steps: &[Step], entry: Reg) -> Vec<u32> {
+pub(super) fn holding(isa: Isa, steps: &[Step], entry: Reg) -> Vec<u32> {
     let sp = isa.sp();
     let mut held = Held {
         copies: 1 << entry,
@@ -916,7 +916,7 @@ const fn load(step: &Step) -> Option<(Reg, Reg, isize)> {
 }
 
 /// The instruction at an x86 step.
-fn decode(ix: &Index<'_>, step: &Step) -> Option<iced_x86::Instruction> {
+pub(super) fn decode(ix: &Index<'_>, step: &Step) -> Option<iced_x86::Instruction> {
     let code = ix.image.read(step.at, usize::from(step.len))?;
     let insn = iced_x86::Decoder::with_ip(64, code, step.at as u64, iced_x86::DecoderOptions::NONE)
         .decode();

@@ -81,7 +81,7 @@ export const tr: Guide[] = [
         title: "Neler yok?",
         blocks: [
           { ul: [
-            "BetterFolders, BlurNSFW, CustomIdle, IgnoreActivities, OpenInApp ve VcNarrator PhoeCord'da yok. CustomRPC açılamıyor.",
+            "BlurNSFW, CustomIdle, IgnoreActivities, OpenInApp ve VcNarrator PhoeCord'da yok. CustomRPC açılamıyor.",
             "Vencord'un CSS parçaları çalışmaz, çünkü biçimlendirilecek bir web sayfası yok. PhoeCord'un 1.6.0'dan beri [Phoenix kurallarıyla](/tr/wiki/themes#quick-css) kendi hızlı CSS'i var.",
             "Tarayıcının geliştirici araçları için yazılan eklentilerin ve web sürümü düzeltmelerinin Phoenix'te bir işi yok.",
             "Mac'te, ekranda bir şey gösteren eklentilerin daha azı çalışır. Bkz. [Mac'te Discord Phoenix](/tr/guides/discord-phoenix-mac).",
@@ -195,10 +195,11 @@ export const tr: Guide[] = [
             { theirs: "BetterFriendList", ours: ["BetterFriendList"], note: "1.6.0'dan beri" },
             { theirs: "BetterFormattingRedux", ours: ["FormattingBar"], note: "Daha az düğme, 1.6.0'dan beri" },
             { theirs: "CollapsibleUI", ours: ["CollapsibleUI"], note: "Windows ve Linux, 1.6.0'dan beri" },
+            { theirs: "BetterFolders", ours: ["BetterFolders"], note: "Açık klasörler için sütun ve kapatma kuralları, özel klasör simgesi yok; 1.6.5'ten beri" },
             { theirs: "ChannelTabs", ours: ["ChannelTabs"], note: "Discord'un kendi sekmeleri ve bir yer imi çubuğu, 1.6.3'ten beri" },
             { theirs: "RemovedConnectionAlerts", ours: ["RelationshipNotifier"] },
           ] },
-          { p: "PhoeCord'da karşılığı olmayanlar: FriendNotifications, BetterFolders ve PasscodeLock." },
+          { p: "PhoeCord'da karşılığı olmayanlar: FriendNotifications ve PasscodeLock." },
         ],
       },
       {

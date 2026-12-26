@@ -17,6 +17,7 @@ pub mod ansi_colors;
 pub mod anti_rickroll;
 pub mod app_icon;
 pub mod better_activities;
+pub mod better_folders;
 pub mod better_friend_list;
 pub mod better_gif_alt_text;
 pub mod better_gif_picker;
@@ -3625,6 +3626,36 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/id/channel_tabs.ftl"),
     ),
     (
+        "better_folders",
+        "en",
+        include_str!("../i18n/en/better_folders.ftl"),
+    ),
+    (
+        "better_folders",
+        "ru",
+        include_str!("../i18n/ru/better_folders.ftl"),
+    ),
+    (
+        "better_folders",
+        "pl",
+        include_str!("../i18n/pl/better_folders.ftl"),
+    ),
+    (
+        "better_folders",
+        "es",
+        include_str!("../i18n/es/better_folders.ftl"),
+    ),
+    (
+        "better_folders",
+        "tr",
+        include_str!("../i18n/tr/better_folders.ftl"),
+    ),
+    (
+        "better_folders",
+        "id",
+        include_str!("../i18n/id/better_folders.ftl"),
+    ),
+    (
         "horizontal_server_list",
         "en",
         include_str!("../i18n/en/horizontal_server_list.ftl"),
@@ -4986,6 +5017,7 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(loading_quotes::LoadingQuotes::new()),
         Box::new(plain_folder_icon::PlainFolderIcon::new()),
         Box::new(horizontal_server_list::HorizontalServerList::new()),
+        Box::new(better_folders::BetterFolders::new()),
         Box::new(sticker_server_icons::StickerServerIcons::new()),
         Box::new(no_system_badge::NoSystemBadge::new()),
         Box::new(mention_avatars::MentionAvatars::new()),

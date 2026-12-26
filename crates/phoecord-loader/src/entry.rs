@@ -570,7 +570,10 @@ fn analyze(log: &Logger) -> Option<Report> {
         crate::hooks::element_rules::start(log, base, image_len() as usize);
         crate::hooks::icon_pack::start(log, base);
         #[cfg(target_arch = "x86_64")]
-        crate::hooks::server_row::report(log);
+        {
+            crate::hooks::server_row::report(log);
+            crate::hooks::folder_column::report(log);
+        }
     } else {
         log.log("Electron client: the in-process network hooks do not apply");
     }
@@ -2646,12 +2649,13 @@ fn install_sounds(log: &Logger) -> bool {
     }
 }
 
-/// CollapsibleUI, if the user switched it on, from the structural `sidebar_widths` target: the
-/// detours on what Discord sizes the server and channel lists with. Returns whether they are in.
+/// CollapsibleUI and BetterFolders, if the user switched one on, from the structural
+/// `sidebar_widths` target: the detours on what Discord sizes the server and channel lists with.
+/// Returns whether they are in.
 fn install_sidebar_widths(log: &Logger) -> bool {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        use crate::hooks::collapsible_ui;
+        use crate::hooks::sidebar_widths;
         use phoecord_transport::config::{Config, Paths};
         let Ok(config) = Config::load(&Paths::resolve().config) else {
             return false;
@@ -2660,26 +2664,24 @@ fn install_sidebar_widths(log: &Logger) -> bool {
         // process.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
         let Ok(mut set) = crate::hook::global().lock() else {
-            log.log("collapsible_ui: the lists cannot be hidden (hook set poisoned)");
+            log.log("sidebar widths: cannot be changed (hook set poisoned)");
             return false;
         };
         let before = set.len();
         // SAFETY: the structural locators ran on the host exe's image, which is at `base`.
         let Some(on) =
-            (unsafe { collapsible_ui::prepare_configured(log, &mut set, base, &config) })
+            (unsafe { sidebar_widths::prepare_configured(log, &mut set, base, &config) })
         else {
             return false;
         };
         match set.install_since(before) {
             Ok(()) => {
-                collapsible_ui::widths_installed();
+                sidebar_widths::installed();
                 log.log(&on);
                 true
             }
             Err(e) => {
-                log.log(&format!(
-                    "collapsible_ui: the server and channel lists cannot be hidden ({e})"
-                ));
+                log.log(&format!("sidebar widths: cannot be changed ({e})"));
                 false
             }
         }
@@ -5920,6 +5922,7 @@ fn install_view_wraps(
                 log.log(&format!("view wrap: on ({})", on.join(", ")));
                 if rail_on {
                     crate::hooks::server_row::installed(log);
+                    crate::hooks::folder_column::installed();
                 }
                 // Install optional toolbar hooks separately. The verified row and menu
                 // hooks stay active even if the toolbar cannot be installed.

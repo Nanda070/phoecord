@@ -67,7 +67,7 @@ pub(crate) fn gpui_px(px: f32) -> u64 {
 }
 
 /// `px` at Discord's 100% zoom, where a rem is 16px, as rems that follow the zoom.
-fn zoomed(px: f32) -> u64 {
+pub(crate) fn zoomed(px: f32) -> u64 {
     (u64::from((px / 16.0).to_bits()) << 32) | 1
 }
 

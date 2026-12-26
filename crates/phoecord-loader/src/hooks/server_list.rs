@@ -502,8 +502,19 @@ unsafe extern "C-unwind" fn entry_detour(
             }
         });
     }
+    // An open folder is drawn as a closed one while its servers have a column.
+    #[cfg(all(native_hooks, target_arch = "x86_64"))]
+    // SAFETY: the live list, inside the drawer's call.
+    let folder = unsafe { crate::hooks::folder_column::entry(rail, index, a3, a4) };
+    #[cfg(all(native_hooks, target_arch = "x86_64"))]
+    if let (Some((_, true)), Some(live)) = (&folder, LIVE.get()) {
+        // SAFETY: the window the list is being drawn in, on the UI thread.
+        unsafe { live.draw_again(a6) };
+    }
     // SAFETY: the client's own call, with the arguments it made it with.
     let returned = unsafe { original(out, rail, index, a3, a4, a5, a6, a7) };
+    #[cfg(all(native_hooks, target_arch = "x86_64"))]
+    drop(folder);
     if index == HOME
         && returned != 0
         && let Some(live) = LIVE.get()
@@ -536,6 +547,11 @@ unsafe extern "C-unwind" fn render_detour(
             if let Some(entity) = crate::hooks::frames::entity_of(live.memory.as_ref(), cx) {
                 ENTITY.store(entity, Ordering::Relaxed);
             }
+            #[cfg(all(native_hooks, target_arch = "x86_64"))]
+            // SAFETY: the list, window and context of the render that is about to run.
+            if unsafe { crate::hooks::folder_column::follow(rail, window, cx) } {
+                live.buttons.remeasure_again();
+            }
             if rail != 0 && live.buttons.take_remeasure() {
                 match measurable(live.memory.as_ref(), rail, &live.state) {
                     Some(field) => {
@@ -555,8 +571,12 @@ unsafe extern "C-unwind" fn render_detour(
     }
     // SAFETY: `prepare` stored the trampoline before the detour could be installed.
     let original: RenderFn = unsafe { std::mem::transmute(RENDER.load(Ordering::Acquire)) };
+    #[cfg(all(native_hooks, target_arch = "x86_64"))]
+    let folders = crate::hooks::folder_column::list(rail);
     // SAFETY: the client's own call, with the arguments it made it with.
     let returned = unsafe { original(out, rail, window, cx) };
+    #[cfg(all(native_hooks, target_arch = "x86_64"))]
+    drop(folders);
     #[cfg(all(native_hooks, target_arch = "x86_64"))]
     if returned != 0 && crate::hooks::server_row::active() {
         ROW_ASKED.store(false, Ordering::Relaxed);
@@ -575,6 +595,18 @@ unsafe extern "C-unwind" fn render_detour(
             // SAFETY: the render's finished `Div`, on the drawing thread.
             unsafe { crate::hooks::server_row::wrap(returned, rail, window, draw) };
         });
+    } else if returned != 0 {
+        ROW_ASKED.store(false, Ordering::Relaxed);
+        let draw = |index: usize, [count, marked]: [usize; 2]| {
+            let mut slot = [0usize; 4];
+            let at = slot.as_mut_ptr() as usize;
+            // SAFETY: the drawer with the arguments the list hands it for a folder, which has no
+            // media state, the list's own render running; it writes the whole element.
+            let drawn = unsafe { entry_detour(at, rail, index, count, marked, 0, window, cx) };
+            (drawn != 0).then_some(slot)
+        };
+        // SAFETY: the render's finished `Div`, on the drawing thread.
+        unsafe { crate::hooks::folder_column::wrap(returned, rail, draw) };
     }
     returned
 }

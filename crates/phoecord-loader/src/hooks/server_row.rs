@@ -82,9 +82,10 @@ type WidthFn = unsafe extern "C-unwind" fn() -> f32;
 /// `fn(out, &AnyView, &mut StyleRefinement, cached: bool) -> out`, which boxes a view.
 type BoxFn = unsafe extern "C-unwind" fn(usize, usize, usize, usize) -> usize;
 /// `fn(out, div, &Captures) -> out`, which sizes an open folder's servers.
-type AreaFn = unsafe extern "C-unwind" fn(usize, usize, *const Captures) -> usize;
+pub(crate) type AreaFn = unsafe extern "C-unwind" fn(usize, usize, *const Captures) -> usize;
 /// `fn(out, id, open: bool, cx, window, config) -> out`, a folder's open transition.
-type TransitionFn = unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize) -> usize;
+pub(crate) type TransitionFn =
+    unsafe extern "C-unwind" fn(usize, usize, usize, usize, usize, usize) -> usize;
 /// What gives an entry the tooltip with its name: `fn(out, ..) -> out`. The last arguments are
 /// past those some of them take.
 type TooltipFn = unsafe extern "C-unwind" fn(
@@ -99,14 +100,25 @@ type TooltipFn = unsafe extern "C-unwind" fn(
     usize,
 ) -> usize;
 /// `fn(&HashSet<u64>, &u64) -> bool`.
-type ContainsFn = unsafe extern "C-unwind" fn(usize, *const u64) -> bool;
+pub(crate) type ContainsFn = unsafe extern "C-unwind" fn(usize, *const u64) -> bool;
 
 /// What the folder's closure takes by reference.
 #[repr(C)]
-struct Captures {
+pub(crate) struct Captures {
     sliding: *const u8,
     height: *const f32,
     progress: *const f32,
+}
+
+impl Captures {
+    /// Those of a folder that does not slide.
+    pub(crate) const fn rest() -> Captures {
+        Captures {
+            sliding: &0,
+            height: &0.0,
+            progress: &0.0,
+        }
+    }
 }
 
 /// What the row runs on, as addresses of this process.
@@ -544,11 +556,7 @@ fn turned_in(
 unsafe extern "C-unwind" fn area(out: usize, div: usize, args: *const Captures) -> usize {
     let row = drawing() && active();
     // At rest the closure looks at nothing but the first flag.
-    let rest = Captures {
-        sliding: &0,
-        height: &0.0,
-        progress: &0.0,
-    };
+    let rest = Captures::rest();
     let args = if row { &raw const rest } else { args };
     // SAFETY: the client's own call, or three live references read during it.
     let returned = unsafe {
@@ -597,16 +605,24 @@ unsafe extern "C-unwind" fn transition(
     };
     if active() && returned != 0 {
         // `open` is a `bool` in the low byte, the rest of its register stale.
-        let open = open & 0xFF != 0;
-        let at = if open { 1.0_f32 } else { 0.0 };
         // SAFETY: the locator found the transition writing these fields of what it returns.
-        unsafe {
-            (returned as *mut f32).write_unaligned(at);
-            ((returned + 4) as *mut f32).write_unaligned(at);
-            ((returned + 8) as *mut u8).write(u8::from(open));
-        }
+        unsafe { settle(returned, open & 0xFF != 0) };
     }
     returned
+}
+
+/// Puts what a folder's transition returned, at `state`, at its end.
+///
+/// # Safety
+/// `state` holds the transition's two progress values and then whether the folder is open.
+pub(crate) unsafe fn settle(state: usize, open: bool) {
+    let at = if open { 1.0_f32 } else { 0.0 };
+    // SAFETY: as the caller promises.
+    unsafe {
+        (state as *mut f32).write_unaligned(at);
+        ((state + 4) as *mut f32).write_unaligned(at);
+        ((state + 8) as *mut u8).write(u8::from(open));
+    }
 }
 
 /// Opens an entry's tooltip away from the row's edge instead of over the next entry. Only the
@@ -927,12 +943,21 @@ fn follow(states: &mut Vec<State>, old: &[u32], new: &[u32]) -> Vec<State> {
 /// # Safety
 /// `element` is a live `AnyElement`, on the UI thread during a render or a layout.
 unsafe fn root_div(element: &Element) -> Option<usize> {
+    // SAFETY: forwarded.
+    unsafe { div_in(&LIVE.get()?.builders, element) }
+}
+
+/// [`root_div`] with the client's `builders`.
+///
+/// # Safety
+/// As [`root_div`].
+pub(crate) unsafe fn div_in(builders: &Builders, element: &Element) -> Option<usize> {
     static SHAPE: OnceLock<Option<(usize, usize)>> = OnceLock::new();
-    let (live, found) = (LIVE.get()?, FOUND.get()?);
+    let found = FOUND.get()?;
     let (vtable, offset) = (*SHAPE.get_or_init(|| {
         let div = &found.rules.div;
         // SAFETY: the client's builders, on its UI thread during a draw.
-        unsafe { live.builders.div_shape(div.interactivity, div.size) }
+        unsafe { builders.div_shape(div.interactivity, div.size) }
     }))?;
     let [_, data, held, _] = *element;
     (held == vtable && data != 0).then(|| data + offset)
@@ -1089,7 +1114,11 @@ unsafe fn is_open(rail: usize, folders: &Folders, index: usize) -> bool {
 ///
 /// # Safety
 /// `rail` is live and laid out as `folders` says.
-unsafe fn folder_of(rail: usize, folders: &Folders, index: usize) -> Option<(usize, (u64, usize))> {
+pub(crate) unsafe fn folder_of(
+    rail: usize,
+    folders: &Folders,
+    index: usize,
+) -> Option<(usize, (u64, usize))> {
     /// A tile's servers' capacity for a lone server, and for no tile at all.
     const LONE: usize = usize::MAX;
     const NO_TILE: usize = usize::MAX - 1;
