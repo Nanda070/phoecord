@@ -1,4 +1,5 @@
-# Settings tab labels (P.103)
-setting-notification-volume = Volume of message notifications, 0 to 100 percent of Discord's own
-setting-call-volume = Volume of call tones, 0 to 100 percent
-setting-other-volume = Volume of other app sounds (joining, muting, streams), 0 to 100 percent
+# Sound Control — independent volume controls for Phoenix app sounds.
+# Values are percentages of the volume Phoenix would normally use.
+setting-notification-volume = Notifications · messages and mentions (0–100%)
+setting-call-volume = Call sounds · incoming and outgoing calls (0–100%)
+setting-other-volume = Other sounds · joining, muting and streams (0–100%)
