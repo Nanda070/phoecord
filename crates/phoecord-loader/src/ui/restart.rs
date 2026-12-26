@@ -147,6 +147,9 @@ pub const AT_START: &[&str] = &[
     // The buttons in the title bar (`hooks::title_bar`).
     "rmcord",
     "quest_master",
+    // Its bookmarks are there too, and the client reads its experiment when it signs in; the
+    // settings are live.
+    phoecord_plugins::channel_tabs::PLUGIN_ID,
     // Marks in a message's header: which of them are drawn is read when the rows are hooked.
     "message_latency",
     "timezone_db",
