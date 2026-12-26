@@ -103,7 +103,7 @@ export function startScene(canvas: HTMLCanvasElement): void {
     const h = innerHeight;
     const past = scrollY / h;
     const top = end && end.offsetParent ? end.getBoundingClientRect().top : h;
-    const rise = smooth(h * 0.8, h * 0.18, top);
+    const rise = smooth(h * 0.9, h * 0.36, top);
     const stay = stage === "home" ? 1 - smooth(0.12, 0.92, past) : 1 - smooth(0.05, 0.7, past);
     shown = Math.min(1, shown + step / RISE);
     const form = Math.max(stay * smooth(0, 1, shown), rise);
@@ -118,8 +118,8 @@ export function startScene(canvas: HTMLCanvasElement): void {
     r.draw(clock, {
       form,
       x: mix(place.x, 0, rise),
-      y: mix(place.y + past * 1.1, 0.33 + Math.max(0, -top / h) * 2, rise),
-      size: mix(place.size, Math.min(0.235, (innerWidth / h) * 0.17), rise),
+      y: mix(place.y + past * 1.1, 1 - 2 * (top / h + 0.215), rise),
+      size: mix(place.size, Math.min(0.155, (innerWidth / h) * 0.17), rise),
       yaw: eye.yaw + Math.sin(clock * 0.5) * 0.14,
       pitch: eye.pitch,
       beat: 1,
