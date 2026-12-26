@@ -1,6 +1,7 @@
 ---
 import { t, type Lang } from "../i18n";
 import { page } from "../lib/links";
+import Phoenix from "./Phoenix.astro";
 import { getRelease, getPortableRelease, PORTABLE_REPO, REPO } from "../lib/release";
 
 interface Props { lang: Lang }
@@ -10,7 +11,9 @@ const prefix = t(lang).prefix;
 const r = await getRelease();
 const pr = await getPortableRelease();
 ---
-<section class="page-head">
+<Phoenix stage="download" lang={lang} />
+
+<section class="page-head page-head-tall">
   <div class="wrap">
     <h1>{s.title}</h1>
     <p>{s.lead}</p>
@@ -22,18 +25,18 @@ const pr = await getPortableRelease();
     <div class="os" data-os="windows">
       <h2>{s.os.windows.name}</h2>
       <p class="note">{s.os.windows.note}</p>
-      <a class="btn btn-primary" href={r.assets.windows}>{s.os.windows.button}</a>
+      <a class="btn btn-primary" data-burn href={r.assets.windows}>{s.os.windows.button}</a>
     </div>
     <div class="os" data-os="macos">
       <h2>{s.os.macos.name}</h2>
       <p class="note">{s.os.macos.note}</p>
-      <a class="btn btn-primary" href={r.assets.macosArm}>{s.os.macos.arm}</a>
+      <a class="btn btn-primary" data-burn href={r.assets.macosArm}>{s.os.macos.arm}</a>
       <p class="note">{s.os.macos.intel} <a href={page(`${prefix}/wiki/development#build`)}>{s.os.macos.intelLink}</a></p>
     </div>
     <div class="os" data-os="linux">
       <h2>{s.os.linux.name}</h2>
       <p class="note">{s.os.linux.note}</p>
-      <a class="btn btn-primary" href={r.assets.deb}>{s.os.linux.deb}</a>
+      <a class="btn btn-primary" data-burn href={r.assets.deb}>{s.os.linux.deb}</a>
       <a class="btn btn-ghost" href={r.assets.rpm}>{s.os.linux.rpm}</a>
     </div>
   </div>
@@ -53,7 +56,7 @@ const pr = await getPortableRelease();
     <h2>{s.portable.title}</h2>
     <p class="muted">{s.portable.text}</p>
     {pr.zip
-      ? <a class="btn btn-primary" href={pr.zip}>{s.portable.button}</a>
+      ? <a class="btn btn-primary" data-burn href={pr.zip}>{s.portable.button}</a>
       : <span class="btn btn-ghost" aria-disabled="true">{s.portable.soon}</span>}
     <p class="note"><a href={PORTABLE_REPO}>{s.portable.repo}</a></p>
   </section>
@@ -69,14 +72,14 @@ const pr = await getPortableRelease();
     <div>
       <h2>{s.cliTitle}</h2>
       <p class="muted">{s.cliText}</p>
-      <pre class="code">{`git clone ${REPO}
+      <pre class="code" tabindex="0">{`git clone ${REPO}
 cd phoecord
 cargo run --release -- setup`}</pre>
     </div>
     <div>
       <h2>{s.uninstallTitle}</h2>
       <p class="muted">{s.uninstallText}</p>
-      <pre class="code">phoecord uninstall</pre>
+      <pre class="code" tabindex="0">phoecord uninstall</pre>
     </div>
   </section>
 </div>

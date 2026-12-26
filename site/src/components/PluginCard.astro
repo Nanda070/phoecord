@@ -17,6 +17,7 @@ const typed = plugin.layer !== "na" && plugin.layer !== "replaced";
   data-release={releaseOf(plugin.since)}
   data-type={plugin.layer}
 >
+  <slot />
   <h3><a class="plugin-link" href={href}>{plugin.name}</a></h3>
   <p>{plugin.description}</p>
   <div class="meta">

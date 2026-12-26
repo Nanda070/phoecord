@@ -4,6 +4,10 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- phoecord.dev has a new look: a phoenix of fire on the home and download pages, drawn in the browser. It burns down to embers as you scroll and rises again at the end. A download button burns when it is pressed and is born again, while the file already downloads. The popular plugins show what they do. A button stops the fire, with reduced motion nothing moves, and a device too slow for the fire gets a still picture.
+
 ## [1.6.4] - 2026-12-26
 
 ### Added

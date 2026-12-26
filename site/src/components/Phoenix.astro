@@ -1,0 +1,25 @@
+---
+// The phoenix behind the page and the burning download buttons (src/lib/phoenix). The canvas is
+// decoration: without WebGL2 or JavaScript a still picture stands in its place.
+import { t, type Lang } from "../i18n";
+
+interface Props { stage: "home" | "download"; lang: Lang }
+const { stage, lang } = Astro.props;
+---
+<canvas class="phoenix" data-stage={stage} aria-hidden="true"></canvas>
+{/* Fire that never stops needs a switch. The script shows it where there is something to stop. */}
+<button class="fire-switch" type="button" aria-pressed="false" aria-label={t(lang).stopFire} title={t(lang).stopFire} hidden>
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path class="pause" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /><path class="play" d="M8 5v14l11-7z" /></svg>
+</button>
+<noscript><style>.phoenix { background-image: var(--still); opacity: 1; }</style></noscript>
+
+<script>
+  import { lightButtons } from "../lib/phoenix/burn";
+  import { startScene } from "../lib/phoenix/scene";
+  // The words come first: the fire is lit after the first picture of the page.
+  requestAnimationFrame(() => setTimeout(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>(".phoenix");
+    if (canvas) startScene(canvas);
+    lightButtons();
+  }));
+</script>
