@@ -1,4 +1,5 @@
-/* PhoeCord site, 3.3.2: "dark, technical, with a live diagram". Colours come only from the tokens
+/* PhoeCord site: a phoenix that burns down and rises again (src/lib/phoenix), over 3.3.2's dark,
+ * technical pages. Colours come only from the tokens
  * (src/styles/tokens.css and the rule generated from theme.rs and the logo); sizes are CSS px and
  * the whole site renders at zoom .8, so the real size is ×0.8. */
 @import "./tokens.css";
@@ -7,6 +8,7 @@
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body {
+  position: relative;
   /* The whole site renders at 80% (owner's call): denser, closer to an app than a poster. */
   zoom: 0.8;
   margin: 0;
@@ -40,9 +42,15 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .btn-primary { background: var(--flame); color: var(--on-flame); box-shadow: 0 10px 34px -12px var(--flame-glow); }
 .btn-primary:hover { color: var(--on-flame); box-shadow: 0 14px 40px -10px var(--flame-glow); transform: translateY(-1px); }
 .btn-ghost { border-color: var(--rim); color: var(--text); }
-.btn-ghost:hover { border-color: var(--flame-2); background: var(--raised); }
+.btn-ghost:hover { background: var(--raised-hover); }
 .btn-discord { background: var(--discord); color: var(--on-discord); }
 .btn-discord:hover { color: var(--on-discord); box-shadow: 0 8px 26px -10px var(--discord); }
+.btn-lg { padding: 18px 28px; font-size: 19.5px; border-radius: 14px; }
+.btn:active { transform: scale(.97); }
+/* Its picture burns on a canvas over the page (src/lib/phoenix/burn.ts). */
+.btn.burning { opacity: 0; transition: none; }
+.burn { position: fixed; inset: 0; z-index: 60; width: 100%; height: 100%; pointer-events: none; visibility: hidden; }
+.burn.on { visibility: visible; }
 .btn-sm { padding: 9px 14px; font-size: 16.1px; border-radius: 10px; }
 
 /* ---------- Header ---------- */
@@ -81,7 +89,7 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .tabbar { display: none; }
 
 /* ---------- Footer ---------- */
-.footer { margin-top: 110px; padding: 44px 0 52px; border-top: 1px solid var(--line); background: var(--surface); }
+.footer { position: relative; margin-top: 110px; padding: 44px 0 52px; border-top: 1px solid var(--line); background: var(--surface); }
 .footer-inner { display: flex; justify-content: space-between; gap: 32px; }
 .footer p { margin: 12px 0 0; max-width: 520px; color: var(--muted); font-size: 15.5px; }
 /* Two short columns, so the footer stays low (five links each). */
@@ -92,37 +100,56 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .foot-discord { display: none; }
 
 /* ---------- Page heads ---------- */
-.page-head { padding: 64px 0 36px; }
-.page-head h1 { font-size: clamp(36px, 5vw, 60px); line-height: 1.05; font-weight: 700; letter-spacing: -.035em; }
-.page-head h1:is(:lang(ru), :lang(tr)) { font-size: clamp(32px, 4.2vw, 48px); }
+.page-head { padding: 72px 0 36px; }
+.page-head-tall { padding: clamp(96px, 20vh, 230px) 0 72px; }
+.page-head h1 { font-size: clamp(40px, 6.6vw, 92px); line-height: 1; font-weight: 700; letter-spacing: -.045em; }
+.page-head h1:is(:lang(ru), :lang(tr)) { font-size: clamp(36px, 5.4vw, 76px); }
 .page-head p { max-width: 40em; margin: 14px 0 0; color: var(--muted); font-size: 19px; }
 
-/* ---------- Home: hero ---------- */
-.hero { position: relative; padding: 88px 0 72px; overflow: hidden; }
-.hero::before {
-  content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(40% 60% at 72% 45%, var(--flame-haze), transparent 70%), radial-gradient(30% 50% at 95% 90%, var(--discord-haze), transparent 70%);
-  -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent);
+/* ---------- The phoenix: a canvas behind the page ---------- */
+.phoenix { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; opacity: 0; pointer-events: none; background: center / cover no-repeat; }
+.phoenix.on, .phoenix.off { opacity: 1; }
+.phoenix.still, .phoenix.off { position: absolute; height: calc(100vh / .8); }
+.phoenix.off { background-image: url("/phoenix.webp"); }
+/* Pages without the bird: a slow glow behind their title. */
+body:not(:has(.phoenix))::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; z-index: -1; height: 720px; pointer-events: none;
+  background: radial-gradient(46% 60% at 78% 0%, var(--flame-haze), transparent 72%), radial-gradient(34% 46% at 38% -8%, var(--flame-tint), transparent 70%);
 }
-.hero-grid { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 56px; align-items: center; }
+
+/* ---------- Home: hero ---------- */
+/* The first screen: the words on the left, the bird on the right, the numbers at the bottom. 100vh / .8: body is zoomed. */
+.hero { position: relative; }
+.hero-in { display: flex; flex-direction: column; min-height: calc(100svh / .8 - 65px); padding: 48px 0 36px; }
+.hero-words { max-width: 800px; margin: auto 0; }
 .kicker { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 22px; color: var(--muted); font-weight: 500; }
 .kicker::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--flame-1); box-shadow: 0 0 0 4px var(--flame-tint); }
-.hero h1 { font-size: clamp(48px, 6.4vw, 92px); line-height: 1.02; font-weight: 700; letter-spacing: -.035em; }
+.hero h1 { font-size: clamp(56px, 8.6vw, 136px); line-height: .96; font-weight: 700; letter-spacing: -.045em; }
 /* Russian and Turkish words are longer: the hero one step down the scale. */
-.hero h1:is(:lang(ru), :lang(tr)) { font-size: clamp(40px, 5.2vw, 76px); }
+.hero h1:is(:lang(ru), :lang(tr)) { font-size: clamp(48px, 6.9vw, 108px); }
 .hero h1 span { display: block; }
 .hero h1 .l2 { font-weight: 300; }
 .lead { max-width: 33em; margin: 24px 0 32px; color: var(--muted); font-size: 19.5px; line-height: 1.65; }
+/* Over the fire the words need more light than on the plain page. */
+.hero .lead { max-width: 29em; color: color-mix(in srgb, var(--text) 78%, var(--muted)); }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; }
-.ledger { display: flex; flex-wrap: wrap; gap: 20px 36px; margin: 44px 0 0; padding: 22px 0 0; border-top: 1px solid var(--line); }
+.ledger { display: flex; flex-wrap: wrap; gap: 20px 56px; margin: 40px 0 0; }
 .ledger p { display: flex; flex-direction: column; margin: 0; }
 .ledger b { font: 600 32.2px/1.1 var(--font); letter-spacing: -.02em; }
-.ledger span { color: var(--muted); font-size: 15.5px; }
+.ledger span { color: color-mix(in srgb, var(--text) 70%, var(--muted)); font-size: 15.5px; }
 .ledger .sys b { padding-top: 6px; font: 500 17.2px/1.5 var(--font); letter-spacing: 0; }
-.divider { height: 1px; margin: 0; border: 0; background: var(--line); }
 
 /* ---------- fig. 1: the proxy at work ---------- */
-.wire { position: relative; margin: 0; padding: 24px 26px 20px; border: 1px solid var(--line); border-radius: var(--r-panel); background: linear-gradient(180deg, color-mix(in srgb, var(--raised) 78%, transparent), color-mix(in srgb, var(--surface) 78%, transparent)); }
+.proxy-head { display: grid; gap: 14px; max-width: 860px; margin-bottom: 40px; }
+.proxy-head h2, .reborn h2 { font-size: clamp(34px, 5vw, 68px); line-height: 1.04; font-weight: 700; letter-spacing: -.035em; text-wrap: balance; }
+.proxy-head p { max-width: 36em; margin: 0; color: var(--muted); font-size: 19.5px; }
+.wire { position: relative; margin: 0; padding: 24px 26px 20px; border: 1px solid var(--line); border-radius: var(--r-panel); background: color-mix(in srgb, var(--surface) 90%, transparent); }
+.proxy .wire { padding: 32px 40px 28px; }
+.proxy .lane { min-height: 104px; }
+.proxy .pkt { padding: 10px 14px; font-size: 16.5px; }
+.proxy .pkt em { font-size: 15px; }
+.proxy .verdict { font-size: 16px; }
+.proxy .node { width: 60px; height: 60px; border-radius: 18px; }
 .wire-head { display: grid; grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1.1fr); margin-bottom: 6px; color: var(--muted); font-size: 15px; }
 .wire-head span:nth-child(2) { text-align: center; color: var(--link); font-weight: 600; }
 .wire-head span:last-child { text-align: right; }
@@ -151,9 +178,9 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 
 /* ---------- Sections ---------- */
 .section { padding: 104px 0 0; }
-.home-rest .section { padding-top: 72px; }
+.home-rest .section { padding-top: 128px; }
 .sec-head { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 36px; }
-.sec-head h2 { font-size: clamp(26px, 3.2vw, 40px); line-height: 1.1; }
+.sec-head h2 { font-size: clamp(30px, 4vw, 54px); line-height: 1.08; font-weight: 700; letter-spacing: -.03em; }
 .sec-head a { font-weight: 600; white-space: nowrap; }
 
 /* ---------- Plugin cards ---------- */
@@ -161,7 +188,7 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .plugin {
   position: relative; display: flex; flex-direction: column; min-height: 148px; padding: 18px 20px 16px 22px;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-tile); overflow: hidden;
-  transition: border-color .18s var(--ease-out), transform .18s var(--ease-out), background-color .18s var(--ease-out);
+  transition: transform .18s var(--ease-out), background-color .18s var(--ease-out);
 }
 /* The stripe shows the type: blue = network, flame = UI, both = network + UI, gold = theme, grey = n/a. */
 .plugin::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--rim); }
@@ -173,7 +200,47 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .plugin h3 a { color: var(--text); }
 .plugin-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .plugin p { margin: 0 0 14px; color: var(--muted); font-size: 16.1px; }
-.plugin:hover, .plugin:focus-within { border-color: var(--rim); background: var(--raised); transform: translateY(-2px); }
+.plugin:hover, .plugin:focus-within { background: var(--raised); transform: translateY(-2px); }
+/* Firelight under the mouse; Base.astro says where it is. */
+.plugin::after, .os::after, .step::after { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0; pointer-events: none; background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), var(--flame-tint), transparent 70%); transition: opacity .25s var(--ease-out); }
+@media (hover: hover) { :is(.plugin, .os, .step):hover::after { opacity: 1; } }
+
+/* ---------- Home: the popular plugins, each doing its thing ---------- */
+.bento { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }
+.bento .plugin { grid-column: span 2; padding: 0 26px 24px; border-radius: var(--r-panel); }
+.bento .plugin:nth-child(1) { grid-column: span 4; }
+.bento .plugin:nth-child(6) { grid-column: 1 / -1; }
+.bento .plugin h3 { font-size: 23px; letter-spacing: -.015em; }
+.demo { display: flex; flex-direction: column; justify-content: center; gap: 12px; min-height: 220px; padding: 26px 0 20px; }
+.demo code { font: 500 17px/1.4 var(--mono); }
+.bento .demo p { margin: 0; color: var(--text); }
+.d-msg { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 9px 16px; border-radius: var(--r-control); font-size: 18px; }
+.d-msg b { color: var(--link); font-weight: 600; }
+.d-deleted { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.bento .demo .d-deleted { color: var(--danger); }
+.d-msg i { margin-left: auto; color: var(--muted); font-size: 15px; font-style: normal; }
+.d-req { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--flame-1); }
+.demo .d-url { font-size: clamp(26px, 6.4vw, 96px); line-height: 1.1; letter-spacing: -.04em; color: var(--text); overflow-wrap: anywhere; }
+.d-url s { color: var(--flame-1); text-decoration: none; opacity: .28; }
+.d-typing { display: flex; align-items: center; gap: 14px; }
+.d-typing span { display: inline-flex; gap: 7px; padding: 15px 16px; border-radius: 999px; background: var(--raised-hover); }
+.d-typing i { width: 9px; height: 9px; border-radius: 50%; background: var(--rim); }
+.d-typing s { color: var(--muted); text-decoration-color: var(--flame-1); }
+.d-emoji { display: flex; align-items: center; gap: 26px; }
+.d-emoji code { padding: 8px 14px; border-radius: 10px; background: var(--raised-hover); color: var(--muted); }
+.d-emoji img { width: 96px; height: 96px; border-radius: 22px; }
+.d-people { display: grid; gap: 8px; max-width: 300px; margin: 0; padding: 0; list-style: none; }
+.d-people li { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; border-radius: 10px; background: var(--raised-hover); }
+.d-people svg { width: 24px; height: 24px; fill: none; stroke: var(--ok); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- Home: guides as rows, the end where the bird rises ---------- */
+.guide-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 32px; margin: 0; padding: 0; list-style: none; }
+.guide-rows a { display: grid; gap: 4px; height: 100%; padding: 18px 20px; border-radius: var(--r-tile); color: var(--muted); font-size: 16.5px; transition: background-color .18s var(--ease-out); }
+.guide-rows b { color: var(--text); font-size: 20px; font-weight: 600; transition: color .18s var(--ease-out); }
+.guide-rows a:hover { background: var(--raised); color: var(--muted); }
+.guide-rows a:hover b { color: var(--flame-3); }
+.reborn { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: calc(100vh / .8); margin-top: 80px; padding-bottom: 72px; text-align: center; }
+.reborn p { max-width: 32em; margin: 16px 0 28px; color: color-mix(in srgb, var(--text) 78%, var(--muted)); font-size: 19.5px; text-wrap: balance; }
 .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; margin-top: auto; color: var(--muted); font-size: 14.4px; }
 .st { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
@@ -183,7 +250,7 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .st.na, .st.replaced { color: var(--muted); }
 
 /* ---------- Community (Discord) ---------- */
-.community { position: relative; overflow: hidden; display: grid; grid-template-columns: 1fr auto; gap: 32px; align-items: center; margin-top: 104px; padding: 48px 52px; border-radius: 24px; background: var(--discord); }
+.community { position: relative; overflow: hidden; display: grid; grid-template-columns: 1fr auto; gap: 32px; align-items: center; margin-top: 40px; padding: 48px 52px; border-radius: 24px; background: var(--discord); }
 .community::after { content: ""; position: absolute; right: -60px; top: -80px; width: 340px; height: 340px; border-radius: 50%; background: radial-gradient(circle, var(--link-haze), transparent 65%); }
 .community > * { position: relative; z-index: 1; }
 .community h2 { font-size: clamp(24px, 2.8vw, 34px); color: var(--on-discord); }
@@ -192,7 +259,10 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 .btn-light:hover { color: var(--discord-ink); transform: translateY(-1px); }
 
 /* ---------- /about ---------- */
-.steps-about { display: grid; gap: 18px; max-width: 860px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+/* The fuse beside the steps burns as far as the visitor has read. */
+.steps-about::before, .steps-about::after { content: ""; position: absolute; left: 11px; top: 0; bottom: 0; width: 2px; background: var(--line); }
+.steps-about::after { left: 6px; width: 12px; background: radial-gradient(circle at 50% calc(100% - 9px), var(--flame-3) 0 4px, var(--flame-tint) 5px 6px, transparent 6px), linear-gradient(var(--flame-1), var(--flame-2)) 50% 0 / 2px calc(100% - 9px) no-repeat; }
+.steps-about { position: relative; overflow: clip; display: grid; gap: 18px; max-width: 908px; margin: 0; padding: 0 0 0 48px; list-style: none; counter-reset: step; }
 .step { position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 4px 20px; padding: 26px 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; counter-increment: step; }
 .step::before { content: counter(step); grid-row: span 3; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px; background: var(--raised); border: 1px solid var(--line); font: 600 20px var(--font); color: var(--flame-3); }
 .step.net::before { color: var(--net); }
@@ -274,7 +344,7 @@ h1, h2, h3 { font-family: var(--font); font-weight: 600; letter-spacing: -.02em;
 /* ---------- Download ---------- */
 .os-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 #android + .os-grid { margin-top: 48px; }
-.os { display: flex; flex-direction: column; gap: 10px; padding: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; transition: border-color .2s var(--ease-out); }
+.os { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; transition: border-color .2s var(--ease-out); }
 .os h2 { font-size: 26px; }
 .os .note { margin: 0 0 8px; padding: 0; border: 0; background: none; color: var(--muted); }
 .os.current { border-color: color-mix(in srgb, var(--flame-2) 60%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--flame-2) 30%, transparent), 0 20px 60px -30px var(--flame-glow); }
@@ -479,6 +549,20 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 @keyframes travel { 0% { opacity: 0; transform: translateX(calc(8px - 100%)); } 10% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; transform: translateX(0); } }
 @keyframes travel-drop { 0% { opacity: 0; transform: translateX(calc(8px - 100%)); } 10% { opacity: 1; } 50%, 100% { transform: translateX(calc(4px - 50%)); } 50% { opacity: 1; } 62%, 100% { opacity: 0; } }
 @keyframes burst { 0%, 50% { transform: scale(1); } 62%, 100% { transform: scale(2.4); } }
+@keyframes ignite {
+  0% { color: var(--flame-3); text-shadow: 0 0 .06em var(--flame-3), 0 0 .5em var(--flame-1); }
+  35% { color: var(--flame-2); text-shadow: 0 0 .04em var(--flame-2), 0 -.04em .6em var(--flame-1); }
+  100% { text-shadow: 0 0 .04em transparent, 0 0 .6em transparent; }
+}
+@keyframes ash { 0% { color: var(--text); filter: none; } 35% { color: var(--flame-3); filter: brightness(1.7); text-shadow: 0 0 14px var(--flame-1); } }
+@keyframes fuse { from { transform: translateY(-100%); } }
+@keyframes glow { to { transform: translate3d(-9%, 5%, 0) scale(1.15); opacity: .6; } }
+@keyframes flare { 0% { transform: scale(1); } 35% { transform: scale(1.12); filter: brightness(1.7); } }
+@keyframes deleted { from { color: var(--text); background: transparent; } }
+@keyframes burn-off { 0% { color: var(--text); opacity: 1; } 40% { color: var(--flame-3); opacity: 1; text-shadow: 0 0 18px var(--flame-1), 0 -8px 22px var(--flame-2); } }
+@keyframes typing { 50% { transform: translateY(-6px); background: var(--text); } }
+@keyframes out { 0% { background: var(--flame-3); box-shadow: 0 0 14px var(--flame-1); } }
+@keyframes born { from { opacity: 0; transform: scale(.9); filter: brightness(2.6) blur(6px); } }
 @keyframes progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes nav-solid { from { background-color: transparent; border-bottom-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; } }
 
@@ -487,25 +571,53 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .2s; animation-timing-function: ease-out; }
 
   /* Hero entrance: once per load, 80 ms stagger. */
-  .hero h1 span, .hero .lead, .hero .actions, .hero .ledger { animation: rise .7s var(--ease-out) both; }
-  .hero h1 .l2 { animation-delay: .08s; }
+  .hero h1 span, .hero .kicker, .hero .lead, .hero .actions, .hero .ledger { animation: rise .7s var(--ease-out) both; }
+  /* The second line catches fire and cools down to the text's colour. */
+  .hero h1 .l2 { animation: rise .7s var(--ease-out) both, ignite 2.6s var(--ease-out) both; animation-delay: .08s, .3s; }
   .hero .lead { animation-delay: .16s; }
   .hero .actions { animation-delay: .24s; }
   .hero .ledger { animation-delay: .32s; }
 
-  /* fig. 1 (desktop): a spark per lane, 250 ms apart. Pass and rewrite reach Discord and their
+  /* fig. 1: a spark per lane, 250 ms apart. Pass and rewrite reach Discord and their
    * result slides in; a drop bursts at the PhoeCord node. The spark moves by transform only. */
-  .hero .lane .spark { animation: travel 1.6s var(--ease-io) both; }
-  .hero .lane[data-v="drop"] .spark { animation-name: travel-drop; }
-  .hero .lane[data-v="drop"] .spark::after { animation: burst 1.6s var(--ease-io) both; animation-delay: inherit; }
-  .hero .lane .res { animation: lit .35s var(--ease-out) both; }
-  .hero .lane:nth-child(1) .res { animation-delay: 1.45s; }
-  .hero .lane:nth-child(2) .spark { animation-delay: .25s; }
-  .hero .lane:nth-child(2) .res { animation-delay: 1.7s; }
-  .hero .lane:nth-child(3) .spark { animation-delay: .5s; }
-  .hero .lane:nth-child(3) .res { animation-delay: 1.3s; }
-  .hero .lane:nth-child(4) .spark { animation-delay: .75s; }
-  .hero .lane:nth-child(4) .res { animation-delay: 1.55s; }
+  .wire.play .lane .spark { animation: travel 1.6s var(--ease-io) both; }
+  .wire.play .lane[data-v="drop"] .spark { animation-name: travel-drop; }
+  .wire.play .lane[data-v="drop"] .spark::after { animation: burst 1.6s var(--ease-io) both; animation-delay: inherit; }
+  .wire.play .lane .res { animation: lit .35s var(--ease-out) both; }
+  .wire.play .lane:nth-child(1) .res { animation-delay: 1.45s; }
+  .wire.play .lane:nth-child(2) .spark { animation-delay: .25s; }
+  .wire.play .lane:nth-child(2) .res { animation-delay: 1.7s; }
+  .wire.play .lane:nth-child(3) .spark { animation-delay: .5s; }
+  .wire.play .lane:nth-child(3) .res { animation-delay: 1.3s; }
+  .wire.play .lane:nth-child(4) .spark { animation-delay: .75s; }
+  .wire.play .lane:nth-child(4) .res { animation-delay: 1.55s; }
+
+  .wire.play .lane[data-v="drop"] .res > .pkt { animation: ash .9s var(--ease-out) both; animation-delay: 1.5s; }
+  .wire.play .lane .node { animation: flare .7s var(--ease-out) both; animation-delay: .75s; }
+  .wire.play .lane:nth-child(2) .node { animation-delay: 1s; }
+  .wire.play .lane:nth-child(3) .node { animation-delay: 1.25s; }
+  .wire.play .lane:nth-child(4) .node { animation-delay: 1.5s; }
+
+  /* The popular plugins' demos: from what Discord does to what the plugin makes of it. */
+  .play .d-msg { animation: rise .45s var(--ease-out) both; }
+  .play .d-deleted { animation: rise .45s var(--ease-out) .35s both, deleted .5s var(--ease-out) 1.1s both; }
+  .play .d-deleted i { animation: fade .3s ease-out 1.3s both; }
+  .play .d-msg:nth-child(3) { animation-delay: 1.9s; }
+  .play .d-req { animation: ash .8s var(--ease-out) both; }
+  .play .d-req:nth-child(2) { animation-delay: .2s; }
+  .play .d-req:nth-child(3) { animation-delay: .4s; }
+  .play .d-req:nth-child(4) { animation-delay: .6s; }
+  .play .d-url s { animation: burn-off 1.3s var(--ease-out) .35s both; }
+  .play .d-typing i { animation: typing .5s ease-in-out 3, out .4s var(--ease-out) 1.5s both; }
+  .play .d-typing i:nth-child(2) { animation-delay: .12s, 1.6s; }
+  .play .d-typing i:nth-child(3) { animation-delay: .24s, 1.7s; }
+  .play .d-typing s { animation: fade .4s ease-out 1.7s both; }
+  .play .d-emoji img { animation: born .8s var(--ease-out) .35s both; }
+  .play .d-people svg { animation: born .5s var(--ease-out) .3s both; }
+  .play .d-people li:nth-child(2) svg { animation-delay: .45s; }
+  .play .d-people li:nth-child(3) svg { animation-delay: .6s; }
+
+  body:not(:has(.phoenix))::before { animation: glow 9s ease-in-out infinite alternate; }
 
   /* Hover lifts and <details> content. */
   .menu[open] .menu-panel, .fpanel:not([hidden]), .faq-item[open] .faq-a { animation: drop-in .2s var(--ease-out) both; }
@@ -514,6 +626,9 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   @supports (animation-timeline: view()) {
     /* /about: each step rises in as it scrolls into view; fig. 1's stacked cards on phones too. */
     .step, .step .lane { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 60%; }
+  }
+  @supports (animation-timeline: view()) {
+    .steps-about::after { animation: fuse linear both; animation-timeline: view(); animation-range: cover 22% cover 78%; }
   }
   @supports (animation-timeline: scroll()) {
     /* The header gets its border and blur after the first pixels of scroll. */
@@ -524,7 +639,7 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-property: opacity, color, background-color, border-color !important; transition-duration: .15s !important; }
-  .plugin:hover, .plugin:focus-within, .btn:hover { transform: none; }
+  .plugin:hover, .plugin:focus-within, .btn:hover, .btn:active { transform: none; }
 }
 
 /* ---------- Tablet: 640–1023 px ---------- */
@@ -532,7 +647,9 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .cr-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .links, .nav-inner > .lang { display: none; }
   .menu { display: block; margin-left: auto; }
-  .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 44px; }
+  .hero-words { margin: auto 0 0; }
+  .bento .plugin:nth-child(n) { grid-column: span 3; }
+  .bento .plugin:nth-child(1), .bento .plugin:nth-child(6) { grid-column: span 6; }
   .plugin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .catalogue { grid-template-columns: minmax(0, 1fr); }
   .side { display: none; }
@@ -567,17 +684,19 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .tabbar a[aria-current="page"] svg { color: var(--flame-1); }
   .tabbar a[aria-current="page"]::before { content: ""; position: absolute; top: -7px; left: 30%; right: 30%; height: 2px; border-radius: 2px; background: var(--flame); }
 
-  .hero { padding: 48px 0 40px; }
-  .hero h1 { font-size: 46px; }
-  .hero h1:is(:lang(ru), :lang(tr)) { font-size: 40px; }
+  /* The bird has the upper half of the screen, the words the lower one, above the tab bar. */
+  .hero-in { min-height: calc(100svh / .8 - 64px - 76px); padding: 0 0 24px; }
+  .hero-words { margin: auto 0 0; padding-top: 42svh; }
+  .kicker { margin-bottom: 14px; }
+  .hero h1 { font-size: 56px; }
+  .hero h1:is(:lang(ru), :lang(tr)) { font-size: 48px; }
   .lead { margin: 18px 0 26px; font-size: 18.4px; }
   .actions .btn { flex: 1 1 100%; }
-  .ledger { gap: 16px 24px; }
+  .ledger { gap: 16px 24px; margin-top: 28px; }
   .ledger b { font-size: 25.3px; }
   .ledger .sys { flex-basis: 100%; }
   /* Home on phones: the hero and its two buttons; fig. 1 lives in /about, the Discord block in the footer. */
-  .home .wire, .home .divider, .home .home-rest { display: none; }
-  .home .hero { padding-bottom: 28px; }
+  .home .home-rest { display: none; }
   .foot-discord { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; padding: 20px; border-radius: 16px; background: var(--discord); }
   .foot-discord p { margin: 0; max-width: none; color: var(--on-discord-muted); }
   .footer { margin-top: 56px; }
@@ -602,10 +721,14 @@ pre.code { margin: 0; padding: 18px; overflow-x: auto; background: var(--surface
   .community { grid-template-columns: minmax(0, 1fr); padding: 32px 24px; margin-top: 72px; }
   .community::after { right: -160px; top: auto; bottom: -200px; }
   .page-head { padding: 36px 0 20px; }
+  .page-head-tall { padding: 64px 0 28px; }
   .page-head h1 { font-size: 41.4px; }
   .page-head h1:is(:lang(ru), :lang(tr)), .doc-hero h1:is(:lang(ru), :lang(tr)), .cr-hero h1:is(:lang(ru), :lang(tr)) { font-size: 34.5px; }
   .mfilters { margin: 0 -16px 20px; padding: 10px 16px; }
 
+  .steps-about { padding-left: 26px; }
+  .steps-about::before { left: 5px; }
+  .steps-about::after { left: 0; }
   .step { grid-template-columns: 44px minmax(0, 1fr); gap: 4px 14px; padding: 20px 18px; }
   .step::before { width: 36px; height: 36px; border-radius: 11px; font-size: 17px; }
   .step h2 { font-size: 21px; }

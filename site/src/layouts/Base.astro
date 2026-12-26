@@ -154,5 +154,17 @@ const switcher = LANGS.map((l) => ({ lang: l, label: l.toUpperCase(), href: inLa
         </a>
       ))}
     </nav>
+    <script>
+      // The light under the mouse on cards: two numbers for global.css.
+      if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
+        document.addEventListener("pointermove", (e) => {
+          const card = (e.target as Element).closest<HTMLElement>(".plugin, .os, .step");
+          if (!card) return;
+          const box = card.getBoundingClientRect();
+          card.style.setProperty("--mx", `${((e.clientX - box.left) / box.width) * 100}%`);
+          card.style.setProperty("--my", `${((e.clientY - box.top) / box.height) * 100}%`);
+        }, { passive: true });
+      }
+    </script>
   </body>
 </html>

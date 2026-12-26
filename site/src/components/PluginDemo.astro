@@ -1,0 +1,31 @@
+---
+// What a popular plugin does, shown on its card on the home page. Each demo stands in its final
+// state; `.play` on the card runs it (the script in Home.astro). Decoration: the card's words say it too.
+import { t, type Lang } from "../i18n";
+
+interface Props { name: string; lang: Lang }
+const { name, lang } = Astro.props;
+const d = t(lang).demos;
+---
+<div class={`demo demo-${name}`} aria-hidden="true">
+  {name === "MessageLogger" && (
+    <>
+      <p class="d-msg"><b>Ken</b>{d.said}</p>
+      <p class="d-msg d-deleted"><b>Nanda</b>{d.secret}<i>{d.deleted}</i></p>
+      <p class="d-msg"><b>Ken</b>{d.saw}</p>
+    </>
+  )}
+  {name === "NoTrack" && ["/science", "/metrics", "/science", "/track"].map((path) => <code class="d-req">POST {path}</code>)}
+  {name === "ClearURLs" && <code class="d-url">youtu.be/abc<s>?si=XYZ</s></code>}
+  {name === "SilentTyping" && <p class="d-typing"><span><i></i><i></i><i></i></span><s>{d.typing}</s></p>}
+  {name === "FakeNitro" && (
+    <p class="d-emoji"><code>:phoenix:</code><img src="/favicon.svg" alt="" width="64" height="64" /></p>
+  )}
+  {name === "PlatformIndicators" && (
+    <ul class="d-people">
+      <li><b>Ken</b><svg viewBox="0 0 24 24"><path d="M4 5h16v11H4zM9 20h6M12 16v4" /></svg></li>
+      <li><b>Nanda</b><svg viewBox="0 0 24 24"><path d="M8 3h8v18H8zM11 18h2" /></svg></li>
+      <li><b>ctyzc</b><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18" /></svg></li>
+    </ul>
+  )}
+</div>

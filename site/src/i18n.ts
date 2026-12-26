@@ -61,6 +61,9 @@ const en = {
     more: "Want the details? The wiki explains each part.",
     wiki: "Read the wiki",
   },
+  figHead: { title: "Every request goes through the fire", lead: "PhoeCord stands between Discord and the internet, on your own computer. A plugin lets a request pass, rewrites it, or burns it." },
+  demos: { said: "so who won?", secret: "I lost to a bot", deleted: "deleted", saw: "I saw that", typing: "is typing…" },
+  reborn: { title: "Set your Discord on fire", text: "Free and open source. The installer sets everything up and keeps PhoeCord up to date on its own." },
   highlights: { title: "Popular plugins", all: "See all plugins" },
   homeGuides: { title: "Where to start", all: "All guides" },
   community: {
@@ -260,6 +263,9 @@ const ru: typeof en = {
     more: "Нужны подробности? В вики разобрана каждая часть.",
     wiki: "Открыть вики",
   },
+  figHead: { title: "Каждый запрос проходит через огонь", lead: "PhoeCord стоит между Discord и интернетом, прямо на вашем компьютере. Плагин пропускает запрос, переписывает его или сжигает." },
+  demos: { said: "ну и кто выиграл?", secret: "я проиграл боту", deleted: "удалено", saw: "я всё видел", typing: "печатает…" },
+  reborn: { title: "Подожгите свой Discord", text: "Бесплатно и с открытым кодом. Установщик всё настроит и дальше сам будет обновлять PhoeCord." },
   highlights: { title: "Популярные плагины", all: "Все плагины" },
   homeGuides: { title: "С чего начать", all: "Все инструкции" },
   community: {
@@ -459,6 +465,9 @@ const tr: typeof en = {
     more: "Ayrıntıları mı merak ediyorsun? Wiki her parçayı anlatıyor.",
     wiki: "Wiki'yi oku",
   },
+  figHead: { title: "Her istek ateşten geçer", lead: "PhoeCord, Discord ile internet arasında, kendi bilgisayarında durur. Bir eklenti isteği geçirir, yeniden yazar ya da yakar." },
+  demos: { said: "eee, kim kazandı?", secret: "bota yenildim", deleted: "silindi", saw: "gördüm onu", typing: "yazıyor…" },
+  reborn: { title: "Discord'unu ateşe ver", text: "Ücretsiz ve açık kaynak. Kurulum programı her şeyi ayarlar, sonra PhoeCord kendini günceller." },
   highlights: { title: "Popüler eklentiler", all: "Tüm eklentiler" },
   homeGuides: { title: "Nereden başlamalı", all: "Tüm rehberler" },
   community: {

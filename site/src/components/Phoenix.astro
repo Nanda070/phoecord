@@ -1,0 +1,19 @@
+---
+// The phoenix behind the page and the burning download buttons (src/lib/phoenix). The canvas is
+// decoration: without WebGL2 or JavaScript a still picture stands in its place.
+interface Props { stage: "home" | "download" }
+const { stage } = Astro.props;
+---
+<canvas class="phoenix" data-stage={stage} aria-hidden="true"></canvas>
+<noscript><style>.phoenix { background-image: url("/phoenix.webp"); opacity: 1; }</style></noscript>
+
+<script>
+  import { lightButtons } from "../lib/phoenix/burn";
+  import { startScene } from "../lib/phoenix/scene";
+  // The words come first: the fire is lit after the first picture of the page.
+  requestAnimationFrame(() => setTimeout(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>(".phoenix");
+    if (canvas) startScene(canvas);
+    lightButtons();
+  }));
+</script>
