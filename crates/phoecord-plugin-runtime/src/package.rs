@@ -562,15 +562,46 @@ fn read_js(dir: &Path) -> Result<String, String> {
     read_text(dir, "plugin.js")
 }
 
+/// A `.js` plugin that is read but not started.
+struct Waiting {
+    source: String,
+    setup: Setup,
+}
+
+/// The code of a package.
+enum Current {
+    Running(Box<WasmPlugin>),
+    /// The JavaScript engine is not compiled yet. `None` once a thread is at it.
+    Waiting(Option<Box<Waiting>>),
+    /// It could not be started once the engine was there.
+    Broken(crate::Stopped),
+}
+
 /// A package read from disk: the compiled plugin and its strings.
 struct Built {
-    plugin: WasmPlugin,
+    manifest: Manifest,
+    events: EventFilter,
+    plugin: Current,
     i18n: Vec<(String, String)>,
     /// Non-fatal problems (an unreadable `.ftl`).
     problems: Vec<String>,
 }
 
-fn build(runtime: &Arc<WasmRuntime>, dir: &Path, expect_id: Option<&str>) -> Result<Built, String> {
+/// What to do with a `plugin.js` while the JavaScript engine is not compiled yet.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Js {
+    /// Wait for the engine: the caller wants to know now whether the plugin runs.
+    Now,
+    /// Leave the plugin [`Current::Waiting`]; [`PackagePlugin::start`] goes on.
+    Later,
+}
+
+fn build(
+    runtime: &Arc<WasmRuntime>,
+    dir: &Path,
+    expect_id: Option<&str>,
+    js_when: Js,
+) -> Result<Built, String> {
     // The source is read once: what runs is what the header was read from.
     let js = if is_js(dir) {
         Some(read_js(dir)?)
@@ -599,17 +630,24 @@ fn build(runtime: &Arc<WasmRuntime>, dir: &Path, expect_id: Option<&str>) -> Res
             package.manifest.id
         ));
     }
+    let (manifest, events) = (package.manifest.clone(), package.events.clone());
     let setup = Setup::from_package(package)?;
     let plugin = match js {
-        Some(source) => {
-            WasmPlugin::from_js(runtime, source, setup).map_err(|e| format!("plugin.js: {e:#}"))?
+        Some(source) if js_when == Js::Later && !runtime.js_ready() => {
+            Current::Waiting(Some(Box::new(Waiting { source, setup })))
         }
+        Some(source) => WasmPlugin::from_js(runtime, source, setup)
+            .map(|p| Current::Running(Box::new(p)))
+            .map_err(|e| format!("plugin.js: {e:#}"))?,
         None => WasmPlugin::new(runtime, &read_file(dir, "plugin.wasm")?, setup)
+            .map(|p| Current::Running(Box::new(p)))
             .map_err(|e| format!("plugin.wasm: {e:#}"))?,
     };
     let mut problems = Vec::new();
     let i18n = read_i18n(dir, &mut problems);
     Ok(Built {
+        manifest,
+        events,
         plugin,
         i18n,
         problems,
@@ -623,7 +661,9 @@ pub struct PackagePlugin {
     /// The manifest of the first load. The id never changes; other fields (name, version, …) show
     /// the first load until PhoeCord restarts, because [`Plugin::manifest`] hands out a reference.
     manifest: Manifest,
-    current: RwLock<WasmPlugin>,
+    /// The events of the first load's manifest: what a plugin that waits will want.
+    events: EventFilter,
+    current: Arc<RwLock<Current>>,
     /// Where the package's `i18n/<lang>.ftl` files go (the host's plugin strings), if anywhere.
     strings: Option<Arc<PluginStrings>>,
     watch: Mutex<Watch>,
@@ -650,9 +690,18 @@ impl PackagePlugin {
         dir: &Path,
         strings: Option<Arc<PluginStrings>>,
     ) -> Result<PackagePlugin, String> {
+        PackagePlugin::open(runtime, dir, strings, Js::Now)
+    }
+
+    fn open(
+        runtime: &Arc<WasmRuntime>,
+        dir: &Path,
+        strings: Option<Arc<PluginStrings>>,
+        js_when: Js,
+    ) -> Result<PackagePlugin, String> {
         let seen = stamp(dir);
-        let built = build(runtime, dir, None)?;
-        let manifest = built.plugin.manifest().clone();
+        let built = build(runtime, dir, None, js_when)?;
+        let manifest = built.manifest;
         if let Some(s) = &strings {
             s.replace_plugin(&manifest.id, &built.i18n);
         }
@@ -660,7 +709,8 @@ impl PackagePlugin {
             runtime: runtime.clone(),
             dir: dir.to_path_buf(),
             manifest,
-            current: RwLock::new(built.plugin),
+            events: built.events,
+            current: Arc::new(RwLock::new(built.plugin)),
             strings,
             watch: Mutex::new(Watch {
                 seen,
@@ -678,12 +728,64 @@ impl PackagePlugin {
 
     /// Whether the plugin is switched off by a fault (a reload of a changed package switches it on).
     pub fn is_disabled(&self) -> bool {
-        self.current.read().unwrap().is_disabled()
+        self.stopped().is_some()
     }
 
     /// Why it is switched off, if it is.
     pub fn stopped(&self) -> Option<crate::Stopped> {
-        self.current.read().unwrap().stopped()
+        match &*self.current.read().unwrap() {
+            Current::Running(p) => p.stopped(),
+            Current::Waiting(_) => None,
+            Current::Broken(why) => Some(why.clone()),
+        }
+    }
+
+    /// Whether it is a `.js` plugin that gets no events yet.
+    pub fn is_waiting(&self) -> bool {
+        matches!(&*self.current.read().unwrap(), Current::Waiting(_))
+    }
+
+    /// Start a `.js` plugin that waits for the JavaScript engine, on a thread of its own: the
+    /// first one compiles the engine, which takes seconds. Until then the plugin gets no events
+    /// and nothing else waits for it. Does nothing for a plugin that runs or is being started.
+    pub(crate) fn start(&self) {
+        // Most calls end here, without the write lock that waits for running events.
+        if !matches!(&*self.current.read().unwrap(), Current::Waiting(Some(_))) {
+            return;
+        }
+        let waiting = match &mut *self.current.write().unwrap() {
+            Current::Waiting(waiting) => waiting.take(),
+            _ => None,
+        };
+        let Some(waiting) = waiting else { return };
+        let (runtime, current) = (self.runtime.clone(), Arc::downgrade(&self.current));
+        let id = self.manifest.id.clone();
+        let started = Instant::now();
+        let thread = std::thread::Builder::new()
+            .name("phoecord-js-start".into())
+            .spawn(move || {
+                let plugin = WasmPlugin::from_js(&runtime, waiting.source, waiting.setup);
+                // `None`: unloaded or replaced meanwhile.
+                let Some(current) = current.upgrade() else {
+                    return;
+                };
+                *current.write().unwrap() = match plugin {
+                    Ok(p) => {
+                        tracing::info!("plugin {id} started after {:.1?}", started.elapsed());
+                        Current::Running(Box::new(p))
+                    }
+                    Err(e) => {
+                        tracing::warn!("plugin {id} not started: plugin.js: {e:#}");
+                        Current::Broken(crate::Stopped {
+                            kind: crate::StopKind::Trap,
+                            detail: format!("plugin.js: {e:#}"),
+                        })
+                    }
+                };
+            });
+        if let Err(e) = thread {
+            tracing::warn!("plugin {} not started: {e}", self.manifest.id);
+        }
     }
 
     /// Swap in the package if its files changed (lazily: at most once per check interval).
@@ -707,7 +809,7 @@ impl PackagePlugin {
         if !self.files_changed() {
             return None;
         }
-        match build(&self.runtime, &self.dir, Some(&self.manifest.id)) {
+        match build(&self.runtime, &self.dir, Some(&self.manifest.id), Js::Now) {
             Ok(new) => {
                 if let Some(s) = &self.strings {
                     s.replace_plugin(&self.manifest.id, &new.i18n);
@@ -743,11 +845,19 @@ impl Plugin for PackagePlugin {
 
     fn wants(&self, event: &EventKind) -> bool {
         self.refresh();
-        self.current.read().unwrap().wants(event)
+        match &*self.current.read().unwrap() {
+            Current::Running(p) => p.wants(event),
+            _ => false,
+        }
     }
 
     fn wants_gateway(&self) -> bool {
-        self.current.read().unwrap().wants_gateway()
+        match &*self.current.read().unwrap() {
+            Current::Running(p) => p.wants_gateway(),
+            // So the gateway is already decoded when it starts.
+            Current::Waiting(_) => self.events.wants_gateway(),
+            Current::Broken(_) => false,
+        }
     }
 
     fn on_event(&self, host: &mut dyn Host, event: Event<'_>) -> Verdict {
@@ -755,7 +865,10 @@ impl Plugin for PackagePlugin {
         for line in self.problems.lock().unwrap().drain(..) {
             host.log(&line);
         }
-        self.current.read().unwrap().on_event(host, event)
+        match &*self.current.read().unwrap() {
+            Current::Running(p) => p.on_event(host, event),
+            _ => Verdict::Pass,
+        }
     }
 }
 
@@ -812,7 +925,7 @@ impl PackageSet {
     pub fn new(runtime: Arc<WasmRuntime>, root: PathBuf) -> PackageSet {
         // Beside `plugins/`, where no plugin can write.
         if let Some(data) = root.parent() {
-            runtime.set_js_cache(data.join("cache"));
+            runtime.set_js_cache(&data.join("cache"));
         }
         PackageSet {
             runtime,
@@ -896,7 +1009,7 @@ impl PackageSet {
                 // manifest (fetch hosts, menu entries, settings, version) changes with it, and
                 // an event the old version is still busy with holds up nobody.
                 if self.loaded.get(name).is_some_and(|l| l.files_changed()) {
-                    match PackagePlugin::load_with(&self.runtime, dir, self.strings.clone()) {
+                    match PackagePlugin::open(&self.runtime, dir, self.strings.clone(), Js::Later) {
                         Ok(new) => {
                             logs.push(format!("plugin {name} reloaded"));
                             next.push(self.adopt(name, new));
@@ -921,7 +1034,7 @@ impl PackageSet {
                 ));
                 continue;
             }
-            match PackagePlugin::load_with(&self.runtime, dir, self.strings.clone()) {
+            match PackagePlugin::open(&self.runtime, dir, self.strings.clone(), Js::Later) {
                 Ok(p) => {
                     self.failed.remove(name);
                     logs.push(format!("plugin {name} loaded from {}", dir.display()));

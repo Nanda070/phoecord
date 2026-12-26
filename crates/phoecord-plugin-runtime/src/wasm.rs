@@ -864,6 +864,14 @@ impl WasmRuntime {
         Self::with_limits(WasmLimits::default())
     }
 
+    /// The one runtime of this process, for everything that loads packages: what is compiled once
+    /// (the JavaScript engine) then serves the running plugins and the check at install alike.
+    pub fn shared() -> Result<Arc<WasmRuntime>, String> {
+        static RT: OnceLock<Result<Arc<WasmRuntime>, String>> = OnceLock::new();
+        RT.get_or_init(|| WasmRuntime::new().map_err(|e| format!("{e:#}")))
+            .clone()
+    }
+
     pub fn with_limits(limits: WasmLimits) -> Result<Arc<WasmRuntime>, Error> {
         let mut config = Config::new();
         config.wasm_component_model(true);
@@ -890,10 +898,20 @@ impl WasmRuntime {
         self.js.set_wasm(wasm);
     }
 
-    /// Keep the compiled JavaScript engine in `dir` between starts. No plugin may be able to write
-    /// there: what is in it runs as native code. The first folder set stays.
-    pub fn set_js_cache(&self, dir: std::path::PathBuf) {
-        self.js.set_cache(dir);
+    /// Keep the compiled JavaScript engine in `dir` between starts, and remove those of other
+    /// versions from it. On Windows only; elsewhere this does nothing and the engine is compiled
+    /// at each start (see `js::cache`). No plugin may be able to write to `dir`. The first folder
+    /// set stays.
+    pub fn set_js_cache(&self, dir: &std::path::Path) {
+        #[cfg(windows)]
+        self.js.set_cache(&self.engine, dir.to_path_buf());
+        #[cfg(not(windows))]
+        let _ = dir;
+    }
+
+    /// Whether a `.js` plugin starts without waiting for the engine to be compiled.
+    pub fn js_ready(&self) -> bool {
+        self.js.is_ready()
     }
 
     pub fn limits(&self) -> WasmLimits {
