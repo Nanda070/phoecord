@@ -236,11 +236,12 @@ fn add_cost(val: &Val, used: &mut usize, budget: usize) {
     }
     *used += match val {
         Val::Null | Val::Bool(_) | Val::Int(-0x7fff_ffff..=0x7fff_ffff) | Val::Float(_) => 140,
-        Val::Int(_) | Val::Big(_) => 270,
-        Val::Str(s) | Val::Atom(s) => 300 + 7 * s.len(),
-        Val::Bin(b) | Val::Charlist(b) => 300 + 8 * b.len(),
+        Val::Int(_) | Val::Big(_) => 170,
+        Val::Str(s) | Val::Atom(s) => 160 + 6 * s.len(),
+        Val::Bin(b) | Val::Charlist(b) => 160 + 6 * b.len(),
         Val::List(_) | Val::Tuple(_) => 270,
-        Val::Map(_) => 340,
+        Val::Map(pairs) if pairs.is_empty() => 270,
+        Val::Map(pairs) => 570 + 90 * pairs.len(),
     };
     match val {
         Val::List(items) | Val::Tuple(items) => {
