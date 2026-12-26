@@ -419,4 +419,79 @@ export const tr: Guide[] = [
       { q: "Zaten VPN veya zapret kullanıyorum. Buna gerek var mı?", a: "Discord sende çalışıyorsa yok. PhoeCord kendi bağlantılarını senin proxy'n üzerinden de gönderebilir: **{gui-tab-settings}**, **{gui-settings-upstream}**." },
     ],
   },
+  {
+    slug: "messagelogger-discord-phoenix",
+    title: "Discord Phoenix'te silinen mesajları görmek",
+    description: "Discord Phoenix'te silinen ve düzenlenen mesajları PhoeCord'un MessageLogger eklentisiyle görmek: nasıl açılır, ayarları ve geri getiremedikleri.",
+    lead: "MessageLogger silinen mesajları ekranda tutar ve düzenlenen mesajın eskiden ne dediğini gösterir. Yalnızca PhoeCord çalışırken Discord'una ulaşanlar saklanır.",
+    sections: [
+      {
+        title: "Ne görürsün",
+        blocks: [
+          { p: "Vencord, Phoenix'te çalışmaz; ama Phoenix için yapılmış ayrı ve ücretsiz bir mod olan PhoeCord'un kendi MessageLogger eklentisi var." },
+          { ul: [
+            "Silinen mesaj soluk kırmızı bir zeminle, istersen kırmızı yazıyla, yerinde kalır. Kendi sildiğin mesajlar da kalır.",
+            "Düzenlenen mesajın eski halleri \"Geçmiş\" bağlantısının arkasında durur.",
+            "Düzenlemeyle kaldırılan bir ek, mesajda kalabilir.",
+            "Saklanan mesaj sana bildirim göndermez.",
+          ] },
+        ],
+      },
+      {
+        title: "MessageLogger nasıl açılır",
+        howto: true,
+        blocks: [
+          { ol: [
+            "[PhoeCord'u indir](/tr/download), kur ve Discord'u **Discord Phoenix (PhoeCord)** kısayoluyla aç. Phoenix'in yok mu? [Discord Phoenix nasıl kurulur](/tr/guides/get-discord-phoenix) sayfasına bak.",
+            "Discord ayarlarına gir, listenin sonundaki PhoeCord bölümünde **{phoenix-sidebar-plugins}** sayfasını aç.",
+            "**MessageLogger** eklentisini bul ve aç. Sen açana kadar kapalıdır.",
+            "Discord'u sistem tepsisi dahil tamamen kapat ve aynı kısayolla yeniden aç.",
+          ] },
+          { p: "PhoeCord penceresindeki **{gui-tab-plugins}** sekmesinden de açabilirsin. Vencord'da kullanıyorduysan [Vencord ayarlarını taşı](/tr/guides/vencord-for-discord-phoenix)." },
+        ],
+      },
+      {
+        title: "Ayarlar",
+        blocks: [
+          { p: "MessageLogger'ın ayarları aynı sayfada açılır. Mesajların görünümünü değiştirdiysen Discord'u yeniden başlat." },
+          { ul: [
+            "**{MessageLogger:setting-delete-style}**: **{MessageLogger:setting-delete-style-option-overlay}** (varsayılan), **{MessageLogger:setting-delete-style-option-text}** veya **{MessageLogger:setting-delete-style-option-off}**.",
+            "**{MessageLogger:setting-edit-history}**: **{MessageLogger:setting-edit-history-option-link}** (varsayılan), **{MessageLogger:setting-edit-history-option-below}** veya **{MessageLogger:setting-edit-history-option-off}**.",
+            "**{MessageLogger:setting-ignore-bots}** baştan açıktır, **{MessageLogger:setting-ignore-self}** kapalıdır. Seçtiğin kişileri, kanalları ve sunucuları ID'leriyle de yok sayabilirsin.",
+            "**{MessageLogger:setting-keep-across-restarts}** baştan kapalıdır. Açarsan geçmiş, **{MessageLogger:setting-days-to-keep}** ayarını değiştirmediğin sürece 30 gün saklanır.",
+          ] },
+          { p: "Mesaj menüsünde **{MessageLogger:menu-remove-deleted}** ve **{MessageLogger:menu-clear-logs}**, kişi menüsünde **{MessageLogger:menu-clear-deleted}** var." },
+          { p: "Yakalanan silme ve düzenlemeler, **{MessageLogger:setting-keep-across-restarts}** kapalı olsa da bilgisayarındaki PhoeCord veri klasöründe `messages.jsonl` dosyasına yazılır. `phoecord log` son kayıtları gösterir, **{MessageLogger:menu-clear-logs}** dosyayı siler. Yazılmasını istemiyorsan `config.toml` içinde `[plugins.message_logger]` altına `write_log = false` yaz." },
+        ],
+      },
+      {
+        title: "Yapamadıkları",
+        blocks: [
+          { ul: [
+            "PhoeCord çalışmadan önce silinen veya düzenlenen bir mesajı geri getiremez.",
+            "Discord'una hiç ulaşmamış silinmiş bir mesaj gösterilemez.",
+            "Sınırlı sayıda son mesajı hatırlar (baştan 5000), bu yüzden çok eski bir mesaj kaçabilir.",
+            "Ayrı bir düzenleme geçmişi penceresi yok.",
+          ] },
+        ],
+      },
+      {
+        title: "Windows, Linux, Mac ve Android",
+        blocks: [
+          { ul: [
+            "**Windows:** çalışır.",
+            "**Linux:** çalışır. Yukarı ok tuşu hâlâ silinmiş bir mesajı seçebilir.",
+            "**Mac (Apple Silicon):** ekranda çizilenler, PhoeCord'un Discord sürümünde ne bulduğuna bağlıdır.",
+            "**Android (beta):** baştan açık gelir. \"Deleted\" notunu ve önceki sürümleri doğrudan mesajın metnine yazar. Bak: [Android'de PhoeCord](/tr/guides/phoecord-android).",
+          ] },
+          { p: "Bütün ayarlar [MessageLogger sayfasında](/tr/plugins/MessageLogger) da var." },
+        ],
+      },
+    ],
+    questions: [
+      { q: "Kurmadan önce silinen mesajları görebilir miyim?", a: "Hayır. Yalnızca PhoeCord çalışırken Discord'una ulaşan mesajlar saklanabilir." },
+      { q: "Karşı taraf mesajı hâlâ gördüğümü anlar mı?", a: "MessageLogger yalnızca senin gördüğünü değiştirir. Mesaj sohbete geri gönderilmez." },
+      { q: "Düzenleme geçmişi nerede?", a: "Düzenlenen mesajdaki \"Geçmiş\" bağlantısının arkasında. Ayarlardan doğrudan mesajın altında gösterebilirsin." },
+    ],
+  },
 ];

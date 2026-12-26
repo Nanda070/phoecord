@@ -418,4 +418,79 @@ export const ru: Guide[] = [
       { q: "У меня уже есть VPN или zapret. Нужно ли это?", a: "Если Discord у вас работает, нет. PhoeCord может и сам ходить через ваш прокси: **{gui-tab-settings}**, **{gui-settings-upstream}**." },
     ],
   },
+  {
+    slug: "messagelogger-discord-phoenix",
+    title: "Как видеть удалённые сообщения в Discord Phoenix",
+    description: "Как видеть удалённые и изменённые сообщения в Discord Phoenix с MessageLogger из PhoeCord: как включить, настройки и что вернуть нельзя.",
+    lead: "MessageLogger оставляет удалённые сообщения на экране и показывает, что было в изменённом раньше. Сохраняется только то, что ваш Discord получил, пока работал PhoeCord.",
+    sections: [
+      {
+        title: "Что вы увидите",
+        blocks: [
+          { p: "Vencord в Phoenix не запускается, но у PhoeCord, отдельного бесплатного мода для Phoenix, есть свой MessageLogger." },
+          { ul: [
+            "Удалённое сообщение остаётся на месте под тусклой красной заливкой или, если выбрать так, с красным текстом. Ваши удалённые сообщения тоже остаются.",
+            "У изменённого сообщения прежние версии лежат за ссылкой «History».",
+            "Вложение, которое убрали при редактировании, может остаться при сообщении.",
+            "Сохранённое сообщение вас не пингует.",
+          ] },
+        ],
+      },
+      {
+        title: "Как включить MessageLogger",
+        howto: true,
+        blocks: [
+          { ol: [
+            "[Скачайте PhoeCord](/ru/download), установите и откройте Discord ярлыком **Discord Phoenix (PhoeCord)**. Ещё нет Phoenix? Вот [как получить Discord Phoenix](/ru/guides/get-discord-phoenix).",
+            "Зайдите в настройки Discord, в конце списка найдите раздел PhoeCord и откройте **{phoenix-sidebar-plugins}**.",
+            "Найдите **MessageLogger** и включите. Сам по себе он выключен.",
+            "Полностью закройте Discord, в том числе в трее, и снова откройте тем же ярлыком.",
+          ] },
+          { p: "Включить можно и в окне PhoeCord, на вкладке **{gui-tab-plugins}**. Если пользовались им в Vencord, лучше [перенесите настройки Vencord](/ru/guides/vencord-for-discord-phoenix)." },
+        ],
+      },
+      {
+        title: "Настройки",
+        blocks: [
+          { p: "Настройки MessageLogger открываются на той же странице. Если меняли вид сообщений, перезапустите Discord." },
+          { ul: [
+            "**{MessageLogger:setting-delete-style}**: **{MessageLogger:setting-delete-style-option-overlay}** (по умолчанию), **{MessageLogger:setting-delete-style-option-text}** или **{MessageLogger:setting-delete-style-option-off}**.",
+            "**{MessageLogger:setting-edit-history}**: **{MessageLogger:setting-edit-history-option-link}** (по умолчанию), **{MessageLogger:setting-edit-history-option-below}** или **{MessageLogger:setting-edit-history-option-off}**.",
+            "**{MessageLogger:setting-ignore-bots}** включено сразу, **{MessageLogger:setting-ignore-self}** выключено. Можно также не следить за выбранными людьми, каналами и серверами по их id.",
+            "**{MessageLogger:setting-keep-across-restarts}** сначала выключено. Если включить, история хранится 30 дней, пока вы не измените **{MessageLogger:setting-days-to-keep}**.",
+          ] },
+          { p: "В меню сообщения есть **{MessageLogger:menu-remove-deleted}** и **{MessageLogger:menu-clear-logs}**, в меню человека **{MessageLogger:menu-clear-deleted}**." },
+          { p: "Пойманные удаления и правки ещё записываются в файл `messages.jsonl` в папке данных PhoeCord на вашем компьютере, даже если **{MessageLogger:setting-keep-across-restarts}** выключено. `phoecord log` показывает последние, а **{MessageLogger:menu-clear-logs}** удаляет файл. Чтобы он не писался, укажите `write_log = false` в разделе `[plugins.message_logger]` файла `config.toml`." },
+        ],
+      },
+      {
+        title: "Чего он не может",
+        blocks: [
+          { ul: [
+            "Вернуть сообщение, которое удалили или изменили до того, как заработал PhoeCord, нельзя.",
+            "Удалённое сообщение, которое ваш Discord так и не получил, показать нечем.",
+            "Помнит он ограниченное число последних сообщений (сначала 5000), поэтому очень старое может проскочить.",
+            "Отдельного окна с историей правок нет.",
+          ] },
+        ],
+      },
+      {
+        title: "Windows, Linux, Mac и Android",
+        blocks: [
+          { ul: [
+            "**Windows:** работает.",
+            "**Linux:** работает. Стрелка вверх всё ещё может выбрать удалённое сообщение.",
+            "**Mac (Apple Silicon):** то, что рисуется на экране, зависит от того, что PhoeCord найдёт в вашей сборке Discord.",
+            "**Android (бета):** включён сразу. Пометку \"Deleted\" и прежние версии дописывает прямо в текст сообщения. Подробнее: [PhoeCord на Android](/ru/guides/phoecord-android).",
+          ] },
+          { p: "Все настройки есть и на [странице MessageLogger](/ru/plugins/MessageLogger)." },
+        ],
+      },
+    ],
+    questions: [
+      { q: "Можно увидеть сообщения, удалённые до установки?", a: "Нет. Сохраняется только то, что ваш Discord получил, пока работал PhoeCord." },
+      { q: "Узнает ли собеседник, что я всё ещё вижу сообщение?", a: "MessageLogger меняет только то, что видите вы. Сообщение в чат не возвращается." },
+      { q: "Где история правок?", a: "За ссылкой «History» у изменённого сообщения. В настройках можно показывать её сразу под сообщением." },
+    ],
+  },
 ];
