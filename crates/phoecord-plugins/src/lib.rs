@@ -592,11 +592,17 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "tr",
         include_str!("../i18n/tr/spotify_share_commands.ftl"),
     ),
+    (
+        "spotify_share_commands",
+        "id",
+        include_str!("../i18n/id/spotify_share_commands.ftl"),
+    ),
     ("translate", "en", include_str!("../i18n/en/translate.ftl")),
     ("translate", "ru", include_str!("../i18n/ru/translate.ftl")),
     ("translate", "pl", include_str!("../i18n/pl/translate.ftl")),
     ("translate", "es", include_str!("../i18n/es/translate.ftl")),
     ("translate", "tr", include_str!("../i18n/tr/translate.ftl")),
+    ("translate", "id", include_str!("../i18n/id/translate.ftl")),
     (
         "unsuppress_embeds",
         "en",
@@ -2028,6 +2034,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/split_large_messages.ftl"),
     ),
     (
+        "split_large_messages",
+        "id",
+        include_str!("../i18n/id/split_large_messages.ftl"),
+    ),
+    (
         "ansi_colors",
         "en",
         include_str!("../i18n/en/ansi_colors.ftl"),
@@ -2587,6 +2598,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ),
     (
         "spotify_controls",
+        "id",
+        include_str!("../i18n/id/spotify_controls.ftl"),
+    ),
+    (
+        "spotify_controls",
         "pl",
         include_str!("../i18n/pl/spotify_controls.ftl"),
     ),
@@ -2821,6 +2837,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/sticker_paste.ftl"),
     ),
     (
+        "sticker_paste",
+        "id",
+        include_str!("../i18n/id/sticker_paste.ftl"),
+    ),
+    (
         "implicit_relationships",
         "en",
         include_str!("../i18n/en/implicit_relationships.ftl"),
@@ -2929,6 +2950,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "timezone_db",
         "tr",
         include_str!("../i18n/tr/timezone_db.ftl"),
+    ),
+    (
+        "timezone_db",
+        "id",
+        include_str!("../i18n/id/timezone_db.ftl"),
     ),
     (
         "message_latency",
@@ -3316,6 +3342,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/super_reaction_tweaks.ftl"),
     ),
     (
+        "super_reaction_tweaks",
+        "id",
+        include_str!("../i18n/id/super_reaction_tweaks.ftl"),
+    ),
+    (
         "silent_typing",
         "en",
         include_str!("../i18n/en/silent_typing.ftl"),
@@ -3480,6 +3511,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "tr",
         include_str!("../i18n/tr/spoiler_mode.ftl"),
     ),
+    (
+        "spoiler_mode",
+        "id",
+        include_str!("../i18n/id/spoiler_mode.ftl"),
+    ),
     ("app_icon", "en", include_str!("../i18n/en/app_icon.ftl")),
     ("app_icon", "ru", include_str!("../i18n/ru/app_icon.ftl")),
     ("app_icon", "pl", include_str!("../i18n/pl/app_icon.ftl")),
@@ -3565,6 +3601,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "status_presets",
         "tr",
         include_str!("../i18n/tr/status_presets.ftl"),
+    ),
+    (
+        "status_presets",
+        "id",
+        include_str!("../i18n/id/status_presets.ftl"),
     ),
     (
         "keyword_notify",
@@ -3655,6 +3696,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "spotify_tweaks",
         "tr",
         include_str!("../i18n/tr/spotify_tweaks.ftl"),
+    ),
+    (
+        "spotify_tweaks",
+        "id",
+        include_str!("../i18n/id/spotify_tweaks.ftl"),
     ),
     (
         "no_animations",
@@ -4072,6 +4118,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         include_str!("../i18n/tr/stream_codec_selector.ftl"),
     ),
     (
+        "stream_codec_selector",
+        "id",
+        include_str!("../i18n/id/stream_codec_selector.ftl"),
+    ),
+    (
         "more_quick_reactions",
         "en",
         include_str!("../i18n/en/more_quick_reactions.ftl"),
@@ -4155,6 +4206,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "soundboard_to_voice",
         "tr",
         include_str!("../i18n/tr/soundboard_to_voice.ftl"),
+    ),
+    (
+        "soundboard_to_voice",
+        "id",
+        include_str!("../i18n/id/soundboard_to_voice.ftl"),
     ),
     (
         "notification_volume",
@@ -4421,6 +4477,11 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "staff_tags",
         "tr",
         include_str!("../i18n/tr/staff_tags.ftl"),
+    ),
+    (
+        "staff_tags",
+        "id",
+        include_str!("../i18n/id/staff_tags.ftl"),
     ),
 ];
 
