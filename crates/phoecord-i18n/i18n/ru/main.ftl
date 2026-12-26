@@ -291,6 +291,7 @@ plugin-desc-better_settings = Настройки без затухания и м
 plugin-desc-voice_chat_double_click = Заходить в голосовой канал двойным кликом, а не одиночным (Phoenix)
 voice-double-click-hint-title = Голосовой канал
 voice-double-click-hint = Чтобы зайти в голосовой канал, кликните дважды
+plugin-desc-channel_tabs = Включает вкладки каналов над чатом, которые Discord уже умеет, и добавляет панель закладок (Phoenix, нужен перезапуск)
 plugin-desc-collapsible_ui = Скрывает список серверов, каналов, участников, панель пользователя и лишние кнопки: кнопкой в верхней панели или клавишами. Сама кнопка остаётся всегда, ею всё возвращается (Phoenix)
 collapsible-ui-title = Панели
 collapsible-ui-servers = Список серверов

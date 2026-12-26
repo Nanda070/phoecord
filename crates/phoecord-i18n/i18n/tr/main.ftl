@@ -286,6 +286,7 @@ plugin-desc-better_settings = Ayarlar solma efekti olmadan açılıp kapanır, d
 plugin-desc-voice_chat_double_click = Ses kanalına tek tık yerine çift tıkla katılırsın (Phoenix)
 voice-double-click-hint-title = Ses kanalı
 voice-double-click-hint = Ses kanalına katılmak için çift tıkla
+plugin-desc-channel_tabs = Discord'un kendi kanal sekmelerini sohbetin üstünde açar ve bir yer imi çubuğu ekler (Phoenix, yeniden başlatma gerekir)
 plugin-desc-collapsible_ui = Sunucu, kanal ve üye listesini, kullanıcı panelini ve fazla düğmeleri gizler: başlık çubuğundaki düğmeyle ya da kısayollarla. O düğme her zaman kalır, her şey onunla geri gelir (Phoenix)
 collapsible-ui-title = Paneller
 collapsible-ui-servers = Sunucu listesi

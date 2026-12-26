@@ -31,6 +31,7 @@ pub mod bigger_stream_preview;
 pub mod block_keywords;
 mod bounded;
 pub mod call_timer;
+pub mod channel_tabs;
 pub mod character_counter;
 pub mod clear_urls;
 pub mod client_theme;
@@ -3034,6 +3035,31 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("app_icon", "es", include_str!("../i18n/es/app_icon.ftl")),
     ("app_icon", "tr", include_str!("../i18n/tr/app_icon.ftl")),
     (
+        "channel_tabs",
+        "en",
+        include_str!("../i18n/en/channel_tabs.ftl"),
+    ),
+    (
+        "channel_tabs",
+        "ru",
+        include_str!("../i18n/ru/channel_tabs.ftl"),
+    ),
+    (
+        "channel_tabs",
+        "pl",
+        include_str!("../i18n/pl/channel_tabs.ftl"),
+    ),
+    (
+        "channel_tabs",
+        "es",
+        include_str!("../i18n/es/channel_tabs.ftl"),
+    ),
+    (
+        "channel_tabs",
+        "tr",
+        include_str!("../i18n/tr/channel_tabs.ftl"),
+    ),
+    (
         "horizontal_server_list",
         "en",
         include_str!("../i18n/en/horizontal_server_list.ftl"),
@@ -4178,6 +4204,8 @@ fn build(observer: bool) -> Vec<Box<dyn Plugin>> {
         Box::new(replace_google_search::ReplaceGoogleSearch::new()),
         Box::new(direct_file_download::DirectFileDownload::new()),
         Box::new(always_animate::AlwaysAnimate::new()),
+        // Before `experiments`, as the next one: a variant picked there wins.
+        Box::new(channel_tabs::ChannelTabs::new()),
         // Before `experiments` as well: a variant picked there wins.
         Box::new(media_playback_speed::MediaPlaybackSpeed::new()),
         Box::new(permissions_viewer::PermissionsViewer::with_model(
