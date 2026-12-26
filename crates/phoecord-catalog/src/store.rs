@@ -5,7 +5,9 @@
 //! `plugins/`: [`Store::stage_path`] / [`Store::stage_zip`] unpack into `plugins-staging/` and check
 //! the package, [`Store::commit`] moves it into place and switches it on.
 
+use phoecord_plugin_runtime::js::MAX_JS_BYTES;
 use phoecord_plugin_runtime::package::{self, PackageManifest};
+use phoecord_plugin_runtime::wasm::WasmRuntime;
 use phoecord_transport::config::Config;
 use serde::Deserialize;
 use std::io::Read;
@@ -151,6 +153,26 @@ impl Store {
         }
     }
 
+    /// The real check that a staged plugin's code loads, with this process's one WASM runtime.
+    /// `first_js` is called when it is about to compile the JavaScript engine, which takes seconds
+    /// and happens once per process: tell the user that something is going on.
+    pub fn verifier(
+        &self,
+        first_js: impl Fn() + Send + Sync + 'static,
+    ) -> impl Fn(&Path) -> Result<(), String> + Send + Sync + 'static {
+        let rt = WasmRuntime::shared();
+        if let (Ok(rt), Some(data)) = (&rt, self.root.parent()) {
+            rt.set_js_cache(&data.join("cache"));
+        }
+        move |dir| {
+            let rt = rt.as_ref().map_err(Clone::clone)?;
+            if package::is_js(dir) && !rt.js_ready() {
+                first_js();
+            }
+            package::PackagePlugin::load(rt, dir).map(|_| ())
+        }
+    }
+
     /// Installed packages, by id.
     pub fn list(&self) -> Vec<Installed> {
         let mut out: Vec<Installed> = std::fs::read_dir(&self.root)
@@ -219,13 +241,36 @@ impl Store {
 
     /// Stage one `.js` file, whatever its name: in the package it is `plugin.js`.
     fn stage_js(&self, file: &Path, verify: &Verify) -> Result<Candidate, Error> {
-        if std::fs::metadata(file)?.len() > phoecord_plugin_runtime::js::MAX_JS_BYTES {
+        if std::fs::metadata(file)?.len() > MAX_JS_BYTES {
+            return Err(Error::TooBig);
+        }
+        self.stage_source(&std::fs::read(file)?, verify)
+    }
+
+    /// Stage what came from the link `url`: a `.js` plugin when the link's path ends in `.js`, else
+    /// a zipped package.
+    pub fn stage_download(
+        &self,
+        url: &str,
+        bytes: &[u8],
+        verify: &Verify,
+    ) -> Result<Candidate, Error> {
+        if is_js_link(url) {
+            self.stage_source(bytes, verify)
+        } else {
+            self.stage_zip(bytes, verify)
+        }
+    }
+
+    /// Stage the text of a plugin written as one `.js` file.
+    fn stage_source(&self, source: &[u8], verify: &Verify) -> Result<Candidate, Error> {
+        if source.len() as u64 > MAX_JS_BYTES {
             return Err(Error::TooBig);
         }
         let work = self.fresh_staging()?;
         let unpacked = work.join("package");
         std::fs::create_dir(&unpacked)?;
-        std::fs::copy(file, unpacked.join("plugin.js"))?;
+        std::fs::write(unpacked.join("plugin.js"), source)?;
         self.finish(work, verify)
     }
 
@@ -551,21 +596,25 @@ pub fn is_https(url: &str) -> bool {
         && !u[8..].starts_with('/')
 }
 
-/// Download a zipped package over HTTPS only (redirects too), at most [`MAX_BYTES`].
-pub fn download(url: &str) -> Result<Vec<u8>, Error> {
-    crate::net::get(url, MAX_BYTES, false)
+/// Whether `url` leads to a plugin written as one `.js` file, by the end of its path.
+pub fn is_js_link(url: &str) -> bool {
+    let path = url.trim().split(['?', '#']).next().unwrap_or_default();
+    path.to_ascii_lowercase().ends_with(".js")
 }
 
-/// The real check that a staged plugin's code loads, with one WASM runtime per process.
-pub fn verify_package(dir: &Path) -> Result<(), String> {
-    use phoecord_plugin_runtime::package::PackagePlugin;
-    use phoecord_plugin_runtime::wasm::WasmRuntime;
-    use std::sync::{Arc, OnceLock};
-    static RT: OnceLock<Result<Arc<WasmRuntime>, String>> = OnceLock::new();
-    let rt = RT
-        .get_or_init(|| WasmRuntime::new().map_err(|e| e.to_string()))
-        .clone()?;
-    PackagePlugin::load(&rt, dir).map(|_| ())
+/// The most bytes a download from `url` may have.
+pub(crate) fn max_download(url: &str) -> u64 {
+    if is_js_link(url) {
+        MAX_JS_BYTES
+    } else {
+        MAX_BYTES
+    }
+}
+
+/// Download a zipped package or a `.js` plugin over HTTPS only (redirects too), at most
+/// [`MAX_BYTES`] or [`MAX_JS_BYTES`].
+pub fn download(url: &str) -> Result<Vec<u8>, Error> {
+    crate::net::get(url, max_download(url), false)
 }
 
 #[cfg(test)]
@@ -601,6 +650,39 @@ fetch = ["api.example.com"]
             w.write_all(body).unwrap();
         }
         w.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_link_says_what_it_leads_to_by_its_path() {
+        for js in [
+            "https://a.b/x.js",
+            "https://a.b/X.JS?raw=1",
+            "https://a.b/x.js#top ",
+        ] {
+            assert!(is_js_link(js), "{js}");
+        }
+        for not in [
+            "https://a.b/x.zip",
+            "https://a.b/x.zip?name=x.js",
+            "https://a.b/js",
+        ] {
+            assert!(!is_js_link(not), "{not}");
+        }
+        let t = tempfile::tempdir().unwrap();
+        let s = store(t.path());
+        let js = b"/** @name Hello Js */";
+        let c = s.stage_download("https://a.b/x.js", js, &ok).unwrap();
+        assert_eq!(c.id(), "hello_js");
+        assert_eq!(
+            s.stage_download("https://a.b/x.zip", js, &ok).unwrap_err(),
+            Error::NotAPackage
+        );
+        let long = vec![b' '; MAX_JS_BYTES as usize + 1];
+        assert_eq!(
+            s.stage_download("https://a.b/x.js", &long, &ok)
+                .unwrap_err(),
+            Error::TooBig
+        );
     }
 
     #[test]

@@ -24,7 +24,8 @@ pub struct Entry {
     pub description: String,
     /// Semver, the same as `version` in `plugin.toml`.
     pub version: String,
-    /// HTTPS link to a `.zip` with `plugin.toml` and `plugin.wasm`.
+    /// HTTPS link to a `.zip` with `plugin.toml` and `plugin.wasm`, or to a `.js` plugin (the
+    /// link ends in `.js`).
     pub download: String,
     /// Lower-case hex SHA-256 of the downloaded file.
     pub sha256: String,
