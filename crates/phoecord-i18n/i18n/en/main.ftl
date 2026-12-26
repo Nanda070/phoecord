@@ -286,6 +286,7 @@ plugin-desc-better_settings = Settings that open and close with no fade, and the
 plugin-desc-voice_chat_double_click = Join a voice channel with a double click instead of a single one (Phoenix)
 voice-double-click-hint-title = Voice channel
 voice-double-click-hint = Double-click to join the voice channel
+plugin-desc-channel_tabs = Turns on Discord's own tabs of channels above the chat and adds a bar of bookmarks (Phoenix, needs a restart)
 plugin-desc-collapsible_ui = Hide the server list, channel list, member list, user panel and extra buttons: a button in the title bar, or keys. That button always stays, to bring them back (Phoenix)
 collapsible-ui-title = Panels
 collapsible-ui-servers = Server list

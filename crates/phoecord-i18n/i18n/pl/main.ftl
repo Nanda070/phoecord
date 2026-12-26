@@ -287,6 +287,7 @@ plugin-desc-better_settings = Ustawienia bez zanikania i menu koła zębatego z 
 plugin-desc-voice_chat_double_click = Dołączaj do kanału głosowego dwuklikiem zamiast pojedynczym kliknięciem (Phoenix)
 voice-double-click-hint-title = Kanał głosowy
 voice-double-click-hint = Kliknij dwukrotnie, aby dołączyć do kanału głosowego
+plugin-desc-channel_tabs = Włącza własne karty kanałów Discorda nad czatem i dodaje pasek zakładek (Phoenix, wymaga ponownego uruchomienia)
 plugin-desc-collapsible_ui = Ukrywa listę serwerów, kanałów i członków, panel użytkownika i dodatkowe przyciski: przyciskiem na pasku tytułu albo skrótami. Ten przycisk zostaje zawsze, żeby wszystko przywrócić (Phoenix)
 collapsible-ui-title = Panele
 collapsible-ui-servers = Lista serwerów

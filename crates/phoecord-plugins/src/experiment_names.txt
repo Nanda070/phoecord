@@ -493,5 +493,6 @@
 2026-12-bear-claw
 2026-12-community-account-link-onboarding
 2026-12-dcf-skip-rearbitration-on-unchanged-pool-removal
+2026-12-desktop-channel-tabs
 2026-12-krisp
 2026-12-krisp-bf16-sgemv

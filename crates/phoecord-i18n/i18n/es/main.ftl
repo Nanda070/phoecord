@@ -285,6 +285,7 @@ plugin-desc-better_settings = Ajustes sin fundido y el menú del engranaje con s
 plugin-desc-voice_chat_double_click = Únete a un canal de voz con doble clic en lugar de uno solo (Phoenix)
 voice-double-click-hint-title = Canal de voz
 voice-double-click-hint = Haz doble clic para unirte al canal de voz
+plugin-desc-channel_tabs = Activa las pestañas de canales propias de Discord encima del chat y añade una barra de marcadores (Phoenix, hace falta reiniciar)
 plugin-desc-collapsible_ui = Oculta la lista de servidores, de canales y de miembros, el panel de usuario y botones extra: con un botón en la barra de título o con atajos. Ese botón se queda siempre, para recuperarlo todo (Phoenix)
 collapsible-ui-title = Paneles
 collapsible-ui-servers = Lista de servidores

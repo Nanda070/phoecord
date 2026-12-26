@@ -7,6 +7,7 @@
 
 use crate::account_panel_server_profile;
 use crate::app_icon;
+use crate::channel_tabs;
 use crate::horizontal_server_list;
 use phoecord_core::{SettingKind, SettingSpec, Val};
 
@@ -136,11 +137,26 @@ pub const KNOWN: &[&str] = &[
     "call_timer",
     "pin_dms",
     "horizontal_server_list",
+    "channel_tabs",
 ];
 
 /// The specs of built-in plugin `id`, in the order the settings tab shows them.
 pub fn specs(id: &str) -> Vec<SettingSpec> {
     match id {
+        "channel_tabs" => vec![
+            SettingSpec::new(
+                channel_tabs::BAR,
+                SettingKind::Bool,
+                Val::Bool(true),
+                "setting-channel-tabs-bookmark-bar",
+            ),
+            SettingSpec::new(
+                channel_tabs::BOOKMARKS,
+                SettingKind::List,
+                Val::List(Vec::new()),
+                "setting-channel-tabs-bookmarks",
+            ),
+        ],
         "horizontal_server_list" => vec![SettingSpec::choice(
             "position",
             horizontal_server_list::POSITIONS
