@@ -13,6 +13,7 @@ translate-failed = No se pudo traducir: { $error }
 menu-auto-translate = Traducir automáticamente mis mensajes
 menu-translate = Traducir mensaje
 menu-dismiss-translation = Ocultar traducción
+menu-show-translation-inline = Mostrar traducción en el mensaje
 window-channel = Idioma de destino de este canal
 window-guild = Idioma de destino de este servidor
 window-scope-hint = Se prioriza el canal, después el servidor y luego los ajustes globales. Escribe - para restablecer un idioma.
@@ -33,7 +34,7 @@ language-interface = Idioma de la interfaz de Discord
 window-save = Guardar
 window-close = Cerrar
 window-not-here = La ventana de Traducir necesita PhoeCord dentro de Phoenix; usa la pestaña de ajustes o /phoecord translate en su lugar.
-setting-replace-text = Sustituir el texto del mensaje por la traducción cuando sea seguro; al editar un mensaje tuyo se partirá de la traducción
+setting-replace-text = Mostrar la traducción en el mensaje cuando sea posible. Al editar un mensaje propio traducido, se abre la traducción.
 setting-quick-translate = Botón de traducción al pasar el cursor
 setting-show-button = Mostrar un botón en la barra de chat
 

@@ -74,6 +74,7 @@ pub const KEYS: &[&str] = &[
     "phoenix-translate-original",
     "phoenix-translate-mark",
     "phoenix-translate-dismiss",
+    "phoenix-translate-show-inline",
     "phoenix-translate-copy",
     "phoenix-translate-button",
     "phoenix-row-rickroll-known",
@@ -184,6 +185,10 @@ impl Default for RowSettings {
 pub enum RowAction {
     Dismiss(u64),
     Translate {
+        message: u64,
+        channel: u64,
+    },
+    ShowTranslationInline {
         message: u64,
         channel: u64,
     },
@@ -392,7 +397,7 @@ pub fn plan(row: &Row<'_>, s: &RowSettings, state: &RowState, ctx: &mut Ctx<'_>)
     }
     let deleted = row.mark.is_some_and(|mark| mark.deleted);
     match row.translation.filter(|_| !deleted) {
-        Some(shown) => out.translation = Some(translated(row.id, shown, ctx)),
+        Some(shown) => out.translation = Some(translated(row.id, row.channel, shown, ctx)),
         None => {
             if let (true, true, Some(channel)) = (s.translate_button, ctx.clickable, row.channel)
                 && !native_translate()
@@ -690,11 +695,16 @@ fn versions_above(mark: &Mark, tone: Tone, ctx: &mut Ctx<'_>) -> Node {
 }
 
 /// What goes under a message Translate keeps something for.
-fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
-    let dismiss = |ctx: &mut Ctx<'_>| {
+fn translated(
+    id: u64,
+    channel: Option<u64>,
+    shown: &MessageTranslation,
+    ctx: &mut Ctx<'_>,
+) -> Node {
+    let dismiss = |ctx: &mut Ctx<'_>, label| {
         ctx.clickable.then(|| {
             let press = ctx.press("dismiss", id, RowAction::Dismiss(id));
-            Node::link(ctx.t("phoenix-translate-dismiss"), Tone::Muted, press)
+            Node::link(ctx.t(label), Tone::Muted, press)
         })
     };
     match shown {
@@ -722,11 +732,18 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
             ctx.enter(quote, Key::new("tr", id, 0))
         }
         MessageTranslation::Translated { native: true, .. } => {
-            Node::text(ctx.t("phoenix-translate-mark"), Tone::Muted, Size::Caption)
+            let mut footer = vec![Node::text(
+                ctx.t("phoenix-translate-mark"),
+                Tone::Muted,
+                Size::Caption,
+            )];
+            footer.extend(dismiss(ctx, "phoenix-translate-original"));
+            Node::row(8.0, footer)
         }
         MessageTranslation::Translated {
             text,
             source_language,
+            can_replace,
             ..
         } => {
             let mut lines: Vec<Node> =
@@ -754,8 +771,26 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
                     press,
                 ));
             }
-            foot.extend(dismiss(ctx));
+            foot.extend(dismiss(ctx, "phoenix-translate-dismiss"));
             lines.push(Node::row(8.0, foot));
+            if ctx.clickable
+                && *can_replace
+                && let Some(channel) = channel
+            {
+                let press = ctx.press(
+                    "show-inline",
+                    id,
+                    RowAction::ShowTranslationInline {
+                        message: id,
+                        channel,
+                    },
+                );
+                lines.push(Node::link(
+                    ctx.t("phoenix-translate-show-inline"),
+                    Tone::Accent,
+                    press,
+                ));
+            }
             let quote = Node::column(4.0, lines)
                 .surface(Surface::Quote(Tone::Accent))
                 .fill();
@@ -769,7 +804,7 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
                 Tone::Muted,
                 Size::Caption,
             )];
-            foot.extend(dismiss(ctx));
+            foot.extend(dismiss(ctx, "phoenix-translate-dismiss"));
             ctx.enter(Node::row(8.0, foot), Key::new("tr", id, 2))
         }
         MessageTranslation::Failed { error } => {
@@ -778,7 +813,7 @@ fn translated(id: u64, shown: &MessageTranslation, ctx: &mut Ctx<'_>) -> Node {
                     .into_iter()
                     .map(|line| Node::text(line, Tone::Danger, Size::Small))
                     .collect();
-            lines.extend(dismiss(ctx));
+            lines.extend(dismiss(ctx, "phoenix-translate-dismiss"));
             let quote = Node::column(4.0, lines)
                 .surface(Surface::Quote(Tone::Danger))
                 .fill();
@@ -1390,6 +1425,7 @@ mod tests {
         let mut f = Fixture::new(true);
         let shown = MessageTranslation::Translated {
             native: false,
+            can_replace: false,
             text: "Hello".into(),
             source_language: "French".into(),
         };
@@ -1426,6 +1462,29 @@ mod tests {
             plan.pinned.is_none(),
             "no quick action without a known channel"
         );
+    }
+
+    #[test]
+    fn a_replaceable_card_offers_to_show_its_text_in_the_message() {
+        let mut f = Fixture::new(false);
+        let shown = MessageTranslation::Translated {
+            native: false,
+            can_replace: true,
+            text: "Hello".into(),
+            source_language: "French".into(),
+        };
+        let row = Row {
+            channel: Some(8),
+            ..row(None, Some(&shown))
+        };
+        let plan = f.plan(&row, &RowSettings::default(), &RowState::default());
+        let card = plan.translation.unwrap();
+        assert!(card.texts().contains(&"Show translation in message"));
+        assert!(card.presses().iter().any(|press| f.actions.get(press.key)
+            == Some(&RowAction::ShowTranslationInline {
+                message: ID,
+                channel: 8
+            })));
     }
 
     #[test]

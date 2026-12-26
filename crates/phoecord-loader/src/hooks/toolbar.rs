@@ -584,6 +584,7 @@ mod tests {
                 b.message,
                 MessageTranslation::Translated {
                     native,
+                    can_replace: false,
                     text: String::new(),
                     source_language: String::new(),
                 },

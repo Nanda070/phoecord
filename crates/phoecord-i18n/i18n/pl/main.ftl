@@ -1229,6 +1229,7 @@ phoenix-translate-from = Przetłumaczono z: { $language }
 phoenix-translate-failed = Nie udało się przetłumaczyć: { $error }
 phoenix-translate-dismiss = Odrzuć
 phoenix-translate-copy = Kopiuj
+phoenix-translate-show-inline = Pokaż tłumaczenie w wiadomości
 phoenix-translate-original = Oryginał
 phoenix-translate-mark = przetłumaczono
 phoenix-translate-button = Przetłumacz

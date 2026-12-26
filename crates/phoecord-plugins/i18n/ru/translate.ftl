@@ -13,6 +13,7 @@ translate-failed = Не удалось перевести: { $error }
 menu-auto-translate = Автоперевод моих сообщений
 menu-translate = Перевести сообщение
 menu-dismiss-translation = Скрыть перевод
+menu-show-translation-inline = Показать перевод в сообщении
 window-channel = Язык перевода в этом канале
 window-guild = Язык перевода на этом сервере
 window-scope-hint = Приоритет языка для сообщений — канал, затем сервер, затем общие настройки. Введите - для сброса отдельного языка.
@@ -33,7 +34,7 @@ language-interface = Язык интерфейса Discord
 window-save = Сохранить
 window-close = Закрыть
 window-not-here = Окну перевода нужен PhoeCord внутри Phoenix; используйте вкладку настроек или /phoecord translate.
-setting-replace-text = Заменять текст сообщения переводом, когда это безопасно; правка своего сообщения тогда начнётся с перевода
+setting-replace-text = Показывать перевод в сообщении, если это поддерживается. При редактировании своего сообщения откроется перевод.
 setting-quick-translate = Кнопка перевода при наведении
 setting-show-button = Показывать кнопку в панели чата
 

@@ -13,6 +13,7 @@ translate-failed = Nie udało się przetłumaczyć: { $error }
 menu-auto-translate = Automatycznie tłumacz moje wiadomości
 menu-translate = Przetłumacz wiadomość
 menu-dismiss-translation = Ukryj tłumaczenie
+menu-show-translation-inline = Pokaż tłumaczenie w wiadomości
 window-channel = Język docelowy tego kanału
 window-guild = Język docelowy tego serwera
 window-scope-hint = Pierwszeństwo ma język kanału, potem serwera, a następnie globalny. Wpisz -, aby usunąć wyjątek.
@@ -33,7 +34,7 @@ language-interface = Język interfejsu Discorda
 window-save = Zapisz
 window-close = Zamknij
 window-not-here = Okno tłumaczenia wymaga PhoeCord wewnątrz Phoenix; zamiast tego użyj karty ustawień lub /phoecord translate.
-setting-replace-text = Zastępuj tekst wiadomości tłumaczeniem, gdy jest to bezpieczne; edycja własnej wiadomości zacznie się wtedy od tłumaczenia
+setting-replace-text = Pokazuj tłumaczenie w wiadomości, gdy jest to możliwe. Edytor własnej przetłumaczonej wiadomości otwiera jej tłumaczenie.
 setting-quick-translate = Przycisk tłumaczenia po najechaniu
 setting-show-button = Pokazuj przycisk na pasku czatu
 
