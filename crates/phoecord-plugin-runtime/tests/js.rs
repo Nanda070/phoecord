@@ -306,6 +306,8 @@ fn async_random_and_the_clock() {
             host.log(Date.now());
             host.log(new Date().getTime());
             host.log(new Date('2026-12-26T00:00:00Z').getTime());
+            host.log(Math.abs(host.nowMs() - Date.now()) < 1000);
+            host.log(new Date(0).getHours() + ' ' + new Date(0).getTimezoneOffset());
             if (event.payload.forever) await new Promise(() => {});
         })();",
     );
@@ -323,6 +325,8 @@ fn async_random_and_the_clock() {
         assert!((before..=after).contains(&ms), "{before} {ms} {after}");
     }
     assert_eq!(host.logs[3], "1798243200000");
+    assert_eq!(host.logs[4], "true");
+    assert_eq!(host.logs[5], "0 0", "no time zone: UTC");
     dispatch(&chain, &mut host, &mut json(r#"{"d":{"forever":true}}"#));
     assert!(
         host.logs.last().unwrap().contains("nothing will resolve"),

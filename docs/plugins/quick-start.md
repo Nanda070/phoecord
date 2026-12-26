@@ -248,7 +248,7 @@ Rules specific to the TypeScript build (they come from [`build.mjs`](../../examp
 
 - Host calls are imports from `phoecord:plugin/host@1.0.0`. A call that can fail returns its value or throws.
 - Payloads are WIT `tree`s (an arena of nodes, root at `nodes[0]`); [`src/tree.ts`](../../examples/hello-plugin-ts/src/tree.ts) reads (`at`, `text`, `idAt`) and converts (`toJs`, `fromJs`). 64-bit integers are `bigint`.
-- **No WASI.** `build.mjs` turns off `random`, `clocks`, `stdio`, `http` and `fetch-event`, so there is no `Math.random`, `Date.now`, `console.log` or `fetch()`. Use the host's `log`, `fetch` and `schedule`.
+- **No WASI.** `build.mjs` turns off `random`, `clocks`, `stdio`, `http` and `fetch-event`, so there is no `Math.random`, `Date.now`, `console.log` or `fetch()`. Use the host's `log`, `fetch`, `schedule` and `nowMs`.
 - The component embeds the JavaScript engine: about 12 MB, and about 17 s to compile each time PhoeCord loads it (release build, desktop PC). Hot reload is slower than for Rust.
 
 ### 3. Build
